@@ -1,8 +1,12 @@
 #include "Widget.hpp"
 #include <QDebug>
 #include <QFile>
-#include <QMatrix4x4>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QWindow>
 #include <rhi/qrhi.h>
+
+#include <QThread>
 
 // 四角形の頂点データ（位置とテクスチャ座標）
 static float quadVertexData[] = {
@@ -13,39 +17,45 @@ static float quadVertexData[] = {
 };
 
 Widget::Widget(QWidget *parent) : QRhiWidget(parent) {
-  setApi(QRhiWidget::Api::Vulkan);
+
+  setApi(QRhiWidget::Api::OpenGL);
+
+  m_textureWidth = 640;
+  m_textureHeight = 480;
 }
 
-Widget::~Widget() { releaseResources(); }
+Widget::~Widget() {
+  cleanupResources();
+  _engine.stop();
+}
+
+void Widget::setupTextureSharing() {
+  // ここで必要であれば実装
+}
 
 void Widget::initialize(QRhiCommandBuffer *cb) {
-  if (rhi() && m_redTexture && rhi() != m_lastRhi) {
-    releaseResources();
+
+  if (rhi() && rhi() != m_lastRhi) {
+    cleanupResources();
+    m_lastRhi = rhi();
   }
 
-  m_lastRhi = rhi();
-
-  // テクスチャを作成
-  if (!m_redTexture) {
-    const int textureWidth = 640;
-    const int textureHeight = 480;
-
-    m_redTexture.reset(rhi()->newTexture(
-        QRhiTexture::RGBA8, QSize(textureWidth, textureHeight), 1,
+  // テクスチャの作成
+  if (!m_rhiTexture) {
+    m_rhiTexture.reset(rhi()->newTexture(
+        QRhiTexture::RGBA8, QSize(m_textureWidth, m_textureHeight), 1,
         QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
 
-    if (!m_redTexture->create()) {
-      qWarning() << "Failed to create texture";
+    if (!m_rhiTexture->create()) {
+      qWarning() << "Failed to create QRhi texture";
       return;
     }
 
-    // 赤で塗りつぶしたイメージを作成
-    QImage redImage(textureWidth, textureHeight, QImage::Format_RGBA8888);
+    QImage redImage(m_textureWidth, m_textureHeight, QImage::Format_RGBA8888);
     redImage.fill(QColor(0, 255, 255, 255));
 
-    // テクスチャにイメージをアップロード
     QRhiResourceUpdateBatch *resourceUpdates = rhi()->nextResourceUpdateBatch();
-    resourceUpdates->uploadTexture(m_redTexture.get(), redImage);
+    resourceUpdates->uploadTexture(m_rhiTexture.get(), redImage);
     cb->resourceUpdate(resourceUpdates);
   }
 
@@ -76,11 +86,16 @@ void Widget::initialize(QRhiCommandBuffer *cb) {
   }
 
   // シェーダーリソースバインディングを作成
-  if (!m_shaderBindings) {
+  // 先にテクスチャとサンプラーが作成されていることを確認
+  if (m_rhiTexture && m_sampler && !m_shaderBindings) {
     m_shaderBindings.reset(rhi()->newShaderResourceBindings());
-    m_shaderBindings->setBindings({QRhiShaderResourceBinding::sampledTexture(
-        0, QRhiShaderResourceBinding::FragmentStage, m_redTexture.get(),
-        m_sampler.get())});
+
+    QRhiShaderResourceBinding binding =
+        QRhiShaderResourceBinding::sampledTexture(
+            0, QRhiShaderResourceBinding::FragmentStage, m_rhiTexture.get(),
+            m_sampler.get());
+
+    m_shaderBindings->setBindings({binding});
 
     if (!m_shaderBindings->create()) {
       qWarning() << "Failed to create shader resource bindings";
@@ -88,9 +103,8 @@ void Widget::initialize(QRhiCommandBuffer *cb) {
     }
   }
 
-  // パイプラインを作成
-  if (!m_pipeline) {
-
+  // パイプラインを作成 - シェーダーバインディングが有効であることを確認
+  if (m_shaderBindings && !m_pipeline) {
     // コンパイル済みのシェーダーをファイルからロード
     QFile vertFile(":/shaders/texture.vert.qsb");
     QFile fragFile(":/shaders/texture.frag.qsb");
@@ -130,46 +144,109 @@ void Widget::initialize(QRhiCommandBuffer *cb) {
          {0, 1, QRhiVertexInputAttribute::Float2, 2 * sizeof(float)}});
 
     m_pipeline->setTopology(QRhiGraphicsPipeline::TriangleStrip);
-
     m_pipeline->setVertexInputLayout(inputLayout);
     m_pipeline->setShaderResourceBindings(m_shaderBindings.get());
-    m_pipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
 
-    if (!m_pipeline->create()) {
-      qWarning() << "Failed to create graphics pipeline";
+    // レンダーターゲットが有効であることを確認
+    if (renderTarget() && renderTarget()->renderPassDescriptor()) {
+      m_pipeline->setRenderPassDescriptor(
+          renderTarget()->renderPassDescriptor());
+
+      if (!m_pipeline->create()) {
+        qWarning() << "Failed to create graphics pipeline";
+        return;
+      }
+    } else {
+      qWarning() << "Invalid render target or render pass descriptor";
       return;
     }
   }
+
+  rhi()->makeThreadLocalNativeContextCurrent();
 }
 
 void Widget::render(QRhiCommandBuffer *cb) {
-  if (!m_pipeline || !m_vertexBuffer || !m_redTexture) {
+
+  qDebug() << "render!";
+
+  // すべてのリソースが有効であることを確認
+  if (!m_pipeline || !m_vertexBuffer || !m_rhiTexture || !m_shaderBindings) {
+    qWarning() << "Missing resources for rendering";
     return;
   }
 
+  rhi()->makeThreadLocalNativeContextCurrent();
+
+  if (!_engine.isRunning()) {
+    quint64 textureHandle = m_rhiTexture->nativeTexture().object;
+    qDebug() << windowHandle()->winId();
+    qDebug() << textureHandle;
+    qDebug() << QOpenGLContext::currentContext()->handle();
+
+    _bgfxContext = new QOpenGLContext();
+    _bgfxContext->setFormat(QSurfaceFormat::defaultFormat());
+    _bgfxContext->setShareContext(QOpenGLContext::currentContext());
+    if (!_bgfxContext->create()) {
+      qWarning() << "Failed to create shared OpenGL context";
+      return;
+    }
+
+    QOpenGLFunctions *f = _bgfxContext->functions();
+
+    // OpenGL情報を出力
+    qDebug() << "OpenGL Vendor:"
+             << reinterpret_cast<const char *>(f->glGetString(GL_VENDOR));
+    qDebug() << "OpenGL Renderer:"
+             << reinterpret_cast<const char *>(f->glGetString(GL_RENDERER));
+    qDebug() << "OpenGL Version:"
+             << reinterpret_cast<const char *>(f->glGetString(GL_VERSION));
+
+    // 最大テクスチャサイズをOpenGLから直接取得
+    GLint maxSize;
+    f->glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+    qDebug() << "OpenGL Max Texture Size:" << maxSize;
+    _engine.start(reinterpret_cast<void *>(windowHandle()->winId()),
+                  textureHandle,
+                  reinterpret_cast<void *>(_bgfxContext->handle()));
+  }
+
   QRhiResourceUpdateBatch *resourceUpdates = rhi()->nextResourceUpdateBatch();
-
   const QColor clearColor = QColor::fromRgbF(0.0f, 0.0f, 0.0f, 1.0f);
-  cb->beginPass(renderTarget(), clearColor, {1.0f, 0}, resourceUpdates);
 
+  // レンダーターゲットが有効であることを確認
+  if (!renderTarget()) {
+    qWarning() << "Invalid render target";
+    return;
+  }
+
+  cb->beginPass(renderTarget(), clearColor, {1.0f, 0}, resourceUpdates);
   cb->setGraphicsPipeline(m_pipeline.get());
-  cb->setViewport(QRhiViewport(0, 0, colorTexture()->pixelSize().width(),
-                               colorTexture()->pixelSize().height()));
+
+  // カラーテクスチャとそのサイズが有効であることを確認
+  if (colorTexture() && colorTexture()->pixelSize().isValid()) {
+    cb->setViewport(QRhiViewport(0, 0, colorTexture()->pixelSize().width(),
+                                 colorTexture()->pixelSize().height()));
+  } else {
+    cb->setViewport(QRhiViewport(0, 0, m_textureWidth, m_textureHeight));
+  }
+
   cb->setShaderResources(m_shaderBindings.get());
 
   const QRhiCommandBuffer::VertexInput vertexBindings[] = {
       {m_vertexBuffer.get(), 0}};
   cb->setVertexInput(0, 1, vertexBindings);
 
+  // 四角形を描画
   cb->draw(4);
 
   cb->endPass();
 }
 
-void Widget::releaseResources() {
+void Widget::cleanupResources() {
+  // リソースの解放順序に注意
   m_pipeline.reset();
   m_shaderBindings.reset();
   m_sampler.reset();
   m_vertexBuffer.reset();
-  m_redTexture.reset();
+  m_rhiTexture.reset();
 }

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(Phantra VERSION 0.0.1 LANGUAGES C CXX)
+project(PhantomStudio VERSION 0.0.1 LANGUAGES C CXX)
 
 option(USE_SYSTEM_QT "Use system Qt" ON)
 
@@ -18,6 +18,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0")
 
+set(BGFX_OPENGL_VERSION 46)
+set(BGFX_WITH_WAYLAND ON)
+set(BGFX_CONFIG_MULTITHREADED OFF)
+
 # Conan
 find_program(CONAN_CMD conan)
 
@@ -28,34 +32,46 @@ if(NOT ${USE_SYSTEM_QT})
   list(APPEND CONAN_INSTALL_ARGS -o qt*:shared=True)
 endif()
 
-list(APPEND CONAN_INSTALL_ARGS --requires=bgfx/cci.20230216)
+#list(APPEND CONAN_INSTALL_ARGS --requires=bgfx/cci.20230216)
 
-execute_process(
-  COMMAND ${CONAN_CMD} install ${CONAN_INSTALL_ARGS}
-  WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-  RESULT_VARIABLE CONAN_RESULT
-)
+#execute_process(
+#  COMMAND ${CONAN_CMD} install ${CONAN_INSTALL_ARGS}
+#  WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+#  RESULT_VARIABLE CONAN_RESULT
+#)
+
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/bgfx.cmake)
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets ShaderTools REQUIRED)
-find_package(bgfx REQUIRED CONFIG)
+find_package(Qt6 6.8 COMPONENTS Widgets Quick ShaderTools REQUIRED)
+#find_package(bgfx REQUIRED CONFIG)
 
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+file(GLOB QML_FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.qml)
 file(GLOB SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*[.vert|.frag])
 
-source_group("" FILES ${SOURCES} ${INCLUDES} ${SHADERS})
+source_group("" FILES ${SOURCES} ${INCLUDES} ${QML_FILES} ${SHADERS})
 
-qt6_add_executable(Pahntra ${SOURCES} ${INCLUDES} ${SHADERS})
+qt6_standard_project_setup(REQUIRES 6.9)
 
-qt6_add_shaders(Pahntra "shaders"
+qt6_add_executable(PhantomStudio ${SOURCES} ${INCLUDES} ${SHADERS})
+
+qt6_add_qml_module(PhantomStudio
+    URI Phantom
+    VERSION 1.0
+    QML_FILES
+        src/Main.qml
+)
+
+qt6_add_shaders(PhantomStudio "shaders"
     PREFIX "/"
     FILES "shaders/texture.vert" "shaders/texture.frag"
 )
 
-target_include_directories(Pahntra PRIVATE ${Qt6Gui_PRIVATE_INCLUDE_DIRS})
-target_include_directories(Pahntra PRIVATE ${Qt6Widgets_INCLUDE_DIRS})
-target_include_directories(Pahntra PRIVATE ${bgfx_INCLUDE_DIRS})
+target_include_directories(PhantomStudio PRIVATE ${Qt6Gui_PRIVATE_INCLUDE_DIRS})
+target_include_directories(PhantomStudio PRIVATE ${Qt6Widgets_INCLUDE_DIRS})
+#target_include_directories(Pahntra PRIVATE ${bgfx_INCLUDE_DIRS})
 
-target_link_libraries(Pahntra PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::ShaderTools)
-target_link_libraries(Pahntra PRIVATE bgfx::bgfx)
+target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::ShaderTools Qt6::Quick Qt6::Qml)
+target_link_libraries(PhantomStudio PRIVATE bgfx bx)
