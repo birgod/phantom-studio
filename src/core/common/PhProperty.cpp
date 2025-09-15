@@ -12,6 +12,8 @@ template <typename T> PhProperty::PhProperty(T &&value) {
   }
 }
 
+PhProperty::PhProperty(const char *value) { setValue(std::string(value)); }
+
 // Assignment operators
 PhProperty &PhProperty::operator=(bool value) noexcept {
   setValue(value);

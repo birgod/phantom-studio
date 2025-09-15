@@ -34,6 +34,7 @@ public:
   // Constructors
   PhProperty();
   template <typename T> PhProperty(T &&value);
+  PhProperty(const char *value);
   PhProperty(const PhProperty &other) = default;
   PhProperty(PhProperty &&other) noexcept = default;
 
