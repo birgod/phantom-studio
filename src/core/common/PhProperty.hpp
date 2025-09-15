@@ -387,3 +387,19 @@ inline std::ostream &operator<<(std::ostream &os, const PhProperty &prop) {
   os << prop.toString();
   return os;
 }
+
+#define PH_PROPERTY(type, name, defaultValue)                                  \
+private:                                                                       \
+  PhProperty _##name{defaultValue};                                            \
+                                                                               \
+public:                                                                        \
+  type get##name() const { return _##name.getValue<type>(); }                  \
+  void set##name(type value) { _##name = value; }                              \
+                                                                               \
+private:                                                                       \
+  struct Initializer_##name {                                                  \
+    Initializer_##name(PhObject *obj, PhProperty *prop_ptr) {                  \
+      obj->addProperty(#name, prop_ptr);                                       \
+    }                                                                          \
+  };                                                                           \
+  Initializer_##name _initializer_##name = Initializer_##name(this, &_##name);

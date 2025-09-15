@@ -1,15 +1,8 @@
+#include <PhObject.hpp>
 #include <PhProperty.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 #include <sstream>
-
-// Mock PhObject for testing
-class PhObject {
-public:
-  int id;
-  explicit PhObject(int id = 0) : id(id) {}
-  virtual ~PhObject() = default;
-};
 
 // Basic type constructors and getValue/setValue
 TEST(PhPropertyTest, BoolType) {
@@ -68,7 +61,7 @@ TEST(PhPropertyTest, SharedPtrType) {
   auto obj = std::make_shared<PhObject>(123);
   PhProperty prop(obj);
   EXPECT_TRUE(prop.isObjectRef());
-  EXPECT_EQ(prop.getObjectRef()->id, 123);
+  EXPECT_EQ(prop.getObjectRef()->getId(), 123);
   EXPECT_EQ(prop.getValueType(), PhProperty::ValueType::OBJECT_SHARED);
 }
 
@@ -77,7 +70,7 @@ TEST(PhPropertyTest, WeakPtrType) {
   std::weak_ptr<PhObject> weakObj = obj;
   PhProperty prop(weakObj);
   EXPECT_TRUE(prop.isObjectRef());
-  EXPECT_EQ(prop.getWeakRef().lock()->id, 456);
+  EXPECT_EQ(prop.getWeakRef().lock()->getId(), 456);
   EXPECT_EQ(prop.getValueType(), PhProperty::ValueType::OBJECT_WEAK);
 }
 
@@ -116,7 +109,7 @@ TEST(PhPropertyTest, AssignmentOperators) {
   auto obj = std::make_shared<PhObject>(789);
   prop = obj;
   EXPECT_TRUE(prop.isObjectRef());
-  EXPECT_EQ(prop.getObjectRef()->id, 789);
+  EXPECT_EQ(prop.getObjectRef()->getId(), 789);
 }
 
 // Named conversions
@@ -149,7 +142,7 @@ TEST(PhPropertyTest, NamedConversions) {
   PhProperty objProp(obj);
   std::shared_ptr<PhObject> objValue = objProp.toSharedPtr();
   ASSERT_NE(objValue, nullptr);
-  EXPECT_EQ(objValue->id, 999);
+  EXPECT_EQ(objValue->getId(), 999);
 }
 
 // Arithmetic operators
