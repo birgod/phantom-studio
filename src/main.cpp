@@ -1,26 +1,5 @@
-/*#include "Widget.hpp"
-
-#include <QApplication>
-#include <QSurfaceFormat>
-
-int main(int argc, char *argv[]) {
-  QApplication a(argc, argv);
-
-  qputenv("QT_ASSUME_STDERR_HAS_CONSOLE", "1");
-
-  QSurfaceFormat format;
-  format.setVersion(4, 6);
-  format.setProfile(QSurfaceFormat::CoreProfile);
-  format.setDepthBufferSize(24);
-  format.setStencilBufferSize(8);
-  QSurfaceFormat::setDefaultFormat(format);
-
-  Widget w;
-  w.show();
-  return a.exec();
-}*/
-
 #include "BgfxRenderer.hpp"
+#include "MainWindow.hpp"
 #include <QApplication>
 #include <QDebug>
 #include <QGuiApplication>
@@ -30,12 +9,12 @@ int main(int argc, char *argv[]) {
 #include <QSurfaceFormat>
 
 int main(int argc, char *argv[]) {
-
-  // qputenv("QSG_RHI_BACKEND", "opengl");
-  // QApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+  // Qt アプリケーション設定
+  QApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 
   // Qt 6.9のアプリケーション設定
-  QGuiApplication app(argc, argv);
+  QApplication app(argc, argv);
+  app.setApplicationName("Phantom Studio");
 
   // OpenGL RHIバックエンドを強制使用
   QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGLRhi);
@@ -51,23 +30,12 @@ int main(int argc, char *argv[]) {
   format.setSamples(0); // MSAAは無効化（bgfxで制御）
   QSurfaceFormat::setDefaultFormat(format);*/
 
-  // Qt 6.9のQMLエンジン
-  QQmlApplicationEngine engine;
-
+  // QML型の登録
   qmlRegisterType<BgfxRenderer>("Phantom", 1, 0, "BgfxRenderer");
 
-  // エラーハンドリング
-  QObject::connect(
-      &engine, &QQmlApplicationEngine::objectCreated, &app,
-      [](QObject *obj, const QUrl &objUrl) {
-        if (!obj) {
-          qCritical() << "Failed to load QML file:" << objUrl;
-          QCoreApplication::exit(-1);
-        }
-      },
-      Qt::QueuedConnection);
-
-  engine.loadFromModule("Phantom", "Main");
+  // メインウィンドウを作成して表示
+  MainWindow mainWindow;
+  mainWindow.show();
 
   return app.exec();
 }

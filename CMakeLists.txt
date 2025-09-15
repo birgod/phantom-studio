@@ -40,10 +40,13 @@ endif()
 #  RESULT_VARIABLE CONAN_RESULT
 #)
 
+set(QT_VERSION_MAJOR 6)
+set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/bgfx.cmake)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Qt-Advanced-Docking-System)
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets Quick ShaderTools REQUIRED)
+find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets ShaderTools REQUIRED)
 #find_package(bgfx REQUIRED CONFIG)
 
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
@@ -64,6 +67,11 @@ qt6_add_qml_module(PhantomStudio
         src/Main.qml
 )
 
+qt_add_resources(PhantomStudio "qml"
+    PREFIX "/"
+    FILES src/App.qml
+)
+
 qt6_add_shaders(PhantomStudio "shaders"
     PREFIX "/"
     FILES "shaders/texture.vert" "shaders/texture.frag"
@@ -73,5 +81,6 @@ target_include_directories(PhantomStudio PRIVATE ${Qt6Gui_PRIVATE_INCLUDE_DIRS})
 target_include_directories(PhantomStudio PRIVATE ${Qt6Widgets_INCLUDE_DIRS})
 #target_include_directories(Pahntra PRIVATE ${bgfx_INCLUDE_DIRS})
 
-target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::ShaderTools Qt6::Quick Qt6::Qml)
+target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::ShaderTools Qt6::Quick Qt6::QuickWidgets Qt6::Qml)
 target_link_libraries(PhantomStudio PRIVATE bgfx bx)
+target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
