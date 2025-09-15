@@ -25,7 +25,7 @@ set(BGFX_CONFIG_MULTITHREADED OFF)
 # Conan
 find_program(CONAN_CMD conan)
 
-set(CONAN_INSTALL_ARGS --build=missing -g CMakeDeps)
+set(CONAN_INSTALL_ARGS --build=missing -g CMakeDeps -s compiler.cppstd=${CMAKE_CXX_STANDARD})
 
 if(NOT ${USE_SYSTEM_QT})
   list(APPEND CONAN_INSTALL_ARGS --requires=qt/6.8.2)
@@ -33,24 +33,29 @@ if(NOT ${USE_SYSTEM_QT})
 endif()
 
 #list(APPEND CONAN_INSTALL_ARGS --requires=bgfx/cci.20230216)
+list(APPEND CONAN_INSTALL_ARGS --requires=gtest/1.17.0)
 
-#execute_process(
-#  COMMAND ${CONAN_CMD} install ${CONAN_INSTALL_ARGS}
-#  WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-#  RESULT_VARIABLE CONAN_RESULT
-#)
-
-set(QT_VERSION_MAJOR 6)
-set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/bgfx.cmake)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Qt-Advanced-Docking-System)
+execute_process(
+  COMMAND ${CONAN_CMD} install ${CONAN_INSTALL_ARGS}
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+  RESULT_VARIABLE CONAN_RESULT
+)
 
 # Find packages
 find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets ShaderTools REQUIRED)
 #find_package(bgfx REQUIRED CONFIG)
 
-file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp ${CMAKE_CURRENT_SOURCE_DIR}/src/**/**/*.hpp)
-file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/**/**/*.cpp)
+set(QT_VERSION_MAJOR 6)
+set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/bgfx.cmake)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Qt-Advanced-Docking-System)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+
+enable_testing()
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/tests)
+
+file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
+file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 file(GLOB QML_FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.qml)
 file(GLOB SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*[.vert|.frag])
 
@@ -82,5 +87,6 @@ target_include_directories(PhantomStudio PRIVATE ${Qt6Widgets_INCLUDE_DIRS})
 #target_include_directories(Pahntra PRIVATE ${bgfx_INCLUDE_DIRS})
 
 target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::ShaderTools Qt6::Quick Qt6::QuickWidgets Qt6::Qml)
+target_link_libraries(PhantomStudio PRIVATE PhCore)
 target_link_libraries(PhantomStudio PRIVATE bgfx bx)
 target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
