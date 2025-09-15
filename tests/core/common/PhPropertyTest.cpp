@@ -119,35 +119,36 @@ TEST(PhPropertyTest, AssignmentOperators) {
   EXPECT_EQ(prop.getObjectRef()->id, 789);
 }
 
-// Implicit conversions
-TEST(PhPropertyTest, ImplicitConversions) {
+// Named conversions
+TEST(PhPropertyTest, NamedConversions) {
   PhProperty boolProp(true);
-  bool boolValue = boolProp;
+  bool boolValue = boolProp.toBool();
   EXPECT_TRUE(boolValue);
 
   PhProperty intProp(42);
-  int intValue = intProp;
+  int intValue = intProp.toInt();
   EXPECT_EQ(intValue, 42);
 
   PhProperty int64Prop(int64_t(1000000));
-  int64_t int64Value = int64Prop;
+  int64_t int64Value = int64Prop.toInt64();
   EXPECT_EQ(int64Value, 1000000);
 
   PhProperty floatProp(3.14f);
-  float floatValue = floatProp;
+  float floatValue = floatProp.toFloat();
   EXPECT_FLOAT_EQ(floatValue, 3.14f);
 
   PhProperty doubleProp(2.71828);
-  double doubleValue = doubleProp;
+  double doubleValue = doubleProp.toDouble();
   EXPECT_DOUBLE_EQ(doubleValue, 2.71828);
 
   PhProperty stringProp("Test");
-  std::string stringValue = stringProp;
+  std::string stringValue = stringProp.toString();
   EXPECT_EQ(stringValue, "Test");
 
   auto obj = std::make_shared<PhObject>(999);
   PhProperty objProp(obj);
-  std::shared_ptr<PhObject> objValue = objProp;
+  std::shared_ptr<PhObject> objValue = objProp.toSharedPtr();
+  ASSERT_NE(objValue, nullptr);
   EXPECT_EQ(objValue->id, 999);
 }
 
