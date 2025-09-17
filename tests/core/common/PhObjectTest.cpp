@@ -1,5 +1,5 @@
 #include <PhObject.hpp>
-#include <PhProperty.hpp>
+#include <PhVariant.hpp>
 #include <gtest/gtest.h>
 
 // A derived class for testing the protected interface of PhObject.
@@ -11,12 +11,12 @@ public:
   }
 
   // Public wrapper to test protected getProperty.
-  const PhProperty *testGetProperty(const std::string &key) const {
+  const PhVariant *testGetProperty(const std::string &key) const {
     return getProperty(key);
   }
 
   // Public wrapper to test protected addProperty.
-  void testAddProperty(const std::string &key, PhProperty *prop) {
+  void testAddProperty(const std::string &key, PhVariant *prop) {
     addProperty(key, prop);
   }
 };
@@ -44,29 +44,29 @@ TEST(PhObjectTest, DerivedClassProperties) {
 TEST(PhObjectTest, GenericPropertyAccess) {
   TestObject test_obj(303, "Generic");
 
-  const PhProperty *id_prop = test_obj.testGetProperty("Id");
+  const PhVariant *id_prop = test_obj.testGetProperty("Id");
   ASSERT_NE(id_prop, nullptr);
   EXPECT_EQ(id_prop->toInt64(), 303);
 
-  const PhProperty *name_prop = test_obj.testGetProperty("Name");
+  const PhVariant *name_prop = test_obj.testGetProperty("Name");
   ASSERT_NE(name_prop, nullptr);
   EXPECT_EQ(name_prop->toString(), "Generic");
 
-  const PhProperty *value_prop = test_obj.testGetProperty("Value");
+  const PhVariant *value_prop = test_obj.testGetProperty("Value");
   ASSERT_NE(value_prop, nullptr);
   EXPECT_EQ(value_prop->toInt(), 123);
 
-  const PhProperty *non_existent_prop = test_obj.testGetProperty("NonExistent");
+  const PhVariant *non_existent_prop = test_obj.testGetProperty("NonExistent");
   EXPECT_EQ(non_existent_prop, nullptr);
 }
 
 TEST(PhObjectTest, DynamicPropertyAddition) {
   TestObject test_obj(404, "Dynamic");
-  PhProperty dynamic_prop(true);
+  PhVariant dynamic_prop(true);
 
   test_obj.testAddProperty("is_dynamic", &dynamic_prop);
 
-  const PhProperty *retrieved_prop = test_obj.testGetProperty("is_dynamic");
+  const PhVariant *retrieved_prop = test_obj.testGetProperty("is_dynamic");
   ASSERT_NE(retrieved_prop, nullptr);
   EXPECT_EQ(retrieved_prop->toBool(), true);
 

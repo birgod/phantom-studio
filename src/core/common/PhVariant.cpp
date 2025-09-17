@@ -1,7 +1,7 @@
-#include "PhProperty.hpp"
+#include "PhVariant.hpp"
 
 /// Converts the property's current value to a string representation.
-std::string PhProperty::toString() const {
+std::string PhVariant::toString() const {
   return std::visit(
       [](auto &&arg) -> std::string {
         using T = std::decay_t<decltype(arg)>;

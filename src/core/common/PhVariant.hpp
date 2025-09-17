@@ -10,9 +10,9 @@
 
 class PhObject;
 
-/// Concept for types directly storable in PhProperty's variant.
+/// Concept for types directly storable in PhVariant's variant.
 template <typename T>
-concept PhPropertyType =
+concept PhVariantType =
     std::is_same_v<T, bool> || std::is_same_v<T, int> ||
     std::is_same_v<T, int64_t> || std::is_same_v<T, float> ||
     std::is_same_v<T, double> || std::is_same_v<T, std::string> ||
@@ -20,7 +20,7 @@ concept PhPropertyType =
     std::is_same_v<T, std::weak_ptr<PhObject>>;
 
 /// A class for holding a variant of property types with type-safe operations.
-class PhProperty {
+class PhVariant {
 public:
   using Value =
       std::variant<bool, int, int64_t, float, double, std::string,
@@ -44,22 +44,22 @@ private:
 
 public:
   // Constructors
-  PhProperty();
+  PhVariant();
 
   template <typename T>
-    requires(PhPropertyType<std::decay_t<T>> ||
+    requires(PhVariantType<std::decay_t<T>> ||
              std::is_same_v<std::decay_t<T>, const char *>)
-  PhProperty(T &&value);
+  PhVariant(T &&value);
 
   // Assignment
   template <typename T>
-    requires(PhPropertyType<std::decay_t<T>> ||
+    requires(PhVariantType<std::decay_t<T>> ||
              std::is_same_v<std::decay_t<T>, const char *>)
-  PhProperty &operator=(T &&value);
+  PhVariant &operator=(T &&value);
 
   // Value Access
   template <typename T>
-    requires(PhPropertyType<std::decay_t<T>> ||
+    requires(PhVariantType<std::decay_t<T>> ||
              std::is_same_v<std::decay_t<T>, const char *>)
   void setValue(T &&value);
 
@@ -87,7 +87,7 @@ public:
   template <typename T> bool operator==(const T &other) const;
 
   // Type Checking
-  template <PhPropertyType T> constexpr bool is() const noexcept;
+  template <PhVariantType T> constexpr bool is() const noexcept;
   constexpr bool isBool() const noexcept;
   constexpr bool isInt() const noexcept;
   constexpr bool isInt64() const noexcept;
@@ -110,33 +110,33 @@ public:
   constexpr ValueType getValueType() const;
 
   // Compound Assignment & Increment/Decrement
-  PhProperty &operator+=(const PhProperty &other);
-  PhProperty &operator-=(const PhProperty &other);
-  PhProperty &operator*=(const PhProperty &other);
-  PhProperty &operator/=(const PhProperty &other);
-  PhProperty &operator++();
-  PhProperty operator++(int);
-  PhProperty &operator--();
-  PhProperty operator--(int);
+  PhVariant &operator+=(const PhVariant &other);
+  PhVariant &operator-=(const PhVariant &other);
+  PhVariant &operator*=(const PhVariant &other);
+  PhVariant &operator/=(const PhVariant &other);
+  PhVariant &operator++();
+  PhVariant operator++(int);
+  PhVariant &operator--();
+  PhVariant operator--(int);
 
   // Friend Declarations
-  friend PhProperty operator+(const PhProperty &lhs, const PhProperty &rhs);
-  friend PhProperty operator-(const PhProperty &lhs, const PhProperty &rhs);
-  friend PhProperty operator*(const PhProperty &lhs, const PhProperty &rhs);
-  friend PhProperty operator/(const PhProperty &lhs, const PhProperty &rhs);
-  friend auto operator<=>(const PhProperty &lhs, const PhProperty &rhs);
+  friend PhVariant operator+(const PhVariant &lhs, const PhVariant &rhs);
+  friend PhVariant operator-(const PhVariant &lhs, const PhVariant &rhs);
+  friend PhVariant operator*(const PhVariant &lhs, const PhVariant &rhs);
+  friend PhVariant operator/(const PhVariant &lhs, const PhVariant &rhs);
+  friend auto operator<=>(const PhVariant &lhs, const PhVariant &rhs);
 };
 
 //==============================================================================
 // MEMBER FUNCTION IMPLEMENTATIONS
 //==============================================================================
 
-inline PhProperty::PhProperty() : _value(0) {}
+inline PhVariant::PhVariant() : _value(0) {}
 
 template <typename T>
-  requires(PhPropertyType<std::decay_t<T>> ||
+  requires(PhVariantType<std::decay_t<T>> ||
            std::is_same_v<std::decay_t<T>, const char *>)
-inline PhProperty::PhProperty(T &&value) {
+inline PhVariant::PhVariant(T &&value) {
   if constexpr (std::is_same_v<std::decay_t<T>, const char *>) {
     _value = std::string(value);
   } else {
@@ -145,9 +145,9 @@ inline PhProperty::PhProperty(T &&value) {
 }
 
 template <typename T>
-  requires(PhPropertyType<std::decay_t<T>> ||
+  requires(PhVariantType<std::decay_t<T>> ||
            std::is_same_v<std::decay_t<T>, const char *>)
-inline PhProperty &PhProperty::operator=(T &&value) {
+inline PhVariant &PhVariant::operator=(T &&value) {
   if constexpr (std::is_same_v<std::decay_t<T>, const char *>) {
     _value = std::string(value);
   } else {
@@ -158,13 +158,13 @@ inline PhProperty &PhProperty::operator=(T &&value) {
 }
 
 template <typename T>
-  requires(PhPropertyType<std::decay_t<T>> ||
+  requires(PhVariantType<std::decay_t<T>> ||
            std::is_same_v<std::decay_t<T>, const char *>)
-inline void PhProperty::setValue(T &&value) {
+inline void PhVariant::setValue(T &&value) {
   *this = std::forward<T>(value);
 }
 
-template <typename T> inline T PhProperty::getValue() const {
+template <typename T> inline T PhVariant::getValue() const {
   T result{};
   std::visit(
       [&result](auto &&arg) {
@@ -182,24 +182,24 @@ template <typename T> inline T PhProperty::getValue() const {
   return result;
 }
 
-inline PhProperty::operator bool() const { return getValue<bool>(); }
-inline PhProperty::operator int() const { return getValue<int>(); }
-inline PhProperty::operator int64_t() const { return getValue<int64_t>(); }
-inline PhProperty::operator float() const { return getValue<float>(); }
-inline PhProperty::operator double() const { return getValue<double>(); }
-inline PhProperty::operator std::string() const {
+inline PhVariant::operator bool() const { return getValue<bool>(); }
+inline PhVariant::operator int() const { return getValue<int>(); }
+inline PhVariant::operator int64_t() const { return getValue<int64_t>(); }
+inline PhVariant::operator float() const { return getValue<float>(); }
+inline PhVariant::operator double() const { return getValue<double>(); }
+inline PhVariant::operator std::string() const {
   return getValue<std::string>();
 }
-inline PhProperty::operator std::shared_ptr<PhObject>() const {
+inline PhVariant::operator std::shared_ptr<PhObject>() const {
   return getObjectRef();
 }
 
-inline bool PhProperty::toBool() const { return getValue<bool>(); }
-inline int PhProperty::toInt() const { return getValue<int>(); }
-inline int64_t PhProperty::toInt64() const { return getValue<int64_t>(); }
-inline float PhProperty::toFloat() const { return getValue<float>(); }
-inline double PhProperty::toDouble() const { return getValue<double>(); }
-inline std::shared_ptr<PhObject> PhProperty::toSharedPtr() const {
+inline bool PhVariant::toBool() const { return getValue<bool>(); }
+inline int PhVariant::toInt() const { return getValue<int>(); }
+inline int64_t PhVariant::toInt64() const { return getValue<int64_t>(); }
+inline float PhVariant::toFloat() const { return getValue<float>(); }
+inline double PhVariant::toDouble() const { return getValue<double>(); }
+inline std::shared_ptr<PhObject> PhVariant::toSharedPtr() const {
   if (is<std::shared_ptr<PhObject>>())
     return std::get<std::shared_ptr<PhObject>>(_value);
   if (is<std::weak_ptr<PhObject>>())
@@ -208,7 +208,7 @@ inline std::shared_ptr<PhObject> PhProperty::toSharedPtr() const {
 }
 
 /// Provides a direct comparison path to avoid implicit conversion ambiguity.
-template <typename T> inline bool PhProperty::operator==(const T &other) const {
+template <typename T> inline bool PhVariant::operator==(const T &other) const {
   try {
     return getValue<T>() == other;
   } catch (const std::bad_variant_access &) {
@@ -216,28 +216,28 @@ template <typename T> inline bool PhProperty::operator==(const T &other) const {
   }
 }
 
-template <PhPropertyType T> constexpr bool PhProperty::is() const noexcept {
+template <PhVariantType T> constexpr bool PhVariant::is() const noexcept {
   return std::holds_alternative<T>(_value);
 }
 
-constexpr bool PhProperty::isBool() const noexcept { return is<bool>(); }
-constexpr bool PhProperty::isInt() const noexcept { return is<int>(); }
-constexpr bool PhProperty::isInt64() const noexcept { return is<int64_t>(); }
-constexpr bool PhProperty::isFloat() const noexcept { return is<float>(); }
-constexpr bool PhProperty::isDouble() const noexcept { return is<double>(); }
-constexpr bool PhProperty::isString() const noexcept {
+constexpr bool PhVariant::isBool() const noexcept { return is<bool>(); }
+constexpr bool PhVariant::isInt() const noexcept { return is<int>(); }
+constexpr bool PhVariant::isInt64() const noexcept { return is<int64_t>(); }
+constexpr bool PhVariant::isFloat() const noexcept { return is<float>(); }
+constexpr bool PhVariant::isDouble() const noexcept { return is<double>(); }
+constexpr bool PhVariant::isString() const noexcept {
   return is<std::string>();
 }
 
-constexpr bool PhProperty::isObjectRef() const noexcept {
+constexpr bool PhVariant::isObjectRef() const noexcept {
   return is<std::shared_ptr<PhObject>>() || is<std::weak_ptr<PhObject>>();
 }
 
-constexpr bool PhProperty::isNumeric() const noexcept {
+constexpr bool PhVariant::isNumeric() const noexcept {
   return is<int>() || is<int64_t>() || is<float>() || is<double>();
 }
 
-inline std::shared_ptr<PhObject> PhProperty::getObjectRef() const {
+inline std::shared_ptr<PhObject> PhVariant::getObjectRef() const {
   if (is<std::shared_ptr<PhObject>>())
     return std::get<std::shared_ptr<PhObject>>(_value);
   if (is<std::weak_ptr<PhObject>>())
@@ -245,7 +245,7 @@ inline std::shared_ptr<PhObject> PhProperty::getObjectRef() const {
   return nullptr;
 }
 
-inline std::weak_ptr<PhObject> PhProperty::getWeakRef() const {
+inline std::weak_ptr<PhObject> PhVariant::getWeakRef() const {
   if (is<std::shared_ptr<PhObject>>())
     return std::get<std::shared_ptr<PhObject>>(_value);
   if (is<std::weak_ptr<PhObject>>())
@@ -253,11 +253,11 @@ inline std::weak_ptr<PhObject> PhProperty::getWeakRef() const {
   return {};
 }
 
-constexpr bool PhProperty::isDirty() const noexcept { return _isDirty; }
-inline void PhProperty::clearDirty() noexcept { _isDirty = false; }
-inline void PhProperty::markDirty() noexcept { _isDirty = true; }
+constexpr bool PhVariant::isDirty() const noexcept { return _isDirty; }
+inline void PhVariant::clearDirty() noexcept { _isDirty = false; }
+inline void PhVariant::markDirty() noexcept { _isDirty = true; }
 
-constexpr PhProperty::ValueType PhProperty::getValueType() const {
+constexpr PhVariant::ValueType PhVariant::getValueType() const {
   if (is<bool>())
     return ValueType::BOOL;
   if (is<int>())
@@ -277,27 +277,27 @@ constexpr PhProperty::ValueType PhProperty::getValueType() const {
   return ValueType::INVALID;
 }
 
-inline PhProperty &PhProperty::operator+=(const PhProperty &other) {
+inline PhVariant &PhVariant::operator+=(const PhVariant &other) {
   return *this = *this + other;
 }
-inline PhProperty &PhProperty::operator-=(const PhProperty &other) {
+inline PhVariant &PhVariant::operator-=(const PhVariant &other) {
   return *this = *this - other;
 }
-inline PhProperty &PhProperty::operator*=(const PhProperty &other) {
+inline PhVariant &PhVariant::operator*=(const PhVariant &other) {
   return *this = *this * other;
 }
-inline PhProperty &PhProperty::operator/=(const PhProperty &other) {
+inline PhVariant &PhVariant::operator/=(const PhVariant &other) {
   return *this = *this / other;
 }
-inline PhProperty &PhProperty::operator++() { return *this += 1; }
-inline PhProperty PhProperty::operator++(int) {
-  PhProperty temp = *this;
+inline PhVariant &PhVariant::operator++() { return *this += 1; }
+inline PhVariant PhVariant::operator++(int) {
+  PhVariant temp = *this;
   ++(*this);
   return temp;
 }
-inline PhProperty &PhProperty::operator--() { return *this -= 1; }
-inline PhProperty PhProperty::operator--(int) {
-  PhProperty temp = *this;
+inline PhVariant &PhVariant::operator--() { return *this -= 1; }
+inline PhVariant PhVariant::operator--(int) {
+  PhVariant temp = *this;
   --(*this);
   return temp;
 }
@@ -306,7 +306,7 @@ inline PhProperty PhProperty::operator--(int) {
 // FREE FUNCTION IMPLEMENTATIONS
 //==============================================================================
 
-inline auto operator<=>(const PhProperty &lhs, const PhProperty &rhs) {
+inline auto operator<=>(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
       [](auto &&a, auto &&b) -> std::partial_ordering {
         using T1 = std::decay_t<decltype(a)>;
@@ -326,71 +326,71 @@ inline auto operator<=>(const PhProperty &lhs, const PhProperty &rhs) {
       lhs._value, rhs._value);
 }
 
-inline bool operator==(const PhProperty &lhs, const PhProperty &rhs) {
+inline bool operator==(const PhVariant &lhs, const PhVariant &rhs) {
   return (lhs <=> rhs) == 0;
 }
 
-inline PhProperty operator+(const PhProperty &lhs, const PhProperty &rhs) {
+inline PhVariant operator+(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
-      [&](auto &&a, auto &&b) -> PhProperty {
+      [&](auto &&a, auto &&b) -> PhVariant {
         if constexpr (std::is_same_v<std::decay_t<decltype(a)>, std::string> ||
                       std::is_same_v<std::decay_t<decltype(b)>, std::string>) {
-          return PhProperty(lhs.toString() + rhs.toString());
+          return PhVariant(lhs.toString() + rhs.toString());
         } else if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
                              std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
-          return PhProperty(static_cast<double>(a) + static_cast<double>(b));
+          return PhVariant(static_cast<double>(a) + static_cast<double>(b));
         }
         throw std::runtime_error("Invalid types for addition");
       },
       lhs._value, rhs._value);
 }
 
-inline PhProperty operator-(const PhProperty &lhs, const PhProperty &rhs) {
+inline PhVariant operator-(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
-      [](auto &&a, auto &&b) -> PhProperty {
+      [](auto &&a, auto &&b) -> PhVariant {
         if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
                       std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
-          return PhProperty(static_cast<double>(a) - static_cast<double>(b));
+          return PhVariant(static_cast<double>(a) - static_cast<double>(b));
         }
         throw std::runtime_error("Invalid types for subtraction");
       },
       lhs._value, rhs._value);
 }
 
-inline PhProperty operator*(const PhProperty &lhs, const PhProperty &rhs) {
+inline PhVariant operator*(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
-      [](auto &&a, auto &&b) -> PhProperty {
+      [](auto &&a, auto &&b) -> PhVariant {
         if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
                       std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
-          return PhProperty(static_cast<double>(a) * static_cast<double>(b));
+          return PhVariant(static_cast<double>(a) * static_cast<double>(b));
         }
         throw std::runtime_error("Invalid types for multiplication");
       },
       lhs._value, rhs._value);
 }
 
-inline PhProperty operator/(const PhProperty &lhs, const PhProperty &rhs) {
+inline PhVariant operator/(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
-      [](auto &&a, auto &&b) -> PhProperty {
+      [](auto &&a, auto &&b) -> PhVariant {
         if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
                       std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
           if (static_cast<double>(b) == 0.0)
             throw std::runtime_error("Division by zero");
-          return PhProperty(static_cast<double>(a) / static_cast<double>(b));
+          return PhVariant(static_cast<double>(a) / static_cast<double>(b));
         }
         throw std::runtime_error("Invalid types for division");
       },
       lhs._value, rhs._value);
 }
 
-inline std::ostream &operator<<(std::ostream &os, const PhProperty &prop) {
+inline std::ostream &operator<<(std::ostream &os, const PhVariant &prop) {
   os << prop.toString();
   return os;
 }
 
 #define PH_PROPERTY(type, name, defaultValue)                                  \
 private:                                                                       \
-  PhProperty _##name{defaultValue};                                            \
+  PhVariant _##name{defaultValue};                                             \
                                                                                \
 public:                                                                        \
   type get##name() const { return _##name.getValue<type>(); }                  \
@@ -398,7 +398,7 @@ public:                                                                        \
                                                                                \
 private:                                                                       \
   struct Initializer_##name {                                                  \
-    Initializer_##name(PhObject *obj, PhProperty *prop_ptr) {                  \
+    Initializer_##name(PhObject *obj, PhVariant *prop_ptr) {                   \
       obj->addProperty(#name, prop_ptr);                                       \
     }                                                                          \
   };                                                                           \

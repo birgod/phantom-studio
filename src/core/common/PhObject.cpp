@@ -2,11 +2,11 @@
 
 PhObject::PhObject(int id) : _Id(id) {}
 
-void PhObject::addProperty(const std::string &key, PhProperty *value) {
+void PhObject::addProperty(const std::string &key, PhVariant *value) {
   _properties[key] = value;
 }
 
-const PhProperty *PhObject::getProperty(const std::string &key) const {
+const PhVariant *PhObject::getProperty(const std::string &key) const {
   if (auto it = _properties.find(key); it != _properties.end()) {
     return it->second;
   }
