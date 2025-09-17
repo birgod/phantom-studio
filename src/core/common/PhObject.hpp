@@ -1,10 +1,7 @@
 #pragma once
 
 #include "PhClass.hpp"
-#include "PhClassDB.hpp"
-#include "PhVariant.hpp"
 #include <string>
-#include <unordered_map>
 
 class PhObject : public PhClass {
   PH_CLASS(PhObject, PhClass)
@@ -13,10 +10,4 @@ class PhObject : public PhClass {
 public:
   explicit PhObject(int id = -1);
   virtual ~PhObject() = default;
-
-  void addProperty(const std::string &key, PhVariant *value);
-  const PhVariant *getProperty(const std::string &key) const;
-
-protected:
-  std::unordered_map<std::string, PhVariant *> _properties;
 };

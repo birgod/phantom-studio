@@ -1,8 +1,17 @@
+#include "PhClassInfo.hpp"
+#include "PhVariant.hpp"
 #include <string_view>
+#include <unordered_map>
 
 class PhClass {
 public:
   virtual std::string_view getClassName() const = 0;
+
+  void addProperty(const std::string &key, PhVariant *value);
+  const PhVariant *getProperty(const std::string &key) const;
+
+private:
+  std::unordered_map<std::string, PhVariant *> _properties;
 };
 
 #define PH_CLASS(ClassName, BaseClassName)                                     \
