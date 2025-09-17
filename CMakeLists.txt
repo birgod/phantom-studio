@@ -18,10 +18,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0")
 
-set(BGFX_OPENGL_VERSION 46)
-set(BGFX_WITH_WAYLAND ON)
-set(BGFX_CONFIG_MULTITHREADED OFF)
-
 # Conan
 find_program(CONAN_CMD conan)
 
@@ -45,10 +41,7 @@ execute_process(
 find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets ShaderTools REQUIRED)
 #find_package(bgfx REQUIRED CONFIG)
 
-set(QT_VERSION_MAJOR 6)
-set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/bgfx.cmake)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Qt-Advanced-Docking-System)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 
 enable_testing()

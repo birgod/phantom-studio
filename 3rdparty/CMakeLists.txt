@@ -1,0 +1,8 @@
+set(BGFX_BUILD_TOOLS OFF)
+set(BGFX_BUILD_EXAMPLES OFF)
+set(BGFX_CONFIG_MULTITHREADED OFF)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/bgfx.cmake)
+
+set(QT_VERSION_MAJOR 6)
+set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/Qt-Advanced-Docking-System)
