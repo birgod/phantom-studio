@@ -24,7 +24,7 @@ find_program(CONAN_CMD conan)
 set(CONAN_INSTALL_ARGS --build=missing -g CMakeDeps -s compiler.cppstd=${CMAKE_CXX_STANDARD})
 
 if(NOT ${USE_SYSTEM_QT})
-  list(APPEND CONAN_INSTALL_ARGS --requires=qt/6.8.2)
+  list(APPEND CONAN_INSTALL_ARGS --requires=qt/6.8.3)
   list(APPEND CONAN_INSTALL_ARGS -o qt*:shared=True)
 endif()
 
