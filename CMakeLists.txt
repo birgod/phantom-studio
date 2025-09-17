@@ -81,5 +81,5 @@ target_include_directories(PhantomStudio PRIVATE ${Qt6Widgets_INCLUDE_DIRS})
 
 target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::ShaderTools Qt6::Quick Qt6::QuickWidgets Qt6::Qml)
 target_link_libraries(PhantomStudio PRIVATE PhCore)
-target_link_libraries(PhantomStudio PRIVATE bgfx bx)
+target_link_libraries(PhantomStudio PRIVATE bgfx)
 target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
