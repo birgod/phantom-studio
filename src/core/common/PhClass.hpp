@@ -183,8 +183,37 @@ std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
   return std::make_unique<T>(args[Is].getValue<Args>()...);
 }
 
-// Register class without constructor arguments
-#define PH_REGISTER_CLASS(ClassName)                                           \
+// Helper to detect empty parameter pack
+template <typename... Args> struct ArgsHelper {
+  static constexpr size_t count = sizeof...(Args);
+
+  template <typename T>
+  static std::unique_ptr<PhClass> create(const std::vector<PhVariant> &args) {
+    if (args.size() != count) {
+      throw std::runtime_error(
+          std::string(typeid(T).name()) + " expects " + std::to_string(count) +
+          " constructor arguments, got " + std::to_string(args.size()));
+    }
+    return createWithArgs<T, Args...>(args, std::make_index_sequence<count>{});
+  }
+};
+
+// Specialization for no arguments
+template <> struct ArgsHelper<> {
+  static constexpr size_t count = 0;
+
+  template <typename T>
+  static std::unique_ptr<PhClass> create(const std::vector<PhVariant> &args) {
+    if (!args.empty()) {
+      throw std::runtime_error(std::string(typeid(T).name()) +
+                               " does not accept constructor arguments");
+    }
+    return std::make_unique<T>();
+  }
+};
+
+// Unified register macro with optional constructor arguments
+#define PH_REGISTER_CLASS(ClassName, ...)                                      \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
@@ -192,11 +221,7 @@ std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
       info->name = #ClassName;                                                 \
       info->factory =                                                          \
           [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
-        if (!args.empty()) {                                                   \
-          throw std::runtime_error(#ClassName                                  \
-                                   " does not accept constructor arguments");  \
-        }                                                                      \
-        return std::make_unique<ClassName>();                                  \
+        return ArgsHelper<__VA_ARGS__>::template create<ClassName>(args);      \
       };                                                                       \
                                                                                \
       ClassName::getPropertyBuilder().build(info);                             \
@@ -209,38 +234,3 @@ std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
   };                                                                           \
   static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
   }
-
-// Register class with constructor arguments
-#define PH_REGISTER_CLASS_WITH_ARGS(ClassName, ...)                            \
-  namespace {                                                                  \
-  struct PhClassRegistrar_##ClassName {                                        \
-    PhClassRegistrar_##ClassName() {                                           \
-      auto info = new PhClassInfo();                                           \
-      info->name = #ClassName;                                                 \
-      info->factory =                                                          \
-          [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
-        constexpr size_t expectedArgs =                                        \
-            std::tuple_size_v<std::tuple<__VA_ARGS__>>;                        \
-        if (args.size() != expectedArgs) {                                     \
-          throw std::runtime_error(                                            \
-              #ClassName " expects " + std::to_string(expectedArgs) +          \
-              " constructor arguments, got " + std::to_string(args.size()));   \
-        }                                                                      \
-        return createWithArgs<ClassName, __VA_ARGS__>(                         \
-            args, std::make_index_sequence<expectedArgs>{});                   \
-      };                                                                       \
-                                                                               \
-      ClassName::getPropertyBuilder().build(info);                             \
-      ClassName::getMethodBuilder().build(info);                               \
-                                                                               \
-      ClassName::s_classInfo = info;                                           \
-                                                                               \
-      PhClassDB::getInstance().registerClass(#ClassName, info);                \
-    }                                                                          \
-  };                                                                           \
-  static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
-  }
-
-// Auto version
-#define PH_REGISTER_CLASS_AUTO(ClassName, ...)                                 \
-  PH_REGISTER_CLASS_WITH_ARGS(ClassName, ##__VA_ARGS__)

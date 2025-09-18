@@ -20,7 +20,7 @@ public:
   }
 };
 
-PH_REGISTER_CLASS_AUTO(TestObject, int64_t, std::string)
+PH_REGISTER_CLASS(TestObject, int64_t, std::string)
 
 TEST(PhObjectTest, ConstructorAndCoreProperties) {
   PhObject obj(101);
