@@ -5,7 +5,9 @@ std::string PhVariant::toString() const {
   return std::visit(
       [](auto &&arg) -> std::string {
         using T = std::decay_t<decltype(arg)>;
-        if constexpr (std::is_same_v<T, bool>) {
+        if constexpr (std::is_same_v<T, std::monostate>) {
+          return "[Invalid]";
+        } else if constexpr (std::is_same_v<T, bool>) {
           return arg ? "true" : "false";
         } else if constexpr (std::is_same_v<T, std::string>) {
           return arg;

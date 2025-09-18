@@ -22,11 +22,13 @@ concept PhVariantType =
 /// A class for holding a variant of property types with type-safe operations.
 class PhVariant {
 public:
-  using Value =
-      std::variant<bool, int, int64_t, float, double, std::string,
-                   std::shared_ptr<PhObject>, std::weak_ptr<PhObject>>;
+  // Use std::monostate to represent an invalid state.
+  using Value = std::variant<std::monostate, bool, int, int64_t, float, double,
+                             std::string, std::shared_ptr<PhObject>,
+                             std::weak_ptr<PhObject>>;
 
   enum class ValueType : uint8_t {
+    INVALID,
     BOOL,
     INT,
     INT64,
@@ -35,7 +37,6 @@ public:
     STRING,
     OBJECT_SHARED,
     OBJECT_WEAK,
-    INVALID
   };
 
 private:
@@ -45,6 +46,7 @@ private:
 public:
   // Constructors
   PhVariant();
+  PhVariant(std::nullptr_t);
 
   template <typename T>
     requires(PhVariantType<std::decay_t<T>> ||
@@ -56,6 +58,7 @@ public:
     requires(PhVariantType<std::decay_t<T>> ||
              std::is_same_v<std::decay_t<T>, const char *>)
   PhVariant &operator=(T &&value);
+  PhVariant &operator=(std::nullptr_t);
 
   // Value Access
   template <typename T>
@@ -85,8 +88,10 @@ public:
 
   // Comparison
   template <typename T> bool operator==(const T &other) const;
+  bool operator==(std::nullptr_t) const;
 
   // Type Checking
+  constexpr bool isValid() const noexcept;
   template <PhVariantType T> constexpr bool is() const noexcept;
   constexpr bool isBool() const noexcept;
   constexpr bool isInt() const noexcept;
@@ -131,7 +136,9 @@ public:
 // MEMBER FUNCTION IMPLEMENTATIONS
 //==============================================================================
 
-inline PhVariant::PhVariant() : _value(0) {}
+inline PhVariant::PhVariant() : _value(std::monostate{}) {}
+
+inline PhVariant::PhVariant(std::nullptr_t) : _value(std::monostate{}) {}
 
 template <typename T>
   requires(PhVariantType<std::decay_t<T>> ||
@@ -157,6 +164,12 @@ inline PhVariant &PhVariant::operator=(T &&value) {
   return *this;
 }
 
+inline PhVariant &PhVariant::operator=(std::nullptr_t) {
+  _value = std::monostate{};
+  markDirty();
+  return *this;
+}
+
 template <typename T>
   requires(PhVariantType<std::decay_t<T>> ||
            std::is_same_v<std::decay_t<T>, const char *>)
@@ -165,6 +178,9 @@ inline void PhVariant::setValue(T &&value) {
 }
 
 template <typename T> inline T PhVariant::getValue() const {
+  if (!isValid()) {
+    throw std::bad_variant_access();
+  }
   T result{};
   std::visit(
       [&result](auto &&arg) {
@@ -174,7 +190,7 @@ template <typename T> inline T PhVariant::getValue() const {
         } else if constexpr (std::is_arithmetic_v<T> &&
                              std::is_arithmetic_v<ArgType>) {
           result = static_cast<T>(arg);
-        } else {
+        } else if constexpr (!std::is_same_v<ArgType, std::monostate>) {
           throw std::bad_variant_access();
         }
       },
@@ -207,13 +223,20 @@ inline std::shared_ptr<PhObject> PhVariant::toSharedPtr() const {
   return nullptr;
 }
 
-/// Provides a direct comparison path to avoid implicit conversion ambiguity.
 template <typename T> inline bool PhVariant::operator==(const T &other) const {
+  if (!isValid() || !is<T>())
+    return false;
   try {
     return getValue<T>() == other;
   } catch (const std::bad_variant_access &) {
     return false;
   }
+}
+
+inline bool PhVariant::operator==(std::nullptr_t) const { return !isValid(); }
+
+constexpr bool PhVariant::isValid() const noexcept {
+  return !std::holds_alternative<std::monostate>(_value);
 }
 
 template <PhVariantType T> constexpr bool PhVariant::is() const noexcept {
@@ -258,6 +281,10 @@ inline void PhVariant::clearDirty() noexcept { _isDirty = false; }
 inline void PhVariant::markDirty() noexcept { _isDirty = true; }
 
 constexpr PhVariant::ValueType PhVariant::getValueType() const {
+  // vv-- FIX --vv
+  if (std::holds_alternative<std::monostate>(_value))
+    return ValueType::INVALID;
+  // ^^-- FIX --^^
   if (is<bool>())
     return ValueType::BOOL;
   if (is<int>())
@@ -312,7 +339,14 @@ inline auto operator<=>(const PhVariant &lhs, const PhVariant &rhs) {
         using T1 = std::decay_t<decltype(a)>;
         using T2 = std::decay_t<decltype(b)>;
 
-        if constexpr (std::is_arithmetic_v<T1> && std::is_arithmetic_v<T2>) {
+        if constexpr (std::is_same_v<T1, std::monostate> ||
+                      std::is_same_v<T2, std::monostate>) {
+          if (std::is_same_v<T1, T2>) {
+            return std::partial_ordering::equivalent;
+          }
+          return std::partial_ordering::unordered;
+        } else if constexpr (std::is_arithmetic_v<T1> &&
+                             std::is_arithmetic_v<T2>) {
           double val1 = static_cast<double>(a);
           double val2 = static_cast<double>(b);
           return val1 <=> val2;
@@ -333,6 +367,10 @@ inline bool operator==(const PhVariant &lhs, const PhVariant &rhs) {
 inline PhVariant operator+(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
       [&](auto &&a, auto &&b) -> PhVariant {
+        if (!lhs.isValid() || !rhs.isValid()) {
+          throw std::runtime_error(
+              "Invalid types for addition (one is invalid)");
+        }
         if constexpr (std::is_same_v<std::decay_t<decltype(a)>, std::string> ||
                       std::is_same_v<std::decay_t<decltype(b)>, std::string>) {
           return PhVariant(lhs.toString() + rhs.toString());
@@ -347,7 +385,11 @@ inline PhVariant operator+(const PhVariant &lhs, const PhVariant &rhs) {
 
 inline PhVariant operator-(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
-      [](auto &&a, auto &&b) -> PhVariant {
+      [&](auto &&a, auto &&b) -> PhVariant {
+        if (!lhs.isValid() || !rhs.isValid()) {
+          throw std::runtime_error(
+              "Invalid types for subtraction (one is invalid)");
+        }
         if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
                       std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
           return PhVariant(static_cast<double>(a) - static_cast<double>(b));
@@ -359,7 +401,11 @@ inline PhVariant operator-(const PhVariant &lhs, const PhVariant &rhs) {
 
 inline PhVariant operator*(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
-      [](auto &&a, auto &&b) -> PhVariant {
+      [&](auto &&a, auto &&b) -> PhVariant {
+        if (!lhs.isValid() || !rhs.isValid()) {
+          throw std::runtime_error(
+              "Invalid types for multiplication (one is invalid)");
+        }
         if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
                       std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
           return PhVariant(static_cast<double>(a) * static_cast<double>(b));
@@ -371,7 +417,11 @@ inline PhVariant operator*(const PhVariant &lhs, const PhVariant &rhs) {
 
 inline PhVariant operator/(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
-      [](auto &&a, auto &&b) -> PhVariant {
+      [&](auto &&a, auto &&b) -> PhVariant {
+        if (!lhs.isValid() || !rhs.isValid()) {
+          throw std::runtime_error(
+              "Invalid types for division (one is invalid)");
+        }
         if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
                       std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
           if (static_cast<double>(b) == 0.0)
