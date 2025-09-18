@@ -1,31 +1,34 @@
 #include "PhClassDB.hpp"
-#include "PhObject.hpp"
+#include "PhClass.hpp"
 
 ClassDB &ClassDB::getInstance() {
   static ClassDB instance;
   return instance;
 }
 
-void ClassDB::registerClass(PhClassInfo info) {
-  _classes[info.name] = std::move(info);
-}
-
-std::unique_ptr<PhObject> ClassDB::create(const std::string &name) const {
+std::unique_ptr<PhClass> ClassDB::create(const std::string &name) const {
   auto it = _classes.find(name);
   if (it != _classes.end()) {
-    // If found, call the registered factory function to create a new instance.
-    return it->second.factory();
+    return it->second->factory();
   }
-  // If the class name is not registered, return a null pointer.
   return nullptr;
 }
 
 const PhClassInfo *ClassDB::getClassInfo(const std::string &name) const {
   auto it = _classes.find(name);
   if (it != _classes.end()) {
-    // If found, return a pointer to the stored ClassInfo.
-    return &it->second;
+    return it->second;
   }
-  // If the class name is not registered, return a null pointer.
   return nullptr;
+}
+
+std::vector<std::string> ClassDB::getClassNames() const {
+  std::vector<std::string> names;
+  names.reserve(_classes.size());
+
+  for (const auto &[name, info] : _classes) {
+    names.push_back(name);
+  }
+
+  return names;
 }

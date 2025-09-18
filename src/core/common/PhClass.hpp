@@ -1,3 +1,5 @@
+#pragma once
+
 #include "PhClassInfo.hpp"
 #include "PhVariant.hpp"
 #include <string_view>

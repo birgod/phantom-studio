@@ -7,22 +7,22 @@
 #include <unordered_map>
 #include <vector>
 
-class PhObject;
+class PhClass;
 
 struct PhPropertyInfo {
-  std::string name;
+  std::string_view name;
   std::function<PhVariant(const PhVariant *)> getter;
-  std::function<void(PhObject *, const PhVariant &)> setter;
+  std::function<void(PhClass *, const PhVariant &)> setter;
 };
 
 struct PhMethodInfo {
-  std::string name;
-  std::function<PhVariant(PhObject *, const std::vector<PhVariant> &)> invoker;
+  std::string_view name;
+  std::function<PhVariant(PhClass *, const std::vector<PhVariant> &)> invoker;
 };
 
 struct PhClassInfo {
-  std::string name;
-  std::function<std::unique_ptr<PhObject>()> factory;
+  std::string_view name;
+  std::function<std::unique_ptr<PhClass>()> factory;
   std::unordered_map<std::string, PhPropertyInfo> properties;
   std::unordered_map<std::string, PhMethodInfo> methods;
 };
