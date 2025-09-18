@@ -7,7 +7,7 @@ class PhObject : public PhClass {
   PH_CLASS(PhObject, PhClass)
 
 public:
-  explicit PhObject(int id = -1);
+  explicit PhObject(int64_t id = -1);
   virtual ~PhObject() = default;
 
   PH_PROPERTY(int64_t, Id, -1)

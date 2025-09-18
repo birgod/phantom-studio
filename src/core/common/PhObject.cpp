@@ -1,6 +1,6 @@
 #include "PhObject.hpp"
 
-PhObject::PhObject(int id) : PhClass(), _Id(id) {}
+PhObject::PhObject(int64_t id) : PhClass(), _Id(id) {}
 
 double PhObject::add(double x, double y) { return x + y; }
 
@@ -11,4 +11,4 @@ void PhObject::reset() {
   setName("");
 }
 
-PH_REGISTER_CLASS(PhObject)
+PH_REGISTER_CLASS(PhObject, int64_t)
