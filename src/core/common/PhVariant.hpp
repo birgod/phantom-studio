@@ -181,21 +181,27 @@ template <typename T> inline T PhVariant::getValue() const {
   if (!isValid()) {
     throw std::bad_variant_access();
   }
-  T result{};
-  std::visit(
-      [&result](auto &&arg) {
-        using ArgType = std::decay_t<decltype(arg)>;
-        if constexpr (std::is_same_v<T, ArgType>) {
-          result = arg;
-        } else if constexpr (std::is_arithmetic_v<T> &&
-                             std::is_arithmetic_v<ArgType>) {
-          result = static_cast<T>(arg);
-        } else if constexpr (!std::is_same_v<ArgType, std::monostate>) {
+
+  // Case 1: Exact type match
+  if (std::holds_alternative<T>(_value)) {
+    return std::get<T>(_value);
+  }
+
+  // Case 2: Allow safe numeric conversions
+  if constexpr (std::is_arithmetic_v<T>) {
+    return std::visit(
+        [](auto &&arg) -> T {
+          using ArgType = std::decay_t<decltype(arg)>;
+          if constexpr (std::is_arithmetic_v<ArgType>) {
+            return static_cast<T>(arg);
+          }
           throw std::bad_variant_access();
-        }
-      },
-      _value);
-  return result;
+        },
+        _value);
+  }
+
+  // Case 3: No other conversions are allowed
+  throw std::bad_variant_access();
 }
 
 inline PhVariant::operator bool() const { return getValue<bool>(); }
@@ -224,13 +230,22 @@ inline std::shared_ptr<PhObject> PhVariant::toSharedPtr() const {
 }
 
 template <typename T> inline bool PhVariant::operator==(const T &other) const {
-  if (!isValid() || !is<T>())
-    return false;
-  try {
-    return getValue<T>() == other;
-  } catch (const std::bad_variant_access &) {
+  if (!isValid()) {
     return false;
   }
+  return std::visit(
+      [&other](auto &&arg) -> bool {
+        using ArgType = std::decay_t<decltype(arg)>;
+        // Allow comparison between any arithmetic types
+        if constexpr (std::is_arithmetic_v<T> &&
+                      std::is_arithmetic_v<ArgType>) {
+          return static_cast<double>(arg) == static_cast<double>(other);
+        } else if constexpr (std::is_same_v<ArgType, T>) {
+          return arg == other;
+        }
+        return false;
+      },
+      _value);
 }
 
 inline bool PhVariant::operator==(std::nullptr_t) const { return !isValid(); }
@@ -281,10 +296,8 @@ inline void PhVariant::clearDirty() noexcept { _isDirty = false; }
 inline void PhVariant::markDirty() noexcept { _isDirty = true; }
 
 constexpr PhVariant::ValueType PhVariant::getValueType() const {
-  // vv-- FIX --vv
   if (std::holds_alternative<std::monostate>(_value))
     return ValueType::INVALID;
-  // ^^-- FIX --^^
   if (is<bool>())
     return ValueType::BOOL;
   if (is<int>())

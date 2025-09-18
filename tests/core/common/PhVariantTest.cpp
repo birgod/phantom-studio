@@ -74,6 +74,31 @@ TEST(PhVariantTest, WeakPtrType) {
   EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::OBJECT_WEAK);
 }
 
+// Invalid state tests
+TEST(PhVariantTest, DefaultConstructorAndInvalidState) {
+  PhVariant prop; // Default constructed
+  EXPECT_FALSE(prop.isValid());
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INVALID);
+  EXPECT_EQ(prop.toString(), "[Invalid]");
+
+  // Check comparison with nullptr
+  EXPECT_TRUE(prop == nullptr);
+  EXPECT_FALSE(prop != nullptr);
+
+  // Getting a value from an invalid variant should throw
+  EXPECT_THROW(prop.getValue<int>(), std::bad_variant_access);
+}
+
+TEST(PhVariantTest, NullptrAssignment) {
+  PhVariant prop(42);
+  EXPECT_TRUE(prop.isValid());
+
+  prop = nullptr; // Assign to invalid state
+  EXPECT_FALSE(prop.isValid());
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INVALID);
+  EXPECT_TRUE(prop == nullptr);
+}
+
 // Assignment operators
 TEST(PhVariantTest, AssignmentOperators) {
   PhVariant prop;
@@ -145,17 +170,19 @@ TEST(PhVariantTest, NamedConversions) {
   EXPECT_EQ(objValue->getId(), 999);
 }
 
-// Arithmetic operators
+// Arithmetic operators (MODIFIED for double results)
 TEST(PhVariantTest, AdditionOperator) {
   PhVariant a(10);
   PhVariant b(20);
   PhVariant result = a + b;
-  EXPECT_EQ(result.getValue<int>(), 30);
+  EXPECT_TRUE(result.isDouble()); // Numeric ops result in double
+  EXPECT_EQ(result.getValue<double>(), 30.0);
 
   PhVariant floatProp(2.5f);
   PhVariant intProp(3);
   PhVariant mixedResult = floatProp + intProp;
-  EXPECT_FLOAT_EQ(mixedResult.getValue<float>(), 5.5f);
+  EXPECT_TRUE(mixedResult.isDouble());
+  EXPECT_DOUBLE_EQ(mixedResult.getValue<double>(), 5.5);
 
   PhVariant str1("Hello ");
   PhVariant str2("World");
@@ -167,11 +194,13 @@ TEST(PhVariantTest, SubtractionOperator) {
   PhVariant a(30);
   PhVariant b(10);
   PhVariant result = a - b;
-  EXPECT_EQ(result.getValue<int>(), 20);
+  EXPECT_TRUE(result.isDouble());
+  EXPECT_EQ(result.getValue<double>(), 20.0);
 
   PhVariant doubleProp(5.5);
   PhVariant intProp(2);
   PhVariant mixedResult = doubleProp - intProp;
+  EXPECT_TRUE(mixedResult.isDouble());
   EXPECT_DOUBLE_EQ(mixedResult.getValue<double>(), 3.5);
 }
 
@@ -179,41 +208,63 @@ TEST(PhVariantTest, MultiplicationOperator) {
   PhVariant a(5);
   PhVariant b(4);
   PhVariant result = a * b;
-  EXPECT_EQ(result.getValue<int>(), 20);
+  EXPECT_TRUE(result.isDouble());
+  EXPECT_EQ(result.getValue<double>(), 20.0);
 
   PhVariant floatProp(2.5f);
   PhVariant intProp(3);
   PhVariant mixedResult = floatProp * intProp;
-  EXPECT_FLOAT_EQ(mixedResult.getValue<float>(), 7.5f);
+  EXPECT_TRUE(mixedResult.isDouble());
+  EXPECT_DOUBLE_EQ(mixedResult.getValue<double>(), 7.5);
 }
 
 TEST(PhVariantTest, DivisionOperator) {
   PhVariant a(20);
   PhVariant b(4);
   PhVariant result = a / b;
-  EXPECT_EQ(result.getValue<int>(), 5);
+  EXPECT_TRUE(result.isDouble());
+  EXPECT_EQ(result.getValue<double>(), 5.0);
 
   PhVariant doubleProp(7.5);
   PhVariant intProp(3);
   PhVariant mixedResult = doubleProp / intProp;
+  EXPECT_TRUE(mixedResult.isDouble());
   EXPECT_DOUBLE_EQ(mixedResult.getValue<double>(), 2.5);
 }
 
-// Compound assignment operators
-TEST(PhVariantTest, CompoundAssignmentOperators) {
-  PhVariant prop(10);
+TEST(PhVariantTest, InvalidOperations) {
+  PhVariant valid(10);
+  PhVariant invalid; // Default is invalid
 
-  prop += 5;
-  EXPECT_EQ(prop.getValue<int>(), 15);
+  EXPECT_THROW(valid + invalid, std::runtime_error);
+  EXPECT_THROW(invalid + valid, std::runtime_error);
+  EXPECT_THROW(valid - invalid, std::runtime_error);
+  EXPECT_THROW(valid * invalid, std::runtime_error);
+  EXPECT_THROW(valid / invalid, std::runtime_error);
+
+  EXPECT_THROW(valid += invalid, std::runtime_error);
+  EXPECT_THROW(invalid += valid, std::runtime_error);
+}
+
+// Compound assignment operators (MODIFIED for double results)
+TEST(PhVariantTest, CompoundAssignmentOperators) {
+  PhVariant prop(10); // Starts as int
+
+  prop += 5; // Becomes double
+  EXPECT_TRUE(prop.isDouble());
+  EXPECT_EQ(prop.getValue<double>(), 15.0);
 
   prop -= 3;
-  EXPECT_EQ(prop.getValue<int>(), 12);
+  EXPECT_TRUE(prop.isDouble());
+  EXPECT_EQ(prop.getValue<double>(), 12.0);
 
   prop *= 2;
-  EXPECT_EQ(prop.getValue<int>(), 24);
+  EXPECT_TRUE(prop.isDouble());
+  EXPECT_EQ(prop.getValue<double>(), 24.0);
 
   prop /= 4;
-  EXPECT_EQ(prop.getValue<int>(), 6);
+  EXPECT_TRUE(prop.isDouble());
+  EXPECT_EQ(prop.getValue<double>(), 6.0);
 }
 
 TEST(PhVariantTest, CompoundAssignmentWithProperties) {
@@ -221,35 +272,45 @@ TEST(PhVariantTest, CompoundAssignmentWithProperties) {
   PhVariant b(5);
 
   a += b;
-  EXPECT_EQ(a.getValue<int>(), 15);
+  EXPECT_TRUE(a.isDouble());
+  EXPECT_EQ(a.getValue<double>(), 15.0);
 
   a -= b;
-  EXPECT_EQ(a.getValue<int>(), 10);
+  EXPECT_TRUE(a.isDouble());
+  EXPECT_EQ(a.getValue<double>(), 10.0);
 
   a *= b;
-  EXPECT_EQ(a.getValue<int>(), 50);
+  EXPECT_TRUE(a.isDouble());
+  EXPECT_EQ(a.getValue<double>(), 50.0);
 
   a /= b;
-  EXPECT_EQ(a.getValue<int>(), 10);
+  EXPECT_TRUE(a.isDouble());
+  EXPECT_EQ(a.getValue<double>(), 10.0);
 }
 
-// Increment/Decrement operators
+// Increment/Decrement operators (MODIFIED for double results)
 TEST(PhVariantTest, IncrementDecrementOperators) {
   PhVariant prop(10);
 
-  ++prop;
-  EXPECT_EQ(prop.getValue<int>(), 11);
+  ++prop; // Becomes double
+  EXPECT_TRUE(prop.isDouble());
+  EXPECT_EQ(prop.getValue<double>(), 11.0);
 
   PhVariant result = prop++;
-  EXPECT_EQ(result.getValue<int>(), 11);
-  EXPECT_EQ(prop.getValue<int>(), 12);
+  EXPECT_TRUE(result.isDouble());
+  EXPECT_EQ(result.getValue<double>(), 11.0);
+  EXPECT_TRUE(prop.isDouble());
+  EXPECT_EQ(prop.getValue<double>(), 12.0);
 
   --prop;
-  EXPECT_EQ(prop.getValue<int>(), 11);
+  EXPECT_TRUE(prop.isDouble());
+  EXPECT_EQ(prop.getValue<double>(), 11.0);
 
   result = prop--;
-  EXPECT_EQ(result.getValue<int>(), 11);
-  EXPECT_EQ(prop.getValue<int>(), 10);
+  EXPECT_TRUE(result.isDouble());
+  EXPECT_EQ(result.getValue<double>(), 11.0);
+  EXPECT_TRUE(prop.isDouble());
+  EXPECT_EQ(prop.getValue<double>(), 10.0);
 }
 
 // Comparison operators
@@ -269,6 +330,7 @@ TEST(PhVariantTest, EqualityOperators) {
 
   EXPECT_TRUE(a == 42);
   EXPECT_FALSE(a == 100);
+  EXPECT_TRUE(intProp == 10.0f); // Check mixed-type comparison
 }
 
 TEST(PhVariantTest, RelationalOperators) {
@@ -291,6 +353,27 @@ TEST(PhVariantTest, RelationalOperators) {
   EXPECT_TRUE(b >= a);
   EXPECT_TRUE(a >= c);
   EXPECT_FALSE(a >= b);
+}
+
+TEST(PhVariantTest, InvalidComparison) {
+  PhVariant invalid1;
+  PhVariant invalid2;
+  PhVariant valid(42);
+
+  // Two invalid variants are equal to each other and nullptr
+  EXPECT_TRUE(invalid1 == invalid2);
+  EXPECT_TRUE(invalid1 == nullptr);
+
+  // An invalid variant is not equal to any valid variant
+  EXPECT_FALSE(invalid1 == valid);
+  EXPECT_TRUE(invalid1 != valid);
+
+  // Relational comparisons with invalid are all false (unordered)
+  EXPECT_FALSE(invalid1 < valid);
+  EXPECT_FALSE(invalid1 > valid);
+  EXPECT_FALSE(invalid1 <= valid);
+  EXPECT_FALSE(invalid1 >= valid);
+  EXPECT_FALSE(valid < invalid1);
 }
 
 // Dirty flag management
@@ -396,14 +479,15 @@ TEST(PhVariantTest, WeakPtrExpired) {
   EXPECT_TRUE(prop.getWeakRef().expired());
 }
 
-// Complex operations
+// Complex operations (MODIFIED for double results)
 TEST(PhVariantTest, ChainedOperations) {
   PhVariant a(10);
   PhVariant b(20);
   PhVariant c(30);
 
   PhVariant result = (a + b) * c / PhVariant(2);
-  EXPECT_EQ(result.getValue<int>(), 450);
+  EXPECT_TRUE(result.isDouble());
+  EXPECT_DOUBLE_EQ(result.getValue<double>(), 450.0);
 }
 
 TEST(PhVariantTest, MixedTypeOperations) {
@@ -412,7 +496,8 @@ TEST(PhVariantTest, MixedTypeOperations) {
   PhVariant doubleProp(1.5);
 
   PhVariant result = intProp * floatProp + doubleProp;
-  EXPECT_NEAR(result.getValue<float>(), 26.5f, 0.001f);
+  EXPECT_TRUE(result.isDouble());
+  EXPECT_DOUBLE_EQ(result.getValue<double>(), 26.5);
 }
 
 TEST(PhVariantTest, StringConcatenationChain) {
@@ -431,5 +516,6 @@ TEST(PhVariantTest, LargeNumberOfOperations) {
   for (int i = 1; i <= 100; ++i) {
     sum += i;
   }
-  EXPECT_EQ(sum.getValue<int>(), 5050);
+  EXPECT_TRUE(sum.isDouble());
+  EXPECT_EQ(sum.getValue<double>(), 5050.0);
 }
