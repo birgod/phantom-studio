@@ -82,6 +82,8 @@ class PhClass {
 public:
   virtual ~PhClass() = default;
 
+  static PhClassInfo *getStaticClassInfo() { return nullptr; }
+
   virtual PhClassInfo *getClassInfo() const = 0;
   virtual std::string_view getClassName() const = 0;
 
@@ -224,6 +226,14 @@ template <> struct ArgsHelper<> {
         return ArgsHelper<__VA_ARGS__>::template create<ClassName>(args);      \
       };                                                                       \
                                                                                \
+      /* Inherit properties and methods from base class */                     \
+      auto baseInfo = ClassName::BaseClass::getStaticClassInfo();              \
+      if (baseInfo) {                                                          \
+        info->properties = baseInfo->properties;                               \
+        info->methods = baseInfo->methods;                                     \
+      }                                                                        \
+                                                                               \
+      /* Build this class's properties and methods */                          \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
                                                                                \

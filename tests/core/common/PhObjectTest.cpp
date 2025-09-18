@@ -45,10 +45,10 @@ TEST(PhObjectTest, GenericPropertyAccess) {
   TestObject test_obj(303, "Generic");
 
   const PhVariant id_prop = test_obj.testGetProperty("Id");
-  // ASSERT_NE(id_prop, nullptr);
-  // EXPECT_EQ(id_prop.toInt64(), 303);
+  ASSERT_NE(id_prop, nullptr);
+  EXPECT_EQ(id_prop.toInt64(), 303);
 
-  /*const PhVariant name_prop = test_obj.testGetProperty("Name");
+  const PhVariant name_prop = test_obj.testGetProperty("Name");
   ASSERT_NE(name_prop, nullptr);
   EXPECT_EQ(name_prop.toString(), "Generic");
 
@@ -57,7 +57,7 @@ TEST(PhObjectTest, GenericPropertyAccess) {
   EXPECT_EQ(value_prop.toInt(), 123);
 
   const PhVariant non_existent_prop = test_obj.testGetProperty("NonExistent");
-  EXPECT_EQ(non_existent_prop, nullptr);*/
+  EXPECT_EQ(non_existent_prop, nullptr);
 }
 
 TEST(PhObjectTest, DynamicPropertyAddition) {
