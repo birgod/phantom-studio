@@ -59,15 +59,3 @@ TEST(PhObjectTest, GenericPropertyAccess) {
   const PhVariant non_existent_prop = test_obj.testGetProperty("NonExistent");
   EXPECT_EQ(non_existent_prop, nullptr);
 }
-
-TEST(PhObjectTest, DynamicPropertyAddition) {
-  /*TestObject test_obj(404, "Dynamic");
-
-  PhVariant *dynamic_prop = new PhVariant(true);
-  test_obj.testAddProperty("is_dynamic", *dynamic_prop);
-
-  const PhVariant retrieved_prop = test_obj.testGetProperty("is_dynamic");
-  ASSERT_NE(retrieved_prop, nullptr);
-  EXPECT_EQ(retrieved_prop.toBool(), true);
-  EXPECT_EQ(retrieved_prop, dynamic_prop);*/
-}
