@@ -23,6 +23,8 @@ struct PhMethodInfo {
 
 struct PhClassInfo {
   std::string_view name;
+  // Lazily retrieves the base class's reflection data at runtime.
+  std::function<const PhClassInfo *()> getBaseClassInfo;
   std::function<std::unique_ptr<PhClass>(const std::vector<PhVariant> &)>
       factory;
   std::unordered_map<std::string, PhPropertyInfo> properties;

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "PhClassDB.hpp"
-#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -88,31 +87,43 @@ public:
   virtual std::string_view getClassName() const = 0;
 
   void setProperty(const std::string &name, const PhVariant &value) {
-    auto info = getClassInfo();
-    if (auto it = info->properties.find(name); it != info->properties.end()) {
-      it->second.setter(this, value);
+    const PhClassInfo *info = getClassInfo();
+    while (info) {
+      if (auto it = info->properties.find(name); it != info->properties.end()) {
+        it->second.setter(this, value);
+        return;
+      }
+      // Traverse up the inheritance chain.
+      info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
     }
   }
 
   PhVariant getProperty(const std::string &name) const {
-    auto info = getClassInfo();
-    if (auto it = info->properties.find(name); it != info->properties.end()) {
-      return it->second.getter(this);
+    const PhClassInfo *info = getClassInfo();
+    while (info) {
+      if (auto it = info->properties.find(name); it != info->properties.end()) {
+        return it->second.getter(this);
+      }
+      // Traverse up the inheritance chain.
+      info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
     }
     return PhVariant();
   }
 
   PhVariant invoke(const std::string &name,
                    const std::vector<PhVariant> &args = {}) {
-    auto info = getClassInfo();
-    if (auto it = info->methods.find(name); it != info->methods.end()) {
-      return it->second.invoker(this, args);
+    const PhClassInfo *info = getClassInfo();
+    while (info) {
+      if (auto it = info->methods.find(name); it != info->methods.end()) {
+        return it->second.invoker(this, args);
+      }
+      // Traverse up the inheritance chain.
+      info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
     }
     return PhVariant();
   }
 };
 
-// Class declaration macro
 #define PH_CLASS(ClassName, ParentClass)                                       \
 public:                                                                        \
   using ThisClass = ClassName;                                                 \
@@ -139,7 +150,6 @@ public:                                                                        \
                                                                                \
 private:
 
-// Property macro
 #define PH_PROPERTY(Type, Name, DefaultVal)                                    \
   friend struct PropertyRegistrar_##Name;                                      \
                                                                                \
@@ -163,7 +173,6 @@ private:                                                                       \
                                                                                \
 public:
 
-// Method macro
 #define PH_METHOD(RetType, MethodName, ...)                                    \
 public:                                                                        \
   RetType MethodName(__VA_ARGS__);                                             \
@@ -178,14 +187,12 @@ private:                                                                       \
                                                                                \
 public:
 
-// Helper for creating objects with arguments
 template <typename T, typename... Args, size_t... Is>
 std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
                                         std::index_sequence<Is...>) {
   return std::make_unique<T>(args[Is].getValue<Args>()...);
 }
 
-// Helper to detect empty parameter pack
 template <typename... Args> struct ArgsHelper {
   static constexpr size_t count = sizeof...(Args);
 
@@ -200,7 +207,6 @@ template <typename... Args> struct ArgsHelper {
   }
 };
 
-// Specialization for no arguments
 template <> struct ArgsHelper<> {
   static constexpr size_t count = 0;
 
@@ -214,7 +220,6 @@ template <> struct ArgsHelper<> {
   }
 };
 
-// Unified register macro with optional constructor arguments
 #define PH_REGISTER_CLASS(ClassName, ...)                                      \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
@@ -225,15 +230,10 @@ template <> struct ArgsHelper<> {
           [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
         return ArgsHelper<__VA_ARGS__>::template create<ClassName>(args);      \
       };                                                                       \
+      info->getBaseClassInfo = []() {                                          \
+        return ClassName::BaseClass::getStaticClassInfo();                     \
+      };                                                                       \
                                                                                \
-      /* Inherit properties and methods from base class */                     \
-      auto baseInfo = ClassName::BaseClass::getStaticClassInfo();              \
-      if (baseInfo) {                                                          \
-        info->properties = baseInfo->properties;                               \
-        info->methods = baseInfo->methods;                                     \
-      }                                                                        \
-                                                                               \
-      /* Build this class's properties and methods */                          \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
                                                                                \
