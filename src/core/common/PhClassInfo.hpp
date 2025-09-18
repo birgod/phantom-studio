@@ -23,7 +23,8 @@ struct PhMethodInfo {
 
 struct PhClassInfo {
   std::string_view name;
-  std::function<std::unique_ptr<PhClass>()> factory;
+  std::function<std::unique_ptr<PhClass>(const std::vector<PhVariant> &)>
+      factory;
   std::unordered_map<std::string, PhPropertyInfo> properties;
   std::unordered_map<std::string, PhMethodInfo> methods;
 

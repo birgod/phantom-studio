@@ -82,11 +82,9 @@ class PhClass {
 public:
   virtual ~PhClass() = default;
 
-  // 純粋仮想関数
   virtual PhClassInfo *getClassInfo() const = 0;
   virtual std::string_view getClassName() const = 0;
 
-  // Property access via reflection
   void setProperty(const std::string &name, const PhVariant &value) {
     auto info = getClassInfo();
     if (auto it = info->properties.find(name); it != info->properties.end()) {
@@ -102,7 +100,6 @@ public:
     return PhVariant();
   }
 
-  // Method invocation via reflection
   PhVariant invoke(const std::string &name,
                    const std::vector<PhVariant> &args = {}) {
     auto info = getClassInfo();
@@ -112,10 +109,6 @@ public:
     return PhVariant();
   }
 };
-
-// ==========================================
-// MACRO DEFINITIONS - 自動登録システム
-// ==========================================
 
 // Class declaration macro
 #define PH_CLASS(ClassName, ParentClass)                                       \
@@ -144,7 +137,7 @@ public:                                                                        \
                                                                                \
 private:
 
-// プロパティマクロ - 内部PhVariant、外部型安全版
+// Property macro
 #define PH_PROPERTY(Type, Name, DefaultVal)                                    \
   friend struct PropertyRegistrar_##Name;                                      \
                                                                                \
@@ -154,7 +147,6 @@ protected:                                                                     \
 public:                                                                        \
   virtual Type get##Name() const { return _##Name.getValue<Type>(); }          \
   virtual void set##Name(const Type &value) { _##Name = value; }               \
-  /* PhVariant版アクセサ（リフレクション用） */                                \
   const PhVariant &get##Name##Variant() const { return _##Name; }              \
   void set##Name##Variant(const PhVariant &value) { _##Name = value; }         \
                                                                                \
@@ -169,7 +161,7 @@ private:                                                                       \
                                                                                \
 public:
 
-// メソッドマクロ - 統一版（デフォルト引数対応）
+// Method macro
 #define PH_METHOD(RetType, MethodName, ...)                                    \
 public:                                                                        \
   RetType MethodName(__VA_ARGS__);                                             \
@@ -184,26 +176,71 @@ private:                                                                       \
                                                                                \
 public:
 
-// Class registration macro - 完全自動
+// Helper for creating objects with arguments
+template <typename T, typename... Args, size_t... Is>
+std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
+                                        std::index_sequence<Is...>) {
+  return std::make_unique<T>(args[Is].getValue<Args>()...);
+}
+
+// Register class without constructor arguments
 #define PH_REGISTER_CLASS(ClassName)                                           \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
       auto info = new PhClassInfo();                                           \
       info->name = #ClassName;                                                 \
-      info->factory = []() -> std::unique_ptr<PhClass> {                       \
+      info->factory =                                                          \
+          [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
+        if (!args.empty()) {                                                   \
+          throw std::runtime_error(#ClassName                                  \
+                                   " does not accept constructor arguments");  \
+        }                                                                      \
         return std::make_unique<ClassName>();                                  \
       };                                                                       \
                                                                                \
-      /* すべての登録済みプロパティとメソッドを自動的にビルド */               \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
                                                                                \
       ClassName::s_classInfo = info;                                           \
                                                                                \
-      /* PhClassDBに登録 */                                                    \
       PhClassDB::getInstance().registerClass(#ClassName, info);                \
     }                                                                          \
   };                                                                           \
   static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
   }
+
+// Register class with constructor arguments
+#define PH_REGISTER_CLASS_WITH_ARGS(ClassName, ...)                            \
+  namespace {                                                                  \
+  struct PhClassRegistrar_##ClassName {                                        \
+    PhClassRegistrar_##ClassName() {                                           \
+      auto info = new PhClassInfo();                                           \
+      info->name = #ClassName;                                                 \
+      info->factory =                                                          \
+          [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
+        constexpr size_t expectedArgs =                                        \
+            std::tuple_size_v<std::tuple<__VA_ARGS__>>;                        \
+        if (args.size() != expectedArgs) {                                     \
+          throw std::runtime_error(                                            \
+              #ClassName " expects " + std::to_string(expectedArgs) +          \
+              " constructor arguments, got " + std::to_string(args.size()));   \
+        }                                                                      \
+        return createWithArgs<ClassName, __VA_ARGS__>(                         \
+            args, std::make_index_sequence<expectedArgs>{});                   \
+      };                                                                       \
+                                                                               \
+      ClassName::getPropertyBuilder().build(info);                             \
+      ClassName::getMethodBuilder().build(info);                               \
+                                                                               \
+      ClassName::s_classInfo = info;                                           \
+                                                                               \
+      PhClassDB::getInstance().registerClass(#ClassName, info);                \
+    }                                                                          \
+  };                                                                           \
+  static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
+  }
+
+// Auto version
+#define PH_REGISTER_CLASS_AUTO(ClassName, ...)                                 \
+  PH_REGISTER_CLASS_WITH_ARGS(ClassName, ##__VA_ARGS__)

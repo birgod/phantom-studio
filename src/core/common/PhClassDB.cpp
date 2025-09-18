@@ -10,14 +10,6 @@ void PhClassDB::registerClass(const std::string &name, PhClassInfo *info) {
   _classes[name] = info;
 }
 
-std::unique_ptr<PhClass> PhClassDB::create(const std::string &name) const {
-  auto it = _classes.find(name);
-  if (it != _classes.end()) {
-    return it->second->factory();
-  }
-  return nullptr;
-}
-
 const PhClassInfo *PhClassDB::getClassInfo(const std::string &name) const {
   auto it = _classes.find(name);
   if (it != _classes.end()) {
