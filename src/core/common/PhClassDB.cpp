@@ -1,12 +1,16 @@
 #include "PhClassDB.hpp"
 #include "PhClass.hpp"
 
-ClassDB &ClassDB::getInstance() {
-  static ClassDB instance;
+PhClassDB &PhClassDB::getInstance() {
+  static PhClassDB instance;
   return instance;
 }
 
-std::unique_ptr<PhClass> ClassDB::create(const std::string &name) const {
+void PhClassDB::registerClass(const std::string &name, PhClassInfo *info) {
+  _classes[name] = info;
+}
+
+std::unique_ptr<PhClass> PhClassDB::create(const std::string &name) const {
   auto it = _classes.find(name);
   if (it != _classes.end()) {
     return it->second->factory();
@@ -14,7 +18,7 @@ std::unique_ptr<PhClass> ClassDB::create(const std::string &name) const {
   return nullptr;
 }
 
-const PhClassInfo *ClassDB::getClassInfo(const std::string &name) const {
+const PhClassInfo *PhClassDB::getClassInfo(const std::string &name) const {
   auto it = _classes.find(name);
   if (it != _classes.end()) {
     return it->second;
@@ -22,7 +26,7 @@ const PhClassInfo *ClassDB::getClassInfo(const std::string &name) const {
   return nullptr;
 }
 
-std::vector<std::string> ClassDB::getClassNames() const {
+std::vector<std::string> PhClassDB::getClassNames() const {
   std::vector<std::string> names;
   names.reserve(_classes.size());
 

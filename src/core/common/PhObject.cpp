@@ -1,3 +1,14 @@
 #include "PhObject.hpp"
 
-PhObject::PhObject(int id) : _Id(id) {}
+PhObject::PhObject(int id) : PhClass(), _Id(id) {}
+
+double PhObject::add(double x, double y) { return x + y; }
+
+double PhObject::multiply(double x, double y) { return x * y; }
+
+void PhObject::reset() {
+  setId(-1);
+  setName("");
+}
+
+PH_REGISTER_CLASS(PhObject)
