@@ -9,19 +9,11 @@ set(QTDIR $ENV{QTDIR})
 list(APPEND CMAKE_PREFIX_PATH ${CMAKE_BINARY_DIR} ${QTDIR})
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Modules)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOUIC ON)
-set(CMAKE_AUTORCC ON)
-
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0")
 
 # Conan
 find_program(CONAN_CMD conan)
 
-set(CONAN_INSTALL_ARGS --build=missing -g CMakeDeps -s compiler.cppstd=${CMAKE_CXX_STANDARD})
+set(CONAN_INSTALL_ARGS --build=missing -g CMakeDeps -s compiler.cppstd=20)
 
 if(NOT ${USE_SYSTEM_QT})
   list(APPEND CONAN_INSTALL_ARGS --requires=qt/6.8.3)
@@ -37,46 +29,6 @@ execute_process(
   RESULT_VARIABLE CONAN_RESULT
 )
 
-# Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets ShaderTools REQUIRED)
-#find_package(bgfx REQUIRED CONFIG)
-
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/engine)
-
-file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
-file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
-file(GLOB QML_FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.qml)
-file(GLOB SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*[.vert|.frag])
-
-source_group("" FILES ${SOURCES} ${INCLUDES} ${QML_FILES} ${SHADERS})
-
-qt6_standard_project_setup(REQUIRES 6.9)
-
-qt6_add_executable(PhantomStudio ${SOURCES} ${INCLUDES} ${SHADERS})
-
-qt6_add_qml_module(PhantomStudio
-    URI Phantom
-    VERSION 1.0
-    QML_FILES
-        src/Main.qml
-)
-
-qt_add_resources(PhantomStudio "qml"
-    PREFIX "/"
-    FILES src/App.qml
-)
-
-qt6_add_shaders(PhantomStudio "shaders"
-    PREFIX "/"
-    FILES "shaders/texture.vert" "shaders/texture.frag"
-)
-
-target_include_directories(PhantomStudio PRIVATE ${Qt6Gui_PRIVATE_INCLUDE_DIRS})
-target_include_directories(PhantomStudio PRIVATE ${Qt6Widgets_INCLUDE_DIRS})
-#target_include_directories(Pahntra PRIVATE ${bgfx_INCLUDE_DIRS})
-
-target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::ShaderTools Qt6::Quick Qt6::QuickWidgets)
-target_link_libraries(PhantomStudio PRIVATE PhCore)
-target_link_libraries(PhantomStudio PRIVATE bgfx)
-target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/editor)
