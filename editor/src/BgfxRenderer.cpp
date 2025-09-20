@@ -250,5 +250,3 @@ void BgfxRenderer::BgfxNode::sync() {
     setFiltering(QSGTexture::Linear);
   }
 }
-
-#include "BgfxRenderer.moc"
