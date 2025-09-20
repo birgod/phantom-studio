@@ -150,6 +150,28 @@ public:                                                                        \
                                                                                \
 private:
 
+#define PH_SINGLETON_CLASS(ClassName, ParentClass)                             \
+  /* Inject reflection capabilities */                                         \
+  PH_CLASS(ClassName, ParentClass)                                             \
+public:                                                                        \
+  /* Provide the static getInstance() method */                                \
+  static ClassName &getInstance() {                                            \
+    static ClassName instance;                                                 \
+    return instance;                                                           \
+  }                                                                            \
+                                                                               \
+  /* Forbid copying */                                                         \
+  ClassName(const ClassName &) = delete;                                       \
+  ClassName &operator=(const ClassName &) = delete;                            \
+                                                                               \
+private:                                                                       \
+  /*                                                                           \
+   * The private constructor is implicitly defined here.                       \
+   * Any members declared after this macro without an access specifier         \
+   * will be private by default.                                               \
+   */                                                                          \
+  friend struct PhClassRegistrar_##ClassName;
+
 #define PH_PROPERTY(Type, Name, DefaultVal)                                    \
   friend struct PropertyRegistrar_##Name;                                      \
                                                                                \
@@ -230,6 +252,28 @@ template <> struct ArgsHelper<> {
           [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
         return ArgsHelper<__VA_ARGS__>::template create<ClassName>(args);      \
       };                                                                       \
+      info->getBaseClassInfo = []() {                                          \
+        return ClassName::BaseClass::getStaticClassInfo();                     \
+      };                                                                       \
+                                                                               \
+      ClassName::getPropertyBuilder().build(info);                             \
+      ClassName::getMethodBuilder().build(info);                               \
+                                                                               \
+      ClassName::s_classInfo = info;                                           \
+                                                                               \
+      PhClassDB::getInstance().registerClass(#ClassName, info);                \
+    }                                                                          \
+  };                                                                           \
+  static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
+  }
+
+#define PH_REGISTER_SINGLETON(ClassName)                                       \
+  namespace {                                                                  \
+  struct PhClassRegistrar_##ClassName {                                        \
+    PhClassRegistrar_##ClassName() {                                           \
+      auto info = new PhClassInfo();                                           \
+      info->name = #ClassName;                                                 \
+      info->factory = nullptr; /* Singleton cannot be created via factory */   \
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \

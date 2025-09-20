@@ -1,20 +1,13 @@
 #pragma once
 
-namespace Phantom {
-class PhEngine {
-private:
-    PhEngine() = default;
-    ~PhEngine() = default;
+#include "PhClass.hpp"
 
-    PhEngine(const PhEngine&) = delete;
-    PhEngine& operator=(const PhEngine&) = delete;
-    PhEngine(PhEngine&&) = delete;
-    PhEngine& operator=(PhEngine&&) = delete;
-
+class PhEngine : public PhClass {
+  PH_SINGLETON_CLASS(PhEngine, PhClass)
 public:
-    static PhEngine& getInstance() {
-        static PhEngine instance;
-        return instance;
-    }
+  PH_METHOD(void, initialize)
+  PH_METHOD(void, finalize)
+
+private:
+  PhEngine() = default;
 };
-}

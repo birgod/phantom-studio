@@ -15,4 +15,4 @@ target_include_directories(PhEngine
 
 target_compile_features(PhEngine PUBLIC cxx_std_20)
 
-target_link_libraries(PhEngine PRIVATE PhCore)
+target_link_libraries(PhEngine PUBLIC PhCore)
