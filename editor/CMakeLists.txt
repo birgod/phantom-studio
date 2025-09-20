@@ -36,7 +36,7 @@ target_include_directories(PhantomStudio PRIVATE ${Qt6Gui_PRIVATE_INCLUDE_DIRS})
 target_include_directories(PhantomStudio PRIVATE ${Qt6Widgets_INCLUDE_DIRS})
 
 target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::ShaderTools Qt6::Quick Qt6::QuickWidgets)
-target_link_libraries(PhantomStudio PRIVATE PhCore)
+target_link_libraries(PhantomStudio PRIVATE PhEngine)
 target_link_libraries(PhantomStudio PRIVATE bgfx)
 target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
 
