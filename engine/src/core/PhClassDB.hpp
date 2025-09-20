@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhApi.hpp"
 #include "PhClassInfo.hpp"
 #include <memory>
 #include <string>
@@ -8,7 +9,7 @@
 
 class PhClass;
 
-class PhClassDB {
+class PH_API PhClassDB {
 public:
   static PhClassDB &getInstance();
 

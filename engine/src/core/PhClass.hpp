@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhApi.hpp"
 #include "PhClassDB.hpp"
 #include <stdexcept>
 #include <string>
@@ -9,7 +10,7 @@
 #include <vector>
 
 // --- Builder Classes ---
-// These collect class information via macros to be applied during registration.
+// These are header-only templates, no export needed
 
 template <typename ClassType> class PropertyBuilder {
 public:
@@ -93,19 +94,19 @@ public:
 
 // --- PhClass Base Class ---
 
-class PhClass {
+class PH_API PhClass {
 public:
   virtual ~PhClass() = default;
 
   static PhClassInfo *getStaticClassInfo() { return nullptr; }
 
-  virtual PhClassInfo *getClassInfo() const = 0;
-  virtual std::string_view getClassName() const = 0;
+  PH_API virtual PhClassInfo *getClassInfo() const = 0;
+  PH_API virtual std::string_view getClassName() const = 0;
 
-  void setProperty(const std::string &name, const PhVariant &value);
-  PhVariant getProperty(const std::string &name) const;
-  PhVariant invoke(const std::string &name,
-                   const std::vector<PhVariant> &args = {});
+  PH_API void setProperty(const std::string &name, const PhVariant &value);
+  PH_API PhVariant getProperty(const std::string &name) const;
+  PH_API PhVariant invoke(const std::string &name,
+                          const std::vector<PhVariant> &args = {});
 };
 
 // --- Core Macros ---
@@ -116,8 +117,10 @@ public:                                                                        \
   using BaseClass = ParentClass;                                               \
   static inline PhClassInfo *s_classInfo = nullptr;                            \
   static PhClassInfo *getStaticClassInfo() { return s_classInfo; }             \
-  virtual PhClassInfo *getClassInfo() const override { return s_classInfo; }   \
-  virtual std::string_view getClassName() const override {                     \
+  PH_API virtual PhClassInfo *getClassInfo() const override {                  \
+    return s_classInfo;                                                        \
+  }                                                                            \
+  PH_API virtual std::string_view getClassName() const override {              \
     return #ClassName;                                                         \
   }                                                                            \
   static PropertyBuilder<ClassName> &getPropertyBuilder() {                    \
@@ -142,10 +145,10 @@ protected:                                                                     \
   PhVariant _##Name = DefaultVal;                                              \
                                                                                \
 public:                                                                        \
-  virtual Type get##Name() const { return _##Name.getValue<Type>(); }          \
-  virtual void set##Name(const Type &value) { _##Name = value; }               \
-  const PhVariant &get##Name##Variant() const { return _##Name; }              \
-  void set##Name##Variant(const PhVariant &value) { _##Name = value; }         \
+  PH_API virtual Type get##Name() const { return _##Name.getValue<Type>(); }   \
+  PH_API virtual void set##Name(const Type &value) { _##Name = value; }        \
+  PH_API const PhVariant &get##Name##Variant() const { return _##Name; }       \
+  PH_API void set##Name##Variant(const PhVariant &value) { _##Name = value; }  \
                                                                                \
 private:                                                                       \
   inline static struct PropertyRegistrar_##Name {                              \
@@ -160,7 +163,7 @@ public:
 
 #define PH_METHOD(RetType, MethodName, ...)                                    \
 public:                                                                        \
-  RetType MethodName(__VA_ARGS__);                                             \
+  PH_API RetType MethodName(__VA_ARGS__);                                      \
                                                                                \
 private:                                                                       \
   inline static struct MethodRegistrar_##MethodName {                          \
@@ -174,7 +177,7 @@ public:
 
 #define PH_PURE_VIRTUAL_METHOD(RetType, MethodName, ...)                       \
 public:                                                                        \
-  virtual RetType MethodName(__VA_ARGS__) = 0;                                 \
+  PH_API virtual RetType MethodName(__VA_ARGS__) = 0;                          \
                                                                                \
 private:                                                                       \
   inline static struct VirtualMethodRegistrar_##MethodName {                   \
@@ -187,7 +190,7 @@ public:
 
 #define PH_METHOD_OVERRIDE(RetType, MethodName, ...)                           \
 public:                                                                        \
-  RetType MethodName(__VA_ARGS__) override;                                    \
+  PH_API RetType MethodName(__VA_ARGS__) override;                             \
                                                                                \
 private:                                                                       \
   inline static struct MethodRegistrar_##MethodName {                          \
@@ -202,17 +205,15 @@ public:
 #define PH_SINGLETON_CLASS(ClassName, ParentClass)                             \
   PH_CLASS(ClassName, ParentClass)                                             \
 public:                                                                        \
-  static ClassName &getInstance() {                                            \
-    static ClassName instance;                                                 \
-    return instance;                                                           \
-  }                                                                            \
+  PH_API static ClassName &getInstance();                                      \
   ClassName(const ClassName &) = delete;                                       \
   ClassName &operator=(const ClassName &) = delete;                            \
                                                                                \
 private:                                                                       \
   friend struct PhClassRegistrar_##ClassName;
 
-// --- Factory Helpers ---
+// --- Factory Helpers (header-only) ---
+
 template <typename T, typename... Args, size_t... Is>
 std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
                                         std::index_sequence<Is...>) {
@@ -247,9 +248,10 @@ template <> struct ArgsHelper<> {
   }
 };
 
-// --- Registration Macros ---
+// --- Registration Macros (with implementation) ---
 
 #define PH_REGISTER_CLASS(ClassName, ...)                                      \
+  /* Registration */                                                           \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
@@ -273,6 +275,12 @@ template <> struct ArgsHelper<> {
   }
 
 #define PH_REGISTER_SINGLETON_CLASS(ClassName)                                 \
+  /* getInstance implementation */                                             \
+  ClassName &ClassName::getInstance() {                                        \
+    static ClassName instance;                                                 \
+    return instance;                                                           \
+  }                                                                            \
+  /* Registration */                                                           \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
@@ -291,40 +299,3 @@ template <> struct ArgsHelper<> {
   };                                                                           \
   static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
   }
-
-// --- PhClass Method Implementations ---
-
-inline void PhClass::setProperty(const std::string &name,
-                                 const PhVariant &value) {
-  const PhClassInfo *info = getClassInfo();
-  while (info) {
-    if (auto it = info->properties.find(name); it != info->properties.end()) {
-      it->second.setter(this, value);
-      return;
-    }
-    info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
-  }
-}
-
-inline PhVariant PhClass::getProperty(const std::string &name) const {
-  const PhClassInfo *info = getClassInfo();
-  while (info) {
-    if (auto it = info->properties.find(name); it != info->properties.end()) {
-      return it->second.getter(this);
-    }
-    info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
-  }
-  return PhVariant();
-}
-
-inline PhVariant PhClass::invoke(const std::string &name,
-                                 const std::vector<PhVariant> &args) {
-  const PhClassInfo *info = getClassInfo();
-  while (info) {
-    if (auto it = info->methods.find(name); it != info->methods.end()) {
-      return it->second.invoker(this, args);
-    }
-    info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
-  }
-  return PhVariant();
-}

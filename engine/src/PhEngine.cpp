@@ -38,25 +38,4 @@ void PhEngine::finalize() {
   std::cout << "All servers finalized." << std::endl;
 }
 
-// --- Template method implementations ---
-
-template <typename T> void PhEngine::registerServer(std::unique_ptr<T> server) {
-  static_assert(std::is_base_of_v<PhServer, T>, "T must derive from PhServer");
-  auto type_idx = std::type_index(typeid(T));
-  _servers[type_idx] = std::move(server);
-}
-
-template <typename T> T *PhEngine::getServer() const {
-  static_assert(std::is_base_of_v<PhServer, T>, "T must derive from PhServer");
-  auto type_idx = std::type_index(typeid(T));
-  auto it = _servers.find(type_idx);
-  return (it != _servers.end()) ? static_cast<T *>(it->second.get()) : nullptr;
-}
-
-// --- Explicit template instantiations ---
-// To avoid linker errors if implementations are in a .cpp file.
-// Add a line for each server type you use with getServer<T>().
-class PhGraphicsServer;
-template PhGraphicsServer *PhEngine::getServer<PhGraphicsServer>() const;
-
 PH_REGISTER_SINGLETON_CLASS(PhEngine)

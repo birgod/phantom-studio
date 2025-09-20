@@ -7,11 +7,11 @@
 class PhPlatformWindow;
 class PhPlatformContext;
 
-class PhGraphicsServer : public PhServer {
+class PH_API PhGraphicsServer : public PhServer {
   PH_CLASS(PhGraphicsServer, PhServer)
 public:
-  PhGraphicsServer();
-  ~PhGraphicsServer();
+  PH_API PhGraphicsServer();
+  PH_API ~PhGraphicsServer();
 
   PH_METHOD_OVERRIDE(bool, initialize)
   PH_METHOD_OVERRIDE(void, finalize)

@@ -6,16 +6,29 @@
 #include <typeindex>
 #include <unordered_map>
 
-class PhEngine : public PhClass {
+class PH_API PhEngine : public PhClass {
   PH_SINGLETON_CLASS(PhEngine, PhClass)
+
 public:
   PH_METHOD(bool, initialize)
   PH_METHOD(void, finalize)
 
-  // This method remains for external/plugin servers if needed in the future.
-  template <typename T> void registerServer(std::unique_ptr<T> server);
+  // Template methods (must be in header)
+  template <typename T> void registerServer(std::unique_ptr<T> server) {
+    static_assert(std::is_base_of_v<PhServer, T>,
+                  "T must be derived from PhServer");
+    _servers[std::type_index(typeid(T))] = std::move(server);
+  }
 
-  template <typename T> T *getServer() const;
+  template <typename T> T *getServer() const {
+    static_assert(std::is_base_of_v<PhServer, T>,
+                  "T must be derived from PhServer");
+    auto it = _servers.find(std::type_index(typeid(T)));
+    if (it != _servers.end()) {
+      return static_cast<T *>(it->second.get());
+    }
+    return nullptr;
+  }
 
 private:
   PhEngine() = default;
