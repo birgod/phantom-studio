@@ -1,14 +1,16 @@
 #include "PhGraphicsServer.hpp"
+#include "PhPlatformContext.hpp"
+#include "PhPlatformWindow.hpp" // Include the new wrapper classes
 #include <bgfx/bgfx.h>
 #include <bgfx/platform.h>
 #include <iostream>
 
-#include <SDL3/SDL.h>
+#include <SDL3/SDL.h> // Still needed for getNativeHandles helper
 
-// Helper struct to hold platform data from SDL
+// Helper struct and getNativeHandles function remain the same as before...
 struct SdlPlatformData {
-  void *ndt; // Native Display Type
-  void *nwh; // Native Window Handle
+  void *ndt;
+  void *nwh;
 };
 
 // --- Platform-specific implementation using the new SDL3 Properties API ---
@@ -43,51 +45,30 @@ static void getNativeHandles(SDL_Window *window, SdlPlatformData &pd) {
 PH_REGISTER_CLASS(PhGraphicsServer)
 
 PhGraphicsServer::PhGraphicsServer() {}
-
 PhGraphicsServer::~PhGraphicsServer() { finalize(); }
 
 bool PhGraphicsServer::initialize() {
-  // 1. Initialize SDL Video
-  if (SDL_Init(SDL_INIT_VIDEO) < 0) {
-    std::cerr << "Error: Failed to initialize SDL: " << SDL_GetError()
-              << std::endl;
+  // 1. Create window and context using the RAII wrappers.
+  //    SDL_Init is handled inside the PhPlatformWindow constructor.
+  _window = std::make_unique<PhPlatformWindow>("PhantasmaHeadless", 800, 600);
+  if (!_window->isValid()) {
+    std::cerr << "Error: PhPlatformWindow creation failed." << std::endl;
     return false;
   }
 
-  // 2. Set OpenGL attributes for the context
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-  SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-
-  // 3. Create a hidden window to host the GL context
-  _window = SDL_CreateWindow("PhantasmaHeadless", 800, 600,
-                             SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
-  if (!_window) {
-    std::cerr << "Error: Failed to create SDL hidden window: " << SDL_GetError()
-              << std::endl;
-    SDL_Quit();
+  _glContext = std::make_unique<PhPlatformContext>(*_window);
+  if (!_glContext->getNativeHandle()) {
+    std::cerr << "Error: PhPlatformContext creation failed." << std::endl;
     return false;
   }
 
-  // 4. Create the OpenGL context
-  _glContext = SDL_GL_CreateContext(_window);
-  if (!_glContext) {
-    std::cerr << "Error: Failed to create GL context: " << SDL_GetError()
-              << std::endl;
-    SDL_DestroyWindow(_window);
-    SDL_Quit();
-    return false;
-  }
-  SDL_GL_MakeCurrent(_window, _glContext);
+  SDL_GL_MakeCurrent(_window->getNativeHandle(), _glContext->getNativeHandle());
 
-  // 5. Get native handles for bgfx
+  // 2. Get native handles for bgfx
   SdlPlatformData platformData = {};
-  getNativeHandles(_window, platformData);
+  getNativeHandles(_window->getNativeHandle(), platformData);
 
-  // 6. Initialize bgfx
+  // 3. Initialize bgfx
   bgfx::Init init;
   init.type = bgfx::RendererType::OpenGL;
   init.resolution.width = 800;
@@ -96,14 +77,13 @@ bool PhGraphicsServer::initialize() {
 
   init.platformData.ndt = platformData.ndt;
   init.platformData.nwh = platformData.nwh;
-  init.platformData.context = _glContext;
+  init.platformData.context = _glContext->getNativeHandle();
 
-  std::cout << "PhGraphicsServer Initializing with SDL3..." << std::endl;
+  std::cout << "PhGraphicsServer Initializing with SDL3 wrappers..."
+            << std::endl;
   if (!bgfx::init(init)) {
     std::cerr << "Error: Failed to initialize bgfx." << std::endl;
-    SDL_GL_DestroyContext(_glContext);
-    SDL_DestroyWindow(_window);
-    SDL_Quit();
+    // smart pointers will automatically clean up window and context on return
     return false;
   }
 
@@ -115,20 +95,13 @@ void PhGraphicsServer::finalize() {
 
   bgfx::shutdown();
 
-  if (_glContext) {
-    SDL_GL_DestroyContext(_glContext);
-    _glContext = nullptr;
-  }
+  // RAII: Resetting the smart pointers automatically calls the destructors
+  // of PhPlatformContext and PhPlatformWindow, which in turn call
+  // SDL_GL_DestroyContext and SDL_DestroyWindow.
+  _glContext.reset();
+  _window.reset();
 
-  if (_window) {
-    SDL_DestroyWindow(_window);
-    _window = nullptr;
-  }
-
-  if (SDL_WasInit(0) != 0) {
-    SDL_Quit();
-  }
-
+  // SDL_Quit is now handled by the PhPlatformWindow destructor.
   std::cout << "PhGraphicsServer Finalized." << std::endl;
 }
 

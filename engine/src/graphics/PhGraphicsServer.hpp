@@ -1,9 +1,11 @@
 #pragma once
 
 #include "PhServer.hpp"
+#include <memory> // For std::unique_ptr
 
-struct SDL_Window;
-typedef struct SDL_GLContextState *SDL_GLContext;
+// Forward declare the new wrapper classes
+class PhPlatformWindow;
+class PhPlatformContext;
 
 class PhGraphicsServer : public PhServer {
   PH_CLASS(PhGraphicsServer, PhServer)
@@ -17,7 +19,7 @@ public:
   PH_METHOD(void, render)
 
 private:
-  // Pointers to hold SDL resources, managed internally.
-  SDL_Window *_window = nullptr;
-  SDL_GLContext _glContext = nullptr;
+  // Use smart pointers to manage the lifetime of the platform objects.
+  std::unique_ptr<PhPlatformWindow> _window;
+  std::unique_ptr<PhPlatformContext> _glContext;
 };
