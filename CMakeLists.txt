@@ -42,10 +42,7 @@ find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets ShaderTools REQUIRED)
 #find_package(bgfx REQUIRED CONFIG)
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src/core)
-
-enable_testing()
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/engine)
 
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)

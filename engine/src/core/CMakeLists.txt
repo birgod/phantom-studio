@@ -1,5 +1,5 @@
-file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/common/*.hpp)
-file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/common/*.cpp)
+file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/*.hpp)
+file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 
 source_group("" FILES ${SOURCES} ${INCLUDES})
 
@@ -7,7 +7,7 @@ add_library(PhCore STATIC ${SOURCES} ${INCLUDES})
 
 target_include_directories(PhCore
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/common>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
         $<INSTALL_INTERFACE:include>
 )
 
