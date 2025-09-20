@@ -272,7 +272,7 @@ template <> struct ArgsHelper<> {
   static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
   }
 
-#define PH_REGISTER_SINGLETON(ClassName)                                       \
+#define PH_REGISTER_SINGLETON_CLASS(ClassName)                                 \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
