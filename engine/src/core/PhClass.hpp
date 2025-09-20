@@ -185,6 +185,20 @@ private:                                                                       \
                                                                                \
 public:
 
+#define PH_METHOD_OVERRIDE(RetType, MethodName, ...)                           \
+public:                                                                        \
+  RetType MethodName(__VA_ARGS__) override;                                    \
+                                                                               \
+private:                                                                       \
+  inline static struct MethodRegistrar_##MethodName {                          \
+    MethodRegistrar_##MethodName() {                                           \
+      ThisClass::getMethodBuilder().method(#MethodName,                        \
+                                           &ThisClass::MethodName);            \
+    }                                                                          \
+  } s_methodReg_##MethodName;                                                  \
+                                                                               \
+public:
+
 #define PH_SINGLETON_CLASS(ClassName, ParentClass)                             \
   PH_CLASS(ClassName, ParentClass)                                             \
 public:                                                                        \
