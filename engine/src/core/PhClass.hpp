@@ -1,15 +1,19 @@
 #pragma once
 
 #include "PhClassDB.hpp"
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
+
+// --- Builder Classes ---
+// These collect class information via macros to be applied during registration.
 
 template <typename ClassType> class PropertyBuilder {
 public:
   std::vector<std::function<void(PhClassInfo *)>> builders;
-
   PropertyBuilder &property(const std::string &name,
                             PhVariant ClassType::*member,
                             void (ClassType::*setter)(const PhVariant &),
@@ -27,18 +31,15 @@ public:
     });
     return *this;
   }
-
   void build(PhClassInfo *info) {
-    for (auto &builder : builders) {
-      builder(info);
-    }
+    for (auto &b : builders)
+      b(info);
   }
 };
 
 template <typename ClassType> class MethodBuilder {
 public:
   std::vector<std::function<void(PhClassInfo *)>> builders;
-
   template <typename R, typename... Args>
   MethodBuilder &method(const std::string &name,
                         R (ClassType::*method)(Args...)) {
@@ -71,11 +72,26 @@ private:
 
 public:
   void build(PhClassInfo *info) {
-    for (auto &builder : builders) {
-      builder(info);
-    }
+    for (auto &b : builders)
+      b(info);
   }
 };
+
+template <typename ClassType> class VirtualMethodBuilder {
+public:
+  std::vector<std::function<void(PhClassInfo *)>> builders;
+  VirtualMethodBuilder &method(const std::string &name) {
+    builders.push_back(
+        [=](PhClassInfo *info) { info->pure_virtual_methods.push_back(name); });
+    return *this;
+  }
+  void build(PhClassInfo *info) {
+    for (auto &b : builders)
+      b(info);
+  }
+};
+
+// --- PhClass Base Class ---
 
 class PhClass {
 public:
@@ -86,91 +102,38 @@ public:
   virtual PhClassInfo *getClassInfo() const = 0;
   virtual std::string_view getClassName() const = 0;
 
-  void setProperty(const std::string &name, const PhVariant &value) {
-    const PhClassInfo *info = getClassInfo();
-    while (info) {
-      if (auto it = info->properties.find(name); it != info->properties.end()) {
-        it->second.setter(this, value);
-        return;
-      }
-      // Traverse up the inheritance chain.
-      info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
-    }
-  }
-
-  PhVariant getProperty(const std::string &name) const {
-    const PhClassInfo *info = getClassInfo();
-    while (info) {
-      if (auto it = info->properties.find(name); it != info->properties.end()) {
-        return it->second.getter(this);
-      }
-      // Traverse up the inheritance chain.
-      info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
-    }
-    return PhVariant();
-  }
-
+  void setProperty(const std::string &name, const PhVariant &value);
+  PhVariant getProperty(const std::string &name) const;
   PhVariant invoke(const std::string &name,
-                   const std::vector<PhVariant> &args = {}) {
-    const PhClassInfo *info = getClassInfo();
-    while (info) {
-      if (auto it = info->methods.find(name); it != info->methods.end()) {
-        return it->second.invoker(this, args);
-      }
-      // Traverse up the inheritance chain.
-      info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
-    }
-    return PhVariant();
-  }
+                   const std::vector<PhVariant> &args = {});
 };
+
+// --- Core Macros ---
 
 #define PH_CLASS(ClassName, ParentClass)                                       \
 public:                                                                        \
   using ThisClass = ClassName;                                                 \
   using BaseClass = ParentClass;                                               \
   static inline PhClassInfo *s_classInfo = nullptr;                            \
-                                                                               \
   static PhClassInfo *getStaticClassInfo() { return s_classInfo; }             \
-                                                                               \
   virtual PhClassInfo *getClassInfo() const override { return s_classInfo; }   \
-                                                                               \
   virtual std::string_view getClassName() const override {                     \
     return #ClassName;                                                         \
   }                                                                            \
-                                                                               \
   static PropertyBuilder<ClassName> &getPropertyBuilder() {                    \
     static PropertyBuilder<ClassName> builder;                                 \
     return builder;                                                            \
   }                                                                            \
-                                                                               \
   static MethodBuilder<ClassName> &getMethodBuilder() {                        \
     static MethodBuilder<ClassName> builder;                                   \
     return builder;                                                            \
   }                                                                            \
-                                                                               \
-private:
-
-#define PH_SINGLETON_CLASS(ClassName, ParentClass)                             \
-  /* Inject reflection capabilities */                                         \
-  PH_CLASS(ClassName, ParentClass)                                             \
-public:                                                                        \
-  /* Provide the static getInstance() method */                                \
-  static ClassName &getInstance() {                                            \
-    static ClassName instance;                                                 \
-    return instance;                                                           \
+  static VirtualMethodBuilder<ClassName> &getVirtualMethodBuilder() {          \
+    static VirtualMethodBuilder<ClassName> builder;                            \
+    return builder;                                                            \
   }                                                                            \
                                                                                \
-  /* Forbid copying */                                                         \
-  ClassName(const ClassName &) = delete;                                       \
-  ClassName &operator=(const ClassName &) = delete;                            \
-                                                                               \
-private:                                                                       \
-  /*                                                                           \
-   * The private constructor is implicitly defined here.                       \
-   * Any members declared after this macro without an access specifier         \
-   * will be private by default.                                               \
-   */                                                                          \
-  friend struct PhClassRegistrar_##ClassName;
+private:
 
 #define PH_PROPERTY(Type, Name, DefaultVal)                                    \
   friend struct PropertyRegistrar_##Name;                                      \
@@ -209,6 +172,33 @@ private:                                                                       \
                                                                                \
 public:
 
+#define PH_PURE_VIRTUAL_METHOD(RetType, MethodName, ...)                       \
+public:                                                                        \
+  virtual RetType MethodName(__VA_ARGS__) = 0;                                 \
+                                                                               \
+private:                                                                       \
+  inline static struct VirtualMethodRegistrar_##MethodName {                   \
+    VirtualMethodRegistrar_##MethodName() {                                    \
+      ThisClass::getVirtualMethodBuilder().method(#MethodName);                \
+    }                                                                          \
+  } s_vMethodReg_##MethodName;                                                 \
+                                                                               \
+public:
+
+#define PH_SINGLETON_CLASS(ClassName, ParentClass)                             \
+  PH_CLASS(ClassName, ParentClass)                                             \
+public:                                                                        \
+  static ClassName &getInstance() {                                            \
+    static ClassName instance;                                                 \
+    return instance;                                                           \
+  }                                                                            \
+  ClassName(const ClassName &) = delete;                                       \
+  ClassName &operator=(const ClassName &) = delete;                            \
+                                                                               \
+private:                                                                       \
+  friend struct PhClassRegistrar_##ClassName;
+
+// --- Factory Helpers ---
 template <typename T, typename... Args, size_t... Is>
 std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
                                         std::index_sequence<Is...>) {
@@ -217,13 +207,13 @@ std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
 
 template <typename... Args> struct ArgsHelper {
   static constexpr size_t count = sizeof...(Args);
-
   template <typename T>
   static std::unique_ptr<PhClass> create(const std::vector<PhVariant> &args) {
     if (args.size() != count) {
       throw std::runtime_error(
-          std::string(typeid(T).name()) + " expects " + std::to_string(count) +
-          " constructor arguments, got " + std::to_string(args.size()));
+          "Mismatched constructor argument count for class " +
+          std::string(typeid(T).name()) + ". Expected " +
+          std::to_string(count) + ", got " + std::to_string(args.size()));
     }
     return createWithArgs<T, Args...>(args, std::make_index_sequence<count>{});
   }
@@ -231,16 +221,19 @@ template <typename... Args> struct ArgsHelper {
 
 template <> struct ArgsHelper<> {
   static constexpr size_t count = 0;
-
   template <typename T>
   static std::unique_ptr<PhClass> create(const std::vector<PhVariant> &args) {
     if (!args.empty()) {
-      throw std::runtime_error(std::string(typeid(T).name()) +
-                               " does not accept constructor arguments");
+      throw std::runtime_error(
+          "Mismatched constructor argument count for class " +
+          std::string(typeid(T).name()) + ". Expected 0, got " +
+          std::to_string(args.size()));
     }
     return std::make_unique<T>();
   }
 };
+
+// --- Registration Macros ---
 
 #define PH_REGISTER_CLASS(ClassName, ...)                                      \
   namespace {                                                                  \
@@ -255,12 +248,10 @@ template <> struct ArgsHelper<> {
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
-                                                                               \
+      ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
-                                                                               \
       ClassName::s_classInfo = info;                                           \
-                                                                               \
       PhClassDB::getInstance().registerClass(#ClassName, info);                \
     }                                                                          \
   };                                                                           \
@@ -273,18 +264,53 @@ template <> struct ArgsHelper<> {
     PhClassRegistrar_##ClassName() {                                           \
       auto info = new PhClassInfo();                                           \
       info->name = #ClassName;                                                 \
-      info->factory = nullptr; /* Singleton cannot be created via factory */   \
+      info->factory = nullptr;                                                 \
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
-                                                                               \
+      ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
-                                                                               \
       ClassName::s_classInfo = info;                                           \
-                                                                               \
       PhClassDB::getInstance().registerClass(#ClassName, info);                \
     }                                                                          \
   };                                                                           \
   static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
   }
+
+// --- PhClass Method Implementations ---
+
+inline void PhClass::setProperty(const std::string &name,
+                                 const PhVariant &value) {
+  const PhClassInfo *info = getClassInfo();
+  while (info) {
+    if (auto it = info->properties.find(name); it != info->properties.end()) {
+      it->second.setter(this, value);
+      return;
+    }
+    info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
+  }
+}
+
+inline PhVariant PhClass::getProperty(const std::string &name) const {
+  const PhClassInfo *info = getClassInfo();
+  while (info) {
+    if (auto it = info->properties.find(name); it != info->properties.end()) {
+      return it->second.getter(this);
+    }
+    info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
+  }
+  return PhVariant();
+}
+
+inline PhVariant PhClass::invoke(const std::string &name,
+                                 const std::vector<PhVariant> &args) {
+  const PhClassInfo *info = getClassInfo();
+  while (info) {
+    if (auto it = info->methods.find(name); it != info->methods.end()) {
+      return it->second.invoker(this, args);
+    }
+    info = info->getBaseClassInfo ? info->getBaseClassInfo() : nullptr;
+  }
+  return PhVariant();
+}

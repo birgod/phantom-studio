@@ -16,6 +16,7 @@ struct PhPropertyInfo {
   std::function<void(PhClass *, const PhVariant &)> setter;
 };
 
+// Represents an invokable method.
 struct PhMethodInfo {
   std::string name;
   std::function<PhVariant(PhClass *, const std::vector<PhVariant> &)> invoker;
@@ -23,12 +24,17 @@ struct PhMethodInfo {
 
 struct PhClassInfo {
   std::string_view name;
-  // Lazily retrieves the base class's reflection data at runtime.
-  std::function<const PhClassInfo *()> getBaseClassInfo;
+  std::function<const PhClassInfo *()>
+      getBaseClassInfo; // Lazily gets base info
   std::function<std::unique_ptr<PhClass>(const std::vector<PhVariant> &)>
       factory;
+
+  // Implemented properties, mapped by name.
   std::unordered_map<std::string, PhPropertyInfo> properties;
+  // Implemented invokable methods, mapped by name.
   std::unordered_map<std::string, PhMethodInfo> methods;
+  // Names of pure virtual methods for external tool integration.
+  std::vector<std::string> pure_virtual_methods;
 
   const PhPropertyInfo *getProperty(const std::string &propName) const {
     auto it = properties.find(propName);
