@@ -1,3 +1,5 @@
+find_package(SDL3 REQUIRED CONFIG)
+
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/core)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/graphics)
 

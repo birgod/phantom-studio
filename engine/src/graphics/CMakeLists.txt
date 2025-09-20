@@ -12,5 +12,6 @@ target_include_directories(PhGraphics
 )
 
 target_link_libraries(PhGraphics PUBLIC PhCore)
+target_link_libraries(PhGraphics PRIVATE bgfx SDL3::SDL3)
 
 target_compile_features(PhGraphics PUBLIC cxx_std_20)
