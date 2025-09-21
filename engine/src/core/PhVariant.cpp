@@ -1,4 +1,5 @@
 #include "PhVariant.hpp"
+#include "PhClass.hpp"
 
 /// Converts the property's current value to a string representation.
 std::string PhVariant::toString() const {
@@ -11,10 +12,20 @@ std::string PhVariant::toString() const {
           return arg ? "true" : "false";
         } else if constexpr (std::is_same_v<T, std::string>) {
           return arg;
-        } else if constexpr (std::is_same_v<T, std::shared_ptr<PhObject>>) {
-          return arg ? "[Object]" : "[Object:null]";
-        } else if constexpr (std::is_same_v<T, std::weak_ptr<PhObject>>) {
-          return arg.expired() ? "[Object:expired]" : "[Object]";
+        } else if constexpr (std::is_same_v<T, std::shared_ptr<PhClass>>) {
+          if (!arg) {
+            return "[null]";
+          }
+          // Use PhClass's getClassName() if available
+          return "[" + std::string(arg->getClassName()) + "]";
+        } else if constexpr (std::is_same_v<T, std::weak_ptr<PhClass>>) {
+          if (arg.expired()) {
+            return "[expired]";
+          }
+          if (auto locked = arg.lock()) {
+            return "[" + std::string(locked->getClassName()) + "]";
+          }
+          return "[null]";
         } else {
           return std::to_string(arg);
         }

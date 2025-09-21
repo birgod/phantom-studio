@@ -1,3 +1,4 @@
+#include <PhClass.hpp>
 #include <PhObject.hpp>
 #include <PhVariant.hpp>
 #include <gtest/gtest.h>
@@ -61,7 +62,16 @@ TEST(PhVariantTest, SharedPtrType) {
   auto obj = std::make_shared<PhObject>(123);
   PhVariant prop(obj);
   EXPECT_TRUE(prop.isObjectRef());
-  EXPECT_EQ(prop.getObjectRef()->getId(), 123);
+
+  // Get as base class
+  auto base = prop.getObjectRef();
+  EXPECT_NE(base, nullptr);
+
+  // Get as derived class
+  auto derived = prop.getAs<PhObject>();
+  EXPECT_NE(derived, nullptr);
+  EXPECT_EQ(derived->getId(), 123);
+
   EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::OBJECT_SHARED);
 }
 
@@ -70,8 +80,41 @@ TEST(PhVariantTest, WeakPtrType) {
   std::weak_ptr<PhObject> weakObj = obj;
   PhVariant prop(weakObj);
   EXPECT_TRUE(prop.isObjectRef());
-  EXPECT_EQ(prop.getWeakRef().lock()->getId(), 456);
+
+  auto locked = prop.getWeakRef().lock();
+  EXPECT_NE(locked, nullptr);
+
+  // Get as derived type
+  auto derived = prop.getAs<PhObject>();
+  EXPECT_NE(derived, nullptr);
+  EXPECT_EQ(derived->getId(), 456);
+
   EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::OBJECT_WEAK);
+}
+
+// PhClass derived type tests
+TEST(PhVariantTest, PhClassDerivedTypes) {
+  // Store PhObject in PhVariant
+  auto obj = std::make_shared<PhObject>(789);
+  PhVariant prop(obj);
+
+  // 1. "is-a" relationship check (existing holdsType behavior)
+  EXPECT_TRUE(prop.holdsType<PhObject>());
+  EXPECT_TRUE(prop.holdsType<PhClass>());
+
+  // 2. Exact type match check (using typeid directly in the test)
+  auto base = prop.getObjectRef();
+  ASSERT_NE(base, nullptr);
+
+  // Get a reference to the object to avoid compiler warnings
+  const auto &object_ref = *base;
+  EXPECT_TRUE(typeid(object_ref) == typeid(PhObject));
+  EXPECT_FALSE(typeid(object_ref) == typeid(PhClass));
+
+  // 3. Retrieval test remains the same
+  auto retrieved = prop.getAs<PhObject>();
+  EXPECT_NE(retrieved, nullptr);
+  EXPECT_EQ(retrieved->getId(), 789);
 }
 
 // Invalid state tests
@@ -134,7 +177,9 @@ TEST(PhVariantTest, AssignmentOperators) {
   auto obj = std::make_shared<PhObject>(789);
   prop = obj;
   EXPECT_TRUE(prop.isObjectRef());
-  EXPECT_EQ(prop.getObjectRef()->getId(), 789);
+  auto retrieved = prop.getAs<PhObject>();
+  EXPECT_NE(retrieved, nullptr);
+  EXPECT_EQ(retrieved->getId(), 789);
 }
 
 // Named conversions
@@ -165,9 +210,11 @@ TEST(PhVariantTest, NamedConversions) {
 
   auto obj = std::make_shared<PhObject>(999);
   PhVariant objProp(obj);
-  std::shared_ptr<PhObject> objValue = objProp.toSharedPtr();
+  std::shared_ptr<PhClass> objValue = objProp.toSharedPtr();
   ASSERT_NE(objValue, nullptr);
-  EXPECT_EQ(objValue->getId(), 999);
+  auto derived = std::dynamic_pointer_cast<PhObject>(objValue);
+  EXPECT_NE(derived, nullptr);
+  EXPECT_EQ(derived->getId(), 999);
 }
 
 // Arithmetic operators (MODIFIED for double results)
@@ -426,6 +473,13 @@ TEST(PhVariantTest, StreamOperator) {
   std::ostringstream oss2;
   oss2 << stringProp;
   EXPECT_EQ(oss2.str(), "Test String");
+
+  // Test PhClass-derived object stream output
+  auto obj = std::make_shared<PhObject>(123);
+  PhVariant objProp(obj);
+  std::ostringstream oss3;
+  oss3 << objProp;
+  EXPECT_EQ(oss3.str(), "[PhObject]");
 }
 
 // Copy/Move semantics
@@ -477,6 +531,9 @@ TEST(PhVariantTest, WeakPtrExpired) {
     EXPECT_FALSE(prop.getWeakRef().expired());
   }
   EXPECT_TRUE(prop.getWeakRef().expired());
+
+  // Test toString for expired weak_ptr
+  EXPECT_EQ(prop.toString(), "[expired]");
 }
 
 // Complex operations (MODIFIED for double results)

@@ -64,10 +64,11 @@ private:
                                 const std::vector<PhVariant> &args,
                                 std::index_sequence<Is...>) {
     if constexpr (std::is_void_v<R>) {
-      (obj->*method)(args[Is].getValue<Args>()...);
+      (obj->*method)(args[Is].template getValue<std::decay_t<Args>>()...);
       return PhVariant();
     } else {
-      return PhVariant((obj->*method)(args[Is].getValue<Args>()...));
+      return PhVariant(
+          (obj->*method)(args[Is].template getValue<std::decay_t<Args>>()...));
     }
   }
 
@@ -215,7 +216,8 @@ private:                                                                       \
 template <typename T, typename... Args, size_t... Is>
 std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
                                         std::index_sequence<Is...>) {
-  return std::make_unique<T>(args[Is].getValue<Args>()...);
+  return std::make_unique<T>(
+      args[Is].template getValue<std::decay_t<Args>>()...);
 }
 
 template <typename... Args> struct ArgsHelper {
