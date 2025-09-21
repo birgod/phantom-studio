@@ -59,16 +59,40 @@ public:
   }
 
 private:
+  // Helper to convert PhVariant to the correct argument type.
+  template <typename T> struct ArgumentConverter {
+    // Default case: use getValue for basic types.
+    static T convert(const PhVariant &v) { return v.template getValue<T>(); }
+  };
+
+  // Specialization for shared_ptr to PhClass derivatives.
+  template <PhClassDerived T> struct ArgumentConverter<std::shared_ptr<T>> {
+    // Use getAs for safe downcasting.
+    static std::shared_ptr<T> convert(const PhVariant &v) {
+      auto ptr = v.template getAs<T>();
+      if (!ptr) {
+        // Provides a more informative error message if the cast fails.
+        throw std::runtime_error(
+            "Argument type mismatch: could not cast PhClass object to the "
+            "required derived type.");
+      }
+      return ptr;
+    }
+  };
+
   template <typename R, typename... Args, size_t... Is>
   static PhVariant invokeMethod(ClassType *obj, R (ClassType::*method)(Args...),
                                 const std::vector<PhVariant> &args,
                                 std::index_sequence<Is...>) {
     if constexpr (std::is_void_v<R>) {
-      (obj->*method)(args[Is].template getValue<std::decay_t<Args>>()...);
+      // Use the ArgumentConverter to handle type conversions.
+      (obj->*method)(
+          ArgumentConverter<std::decay_t<Args>>::convert(args[Is])...);
       return PhVariant();
     } else {
-      return PhVariant(
-          (obj->*method)(args[Is].template getValue<std::decay_t<Args>>()...));
+      // Use the ArgumentConverter here as well.
+      return PhVariant((obj->*method)(
+          ArgumentConverter<std::decay_t<Args>>::convert(args[Is])...));
     }
   }
 
