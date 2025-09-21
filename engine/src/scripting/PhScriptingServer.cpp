@@ -4,80 +4,130 @@
 
 PH_REGISTER_CLASS(PhScriptingServer)
 
-PhScriptingServer::PhScriptingServer() {}
-PhScriptingServer::~PhScriptingServer() {}
+PhScriptingServer::PhScriptingServer() {
+  std::cout << "[PhScriptingServer] Constructor" << std::endl;
+}
+
+PhScriptingServer::~PhScriptingServer() {
+  std::cout << "[PhScriptingServer] Destructor" << std::endl;
+  finalize();
+}
 
 bool PhScriptingServer::initialize() {
-  std::cout << "PhScriptingServer initialized." << std::endl;
+  std::cout << "[PhScriptingServer] Initialized" << std::endl;
   return true;
 }
 
 void PhScriptingServer::finalize() {
-  std::cout << "PhScriptingServer finalized." << std::endl;
+  std::cout << "[PhScriptingServer] Finalizing..." << std::endl;
   _languageBackends.clear();
 }
 
-void PhScriptingServer::registerLanguageBackend(
+void PhScriptingServer::registerLanguage(
     const std::shared_ptr<PhScriptingLanguage> &backend) {
-  if (!backend)
-    return;
-  const std::string &name = backend->getName();
-  if (_languageBackends.count(name)) {
-    std::cerr << "Scripting language '" << name << "' is already registered."
+  if (!backend) {
+    std::cerr << "[PhScriptingServer] Cannot register null backend"
               << std::endl;
     return;
   }
-  std::cout << "Registering scripting language backend: " << name << std::endl;
-  _languageBackends[name] =
-      backend; // shared_ptr is implicitly converted to weak_ptr
+
+  const std::string &name = backend->getName();
+  if (_languageBackends.count(name)) {
+    std::cerr << "[PhScriptingServer] Language '" << name
+              << "' is already registered" << std::endl;
+    return;
+  }
+
+  std::cout << "[PhScriptingServer] Registering language: " << name
+            << std::endl;
+  _languageBackends[name] = backend;
+}
+
+void PhScriptingServer::unregisterLanguage(const std::string &languageName) {
+  auto it = _languageBackends.find(languageName);
+  if (it != _languageBackends.end()) {
+    std::cout << "[PhScriptingServer] Unregistering language: " << languageName
+              << std::endl;
+    _languageBackends.erase(it);
+  }
 }
 
 void PhScriptingServer::executeString(const std::string &code,
                                       const std::string &languageName) {
   auto it = _languageBackends.find(languageName);
   if (it != _languageBackends.end()) {
-    // Lock the weak_ptr to get a temporary shared_ptr, ensuring the object
-    // still exists
-    if (auto backend_sp = it->second.lock()) {
-      backend_sp->executeString(code);
+    if (auto backend = it->second.lock()) {
+      backend->executeString(code);
     } else {
-      // The backend has expired (e.g., plugin was unloaded), remove it
-      std::cerr << "Backend '" << languageName
-                << "' has expired and will be removed." << std::endl;
+      std::cerr << "[PhScriptingServer] Backend '" << languageName
+                << "' has expired and will be removed" << std::endl;
       _languageBackends.erase(it);
     }
   } else {
-    std::cerr << "Scripting language '" << languageName << "' not found."
-              << std::endl;
+    std::cerr << "[PhScriptingServer] Language '" << languageName
+              << "' not found" << std::endl;
   }
 }
 
 void PhScriptingServer::executeFile(const std::string &path) {
-  std::filesystem::path fs_path(path);
+  namespace fs = std::filesystem;
+
+  if (!fs::exists(path)) {
+    std::cerr << "[PhScriptingServer] File not found: " << path << std::endl;
+    return;
+  }
+
+  fs::path fs_path(path);
   std::string extension = fs_path.extension().string();
 
   std::string languageName;
-  if (extension == ".py")
+  if (extension == ".py" || extension == ".pyw") {
     languageName = "python";
-  // ... other languages
+  } else if (extension == ".js") {
+    languageName = "javascript";
+  } else if (extension == ".lua") {
+    languageName = "lua";
+  }
+  // Add other language mappings as needed
 
   if (languageName.empty()) {
-    std::cerr << "Could not determine scripting language for file: " << path
+    std::cerr << "[PhScriptingServer] Unknown file extension: " << extension
               << std::endl;
     return;
   }
 
   auto it = _languageBackends.find(languageName);
   if (it != _languageBackends.end()) {
-    if (auto backend_sp = it->second.lock()) {
-      backend_sp->executeFile(path);
+    if (auto backend = it->second.lock()) {
+      backend->executeFile(path);
     } else {
-      std::cerr << "Backend '" << languageName
-                << "' has expired and will be removed." << std::endl;
+      std::cerr << "[PhScriptingServer] Backend '" << languageName
+                << "' has expired" << std::endl;
       _languageBackends.erase(it);
     }
   } else {
-    std::cerr << "Scripting language '" << languageName
-              << "' not found for file " << path << std::endl;
+    std::cerr << "[PhScriptingServer] No backend for language '" << languageName
+              << "'" << std::endl;
   }
 }
+
+bool PhScriptingServer::hasLanguage(const std::string &languageName) {
+  auto it = _languageBackends.find(languageName);
+  if (it != _languageBackends.end()) {
+    return !it->second.expired();
+  }
+  return false;
+}
+
+/*std::vector<std::string> PhScriptingServer::getRegisteredLanguages() {
+  std::vector<std::string> languages;
+  for (auto it = _languageBackends.begin(); it != _languageBackends.end();) {
+    if (!it->second.expired()) {
+      languages.push_back(it->first);
+      ++it;
+    } else {
+      it = _languageBackends.erase(it);
+    }
+  }
+  return languages;
+}*/

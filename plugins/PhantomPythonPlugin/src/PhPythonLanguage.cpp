@@ -1,41 +1,48 @@
 #include "PhPythonLanguage.hpp"
-#include <Python.h>
+#include "PhPythonBindings.hpp"
+#include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <sstream>
+#include <pybind11/embed.h>
+
+namespace fs = std::filesystem;
+namespace py = pybind11;
 
 PH_REGISTER_CLASS(PhPythonLanguage)
 
 PhPythonLanguage::PhPythonLanguage() {
-  if (!Py_IsInitialized()) {
-    Py_Initialize();
-    std::cout << "Python interpreter initialized." << std::endl;
-  }
+  std::cout << "[PhPythonLanguage] Created" << std::endl;
 }
 
 PhPythonLanguage::~PhPythonLanguage() {
-  if (Py_IsInitialized()) {
-    Py_Finalize();
-    std::cout << "Python interpreter finalized." << std::endl;
-  }
+  std::cout << "[PhPythonLanguage] Destroyed" << std::endl;
 }
 
 const std::string &PhPythonLanguage::getName() { return _languageName; }
 
+const std::string &PhPythonLanguage::getExtension() { return _extension; }
+
 void PhPythonLanguage::executeString(const std::string &code) {
-  std::cout << "Executing Python string: " << code << std::endl;
-  PyRun_SimpleString(code.c_str());
+  try {
+    PhPythonBindings::executeString(code);
+  } catch (const py::error_already_set &e) {
+    std::cerr << "[PhPythonLanguage] Python execution error:\n"
+              << e.what() << std::endl;
+    throw std::runtime_error("Python execution failed");
+  } catch (const std::exception &e) {
+    std::cerr << "[PhPythonLanguage] Execution error: " << e.what()
+              << std::endl;
+    throw;
+  }
 }
 
 void PhPythonLanguage::executeFile(const std::string &path) {
-  std::cout << "Executing Python file: " << path << std::endl;
   std::ifstream file(path);
   if (!file.is_open()) {
-    std::cerr << "Error: Could not open Python script file: " << path
-              << std::endl;
-    return;
+    throw std::runtime_error("Failed to open file: " + path);
   }
-  std::stringstream buffer;
-  buffer << file.rdbuf();
-  PyRun_SimpleString(buffer.str().c_str());
+
+  std::string code((std::istreambuf_iterator<char>(file)),
+                   std::istreambuf_iterator<char>());
+  executeString(code);
 }

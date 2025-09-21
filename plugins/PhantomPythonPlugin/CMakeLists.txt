@@ -4,6 +4,7 @@ project(PhPythonPlugin)
 
 # Find Python libraries and headers
 find_package(Python REQUIRED COMPONENTS Interpreter Development)
+find_package(pybind11 REQUIRED)
 
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
@@ -20,6 +21,7 @@ target_include_directories(PhPythonPlugin PRIVATE
 target_link_libraries(PhPythonPlugin PRIVATE
     PhEngine
     Python::Python
+    pybind11::embed
 )
 
 set_target_properties(PhPythonPlugin PROPERTIES

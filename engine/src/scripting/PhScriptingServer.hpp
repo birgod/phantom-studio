@@ -2,7 +2,7 @@
 
 #include "PhScriptingLanguage.hpp"
 #include "PhServer.hpp"
-#include <memory> // for std::weak_ptr and std::shared_ptr
+#include <memory>
 #include <string>
 #include <unordered_map>
 
@@ -18,13 +18,14 @@ public:
   PH_METHOD_OVERRIDE(void, finalize);
 
   // Scripting interface
-  // Now accepts a shared_ptr and can be a PH_METHOD
-  PH_METHOD(void, registerLanguageBackend,
+  PH_METHOD(void, registerLanguage,
             const std::shared_ptr<PhScriptingLanguage> &backend);
-
+  PH_METHOD(void, unregisterLanguage, const std::string &languageName);
   PH_METHOD(void, executeString, const std::string &code,
             const std::string &languageName);
   PH_METHOD(void, executeFile, const std::string &path);
+  PH_METHOD(bool, hasLanguage, const std::string &languageName);
+  // PH_METHOD(std::vector<std::string>, getRegisteredLanguages);
 
 private:
   std::unordered_map<std::string, std::weak_ptr<PhScriptingLanguage>>
