@@ -1,0 +1,114 @@
+#include "PhPluginServer.hpp"
+#include <iostream>
+
+PH_REGISTER_CLASS(PhPluginServer)
+
+// Define the function pointers for plugin creation/destruction
+// These functions will be exported by the plugin DLLs
+extern "C" {
+typedef PhPlugin *(*CreatePluginFunc)();
+typedef void (*DestroyPluginFunc)(PhPlugin *);
+}
+
+PhPluginServer::PhPluginServer() {}
+
+PhPluginServer::~PhPluginServer() {
+  // Ensure all plugins are unloaded during destruction
+  finalize();
+}
+
+bool PhPluginServer::initialize() {
+  std::cout << "PhPluginServer initialized." << std::endl;
+  return true;
+}
+
+void PhPluginServer::finalize() {
+  std::cout << "PhPluginServer finalizing..." << std::endl;
+  // Unload all loaded plugins
+  for (auto const &[path, loadedPlugin] : _loadedPlugins) { // Iterate map
+    if (loadedPlugin.pluginInstance) {
+      loadedPlugin.pluginInstance->finalize();
+      if (loadedPlugin.destroyPlugin) {
+        loadedPlugin.destroyPlugin(loadedPlugin.pluginInstance.get());
+      }
+    }
+    if (loadedPlugin.handle) {
+      SDL_UnloadObject(loadedPlugin.handle);
+    }
+  }
+  _loadedPlugins.clear();
+  std::cout << "PhPluginServer finalized." << std::endl;
+}
+
+std::shared_ptr<PhPlugin> PhPluginServer::loadPlugin(const std::string &path) {
+  std::cout << "Loading plugin: " << path << std::endl;
+
+  // Check if already loaded
+  if (_loadedPlugins.count(path)) { // Use map lookup
+    std::cerr << "Plugin already loaded: " << path << std::endl;
+    return _loadedPlugins.at(path).pluginInstance;
+  }
+
+  // Load the shared library
+  void *handle = SDL_LoadObject(path.c_str());
+  if (!handle) {
+    std::cerr << "Failed to load plugin " << path << ": " << SDL_GetError()
+              << std::endl;
+    return nullptr;
+  }
+
+  // Get function pointers for creating and destroying the plugin
+  CreatePluginFunc createFunc =
+      (CreatePluginFunc)SDL_LoadFunction(handle, "createPlugin");
+  DestroyPluginFunc destroyFunc =
+      (DestroyPluginFunc)SDL_LoadFunction(handle, "destroyPlugin");
+
+  if (!createFunc || !destroyFunc) {
+    std::cerr << "Failed to find createPlugin/destroyPlugin functions in "
+              << path << ": " << SDL_GetError() << std::endl;
+    SDL_UnloadObject(handle);
+    return nullptr;
+  }
+
+  // Create plugin instance
+  PhPlugin *rawPlugin = createFunc();
+  if (!rawPlugin) {
+    std::cerr << "Failed to create plugin instance for " << path << std::endl;
+    SDL_UnloadObject(handle);
+    return nullptr;
+  }
+
+  std::shared_ptr<PhPlugin> pluginInstance(
+      rawPlugin, [destroyFunc](PhPlugin *p) { destroyFunc(p); });
+
+  // Initialize the plugin
+  if (!pluginInstance->initialize()) {
+    std::cerr << "Failed to initialize plugin: " << path << std::endl;
+    return nullptr;
+  }
+
+  // Store loaded plugin info
+  _loadedPlugins[path] = {handle, pluginInstance, createFunc, destroyFunc};
+
+  std::cout << "Plugin loaded and initialized: " << path << std::endl;
+  return pluginInstance;
+}
+
+void PhPluginServer::unloadPlugin(const std::string &path) {
+  std::cout << "Unloading plugin: " << path << std::endl;
+
+  auto it = _loadedPlugins.find(path);
+  if (it != _loadedPlugins.end()) {
+    if (it->second.pluginInstance) {
+      it->second.pluginInstance->finalize();
+      it->second.pluginInstance.reset();
+    }
+    if (it->second.handle) {
+      SDL_UnloadObject(it->second.handle);
+    }
+    _loadedPlugins.erase(it);
+    std::cout << "Plugin unloaded: " << path << std::endl;
+    return;
+  }
+  std::cerr << "Plugin not found or already unloaded: " << path << std::endl;
+}
