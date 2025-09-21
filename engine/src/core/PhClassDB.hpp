@@ -20,25 +20,43 @@ public:
 
   void registerClass(const std::string &name, PhClassInfo *info);
 
-  // Create without arguments
+  // Universal create without arguments
   std::unique_ptr<PhClass> create(const std::string &name) const {
     auto it = _classes.find(name);
     if (it != _classes.end()) {
-      return it->second->factory({});
+      auto info = it->second;
+
+      if (info->isSingleton()) {
+        // Just return the unique_ptr directly
+        return info->getSingletonInstance();
+      }
+
+      if (info->factory) {
+        return info->factory({});
+      }
     }
     return nullptr;
   }
 
-  // Create with variadic arguments
+  // Universal create with variadic arguments
   template <typename... Args>
   std::unique_ptr<PhClass> create(const std::string &name,
                                   Args &&...args) const {
     auto it = _classes.find(name);
     if (it != _classes.end()) {
-      std::vector<PhVariant> variants;
-      variants.reserve(sizeof...(Args));
-      (variants.emplace_back(std::forward<Args>(args)), ...);
-      return it->second->factory(variants);
+      auto info = it->second;
+
+      if (info->isSingleton()) {
+        // Just return the unique_ptr directly
+        return info->getSingletonInstance();
+      }
+
+      if (info->factory) {
+        std::vector<PhVariant> variants;
+        variants.reserve(sizeof...(Args));
+        (variants.emplace_back(std::forward<Args>(args)), ...);
+        return info->factory(variants);
+      }
     }
     return nullptr;
   }
@@ -47,6 +65,14 @@ public:
   template <typename T> std::unique_ptr<T> create() const {
     static_assert(std::is_base_of_v<PhClass, T>,
                   "T must be derived from PhClass");
+
+    auto info = T::getStaticClassInfo();
+    if (info && info->isSingleton()) {
+      // Cast the unique_ptr to the correct derived type
+      return std::unique_ptr<T>(
+          static_cast<T *>(info->getSingletonInstance().release()));
+    }
+
     auto obj = create(T::getStaticClassInfo()->name);
     return std::unique_ptr<T>(static_cast<T *>(obj.release()));
   }
@@ -57,12 +83,17 @@ public:
     static_assert(std::is_base_of_v<PhClass, T>,
                   "T must be derived from PhClass");
 
-    std::vector<PhVariant> variants;
-    variants.reserve(sizeof...(Args));
-    (variants.emplace_back(std::forward<Args>(args)), ...);
-
     auto info = T::getStaticClassInfo();
+    if (info && info->isSingleton()) {
+      // Cast the unique_ptr to the correct derived type
+      return std::unique_ptr<T>(
+          static_cast<T *>(info->getSingletonInstance().release()));
+    }
+
     if (info && info->factory) {
+      std::vector<PhVariant> variants;
+      variants.reserve(sizeof...(Args));
+      (variants.emplace_back(std::forward<Args>(args)), ...);
       auto obj = info->factory(variants);
       return std::unique_ptr<T>(static_cast<T *>(obj.release()));
     }

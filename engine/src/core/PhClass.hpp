@@ -335,6 +335,14 @@ template <> struct ArgsHelper<> {
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
+      /* Now returns unique_ptr with a lambda deleter */                       \
+      info->getSingletonInstance = []() -> std::unique_ptr<PhClass> {          \
+        auto deleter = [](PhClass *p) { /* Do nothing */ };                    \
+        return std::unique_ptr<PhClass>(                                       \
+            std::unique_ptr<PhClass, decltype(deleter)>(                       \
+                &ClassName::getInstance(), deleter)                            \
+                .release());                                                   \
+      };                                                                       \
       ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
