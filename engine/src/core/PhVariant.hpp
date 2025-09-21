@@ -16,14 +16,21 @@ class PhClass;
 template <typename T>
 concept PhClassDerived = std::derived_from<T, PhClass>;
 
-// Concept for types directly storable in PhVariant's variant
+// Concept for basic types directly storable in PhVariant
 template <typename T>
-concept PhVariantType =
+concept PhVariantBasicType =
     std::is_same_v<T, bool> || std::is_same_v<T, int> ||
     std::is_same_v<T, int64_t> || std::is_same_v<T, float> ||
-    std::is_same_v<T, double> || std::is_same_v<T, std::string> ||
-    std::is_same_v<T, std::shared_ptr<PhClass>> ||
-    std::is_same_v<T, std::weak_ptr<PhClass>>;
+    std::is_same_v<T, double> || std::is_same_v<T, std::string>;
+
+// Concept for smart pointer types
+template <typename T>
+concept PhVariantSmartPtrType = std::is_same_v<T, std::shared_ptr<PhClass>> ||
+                                std::is_same_v<T, std::weak_ptr<PhClass>>;
+
+// Combined concept for all variant types
+template <typename T>
+concept PhVariantType = PhVariantBasicType<T> || PhVariantSmartPtrType<T>;
 
 /// A class for holding a variant of property types with type-safe operations
 class PH_API PhVariant {
@@ -56,31 +63,73 @@ public:
   PhVariant();
   PhVariant(std::nullptr_t);
 
-  // Basic types
-  template <typename T>
-    requires(PhVariantType<std::decay_t<T>> ||
-             std::is_same_v<std::decay_t<T>, const char *>)
-  PhVariant(T &&value);
+  // Basic types - const reference for strings, value for primitives
+  PhVariant(bool value);
+  PhVariant(int value);
+  PhVariant(int64_t value);
+  PhVariant(float value);
+  PhVariant(double value);
+  PhVariant(const std::string &value);
+  PhVariant(std::string &&value);
+  PhVariant(const char *value);
 
-  template <typename T>
-    requires(PhVariantType<std::decay_t<T>> ||
-             std::is_same_v<std::decay_t<T>, const char *>)
-  PhVariant &operator=(T &&value);
+  // Base smart pointer types
+  PhVariant(const std::shared_ptr<PhClass> &value);
+  PhVariant(std::shared_ptr<PhClass> &&value);
+  PhVariant(const std::weak_ptr<PhClass> &value);
+  PhVariant(std::weak_ptr<PhClass> &&value);
 
   // PhClass derived smart pointers
-  template <PhClassDerived T> PhVariant(std::shared_ptr<T> value);
-  template <PhClassDerived T> PhVariant(std::weak_ptr<T> value);
-  template <PhClassDerived T> PhVariant &operator=(std::shared_ptr<T> value);
-  template <PhClassDerived T> PhVariant &operator=(std::weak_ptr<T> value);
+  template <PhClassDerived T> PhVariant(const std::shared_ptr<T> &value);
+  template <PhClassDerived T> PhVariant(std::shared_ptr<T> &&value);
+  template <PhClassDerived T> PhVariant(const std::weak_ptr<T> &value);
+  template <PhClassDerived T> PhVariant(std::weak_ptr<T> &&value);
 
+  // Assignment operators
+  PhVariant &operator=(bool value);
+  PhVariant &operator=(int value);
+  PhVariant &operator=(int64_t value);
+  PhVariant &operator=(float value);
+  PhVariant &operator=(double value);
+  PhVariant &operator=(const std::string &value);
+  PhVariant &operator=(std::string &&value);
+  PhVariant &operator=(const char *value);
   PhVariant &operator=(std::nullptr_t);
+
+  // Smart pointer assignments
+  PhVariant &operator=(const std::shared_ptr<PhClass> &value);
+  PhVariant &operator=(std::shared_ptr<PhClass> &&value);
+  PhVariant &operator=(const std::weak_ptr<PhClass> &value);
+  PhVariant &operator=(std::weak_ptr<PhClass> &&value);
+
+  template <PhClassDerived T>
+  PhVariant &operator=(const std::shared_ptr<T> &value);
+  template <PhClassDerived T> PhVariant &operator=(std::shared_ptr<T> &&value);
+  template <PhClassDerived T>
+  PhVariant &operator=(const std::weak_ptr<T> &value);
+  template <PhClassDerived T> PhVariant &operator=(std::weak_ptr<T> &&value);
 
   //
   // Value Access & Conversion
   //
-  template <typename T> void setValue(T &&value);
-  template <PhClassDerived T> void setValue(std::shared_ptr<T> value);
-  template <PhClassDerived T> void setValue(std::weak_ptr<T> value);
+  void setValue(bool value);
+  void setValue(int value);
+  void setValue(int64_t value);
+  void setValue(float value);
+  void setValue(double value);
+  void setValue(const std::string &value);
+  void setValue(std::string &&value);
+  void setValue(const char *value);
+
+  void setValue(const std::shared_ptr<PhClass> &value);
+  void setValue(std::shared_ptr<PhClass> &&value);
+  void setValue(const std::weak_ptr<PhClass> &value);
+  void setValue(std::weak_ptr<PhClass> &&value);
+
+  template <PhClassDerived T> void setValue(const std::shared_ptr<T> &value);
+  template <PhClassDerived T> void setValue(std::shared_ptr<T> &&value);
+  template <PhClassDerived T> void setValue(const std::weak_ptr<T> &value);
+  template <PhClassDerived T> void setValue(std::weak_ptr<T> &&value);
 
   template <typename T> T getValue() const;
   template <PhClassDerived T> std::shared_ptr<T> getAs() const;
@@ -153,51 +202,90 @@ public:
 //==============================================================================
 
 inline PhVariant::PhVariant() : _value(std::monostate{}) {}
-
 inline PhVariant::PhVariant(std::nullptr_t) : _value(std::monostate{}) {}
 
-template <typename T>
-  requires(PhVariantType<std::decay_t<T>> ||
-           std::is_same_v<std::decay_t<T>, const char *>)
-inline PhVariant::PhVariant(T &&value) {
-  if constexpr (std::is_same_v<std::decay_t<T>, const char *>) {
-    _value = std::string(value);
-  } else {
-    _value = std::forward<T>(value);
-  }
-}
+// Basic type constructors
+inline PhVariant::PhVariant(bool value) : _value(value) {}
+inline PhVariant::PhVariant(int value) : _value(value) {}
+inline PhVariant::PhVariant(int64_t value) : _value(value) {}
+inline PhVariant::PhVariant(float value) : _value(value) {}
+inline PhVariant::PhVariant(double value) : _value(value) {}
+inline PhVariant::PhVariant(const std::string &value) : _value(value) {}
+inline PhVariant::PhVariant(std::string &&value) : _value(std::move(value)) {}
+inline PhVariant::PhVariant(const char *value) : _value(std::string(value)) {}
 
+// Base smart pointer constructors
+inline PhVariant::PhVariant(const std::shared_ptr<PhClass> &value)
+    : _value(value) {}
+inline PhVariant::PhVariant(std::shared_ptr<PhClass> &&value)
+    : _value(std::move(value)) {}
+inline PhVariant::PhVariant(const std::weak_ptr<PhClass> &value)
+    : _value(value) {}
+inline PhVariant::PhVariant(std::weak_ptr<PhClass> &&value)
+    : _value(std::move(value)) {}
+
+// PhClass derived smart pointer constructors
 template <PhClassDerived T>
-inline PhVariant::PhVariant(std::shared_ptr<T> value)
+inline PhVariant::PhVariant(const std::shared_ptr<T> &value)
     : _value(std::static_pointer_cast<PhClass>(value)) {}
 
 template <PhClassDerived T>
-inline PhVariant::PhVariant(std::weak_ptr<T> value)
+inline PhVariant::PhVariant(std::shared_ptr<T> &&value)
+    : _value(std::static_pointer_cast<PhClass>(std::move(value))) {}
+
+template <PhClassDerived T>
+inline PhVariant::PhVariant(const std::weak_ptr<T> &value)
     : _value(std::weak_ptr<PhClass>(value)) {}
 
-template <typename T>
-  requires(PhVariantType<std::decay_t<T>> ||
-           std::is_same_v<std::decay_t<T>, const char *>)
-inline PhVariant &PhVariant::operator=(T &&value) {
-  if constexpr (std::is_same_v<std::decay_t<T>, const char *>) {
-    _value = std::string(value);
-  } else {
-    _value = std::forward<T>(value);
-  }
+template <PhClassDerived T>
+inline PhVariant::PhVariant(std::weak_ptr<T> &&value)
+    : _value(std::weak_ptr<PhClass>(std::move(value))) {}
+
+// Assignment operators for basic types
+inline PhVariant &PhVariant::operator=(bool value) {
+  _value = value;
   markDirty();
   return *this;
 }
 
-template <PhClassDerived T>
-inline PhVariant &PhVariant::operator=(std::shared_ptr<T> value) {
-  _value = std::static_pointer_cast<PhClass>(value);
+inline PhVariant &PhVariant::operator=(int value) {
+  _value = value;
   markDirty();
   return *this;
 }
 
-template <PhClassDerived T>
-inline PhVariant &PhVariant::operator=(std::weak_ptr<T> value) {
-  _value = std::weak_ptr<PhClass>(value);
+inline PhVariant &PhVariant::operator=(int64_t value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+
+inline PhVariant &PhVariant::operator=(float value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+
+inline PhVariant &PhVariant::operator=(double value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+
+inline PhVariant &PhVariant::operator=(const std::string &value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+
+inline PhVariant &PhVariant::operator=(std::string &&value) {
+  _value = std::move(value);
+  markDirty();
+  return *this;
+}
+
+inline PhVariant &PhVariant::operator=(const char *value) {
+  _value = std::string(value);
   markDirty();
   return *this;
 }
@@ -208,20 +296,105 @@ inline PhVariant &PhVariant::operator=(std::nullptr_t) {
   return *this;
 }
 
-template <typename T> inline void PhVariant::setValue(T &&value) {
-  *this = std::forward<T>(value);
+// Smart pointer assignments
+inline PhVariant &PhVariant::operator=(const std::shared_ptr<PhClass> &value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+
+inline PhVariant &PhVariant::operator=(std::shared_ptr<PhClass> &&value) {
+  _value = std::move(value);
+  markDirty();
+  return *this;
+}
+
+inline PhVariant &PhVariant::operator=(const std::weak_ptr<PhClass> &value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+
+inline PhVariant &PhVariant::operator=(std::weak_ptr<PhClass> &&value) {
+  _value = std::move(value);
+  markDirty();
+  return *this;
 }
 
 template <PhClassDerived T>
-inline void PhVariant::setValue(std::shared_ptr<T> value) {
+inline PhVariant &PhVariant::operator=(const std::shared_ptr<T> &value) {
+  _value = std::static_pointer_cast<PhClass>(value);
+  markDirty();
+  return *this;
+}
+
+template <PhClassDerived T>
+inline PhVariant &PhVariant::operator=(std::shared_ptr<T> &&value) {
+  _value = std::static_pointer_cast<PhClass>(std::move(value));
+  markDirty();
+  return *this;
+}
+
+template <PhClassDerived T>
+inline PhVariant &PhVariant::operator=(const std::weak_ptr<T> &value) {
+  _value = std::weak_ptr<PhClass>(value);
+  markDirty();
+  return *this;
+}
+
+template <PhClassDerived T>
+inline PhVariant &PhVariant::operator=(std::weak_ptr<T> &&value) {
+  _value = std::weak_ptr<PhClass>(std::move(value));
+  markDirty();
+  return *this;
+}
+
+// setValue methods
+inline void PhVariant::setValue(bool value) { *this = value; }
+inline void PhVariant::setValue(int value) { *this = value; }
+inline void PhVariant::setValue(int64_t value) { *this = value; }
+inline void PhVariant::setValue(float value) { *this = value; }
+inline void PhVariant::setValue(double value) { *this = value; }
+inline void PhVariant::setValue(const std::string &value) { *this = value; }
+inline void PhVariant::setValue(std::string &&value) {
+  *this = std::move(value);
+}
+inline void PhVariant::setValue(const char *value) { *this = value; }
+
+inline void PhVariant::setValue(const std::shared_ptr<PhClass> &value) {
+  *this = value;
+}
+inline void PhVariant::setValue(std::shared_ptr<PhClass> &&value) {
+  *this = std::move(value);
+}
+inline void PhVariant::setValue(const std::weak_ptr<PhClass> &value) {
+  *this = value;
+}
+inline void PhVariant::setValue(std::weak_ptr<PhClass> &&value) {
+  *this = std::move(value);
+}
+
+template <PhClassDerived T>
+inline void PhVariant::setValue(const std::shared_ptr<T> &value) {
   *this = value;
 }
 
 template <PhClassDerived T>
-inline void PhVariant::setValue(std::weak_ptr<T> value) {
+inline void PhVariant::setValue(std::shared_ptr<T> &&value) {
+  *this = std::move(value);
+}
+
+template <PhClassDerived T>
+inline void PhVariant::setValue(const std::weak_ptr<T> &value) {
   *this = value;
 }
 
+template <PhClassDerived T>
+inline void PhVariant::setValue(std::weak_ptr<T> &&value) {
+  *this = std::move(value);
+}
+
+// getValue implementation
 template <typename T> inline T PhVariant::getValue() const {
   if (!isValid()) {
     throw std::bad_variant_access();
@@ -272,6 +445,7 @@ template <PhClassDerived T> inline bool PhVariant::holdsType() const {
   return false;
 }
 
+// Conversion operators
 inline PhVariant::operator bool() const { return getValue<bool>(); }
 inline PhVariant::operator int() const { return getValue<int>(); }
 inline PhVariant::operator int64_t() const { return getValue<int64_t>(); }
@@ -284,6 +458,7 @@ inline PhVariant::operator std::shared_ptr<PhClass>() const {
   return getObjectRef();
 }
 
+// Named conversions
 inline bool PhVariant::toBool() const { return getValue<bool>(); }
 inline int PhVariant::toInt() const { return getValue<int>(); }
 inline int64_t PhVariant::toInt64() const { return getValue<int64_t>(); }
@@ -297,26 +472,7 @@ inline std::shared_ptr<PhClass> PhVariant::toSharedPtr() const {
   return nullptr;
 }
 
-template <typename T> inline bool PhVariant::operator==(const T &other) const {
-  if (!isValid()) {
-    return false;
-  }
-  return std::visit(
-      [&other](auto &&arg) -> bool {
-        using ArgType = std::decay_t<decltype(arg)>;
-        if constexpr (std::is_arithmetic_v<T> &&
-                      std::is_arithmetic_v<ArgType>) {
-          return static_cast<double>(arg) == static_cast<double>(other);
-        } else if constexpr (std::is_same_v<ArgType, T>) {
-          return arg == other;
-        }
-        return false;
-      },
-      _value);
-}
-
-inline bool PhVariant::operator==(std::nullptr_t) const { return !isValid(); }
-
+// Type checking
 constexpr bool PhVariant::isValid() const noexcept {
   return !std::holds_alternative<std::monostate>(_value);
 }
@@ -358,6 +514,7 @@ inline std::weak_ptr<PhClass> PhVariant::getWeakRef() const {
   return {};
 }
 
+// State management
 constexpr bool PhVariant::isDirty() const noexcept { return _isDirty; }
 inline void PhVariant::clearDirty() noexcept { _isDirty = false; }
 inline void PhVariant::markDirty() noexcept { _isDirty = true; }
@@ -384,6 +541,28 @@ constexpr PhVariant::ValueType PhVariant::getValueType() const {
   return ValueType::INVALID;
 }
 
+// Comparison operators
+template <typename T> inline bool PhVariant::operator==(const T &other) const {
+  if (!isValid()) {
+    return false;
+  }
+  return std::visit(
+      [&other](auto &&arg) -> bool {
+        using ArgType = std::decay_t<decltype(arg)>;
+        if constexpr (std::is_arithmetic_v<T> &&
+                      std::is_arithmetic_v<ArgType>) {
+          return static_cast<double>(arg) == static_cast<double>(other);
+        } else if constexpr (std::is_same_v<ArgType, T>) {
+          return arg == other;
+        }
+        return false;
+      },
+      _value);
+}
+
+inline bool PhVariant::operator==(std::nullptr_t) const { return !isValid(); }
+
+// Compound assignment operators
 inline PhVariant &PhVariant::operator+=(const PhVariant &other) {
   return *this = *this + other;
 }
