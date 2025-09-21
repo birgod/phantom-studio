@@ -11,7 +11,7 @@ class PhClass;
 
 class PH_API PhClassDB {
 public:
-  static PhClassDB &getInstance();
+  static PH_API PhClassDB &getInstance();
 
   PhClassDB(const PhClassDB &) = delete;
   PhClassDB &operator=(const PhClassDB &) = delete;

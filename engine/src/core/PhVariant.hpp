@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhApi.hpp"
 #include <compare>
 #include <iostream>
 #include <memory>
@@ -20,7 +21,7 @@ concept PhVariantType =
     std::is_same_v<T, std::weak_ptr<PhObject>>;
 
 /// A class for holding a variant of property types with type-safe operations.
-class PhVariant {
+class PH_API PhVariant {
 public:
   // Use std::monostate to represent an invalid state.
   using Value = std::variant<std::monostate, bool, int, int64_t, float, double,

@@ -100,13 +100,13 @@ public:
 
   static PhClassInfo *getStaticClassInfo() { return nullptr; }
 
-  PH_API virtual PhClassInfo *getClassInfo() const = 0;
-  PH_API virtual std::string_view getClassName() const = 0;
+  virtual PhClassInfo *getClassInfo() const = 0;
+  virtual std::string_view getClassName() const = 0;
 
-  PH_API void setProperty(const std::string &name, const PhVariant &value);
-  PH_API PhVariant getProperty(const std::string &name) const;
-  PH_API PhVariant invoke(const std::string &name,
-                          const std::vector<PhVariant> &args = {});
+  void setProperty(const std::string &name, const PhVariant &value);
+  PhVariant getProperty(const std::string &name) const;
+  PhVariant invoke(const std::string &name,
+                   const std::vector<PhVariant> &args = {});
 };
 
 // --- Core Macros ---
@@ -117,10 +117,8 @@ public:                                                                        \
   using BaseClass = ParentClass;                                               \
   static inline PhClassInfo *s_classInfo = nullptr;                            \
   static PhClassInfo *getStaticClassInfo() { return s_classInfo; }             \
-  PH_API virtual PhClassInfo *getClassInfo() const override {                  \
-    return s_classInfo;                                                        \
-  }                                                                            \
-  PH_API virtual std::string_view getClassName() const override {              \
+  virtual PhClassInfo *getClassInfo() const override { return s_classInfo; }   \
+  virtual std::string_view getClassName() const override {                     \
     return #ClassName;                                                         \
   }                                                                            \
   static PropertyBuilder<ClassName> &getPropertyBuilder() {                    \
@@ -145,10 +143,10 @@ protected:                                                                     \
   PhVariant _##Name = DefaultVal;                                              \
                                                                                \
 public:                                                                        \
-  PH_API virtual Type get##Name() const { return _##Name.getValue<Type>(); }   \
-  PH_API virtual void set##Name(const Type &value) { _##Name = value; }        \
-  PH_API const PhVariant &get##Name##Variant() const { return _##Name; }       \
-  PH_API void set##Name##Variant(const PhVariant &value) { _##Name = value; }  \
+  virtual Type get##Name() const { return _##Name.getValue<Type>(); }          \
+  virtual void set##Name(const Type &value) { _##Name = value; }               \
+  const PhVariant &get##Name##Variant() const { return _##Name; }              \
+  void set##Name##Variant(const PhVariant &value) { _##Name = value; }         \
                                                                                \
 private:                                                                       \
   inline static struct PropertyRegistrar_##Name {                              \
@@ -163,7 +161,7 @@ public:
 
 #define PH_METHOD(RetType, MethodName, ...)                                    \
 public:                                                                        \
-  PH_API RetType MethodName(__VA_ARGS__);                                      \
+  RetType MethodName(__VA_ARGS__);                                             \
                                                                                \
 private:                                                                       \
   inline static struct MethodRegistrar_##MethodName {                          \
@@ -177,7 +175,7 @@ public:
 
 #define PH_PURE_VIRTUAL_METHOD(RetType, MethodName, ...)                       \
 public:                                                                        \
-  PH_API virtual RetType MethodName(__VA_ARGS__) = 0;                          \
+  virtual RetType MethodName(__VA_ARGS__) = 0;                                 \
                                                                                \
 private:                                                                       \
   inline static struct VirtualMethodRegistrar_##MethodName {                   \
@@ -190,7 +188,7 @@ public:
 
 #define PH_METHOD_OVERRIDE(RetType, MethodName, ...)                           \
 public:                                                                        \
-  PH_API RetType MethodName(__VA_ARGS__) override;                             \
+  RetType MethodName(__VA_ARGS__) override;                                    \
                                                                                \
 private:                                                                       \
   inline static struct MethodRegistrar_##MethodName {                          \
