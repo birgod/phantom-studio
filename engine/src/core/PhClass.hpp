@@ -274,6 +274,27 @@ template <> struct ArgsHelper<> {
   static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
   }
 
+// NEW MACRO FOR ABSTRACT CLASSES
+#define PH_REGISTER_ABSTRACT_CLASS(ClassName)                                  \
+  namespace {                                                                  \
+  struct PhClassRegistrar_##ClassName {                                        \
+    PhClassRegistrar_##ClassName() {                                           \
+      auto info = new PhClassInfo();                                           \
+      info->name = #ClassName;                                                 \
+      info->factory = nullptr; /* No factory for abstract classes */           \
+      info->getBaseClassInfo = []() {                                          \
+        return ClassName::BaseClass::getStaticClassInfo();                     \
+      };                                                                       \
+      ClassName::getVirtualMethodBuilder().build(info);                        \
+      ClassName::getPropertyBuilder().build(info);                             \
+      ClassName::getMethodBuilder().build(info);                               \
+      ClassName::s_classInfo = info;                                           \
+      PhClassDB::getInstance().registerClass(#ClassName, info);                \
+    }                                                                          \
+  };                                                                           \
+  static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
+  }
+
 #define PH_REGISTER_SINGLETON_CLASS(ClassName)                                 \
   /* getInstance implementation */                                             \
   ClassName &ClassName::getInstance() {                                        \

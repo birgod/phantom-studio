@@ -13,3 +13,5 @@ public:
   PH_PURE_VIRTUAL_METHOD(bool, initialize);
   PH_PURE_VIRTUAL_METHOD(void, finalize);
 };
+
+PH_REGISTER_ABSTRACT_CLASS(PhPlugin)
