@@ -2,6 +2,7 @@
 #include "PhGraphicsServer.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "resource/PhResourceServer.hpp"
+#include "scripting/PhScriptingServer.hpp"
 #include <iostream>
 
 PhEngine::~PhEngine() { finalize(); }
@@ -13,6 +14,7 @@ bool PhEngine::initialize() {
   std::cout << "Registering core servers..." << std::endl;
   registerServer(std::make_unique<PhGraphicsServer>());
   registerServer(std::make_unique<PhResourceServer>());
+  registerServer(std::make_unique<PhScriptingServer>());
   registerServer(std::make_unique<PhPluginServer>());
   std::cout << "Core servers registered." << std::endl;
 

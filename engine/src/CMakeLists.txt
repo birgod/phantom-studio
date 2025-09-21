@@ -4,6 +4,7 @@ find_package(SDL3 REQUIRED CONFIG)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/core)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/graphics)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/resource)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/scripting)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/plugin)
 
 # Source files
@@ -38,6 +39,7 @@ target_link_libraries(PhEngine
         PhCore
         PhGraphics
         PhResource
+        PhScripting
         PhPlugin
 )
 
