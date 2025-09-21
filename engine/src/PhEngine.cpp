@@ -1,7 +1,7 @@
 #include "PhEngine.hpp"
-#include "PhGraphicsServer.hpp" // Include concrete servers to be registered
-#include "resource/PhResourceServer.hpp"
+#include "PhGraphicsServer.hpp"
 #include "plugin/PhPluginServer.hpp"
+#include "resource/PhResourceServer.hpp"
 #include <iostream>
 
 PhEngine::~PhEngine() { finalize(); }
@@ -9,13 +9,11 @@ PhEngine::~PhEngine() { finalize(); }
 bool PhEngine::initialize() {
   std::cout << "PhEngine Initializing..." << std::endl;
 
-  // --- 1. Register all core engine servers directly here ---
+  // --- 1. Register all core engine servers ---
   std::cout << "Registering core servers..." << std::endl;
   registerServer(std::make_unique<PhGraphicsServer>());
   registerServer(std::make_unique<PhResourceServer>());
   registerServer(std::make_unique<PhPluginServer>());
-  // registerServer(std::make_unique<PhAudioServer>());
-  // registerServer(std::make_unique<PhPhysicsServer>());
   std::cout << "Core servers registered." << std::endl;
 
   // --- 2. Initialize all registered servers ---
@@ -26,6 +24,16 @@ bool PhEngine::initialize() {
       std::cerr << "  -> FAILED to initialize " << type_idx.name() << std::endl;
       return false;
     }
+  }
+
+  // --- 3. Load all plugins from the 'plugins' directory ---
+  std::cout << "Loading all plugins..." << std::endl;
+  if (auto pluginServer = getServer<PhPluginServer>()) {
+    // The executable is in 'bin', plugins are in 'bin/plugins'.
+    // The relative path from the executable's location is "./plugins".
+    pluginServer->loadPluginsFromDirectory("./plugins");
+  } else {
+    std::cerr << "PhPluginServer not found. Cannot load plugins." << std::endl;
   }
 
   std::cout << "PhEngine Initialized Successfully." << std::endl;

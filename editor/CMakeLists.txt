@@ -32,4 +32,5 @@ set_target_properties(PhantomStudio PROPERTIES
     AUTOUIC ON
     AUTORCC ON
     OSX_DEPLOYMENT_TARGET "11.0"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )

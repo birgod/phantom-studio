@@ -1,4 +1,5 @@
 #include "PhPluginServer.hpp"
+#include <filesystem>
 #include <iostream>
 
 PH_REGISTER_CLASS(PhPluginServer)
@@ -38,6 +39,35 @@ void PhPluginServer::finalize() {
   }
   _loadedPlugins.clear();
   std::cout << "PhPluginServer finalized." << std::endl;
+}
+
+void PhPluginServer::loadPluginsFromDirectory(
+    const std::string &directoryPath) {
+  std::cout << "Scanning for plugins in directory: " << directoryPath
+            << std::endl;
+
+#ifdef PH_PLATFORM_WINDOWS
+  const std::string pluginExtension = ".dll";
+#elif defined(PH_PLATFORM_LINUX)
+  const std::string pluginExtension = ".so";
+#elif defined(PH_PLATFORM_MACOS)
+  const std::string pluginExtension = ".dylib";
+#else
+  const std::string pluginExtension = "";
+#endif
+
+  if (pluginExtension.empty()) {
+    std::cerr << "Unsupported platform for dynamic library loading."
+              << std::endl;
+    return;
+  }
+
+  for (const auto &entry : std::filesystem::directory_iterator(directoryPath)) {
+    if (entry.is_regular_file() &&
+        entry.path().extension() == pluginExtension) {
+      loadPlugin(entry.path().string());
+    }
+  }
 }
 
 std::shared_ptr<PhPlugin> PhPluginServer::loadPlugin(const std::string &path) {

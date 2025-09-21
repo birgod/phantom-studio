@@ -22,6 +22,7 @@ public:
   PH_METHOD_OVERRIDE(void, finalize);
 
   // Plugin management methods
+  PH_METHOD(void, loadPluginsFromDirectory, const std::string &directoryPath);
   PH_METHOD(std::shared_ptr<PhPlugin>, loadPlugin, const std::string &path);
   PH_METHOD(void, unloadPlugin, const std::string &path);
 
