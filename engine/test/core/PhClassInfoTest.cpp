@@ -19,8 +19,8 @@ public:
   PH_METHOD(void, voidMethod)
 
 private:
-  PH_PROPERTY(int, Value, -1)
-  PH_PROPERTY(std::string, Name, "")
+  PH_PROPERTY(int, Value)
+  PH_PROPERTY(std::string, Name)
   PH_PROPERTY(double, Factor, 1.0)
 };
 

@@ -52,11 +52,11 @@ public:                                                                        \
                                                                                \
 private:
 
-#define PH_PROPERTY(Type, Name, DefaultVal)                                    \
+#define PH_PROPERTY(Type, Name, ...)                                           \
   friend struct PropertyRegistrar_##Name;                                      \
                                                                                \
 protected:                                                                     \
-  PhVariant _##Name = DefaultVal;                                              \
+  PhVariant _##Name = PhVariant(__VA_OPT__(__VA_ARGS__));                      \
                                                                                \
 public:                                                                        \
   virtual Type get##Name() const { return _##Name.getValue<Type>(); }          \
