@@ -1,5 +1,3 @@
-// PhClassInfo.hpp - Updated
-
 #pragma once
 
 #include "PhVariant.hpp"
@@ -31,7 +29,6 @@ struct PhMethodInfo {
   std::function<PhVariant(PhClass *, const std::vector<PhVariant> &)> invoker;
 };
 
-// Parameter parser utility
 class PH_API PhParameterInfoParser {
 public:
   static std::vector<PhParameterInfo> parse(const std::string &parametersStr);
@@ -171,5 +168,125 @@ struct PhClassInfo {
       }
     }
     return nullptr;
+  }
+};
+
+template <typename ClassType> class PhPropertyBuilder {
+public:
+  std::vector<std::function<void(PhClassInfo *)>> builders;
+  PhPropertyBuilder &property(const std::string &name,
+                              PhVariant ClassType::*member,
+                              void (ClassType::*setter)(const PhVariant &),
+                              const PhVariant &(ClassType::*getter)() const) {
+    builders.push_back([=](PhClassInfo *info) {
+      PhPropertyInfo prop;
+      prop.name = name;
+      prop.setter = [setter](PhClass *obj, const PhVariant &value) {
+        (static_cast<ClassType *>(obj)->*setter)(value);
+      };
+      prop.getter = [getter](const PhClass *obj) -> PhVariant {
+        return (static_cast<const ClassType *>(obj)->*getter)();
+      };
+      info->properties[name] = prop;
+    });
+    return *this;
+  }
+  void build(PhClassInfo *info) {
+    for (auto &b : builders)
+      b(info);
+  }
+};
+
+template <typename ClassType> class PhMethodBuilder {
+public:
+  std::vector<std::function<void(PhClassInfo *)>> builders;
+  template <typename R, typename... Args>
+  PhMethodBuilder &method(const std::string &name,
+                          R (ClassType::*method)(Args...)) {
+    builders.push_back([=](PhClassInfo *info) {
+      PhMethodInfo mInfo;
+      mInfo.name = name;
+      mInfo.invoker =
+          [method](PhClass *obj,
+                   const std::vector<PhVariant> &args) -> PhVariant {
+        return invokeMethod(static_cast<ClassType *>(obj), method, args,
+                            std::index_sequence_for<Args...>{});
+      };
+      info->methods[name] = mInfo;
+    });
+    return *this;
+  }
+
+private:
+  // Helper to convert PhVariant to the correct argument type.
+  template <typename T> struct ArgumentConverter {
+    // Default case: use getValue for basic types.
+    static T convert(const PhVariant &v) { return v.template getValue<T>(); }
+  };
+
+  // Specialization for shared_ptr to PhClass derivatives.
+  template <PhClassDerived T> struct ArgumentConverter<std::shared_ptr<T>> {
+    // Use getAs for safe downcasting.
+    static std::shared_ptr<T> convert(const PhVariant &v) {
+      auto ptr = v.template getAs<T>();
+      if (!ptr) {
+        // Provides a more informative error message if the cast fails.
+        throw std::runtime_error(
+            "Argument type mismatch: could not cast PhClass object to the "
+            "required derived type.");
+      }
+      return ptr;
+    }
+  };
+
+  template <typename R, typename... Args, size_t... Is>
+  static PhVariant invokeMethod(ClassType *obj, R (ClassType::*method)(Args...),
+                                const std::vector<PhVariant> &args,
+                                std::index_sequence<Is...>) {
+    if constexpr (std::is_void_v<R>) {
+      // Use the ArgumentConverter to handle type conversions.
+      (obj->*method)(
+          ArgumentConverter<std::decay_t<Args>>::convert(args[Is])...);
+      return PhVariant();
+    } else {
+      // Use the ArgumentConverter here as well.
+      return PhVariant((obj->*method)(
+          ArgumentConverter<std::decay_t<Args>>::convert(args[Is])...));
+    }
+  }
+
+public:
+  void build(PhClassInfo *info) {
+    for (auto &b : builders)
+      b(info);
+  }
+};
+
+template <typename ClassType> class PhVirtualMethodBuilder {
+public:
+  std::vector<std::function<void(PhClassInfo *)>> builders;
+  PhVirtualMethodBuilder &method(const std::string &name) {
+    builders.push_back(
+        [=](PhClassInfo *info) { info->pure_virtual_methods.push_back(name); });
+    return *this;
+  }
+  void build(PhClassInfo *info) {
+    for (auto &b : builders)
+      b(info);
+  }
+};
+
+template <typename ClassType> class PhConstructorBuilder {
+public:
+  std::vector<PhConstructorInfo> constructors;
+
+  // Add constructor with parameter info
+  void addConstructor(PhConstructorInfo info) {
+    constructors.push_back(std::move(info));
+  }
+
+  // Build into PhClassInfo
+  void build(PhClassInfo *info) {
+    info->constructors = std::move(constructors);
   }
 };

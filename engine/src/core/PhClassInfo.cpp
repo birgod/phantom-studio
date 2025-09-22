@@ -1,10 +1,5 @@
-// PhClassInfo.cpp
-
 #include "PhClassInfo.hpp"
-#include <algorithm>
 #include <cctype>
-
-// PhParameterInfoParser implementation
 
 std::vector<PhParameterInfo>
 PhParameterInfoParser::parse(const std::string &parametersStr) {
