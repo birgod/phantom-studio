@@ -22,6 +22,7 @@ endif()
 
 #list(APPEND CONAN_INSTALL_ARGS --requires=bgfx/cci.20230216)
 list(APPEND CONAN_INSTALL_ARGS --requires=sdl/3.2.20)
+list(APPEND CONAN_INSTALL_ARGS -o sdl*:pulseaudio=False)
 list(APPEND CONAN_INSTALL_ARGS --requires=gtest/1.17.0)
 
 execute_process(
