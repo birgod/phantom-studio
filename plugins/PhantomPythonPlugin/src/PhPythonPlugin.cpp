@@ -42,6 +42,19 @@ bool PhPythonPlugin::initialize() {
 void PhPythonPlugin::finalize() {
   std::cout << "[PhPythonPlugin] Finalizing..." << std::endl;
 
+  // Unregister language from ScriptingServer
+  if (_language) {
+    auto &engine = PhEngine::getInstance();
+    auto scriptingServer = engine.getServer<PhScriptingServer>();
+
+    if (scriptingServer) {
+      scriptingServer->unregisterLanguage(_language->getName());
+      std::cout << "[PhPythonPlugin] Unregistered Python language" << std::endl;
+    }
+
+    _language.reset();
+  }
+
   PhPythonBindings::finalize();
 
   std::cout << "[PhPythonPlugin] Finalization complete" << std::endl;
