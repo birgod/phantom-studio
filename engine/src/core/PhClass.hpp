@@ -2,10 +2,8 @@
 
 #include "PhApi.hpp"
 #include "PhClassDB.hpp"
-#include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 class PH_API PhClass {
@@ -118,6 +116,30 @@ private:                                                                       \
                                                                                \
 public:
 
+#define PH_CONSTRUCTOR(ClassName, ...)                                         \
+  ClassName(__VA_ARGS__);                                                      \
+                                                                               \
+private:                                                                       \
+  inline static struct ConstructorRegistrar_##__COUNTER__ {                    \
+    ConstructorRegistrar_##__COUNTER__() {                                     \
+      ThisClass::getConstructorBuilder().add(#__VA_ARGS__);                    \
+    }                                                                          \
+  } s_ctorReg_##__COUNTER__;                                                   \
+                                                                               \
+public:
+
+#define PH_EXPLICIT_CONSTRUCTOR(ClassName, ...)                                \
+  explicit ClassName(__VA_ARGS__);                                             \
+                                                                               \
+private:                                                                       \
+  inline static struct ConstructorRegistrar_##__COUNTER__ {                    \
+    ConstructorRegistrar_##__COUNTER__() {                                     \
+      ThisClass::getConstructorBuilder().add(#__VA_ARGS__);                    \
+    }                                                                          \
+  } s_ctorReg_##__COUNTER__;                                                   \
+                                                                               \
+public:
+
 #define PH_SINGLETON_CLASS(ClassName, ParentClass)                             \
   PH_CLASS(ClassName, ParentClass)                                             \
 public:                                                                        \
@@ -128,44 +150,7 @@ public:                                                                        \
 private:                                                                       \
   friend struct PhClassRegistrar_##ClassName;
 
-// --- Factory Helpers (header-only) ---
-
-template <typename T, typename... Args, size_t... Is>
-std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
-                                        std::index_sequence<Is...>) {
-  return std::make_unique<T>(
-      args[Is].template getValue<std::decay_t<Args>>()...);
-}
-
-template <typename... Args> struct ArgsHelper {
-  static constexpr size_t count = sizeof...(Args);
-  template <typename T>
-  static std::unique_ptr<PhClass> create(const std::vector<PhVariant> &args) {
-    if (args.size() != count) {
-      throw std::runtime_error(
-          "Mismatched constructor argument count for class " +
-          std::string(typeid(T).name()) + ". Expected " +
-          std::to_string(count) + ", got " + std::to_string(args.size()));
-    }
-    return createWithArgs<T, Args...>(args, std::make_index_sequence<count>{});
-  }
-};
-
-template <> struct ArgsHelper<> {
-  static constexpr size_t count = 0;
-  template <typename T>
-  static std::unique_ptr<PhClass> create(const std::vector<PhVariant> &args) {
-    if (!args.empty()) {
-      throw std::runtime_error(
-          "Mismatched constructor argument count for class " +
-          std::string(typeid(T).name()) + ". Expected 0, got " +
-          std::to_string(args.size()));
-    }
-    return std::make_unique<T>();
-  }
-};
-
-#define PH_REGISTER_CLASS(ClassName, ...)                                      \
+#define PH_REGISTER_CLASS(ClassName)                                           \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
@@ -174,14 +159,6 @@ template <> struct ArgsHelper<> {
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
-      /* Single constructor for backward compatibility */                      \
-      PhConstructorInfo ctor;                                                  \
-      ctor.factory =                                                           \
-          [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
-        return ArgsHelper<__VA_ARGS__>::template create<ClassName>(args);      \
-      };                                                                       \
-      info->constructors.push_back(ctor);                                      \
-                                                                               \
       ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
@@ -236,7 +213,6 @@ template <> struct ArgsHelper<> {
       ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
-      ClassName::getConstructorBuilder().build(info);                          \
       ClassName::s_classInfo = info;                                           \
       PhClassDB::getInstance().registerClass(#ClassName, info);                \
     }                                                                          \

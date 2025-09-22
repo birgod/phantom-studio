@@ -22,7 +22,7 @@ public:
 std::string Animal::speak() { return "The animal makes a sound."; }
 
 // Register the Animal class
-PH_REGISTER_CLASS(Animal, int64_t, std::string)
+PH_REGISTER_CLASS(Animal)
 
 // 2nd Level Derived Class
 class Dog : public Animal {
@@ -40,7 +40,7 @@ std::string Dog::speak() { return "The dog barks."; }
 std::string Dog::bark() { return "Woof!"; }
 
 // Register the Dog class
-PH_REGISTER_CLASS(Dog, int64_t, std::string, std::string)
+PH_REGISTER_CLASS(Dog)
 
 //--- Test Cases ---
 

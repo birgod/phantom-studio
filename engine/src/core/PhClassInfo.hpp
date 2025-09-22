@@ -279,17 +279,60 @@ public:
   }
 };
 
+template <typename T, typename... Args, size_t... Is>
+std::unique_ptr<PhClass> createWithArgs(const std::vector<PhVariant> &args,
+                                        std::index_sequence<Is...>) {
+  return std::make_unique<T>(
+      args[Is].template getValue<std::decay_t<Args>>()...);
+}
+
+template <typename... Args> struct ArgsHelper {
+  static constexpr size_t count = sizeof...(Args);
+  template <typename T>
+  static std::unique_ptr<PhClass> create(const std::vector<PhVariant> &args) {
+    if (args.size() != count) {
+      throw std::runtime_error(
+          "Mismatched constructor argument count for class " +
+          std::string(typeid(T).name()) + ". Expected " +
+          std::to_string(count) + ", got " + std::to_string(args.size()));
+    }
+    return createWithArgs<T, Args...>(args, std::make_index_sequence<count>{});
+  }
+};
+
+template <> struct ArgsHelper<> {
+  static constexpr size_t count = 0;
+  template <typename T>
+  static std::unique_ptr<PhClass> create(const std::vector<PhVariant> &args) {
+    if (!args.empty()) {
+      throw std::runtime_error(
+          "Mismatched constructor argument count for class " +
+          std::string(typeid(T).name()) + ". Expected 0, got " +
+          std::to_string(args.size()));
+    }
+    return std::make_unique<T>();
+  }
+};
+
 template <typename ClassType> class PhConstructorBuilder {
 public:
-  std::vector<PhConstructorInfo> constructors;
+  std::vector<std::function<void(PhClassInfo *)>> builders;
 
-  // Add constructor with parameter info
-  void addConstructor(PhConstructorInfo info) {
-    constructors.push_back(std::move(info));
+  template <typename... Args> PhConstructorBuilder &add(const char *paramsStr) {
+    builders.push_back([=](PhClassInfo *info) {
+      PhConstructorInfo ctorInfo;
+      ctorInfo.parameters = PhParameterInfoParser::parse(paramsStr);
+      ctorInfo.factory =
+          [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> {
+        return ArgsHelper<Args...>::template create<ClassType>(args);
+      };
+      info->constructors.push_back(std::move(ctorInfo));
+    });
+    return *this;
   }
 
-  // Build into PhClassInfo
   void build(PhClassInfo *info) {
-    info->constructors = std::move(constructors);
+    for (auto &b : builders)
+      b(info);
   }
 };

@@ -11,4 +11,4 @@ void PhObject::reset() {
   setName("");
 }
 
-PH_REGISTER_CLASS(PhObject, int64_t)
+PH_REGISTER_CLASS(PhObject)
