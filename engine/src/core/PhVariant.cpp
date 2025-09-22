@@ -7,7 +7,9 @@ std::string PhVariant::toString() const {
       [](auto &&arg) -> std::string {
         using T = std::decay_t<decltype(arg)>;
         if constexpr (std::is_same_v<T, std::monostate>) {
-          return "[Invalid]";
+          return "[invalid]";
+        } else if constexpr (std::is_same_v<T, std::nullptr_t>) {
+          return "[null]";
         } else if constexpr (std::is_same_v<T, bool>) {
           return arg ? "true" : "false";
         } else if constexpr (std::is_same_v<T, std::string>) {
@@ -16,7 +18,6 @@ std::string PhVariant::toString() const {
           if (!arg) {
             return "[null]";
           }
-          // Use PhClass's getClassName() if available
           return "[" + std::string(arg->getClassName()) + "]";
         } else if constexpr (std::is_same_v<T, std::weak_ptr<PhClass>>) {
           if (arg.expired()) {

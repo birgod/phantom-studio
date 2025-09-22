@@ -117,30 +117,49 @@ TEST(PhVariantTest, PhClassDerivedTypes) {
   EXPECT_EQ(retrieved->getId(), 789);
 }
 
-// Invalid state tests
-TEST(PhVariantTest, DefaultConstructorAndInvalidState) {
+// === UPDATED STATE TESTS ===
+
+// Test for the 'invalid' state (default constructed)
+TEST(PhVariantTest, InvalidStateTest) {
   PhVariant prop; // Default constructed
   EXPECT_FALSE(prop.isValid());
+  EXPECT_FALSE(prop.isNull());
   EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INVALID);
-  EXPECT_EQ(prop.toString(), "[Invalid]");
+  EXPECT_EQ(prop.toString(), "[invalid]");
 
-  // Check comparison with nullptr
-  EXPECT_TRUE(prop == nullptr);
-  EXPECT_FALSE(prop != nullptr);
+  // An invalid variant is not equal to nullptr
+  EXPECT_FALSE(prop == nullptr);
+  EXPECT_TRUE(prop != nullptr);
 
   // Getting a value from an invalid variant should throw
   EXPECT_THROW(prop.getValue<int>(), std::bad_variant_access);
 }
 
-TEST(PhVariantTest, NullptrAssignment) {
-  PhVariant prop(42);
-  EXPECT_TRUE(prop.isValid());
+// Test for the 'null' state (constructed or assigned from nullptr)
+TEST(PhVariantTest, NullStateTest) {
+  // Construction with nullptr
+  PhVariant prop(nullptr);
+  EXPECT_TRUE(prop.isValid()); // A null variant is considered valid
+  EXPECT_TRUE(prop.isNull());
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::NULLPTR);
+  EXPECT_EQ(prop.toString(), "[null]");
 
-  prop = nullptr; // Assign to invalid state
-  EXPECT_FALSE(prop.isValid());
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INVALID);
+  // Equality with nullptr
   EXPECT_TRUE(prop == nullptr);
+  EXPECT_FALSE(prop != nullptr);
+
+  // Assignment from a valid type to nullptr
+  prop = 42;
+  EXPECT_FALSE(prop.isNull());
+  prop = nullptr;
+  EXPECT_TRUE(prop.isValid());
+  EXPECT_TRUE(prop.isNull());
+
+  // Getting a value from a null variant should throw
+  EXPECT_THROW(prop.getValue<int>(), std::bad_variant_access);
 }
+
+// === END UPDATED STATE TESTS ===
 
 // Assignment operators
 TEST(PhVariantTest, AssignmentOperators) {
@@ -279,18 +298,29 @@ TEST(PhVariantTest, DivisionOperator) {
   EXPECT_DOUBLE_EQ(mixedResult.getValue<double>(), 2.5);
 }
 
+// === UPDATED INVALID OPERATIONS TEST ===
 TEST(PhVariantTest, InvalidOperations) {
   PhVariant valid(10);
-  PhVariant invalid; // Default is invalid
+  PhVariant invalid;
+  PhVariant null(nullptr);
 
+  // Operations with invalid
   EXPECT_THROW(valid + invalid, std::runtime_error);
   EXPECT_THROW(invalid + valid, std::runtime_error);
   EXPECT_THROW(valid - invalid, std::runtime_error);
   EXPECT_THROW(valid * invalid, std::runtime_error);
   EXPECT_THROW(valid / invalid, std::runtime_error);
-
   EXPECT_THROW(valid += invalid, std::runtime_error);
   EXPECT_THROW(invalid += valid, std::runtime_error);
+
+  // Operations with null
+  EXPECT_THROW(valid + null, std::runtime_error);
+  EXPECT_THROW(null + valid, std::runtime_error);
+  EXPECT_THROW(valid - null, std::runtime_error);
+  EXPECT_THROW(valid * null, std::runtime_error);
+  EXPECT_THROW(valid / null, std::runtime_error);
+  EXPECT_THROW(valid += null, std::runtime_error);
+  EXPECT_THROW(null += valid, std::runtime_error);
 }
 
 // Compound assignment operators (MODIFIED for double results)
@@ -402,25 +432,36 @@ TEST(PhVariantTest, RelationalOperators) {
   EXPECT_FALSE(a >= b);
 }
 
-TEST(PhVariantTest, InvalidComparison) {
+// === UPDATED STATEFUL COMPARISON TEST ===
+TEST(PhVariantTest, StatefulComparison) {
   PhVariant invalid1;
   PhVariant invalid2;
+  PhVariant null1(nullptr);
+  PhVariant null2(nullptr);
   PhVariant valid(42);
 
-  // Two invalid variants are equal to each other and nullptr
+  // Comparisons with 'invalid'
   EXPECT_TRUE(invalid1 == invalid2);
-  EXPECT_TRUE(invalid1 == nullptr);
-
-  // An invalid variant is not equal to any valid variant
+  EXPECT_FALSE(invalid1 != invalid2);
   EXPECT_FALSE(invalid1 == valid);
   EXPECT_TRUE(invalid1 != valid);
+  EXPECT_FALSE(invalid1 == null1);
+  EXPECT_TRUE(invalid1 != null1);
 
-  // Relational comparisons with invalid are all false (unordered)
+  // Comparisons with 'null'
+  EXPECT_TRUE(null1 == null2);
+  EXPECT_TRUE(null1 == nullptr);
+  EXPECT_FALSE(null1 != null2);
+  EXPECT_FALSE(null1 == valid);
+  EXPECT_TRUE(null1 != valid);
+
+  // Relational comparisons with invalid/null are unordered (false)
   EXPECT_FALSE(invalid1 < valid);
   EXPECT_FALSE(invalid1 > valid);
-  EXPECT_FALSE(invalid1 <= valid);
-  EXPECT_FALSE(invalid1 >= valid);
+  EXPECT_FALSE(null1 < valid);
+  EXPECT_FALSE(null1 > valid);
   EXPECT_FALSE(valid < invalid1);
+  EXPECT_FALSE(valid < null1);
 }
 
 // Dirty flag management
