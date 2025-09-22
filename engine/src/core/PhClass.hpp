@@ -272,22 +272,24 @@ template <> struct ArgsHelper<> {
   }
 };
 
-// --- Registration Macros (with implementation) ---
-
 #define PH_REGISTER_CLASS(ClassName, ...)                                      \
-  /* Registration */                                                           \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
       auto info = new PhClassInfo();                                           \
       info->name = #ClassName;                                                 \
-      info->factory =                                                          \
-          [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
-        return ArgsHelper<__VA_ARGS__>::template create<ClassName>(args);      \
-      };                                                                       \
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
+      /* NEW: Single constructor in constructors vector */                     \
+      PhConstructorInfo ctor;                                                  \
+      ctor.factory =                                                           \
+          [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
+        return ArgsHelper<__VA_ARGS__>::template create<ClassName>(args);      \
+      };                                                                       \
+      /* TODO: Parse parameters from __VA_ARGS__ */                            \
+      info->constructors.push_back(ctor);                                      \
+                                                                               \
       ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
@@ -298,14 +300,13 @@ template <> struct ArgsHelper<> {
   static PhClassRegistrar_##ClassName s_registrar_##ClassName;                 \
   }
 
-// NEW MACRO FOR ABSTRACT CLASSES
 #define PH_REGISTER_ABSTRACT_CLASS(ClassName)                                  \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
       auto info = new PhClassInfo();                                           \
       info->name = #ClassName;                                                 \
-      info->factory = nullptr; /* No factory for abstract classes */           \
+      /* No constructors for abstract classes */                               \
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
@@ -331,7 +332,6 @@ template <> struct ArgsHelper<> {
     PhClassRegistrar_##ClassName() {                                           \
       auto info = new PhClassInfo();                                           \
       info->name = #ClassName;                                                 \
-      info->factory = nullptr;                                                 \
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \

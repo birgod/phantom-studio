@@ -27,12 +27,11 @@ public:
       auto info = it->second;
 
       if (info->isSingleton()) {
-        // Just return the unique_ptr directly
         return info->getSingletonInstance();
       }
 
-      if (info->factory) {
-        return info->factory({});
+      if (auto ctor = info->findConstructor(0)) {
+        return ctor->factory({});
       }
     }
     return nullptr;
@@ -47,15 +46,36 @@ public:
       auto info = it->second;
 
       if (info->isSingleton()) {
-        // Just return the unique_ptr directly
         return info->getSingletonInstance();
       }
 
-      if (info->factory) {
-        std::vector<PhVariant> variants;
-        variants.reserve(sizeof...(Args));
-        (variants.emplace_back(std::forward<Args>(args)), ...);
-        return info->factory(variants);
+      std::vector<PhVariant> variants;
+      variants.reserve(sizeof...(Args));
+      (variants.emplace_back(std::forward<Args>(args)), ...);
+
+      if (auto ctor = info->findConstructor(variants)) {
+        auto argsWithDefaults = ctor->applyDefaults(variants);
+        return ctor->factory(argsWithDefaults);
+      }
+    }
+    return nullptr;
+  }
+
+  // Create with named arguments
+  std::unique_ptr<PhClass> createWithNamed(
+      const std::string &name,
+      const std::unordered_map<std::string, PhVariant> &namedArgs) const {
+    auto it = _classes.find(name);
+    if (it != _classes.end()) {
+      auto info = it->second;
+
+      if (info->isSingleton()) {
+        return info->getSingletonInstance();
+      }
+
+      if (auto ctor = info->findConstructor(namedArgs)) {
+        auto args = ctor->resolveNamedArgs(namedArgs);
+        return ctor->factory(args);
       }
     }
     return nullptr;
@@ -68,7 +88,6 @@ public:
 
     auto info = T::getStaticClassInfo();
     if (info && info->isSingleton()) {
-      // Cast the unique_ptr to the correct derived type
       return std::unique_ptr<T>(
           static_cast<T *>(info->getSingletonInstance().release()));
     }
@@ -85,17 +104,43 @@ public:
 
     auto info = T::getStaticClassInfo();
     if (info && info->isSingleton()) {
-      // Cast the unique_ptr to the correct derived type
       return std::unique_ptr<T>(
           static_cast<T *>(info->getSingletonInstance().release()));
     }
 
-    if (info && info->factory) {
+    if (info) {
       std::vector<PhVariant> variants;
       variants.reserve(sizeof...(Args));
       (variants.emplace_back(std::forward<Args>(args)), ...);
-      auto obj = info->factory(variants);
-      return std::unique_ptr<T>(static_cast<T *>(obj.release()));
+
+      if (auto ctor = info->findConstructor(variants)) {
+        auto argsWithDefaults = ctor->applyDefaults(variants);
+        auto obj = ctor->factory(argsWithDefaults);
+        return std::unique_ptr<T>(static_cast<T *>(obj.release()));
+      }
+    }
+    return nullptr;
+  }
+
+  // Type-safe create with named arguments
+  template <typename T>
+  std::unique_ptr<T> createWithNamed(
+      const std::unordered_map<std::string, PhVariant> &namedArgs) const {
+    static_assert(std::is_base_of_v<PhClass, T>,
+                  "T must be derived from PhClass");
+
+    auto info = T::getStaticClassInfo();
+    if (info && info->isSingleton()) {
+      return std::unique_ptr<T>(
+          static_cast<T *>(info->getSingletonInstance().release()));
+    }
+
+    if (info) {
+      if (auto ctor = info->findConstructor(namedArgs)) {
+        auto args = ctor->resolveNamedArgs(namedArgs);
+        auto obj = ctor->factory(args);
+        return std::unique_ptr<T>(static_cast<T *>(obj.release()));
+      }
     }
     return nullptr;
   }
