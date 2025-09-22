@@ -108,12 +108,12 @@ struct PhClassInfo {
 
   std::unordered_map<std::string, PhPropertyInfo> properties;
   std::unordered_map<std::string, PhMethodInfo> methods;
-  std::vector<std::string> pure_virtual_methods;
+  std::vector<std::string> pureVirtualMethods;
 
   bool isSingleton() const { return getSingletonInstance != nullptr; }
 
   bool isAbstract() const {
-    return !pure_virtual_methods.empty() && !isSingleton();
+    return !pureVirtualMethods.empty() && !isSingleton();
   }
 
   bool isInstantiable() const { return !constructors.empty() || isSingleton(); }
@@ -270,7 +270,7 @@ public:
   PhVirtualMethodBuilder &method(const std::string &name,
                                  const char *paramsStr) {
     builders.push_back(
-        [=](PhClassInfo *info) { info->pure_virtual_methods.push_back(name); });
+        [=](PhClassInfo *info) { info->pureVirtualMethods.push_back(name); });
     return *this;
   }
   void build(PhClassInfo *info) {

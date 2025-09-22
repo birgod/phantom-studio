@@ -288,7 +288,7 @@ TEST(PhClassInfoTest, SingletonClass) {
 TEST(PhClassInfoTest, AbstractClass) {
   PhClassInfo info;
   info.name = "AbstractClass";
-  info.pure_virtual_methods = {"virtualMethod1", "virtualMethod2"};
+  info.pureVirtualMethods = {"virtualMethod1", "virtualMethod2"};
 
   EXPECT_FALSE(info.isSingleton());
   EXPECT_TRUE(info.isAbstract());
@@ -446,13 +446,13 @@ TEST(PhVirtualMethodBuilderTest, BuildVirtualMethods) {
 
   builder.build(&info);
 
-  EXPECT_EQ(info.pure_virtual_methods.size(), 2);
-  EXPECT_TRUE(std::find(info.pure_virtual_methods.begin(),
-                        info.pure_virtual_methods.end(),
-                        "pureVirtual1") != info.pure_virtual_methods.end());
-  EXPECT_TRUE(std::find(info.pure_virtual_methods.begin(),
-                        info.pure_virtual_methods.end(),
-                        "pureVirtual2") != info.pure_virtual_methods.end());
+  EXPECT_EQ(info.pureVirtualMethods.size(), 2);
+  EXPECT_TRUE(std::find(info.pureVirtualMethods.begin(),
+                        info.pureVirtualMethods.end(),
+                        "pureVirtual1") != info.pureVirtualMethods.end());
+  EXPECT_TRUE(std::find(info.pureVirtualMethods.begin(),
+                        info.pureVirtualMethods.end(),
+                        "pureVirtual2") != info.pureVirtualMethods.end());
   EXPECT_TRUE(info.isAbstract());
 }
 
