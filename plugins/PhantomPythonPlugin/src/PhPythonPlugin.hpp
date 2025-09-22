@@ -16,5 +16,5 @@ public:
   PH_METHOD_OVERRIDE(void, finalize)
 
 private:
-  std::shared_ptr<PhPythonLanguage> _launguage;
+  std::shared_ptr<PhPythonLanguage> _language;
 };

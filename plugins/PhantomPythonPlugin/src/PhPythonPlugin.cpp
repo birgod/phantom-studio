@@ -12,14 +12,14 @@ bool PhPythonPlugin::initialize() {
     PhPythonBindings::initialize();
 
     // Create Python language instance
-    _launguage = std::make_shared<PhPythonLanguage>();
+    _language = std::make_shared<PhPythonLanguage>();
 
     // Get ScriptingServer from Engine
     auto &engine = PhEngine::getInstance();
     auto scriptingServer = engine.getServer<PhScriptingServer>();
 
     if (scriptingServer) {
-      scriptingServer->registerLanguage(_launguage);
+      scriptingServer->registerLanguage(_language);
       std::cout
           << "[PhPythonPlugin] Registered Python language with ScriptingServer"
           << std::endl;
