@@ -5,16 +5,6 @@
 #include <PhScriptingServer.hpp>
 #include <iostream>
 
-PhPythonPlugin::PhPythonPlugin() {
-  std::cout << "[PhPythonPlugin] Constructor" << std::endl;
-}
-
-PhPythonPlugin::~PhPythonPlugin() {
-  std::cout << "[PhPythonPlugin] Destructor" << std::endl;
-  // Finalize is no longer called here to prevent double finalization
-  // It should be managed by the engine's plugin lifecycle.
-}
-
 bool PhPythonPlugin::initialize() {
   std::cout << "[PhPythonPlugin] Initializing..." << std::endl;
 

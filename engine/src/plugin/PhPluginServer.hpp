@@ -1,14 +1,10 @@
 #pragma once
 
-#include "PhPlugin.hpp"
+#include "PhPluginInterface.hpp"
 #include "PhServer.hpp"
-#include <SDL/SDL.h> // For SDL_LoadObject, etc.
 #include <memory>
 #include <string>
-#include <unordered_map> // Use unordered_map instead of map
-
-// Forward declaration for plugin handle
-// SDL_RWops* is used as a generic handle for SDL_LoadObject
+#include <unordered_map>
 
 class PhPluginServer : public PhServer {
   PH_CLASS(PhPluginServer, PhServer)
@@ -23,7 +19,8 @@ public:
 
   // Plugin management methods
   PH_METHOD(void, loadPluginsFromDirectory, const std::string &directoryPath);
-  PH_METHOD(std::shared_ptr<PhPlugin>, loadPlugin, const std::string &path);
+  PH_METHOD(std::shared_ptr<PhPluginInterface>, loadPlugin,
+            const std::string &path);
   PH_METHOD(void, unloadPlugin, const std::string &path);
 
 private:
@@ -31,11 +28,11 @@ private:
   struct LoadedPlugin {
     // path is now the key in the map, so no need to store it here
     void *handle = nullptr; // Use void* for SDL_LoadObject handle
-    std::shared_ptr<PhPlugin> pluginInstance;
+    std::shared_ptr<PhPluginInterface> pluginInstance;
     // Function pointer to create plugin instance
-    PhPlugin *(*createPlugin)() = nullptr;
+    PhPluginInterface *(*createPlugin)() = nullptr;
     // Function pointer to destroy plugin instance
-    void (*destroyPlugin)(PhPlugin *) = nullptr;
+    void (*destroyPlugin)(PhPluginInterface *) = nullptr;
   };
 
   std::unordered_map<std::string, LoadedPlugin>

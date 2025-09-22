@@ -1,16 +1,16 @@
 #pragma once
 
-#include <PhPlugin.hpp>
+#include <PhPluginInterface.hpp>
 #include <memory>
 
 class PhPythonLanguage;
 
-class PhPythonPlugin : public PhPlugin {
-  PH_CLASS(PhPythonPlugin, PhPlugin)
+class PhPythonPlugin : public PhPluginInterface {
+  PH_CLASS(PhPythonPlugin, PhPluginInterface)
 
 public:
-  PhPythonPlugin();
-  ~PhPythonPlugin() override;
+  PhPythonPlugin() = default;
+  virtual ~PhPythonPlugin() = default;
 
   PH_METHOD_OVERRIDE(bool, initialize)
   PH_METHOD_OVERRIDE(void, finalize)

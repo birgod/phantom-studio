@@ -1,14 +1,6 @@
 #include "PhTestPlugin.hpp"
 #include <iostream>
 
-PhTestPlugin::PhTestPlugin() {
-  std::cout << "PhantomTestPlugin: Constructor" << std::endl;
-}
-
-PhTestPlugin::~PhTestPlugin() {
-  std::cout << "PhantomTestPlugin: Destructor" << std::endl;
-}
-
 bool PhTestPlugin::initialize() {
   std::cout << "PhantomTestPlugin: Initialized." << std::endl;
   return true;

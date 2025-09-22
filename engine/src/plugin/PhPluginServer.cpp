@@ -1,4 +1,5 @@
 #include "PhPluginServer.hpp"
+#include <SDL/SDL.h>
 #include <filesystem>
 #include <iostream>
 
@@ -7,8 +8,8 @@ PH_REGISTER_CLASS(PhPluginServer)
 // Define the function pointers for plugin creation/destruction
 // These functions will be exported by the plugin DLLs
 extern "C" {
-typedef PhPlugin *(*CreatePluginFunc)();
-typedef void (*DestroyPluginFunc)(PhPlugin *);
+typedef PhPluginInterface *(*CreatePluginFunc)();
+typedef void (*DestroyPluginFunc)(PhPluginInterface *);
 }
 
 PhPluginServer::PhPluginServer() {}
@@ -70,7 +71,8 @@ void PhPluginServer::loadPluginsFromDirectory(
   }
 }
 
-std::shared_ptr<PhPlugin> PhPluginServer::loadPlugin(const std::string &path) {
+std::shared_ptr<PhPluginInterface>
+PhPluginServer::loadPlugin(const std::string &path) {
   std::cout << "Loading plugin: " << path << std::endl;
 
   // Check if already loaded
@@ -101,15 +103,15 @@ std::shared_ptr<PhPlugin> PhPluginServer::loadPlugin(const std::string &path) {
   }
 
   // Create plugin instance
-  PhPlugin *rawPlugin = createFunc();
+  PhPluginInterface *rawPlugin = createFunc();
   if (!rawPlugin) {
     std::cerr << "Failed to create plugin instance for " << path << std::endl;
     SDL_UnloadObject(handle);
     return nullptr;
   }
 
-  std::shared_ptr<PhPlugin> pluginInstance(
-      rawPlugin, [destroyFunc](PhPlugin *p) { destroyFunc(p); });
+  std::shared_ptr<PhPluginInterface> pluginInstance(
+      rawPlugin, [destroyFunc](PhPluginInterface *p) { destroyFunc(p); });
 
   // Initialize the plugin
   if (!pluginInstance->initialize()) {
