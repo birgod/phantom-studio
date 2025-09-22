@@ -15,7 +15,8 @@ public:
 
 PH_REGISTER_ABSTRACT_CLASS(PhPluginInterface)
 
-#define PH_REGISTER_PLUGIN(ClassName)                                          \
+#define PH_REGISTER_PLUGIN_CLASS(ClassName)                                    \
+  PH_REGISTER_CLASS(ClassName)                                                 \
   PH_PLUGIN_EXPORT PhPluginInterface *createPlugin() {                         \
     return new ClassName();                                                    \
   }                                                                            \

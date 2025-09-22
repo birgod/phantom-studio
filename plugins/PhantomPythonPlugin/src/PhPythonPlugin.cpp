@@ -47,5 +47,4 @@ void PhPythonPlugin::finalize() {
   std::cout << "[PhPythonPlugin] Finalization complete" << std::endl;
 }
 
-PH_REGISTER_CLASS(PhPythonPlugin)
-PH_REGISTER_PLUGIN(PhPythonPlugin)
+PH_REGISTER_PLUGIN_CLASS(PhPythonPlugin)
