@@ -1,3 +1,5 @@
+// PhClassInfo.hpp - Updated
+
 #pragma once
 
 #include "PhVariant.hpp"
@@ -29,6 +31,21 @@ struct PhMethodInfo {
   std::function<PhVariant(PhClass *, const std::vector<PhVariant> &)> invoker;
 };
 
+// Parameter parser utility
+class PH_API PhParameterInfoParser {
+public:
+  static std::vector<PhParameterInfo> parse(const std::string &parametersStr);
+  static PhParameterInfo parseOne(const std::string &paramStr);
+
+private:
+  static PhVariant parseDefaultValue(const std::string &str);
+  static std::vector<std::string> splitByComma(const std::string &str);
+  static size_t findEquals(const std::string &str);
+  static void parseTypeAndName(const std::string &decl, std::string &typeName,
+                               std::string &name);
+  static std::string trim(const std::string &str);
+};
+
 struct PhConstructorInfo {
   std::vector<PhParameterInfo> parameters;
   std::function<std::unique_ptr<PhClass>(const std::vector<PhVariant> &)>
@@ -49,7 +66,6 @@ struct PhConstructorInfo {
     return count >= getMinArgs() && count <= getMaxArgs();
   }
 
-  // Apply default values for missing arguments
   std::vector<PhVariant>
   applyDefaults(const std::vector<PhVariant> &args) const {
     if (args.size() > parameters.size()) {
@@ -69,7 +85,6 @@ struct PhConstructorInfo {
     return result;
   }
 
-  // Resolve named arguments to positional
   std::vector<PhVariant> resolveNamedArgs(
       const std::unordered_map<std::string, PhVariant> &namedArgs) const {
     std::vector<PhVariant> positionalArgs;
@@ -88,7 +103,6 @@ struct PhConstructorInfo {
     return positionalArgs;
   }
 
-  // Check if constructor can be called with given named arguments
   bool canConstructWithNamed(
       const std::unordered_map<std::string, PhVariant> &namedArgs) const {
     for (const auto &param : parameters) {
@@ -107,6 +121,7 @@ struct PhClassInfo {
   std::function<std::unique_ptr<PhClass>()> getSingletonInstance;
 
   std::vector<PhConstructorInfo> constructors;
+
   std::unordered_map<std::string, PhPropertyInfo> properties;
   std::unordered_map<std::string, PhMethodInfo> methods;
   std::vector<std::string> pure_virtual_methods;
@@ -129,7 +144,6 @@ struct PhClassInfo {
     return it != methods.end() ? &it->second : nullptr;
   }
 
-  // Find constructor by argument count
   const PhConstructorInfo *findConstructor(size_t arg_count) const {
     for (const auto &ctor : constructors) {
       if (ctor.acceptsArgCount(arg_count)) {
@@ -139,7 +153,6 @@ struct PhClassInfo {
     return nullptr;
   }
 
-  // Find constructor by named arguments
   const PhConstructorInfo *findConstructor(
       const std::unordered_map<std::string, PhVariant> &namedArgs) const {
     for (const auto &ctor : constructors) {
@@ -150,7 +163,6 @@ struct PhClassInfo {
     return nullptr;
   }
 
-  // Find constructor by argument values
   const PhConstructorInfo *
   findConstructor(const std::vector<PhVariant> &args) const {
     for (const auto &ctor : constructors) {

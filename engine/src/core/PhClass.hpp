@@ -117,6 +117,21 @@ public:
   }
 };
 
+template <typename ClassType> class ConstructorBuilder {
+public:
+  std::vector<PhConstructorInfo> constructors;
+
+  // Add constructor with parameter info
+  void addConstructor(PhConstructorInfo info) {
+    constructors.push_back(std::move(info));
+  }
+
+  // Build into PhClassInfo
+  void build(PhClassInfo *info) {
+    info->constructors = std::move(constructors);
+  }
+};
+
 // --- PhClass Base Class ---
 
 class PH_API PhClass {
@@ -156,6 +171,10 @@ public:                                                                        \
   }                                                                            \
   static VirtualMethodBuilder<ClassName> &getVirtualMethodBuilder() {          \
     static VirtualMethodBuilder<ClassName> builder;                            \
+    return builder;                                                            \
+  }                                                                            \
+  static ConstructorBuilder<ClassName> &getConstructorBuilder() {              \
+    static ConstructorBuilder<ClassName> builder;                              \
     return builder;                                                            \
   }                                                                            \
                                                                                \
@@ -281,18 +300,18 @@ template <> struct ArgsHelper<> {
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
-      /* NEW: Single constructor in constructors vector */                     \
+      /* Single constructor for backward compatibility */                      \
       PhConstructorInfo ctor;                                                  \
       ctor.factory =                                                           \
           [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> { \
         return ArgsHelper<__VA_ARGS__>::template create<ClassName>(args);      \
       };                                                                       \
-      /* TODO: Parse parameters from __VA_ARGS__ */                            \
       info->constructors.push_back(ctor);                                      \
                                                                                \
       ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
+      ClassName::getConstructorBuilder().build(info);                          \
       ClassName::s_classInfo = info;                                           \
       PhClassDB::getInstance().registerClass(#ClassName, info);                \
     }                                                                          \
@@ -306,13 +325,13 @@ template <> struct ArgsHelper<> {
     PhClassRegistrar_##ClassName() {                                           \
       auto info = new PhClassInfo();                                           \
       info->name = #ClassName;                                                 \
-      /* No constructors for abstract classes */                               \
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
       ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
+      ClassName::getConstructorBuilder().build(info);                          \
       ClassName::s_classInfo = info;                                           \
       PhClassDB::getInstance().registerClass(#ClassName, info);                \
     }                                                                          \
@@ -321,12 +340,10 @@ template <> struct ArgsHelper<> {
   }
 
 #define PH_REGISTER_SINGLETON_CLASS(ClassName)                                 \
-  /* getInstance implementation */                                             \
   ClassName &ClassName::getInstance() {                                        \
     static ClassName instance;                                                 \
     return instance;                                                           \
   }                                                                            \
-  /* Registration */                                                           \
   namespace {                                                                  \
   struct PhClassRegistrar_##ClassName {                                        \
     PhClassRegistrar_##ClassName() {                                           \
@@ -335,7 +352,6 @@ template <> struct ArgsHelper<> {
       info->getBaseClassInfo = []() {                                          \
         return ClassName::BaseClass::getStaticClassInfo();                     \
       };                                                                       \
-      /* Now returns unique_ptr with a lambda deleter */                       \
       info->getSingletonInstance = []() -> std::unique_ptr<PhClass> {          \
         auto deleter = [](PhClass *p) { /* Do nothing */ };                    \
         return std::unique_ptr<PhClass>(                                       \
@@ -346,6 +362,7 @@ template <> struct ArgsHelper<> {
       ClassName::getVirtualMethodBuilder().build(info);                        \
       ClassName::getPropertyBuilder().build(info);                             \
       ClassName::getMethodBuilder().build(info);                               \
+      ClassName::getConstructorBuilder().build(info);                          \
       ClassName::s_classInfo = info;                                           \
       PhClassDB::getInstance().registerClass(#ClassName, info);                \
     }                                                                          \
