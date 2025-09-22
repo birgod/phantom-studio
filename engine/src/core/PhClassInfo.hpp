@@ -26,21 +26,8 @@ struct PhParameterInfo {
 
 struct PhMethodInfo {
   std::string name;
+  std::vector<PhParameterInfo> parameters;
   std::function<PhVariant(PhClass *, const std::vector<PhVariant> &)> invoker;
-};
-
-class PH_API PhParameterInfoParser {
-public:
-  static std::vector<PhParameterInfo> parse(const std::string &parametersStr);
-  static PhParameterInfo parseOne(const std::string &paramStr);
-
-private:
-  static PhVariant parseDefaultValue(const std::string &str);
-  static std::vector<std::string> splitByComma(const std::string &str);
-  static size_t findEquals(const std::string &str);
-  static void parseTypeAndName(const std::string &decl, std::string &typeName,
-                               std::string &name);
-  static std::string trim(const std::string &str);
 };
 
 struct PhConstructorInfo {
@@ -171,6 +158,20 @@ struct PhClassInfo {
   }
 };
 
+class PH_API PhParameterInfoParser {
+public:
+  static std::vector<PhParameterInfo> parse(const std::string &parametersStr);
+  static PhParameterInfo parseOne(const std::string &paramStr);
+
+private:
+  static PhVariant parseDefaultValue(const std::string &str);
+  static std::vector<std::string> splitByComma(const std::string &str);
+  static size_t findEquals(const std::string &str);
+  static void parseTypeAndName(const std::string &decl, std::string &typeName,
+                               std::string &name);
+  static std::string trim(const std::string &str);
+};
+
 template <typename ClassType> class PhPropertyBuilder {
 public:
   std::vector<std::function<void(PhClassInfo *)>> builders;
@@ -201,11 +202,12 @@ template <typename ClassType> class PhMethodBuilder {
 public:
   std::vector<std::function<void(PhClassInfo *)>> builders;
   template <typename R, typename... Args>
-  PhMethodBuilder &method(const std::string &name,
+  PhMethodBuilder &method(const std::string &name, const char *paramsStr,
                           R (ClassType::*method)(Args...)) {
     builders.push_back([=](PhClassInfo *info) {
       PhMethodInfo mInfo;
       mInfo.name = name;
+      mInfo.parameters = PhParameterInfoParser::parse(paramsStr);
       mInfo.invoker =
           [method](PhClass *obj,
                    const std::vector<PhVariant> &args) -> PhVariant {
@@ -265,7 +267,8 @@ public:
 template <typename ClassType> class PhVirtualMethodBuilder {
 public:
   std::vector<std::function<void(PhClassInfo *)>> builders;
-  PhVirtualMethodBuilder &method(const std::string &name) {
+  PhVirtualMethodBuilder &method(const std::string &name,
+                                 const char *paramsStr) {
     builders.push_back(
         [=](PhClassInfo *info) { info->pure_virtual_methods.push_back(name); });
     return *this;

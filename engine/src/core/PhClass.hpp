@@ -84,7 +84,7 @@ public:                                                                        \
 private:                                                                       \
   inline static struct MethodRegistrar_##MethodName {                          \
     MethodRegistrar_##MethodName() {                                           \
-      ThisClass::getMethodBuilder().method(#MethodName,                        \
+      ThisClass::getMethodBuilder().method(#MethodName, #__VA_ARGS__,          \
                                            &ThisClass::MethodName);            \
     }                                                                          \
   } s_methodReg_##MethodName;                                                  \
@@ -98,7 +98,7 @@ public:                                                                        \
 private:                                                                       \
   inline static struct VirtualMethodRegistrar_##MethodName {                   \
     VirtualMethodRegistrar_##MethodName() {                                    \
-      ThisClass::getVirtualMethodBuilder().method(#MethodName);                \
+      ThisClass::getVirtualMethodBuilder().method(#MethodName, #__VA_ARGS__);  \
     }                                                                          \
   } s_vMethodReg_##MethodName;                                                 \
                                                                                \
@@ -111,7 +111,7 @@ public:                                                                        \
 private:                                                                       \
   inline static struct MethodRegistrar_##MethodName {                          \
     MethodRegistrar_##MethodName() {                                           \
-      ThisClass::getMethodBuilder().method(#MethodName,                        \
+      ThisClass::getMethodBuilder().method(#MethodName, #__VA_ARGS__,          \
                                            &ThisClass::MethodName);            \
     }                                                                          \
   } s_methodReg_##MethodName;                                                  \
