@@ -1,3 +1,4 @@
+find_package(reflectcpp REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
 
 # Subdirectories
