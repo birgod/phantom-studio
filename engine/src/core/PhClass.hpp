@@ -120,11 +120,11 @@ public:
   ClassName(__VA_ARGS__);                                                      \
                                                                                \
 private:                                                                       \
-  inline static struct ConstructorRegistrar_##__COUNTER__ {                    \
-    ConstructorRegistrar_##__COUNTER__() {                                     \
-      ThisClass::getConstructorBuilder().add(#__VA_ARGS__);                    \
-    }                                                                          \
-  } s_ctorReg_##__COUNTER__;                                                   \
+  [[maybe_unused]] inline static const bool PH_CONCAT(s_ctorReg_,              \
+                                                      __COUNTER__) = [] {      \
+    ThisClass::getConstructorBuilder().add(#__VA_ARGS__);                      \
+    return true;                                                               \
+  }();                                                                         \
                                                                                \
 public:
 
@@ -132,11 +132,11 @@ public:
   explicit ClassName(__VA_ARGS__);                                             \
                                                                                \
 private:                                                                       \
-  inline static struct ConstructorRegistrar_##__COUNTER__ {                    \
-    ConstructorRegistrar_##__COUNTER__() {                                     \
-      ThisClass::getConstructorBuilder().add(#__VA_ARGS__);                    \
-    }                                                                          \
-  } s_ctorReg_##__COUNTER__;                                                   \
+  [[maybe_unused]] inline static const bool PH_CONCAT(s_ctorReg_,              \
+                                                      __COUNTER__) = [] {      \
+    ThisClass::getConstructorBuilder().add(#__VA_ARGS__);                      \
+    return true;                                                               \
+  }();                                                                         \
                                                                                \
 public:
 

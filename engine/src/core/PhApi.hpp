@@ -41,3 +41,6 @@
 // Namespace
 #define PH_BEGIN_NAMESPACE namespace Phantom {
 #define PH_END_NAMESPACE }
+
+#define PH_CONCAT_IMPL(a, b) a##b
+#define PH_CONCAT(a, b) PH_CONCAT_IMPL(a, b)
