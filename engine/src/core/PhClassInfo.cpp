@@ -131,6 +131,35 @@ void PhParameterInfoParser::parseTypeAndName(const std::string &decl,
                                              std::string &name) {
   std::string str = trim(decl);
 
+  // Handle function pointer: type (*name)(params)
+  size_t starPos = str.find("(*");
+  if (starPos != std::string::npos) {
+    size_t nameStart = starPos + 2;
+    size_t nameEnd = str.find(')', nameStart);
+    if (nameEnd != std::string::npos) {
+      name = trim(str.substr(nameStart, nameEnd - nameStart));
+      typeName =
+          trim(str.substr(0, starPos)) + " (*)" + str.substr(nameEnd + 1);
+      typeName = trim(typeName);
+      return;
+    }
+  }
+
+  // Handle array: type name[size]
+  size_t bracketPos = str.find('[');
+  if (bracketPos != std::string::npos) {
+    // Find the identifier before the bracket
+    size_t pos = bracketPos;
+    while (pos > 0 && (std::isalnum(str[pos - 1]) || str[pos - 1] == '_')) {
+      pos--;
+    }
+    name = str.substr(pos, bracketPos - pos);
+    typeName = trim(str.substr(0, pos)) + str.substr(bracketPos);
+    typeName = trim(typeName);
+    return;
+  }
+
+  // Default handling for normal types
   size_t pos = str.length();
   while (pos > 0 && (std::isalnum(str[pos - 1]) || str[pos - 1] == '_')) {
     pos--;
@@ -139,12 +168,14 @@ void PhParameterInfoParser::parseTypeAndName(const std::string &decl,
   name = str.substr(pos);
   typeName = trim(str.substr(0, pos));
 
+  // Clean up type name
   while (!typeName.empty() &&
          (typeName.back() == '&' || typeName.back() == '*' ||
           typeName.back() == ' ')) {
     typeName.pop_back();
   }
 
+  // Remove const prefix if present
   if (typeName.find("const ") == 0) {
     typeName = typeName.substr(6);
   }
