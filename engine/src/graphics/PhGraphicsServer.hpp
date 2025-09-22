@@ -1,14 +1,14 @@
 #pragma once
 
-#include "PhServer.hpp"
+#include "PhServerInterface.hpp"
 #include <memory> // For std::unique_ptr
 
 // Forward declare the new wrapper classes
 class PhPlatformWindow;
 class PhPlatformContext;
 
-class PH_API PhGraphicsServer : public PhServer {
-  PH_CLASS(PhGraphicsServer, PhServer)
+class PH_API PhGraphicsServer : public PhServerInterface {
+  PH_CLASS(PhGraphicsServer, PhServerInterface)
 public:
   PH_API PhGraphicsServer();
   PH_API ~PhGraphicsServer();

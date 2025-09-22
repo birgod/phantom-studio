@@ -1,23 +1,21 @@
 #pragma once
 
 #include "PhPluginInterface.hpp"
-#include "PhServer.hpp"
+#include "PhServerInterface.hpp"
 #include <memory>
 #include <string>
 #include <unordered_map>
 
-class PhPluginServer : public PhServer {
-  PH_CLASS(PhPluginServer, PhServer)
+class PhPluginServer : public PhServerInterface {
+  PH_CLASS(PhPluginServer, PhServerInterface)
 
 public:
-  PhPluginServer();
-  ~PhPluginServer();
+  PhPluginServer() = default;
+  virtual ~PhPluginServer() = default;
 
-  // PhServer interface
   PH_METHOD_OVERRIDE(bool, initialize);
   PH_METHOD_OVERRIDE(void, finalize);
 
-  // Plugin management methods
   PH_METHOD(void, loadPluginsFromDirectory, const std::string &directoryPath);
   PH_METHOD(std::shared_ptr<PhPluginInterface>, loadPlugin,
             const std::string &path);
@@ -35,6 +33,5 @@ private:
     void (*destroyPlugin)(PhPluginInterface *) = nullptr;
   };
 
-  std::unordered_map<std::string, LoadedPlugin>
-      _loadedPlugins; // Changed to unordered_map
+  std::unordered_map<std::string, LoadedPlugin> _loadedPlugins;
 };

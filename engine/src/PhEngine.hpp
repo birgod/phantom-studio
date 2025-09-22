@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhClass.hpp"
-#include "PhServer.hpp"
+#include "PhServerInterface.hpp"
 #include <memory>
 #include <typeindex>
 #include <unordered_map>
@@ -15,13 +15,13 @@ public:
 
   // Template methods (must be in header)
   template <typename T> void registerServer(std::unique_ptr<T> server) {
-    static_assert(std::is_base_of_v<PhServer, T>,
+    static_assert(std::is_base_of_v<PhServerInterface, T>,
                   "T must be derived from PhServer");
     _servers[std::type_index(typeid(T))] = std::move(server);
   }
 
   template <typename T> T *getServer() const {
-    static_assert(std::is_base_of_v<PhServer, T>,
+    static_assert(std::is_base_of_v<PhServerInterface, T>,
                   "T must be derived from PhServer");
     auto it = _servers.find(std::type_index(typeid(T)));
     if (it != _servers.end()) {
@@ -34,5 +34,6 @@ private:
   PhEngine() = default;
   ~PhEngine();
 
-  std::unordered_map<std::type_index, std::unique_ptr<PhServer>> _servers;
+  std::unordered_map<std::type_index, std::unique_ptr<PhServerInterface>>
+      _servers;
 };

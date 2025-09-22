@@ -2,17 +2,6 @@
 #include <filesystem>
 #include <iostream>
 
-PH_REGISTER_CLASS(PhScriptingServer)
-
-PhScriptingServer::PhScriptingServer() {
-  std::cout << "[PhScriptingServer] Constructor" << std::endl;
-}
-
-PhScriptingServer::~PhScriptingServer() {
-  std::cout << "[PhScriptingServer] Destructor" << std::endl;
-  finalize();
-}
-
 bool PhScriptingServer::initialize() {
   std::cout << "[PhScriptingServer] Initialized" << std::endl;
   return true;
@@ -131,3 +120,5 @@ bool PhScriptingServer::hasLanguage(const std::string &languageName) {
   }
   return languages;
 }*/
+
+PH_REGISTER_CLASS(PhScriptingServer)

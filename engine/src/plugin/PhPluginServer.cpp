@@ -3,20 +3,11 @@
 #include <filesystem>
 #include <iostream>
 
-PH_REGISTER_CLASS(PhPluginServer)
-
 // Define the function pointers for plugin creation/destruction
 // These functions will be exported by the plugin DLLs
 extern "C" {
 typedef PhPluginInterface *(*CreatePluginFunc)();
 typedef void (*DestroyPluginFunc)(PhPluginInterface *);
-}
-
-PhPluginServer::PhPluginServer() {}
-
-PhPluginServer::~PhPluginServer() {
-  // Ensure all plugins are unloaded during destruction
-  finalize();
 }
 
 bool PhPluginServer::initialize() {
@@ -144,3 +135,5 @@ void PhPluginServer::unloadPlugin(const std::string &path) {
   }
   std::cerr << "Plugin not found or already unloaded: " << path << std::endl;
 }
+
+PH_REGISTER_CLASS(PhPluginServer)

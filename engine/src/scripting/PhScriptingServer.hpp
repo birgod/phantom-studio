@@ -1,23 +1,21 @@
 #pragma once
 
 #include "PhScriptingLanguage.hpp"
-#include "PhServer.hpp"
+#include "PhServerInterface.hpp"
 #include <memory>
 #include <string>
 #include <unordered_map>
 
-class PH_API PhScriptingServer : public PhServer {
-  PH_CLASS(PhScriptingServer, PhServer)
+class PH_API PhScriptingServer : public PhServerInterface {
+  PH_CLASS(PhScriptingServer, PhServerInterface)
 
 public:
-  PhScriptingServer();
-  ~PhScriptingServer() override;
+  PhScriptingServer() = default;
+  virtual ~PhScriptingServer() = default;
 
-  // PhServer interface
   PH_METHOD_OVERRIDE(bool, initialize);
   PH_METHOD_OVERRIDE(void, finalize);
 
-  // Scripting interface
   PH_METHOD(void, registerLanguage,
             const std::shared_ptr<PhScriptingLanguage> &backend);
   PH_METHOD(void, unregisterLanguage, const std::string &languageName);

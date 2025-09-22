@@ -1,15 +1,14 @@
 #pragma once
 
-#include "PhServer.hpp"
+#include "PhServerInterface.hpp"
 
-class PhResourceServer : public PhServer {
-  PH_CLASS(PhResourceServer, PhServer)
+class PH_API PhResourceServer : public PhServerInterface {
+  PH_CLASS(PhResourceServer, PhServerInterface)
 
 public:
-  PhResourceServer();
-  ~PhResourceServer();
+  PhResourceServer() = default;
+  virtual ~PhResourceServer() = default;
 
-  // PhServer interface
   PH_METHOD_OVERRIDE(bool, initialize);
   PH_METHOD_OVERRIDE(void, finalize);
 };

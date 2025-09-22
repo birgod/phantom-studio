@@ -1,11 +1,5 @@
 #include "PhResourceServer.hpp"
-#include <iostream> // For placeholder implementation
-
-PH_REGISTER_CLASS(PhResourceServer)
-
-PhResourceServer::PhResourceServer() {}
-
-PhResourceServer::~PhResourceServer() {}
+#include <iostream>
 
 bool PhResourceServer::initialize() {
   std::cout << "PhResourceServer initialized." << std::endl;
@@ -15,3 +9,5 @@ bool PhResourceServer::initialize() {
 void PhResourceServer::finalize() {
   std::cout << "PhResourceServer finalized." << std::endl;
 }
+
+PH_REGISTER_CLASS(PhResourceServer)
