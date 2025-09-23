@@ -17,8 +17,6 @@ target_include_directories(PhCore
         $<INSTALL_INTERFACE:include>
 )
 
-target_link_libraries(PhCore PRIVATE reflectcpp::reflectcpp)
-
 target_compile_features(PhCore PUBLIC cxx_std_20)
 
 if(NOT WIN32)
