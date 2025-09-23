@@ -25,10 +25,12 @@
   }
 
 // Registration macro
-#define PH_REGISTRATION                                                        \
-  static void PH_CONCAT(ph_auto_register_function, __LINE__)();                \
-  static const int PH_CONCAT(ph_auto_register_dummy, __LINE__) = []() {        \
-    PH_CONCAT(ph_auto_register_function, __LINE__)();                          \
+#define _PH_REGISTRATION_IMPL(counter)                                         \
+  static void PH_CONCAT(ph_auto_register_function_, counter)();                \
+  static const int PH_CONCAT(ph_auto_register_dummy_, counter) = []() {        \
+    PH_CONCAT(ph_auto_register_function_, counter)();                          \
     return 0;                                                                  \
   }();                                                                         \
-  static void PH_CONCAT(ph_auto_register_function, __LINE__)()
+  static void PH_CONCAT(ph_auto_register_function_, counter)()
+
+#define PH_REGISTRATION _PH_REGISTRATION_IMPL(__COUNTER__)

@@ -3,10 +3,12 @@
 #include "PhApi.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
+#include "PhTypeTraits.hpp" // Use the updated traits header
 #include "PhVariant.hpp"
 #include <string_view>
 #include <utility>
 
+// PhInstance<T> proxy class for convenient instance handling.
 template <typename T> class PhInstance {
 private:
   PhVariant _variant;
@@ -17,13 +19,9 @@ public:
       : _variant(std::move(variant)), _ptr(_variant.getAs<T>()) {}
 
   std::shared_ptr<T> operator->() const { return _ptr; }
-
   T &operator*() const { return *_ptr; }
-
   explicit operator bool() const { return _ptr != nullptr; }
-
   T *get() const { return _ptr.get(); }
-
   const PhVariant &getVariant() const { return _variant; }
 };
 
@@ -31,11 +29,28 @@ template <typename T> class PH_API PhType {
 private:
   PhTypeInfo *_typeInfo;
 
+  // --- New private helper function ---
+  // Decides whether to use getValue or getAs based on the target type.
+  template <typename TargetType>
+  static auto getArgumentFromVariant(const PhVariant &v) {
+    using DecayedType = std::decay_t<TargetType>;
+    if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
+      // For smart pointers, use getAs to get a shared_ptr<U>.
+      using ContainedType = typename DecayedType::element_type;
+      return v.template getAs<ContainedType>();
+    } else {
+      // For primitives and other value types, use getValue.
+      return v.template getValue<DecayedType>();
+    }
+  }
+
+  // --- Modified helpers below ---
   template <typename... Args, size_t... Is>
   static PhVariant constructHelper(PhVariant *args,
                                    std::index_sequence<Is...>) {
+    // Use the new helper to correctly extract arguments.
     return PhVariant(
-        std::make_shared<T>(args[Is].getValue<std::decay_t<Args>>()...));
+        std::make_shared<T>(getArgumentFromVariant<Args>(args[Is])...));
   }
 
   template <typename RetType, typename... Args, size_t... Is>
@@ -43,11 +58,11 @@ private:
                                 std::index_sequence<Is...>) {
     T *instance = static_cast<T *>(obj);
     if constexpr (std::is_void_v<RetType>) {
-      (instance->*method)(args[Is].getValue<std::decay_t<Args>>()...);
+      (instance->*method)(getArgumentFromVariant<Args>(args[Is])...);
       return PhVariant();
     } else {
       return PhVariant(
-          (instance->*method)(args[Is].getValue<std::decay_t<Args>>()...));
+          (instance->*method)(getArgumentFromVariant<Args>(args[Is])...));
     }
   }
 
@@ -56,11 +71,11 @@ private:
                                      std::index_sequence<Is...>) {
     const T *instance = static_cast<const T *>(obj);
     if constexpr (std::is_void_v<RetType>) {
-      (instance->*method)(args[Is].getValue<std::decay_t<Args>>()...);
+      (instance->*method)(getArgumentFromVariant<Args>(args[Is])...);
       return PhVariant();
     } else {
       return PhVariant(
-          (instance->*method)(args[Is].getValue<std::decay_t<Args>>()...));
+          (instance->*method)(getArgumentFromVariant<Args>(args[Is])...));
     }
   }
 
@@ -86,7 +101,8 @@ public:
     ctorInfo.parameterCount = sizeof...(Args);
 
     if constexpr (sizeof...(Args) > 0) {
-      ctorInfo.parameterTypes = {PhTypeRegistry::getType<Args>()...};
+      ctorInfo.parameterTypes = {PhTypeRegistry::getType<
+          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...};
     }
 
     ctorInfo.construct = [](PhVariant *args, size_t) -> PhVariant {
@@ -165,12 +181,14 @@ public:
   PhType &method(std::string_view name, RetType (T::*methodPtr)(Args...)) {
     PhMethodInfo methodInfo;
     methodInfo.name = name;
-    methodInfo.returnType = PhTypeRegistry::getType<RetType>();
+    methodInfo.returnType =
+        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>();
     methodInfo.isConst = false;
     methodInfo.isStatic = false;
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.parameterTypes = {PhTypeRegistry::getType<Args>()...};
+      methodInfo.parameterTypes = {PhTypeRegistry::getType<
+          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...};
     }
 
     methodInfo.invoke = [methodPtr](void *obj, PhVariant *args,
@@ -188,12 +206,14 @@ public:
                  RetType (T::*methodPtr)(Args...) const) {
     PhMethodInfo methodInfo;
     methodInfo.name = name;
-    methodInfo.returnType = PhTypeRegistry::getType<RetType>();
+    methodInfo.returnType =
+        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>();
     methodInfo.isConst = true;
     methodInfo.isStatic = false;
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.parameterTypes = {PhTypeRegistry::getType<Args>()...};
+      methodInfo.parameterTypes = {PhTypeRegistry::getType<
+          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...};
     }
 
     methodInfo.invoke = [methodPtr](void *obj, PhVariant *args,
@@ -210,16 +230,19 @@ public:
   PhType &staticMethod(std::string_view name, RetType (*funcPtr)(Args...)) {
     PhMethodInfo methodInfo;
     methodInfo.name = name;
-    methodInfo.returnType = PhTypeRegistry::getType<RetType>();
+    methodInfo.returnType =
+        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>();
     methodInfo.isConst = false;
     methodInfo.isStatic = true;
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.parameterTypes = {PhTypeRegistry::getType<Args>()...};
+      methodInfo.parameterTypes = {PhTypeRegistry::getType<
+          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...};
     }
 
     methodInfo.invoke = [funcPtr](void *, PhVariant *args,
                                   size_t) -> PhVariant {
+      // Case 1: The static function takes no arguments.
       if constexpr (sizeof...(Args) == 0) {
         if constexpr (std::is_void_v<RetType>) {
           funcPtr();
@@ -227,13 +250,18 @@ public:
         } else {
           return PhVariant(funcPtr());
         }
-      } else {
+      }
+      // Case 2: The static function takes one or more arguments.
+      else {
         return [&]<size_t... Is>(std::index_sequence<Is...>) {
           if constexpr (std::is_void_v<RetType>) {
-            funcPtr(args[Is].getValue<Args>()...);
+            // Use the new helper to correctly extract arguments.
+            funcPtr(getArgumentFromVariant<Args>(args[Is])...);
             return PhVariant();
           } else {
-            return PhVariant(funcPtr(args[Is].getValue<Args>()...));
+            // Use the new helper here as well.
+            return PhVariant(
+                funcPtr(getArgumentFromVariant<Args>(args[Is])...));
           }
         }(std::index_sequence_for<Args...>{});
       }
@@ -296,16 +324,6 @@ public:
       return *this;
     }
 
-    return *this;
-  }
-
-  PhType &defaultArguments(size_t constructorIndex,
-                           std::vector<PhVariant> defaults) {
-    auto ctors = _typeInfo->getConstructors();
-    if (constructorIndex < ctors.size()) {
-      const_cast<PhConstructorInfo &>(ctors[constructorIndex])
-          .defaultArguments = std::move(defaults);
-    }
     return *this;
   }
 
