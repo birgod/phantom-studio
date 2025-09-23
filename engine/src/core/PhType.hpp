@@ -6,6 +6,7 @@
 #include "PhTypeTraits.hpp" // Use the updated traits header
 #include "PhVariant.hpp"
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 // PhInstance<T> proxy class for convenient instance handling.
@@ -79,6 +80,30 @@ private:
     }
   }
 
+  template <typename E> class EnumBuilder {
+    PhType &_parent;
+    PhEnumInfo *_enumInfo;
+
+  public:
+    EnumBuilder(PhType &parent, std::string_view name) : _parent(parent) {
+      using UnderlyingType = std::underlying_type_t<E>;
+      _enumInfo = PhTypeRegistry::registerEnum<E>(name, typeid(UnderlyingType));
+      parent._typeInfo->addInnerEnum(name, _enumInfo);
+    }
+
+    EnumBuilder &value(std::string_view name, E val) {
+      _enumInfo->addValue(name, static_cast<int64_t>(val));
+      return *this;
+    }
+
+    EnumBuilder &flags() {
+      _enumInfo->setIsFlags(true);
+      return *this;
+    }
+
+    PhType &end_enum() { return _parent; }
+  };
+
 public:
   explicit PhType(std::string_view name) {
     _typeInfo = PhTypeRegistry::registerType<T>(name);
@@ -118,6 +143,12 @@ public:
     return *this;
   }
 
+  template <typename E>
+    requires std::is_enum_v<E>
+  EnumBuilder<E> enum_(std::string_view name) {
+    return EnumBuilder<E>(*this, name);
+  }
+
   template <typename PropType>
   PhType &property(std::string_view name, PropType (T::*getter)() const,
                    void (T::*setter)(PropType)) {
@@ -127,13 +158,25 @@ public:
     propInfo.isReadOnly = (setter == nullptr);
 
     propInfo.getter = [getter](void *obj) -> PhVariant {
-      return PhVariant((static_cast<T *>(obj)->*getter)());
+      if constexpr (std::is_enum_v<PropType>) {
+        // Convert enum to underlying integer type
+        auto value = (static_cast<T *>(obj)->*getter)();
+        return PhVariant(static_cast<std::underlying_type_t<PropType>>(value));
+      } else {
+        return PhVariant((static_cast<T *>(obj)->*getter)());
+      }
     };
 
     if (setter) {
       propInfo.setter = [setter](void *obj, const PhVariant &value) {
         using ValueType = std::decay_t<PropType>;
-        (static_cast<T *>(obj)->*setter)(value.getValue<ValueType>());
+        if constexpr (std::is_enum_v<ValueType>) {
+          // Convert integer to enum
+          auto enumValue = static_cast<ValueType>(value.toInt64());
+          (static_cast<T *>(obj)->*setter)(enumValue);
+        } else {
+          (static_cast<T *>(obj)->*setter)(value.getValue<ValueType>());
+        }
       };
     }
 
@@ -149,12 +192,22 @@ public:
     propInfo.isReadOnly = false;
 
     propInfo.getter = [memberPtr](void *obj) -> PhVariant {
-      return PhVariant(static_cast<T *>(obj)->*memberPtr);
+      if constexpr (std::is_enum_v<PropType>) {
+        auto value = static_cast<T *>(obj)->*memberPtr;
+        return PhVariant(static_cast<std::underlying_type_t<PropType>>(value));
+      } else {
+        return PhVariant(static_cast<T *>(obj)->*memberPtr);
+      }
     };
 
     propInfo.setter = [memberPtr](void *obj, const PhVariant &value) {
       using ValueType = std::decay_t<PropType>;
-      static_cast<T *>(obj)->*memberPtr = value.getValue<ValueType>();
+      if constexpr (std::is_enum_v<ValueType>) {
+        static_cast<T *>(obj)->*memberPtr =
+            static_cast<ValueType>(value.toInt64());
+      } else {
+        static_cast<T *>(obj)->*memberPtr = value.getValue<ValueType>();
+      }
     };
 
     _typeInfo->addProperty(std::move(propInfo));
@@ -170,7 +223,12 @@ public:
     propInfo.isReadOnly = true;
 
     propInfo.getter = [getter](void *obj) -> PhVariant {
-      return PhVariant((static_cast<const T *>(obj)->*getter)());
+      if constexpr (std::is_enum_v<PropType>) {
+        auto value = (static_cast<const T *>(obj)->*getter)();
+        return PhVariant(static_cast<std::underlying_type_t<PropType>>(value));
+      } else {
+        return PhVariant((static_cast<const T *>(obj)->*getter)());
+      }
     };
 
     _typeInfo->addProperty(std::move(propInfo));

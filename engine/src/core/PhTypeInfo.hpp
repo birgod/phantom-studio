@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhBaseClassInfo.hpp"
 #include "PhConstructorInfo.hpp"
+#include "PhEnumInfo.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhVariant.hpp"
@@ -38,6 +39,9 @@ private:
   std::unordered_map<std::string, PhMethodInfo *> _methodMap;
 
   std::function<PhVariant()> _singletonInstanceGetter;
+
+  std::unordered_map<std::string, PhEnumInfo *> _innerEnums;
+  PhEnumInfo *_enumInfo = nullptr; // If this type itself is an enum
 
   bool _isCopyConstructible = false;
   bool _isMoveConstructible = false;
@@ -107,6 +111,28 @@ public:
   }
 
   bool isSingleton() const { return _singletonInstanceGetter != nullptr; }
+
+  void setEnumInfo(PhEnumInfo *enumInfo) { _enumInfo = enumInfo; }
+  PhEnumInfo *getEnumInfo() const { return _enumInfo; }
+  bool isEnum() const { return _enumInfo != nullptr; }
+
+  void addInnerEnum(std::string_view name, PhEnumInfo *enumInfo) {
+    _innerEnums[std::string(name)] = enumInfo;
+    enumInfo->setParentType(this);
+  }
+
+  PhEnumInfo *getInnerEnum(std::string_view name) const {
+    auto it = _innerEnums.find(std::string(name));
+    return it != _innerEnums.end() ? it->second : nullptr;
+  }
+
+  std::vector<PhEnumInfo *> getInnerEnums() const {
+    std::vector<PhEnumInfo *> result;
+    for (const auto &[name, info] : _innerEnums) {
+      result.push_back(info);
+    }
+    return result;
+  }
 
   template <PhVariantContainer Container>
   PhVariant create(const Container &args) {

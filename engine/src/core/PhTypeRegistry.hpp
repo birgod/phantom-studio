@@ -19,6 +19,9 @@ private:
   std::unordered_map<std::type_index, PhTypeInfo *> _typesByIndex;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> _derivedTypes;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> _baseTypes;
+  std::unordered_map<std::type_index, std::unique_ptr<PhEnumInfo>>
+      _enumsByIndex;
+  std::unordered_map<std::string, PhEnumInfo *> _enumsByName;
   mutable std::shared_mutex _mutex;
 
   PhTypeRegistry() = default;
@@ -273,5 +276,88 @@ public:
         }
       }
     }
+  }
+
+  // Enum registration
+  template <typename E>
+    requires std::is_enum_v<E>
+  static PhEnumInfo *registerEnum(std::string_view name,
+                                  std::type_index underlyingType) {
+    auto &registry = getInstance();
+    std::unique_lock lock(registry._mutex);
+
+    auto typeIndex = std::type_index(typeid(E));
+
+    // Check if already registered
+    if (auto it = registry._enumsByIndex.find(typeIndex);
+        it != registry._enumsByIndex.end()) {
+      return it->second.get();
+    }
+
+    // Create new enum info
+    auto enumInfo =
+        std::make_unique<PhEnumInfo>(name, typeIndex, underlyingType);
+    auto *ptr = enumInfo.get();
+
+    registry._enumsByIndex[typeIndex] = std::move(enumInfo);
+    registry._enumsByName[std::string(name)] = ptr;
+
+    return ptr;
+  }
+
+  // Get enum info by type
+  template <typename E>
+    requires std::is_enum_v<E>
+  static PhEnumInfo *getEnumInfo() {
+    auto &registry = getInstance();
+    std::shared_lock lock(registry._mutex);
+
+    auto typeIndex = std::type_index(typeid(E));
+    if (auto it = registry._enumsByIndex.find(typeIndex);
+        it != registry._enumsByIndex.end()) {
+      return it->second.get();
+    }
+    return nullptr;
+  }
+
+  // Get enum info by name
+  static PhEnumInfo *getEnumInfoByName(std::string_view name) {
+    auto &registry = getInstance();
+    std::shared_lock lock(registry._mutex);
+
+    if (auto it = registry._enumsByName.find(std::string(name));
+        it != registry._enumsByName.end()) {
+      return it->second;
+    }
+    return nullptr;
+  }
+
+  // Get all registered enums
+  static std::vector<PhEnumInfo *> getAllEnums() {
+    auto &registry = getInstance();
+    std::shared_lock lock(registry._mutex);
+
+    std::vector<PhEnumInfo *> result;
+    result.reserve(registry._enumsByName.size());
+
+    for (const auto &[name, info] : registry._enumsByName) {
+      result.push_back(info);
+    }
+    return result;
+  }
+
+  // Check if enum is registered
+  template <typename E>
+    requires std::is_enum_v<E>
+  static bool isEnumRegistered() {
+    auto &registry = getInstance();
+    std::shared_lock lock(registry._mutex);
+    return registry._enumsByIndex.count(std::type_index(typeid(E))) > 0;
+  }
+
+  static bool isEnumRegistered(std::string_view name) {
+    auto &registry = getInstance();
+    std::shared_lock lock(registry._mutex);
+    return registry._enumsByName.count(std::string(name)) > 0;
   }
 };

@@ -81,6 +81,37 @@ public:
 
 class UnregisteredClass {};
 
+// --- Test Enums ---
+enum class TestStatus { Idle = 0, Running = 1, Paused = 2, Stopped = 3 };
+
+enum class TestFlags {
+  None = 0,
+  Read = 1 << 0,
+  Write = 1 << 1,
+  Execute = 1 << 2,
+  All = Read | Write | Execute
+};
+
+class TestClassWithEnum {
+public:
+  enum class InnerState { Init = 0, Processing = 1, Complete = 2, Error = -1 };
+
+private:
+  InnerState _state = InnerState::Init;
+  TestStatus _status = TestStatus::Idle;
+  int _flags = 0;
+
+public:
+  InnerState getState() const { return _state; }
+  void setState(InnerState s) { _state = s; }
+  TestStatus getStatus() const { return _status; }
+  void setStatus(TestStatus s) { _status = s; }
+  int getFlags() const { return _flags; }
+  void setFlags(int f) { _flags = f; }
+};
+
+enum class UnregisteredEnum { Value1 = 1, Value2 = 2 };
+
 // --- Registration ---
 PH_REGISTRATION {
   PhType<TestBase>("TestBase")
@@ -120,6 +151,38 @@ PH_REGISTRATION {
   PhType<MySingleton>("MySingleton")
       .singleton_instance(&MySingleton::getInstance)
       .property("data", &MySingleton::getData, &MySingleton::setData);
+
+  // Standalone enum registration
+  PhEnum<TestStatus>("TestStatus")
+      .value("Idle", TestStatus::Idle)
+      .value("Running", TestStatus::Running)
+      .value("Paused", TestStatus::Paused)
+      .value("Stopped", TestStatus::Stopped);
+
+  // Flags enum registration
+  PhEnum<TestFlags>("TestFlags")
+      .flags()
+      .value("None", TestFlags::None)
+      .value("Read", TestFlags::Read)
+      .value("Write", TestFlags::Write)
+      .value("Execute", TestFlags::Execute)
+      .value("All", TestFlags::All);
+
+  // Class with inner enum
+  PhType<TestClassWithEnum>("TestClassWithEnum")
+      .constructor<>()
+      .enum_<TestClassWithEnum::InnerState>("InnerState")
+      .value("Init", TestClassWithEnum::InnerState::Init)
+      .value("Processing", TestClassWithEnum::InnerState::Processing)
+      .value("Complete", TestClassWithEnum::InnerState::Complete)
+      .value("Error", TestClassWithEnum::InnerState::Error)
+      .end_enum()
+      .property("state", &TestClassWithEnum::getState,
+                &TestClassWithEnum::setState)
+      .property("status", &TestClassWithEnum::getStatus,
+                &TestClassWithEnum::setStatus)
+      .property("flags", &TestClassWithEnum::getFlags,
+                &TestClassWithEnum::setFlags);
 }
 
 // --- Tests ---
@@ -312,4 +375,194 @@ TEST(PhTypeTest, NullInstanceHandling) {
 
   PhVariant result = type->invoke("calculate", nullptr, {1, 2});
   EXPECT_FALSE(result.isValid());
+}
+
+// --- Enum Tests ---
+TEST(PhEnumTest, StandaloneEnumRegistration) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
+  ASSERT_NE(enumInfo, nullptr);
+  EXPECT_EQ(enumInfo->getName(), "TestStatus");
+  EXPECT_FALSE(enumInfo->isFlags());
+}
+
+TEST(PhEnumTest, EnumToString) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
+  ASSERT_NE(enumInfo, nullptr);
+
+  EXPECT_EQ(enumInfo->toString(0), "Idle");
+  EXPECT_EQ(enumInfo->toString(1), "Running");
+  EXPECT_EQ(enumInfo->toString(2), "Paused");
+  EXPECT_EQ(enumInfo->toString(3), "Stopped");
+  EXPECT_EQ(enumInfo->toString(999), "999"); // Unknown value
+}
+
+TEST(PhEnumTest, StringToEnum) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
+  ASSERT_NE(enumInfo, nullptr);
+
+  EXPECT_EQ(enumInfo->fromString("Idle"), 0);
+  EXPECT_EQ(enumInfo->fromString("Running"), 1);
+  EXPECT_EQ(enumInfo->fromString("Paused"), 2);
+  EXPECT_EQ(enumInfo->fromString("Stopped"), 3);
+  EXPECT_EQ(enumInfo->fromString("42"), 42); // Numeric string
+}
+
+TEST(PhEnumTest, EnumValidation) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
+  ASSERT_NE(enumInfo, nullptr);
+
+  EXPECT_TRUE(enumInfo->isValid(0));
+  EXPECT_TRUE(enumInfo->isValid(1));
+  EXPECT_TRUE(enumInfo->isValid(2));
+  EXPECT_TRUE(enumInfo->isValid(3));
+  EXPECT_FALSE(enumInfo->isValid(999));
+}
+
+TEST(PhEnumTest, FlagsEnum) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestFlags>();
+  ASSERT_NE(enumInfo, nullptr);
+  EXPECT_TRUE(enumInfo->isFlags());
+
+  // Single flags
+  EXPECT_EQ(enumInfo->toString(0), "None");
+  EXPECT_EQ(enumInfo->toString(1), "Read");
+  EXPECT_EQ(enumInfo->toString(2), "Write");
+  EXPECT_EQ(enumInfo->toString(4), "Execute");
+
+  // Combined flags
+  EXPECT_EQ(enumInfo->toString(3), "Read | Write");
+  EXPECT_EQ(enumInfo->toString(5), "Read | Execute");
+  EXPECT_EQ(enumInfo->toString(7), "Read | Write | Execute");
+
+  // Special case: All
+  EXPECT_EQ(enumInfo->toString(7),
+            "Read | Write | Execute"); // Or could be "All"
+}
+
+TEST(PhEnumTest, FlagsFromString) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestFlags>();
+  ASSERT_NE(enumInfo, nullptr);
+
+  EXPECT_EQ(enumInfo->fromString("None"), 0);
+  EXPECT_EQ(enumInfo->fromString("Read"), 1);
+  EXPECT_EQ(enumInfo->fromString("Write"), 2);
+  EXPECT_EQ(enumInfo->fromString("Execute"), 4);
+  EXPECT_EQ(enumInfo->fromString("All"), 7);
+
+  // Combined flags
+  EXPECT_EQ(enumInfo->fromString("Read | Write"), 3);
+  EXPECT_EQ(enumInfo->fromString("Read | Execute"), 5);
+}
+
+TEST(PhEnumTest, FlagsValidation) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestFlags>();
+  ASSERT_NE(enumInfo, nullptr);
+
+  EXPECT_TRUE(enumInfo->isValid(0));   // None
+  EXPECT_TRUE(enumInfo->isValid(1));   // Read
+  EXPECT_TRUE(enumInfo->isValid(3));   // Read | Write
+  EXPECT_TRUE(enumInfo->isValid(7));   // All
+  EXPECT_FALSE(enumInfo->isValid(8));  // Invalid flag
+  EXPECT_FALSE(enumInfo->isValid(15)); // Has invalid bits
+}
+
+TEST(PhEnumTest, InnerEnumRegistration) {
+  auto *typeInfo = PhTypeRegistry::getType<TestClassWithEnum>();
+  ASSERT_NE(typeInfo, nullptr);
+
+  auto *enumInfo = typeInfo->getInnerEnum("InnerState");
+  ASSERT_NE(enumInfo, nullptr);
+  EXPECT_EQ(enumInfo->getName(), "InnerState");
+  EXPECT_TRUE(enumInfo->isInnerEnum());
+  EXPECT_EQ(enumInfo->getParentType(), typeInfo);
+}
+
+TEST(PhEnumTest, InnerEnumValues) {
+  auto *typeInfo = PhTypeRegistry::getType<TestClassWithEnum>();
+  ASSERT_NE(typeInfo, nullptr);
+
+  auto *enumInfo = typeInfo->getInnerEnum("InnerState");
+  ASSERT_NE(enumInfo, nullptr);
+
+  EXPECT_EQ(enumInfo->toString(0), "Init");
+  EXPECT_EQ(enumInfo->toString(1), "Processing");
+  EXPECT_EQ(enumInfo->toString(2), "Complete");
+  EXPECT_EQ(enumInfo->toString(-1), "Error");
+
+  EXPECT_EQ(enumInfo->fromString("Init"), 0);
+  EXPECT_EQ(enumInfo->fromString("Processing"), 1);
+  EXPECT_EQ(enumInfo->fromString("Complete"), 2);
+  EXPECT_EQ(enumInfo->fromString("Error"), -1);
+}
+
+TEST(PhEnumTest, EnumWithPhVariant) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
+  ASSERT_NE(enumInfo, nullptr);
+
+  // Convert to PhVariant
+  PhVariant var =
+      enumInfo->toVariant(static_cast<int64_t>(TestStatus::Running));
+  EXPECT_TRUE(var.isInt() || var.isInt64());
+
+  // Convert from PhVariant
+  int64_t value = enumInfo->fromVariant(var);
+  EXPECT_EQ(value, 1);
+
+  // Convert from string variant
+  PhVariant strVar("Paused");
+  value = enumInfo->fromVariant(strVar);
+  EXPECT_EQ(value, 2);
+}
+
+TEST(PhEnumTest, GetAllEnumValues) {
+  auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
+  ASSERT_NE(enumInfo, nullptr);
+
+  auto values = enumInfo->getValues();
+  EXPECT_EQ(values.size(), 4);
+
+  // Check if all values are present
+  bool hasIdle = false, hasRunning = false, hasPaused = false,
+       hasStopped = false;
+  for (const auto &[name, value] : values) {
+    if (name == "Idle" && value == 0)
+      hasIdle = true;
+    if (name == "Running" && value == 1)
+      hasRunning = true;
+    if (name == "Paused" && value == 2)
+      hasPaused = true;
+    if (name == "Stopped" && value == 3)
+      hasStopped = true;
+  }
+
+  EXPECT_TRUE(hasIdle);
+  EXPECT_TRUE(hasRunning);
+  EXPECT_TRUE(hasPaused);
+  EXPECT_TRUE(hasStopped);
+}
+
+TEST(PhEnumTest, EnumRegistryLookup) {
+  EXPECT_TRUE(PhTypeRegistry::isEnumRegistered<TestStatus>());
+  EXPECT_TRUE(PhTypeRegistry::isEnumRegistered("TestStatus"));
+  EXPECT_FALSE(PhTypeRegistry::isEnumRegistered<UnregisteredEnum>());
+  EXPECT_FALSE(PhTypeRegistry::isEnumRegistered("UnregisteredEnum"));
+
+  auto *enumInfo = PhTypeRegistry::getEnumInfoByName("TestFlags");
+  ASSERT_NE(enumInfo, nullptr);
+  EXPECT_TRUE(enumInfo->isFlags());
+
+  // Check all registered enums
+  auto allEnums = PhTypeRegistry::getAllEnums();
+  EXPECT_GE(allEnums.size(), 2); // At least TestStatus and TestFlags
+}
+
+TEST(PhEnumTest, NonEnumTypeCheck) {
+  // Regular class should not be registered as enum
+  auto *enumInfo = PhTypeRegistry::getEnumInfoByName("TestClass");
+  EXPECT_EQ(enumInfo, nullptr);
+
+  // But should be registered as regular type
+  auto *typeInfo = PhTypeRegistry::getType<TestClass>();
+  ASSERT_NE(typeInfo, nullptr);
+  EXPECT_FALSE(typeInfo->isEnum());
 }
