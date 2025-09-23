@@ -7,12 +7,20 @@
 #include "PhPropertyInfo.hpp"
 #include "PhVariant.hpp"
 #include <algorithm>
+#include <concepts>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <string>
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
+
+template <typename T>
+concept PhVariantContainer = requires(T t) {
+  requires std::ranges::contiguous_range<T>;
+  requires std::convertible_to<std::ranges::range_value_t<T>, PhVariant>;
+};
 
 class PH_API PhTypeInfo {
 private:
@@ -48,11 +56,31 @@ private:
     }
   }
 
+  PhVariant createImpl(std::span<const PhVariant> args) {
+    std::vector<PhTypeInfo *> argTypes;
+    argTypes.reserve(args.size());
+
+    for (const auto &arg : args) {
+      argTypes.push_back(nullptr);
+    }
+
+    auto *ctor = getConstructor(argTypes);
+    if (!ctor) {
+      if (args.empty() && !_constructors.empty()) {
+        return _constructors[0].construct(nullptr, 0);
+      }
+      return PhVariant();
+    }
+
+    // Create mutable copy for constructor
+    std::vector<PhVariant> mutableArgs(args.begin(), args.end());
+    return ctor->construct(mutableArgs.data(), mutableArgs.size());
+  }
+
 public:
   PhTypeInfo(std::string_view name, std::type_index typeIndex)
       : _name(name), _typeIndex(typeIndex) {}
 
-  // Basic info
   const std::string &getName() const { return _name; }
   std::type_index getTypeIndex() const { return _typeIndex; }
   size_t getSize() const { return _size; }
@@ -61,7 +89,6 @@ public:
   void setSize(size_t size) { _size = size; }
   void setAlignment(size_t alignment) { _alignment = alignment; }
 
-  // Type traits
   bool isCopyConstructible() const { return _isCopyConstructible; }
   bool isMoveConstructible() const { return _isMoveConstructible; }
   bool isAbstract() const { return _isAbstract; }
@@ -70,7 +97,6 @@ public:
   void setMoveConstructible(bool value) { _isMoveConstructible = value; }
   void setAbstract(bool value) { _isAbstract = value; }
 
-  // Constructor management
   void addConstructor(PhConstructorInfo &&ctor) {
     _constructors.push_back(std::move(ctor));
   }
@@ -88,30 +114,30 @@ public:
     return nullptr;
   }
 
-  PhVariant create(std::span<PhVariant> args = {}) {
+  template <PhVariantContainer Container>
+  PhVariant create(const Container &args) {
     if (_isAbstract) {
       return PhVariant();
     }
 
-    std::vector<PhTypeInfo *> argTypes;
-    argTypes.reserve(args.size());
-    for (const auto &arg : args) {
-      // TODO: Get type info from PhVariant
-      argTypes.push_back(nullptr);
+    std::vector<PhVariant> vec;
+    if constexpr (std::ranges::sized_range<Container>) {
+      vec.reserve(std::ranges::size(args));
     }
+    std::ranges::copy(args, std::back_inserter(vec));
 
-    auto *ctor = getConstructor(argTypes);
-    if (!ctor) {
-      if (args.empty() && !_constructors.empty()) {
-        return _constructors[0].construct(nullptr, 0);
-      }
-      return PhVariant();
-    }
-
-    return ctor->construct(const_cast<PhVariant *>(args.data()), args.size());
+    return createImpl(std::span<const PhVariant>(vec));
   }
 
-  // Property management
+  PhVariant create(std::initializer_list<PhVariant> args) {
+    if (_isAbstract) {
+      return PhVariant();
+    }
+    return createImpl(std::span<const PhVariant>(args.begin(), args.end()));
+  }
+
+  PhVariant create() { return createImpl(std::span<const PhVariant>{}); }
+
   void addProperty(PhPropertyInfo &&prop) {
     _properties.push_back(std::move(prop));
     rebuildPropertyMap();
@@ -134,15 +160,15 @@ public:
     return PhVariant();
   }
 
-  bool setPropertyValue(void *obj, std::string_view name,
-                        const PhVariant &value) {
+  template <typename T>
+    requires std::convertible_to<T, PhVariant>
+  bool setPropertyValue(void *obj, std::string_view name, T &&value) {
     if (auto *prop = getProperty(name)) {
-      return prop->setValue(obj, value);
+      return prop->setValue(obj, PhVariant(std::forward<T>(value)));
     }
     return false;
   }
 
-  // Method management
   void addMethod(PhMethodInfo &&method) {
     _methods.push_back(std::move(method));
     rebuildMethodMap();
@@ -157,10 +183,32 @@ public:
 
   std::span<const PhMethodInfo> getMethods() const { return _methods; }
 
+  template <PhVariantContainer Container>
   PhVariant invoke(std::string_view methodName, void *obj,
-                   std::span<PhVariant> args) {
+                   const Container &args) {
     if (auto *method = getMethod(methodName)) {
-      return method->call(obj, args);
+      std::vector<PhVariant> vec;
+      if constexpr (std::ranges::sized_range<Container>) {
+        vec.reserve(std::ranges::size(args));
+      }
+      std::ranges::copy(args, std::back_inserter(vec));
+      return method->call(obj, std::span<const PhVariant>(vec));
+    }
+    return PhVariant();
+  }
+
+  PhVariant invoke(std::string_view methodName, void *obj,
+                   std::initializer_list<PhVariant> args) {
+    if (auto *method = getMethod(methodName)) {
+      return method->call(obj,
+                          std::span<const PhVariant>(args.begin(), args.end()));
+    }
+    return PhVariant();
+  }
+
+  PhVariant invoke(std::string_view methodName, void *obj) {
+    if (auto *method = getMethod(methodName)) {
+      return method->call(obj, std::span<const PhVariant>{});
     }
     return PhVariant();
   }
@@ -169,7 +217,6 @@ public:
     return _methodMap.find(std::string(name)) != _methodMap.end();
   }
 
-  // Base class management
   void addBaseClass(PhBaseClassInfo &&base) {
     _baseClasses.push_back(std::move(base));
   }
@@ -210,7 +257,6 @@ public:
     return nullptr;
   }
 
-  // Metadata management
   void addMetadata(std::string_view key, PhVariant value) {
     _metadata[std::string(key)] = std::move(value);
   }
