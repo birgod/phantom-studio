@@ -1,9 +1,19 @@
 #include "PhEngine.hpp"
 #include "PhGraphicsServer.hpp"
+#include "core/PhReflection.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include <iostream>
+
+PH_REGISTRATION {
+  PhType<PhEngine>("PhEngine")
+      .singleton_instance(&PhEngine::getInstance)
+      .method("initialize", &PhEngine::initialize)
+      .method("finalize", &PhEngine::finalize)
+      .metadata("version", 1.0)
+      .metadata("description", "Core engine singleton");
+}
 
 PhEngine::~PhEngine() { finalize(); }
 

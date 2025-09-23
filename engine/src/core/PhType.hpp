@@ -357,8 +357,19 @@ public:
   }
 
   template <typename RetType> PhType &singleton_instance(RetType (*funcPtr)()) {
-    _typeInfo->setSingletonInstanceGetter(
-        [funcPtr]() -> PhVariant { return PhVariant(funcPtr()); });
+    _typeInfo->setSingletonInstanceGetter([funcPtr]() -> PhVariant {
+      if constexpr (std::is_reference_v<RetType>) {
+        using BaseType = std::remove_reference_t<RetType>;
+        BaseType &ref = funcPtr();
+        return PhVariant(std::shared_ptr<BaseType>(&ref, [](BaseType *) {}));
+      } else if constexpr (std::is_pointer_v<RetType>) {
+        auto *ptr = funcPtr();
+        using BaseType = std::remove_pointer_t<RetType>;
+        return PhVariant(std::shared_ptr<BaseType>(ptr, [](BaseType *) {}));
+      } else {
+        return PhVariant(funcPtr());
+      }
+    });
     return *this;
   }
 
