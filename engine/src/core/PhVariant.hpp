@@ -2,12 +2,12 @@
 
 #include "PhApi.hpp"
 #include <compare>
-#include <concepts>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <typeindex>
 #include <typeinfo> // Required for type checking
 #include <variant>
 
@@ -121,6 +121,7 @@ public:
   template <PhObjectType T> void setValue(const std::weak_ptr<T> &value);
   template <PhObjectType T> void setValue(std::weak_ptr<T> &&value);
 
+  std::type_index getTypeIndex() const;
   template <typename T> T getValue() const;
   template <PhObjectType T> std::shared_ptr<T> getAs() const;
   template <PhObjectType T> std::weak_ptr<T> getWeakAs() const;
@@ -324,6 +325,23 @@ inline void PhVariant::setValue(const std::weak_ptr<T> &value) {
 template <PhObjectType T>
 inline void PhVariant::setValue(std::weak_ptr<T> &&value) {
   *this = std::move(value);
+}
+
+inline std::type_index PhVariant::getTypeIndex() const {
+  return std::visit(
+      [](auto &&arg) -> std::type_index {
+        using T = std::decay_t<decltype(arg)>;
+        if constexpr (std::is_same_v<T, PhObjectHolder> ||
+                      std::is_same_v<T, PhWeakObjectHolder>) {
+          if (arg.type_info) {
+            return std::type_index(*arg.type_info);
+          }
+          return std::type_index(typeid(void));
+        } else {
+          return std::type_index(typeid(T));
+        }
+      },
+      _value);
 }
 
 template <typename T> inline T PhVariant::getValue() const {

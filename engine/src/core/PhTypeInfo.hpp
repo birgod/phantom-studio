@@ -8,7 +8,6 @@
 #include "PhVariant.hpp"
 #include <algorithm>
 #include <concepts>
-#include <memory>
 #include <ranges>
 #include <span>
 #include <string>
@@ -56,26 +55,7 @@ private:
     }
   }
 
-  PhVariant createImpl(std::span<const PhVariant> args) {
-    std::vector<PhTypeInfo *> argTypes;
-    argTypes.reserve(args.size());
-
-    for (const auto &arg : args) {
-      argTypes.push_back(nullptr);
-    }
-
-    auto *ctor = getConstructor(argTypes);
-    if (!ctor) {
-      if (args.empty() && !_constructors.empty()) {
-        return _constructors[0].construct(nullptr, 0);
-      }
-      return PhVariant();
-    }
-
-    // Create mutable copy for constructor
-    std::vector<PhVariant> mutableArgs(args.begin(), args.end());
-    return ctor->construct(mutableArgs.data(), mutableArgs.size());
-  }
+  PhVariant createImpl(std::span<const PhVariant> args);
 
 public:
   PhTypeInfo(std::string_view name, std::type_index typeIndex)

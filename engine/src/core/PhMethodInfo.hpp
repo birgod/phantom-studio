@@ -22,6 +22,7 @@ struct PH_API PhMethodInfo {
   bool isConst = false;
   bool isStatic = false;
   PhVariant metadata;
+  std::vector<PhVariant> defaultArguments;
 
   template <std::ranges::contiguous_range Container>
     requires PhVariantConvertible<std::ranges::range_value_t<Container>>
@@ -39,18 +40,26 @@ struct PH_API PhMethodInfo {
     if (!invoke) {
       return PhVariant();
     }
-
     if (!isStatic && !object) {
       return PhVariant();
     }
 
-    if (args.size() != parameterTypes.size()) {
+    size_t requiredParams = parameterTypes.size() - defaultArguments.size();
+    if (args.size() < requiredParams || args.size() > parameterTypes.size()) {
       return PhVariant();
     }
 
-    // Create mutable copy for invoke
-    std::vector<PhVariant> mutableArgs(args.begin(), args.end());
-    return invoke(object, mutableArgs.data(), mutableArgs.size());
+    std::vector<PhVariant> finalArgs;
+    if (args.size() < parameterTypes.size()) {
+      finalArgs.assign(args.begin(), args.end());
+      size_t missingArgs = parameterTypes.size() - args.size();
+      finalArgs.insert(finalArgs.end(), defaultArguments.end() - missingArgs,
+                       defaultArguments.end());
+    } else {
+      finalArgs.assign(args.begin(), args.end());
+    }
+
+    return invoke(object, finalArgs.data(), finalArgs.size());
   }
 
   PhVariant call(void *object) {
@@ -58,7 +67,9 @@ struct PH_API PhMethodInfo {
   }
 
   bool matches(std::span<PhTypeInfo *> argTypes) const {
-    if (argTypes.size() != parameterTypes.size()) {
+    size_t requiredParams = parameterTypes.size() - defaultArguments.size();
+    if (argTypes.size() < requiredParams ||
+        argTypes.size() > parameterTypes.size()) {
       return false;
     }
 
@@ -67,7 +78,6 @@ struct PH_API PhMethodInfo {
         return false;
       }
     }
-
     return true;
   }
 

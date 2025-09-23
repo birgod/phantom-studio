@@ -3,6 +3,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <typeindex>
 
 // A simple struct for testing smart pointer storage.
 struct TestObject {
@@ -110,6 +111,29 @@ TEST(PhVariantTest, GenericObjectHolder) {
   prop = another_obj;
   EXPECT_TRUE(prop.holdsType<AnotherObject>());
   EXPECT_FALSE(prop.holdsType<TestObject>());
+}
+
+TEST(PhVariantTest, GetTypeIndex) {
+  // Test primitive types
+  EXPECT_EQ(PhVariant(true).getTypeIndex(), std::type_index(typeid(bool)));
+  EXPECT_EQ(PhVariant(123).getTypeIndex(), std::type_index(typeid(int)));
+  EXPECT_EQ(PhVariant(3.14f).getTypeIndex(), std::type_index(typeid(float)));
+  EXPECT_EQ(PhVariant(std::string("test")).getTypeIndex(),
+            std::type_index(typeid(std::string)));
+
+  // Test object types
+  auto obj = std::make_shared<TestObject>();
+  EXPECT_EQ(PhVariant(obj).getTypeIndex(), std::type_index(typeid(TestObject)));
+
+  auto another_obj = std::make_shared<AnotherObject>();
+  EXPECT_EQ(PhVariant(another_obj).getTypeIndex(),
+            std::type_index(typeid(AnotherObject)));
+
+  // Test special states
+  EXPECT_EQ(PhVariant().getTypeIndex(),
+            std::type_index(typeid(std::monostate)));
+  EXPECT_EQ(PhVariant(nullptr).getTypeIndex(),
+            std::type_index(typeid(std::nullptr_t)));
 }
 
 TEST(PhVariantTest, InvalidStateTest) {

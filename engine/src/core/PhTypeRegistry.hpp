@@ -75,6 +75,17 @@ public:
     return nullptr;
   }
 
+  static PhTypeInfo *getType(std::type_index index) {
+    auto &registry = getInstance();
+    std::shared_lock lock(registry._mutex);
+
+    if (auto it = registry._typesByIndex.find(index);
+        it != registry._typesByIndex.end()) {
+      return it->second;
+    }
+    return nullptr;
+  }
+
   static PhTypeInfo *getTypeByName(std::string_view name) {
     auto &registry = getInstance();
     std::shared_lock lock(registry._mutex);

@@ -15,12 +15,9 @@ struct PH_API PhConstructorInfo {
   std::vector<PhVariant> defaultArguments;
 
   bool matches(std::span<PhTypeInfo *> argTypes) const {
-    if (argTypes.size() > parameterCount) {
-      return false;
-    }
-
     size_t requiredParams = parameterCount - defaultArguments.size();
-    if (argTypes.size() < requiredParams) {
+
+    if (argTypes.size() < requiredParams || argTypes.size() > parameterCount) {
       return false;
     }
 

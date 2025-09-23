@@ -34,7 +34,8 @@ private:
   template <typename... Args, size_t... Is>
   static PhVariant constructHelper(PhVariant *args,
                                    std::index_sequence<Is...>) {
-    return PhVariant(std::make_shared<T>(args[Is].getValue<Args>()...));
+    return PhVariant(
+        std::make_shared<T>(args[Is].getValue<std::decay_t<Args>>()...));
   }
 
   template <typename RetType, typename... Args, size_t... Is>
@@ -42,10 +43,11 @@ private:
                                 std::index_sequence<Is...>) {
     T *instance = static_cast<T *>(obj);
     if constexpr (std::is_void_v<RetType>) {
-      (instance->*method)(args[Is].getValue<Args>()...);
+      (instance->*method)(args[Is].getValue<std::decay_t<Args>>()...);
       return PhVariant();
     } else {
-      return PhVariant((instance->*method)(args[Is].getValue<Args>()...));
+      return PhVariant(
+          (instance->*method)(args[Is].getValue<std::decay_t<Args>>()...));
     }
   }
 
@@ -54,10 +56,11 @@ private:
                                      std::index_sequence<Is...>) {
     const T *instance = static_cast<const T *>(obj);
     if constexpr (std::is_void_v<RetType>) {
-      (instance->*method)(args[Is].getValue<Args>()...);
+      (instance->*method)(args[Is].getValue<std::decay_t<Args>>()...);
       return PhVariant();
     } else {
-      return PhVariant((instance->*method)(args[Is].getValue<Args>()...));
+      return PhVariant(
+          (instance->*method)(args[Is].getValue<std::decay_t<Args>>()...));
     }
   }
 
@@ -269,6 +272,24 @@ public:
 
   PhType &metadata(std::string_view key, PhVariant value) {
     _typeInfo->addMetadata(key, std::move(value));
+    return *this;
+  }
+
+  PhType &defaults(std::initializer_list<PhVariant> defaults) {
+    if (!_typeInfo->getMethods().empty()) {
+      auto &lastMethod =
+          const_cast<PhMethodInfo &>(_typeInfo->getMethods().back());
+      lastMethod.defaultArguments = defaults;
+      return *this;
+    }
+
+    if (!_typeInfo->getConstructors().empty()) {
+      auto &lastCtor =
+          const_cast<PhConstructorInfo &>(_typeInfo->getConstructors().back());
+      lastCtor.defaultArguments = defaults;
+      return *this;
+    }
+
     return *this;
   }
 
