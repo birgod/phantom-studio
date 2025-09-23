@@ -1,5 +1,14 @@
 #include "PhTestPlugin.hpp"
+#include "PhReflection.hpp"
 #include <iostream>
+
+PH_REGISTRATION {
+  PhType<PhTestPlugin>("PhTestPlugin")
+      .constructor()
+      .base_class<PhPluginInterface>()
+      .method("initialize", &PhTestPlugin::initialize)
+      .method("finalize", &PhTestPlugin::finalize);
+}
 
 bool PhTestPlugin::initialize() {
   std::cout << "PhantomTestPlugin: Initialized." << std::endl;
@@ -9,5 +18,3 @@ bool PhTestPlugin::initialize() {
 void PhTestPlugin::finalize() {
   std::cout << "PhantomTestPlugin: Finalized." << std::endl;
 }
-
-PH_REGISTER_PLUGIN_CLASS(PhTestPlugin)

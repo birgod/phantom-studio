@@ -11,7 +11,7 @@ public:
   virtual void finalize() = 0;
 };
 
-#define PH_REGISTER_PLUGIN_CLASS(ClassName)                                    \
+#define PH_REGISTER_PLUGIN(ClassName)                                          \
   PH_PLUGIN_EXPORT PhPluginInterface *createPlugin() {                         \
     return new ClassName();                                                    \
   }                                                                            \

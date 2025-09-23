@@ -1,14 +1,12 @@
 #pragma once
 
-#include "PhVariant.hpp"
 #include <pybind11/pybind11.h>
 #include <string>
-#include <string_view>
-#include <unordered_map>
+#include <unordered_set>
 
-class PhClass;
-
-namespace py = pybind11;
+class PhVariant;
+class PhTypeInfo;
+class PhEnumInfo;
 
 class PhPythonBindings {
 public:
@@ -16,18 +14,14 @@ public:
   static void finalize();
   static void executeString(const std::string &code);
 
-  // Conversion utilities
-  static py::object toPyObject(const PhVariant &var);
-  static PhVariant toPhVariant(const py::object &obj);
+  static pybind11::object toPyObject(const PhVariant &var);
+  static PhVariant toPhVariant(const pybind11::object &obj);
 
-  // Method for automatic class binding - moved to public
-  static void bindClasses(py::module_ &m);
-
-  // Recursive helper for bindClasses - moved to public
-  static py::object bindClassRecursive(
-      std::string_view name, py::module_ &m,
-      std::unordered_map<std::string_view, py::object> &bound_classes);
+  static void bindAllTypes(pybind11::module_ &m);
 
 private:
   static void initializeModule();
+  static void bindEnum(PhEnumInfo *enumInfo, pybind11::module_ &m);
+  static pybind11::object bindType(PhTypeInfo *typeInfo, pybind11::module_ &m,
+                                   std::unordered_set<PhTypeInfo *> &processed);
 };

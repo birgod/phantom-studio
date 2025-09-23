@@ -1,14 +1,23 @@
 #include "PhPythonLanguage.hpp"
 #include "PhPythonBindings.hpp"
+#include "PhReflection.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <pybind11/embed.h>
 
+PH_REGISTRATION {
+  PhType<PhPythonLanguage>("PhPythonLanguage")
+      .constructor()
+      .base_class<PhScriptingLanguage>()
+      .method("getName", &PhPythonLanguage::getName)
+      .method("getExtension", &PhPythonLanguage::getExtension)
+      .method("executeString", &PhPythonLanguage::executeString)
+      .method("executeFile", &PhPythonLanguage::executeFile);
+}
+
 namespace fs = std::filesystem;
 namespace py = pybind11;
-
-PH_REGISTER_CLASS(PhPythonLanguage)
 
 PhPythonLanguage::PhPythonLanguage() {
   std::cout << "[PhPythonLanguage] Created" << std::endl;

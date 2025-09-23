@@ -4,17 +4,15 @@
 #include <string>
 
 class PhPythonLanguage : public PhScriptingLanguage {
-  PH_CLASS(PhPythonLanguage, PhScriptingLanguage)
-
 public:
   PhPythonLanguage();
-  ~PhPythonLanguage() override;
+  virtual ~PhPythonLanguage() override;
 
   // PhScriptingLanguage interface
-  PH_METHOD_OVERRIDE(const std::string &, getName)
-  PH_METHOD_OVERRIDE(const std::string &, getExtension)
-  PH_METHOD_OVERRIDE(void, executeString, const std::string &code)
-  PH_METHOD_OVERRIDE(void, executeFile, const std::string &path)
+  const std::string &getName() override;
+  const std::string &getExtension() override;
+  void executeString(const std::string &code) override;
+  void executeFile(const std::string &path) override;
 
 private:
   std::string _languageName = "python";

@@ -1,9 +1,18 @@
 #include "PhPythonPlugin.hpp"
 #include "PhPythonBindings.hpp"
 #include "PhPythonLanguage.hpp"
+#include "PhReflection.hpp"
 #include <PhEngine.hpp>
 #include <PhScriptingServer.hpp>
 #include <iostream>
+
+PH_REGISTRATION {
+  PhType<PhPythonPlugin>("PhPythonPlugin")
+      .constructor()
+      .base_class<PhPluginInterface>()
+      .method("initialize", &PhPythonPlugin::initialize)
+      .method("finalize", &PhPythonPlugin::finalize);
+}
 
 bool PhPythonPlugin::initialize() {
   std::cout << "[PhPythonPlugin] Initializing..." << std::endl;
@@ -59,5 +68,3 @@ void PhPythonPlugin::finalize() {
 
   std::cout << "[PhPythonPlugin] Finalization complete" << std::endl;
 }
-
-PH_REGISTER_PLUGIN_CLASS(PhPythonPlugin)

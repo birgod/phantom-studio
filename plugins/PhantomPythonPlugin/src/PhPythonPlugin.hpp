@@ -6,15 +6,16 @@
 class PhPythonLanguage;
 
 class PhPythonPlugin : public PhPluginInterface {
-  PH_CLASS(PhPythonPlugin, PhPluginInterface)
 
 public:
   PhPythonPlugin() = default;
   virtual ~PhPythonPlugin() = default;
 
-  PH_METHOD_OVERRIDE(bool, initialize)
-  PH_METHOD_OVERRIDE(void, finalize)
+  bool initialize() override;
+  void finalize() override;
 
 private:
   std::shared_ptr<PhPythonLanguage> _language;
 };
+
+PH_REGISTER_PLUGIN(PhPythonPlugin)
