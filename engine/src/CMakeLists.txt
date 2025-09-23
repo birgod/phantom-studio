@@ -4,6 +4,7 @@ find_package(SDL3 REQUIRED CONFIG)
 
 # Subdirectories
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/core)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/math)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/graphics)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/resource)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/scripting)
@@ -39,6 +40,7 @@ target_compile_features(PhEngine PUBLIC cxx_std_20)
 target_link_libraries(PhEngine
     PUBLIC
         PhCore
+        PhMath
         PhGraphics
         PhResource
         PhScripting
