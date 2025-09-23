@@ -2,6 +2,17 @@
 #include "PhTypeRegistry.hpp"
 
 PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
+  if (isSingleton()) {
+    if (!args.empty()) {
+      return PhVariant();
+    }
+    return getInstance();
+  }
+
+  if (_isAbstract) {
+    return PhVariant();
+  }
+
   std::vector<PhTypeInfo *> argTypes;
   argTypes.reserve(args.size());
 

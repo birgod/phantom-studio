@@ -400,6 +400,9 @@ public:
     }
 
     if (typeInfo->isSingleton()) {
+      if (args.size() > 0) {
+        return PhInstance<T>(PhVariant());
+      }
       return PhInstance<T>(typeInfo->getInstance());
     }
 
@@ -414,6 +417,16 @@ public:
     }
 
     if (typeInfo->isSingleton()) {
+      if constexpr (std::ranges::sized_range<Container>) {
+        if (std::ranges::size(args) > 0) {
+          return PhInstance<T>(PhVariant());
+        }
+      } else {
+        // For non-sized ranges, check if begin != end
+        if (std::ranges::begin(args) != std::ranges::end(args)) {
+          return PhInstance<T>(PhVariant());
+        }
+      }
       return PhInstance<T>(typeInfo->getInstance());
     }
 
