@@ -8,15 +8,14 @@ class PhPlatformWindow;
 class PhPlatformContext;
 
 class PH_API PhGraphicsServer : public PhServerInterface {
-  PH_CLASS(PhGraphicsServer, PhServerInterface)
 public:
-  PH_API PhGraphicsServer();
-  PH_API ~PhGraphicsServer();
+  PhGraphicsServer();
+  ~PhGraphicsServer();
 
-  PH_METHOD_OVERRIDE(bool, initialize)
-  PH_METHOD_OVERRIDE(void, finalize)
+  bool initialize() override;
+  void finalize() override;
 
-  PH_METHOD(void, render)
+  void render();
 
 private:
   // Use smart pointers to manage the lifetime of the platform objects.

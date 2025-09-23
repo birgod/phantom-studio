@@ -1,10 +1,8 @@
 #pragma once
 
-#include "PhClass.hpp"
+#include "PhApi.hpp"
 
-class PH_API PhResource : public PhClass {
-  PH_CLASS(PhResource, PhClass)
-
+class PH_API PhResource {
 public:
   PhResource();
   ~PhResource();

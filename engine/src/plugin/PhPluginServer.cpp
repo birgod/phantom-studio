@@ -135,5 +135,3 @@ void PhPluginServer::unloadPlugin(const std::string &path) {
   }
   std::cerr << "Plugin not found or already unloaded: " << path << std::endl;
 }
-
-PH_REGISTER_CLASS(PhPluginServer)

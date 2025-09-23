@@ -120,5 +120,3 @@ bool PhScriptingServer::hasLanguage(const std::string &languageName) {
   }
   return languages;
 }*/
-
-PH_REGISTER_CLASS(PhScriptingServer)

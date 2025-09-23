@@ -1,22 +1,17 @@
 #pragma once
 
-#include "PhClass.hpp"
+#include "PhApi.hpp"
 
-class PH_API PhPluginInterface : public PhClass {
-  PH_CLASS(PhPluginInterface, PhClass)
-
+class PH_API PhPluginInterface {
 public:
   PhPluginInterface() = default;
   virtual ~PhPluginInterface() = default;
 
-  PH_PURE_VIRTUAL_METHOD(bool, initialize);
-  PH_PURE_VIRTUAL_METHOD(void, finalize);
+  virtual bool initialize() = 0;
+  virtual void finalize() = 0;
 };
 
-PH_REGISTER_ABSTRACT_CLASS(PhPluginInterface)
-
 #define PH_REGISTER_PLUGIN_CLASS(ClassName)                                    \
-  PH_REGISTER_CLASS(ClassName)                                                 \
   PH_PLUGIN_EXPORT PhPluginInterface *createPlugin() {                         \
     return new ClassName();                                                    \
   }                                                                            \

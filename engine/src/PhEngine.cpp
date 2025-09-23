@@ -51,5 +51,3 @@ void PhEngine::finalize() {
   _servers.clear();
   std::cout << "All servers finalized." << std::endl;
 }
-
-PH_REGISTER_SINGLETON_CLASS(PhEngine)

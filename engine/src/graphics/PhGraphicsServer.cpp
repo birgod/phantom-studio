@@ -42,8 +42,6 @@ static void getNativeHandles(SDL_Window *window, SdlPlatformData &pd) {
 
 // --- Class Implementation ---
 
-PH_REGISTER_CLASS(PhGraphicsServer)
-
 PhGraphicsServer::PhGraphicsServer() {}
 PhGraphicsServer::~PhGraphicsServer() { finalize(); }
 

@@ -9,5 +9,3 @@ bool PhResourceServer::initialize() {
 void PhResourceServer::finalize() {
   std::cout << "PhResourceServer finalized." << std::endl;
 }
-
-PH_REGISTER_CLASS(PhResourceServer)

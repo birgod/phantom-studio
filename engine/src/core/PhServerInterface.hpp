@@ -1,14 +1,11 @@
 #pragma once
 
-#include "PhClass.hpp"
+#include "PhApi.hpp"
 
-class PH_API PhServerInterface : public PhClass {
-  PH_CLASS(PhServerInterface, PhClass)
+class PH_API PhServerInterface {
 public:
   virtual ~PhServerInterface() = default;
 
-  PH_PURE_VIRTUAL_METHOD(bool, initialize)
-  PH_PURE_VIRTUAL_METHOD(void, finalize)
+  virtual bool initialize() = 0;
+  virtual void finalize() = 0;
 };
-
-PH_REGISTER_ABSTRACT_CLASS(PhServerInterface)

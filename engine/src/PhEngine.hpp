@@ -1,17 +1,21 @@
 #pragma once
 
-#include "PhClass.hpp"
+#include "PhApi.hpp"
 #include "PhServerInterface.hpp"
 #include <memory>
 #include <typeindex>
 #include <unordered_map>
 
-class PH_API PhEngine : public PhClass {
-  PH_SINGLETON_CLASS(PhEngine, PhClass)
+class PH_API PhEngine {
 
 public:
-  PH_METHOD(bool, initialize)
-  PH_METHOD(void, finalize)
+  static PhEngine &getInstance() {
+    static PhEngine instance;
+    return instance;
+  }
+
+  bool initialize();
+  void finalize();
 
   // Template methods (must be in header)
   template <typename T> void registerServer(std::unique_ptr<T> server) {

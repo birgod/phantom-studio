@@ -7,19 +7,16 @@
 #include <unordered_map>
 
 class PhPluginServer : public PhServerInterface {
-  PH_CLASS(PhPluginServer, PhServerInterface)
-
 public:
   PhPluginServer() = default;
   virtual ~PhPluginServer() = default;
 
-  PH_METHOD_OVERRIDE(bool, initialize);
-  PH_METHOD_OVERRIDE(void, finalize);
+  bool initialize() override;
+  void finalize() override;
 
-  PH_METHOD(void, loadPluginsFromDirectory, const std::string &directoryPath);
-  PH_METHOD(std::shared_ptr<PhPluginInterface>, loadPlugin,
-            const std::string &path);
-  PH_METHOD(void, unloadPlugin, const std::string &path);
+  void loadPluginsFromDirectory(const std::string &directoryPath);
+  std::shared_ptr<PhPluginInterface> loadPlugin(const std::string &path);
+  void unloadPlugin(const std::string &path);
 
 private:
   // Internal structure to hold plugin data
