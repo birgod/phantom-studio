@@ -7,6 +7,26 @@
 #include <string_view>
 #include <utility>
 
+template <typename T> class PhInstance {
+private:
+  PhVariant _variant;
+  std::shared_ptr<T> _ptr;
+
+public:
+  explicit PhInstance(PhVariant variant)
+      : _variant(std::move(variant)), _ptr(_variant.getAs<T>()) {}
+
+  std::shared_ptr<T> operator->() const { return _ptr; }
+
+  T &operator*() const { return *_ptr; }
+
+  explicit operator bool() const { return _ptr != nullptr; }
+
+  T *get() const { return _ptr.get(); }
+
+  const PhVariant &getVariant() const { return _variant; }
+};
+
 template <typename T> class PH_API PhType {
 private:
   PhTypeInfo *_typeInfo;
@@ -260,6 +280,31 @@ public:
           .defaultArguments = std::move(defaults);
     }
     return *this;
+  }
+
+  static PhInstance<T> create() {
+    PhTypeInfo *typeInfo = PhTypeRegistry::getType<T>();
+    if (!typeInfo) {
+      return PhInstance<T>(PhVariant());
+    }
+    return PhInstance<T>(typeInfo->create());
+  }
+
+  static PhInstance<T> create(std::initializer_list<PhVariant> args) {
+    PhTypeInfo *typeInfo = PhTypeRegistry::getType<T>();
+    if (!typeInfo) {
+      return PhInstance<T>(PhVariant());
+    }
+    return PhInstance<T>(typeInfo->create(args));
+  }
+
+  template <PhVariantContainer Container>
+  static PhInstance<T> create(const Container &args) {
+    PhTypeInfo *typeInfo = PhTypeRegistry::getType<T>();
+    if (!typeInfo) {
+      return PhInstance<T>(PhVariant());
+    }
+    return PhInstance<T>(typeInfo->create(args));
   }
 
   PhTypeInfo *getTypeInfo() const { return _typeInfo; }
