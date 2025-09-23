@@ -1,9 +1,8 @@
 #pragma once
 
 #include "PhServerInterface.hpp"
-#include <memory> // For std::unique_ptr
+#include <memory>
 
-// Forward declare the new wrapper classes
 class PhPlatformWindow;
 class PhPlatformContext;
 
@@ -18,7 +17,6 @@ public:
   void render();
 
 private:
-  // Use smart pointers to manage the lifetime of the platform objects.
   std::unique_ptr<PhPlatformWindow> _window;
   std::unique_ptr<PhPlatformContext> _glContext;
 };

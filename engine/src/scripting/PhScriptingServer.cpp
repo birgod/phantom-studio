@@ -1,6 +1,20 @@
 #include "PhScriptingServer.hpp"
+#include "PhReflection.hpp"
 #include <filesystem>
 #include <iostream>
+
+PH_REGISTRATION {
+  PhType<PhScriptingServer>("PhScriptingServer")
+      .constructor<>()
+      .base_class<PhServerInterface>()
+      .method("initialize", &PhScriptingServer::initialize)
+      .method("finalize", &PhScriptingServer::finalize)
+      .method("registerLanguage", &PhScriptingServer::registerLanguage)
+      .method("unregisterLanguage", &PhScriptingServer::unregisterLanguage)
+      .method("executeString", &PhScriptingServer::executeString)
+      .method("executeFile", &PhScriptingServer::executeFile)
+      .method("hasLanguage", &PhScriptingServer::hasLanguage);
+}
 
 bool PhScriptingServer::initialize() {
   std::cout << "[PhScriptingServer] Initialized" << std::endl;

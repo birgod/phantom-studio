@@ -1,7 +1,20 @@
 #include "PhPluginServer.hpp"
+#include "PhReflection.hpp"
 #include <SDL/SDL.h>
 #include <filesystem>
 #include <iostream>
+
+PH_REGISTRATION {
+  PhType<PhPluginServer>("PhPluginServer")
+      .constructor<>()
+      .base_class<PhServerInterface>()
+      .method("initialize", &PhPluginServer::initialize)
+      .method("finalize", &PhPluginServer::finalize)
+      .method("loadPluginsFromDirectory",
+              &PhPluginServer::loadPluginsFromDirectory)
+      .method("loadPlugin", &PhPluginServer::loadPlugin)
+      .method("unloadPlugin", &PhPluginServer::unloadPlugin);
+}
 
 // Define the function pointers for plugin creation/destruction
 // These functions will be exported by the plugin DLLs

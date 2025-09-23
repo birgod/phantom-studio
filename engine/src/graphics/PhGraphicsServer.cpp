@@ -1,11 +1,21 @@
 #include "PhGraphicsServer.hpp"
 #include "PhPlatformContext.hpp"
 #include "PhPlatformWindow.hpp" // Include the new wrapper classes
+#include "PhReflection.hpp"
 #include <bgfx/bgfx.h>
 #include <bgfx/platform.h>
 #include <iostream>
 
 #include <SDL3/SDL.h> // Still needed for getNativeHandles helper
+
+PH_REGISTRATION {
+  PhType<PhGraphicsServer>("PhGraphicsServer")
+      .constructor<>()
+      .base_class<PhServerInterface>()
+      .method("initialize", &PhGraphicsServer::initialize)
+      .method("finalize", &PhGraphicsServer::finalize)
+      .method("render", &PhGraphicsServer::render);
+}
 
 // Helper struct and getNativeHandles function remain the same as before...
 struct SdlPlatformData {
