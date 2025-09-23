@@ -163,7 +163,7 @@ TEST(PhParameterInfoParserTest, ParseNegativeDefaults) {
 // ==================== PhConstructorInfo Tests ====================
 
 TEST(PhConstructorInfoTest, BasicConstructorInfo) {
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters = PhParameterInfoParser::parse("int value");
 
   EXPECT_EQ(ctor.getMinArgs(), 1);
@@ -174,7 +174,7 @@ TEST(PhConstructorInfoTest, BasicConstructorInfo) {
 }
 
 TEST(PhConstructorInfoTest, ConstructorWithDefaults) {
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters =
       PhParameterInfoParser::parse("int x, int y = 10, int z = 20");
 
@@ -188,7 +188,7 @@ TEST(PhConstructorInfoTest, ConstructorWithDefaults) {
 }
 
 TEST(PhConstructorInfoTest, ApplyDefaults) {
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters =
       PhParameterInfoParser::parse("int x, int y = 10, int z = 20");
 
@@ -212,7 +212,7 @@ TEST(PhConstructorInfoTest, ApplyDefaults) {
 }
 
 TEST(PhConstructorInfoTest, ApplyDefaultsError) {
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters = PhParameterInfoParser::parse("int x, int y, int z = 20");
 
   // Missing required parameter
@@ -225,7 +225,7 @@ TEST(PhConstructorInfoTest, ApplyDefaultsError) {
 }
 
 TEST(PhConstructorInfoTest, ResolveNamedArgs) {
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters = PhParameterInfoParser::parse(
       "int x, int y = 10, std::string name = \"default\"");
 
@@ -240,7 +240,7 @@ TEST(PhConstructorInfoTest, ResolveNamedArgs) {
 }
 
 TEST(PhConstructorInfoTest, ResolveNamedArgsMissingRequired) {
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters = PhParameterInfoParser::parse("int x, int y");
 
   std::unordered_map<std::string, PhVariant> namedArgs = {{"x", PhVariant(5)}};
@@ -249,7 +249,7 @@ TEST(PhConstructorInfoTest, ResolveNamedArgsMissingRequired) {
 }
 
 TEST(PhConstructorInfoTest, CanConstructWithNamed) {
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters =
       PhParameterInfoParser::parse("int x, int y = 10, int z = 20");
 
@@ -299,7 +299,7 @@ TEST(PhClassInfoTest, InstantiableClass) {
   PhClassInfo info;
   info.name = "TestClass";
 
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters = PhParameterInfoParser::parse("int value");
   info.constructors.push_back(ctor);
 
@@ -310,11 +310,11 @@ TEST(PhClassInfoTest, InstantiableClass) {
 TEST(PhClassInfoTest, PropertyAccess) {
   PhClassInfo info;
 
-  PhPropertyInfo prop1;
+  PhPropertyInfoOld prop1;
   prop1.name = "value";
   info.properties["value"] = prop1;
 
-  PhPropertyInfo prop2;
+  PhPropertyInfoOld prop2;
   prop2.name = "name";
   info.properties["name"] = prop2;
 
@@ -327,11 +327,11 @@ TEST(PhClassInfoTest, PropertyAccess) {
 TEST(PhClassInfoTest, MethodAccess) {
   PhClassInfo info;
 
-  PhMethodInfo method1;
+  PhMethodInfoOld method1;
   method1.name = "compute";
   info.methods["compute"] = method1;
 
-  PhMethodInfo method2;
+  PhMethodInfoOld method2;
   method2.name = "process";
   info.methods["process"] = method2;
 
@@ -344,15 +344,15 @@ TEST(PhClassInfoTest, MethodAccess) {
 TEST(PhClassInfoTest, FindConstructorByArgCount) {
   PhClassInfo info;
 
-  PhConstructorInfo ctor1;
+  PhConstructorInfoOld ctor1;
   ctor1.parameters = PhParameterInfoParser::parse("int x");
   info.constructors.push_back(ctor1);
 
-  PhConstructorInfo ctor2;
+  PhConstructorInfoOld ctor2;
   ctor2.parameters = PhParameterInfoParser::parse("int x, int y");
   info.constructors.push_back(ctor2);
 
-  PhConstructorInfo ctor3;
+  PhConstructorInfoOld ctor3;
   ctor3.parameters =
       PhParameterInfoParser::parse("int x, int y = 10, int z = 20");
   info.constructors.push_back(ctor3);
@@ -367,7 +367,7 @@ TEST(PhClassInfoTest, FindConstructorByArgCount) {
 TEST(PhClassInfoTest, FindConstructorByArgs) {
   PhClassInfo info;
 
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters = PhParameterInfoParser::parse("int x, double y = 3.14");
   info.constructors.push_back(ctor);
 
@@ -384,7 +384,7 @@ TEST(PhClassInfoTest, FindConstructorByArgs) {
 TEST(PhClassInfoTest, FindConstructorByNamedArgs) {
   PhClassInfo info;
 
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
   ctor.parameters = PhParameterInfoParser::parse(
       "int x, double y = 3.14, std::string name = \"test\"");
   info.constructors.push_back(ctor);
@@ -557,7 +557,7 @@ TEST(PhParameterInfoParserTest, EdgeCases) {
 }
 
 TEST(PhConstructorInfoTest, EdgeCases) {
-  PhConstructorInfo ctor;
+  PhConstructorInfoOld ctor;
 
   // No parameters
   ctor.parameters = {};
@@ -581,7 +581,7 @@ TEST(PhClassInfoPerformanceTest, LargeNumberOfProperties) {
 
   // Add many properties
   for (int i = 0; i < 1000; ++i) {
-    PhPropertyInfo prop;
+    PhPropertyInfoOld prop;
     prop.name = "prop" + std::to_string(i);
     info.properties[prop.name] = prop;
   }
@@ -605,7 +605,7 @@ TEST(PhClassInfoPerformanceTest, ManyConstructors) {
 
   // Add constructors with varying parameter counts
   for (int i = 0; i < 100; ++i) {
-    PhConstructorInfo ctor;
+    PhConstructorInfoOld ctor;
     for (int j = 0; j <= i % 10; ++j) {
       PhParameterInfo param;
       param.name = "param" + std::to_string(j);

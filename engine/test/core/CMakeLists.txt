@@ -1,15 +1,18 @@
 add_executable(PhVariantTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVariantTest.cpp)
+add_executable(PhTypeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTypeTest.cpp)
 add_executable(PhClassInfoTest ${CMAKE_CURRENT_SOURCE_DIR}/PhClassInfoTest.cpp)
 add_executable(PhClassTest ${CMAKE_CURRENT_SOURCE_DIR}/PhClassTest.cpp)
 add_executable(PhObjectTest ${CMAKE_CURRENT_SOURCE_DIR}/PhObjectTest.cpp)
 
 target_link_libraries(PhVariantTest PRIVATE PhCore GTest::gtest GTest::gtest_main)
+target_link_libraries(PhTypeTest PRIVATE PhCore GTest::gtest GTest::gtest_main)
 target_link_libraries(PhClassInfoTest PRIVATE PhCore GTest::gtest GTest::gtest_main)
 target_link_libraries(PhClassTest PRIVATE PhCore GTest::gtest GTest::gtest_main)
 target_link_libraries(PhObjectTest PRIVATE PhCore GTest::gtest GTest::gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(PhVariantTest)
+gtest_discover_tests(PhTypeTest)
 gtest_discover_tests(PhClassInfoTest)
 gtest_discover_tests(PhClassTest)
 gtest_discover_tests(PhObjectTest)

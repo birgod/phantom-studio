@@ -1,0 +1,254 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include "PhVariant.hpp"
+#include <string_view>
+#include <utility>
+
+template <typename T> class PH_API PhType {
+private:
+  PhTypeInfo *_typeInfo;
+
+  template <typename... Args, size_t... Is>
+  static PhVariant constructHelper(PhVariant *args,
+                                   std::index_sequence<Is...>) {
+    return PhVariant(std::make_shared<T>(args[Is].getValue<Args>()...));
+  }
+
+  template <typename RetType, typename... Args, size_t... Is>
+  static PhVariant invokeHelper(void *obj, auto method, PhVariant *args,
+                                std::index_sequence<Is...>) {
+    T *instance = static_cast<T *>(obj);
+    if constexpr (std::is_void_v<RetType>) {
+      (instance->*method)(args[Is].getValue<Args>()...);
+      return PhVariant();
+    } else {
+      return PhVariant((instance->*method)(args[Is].getValue<Args>()...));
+    }
+  }
+
+  template <typename RetType, typename... Args, size_t... Is>
+  static PhVariant invokeConstHelper(void *obj, auto method, PhVariant *args,
+                                     std::index_sequence<Is...>) {
+    const T *instance = static_cast<const T *>(obj);
+    if constexpr (std::is_void_v<RetType>) {
+      (instance->*method)(args[Is].getValue<Args>()...);
+      return PhVariant();
+    } else {
+      return PhVariant((instance->*method)(args[Is].getValue<Args>()...));
+    }
+  }
+
+public:
+  explicit PhType(std::string_view name) {
+    _typeInfo = PhTypeRegistry::registerType<T>(name);
+    _typeInfo->setSize(sizeof(T));
+    _typeInfo->setAlignment(alignof(T));
+
+    if constexpr (std::is_copy_constructible_v<T>) {
+      _typeInfo->setCopyConstructible(true);
+    }
+    if constexpr (std::is_move_constructible_v<T>) {
+      _typeInfo->setMoveConstructible(true);
+    }
+    if constexpr (std::is_abstract_v<T>) {
+      _typeInfo->setAbstract(true);
+    }
+  }
+
+  template <typename... Args> PhType &constructor() {
+    PhConstructorInfo ctorInfo;
+    ctorInfo.parameterCount = sizeof...(Args);
+
+    if constexpr (sizeof...(Args) > 0) {
+      ctorInfo.parameterTypes = {PhTypeRegistry::getType<Args>()...};
+    }
+
+    ctorInfo.construct = [](PhVariant *args, size_t) -> PhVariant {
+      if constexpr (sizeof...(Args) == 0) {
+        return PhVariant(std::make_shared<T>());
+      } else {
+        return constructHelper<Args...>(args,
+                                        std::index_sequence_for<Args...>{});
+      }
+    };
+
+    _typeInfo->addConstructor(std::move(ctorInfo));
+    return *this;
+  }
+
+  template <typename PropType>
+  PhType &property(std::string_view name, PropType (T::*getter)() const,
+                   void (T::*setter)(PropType)) {
+    PhPropertyInfo propInfo;
+    propInfo.name = name;
+    propInfo.type = PhTypeRegistry::getType<PropType>();
+    propInfo.isReadOnly = (setter == nullptr);
+
+    propInfo.getter = [getter](void *obj) -> PhVariant {
+      return PhVariant((static_cast<T *>(obj)->*getter)());
+    };
+
+    if (setter) {
+      propInfo.setter = [setter](void *obj, const PhVariant &value) {
+        (static_cast<T *>(obj)->*setter)(value.getValue<PropType>());
+      };
+    }
+
+    _typeInfo->addProperty(std::move(propInfo));
+    return *this;
+  }
+
+  template <typename PropType>
+  PhType &property(std::string_view name, PropType T::*memberPtr) {
+    PhPropertyInfo propInfo;
+    propInfo.name = name;
+    propInfo.type = PhTypeRegistry::getType<PropType>();
+    propInfo.isReadOnly = false;
+
+    propInfo.getter = [memberPtr](void *obj) -> PhVariant {
+      return PhVariant(static_cast<T *>(obj)->*memberPtr);
+    };
+
+    propInfo.setter = [memberPtr](void *obj, const PhVariant &value) {
+      static_cast<T *>(obj)->*memberPtr = value.getValue<PropType>();
+    };
+
+    _typeInfo->addProperty(std::move(propInfo));
+    return *this;
+  }
+
+  template <typename PropType>
+  PhType &readOnlyProperty(std::string_view name,
+                           PropType (T::*getter)() const) {
+    return property(name, getter, nullptr);
+  }
+
+  template <typename RetType, typename... Args>
+  PhType &method(std::string_view name, RetType (T::*methodPtr)(Args...)) {
+    PhMethodInfo methodInfo;
+    methodInfo.name = name;
+    methodInfo.returnType = PhTypeRegistry::getType<RetType>();
+    methodInfo.isConst = false;
+    methodInfo.isStatic = false;
+
+    if constexpr (sizeof...(Args) > 0) {
+      methodInfo.parameterTypes = {PhTypeRegistry::getType<Args>()...};
+    }
+
+    methodInfo.invoke = [methodPtr](void *obj, PhVariant *args,
+                                    size_t) -> PhVariant {
+      return invokeHelper<RetType, Args...>(obj, methodPtr, args,
+                                            std::index_sequence_for<Args...>{});
+    };
+
+    _typeInfo->addMethod(std::move(methodInfo));
+    return *this;
+  }
+
+  template <typename RetType, typename... Args>
+  PhType &method(std::string_view name,
+                 RetType (T::*methodPtr)(Args...) const) {
+    PhMethodInfo methodInfo;
+    methodInfo.name = name;
+    methodInfo.returnType = PhTypeRegistry::getType<RetType>();
+    methodInfo.isConst = true;
+    methodInfo.isStatic = false;
+
+    if constexpr (sizeof...(Args) > 0) {
+      methodInfo.parameterTypes = {PhTypeRegistry::getType<Args>()...};
+    }
+
+    methodInfo.invoke = [methodPtr](void *obj, PhVariant *args,
+                                    size_t) -> PhVariant {
+      return invokeConstHelper<RetType, Args...>(
+          obj, methodPtr, args, std::index_sequence_for<Args...>{});
+    };
+
+    _typeInfo->addMethod(std::move(methodInfo));
+    return *this;
+  }
+
+  template <typename RetType, typename... Args>
+  PhType &staticMethod(std::string_view name, RetType (*funcPtr)(Args...)) {
+    PhMethodInfo methodInfo;
+    methodInfo.name = name;
+    methodInfo.returnType = PhTypeRegistry::getType<RetType>();
+    methodInfo.isConst = false;
+    methodInfo.isStatic = true;
+
+    if constexpr (sizeof...(Args) > 0) {
+      methodInfo.parameterTypes = {PhTypeRegistry::getType<Args>()...};
+    }
+
+    methodInfo.invoke = [funcPtr](void *, PhVariant *args,
+                                  size_t) -> PhVariant {
+      if constexpr (sizeof...(Args) == 0) {
+        if constexpr (std::is_void_v<RetType>) {
+          funcPtr();
+          return PhVariant();
+        } else {
+          return PhVariant(funcPtr());
+        }
+      } else {
+        return [&]<size_t... Is>(std::index_sequence<Is...>) {
+          if constexpr (std::is_void_v<RetType>) {
+            funcPtr(args[Is].getValue<Args>()...);
+            return PhVariant();
+          } else {
+            return PhVariant(funcPtr(args[Is].getValue<Args>()...));
+          }
+        }(std::index_sequence_for<Args...>{});
+      }
+    };
+
+    _typeInfo->addMethod(std::move(methodInfo));
+    return *this;
+  }
+
+  template <typename Base> PhType &base_class() {
+    static_assert(std::is_base_of_v<Base, T>, "Invalid base class");
+
+    PhTypeInfo *baseType = PhTypeRegistry::getType<Base>();
+    if (!baseType) {
+      baseType = PhTypeRegistry::registerType<Base>(typeid(Base).name());
+    }
+
+    PhTypeRegistry::registerInheritance(_typeInfo, baseType);
+
+    PhBaseClassInfo baseInfo;
+    baseInfo.type = baseType;
+    baseInfo.castFunc = [](void *derived) -> void * {
+      return static_cast<Base *>(static_cast<T *>(derived));
+    };
+
+    if constexpr (!std::is_same_v<Base, T>) {
+      T *dummy = nullptr;
+      Base *basePtr = static_cast<Base *>(dummy);
+      baseInfo.offset =
+          reinterpret_cast<size_t>(basePtr) - reinterpret_cast<size_t>(dummy);
+    }
+
+    _typeInfo->addBaseClass(std::move(baseInfo));
+    return *this;
+  }
+
+  PhType &metadata(std::string_view key, PhVariant value) {
+    _typeInfo->addMetadata(key, std::move(value));
+    return *this;
+  }
+
+  PhType &defaultArguments(size_t constructorIndex,
+                           std::vector<PhVariant> defaults) {
+    auto ctors = _typeInfo->getConstructors();
+    if (constructorIndex < ctors.size()) {
+      const_cast<PhConstructorInfo &>(ctors[constructorIndex])
+          .defaultArguments = std::move(defaults);
+    }
+    return *this;
+  }
+
+  PhTypeInfo *getTypeInfo() const { return _typeInfo; }
+};

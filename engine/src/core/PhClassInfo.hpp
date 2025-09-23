@@ -10,7 +10,7 @@
 
 class PhClass;
 
-struct PhPropertyInfo {
+struct PhPropertyInfoOld {
   std::string name;
   std::function<PhVariant(const PhClass *)> getter;
   std::function<void(PhClass *, const PhVariant &)> setter;
@@ -24,13 +24,13 @@ struct PhParameterInfo {
   bool hasDefault() const { return defaultValue.isValid(); }
 };
 
-struct PhMethodInfo {
+struct PhMethodInfoOld {
   std::string name;
   std::vector<PhParameterInfo> parameters;
   std::function<PhVariant(PhClass *, const std::vector<PhVariant> &)> invoker;
 };
 
-struct PhConstructorInfo {
+struct PhConstructorInfoOld {
   std::vector<PhParameterInfo> parameters;
   std::function<std::unique_ptr<PhClass>(const std::vector<PhVariant> &)>
       factory;
@@ -104,10 +104,10 @@ struct PhClassInfo {
   std::function<const PhClassInfo *()> getBaseClassInfo;
   std::function<std::unique_ptr<PhClass>()> getSingletonInstance;
 
-  std::vector<PhConstructorInfo> constructors;
+  std::vector<PhConstructorInfoOld> constructors;
 
-  std::unordered_map<std::string, PhPropertyInfo> properties;
-  std::unordered_map<std::string, PhMethodInfo> methods;
+  std::unordered_map<std::string, PhPropertyInfoOld> properties;
+  std::unordered_map<std::string, PhMethodInfoOld> methods;
   std::vector<std::string> pureVirtualMethods;
 
   bool isSingleton() const { return getSingletonInstance != nullptr; }
@@ -118,17 +118,17 @@ struct PhClassInfo {
 
   bool isInstantiable() const { return !constructors.empty() || isSingleton(); }
 
-  const PhPropertyInfo *getProperty(const std::string &propName) const {
+  const PhPropertyInfoOld *getProperty(const std::string &propName) const {
     auto it = properties.find(propName);
     return it != properties.end() ? &it->second : nullptr;
   }
 
-  const PhMethodInfo *getMethod(const std::string &methodName) const {
+  const PhMethodInfoOld *getMethod(const std::string &methodName) const {
     auto it = methods.find(methodName);
     return it != methods.end() ? &it->second : nullptr;
   }
 
-  const PhConstructorInfo *findConstructor(size_t arg_count) const {
+  const PhConstructorInfoOld *findConstructor(size_t arg_count) const {
     for (const auto &ctor : constructors) {
       if (ctor.acceptsArgCount(arg_count)) {
         return &ctor;
@@ -137,7 +137,7 @@ struct PhClassInfo {
     return nullptr;
   }
 
-  const PhConstructorInfo *findConstructor(
+  const PhConstructorInfoOld *findConstructor(
       const std::unordered_map<std::string, PhVariant> &namedArgs) const {
     for (const auto &ctor : constructors) {
       if (ctor.canConstructWithNamed(namedArgs)) {
@@ -147,7 +147,7 @@ struct PhClassInfo {
     return nullptr;
   }
 
-  const PhConstructorInfo *
+  const PhConstructorInfoOld *
   findConstructor(const std::vector<PhVariant> &args) const {
     for (const auto &ctor : constructors) {
       if (ctor.acceptsArgCount(args.size())) {
@@ -180,7 +180,7 @@ public:
                               void (ClassType::*setter)(const PhVariant &),
                               const PhVariant &(ClassType::*getter)() const) {
     builders.push_back([=](PhClassInfo *info) {
-      PhPropertyInfo prop;
+      PhPropertyInfoOld prop;
       prop.name = name;
       prop.setter = [setter](PhClass *obj, const PhVariant &value) {
         (static_cast<ClassType *>(obj)->*setter)(value);
@@ -205,7 +205,7 @@ public:
   PhMethodBuilder &method(const std::string &name, const char *paramsStr,
                           R (ClassType::*method)(Args...)) {
     builders.push_back([=](PhClassInfo *info) {
-      PhMethodInfo mInfo;
+      PhMethodInfoOld mInfo;
       mInfo.name = name;
       mInfo.parameters = PhParameterInfoParser::parse(paramsStr);
       mInfo.invoker =
@@ -320,7 +320,7 @@ public:
 
   template <typename... Args> PhConstructorBuilder &add(const char *paramsStr) {
     builders.push_back([=](PhClassInfo *info) {
-      PhConstructorInfo ctorInfo;
+      PhConstructorInfoOld ctorInfo;
       ctorInfo.parameters = PhParameterInfoParser::parse(paramsStr);
       ctorInfo.factory =
           [](const std::vector<PhVariant> &args) -> std::unique_ptr<PhClass> {
