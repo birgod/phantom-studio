@@ -6,6 +6,7 @@ PH_REGISTRATION {
   PhType<PhTestPlugin>("PhTestPlugin")
       .constructor()
       .base_class<PhPluginInterface>()
+      .base_class<PhObject>()
       .method("initialize", &PhTestPlugin::initialize)
       .method("finalize", &PhTestPlugin::finalize);
 }

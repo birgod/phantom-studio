@@ -1,11 +1,12 @@
 #pragma once
 
+#include <PhObject.hpp>
 #include <PhPluginInterface.hpp>
 #include <memory>
 
 class PhPythonLanguage;
 
-class PhPythonPlugin : public PhPluginInterface {
+class PhPythonPlugin : public PhPluginInterface, public PhObject {
 
 public:
   PhPythonPlugin() = default;

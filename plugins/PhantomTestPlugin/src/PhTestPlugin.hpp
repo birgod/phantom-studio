@@ -1,8 +1,9 @@
 #pragma once
 
+#include <PhObject.hpp>
 #include <PhPluginInterface.hpp>
 
-class PhTestPlugin : public PhPluginInterface {
+class PhTestPlugin : public PhPluginInterface, public PhObject {
 public:
   PhTestPlugin() = default;
   virtual ~PhTestPlugin() = default;

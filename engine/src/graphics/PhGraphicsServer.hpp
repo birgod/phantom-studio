@@ -1,12 +1,13 @@
 #pragma once
 
+#include "PhObject.hpp"
 #include "PhServerInterface.hpp"
 #include <memory>
 
 class PhPlatformWindow;
 class PhPlatformContext;
 
-class PH_API PhGraphicsServer : public PhServerInterface {
+class PH_API PhGraphicsServer : public PhServerInterface, public PhObject {
 public:
   PhGraphicsServer();
   ~PhGraphicsServer();

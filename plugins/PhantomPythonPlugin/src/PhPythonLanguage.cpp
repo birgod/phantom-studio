@@ -1,7 +1,6 @@
 #include "PhPythonLanguage.hpp"
 #include "PhPythonBindings.hpp"
 #include "PhReflection.hpp"
-#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <pybind11/embed.h>
@@ -19,7 +18,7 @@ PH_REGISTRATION {
 namespace fs = std::filesystem;
 namespace py = pybind11;
 
-PhPythonLanguage::PhPythonLanguage() {
+PhPythonLanguage::PhPythonLanguage() : PhObject() {
   std::cout << "[PhPythonLanguage] Created" << std::endl;
 }
 

@@ -1,12 +1,13 @@
 #pragma once
 
+#include "PhObject.hpp"
 #include "PhPluginInterface.hpp"
 #include "PhServerInterface.hpp"
 #include <memory>
 #include <string>
 #include <unordered_map>
 
-class PhPluginServer : public PhServerInterface {
+class PhPluginServer : public PhServerInterface, public PhObject {
 public:
   PhPluginServer() = default;
   virtual ~PhPluginServer() = default;

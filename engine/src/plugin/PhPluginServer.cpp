@@ -8,6 +8,7 @@ PH_REGISTRATION {
   PhType<PhPluginServer>("PhPluginServer")
       .constructor<>()
       .base_class<PhServerInterface>()
+      .base_class<PhObject>()
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)
       .method("loadPluginsFromDirectory",

@@ -1,9 +1,10 @@
 #pragma once
 
+#include <PhObject.hpp>
 #include <PhScriptingLanguage.hpp>
 #include <string>
 
-class PhPythonLanguage : public PhScriptingLanguage {
+class PhPythonLanguage : public PhScriptingLanguage, public PhObject {
 public:
   PhPythonLanguage();
   virtual ~PhPythonLanguage() override;

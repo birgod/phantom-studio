@@ -6,6 +6,7 @@ PH_REGISTRATION {
   PhType<PhResourceServer>("PhResourceServer")
       .constructor<>()
       .base_class<PhServerInterface>()
+      .base_class<PhObject>()
       .method("initialize", &PhResourceServer::initialize)
       .method("finalize", &PhResourceServer::finalize);
 }

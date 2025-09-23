@@ -10,6 +10,7 @@ PH_REGISTRATION {
   PhType<PhPythonPlugin>("PhPythonPlugin")
       .constructor()
       .base_class<PhPluginInterface>()
+      .base_class<PhObject>()
       .method("initialize", &PhPythonPlugin::initialize)
       .method("finalize", &PhPythonPlugin::finalize);
 }

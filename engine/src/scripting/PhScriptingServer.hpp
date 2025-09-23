@@ -1,12 +1,13 @@
 #pragma once
 
+#include "PhObject.hpp"
 #include "PhScriptingLanguage.hpp"
 #include "PhServerInterface.hpp"
 #include <memory>
 #include <string>
 #include <unordered_map>
 
-class PH_API PhScriptingServer : public PhServerInterface {
+class PH_API PhScriptingServer : public PhServerInterface, public PhObject {
 public:
   PhScriptingServer() = default;
   virtual ~PhScriptingServer() = default;

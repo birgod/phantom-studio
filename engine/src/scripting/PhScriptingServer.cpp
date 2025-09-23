@@ -7,6 +7,7 @@ PH_REGISTRATION {
   PhType<PhScriptingServer>("PhScriptingServer")
       .constructor<>()
       .base_class<PhServerInterface>()
+      .base_class<PhObject>()
       .method("initialize", &PhScriptingServer::initialize)
       .method("finalize", &PhScriptingServer::finalize)
       .method("registerLanguage", &PhScriptingServer::registerLanguage)
