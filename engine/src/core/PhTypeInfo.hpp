@@ -37,6 +37,8 @@ private:
   std::unordered_map<std::string, PhPropertyInfo *> _propertyMap;
   std::unordered_map<std::string, PhMethodInfo *> _methodMap;
 
+  std::function<PhVariant()> _singletonInstanceGetter;
+
   bool _isCopyConstructible = false;
   bool _isMoveConstructible = false;
   bool _isAbstract = false;
@@ -93,6 +95,18 @@ public:
     }
     return nullptr;
   }
+
+  void setSingletonInstanceGetter(std::function<PhVariant()> func) {
+    _singletonInstanceGetter = std::move(func);
+  }
+
+  PhVariant getInstance() const {
+    if (_singletonInstanceGetter)
+      return _singletonInstanceGetter();
+    return PhVariant();
+  }
+
+  bool isSingleton() const { return _singletonInstanceGetter != nullptr; }
 
   template <PhVariantContainer Container>
   PhVariant create(const Container &args) {

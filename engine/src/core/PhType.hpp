@@ -270,6 +270,12 @@ public:
     return *this;
   }
 
+  template <typename RetType> PhType &singleton_instance(RetType (*funcPtr)()) {
+    _typeInfo->setSingletonInstanceGetter(
+        [funcPtr]() -> PhVariant { return PhVariant(funcPtr()); });
+    return *this;
+  }
+
   PhType &metadata(std::string_view key, PhVariant value) {
     _typeInfo->addMetadata(key, std::move(value));
     return *this;
@@ -309,19 +315,18 @@ public:
     return create(variant_args);
   }
 
-  static PhInstance<T> create() {
-    PhTypeInfo *typeInfo = PhTypeRegistry::getType<T>();
-    if (!typeInfo) {
-      return PhInstance<T>(PhVariant());
-    }
-    return PhInstance<T>(typeInfo->create());
-  }
+  static PhInstance<T> create() { return create({}); }
 
   static PhInstance<T> create(std::initializer_list<PhVariant> args) {
     PhTypeInfo *typeInfo = PhTypeRegistry::getType<T>();
     if (!typeInfo) {
       return PhInstance<T>(PhVariant());
     }
+
+    if (typeInfo->isSingleton()) {
+      return PhInstance<T>(typeInfo->getInstance());
+    }
+
     return PhInstance<T>(typeInfo->create(args));
   }
 
@@ -331,6 +336,11 @@ public:
     if (!typeInfo) {
       return PhInstance<T>(PhVariant());
     }
+
+    if (typeInfo->isSingleton()) {
+      return PhInstance<T>(typeInfo->getInstance());
+    }
+
     return PhInstance<T>(typeInfo->create(args));
   }
 

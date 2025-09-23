@@ -51,17 +51,32 @@ public:
   std::string getClassName() const override { return "DerivedClass"; }
 };
 
-// New class for testing default arguments
 class DefaultArgClass {
 public:
   int value1;
   int value2;
   std::string value3;
-
   DefaultArgClass(int v1, int v2 = 100, const std::string &v3 = "default")
       : value1(v1), value2(v2), value3(v3) {}
-
   int sum(int a, int b = 10, int c = 20) { return a + b + c; }
+};
+
+// A new singleton class for testing
+class MySingleton {
+private:
+  int _data = 0;
+  MySingleton() = default;
+
+public:
+  static std::shared_ptr<MySingleton> getInstance() {
+    static std::shared_ptr<MySingleton> instance(new MySingleton());
+    return instance;
+  }
+  MySingleton(const MySingleton &) = delete;
+  MySingleton &operator=(const MySingleton &) = delete;
+
+  int getData() const { return _data; }
+  void setData(int data) { _data = data; }
 };
 
 class UnregisteredClass {};
@@ -97,9 +112,14 @@ PH_REGISTRATION {
 
   PhType<DefaultArgClass>("DefaultArgClass")
       .constructor<int, int, const std::string &>()
-      .defaults({100, std::string("default")}) // Defaults for constructor
+      .defaults({100, std::string("default")})
       .method("sum", &DefaultArgClass::sum)
-      .defaults({10, 20}); // Defaults for "sum" method
+      .defaults({10, 20});
+
+  // Register the singleton class
+  PhType<MySingleton>("MySingleton")
+      .singleton_instance(&MySingleton::getInstance)
+      .property("data", &MySingleton::getData, &MySingleton::setData);
 }
 
 // --- Tests ---
@@ -130,24 +150,43 @@ TEST(PhTypeTest, Constructor) {
   EXPECT_EQ(instanceIntString->getName(), "Test");
 }
 
+TEST(PhTypeTest, SingletonCreation) {
+  // First call to create should return the singleton instance
+  auto instance1 = PhType<MySingleton>::create();
+  ASSERT_TRUE(instance1);
+  instance1->setData(123);
+  EXPECT_EQ(instance1->getData(), 123);
+
+  // Second call should return the exact same instance
+  auto instance2 = PhType<MySingleton>::create();
+  ASSERT_TRUE(instance2);
+  EXPECT_EQ(instance2->getData(), 123);
+
+  // Verify that the memory addresses are the same
+  EXPECT_EQ(instance1.get(), instance2.get());
+
+  // Changing data through one handle affects the other
+  instance2->setData(456);
+  EXPECT_EQ(instance1->getData(), 456);
+
+  // Attempting to create with constructor arguments should fail
+  // because no constructors are registered for the singleton.
+  auto failed_instance = PhType<MySingleton>::create(123);
+  EXPECT_FALSE(failed_instance);
+}
+
 TEST(PhTypeTest, DefaultArguments) {
   auto *type = PhTypeRegistry::getType<DefaultArgClass>();
   ASSERT_NE(type, nullptr);
 
-  // Test method default arguments
   auto instance = PhType<DefaultArgClass>::create(0);
   ASSERT_TRUE(instance);
 
-  // All arguments provided
   EXPECT_EQ(type->invoke("sum", instance.get(), {1, 2, 3}).toInt(), 6);
-  // One default argument used
   EXPECT_EQ(type->invoke("sum", instance.get(), {1, 2}).toInt(), 23);
-  // Two default arguments used
   EXPECT_EQ(type->invoke("sum", instance.get(), {1}).toInt(), 31);
-  // Too few arguments
   EXPECT_FALSE(type->invoke("sum", instance.get(), {}).isValid());
 
-  // Test constructor default arguments
   auto obj1 = PhType<DefaultArgClass>::create(1);
   ASSERT_TRUE(obj1);
   EXPECT_EQ(obj1->value1, 1);
@@ -163,7 +202,6 @@ TEST(PhTypeTest, DefaultArguments) {
   ASSERT_TRUE(obj3);
   EXPECT_EQ(obj3->value3, "hello");
 
-  // Too few arguments for constructor
   auto obj_fail = PhType<DefaultArgClass>::create();
   EXPECT_FALSE(obj_fail);
 }
