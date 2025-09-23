@@ -1,14 +1,12 @@
 #pragma once
 
-#include "PhClass.hpp"
+#include "PhVariant.hpp"
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeinfo>
 
 namespace PhTypeTraits {
-
-template <typename T>
-concept PhClassDerived = std::derived_from<T, PhClass>;
 
 template <typename T>
 concept Reflectable = requires {
@@ -42,4 +40,5 @@ concept PhVariantCompatible = requires(T t) {
   PhVariant(t);
   { PhVariant().getValue<T>() } -> std::same_as<T>;
 };
+
 } // namespace PhTypeTraits
