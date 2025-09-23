@@ -84,7 +84,7 @@ public:
                    void (T::*setter)(PropType)) {
     PhPropertyInfo propInfo;
     propInfo.name = name;
-    propInfo.type = PhTypeRegistry::getType<PropType>();
+    propInfo.type = PhTypeRegistry::getType<std::decay_t<PropType>>();
     propInfo.isReadOnly = (setter == nullptr);
 
     propInfo.getter = [getter](void *obj) -> PhVariant {
@@ -93,7 +93,8 @@ public:
 
     if (setter) {
       propInfo.setter = [setter](void *obj, const PhVariant &value) {
-        (static_cast<T *>(obj)->*setter)(value.getValue<PropType>());
+        using ValueType = std::decay_t<PropType>;
+        (static_cast<T *>(obj)->*setter)(value.getValue<ValueType>());
       };
     }
 
@@ -105,7 +106,7 @@ public:
   PhType &property(std::string_view name, PropType T::*memberPtr) {
     PhPropertyInfo propInfo;
     propInfo.name = name;
-    propInfo.type = PhTypeRegistry::getType<PropType>();
+    propInfo.type = PhTypeRegistry::getType<std::decay_t<PropType>>();
     propInfo.isReadOnly = false;
 
     propInfo.getter = [memberPtr](void *obj) -> PhVariant {
@@ -113,7 +114,8 @@ public:
     };
 
     propInfo.setter = [memberPtr](void *obj, const PhVariant &value) {
-      static_cast<T *>(obj)->*memberPtr = value.getValue<PropType>();
+      using ValueType = std::decay_t<PropType>;
+      static_cast<T *>(obj)->*memberPtr = value.getValue<ValueType>();
     };
 
     _typeInfo->addProperty(std::move(propInfo));
@@ -123,7 +125,17 @@ public:
   template <typename PropType>
   PhType &readOnlyProperty(std::string_view name,
                            PropType (T::*getter)() const) {
-    return property(name, getter, nullptr);
+    PhPropertyInfo propInfo;
+    propInfo.name = name;
+    propInfo.type = PhTypeRegistry::getType<std::decay_t<PropType>>();
+    propInfo.isReadOnly = true;
+
+    propInfo.getter = [getter](void *obj) -> PhVariant {
+      return PhVariant((static_cast<const T *>(obj)->*getter)());
+    };
+
+    _typeInfo->addProperty(std::move(propInfo));
+    return *this;
   }
 
   template <typename RetType, typename... Args>
