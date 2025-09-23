@@ -282,6 +282,12 @@ public:
     return *this;
   }
 
+  template <typename... Args> static PhInstance<T> create(Args &&...args) {
+    std::initializer_list<PhVariant> variant_args = {
+        PhVariant(std::forward<Args>(args))...};
+    return create(variant_args);
+  }
+
   static PhInstance<T> create() {
     PhTypeInfo *typeInfo = PhTypeRegistry::getType<T>();
     if (!typeInfo) {

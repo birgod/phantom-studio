@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 
-// --- Test Classes ---
+// --- Test Classes (no changes) ---
 class TestBase {
 public:
   virtual ~TestBase() = default;
@@ -54,7 +54,7 @@ public:
 
 class UnregisteredClass {};
 
-// --- Registration ---
+// --- Registration (no changes) ---
 PH_REGISTRATION {
   PhType<TestBase>("TestBase")
       .constructor<>()
@@ -84,9 +84,9 @@ PH_REGISTRATION {
       .base_class<TestClass>();
 }
 
-// --- Tests for new PhInstance proxy ---
+// --- PhInstanceTest (no changes) ---
 TEST(PhInstanceTest, ValidityAndOperators) {
-  auto instance = PhType<TestClass>::create({42});
+  auto instance = PhType<TestClass>::create(42);
   EXPECT_TRUE(instance);
   EXPECT_EQ(instance->getValue(), 42);
   ASSERT_NE(instance.get(), nullptr);
@@ -96,7 +96,7 @@ TEST(PhInstanceTest, ValidityAndOperators) {
   EXPECT_FALSE(invalidInstance);
 }
 
-// --- Restored and Refactored Original Tests ---
+// --- Refactored Tests ---
 TEST(PhTypeTest, TypeRegistrationAndTraits) {
   auto *type = PhTypeRegistry::getType<TestClass>();
   ASSERT_NE(type, nullptr);
@@ -110,19 +110,24 @@ TEST(PhTypeTest, TypeRegistrationAndTraits) {
 }
 
 TEST(PhTypeTest, Constructor) {
+  // Test variadic syntax (without {})
   auto instanceDefault = PhType<TestClass>::create();
   ASSERT_TRUE(instanceDefault);
   EXPECT_EQ(instanceDefault->getValue(), 0);
 
-  auto instanceInt = PhType<TestClass>::create({42});
+  auto instanceInt = PhType<TestClass>::create(42);
   ASSERT_TRUE(instanceInt);
   EXPECT_EQ(instanceInt->getValue(), 42);
 
-  auto instanceIntString =
-      PhType<TestClass>::create({100, std::string("Test")});
+  auto instanceIntString = PhType<TestClass>::create(100, std::string("Test"));
   ASSERT_TRUE(instanceIntString);
   EXPECT_EQ(instanceIntString->getValue(), 100);
   EXPECT_EQ(instanceIntString->getName(), "Test");
+
+  // Test initializer_list syntax (with {})
+  auto instanceInt_il = PhType<TestClass>::create({42});
+  ASSERT_TRUE(instanceInt_il);
+  EXPECT_EQ(instanceInt_il->getValue(), 42);
 }
 
 TEST(PhTypeTest, PropertyGetterSetter) {
@@ -132,13 +137,13 @@ TEST(PhTypeTest, PropertyGetterSetter) {
   auto *type = PhTypeRegistry::getType<TestClass>();
   void *objPtr = instance.get();
 
-  // Set and get via reflection
   type->setPropertyValue(objPtr, "value", 42);
   PhVariant value = type->getPropertyValue(objPtr, "value");
   EXPECT_EQ(value.toInt(), 42);
-  EXPECT_EQ(instance->getValue(), 42); // Verify change on object
+  EXPECT_EQ(instance->getValue(), 42);
 }
 
+// ... other tests remain the same ...
 TEST(PhTypeTest, DirectMemberProperty) {
   auto instance = PhType<TestClass>::create();
   ASSERT_TRUE(instance);
@@ -165,7 +170,7 @@ TEST(PhTypeTest, ReadOnlyProperty) {
 }
 
 TEST(PhTypeTest, MethodInvocation) {
-  auto instance = PhType<TestClass>::create({10});
+  auto instance = PhType<TestClass>::create(10);
   ASSERT_TRUE(instance);
 
   auto *type = PhTypeRegistry::getType<TestClass>();
@@ -175,7 +180,7 @@ TEST(PhTypeTest, MethodInvocation) {
 }
 
 TEST(PhTypeTest, VoidMethod) {
-  auto instance = PhType<TestClass>::create({10});
+  auto instance = PhType<TestClass>::create(10);
   ASSERT_TRUE(instance);
 
   auto *type = PhTypeRegistry::getType<TestClass>();
@@ -202,10 +207,10 @@ TEST(PhTypeTest, Inheritance) {
   EXPECT_TRUE(derivedType->isDerivedFrom(baseType));
   EXPECT_FALSE(baseType->isDerivedFrom(derivedType));
 
-  auto instance = PhType<DerivedClass>::create({123, 9.8});
+  auto instance = PhType<DerivedClass>::create(123, 9.8);
   ASSERT_TRUE(instance);
-  EXPECT_EQ(instance->getValue(), 123);                // From TestClass
-  EXPECT_EQ(instance->getClassName(), "DerivedClass"); // Overridden
+  EXPECT_EQ(instance->getValue(), 123);
+  EXPECT_EQ(instance->getClassName(), "DerivedClass");
 }
 
 TEST(PhTypeTest, Metadata) {
