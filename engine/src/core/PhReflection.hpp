@@ -4,15 +4,6 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 
-// Registration macro
-#define PH_REGISTRATION                                                        \
-  static void ph_auto_register_function();                                     \
-  static const int ph_auto_register_dummy = []() {                             \
-    ph_auto_register_function();                                               \
-    return 0;                                                                  \
-  }();                                                                         \
-  static void ph_auto_register_function()
-
 // Helper macro for concatenation
 #define PH_CONCAT_IMPL(a, b) a##b
 #define PH_CONCAT(a, b) PH_CONCAT_IMPL(a, b)
@@ -32,3 +23,12 @@
 #define PH_END_TYPE()                                                          \
   ;                                                                            \
   }
+
+// Registration macro
+#define PH_REGISTRATION                                                        \
+  static void PH_CONCAT(ph_auto_register_function, __LINE__)();                \
+  static const int PH_CONCAT(ph_auto_register_dummy, __LINE__) = []() {        \
+    PH_CONCAT(ph_auto_register_function, __LINE__)();                          \
+    return 0;                                                                  \
+  }();                                                                         \
+  static void PH_CONCAT(ph_auto_register_function, __LINE__)()
