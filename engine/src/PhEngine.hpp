@@ -38,6 +38,11 @@ private:
   PhEngine() = default;
   ~PhEngine();
 
+  PhEngine(const PhEngine&) = delete;
+  PhEngine& operator=(const PhEngine&) = delete;
+  PhEngine(PhEngine&&) = delete;
+  PhEngine& operator=(PhEngine&&) = delete;
+
   std::unordered_map<std::type_index, std::unique_ptr<PhServerInterface>>
       _servers;
 };
