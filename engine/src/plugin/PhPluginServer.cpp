@@ -1,6 +1,6 @@
 #include "PhPluginServer.hpp"
 #include "PhReflection.hpp"
-#include <SDL/SDL.h>
+#include <SDL3/SDL.h>
 #include <filesystem>
 #include <iostream>
 
