@@ -40,7 +40,7 @@ void PhPluginServer::finalize() {
       }
     }
     if (loadedPlugin.handle) {
-      SDL_UnloadObject(loadedPlugin.handle);
+      SDL_UnloadObject(static_cast<SDL_SharedObject*>(loadedPlugin.handle));
     }
   }
   _loadedPlugins.clear();
@@ -87,7 +87,7 @@ PhPluginServer::loadPlugin(const std::string &path) {
   }
 
   // Load the shared library
-  void *handle = SDL_LoadObject(path.c_str());
+  SDL_SharedObject *handle = SDL_LoadObject(path.c_str());
   if (!handle) {
     std::cerr << "Failed to load plugin " << path << ": " << SDL_GetError()
               << std::endl;
@@ -141,7 +141,7 @@ void PhPluginServer::unloadPlugin(const std::string &path) {
       it->second.pluginInstance.reset();
     }
     if (it->second.handle) {
-      SDL_UnloadObject(it->second.handle);
+      SDL_UnloadObject(static_cast<SDL_SharedObject*>(it->second.handle));
     }
     _loadedPlugins.erase(it);
     std::cout << "Plugin unloaded: " << path << std::endl;
