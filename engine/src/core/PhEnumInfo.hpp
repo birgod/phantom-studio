@@ -8,6 +8,7 @@
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
+#include <bit>
 
 class PhTypeInfo;
 
@@ -149,8 +150,8 @@ private:
     }
     std::sort(sortedValues.begin(), sortedValues.end(),
               [](const auto &a, const auto &b) {
-                return __builtin_popcountll(a.second) <
-                       __builtin_popcountll(b.second);
+        return std::popcount(static_cast<uint64_t>(a.second)) <
+                       std::popcount(static_cast<uint64_t>(b.second));
               });
 
     int64_t remainingFlags = flags;
@@ -158,7 +159,7 @@ private:
     // Only add individual flags (not combinations)
     for (const auto &[name, value] : sortedValues) {
       // Skip if this is a combination of other flags
-      if (__builtin_popcountll(value) == 1) { // Single bit flag
+      if (std::popcount(static_cast<uint64_t>(value)) == 1) { // Single bit flag
         if ((remainingFlags & value) == value) {
           names.push_back(name);
           remainingFlags &= ~value;
