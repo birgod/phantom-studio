@@ -1,13 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhVariant.hpp"
 #include <functional>
 #include <string>
 
 class PhTypeInfo;
 
-struct PH_API PhPropertyInfo {
+struct PhPropertyInfo {
   std::string name;
   PhTypeInfo *type = nullptr;
   std::function<PhVariant(void *)> getter;

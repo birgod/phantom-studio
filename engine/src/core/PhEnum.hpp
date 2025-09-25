@@ -1,13 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <type_traits>
 
 template <typename E>
   requires std::is_enum_v<E>
-class PH_API PhEnum {
+class PhEnum {
 private:
   PhEnumInfo *_enumInfo;
 

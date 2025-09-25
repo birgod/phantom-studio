@@ -1,6 +1,5 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhTypeInfo.hpp"
 #include <functional>
 #include <iostream>
@@ -13,7 +12,7 @@
 #include <unordered_set>
 #include <vector>
 
-class PH_API PhTypeRegistry {
+class PhTypeRegistry {
 private:
   std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> _typesByName;
   std::unordered_map<std::type_index, PhTypeInfo *> _typesByIndex;

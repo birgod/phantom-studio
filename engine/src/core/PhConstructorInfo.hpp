@@ -1,6 +1,5 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhVariant.hpp"
 #include <functional>
 #include <span>
@@ -8,7 +7,7 @@
 
 class PhTypeInfo;
 
-struct PH_API PhConstructorInfo {
+struct PhConstructorInfo {
   size_t parameterCount = 0;
   std::vector<PhTypeInfo *> parameterTypes;
   std::function<PhVariant(PhVariant *, size_t)> construct;

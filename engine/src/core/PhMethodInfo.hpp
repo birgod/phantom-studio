@@ -1,6 +1,5 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhVariant.hpp"
 #include <concepts>
 #include <functional>
@@ -14,7 +13,7 @@ class PhTypeInfo;
 template <typename T>
 concept PhVariantConvertible = std::convertible_to<T, PhVariant>;
 
-struct PH_API PhMethodInfo {
+struct PhMethodInfo {
   std::string name;
   PhTypeInfo *returnType = nullptr;
   std::vector<PhTypeInfo *> parameterTypes;

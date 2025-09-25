@@ -1,6 +1,5 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhTypeTraits.hpp" // Use the updated traits header
@@ -26,7 +25,7 @@ public:
   const PhVariant &getVariant() const { return _variant; }
 };
 
-template <typename T> class PH_API PhType {
+template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
 
