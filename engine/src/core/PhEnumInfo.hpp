@@ -1,18 +1,17 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhVariant.hpp"
 #include <algorithm>
+#include <bit>
 #include <sstream>
 #include <string>
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
-#include <bit>
 
 class PhTypeInfo;
 
-class PH_API PhEnumInfo {
+class PhEnumInfo {
 private:
   std::string _name;
   std::type_index _typeIndex;
@@ -99,8 +98,6 @@ public:
     return _underlyingTypeIndex;
   }
 
-  std::string getFullName() const;
-
   // PhVariant integration
   PhVariant toVariant(int64_t value) const {
     if (_underlyingTypeIndex == typeid(int)) {
@@ -150,7 +147,7 @@ private:
     }
     std::sort(sortedValues.begin(), sortedValues.end(),
               [](const auto &a, const auto &b) {
-        return std::popcount(static_cast<uint64_t>(a.second)) <
+                return std::popcount(static_cast<uint64_t>(a.second)) <
                        std::popcount(static_cast<uint64_t>(b.second));
               });
 
