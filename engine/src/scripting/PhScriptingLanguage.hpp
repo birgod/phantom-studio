@@ -3,7 +3,7 @@
 #include <PhApi.hpp>
 #include <string>
 
-class PhScriptingLanguage {
+class PH_API PhScriptingLanguage {
 public:
   virtual ~PhScriptingLanguage() = default;
   virtual const std::string &getName() = 0;

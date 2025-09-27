@@ -7,7 +7,7 @@
 #include <string>
 #include <unordered_map>
 
-class PhPluginServer : public PhServerInterface, public PhObject {
+class PH_API PhPluginServer : public PhServerInterface, public PhObject {
 public:
   PhPluginServer() = default;
   virtual ~PhPluginServer() = default;
