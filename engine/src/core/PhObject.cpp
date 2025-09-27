@@ -1,5 +1,6 @@
 #include "PhObject.hpp"
-#include <PhReflection.hpp>
+#include "PhReflection.hpp"
+#include <string>
 
 PH_REGISTRATION {
   PhType<PhObject>("PhObject")
@@ -9,10 +10,22 @@ PH_REGISTRATION {
       .property("name", &PhObject::getName, &PhObject::setName);
 }
 
-PhObject::PhObject(int64_t id) : _id(id) {}
+struct PhObject::Impl {
+  int64_t id = -1;
+  std::string name;
+};
 
-int64_t PhObject::getId() const { return _id; }
+PhObject::PhObject(int64_t id) : _impl(std::make_unique<Impl>()) {
+  _impl->id = id;
+}
 
-const std::string &PhObject::getName() const { return _name; }
+PhObject::~PhObject() = default;
 
-void PhObject::setName(const std::string &name) { _name = name; }
+PhObject::PhObject(PhObject &&) noexcept = default;
+PhObject &PhObject::operator=(PhObject &&) noexcept = default;
+
+int64_t PhObject::getId() const { return _impl->id; }
+
+const std::string &PhObject::getName() const { return _impl->name; }
+
+void PhObject::setName(const std::string &name) { _impl->name = name; }
