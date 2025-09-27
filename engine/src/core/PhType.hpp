@@ -1,8 +1,11 @@
 #pragma once
 
+#include "PhBaseClassInfo.hpp"
+#include "PhConstructorInfo.hpp"
+#include "PhEnumInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
-#include "PhTypeTraits.hpp" // Use the updated traits header
+#include "PhTypeTraits.hpp"
 #include "PhVariant.hpp"
 #include <string_view>
 #include <type_traits>

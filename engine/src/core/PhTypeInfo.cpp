@@ -1,0 +1,270 @@
+#include "PhTypeInfo.hpp"
+#include "PhBaseClassInfo.hpp"
+#include "PhConstructorInfo.hpp"
+#include "PhEnumInfo.hpp"
+#include "PhMethodInfo.hpp"
+#include "PhPropertyInfo.hpp"
+#include "PhVariant.hpp"
+
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <ranges>
+#include <unordered_map>
+#include <vector>
+
+struct PhTypeInfo::Impl {
+  std::string name;
+  std::type_index typeIndex = typeid(std::nullptr_t);
+  size_t size = 0;
+  size_t alignment = 0;
+
+  std::vector<PhConstructorInfo> constructors;
+  std::vector<PhPropertyInfo> properties;
+  std::vector<PhMethodInfo> methods;
+  std::vector<PhBaseClassInfo> baseClasses;
+  std::unordered_map<std::string, PhVariant> metadata;
+
+  std::unordered_map<std::string, PhPropertyInfo *> propertyMap;
+  std::unordered_map<std::string, PhMethodInfo *> methodMap;
+
+  std::function<PhVariant()> singletonInstanceGetter;
+  std::unordered_map<std::string, PhEnumInfo *> innerEnums;
+  PhEnumInfo *enumInfo = nullptr;
+
+  bool isCopyConstructible = false;
+  bool isMoveConstructible = false;
+  bool isAbstract = false;
+
+  // Helper functions
+  void rebuildPropertyMap() {
+    propertyMap.clear();
+    for (auto &prop : properties) {
+      propertyMap[prop.name] = &prop;
+    }
+  }
+
+  void rebuildMethodMap() {
+    methodMap.clear();
+    for (auto &method : methods) {
+      methodMap[method.name] = &method;
+    }
+  }
+};
+
+// --- Constructor & Destructor ---
+PhTypeInfo::PhTypeInfo(std::string_view name, std::type_index typeIndex)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->name = name;
+  _impl->typeIndex = typeIndex;
+}
+
+PhTypeInfo::~PhTypeInfo() = default;
+
+// --- Basic Info ---
+const std::string &PhTypeInfo::getName() const { return _impl->name; }
+std::type_index PhTypeInfo::getTypeIndex() const { return _impl->typeIndex; }
+size_t PhTypeInfo::getSize() const { return _impl->size; }
+size_t PhTypeInfo::getAlignment() const { return _impl->alignment; }
+void PhTypeInfo::setSize(size_t size) { _impl->size = size; }
+void PhTypeInfo::setAlignment(size_t alignment) {
+  _impl->alignment = alignment;
+}
+
+// --- Traits ---
+bool PhTypeInfo::isCopyConstructible() const {
+  return _impl->isCopyConstructible;
+}
+bool PhTypeInfo::isMoveConstructible() const {
+  return _impl->isMoveConstructible;
+}
+bool PhTypeInfo::isAbstract() const { return _impl->isAbstract; }
+void PhTypeInfo::setCopyConstructible(bool value) {
+  _impl->isCopyConstructible = value;
+}
+void PhTypeInfo::setMoveConstructible(bool value) {
+  _impl->isMoveConstructible = value;
+}
+void PhTypeInfo::setAbstract(bool value) { _impl->isAbstract = value; }
+
+// --- Constructors ---
+void PhTypeInfo::addConstructor(PhConstructorInfo &&ctor) {
+  _impl->constructors.push_back(std::move(ctor));
+}
+std::span<const PhConstructorInfo> PhTypeInfo::getConstructors() const {
+  return _impl->constructors;
+}
+
+PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
+  auto argTypeIndicesView =
+      args | std::views::transform(
+                 [](const PhVariant &v) { return v.getTypeIndex(); });
+  for (auto &ctor : _impl->constructors) {
+    size_t requiredParams = ctor.parameterCount - ctor.defaultArguments.size();
+    if (args.size() < requiredParams || args.size() > ctor.parameterCount)
+      continue;
+    if (std::ranges::equal(argTypeIndicesView,
+                           ctor.parameterTypes |
+                               std::views::take(args.size()))) {
+      return &ctor;
+    }
+  }
+  return nullptr;
+}
+
+// --- Singleton ---
+void PhTypeInfo::setSingletonInstanceGetter(std::function<PhVariant()> func) {
+  _impl->singletonInstanceGetter = std::move(func);
+}
+PhVariant PhTypeInfo::getInstance() const {
+  if (_impl->singletonInstanceGetter)
+    return _impl->singletonInstanceGetter();
+  return PhVariant();
+}
+bool PhTypeInfo::isSingleton() const {
+  return _impl->singletonInstanceGetter != nullptr;
+}
+
+// --- Enum Info ---
+void PhTypeInfo::setEnumInfo(PhEnumInfo *enumInfo) {
+  _impl->enumInfo = enumInfo;
+}
+PhEnumInfo *PhTypeInfo::getEnumInfo() const { return _impl->enumInfo; }
+bool PhTypeInfo::isEnum() const { return _impl->enumInfo != nullptr; }
+
+void PhTypeInfo::addInnerEnum(std::string_view name, PhEnumInfo *enumInfo) {
+  _impl->innerEnums[std::string(name)] = enumInfo;
+  enumInfo->setParentType(this);
+}
+PhEnumInfo *PhTypeInfo::getInnerEnum(std::string_view name) const {
+  auto it = _impl->innerEnums.find(std::string(name));
+  return it != _impl->innerEnums.end() ? it->second : nullptr;
+}
+std::vector<PhEnumInfo *> PhTypeInfo::getInnerEnums() const {
+  std::vector<PhEnumInfo *> result;
+  for (const auto &[name, info] : _impl->innerEnums) {
+    result.push_back(info);
+  }
+  return result;
+}
+
+// --- Object Creation ---
+PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
+  if (isSingleton()) {
+    if (!args.empty())
+      return PhVariant();
+    return getInstance();
+  }
+  if (_impl->isAbstract)
+    return PhVariant();
+
+  auto *ctor = getConstructor(args);
+  if (!ctor)
+    return PhVariant();
+
+  std::vector<PhVariant> finalArgs(args.begin(), args.end());
+  if (args.size() < ctor->parameterCount) {
+    size_t missingArgs = ctor->parameterCount - args.size();
+    finalArgs.insert(finalArgs.end(),
+                     ctor->defaultArguments.end() - missingArgs,
+                     ctor->defaultArguments.end());
+  }
+  return ctor->construct(finalArgs.data(), finalArgs.size());
+}
+
+// --- Properties ---
+void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
+  _impl->properties.push_back(std::move(prop));
+  _impl->rebuildPropertyMap();
+}
+PhPropertyInfo *PhTypeInfo::getProperty(std::string_view name) {
+  if (auto it = _impl->propertyMap.find(std::string(name));
+      it != _impl->propertyMap.end()) {
+    return it->second;
+  }
+  return nullptr;
+}
+std::span<const PhPropertyInfo> PhTypeInfo::getProperties() const {
+  return _impl->properties;
+}
+PhVariant PhTypeInfo::getPropertyValue(void *obj, std::string_view name) {
+  if (auto *prop = getProperty(name)) {
+    return prop->getValue(obj);
+  }
+  return PhVariant();
+}
+
+// --- Methods ---
+void PhTypeInfo::addMethod(PhMethodInfo &&method) {
+  _impl->methods.push_back(std::move(method));
+  _impl->rebuildMethodMap();
+}
+PhMethodInfo *PhTypeInfo::getMethod(std::string_view name) {
+  if (auto it = _impl->methodMap.find(std::string(name));
+      it != _impl->methodMap.end()) {
+    return it->second;
+  }
+  return nullptr;
+}
+std::span<const PhMethodInfo> PhTypeInfo::getMethods() const {
+  return _impl->methods;
+}
+bool PhTypeInfo::hasMethod(std::string_view name) const {
+  return _impl->methodMap.count(std::string(name)) > 0;
+}
+
+// --- Inheritance ---
+void PhTypeInfo::addBaseClass(PhBaseClassInfo &&base) {
+  _impl->baseClasses.push_back(std::move(base));
+}
+std::span<const PhBaseClassInfo> PhTypeInfo::getBaseClasses() const {
+  return _impl->baseClasses;
+}
+
+bool PhTypeInfo::isDerivedFrom(const PhTypeInfo *base) const {
+  if (this == base)
+    return true;
+  for (const auto &baseInfo : _impl->baseClasses) {
+    if (baseInfo.type == base ||
+        (baseInfo.type && baseInfo.type->isDerivedFrom(base))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void *PhTypeInfo::castTo(void *obj, const PhTypeInfo *targetType) const {
+  if (this == targetType)
+    return obj;
+  for (const auto &baseInfo : _impl->baseClasses) {
+    if (baseInfo.type == targetType && baseInfo.castFunc) {
+      return baseInfo.castFunc(obj);
+    }
+    if (baseInfo.type) {
+      void *basePart = baseInfo.castFunc ? baseInfo.castFunc(obj) : obj;
+      if (void *result = baseInfo.type->castTo(basePart, targetType)) {
+        return result;
+      }
+    }
+  }
+  return nullptr;
+}
+
+// --- Metadata ---
+void PhTypeInfo::addMetadata(std::string_view key, PhVariant value) {
+  _impl->metadata[std::string(key)] = std::move(value);
+}
+PhVariant PhTypeInfo::getMetadata(std::string_view key) const {
+  if (auto it = _impl->metadata.find(std::string(key));
+      it != _impl->metadata.end()) {
+    return it->second;
+  }
+  return PhVariant();
+}
+bool PhTypeInfo::hasMetadata(std::string_view key) const {
+  return _impl->metadata.count(std::string(key)) > 0;
+}
+const std::unordered_map<std::string, PhVariant> &
+PhTypeInfo::getAllMetadata() const {
+  return _impl->metadata;
+}
