@@ -2,7 +2,6 @@
 
 #include "PhVariant.hpp"
 #include <functional>
-#include <span>
 #include <vector>
 
 class PhTypeInfo;
@@ -12,22 +11,6 @@ struct PhConstructorInfo {
   std::vector<PhTypeInfo *> parameterTypes;
   std::function<PhVariant(PhVariant *, size_t)> construct;
   std::vector<PhVariant> defaultArguments;
-
-  bool matches(std::span<PhTypeInfo *> argTypes) const {
-    size_t requiredParams = parameterCount - defaultArguments.size();
-
-    if (argTypes.size() < requiredParams || argTypes.size() > parameterCount) {
-      return false;
-    }
-
-    for (size_t i = 0; i < argTypes.size(); ++i) {
-      if (parameterTypes[i] != argTypes[i]) {
-        return false;
-      }
-    }
-
-    return true;
-  }
 
   bool isValid() const noexcept { return construct != nullptr; }
 };

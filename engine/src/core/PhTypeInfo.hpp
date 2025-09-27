@@ -93,7 +93,14 @@ public:
 
   PhConstructorInfo *getConstructor(std::span<PhTypeInfo *> argTypes) {
     for (auto &ctor : _constructors) {
-      if (ctor.matches(argTypes)) {
+      size_t requiredParams =
+          ctor.parameterCount - ctor.defaultArguments.size();
+      if (argTypes.size() < requiredParams ||
+          argTypes.size() > ctor.parameterCount) {
+        continue;
+      }
+      if (std::ranges::equal(argTypes, ctor.parameterTypes |
+                                           std::views::take(argTypes.size()))) {
         return &ctor;
       }
     }
