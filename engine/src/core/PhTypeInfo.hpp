@@ -1,6 +1,5 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhBaseClassInfo.hpp"
 #include "PhConstructorInfo.hpp"
 #include "PhEnumInfo.hpp"
@@ -22,7 +21,7 @@ concept PhVariantContainer = requires(T t) {
   requires std::convertible_to<std::ranges::range_value_t<T>, PhVariant>;
 };
 
-class PH_API PhTypeInfo {
+class PhTypeInfo {
 private:
   std::string _name;
   std::type_index _typeIndex;
@@ -61,7 +60,33 @@ private:
     }
   }
 
-  PhVariant createImpl(std::span<const PhVariant> args);
+  PhVariant createImpl(std::span<const PhVariant> args) {
+    if (isSingleton()) {
+      if (!args.empty()) {
+        return PhVariant();
+      }
+      return getInstance();
+    }
+
+    if (_isAbstract) {
+      return PhVariant();
+    }
+
+    auto *ctor = getConstructor(args);
+    if (!ctor) {
+      return PhVariant();
+    }
+
+    std::vector<PhVariant> finalArgs(args.begin(), args.end());
+    if (args.size() < ctor->parameterCount) {
+      size_t missingArgs = ctor->parameterCount - args.size();
+      finalArgs.insert(finalArgs.end(),
+                       ctor->defaultArguments.end() - missingArgs,
+                       ctor->defaultArguments.end());
+    }
+
+    return ctor->construct(finalArgs.data(), finalArgs.size());
+  }
 
 public:
   PhTypeInfo(std::string_view name, std::type_index typeIndex)
@@ -91,16 +116,21 @@ public:
     return _constructors;
   }
 
-  PhConstructorInfo *getConstructor(std::span<PhTypeInfo *> argTypes) {
+  PhConstructorInfo *getConstructor(std::span<const PhVariant> args) {
+    auto argTypeIndicesView =
+        args | std::views::transform(
+                   [](const PhVariant &v) { return v.getTypeIndex(); });
+
     for (auto &ctor : _constructors) {
       size_t requiredParams =
           ctor.parameterCount - ctor.defaultArguments.size();
-      if (argTypes.size() < requiredParams ||
-          argTypes.size() > ctor.parameterCount) {
+      if (args.size() < requiredParams || args.size() > ctor.parameterCount) {
         continue;
       }
-      if (std::ranges::equal(argTypes, ctor.parameterTypes |
-                                           std::views::take(argTypes.size()))) {
+
+      if (std::ranges::equal(argTypeIndicesView,
+                             ctor.parameterTypes |
+                                 std::views::take(args.size()))) {
         return &ctor;
       }
     }

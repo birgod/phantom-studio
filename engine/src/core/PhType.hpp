@@ -125,8 +125,8 @@ public:
     ctorInfo.parameterCount = sizeof...(Args);
 
     if constexpr (sizeof...(Args) > 0) {
-      ctorInfo.parameterTypes = {PhTypeRegistry::getType<
-          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...};
+      ctorInfo.parameterTypes = {std::type_index(
+          typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>))...};
     }
 
     ctorInfo.construct = [](PhVariant *args, size_t) -> PhVariant {
