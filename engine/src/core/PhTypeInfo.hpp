@@ -57,7 +57,14 @@ public:
 
   // --- Constructors ---
   void addConstructor(PhConstructorInfo &&ctor);
+
+  // Platform-specific return type for DLL compatibility
+#ifdef PH_PLATFORM_WINDOWS
+  const std::vector<PhConstructorInfo> &getConstructors() const;
+#else
   std::span<const PhConstructorInfo> getConstructors() const;
+#endif
+
   PhConstructorInfo *getConstructor(std::span<const PhVariant> args);
 
   // --- Singleton ---
@@ -93,7 +100,14 @@ public:
   // --- Properties ---
   void addProperty(PhPropertyInfo &&prop);
   PhPropertyInfo *getProperty(std::string_view name);
+
+  // Platform-specific return type
+#ifdef PH_PLATFORM_WINDOWS
+  const std::vector<PhPropertyInfo> &getProperties() const;
+#else
   std::span<const PhPropertyInfo> getProperties() const;
+#endif
+
   PhVariant getPropertyValue(void *obj, std::string_view name);
 
   template <typename T>
@@ -108,7 +122,14 @@ public:
   // --- Methods ---
   void addMethod(PhMethodInfo &&method);
   PhMethodInfo *getMethod(std::string_view name);
+
+  // Platform-specific return type
+#ifdef PH_PLATFORM_WINDOWS
+  const std::vector<PhMethodInfo> &getMethods() const;
+#else
   std::span<const PhMethodInfo> getMethods() const;
+#endif
+
   bool hasMethod(std::string_view name) const;
 
   template <PhVariantContainer Container>
@@ -142,7 +163,14 @@ public:
 
   // --- Inheritance ---
   void addBaseClass(PhBaseClassInfo &&base);
+
+  // Platform-specific return type for DLL compatibility
+#ifdef PH_PLATFORM_WINDOWS
+  const std::vector<PhBaseClassInfo> &getBaseClasses() const;
+#else
   std::span<const PhBaseClassInfo> getBaseClasses() const;
+#endif
+
   bool isDerivedFrom(const PhTypeInfo *base) const;
   void *castTo(void *obj, const PhTypeInfo *targetType) const;
 

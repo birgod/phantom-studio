@@ -91,9 +91,17 @@ void PhTypeInfo::setAbstract(bool value) { _impl->isAbstract = value; }
 void PhTypeInfo::addConstructor(PhConstructorInfo &&ctor) {
   _impl->constructors.push_back(std::move(ctor));
 }
+
+// Platform-specific implementation
+#ifdef PH_PLATFORM_WINDOWS
+const std::vector<PhConstructorInfo> &PhTypeInfo::getConstructors() const {
+  return _impl->constructors;
+}
+#else
 std::span<const PhConstructorInfo> PhTypeInfo::getConstructors() const {
   return _impl->constructors;
 }
+#endif
 
 PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
   auto argTypeIndicesView =
@@ -185,9 +193,18 @@ PhPropertyInfo *PhTypeInfo::getProperty(std::string_view name) {
   }
   return nullptr;
 }
+
+// Platform-specific implementation
+#ifdef PH_PLATFORM_WINDOWS
+const std::vector<PhPropertyInfo> &PhTypeInfo::getProperties() const {
+  return _impl->properties;
+}
+#else
 std::span<const PhPropertyInfo> PhTypeInfo::getProperties() const {
   return _impl->properties;
 }
+#endif
+
 PhVariant PhTypeInfo::getPropertyValue(void *obj, std::string_view name) {
   if (auto *prop = getProperty(name)) {
     return prop->getValue(obj);
@@ -207,9 +224,18 @@ PhMethodInfo *PhTypeInfo::getMethod(std::string_view name) {
   }
   return nullptr;
 }
+
+// Platform-specific implementation
+#ifdef PH_PLATFORM_WINDOWS
+const std::vector<PhMethodInfo> &PhTypeInfo::getMethods() const {
+  return _impl->methods;
+}
+#else
 std::span<const PhMethodInfo> PhTypeInfo::getMethods() const {
   return _impl->methods;
 }
+#endif
+
 bool PhTypeInfo::hasMethod(std::string_view name) const {
   return _impl->methodMap.count(std::string(name)) > 0;
 }
@@ -218,9 +244,17 @@ bool PhTypeInfo::hasMethod(std::string_view name) const {
 void PhTypeInfo::addBaseClass(PhBaseClassInfo &&base) {
   _impl->baseClasses.push_back(std::move(base));
 }
+
+// Platform-specific implementation for DLL compatibility
+#ifdef PH_PLATFORM_WINDOWS
+const std::vector<PhBaseClassInfo> &PhTypeInfo::getBaseClasses() const {
+  return _impl->baseClasses;
+}
+#else
 std::span<const PhBaseClassInfo> PhTypeInfo::getBaseClasses() const {
   return _impl->baseClasses;
 }
+#endif
 
 bool PhTypeInfo::isDerivedFrom(const PhTypeInfo *base) const {
   if (this == base)
