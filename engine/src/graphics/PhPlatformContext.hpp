@@ -1,11 +1,17 @@
 #pragma once
 
-#include <SDL3/SDL_video.h> // For SDL_GLContext
+#include "PhApi.hpp"
+#include <memory>
 
-// Forward declare PhPlatformWindow to avoid including the full header here.
+// Forward declarations
 class PhPlatformWindow;
+struct SDL_GLContextState;
 
-class PhPlatformContext {
+class PH_API PhPlatformContext {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
 public:
   // Create a context for a given window.
   explicit PhPlatformContext(const PhPlatformWindow &window);
@@ -16,12 +22,14 @@ public:
   PhPlatformContext &operator=(const PhPlatformContext &) = delete;
 
   // Enable moving for efficient transfers of ownership.
-  PhPlatformContext(PhPlatformContext &&other) noexcept;
-  PhPlatformContext &operator=(PhPlatformContext &&other) noexcept;
+  PhPlatformContext(PhPlatformContext &&) noexcept;
+  PhPlatformContext &operator=(PhPlatformContext &&) noexcept;
 
   // Provide access to the underlying SDL handle.
-  SDL_GLContext getNativeHandle() const;
+  SDL_GLContextState *getNativeHandle() const;
 
-private:
-  SDL_GLContext _glContext = nullptr;
+  // Context operations
+  bool isValid() const;
+  bool makeCurrent(const PhPlatformWindow &window);
+  void swapBuffers(const PhPlatformWindow &window);
 };

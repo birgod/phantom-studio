@@ -1,30 +1,19 @@
 #include "PhGraphicsServer.hpp"
 #include "PhPlatformContext.hpp"
-#include "PhPlatformWindow.hpp" // Include the new wrapper classes
+#include "PhPlatformWindow.hpp"
 #include "PhReflection.hpp"
+#include <SDL3/SDL.h>
 #include <bgfx/bgfx.h>
 #include <bgfx/platform.h>
 #include <iostream>
 
-#include <SDL3/SDL.h> // Still needed for getNativeHandles helper
-
-PH_REGISTRATION {
-  PhType<PhGraphicsServer>("PhGraphicsServer")
-      .constructor<>()
-      .base_class<PhObject>()
-      .base_class<PhServerInterface>()
-      .method("initialize", &PhGraphicsServer::initialize)
-      .method("finalize", &PhGraphicsServer::finalize)
-      .method("render", &PhGraphicsServer::render);
-}
-
-// Helper struct and getNativeHandles function remain the same as before...
+// Platform data helper
 struct SdlPlatformData {
   void *ndt;
   void *nwh;
 };
 
-// --- Platform-specific implementation using the new SDL3 Properties API ---
+// Platform-specific native handle retrieval
 static void getNativeHandles(SDL_Window *window, SdlPlatformData &pd) {
   SDL_PropertiesID props = SDL_GetWindowProperties(window);
 
@@ -51,74 +40,151 @@ static void getNativeHandles(SDL_Window *window, SdlPlatformData &pd) {
 #endif
 }
 
-// --- Class Implementation ---
+struct PhGraphicsServer::Impl {
+  std::unique_ptr<PhPlatformWindow> window;
+  std::unique_ptr<PhPlatformContext> glContext;
+  bool initialized = false;
+  int width = 800;
+  int height = 600;
+  bool vsyncEnabled = true;
 
-PhGraphicsServer::PhGraphicsServer() {}
+  // bgfx specific
+  bgfx::Init bgfxInit;
+
+  bool initializeBgfx() {
+    if (!window || !glContext) {
+      return false;
+    }
+
+    // Get native handles
+    SdlPlatformData platformData = {};
+    getNativeHandles(window->getNativeHandle(), platformData);
+
+    // Configure bgfx
+    bgfxInit.type = bgfx::RendererType::OpenGL;
+    bgfxInit.resolution.width = static_cast<uint32_t>(width);
+    bgfxInit.resolution.height = static_cast<uint32_t>(height);
+    bgfxInit.resolution.reset =
+        vsyncEnabled ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
+
+    bgfxInit.platformData.ndt = platformData.ndt;
+    bgfxInit.platformData.nwh = platformData.nwh;
+    bgfxInit.platformData.context = glContext->getNativeHandle();
+
+    return bgfx::init(bgfxInit);
+  }
+};
+
+// --- Constructor & Destructor ---
+PhGraphicsServer::PhGraphicsServer() : _impl(std::make_unique<Impl>()) {}
+
 PhGraphicsServer::~PhGraphicsServer() { finalize(); }
 
+// --- Interface Implementation ---
 bool PhGraphicsServer::initialize() {
-  // 1. Create window and context using the RAII wrappers.
-  //    SDL_Init is handled inside the PhPlatformWindow constructor.
-  _window = std::make_unique<PhPlatformWindow>("PhantasmaHeadless", 800, 600);
-  if (!_window->isValid()) {
+  if (_impl->initialized) {
+    std::cerr << "Error: PhGraphicsServer already initialized." << std::endl;
+    return false;
+  }
+
+  std::cout << "PhGraphicsServer Initializing..." << std::endl;
+
+  // Create window
+  _impl->window = std::make_unique<PhPlatformWindow>(
+      "PhantomStudio", _impl->width, _impl->height);
+  if (!_impl->window->isValid()) {
     std::cerr << "Error: PhPlatformWindow creation failed." << std::endl;
     return false;
   }
 
-  _glContext = std::make_unique<PhPlatformContext>(*_window);
-  if (!_glContext->getNativeHandle()) {
+  // Create OpenGL context
+  _impl->glContext = std::make_unique<PhPlatformContext>(*_impl->window);
+  if (!_impl->glContext->isValid()) {
     std::cerr << "Error: PhPlatformContext creation failed." << std::endl;
     return false;
   }
 
-  SDL_GL_MakeCurrent(_window->getNativeHandle(), _glContext->getNativeHandle());
-
-  // 2. Get native handles for bgfx
-  SdlPlatformData platformData = {};
-  getNativeHandles(_window->getNativeHandle(), platformData);
-
-  // 3. Initialize bgfx
-  bgfx::Init init;
-  init.type = bgfx::RendererType::OpenGL;
-  init.resolution.width = 800;
-  init.resolution.height = 600;
-  init.resolution.reset = BGFX_RESET_NONE;
-
-  init.platformData.ndt = platformData.ndt;
-  init.platformData.nwh = platformData.nwh;
-  init.platformData.context = _glContext->getNativeHandle();
-
-  std::cout << "PhGraphicsServer Initializing with SDL3 wrappers..."
-            << std::endl;
-  if (!bgfx::init(init)) {
-    std::cerr << "Error: Failed to initialize bgfx." << std::endl;
-    // smart pointers will automatically clean up window and context on return
+  // Make context current
+  if (!_impl->glContext->makeCurrent(*_impl->window)) {
+    std::cerr << "Error: Failed to make GL context current." << std::endl;
     return false;
   }
 
+  // Initialize bgfx
+  if (!_impl->initializeBgfx()) {
+    std::cerr << "Error: Failed to initialize bgfx." << std::endl;
+    return false;
+  }
+
+  _impl->initialized = true;
   std::cout << "PhGraphicsServer Initialized Successfully." << std::endl;
   return true;
 }
 
 void PhGraphicsServer::finalize() {
+  if (!_impl->initialized) {
+    return;
+  }
 
+  std::cout << "PhGraphicsServer Finalizing..." << std::endl;
+
+  // Shutdown bgfx
   bgfx::shutdown();
 
-  // RAII: Resetting the smart pointers automatically calls the destructors
-  // of PhPlatformContext and PhPlatformWindow, which in turn call
-  // SDL_GL_DestroyContext and SDL_DestroyWindow.
-  _glContext.reset();
-  _window.reset();
+  // RAII: Smart pointers automatically clean up
+  _impl->glContext.reset();
+  _impl->window.reset();
 
-  // SDL_Quit is now handled by the PhPlatformWindow destructor.
+  _impl->initialized = false;
   std::cout << "PhGraphicsServer Finalized." << std::endl;
 }
 
+// --- Rendering ---
 void PhGraphicsServer::render() {
+  if (!_impl->initialized) {
+    return;
+  }
 
   bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x103030ff, 1.0f,
                      0);
   bgfx::touch(0);
   bgfx::frame();
-  std::cout << "PhGraphicsServer rendering frame..." << std::endl;
+}
+
+// --- Graphics Settings ---
+void PhGraphicsServer::setResolution(int width, int height) {
+  _impl->width = width;
+  _impl->height = height;
+
+  if (_impl->initialized && _impl->window) {
+    _impl->window->resize(width, height);
+    bgfx::reset(static_cast<uint32_t>(width), static_cast<uint32_t>(height),
+                _impl->vsyncEnabled ? BGFX_RESET_VSYNC : BGFX_RESET_NONE);
+  }
+}
+
+void PhGraphicsServer::setVSync(bool enabled) {
+  _impl->vsyncEnabled = enabled;
+
+  if (_impl->initialized) {
+    bgfx::reset(static_cast<uint32_t>(_impl->width),
+                static_cast<uint32_t>(_impl->height),
+                enabled ? BGFX_RESET_VSYNC : BGFX_RESET_NONE);
+  }
+}
+
+bool PhGraphicsServer::isInitialized() const { return _impl->initialized; }
+
+// --- Registration ---
+PH_REGISTRATION {
+  PhType<PhGraphicsServer>("PhGraphicsServer")
+      .constructor<>()
+      .base_class<PhObject>()
+      .base_class<PhServerInterface>()
+      .method("initialize", &PhGraphicsServer::initialize)
+      .method("finalize", &PhGraphicsServer::finalize)
+      .method("render", &PhGraphicsServer::render)
+      .method("setResolution", &PhGraphicsServer::setResolution)
+      .method("setVSync", &PhGraphicsServer::setVSync)
+      .method("isInitialized", &PhGraphicsServer::isInitialized);
 }
