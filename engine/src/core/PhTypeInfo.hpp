@@ -55,17 +55,15 @@ public:
   void setMoveConstructible(bool value);
   void setAbstract(bool value);
 
-  // --- Constructors ---
   void addConstructor(PhConstructorInfo &&ctor);
 
-  // Platform-specific return type for DLL compatibility
-#ifdef PH_PLATFORM_WINDOWS
-  const std::vector<PhConstructorInfo> &getConstructors() const;
-#else
+  size_t getConstructorCount() const;
+  const PhConstructorInfo *getConstructorAt(size_t index) const;
+  PhConstructorInfo *getConstructorAt(size_t index);
+  PhConstructorInfo *getConstructor(std::span<const PhVariant> args);
+#ifndef PH_PLATFORM_WINDOWS
   std::span<const PhConstructorInfo> getConstructors() const;
 #endif
-
-  PhConstructorInfo *getConstructor(std::span<const PhVariant> args);
 
   // --- Singleton ---
   void setSingletonInstanceGetter(std::function<PhVariant()> func);
@@ -97,14 +95,13 @@ public:
 
   PhVariant create() { return createImpl({}); }
 
-  // --- Properties ---
   void addProperty(PhPropertyInfo &&prop);
   PhPropertyInfo *getProperty(std::string_view name);
 
-  // Platform-specific return type
-#ifdef PH_PLATFORM_WINDOWS
-  const std::vector<PhPropertyInfo> &getProperties() const;
-#else
+  size_t getPropertyCount() const;
+  const PhPropertyInfo *getPropertyAt(size_t index) const;
+  PhPropertyInfo *getPropertyAt(size_t index);
+#ifndef PH_PLATFORM_WINDOWS
   std::span<const PhPropertyInfo> getProperties() const;
 #endif
 
@@ -119,18 +116,16 @@ public:
     return false;
   }
 
-  // --- Methods ---
   void addMethod(PhMethodInfo &&method);
   PhMethodInfo *getMethod(std::string_view name);
+  bool hasMethod(std::string_view name) const;
 
-  // Platform-specific return type
-#ifdef PH_PLATFORM_WINDOWS
-  const std::vector<PhMethodInfo> &getMethods() const;
-#else
+  size_t getMethodCount() const;
+  const PhMethodInfo *getMethodAt(size_t index) const;
+  PhMethodInfo *getMethodAt(size_t index);
+#ifndef PH_PLATFORM_WINDOWS
   std::span<const PhMethodInfo> getMethods() const;
 #endif
-
-  bool hasMethod(std::string_view name) const;
 
   template <PhVariantContainer Container>
   PhVariant invoke(std::string_view methodName, void *obj,
@@ -161,13 +156,12 @@ public:
     return PhVariant();
   }
 
-  // --- Inheritance ---
   void addBaseClass(PhBaseClassInfo &&base);
 
-  // Platform-specific return type for DLL compatibility
-#ifdef PH_PLATFORM_WINDOWS
-  const std::vector<PhBaseClassInfo> &getBaseClasses() const;
-#else
+  size_t getBaseClassCount() const;
+  const PhBaseClassInfo *getBaseClassAt(size_t index) const;
+  PhBaseClassInfo *getBaseClassAt(size_t index);
+#ifndef PH_PLATFORM_WINDOWS
   std::span<const PhBaseClassInfo> getBaseClasses() const;
 #endif
 

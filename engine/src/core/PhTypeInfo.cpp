@@ -87,19 +87,31 @@ void PhTypeInfo::setMoveConstructible(bool value) {
 }
 void PhTypeInfo::setAbstract(bool value) { _impl->isAbstract = value; }
 
-// --- Constructors ---
 void PhTypeInfo::addConstructor(PhConstructorInfo &&ctor) {
   _impl->constructors.push_back(std::move(ctor));
 }
 
-// Platform-specific implementation
-#ifdef PH_PLATFORM_WINDOWS
-const std::vector<PhConstructorInfo> &PhTypeInfo::getConstructors() const {
-  return _impl->constructors;
+size_t PhTypeInfo::getConstructorCount() const {
+  return _impl->constructors.size();
 }
-#else
-std::span<const PhConstructorInfo> PhTypeInfo::getConstructors() const {
-  return _impl->constructors;
+
+const PhConstructorInfo *PhTypeInfo::getConstructorAt(size_t index) const {
+  if (index >= _impl->constructors.size()) {
+    return nullptr;
+  }
+  return &_impl->constructors[index];
+}
+
+PhConstructorInfo *PhTypeInfo::getConstructorAt(size_t index) {
+  if (index >= _impl->constructors.size()) {
+    return nullptr;
+  }
+  return &_impl->constructors[index];
+}
+
+#ifndef PH_PLATFORM_WINDOWS
+std::span<const PhConstructorInfo> getConstructors() const {
+  return impl->constructors;
 }
 #endif
 
@@ -181,11 +193,11 @@ PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
   return ctor->construct(finalArgs.data(), finalArgs.size());
 }
 
-// --- Properties ---
 void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
   _impl->properties.push_back(std::move(prop));
   _impl->rebuildPropertyMap();
 }
+
 PhPropertyInfo *PhTypeInfo::getProperty(std::string_view name) {
   if (auto it = _impl->propertyMap.find(std::string(name));
       it != _impl->propertyMap.end()) {
@@ -194,14 +206,25 @@ PhPropertyInfo *PhTypeInfo::getProperty(std::string_view name) {
   return nullptr;
 }
 
-// Platform-specific implementation
-#ifdef PH_PLATFORM_WINDOWS
-const std::vector<PhPropertyInfo> &PhTypeInfo::getProperties() const {
-  return _impl->properties;
+size_t PhTypeInfo::getPropertyCount() const { return _impl->properties.size(); }
+
+const PhPropertyInfo *PhTypeInfo::getPropertyAt(size_t index) const {
+  if (index >= _impl->properties.size()) {
+    return nullptr;
+  }
+  return &_impl->properties[index];
 }
-#else
-std::span<const PhPropertyInfo> PhTypeInfo::getProperties() const {
-  return _impl->properties;
+
+PhPropertyInfo *PhTypeInfo::getPropertyAt(size_t index) {
+  if (index >= _impl->properties.size()) {
+    return nullptr;
+  }
+  return &_impl->properties[index];
+}
+
+#ifndef PH_PLATFORM_WINDOWS
+std::span<const PhPropertyInfo> getProperties() const {
+  return impl->properties;
 }
 #endif
 
@@ -212,11 +235,11 @@ PhVariant PhTypeInfo::getPropertyValue(void *obj, std::string_view name) {
   return PhVariant();
 }
 
-// --- Methods ---
 void PhTypeInfo::addMethod(PhMethodInfo &&method) {
   _impl->methods.push_back(std::move(method));
   _impl->rebuildMethodMap();
 }
+
 PhMethodInfo *PhTypeInfo::getMethod(std::string_view name) {
   if (auto it = _impl->methodMap.find(std::string(name));
       it != _impl->methodMap.end()) {
@@ -225,34 +248,55 @@ PhMethodInfo *PhTypeInfo::getMethod(std::string_view name) {
   return nullptr;
 }
 
-// Platform-specific implementation
-#ifdef PH_PLATFORM_WINDOWS
-const std::vector<PhMethodInfo> &PhTypeInfo::getMethods() const {
-  return _impl->methods;
+size_t PhTypeInfo::getMethodCount() const { return _impl->methods.size(); }
+
+const PhMethodInfo *PhTypeInfo::getMethodAt(size_t index) const {
+  if (index >= _impl->methods.size()) {
+    return nullptr;
+  }
+  return &_impl->methods[index];
 }
-#else
-std::span<const PhMethodInfo> PhTypeInfo::getMethods() const {
-  return _impl->methods;
+
+PhMethodInfo *PhTypeInfo::getMethodAt(size_t index) {
+  if (index >= _impl->methods.size()) {
+    return nullptr;
+  }
+  return &_impl->methods[index];
 }
+
+#ifndef PH_PLATFORM_WINDOWS
+std::span<const PhMethodInfo> getMethods() const { return impl->methods; }
 #endif
 
 bool PhTypeInfo::hasMethod(std::string_view name) const {
   return _impl->methodMap.count(std::string(name)) > 0;
 }
 
-// --- Inheritance ---
 void PhTypeInfo::addBaseClass(PhBaseClassInfo &&base) {
   _impl->baseClasses.push_back(std::move(base));
 }
 
-// Platform-specific implementation for DLL compatibility
-#ifdef PH_PLATFORM_WINDOWS
-const std::vector<PhBaseClassInfo> &PhTypeInfo::getBaseClasses() const {
-  return _impl->baseClasses;
+size_t PhTypeInfo::getBaseClassCount() const {
+  return _impl->baseClasses.size();
 }
-#else
-std::span<const PhBaseClassInfo> PhTypeInfo::getBaseClasses() const {
-  return _impl->baseClasses;
+
+const PhBaseClassInfo *PhTypeInfo::getBaseClassAt(size_t index) const {
+  if (index >= _impl->baseClasses.size()) {
+    return nullptr;
+  }
+  return &_impl->baseClasses[index];
+}
+
+PhBaseClassInfo *PhTypeInfo::getBaseClassAt(size_t index) {
+  if (index >= _impl->baseClasses.size()) {
+    return nullptr;
+  }
+  return &_impl->baseClasses[index];
+}
+
+#ifndef PH_PLATFORM_WINDOWS
+std::span<const PhBaseClassInfo> getBaseClasses() const {
+  return impl->baseClasses;
 }
 #endif
 

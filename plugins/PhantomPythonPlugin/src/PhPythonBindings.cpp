@@ -148,11 +148,12 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     bindEnum(enumInfo, m);
   }
 
-  // Handle base classes
+  // Handle base classes using accessor pattern
   py::list bases;
-  for (const auto &baseInfo : typeInfo->getBaseClasses()) {
-    if (baseInfo.getType() && baseInfo.getType() != typeInfo) {
-      py::object base = bindType(baseInfo.getType(), m, processed);
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo && baseInfo->getType() && baseInfo->getType() != typeInfo) {
+      py::object base = bindType(baseInfo->getType(), m, processed);
       if (!base.is_none()) {
         bases.append(base);
       }
@@ -191,7 +192,6 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
         // Store as capsule to avoid type casting issues
         auto shared = instance.getObjectRef();
         if (shared) {
-          // Explicitly name the capsule to avoid ambiguity
           self.attr("_cpp_ptr") = py::capsule(shared.get(), "cpp_ptr");
 
           // Keep shared_ptr alive
@@ -203,9 +203,13 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
         }
       });
 
-  // Add properties
-  for (const auto &propInfo : typeInfo->getProperties()) {
-    auto prop_name = propInfo.getName();
+  // Add properties using accessor pattern
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    const PhPropertyInfo *propInfo = typeInfo->getPropertyAt(i);
+    if (!propInfo)
+      continue;
+
+    auto prop_name = propInfo->getName();
 
     // Create getter
     auto getter = py::cpp_function([propInfo](py::object self) -> py::object {
@@ -214,9 +218,10 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       }
       py::capsule capsule = self.attr("_cpp_ptr").cast<py::capsule>();
       void *ptr = capsule;
-      return toPyObject(propInfo.getGetter()(ptr));
+      return toPyObject(propInfo->getGetter()(ptr));
     });
-    if (!propInfo.isReadOnly() && propInfo.getSetter()) {
+
+    if (!propInfo->isReadOnly() && propInfo->getSetter()) {
       // Create setter
       auto setter =
           py::cpp_function([propInfo](py::object self, py::object value) {
@@ -224,7 +229,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
               return;
             }
             void *ptr = self.attr("_cpp_ptr").cast<py::capsule>();
-            propInfo.getSetter()(ptr, toPhVariant(value));
+            propInfo->getSetter()(ptr, toPhVariant(value));
           });
 
       // Create property with getter and setter
@@ -239,22 +244,26 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     }
   }
 
-  // Add methods
-  for (const auto &methodInfo : typeInfo->getMethods()) {
-    if (methodInfo.isStatic()) {
+  // Add methods using accessor pattern
+  for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
+    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
+    if (!methodInfo)
+      continue;
+
+    if (methodInfo->isStatic()) {
       // Static method
       auto method = py::cpp_function([methodInfo](py::args args) -> py::object {
         std::vector<PhVariant> variants;
         for (const auto &arg : args) {
           variants.push_back(toPhVariant(arg.cast<py::object>()));
         }
-        PhVariant result = methodInfo.call(nullptr, variants);
+        PhVariant result = methodInfo->call(nullptr, variants);
         return toPyObject(result);
       });
 
       py::object staticmethod_func =
           py::module_::import("builtins").attr("staticmethod");
-      class_dict[methodInfo.getName().c_str()] = staticmethod_func(method);
+      class_dict[methodInfo->getName().c_str()] = staticmethod_func(method);
     } else {
       // Instance method
       auto method = py::cpp_function(
@@ -270,11 +279,11 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
               variants.push_back(toPhVariant(arg.cast<py::object>()));
             }
 
-            PhVariant result = methodInfo.call(ptr, variants);
+            PhVariant result = methodInfo->call(ptr, variants);
             return toPyObject(result);
           });
 
-      class_dict[methodInfo.getName().c_str()] = method;
+      class_dict[methodInfo->getName().c_str()] = method;
     }
   }
 

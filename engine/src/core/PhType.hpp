@@ -377,19 +377,44 @@ public:
   }
 
   PhType &defaults(std::initializer_list<PhVariant> defaults) {
-    if (!_typeInfo->getMethods().empty()) {
-      auto &lastMethod =
-          const_cast<PhMethodInfo &>(_typeInfo->getMethods().back());
+#ifdef PH_PLATFORM_WINDOWS
+    // Windows: Use accessor pattern for DLL compatibility
+
+    // Check methods first
+    if (_typeInfo->getMethodCount() > 0) {
+      PhMethodInfo *lastMethod =
+          _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1);
+      if (lastMethod) {
+        lastMethod->setDefaultArguments(defaults);
+        return *this;
+      }
+    }
+
+    // Check constructors
+    if (_typeInfo->getConstructorCount() > 0) {
+      PhConstructorInfo *lastCtor =
+          _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1);
+      if (lastCtor) {
+        lastCtor->setDefaultArguments(defaults);
+        return *this;
+      }
+    }
+#else
+    // Linux/macOS: Use C++20 features directly
+    auto methods = _typeInfo->getMethods();
+    if (!methods.empty()) {
+      auto &lastMethod = const_cast<PhMethodInfo &>(methods.back());
       lastMethod.setDefaultArguments(defaults);
       return *this;
     }
 
-    if (!_typeInfo->getConstructors().empty()) {
-      auto &lastCtor =
-          const_cast<PhConstructorInfo &>(_typeInfo->getConstructors().back());
+    auto constructors = _typeInfo->getConstructors();
+    if (!constructors.empty()) {
+      auto &lastCtor = const_cast<PhConstructorInfo &>(constructors.back());
       lastCtor.setDefaultArguments(defaults);
       return *this;
     }
+#endif
 
     return *this;
   }
