@@ -125,21 +125,20 @@ public:
 
   template <typename... Args> PhType &constructor() {
     PhConstructorInfo ctorInfo;
-    ctorInfo.parameterCount = sizeof...(Args);
 
     if constexpr (sizeof...(Args) > 0) {
-      ctorInfo.parameterTypes = {std::type_index(
-          typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>))...};
+      ctorInfo.setParameterTypes({std::type_index(
+          typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>))...});
     }
 
-    ctorInfo.construct = [](PhVariant *args, size_t) -> PhVariant {
+    ctorInfo.setConstruct([](PhVariant *args, size_t) -> PhVariant {
       if constexpr (sizeof...(Args) == 0) {
         return PhVariant(std::make_shared<T>());
       } else {
         return constructHelper<Args...>(args,
                                         std::index_sequence_for<Args...>{});
       }
-    };
+    });
 
     _typeInfo->addConstructor(std::move(ctorInfo));
     return *this;
@@ -388,7 +387,7 @@ public:
     if (!_typeInfo->getConstructors().empty()) {
       auto &lastCtor =
           const_cast<PhConstructorInfo &>(_typeInfo->getConstructors().back());
-      lastCtor.defaultArguments = defaults;
+      lastCtor.setDefaultArguments(defaults);
       return *this;
     }
 

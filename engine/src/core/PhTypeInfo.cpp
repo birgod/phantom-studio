@@ -100,11 +100,12 @@ PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
       args | std::views::transform(
                  [](const PhVariant &v) { return v.getTypeIndex(); });
   for (auto &ctor : _impl->constructors) {
-    size_t requiredParams = ctor.parameterCount - ctor.defaultArguments.size();
-    if (args.size() < requiredParams || args.size() > ctor.parameterCount)
+    size_t requiredParams =
+        ctor.getParameterCount() - ctor.getDefaultArguments().size();
+    if (args.size() < requiredParams || args.size() > ctor.getParameterCount())
       continue;
     if (std::ranges::equal(argTypeIndicesView,
-                           ctor.parameterTypes |
+                           ctor.getParameterTypes() |
                                std::views::take(args.size()))) {
       return &ctor;
     }
@@ -163,11 +164,11 @@ PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
     return PhVariant();
 
   std::vector<PhVariant> finalArgs(args.begin(), args.end());
-  if (args.size() < ctor->parameterCount) {
-    size_t missingArgs = ctor->parameterCount - args.size();
+  if (args.size() < ctor->getParameterCount()) {
+    size_t missingArgs = ctor->getParameterCount() - args.size();
     finalArgs.insert(finalArgs.end(),
-                     ctor->defaultArguments.end() - missingArgs,
-                     ctor->defaultArguments.end());
+                     ctor->getDefaultArguments().end() - missingArgs,
+                     ctor->getDefaultArguments().end());
   }
   return ctor->construct(finalArgs.data(), finalArgs.size());
 }

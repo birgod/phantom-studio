@@ -1,17 +1,42 @@
 #pragma once
 
-#include "PhVariant.hpp"
+#include "PhApi.hpp"
 #include <functional>
+#include <memory>
 #include <typeindex>
 #include <vector>
 
+// Forward declarations
+class PhVariant;
 class PhTypeInfo;
 
-struct PhConstructorInfo {
-  size_t parameterCount = 0;
-  std::vector<std::type_index> parameterTypes;
-  std::function<PhVariant(PhVariant *, size_t)> construct;
-  std::vector<PhVariant> defaultArguments;
+struct PH_API PhConstructorInfo {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
 
-  bool isValid() const noexcept { return construct != nullptr; }
+public:
+  // --- Construction & Lifetime ---
+  PhConstructorInfo();
+  ~PhConstructorInfo();
+
+  // --- Copy & Move Semantics ---
+  PhConstructorInfo(const PhConstructorInfo &other);
+  PhConstructorInfo &operator=(const PhConstructorInfo &other);
+  PhConstructorInfo(PhConstructorInfo &&) noexcept;
+  PhConstructorInfo &operator=(PhConstructorInfo &&) noexcept;
+
+  // --- Public Interface ---
+  PhVariant construct(PhVariant *args, size_t argCount) const;
+
+  // --- Accessors ---
+  size_t getParameterCount() const;
+
+  const std::vector<std::type_index> &getParameterTypes() const;
+  void setParameterTypes(const std::vector<std::type_index> &types);
+
+  const std::vector<PhVariant> &getDefaultArguments() const;
+  void setDefaultArguments(const std::vector<PhVariant> &args);
+
+  void setConstruct(std::function<PhVariant(PhVariant *, size_t)> func);
 };
