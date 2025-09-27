@@ -1,14 +1,7 @@
 #include "PhQuaternion.hpp"
+#include "PhMath.hpp"
 #include "PhVector.hpp"
-#include <cmath>
 #include <gtest/gtest.h>
-
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
-// Helper function for floating point comparison
-constexpr float deg2rad(float degrees) { return degrees * M_PI / 180.0f; }
 
 // --- Constructors and Factories ---
 
@@ -23,7 +16,7 @@ TEST(PhQuaternionTest, DefaultConstructorIsIdentity) {
 
 TEST(PhQuaternionTest, AxisAngleConstructor) {
   // 90 degrees around Y axis
-  PhQuaternionf q(PhVector3f::UnitY(), deg2rad(90.0f));
+  PhQuaternionf q(PhVector3f::UnitY(), PH_HALF_PI_F);
   EXPECT_NEAR(q.w(), std::sqrt(0.5f), 1e-6);
   EXPECT_NEAR(q.y(), std::sqrt(0.5f), 1e-6);
   EXPECT_NEAR(q.x(), 0.f, 1e-6);
@@ -32,7 +25,7 @@ TEST(PhQuaternionTest, AxisAngleConstructor) {
 
 TEST(PhQuaternionTest, FromEulerConstructor) {
   // 90 degrees yaw
-  PhQuaternionf q = PhQuaternionf::fromEuler(0, 0, deg2rad(90.0f));
+  PhQuaternionf q = PhQuaternionf::fromEuler(0, 0, PH_HALF_PI_F);
   PhVector3f v = {1.f, 0.f, 0.f};
   PhVector3f rotated = q.rotate(v);
   EXPECT_TRUE(rotated.isApprox({0.f, 1.f, 0.f}, 1e-6));
@@ -58,7 +51,7 @@ TEST(PhQuaternionTest, LookAt) {
 
 TEST(PhQuaternionTest, ToRotationMatrix) {
   PhVector3f axis = PhVector3f::UnitZ();
-  PhQuaternionf q(axis, deg2rad(90.0f));
+  PhQuaternionf q(axis, PH_HALF_PI_F);
   PhMatrix3f rot_mat = q.toRotationMatrix();
   PhVector3f v = {1.f, 0.f, 0.f};
   PhVector3f rotated = PhVector3f(rot_mat.toEigen() * v.toEigen());
@@ -67,7 +60,7 @@ TEST(PhQuaternionTest, ToRotationMatrix) {
 
 TEST(PhQuaternionTest, ToAxisAngle) {
   PhVector3f axis = PhVector3f(1.f, 2.f, 3.f).normalized();
-  float angle = deg2rad(45.0f);
+  float angle = PH_QUARTER_PI_F;
   PhQuaternionf q(axis, angle);
 
   auto [result_axis, result_angle] = q.toAxisAngle();
@@ -78,7 +71,7 @@ TEST(PhQuaternionTest, ToAxisAngle) {
 // --- Operations ---
 
 TEST(PhQuaternionTest, InverseAndConjugate) {
-  PhQuaternionf q(PhVector3f::UnitY(), deg2rad(90.0f));
+  PhQuaternionf q(PhVector3f::UnitY(), PH_HALF_PI_F);
   PhQuaternionf inv = q.inverse();
   PhQuaternionf conj = q.conjugate();
 
@@ -99,7 +92,7 @@ TEST(PhQuaternionTest, Normalize) {
 
 TEST(PhQuaternionTest, VectorRotation) {
   // 90 degrees around Y axis
-  PhQuaternionf rot_y_90(PhVector3f::UnitY(), deg2rad(90.0f));
+  PhQuaternionf rot_y_90(PhVector3f::UnitY(), PH_HALF_PI_F);
   PhVector3f v = {1.f, 0.f, 0.f};
   PhVector3f rotated_v = rot_y_90 * v;
   PhVector3f expected_v = {0.f, 0.f, -1.f}; // Rotates X to -Z
@@ -108,16 +101,13 @@ TEST(PhQuaternionTest, VectorRotation) {
 
 TEST(PhQuaternionTest, Multiplication) {
   // 90 deg around Y then 90 deg around Z
-  PhQuaternionf rot_y(PhVector3f::UnitY(), deg2rad(90.0f));
-  PhQuaternionf rot_z(PhVector3f::UnitZ(), deg2rad(90.0f));
+  PhQuaternionf rot_y(PhVector3f::UnitY(), PH_HALF_PI_F);
+  PhQuaternionf rot_z(PhVector3f::UnitZ(), PH_HALF_PI_F);
   PhQuaternionf combined = rot_z * rot_y;
 
   PhVector3f v = {1.f, 0.f, 0.f};
   PhVector3f rotated = combined * v;
 
-  // Y rotation: (1,0,0) -> (0,0,-1)
-  // Z rotation: (0,0,-1) -> (0,0,-1) (no change)
-  // Hmm, order matters. Let's check Eigen's convention.
   // Eigen applies rotations right to left. So rot_z * rot_y means apply rot_y
   // first.
   EXPECT_TRUE(rotated.isApprox({0.f, 0.f, -1.f}, 1e-6));
@@ -127,10 +117,10 @@ TEST(PhQuaternionTest, Multiplication) {
 
 TEST(PhQuaternionTest, Slerp) {
   PhQuaternionf start = PhQuaternionf::Identity();
-  PhQuaternionf end(PhVector3f::UnitZ(), deg2rad(90.0f));
+  PhQuaternionf end(PhVector3f::UnitZ(), PH_HALF_PI_F);
 
   PhQuaternionf half = start.slerp(end, 0.5f);
-  PhQuaternionf expected_half(PhVector3f::UnitZ(), deg2rad(45.0f));
+  PhQuaternionf expected_half(PhVector3f::UnitZ(), PH_QUARTER_PI_F);
 
   EXPECT_TRUE(half.isApprox(expected_half, 1e-6));
   EXPECT_TRUE(start.slerp(end, 0.f).isApprox(start));

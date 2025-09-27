@@ -1,10 +1,6 @@
 #include "PhVector.hpp"
-#include <cmath>
+#include "PhMath.hpp"
 #include <gtest/gtest.h>
-
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
 
 // --- Constructors and Component Access ---
 
@@ -76,8 +72,8 @@ TEST(PhVectorTest, AngleOperations) {
   PhVector2f b(0.f, 1.f);
   PhVector2f c(-1.f, 0.f);
 
-  EXPECT_NEAR(a.angle(b), M_PI / 2.0, 1e-6);
-  EXPECT_NEAR(a.angle(c), M_PI, 1e-6);
+  EXPECT_NEAR(a.angle(b), PH_HALF_PI_F, 1e-6);
+  EXPECT_NEAR(a.angle(c), PH_PI_F, 1e-6);
   EXPECT_NEAR(a.angle(a), 0.0, 1e-6);
 
   EXPECT_TRUE(a.isOrthogonal(b));
@@ -133,10 +129,10 @@ TEST(PhVectorTest, TwoDimensionalOps) {
   EXPECT_TRUE(i.perpendicular().isApprox(j));
 
   // Angle from axes
-  EXPECT_NEAR(PhVector2f(1.f, 1.f).angle2D(), M_PI / 4.0, 1e-6);
+  EXPECT_NEAR(PhVector2f(1.f, 1.f).angle2D(), PH_QUARTER_PI_F, 1e-6);
 
   // Vector from angle
-  PhVector2f from_angle = PhVector2f::fromAngle(M_PI / 2.0);
+  PhVector2f from_angle = PhVector2f::fromAngle(PH_HALF_PI_F);
   EXPECT_TRUE(from_angle.isApprox(j));
 }
 

@@ -1,10 +1,6 @@
 #include "PhTransform.hpp"
-#include <cmath>
+#include "PhMath.hpp"
 #include <gtest/gtest.h>
-
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
 
 // --- Constructors and Defaults ---
 
@@ -21,7 +17,7 @@ TEST(PhTransformTest, DefaultConstructorIsIdentity) {
 TEST(PhTransformTest, SettersUpdateMatrix) {
   PhTransformf t;
   t.setPosition({1, 2, 3});
-  t.setRotation(PhQuaternionf({0, 1, 0}, M_PI / 2.0f)); // 90 deg yaw
+  t.setRotation(PhQuaternionf({0, 1, 0}, PH_HALF_PI_F)); // 90 deg yaw
   t.setScale(2.0f);
 
   EXPECT_FALSE(t.toMatrix().isApprox(PhMatrix4f::Identity()));
@@ -36,7 +32,7 @@ TEST(PhTransformTest, SettersUpdateMatrix) {
 
 TEST(PhTransformTest, MatrixDecomposition) {
   PhVector3f pos = {10, 20, 30};
-  PhQuaternionf rot(PhVector3f::UnitY(), M_PI / 3.0f);
+  PhQuaternionf rot(PhVector3f::UnitY(), PH_PI_F / 3.0f); // 60 degrees
   PhVector3f scale = {1, 2, 3};
 
   PhTransformf original(pos, rot, scale);
@@ -62,7 +58,7 @@ TEST(PhTransformTest, Translate) {
 TEST(PhTransformTest, TranslateLocal) {
   PhTransformf t;
   // Rotate 90 degrees around Y, so local Z becomes world +X
-  t.setRotation(PhQuaternionf(PhVector3f::UnitY(), M_PI / 2.0f));
+  t.setRotation(PhQuaternionf(PhVector3f::UnitY(), PH_HALF_PI_F));
   t.translateLocal({0, 0, 10}); // Move 10 units in local forward (+Z)
 
   // The new position should be on the world +X axis.
@@ -75,7 +71,7 @@ TEST(PhTransformTest, RotateAround) {
 
   PhVector3f point = PhVector3f::Zero(); // Rotate around origin
   PhVector3f axis = PhVector3f::UnitZ(); // Around Z-axis
-  float angle = M_PI / 2.0f;             // 90 degrees
+  float angle = PH_HALF_PI_F;            // 90 degrees
 
   t.rotateAround(point, axis, angle);
 
@@ -92,7 +88,7 @@ TEST(PhTransformTest, RotateAround) {
 TEST(PhTransformTest, DirectionVectors) {
   PhTransformf t;
   // Rotate 90 degrees around Y (yaw)
-  t.setRotation(PhQuaternionf(PhVector3f::UnitY(), M_PI / 2.0f));
+  t.setRotation(PhQuaternionf(PhVector3f::UnitY(), PH_HALF_PI_F));
 
   // Default forward (+Z) should now point along world's +X axis.
   EXPECT_TRUE(t.forward().isApprox({1, 0, 0}, 1e-6f));
@@ -118,7 +114,7 @@ TEST(PhTransformTest, LookAt) {
 TEST(PhTransformTest, Hierarchy) {
   PhTransformf parent;
   parent.setPosition({10, 0, 0});
-  parent.setRotation(PhQuaternionf(PhVector3f::UnitZ(), M_PI / 2.0f));
+  parent.setRotation(PhQuaternionf(PhVector3f::UnitZ(), PH_HALF_PI_F));
 
   PhTransformf child;
   child.setPosition({0, 5, 0}); // Local position
@@ -141,7 +137,7 @@ TEST(PhTransformTest, Hierarchy) {
 TEST(PhTransformTest, Combination) {
   PhTransformf translate(PhVector3f(10, 0, 0));
   PhTransformf rotate(PhVector3f::Zero(),
-                      PhQuaternionf(PhVector3f::UnitZ(), M_PI));
+                      PhQuaternionf(PhVector3f::UnitZ(), PH_PI_F));
 
   PhTransformf combined = translate * rotate;
 
@@ -156,7 +152,7 @@ TEST(PhTransformTest, Combination) {
 TEST(PhTransformTest, Inverse) {
   PhTransformf t;
   t.setPosition({1, 2, 3});
-  t.setRotation(PhQuaternionf({0, 1, 0}, M_PI / 4.0f));
+  t.setRotation(PhQuaternionf({0, 1, 0}, PH_QUARTER_PI_F));
   t.setScale(2.0f);
 
   PhTransformf inv_t = t.inverse();
