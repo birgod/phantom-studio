@@ -47,7 +47,7 @@ struct PhTypeInfo::Impl {
   void rebuildMethodMap() {
     methodMap.clear();
     for (auto &method : methods) {
-      methodMap[method.name] = &method;
+      methodMap[method.getName()] = &method;
     }
   }
 };

@@ -1,0 +1,94 @@
+#include "PhMethodInfo.hpp"
+#include "PhVariant.hpp"
+
+// --- Implementation Struct ---
+struct PhMethodInfo::Impl {
+  std::string name;
+  PhTypeInfo *returnType = nullptr;
+  bool isConst = false;
+  bool isStatic = false;
+  std::vector<PhTypeInfo *> parameterTypes;
+  std::vector<PhVariant> defaultArguments;
+  std::function<PhVariant(void *, PhVariant *, size_t)> invoke;
+};
+
+// --- Construction & Lifetime ---
+PhMethodInfo::PhMethodInfo() : _impl(std::make_unique<Impl>()) {}
+PhMethodInfo::~PhMethodInfo() = default;
+
+// --- Copy & Move Semantics ---
+PhMethodInfo::PhMethodInfo(const PhMethodInfo &other)
+    : _impl(std::make_unique<Impl>(*other._impl)) {}
+
+PhMethodInfo &PhMethodInfo::operator=(const PhMethodInfo &other) {
+  if (this != &other) {
+    _impl = std::make_unique<Impl>(*other._impl);
+  }
+  return *this;
+}
+
+PhMethodInfo::PhMethodInfo(PhMethodInfo &&) noexcept = default;
+PhMethodInfo &PhMethodInfo::operator=(PhMethodInfo &&) noexcept = default;
+
+// --- Public Interface ---
+PhVariant PhMethodInfo::call(void *object,
+                             std::span<const PhVariant> args) const {
+  if (!_impl->invoke) {
+    return PhVariant();
+  }
+
+  if (!isStatic() && object == nullptr) {
+    return PhVariant();
+  }
+
+  const size_t parameterCount = _impl->parameterTypes.size();
+  const auto &defaultArguments = _impl->defaultArguments;
+  const size_t requiredParams = parameterCount - defaultArguments.size();
+
+  if (args.size() < requiredParams || args.size() > parameterCount) {
+    return PhVariant();
+  }
+
+  if (args.size() < parameterCount) {
+    std::vector<PhVariant> finalArgs(args.begin(), args.end());
+    size_t missingArgs = parameterCount - args.size();
+    finalArgs.insert(finalArgs.end(), defaultArguments.end() - missingArgs,
+                     defaultArguments.end());
+    return _impl->invoke(object, finalArgs.data(), finalArgs.size());
+  }
+
+  return _impl->invoke(object, const_cast<PhVariant *>(args.data()),
+                       args.size());
+}
+
+// --- Accessors ---
+const std::string &PhMethodInfo::getName() const { return _impl->name; }
+void PhMethodInfo::setName(const std::string &name) { _impl->name = name; }
+
+PhTypeInfo *PhMethodInfo::getReturnType() const { return _impl->returnType; }
+void PhMethodInfo::setReturnType(PhTypeInfo *type) { _impl->returnType = type; }
+
+bool PhMethodInfo::isConst() const { return _impl->isConst; }
+void PhMethodInfo::setConst(bool isConst) { _impl->isConst = isConst; }
+
+bool PhMethodInfo::isStatic() const { return _impl->isStatic; }
+void PhMethodInfo::setStatic(bool isStatic) { _impl->isStatic = isStatic; }
+
+const std::vector<PhTypeInfo *> &PhMethodInfo::getParameterTypes() const {
+  return _impl->parameterTypes;
+}
+void PhMethodInfo::setParameterTypes(const std::vector<PhTypeInfo *> &types) {
+  _impl->parameterTypes = types;
+}
+
+const std::vector<PhVariant> &PhMethodInfo::getDefaultArguments() const {
+  return _impl->defaultArguments;
+}
+void PhMethodInfo::setDefaultArguments(const std::vector<PhVariant> &args) {
+  _impl->defaultArguments = args;
+}
+
+void PhMethodInfo::setInvoke(
+    std::function<PhVariant(void *, PhVariant *, size_t)> func) {
+  _impl->invoke = std::move(func);
+}

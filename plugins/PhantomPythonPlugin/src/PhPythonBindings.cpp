@@ -241,21 +241,20 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
   // Add methods
   for (const auto &methodInfo : typeInfo->getMethods()) {
-    if (methodInfo.isStatic) {
+    if (methodInfo.isStatic()) {
       // Static method
       auto method = py::cpp_function([methodInfo](py::args args) -> py::object {
         std::vector<PhVariant> variants;
         for (const auto &arg : args) {
           variants.push_back(toPhVariant(arg.cast<py::object>()));
         }
-        PhVariant result =
-            methodInfo.invoke(nullptr, variants.data(), variants.size());
+        PhVariant result = methodInfo.call(nullptr, variants);
         return toPyObject(result);
       });
 
       py::object staticmethod_func =
           py::module_::import("builtins").attr("staticmethod");
-      class_dict[methodInfo.name.c_str()] = staticmethod_func(method);
+      class_dict[methodInfo.getName().c_str()] = staticmethod_func(method);
     } else {
       // Instance method
       auto method = py::cpp_function(
@@ -271,12 +270,11 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
               variants.push_back(toPhVariant(arg.cast<py::object>()));
             }
 
-            PhVariant result =
-                methodInfo.invoke(ptr, variants.data(), variants.size());
+            PhVariant result = methodInfo.call(ptr, variants);
             return toPyObject(result);
           });
 
-      class_dict[methodInfo.name.c_str()] = method;
+      class_dict[methodInfo.getName().c_str()] = method;
     }
   }
 

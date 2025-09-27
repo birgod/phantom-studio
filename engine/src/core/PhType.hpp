@@ -237,22 +237,22 @@ public:
   template <typename RetType, typename... Args>
   PhType &method(std::string_view name, RetType (T::*methodPtr)(Args...)) {
     PhMethodInfo methodInfo;
-    methodInfo.name = name;
-    methodInfo.returnType =
-        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>();
-    methodInfo.isConst = false;
-    methodInfo.isStatic = false;
+    methodInfo.setName(std::string(name));
+    methodInfo.setReturnType(
+        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>());
+    methodInfo.setConst(false);
+    methodInfo.setStatic(false);
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.parameterTypes = {PhTypeRegistry::getType<
-          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...};
+      methodInfo.setParameterTypes({PhTypeRegistry::getType<
+          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...});
     }
 
-    methodInfo.invoke = [methodPtr](void *obj, PhVariant *args,
-                                    size_t) -> PhVariant {
+    methodInfo.setInvoke([methodPtr](void *obj, PhVariant *args,
+                                     size_t) -> PhVariant {
       return invokeHelper<RetType, Args...>(obj, methodPtr, args,
                                             std::index_sequence_for<Args...>{});
-    };
+    });
 
     _typeInfo->addMethod(std::move(methodInfo));
     return *this;
@@ -262,22 +262,22 @@ public:
   PhType &method(std::string_view name,
                  RetType (T::*methodPtr)(Args...) const) {
     PhMethodInfo methodInfo;
-    methodInfo.name = name;
-    methodInfo.returnType =
-        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>();
-    methodInfo.isConst = true;
-    methodInfo.isStatic = false;
+    methodInfo.setName(std::string(name));
+    methodInfo.setReturnType(
+        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>());
+    methodInfo.setConst(true);
+    methodInfo.setStatic(false);
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.parameterTypes = {PhTypeRegistry::getType<
-          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...};
+      methodInfo.setParameterTypes({PhTypeRegistry::getType<
+          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...});
     }
 
-    methodInfo.invoke = [methodPtr](void *obj, PhVariant *args,
-                                    size_t) -> PhVariant {
-      return invokeConstHelper<RetType, Args...>(
-          obj, methodPtr, args, std::index_sequence_for<Args...>{});
-    };
+    methodInfo.setInvoke(
+        [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
+          return invokeConstHelper<RetType, Args...>(
+              obj, methodPtr, args, std::index_sequence_for<Args...>{});
+        });
 
     _typeInfo->addMethod(std::move(methodInfo));
     return *this;
@@ -286,43 +286,43 @@ public:
   template <typename RetType, typename... Args>
   PhType &staticMethod(std::string_view name, RetType (*funcPtr)(Args...)) {
     PhMethodInfo methodInfo;
-    methodInfo.name = name;
-    methodInfo.returnType =
-        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>();
-    methodInfo.isConst = false;
-    methodInfo.isStatic = true;
+    methodInfo.setName(std::string(name));
+    methodInfo.setReturnType(
+        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>());
+    methodInfo.setConst(false);
+    methodInfo.setStatic(true);
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.parameterTypes = {PhTypeRegistry::getType<
-          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...};
+      methodInfo.setParameterTypes({PhTypeRegistry::getType<
+          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...});
     }
 
-    methodInfo.invoke = [funcPtr](void *, PhVariant *args,
-                                  size_t) -> PhVariant {
-      // Case 1: The static function takes no arguments.
-      if constexpr (sizeof...(Args) == 0) {
-        if constexpr (std::is_void_v<RetType>) {
-          funcPtr();
-          return PhVariant();
-        } else {
-          return PhVariant(funcPtr());
-        }
-      }
-      // Case 2: The static function takes one or more arguments.
-      else {
-        return [&]<size_t... Is>(std::index_sequence<Is...>) {
-          if constexpr (std::is_void_v<RetType>) {
-            // Use the new helper to correctly extract arguments.
-            funcPtr(getArgumentFromVariant<Args>(args[Is])...);
-            return PhVariant();
-          } else {
-            // Use the new helper here as well.
-            return PhVariant(
-                funcPtr(getArgumentFromVariant<Args>(args[Is])...));
+    methodInfo.setInvoke(
+        [funcPtr](void *, PhVariant *args, size_t) -> PhVariant {
+          // Case 1: The static function takes no arguments.
+          if constexpr (sizeof...(Args) == 0) {
+            if constexpr (std::is_void_v<RetType>) {
+              funcPtr();
+              return PhVariant();
+            } else {
+              return PhVariant(funcPtr());
+            }
           }
-        }(std::index_sequence_for<Args...>{});
-      }
-    };
+          // Case 2: The static function takes one or more arguments.
+          else {
+            return [&]<size_t... Is>(std::index_sequence<Is...>) {
+              if constexpr (std::is_void_v<RetType>) {
+                // Use the new helper to correctly extract arguments.
+                funcPtr(getArgumentFromVariant<Args>(args[Is])...);
+                return PhVariant();
+              } else {
+                // Use the new helper here as well.
+                return PhVariant(
+                    funcPtr(getArgumentFromVariant<Args>(args[Is])...));
+              }
+            }(std::index_sequence_for<Args...>{});
+          }
+        });
 
     _typeInfo->addMethod(std::move(methodInfo));
     return *this;
@@ -381,7 +381,7 @@ public:
     if (!_typeInfo->getMethods().empty()) {
       auto &lastMethod =
           const_cast<PhMethodInfo &>(_typeInfo->getMethods().back());
-      lastMethod.defaultArguments = defaults;
+      lastMethod.setDefaultArguments(defaults);
       return *this;
     }
 
