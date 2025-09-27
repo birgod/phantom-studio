@@ -1,9 +1,8 @@
 #pragma once
 
-#include <PhApi.hpp>
 #include <string>
 
-class PH_API PhScriptingLanguage {
+class PhScriptingLanguage {
 public:
   virtual ~PhScriptingLanguage() = default;
   virtual const std::string &getName() = 0;

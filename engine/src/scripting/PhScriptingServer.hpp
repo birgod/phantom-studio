@@ -1,28 +1,36 @@
 #pragma once
 
+#include "PhApi.hpp"
 #include "PhObject.hpp"
-#include "PhScriptingLanguage.hpp"
 #include "PhServerInterface.hpp"
 #include <memory>
 #include <string>
-#include <unordered_map>
+#include <vector>
+
+class PhScriptingLanguage;
 
 class PH_API PhScriptingServer : public PhServerInterface, public PhObject {
-public:
-  PhScriptingServer() = default;
-  virtual ~PhScriptingServer() = default;
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
 
-  bool initialize();
-  void finalize();
+public:
+  PhScriptingServer();
+  ~PhScriptingServer() override;
+
+  // Delete copy/move to avoid DLL boundary issues
+  PhScriptingServer(const PhScriptingServer &) = delete;
+  PhScriptingServer &operator=(const PhScriptingServer &) = delete;
+  PhScriptingServer(PhScriptingServer &&) = delete;
+  PhScriptingServer &operator=(PhScriptingServer &&) = delete;
+
+  bool initialize() override;
+  void finalize() override;
 
   void registerLanguage(const std::shared_ptr<PhScriptingLanguage> &backend);
   void unregisterLanguage(const std::string &languageName);
   void executeString(const std::string &code, const std::string &languageName);
   void executeFile(const std::string &path);
-  bool hasLanguage(const std::string &languageName);
-  // PH_METHOD(std::vector<std::string>, getRegisteredLanguages);
-
-private:
-  std::unordered_map<std::string, std::weak_ptr<PhScriptingLanguage>>
-      _languageBackends;
+  bool hasLanguage(const std::string &languageName) const;
+  // std::vector<std::string> getRegisteredLanguages() const;
 };
