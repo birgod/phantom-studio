@@ -8,6 +8,11 @@ target_link_libraries(PhVectorTest PRIVATE PhMath GTest::gtest GTest::gtest_main
 target_link_libraries(PhQuaternionTest PRIVATE PhMath GTest::gtest GTest::gtest_main)
 target_link_libraries(PhTransformTest PRIVATE PhMath GTest::gtest GTest::gtest_main)
 
+target_compile_definitions(PhMatrixTest PRIVATE PH_ENGINE_USE_DLL)
+target_compile_definitions(PhVectorTest PRIVATE PH_ENGINE_USE_DLL)
+target_compile_definitions(PhQuaternionTest PRIVATE PH_ENGINE_USE_DLL)
+target_compile_definitions(PhTransformTest PRIVATE PH_ENGINE_USE_DLL)
+
 include(GoogleTest)
 gtest_discover_tests(PhMatrixTest)
 gtest_discover_tests(PhVectorTest)

@@ -24,6 +24,8 @@ target_link_libraries(PhantomStudio PRIVATE PhEngine)
 target_link_libraries(PhantomStudio PRIVATE bgfx)
 target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
 
+target_compile_definitions(PhantomStudio PRIVATE PH_ENGINE_USE_DLL)
+
 set_target_properties(PhantomStudio PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON

@@ -62,10 +62,7 @@ elseif(UNIX)
 endif()
 
 set_target_properties(PhEngine PROPERTIES
-    # For .dll, .so, .dylib on all platforms
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    # For .exe (if any) and dependent DLLs on Windows
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    # For .pdb files on Windows
     PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )

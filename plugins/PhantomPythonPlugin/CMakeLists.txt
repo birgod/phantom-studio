@@ -29,4 +29,4 @@ set_target_properties(PhPythonPlugin PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/plugins"
 )
 
-target_compile_definitions(PhPythonPlugin PRIVATE PH_ENGINE_BUILD_DLL)
+target_compile_definitions(PhPythonPlugin PRIVATE PH_ENGINE_USE_DLL)
