@@ -1,29 +1,39 @@
 #include "PhPluginServer.hpp"
+#include "PhPluginInterface.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <filesystem>
 #include <iostream>
+#include <unordered_map>
 
-PH_REGISTRATION {
-  PhType<PhPluginServer>("PhPluginServer")
-      .constructor<>()
-      .base_class<PhServerInterface>()
-      .base_class<PhObject>()
-      .method("initialize", &PhPluginServer::initialize)
-      .method("finalize", &PhPluginServer::finalize)
-      .method("loadPluginsFromDirectory",
-              &PhPluginServer::loadPluginsFromDirectory)
-      .method("loadPlugin", &PhPluginServer::loadPlugin)
-      .method("unloadPlugin", &PhPluginServer::unloadPlugin);
-}
-
-// Define the function pointers for plugin creation/destruction
-// These functions will be exported by the plugin DLLs
+// Function pointer types for plugin creation/destruction
 extern "C" {
 typedef PhPluginInterface *(*CreatePluginFunc)();
 typedef void (*DestroyPluginFunc)(PhPluginInterface *);
 }
 
+struct PhPluginServer::Impl {
+  // Internal structure to hold plugin data
+  struct LoadedPlugin {
+    void *handle = nullptr; // SDL_SharedObject*
+    std::shared_ptr<PhPluginInterface> pluginInstance;
+    CreatePluginFunc createPlugin = nullptr;
+    DestroyPluginFunc destroyPlugin = nullptr;
+  };
+
+  std::unordered_map<std::string, LoadedPlugin> loadedPlugins;
+
+  // Helper methods
+  std::string getPlatformExtension() const;
+  void unloadAllPlugins();
+};
+
+// --- Constructor & Destructor ---
+PhPluginServer::PhPluginServer() : _impl(std::make_unique<Impl>()) {}
+
+PhPluginServer::~PhPluginServer() = default;
+
+// --- Interface Implementation ---
 bool PhPluginServer::initialize() {
   std::cout << "PhPluginServer initialized." << std::endl;
   return true;
@@ -31,37 +41,17 @@ bool PhPluginServer::initialize() {
 
 void PhPluginServer::finalize() {
   std::cout << "PhPluginServer finalizing..." << std::endl;
-  // Unload all loaded plugins
-  for (auto const &[path, loadedPlugin] : _loadedPlugins) { // Iterate map
-    if (loadedPlugin.pluginInstance) {
-      loadedPlugin.pluginInstance->finalize();
-      if (loadedPlugin.destroyPlugin) {
-        loadedPlugin.destroyPlugin(loadedPlugin.pluginInstance.get());
-      }
-    }
-    if (loadedPlugin.handle) {
-      SDL_UnloadObject(static_cast<SDL_SharedObject*>(loadedPlugin.handle));
-    }
-  }
-  _loadedPlugins.clear();
+  _impl->unloadAllPlugins();
   std::cout << "PhPluginServer finalized." << std::endl;
 }
 
+// --- Plugin Management ---
 void PhPluginServer::loadPluginsFromDirectory(
     const std::string &directoryPath) {
   std::cout << "Scanning for plugins in directory: " << directoryPath
             << std::endl;
 
-#ifdef PH_PLATFORM_WINDOWS
-  const std::string pluginExtension = ".dll";
-#elif defined(PH_PLATFORM_LINUX)
-  const std::string pluginExtension = ".so";
-#elif defined(PH_PLATFORM_MACOS)
-  const std::string pluginExtension = ".dylib";
-#else
-  const std::string pluginExtension = "";
-#endif
-
+  const std::string pluginExtension = _impl->getPlatformExtension();
   if (pluginExtension.empty()) {
     std::cerr << "Unsupported platform for dynamic library loading."
               << std::endl;
@@ -81,9 +71,9 @@ PhPluginServer::loadPlugin(const std::string &path) {
   std::cout << "Loading plugin: " << path << std::endl;
 
   // Check if already loaded
-  if (_loadedPlugins.count(path)) { // Use map lookup
+  if (_impl->loadedPlugins.count(path)) {
     std::cerr << "Plugin already loaded: " << path << std::endl;
-    return _loadedPlugins.at(path).pluginInstance;
+    return _impl->loadedPlugins.at(path).pluginInstance;
   }
 
   // Load the shared library
@@ -115,17 +105,23 @@ PhPluginServer::loadPlugin(const std::string &path) {
     return nullptr;
   }
 
+  // Wrap in shared_ptr with custom deleter
   std::shared_ptr<PhPluginInterface> pluginInstance(
-      rawPlugin, [destroyFunc](PhPluginInterface *p) { destroyFunc(p); });
+      rawPlugin, [destroyFunc](PhPluginInterface *p) {
+        if (p)
+          destroyFunc(p);
+      });
 
   // Initialize the plugin
   if (!pluginInstance->initialize()) {
     std::cerr << "Failed to initialize plugin: " << path << std::endl;
+    SDL_UnloadObject(handle);
     return nullptr;
   }
 
   // Store loaded plugin info
-  _loadedPlugins[path] = {handle, pluginInstance, createFunc, destroyFunc};
+  _impl->loadedPlugins[path] = {handle, pluginInstance, createFunc,
+                                destroyFunc};
 
   std::cout << "Plugin loaded and initialized: " << path << std::endl;
   return pluginInstance;
@@ -134,18 +130,61 @@ PhPluginServer::loadPlugin(const std::string &path) {
 void PhPluginServer::unloadPlugin(const std::string &path) {
   std::cout << "Unloading plugin: " << path << std::endl;
 
-  auto it = _loadedPlugins.find(path);
-  if (it != _loadedPlugins.end()) {
+  auto it = _impl->loadedPlugins.find(path);
+  if (it != _impl->loadedPlugins.end()) {
     if (it->second.pluginInstance) {
       it->second.pluginInstance->finalize();
       it->second.pluginInstance.reset();
     }
     if (it->second.handle) {
-      SDL_UnloadObject(static_cast<SDL_SharedObject*>(it->second.handle));
+      SDL_UnloadObject(static_cast<SDL_SharedObject *>(it->second.handle));
     }
-    _loadedPlugins.erase(it);
+    _impl->loadedPlugins.erase(it);
     std::cout << "Plugin unloaded: " << path << std::endl;
     return;
   }
   std::cerr << "Plugin not found or already unloaded: " << path << std::endl;
+}
+
+// --- Helper Methods Implementation ---
+std::string PhPluginServer::Impl::getPlatformExtension() const {
+#ifdef PH_PLATFORM_WINDOWS
+  return ".dll";
+#elif defined(PH_PLATFORM_LINUX)
+  return ".so";
+#elif defined(PH_PLATFORM_MACOS)
+  return ".dylib";
+#else
+  return "";
+#endif
+}
+
+void PhPluginServer::Impl::unloadAllPlugins() {
+  // Unload all loaded plugins
+  for (auto const &[path, loadedPlugin] : loadedPlugins) {
+    if (loadedPlugin.pluginInstance) {
+      loadedPlugin.pluginInstance->finalize();
+      if (loadedPlugin.destroyPlugin) {
+        loadedPlugin.destroyPlugin(loadedPlugin.pluginInstance.get());
+      }
+    }
+    if (loadedPlugin.handle) {
+      SDL_UnloadObject(static_cast<SDL_SharedObject *>(loadedPlugin.handle));
+    }
+  }
+  loadedPlugins.clear();
+}
+
+// --- Registration ---
+PH_REGISTRATION {
+  PhType<PhPluginServer>("PhPluginServer")
+      .constructor<>()
+      .base_class<PhServerInterface>()
+      .base_class<PhObject>()
+      .method("initialize", &PhPluginServer::initialize)
+      .method("finalize", &PhPluginServer::finalize)
+      .method("loadPluginsFromDirectory",
+              &PhPluginServer::loadPluginsFromDirectory)
+      .method("loadPlugin", &PhPluginServer::loadPlugin)
+      .method("unloadPlugin", &PhPluginServer::unloadPlugin);
 }

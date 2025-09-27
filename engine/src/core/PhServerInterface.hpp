@@ -1,8 +1,6 @@
 #pragma once
 
-#include "PhApi.hpp"
-
-class PH_API PhServerInterface {
+class PhServerInterface {
 public:
   virtual ~PhServerInterface() = default;
 

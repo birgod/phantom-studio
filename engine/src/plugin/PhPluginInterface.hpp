@@ -1,8 +1,6 @@
 #pragma once
 
-#include "PhApi.hpp"
-
-class PH_API PhPluginInterface {
+class PhPluginInterface {
 public:
   PhPluginInterface() = default;
   virtual ~PhPluginInterface() = default;
