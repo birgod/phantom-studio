@@ -33,6 +33,7 @@ public:
   using value_type = Scalar;
   using EigenType = Eigen::Matrix<Scalar, Rows, Cols>;
   using TransposeType = PhMatrix<Scalar, Cols, Rows>;
+  template <typename S, int R, int C> friend class PhMatrix;
 
   // Compile-time properties
   static constexpr int RowsAtCompileTime = Rows;
