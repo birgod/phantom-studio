@@ -176,9 +176,15 @@ public:
     return std::abs(dot(other)) < epsilon;
   }
 
-  [[nodiscard]] bool isParallel(const PhVector &other,
-                                Scalar epsilon = Scalar(1e-6)) const {
-    return cross(other).isZero(epsilon);
+  [[nodiscard]] bool isParallel(
+      const PhVector &other,
+      Scalar precision = Eigen::NumTraits<Scalar>::dummy_precision()) const {
+
+    Scalar sqNormA = this->squaredNorm();
+    Scalar sqNormB = other.squaredNorm();
+    Scalar dot = this->dot(other);
+
+    return (dot * dot) >= (sqNormA * sqNormB) * (Scalar(1) - precision);
   }
 
   // ============= Projection =============
