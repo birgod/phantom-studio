@@ -338,16 +338,16 @@ public:
     PhTypeRegistry::registerInheritance(_typeInfo, baseType);
 
     PhBaseClassInfo baseInfo;
-    baseInfo.type = baseType;
-    baseInfo.castFunc = [](void *derived) -> void * {
+    baseInfo.setType(baseType);
+    baseInfo.setCastFunction([](void *derived) -> void * {
       return static_cast<Base *>(static_cast<T *>(derived));
-    };
+    });
 
     if constexpr (!std::is_same_v<Base, T>) {
       T *dummy = nullptr;
       Base *basePtr = static_cast<Base *>(dummy);
-      baseInfo.offset =
-          reinterpret_cast<size_t>(basePtr) - reinterpret_cast<size_t>(dummy);
+      baseInfo.setOffset(reinterpret_cast<size_t>(basePtr) -
+                         reinterpret_cast<size_t>(dummy));
     }
 
     _typeInfo->addBaseClass(std::move(baseInfo));

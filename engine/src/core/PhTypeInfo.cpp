@@ -226,8 +226,8 @@ bool PhTypeInfo::isDerivedFrom(const PhTypeInfo *base) const {
   if (this == base)
     return true;
   for (const auto &baseInfo : _impl->baseClasses) {
-    if (baseInfo.type == base ||
-        (baseInfo.type && baseInfo.type->isDerivedFrom(base))) {
+    if (baseInfo.getType() == base ||
+        (baseInfo.getType() && baseInfo.getType()->isDerivedFrom(base))) {
       return true;
     }
   }
@@ -238,12 +238,12 @@ void *PhTypeInfo::castTo(void *obj, const PhTypeInfo *targetType) const {
   if (this == targetType)
     return obj;
   for (const auto &baseInfo : _impl->baseClasses) {
-    if (baseInfo.type == targetType && baseInfo.castFunc) {
-      return baseInfo.castFunc(obj);
+    if (baseInfo.getType() == targetType && baseInfo.getCastFunction()) {
+      return baseInfo.cast(obj);
     }
-    if (baseInfo.type) {
-      void *basePart = baseInfo.castFunc ? baseInfo.castFunc(obj) : obj;
-      if (void *result = baseInfo.type->castTo(basePart, targetType)) {
+    if (baseInfo.getType()) {
+      void *basePart = baseInfo.getCastFunction() ? baseInfo.cast(obj) : obj;
+      if (void *result = baseInfo.getType()->castTo(basePart, targetType)) {
         return result;
       }
     }

@@ -151,8 +151,8 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   // Handle base classes
   py::list bases;
   for (const auto &baseInfo : typeInfo->getBaseClasses()) {
-    if (baseInfo.type && baseInfo.type != typeInfo) {
-      py::object base = bindType(baseInfo.type, m, processed);
+    if (baseInfo.getType() && baseInfo.getType() != typeInfo) {
+      py::object base = bindType(baseInfo.getType(), m, processed);
       if (!base.is_none()) {
         bases.append(base);
       }
