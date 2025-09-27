@@ -13,7 +13,7 @@ private:
 public:
   explicit PhEnum(std::string_view name) {
     using UnderlyingType = std::underlying_type_t<E>;
-    _enumInfo = PhTypeRegistry::registerEnum<E>(name, typeid(UnderlyingType));
+    _enumInfo = PhTypeRegistry::registerEnum<E>(name);
   }
 
   PhEnum &value(std::string_view name, E val) {

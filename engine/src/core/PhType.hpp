@@ -86,7 +86,7 @@ private:
   public:
     EnumBuilder(PhType &parent, std::string_view name) : _parent(parent) {
       using UnderlyingType = std::underlying_type_t<E>;
-      _enumInfo = PhTypeRegistry::registerEnum<E>(name, typeid(UnderlyingType));
+      _enumInfo = PhTypeRegistry::registerEnum<E>(name);
       parent._typeInfo->addInnerEnum(name, _enumInfo);
     }
 
