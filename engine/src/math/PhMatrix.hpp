@@ -146,6 +146,10 @@ public:
     return _data(index);
   }
 
+  auto operator<<(const Scalar &value) -> decltype(_data.operator<<(value)) {
+    return _data.operator<<(value);
+  }
+
   // ============= Row/Column Access =============
 
   auto row(int index) { return _data.row(index); }
