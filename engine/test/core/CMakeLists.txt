@@ -4,9 +4,6 @@ add_executable(PhTypeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTypeTest.cpp)
 target_link_libraries(PhVariantTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhTypeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-target_compile_definitions(PhVariantTest PRIVATE PH_ENGINE_USE_DLL)
-target_compile_definitions(PhTypeTest PRIVATE PH_ENGINE_USE_DLL)
-
 set_target_properties(PhVariantTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"

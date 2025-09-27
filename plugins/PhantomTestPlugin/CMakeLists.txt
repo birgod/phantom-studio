@@ -18,5 +18,3 @@ set_target_properties(PhTestPlugin PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/plugins"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/plugins"
 )
-
-target_compile_definitions(PhTestPlugin PRIVATE PH_ENGINE_USE_DLL)

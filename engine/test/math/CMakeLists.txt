@@ -8,11 +8,6 @@ target_link_libraries(PhVectorTest PRIVATE PhEngine GTest::gtest GTest::gtest_ma
 target_link_libraries(PhQuaternionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhTransformTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-target_compile_definitions(PhMatrixTest PRIVATE PH_ENGINE_USE_DLL)
-target_compile_definitions(PhVectorTest PRIVATE PH_ENGINE_USE_DLL)
-target_compile_definitions(PhQuaternionTest PRIVATE PH_ENGINE_USE_DLL)
-target_compile_definitions(PhTransformTest PRIVATE PH_ENGINE_USE_DLL)
-
 set_target_properties(PhMatrixTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
