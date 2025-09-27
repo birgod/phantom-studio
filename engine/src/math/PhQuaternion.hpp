@@ -2,8 +2,8 @@
 
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
+#include "PhMath.hpp"
 #include <Eigen/Geometry>
-#include <cmath>
 #include <limits>
 #include <random>
 
@@ -315,8 +315,8 @@ public:
     std::uniform_real_distribution<Scalar> dist(0, 1);
 
     Scalar u1 = dist(gen);
-    Scalar u2 = dist(gen) * 2 * M_PI;
-    Scalar u3 = dist(gen) * 2 * M_PI;
+    Scalar u2 = dist(gen) * PH_TAU<Scalar>;
+    Scalar u3 = dist(gen) * PH_TAU<Scalar>;
 
     Scalar sqrtU1 = std::sqrt(u1);
     Scalar sqrt1MinusU1 = std::sqrt(1 - u1);
