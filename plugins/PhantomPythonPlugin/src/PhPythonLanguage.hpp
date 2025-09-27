@@ -2,20 +2,27 @@
 
 #include <PhObject.hpp>
 #include <PhScriptingLanguage.hpp>
+#include <memory>
 #include <string>
 
 class PhPythonLanguage : public PhScriptingLanguage, public PhObject {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
 public:
   PhPythonLanguage();
-  virtual ~PhPythonLanguage() override;
+  ~PhPythonLanguage() override;
+
+  // Delete copy/move to avoid issues
+  PhPythonLanguage(const PhPythonLanguage &) = delete;
+  PhPythonLanguage &operator=(const PhPythonLanguage &) = delete;
+  PhPythonLanguage(PhPythonLanguage &&) = delete;
+  PhPythonLanguage &operator=(PhPythonLanguage &&) = delete;
 
   // PhScriptingLanguage interface
   const std::string &getName() override;
   const std::string &getExtension() override;
   void executeString(const std::string &code) override;
   void executeFile(const std::string &path) override;
-
-private:
-  std::string _languageName = "python";
-  std::string _extension = ".py";
 };

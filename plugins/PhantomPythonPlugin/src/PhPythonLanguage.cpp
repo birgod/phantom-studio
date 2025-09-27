@@ -1,24 +1,33 @@
 #include "PhPythonLanguage.hpp"
 #include "PhPythonBindings.hpp"
 #include "PhReflection.hpp"
+#include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <pybind11/embed.h>
-
-PH_REGISTRATION {
-  PhType<PhPythonLanguage>("PhPythonLanguage")
-      .constructor()
-      .base_class<PhScriptingLanguage>()
-      .method("getName", &PhPythonLanguage::getName)
-      .method("getExtension", &PhPythonLanguage::getExtension)
-      .method("executeString", &PhPythonLanguage::executeString)
-      .method("executeFile", &PhPythonLanguage::executeFile);
-}
+#include <sstream>
 
 namespace fs = std::filesystem;
-namespace py = pybind11;
 
-PhPythonLanguage::PhPythonLanguage() : PhObject() {
+struct PhPythonLanguage::Impl {
+  std::string languageName = "python";
+  std::string extension = ".py";
+
+  // Helper methods
+  std::string readFile(const std::string &path) {
+    std::ifstream file(path);
+    if (!file.is_open()) {
+      throw std::runtime_error("Failed to open file: " + path);
+    }
+
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    return buffer.str();
+  }
+};
+
+// --- Constructor & Destructor ---
+PhPythonLanguage::PhPythonLanguage()
+    : PhObject(), _impl(std::make_unique<Impl>()) {
   std::cout << "[PhPythonLanguage] Created" << std::endl;
 }
 
@@ -26,31 +35,40 @@ PhPythonLanguage::~PhPythonLanguage() {
   std::cout << "[PhPythonLanguage] Destroyed" << std::endl;
 }
 
-const std::string &PhPythonLanguage::getName() { return _languageName; }
+// --- PhScriptingLanguage Interface ---
+const std::string &PhPythonLanguage::getName() { return _impl->languageName; }
 
-const std::string &PhPythonLanguage::getExtension() { return _extension; }
+const std::string &PhPythonLanguage::getExtension() { return _impl->extension; }
 
 void PhPythonLanguage::executeString(const std::string &code) {
   try {
     PhPythonBindings::executeString(code);
-  } catch (const py::error_already_set &e) {
-    std::cerr << "[PhPythonLanguage] Python execution error:\n"
-              << e.what() << std::endl;
-    throw std::runtime_error("Python execution failed");
   } catch (const std::exception &e) {
-    std::cerr << "[PhPythonLanguage] Execution error: " << e.what()
+    std::cerr << "[PhPythonLanguage] Python execution error: " << e.what()
               << std::endl;
-    throw;
+    throw std::runtime_error("Python execution failed");
   }
 }
 
 void PhPythonLanguage::executeFile(const std::string &path) {
-  std::ifstream file(path);
-  if (!file.is_open()) {
-    throw std::runtime_error("Failed to open file: " + path);
+  try {
+    std::string code = _impl->readFile(path);
+    executeString(code);
+  } catch (const std::exception &e) {
+    std::cerr << "[PhPythonLanguage] Failed to execute file " << path << ": "
+              << e.what() << std::endl;
+    throw;
   }
+}
 
-  std::string code((std::istreambuf_iterator<char>(file)),
-                   std::istreambuf_iterator<char>());
-  executeString(code);
+// --- Registration ---
+PH_REGISTRATION {
+  PhType<PhPythonLanguage>("PhPythonLanguage")
+      .constructor<>()
+      .base_class<PhScriptingLanguage>()
+      .base_class<PhObject>()
+      .method("getName", &PhPythonLanguage::getName)
+      .method("getExtension", &PhPythonLanguage::getExtension)
+      .method("executeString", &PhPythonLanguage::executeString)
+      .method("executeFile", &PhPythonLanguage::executeFile);
 }

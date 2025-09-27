@@ -5,31 +5,39 @@
 #include <PhEngine.hpp>
 #include <PhScriptingServer.hpp>
 #include <iostream>
+#include <memory>
 
-PH_REGISTRATION {
-  PhType<PhPythonPlugin>("PhPythonPlugin")
-      .constructor()
-      .base_class<PhPluginInterface>()
-      .base_class<PhObject>()
-      .method("initialize", &PhPythonPlugin::initialize)
-      .method("finalize", &PhPythonPlugin::finalize);
-}
+struct PhPythonPlugin::Impl {
+  std::shared_ptr<PhPythonLanguage> language;
+  bool initialized = false;
+};
 
+// --- Constructor & Destructor ---
+PhPythonPlugin::PhPythonPlugin() : _impl(std::make_unique<Impl>()) {}
+
+PhPythonPlugin::~PhPythonPlugin() = default;
+
+// --- Interface Implementation ---
 bool PhPythonPlugin::initialize() {
+  if (_impl->initialized) {
+    std::cerr << "[PhPythonPlugin] Already initialized" << std::endl;
+    return false;
+  }
+
   std::cout << "[PhPythonPlugin] Initializing..." << std::endl;
 
   try {
     PhPythonBindings::initialize();
 
     // Create Python language instance
-    _language = std::make_shared<PhPythonLanguage>();
+    _impl->language = std::make_shared<PhPythonLanguage>();
 
     // Get ScriptingServer from Engine
     auto &engine = PhEngine::getInstance();
     auto scriptingServer = engine.getServer<PhScriptingServer>();
 
     if (scriptingServer) {
-      scriptingServer->registerLanguage(_language);
+      scriptingServer->registerLanguage(_impl->language);
       std::cout
           << "[PhPythonPlugin] Registered Python language with ScriptingServer"
           << std::endl;
@@ -39,6 +47,7 @@ bool PhPythonPlugin::initialize() {
       return false;
     }
 
+    _impl->initialized = true;
     std::cout << "[PhPythonPlugin] Initialization complete" << std::endl;
     return true;
 
@@ -50,22 +59,37 @@ bool PhPythonPlugin::initialize() {
 }
 
 void PhPythonPlugin::finalize() {
+  if (!_impl->initialized) {
+    return;
+  }
+
   std::cout << "[PhPythonPlugin] Finalizing..." << std::endl;
 
   // Unregister language from ScriptingServer
-  if (_language) {
+  if (_impl->language) {
     auto &engine = PhEngine::getInstance();
     auto scriptingServer = engine.getServer<PhScriptingServer>();
 
     if (scriptingServer) {
-      scriptingServer->unregisterLanguage(_language->getName());
+      scriptingServer->unregisterLanguage(_impl->language->getName());
       std::cout << "[PhPythonPlugin] Unregistered Python language" << std::endl;
     }
 
-    _language.reset();
+    _impl->language.reset();
   }
 
   PhPythonBindings::finalize();
 
+  _impl->initialized = false;
   std::cout << "[PhPythonPlugin] Finalization complete" << std::endl;
+}
+
+// --- Registration ---
+PH_REGISTRATION {
+  PhType<PhPythonPlugin>("PhPythonPlugin")
+      .constructor<>()
+      .base_class<PhPluginInterface>()
+      .base_class<PhObject>()
+      .method("initialize", &PhPythonPlugin::initialize)
+      .method("finalize", &PhPythonPlugin::finalize);
 }

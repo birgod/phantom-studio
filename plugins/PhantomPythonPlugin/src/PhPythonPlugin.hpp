@@ -4,19 +4,23 @@
 #include <PhPluginInterface.hpp>
 #include <memory>
 
-class PhPythonLanguage;
-
 class PhPythonPlugin : public PhPluginInterface, public PhObject {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
 
 public:
-  PhPythonPlugin() = default;
-  virtual ~PhPythonPlugin() = default;
+  PhPythonPlugin();
+  ~PhPythonPlugin() override;
+
+  // Delete copy/move to avoid issues
+  PhPythonPlugin(const PhPythonPlugin &) = delete;
+  PhPythonPlugin &operator=(const PhPythonPlugin &) = delete;
+  PhPythonPlugin(PhPythonPlugin &&) = delete;
+  PhPythonPlugin &operator=(PhPythonPlugin &&) = delete;
 
   bool initialize() override;
   void finalize() override;
-
-private:
-  std::shared_ptr<PhPythonLanguage> _language;
 };
 
 PH_REGISTER_PLUGIN(PhPythonPlugin)
