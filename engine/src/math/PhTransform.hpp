@@ -14,6 +14,7 @@ using PhTransformd = PhTransform<double>;
 
 template <typename Scalar = float> class PhTransform {
 public:
+  using Vector4 = PhVector4<Scalar>;
   using Vector3 = PhVector3<Scalar>;
   using Quaternion = PhQuaternion<Scalar>;
   using Matrix4 = PhMatrix4<Scalar>;
@@ -246,22 +247,19 @@ public:
 
   [[nodiscard]] Vector3 worldPosition() const {
     if (_parent) {
-      return _parent->worldMatrix() *
-             Vector4(_position.x(), _position.y(), _position.z(), 1.0f);
+      return _parent->worldMatrix() * _position;
     }
     return _position;
   }
 
   // Convert world position to local
   [[nodiscard]] Vector3 worldToLocal(const Vector3 &worldPoint) const {
-    return toInverseMatrix() *
-           Vector4(worldPoint.x(), worldPoint.y(), worldPoint.z(), 1.0f);
+    return toInverseMatrix() * worldPoint;
   }
 
   // Convert local position to world
   [[nodiscard]] Vector3 localToWorld(const Vector3 &localPoint) const {
-    return toMatrix() *
-           Vector4(localPoint.x(), localPoint.y(), localPoint.z(), 1.0f);
+    return toMatrix() * localPoint;
   }
 
   // ============= Transform Combination =============

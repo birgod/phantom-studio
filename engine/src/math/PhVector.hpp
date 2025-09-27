@@ -419,3 +419,23 @@ template <typename Scalar, int Size>
                            const PhVector<Scalar, Size> &b) {
   return a.angle(b);
 }
+
+template <typename Scalar>
+[[nodiscard]] inline PhVector<Scalar, 3>
+operator*(const PhMatrix<Scalar, 4, 4> &m, const PhVector<Scalar, 3> &v) {
+  PhVector<Scalar, 4> v4(v.x(), v.y(), v.z(), Scalar(1));
+  PhVector<Scalar, 4> result4(m * v4);
+  return result4.homogenize();
+}
+
+template <typename Scalar>
+[[nodiscard]] inline PhVector<Scalar, 2>
+operator*(const PhMatrix<Scalar, 3, 3> &m, const PhVector<Scalar, 2> &v) {
+  PhVector<Scalar, 3> v3(v.x(), v.y(), Scalar(1));
+  PhVector<Scalar, 3> result3(m * v3);
+  if (std::abs(result3.z()) > std::numeric_limits<Scalar>::epsilon()) {
+    return PhVector<Scalar, 2>(result3.x() / result3.z(),
+                               result3.y() / result3.z());
+  }
+  return PhVector<Scalar, 2>(result3.x(), result3.y());
+}
