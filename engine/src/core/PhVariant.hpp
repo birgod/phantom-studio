@@ -1,15 +1,16 @@
 #pragma once
 
 #include <compare>
+#include <cstdint>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <typeindex>
 #include <typeinfo>
 #include <variant>
-#include <sstream>
 
 // Concept for types that can be held in a smart pointer.
 template <typename T>
@@ -19,8 +20,9 @@ concept PhObjectType = !std::is_function_v<T>;
 template <typename T>
 concept PhVariantBasicType =
     std::is_same_v<T, bool> || std::is_same_v<T, int> ||
-    std::is_same_v<T, int64_t> || std::is_same_v<T, float> ||
-    std::is_same_v<T, double> || std::is_same_v<T, std::string>;
+    std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t> ||
+    std::is_same_v<T, float> || std::is_same_v<T, double> ||
+    std::is_same_v<T, std::string>;
 
 // Internal holders to store pointer and type information
 struct PhObjectHolder {
@@ -46,9 +48,9 @@ concept PhVariantType = PhVariantBasicType<T> || PhVariantSmartPtrType<T>;
 class PhVariant {
 public:
   // Store object pointers with their type_info for accurate checking
-  using Value =
-      std::variant<std::monostate, std::nullptr_t, bool, int, int64_t, float,
-                   double, std::string, PhObjectHolder, PhWeakObjectHolder>;
+  using Value = std::variant<std::monostate, std::nullptr_t, bool, int, int64_t,
+                             uint64_t, float, double, std::string,
+                             PhObjectHolder, PhWeakObjectHolder>;
 
   enum class ValueType : uint8_t {
     INVALID,
@@ -56,6 +58,7 @@ public:
     BOOL,
     INT,
     INT64,
+    UINT64,
     FLOAT,
     DOUBLE,
     STRING,
@@ -77,6 +80,7 @@ public:
   PhVariant(bool value);
   PhVariant(int value);
   PhVariant(int64_t value);
+  PhVariant(uint64_t value);
   PhVariant(float value);
   PhVariant(double value);
   PhVariant(const std::string &value);
@@ -91,6 +95,7 @@ public:
   PhVariant &operator=(bool value);
   PhVariant &operator=(int value);
   PhVariant &operator=(int64_t value);
+  PhVariant &operator=(uint64_t value);
   PhVariant &operator=(float value);
   PhVariant &operator=(double value);
   PhVariant &operator=(const std::string &value);
@@ -110,6 +115,7 @@ public:
   void setValue(bool value);
   void setValue(int value);
   void setValue(int64_t value);
+  void setValue(uint64_t value);
   void setValue(float value);
   void setValue(double value);
   void setValue(const std::string &value);
@@ -129,6 +135,7 @@ public:
   bool toBool() const;
   int toInt() const;
   int64_t toInt64() const;
+  uint64_t toUInt64() const;
   float toFloat() const;
   double toDouble() const;
   std::string toString() const;
@@ -137,6 +144,7 @@ public:
   explicit operator bool() const;
   explicit operator int() const;
   explicit operator int64_t() const;
+  explicit operator uint64_t() const;
   explicit operator float() const;
   explicit operator double() const;
   explicit operator std::string() const;
@@ -151,6 +159,7 @@ public:
   constexpr bool isBool() const noexcept;
   constexpr bool isInt() const noexcept;
   constexpr bool isInt64() const noexcept;
+  constexpr bool isUInt64() const noexcept;
   constexpr bool isFloat() const noexcept;
   constexpr bool isDouble() const noexcept;
   constexpr bool isString() const noexcept;
@@ -199,6 +208,7 @@ inline PhVariant::PhVariant(std::nullptr_t) : _value(nullptr) {}
 inline PhVariant::PhVariant(bool value) : _value(value) {}
 inline PhVariant::PhVariant(int value) : _value(value) {}
 inline PhVariant::PhVariant(int64_t value) : _value(value) {}
+inline PhVariant::PhVariant(uint64_t value) : _value(value) {}
 inline PhVariant::PhVariant(float value) : _value(value) {}
 inline PhVariant::PhVariant(double value) : _value(value) {}
 inline PhVariant::PhVariant(const std::string &value) : _value(value) {}
@@ -234,6 +244,11 @@ inline PhVariant &PhVariant::operator=(int value) {
   return *this;
 }
 inline PhVariant &PhVariant::operator=(int64_t value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+inline PhVariant &PhVariant::operator=(uint64_t value) {
   _value = value;
   markDirty();
   return *this;
@@ -302,6 +317,7 @@ inline PhVariant &PhVariant::operator=(std::weak_ptr<T> &&value) {
 inline void PhVariant::setValue(bool value) { *this = value; }
 inline void PhVariant::setValue(int value) { *this = value; }
 inline void PhVariant::setValue(int64_t value) { *this = value; }
+inline void PhVariant::setValue(uint64_t value) { *this = value; }
 inline void PhVariant::setValue(float value) { *this = value; }
 inline void PhVariant::setValue(double value) { *this = value; }
 inline void PhVariant::setValue(const std::string &value) { *this = value; }
@@ -348,6 +364,15 @@ template <typename T> inline T PhVariant::getValue() const {
   if (isNull() || !isValid()) {
     throw std::bad_variant_access();
   }
+
+  // Handle size_t specially
+  if constexpr (std::is_same_v<T, size_t>) {
+    if (std::holds_alternative<uint64_t>(_value)) {
+      return static_cast<size_t>(std::get<uint64_t>(_value));
+    }
+    throw std::bad_variant_access();
+  }
+
   if constexpr (std::is_constructible_v<T, decltype(std::get<T>(_value))>) {
     if (std::holds_alternative<T>(_value)) {
       return std::get<T>(_value);
@@ -402,6 +427,7 @@ template <PhObjectType T> inline bool PhVariant::holdsType() const {
 inline PhVariant::operator bool() const { return getValue<bool>(); }
 inline PhVariant::operator int() const { return getValue<int>(); }
 inline PhVariant::operator int64_t() const { return getValue<int64_t>(); }
+inline PhVariant::operator uint64_t() const { return getValue<uint64_t>(); }
 inline PhVariant::operator float() const { return getValue<float>(); }
 inline PhVariant::operator double() const { return getValue<double>(); }
 inline PhVariant::operator std::string() const {
@@ -414,6 +440,7 @@ inline PhVariant::operator std::shared_ptr<void>() const {
 inline bool PhVariant::toBool() const { return getValue<bool>(); }
 inline int PhVariant::toInt() const { return getValue<int>(); }
 inline int64_t PhVariant::toInt64() const { return getValue<int64_t>(); }
+inline uint64_t PhVariant::toUInt64() const { return getValue<uint64_t>(); }
 inline float PhVariant::toFloat() const { return getValue<float>(); }
 inline double PhVariant::toDouble() const { return getValue<double>(); }
 inline std::shared_ptr<void> PhVariant::toSharedPtr() const {
@@ -432,6 +459,7 @@ template <PhVariantType T> constexpr bool PhVariant::is() const noexcept {
 constexpr bool PhVariant::isBool() const noexcept { return is<bool>(); }
 constexpr bool PhVariant::isInt() const noexcept { return is<int>(); }
 constexpr bool PhVariant::isInt64() const noexcept { return is<int64_t>(); }
+constexpr bool PhVariant::isUInt64() const noexcept { return is<uint64_t>(); }
 constexpr bool PhVariant::isFloat() const noexcept { return is<float>(); }
 constexpr bool PhVariant::isDouble() const noexcept { return is<double>(); }
 constexpr bool PhVariant::isString() const noexcept {
@@ -442,7 +470,8 @@ constexpr bool PhVariant::isObjectRef() const noexcept {
          std::holds_alternative<PhWeakObjectHolder>(_value);
 }
 constexpr bool PhVariant::isNumeric() const noexcept {
-  return is<int>() || is<int64_t>() || is<float>() || is<double>();
+  return is<int>() || is<int64_t>() || is<uint64_t>() || is<float>() ||
+         is<double>();
 }
 
 inline std::shared_ptr<void> PhVariant::getObjectRef() const {
@@ -476,6 +505,8 @@ constexpr PhVariant::ValueType PhVariant::getValueType() const {
     return ValueType::INT;
   if (is<int64_t>())
     return ValueType::INT64;
+  if (is<uint64_t>())
+    return ValueType::UINT64;
   if (is<float>())
     return ValueType::FLOAT;
   if (is<double>())
@@ -647,38 +678,37 @@ inline std::ostream &operator<<(std::ostream &os, const PhVariant &prop) {
 }
 
 inline std::string PhVariant::toString() const {
-    return std::visit(
-        [](auto &&arg) -> std::string {
-            using T = std::decay_t<decltype(arg)>;
-            if constexpr (std::is_same_v<T, std::monostate>) {
-                return "[invalid]";
-            } else if constexpr (std::is_same_v<T, std::nullptr_t>) {
-                return "[null]";
-            } else if constexpr (std::is_same_v<T, bool>) {
-                return arg ? "true" : "false";
-            } else if constexpr (std::is_same_v<T, std::string>) {
-                return arg;
-            } else if constexpr (std::is_same_v<T, PhObjectHolder>) {
-                if (!arg.ptr) {
-                    return "[null]";
-                }
-                std::stringstream ss;
-                ss << "[object @ " << arg.ptr.get() << "]";
-                return ss.str();
-            } else if constexpr (std::is_same_v<T, PhWeakObjectHolder>) {
-                if (arg.ptr.expired()) {
-                    return "[expired]";
-                }
-                if (auto locked = arg.ptr.lock()) {
-                    std::stringstream ss;
-                    ss << "[object @ " << locked.get() << "]";
-                    return ss.str();
-                }
-                return "[null]";
-            } else {
-                return std::to_string(arg);
-            }
-        },
-        _value);
+  return std::visit(
+      [](auto &&arg) -> std::string {
+        using T = std::decay_t<decltype(arg)>;
+        if constexpr (std::is_same_v<T, std::monostate>) {
+          return "[invalid]";
+        } else if constexpr (std::is_same_v<T, std::nullptr_t>) {
+          return "[null]";
+        } else if constexpr (std::is_same_v<T, bool>) {
+          return arg ? "true" : "false";
+        } else if constexpr (std::is_same_v<T, std::string>) {
+          return arg;
+        } else if constexpr (std::is_same_v<T, PhObjectHolder>) {
+          if (!arg.ptr) {
+            return "[null]";
+          }
+          std::stringstream ss;
+          ss << "[object @ " << arg.ptr.get() << "]";
+          return ss.str();
+        } else if constexpr (std::is_same_v<T, PhWeakObjectHolder>) {
+          if (arg.ptr.expired()) {
+            return "[expired]";
+          }
+          if (auto locked = arg.ptr.lock()) {
+            std::stringstream ss;
+            ss << "[object @ " << locked.get() << "]";
+            return ss.str();
+          }
+          return "[null]";
+        } else {
+          return std::to_string(arg);
+        }
+      },
+      _value);
 }
-
