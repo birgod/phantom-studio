@@ -11,7 +11,7 @@
 
 // DLL export/import macros
 #ifdef PH_PLATFORM_WINDOWS
-#ifdef defined(PH_ENGINE_BUILD_DLL)
+#if defined(PH_ENGINE_BUILD_DLL)
 #define PH_API __declspec(dllexport)
 #elif defined(PH_ENGINE_USE_DLL)
 #define PH_API __declspec(dllimport)
