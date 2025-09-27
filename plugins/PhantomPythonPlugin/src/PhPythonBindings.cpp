@@ -205,7 +205,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
   // Add properties
   for (const auto &propInfo : typeInfo->getProperties()) {
-    auto prop_name = propInfo.name;
+    auto prop_name = propInfo.getName();
 
     // Create getter
     auto getter = py::cpp_function([propInfo](py::object self) -> py::object {
@@ -214,9 +214,9 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       }
       py::capsule capsule = self.attr("_cpp_ptr").cast<py::capsule>();
       void *ptr = capsule;
-      return toPyObject(propInfo.getter(ptr));
+      return toPyObject(propInfo.getGetter()(ptr));
     });
-    if (!propInfo.isReadOnly && propInfo.setter) {
+    if (!propInfo.isReadOnly() && propInfo.getSetter()) {
       // Create setter
       auto setter =
           py::cpp_function([propInfo](py::object self, py::object value) {
@@ -224,7 +224,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
               return;
             }
             void *ptr = self.attr("_cpp_ptr").cast<py::capsule>();
-            propInfo.setter(ptr, toPhVariant(value));
+            propInfo.getSetter()(ptr, toPhVariant(value));
           });
 
       // Create property with getter and setter

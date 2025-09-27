@@ -40,7 +40,7 @@ struct PhTypeInfo::Impl {
   void rebuildPropertyMap() {
     propertyMap.clear();
     for (auto &prop : properties) {
-      propertyMap[prop.name] = &prop;
+      propertyMap[prop.getName()] = &prop;
     }
   }
 

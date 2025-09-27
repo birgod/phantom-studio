@@ -298,7 +298,7 @@ TEST(PhTypeTest, ReadOnlyProperty) {
   auto *type = PhTypeRegistry::getType<TestClass>();
   auto *prop = type->getProperty("readOnlySpeed");
   ASSERT_NE(prop, nullptr);
-  EXPECT_TRUE(prop->isReadOnly);
+  EXPECT_TRUE(prop->isReadOnly());
 
   PhVariant value = prop->getValue(instance.get());
   EXPECT_FLOAT_EQ(value.toFloat(), 1.0f);
