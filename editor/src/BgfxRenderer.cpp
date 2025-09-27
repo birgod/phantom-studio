@@ -45,33 +45,35 @@ void BgfxRenderer::initializeBgfx(QQuickWindow *window) {
 
   // プラットフォーム固有の設定
   switch (rif->graphicsApi()) {
-#ifdef _WIN32
   case QSGRendererInterface::Direct3D11Rhi:
-    void *device =
-        rif->getResource(window, QSGRendererInterface::DeviceResource);
-    init.type = bgfx::RendererType::Direct3D11;
-    init.platformData.context = device;
-    break;
-#endif
-#ifdef __APPLE__
+  {
+      void *device =
+          rif->getResource(window, QSGRendererInterface::DeviceResource);
+      init.type = bgfx::RendererType::Direct3D11;
+      init.platformData.context = device;
+      break;
+  }
   case QSGRendererInterface::MetalRhi:
-    void *device =
-        rif->getResource(window, QSGRendererInterface::DeviceResource);
-    init.type = bgfx::RendererType::Metal;
-    init.platformData.context = device;
-    break;
-#endif
+  {
+      void *device =
+          rif->getResource(window, QSGRendererInterface::DeviceResource);
+      init.type = bgfx::RendererType::Metal;
+      init.platformData.context = device;
+      break;
+  }
   case QSGRendererInterface::OpenGLRhi:
-    init.type = bgfx::RendererType::OpenGL;
-    init.platformData.nwh = nullptr;
-    init.platformData.ndt = reinterpret_cast<void *>(window->winId());
-    init.platformData.context =
-        rif->getResource(window, QSGRendererInterface::OpenGLContextResource);
-    init.platformData.type = bgfx::NativeWindowHandleType::Wayland;
-    break;
+  {
+      init.type = bgfx::RendererType::OpenGL;
+      init.platformData.nwh = nullptr;
+      init.platformData.ndt = reinterpret_cast<void *>(window->winId());
+      init.platformData.context =
+          rif->getResource(window, QSGRendererInterface::OpenGLContextResource);
+      init.platformData.type = bgfx::NativeWindowHandleType::Wayland;
+      break;
+  }
   default:
-    qWarning() << "Unsupported graphics API";
-    return;
+      qWarning() << "Unsupported graphics API";
+      return;
   }
 
   if (bgfx::init(init)) {
