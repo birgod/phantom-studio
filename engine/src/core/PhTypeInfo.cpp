@@ -110,8 +110,8 @@ PhConstructorInfo *PhTypeInfo::getConstructorAt(size_t index) {
 }
 
 #ifndef PH_PLATFORM_WINDOWS
-std::span<const PhConstructorInfo> getConstructors() const {
-  return impl->constructors;
+std::span<const PhConstructorInfo> PhTypeInfo::getConstructors() const {
+  return _impl->constructors;
 }
 #endif
 
@@ -223,8 +223,8 @@ PhPropertyInfo *PhTypeInfo::getPropertyAt(size_t index) {
 }
 
 #ifndef PH_PLATFORM_WINDOWS
-std::span<const PhPropertyInfo> getProperties() const {
-  return impl->properties;
+std::span<const PhPropertyInfo> PhTypeInfo::getProperties() const {
+  return _impl->properties;
 }
 #endif
 
@@ -265,7 +265,9 @@ PhMethodInfo *PhTypeInfo::getMethodAt(size_t index) {
 }
 
 #ifndef PH_PLATFORM_WINDOWS
-std::span<const PhMethodInfo> getMethods() const { return impl->methods; }
+std::span<const PhMethodInfo> PhTypeInfo::getMethods() const {
+  return _impl->methods;
+}
 #endif
 
 bool PhTypeInfo::hasMethod(std::string_view name) const {
@@ -295,8 +297,8 @@ PhBaseClassInfo *PhTypeInfo::getBaseClassAt(size_t index) {
 }
 
 #ifndef PH_PLATFORM_WINDOWS
-std::span<const PhBaseClassInfo> getBaseClasses() const {
-  return impl->baseClasses;
+std::span<const PhBaseClassInfo> PhTypeInfo::getBaseClasses() const {
+  return _impl->baseClasses;
 }
 #endif
 
