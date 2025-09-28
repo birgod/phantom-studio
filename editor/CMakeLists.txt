@@ -10,7 +10,7 @@ file(GLOB QML_FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.qml)
 
 source_group("" FILES ${SOURCES} ${INCLUDES} ${QML_FILES} ${SHADERS})
 
-qt6_standard_project_setup(REQUIRES 6.9)
+qt6_standard_project_setup(REQUIRES 6.8)
 
 qt6_add_executable(PhantomStudio ${SOURCES} ${INCLUDES} ${SHADERS})
 
