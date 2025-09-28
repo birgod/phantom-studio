@@ -2,7 +2,11 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhPythonPlugin)
 
-conan_install(${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py)
+conan_install(
+    ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
+    SETTINGS
+            compiler.cppstd=20
+)
 
 find_package(Python REQUIRED COMPONENTS Interpreter Development)
 find_package(pybind11 CONFIG REQUIRED)
