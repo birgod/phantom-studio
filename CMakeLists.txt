@@ -15,7 +15,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 include(ConanInstall)
 
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/engine)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/editor)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/plugins)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
