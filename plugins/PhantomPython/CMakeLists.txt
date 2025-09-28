@@ -5,7 +5,7 @@ project(PhantomPython)
 conan_install(
     ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
     SETTINGS
-            compiler.cppstd=20
+        compiler.cppstd=${CMAKE_CXX_STANDARD}
 )
 
 find_package(Python REQUIRED COMPONENTS Interpreter Development)

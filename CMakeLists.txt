@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomStudio VERSION 0.0.1 LANGUAGES C CXX)
 
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 option(USE_SYSTEM_QT "Use system Qt" ON)
 
 set(QTDIR $ENV{QTDIR})

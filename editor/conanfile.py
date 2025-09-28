@@ -15,8 +15,6 @@ class PhantomEngineConan(ConanFile):
             self.requires("qt/6.8.3")
 
     def configure(self):
-        self.settings.compiler.cppstd = "20"
-
         if not self.options.use_system_qt:
             self.options["qt"].shared = True
             self.options["qt"].qtshadertools = True

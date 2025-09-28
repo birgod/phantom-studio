@@ -2,8 +2,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
     conan_install(
         ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
         SETTINGS
-            compiler.cppstd=20
-            qt/*:compiler.cppstd=gnu20
+            compiler.cppstd=${CMAKE_CXX_STANDARD}
+            qt/*:compiler.cppstd=gnu${CMAKE_CXX_STANDARD}
         CONFIGS
             tools.system.package_manager:mode=install
             tools.system.package_manager:sudo=True
@@ -14,7 +14,7 @@ else()
     conan_install(
         ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
         SETTINGS
-            compiler.cppstd=20
+            compiler.cppstd=${CMAKE_CXX_STANDARD}
     )
 endif()
 
@@ -45,9 +45,6 @@ target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
 target_compile_definitions(PhantomStudio PRIVATE PH_ENGINE_USE_DLL)
 
 set_target_properties(PhantomStudio PROPERTIES
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
     AUTOMOC ON
     AUTOUIC ON
     AUTORCC ON

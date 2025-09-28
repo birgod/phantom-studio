@@ -20,8 +20,6 @@ class PhantomEngineConan(ConanFile):
             self.requires("gtest/1.17.0")
 
     def configure(self):
-        self.settings.compiler.cppstd = "20"
-
         self.options["sdl"].pulseaudio = False
 
     def generate(self):

@@ -17,8 +17,6 @@ class PhantomPythonConan(ConanFile):
             self.requires("cpython/3.12.7")
 
     def configure(self):
-        self.settings.compiler.cppstd = "20"
-
         if not self.options.use_system_python:
             self.options["cpython"].shared = True
 

@@ -2,7 +2,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
     conan_install(
         ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
         SETTINGS
-            compiler.cppstd=20
+            compiler.cppstd=${CMAKE_CXX_STANDARD}
         CONFIGS
             tools.system.package_manager:mode=install
             tools.system.package_manager:sudo=True
@@ -11,7 +11,7 @@ else()
     conan_install(
         ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
         SETTINGS
-            compiler.cppstd=20
+            compiler.cppstd=${CMAKE_CXX_STANDARD}
     )
 endif()
 
@@ -59,9 +59,6 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/plugin>
         $<INSTALL_INTERFACE:include>
 )
-
-# C++20 requirement
-target_compile_features(PhEngine PUBLIC cxx_std_20)
 
 # Link external dependencies
 target_link_libraries(PhEngine
