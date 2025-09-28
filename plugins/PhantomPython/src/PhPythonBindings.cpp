@@ -7,6 +7,7 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <Python.h>
+#include <filesystem>
 #include <iostream>
 #include <pybind11/embed.h>
 #include <pybind11/functional.h>
@@ -25,6 +26,31 @@ void PhPythonBindings::initialize() {
   std::cout << "[PhPythonBindings] Initializing Python interpreter"
             << std::endl;
   Py_Initialize();
+
+  try {
+    py::module sys = py::module::import("sys");
+    py::list path = sys.attr("path");
+
+    std::filesystem::path exe_path = std::filesystem::current_path();
+
+    path.append((exe_path / "lib" / "python3.12").string());
+    path.append((exe_path / "lib" / "python3.12" / "lib-dynload").string());
+    path.append((exe_path / "lib" / "python3.12" / "site-packages").string());
+
+    path.append((exe_path / "python_modules").string());
+    path.append((exe_path / "scripts").string());
+
+    std::cout << "[PhPythonBindings] Added Python paths:" << std::endl;
+    std::cout << "  - " << (exe_path / "lib" / "python3.12").string()
+              << std::endl;
+    std::cout << "  - " << (exe_path / "python_modules").string() << std::endl;
+
+    std::cout << "[PhPythonBindings] Python paths configured" << std::endl;
+
+  } catch (const std::exception &e) {
+    std::cerr << "[PhPythonBindings] Path setup error: " << e.what()
+              << std::endl;
+  }
 
   py::module_::import("__main__");
 
