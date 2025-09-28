@@ -13,7 +13,6 @@ class PhantomEngineConan(ConanFile):
     def requirements(self):
         if not self.options.use_system_qt:
             self.requires("qt/6.8.3")
-            self.requires("xkbcommon/1.5.0", override=True)
 
     def configure(self):
         self.settings.compiler.cppstd = "20"
@@ -22,8 +21,6 @@ class PhantomEngineConan(ConanFile):
             self.options["qt"].shared = True
             self.options["qt"].qtshadertools = True
             self.options["qt"].qtdeclarative = True
-
-        self.options["sdl"].pulseaudio = False
 
     def generate(self):
         deps = CMakeDeps(self)
