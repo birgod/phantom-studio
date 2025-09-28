@@ -4,6 +4,8 @@ find_package(stb REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
 
 # Collect all source files recursively
+file(GLOB CONAN_FILE ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py)
+
 file(GLOB_RECURSE ENGINE_SOURCES
     CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp
@@ -15,10 +17,10 @@ file(GLOB_RECURSE ENGINE_HEADERS
 )
 
 # Group files for IDE
-source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${ENGINE_SOURCES} ${ENGINE_HEADERS})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${CONAN_FILE} ${ENGINE_SOURCES} ${ENGINE_HEADERS})
 
 # Create single DLL
-add_library(PhEngine SHARED ${ENGINE_SOURCES} ${ENGINE_HEADERS})
+add_library(PhEngine SHARED ${CONAN_FILE} ${ENGINE_SOURCES} ${ENGINE_HEADERS})
 
 # DLL export/import definitions
 target_compile_definitions(PhEngine
