@@ -39,13 +39,13 @@ target_compile_definitions(PhEngine
 # Include directories - all subdirectories
 target_include_directories(PhEngine
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/core>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/math>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/graphics>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/resource>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/scripting>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/plugin>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/core>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/math>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graphics>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scripting>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/plugin>
         $<INSTALL_INTERFACE:include>
 )
 
