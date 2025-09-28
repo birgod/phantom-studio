@@ -1,7 +1,7 @@
 from conan import ConanFile
 from conan.tools.cmake import CMakeDeps, CMakeToolchain
 
-class PhPythonPluginConan(ConanFile):
+class PhantomPythonConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
     options = {
         "use_system_python": [True, False]
