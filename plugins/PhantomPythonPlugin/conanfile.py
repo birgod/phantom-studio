@@ -11,7 +11,7 @@ class PhPythonPluginConan(ConanFile):
     }
 
     def requirements(self):
-        self.requires("pybind11/2.13.6")
+        self.requires("pybind11/3.0.1")
 
         if not self.options.use_system_python:
             self.requires("cpython/3.12.7")
