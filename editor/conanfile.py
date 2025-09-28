@@ -20,8 +20,8 @@ class PhantomEngineConan(ConanFile):
 
         if not self.options.use_system_qt:
             self.options["qt"].shared = True
-            self.options["qt"].qtquick = True
-            self.options["qt"].qtquickwidgets = True
+            self.options["qt"].qtshadertools = True
+            self.options["qt"].qtdeclarative = True
 
         self.options["sdl"].pulseaudio = False
 
