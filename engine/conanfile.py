@@ -30,6 +30,7 @@ class PhantomEngineConan(ConanFile):
 
         if not self.options.use_system_qt:
             self.options["qt"].shared = True
+            self.options["qt"].qtdeclarative = True
 
         self.options["sdl"].pulseaudio = False
 
