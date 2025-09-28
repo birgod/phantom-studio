@@ -1,7 +1,7 @@
 from conan import ConanFile
 from conan.tools.cmake import CMakeDeps, CMakeToolchain
 
-class PhantomEngineConan(ConanFile):
+class PhantomEditorConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
     options = {
         "use_system_qt": [True, False]
