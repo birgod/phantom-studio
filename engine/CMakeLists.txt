@@ -3,12 +3,9 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
         ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
         SETTINGS
             compiler.cppstd=20
-            qt/*:compiler.cppstd=gnu20
         CONFIGS
             tools.system.package_manager:mode=install
             tools.system.package_manager:sudo=True
-        OPTIONS
-            use_system_qt=False
     )
 else()
     conan_install(

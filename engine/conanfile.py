@@ -4,11 +4,9 @@ from conan.tools.cmake import CMakeDeps, CMakeToolchain
 class PhantomEngineConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
     options = {
-        "use_system_qt": [True, False],
         "build_tests": [True, False]
     }
     default_options = {
-        "use_system_qt": True,
         "build_tests": True
     }
 
@@ -18,19 +16,11 @@ class PhantomEngineConan(ConanFile):
         self.requires("stb/cci.20240531")
         self.requires("sdl/3.2.20")
 
-        if not self.options.use_system_qt:
-            self.requires("qt/6.8.3")
-            self.requires("xkbcommon/1.5.0", override=True)
-
         if self.options.build_tests:
             self.requires("gtest/1.17.0")
 
     def configure(self):
         self.settings.compiler.cppstd = "20"
-
-        if not self.options.use_system_qt:
-            self.options["qt"].shared = True
-            self.options["qt"].qtdeclarative = True
 
         self.options["sdl"].pulseaudio = False
 
