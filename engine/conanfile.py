@@ -20,6 +20,7 @@ class PhantomEngineConan(ConanFile):
 
         if not self.options.use_system_qt:
             self.requires("qt/6.8.3")
+            self.requires("xkbcommon/1.5.0", override=True)
 
         if self.options.build_tests:
             self.requires("gtest/1.17.0")
