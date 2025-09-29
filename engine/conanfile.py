@@ -11,7 +11,7 @@ class PhantomEngineConan(ConanFile):
     }
 
     def requirements(self):
-        self.requires("eigen/3.4.0")
+        self.requires("eigen/3.4.90-unstable+git.2025.08.15")
         self.requires("onetbb/2022.2.0")
         self.requires("stb/cci.20240531")
         self.requires("sdl/3.2.20")
