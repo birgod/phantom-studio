@@ -5,13 +5,17 @@
 
 class PhantomPythonTest : public ::testing::Test {
 protected:
-  void SetUp() override {
+  static void SetUpTestSuite() {
     PhEngine &engine = PhEngine::getInstance();
     if (!engine.initialize()) {
       FAIL() << "Failed to initialize PhEngine";
     }
+  }
 
-    scriptingServer = engine.getServer<PhScriptingServer>();
+  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+
+  void SetUp() override {
+    scriptingServer = PhEngine::getInstance().getServer<PhScriptingServer>();
     if (!scriptingServer) {
       FAIL() << "PhScriptingServer not found";
     }
@@ -20,8 +24,6 @@ protected:
       FAIL() << "Python not available";
     }
   }
-
-  void TearDown() override { PhEngine::getInstance().finalize(); }
 
   PhScriptingServer *scriptingServer = nullptr;
 };
