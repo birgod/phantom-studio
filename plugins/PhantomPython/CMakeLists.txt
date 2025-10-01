@@ -2,11 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomPython)
 
-conan_install(
-    ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
-    SETTINGS
-        compiler.cppstd=${CMAKE_CXX_STANDARD}
-)
+conan_install()
 
 find_package(Python REQUIRED COMPONENTS Interpreter Development)
 find_package(pybind11 CONFIG REQUIRED)

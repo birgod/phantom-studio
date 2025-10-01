@@ -1,18 +1,11 @@
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
     conan_install(
-        ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
-        SETTINGS
-            compiler.cppstd=${CMAKE_CXX_STANDARD}
         CONFIGS
             tools.system.package_manager:mode=install
             tools.system.package_manager:sudo=True
     )
 else()
-    conan_install(
-        ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
-        SETTINGS
-            compiler.cppstd=${CMAKE_CXX_STANDARD}
-    )
+    conan_install()
 endif()
 
 # Find required packages

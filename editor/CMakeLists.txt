@@ -1,8 +1,6 @@
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
     conan_install(
-        ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
         SETTINGS
-            compiler.cppstd=${CMAKE_CXX_STANDARD}
             qt/*:compiler.cppstd=gnu${CMAKE_CXX_STANDARD}
         CONFIGS
             tools.system.package_manager:mode=install
@@ -11,11 +9,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
             use_system_qt=False
     )
 else()
-    conan_install(
-        ${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py
-        SETTINGS
-            compiler.cppstd=${CMAKE_CXX_STANDARD}
-    )
+    conan_install()
 endif()
 
 # Find packages
