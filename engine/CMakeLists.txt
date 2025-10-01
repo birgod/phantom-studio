@@ -1,11 +1,13 @@
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-    conan_install(
-        CONFIGS
-            tools.system.package_manager:mode=install
-            tools.system.package_manager:sudo=True
-    )
-else()
-    conan_install()
+if(USE_CONAN)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
+        conan_install(
+            CONFIGS
+                tools.system.package_manager:mode=install
+                tools.system.package_manager:sudo=True
+        )
+    else()
+        conan_install()
+    endif()
 endif()
 
 # Find required packages

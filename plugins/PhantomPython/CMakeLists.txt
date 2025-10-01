@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomPython)
 
-conan_install()
+if(USE_CONAN)
+    conan_install()
+endif()
 
 find_package(Python REQUIRED COMPONENTS Interpreter Development)
 find_package(pybind11 CONFIG REQUIRED)
