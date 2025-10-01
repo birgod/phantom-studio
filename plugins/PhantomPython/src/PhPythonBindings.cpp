@@ -1,5 +1,3 @@
-// PhPythonBindings.cpp - 完全版
-
 #include "PhPythonBindings.hpp"
 #include <PhEnumInfo.hpp>
 #include <PhType.hpp>
@@ -36,7 +34,6 @@ void PhPythonBindings::initialize() {
     path.append((exe_path / "lib" / "python3.12").string());
     path.append((exe_path / "lib" / "python3.12" / "lib-dynload").string());
     path.append((exe_path / "lib" / "python3.12" / "site-packages").string());
-
     path.append((exe_path / "python_modules").string());
     path.append((exe_path / "scripts").string());
 
@@ -44,7 +41,6 @@ void PhPythonBindings::initialize() {
     std::cout << "  - " << (exe_path / "lib" / "python3.12").string()
               << std::endl;
     std::cout << "  - " << (exe_path / "python_modules").string() << std::endl;
-
     std::cout << "[PhPythonBindings] Python paths configured" << std::endl;
 
   } catch (const std::exception &e) {
@@ -102,8 +98,6 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
   if (var.isString())
     return py::str(var.toString());
 
-  // Object references are returned as none for now
-  // Full implementation would need type registry integration
   return py::none();
 }
 
@@ -126,26 +120,21 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
   if (!enumInfo)
     return;
 
-  // Create Python enum class
   py::dict enum_dict;
 
-  // Add all enum values
   for (const auto &[name, value] : enumInfo->getValues()) {
     enum_dict[name.c_str()] = py::int_(value);
   }
 
-  // Add conversion methods
   enum_dict["_to_string"] = py::cpp_function(
       [enumInfo](int64_t value) { return enumInfo->toString(value); });
 
   enum_dict["_from_string"] = py::cpp_function(
       [enumInfo](const std::string &str) { return enumInfo->fromString(str); });
 
-  // Create enum class using IntEnum
   py::object enum_type = py::module_::import("enum").attr("IntEnum");
   py::object enum_class = enum_type(enumInfo->getName().c_str(), enum_dict);
 
-  // Register in module
   m.attr(enumInfo->getName().c_str()) = enum_class;
 
   std::cout << "[PhPythonBindings] Bound enum: " << enumInfo->getName()
@@ -160,7 +149,6 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   }
   processed.insert(typeInfo);
 
-  // Check if already bound
   try {
     py::object existing = m.attr(typeInfo->getName().c_str());
     if (!existing.is_none()) {
@@ -169,12 +157,10 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   } catch (...) {
   }
 
-  // Bind inner enums first
   for (auto *enumInfo : typeInfo->getInnerEnums()) {
     bindEnum(enumInfo, m);
   }
 
-  // Handle base classes using accessor pattern
   py::list bases;
   for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
     const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
@@ -186,50 +172,84 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     }
   }
 
-  // If no base classes, inherit from object
   if (bases.size() == 0) {
     bases.append(py::module_::import("builtins").attr("object"));
   }
 
-  // Create class dictionary
   py::dict class_dict;
   class_dict["__module__"] = "PhEngine";
 
-  // Add __init__
-  class_dict["__init__"] =
-      py::cpp_function([typeInfo](py::object self, py::args args) {
-        std::vector<PhVariant> variants;
-        for (const auto &arg : args) {
-          variants.push_back(toPhVariant(arg.cast<py::object>()));
-        }
+  if (typeInfo->isSingleton()) {
+    class_dict["_instance"] = py::none();
 
-        PhVariant instance;
-        if (typeInfo->isSingleton() && args.size() == 0) {
-          instance = typeInfo->getInstance();
-        } else {
-          instance = typeInfo->create(variants);
-        }
+    class_dict["__new__"] =
+        py::cpp_function([typeInfo](py::object cls, py::args args,
+                                    py::kwargs kwargs) -> py::object {
+          py::object cached = cls.attr("_instance");
+          if (!cached.is_none()) {
+            return cached;
+          }
 
-        if (!instance.isValid()) {
-          throw std::runtime_error("Failed to create instance of " +
-                                   typeInfo->getName());
-        }
+          py::object self = py::reinterpret_steal<py::object>(
+              PyType_GenericNew(reinterpret_cast<PyTypeObject *>(cls.ptr()),
+                                py::tuple().ptr(), py::dict().ptr()));
 
-        // Store as capsule to avoid type casting issues
-        auto shared = instance.getObjectRef();
-        if (shared) {
-          self.attr("_cpp_ptr") = py::capsule(shared.get(), "cpp_ptr");
+          PhVariant instance = typeInfo->getInstance();
+          if (!instance.isValid()) {
+            throw std::runtime_error("Failed to get singleton instance of " +
+                                     typeInfo->getName());
+          }
 
-          // Keep shared_ptr alive
-          auto *holder = new std::shared_ptr<void>(shared);
-          self.attr("_cpp_holder") =
-              py::capsule(holder, "cpp_holder", [](void *p) {
-                delete static_cast<std::shared_ptr<void> *>(p);
-              });
-        }
-      });
+          auto shared = instance.getObjectRef();
+          if (shared) {
+            self.attr("_cpp_ptr") = py::capsule(shared.get(), "cpp_ptr");
+            auto *holder = new std::shared_ptr<void>(shared);
+            self.attr("_cpp_holder") =
+                py::capsule(holder, "cpp_holder", [](void *p) {
+                  delete static_cast<std::shared_ptr<void> *>(p);
+                });
+          }
 
-  // Add properties using accessor pattern
+          cls.attr("_instance") = self;
+          return self;
+        });
+
+    // Empty __init__ for singleton
+    class_dict["__init__"] = py::cpp_function([](py::args, py::kwargs) {});
+
+  } else {
+    // Non-singleton __init__
+    class_dict["__init__"] =
+        py::cpp_function([typeInfo](py::args args, py::kwargs kwargs) {
+          if (args.size() == 0) {
+            throw std::runtime_error("__init__ requires self argument");
+          }
+
+          py::object self = args[0].cast<py::object>();
+
+          std::vector<PhVariant> variants;
+          for (size_t i = 1; i < args.size(); ++i) {
+            variants.push_back(toPhVariant(args[i].cast<py::object>()));
+          }
+
+          PhVariant instance = typeInfo->create(variants);
+          if (!instance.isValid()) {
+            throw std::runtime_error("Failed to create instance of " +
+                                     typeInfo->getName());
+          }
+
+          auto shared = instance.getObjectRef();
+          if (shared) {
+            self.attr("_cpp_ptr") = py::capsule(shared.get(), "cpp_ptr");
+            auto *holder = new std::shared_ptr<void>(shared);
+            self.attr("_cpp_holder") =
+                py::capsule(holder, "cpp_holder", [](void *p) {
+                  delete static_cast<std::shared_ptr<void> *>(p);
+                });
+          }
+        });
+  }
+
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     const PhPropertyInfo *propInfo = typeInfo->getPropertyAt(i);
     if (!propInfo)
@@ -237,7 +257,6 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
     auto prop_name = propInfo->getName();
 
-    // Create getter
     auto getter = py::cpp_function([propInfo](py::object self) -> py::object {
       if (!py::hasattr(self, "_cpp_ptr")) {
         return py::none();
@@ -248,7 +267,6 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     });
 
     if (!propInfo->isReadOnly() && propInfo->getSetter()) {
-      // Create setter
       auto setter =
           py::cpp_function([propInfo](py::object self, py::object value) {
             if (!py::hasattr(self, "_cpp_ptr")) {
@@ -258,26 +276,22 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
             propInfo->getSetter()(ptr, toPhVariant(value));
           });
 
-      // Create property with getter and setter
       py::object property_func =
           py::module_::import("builtins").attr("property");
       class_dict[prop_name.c_str()] = property_func(getter, setter);
     } else {
-      // Read-only property
       py::object property_func =
           py::module_::import("builtins").attr("property");
       class_dict[prop_name.c_str()] = property_func(getter);
     }
   }
 
-  // Add methods using accessor pattern
   for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
     const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
     if (!methodInfo)
       continue;
 
     if (methodInfo->isStatic()) {
-      // Static method
       auto method = py::cpp_function([methodInfo](py::args args) -> py::object {
         std::vector<PhVariant> variants;
         for (const auto &arg : args) {
@@ -291,7 +305,6 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
           py::module_::import("builtins").attr("staticmethod");
       class_dict[methodInfo->getName().c_str()] = staticmethod_func(method);
     } else {
-      // Instance method
       auto method = py::cpp_function(
           [methodInfo](py::object self, py::args args) -> py::object {
             if (!py::hasattr(self, "_cpp_ptr")) {
@@ -313,12 +326,10 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     }
   }
 
-  // Create the class
   py::object metaclass = py::module_::import("builtins").attr("type");
   py::object cls =
       metaclass(typeInfo->getName().c_str(), py::tuple(bases), class_dict);
 
-  // Register in module
   m.attr(typeInfo->getName().c_str()) = cls;
 
   std::cout << "[PhPythonBindings] Bound type: " << typeInfo->getName()
@@ -346,14 +357,12 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
 
   std::unordered_set<PhTypeInfo *> processed;
 
-  // Bind all standalone enums
   for (auto *enumInfo : PhTypeRegistry::getAllEnums()) {
     if (!enumInfo->isInnerEnum()) {
       bindEnum(enumInfo, m);
     }
   }
 
-  // Bind all types
   for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
     try {
       bindType(typeInfo, m, processed);
