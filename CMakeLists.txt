@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(USE_CONAN "Enable this to run 'conan install' automatically." ON)
 option(USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" ON)
+option(ENABLE_TESTING "Build and enable tests" ON)
 
 list(APPEND CMAKE_PREFIX_PATH ${CMAKE_BINARY_DIR})
 list(APPEND CMAKE_MODULE_PATH
@@ -17,6 +18,19 @@ list(APPEND CMAKE_MODULE_PATH
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 include(ConanInstall)
+
+if(USE_CONAN)
+    conan_bool(CONAN_ENABLE_TESTING ${ENABLE_TESTING})
+    conan_install(
+        OPTIONS
+            build_tests=${CONAN_ENABLE_TESTING}
+    )
+endif()
+
+if(${ENABLE_TESTING})
+    find_package(GTest REQUIRED CONFIG)
+    enable_testing()
+endif()
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/engine)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/editor)
