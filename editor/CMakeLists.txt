@@ -1,4 +1,9 @@
 if(USE_CONAN)
+    if(USE_SYSTEM_QT)
+        set(CONAN_SYSTEM_QT "True")
+    else()
+        set(CONAN_SYSTEM_QT "False")
+    endif()
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
         conan_install(
             SETTINGS
@@ -7,10 +12,13 @@ if(USE_CONAN)
                 tools.system.package_manager:mode=install
                 tools.system.package_manager:sudo=True
             OPTIONS
-                use_system_qt=False
+                use_system_qt=${CONAN_SYSTEM_QT}
         )
     else()
-        conan_install()
+        conan_install(
+            OPTIONS
+                use_system_qt=${CONAN_SYSTEM_QT}
+        )
     endif()
 endif()
 
