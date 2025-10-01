@@ -60,7 +60,6 @@ PhEngine::PhEngine() : _impl(std::make_unique<Impl>()) {}
 
 PhEngine::~PhEngine() { finalize(); }
 
-// --- Initialization ---
 bool PhEngine::initialize() {
   if (_impl->initialized) {
     std::cerr << "PhEngine already initialized." << std::endl;
@@ -69,7 +68,6 @@ bool PhEngine::initialize() {
 
   std::cout << "PhEngine Initializing..." << std::endl;
 
-  // --- 1. Register all core engine servers ---
   std::cout << "Registering core servers..." << std::endl;
   registerServer(std::make_unique<PhGraphicsServer>());
   registerServer(std::make_unique<PhResourceServer>());
@@ -77,30 +75,25 @@ bool PhEngine::initialize() {
   registerServer(std::make_unique<PhPluginServer>());
   std::cout << "Core servers registered." << std::endl;
 
-  // --- 2. Setup initialization order ---
+  std::cout << "Loading and initializing all plugins..." << std::endl;
+  if (auto pluginServer = getServer<PhPluginServer>()) {
+    pluginServer->loadPluginsFromDirectory("./plugins");
+  } else {
+    std::cerr << "PhPluginServer not found." << std::endl;
+    return false;
+  }
+
   _impl->setupInitializationOrder();
 
-  // --- 3. Initialize all registered servers in order ---
-  std::cout << "Initializing all registered servers..." << std::endl;
+  std::cout << "Initializing all servers..." << std::endl;
   for (const auto &typeIdx : _impl->initializationOrder) {
     auto &server = _impl->servers[typeIdx];
     std::cout << "  -> Initializing " << typeIdx.name() << std::endl;
     if (!server->initialize()) {
       std::cerr << "  -> FAILED to initialize " << typeIdx.name() << std::endl;
-      // Cleanup already initialized servers
       finalize();
       return false;
     }
-  }
-
-  // --- 4. Load all plugins from the 'plugins' directory ---
-  std::cout << "Loading all plugins..." << std::endl;
-  if (auto pluginServer = getServer<PhPluginServer>()) {
-    // The executable is in 'bin', plugins are in 'bin/plugins'.
-    // The relative path from the executable's location is "./plugins".
-    pluginServer->loadPluginsFromDirectory("./plugins");
-  } else {
-    std::cerr << "PhPluginServer not found. Cannot load plugins." << std::endl;
   }
 
   _impl->initialized = true;
