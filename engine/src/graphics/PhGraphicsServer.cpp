@@ -104,12 +104,6 @@ bool PhGraphicsServer::initialize() {
     return false;
   }
 
-  // Make context current
-  if (!_impl->glContext->makeCurrent(*_impl->window)) {
-    std::cerr << "Error: Failed to make GL context current." << std::endl;
-    return false;
-  }
-
   // Initialize bgfx
   if (!_impl->initializeBgfx()) {
     std::cerr << "Error: Failed to initialize bgfx." << std::endl;
