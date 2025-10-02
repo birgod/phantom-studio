@@ -29,18 +29,16 @@ private:
   PhVariant createImpl(std::span<const PhVariant> args);
 
 public:
-  // --- Constructor & Destructor ---
-  PhTypeInfo(std::string_view name, std::type_index typeIndex);
+  PhTypeInfo(std::string_view name, const std::type_info &typeInfo);
   ~PhTypeInfo();
 
-  // Prevent copying and moving
   PhTypeInfo(const PhTypeInfo &) = delete;
   PhTypeInfo &operator=(const PhTypeInfo &) = delete;
   PhTypeInfo(PhTypeInfo &&) = delete;
   PhTypeInfo &operator=(PhTypeInfo &&) = delete;
 
-  // --- Basic Info ---
   const std::string &getName() const;
+  const std::type_info &getTypeInfo() const;
   std::type_index getTypeIndex() const;
   size_t getSize() const;
   size_t getAlignment() const;

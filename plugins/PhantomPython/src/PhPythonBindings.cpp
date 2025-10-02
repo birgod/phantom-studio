@@ -179,11 +179,7 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
           static_cast<std::shared_ptr<void> *>(static_cast<void *>(holder));
 
       if (sharedPtr && *sharedPtr) {
-        // FIXME
-        // Create PhVariant with type information
-        // const std::type_info &ti = typeInfo->getTypeIndex();
-        // return PhVariant::fromSharedPtr(*sharedPtr, &ti);
-        return PhVariant();
+        return PhVariant::fromSharedPtr(*sharedPtr, &typeInfo->getTypeInfo());
       }
     } catch (const std::exception &e) {
       std::cerr << "[toPhVariant] Failed to extract C++ object: " << e.what()

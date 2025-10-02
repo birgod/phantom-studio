@@ -4,6 +4,7 @@
 #include <memory>
 #include <string_view>
 #include <typeindex>
+#include <typeinfo>
 #include <vector>
 
 class PhTypeInfo;
@@ -17,6 +18,10 @@ private:
   PhTypeRegistry();
   ~PhTypeRegistry();
 
+  // Internal implementation
+  static PhTypeInfo *registerTypeImpl(const std::type_info &typeInfo,
+                                      std::string_view name);
+
 public:
   PhTypeRegistry(const PhTypeRegistry &) = delete;
   PhTypeRegistry &operator=(const PhTypeRegistry &) = delete;
@@ -24,8 +29,6 @@ public:
   static PhTypeRegistry &getInstance();
 
   // --- Type Registration & Query ---
-  static PhTypeInfo *registerType(std::type_index typeIndex,
-                                  std::string_view name);
   static void registerInheritance(PhTypeInfo *derived, PhTypeInfo *base);
 
   static PhTypeInfo *getType(std::type_index index);
@@ -58,7 +61,7 @@ public:
 
   // --- Template Methods ---
   template <typename T> static PhTypeInfo *registerType(std::string_view name) {
-    return registerType(std::type_index(typeid(T)), name);
+    return registerTypeImpl(typeid(T), name);
   }
 
   template <typename T> static PhTypeInfo *getType() {

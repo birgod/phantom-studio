@@ -31,9 +31,10 @@ PhTypeRegistry &PhTypeRegistry::getInstance() {
 
 // --- Type Registration & Query ---
 
-PhTypeInfo *PhTypeRegistry::registerType(std::type_index typeIndex,
-                                         std::string_view name) {
+PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
+                                             std::string_view name) {
   auto &registry = getInstance();
+  std::type_index typeIndex(typeInfo);
   std::unique_lock lock(registry._impl->mutex);
 
   if (auto it = registry._impl->typesByIndex.find(typeIndex);
@@ -41,10 +42,10 @@ PhTypeInfo *PhTypeRegistry::registerType(std::type_index typeIndex,
     return it->second;
   }
 
-  auto typeInfo = std::make_unique<PhTypeInfo>(name, typeIndex);
-  auto *ptr = typeInfo.get();
+  auto typeInfoObj = std::make_unique<PhTypeInfo>(name, typeInfo);
+  auto *ptr = typeInfoObj.get();
 
-  registry._impl->typesByName[std::string(name)] = std::move(typeInfo);
+  registry._impl->typesByName[std::string(name)] = std::move(typeInfoObj);
   registry._impl->typesByIndex[typeIndex] = ptr;
 
   return ptr;
@@ -150,8 +151,7 @@ PhTypeRegistry::getAllDerivedTypes(PhTypeInfo *baseType) {
     PhTypeInfo *current = toCheck.front();
     toCheck.pop();
 
-    auto directDerived =
-        getDerivedTypes(current); // This handles locking internally
+    auto directDerived = getDerivedTypes(current);
     for (auto *derived : directDerived) {
       if (visited.find(derived) == visited.end()) {
         visited.insert(derived);
@@ -181,7 +181,7 @@ bool PhTypeRegistry::isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base) {
       continue;
     visited.insert(current);
 
-    auto baseTypes = getBaseTypes(current); // This handles locking internally
+    auto baseTypes = getBaseTypes(current);
     for (auto *baseType : baseTypes) {
       if (baseType == base)
         return true;

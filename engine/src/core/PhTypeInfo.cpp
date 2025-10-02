@@ -15,7 +15,7 @@
 
 struct PhTypeInfo::Impl {
   std::string name;
-  std::type_index typeIndex = typeid(std::nullptr_t);
+  const std::type_info *typeInfo = &typeid(std::nullptr_t);
   size_t size = 0;
   size_t alignment = 0;
 
@@ -52,21 +52,29 @@ struct PhTypeInfo::Impl {
   }
 };
 
-// --- Constructor & Destructor ---
-PhTypeInfo::PhTypeInfo(std::string_view name, std::type_index typeIndex)
+PhTypeInfo::PhTypeInfo(std::string_view name, const std::type_info &typeInfo)
     : _impl(std::make_unique<Impl>()) {
   _impl->name = name;
-  _impl->typeIndex = typeIndex;
+  _impl->typeInfo = &typeInfo;
 }
 
 PhTypeInfo::~PhTypeInfo() = default;
 
-// --- Basic Info ---
 const std::string &PhTypeInfo::getName() const { return _impl->name; }
-std::type_index PhTypeInfo::getTypeIndex() const { return _impl->typeIndex; }
+
+const std::type_info &PhTypeInfo::getTypeInfo() const {
+  return *_impl->typeInfo;
+}
+
+std::type_index PhTypeInfo::getTypeIndex() const {
+  return std::type_index(*_impl->typeInfo);
+}
 size_t PhTypeInfo::getSize() const { return _impl->size; }
+
 size_t PhTypeInfo::getAlignment() const { return _impl->alignment; }
+
 void PhTypeInfo::setSize(size_t size) { _impl->size = size; }
+
 void PhTypeInfo::setAlignment(size_t alignment) {
   _impl->alignment = alignment;
 }
