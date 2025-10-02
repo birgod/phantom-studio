@@ -1,5 +1,6 @@
 #include <PhVariant.hpp>
 #include <gtest/gtest.h>
+#include <list>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -575,4 +576,190 @@ TEST(PhVariantTest, GenericRealConversion) {
   EXPECT_DOUBLE_EQ(PhVariant(int32_t(42)).toReal(), 42.0);
   EXPECT_DOUBLE_EQ(PhVariant(3.14f).toReal(), static_cast<double>(3.14f));
   EXPECT_DOUBLE_EQ(PhVariant(2.71828).toReal(), 2.71828);
+}
+
+// Raw pointer tests
+TEST(PhVariantTest, RawPointerType) {
+  std::vector<int> vec = {1, 2, 3, 4, 5};
+  PhVariant prop = PhVariant::fromReference(vec);
+
+  EXPECT_TRUE(prop.isValid());
+  EXPECT_TRUE(prop.isRawRef());
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::OBJECT_RAW);
+  EXPECT_TRUE(prop.holdsType<std::vector<int>>());
+
+  // Get reference and verify contents
+  auto &vecRef = prop.getReference<std::vector<int>>();
+  EXPECT_EQ(vecRef.size(), 5);
+  EXPECT_EQ(vecRef[0], 1);
+  EXPECT_EQ(vecRef[4], 5);
+}
+
+TEST(PhVariantTest, RawPointerModification) {
+  std::vector<int> vec = {1, 2, 3};
+  PhVariant prop = PhVariant::fromReference(vec);
+
+  // Modify through reference
+  auto &vecRef = prop.getReference<std::vector<int>>();
+  vecRef.push_back(4);
+  vecRef.push_back(5);
+
+  // Original vector should be modified
+  EXPECT_EQ(vec.size(), 5);
+  EXPECT_EQ(vec[3], 4);
+  EXPECT_EQ(vec[4], 5);
+}
+
+TEST(PhVariantTest, RawPointerMultipleReferences) {
+  std::vector<int> vec = {10, 20, 30};
+  PhVariant prop1 = PhVariant::fromReference(vec);
+  PhVariant prop2 = PhVariant::fromReference(vec);
+
+  // Modify through first reference
+  prop1.getReference<std::vector<int>>().push_back(40);
+
+  // Both references and original should reflect change
+  EXPECT_EQ(vec.size(), 4);
+  EXPECT_EQ(prop2.getReference<std::vector<int>>().size(), 4);
+  EXPECT_EQ(vec[3], 40);
+}
+
+TEST(PhVariantTest, RawPointerTypeCheck) {
+  std::vector<int> vec = {1, 2, 3};
+  PhVariant prop = PhVariant::fromReference(vec);
+
+  EXPECT_TRUE(prop.holdsType<std::vector<int>>());
+  EXPECT_FALSE(prop.holdsType<std::vector<double>>());
+  EXPECT_FALSE(prop.holdsType<std::list<int>>());
+
+  EXPECT_THROW(prop.getReference<std::vector<double>>(),
+               std::bad_variant_access);
+  EXPECT_THROW(prop.getReference<int>(), std::bad_variant_access);
+}
+
+TEST(PhVariantTest, RawPointerGetRawPtr) {
+  std::vector<int> vec = {1, 2, 3};
+  PhVariant prop = PhVariant::fromReference(vec);
+
+  void *rawPtr = prop.getRawPtr();
+  EXPECT_NE(rawPtr, nullptr);
+  EXPECT_EQ(rawPtr, static_cast<void *>(&vec));
+
+  // Null variant returns nullptr
+  PhVariant nullProp(nullptr);
+  EXPECT_EQ(nullProp.getRawPtr(), nullptr);
+
+  // Basic type returns nullptr
+  PhVariant intProp(42);
+  EXPECT_EQ(intProp.getRawPtr(), nullptr);
+}
+
+TEST(PhVariantTest, RawPointerToString) {
+  std::vector<int> vec = {1, 2, 3};
+  PhVariant prop = PhVariant::fromReference(vec);
+
+  std::string str = prop.toString();
+  EXPECT_EQ(str.rfind("[raw ref @ 0x", 0), 0);
+  EXPECT_NE(str.find(']'), std::string::npos);
+}
+
+TEST(PhVariantTest, RawPointerStreamOperator) {
+  std::vector<int> vec = {1, 2, 3};
+  PhVariant prop = PhVariant::fromReference(vec);
+
+  std::ostringstream oss;
+  oss << prop;
+  std::string output = oss.str();
+  EXPECT_EQ(output.rfind("[raw ref @ 0x", 0), 0);
+  EXPECT_NE(output.find(']'), std::string::npos);
+}
+
+TEST(PhVariantTest, RawPointerGetTypeIndex) {
+  std::vector<int> vec = {1, 2, 3};
+  PhVariant prop = PhVariant::fromReference(vec);
+
+  EXPECT_EQ(prop.getTypeIndex(), std::type_index(typeid(std::vector<int>)));
+}
+
+TEST(PhVariantTest, ConstReferenceFromReference) {
+  const std::vector<int> vec = {1, 2, 3};
+  PhVariant prop = PhVariant::fromConstReference(vec);
+
+  EXPECT_TRUE(prop.isRawRef());
+
+  // Should be able to get const reference
+  const auto &constRef = prop.getConstReference<std::vector<int>>();
+  EXPECT_EQ(constRef.size(), 3);
+  EXPECT_EQ(constRef[0], 1);
+}
+
+TEST(PhVariantTest, RawPointerWithCustomStruct) {
+  TestObject obj{123};
+  PhVariant prop = PhVariant::fromReference(obj);
+
+  EXPECT_TRUE(prop.holdsType<TestObject>());
+
+  auto &objRef = prop.getReference<TestObject>();
+  EXPECT_EQ(objRef.id, 123);
+
+  objRef.id = 456;
+  EXPECT_EQ(obj.id, 456);
+}
+
+TEST(PhVariantTest, RawPointerWithMap) {
+  std::map<std::string, int> map = {{"one", 1}, {"two", 2}};
+  PhVariant prop = PhVariant::fromReference(map);
+
+  EXPECT_TRUE((prop.holdsType<std::map<std::string, int>>()));
+
+  auto &mapRef = prop.getReference<std::map<std::string, int>>();
+  mapRef["three"] = 3;
+
+  EXPECT_EQ(map.size(), 3);
+  EXPECT_EQ(map["three"], 3);
+}
+
+TEST(PhVariantTest, RawPointerCopyBehavior) {
+  std::vector<int> vec = {1, 2, 3};
+  PhVariant prop1 = PhVariant::fromReference(vec);
+  PhVariant prop2 = prop1; // Copy
+
+  // Both should reference the same object
+  prop1.getReference<std::vector<int>>().push_back(4);
+
+  EXPECT_EQ(vec.size(), 4);
+  EXPECT_EQ(prop2.getReference<std::vector<int>>().size(), 4);
+}
+
+TEST(PhVariantTest, DifferentPointerTypes) {
+  std::vector<int> vec = {1, 2, 3};
+
+  // Raw pointer
+  PhVariant rawProp = PhVariant::fromReference(vec);
+  EXPECT_TRUE(rawProp.isRawRef());
+  EXPECT_FALSE(rawProp.isObjectRef());
+
+  // Shared pointer
+  auto sharedVec = std::make_shared<std::vector<int>>(vec);
+  PhVariant sharedProp(sharedVec);
+  EXPECT_FALSE(sharedProp.isRawRef());
+  EXPECT_TRUE(sharedProp.isObjectRef());
+
+  // Both hold the same type but different holder types
+  EXPECT_TRUE(rawProp.holdsType<std::vector<int>>());
+  EXPECT_TRUE(sharedProp.holdsType<std::vector<int>>());
+}
+
+TEST(PhVariantTest, RawPointerLifetimeSafety) {
+  PhVariant prop;
+  {
+    std::vector<int> vec = {1, 2, 3};
+    prop = PhVariant::fromReference(vec);
+    EXPECT_EQ(prop.getReference<std::vector<int>>().size(), 3);
+  }
+  // vec is destroyed here - accessing prop would be undefined behavior
+  // This test just verifies the variant still holds the pointer
+  EXPECT_TRUE(prop.isRawRef());
+  EXPECT_NE(prop.getRawPtr(), nullptr);
+  // Note: Actually dereferencing would be UB - don't do it!
 }
