@@ -214,8 +214,8 @@ public:
   }
 
   template <typename PropType>
-  PhType &readOnlyProperty(std::string_view name,
-                           PropType (T::*getter)() const) {
+  PhType &readonly_property(std::string_view name,
+                            PropType (T::*getter)() const) {
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
     propInfo.setType(PhTypeRegistry::getType<std::decay_t<PropType>>());
@@ -283,7 +283,7 @@ public:
   }
 
   template <typename RetType, typename... Args>
-  PhType &staticMethod(std::string_view name, RetType (*funcPtr)(Args...)) {
+  PhType &static_method(std::string_view name, RetType (*funcPtr)(Args...)) {
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
     methodInfo.setReturnType(

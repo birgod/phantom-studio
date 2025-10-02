@@ -35,7 +35,7 @@ PH_REGISTRATION {
   PhType<PhObject>("PhObject")
       .constructor<int64_t>()
       .defaults({-1})
-      .readOnlyProperty("id", &PhObject::getId)
+      .readonly_property("id", &PhObject::getId)
       .property("name", &PhObject::getName, &PhObject::setName)
       .property("enabled", &PhObject::isEnabled, &PhObject::setEnabled);
 }

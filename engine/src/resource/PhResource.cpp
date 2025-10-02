@@ -108,10 +108,10 @@ PH_REGISTRATION {
       .value("PerFrame", PhResource::UpdatePolicy::PerFrame)
       .value("Streamed", PhResource::UpdatePolicy::Streamed)
       .end_enum()
-      .readOnlyProperty("started", &PhResource::isStarted)
+      .readonly_property("started", &PhResource::isStarted)
       .property("size", &PhResource::getSize, &PhResource::setSize)
-      .readOnlyProperty("version", &PhResource::getVersion)
-      .readOnlyProperty("dirty", &PhResource::isDirty)
+      .readonly_property("version", &PhResource::getVersion)
+      .readonly_property("dirty", &PhResource::isDirty)
       .property("updatePolicy", &PhResource::getUpdatePolicy,
                 &PhResource::setUpdatePolicy)
       .method("start", &PhResource::start)

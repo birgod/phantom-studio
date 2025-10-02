@@ -126,12 +126,12 @@ PH_REGISTRATION {
       .property("name", &TestClass::getName, &TestClass::setName)
       .property("speed", &TestClass::_speed)
       .property("enabled", &TestClass::isEnabled, &TestClass::setEnabled)
-      .readOnlyProperty("readOnlySpeed", &TestClass::getSpeed)
+      .readonly_property("readOnlySpeed", &TestClass::getSpeed)
       .method("calculate", &TestClass::calculate)
       .method("voidMethod", &TestClass::voidMethod)
       .method("constMethod", &TestClass::constMethod)
-      .staticMethod("staticMethod", &TestClass::staticMethod)
-      .staticMethod("staticVoidMethod", &TestClass::staticVoidMethod)
+      .static_method("staticMethod", &TestClass::staticMethod)
+      .static_method("staticVoidMethod", &TestClass::staticVoidMethod)
       .base_class<TestBase>()
       .metadata("version", 1.0);
 
