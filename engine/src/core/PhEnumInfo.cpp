@@ -117,14 +117,10 @@ PhVariant PhEnumInfo::toVariant(int64_t value) const {
 }
 
 int64_t PhEnumInfo::fromVariant(const PhVariant &var) const {
-  if (var.isInt()) {
-    return var.toInt();
-  } else if (var.isInt64()) {
-    return var.toInt64();
-  } else if (var.isString()) {
+  if (var.isString()) {
     return fromString(var.toString());
   }
-  return 0;
+  return var.toInteger();
 }
 
 // --- Get All Values ---

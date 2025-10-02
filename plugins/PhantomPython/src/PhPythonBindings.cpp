@@ -85,33 +85,111 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
     return py::none();
   if (var.isNull())
     return py::none();
-  if (var.isBool())
+
+  switch (var.getValueType()) {
+  case PhVariant::ValueType::BOOL:
     return py::bool_(var.toBool());
-  if (var.isInt())
-    return py::int_(var.toInt());
-  if (var.isInt64())
-    return py::int_(var.toInt64());
-  if (var.isFloat())
-    return py::float_(var.toFloat());
-  if (var.isDouble())
-    return py::float_(var.toDouble());
-  if (var.isString())
+
+  case PhVariant::ValueType::INT8:
+  case PhVariant::ValueType::INT16:
+  case PhVariant::ValueType::INT32:
+  case PhVariant::ValueType::INT64:
+  case PhVariant::ValueType::UINT8:
+  case PhVariant::ValueType::UINT16:
+  case PhVariant::ValueType::UINT32:
+  case PhVariant::ValueType::UINT64:
+    return py::int_(var.toInteger());
+
+  case PhVariant::ValueType::FLOAT:
+  case PhVariant::ValueType::DOUBLE:
+    return py::float_(var.toReal());
+
+  case PhVariant::ValueType::STRING:
     return py::str(var.toString());
 
-  return py::none();
+  case PhVariant::ValueType::OBJECT_SHARED:
+  case PhVariant::ValueType::OBJECT_WEAK: {
+    auto objRef = var.getObjectRef();
+    if (!objRef) {
+      return py::none();
+    }
+
+    auto typeIndex = var.getTypeIndex();
+    for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
+      if (typeInfo->getTypeIndex() == typeIndex) {
+        try {
+          py::module_ m = py::module_::import("PhEngine");
+          py::object pyClass = m.attr(typeInfo->getName().c_str());
+
+          py::object instance = pyClass();
+          instance.attr("_cpp_ptr") = py::capsule(objRef.get(), "cpp_ptr");
+          auto *holder = new std::shared_ptr<void>(objRef);
+          instance.attr("_cpp_holder") =
+              py::capsule(holder, "cpp_holder", [](void *p) {
+                delete static_cast<std::shared_ptr<void> *>(p);
+              });
+
+          return instance;
+        } catch (const std::exception &e) {
+          std::cerr << "[toPyObject] Failed to wrap object: " << e.what()
+                    << std::endl;
+          return py::none();
+        }
+      }
+    }
+    return py::none();
+  }
+
+  default:
+    return py::none();
+  }
 }
 
 PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
   if (obj.is_none())
     return PhVariant(nullptr);
+
   if (py::isinstance<py::bool_>(obj))
     return PhVariant(obj.cast<bool>());
+
   if (py::isinstance<py::int_>(obj))
     return PhVariant(obj.cast<int64_t>());
+
   if (py::isinstance<py::float_>(obj))
     return PhVariant(obj.cast<double>());
+
   if (py::isinstance<py::str>(obj))
     return PhVariant(obj.cast<std::string>());
+
+  // Check for wrapped C++ object using standard Python introspection
+  if (py::hasattr(obj, "_cpp_ptr") && py::hasattr(obj, "_cpp_holder")) {
+    try {
+      // Use standard __class__.__name__ instead of custom attribute
+      std::string typeName =
+          obj.attr("__class__").attr("__name__").cast<std::string>();
+      auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
+
+      if (!typeInfo) {
+        std::cerr << "[toPhVariant] Unknown type: " << typeName << std::endl;
+        return PhVariant();
+      }
+
+      auto holder = obj.attr("_cpp_holder").cast<py::capsule>();
+      auto *sharedPtr =
+          static_cast<std::shared_ptr<void> *>(static_cast<void *>(holder));
+
+      if (sharedPtr && *sharedPtr) {
+        // FIXME
+        // Create PhVariant with type information
+        // const std::type_info &ti = typeInfo->getTypeIndex();
+        // return PhVariant::fromSharedPtr(*sharedPtr, &ti);
+        return PhVariant();
+      }
+    } catch (const std::exception &e) {
+      std::cerr << "[toPhVariant] Failed to extract C++ object: " << e.what()
+                << std::endl;
+    }
+  }
 
   return PhVariant();
 }
@@ -214,11 +292,9 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
           return self;
         });
 
-    // Empty __init__ for singleton
     class_dict["__init__"] = py::cpp_function([](py::args, py::kwargs) {});
 
   } else {
-    // Non-singleton __init__
     class_dict["__init__"] =
         py::cpp_function([typeInfo](py::args args, py::kwargs kwargs) {
           if (args.size() == 0) {

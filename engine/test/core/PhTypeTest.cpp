@@ -14,27 +14,27 @@ public:
   float _speed = 1.0f;
 
 private:
-  int _value = 0;
+  int32_t _value = 0;
   std::string _name;
   bool _enabled = true;
 
 public:
   TestClass() = default;
-  TestClass(int v) : _value(v) {}
-  TestClass(int v, const std::string &n) : _value(v), _name(n) {}
+  TestClass(int32_t v) : _value(v) {}
+  TestClass(int32_t v, const std::string &n) : _value(v), _name(n) {}
 
-  int getValue() const { return _value; }
-  void setValue(int v) { _value = v; }
+  int32_t getValue() const { return _value; }
+  void setValue(int32_t v) { _value = v; }
   const std::string &getName() const { return _name; }
   void setName(const std::string &n) { _name = n; }
   float getSpeed() const { return _speed; }
   void setSpeed(float s) { _speed = s; }
   bool isEnabled() const { return _enabled; }
   void setEnabled(bool e) { _enabled = e; }
-  int calculate(int x, int y) { return _value + x * y; }
+  int32_t calculate(int32_t x, int32_t y) { return _value + x * y; }
   void voidMethod() { _value++; }
   float constMethod(float x) const { return _speed * x; }
-  static int staticMethod(int a, int b) { return a + b; }
+  static int32_t staticMethod(int32_t a, int32_t b) { return a + b; }
   static void staticVoidMethod() {}
   std::string getClassName() const override { return "TestClass"; }
 };
@@ -45,7 +45,7 @@ private:
 
 public:
   DerivedClass() = default;
-  DerivedClass(int v, double e) : TestClass(v), _extra(e) {}
+  DerivedClass(int32_t v, double e) : TestClass(v), _extra(e) {}
   double getExtra() const { return _extra; }
   void setExtra(double e) { _extra = e; }
   std::string getClassName() const override { return "DerivedClass"; }
@@ -53,18 +53,18 @@ public:
 
 class DefaultArgClass {
 public:
-  int value1;
-  int value2;
+  int32_t value1;
+  int32_t value2;
   std::string value3;
-  DefaultArgClass(int v1, int v2 = 100, const std::string &v3 = "default")
+  DefaultArgClass(int32_t v1, int32_t v2 = 100,
+                  const std::string &v3 = "default")
       : value1(v1), value2(v2), value3(v3) {}
-  int sum(int a, int b = 10, int c = 20) { return a + b + c; }
+  int32_t sum(int32_t a, int32_t b = 10, int32_t c = 20) { return a + b + c; }
 };
 
-// A new singleton class for testing
 class MySingleton {
 private:
-  int _data = 0;
+  int32_t _data = 0;
   MySingleton() = default;
 
 public:
@@ -75,8 +75,8 @@ public:
   MySingleton(const MySingleton &) = delete;
   MySingleton &operator=(const MySingleton &) = delete;
 
-  int getData() const { return _data; }
-  void setData(int data) { _data = data; }
+  int32_t getData() const { return _data; }
+  void setData(int32_t data) { _data = data; }
 };
 
 class UnregisteredClass {};
@@ -99,15 +99,15 @@ public:
 private:
   InnerState _state = InnerState::Init;
   TestStatus _status = TestStatus::Idle;
-  int _flags = 0;
+  int32_t _flags = 0;
 
 public:
   InnerState getState() const { return _state; }
   void setState(InnerState s) { _state = s; }
   TestStatus getStatus() const { return _status; }
   void setStatus(TestStatus s) { _status = s; }
-  int getFlags() const { return _flags; }
-  void setFlags(int f) { _flags = f; }
+  int32_t getFlags() const { return _flags; }
+  void setFlags(int32_t f) { _flags = f; }
 };
 
 enum class UnregisteredEnum { Value1 = 1, Value2 = 2 };
@@ -120,8 +120,8 @@ PH_REGISTRATION {
 
   PhType<TestClass>("TestClass")
       .constructor<>()
-      .constructor<int>()
-      .constructor<int, std::string>()
+      .constructor<int32_t>()
+      .constructor<int32_t, std::string>()
       .property("value", &TestClass::getValue, &TestClass::setValue)
       .property("name", &TestClass::getName, &TestClass::setName)
       .property("speed", &TestClass::_speed)
@@ -137,29 +137,26 @@ PH_REGISTRATION {
 
   PhType<DerivedClass>("DerivedClass")
       .constructor<>()
-      .constructor<int, double>()
+      .constructor<int32_t, double>()
       .property("extra", &DerivedClass::getExtra, &DerivedClass::setExtra)
       .base_class<TestClass>();
 
   PhType<DefaultArgClass>("DefaultArgClass")
-      .constructor<int, int, const std::string &>()
+      .constructor<int32_t, int32_t, const std::string &>()
       .defaults({100, std::string("default")})
       .method("sum", &DefaultArgClass::sum)
       .defaults({10, 20});
 
-  // Register the singleton class
   PhType<MySingleton>("MySingleton")
       .singleton_instance(&MySingleton::getInstance)
       .property("data", &MySingleton::getData, &MySingleton::setData);
 
-  // Standalone enum registration
   PhEnum<TestStatus>("TestStatus")
       .value("Idle", TestStatus::Idle)
       .value("Running", TestStatus::Running)
       .value("Paused", TestStatus::Paused)
       .value("Stopped", TestStatus::Stopped);
 
-  // Flags enum registration
   PhEnum<TestFlags>("TestFlags")
       .flags()
       .value("None", TestFlags::None)
@@ -168,7 +165,6 @@ PH_REGISTRATION {
       .value("Execute", TestFlags::Execute)
       .value("All", TestFlags::All);
 
-  // Class with inner enum
   PhType<TestClassWithEnum>("TestClassWithEnum")
       .constructor<>()
       .begin_enum<TestClassWithEnum::InnerState>("InnerState")
@@ -214,26 +210,20 @@ TEST(PhTypeTest, Constructor) {
 }
 
 TEST(PhTypeTest, SingletonCreation) {
-  // First call to create should return the singleton instance
   auto instance1 = PhType<MySingleton>::create();
   ASSERT_TRUE(instance1);
   instance1->setData(123);
   EXPECT_EQ(instance1->getData(), 123);
 
-  // Second call should return the exact same instance
   auto instance2 = PhType<MySingleton>::create();
   ASSERT_TRUE(instance2);
   EXPECT_EQ(instance2->getData(), 123);
 
-  // Verify that the memory addresses are the same
   EXPECT_EQ(instance1.get(), instance2.get());
 
-  // Changing data through one handle affects the other
   instance2->setData(456);
   EXPECT_EQ(instance1->getData(), 456);
 
-  // Attempting to create with constructor arguments should fail
-  // because no constructors are registered for the singleton.
   auto failed_instance = PhType<MySingleton>::create(123);
   EXPECT_FALSE(failed_instance);
 }
@@ -245,9 +235,9 @@ TEST(PhTypeTest, DefaultArguments) {
   auto instance = PhType<DefaultArgClass>::create(0);
   ASSERT_TRUE(instance);
 
-  EXPECT_EQ(type->invoke("sum", instance.get(), {1, 2, 3}).toInt(), 6);
-  EXPECT_EQ(type->invoke("sum", instance.get(), {1, 2}).toInt(), 23);
-  EXPECT_EQ(type->invoke("sum", instance.get(), {1}).toInt(), 31);
+  EXPECT_EQ(type->invoke("sum", instance.get(), {1, 2, 3}).toInt32(), 6);
+  EXPECT_EQ(type->invoke("sum", instance.get(), {1, 2}).toInt32(), 23);
+  EXPECT_EQ(type->invoke("sum", instance.get(), {1}).toInt32(), 31);
   EXPECT_FALSE(type->invoke("sum", instance.get(), {}).isValid());
 
   auto obj1 = PhType<DefaultArgClass>::create(1);
@@ -278,10 +268,9 @@ TEST(PhTypeTest, PropertyGetterSetter) {
 
   type->setPropertyValue(objPtr, "value", 42);
   PhVariant value = type->getPropertyValue(objPtr, "value");
-  EXPECT_EQ(value.toInt(), 42);
+  EXPECT_EQ(value.toInt32(), 42);
 }
 
-// ... other tests remain the same ...
 TEST(PhTypeTest, DirectMemberProperty) {
   auto instance = PhType<TestClass>::create();
   ASSERT_TRUE(instance);
@@ -314,7 +303,7 @@ TEST(PhTypeTest, MethodInvocation) {
   auto *type = PhTypeRegistry::getType<TestClass>();
 
   PhVariant result = type->invoke("calculate", instance.get(), {5, 3});
-  EXPECT_EQ(result.toInt(), 25);
+  EXPECT_EQ(result.toInt32(), 25);
 }
 
 TEST(PhTypeTest, VoidMethod) {
@@ -331,7 +320,7 @@ TEST(PhTypeTest, StaticMethod) {
   ASSERT_NE(type, nullptr);
 
   PhVariant result = type->invoke("staticMethod", nullptr, {10, 20});
-  EXPECT_EQ(result.toInt(), 30);
+  EXPECT_EQ(result.toInt32(), 30);
 
   type->invoke("staticVoidMethod", nullptr);
 }
@@ -393,7 +382,7 @@ TEST(PhEnumTest, EnumToString) {
   EXPECT_EQ(enumInfo->toString(1), "Running");
   EXPECT_EQ(enumInfo->toString(2), "Paused");
   EXPECT_EQ(enumInfo->toString(3), "Stopped");
-  EXPECT_EQ(enumInfo->toString(999), "999"); // Unknown value
+  EXPECT_EQ(enumInfo->toString(999), "999");
 }
 
 TEST(PhEnumTest, StringToEnum) {
@@ -404,7 +393,7 @@ TEST(PhEnumTest, StringToEnum) {
   EXPECT_EQ(enumInfo->fromString("Running"), 1);
   EXPECT_EQ(enumInfo->fromString("Paused"), 2);
   EXPECT_EQ(enumInfo->fromString("Stopped"), 3);
-  EXPECT_EQ(enumInfo->fromString("42"), 42); // Numeric string
+  EXPECT_EQ(enumInfo->fromString("42"), 42);
 }
 
 TEST(PhEnumTest, EnumValidation) {
@@ -423,20 +412,14 @@ TEST(PhEnumTest, FlagsEnum) {
   ASSERT_NE(enumInfo, nullptr);
   EXPECT_TRUE(enumInfo->isFlags());
 
-  // Single flags
   EXPECT_EQ(enumInfo->toString(0), "None");
   EXPECT_EQ(enumInfo->toString(1), "Read");
   EXPECT_EQ(enumInfo->toString(2), "Write");
   EXPECT_EQ(enumInfo->toString(4), "Execute");
 
-  // Combined flags
   EXPECT_EQ(enumInfo->toString(3), "Read | Write");
   EXPECT_EQ(enumInfo->toString(5), "Read | Execute");
   EXPECT_EQ(enumInfo->toString(7), "Read | Write | Execute");
-
-  // Special case: All
-  EXPECT_EQ(enumInfo->toString(7),
-            "Read | Write | Execute"); // Or could be "All"
 }
 
 TEST(PhEnumTest, FlagsFromString) {
@@ -449,7 +432,6 @@ TEST(PhEnumTest, FlagsFromString) {
   EXPECT_EQ(enumInfo->fromString("Execute"), 4);
   EXPECT_EQ(enumInfo->fromString("All"), 7);
 
-  // Combined flags
   EXPECT_EQ(enumInfo->fromString("Read | Write"), 3);
   EXPECT_EQ(enumInfo->fromString("Read | Execute"), 5);
 }
@@ -458,12 +440,12 @@ TEST(PhEnumTest, FlagsValidation) {
   auto *enumInfo = PhTypeRegistry::getEnumInfo<TestFlags>();
   ASSERT_NE(enumInfo, nullptr);
 
-  EXPECT_TRUE(enumInfo->isValid(0));   // None
-  EXPECT_TRUE(enumInfo->isValid(1));   // Read
-  EXPECT_TRUE(enumInfo->isValid(3));   // Read | Write
-  EXPECT_TRUE(enumInfo->isValid(7));   // All
-  EXPECT_FALSE(enumInfo->isValid(8));  // Invalid flag
-  EXPECT_FALSE(enumInfo->isValid(15)); // Has invalid bits
+  EXPECT_TRUE(enumInfo->isValid(0));
+  EXPECT_TRUE(enumInfo->isValid(1));
+  EXPECT_TRUE(enumInfo->isValid(3));
+  EXPECT_TRUE(enumInfo->isValid(7));
+  EXPECT_FALSE(enumInfo->isValid(8));
+  EXPECT_FALSE(enumInfo->isValid(15));
 }
 
 TEST(PhEnumTest, InnerEnumRegistration) {
@@ -499,16 +481,13 @@ TEST(PhEnumTest, EnumWithPhVariant) {
   auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
   ASSERT_NE(enumInfo, nullptr);
 
-  // Convert to PhVariant
   PhVariant var =
       enumInfo->toVariant(static_cast<int64_t>(TestStatus::Running));
-  EXPECT_TRUE(var.isInt() || var.isInt64());
+  EXPECT_TRUE(var.isInteger());
 
-  // Convert from PhVariant
   int64_t value = enumInfo->fromVariant(var);
   EXPECT_EQ(value, 1);
 
-  // Convert from string variant
   PhVariant strVar("Paused");
   value = enumInfo->fromVariant(strVar);
   EXPECT_EQ(value, 2);
@@ -521,7 +500,6 @@ TEST(PhEnumTest, GetAllEnumValues) {
   auto values = enumInfo->getValues();
   EXPECT_EQ(values.size(), 4);
 
-  // Check if all values are present
   bool hasIdle = false, hasRunning = false, hasPaused = false,
        hasStopped = false;
   for (const auto &[name, value] : values) {
@@ -551,17 +529,14 @@ TEST(PhEnumTest, EnumRegistryLookup) {
   ASSERT_NE(enumInfo, nullptr);
   EXPECT_TRUE(enumInfo->isFlags());
 
-  // Check all registered enums
   auto allEnums = PhTypeRegistry::getAllEnums();
-  EXPECT_GE(allEnums.size(), 2); // At least TestStatus and TestFlags
+  EXPECT_GE(allEnums.size(), 2);
 }
 
 TEST(PhEnumTest, NonEnumTypeCheck) {
-  // Regular class should not be registered as enum
   auto *enumInfo = PhTypeRegistry::getEnumInfoByName("TestClass");
   EXPECT_EQ(enumInfo, nullptr);
 
-  // But should be registered as regular type
   auto *typeInfo = PhTypeRegistry::getType<TestClass>();
   ASSERT_NE(typeInfo, nullptr);
   EXPECT_FALSE(typeInfo->isEnum());

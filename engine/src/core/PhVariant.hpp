@@ -19,10 +19,12 @@ concept PhObjectType = !std::is_function_v<T>;
 // Concept for basic types directly storable in PhVariant
 template <typename T>
 concept PhVariantBasicType =
-    std::is_same_v<T, bool> || std::is_same_v<T, int> ||
-    std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t> ||
-    std::is_same_v<T, float> || std::is_same_v<T, double> ||
-    std::is_same_v<T, std::string>;
+    std::is_same_v<T, bool> || std::is_same_v<T, int8_t> ||
+    std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> ||
+    std::is_same_v<T, int64_t> || std::is_same_v<T, uint8_t> ||
+    std::is_same_v<T, uint16_t> || std::is_same_v<T, uint32_t> ||
+    std::is_same_v<T, uint64_t> || std::is_same_v<T, float> ||
+    std::is_same_v<T, double> || std::is_same_v<T, std::string>;
 
 // Internal holders to store pointer and type information
 struct PhObjectHolder {
@@ -48,16 +50,22 @@ concept PhVariantType = PhVariantBasicType<T> || PhVariantSmartPtrType<T>;
 class PhVariant {
 public:
   // Store object pointers with their type_info for accurate checking
-  using Value = std::variant<std::monostate, std::nullptr_t, bool, int, int64_t,
-                             uint64_t, float, double, std::string,
+  using Value = std::variant<std::monostate, std::nullptr_t, bool, int8_t,
+                             int16_t, int32_t, int64_t, uint8_t, uint16_t,
+                             uint32_t, uint64_t, float, double, std::string,
                              PhObjectHolder, PhWeakObjectHolder>;
 
   enum class ValueType : uint8_t {
     INVALID,
     NULLPTR,
     BOOL,
-    INT,
+    INT8,
+    INT16,
+    INT32,
     INT64,
+    UINT8,
+    UINT16,
+    UINT32,
     UINT64,
     FLOAT,
     DOUBLE,
@@ -78,8 +86,13 @@ public:
   PhVariant(std::nullptr_t);
 
   PhVariant(bool value);
-  PhVariant(int value);
+  PhVariant(int8_t value);
+  PhVariant(int16_t value);
+  PhVariant(int32_t value);
   PhVariant(int64_t value);
+  PhVariant(uint8_t value);
+  PhVariant(uint16_t value);
+  PhVariant(uint32_t value);
   PhVariant(uint64_t value);
   PhVariant(float value);
   PhVariant(double value);
@@ -93,8 +106,13 @@ public:
   template <PhObjectType T> PhVariant(std::weak_ptr<T> &&value);
 
   PhVariant &operator=(bool value);
-  PhVariant &operator=(int value);
+  PhVariant &operator=(int8_t value);
+  PhVariant &operator=(int16_t value);
+  PhVariant &operator=(int32_t value);
   PhVariant &operator=(int64_t value);
+  PhVariant &operator=(uint8_t value);
+  PhVariant &operator=(uint16_t value);
+  PhVariant &operator=(uint32_t value);
   PhVariant &operator=(uint64_t value);
   PhVariant &operator=(float value);
   PhVariant &operator=(double value);
@@ -113,8 +131,13 @@ public:
   // Value Access & Conversion
   //
   void setValue(bool value);
-  void setValue(int value);
+  void setValue(int8_t value);
+  void setValue(int16_t value);
+  void setValue(int32_t value);
   void setValue(int64_t value);
+  void setValue(uint8_t value);
+  void setValue(uint16_t value);
+  void setValue(uint32_t value);
   void setValue(uint64_t value);
   void setValue(float value);
   void setValue(double value);
@@ -132,18 +155,41 @@ public:
   template <PhObjectType T> std::shared_ptr<T> getAs() const;
   template <PhObjectType T> std::weak_ptr<T> getWeakAs() const;
 
+  static PhVariant fromSharedPtr(const std::shared_ptr<void> &ptr,
+                                 const std::type_info *typeInfo);
+  static PhVariant fromSharedPtr(std::shared_ptr<void> &&ptr,
+                                 const std::type_info *typeInfo);
+  static PhVariant fromWeakPtr(const std::weak_ptr<void> &ptr,
+                               const std::type_info *typeInfo);
+  static PhVariant fromWeakPtr(std::weak_ptr<void> &&ptr,
+                               const std::type_info *typeInfo);
+
   bool toBool() const;
-  int toInt() const;
+  int8_t toInt8() const;
+  int16_t toInt16() const;
+  int32_t toInt32() const;
   int64_t toInt64() const;
+  uint8_t toUInt8() const;
+  uint16_t toUInt16() const;
+  uint32_t toUInt32() const;
   uint64_t toUInt64() const;
   float toFloat() const;
   double toDouble() const;
   std::string toString() const;
   std::shared_ptr<void> toSharedPtr() const;
 
+  // Generic conversions for all integer/floating point types
+  int64_t toInteger() const;
+  double toReal() const;
+
   explicit operator bool() const;
-  explicit operator int() const;
+  explicit operator int8_t() const;
+  explicit operator int16_t() const;
+  explicit operator int32_t() const;
   explicit operator int64_t() const;
+  explicit operator uint8_t() const;
+  explicit operator uint16_t() const;
+  explicit operator uint32_t() const;
   explicit operator uint64_t() const;
   explicit operator float() const;
   explicit operator double() const;
@@ -157,14 +203,24 @@ public:
   constexpr bool isNull() const noexcept;
   template <PhVariantType T> constexpr bool is() const noexcept;
   constexpr bool isBool() const noexcept;
-  constexpr bool isInt() const noexcept;
+  constexpr bool isInt8() const noexcept;
+  constexpr bool isInt16() const noexcept;
+  constexpr bool isInt32() const noexcept;
   constexpr bool isInt64() const noexcept;
+  constexpr bool isUInt8() const noexcept;
+  constexpr bool isUInt16() const noexcept;
+  constexpr bool isUInt32() const noexcept;
   constexpr bool isUInt64() const noexcept;
   constexpr bool isFloat() const noexcept;
   constexpr bool isDouble() const noexcept;
   constexpr bool isString() const noexcept;
   constexpr bool isObjectRef() const noexcept;
   constexpr bool isNumeric() const noexcept;
+
+  // Check for any integer or floating point type
+  constexpr bool isInteger() const noexcept;
+  constexpr bool isReal() const noexcept;
+
   template <PhObjectType T> bool holdsType() const;
 
   std::shared_ptr<void> getObjectRef() const;
@@ -206,8 +262,13 @@ inline PhVariant::PhVariant() : _value(std::monostate{}) {}
 inline PhVariant::PhVariant(std::nullptr_t) : _value(nullptr) {}
 
 inline PhVariant::PhVariant(bool value) : _value(value) {}
-inline PhVariant::PhVariant(int value) : _value(value) {}
+inline PhVariant::PhVariant(int8_t value) : _value(value) {}
+inline PhVariant::PhVariant(int16_t value) : _value(value) {}
+inline PhVariant::PhVariant(int32_t value) : _value(value) {}
 inline PhVariant::PhVariant(int64_t value) : _value(value) {}
+inline PhVariant::PhVariant(uint8_t value) : _value(value) {}
+inline PhVariant::PhVariant(uint16_t value) : _value(value) {}
+inline PhVariant::PhVariant(uint32_t value) : _value(value) {}
 inline PhVariant::PhVariant(uint64_t value) : _value(value) {}
 inline PhVariant::PhVariant(float value) : _value(value) {}
 inline PhVariant::PhVariant(double value) : _value(value) {}
@@ -238,12 +299,37 @@ inline PhVariant &PhVariant::operator=(bool value) {
   markDirty();
   return *this;
 }
-inline PhVariant &PhVariant::operator=(int value) {
+inline PhVariant &PhVariant::operator=(int8_t value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+inline PhVariant &PhVariant::operator=(int16_t value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+inline PhVariant &PhVariant::operator=(int32_t value) {
   _value = value;
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(int64_t value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+inline PhVariant &PhVariant::operator=(uint8_t value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+inline PhVariant &PhVariant::operator=(uint16_t value) {
+  _value = value;
+  markDirty();
+  return *this;
+}
+inline PhVariant &PhVariant::operator=(uint32_t value) {
   _value = value;
   markDirty();
   return *this;
@@ -315,8 +401,13 @@ inline PhVariant &PhVariant::operator=(std::weak_ptr<T> &&value) {
 }
 
 inline void PhVariant::setValue(bool value) { *this = value; }
-inline void PhVariant::setValue(int value) { *this = value; }
+inline void PhVariant::setValue(int8_t value) { *this = value; }
+inline void PhVariant::setValue(int16_t value) { *this = value; }
+inline void PhVariant::setValue(int32_t value) { *this = value; }
 inline void PhVariant::setValue(int64_t value) { *this = value; }
+inline void PhVariant::setValue(uint8_t value) { *this = value; }
+inline void PhVariant::setValue(uint16_t value) { *this = value; }
+inline void PhVariant::setValue(uint32_t value) { *this = value; }
 inline void PhVariant::setValue(uint64_t value) { *this = value; }
 inline void PhVariant::setValue(float value) { *this = value; }
 inline void PhVariant::setValue(double value) { *this = value; }
@@ -412,21 +503,52 @@ template <PhObjectType T> inline std::weak_ptr<T> PhVariant::getWeakAs() const {
   return {};
 }
 
+inline PhVariant PhVariant::fromSharedPtr(const std::shared_ptr<void> &ptr,
+                                          const std::type_info *typeInfo) {
+  PhVariant result;
+  result._value = PhObjectHolder{ptr, typeInfo};
+  return result;
+}
+
+inline PhVariant PhVariant::fromSharedPtr(std::shared_ptr<void> &&ptr,
+                                          const std::type_info *typeInfo) {
+  PhVariant result;
+  result._value = PhObjectHolder{std::move(ptr), typeInfo};
+  return result;
+}
+
+inline PhVariant PhVariant::fromWeakPtr(const std::weak_ptr<void> &ptr,
+                                        const std::type_info *typeInfo) {
+  PhVariant result;
+  result._value = PhWeakObjectHolder{ptr, typeInfo};
+  return result;
+}
+
+inline PhVariant PhVariant::fromWeakPtr(std::weak_ptr<void> &&ptr,
+                                        const std::type_info *typeInfo) {
+  PhVariant result;
+  result._value = PhWeakObjectHolder{std::move(ptr), typeInfo};
+  return result;
+}
+
 template <PhObjectType T> inline bool PhVariant::holdsType() const {
   if (const auto *holder = std::get_if<PhObjectHolder>(&_value)) {
     return holder->type_info && (*holder->type_info == typeid(T));
   }
   if (const auto *holder = std::get_if<PhWeakObjectHolder>(&_value)) {
-    // NOTE: weak_ptr does not grant access to the object, so we can only
-    // check against the compile-time type T, not the dynamic type.
     return holder->type_info && (*holder->type_info == typeid(T));
   }
   return false;
 }
 
 inline PhVariant::operator bool() const { return getValue<bool>(); }
-inline PhVariant::operator int() const { return getValue<int>(); }
+inline PhVariant::operator int8_t() const { return getValue<int8_t>(); }
+inline PhVariant::operator int16_t() const { return getValue<int16_t>(); }
+inline PhVariant::operator int32_t() const { return getValue<int32_t>(); }
 inline PhVariant::operator int64_t() const { return getValue<int64_t>(); }
+inline PhVariant::operator uint8_t() const { return getValue<uint8_t>(); }
+inline PhVariant::operator uint16_t() const { return getValue<uint16_t>(); }
+inline PhVariant::operator uint32_t() const { return getValue<uint32_t>(); }
 inline PhVariant::operator uint64_t() const { return getValue<uint64_t>(); }
 inline PhVariant::operator float() const { return getValue<float>(); }
 inline PhVariant::operator double() const { return getValue<double>(); }
@@ -438,13 +560,62 @@ inline PhVariant::operator std::shared_ptr<void>() const {
 }
 
 inline bool PhVariant::toBool() const { return getValue<bool>(); }
-inline int PhVariant::toInt() const { return getValue<int>(); }
+inline int8_t PhVariant::toInt8() const { return getValue<int8_t>(); }
+inline int16_t PhVariant::toInt16() const { return getValue<int16_t>(); }
+inline int32_t PhVariant::toInt32() const { return getValue<int32_t>(); }
 inline int64_t PhVariant::toInt64() const { return getValue<int64_t>(); }
+inline uint8_t PhVariant::toUInt8() const { return getValue<uint8_t>(); }
+inline uint16_t PhVariant::toUInt16() const { return getValue<uint16_t>(); }
+inline uint32_t PhVariant::toUInt32() const { return getValue<uint32_t>(); }
 inline uint64_t PhVariant::toUInt64() const { return getValue<uint64_t>(); }
 inline float PhVariant::toFloat() const { return getValue<float>(); }
 inline double PhVariant::toDouble() const { return getValue<double>(); }
 inline std::shared_ptr<void> PhVariant::toSharedPtr() const {
   return getObjectRef();
+}
+
+inline int64_t PhVariant::toInteger() const {
+  if (!isValid() || isNull()) {
+    return 0;
+  }
+
+  return std::visit(
+      [](auto &&arg) -> int64_t {
+        using T = std::decay_t<decltype(arg)>;
+        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+          return static_cast<int64_t>(arg);
+        } else if constexpr (std::is_same_v<T, std::string>) {
+          try {
+            return std::stoll(arg);
+          } catch (...) {
+            return 0;
+          }
+        }
+        return 0;
+      },
+      _value);
+}
+
+inline double PhVariant::toReal() const {
+  if (!isValid() || isNull()) {
+    return 0.0;
+  }
+
+  return std::visit(
+      [](auto &&arg) -> double {
+        using T = std::decay_t<decltype(arg)>;
+        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+          return static_cast<double>(arg);
+        } else if constexpr (std::is_same_v<T, std::string>) {
+          try {
+            return std::stod(arg);
+          } catch (...) {
+            return 0.0;
+          }
+        }
+        return 0.0;
+      },
+      _value);
 }
 
 constexpr bool PhVariant::isValid() const noexcept {
@@ -457,8 +628,13 @@ template <PhVariantType T> constexpr bool PhVariant::is() const noexcept {
   return std::holds_alternative<T>(_value);
 }
 constexpr bool PhVariant::isBool() const noexcept { return is<bool>(); }
-constexpr bool PhVariant::isInt() const noexcept { return is<int>(); }
+constexpr bool PhVariant::isInt8() const noexcept { return is<int8_t>(); }
+constexpr bool PhVariant::isInt16() const noexcept { return is<int16_t>(); }
+constexpr bool PhVariant::isInt32() const noexcept { return is<int32_t>(); }
 constexpr bool PhVariant::isInt64() const noexcept { return is<int64_t>(); }
+constexpr bool PhVariant::isUInt8() const noexcept { return is<uint8_t>(); }
+constexpr bool PhVariant::isUInt16() const noexcept { return is<uint16_t>(); }
+constexpr bool PhVariant::isUInt32() const noexcept { return is<uint32_t>(); }
 constexpr bool PhVariant::isUInt64() const noexcept { return is<uint64_t>(); }
 constexpr bool PhVariant::isFloat() const noexcept { return is<float>(); }
 constexpr bool PhVariant::isDouble() const noexcept { return is<double>(); }
@@ -470,8 +646,18 @@ constexpr bool PhVariant::isObjectRef() const noexcept {
          std::holds_alternative<PhWeakObjectHolder>(_value);
 }
 constexpr bool PhVariant::isNumeric() const noexcept {
-  return is<int>() || is<int64_t>() || is<uint64_t>() || is<float>() ||
-         is<double>();
+  return is<int8_t>() || is<int16_t>() || is<int32_t>() || is<int64_t>() ||
+         is<uint8_t>() || is<uint16_t>() || is<uint32_t>() || is<uint64_t>() ||
+         is<float>() || is<double>();
+}
+
+constexpr bool PhVariant::isInteger() const noexcept {
+  return is<int8_t>() || is<int16_t>() || is<int32_t>() || is<int64_t>() ||
+         is<uint8_t>() || is<uint16_t>() || is<uint32_t>() || is<uint64_t>();
+}
+
+constexpr bool PhVariant::isReal() const noexcept {
+  return is<float>() || is<double>();
 }
 
 inline std::shared_ptr<void> PhVariant::getObjectRef() const {
@@ -501,10 +687,20 @@ constexpr PhVariant::ValueType PhVariant::getValueType() const {
     return ValueType::NULLPTR;
   if (is<bool>())
     return ValueType::BOOL;
-  if (is<int>())
-    return ValueType::INT;
+  if (is<int8_t>())
+    return ValueType::INT8;
+  if (is<int16_t>())
+    return ValueType::INT16;
+  if (is<int32_t>())
+    return ValueType::INT32;
   if (is<int64_t>())
     return ValueType::INT64;
+  if (is<uint8_t>())
+    return ValueType::UINT8;
+  if (is<uint16_t>())
+    return ValueType::UINT16;
+  if (is<uint32_t>())
+    return ValueType::UINT32;
   if (is<uint64_t>())
     return ValueType::UINT64;
   if (is<float>())

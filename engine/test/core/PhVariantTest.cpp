@@ -5,12 +5,10 @@
 #include <string>
 #include <typeindex>
 
-// A simple struct for testing smart pointer storage.
 struct TestObject {
-  int id;
+  int32_t id;
 };
 
-// Another unrelated struct to test type genericity.
 struct AnotherObject {
   std::string name;
 };
@@ -26,14 +24,31 @@ TEST(PhVariantTest, BoolType) {
   EXPECT_FALSE(prop.getValue<bool>());
 }
 
-TEST(PhVariantTest, IntType) {
-  PhVariant prop(42);
-  EXPECT_TRUE(prop.isInt());
-  EXPECT_EQ(prop.getValue<int>(), 42);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT);
+TEST(PhVariantTest, Int8Type) {
+  PhVariant prop(int8_t(127));
+  EXPECT_TRUE(prop.isInt8());
+  EXPECT_EQ(prop.getValue<int8_t>(), 127);
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT8);
 
-  prop.setValue(100);
-  EXPECT_EQ(prop.getValue<int>(), 100);
+  prop.setValue(int8_t(-128));
+  EXPECT_EQ(prop.getValue<int8_t>(), -128);
+}
+
+TEST(PhVariantTest, Int16Type) {
+  PhVariant prop(int16_t(32767));
+  EXPECT_TRUE(prop.isInt16());
+  EXPECT_EQ(prop.getValue<int16_t>(), 32767);
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT16);
+}
+
+TEST(PhVariantTest, Int32Type) {
+  PhVariant prop(int32_t(42));
+  EXPECT_TRUE(prop.isInt32());
+  EXPECT_EQ(prop.getValue<int32_t>(), 42);
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT32);
+
+  prop.setValue(int32_t(100));
+  EXPECT_EQ(prop.getValue<int32_t>(), 100);
 }
 
 TEST(PhVariantTest, Int64Type) {
@@ -41,6 +56,34 @@ TEST(PhVariantTest, Int64Type) {
   EXPECT_TRUE(prop.isInt64());
   EXPECT_EQ(prop.getValue<int64_t>(), 9223372036854775807LL);
   EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT64);
+}
+
+TEST(PhVariantTest, UInt8Type) {
+  PhVariant prop(uint8_t(255));
+  EXPECT_TRUE(prop.isUInt8());
+  EXPECT_EQ(prop.getValue<uint8_t>(), 255);
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::UINT8);
+}
+
+TEST(PhVariantTest, UInt16Type) {
+  PhVariant prop(uint16_t(65535));
+  EXPECT_TRUE(prop.isUInt16());
+  EXPECT_EQ(prop.getValue<uint16_t>(), 65535);
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::UINT16);
+}
+
+TEST(PhVariantTest, UInt32Type) {
+  PhVariant prop(uint32_t(4294967295));
+  EXPECT_TRUE(prop.isUInt32());
+  EXPECT_EQ(prop.getValue<uint32_t>(), 4294967295);
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::UINT32);
+}
+
+TEST(PhVariantTest, UInt64Type) {
+  PhVariant prop(uint64_t(18446744073709551615ULL));
+  EXPECT_TRUE(prop.isUInt64());
+  EXPECT_EQ(prop.getValue<uint64_t>(), 18446744073709551615ULL);
+  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::UINT64);
 }
 
 TEST(PhVariantTest, FloatType) {
@@ -114,14 +157,28 @@ TEST(PhVariantTest, GenericObjectHolder) {
 }
 
 TEST(PhVariantTest, GetTypeIndex) {
-  // Test primitive types
   EXPECT_EQ(PhVariant(true).getTypeIndex(), std::type_index(typeid(bool)));
-  EXPECT_EQ(PhVariant(123).getTypeIndex(), std::type_index(typeid(int)));
+  EXPECT_EQ(PhVariant(int8_t(1)).getTypeIndex(),
+            std::type_index(typeid(int8_t)));
+  EXPECT_EQ(PhVariant(int16_t(1)).getTypeIndex(),
+            std::type_index(typeid(int16_t)));
+  EXPECT_EQ(PhVariant(int32_t(123)).getTypeIndex(),
+            std::type_index(typeid(int32_t)));
+  EXPECT_EQ(PhVariant(int64_t(123)).getTypeIndex(),
+            std::type_index(typeid(int64_t)));
+  EXPECT_EQ(PhVariant(uint8_t(1)).getTypeIndex(),
+            std::type_index(typeid(uint8_t)));
+  EXPECT_EQ(PhVariant(uint16_t(1)).getTypeIndex(),
+            std::type_index(typeid(uint16_t)));
+  EXPECT_EQ(PhVariant(uint32_t(123)).getTypeIndex(),
+            std::type_index(typeid(uint32_t)));
+  EXPECT_EQ(PhVariant(uint64_t(123)).getTypeIndex(),
+            std::type_index(typeid(uint64_t)));
   EXPECT_EQ(PhVariant(3.14f).getTypeIndex(), std::type_index(typeid(float)));
+  EXPECT_EQ(PhVariant(3.14).getTypeIndex(), std::type_index(typeid(double)));
   EXPECT_EQ(PhVariant(std::string("test")).getTypeIndex(),
             std::type_index(typeid(std::string)));
 
-  // Test object types
   auto obj = std::make_shared<TestObject>();
   EXPECT_EQ(PhVariant(obj).getTypeIndex(), std::type_index(typeid(TestObject)));
 
@@ -129,7 +186,6 @@ TEST(PhVariantTest, GetTypeIndex) {
   EXPECT_EQ(PhVariant(another_obj).getTypeIndex(),
             std::type_index(typeid(AnotherObject)));
 
-  // Test special states
   EXPECT_EQ(PhVariant().getTypeIndex(),
             std::type_index(typeid(std::monostate)));
   EXPECT_EQ(PhVariant(nullptr).getTypeIndex(),
@@ -142,7 +198,7 @@ TEST(PhVariantTest, InvalidStateTest) {
   EXPECT_FALSE(prop.isNull());
   EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INVALID);
   EXPECT_EQ(prop.toString(), "[invalid]");
-  EXPECT_THROW(prop.getValue<int>(), std::bad_variant_access);
+  EXPECT_THROW(prop.getValue<int32_t>(), std::bad_variant_access);
 }
 
 TEST(PhVariantTest, NullStateTest) {
@@ -153,21 +209,33 @@ TEST(PhVariantTest, NullStateTest) {
   EXPECT_EQ(prop.toString(), "[null]");
   EXPECT_TRUE(prop == nullptr);
 
-  prop = 42;
+  prop = int32_t(42);
   EXPECT_FALSE(prop.isNull());
   prop = nullptr;
   EXPECT_TRUE(prop.isNull());
-  EXPECT_THROW(prop.getValue<int>(), std::bad_variant_access);
+  EXPECT_THROW(prop.getValue<int32_t>(), std::bad_variant_access);
 }
 
 TEST(PhVariantTest, AssignmentOperators) {
   PhVariant prop;
   prop = true;
   EXPECT_TRUE(prop.isBool());
-  prop = 42;
-  EXPECT_TRUE(prop.isInt());
+  prop = int8_t(10);
+  EXPECT_TRUE(prop.isInt8());
+  prop = int16_t(1000);
+  EXPECT_TRUE(prop.isInt16());
+  prop = int32_t(42);
+  EXPECT_TRUE(prop.isInt32());
   prop = int64_t(1000000000000LL);
   EXPECT_TRUE(prop.isInt64());
+  prop = uint8_t(255);
+  EXPECT_TRUE(prop.isUInt8());
+  prop = uint16_t(60000);
+  EXPECT_TRUE(prop.isUInt16());
+  prop = uint32_t(4000000000);
+  EXPECT_TRUE(prop.isUInt32());
+  prop = uint64_t(10000000000000ULL);
+  EXPECT_TRUE(prop.isUInt64());
   prop = 2.5f;
   EXPECT_TRUE(prop.isFloat());
   prop = 3.14159;
@@ -186,8 +254,14 @@ TEST(PhVariantTest, AssignmentOperators) {
 
 TEST(PhVariantTest, NamedConversions) {
   EXPECT_TRUE(PhVariant(true).toBool());
-  EXPECT_EQ(PhVariant(42).toInt(), 42);
+  EXPECT_EQ(PhVariant(int8_t(10)).toInt8(), 10);
+  EXPECT_EQ(PhVariant(int16_t(1000)).toInt16(), 1000);
+  EXPECT_EQ(PhVariant(int32_t(42)).toInt32(), 42);
   EXPECT_EQ(PhVariant(int64_t(1000000)).toInt64(), 1000000);
+  EXPECT_EQ(PhVariant(uint8_t(200)).toUInt8(), 200);
+  EXPECT_EQ(PhVariant(uint16_t(50000)).toUInt16(), 50000);
+  EXPECT_EQ(PhVariant(uint32_t(3000000000)).toUInt32(), 3000000000);
+  EXPECT_EQ(PhVariant(uint64_t(10000000000ULL)).toUInt64(), 10000000000ULL);
   EXPECT_FLOAT_EQ(PhVariant(3.14f).toFloat(), 3.14f);
   EXPECT_DOUBLE_EQ(PhVariant(2.71828).toDouble(), 2.71828);
 
@@ -202,8 +276,95 @@ TEST(PhVariantTest, NamedConversions) {
   EXPECT_EQ(derived->id, 999);
 }
 
+// New tests for toInteger() and toReal()
+TEST(PhVariantTest, ToIntegerConversion) {
+  // All integer types should convert to int64_t
+  EXPECT_EQ(PhVariant(int8_t(10)).toInteger(), 10);
+  EXPECT_EQ(PhVariant(int16_t(1000)).toInteger(), 1000);
+  EXPECT_EQ(PhVariant(int32_t(100000)).toInteger(), 100000);
+  EXPECT_EQ(PhVariant(int64_t(1000000)).toInteger(), 1000000);
+  EXPECT_EQ(PhVariant(uint8_t(200)).toInteger(), 200);
+  EXPECT_EQ(PhVariant(uint16_t(50000)).toInteger(), 50000);
+  EXPECT_EQ(PhVariant(uint32_t(3000000000)).toInteger(), 3000000000);
+  EXPECT_EQ(PhVariant(uint64_t(10000000000ULL)).toInteger(), 10000000000LL);
+
+  // Floating point should truncate
+  EXPECT_EQ(PhVariant(3.14f).toInteger(), 3);
+  EXPECT_EQ(PhVariant(9.99).toInteger(), 9);
+
+  // String conversion
+  EXPECT_EQ(PhVariant("42").toInteger(), 42);
+  EXPECT_EQ(PhVariant("-100").toInteger(), -100);
+
+  // Invalid states return 0
+  EXPECT_EQ(PhVariant().toInteger(), 0);
+  EXPECT_EQ(PhVariant(nullptr).toInteger(), 0);
+  EXPECT_EQ(PhVariant("not a number").toInteger(), 0);
+}
+
+TEST(PhVariantTest, ToRealConversion) {
+  // All numeric types should convert to double
+  EXPECT_DOUBLE_EQ(PhVariant(int8_t(10)).toReal(), 10.0);
+  EXPECT_DOUBLE_EQ(PhVariant(int16_t(1000)).toReal(), 1000.0);
+  EXPECT_DOUBLE_EQ(PhVariant(int32_t(100000)).toReal(), 100000.0);
+  EXPECT_DOUBLE_EQ(PhVariant(int64_t(1000000)).toReal(), 1000000.0);
+  EXPECT_DOUBLE_EQ(PhVariant(uint8_t(200)).toReal(), 200.0);
+  EXPECT_DOUBLE_EQ(PhVariant(uint16_t(50000)).toReal(), 50000.0);
+  EXPECT_DOUBLE_EQ(PhVariant(uint32_t(3000000000)).toReal(), 3000000000.0);
+  EXPECT_DOUBLE_EQ(PhVariant(float(3.14f)).toReal(),
+                   static_cast<double>(3.14f));
+  EXPECT_DOUBLE_EQ(PhVariant(2.71828).toReal(), 2.71828);
+
+  // String conversion
+  EXPECT_DOUBLE_EQ(PhVariant("3.14").toReal(), 3.14);
+  EXPECT_DOUBLE_EQ(PhVariant("-2.5").toReal(), -2.5);
+
+  // Invalid states return 0.0
+  EXPECT_DOUBLE_EQ(PhVariant().toReal(), 0.0);
+  EXPECT_DOUBLE_EQ(PhVariant(nullptr).toReal(), 0.0);
+  EXPECT_DOUBLE_EQ(PhVariant("not a number").toReal(), 0.0);
+}
+
+TEST(PhVariantTest, IsIntegerCheck) {
+  EXPECT_FALSE(PhVariant(true).isInteger());
+  EXPECT_TRUE(PhVariant(int8_t(1)).isInteger());
+  EXPECT_TRUE(PhVariant(int16_t(1)).isInteger());
+  EXPECT_TRUE(PhVariant(int32_t(1)).isInteger());
+  EXPECT_TRUE(PhVariant(int64_t(1)).isInteger());
+  EXPECT_TRUE(PhVariant(uint8_t(1)).isInteger());
+  EXPECT_TRUE(PhVariant(uint16_t(1)).isInteger());
+  EXPECT_TRUE(PhVariant(uint32_t(1)).isInteger());
+  EXPECT_TRUE(PhVariant(uint64_t(1)).isInteger());
+  EXPECT_FALSE(PhVariant(3.14f).isInteger());
+  EXPECT_FALSE(PhVariant(3.14).isInteger());
+  EXPECT_FALSE(PhVariant("test").isInteger());
+}
+
+TEST(PhVariantTest, IsRealCheck) {
+  EXPECT_FALSE(PhVariant(true).isReal());
+  EXPECT_FALSE(PhVariant(int32_t(1)).isReal());
+  EXPECT_TRUE(PhVariant(3.14f).isReal());
+  EXPECT_TRUE(PhVariant(3.14).isReal());
+  EXPECT_FALSE(PhVariant("test").isReal());
+}
+
+TEST(PhVariantTest, IsNumericCheck) {
+  EXPECT_FALSE(PhVariant(true).isNumeric());
+  EXPECT_TRUE(PhVariant(int8_t(1)).isNumeric());
+  EXPECT_TRUE(PhVariant(int16_t(1)).isNumeric());
+  EXPECT_TRUE(PhVariant(int32_t(1)).isNumeric());
+  EXPECT_TRUE(PhVariant(int64_t(1)).isNumeric());
+  EXPECT_TRUE(PhVariant(uint8_t(1)).isNumeric());
+  EXPECT_TRUE(PhVariant(uint16_t(1)).isNumeric());
+  EXPECT_TRUE(PhVariant(uint32_t(1)).isNumeric());
+  EXPECT_TRUE(PhVariant(uint64_t(1)).isNumeric());
+  EXPECT_TRUE(PhVariant(3.14f).isNumeric());
+  EXPECT_TRUE(PhVariant(3.14).isNumeric());
+  EXPECT_FALSE(PhVariant("test").isNumeric());
+}
+
 TEST(PhVariantTest, AdditionOperator) {
-  PhVariant result = PhVariant(10) + PhVariant(20);
+  PhVariant result = PhVariant(int32_t(10)) + PhVariant(int32_t(20));
   EXPECT_TRUE(result.isDouble());
   EXPECT_EQ(result.getValue<double>(), 30.0);
 
@@ -212,25 +373,25 @@ TEST(PhVariantTest, AdditionOperator) {
 }
 
 TEST(PhVariantTest, SubtractionOperator) {
-  PhVariant result = PhVariant(30) - PhVariant(10);
+  PhVariant result = PhVariant(int32_t(30)) - PhVariant(int32_t(10));
   EXPECT_TRUE(result.isDouble());
   EXPECT_EQ(result.getValue<double>(), 20.0);
 }
 
 TEST(PhVariantTest, MultiplicationOperator) {
-  PhVariant result = PhVariant(5) * PhVariant(4);
+  PhVariant result = PhVariant(int32_t(5)) * PhVariant(int32_t(4));
   EXPECT_TRUE(result.isDouble());
   EXPECT_EQ(result.getValue<double>(), 20.0);
 }
 
 TEST(PhVariantTest, DivisionOperator) {
-  PhVariant result = PhVariant(20) / PhVariant(4);
+  PhVariant result = PhVariant(int32_t(20)) / PhVariant(int32_t(4));
   EXPECT_TRUE(result.isDouble());
   EXPECT_EQ(result.getValue<double>(), 5.0);
 }
 
 TEST(PhVariantTest, InvalidOperations) {
-  PhVariant valid(10), invalid, null(nullptr);
+  PhVariant valid(int32_t(10)), invalid, null(nullptr);
   EXPECT_THROW(valid + invalid, std::runtime_error);
   EXPECT_THROW(invalid + valid, std::runtime_error);
   EXPECT_THROW(valid + null, std::runtime_error);
@@ -238,7 +399,7 @@ TEST(PhVariantTest, InvalidOperations) {
 }
 
 TEST(PhVariantTest, CompoundAssignmentOperators) {
-  PhVariant prop(10);
+  PhVariant prop(int32_t(10));
   prop += 5;
   EXPECT_TRUE(prop.isDouble());
   EXPECT_EQ(prop.getValue<double>(), 15.0);
@@ -251,14 +412,14 @@ TEST(PhVariantTest, CompoundAssignmentOperators) {
 }
 
 TEST(PhVariantTest, CompoundAssignmentWithProperties) {
-  PhVariant a(10);
-  PhVariant b(5);
+  PhVariant a(int32_t(10));
+  PhVariant b(int32_t(5));
   a += b;
   EXPECT_EQ(a.getValue<double>(), 15.0);
 }
 
 TEST(PhVariantTest, IncrementDecrementOperators) {
-  PhVariant prop(10);
+  PhVariant prop(int32_t(10));
   ++prop;
   EXPECT_EQ(prop.getValue<double>(), 11.0);
   PhVariant result = prop++;
@@ -272,22 +433,22 @@ TEST(PhVariantTest, IncrementDecrementOperators) {
 }
 
 TEST(PhVariantTest, EqualityOperators) {
-  EXPECT_TRUE(PhVariant(42) == PhVariant(42));
-  EXPECT_FALSE(PhVariant(42) == PhVariant(100));
-  EXPECT_TRUE(PhVariant(10) == PhVariant(10.0));
-  EXPECT_TRUE(PhVariant(10) == 10);
+  EXPECT_TRUE(PhVariant(int32_t(42)) == PhVariant(int32_t(42)));
+  EXPECT_FALSE(PhVariant(int32_t(42)) == PhVariant(int32_t(100)));
+  EXPECT_TRUE(PhVariant(int32_t(10)) == PhVariant(10.0));
+  EXPECT_TRUE(PhVariant(int32_t(10)) == 10);
 }
 
 TEST(PhVariantTest, RelationalOperators) {
-  EXPECT_TRUE(PhVariant(10) < PhVariant(20));
-  EXPECT_FALSE(PhVariant(20) < PhVariant(10));
-  EXPECT_TRUE(PhVariant(20) > PhVariant(10));
-  EXPECT_TRUE(PhVariant(10) <= PhVariant(10));
-  EXPECT_TRUE(PhVariant(10) >= PhVariant(10));
+  EXPECT_TRUE(PhVariant(int32_t(10)) < PhVariant(int32_t(20)));
+  EXPECT_FALSE(PhVariant(int32_t(20)) < PhVariant(int32_t(10)));
+  EXPECT_TRUE(PhVariant(int32_t(20)) > PhVariant(int32_t(10)));
+  EXPECT_TRUE(PhVariant(int32_t(10)) <= PhVariant(int32_t(10)));
+  EXPECT_TRUE(PhVariant(int32_t(10)) >= PhVariant(int32_t(10)));
 }
 
 TEST(PhVariantTest, StatefulComparison) {
-  PhVariant invalid, null(nullptr), valid(42);
+  PhVariant invalid, null(nullptr), valid(int32_t(42));
   EXPECT_TRUE(invalid == PhVariant());
   EXPECT_FALSE(invalid == valid);
   EXPECT_FALSE(invalid == null);
@@ -298,7 +459,7 @@ TEST(PhVariantTest, StatefulComparison) {
 }
 
 TEST(PhVariantTest, DirtyFlagManagement) {
-  PhVariant prop(42);
+  PhVariant prop(int32_t(42));
   EXPECT_FALSE(prop.isDirty());
   prop.markDirty();
   EXPECT_TRUE(prop.isDirty());
@@ -308,7 +469,7 @@ TEST(PhVariantTest, DirtyFlagManagement) {
 
 TEST(PhVariantTest, StreamOperator) {
   std::ostringstream oss;
-  oss << PhVariant(42);
+  oss << PhVariant(int32_t(42));
   EXPECT_EQ(oss.str(), "42");
 
   std::ostringstream oss2;
@@ -324,11 +485,11 @@ TEST(PhVariantTest, StreamOperator) {
 }
 
 TEST(PhVariantTest, CopyConstructor) {
-  PhVariant original(42);
+  PhVariant original(int32_t(42));
   PhVariant copy(original);
-  EXPECT_EQ(copy.getValue<int>(), 42);
-  copy.setValue(100);
-  EXPECT_EQ(original.getValue<int>(), 42);
+  EXPECT_EQ(copy.getValue<int32_t>(), 42);
+  copy.setValue(int32_t(100));
+  EXPECT_EQ(original.getValue<int32_t>(), 42);
 }
 
 TEST(PhVariantTest, MoveConstructor) {
@@ -338,10 +499,10 @@ TEST(PhVariantTest, MoveConstructor) {
 }
 
 TEST(PhVariantTest, CopyAssignment) {
-  PhVariant original(42);
+  PhVariant original(int32_t(42));
   PhVariant copy;
   copy = original;
-  EXPECT_EQ(copy.getValue<int>(), 42);
+  EXPECT_EQ(copy.getValue<int32_t>(), 42);
 }
 
 TEST(PhVariantTest, MoveAssignment) {
@@ -363,14 +524,14 @@ TEST(PhVariantTest, WeakPtrExpired) {
 }
 
 TEST(PhVariantTest, ChainedOperations) {
-  PhVariant result =
-      (PhVariant(10) + PhVariant(20)) * PhVariant(30) / PhVariant(2);
+  PhVariant result = (PhVariant(int32_t(10)) + PhVariant(int32_t(20))) *
+                     PhVariant(int32_t(30)) / PhVariant(int32_t(2));
   EXPECT_TRUE(result.isDouble());
   EXPECT_DOUBLE_EQ(result.getValue<double>(), 450.0);
 }
 
 TEST(PhVariantTest, MixedTypeOperations) {
-  PhVariant result = PhVariant(10) * PhVariant(2.5f) + PhVariant(1.5);
+  PhVariant result = PhVariant(int32_t(10)) * PhVariant(2.5f) + PhVariant(1.5);
   EXPECT_TRUE(result.isDouble());
   EXPECT_DOUBLE_EQ(result.getValue<double>(), 26.5);
 }
@@ -382,10 +543,36 @@ TEST(PhVariantTest, StringConcatenationChain) {
 }
 
 TEST(PhVariantTest, LargeNumberOfOperations) {
-  PhVariant sum(0);
-  for (int i = 1; i <= 100; ++i) {
+  PhVariant sum(int32_t(0));
+  for (int32_t i = 1; i <= 100; ++i) {
     sum += i;
   }
   EXPECT_TRUE(sum.isDouble());
   EXPECT_EQ(sum.getValue<double>(), 5050.0);
+}
+
+TEST(PhVariantTest, MixedIntegerSizeOperations) {
+  PhVariant result = PhVariant(int8_t(10)) + PhVariant(int16_t(100)) +
+                     PhVariant(int32_t(1000)) + PhVariant(int64_t(10000));
+  EXPECT_TRUE(result.isDouble());
+  EXPECT_DOUBLE_EQ(result.getValue<double>(), 11110.0);
+}
+
+TEST(PhVariantTest, GenericIntegerConversion) {
+  // Test that toInteger() works uniformly across all integer types
+  std::vector<PhVariant> variants = {
+      PhVariant(int8_t(42)),   PhVariant(int16_t(42)), PhVariant(int32_t(42)),
+      PhVariant(int64_t(42)),  PhVariant(uint8_t(42)), PhVariant(uint16_t(42)),
+      PhVariant(uint32_t(42)), PhVariant(uint64_t(42))};
+
+  for (const auto &v : variants) {
+    EXPECT_EQ(v.toInteger(), 42);
+  }
+}
+
+TEST(PhVariantTest, GenericRealConversion) {
+  // Test that toReal() works uniformly across all numeric types
+  EXPECT_DOUBLE_EQ(PhVariant(int32_t(42)).toReal(), 42.0);
+  EXPECT_DOUBLE_EQ(PhVariant(3.14f).toReal(), static_cast<double>(3.14f));
+  EXPECT_DOUBLE_EQ(PhVariant(2.71828).toReal(), 2.71828);
 }
