@@ -146,7 +146,7 @@ public:
 
   template <typename E>
     requires std::is_enum_v<E>
-  EnumBuilder<E> enum_(std::string_view name) {
+  EnumBuilder<E> begin_enum(std::string_view name) {
     return EnumBuilder<E>(*this, name);
   }
 

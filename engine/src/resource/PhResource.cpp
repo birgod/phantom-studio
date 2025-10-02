@@ -102,7 +102,7 @@ PH_REGISTRATION {
   PhType<PhResource>("PhResource")
       .constructor<>()
       .base_class<PhObject>()
-      .enum_<PhResource::UpdatePolicy>("UpdatePolicy")
+      .begin_enum<PhResource::UpdatePolicy>("UpdatePolicy")
       .value("Static", PhResource::UpdatePolicy::Static)
       .value("OnDemand", PhResource::UpdatePolicy::OnDemand)
       .value("PerFrame", PhResource::UpdatePolicy::PerFrame)

@@ -171,7 +171,7 @@ PH_REGISTRATION {
   // Class with inner enum
   PhType<TestClassWithEnum>("TestClassWithEnum")
       .constructor<>()
-      .enum_<TestClassWithEnum::InnerState>("InnerState")
+      .begin_enum<TestClassWithEnum::InnerState>("InnerState")
       .value("Init", TestClassWithEnum::InnerState::Init)
       .value("Processing", TestClassWithEnum::InnerState::Processing)
       .value("Complete", TestClassWithEnum::InnerState::Complete)
