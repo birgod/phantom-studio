@@ -4,7 +4,6 @@
 
 struct PhResource::Impl {
   std::atomic<bool> started{false};
-  std::atomic<bool> enabled{true};
   std::atomic<size_t> size{0};
 
   std::atomic<uint64_t> version{0};
@@ -44,25 +43,8 @@ bool PhResource::isStarted() const {
   return _impl->started.load(std::memory_order_acquire);
 }
 
-bool PhResource::isEnabled() const {
-  return _impl->enabled.load(std::memory_order_acquire);
-}
-
 void PhResource::setStarted(bool started) {
   _impl->started.store(started, std::memory_order_release);
-}
-
-void PhResource::setEnabled(bool enable) {
-  bool oldEnabled = _impl->enabled.exchange(enable, std::memory_order_acq_rel);
-
-  if (oldEnabled != enable) {
-    if (enable) {
-      enabled();
-    } else {
-      disabled();
-    }
-    markDirty();
-  }
 }
 
 size_t PhResource::getSize() const {
@@ -125,17 +107,18 @@ PH_REGISTRATION {
       .value("OnDemand", PhResource::UpdatePolicy::OnDemand)
       .value("PerFrame", PhResource::UpdatePolicy::PerFrame)
       .value("Streamed", PhResource::UpdatePolicy::Streamed)
-      .end_enum();
-  /*.property("started", &PhResource::isStarted)
-  .property("enabled", &PhResource::isEnabled, &PhResource::setEnabled)
-  .property("size", &PhResource::getSize, &PhResource::setSize)
-  .property("version", &PhResource::getVersion)
-  .property("dirty", &PhResource::isDirty)
-  .property("updatePolicy", &PhResource::getUpdatePolicy,
-            &PhResource::setUpdatePolicy)
-  .method("start", &PhResource::start)
-  .method("stop", &PhResource::stop)
-  .method("update", &PhResource::update)
-  .method("markDirty", &PhResource::markDirty)
-  .method("clearDirty", &PhResource::clearDirty);*/
+      .end_enum()
+      .readOnlyProperty("started", &PhResource::isStarted)
+      .property("size", &PhResource::getSize, &PhResource::setSize)
+      .readOnlyProperty("version", &PhResource::getVersion)
+      .readOnlyProperty("dirty", &PhResource::isDirty)
+      .property("updatePolicy", &PhResource::getUpdatePolicy,
+                &PhResource::setUpdatePolicy)
+      .method("start", &PhResource::start)
+      .method("stop", &PhResource::stop)
+      .method("enabled", &PhResource::enabled)
+      .method("disabled", &PhResource::disabled)
+      .method("update", &PhResource::update)
+      .method("markDirty", &PhResource::markDirty)
+      .method("clearDirty", &PhResource::clearDirty);
 }

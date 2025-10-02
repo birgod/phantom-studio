@@ -35,8 +35,6 @@ public:
 
   // State management
   bool isStarted() const;
-  bool isEnabled() const;
-  void setEnabled(bool enabled);
 
   // Resource metadata
   size_t getSize() const;
