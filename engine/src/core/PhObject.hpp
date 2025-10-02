@@ -16,11 +16,13 @@ public:
 
   PhObject(PhObject &&) noexcept;
   PhObject &operator=(PhObject &&) noexcept;
-
   PhObject(const PhObject &) = delete;
   PhObject &operator=(const PhObject &) = delete;
 
   int64_t getId() const;
   const std::string &getName() const;
   void setName(const std::string &name);
+
+  bool isEnabled() const;
+  void setEnabled(bool enabled);
 };
