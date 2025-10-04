@@ -3,7 +3,6 @@
 #include "PhApi.hpp"
 #include <memory>
 #include <string_view>
-#include <typeindex>
 #include <typeinfo>
 #include <vector>
 
@@ -31,11 +30,11 @@ public:
   // --- Type Registration & Query ---
   static void registerInheritance(PhTypeInfo *derived, PhTypeInfo *base);
 
-  static PhTypeInfo *getType(std::type_index index);
+  static PhTypeInfo *getType(const std::type_info *typeInfo);
   static PhTypeInfo *getTypeByName(std::string_view name);
   static std::vector<PhTypeInfo *> getAllTypes();
 
-  static bool isRegistered(std::type_index typeIndex);
+  static bool isRegistered(const std::type_info *typeInfo);
   static bool isRegistered(std::string_view name);
   static size_t getTypeCount();
 
@@ -65,11 +64,11 @@ public:
   }
 
   template <typename T> static PhTypeInfo *getType() {
-    return getType(std::type_index(typeid(T)));
+    return getType(&typeid(T));
   }
 
   template <typename T> static bool isRegistered() {
-    return isRegistered(std::type_index(typeid(T)));
+    return isRegistered(&typeid(T));
   }
 
   template <typename E>

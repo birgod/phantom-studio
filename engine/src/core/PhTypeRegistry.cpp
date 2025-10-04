@@ -51,10 +51,11 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   return ptr;
 }
 
-PhTypeInfo *PhTypeRegistry::getType(std::type_index index) {
+PhTypeInfo *PhTypeRegistry::getType(const std::type_info *typeInfo) {
   auto &registry = getInstance();
+  std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);
-  if (auto it = registry._impl->typesByIndex.find(index);
+  if (auto it = registry._impl->typesByIndex.find(typeIndex);
       it != registry._impl->typesByIndex.end()) {
     return it->second;
   }
@@ -82,8 +83,9 @@ std::vector<PhTypeInfo *> PhTypeRegistry::getAllTypes() {
   return result;
 }
 
-bool PhTypeRegistry::isRegistered(std::type_index typeIndex) {
+bool PhTypeRegistry::isRegistered(const std::type_info *typeInfo) {
   auto &registry = getInstance();
+  std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);
   return registry._impl->typesByIndex.count(typeIndex) > 0;
 }
