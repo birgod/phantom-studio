@@ -110,6 +110,58 @@ public:
   }
 };
 
+class ContainerMethodTestClass {
+public:
+  // Return container
+  std::vector<int> getNumbers() const { return {10, 20, 30}; }
+
+  // Take container as argument
+  int sumVector(const std::vector<int> &nums) {
+    int sum = 0;
+    for (int n : nums)
+      sum += n;
+    return sum;
+  }
+
+  // Both argument and return are containers
+  std::vector<std::string> convertToStrings(const std::vector<int> &nums) {
+    std::vector<std::string> result;
+    for (int n : nums) {
+      result.push_back(std::to_string(n));
+    }
+    return result;
+  }
+
+  // Multiple container arguments
+  std::vector<int> mergeVectors(const std::vector<int> &a,
+                                const std::vector<int> &b) {
+    std::vector<int> result = a;
+    result.insert(result.end(), b.begin(), b.end());
+    return result;
+  }
+
+  // Map argument
+  int sumMapValues(const std::map<std::string, int> &m) {
+    int sum = 0;
+    for (const auto &[key, val] : m)
+      sum += val;
+    return sum;
+  }
+
+  // Map return
+  std::map<std::string, int> createMap() const {
+    return {{"a", 1}, {"b", 2}, {"c", 3}};
+  }
+
+  // Static method with container
+  static std::vector<float> createDefaults() { return {1.0f, 2.0f, 3.0f}; }
+
+  // Void method with container argument
+  void printVector(const std::vector<int> &nums) {
+    // Just for testing signature
+  }
+};
+
 // --- Test Enums ---
 enum class TestStatus { Idle = 0, Running = 1, Paused = 2, Stopped = 3 };
 
@@ -188,6 +240,18 @@ PH_REGISTRATION {
                 &ContainerTestClass::setStringVector)
       .property("stringIntMap", &ContainerTestClass::getStringIntMap,
                 &ContainerTestClass::setStringIntMap);
+
+  PhType<ContainerMethodTestClass>("ContainerMethodTestClass")
+      .constructor<>()
+      .method("getNumbers", &ContainerMethodTestClass::getNumbers)
+      .method("sumVector", &ContainerMethodTestClass::sumVector)
+      .method("convertToStrings", &ContainerMethodTestClass::convertToStrings)
+      .method("mergeVectors", &ContainerMethodTestClass::mergeVectors)
+      .method("sumMapValues", &ContainerMethodTestClass::sumMapValues)
+      .method("createMap", &ContainerMethodTestClass::createMap)
+      .static_method("createDefaults",
+                     &ContainerMethodTestClass::createDefaults)
+      .method("printVector", &ContainerMethodTestClass::printVector);
 
   PhEnum<TestStatus>("TestStatus")
       .value("Idle", TestStatus::Idle)
@@ -590,6 +654,192 @@ TEST(PhContainerTest, MultipleContainerTypes) {
 
   EXPECT_EQ(*vecIntContainerInfo->getElementType(), typeid(int));
   EXPECT_EQ(*vecStringContainerInfo->getElementType(), typeid(std::string));
+}
+
+TEST(PhContainerMethodTest, ContainerReturnType) {
+  auto instance = PhType<ContainerMethodTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+  ASSERT_NE(type, nullptr);
+
+  // Call method that returns vector<int>
+  PhVariant result = type->invoke("getNumbers", instance.get());
+  ASSERT_TRUE(result.isValid());
+  ASSERT_TRUE(result.isObjectRef());
+
+  auto vecPtr = result.getAs<std::vector<int>>();
+  ASSERT_NE(vecPtr, nullptr);
+  ASSERT_EQ(vecPtr->size(), 3);
+  EXPECT_EQ((*vecPtr)[0], 10);
+  EXPECT_EQ((*vecPtr)[1], 20);
+  EXPECT_EQ((*vecPtr)[2], 30);
+}
+
+TEST(PhContainerMethodTest, ContainerArgument) {
+  auto instance = PhType<ContainerMethodTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+
+  // Create input vector
+  std::vector<int> input = {5, 10, 15};
+  auto inputPtr = std::make_shared<std::vector<int>>(input);
+
+  // Call method with container argument
+  PhVariant result =
+      type->invoke("sumVector", instance.get(), {PhVariant(inputPtr)});
+  ASSERT_TRUE(result.isValid());
+  EXPECT_EQ(result.toInt32(), 30);
+}
+
+TEST(PhContainerMethodTest, ContainerBothWays) {
+  auto instance = PhType<ContainerMethodTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+
+  // Create input
+  std::vector<int> input = {1, 2, 3};
+  auto inputPtr = std::make_shared<std::vector<int>>(input);
+
+  // Call method
+  PhVariant result =
+      type->invoke("convertToStrings", instance.get(), {PhVariant(inputPtr)});
+  ASSERT_TRUE(result.isValid());
+
+  auto resultPtr = result.getAs<std::vector<std::string>>();
+  ASSERT_NE(resultPtr, nullptr);
+  ASSERT_EQ(resultPtr->size(), 3);
+  EXPECT_EQ((*resultPtr)[0], "1");
+  EXPECT_EQ((*resultPtr)[1], "2");
+  EXPECT_EQ((*resultPtr)[2], "3");
+}
+
+TEST(PhContainerMethodTest, MultipleContainerArguments) {
+  auto instance = PhType<ContainerMethodTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+
+  std::vector<int> vec1 = {1, 2, 3};
+  std::vector<int> vec2 = {4, 5, 6};
+  auto ptr1 = std::make_shared<std::vector<int>>(vec1);
+  auto ptr2 = std::make_shared<std::vector<int>>(vec2);
+
+  PhVariant result = type->invoke("mergeVectors", instance.get(),
+                                  {PhVariant(ptr1), PhVariant(ptr2)});
+
+  auto resultPtr = result.getAs<std::vector<int>>();
+  ASSERT_NE(resultPtr, nullptr);
+  ASSERT_EQ(resultPtr->size(), 6);
+  EXPECT_EQ((*resultPtr)[0], 1);
+  EXPECT_EQ((*resultPtr)[5], 6);
+}
+
+TEST(PhContainerMethodTest, MapArgument) {
+  auto instance = PhType<ContainerMethodTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+
+  std::map<std::string, int> input = {{"x", 10}, {"y", 20}, {"z", 30}};
+  auto inputPtr = std::make_shared<std::map<std::string, int>>(input);
+
+  PhVariant result =
+      type->invoke("sumMapValues", instance.get(), {PhVariant(inputPtr)});
+  ASSERT_TRUE(result.isValid());
+  EXPECT_EQ(result.toInt32(), 60);
+}
+
+TEST(PhContainerMethodTest, MapReturnType) {
+  auto instance = PhType<ContainerMethodTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+
+  PhVariant result = type->invoke("createMap", instance.get());
+  ASSERT_TRUE(result.isValid());
+
+  auto mapPtr = result.getAs<std::map<std::string, int>>();
+  ASSERT_NE(mapPtr, nullptr);
+  ASSERT_EQ(mapPtr->size(), 3);
+  EXPECT_EQ((*mapPtr)["a"], 1);
+  EXPECT_EQ((*mapPtr)["b"], 2);
+  EXPECT_EQ((*mapPtr)["c"], 3);
+}
+
+TEST(PhContainerMethodTest, StaticMethodWithContainer) {
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+  ASSERT_NE(type, nullptr);
+
+  PhVariant result = type->invoke("createDefaults", nullptr);
+  ASSERT_TRUE(result.isValid());
+
+  auto vecPtr = result.getAs<std::vector<float>>();
+  ASSERT_NE(vecPtr, nullptr);
+  ASSERT_EQ(vecPtr->size(), 3);
+  EXPECT_FLOAT_EQ((*vecPtr)[0], 1.0f);
+  EXPECT_FLOAT_EQ((*vecPtr)[1], 2.0f);
+  EXPECT_FLOAT_EQ((*vecPtr)[2], 3.0f);
+}
+
+TEST(PhContainerMethodTest, VoidMethodWithContainer) {
+  auto instance = PhType<ContainerMethodTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+
+  std::vector<int> input = {1, 2, 3};
+  auto inputPtr = std::make_shared<std::vector<int>>(input);
+
+  // Should not crash
+  PhVariant result =
+      type->invoke("printVector", instance.get(), {PhVariant(inputPtr)});
+  EXPECT_FALSE(result.isValid()); // void return
+}
+
+TEST(PhContainerMethodTest, MethodRegistrationAutoRegisterContainer) {
+  // Verify that vector<int>, vector<string>, map<string,int> were
+  // auto-registered
+  auto *vecIntType = PhTypeRegistry::getType<std::vector<int>>();
+  auto *vecStringType = PhTypeRegistry::getType<std::vector<std::string>>();
+  auto *vecFloatType = PhTypeRegistry::getType<std::vector<float>>();
+  auto *mapType = PhTypeRegistry::getType<std::map<std::string, int>>();
+
+  ASSERT_NE(vecIntType, nullptr);
+  ASSERT_NE(vecStringType, nullptr);
+  ASSERT_NE(vecFloatType, nullptr);
+  ASSERT_NE(mapType, nullptr);
+
+  EXPECT_TRUE(vecIntType->isContainer());
+  EXPECT_TRUE(vecStringType->isContainer());
+  EXPECT_TRUE(vecFloatType->isContainer());
+  EXPECT_TRUE(mapType->isContainer());
+}
+
+TEST(PhContainerMethodTest, MethodParameterTypeInfo) {
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto *method = type->getMethod("sumVector");
+  ASSERT_NE(method, nullptr);
+
+  const auto &paramTypes = method->getParameterTypes();
+  ASSERT_EQ(paramTypes.size(), 1);
+  EXPECT_EQ(*paramTypes[0], typeid(std::vector<int>));
+}
+
+TEST(PhContainerMethodTest, MethodReturnTypeInfo) {
+  auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto *method = type->getMethod("getNumbers");
+  ASSERT_NE(method, nullptr);
+
+  auto *returnType = method->getReturnType();
+  ASSERT_NE(returnType, nullptr);
+  EXPECT_EQ(*returnType, typeid(std::vector<int>));
 }
 
 // --- Enum Tests ---

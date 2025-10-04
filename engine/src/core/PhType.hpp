@@ -70,13 +70,39 @@ private:
   }
 
   template <typename TargetType>
-  static auto getArgumentFromVariant(const PhVariant &v) {
+  static decltype(auto) getArgumentFromVariant(const PhVariant &v) {
     using DecayedType = std::decay_t<TargetType>;
+
     if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
       using ContainedType = typename DecayedType::element_type;
       return v.template getAs<ContainedType>();
+    } else if constexpr (SequentialContainer<DecayedType> ||
+                         AssociativeContainer<DecayedType>) {
+      auto ptr = v.getAs<DecayedType>();
+      if (!ptr) {
+        static DecayedType empty;
+        return (const DecayedType &)empty;
+      }
+      return (const DecayedType &)*ptr;
     } else {
       return v.template getValue<DecayedType>();
+    }
+  }
+
+  template <typename ResultType>
+  static PhVariant resultToVariant(ResultType &&result) {
+    using DecayedType = std::decay_t<ResultType>;
+
+    if constexpr (std::is_void_v<DecayedType>) {
+      return PhVariant();
+    } else if constexpr (SequentialContainer<DecayedType> ||
+                         AssociativeContainer<DecayedType>) {
+      // Wrap containers in shared_ptr
+      return PhVariant(
+          std::make_shared<DecayedType>(std::forward<ResultType>(result)));
+    } else {
+      // Normal types
+      return PhVariant(std::forward<ResultType>(result));
     }
   }
 
@@ -95,7 +121,7 @@ private:
       (instance->*method)(getArgumentFromVariant<Args>(args[Is])...);
       return PhVariant();
     } else {
-      return PhVariant(
+      return resultToVariant(
           (instance->*method)(getArgumentFromVariant<Args>(args[Is])...));
     }
   }
@@ -108,7 +134,7 @@ private:
       (instance->*method)(getArgumentFromVariant<Args>(args[Is])...);
       return PhVariant();
     } else {
-      return PhVariant(
+      return resultToVariant(
           (instance->*method)(getArgumentFromVariant<Args>(args[Is])...));
     }
   }
@@ -335,12 +361,31 @@ public:
   PhType &method(std::string_view name, RetType (T::*methodPtr)(Args...)) {
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
+
+    // Check and register return type if it's a container
+    using DecayedRetType = std::decay_t<RetType>;
+    if constexpr (SequentialContainer<DecayedRetType> ||
+                  AssociativeContainer<DecayedRetType>) {
+      ensureContainerRegistered<DecayedRetType>();
+    }
     methodInfo.setReturnType(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
+
     methodInfo.setConst(false);
     methodInfo.setStatic(false);
 
+    // Check and register parameter types if they're containers
     if constexpr (sizeof...(Args) > 0) {
+      (
+          []() {
+            using DecayedArg = std::decay_t<Args>;
+            if constexpr (SequentialContainer<DecayedArg> ||
+                          AssociativeContainer<DecayedArg>) {
+              ensureContainerRegistered<DecayedArg>();
+            }
+          }(),
+          ...);
+
       methodInfo.setParameterTypes(
           {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
@@ -360,12 +405,31 @@ public:
                  RetType (T::*methodPtr)(Args...) const) {
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
+
+    // Check and register return type if it's a container
+    using DecayedRetType = std::decay_t<RetType>;
+    if constexpr (SequentialContainer<DecayedRetType> ||
+                  AssociativeContainer<DecayedRetType>) {
+      ensureContainerRegistered<DecayedRetType>();
+    }
     methodInfo.setReturnType(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
+
     methodInfo.setConst(true);
     methodInfo.setStatic(false);
 
+    // Check and register parameter types if they're containers
     if constexpr (sizeof...(Args) > 0) {
+      (
+          []() {
+            using DecayedArg = std::decay_t<Args>;
+            if constexpr (SequentialContainer<DecayedArg> ||
+                          AssociativeContainer<DecayedArg>) {
+              ensureContainerRegistered<DecayedArg>();
+            }
+          }(),
+          ...);
+
       methodInfo.setParameterTypes(
           {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
@@ -384,12 +448,31 @@ public:
   PhType &static_method(std::string_view name, RetType (*funcPtr)(Args...)) {
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
+
+    // Check and register return type if it's a container
+    using DecayedRetType = std::decay_t<RetType>;
+    if constexpr (SequentialContainer<DecayedRetType> ||
+                  AssociativeContainer<DecayedRetType>) {
+      ensureContainerRegistered<DecayedRetType>();
+    }
     methodInfo.setReturnType(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
+
     methodInfo.setConst(false);
     methodInfo.setStatic(true);
 
+    // Check and register parameter types if they're containers
     if constexpr (sizeof...(Args) > 0) {
+      (
+          []() {
+            using DecayedArg = std::decay_t<Args>;
+            if constexpr (SequentialContainer<DecayedArg> ||
+                          AssociativeContainer<DecayedArg>) {
+              ensureContainerRegistered<DecayedArg>();
+            }
+          }(),
+          ...);
+
       methodInfo.setParameterTypes(
           {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
@@ -401,7 +484,7 @@ public:
               funcPtr();
               return PhVariant();
             } else {
-              return PhVariant(funcPtr());
+              return resultToVariant(funcPtr());
             }
           } else {
             return [&]<size_t... Is>(std::index_sequence<Is...>) {
@@ -409,7 +492,7 @@ public:
                 funcPtr(getArgumentFromVariant<Args>(args[Is])...);
                 return PhVariant();
               } else {
-                return PhVariant(
+                return resultToVariant(
                     funcPtr(getArgumentFromVariant<Args>(args[Is])...));
               }
             }(std::index_sequence_for<Args...>{});
