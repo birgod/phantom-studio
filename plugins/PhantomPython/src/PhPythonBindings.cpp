@@ -114,29 +114,56 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
       return py::none();
     }
 
+    // Check if it's a container type
     auto *typeInfo = PhTypeRegistry::getType(&var.getTypeInfo());
-    if (!typeInfo) {
-      return py::none();
+    if (typeInfo && typeInfo->isContainer()) {
+      auto *containerInfo = typeInfo->getContainerInfo();
+
+      if (containerInfo->getType() == PhContainerType::Sequential) {
+        // Convert to Python list
+        py::list result;
+        size_t size = containerInfo->getSize(objRef.get());
+        for (size_t i = 0; i < size; ++i) {
+          PhVariant item = containerInfo->getAt(objRef.get(), i);
+          result.append(toPyObject(item));
+        }
+        return result;
+      } else if (containerInfo->getType() == PhContainerType::Associative) {
+        // Convert to Python dict
+        py::dict result;
+        auto keys = containerInfo->getKeys(objRef.get());
+        for (const auto &keyVar : keys) {
+          PhVariant valueVar = containerInfo->getValue(objRef.get(), keyVar);
+          result[toPyObject(keyVar)] = toPyObject(valueVar);
+        }
+        return result;
+      }
     }
 
-    try {
-      py::module_ m = py::module_::import("PhEngine");
-      py::object pyClass = m.attr(typeInfo->getName().c_str());
+    // Regular object handling
+    for (auto *ti : PhTypeRegistry::getAllTypes()) {
+      if (ti->getTypeIndex() == var.getTypeIndex()) {
+        try {
+          py::module_ m = py::module_::import("PhEngine");
+          py::object pyClass = m.attr(ti->getName().c_str());
 
-      py::object instance = pyClass();
-      instance.attr("_cpp_ptr") = py::capsule(objRef.get(), "cpp_ptr");
-      auto *holder = new std::shared_ptr<void>(objRef);
-      instance.attr("_cpp_holder") =
-          py::capsule(holder, "cpp_holder", [](void *p) {
-            delete static_cast<std::shared_ptr<void> *>(p);
-          });
+          py::object instance = pyClass();
+          instance.attr("_cpp_ptr") = py::capsule(objRef.get(), "cpp_ptr");
+          auto *holder = new std::shared_ptr<void>(objRef);
+          instance.attr("_cpp_holder") =
+              py::capsule(holder, "cpp_holder", [](void *p) {
+                delete static_cast<std::shared_ptr<void> *>(p);
+              });
 
-      return instance;
-    } catch (const std::exception &e) {
-      std::cerr << "[toPyObject] Failed to wrap object: " << e.what()
-                << std::endl;
-      return py::none();
+          return instance;
+        } catch (const std::exception &e) {
+          std::cerr << "[toPyObject] Failed to wrap object: " << e.what()
+                    << std::endl;
+          return py::none();
+        }
+      }
     }
+    return py::none();
   }
 
   default:
@@ -160,10 +187,77 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
   if (py::isinstance<py::str>(obj))
     return PhVariant(obj.cast<std::string>());
 
-  // Check for wrapped C++ object using standard Python introspection
+  // Check for Python list -> vector conversion
+  if (py::isinstance<py::list>(obj)) {
+    auto list = obj.cast<py::list>();
+    if (list.empty()) {
+      // Return empty vector<PhVariant>
+      return PhVariant(std::make_shared<std::vector<PhVariant>>());
+    }
+
+    // Try to detect element type from first element
+    auto firstElem = list[0];
+
+    if (py::isinstance<py::int_>(firstElem)) {
+      std::vector<int> vec;
+      vec.reserve(list.size());
+      for (const auto &item : list) {
+        vec.push_back(item.cast<int>());
+      }
+      return PhVariant(std::make_shared<std::vector<int>>(vec));
+    } else if (py::isinstance<py::float_>(firstElem)) {
+      std::vector<double> vec;
+      vec.reserve(list.size());
+      for (const auto &item : list) {
+        vec.push_back(item.cast<double>());
+      }
+      return PhVariant(std::make_shared<std::vector<double>>(vec));
+    } else if (py::isinstance<py::str>(firstElem)) {
+      std::vector<std::string> vec;
+      vec.reserve(list.size());
+      for (const auto &item : list) {
+        vec.push_back(item.cast<std::string>());
+      }
+      return PhVariant(std::make_shared<std::vector<std::string>>(vec));
+    } else {
+      // Generic: convert to vector<PhVariant>
+      std::vector<PhVariant> vec;
+      vec.reserve(list.size());
+      for (const auto &item : list) {
+        vec.push_back(toPhVariant(item.cast<py::object>()));
+      }
+      return PhVariant(std::make_shared<std::vector<PhVariant>>(vec));
+    }
+  }
+
+  // Check for Python dict -> map conversion
+  if (py::isinstance<py::dict>(obj)) {
+    auto dict = obj.cast<py::dict>();
+
+    if (dict.empty()) {
+      return PhVariant(std::make_shared<std::map<std::string, PhVariant>>());
+    }
+
+    // Try string keys with int values (most common)
+    try {
+      std::map<std::string, int> map;
+      for (const auto &[key, value] : dict) {
+        map[key.cast<std::string>()] = value.cast<int>();
+      }
+      return PhVariant(std::make_shared<std::map<std::string, int>>(map));
+    } catch (...) {
+      // Fall back to generic map
+      std::map<std::string, PhVariant> map;
+      for (const auto &[key, value] : dict) {
+        map[key.cast<std::string>()] = toPhVariant(value.cast<py::object>());
+      }
+      return PhVariant(std::make_shared<std::map<std::string, PhVariant>>(map));
+    }
+  }
+
+  // Check for wrapped C++ object
   if (py::hasattr(obj, "_cpp_ptr") && py::hasattr(obj, "_cpp_holder")) {
     try {
-      // Use standard __class__.__name__ instead of custom attribute
       std::string typeName =
           obj.attr("__class__").attr("__name__").cast<std::string>();
       auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
