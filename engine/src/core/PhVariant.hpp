@@ -116,6 +116,7 @@ public:
   template <PhObjectType T> PhVariant(std::shared_ptr<T> &&value);
   template <PhObjectType T> PhVariant(const std::weak_ptr<T> &value);
   template <PhObjectType T> PhVariant(std::weak_ptr<T> &&value);
+  template <PhObjectType T> PhVariant(T *value);
 
   PhVariant &operator=(bool value);
   PhVariant &operator=(int8_t value);
@@ -313,6 +314,10 @@ template <PhObjectType T>
 inline PhVariant::PhVariant(std::weak_ptr<T> &&value)
     : _value(PhWeakObjectHolder{std::move(value), &typeid(T)}) {}
 
+template <PhObjectType T>
+inline PhVariant::PhVariant(T *value)
+    : _value(PhRawPointerHolder{value, value ? &typeid(*value) : &typeid(T)}) {}
+
 inline PhVariant &PhVariant::operator=(bool value) {
   _value = value;
   markDirty();
@@ -477,6 +482,27 @@ inline std::type_index PhVariant::getTypeIndex() const {
 
 template <typename T> inline T PhVariant::getValue() const {
   if (isNull() || !isValid()) {
+    throw std::bad_variant_access();
+  }
+
+  if constexpr (std::is_pointer_v<T>) {
+    using ExpectedType = std::remove_pointer_t<T>;
+
+    // Try to get from raw pointer holder
+    if (const auto *holder = std::get_if<PhRawPointerHolder>(&_value)) {
+      if (auto *ptr =
+              dynamic_cast<T>(static_cast<ExpectedType *>(holder->ptr))) {
+        return ptr;
+      }
+    }
+    // Try to get from shared_ptr holder
+    if (const auto *holder = std::get_if<PhObjectHolder>(&_value)) {
+      if (auto casted = std::dynamic_pointer_cast<ExpectedType>(holder->ptr)) {
+        return casted.get();
+      }
+    }
+    // If we are here, cast failed or it's not a pointer type.
+    // Throw exception to match behavior of other getValue<T> specializations.
     throw std::bad_variant_access();
   }
 
