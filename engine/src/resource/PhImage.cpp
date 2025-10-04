@@ -145,6 +145,29 @@ bool PhImage::load(const uint8_t *data, size_t size) {
   return true;
 }
 
+void PhImage::fill(const PhColor &color) {
+  if (!isValid())
+    return;
+
+  switch (_impl->format) {
+  case Format::R8: {
+    uint8_t gray = PhColor::floatToByte(color.r);
+    _impl->pixelData.fill(gray);
+    break;
+  }
+  case Format::RGB8:
+    fill(PhColor::floatToByte(color.r), PhColor::floatToByte(color.g),
+         PhColor::floatToByte(color.b));
+    break;
+  case Format::RGBA8:
+    fill(PhColor::floatToByte(color.r), PhColor::floatToByte(color.g),
+         PhColor::floatToByte(color.b), PhColor::floatToByte(color.a));
+    break;
+  default:
+    break;
+  }
+}
+
 void PhImage::fill(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
   if (!isValid())
     return;
@@ -178,6 +201,70 @@ void PhImage::fill(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
   markDirty();
 }
 
+PhColor PhImage::getPixel(int x, int y) const {
+  if (!isValid() || x < 0 || x >= _impl->width || y < 0 || y >= _impl->height) {
+    return PhColor::Transparent;
+  }
+
+  const uint8_t *ptr = _impl->pixelData.data();
+  size_t index = (y * _impl->width + x) * bytesPerPixel();
+
+  switch (_impl->format) {
+  case Format::R8: {
+    float gray = PhColor::byteToFloat(ptr[index]);
+    return PhColor(gray, gray, gray, 1.0f);
+  }
+  case Format::RGB8:
+    return PhColor(PhColor::byteToFloat(ptr[index]),
+                   PhColor::byteToFloat(ptr[index + 1]),
+                   PhColor::byteToFloat(ptr[index + 2]), 1.0f);
+  case Format::RGBA8:
+    return PhColor(PhColor::byteToFloat(ptr[index]),
+                   PhColor::byteToFloat(ptr[index + 1]),
+                   PhColor::byteToFloat(ptr[index + 2]),
+                   PhColor::byteToFloat(ptr[index + 3]));
+  default:
+    return PhColor::Transparent;
+  }
+}
+
+void PhImage::setPixel(int x, int y, const PhColor &color) {
+  if (!isValid() || x < 0 || x >= _impl->width || y < 0 || y >= _impl->height) {
+    return;
+  }
+
+  uint8_t *ptr = _impl->pixelData.data();
+  size_t index = (y * _impl->width + x) * bytesPerPixel();
+
+  switch (_impl->format) {
+  case Format::R8:
+    ptr[index] = PhColor::floatToByte(color.r);
+    break;
+  case Format::RGB8:
+    ptr[index] = PhColor::floatToByte(color.r);
+    ptr[index + 1] = PhColor::floatToByte(color.g);
+    ptr[index + 2] = PhColor::floatToByte(color.b);
+    break;
+  case Format::RGBA8:
+    ptr[index] = PhColor::floatToByte(color.r);
+    ptr[index + 1] = PhColor::floatToByte(color.g);
+    ptr[index + 2] = PhColor::floatToByte(color.b);
+    ptr[index + 3] = PhColor::floatToByte(color.a);
+    break;
+  default:
+    break;
+  }
+
+  markDirty();
+}
+
+std::shared_ptr<PhImage> PhImage::createSolid(int width, int height,
+                                              const PhColor &color) {
+  auto image = std::make_shared<PhImage>(width, height, Format::RGBA8);
+  image->fill(color);
+  return image;
+}
+
 void PhImage::clear() {
   _impl->pixelData.clear();
   _impl->width = 0;
@@ -209,6 +296,11 @@ PH_REGISTRATION {
       .readonly_property("totalBytes", &PhImage::totalBytes)
       .readonly_property("valid", &PhImage::isValid)
       .method("load", PhOverload<bool(const char *)>::of(&PhImage::load))
-      .method("fill", &PhImage::fill)
-      .method("clear", &PhImage::clear);
+      .method("fill", PhOverload<void(const PhColor &)>::of(&PhImage::fill))
+      .method("fill", PhOverload<void(uint8_t, uint8_t, uint8_t, uint8_t)>::of(
+                          &PhImage::fill))
+      .method("getPixel", &PhImage::getPixel)
+      .method("setPixel", &PhImage::setPixel)
+      .method("clear", &PhImage::clear)
+      .static_method("createSolid", &PhImage::createSolid);
 }

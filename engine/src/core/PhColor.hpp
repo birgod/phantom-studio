@@ -59,7 +59,6 @@ public:
   static const PhColor Orange;
   static const PhColor Purple;
 
-private:
   static float clampValue(float value);
   static uint8_t floatToByte(float value);
   static float byteToFloat(uint8_t value);

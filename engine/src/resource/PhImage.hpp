@@ -1,16 +1,12 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhColor.hpp"
 #include "PhResource.hpp"
 
 class PH_API PhImage : public PhResource {
 public:
-  enum class Format {
-    Unknown = 0,
-    R8 = 1,   // Grayscale
-    RGB8 = 3, // RGB
-    RGBA8 = 4 // RGBA
-  };
+  enum class Format { Unknown = 0, R8 = 1, RGB8 = 3, RGBA8 = 4 };
 
 private:
   struct Impl;
@@ -46,8 +42,17 @@ public:
   bool load(const uint8_t *data, size_t size);
 
   // Modification
+  void fill(const PhColor &color);
   void fill(uint8_t r, uint8_t g = 0, uint8_t b = 0, uint8_t a = 255);
   void clear();
+
+  // Pixel access
+  PhColor getPixel(int x, int y) const;
+  void setPixel(int x, int y, const PhColor &color);
+
+  // Static factory
+  static std::shared_ptr<PhImage> createSolid(int width, int height,
+                                              const PhColor &color);
 
 private:
   void updateResourceSize();
