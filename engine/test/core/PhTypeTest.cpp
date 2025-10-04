@@ -81,6 +81,35 @@ public:
 
 class UnregisteredClass {};
 
+class ContainerTestClass {
+private:
+  std::vector<int> _intVector;
+  std::vector<std::string> _stringVector;
+  std::map<std::string, int> _stringIntMap;
+
+public:
+  ContainerTestClass() {
+    _intVector = {1, 2, 3};
+    _stringVector = {"hello", "world"};
+    _stringIntMap = {{"one", 1}, {"two", 2}};
+  }
+
+  const std::vector<int> &getIntVector() const { return _intVector; }
+  void setIntVector(const std::vector<int> &v) { _intVector = v; }
+
+  const std::vector<std::string> &getStringVector() const {
+    return _stringVector;
+  }
+  void setStringVector(const std::vector<std::string> &v) { _stringVector = v; }
+
+  const std::map<std::string, int> &getStringIntMap() const {
+    return _stringIntMap;
+  }
+  void setStringIntMap(const std::map<std::string, int> &m) {
+    _stringIntMap = m;
+  }
+};
+
 // --- Test Enums ---
 enum class TestStatus { Idle = 0, Running = 1, Paused = 2, Stopped = 3 };
 
@@ -150,6 +179,15 @@ PH_REGISTRATION {
   PhType<MySingleton>("MySingleton")
       .singleton_instance(&MySingleton::getInstance)
       .property("data", &MySingleton::getData, &MySingleton::setData);
+
+  PhType<ContainerTestClass>("ContainerTestClass")
+      .constructor<>()
+      .property("intVector", &ContainerTestClass::getIntVector,
+                &ContainerTestClass::setIntVector)
+      .property("stringVector", &ContainerTestClass::getStringVector,
+                &ContainerTestClass::setStringVector)
+      .property("stringIntMap", &ContainerTestClass::getStringIntMap,
+                &ContainerTestClass::setStringIntMap);
 
   PhEnum<TestStatus>("TestStatus")
       .value("Idle", TestStatus::Idle)
@@ -364,6 +402,194 @@ TEST(PhTypeTest, NullInstanceHandling) {
 
   PhVariant result = type->invoke("calculate", nullptr, {1, 2});
   EXPECT_FALSE(result.isValid());
+}
+
+TEST(PhContainerTest, AutoRegistration) {
+  // Check if vector<int> was auto-registered
+  auto *vectorIntType = PhTypeRegistry::getType<std::vector<int>>();
+  ASSERT_NE(vectorIntType, nullptr);
+  EXPECT_TRUE(vectorIntType->isContainer());
+
+  auto *containerInfo = vectorIntType->getContainerInfo();
+  ASSERT_NE(containerInfo, nullptr);
+  EXPECT_EQ(containerInfo->getType(), PhContainerType::Sequential);
+}
+
+TEST(PhContainerTest, PropertyRegistration) {
+  auto *type = PhTypeRegistry::getType<ContainerTestClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto *prop = type->getProperty("intVector");
+  ASSERT_NE(prop, nullptr);
+
+  // Property type should be the container type
+  auto *propType = prop->getType();
+  ASSERT_NE(propType, nullptr);
+  EXPECT_TRUE(propType->isContainer());
+}
+
+TEST(PhContainerTest, VectorIntPropertyAccess) {
+  auto instance = PhType<ContainerTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerTestClass>();
+
+  // Get property value (should be shared_ptr<vector<int>>)
+  PhVariant value = type->getPropertyValue(instance.get(), "intVector");
+  ASSERT_TRUE(value.isValid());
+  ASSERT_TRUE(value.isObjectRef());
+
+  // Get as vector
+  auto vecPtr = value.getAs<std::vector<int>>();
+  ASSERT_NE(vecPtr, nullptr);
+  ASSERT_EQ(vecPtr->size(), 3);
+  EXPECT_EQ((*vecPtr)[0], 1);
+  EXPECT_EQ((*vecPtr)[1], 2);
+  EXPECT_EQ((*vecPtr)[2], 3);
+}
+
+TEST(PhContainerTest, VectorIntPropertySet) {
+  auto instance = PhType<ContainerTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerTestClass>();
+
+  // Create new vector
+  std::vector<int> newVec = {10, 20, 30, 40};
+  auto newVecPtr = std::make_shared<std::vector<int>>(newVec);
+
+  // Set property
+  bool success =
+      type->setPropertyValue(instance.get(), "intVector", PhVariant(newVecPtr));
+  EXPECT_TRUE(success);
+
+  // Verify
+  const auto &actualVec = instance->getIntVector();
+  ASSERT_EQ(actualVec.size(), 4);
+  EXPECT_EQ(actualVec[0], 10);
+  EXPECT_EQ(actualVec[3], 40);
+}
+
+TEST(PhContainerTest, ContainerInfoOperations) {
+  auto *vectorIntType = PhTypeRegistry::getType<std::vector<int>>();
+  ASSERT_NE(vectorIntType, nullptr);
+
+  auto *containerInfo = vectorIntType->getContainerInfo();
+  ASSERT_NE(containerInfo, nullptr);
+
+  // Create a test vector
+  std::vector<int> testVec = {100, 200, 300};
+  void *ptr = &testVec;
+
+  // Test size
+  EXPECT_EQ(containerInfo->getSize(ptr), 3);
+  EXPECT_FALSE(containerInfo->isEmpty(ptr));
+
+  // Test getAt
+  PhVariant val = containerInfo->getAt(ptr, 1);
+  EXPECT_EQ(val.toInt32(), 200);
+
+  // Test setAt
+  containerInfo->setAt(ptr, 1, PhVariant(250));
+  EXPECT_EQ(testVec[1], 250);
+
+  // Test pushBack
+  containerInfo->pushBack(ptr, PhVariant(400));
+  EXPECT_EQ(testVec.size(), 4);
+  EXPECT_EQ(testVec[3], 400);
+
+  // Test toVector
+  auto variants = containerInfo->toVector(ptr);
+  ASSERT_EQ(variants.size(), 4);
+  EXPECT_EQ(variants[0].toInt32(), 100);
+  EXPECT_EQ(variants[3].toInt32(), 400);
+
+  // Test clear
+  containerInfo->clear(ptr);
+  EXPECT_TRUE(testVec.empty());
+  EXPECT_TRUE(containerInfo->isEmpty(ptr));
+}
+
+TEST(PhContainerTest, VectorStringProperty) {
+  auto instance = PhType<ContainerTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerTestClass>();
+
+  PhVariant value = type->getPropertyValue(instance.get(), "stringVector");
+  auto vecPtr = value.getAs<std::vector<std::string>>();
+  ASSERT_NE(vecPtr, nullptr);
+  ASSERT_EQ(vecPtr->size(), 2);
+  EXPECT_EQ((*vecPtr)[0], "hello");
+  EXPECT_EQ((*vecPtr)[1], "world");
+}
+
+TEST(PhContainerTest, MapPropertyAccess) {
+  auto instance = PhType<ContainerTestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<ContainerTestClass>();
+
+  PhVariant value = type->getPropertyValue(instance.get(), "stringIntMap");
+  auto mapPtr = value.getAs<std::map<std::string, int>>();
+  ASSERT_NE(mapPtr, nullptr);
+  ASSERT_EQ(mapPtr->size(), 2);
+  EXPECT_EQ((*mapPtr)["one"], 1);
+  EXPECT_EQ((*mapPtr)["two"], 2);
+}
+
+TEST(PhContainerTest, MapContainerInfo) {
+  auto *mapType = PhTypeRegistry::getType<std::map<std::string, int>>();
+  ASSERT_NE(mapType, nullptr);
+  EXPECT_TRUE(mapType->isContainer());
+
+  auto *containerInfo = mapType->getContainerInfo();
+  ASSERT_NE(containerInfo, nullptr);
+  EXPECT_EQ(containerInfo->getType(), PhContainerType::Associative);
+
+  std::map<std::string, int> testMap = {{"a", 1}, {"b", 2}};
+  void *ptr = &testMap;
+
+  // Test size
+  EXPECT_EQ(containerInfo->getSize(ptr), 2);
+
+  // Test getValue
+  PhVariant val = containerInfo->getValue(ptr, PhVariant(std::string("a")));
+  EXPECT_EQ(val.toInt32(), 1);
+
+  // Test setValue
+  containerInfo->setValue(ptr, PhVariant(std::string("c")), PhVariant(3));
+  EXPECT_EQ(testMap.size(), 3);
+  EXPECT_EQ(testMap["c"], 3);
+
+  // Test hasKey
+  EXPECT_TRUE(containerInfo->hasKey(ptr, PhVariant(std::string("a"))));
+  EXPECT_FALSE(containerInfo->hasKey(ptr, PhVariant(std::string("z"))));
+
+  // Test getKeys
+  auto keys = containerInfo->getKeys(ptr);
+  EXPECT_EQ(keys.size(), 3);
+}
+
+TEST(PhContainerTest, MultipleContainerTypes) {
+  // Ensure different container types are registered separately
+  auto *vecIntType = PhTypeRegistry::getType<std::vector<int>>();
+  auto *vecStringType = PhTypeRegistry::getType<std::vector<std::string>>();
+  auto *mapType = PhTypeRegistry::getType<std::map<std::string, int>>();
+
+  ASSERT_NE(vecIntType, nullptr);
+  ASSERT_NE(vecStringType, nullptr);
+  ASSERT_NE(mapType, nullptr);
+
+  EXPECT_NE(vecIntType, vecStringType);
+  EXPECT_NE(vecIntType, mapType);
+
+  // Check element types
+  auto *vecIntContainerInfo = vecIntType->getContainerInfo();
+  auto *vecStringContainerInfo = vecStringType->getContainerInfo();
+
+  EXPECT_EQ(*vecIntContainerInfo->getElementType(), typeid(int));
+  EXPECT_EQ(*vecStringContainerInfo->getElementType(), typeid(std::string));
 }
 
 // --- Enum Tests ---

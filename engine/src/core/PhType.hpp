@@ -2,11 +2,14 @@
 
 #include "PhBaseClassInfo.hpp"
 #include "PhConstructorInfo.hpp"
+#include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhTypeTraits.hpp"
 #include "PhVariant.hpp"
+#include <format>
+#include <list>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -32,26 +35,54 @@ template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
 
-  // --- New private helper function ---
-  // Decides whether to use getValue or getAs based on the target type.
+  // Helper: Generate container type name
+  template <typename Container> static std::string getContainerTypeName() {
+    std::string name = typeid(Container).name();
+    // Simple demangling for common types
+    if constexpr (requires { typename Container::value_type; }) {
+      using ValueType = typename Container::value_type;
+      if constexpr (std::is_same_v<Container, std::vector<ValueType>>) {
+        return std::format("vector<{}>", typeid(ValueType).name());
+      }
+      if constexpr (std::is_same_v<Container, std::list<ValueType>>) {
+        return std::format("list<{}>", typeid(ValueType).name());
+      }
+    }
+    return name;
+  }
+
+  // Helper: Register container type if needed
+  template <typename Container> static PhTypeInfo *ensureContainerRegistered() {
+    auto *containerType = PhTypeRegistry::getType<Container>();
+    if (!containerType) {
+      containerType = PhTypeRegistry::registerType<Container>(
+          getContainerTypeName<Container>());
+
+      if constexpr (SequentialContainer<Container>) {
+        containerType->setContainerInfo(
+            PhContainerInfo::createSequential<Container>());
+      } else if constexpr (AssociativeContainer<Container>) {
+        containerType->setContainerInfo(
+            PhContainerInfo::createAssociative<Container>());
+      }
+    }
+    return containerType;
+  }
+
   template <typename TargetType>
   static auto getArgumentFromVariant(const PhVariant &v) {
     using DecayedType = std::decay_t<TargetType>;
     if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
-      // For smart pointers, use getAs to get a shared_ptr<U>.
       using ContainedType = typename DecayedType::element_type;
       return v.template getAs<ContainedType>();
     } else {
-      // For primitives and other value types, use getValue.
       return v.template getValue<DecayedType>();
     }
   }
 
-  // --- Modified helpers below ---
   template <typename... Args, size_t... Is>
   static PhVariant constructHelper(PhVariant *args,
                                    std::index_sequence<Is...>) {
-    // Use the new helper to correctly extract arguments.
     return PhVariant(
         std::make_shared<T>(getArgumentFromVariant<Args>(args[Is])...));
   }
@@ -155,29 +186,55 @@ public:
                    void (T::*setter)(PropType)) {
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
-    propInfo.setType(PhTypeRegistry::getType<std::decay_t<PropType>>());
 
-    propInfo.setGetter([getter](void *obj) -> PhVariant {
-      if constexpr (std::is_enum_v<PropType>) {
-        // Convert enum to underlying integer type
-        auto value = (static_cast<T *>(obj)->*getter)();
-        return PhVariant(static_cast<std::underlying_type_t<PropType>>(value));
-      } else {
-        return PhVariant((static_cast<T *>(obj)->*getter)());
+    using DecayedPropType = std::decay_t<PropType>;
+
+    // Auto-register container types
+    if constexpr (SequentialContainer<DecayedPropType> ||
+                  AssociativeContainer<DecayedPropType>) {
+      auto *containerType = ensureContainerRegistered<DecayedPropType>();
+      propInfo.setType(containerType);
+
+      // Getter: return shared_ptr to container
+      propInfo.setGetter([getter](void *obj) -> PhVariant {
+        auto &container = (static_cast<const T *>(obj)->*getter)();
+        return PhVariant(std::make_shared<DecayedPropType>(container));
+      });
+
+      // Setter: copy from shared_ptr
+      if (setter) {
+        propInfo.setSetter([setter](void *obj, const PhVariant &value) {
+          auto ptr = value.getAs<DecayedPropType>();
+          if (ptr) {
+            (static_cast<T *>(obj)->*setter)(*ptr);
+          }
+        });
       }
-    });
+    } else {
+      // Normal property handling
+      propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
 
-    if (setter) {
-      propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-        using ValueType = std::decay_t<PropType>;
-        if constexpr (std::is_enum_v<ValueType>) {
-          // Convert integer to enum
-          auto enumValue = static_cast<ValueType>(value.toInt64());
-          (static_cast<T *>(obj)->*setter)(enumValue);
+      propInfo.setGetter([getter](void *obj) -> PhVariant {
+        if constexpr (std::is_enum_v<PropType>) {
+          auto value = (static_cast<T *>(obj)->*getter)();
+          return PhVariant(
+              static_cast<std::underlying_type_t<PropType>>(value));
         } else {
-          (static_cast<T *>(obj)->*setter)(value.getValue<ValueType>());
+          return PhVariant((static_cast<T *>(obj)->*getter)());
         }
       });
+
+      if (setter) {
+        propInfo.setSetter([setter](void *obj, const PhVariant &value) {
+          using ValueType = std::decay_t<PropType>;
+          if constexpr (std::is_enum_v<ValueType>) {
+            auto enumValue = static_cast<ValueType>(value.toInt64());
+            (static_cast<T *>(obj)->*setter)(enumValue);
+          } else {
+            (static_cast<T *>(obj)->*setter)(value.getValue<ValueType>());
+          }
+        });
+      }
     }
 
     _typeInfo->addProperty(std::move(propInfo));
@@ -188,26 +245,50 @@ public:
   PhType &property(std::string_view name, PropType T::*memberPtr) {
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
-    propInfo.setType(PhTypeRegistry::getType<std::decay_t<PropType>>());
 
-    propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
-      if constexpr (std::is_enum_v<PropType>) {
-        auto value = static_cast<T *>(obj)->*memberPtr;
-        return PhVariant(static_cast<std::underlying_type_t<PropType>>(value));
-      } else {
-        return PhVariant(static_cast<T *>(obj)->*memberPtr);
-      }
-    });
+    using DecayedPropType = std::decay_t<PropType>;
 
-    propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
-      using ValueType = std::decay_t<PropType>;
-      if constexpr (std::is_enum_v<ValueType>) {
-        static_cast<T *>(obj)->*memberPtr =
-            static_cast<ValueType>(value.toInt64());
-      } else {
-        static_cast<T *>(obj)->*memberPtr = value.getValue<ValueType>();
-      }
-    });
+    // Auto-register container types
+    if constexpr (SequentialContainer<DecayedPropType> ||
+                  AssociativeContainer<DecayedPropType>) {
+      auto *containerType = ensureContainerRegistered<DecayedPropType>();
+      propInfo.setType(containerType);
+
+      propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
+        auto &container = static_cast<T *>(obj)->*memberPtr;
+        return PhVariant(std::make_shared<DecayedPropType>(container));
+      });
+
+      propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
+        auto ptr = value.getAs<DecayedPropType>();
+        if (ptr) {
+          static_cast<T *>(obj)->*memberPtr = *ptr;
+        }
+      });
+    } else {
+      // Normal property handling
+      propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
+
+      propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
+        if constexpr (std::is_enum_v<PropType>) {
+          auto value = static_cast<T *>(obj)->*memberPtr;
+          return PhVariant(
+              static_cast<std::underlying_type_t<PropType>>(value));
+        } else {
+          return PhVariant(static_cast<T *>(obj)->*memberPtr);
+        }
+      });
+
+      propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
+        using ValueType = std::decay_t<PropType>;
+        if constexpr (std::is_enum_v<ValueType>) {
+          static_cast<T *>(obj)->*memberPtr =
+              static_cast<ValueType>(value.toInt64());
+        } else {
+          static_cast<T *>(obj)->*memberPtr = value.getValue<ValueType>();
+        }
+      });
+    }
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
@@ -218,16 +299,33 @@ public:
                             PropType (T::*getter)() const) {
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
-    propInfo.setType(PhTypeRegistry::getType<std::decay_t<PropType>>());
 
-    propInfo.setGetter([getter](void *obj) -> PhVariant {
-      if constexpr (std::is_enum_v<PropType>) {
-        auto value = (static_cast<const T *>(obj)->*getter)();
-        return PhVariant(static_cast<std::underlying_type_t<PropType>>(value));
-      } else {
-        return PhVariant((static_cast<const T *>(obj)->*getter)());
-      }
-    });
+    using DecayedPropType = std::decay_t<PropType>;
+
+    // Auto-register container types
+    if constexpr (SequentialContainer<DecayedPropType> ||
+                  AssociativeContainer<DecayedPropType>) {
+      auto *containerType = ensureContainerRegistered<DecayedPropType>();
+      propInfo.setType(containerType);
+
+      propInfo.setGetter([getter](void *obj) -> PhVariant {
+        auto &container = (static_cast<const T *>(obj)->*getter)();
+        return PhVariant(std::make_shared<DecayedPropType>(container));
+      });
+    } else {
+      // Normal property handling
+      propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
+
+      propInfo.setGetter([getter](void *obj) -> PhVariant {
+        if constexpr (std::is_enum_v<PropType>) {
+          auto value = (static_cast<const T *>(obj)->*getter)();
+          return PhVariant(
+              static_cast<std::underlying_type_t<PropType>>(value));
+        } else {
+          return PhVariant((static_cast<const T *>(obj)->*getter)());
+        }
+      });
+    }
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
@@ -373,9 +471,6 @@ public:
 
   PhType &defaults(std::initializer_list<PhVariant> defaults) {
 #ifdef PH_PLATFORM_WINDOWS
-    // Windows: Use accessor pattern for DLL compatibility
-
-    // Check methods first
     if (_typeInfo->getMethodCount() > 0) {
       PhMethodInfo *lastMethod =
           _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1);
@@ -385,7 +480,6 @@ public:
       }
     }
 
-    // Check constructors
     if (_typeInfo->getConstructorCount() > 0) {
       PhConstructorInfo *lastCtor =
           _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1);
@@ -395,7 +489,6 @@ public:
       }
     }
 #else
-    // Linux/macOS: Use C++20 features directly
     auto methods = _typeInfo->getMethods();
     if (!methods.empty()) {
       auto &lastMethod = const_cast<PhMethodInfo &>(methods.back());
@@ -451,7 +544,6 @@ public:
           return PhInstance<T>(PhVariant());
         }
       } else {
-        // For non-sized ranges, check if begin != end
         if (std::ranges::begin(args) != std::ranges::end(args)) {
           return PhInstance<T>(PhVariant());
         }

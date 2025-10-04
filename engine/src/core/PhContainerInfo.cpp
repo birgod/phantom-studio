@@ -1,0 +1,201 @@
+#include "PhContainerInfo.hpp"
+#include "PhVariant.hpp"
+#include <functional>
+
+struct PhContainerInfo::Impl {
+  PhContainerType type;
+  const std::type_info *containerType = nullptr;
+  const std::type_info *elementType = nullptr;
+  const std::type_info *keyType = nullptr;
+  const std::type_info *valueType = nullptr;
+
+  std::function<size_t(void *)> getSize;
+  std::function<bool(void *)> isEmpty;
+  std::function<void(void *)> clear;
+
+  std::function<PhVariant(void *, size_t)> getAt;
+  std::function<void(void *, size_t, const PhVariant &)> setAt;
+  std::function<void(void *, const PhVariant &)> pushBack;
+  std::function<void(void *, size_t)> eraseAt;
+
+  std::function<PhVariant(void *, const PhVariant &)> getValue;
+  std::function<void(void *, const PhVariant &, const PhVariant &)> setValue;
+  std::function<bool(void *, const PhVariant &)> hasKey;
+  std::function<void(void *, const PhVariant &)> eraseKey;
+
+  std::function<std::vector<PhVariant>(void *)> toVector;
+  std::function<std::vector<PhVariant>(void *)> getKeys;
+};
+
+PhContainerInfo::PhContainerInfo() : _impl(std::make_unique<Impl>()) {}
+PhContainerInfo::~PhContainerInfo() = default;
+
+PhContainerInfo::PhContainerInfo(const PhContainerInfo &other)
+    : _impl(std::make_unique<Impl>(*other._impl)) {}
+
+PhContainerInfo &PhContainerInfo::operator=(const PhContainerInfo &other) {
+  if (this != &other) {
+    _impl = std::make_unique<Impl>(*other._impl);
+  }
+  return *this;
+}
+
+PhContainerInfo::PhContainerInfo(PhContainerInfo &&) noexcept = default;
+PhContainerInfo &
+PhContainerInfo::operator=(PhContainerInfo &&) noexcept = default;
+
+PhContainerType PhContainerInfo::getType() const { return _impl->type; }
+
+const std::type_info &PhContainerInfo::getContainerType() const {
+  return *_impl->containerType;
+}
+
+const std::type_info *PhContainerInfo::getElementType() const {
+  return _impl->elementType;
+}
+
+const std::type_info *PhContainerInfo::getKeyType() const {
+  return _impl->keyType;
+}
+
+const std::type_info *PhContainerInfo::getValueType() const {
+  return _impl->valueType;
+}
+
+size_t PhContainerInfo::getSize(void *ptr) const {
+  return _impl->getSize ? _impl->getSize(ptr) : 0;
+}
+
+bool PhContainerInfo::isEmpty(void *ptr) const {
+  return _impl->isEmpty ? _impl->isEmpty(ptr) : true;
+}
+
+void PhContainerInfo::clear(void *ptr) const {
+  if (_impl->clear)
+    _impl->clear(ptr);
+}
+
+PhVariant PhContainerInfo::getAt(void *ptr, size_t index) const {
+  return _impl->getAt ? _impl->getAt(ptr, index) : PhVariant();
+}
+
+void PhContainerInfo::setAt(void *ptr, size_t index,
+                            const PhVariant &value) const {
+  if (_impl->setAt)
+    _impl->setAt(ptr, index, value);
+}
+
+void PhContainerInfo::pushBack(void *ptr, const PhVariant &value) const {
+  if (_impl->pushBack)
+    _impl->pushBack(ptr, value);
+}
+
+void PhContainerInfo::eraseAt(void *ptr, size_t index) const {
+  if (_impl->eraseAt)
+    _impl->eraseAt(ptr, index);
+}
+
+PhVariant PhContainerInfo::getValue(void *ptr, const PhVariant &key) const {
+  return _impl->getValue ? _impl->getValue(ptr, key) : PhVariant();
+}
+
+void PhContainerInfo::setValue(void *ptr, const PhVariant &key,
+                               const PhVariant &value) const {
+  if (_impl->setValue)
+    _impl->setValue(ptr, key, value);
+}
+
+bool PhContainerInfo::hasKey(void *ptr, const PhVariant &key) const {
+  return _impl->hasKey ? _impl->hasKey(ptr, key) : false;
+}
+
+void PhContainerInfo::eraseKey(void *ptr, const PhVariant &key) const {
+  if (_impl->eraseKey)
+    _impl->eraseKey(ptr, key);
+}
+
+std::vector<PhVariant> PhContainerInfo::toVector(void *ptr) const {
+  return _impl->toVector ? _impl->toVector(ptr) : std::vector<PhVariant>{};
+}
+
+std::vector<PhVariant> PhContainerInfo::getKeys(void *ptr) const {
+  return _impl->getKeys ? _impl->getKeys(ptr) : std::vector<PhVariant>{};
+}
+
+void PhContainerInfo::setType(PhContainerType type) { _impl->type = type; }
+
+void PhContainerInfo::setContainerType(const std::type_info *type) {
+  _impl->containerType = type;
+}
+
+void PhContainerInfo::setElementType(const std::type_info *type) {
+  _impl->elementType = type;
+}
+
+void PhContainerInfo::setKeyType(const std::type_info *type) {
+  _impl->keyType = type;
+}
+
+void PhContainerInfo::setValueType(const std::type_info *type) {
+  _impl->valueType = type;
+}
+
+void PhContainerInfo::setGetSize(std::function<size_t(void *)> func) {
+  _impl->getSize = std::move(func);
+}
+
+void PhContainerInfo::setIsEmpty(std::function<bool(void *)> func) {
+  _impl->isEmpty = std::move(func);
+}
+
+void PhContainerInfo::setClear(std::function<void(void *)> func) {
+  _impl->clear = std::move(func);
+}
+
+void PhContainerInfo::setGetAt(std::function<PhVariant(void *, size_t)> func) {
+  _impl->getAt = std::move(func);
+}
+
+void PhContainerInfo::setSetAt(
+    std::function<void(void *, size_t, const PhVariant &)> func) {
+  _impl->setAt = std::move(func);
+}
+
+void PhContainerInfo::setPushBack(
+    std::function<void(void *, const PhVariant &)> func) {
+  _impl->pushBack = std::move(func);
+}
+
+void PhContainerInfo::setEraseAt(std::function<void(void *, size_t)> func) {
+  _impl->eraseAt = std::move(func);
+}
+
+void PhContainerInfo::setGetValue(
+    std::function<PhVariant(void *, const PhVariant &)> func) {
+  _impl->getValue = std::move(func);
+}
+
+void PhContainerInfo::setSetValue(
+    std::function<void(void *, const PhVariant &, const PhVariant &)> func) {
+  _impl->setValue = std::move(func);
+}
+
+void PhContainerInfo::setHasKey(
+    std::function<bool(void *, const PhVariant &)> func) {
+  _impl->hasKey = std::move(func);
+}
+
+void PhContainerInfo::setEraseKey(
+    std::function<void(void *, const PhVariant &)> func) {
+  _impl->eraseKey = std::move(func);
+}
+
+void PhContainerInfo::setToVector(
+    std::function<std::vector<PhVariant>(void *)> func) {
+  _impl->toVector = std::move(func);
+}
+
+void PhContainerInfo::setGetKeys(
+    std::function<std::vector<PhVariant>(void *)> func) {
+  _impl->getKeys = std::move(func);
+}

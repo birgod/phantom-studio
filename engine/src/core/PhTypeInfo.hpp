@@ -10,10 +10,13 @@
 #include <span>
 #include <string>
 #include <typeindex>
+#include <unordered_map>
+#include <vector>
 
 struct PhConstructorInfo;
 struct PhBaseClassInfo;
 class PhEnumInfo;
+class PhContainerInfo;
 
 template <typename T>
 concept PhVariantContainer = requires(T t) {
@@ -53,6 +56,12 @@ public:
   void setMoveConstructible(bool value);
   void setAbstract(bool value);
 
+  // --- Container Info ---
+  void setContainerInfo(PhContainerInfo &&info);
+  PhContainerInfo *getContainerInfo() const;
+  bool isContainer() const;
+
+  // --- Constructors ---
   void addConstructor(PhConstructorInfo &&ctor);
 
   size_t getConstructorCount() const;
@@ -93,6 +102,7 @@ public:
 
   PhVariant create() { return createImpl({}); }
 
+  // --- Properties ---
   void addProperty(PhPropertyInfo &&prop);
   PhPropertyInfo *getProperty(std::string_view name);
 
@@ -114,6 +124,7 @@ public:
     return false;
   }
 
+  // --- Methods ---
   void addMethod(PhMethodInfo &&method);
   PhMethodInfo *getMethod(std::string_view name);
   bool hasMethod(std::string_view name) const;
@@ -154,6 +165,7 @@ public:
     return PhVariant();
   }
 
+  // --- Base Classes ---
   void addBaseClass(PhBaseClassInfo &&base);
 
   size_t getBaseClassCount() const;

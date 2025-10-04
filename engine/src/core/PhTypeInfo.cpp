@@ -1,6 +1,7 @@
 #include "PhTypeInfo.hpp"
 #include "PhBaseClassInfo.hpp"
 #include "PhConstructorInfo.hpp"
+#include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhPropertyInfo.hpp"
@@ -31,6 +32,9 @@ struct PhTypeInfo::Impl {
   std::function<PhVariant()> singletonInstanceGetter;
   std::unordered_map<std::string, PhEnumInfo *> innerEnums;
   PhEnumInfo *enumInfo = nullptr;
+
+  // Container info
+  std::unique_ptr<PhContainerInfo> containerInfo;
 
   bool isCopyConstructible = false;
   bool isMoveConstructible = false;
@@ -95,6 +99,18 @@ void PhTypeInfo::setMoveConstructible(bool value) {
 }
 void PhTypeInfo::setAbstract(bool value) { _impl->isAbstract = value; }
 
+// --- Container Info ---
+void PhTypeInfo::setContainerInfo(PhContainerInfo &&info) {
+  _impl->containerInfo = std::make_unique<PhContainerInfo>(std::move(info));
+}
+
+PhContainerInfo *PhTypeInfo::getContainerInfo() const {
+  return _impl->containerInfo.get();
+}
+
+bool PhTypeInfo::isContainer() const { return _impl->containerInfo != nullptr; }
+
+// --- Constructors ---
 void PhTypeInfo::addConstructor(PhConstructorInfo &&ctor) {
   _impl->constructors.push_back(std::move(ctor));
 }
@@ -215,6 +231,7 @@ PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
   return ctor->construct(finalArgs.data(), finalArgs.size());
 }
 
+// --- Properties ---
 void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
   _impl->properties.push_back(std::move(prop));
   _impl->rebuildPropertyMap();
@@ -257,6 +274,7 @@ PhVariant PhTypeInfo::getPropertyValue(void *obj, std::string_view name) {
   return PhVariant();
 }
 
+// --- Methods ---
 void PhTypeInfo::addMethod(PhMethodInfo &&method) {
   _impl->methods.push_back(std::move(method));
   _impl->rebuildMethodMap();
@@ -296,6 +314,7 @@ bool PhTypeInfo::hasMethod(std::string_view name) const {
   return _impl->methodMap.count(std::string(name)) > 0;
 }
 
+// --- Base Classes ---
 void PhTypeInfo::addBaseClass(PhBaseClassInfo &&base) {
   _impl->baseClasses.push_back(std::move(base));
 }
