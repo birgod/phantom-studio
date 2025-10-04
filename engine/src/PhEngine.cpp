@@ -1,10 +1,10 @@
 #include "PhEngine.hpp"
 #include "PhGraphicsServer.hpp"
+#include "PhPluginServer.hpp"
+#include "PhReflection.hpp"
+#include "PhResourceServer.hpp"
+#include "PhScriptingServer.hpp"
 #include "PhServerInterface.hpp"
-#include "core/PhReflection.hpp"
-#include "plugin/PhPluginServer.hpp"
-#include "resource/PhResourceServer.hpp"
-#include "scripting/PhScriptingServer.hpp"
 #include <algorithm>
 #include <iostream>
 #include <unordered_map>
