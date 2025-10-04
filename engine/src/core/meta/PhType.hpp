@@ -108,12 +108,13 @@ private:
       return PhVariant();
     } else if constexpr (SequentialContainer<DecayedType> ||
                          AssociativeContainer<DecayedType>) {
-      // Wrap containers in shared_ptr
       return PhVariant(
           std::make_shared<DecayedType>(std::forward<ResultType>(result)));
-    } else {
-      // Normal types
+    } else if constexpr (PhVariantBasicType<DecayedType>) {
       return PhVariant(std::forward<ResultType>(result));
+    } else {
+      return PhVariant(
+          std::make_shared<DecayedType>(std::forward<ResultType>(result)));
     }
   }
 
