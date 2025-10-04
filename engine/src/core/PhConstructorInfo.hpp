@@ -3,7 +3,7 @@
 #include "PhApi.hpp"
 #include <functional>
 #include <memory>
-#include <typeindex>
+#include <typeinfo>
 #include <vector>
 
 // Forward declarations
@@ -32,8 +32,8 @@ public:
   // --- Accessors ---
   size_t getParameterCount() const;
 
-  const std::vector<std::type_index> &getParameterTypes() const;
-  void setParameterTypes(const std::vector<std::type_index> &types);
+  const std::vector<const std::type_info *> &getParameterTypes() const;
+  void setParameterTypes(const std::vector<const std::type_info *> &types);
 
   const std::vector<PhVariant> &getDefaultArguments() const;
   void setDefaultArguments(const std::vector<PhVariant> &args);

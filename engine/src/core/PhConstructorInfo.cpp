@@ -2,7 +2,7 @@
 #include "PhVariant.hpp"
 
 struct PhConstructorInfo::Impl {
-  std::vector<std::type_index> parameterTypes;
+  std::vector<const std::type_info *> parameterTypes;
   std::vector<PhVariant> defaultArguments;
   std::function<PhVariant(PhVariant *, size_t)> construct;
 };
@@ -40,18 +40,20 @@ size_t PhConstructorInfo::getParameterCount() const {
   return _impl->parameterTypes.size();
 }
 
-const std::vector<std::type_index> &
+const std::vector<const std::type_info *> &
 PhConstructorInfo::getParameterTypes() const {
   return _impl->parameterTypes;
 }
+
 void PhConstructorInfo::setParameterTypes(
-    const std::vector<std::type_index> &types) {
+    const std::vector<const std::type_info *> &types) {
   _impl->parameterTypes = types;
 }
 
 const std::vector<PhVariant> &PhConstructorInfo::getDefaultArguments() const {
   return _impl->defaultArguments;
 }
+
 void PhConstructorInfo::setDefaultArguments(
     const std::vector<PhVariant> &args) {
   _impl->defaultArguments = args;

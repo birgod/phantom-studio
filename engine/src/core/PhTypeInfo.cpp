@@ -124,17 +124,31 @@ std::span<const PhConstructorInfo> PhTypeInfo::getConstructors() const {
 #endif
 
 PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
-  auto argTypeIndicesView =
-      args | std::views::transform(
-                 [](const PhVariant &v) { return v.getTypeIndex(); });
+  auto argTypeInfosView =
+      args |
+      std::views::transform([](const PhVariant &v) -> const std::type_info & {
+        return v.getTypeInfo();
+      });
+
   for (auto &ctor : _impl->constructors) {
     size_t requiredParams =
         ctor.getParameterCount() - ctor.getDefaultArguments().size();
     if (args.size() < requiredParams || args.size() > ctor.getParameterCount())
       continue;
-    if (std::ranges::equal(argTypeIndicesView,
-                           ctor.getParameterTypes() |
-                               std::views::take(args.size()))) {
+
+    bool matches = true;
+    size_t i = 0;
+    for (const auto &argType :
+         argTypeInfosView | std::views::take(args.size())) {
+      if (ctor.getParameterTypes()[i] &&
+          *ctor.getParameterTypes()[i] != argType) {
+        matches = false;
+        break;
+      }
+      ++i;
+    }
+
+    if (matches) {
       return &ctor;
     }
   }

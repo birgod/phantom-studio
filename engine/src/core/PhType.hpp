@@ -127,8 +127,8 @@ public:
     PhConstructorInfo ctorInfo;
 
     if constexpr (sizeof...(Args) > 0) {
-      ctorInfo.setParameterTypes({std::type_index(
-          typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>))...});
+      ctorInfo.setParameterTypes(
+          {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
 
     ctorInfo.setConstruct([](PhVariant *args, size_t) -> PhVariant {
