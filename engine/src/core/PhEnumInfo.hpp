@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <typeindex>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -18,11 +18,10 @@ private:
 
 public:
   // --- Constructor & Destructor ---
-  PhEnumInfo(std::string_view name, std::type_index typeIndex,
-             std::type_index underlyingType);
+  PhEnumInfo(std::string_view name, const std::type_info *typeInfo,
+             const std::type_info *underlyingType);
   ~PhEnumInfo();
 
-  // Prevent copying and moving (enum info is typically singleton per type)
   PhEnumInfo(const PhEnumInfo &) = delete;
   PhEnumInfo &operator=(const PhEnumInfo &) = delete;
   PhEnumInfo(PhEnumInfo &&) = delete;
@@ -47,8 +46,8 @@ public:
   bool isInnerEnum() const;
 
   const std::string &getName() const;
-  std::type_index getTypeIndex() const;
-  std::type_index getUnderlyingTypeIndex() const;
+  const std::type_info &getTypeInfo() const;
+  const std::type_info &getUnderlyingTypeInfo() const;
 
   // --- PhVariant Integration ---
   PhVariant toVariant(int64_t value) const;

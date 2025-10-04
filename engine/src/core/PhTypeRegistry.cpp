@@ -193,10 +193,11 @@ bool PhTypeRegistry::isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base) {
 
 // --- Enum Registration & Query ---
 
-PhEnumInfo *PhTypeRegistry::registerEnum(std::type_index typeIndex,
+PhEnumInfo *PhTypeRegistry::registerEnum(const std::type_info *typeInfo,
                                          std::string_view name,
-                                         std::type_index underlyingType) {
+                                         const std::type_info *underlyingType) {
   auto &registry = getInstance();
+  std::type_index typeIndex(*typeInfo);
   std::unique_lock lock(registry._impl->mutex);
 
   if (auto it = registry._impl->enumsByIndex.find(typeIndex);
@@ -204,7 +205,7 @@ PhEnumInfo *PhTypeRegistry::registerEnum(std::type_index typeIndex,
     return it->second.get();
   }
 
-  auto enumInfo = std::make_unique<PhEnumInfo>(name, typeIndex, underlyingType);
+  auto enumInfo = std::make_unique<PhEnumInfo>(name, typeInfo, underlyingType);
   auto *ptr = enumInfo.get();
 
   registry._impl->enumsByIndex[typeIndex] = std::move(enumInfo);
@@ -213,8 +214,9 @@ PhEnumInfo *PhTypeRegistry::registerEnum(std::type_index typeIndex,
   return ptr;
 }
 
-PhEnumInfo *PhTypeRegistry::getEnumInfo(std::type_index typeIndex) {
+PhEnumInfo *PhTypeRegistry::getEnumInfo(const std::type_info *typeInfo) {
   auto &registry = getInstance();
+  std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);
   if (auto it = registry._impl->enumsByIndex.find(typeIndex);
       it != registry._impl->enumsByIndex.end()) {
@@ -244,8 +246,9 @@ std::vector<PhEnumInfo *> PhTypeRegistry::getAllEnums() {
   return result;
 }
 
-bool PhTypeRegistry::isEnumRegistered(std::type_index typeIndex) {
+bool PhTypeRegistry::isEnumRegistered(const std::type_info *typeInfo) {
   auto &registry = getInstance();
+  std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);
   return registry._impl->enumsByIndex.count(typeIndex) > 0;
 }

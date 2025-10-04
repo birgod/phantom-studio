@@ -7,8 +7,8 @@
 
 struct PhEnumInfo::Impl {
   std::string name;
-  std::type_index typeIndex = typeid(std::nullptr_t);
-  std::type_index underlyingTypeIndex = typeid(std::nullptr_t);
+  const std::type_info *typeInfo = &typeid(std::nullptr_t);
+  const std::type_info *underlyingTypeInfo = &typeid(std::nullptr_t);
   bool isFlags = false;
   PhTypeInfo *parentType = nullptr;
 
@@ -21,18 +21,17 @@ struct PhEnumInfo::Impl {
   std::unordered_map<int64_t, size_t> valueToIndex;
   std::unordered_map<std::string, int64_t> nameToValue;
 
-  // Helper functions
   std::string toFlagsString(int64_t flags) const;
   int64_t parseFlagsString(std::string_view str) const;
 };
 
 // --- Constructor & Destructor ---
-PhEnumInfo::PhEnumInfo(std::string_view name, std::type_index typeIndex,
-                       std::type_index underlyingType)
+PhEnumInfo::PhEnumInfo(std::string_view name, const std::type_info *typeInfo,
+                       const std::type_info *underlyingType)
     : _impl(std::make_unique<Impl>()) {
   _impl->name = name;
-  _impl->typeIndex = typeIndex;
-  _impl->underlyingTypeIndex = underlyingType;
+  _impl->typeInfo = typeInfo;
+  _impl->underlyingTypeInfo = underlyingType;
 }
 
 PhEnumInfo::~PhEnumInfo() = default;
@@ -67,7 +66,6 @@ int64_t PhEnumInfo::fromString(std::string_view str) const {
     return it->second;
   }
 
-  // Try numeric parsing
   try {
     return std::stoll(std::string(str));
   } catch (...) {
@@ -89,28 +87,27 @@ bool PhEnumInfo::isValid(int64_t value) const {
 
 // --- Properties ---
 void PhEnumInfo::setIsFlags(bool isFlags) { _impl->isFlags = isFlags; }
-
 bool PhEnumInfo::isFlags() const { return _impl->isFlags; }
 
 void PhEnumInfo::setParentType(PhTypeInfo *parent) {
   _impl->parentType = parent;
 }
-
 PhTypeInfo *PhEnumInfo::getParentType() const { return _impl->parentType; }
-
 bool PhEnumInfo::isInnerEnum() const { return _impl->parentType != nullptr; }
 
 const std::string &PhEnumInfo::getName() const { return _impl->name; }
 
-std::type_index PhEnumInfo::getTypeIndex() const { return _impl->typeIndex; }
+const std::type_info &PhEnumInfo::getTypeInfo() const {
+  return *_impl->typeInfo;
+}
 
-std::type_index PhEnumInfo::getUnderlyingTypeIndex() const {
-  return _impl->underlyingTypeIndex;
+const std::type_info &PhEnumInfo::getUnderlyingTypeInfo() const {
+  return *_impl->underlyingTypeInfo;
 }
 
 // --- PhVariant Integration ---
 PhVariant PhEnumInfo::toVariant(int64_t value) const {
-  if (_impl->underlyingTypeIndex == typeid(int)) {
+  if (*_impl->underlyingTypeInfo == typeid(int)) {
     return PhVariant(static_cast<int>(value));
   }
   return PhVariant(value);
@@ -132,7 +129,7 @@ std::vector<std::pair<std::string, int64_t>> PhEnumInfo::getValues() const {
   return result;
 }
 
-// --- Private Helper Functions Implementation ---
+// --- Private Helper Functions (unchanged) ---
 std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   if (flags == 0) {
     auto it = valueToIndex.find(0);
@@ -145,7 +142,6 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   std::vector<std::string> names;
   std::vector<std::pair<std::string, int64_t>> sortedValues;
 
-  // Collect and sort values by bit count (single bits first)
   for (const auto &ev : values) {
     if (ev.value != 0) {
       sortedValues.push_back({ev.name, ev.value});
@@ -159,10 +155,8 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
 
   int64_t remainingFlags = flags;
 
-  // Only add individual flags (not combinations)
   for (const auto &[name, value] : sortedValues) {
-    // Skip if this is a combination of other flags
-    if (std::popcount(static_cast<uint64_t>(value)) == 1) { // Single bit flag
+    if (std::popcount(static_cast<uint64_t>(value)) == 1) {
       if ((remainingFlags & value) == value) {
         names.push_back(name);
         remainingFlags &= ~value;
@@ -170,9 +164,7 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
     }
   }
 
-  // If there are remaining bits, check for exact match with combined flags
   if (remainingFlags == 0 && names.empty()) {
-    // Check for exact match with a named combination
     auto it = valueToIndex.find(flags);
     if (it != valueToIndex.end()) {
       return values[it->second].name;
@@ -200,7 +192,6 @@ int64_t PhEnumInfo::Impl::parseFlagsString(std::string_view str) const {
   std::string token;
 
   while (std::getline(iss, token, '|')) {
-    // Trim whitespace
     size_t start = token.find_first_not_of(" \t");
     size_t end = token.find_last_not_of(" \t");
     if (start != std::string::npos) {

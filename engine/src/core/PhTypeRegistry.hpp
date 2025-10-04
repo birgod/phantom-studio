@@ -46,13 +46,13 @@ public:
   static bool isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base);
 
   // --- Enum Registration & Query ---
-  static PhEnumInfo *registerEnum(std::type_index typeIndex,
+  static PhEnumInfo *registerEnum(const std::type_info *typeInfo,
                                   std::string_view name,
-                                  std::type_index underlyingType);
-  static PhEnumInfo *getEnumInfo(std::type_index typeIndex);
+                                  const std::type_info *underlyingType);
+  static PhEnumInfo *getEnumInfo(const std::type_info *typeInfo);
   static PhEnumInfo *getEnumInfoByName(std::string_view name);
   static std::vector<PhEnumInfo *> getAllEnums();
-  static bool isEnumRegistered(std::type_index typeIndex);
+  static bool isEnumRegistered(const std::type_info *typeInfo);
   static bool isEnumRegistered(std::string_view name);
 
   // --- Utility ---
@@ -75,19 +75,18 @@ public:
   template <typename E>
     requires std::is_enum_v<E>
   static PhEnumInfo *registerEnum(std::string_view name) {
-    return registerEnum(std::type_index(typeid(E)), name,
-                        std::type_index(typeid(std::underlying_type_t<E>)));
+    return registerEnum(&typeid(E), name, &typeid(std::underlying_type_t<E>));
   }
 
   template <typename E>
     requires std::is_enum_v<E>
   static PhEnumInfo *getEnumInfo() {
-    return getEnumInfo(std::type_index(typeid(E)));
+    return getEnumInfo(&typeid(E));
   }
 
   template <typename E>
     requires std::is_enum_v<E>
   static bool isEnumRegistered() {
-    return isEnumRegistered(std::type_index(typeid(E)));
+    return isEnumRegistered(&typeid(E));
   }
 };
