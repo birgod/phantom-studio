@@ -76,6 +76,8 @@ private:
     if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
       using ContainedType = typename DecayedType::element_type;
       return v.template getAs<ContainedType>();
+    } else if constexpr (std::is_pointer_v<DecayedType>) {
+      return v.template getValue<TargetType>();
     } else if constexpr (SequentialContainer<DecayedType> ||
                          AssociativeContainer<DecayedType>) {
       auto ptr = v.getAs<DecayedType>();
@@ -86,7 +88,7 @@ private:
       return (const DecayedType &)*ptr;
     } else if constexpr (!PhVariantBasicType<DecayedType> &&
                          std::is_class_v<DecayedType>) {
-      auto ptr = v.template getAs<DecayedType>();
+      auto ptr = v.getAs<DecayedType>();
       if (!ptr) {
         throw std::runtime_error(
             std::format("Failed to get object of type '{}' from PhVariant.",

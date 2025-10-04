@@ -120,6 +120,8 @@ PH_REGISTRATION {
       .method("clear", &PhByteArray::clear)
       .method("shrinkToFit", &PhByteArray::shrinkToFit)
       .method("fill", &PhByteArray::fill)
+      .method("append", PhOverload<void(const uint8_t *, size_t)>::of(
+                            &PhByteArray::append))
       .method("append",
               PhOverload<void(const PhByteArray &)>::of(&PhByteArray::append));
 }

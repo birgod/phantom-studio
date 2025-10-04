@@ -40,6 +40,7 @@ struct PhWeakObjectHolder {
 struct PhRawPointerHolder {
   void *ptr;
   const std::type_info *type_info;
+  bool is_const;
 };
 
 // Concept for smart pointer types
@@ -117,6 +118,7 @@ public:
   template <PhObjectType T> PhVariant(const std::weak_ptr<T> &value);
   template <PhObjectType T> PhVariant(std::weak_ptr<T> &&value);
   template <PhObjectType T> PhVariant(T *value);
+  template <PhObjectType T> PhVariant(const T *value);
 
   PhVariant &operator=(bool value);
   PhVariant &operator=(int8_t value);
@@ -316,7 +318,13 @@ inline PhVariant::PhVariant(std::weak_ptr<T> &&value)
 
 template <PhObjectType T>
 inline PhVariant::PhVariant(T *value)
-    : _value(PhRawPointerHolder{value, value ? &typeid(*value) : &typeid(T)}) {}
+    : _value(PhRawPointerHolder{value, value ? &typeid(*value) : &typeid(T),
+                                false}) {}
+
+template <PhObjectType T>
+inline PhVariant::PhVariant(const T *value)
+    : _value(PhRawPointerHolder{const_cast<T *>(value),
+                                value ? &typeid(*value) : &typeid(T), true}) {}
 
 inline PhVariant &PhVariant::operator=(bool value) {
   _value = value;
@@ -487,22 +495,44 @@ template <typename T> inline T PhVariant::getValue() const {
 
   if constexpr (std::is_pointer_v<T>) {
     using ExpectedType = std::remove_pointer_t<T>;
+    constexpr bool requesting_const = std::is_const_v<ExpectedType>;
+    using NonConstExpected = std::remove_const_t<ExpectedType>;
 
-    // Try to get from raw pointer holder
     if (const auto *holder = std::get_if<PhRawPointerHolder>(&_value)) {
-      if (auto *ptr =
-              dynamic_cast<T>(static_cast<ExpectedType *>(holder->ptr))) {
-        return ptr;
+      // Type check (ignore const difference)
+      if (holder->type_info && *holder->type_info != typeid(NonConstExpected)) {
+        throw std::bad_variant_access();
       }
+
+      // Const safety check
+      if (holder->is_const && !requesting_const) {
+        throw std::runtime_error("Cannot remove const qualifier");
+      }
+
+      return static_cast<T>(holder->ptr);
     }
-    // Try to get from shared_ptr holder
+
     if (const auto *holder = std::get_if<PhObjectHolder>(&_value)) {
-      if (auto casted = std::dynamic_pointer_cast<ExpectedType>(holder->ptr)) {
-        return casted.get();
+      // Type check
+      if (holder->type_info && *holder->type_info != typeid(NonConstExpected)) {
+        throw std::bad_variant_access();
+      }
+
+      // For polymorphic types, use dynamic_pointer_cast
+      if constexpr (std::is_polymorphic_v<NonConstExpected>) {
+        if (auto casted =
+                std::dynamic_pointer_cast<NonConstExpected>(holder->ptr)) {
+          return casted.get();
+        }
+      } else {
+        // For non-polymorphic types, use static_pointer_cast
+        if (auto casted =
+                std::static_pointer_cast<NonConstExpected>(holder->ptr)) {
+          return casted.get();
+        }
       }
     }
-    // If we are here, cast failed or it's not a pointer type.
-    // Throw exception to match behavior of other getValue<T> specializations.
+
     throw std::bad_variant_access();
   }
 
@@ -514,11 +544,7 @@ template <typename T> inline T PhVariant::getValue() const {
     throw std::bad_variant_access();
   }
 
-  if constexpr (std::is_constructible_v<T, decltype(std::get<T>(_value))>) {
-    if (std::holds_alternative<T>(_value)) {
-      return std::get<T>(_value);
-    }
-  }
+  // For non-pointer types stored directly in variant
   if constexpr (std::is_arithmetic_v<T>) {
     return std::visit(
         [](auto &&arg) -> T {
@@ -530,6 +556,14 @@ template <typename T> inline T PhVariant::getValue() const {
         },
         _value);
   }
+
+  if constexpr (std::is_same_v<T, std::string>) {
+    if (std::holds_alternative<std::string>(_value)) {
+      return std::get<std::string>(_value);
+    }
+    throw std::bad_variant_access();
+  }
+
   throw std::bad_variant_access();
 }
 
