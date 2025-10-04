@@ -243,8 +243,8 @@ public:
     methodInfo.setStatic(false);
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.setParameterTypes({PhTypeRegistry::getType<
-          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...});
+      methodInfo.setParameterTypes(
+          {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
 
     methodInfo.setInvoke([methodPtr](void *obj, PhVariant *args,
@@ -268,8 +268,8 @@ public:
     methodInfo.setStatic(false);
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.setParameterTypes({PhTypeRegistry::getType<
-          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...});
+      methodInfo.setParameterTypes(
+          {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
 
     methodInfo.setInvoke(
@@ -292,13 +292,12 @@ public:
     methodInfo.setStatic(true);
 
     if constexpr (sizeof...(Args) > 0) {
-      methodInfo.setParameterTypes({PhTypeRegistry::getType<
-          PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>>()...});
+      methodInfo.setParameterTypes(
+          {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
 
     methodInfo.setInvoke(
         [funcPtr](void *, PhVariant *args, size_t) -> PhVariant {
-          // Case 1: The static function takes no arguments.
           if constexpr (sizeof...(Args) == 0) {
             if constexpr (std::is_void_v<RetType>) {
               funcPtr();
@@ -306,16 +305,12 @@ public:
             } else {
               return PhVariant(funcPtr());
             }
-          }
-          // Case 2: The static function takes one or more arguments.
-          else {
+          } else {
             return [&]<size_t... Is>(std::index_sequence<Is...>) {
               if constexpr (std::is_void_v<RetType>) {
-                // Use the new helper to correctly extract arguments.
                 funcPtr(getArgumentFromVariant<Args>(args[Is])...);
                 return PhVariant();
               } else {
-                // Use the new helper here as well.
                 return PhVariant(
                     funcPtr(getArgumentFromVariant<Args>(args[Is])...));
               }

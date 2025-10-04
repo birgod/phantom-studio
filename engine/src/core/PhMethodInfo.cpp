@@ -7,7 +7,7 @@ struct PhMethodInfo::Impl {
   PhTypeInfo *returnType = nullptr;
   bool isConst = false;
   bool isStatic = false;
-  std::vector<PhTypeInfo *> parameterTypes;
+  std::vector<const std::type_info *> parameterTypes;
   std::vector<PhVariant> defaultArguments;
   std::function<PhVariant(void *, PhVariant *, size_t)> invoke;
 };
@@ -49,6 +49,14 @@ PhVariant PhMethodInfo::call(void *object,
     return PhVariant();
   }
 
+  // Type checking with type_info
+  for (size_t i = 0; i < args.size(); ++i) {
+    if (_impl->parameterTypes[i] &&
+        args[i].getTypeInfo() != *_impl->parameterTypes[i]) {
+      return PhVariant(); // Type mismatch
+    }
+  }
+
   if (args.size() < parameterCount) {
     std::vector<PhVariant> finalArgs(args.begin(), args.end());
     size_t missingArgs = parameterCount - args.size();
@@ -74,10 +82,12 @@ void PhMethodInfo::setConst(bool isConst) { _impl->isConst = isConst; }
 bool PhMethodInfo::isStatic() const { return _impl->isStatic; }
 void PhMethodInfo::setStatic(bool isStatic) { _impl->isStatic = isStatic; }
 
-const std::vector<PhTypeInfo *> &PhMethodInfo::getParameterTypes() const {
+const std::vector<const std::type_info *> &
+PhMethodInfo::getParameterTypes() const {
   return _impl->parameterTypes;
 }
-void PhMethodInfo::setParameterTypes(const std::vector<PhTypeInfo *> &types) {
+void PhMethodInfo::setParameterTypes(
+    const std::vector<const std::type_info *> &types) {
   _impl->parameterTypes = types;
 }
 

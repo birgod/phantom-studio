@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <typeinfo>
 #include <vector>
 
 // Forward declarations
@@ -43,8 +44,8 @@ public:
   bool isStatic() const;
   void setStatic(bool isStatic);
 
-  const std::vector<PhTypeInfo *> &getParameterTypes() const;
-  void setParameterTypes(const std::vector<PhTypeInfo *> &types);
+  const std::vector<const std::type_info *> &getParameterTypes() const;
+  void setParameterTypes(const std::vector<const std::type_info *> &types);
 
   const std::vector<PhVariant> &getDefaultArguments() const;
   void setDefaultArguments(const std::vector<PhVariant> &args);
