@@ -32,5 +32,5 @@ public:
   void executeString(const std::string &code, const std::string &languageName);
   void executeFile(const std::string &path);
   bool hasLanguage(const std::string &languageName) const;
-  // std::vector<std::string> getRegisteredLanguages() const;
+  std::vector<std::string> getRegisteredLanguages() const;
 };

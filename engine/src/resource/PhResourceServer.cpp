@@ -137,6 +137,6 @@ PH_REGISTRATION {
       .method("updateAllResources", &PhResourceServer::updateAllResources)
       .method("startAllResources", &PhResourceServer::startAllResources)
       .method("stopAllResources", &PhResourceServer::stopAllResources)
-      .method("getResourceCount", &PhResourceServer::getResourceCount);
-  /*.method("getResourceNames", &PhResourceServer::getResourceNames);*/
+      .method("getResourceCount", &PhResourceServer::getResourceCount)
+      .method("getResourceNames", &PhResourceServer::getResourceNames);
 }

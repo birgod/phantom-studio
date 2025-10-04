@@ -132,7 +132,7 @@ bool PhScriptingServer::hasLanguage(const std::string &languageName) const {
   return false;
 }
 
-/*std::vector<std::string> PhScriptingServer::getRegisteredLanguages() const {
+std::vector<std::string> PhScriptingServer::getRegisteredLanguages() const {
   std::vector<std::string> languages;
   for (auto it = _impl->languageBackends.begin();
        it != _impl->languageBackends.end();) {
@@ -145,7 +145,7 @@ bool PhScriptingServer::hasLanguage(const std::string &languageName) const {
     }
   }
   return languages;
-}*/
+}
 
 // --- Helper Methods Implementation ---
 std::string PhScriptingServer::Impl::getLanguageForExtension(
@@ -187,7 +187,7 @@ PH_REGISTRATION {
       .method("unregisterLanguage", &PhScriptingServer::unregisterLanguage)
       .method("executeString", &PhScriptingServer::executeString)
       .method("executeFile", &PhScriptingServer::executeFile)
-      .method("hasLanguage", &PhScriptingServer::hasLanguage);
-  /*      .method("getRegisteredLanguages",
-                &PhScriptingServer::getRegisteredLanguages);*/
+      .method("hasLanguage", &PhScriptingServer::hasLanguage)
+      .method("getRegisteredLanguages",
+              &PhScriptingServer::getRegisteredLanguages);
 }
