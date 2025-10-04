@@ -10,7 +10,6 @@
 
 // Forward declarations
 class PhVariant;
-class PhTypeInfo;
 
 struct PH_API PhMethodInfo {
 private:
@@ -35,8 +34,8 @@ public:
   const std::string &getName() const;
   void setName(const std::string &name);
 
-  PhTypeInfo *getReturnType() const;
-  void setReturnType(PhTypeInfo *type);
+  const std::type_info *getReturnType() const;
+  void setReturnType(const std::type_info *type);
 
   bool isConst() const;
   void setConst(bool isConst);

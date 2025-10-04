@@ -4,7 +4,7 @@
 // --- Implementation Struct ---
 struct PhMethodInfo::Impl {
   std::string name;
-  PhTypeInfo *returnType = nullptr;
+  const std::type_info *returnType = nullptr;
   bool isConst = false;
   bool isStatic = false;
   std::vector<const std::type_info *> parameterTypes;
@@ -49,11 +49,11 @@ PhVariant PhMethodInfo::call(void *object,
     return PhVariant();
   }
 
-  // Type checking with type_info
+  // Type checking
   for (size_t i = 0; i < args.size(); ++i) {
     if (_impl->parameterTypes[i] &&
         args[i].getTypeInfo() != *_impl->parameterTypes[i]) {
-      return PhVariant(); // Type mismatch
+      return PhVariant();
     }
   }
 
@@ -73,8 +73,12 @@ PhVariant PhMethodInfo::call(void *object,
 const std::string &PhMethodInfo::getName() const { return _impl->name; }
 void PhMethodInfo::setName(const std::string &name) { _impl->name = name; }
 
-PhTypeInfo *PhMethodInfo::getReturnType() const { return _impl->returnType; }
-void PhMethodInfo::setReturnType(PhTypeInfo *type) { _impl->returnType = type; }
+const std::type_info *PhMethodInfo::getReturnType() const {
+  return _impl->returnType;
+}
+void PhMethodInfo::setReturnType(const std::type_info *type) {
+  _impl->returnType = type;
+}
 
 bool PhMethodInfo::isConst() const { return _impl->isConst; }
 void PhMethodInfo::setConst(bool isConst) { _impl->isConst = isConst; }

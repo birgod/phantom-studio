@@ -238,7 +238,7 @@ public:
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
     methodInfo.setReturnType(
-        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>());
+        &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
     methodInfo.setConst(false);
     methodInfo.setStatic(false);
 
@@ -263,7 +263,7 @@ public:
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
     methodInfo.setReturnType(
-        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>());
+        &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
     methodInfo.setConst(true);
     methodInfo.setStatic(false);
 
@@ -287,7 +287,7 @@ public:
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
     methodInfo.setReturnType(
-        PhTypeRegistry::getType<PhTypeTraits::get_reflected_type_t<RetType>>());
+        &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
     methodInfo.setConst(false);
     methodInfo.setStatic(true);
 
