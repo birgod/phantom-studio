@@ -162,6 +162,7 @@ public:
   template <PhObjectType T> void setValue(const std::weak_ptr<T> &value);
   template <PhObjectType T> void setValue(std::weak_ptr<T> &&value);
 
+  const std::type_info &getTypeInfo() const;
   std::type_index getTypeIndex() const;
   template <typename T> T getValue() const;
   template <PhObjectType T> std::shared_ptr<T> getAs() const;
@@ -452,22 +453,26 @@ inline void PhVariant::setValue(std::weak_ptr<T> &&value) {
   *this = std::move(value);
 }
 
-inline std::type_index PhVariant::getTypeIndex() const {
+inline const std::type_info &PhVariant::getTypeInfo() const {
   return std::visit(
-      [](auto &&arg) -> std::type_index {
+      [](auto &&arg) -> const std::type_info & {
         using T = std::decay_t<decltype(arg)>;
         if constexpr (std::is_same_v<T, PhObjectHolder> ||
                       std::is_same_v<T, PhWeakObjectHolder> ||
                       std::is_same_v<T, PhRawPointerHolder>) {
           if (arg.type_info) {
-            return std::type_index(*arg.type_info);
+            return *arg.type_info;
           }
-          return std::type_index(typeid(void));
+          return typeid(void);
         } else {
-          return std::type_index(typeid(T));
+          return typeid(T);
         }
       },
       _value);
+}
+
+inline std::type_index PhVariant::getTypeIndex() const {
+  return std::type_index(getTypeInfo());
 }
 
 template <typename T> inline T PhVariant::getValue() const {
