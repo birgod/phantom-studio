@@ -200,14 +200,14 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
     enum_dict[name.c_str()] = py::int_(value);
   }
 
-  enum_dict["_to_string"] = py::cpp_function(
-      [enumInfo](int64_t value) { return enumInfo->toString(value); });
-
-  enum_dict["_from_string"] = py::cpp_function(
-      [enumInfo](const std::string &str) { return enumInfo->fromString(str); });
-
   py::object enum_type = py::module_::import("enum").attr("IntEnum");
   py::object enum_class = enum_type(enumInfo->getName().c_str(), enum_dict);
+
+  enum_class.attr("to_string") = py::cpp_function(
+      [enumInfo](int64_t value) { return enumInfo->toString(value); });
+
+  enum_class.attr("from_string") = py::cpp_function(
+      [enumInfo](const std::string &str) { return enumInfo->fromString(str); });
 
   m.attr(enumInfo->getName().c_str()) = enum_class;
 
