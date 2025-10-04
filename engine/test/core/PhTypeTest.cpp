@@ -162,6 +162,23 @@ public:
   }
 };
 
+class ContainerConstructorTestClass {
+  std::vector<int> _data;
+
+public:
+  ContainerConstructorTestClass() : _data{1, 2, 3} {}
+
+  ContainerConstructorTestClass(const std::vector<int> &data) : _data(data) {}
+
+  ContainerConstructorTestClass(const std::vector<int> &a,
+                                const std::vector<int> &b) {
+    _data = a;
+    _data.insert(_data.end(), b.begin(), b.end());
+  }
+
+  const std::vector<int> &getData() const { return _data; }
+};
+
 // --- Test Enums ---
 enum class TestStatus { Idle = 0, Running = 1, Paused = 2, Stopped = 3 };
 
@@ -252,6 +269,12 @@ PH_REGISTRATION {
       .static_method("createDefaults",
                      &ContainerMethodTestClass::createDefaults)
       .method("printVector", &ContainerMethodTestClass::printVector);
+
+  PhType<ContainerConstructorTestClass>("ContainerConstructorTestClass")
+      .constructor<>()
+      .constructor<const std::vector<int> &>()
+      .constructor<const std::vector<int> &, const std::vector<int> &>()
+      .readonly_property("data", &ContainerConstructorTestClass::getData);
 
   PhEnum<TestStatus>("TestStatus")
       .value("Idle", TestStatus::Idle)
@@ -840,6 +863,31 @@ TEST(PhContainerMethodTest, MethodReturnTypeInfo) {
   auto *returnType = method->getReturnType();
   ASSERT_NE(returnType, nullptr);
   EXPECT_EQ(*returnType, typeid(std::vector<int>));
+}
+
+TEST(PhContainerConstructorTest, VectorArgument) {
+  std::vector<int> input = {10, 20, 30};
+  auto inputPtr = std::make_shared<std::vector<int>>(input);
+
+  auto instance =
+      PhType<ContainerConstructorTestClass>::create(PhVariant(inputPtr));
+
+  ASSERT_TRUE(instance);
+  EXPECT_EQ(instance->getData().size(), 3);
+  EXPECT_EQ(instance->getData()[0], 10);
+}
+
+TEST(PhContainerConstructorTest, MultipleVectorArguments) {
+  std::vector<int> vec1 = {1, 2};
+  std::vector<int> vec2 = {3, 4};
+  auto ptr1 = std::make_shared<std::vector<int>>(vec1);
+  auto ptr2 = std::make_shared<std::vector<int>>(vec2);
+
+  auto instance = PhType<ContainerConstructorTestClass>::create(
+      PhVariant(ptr1), PhVariant(ptr2));
+
+  ASSERT_TRUE(instance);
+  EXPECT_EQ(instance->getData().size(), 4);
 }
 
 // --- Enum Tests ---
