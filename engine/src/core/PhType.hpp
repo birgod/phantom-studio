@@ -84,6 +84,15 @@ private:
         return (const DecayedType &)empty;
       }
       return (const DecayedType &)*ptr;
+    } else if constexpr (!PhVariantBasicType<DecayedType> &&
+                         std::is_class_v<DecayedType>) {
+      auto ptr = v.template getAs<DecayedType>();
+      if (!ptr) {
+        throw std::runtime_error(
+            std::format("Failed to get object of type '{}' from PhVariant.",
+                        typeid(DecayedType).name()));
+      }
+      return *ptr;
     } else {
       return v.template getValue<DecayedType>();
     }
