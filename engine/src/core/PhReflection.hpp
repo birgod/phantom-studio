@@ -35,3 +35,25 @@
   static void PH_CONCAT(ph_auto_register_function_, counter)()
 
 #define PH_REGISTRATION _PH_REGISTRATION_IMPL(__COUNTER__)
+
+// ============================================================================
+// Overload Resolution Helpers
+// ============================================================================
+
+// Type-based overload resolution
+template <typename Signature> struct PhOverload {
+  // For member functions
+  template <typename Class> static constexpr auto of(Signature Class::*func) {
+    return func;
+  }
+
+  // For free functions
+  static constexpr auto of(Signature *func) { return func; }
+};
+
+// Helper specifically for const member functions
+template <typename Ret, typename Class, typename... Args>
+constexpr auto PhConst(Ret (Class::*func)(Args...) const)
+    -> Ret (Class::*)(Args...) const {
+  return func;
+}
