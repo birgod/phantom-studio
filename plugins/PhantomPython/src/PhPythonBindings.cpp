@@ -114,30 +114,29 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
       return py::none();
     }
 
-    auto typeIndex = var.getTypeIndex();
-    for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
-      if (typeInfo->getTypeIndex() == typeIndex) {
-        try {
-          py::module_ m = py::module_::import("PhEngine");
-          py::object pyClass = m.attr(typeInfo->getName().c_str());
-
-          py::object instance = pyClass();
-          instance.attr("_cpp_ptr") = py::capsule(objRef.get(), "cpp_ptr");
-          auto *holder = new std::shared_ptr<void>(objRef);
-          instance.attr("_cpp_holder") =
-              py::capsule(holder, "cpp_holder", [](void *p) {
-                delete static_cast<std::shared_ptr<void> *>(p);
-              });
-
-          return instance;
-        } catch (const std::exception &e) {
-          std::cerr << "[toPyObject] Failed to wrap object: " << e.what()
-                    << std::endl;
-          return py::none();
-        }
-      }
+    auto *typeInfo = PhTypeRegistry::getType(&var.getTypeInfo());
+    if (!typeInfo) {
+      return py::none();
     }
-    return py::none();
+
+    try {
+      py::module_ m = py::module_::import("PhEngine");
+      py::object pyClass = m.attr(typeInfo->getName().c_str());
+
+      py::object instance = pyClass();
+      instance.attr("_cpp_ptr") = py::capsule(objRef.get(), "cpp_ptr");
+      auto *holder = new std::shared_ptr<void>(objRef);
+      instance.attr("_cpp_holder") =
+          py::capsule(holder, "cpp_holder", [](void *p) {
+            delete static_cast<std::shared_ptr<void> *>(p);
+          });
+
+      return instance;
+    } catch (const std::exception &e) {
+      std::cerr << "[toPyObject] Failed to wrap object: " << e.what()
+                << std::endl;
+      return py::none();
+    }
   }
 
   default:
