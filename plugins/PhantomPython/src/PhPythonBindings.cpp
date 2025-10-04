@@ -311,7 +311,7 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
 py::object
 PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                            std::unordered_set<PhTypeInfo *> &processed) {
-  if (!typeInfo || processed.count(typeInfo)) {
+  if (!typeInfo || typeInfo->isContainer() || processed.count(typeInfo)) {
     return py::none();
   }
   processed.insert(typeInfo);
