@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhGpuCommand.hpp"
+#include "PhGpuContext.hpp"
 #include "PhObject.hpp"
 #include <functional>
 #include <future>
@@ -34,6 +35,10 @@ public:
   std::future<void> flushAsync();
 
   bool isInitialized() const;
+
+  // Access to context
+  PhGpuContext *getContext();
+  const PhGpuContext *getContext() const;
 
 private:
   void gpuThreadLoop();

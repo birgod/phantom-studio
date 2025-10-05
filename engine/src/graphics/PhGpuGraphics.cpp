@@ -18,14 +18,14 @@ struct PhGpuGraphics::Impl {
   std::atomic<bool> running{false};
   std::atomic<bool> initialized{false};
 
-  int width = 800;
-  int height = 600;
-
   SDL_Window *window = nullptr;
   SDL_GLContext glContext = nullptr;
+
+  std::unique_ptr<PhGpuContext> context;
 };
 
 PhGpuGraphics::PhGpuGraphics() : PhObject(), _impl(std::make_unique<Impl>()) {
+  _impl->context = std::make_unique<PhGpuContext>();
   _impl->running = true;
   _impl->gpuThread = std::thread(&PhGpuGraphics::gpuThreadLoop, this);
 }
@@ -95,16 +95,12 @@ void PhGpuGraphics::enqueueCommand(PhGpuCommand &&command) {
   }
   _impl->queueCV.notify_one();
 }
-
 std::future<bool> PhGpuGraphics::initialize(int width, int height) {
   auto promise = std::make_shared<std::promise<bool>>();
   std::future<bool> future = promise->get_future();
 
   PhGpuCommand command(PhGpuCommand::Type::Immediate);
   command.setExecuteFunc([this, width, height, promise]() {
-    _impl->width = width;
-    _impl->height = height;
-
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
@@ -129,6 +125,11 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
       return;
     }
 
+    // Update PhGpuContext
+    _impl->context->setNativeHandle(_impl->glContext);
+    _impl->context->setDimensions(width, height);
+
+    // Get native handles for bgfx
     SDL_PropertiesID props = SDL_GetWindowProperties(_impl->window);
     void *nativeWindow = nullptr;
     void *nativeDisplay = nullptr;
@@ -178,6 +179,12 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
 
   enqueueCommand(std::move(command));
   return future;
+}
+
+PhGpuContext *PhGpuGraphics::getContext() { return _impl->context.get(); }
+
+const PhGpuContext *PhGpuGraphics::getContext() const {
+  return _impl->context.get();
 }
 
 std::future<void> PhGpuGraphics::shutdown() {
@@ -257,5 +264,7 @@ PH_REGISTRATION {
       .method("shutdown", &PhGpuGraphics::shutdown)
       .method("submitFrame", &PhGpuGraphics::submitFrame)
       .method("flush", &PhGpuGraphics::flush)
+      .method("getContext", static_cast<PhGpuContext *(PhGpuGraphics::*)()>(
+                                &PhGpuGraphics::getContext))
       .method("isInitialized", &PhGpuGraphics::isInitialized);
 }
