@@ -7,9 +7,7 @@
 class PH_API PhTexture : public PhResource {
 public:
   enum class Filter { Nearest = 0, Linear = 1, Trilinear = 2 };
-
   enum class Wrap { Repeat = 0, Clamp = 1, Mirror = 2 };
-
   enum class Format {
     Unknown = 0,
     R8 = 1,
@@ -21,46 +19,33 @@ public:
     RGBA32F = 21
   };
 
-private:
-  struct Impl;
-  std::unique_ptr<Impl> _impl;
+  PhTexture() = default;
+  virtual ~PhTexture() = default;
 
-public:
-  PhTexture();
-  ~PhTexture() override;
+  // Enable move operations
+  PhTexture(PhTexture &&) noexcept = default;
+  PhTexture &operator=(PhTexture &&) noexcept = default;
 
-  PhTexture(PhTexture &&) noexcept;
-  PhTexture &operator=(PhTexture &&) noexcept;
+  // Disable copy operations
   PhTexture(const PhTexture &) = delete;
   PhTexture &operator=(const PhTexture &) = delete;
 
-  // Lifecycle (PhResource override)
-  void start() override;
-  void stop() override;
+  // Pure virtual interface
+  virtual int width() const = 0;
+  virtual int height() const = 0;
+  virtual Format format() const = 0;
+  virtual uint16_t getNativeHandle() const = 0;
+  virtual bool isValid() const = 0;
 
-  // Properties
-  int width() const;
-  int height() const;
-  Format format() const;
+  // Common filtering & wrapping interface
+  virtual void setFilterMode(Filter min, Filter mag) = 0;
+  virtual Filter getMinFilter() const = 0;
+  virtual Filter getMagFilter() const = 0;
 
-  // Filtering & Wrapping
-  void setFilterMode(Filter min, Filter mag);
-  Filter getMinFilter() const;
-  Filter getMagFilter() const;
-
-  void setWrapMode(Wrap u, Wrap v);
-  Wrap getWrapU() const;
-  Wrap getWrapV() const;
-
-  // Native handle
-  uint16_t getNativeHandle() const;
-  bool isValid() const;
+  virtual void setWrapMode(Wrap u, Wrap v) = 0;
+  virtual Wrap getWrapU() const = 0;
+  virtual Wrap getWrapV() const = 0;
 
 protected:
-  // For derived classes to implement texture upload
-  virtual void uploadToGPU();
-
-  // For derived classes to set texture data
-  void setTextureData(int width, int height, Format format, const void *data,
-                      size_t size);
+  static uint32_t buildSamplerFlags(Filter min, Filter mag, Wrap u, Wrap v);
 };
