@@ -12,10 +12,10 @@ struct PhImage::Impl {
   Format format = Format::Unknown;
 };
 
-PhImage::PhImage() : PhResource(), _impl(std::make_unique<Impl>()) {}
+PhImage::PhImage() : PhObject(), _impl(std::make_unique<Impl>()) {}
 
 PhImage::PhImage(int width, int height, Format format)
-    : PhResource(), _impl(std::make_unique<Impl>()) {
+    : PhObject(), _impl(std::make_unique<Impl>()) {
   if (width <= 0 || height <= 0 || format == Format::Unknown) {
     return;
   }
@@ -27,18 +27,15 @@ PhImage::PhImage(int width, int height, Format format)
   size_t size = width * height * static_cast<int>(format);
   _impl->pixelData.resize(size);
   _impl->pixelData.fill(0);
-
-  updateResourceSize();
-  markDirty();
 }
 
 PhImage::PhImage(const char *filepath)
-    : PhResource(), _impl(std::make_unique<Impl>()) {
+    : PhObject(), _impl(std::make_unique<Impl>()) {
   load(filepath);
 }
 
 PhImage::PhImage(const uint8_t *data, size_t size)
-    : PhResource(), _impl(std::make_unique<Impl>()) {
+    : PhObject(), _impl(std::make_unique<Impl>()) {
   load(data, size);
 }
 
@@ -98,9 +95,6 @@ bool PhImage::load(const char *filepath) {
   _impl->format = newFormat;
 
   stbi_image_free(imageData);
-
-  updateResourceSize();
-  markDirty();
   return true;
 }
 
@@ -139,9 +133,6 @@ bool PhImage::load(const uint8_t *data, size_t size) {
   _impl->format = newFormat;
 
   stbi_image_free(imageData);
-
-  updateResourceSize();
-  markDirty();
   return true;
 }
 
@@ -197,8 +188,6 @@ void PhImage::fill(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
   default:
     break;
   }
-
-  markDirty();
 }
 
 PhColor PhImage::getPixel(int x, int y) const {
@@ -254,8 +243,6 @@ void PhImage::setPixel(int x, int y, const PhColor &color) {
   default:
     break;
   }
-
-  markDirty();
 }
 
 std::shared_ptr<PhImage> PhImage::createSolid(int width, int height,
@@ -270,10 +257,7 @@ void PhImage::clear() {
   _impl->width = 0;
   _impl->height = 0;
   _impl->format = Format::Unknown;
-  updateResourceSize();
 }
-
-void PhImage::updateResourceSize() { setSize(_impl->pixelData.size()); }
 
 // Registration
 PH_REGISTRATION {
@@ -281,7 +265,7 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<int, int, PhImage::Format>()
       .constructor<const char *>()
-      .base_class<PhResource>()
+      .base_class<PhObject>()
       .begin_enum<PhImage::Format>("Format")
       .value("Unknown", PhImage::Format::Unknown)
       .value("R8", PhImage::Format::R8)

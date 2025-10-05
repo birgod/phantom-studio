@@ -47,6 +47,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/core>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/core/meta>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/math>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/image>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graphics>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scripting>

@@ -2,9 +2,9 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
-#include "PhResource.hpp"
+#include "PhObject.hpp"
 
-class PH_API PhImage : public PhResource {
+class PH_API PhImage : public PhObject {
 public:
   enum class Format { Unknown = 0, R8 = 1, RGB8 = 3, RGBA8 = 4 };
 
@@ -53,7 +53,4 @@ public:
   // Static factory
   static std::shared_ptr<PhImage> createSolid(int width, int height,
                                               const PhColor &color);
-
-private:
-  void updateResourceSize();
 };
