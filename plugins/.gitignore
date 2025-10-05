@@ -1,0 +1,8 @@
+# Ignore everything in this directory
+*
+
+# But whitelist these specific directories and files
+!.gitignore
+!CMakeLists.txt
+!PhantomPython/
+!PhantomTest/
