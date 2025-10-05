@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhGraphics.hpp"
+#include "PhGpuGraphics.hpp"
 #include "PhObject.hpp"
 #include "PhServerInterface.hpp"
 #include <memory>
@@ -24,8 +24,8 @@ public:
   void finalize() override;
 
   // Access to graphics system
-  PhGraphics *getGraphics();
-  const PhGraphics *getGraphics() const;
+  PhGpuGraphics *getGraphics();
+  const PhGpuGraphics *getGraphics() const;
 
   bool isInitialized() const;
 };

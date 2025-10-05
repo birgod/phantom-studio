@@ -1,4 +1,4 @@
-#include "PhGraphics.hpp"
+#include "PhGpuGraphics.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -10,7 +10,7 @@
 #include <queue>
 #include <thread>
 
-struct PhGraphics::Impl {
+struct PhGpuGraphics::Impl {
   std::thread gpuThread;
   std::queue<PhGpuCommand> commandQueue;
   std::mutex queueMutex;
@@ -25,12 +25,12 @@ struct PhGraphics::Impl {
   SDL_GLContext glContext = nullptr;
 };
 
-PhGraphics::PhGraphics() : PhObject(), _impl(std::make_unique<Impl>()) {
+PhGpuGraphics::PhGpuGraphics() : PhObject(), _impl(std::make_unique<Impl>()) {
   _impl->running = true;
-  _impl->gpuThread = std::thread(&PhGraphics::gpuThreadLoop, this);
+  _impl->gpuThread = std::thread(&PhGpuGraphics::gpuThreadLoop, this);
 }
 
-PhGraphics::~PhGraphics() {
+PhGpuGraphics::~PhGpuGraphics() {
   if (_impl->running) {
     _impl->running = false;
     _impl->queueCV.notify_one();
@@ -41,7 +41,7 @@ PhGraphics::~PhGraphics() {
   }
 }
 
-void PhGraphics::gpuThreadLoop() {
+void PhGpuGraphics::gpuThreadLoop() {
   std::cout << "GPU Thread Started" << std::endl;
 
   if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -88,7 +88,7 @@ void PhGraphics::gpuThreadLoop() {
   std::cout << "GPU Thread Stopped" << std::endl;
 }
 
-void PhGraphics::enqueueCommand(PhGpuCommand &&command) {
+void PhGpuGraphics::enqueueCommand(PhGpuCommand &&command) {
   {
     std::lock_guard<std::mutex> lock(_impl->queueMutex);
     _impl->commandQueue.push(std::move(command));
@@ -96,7 +96,7 @@ void PhGraphics::enqueueCommand(PhGpuCommand &&command) {
   _impl->queueCV.notify_one();
 }
 
-std::future<bool> PhGraphics::initialize(int width, int height) {
+std::future<bool> PhGpuGraphics::initialize(int width, int height) {
   auto promise = std::make_shared<std::promise<bool>>();
   std::future<bool> future = promise->get_future();
 
@@ -105,14 +105,12 @@ std::future<bool> PhGraphics::initialize(int width, int height) {
     _impl->width = width;
     _impl->height = height;
 
-    // Set OpenGL attributes before window creation
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
                         SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
-    // Create hidden window
     _impl->window = SDL_CreateWindow("PhantomStudio", width, height,
                                      SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
 
@@ -123,7 +121,6 @@ std::future<bool> PhGraphics::initialize(int width, int height) {
       return;
     }
 
-    // Create OpenGL context
     _impl->glContext = SDL_GL_CreateContext(_impl->window);
     if (!_impl->glContext) {
       std::cerr << "Failed to create GL context: " << SDL_GetError()
@@ -132,7 +129,6 @@ std::future<bool> PhGraphics::initialize(int width, int height) {
       return;
     }
 
-    // Get native handles
     SDL_PropertiesID props = SDL_GetWindowProperties(_impl->window);
     void *nativeWindow = nullptr;
     void *nativeDisplay = nullptr;
@@ -159,7 +155,6 @@ std::future<bool> PhGraphics::initialize(int width, int height) {
         SDL_GetProperty(props, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, NULL);
 #endif
 
-    // Initialize bgfx
     bgfx::Init init;
     init.type = bgfx::RendererType::OpenGL;
     init.resolution.width = static_cast<uint32_t>(width);
@@ -185,7 +180,7 @@ std::future<bool> PhGraphics::initialize(int width, int height) {
   return future;
 }
 
-std::future<void> PhGraphics::shutdown() {
+std::future<void> PhGpuGraphics::shutdown() {
   auto promise = std::make_shared<std::promise<void>>();
   std::future<void> future = promise->get_future();
 
@@ -203,7 +198,7 @@ std::future<void> PhGraphics::shutdown() {
   return future;
 }
 
-void PhGraphics::submitFrame() {
+void PhGpuGraphics::submitFrame() {
   PhGpuCommand command(PhGpuCommand::Type::Deferred);
   command.setExecuteFunc([]() {
     bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x103030ff, 1.0f,
@@ -215,14 +210,14 @@ void PhGraphics::submitFrame() {
   _pendingCommands.push_back(std::move(command));
 }
 
-void PhGraphics::submitCustomCommand(std::function<void()> func) {
+void PhGpuGraphics::submitCustomCommand(std::function<void()> func) {
   PhGpuCommand command(PhGpuCommand::Type::Deferred);
   command.setExecuteFunc(std::move(func));
 
   _pendingCommands.push_back(std::move(command));
 }
 
-void PhGraphics::flush() {
+void PhGpuGraphics::flush() {
   if (_pendingCommands.empty()) {
     return;
   }
@@ -238,7 +233,7 @@ void PhGraphics::flush() {
   _impl->queueCV.notify_one();
 }
 
-std::future<void> PhGraphics::flushAsync() {
+std::future<void> PhGpuGraphics::flushAsync() {
   auto promise = std::make_shared<std::promise<void>>();
   std::future<void> future = promise->get_future();
 
@@ -250,17 +245,17 @@ std::future<void> PhGraphics::flushAsync() {
   return future;
 }
 
-bool PhGraphics::isInitialized() const {
+bool PhGpuGraphics::isInitialized() const {
   return _impl->initialized.load(std::memory_order_acquire);
 }
 
 PH_REGISTRATION {
-  PhType<PhGraphics>("PhGraphics")
+  PhType<PhGpuGraphics>("PhGpuGraphics")
       .constructor<>()
       .base_class<PhObject>()
-      .method("initialize", &PhGraphics::initialize)
-      .method("shutdown", &PhGraphics::shutdown)
-      .method("submitFrame", &PhGraphics::submitFrame)
-      .method("flush", &PhGraphics::flush)
-      .method("isInitialized", &PhGraphics::isInitialized);
+      .method("initialize", &PhGpuGraphics::initialize)
+      .method("shutdown", &PhGpuGraphics::shutdown)
+      .method("submitFrame", &PhGpuGraphics::submitFrame)
+      .method("flush", &PhGpuGraphics::flush)
+      .method("isInitialized", &PhGpuGraphics::isInitialized);
 }

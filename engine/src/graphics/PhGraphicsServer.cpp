@@ -3,14 +3,14 @@
 #include <iostream>
 
 struct PhGraphicsServer::Impl {
-  std::unique_ptr<PhGraphics> graphics;
+  std::unique_ptr<PhGpuGraphics> graphics;
   bool initialized = false;
   int width = 800;
   int height = 600;
 };
 
 PhGraphicsServer::PhGraphicsServer() : _impl(std::make_unique<Impl>()) {
-  _impl->graphics = std::make_unique<PhGraphics>();
+  _impl->graphics = std::make_unique<PhGpuGraphics>();
 }
 
 PhGraphicsServer::~PhGraphicsServer() { finalize(); }
@@ -23,12 +23,11 @@ bool PhGraphicsServer::initialize() {
 
   std::cout << "PhGraphicsServer Initializing..." << std::endl;
 
-  // Initialize graphics system
   auto future = _impl->graphics->initialize(_impl->width, _impl->height);
   bool success = future.get();
 
   if (!success) {
-    std::cerr << "Error: Failed to initialize PhGraphics." << std::endl;
+    std::cerr << "Error: Failed to initialize PhGpuGraphics." << std::endl;
     return false;
   }
 
@@ -44,22 +43,20 @@ void PhGraphicsServer::finalize() {
 
   std::cout << "PhGraphicsServer Finalizing..." << std::endl;
 
-  // Shutdown graphics system
   _impl->graphics->shutdown().wait();
 
   _impl->initialized = false;
   std::cout << "PhGraphicsServer Finalized." << std::endl;
 }
 
-PhGraphics *PhGraphicsServer::getGraphics() { return _impl->graphics.get(); }
+PhGpuGraphics *PhGraphicsServer::getGraphics() { return _impl->graphics.get(); }
 
-const PhGraphics *PhGraphicsServer::getGraphics() const {
+const PhGpuGraphics *PhGraphicsServer::getGraphics() const {
   return _impl->graphics.get();
 }
 
 bool PhGraphicsServer::isInitialized() const { return _impl->initialized; }
 
-// Registration
 PH_REGISTRATION {
   PhType<PhGraphicsServer>("PhGraphicsServer")
       .constructor<>()
@@ -68,6 +65,7 @@ PH_REGISTRATION {
       .method("initialize", &PhGraphicsServer::initialize)
       .method("finalize", &PhGraphicsServer::finalize)
       .method("getGraphics",
-              PhOverload<PhGraphics *()>::of(&PhGraphicsServer::getGraphics))
+              static_cast<PhGpuGraphics *(PhGraphicsServer::*)()>(
+                  &PhGraphicsServer::getGraphics))
       .method("isInitialized", &PhGraphicsServer::isInitialized);
 }

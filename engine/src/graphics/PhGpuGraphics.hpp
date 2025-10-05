@@ -8,18 +8,18 @@
 #include <memory>
 #include <vector>
 
-class PH_API PhGraphics : public PhObject {
+class PH_API PhGpuGraphics : public PhObject {
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhGraphics();
-  ~PhGraphics() override;
+  PhGpuGraphics();
+  ~PhGpuGraphics() override;
 
-  PhGraphics(const PhGraphics &) = delete;
-  PhGraphics &operator=(const PhGraphics &) = delete;
-  PhGraphics(PhGraphics &&) = delete;
-  PhGraphics &operator=(PhGraphics &&) = delete;
+  PhGpuGraphics(const PhGpuGraphics &) = delete;
+  PhGpuGraphics &operator=(const PhGpuGraphics &) = delete;
+  PhGpuGraphics(PhGpuGraphics &&) = delete;
+  PhGpuGraphics &operator=(PhGpuGraphics &&) = delete;
 
   // Immediate execution (returns future)
   std::future<bool> initialize(int width, int height);
