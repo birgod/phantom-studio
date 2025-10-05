@@ -1,10 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhResource.hpp"
+#include "PhObject.hpp"
 #include <cstdint>
 
-class PH_API PhTexture : public PhResource {
+class PH_API PhGpuTexture : public PhObject {
 public:
   enum class Filter { Nearest = 0, Linear = 1, Trilinear = 2 };
   enum class Wrap { Repeat = 0, Clamp = 1, Mirror = 2 };
@@ -19,16 +19,13 @@ public:
     RGBA32F = 21
   };
 
-  PhTexture() = default;
-  virtual ~PhTexture() = default;
+  PhGpuTexture() = default;
+  virtual ~PhGpuTexture() = default;
 
-  // Enable move operations
-  PhTexture(PhTexture &&) noexcept = default;
-  PhTexture &operator=(PhTexture &&) noexcept = default;
-
-  // Disable copy operations
-  PhTexture(const PhTexture &) = delete;
-  PhTexture &operator=(const PhTexture &) = delete;
+  PhGpuTexture(PhGpuTexture &&) noexcept = default;
+  PhGpuTexture &operator=(PhGpuTexture &&) noexcept = default;
+  PhGpuTexture(const PhGpuTexture &) = delete;
+  PhGpuTexture &operator=(const PhGpuTexture &) = delete;
 
   // Pure virtual interface
   virtual int width() const = 0;
@@ -37,7 +34,6 @@ public:
   virtual uint16_t getNativeHandle() const = 0;
   virtual bool isValid() const = 0;
 
-  // Common filtering & wrapping interface
   virtual void setFilterMode(Filter min, Filter mag) = 0;
   virtual Filter getMinFilter() const = 0;
   virtual Filter getMagFilter() const = 0;

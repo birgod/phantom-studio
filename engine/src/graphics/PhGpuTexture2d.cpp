@@ -1,52 +1,46 @@
-#include "PhTexture2d.hpp"
+#include "PhGpuTexture2d.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include <bgfx/bgfx.h>
 
-struct PhTexture2d::Impl {
+struct PhGpuTexture2d::Impl {
   bgfx::TextureHandle handle = BGFX_INVALID_HANDLE;
   int width = 0;
   int height = 0;
-  PhTexture::Format format = PhTexture::Format::Unknown;
-  PhTexture::Filter minFilter = PhTexture::Filter::Linear;
-  PhTexture::Filter magFilter = PhTexture::Filter::Linear;
-  PhTexture::Wrap wrapU = PhTexture::Wrap::Repeat;
-  PhTexture::Wrap wrapV = PhTexture::Wrap::Repeat;
+  PhGpuTexture::Format format = PhGpuTexture::Format::Unknown;
+  PhGpuTexture::Filter minFilter = PhGpuTexture::Filter::Linear;
+  PhGpuTexture::Filter magFilter = PhGpuTexture::Filter::Linear;
+  PhGpuTexture::Wrap wrapU = PhGpuTexture::Wrap::Repeat;
+  PhGpuTexture::Wrap wrapV = PhGpuTexture::Wrap::Repeat;
 };
 
-PhTexture2d::PhTexture2d() : PhTexture(), _impl(std::make_unique<Impl>()) {}
+PhGpuTexture2d::PhGpuTexture2d()
+    : PhGpuTexture(), _impl(std::make_unique<Impl>()) {}
 
-PhTexture2d::PhTexture2d(int width, int height, Format format)
-    : PhTexture(), _impl(std::make_unique<Impl>()) {
+PhGpuTexture2d::PhGpuTexture2d(int width, int height, Format format)
+    : PhGpuTexture(), _impl(std::make_unique<Impl>()) {
   create(width, height, format, nullptr);
 }
 
-PhTexture2d::~PhTexture2d() { stop(); }
+PhGpuTexture2d::~PhGpuTexture2d() { destroy(); }
 
-PhTexture2d::PhTexture2d(PhTexture2d &&) noexcept = default;
-PhTexture2d &PhTexture2d::operator=(PhTexture2d &&) noexcept = default;
+PhGpuTexture2d::PhGpuTexture2d(PhGpuTexture2d &&) noexcept = default;
+PhGpuTexture2d &PhGpuTexture2d::operator=(PhGpuTexture2d &&) noexcept = default;
 
-void PhTexture2d::start() { PhResource::start(); }
-
-void PhTexture2d::stop() {
+void PhGpuTexture2d::destroy() {
   if (bgfx::isValid(_impl->handle)) {
     bgfx::destroy(_impl->handle);
     _impl->handle = BGFX_INVALID_HANDLE;
   }
-  PhResource::stop();
 }
 
-int PhTexture2d::width() const { return _impl->width; }
+int PhGpuTexture2d::width() const { return _impl->width; }
+int PhGpuTexture2d::height() const { return _impl->height; }
+PhGpuTexture2d::Format PhGpuTexture2d::format() const { return _impl->format; }
+uint16_t PhGpuTexture2d::getNativeHandle() const { return _impl->handle.idx; }
+bool PhGpuTexture2d::isValid() const { return bgfx::isValid(_impl->handle); }
 
-int PhTexture2d::height() const { return _impl->height; }
-
-PhTexture2d::Format PhTexture2d::format() const { return _impl->format; }
-
-uint16_t PhTexture2d::getNativeHandle() const { return _impl->handle.idx; }
-
-bool PhTexture2d::isValid() const { return bgfx::isValid(_impl->handle); }
-
-void PhTexture2d::setFilterMode(Filter min, Filter mag) {
+void PhGpuTexture2d::setFilterMode(Filter min, Filter mag) {
   _impl->minFilter = min;
   _impl->magFilter = mag;
 
@@ -56,15 +50,14 @@ void PhTexture2d::setFilterMode(Filter min, Filter mag) {
   }
 }
 
-PhTexture2d::Filter PhTexture2d::getMinFilter() const {
+PhGpuTexture2d::Filter PhGpuTexture2d::getMinFilter() const {
   return _impl->minFilter;
 }
-
-PhTexture2d::Filter PhTexture2d::getMagFilter() const {
+PhGpuTexture2d::Filter PhGpuTexture2d::getMagFilter() const {
   return _impl->magFilter;
 }
 
-void PhTexture2d::setWrapMode(Wrap u, Wrap v) {
+void PhGpuTexture2d::setWrapMode(Wrap u, Wrap v) {
   _impl->wrapU = u;
   _impl->wrapV = v;
 
@@ -75,11 +68,10 @@ void PhTexture2d::setWrapMode(Wrap u, Wrap v) {
   }
 }
 
-PhTexture2d::Wrap PhTexture2d::getWrapU() const { return _impl->wrapU; }
+PhGpuTexture2d::Wrap PhGpuTexture2d::getWrapU() const { return _impl->wrapU; }
+PhGpuTexture2d::Wrap PhGpuTexture2d::getWrapV() const { return _impl->wrapV; }
 
-PhTexture2d::Wrap PhTexture2d::getWrapV() const { return _impl->wrapV; }
-
-void PhTexture2d::uploadFromImage(const PhImage &image) {
+void PhGpuTexture2d::uploadFromImage(const PhImage &image) {
   if (!image.isValid()) {
     return;
   }
@@ -87,13 +79,10 @@ void PhTexture2d::uploadFromImage(const PhImage &image) {
   Format format = convertFromImageFormat(static_cast<int>(image.format()));
   uploadToGPU(image.width(), image.height(), format, image.data(),
               image.totalBytes());
-
-  setSize(image.totalBytes());
-  markDirty();
 }
 
-void PhTexture2d::create(int width, int height, Format format,
-                         const void *data) {
+void PhGpuTexture2d::create(int width, int height, Format format,
+                            const void *data) {
   size_t size = 0;
   if (data) {
     int channels = 0;
@@ -126,11 +115,9 @@ void PhTexture2d::create(int width, int height, Format format,
   }
 
   uploadToGPU(width, height, format, data, size);
-  setSize(size);
-  markDirty();
 }
 
-bool PhTexture2d::loadFromFile(const std::string &path) {
+bool PhGpuTexture2d::loadFromFile(const std::string &path) {
   PhImage image(path.c_str());
   if (!image.isValid()) {
     return false;
@@ -140,8 +127,8 @@ bool PhTexture2d::loadFromFile(const std::string &path) {
   return true;
 }
 
-void PhTexture2d::uploadToGPU(int width, int height, Format format,
-                              const void *data, size_t size) {
+void PhGpuTexture2d::uploadToGPU(int width, int height, Format format,
+                                 const void *data, size_t size) {
   if (bgfx::isValid(_impl->handle)) {
     bgfx::destroy(_impl->handle);
     _impl->handle = BGFX_INVALID_HANDLE;
@@ -165,7 +152,7 @@ void PhTexture2d::uploadToGPU(int width, int height, Format format,
   }
 }
 
-bgfx::TextureFormat::Enum PhTexture2d::convertFormat(Format format) {
+bgfx::TextureFormat::Enum PhGpuTexture2d::convertFormat(Format format) {
   switch (format) {
   case Format::R8:
     return bgfx::TextureFormat::R8;
@@ -186,7 +173,7 @@ bgfx::TextureFormat::Enum PhTexture2d::convertFormat(Format format) {
   }
 }
 
-PhTexture2d::Format PhTexture2d::convertFromImageFormat(int imageFormat) {
+PhGpuTexture2d::Format PhGpuTexture2d::convertFromImageFormat(int imageFormat) {
   switch (imageFormat) {
   case 1:
     return Format::R8;
@@ -199,25 +186,23 @@ PhTexture2d::Format PhTexture2d::convertFromImageFormat(int imageFormat) {
   }
 }
 
-// Registration
 PH_REGISTRATION {
-  PhType<PhTexture2d>("PhTexture2d")
+  PhType<PhGpuTexture2d>("PhGpuTexture2d")
       .constructor<>()
-      .constructor<int, int, PhTexture::Format>()
-      .base_class<PhTexture>()
-      .readonly_property("width", &PhTexture2d::width)
-      .readonly_property("height", &PhTexture2d::height)
-      .readonly_property("format", &PhTexture2d::format)
-      .readonly_property("minFilter", &PhTexture2d::getMinFilter)
-      .readonly_property("magFilter", &PhTexture2d::getMagFilter)
-      .readonly_property("wrapU", &PhTexture2d::getWrapU)
-      .readonly_property("wrapV", &PhTexture2d::getWrapV)
-      .readonly_property("nativeHandle", &PhTexture2d::getNativeHandle)
-      .readonly_property("valid", &PhTexture2d::isValid)
-      .method("setFilterMode", &PhTexture2d::setFilterMode)
-      .method("setWrapMode", &PhTexture2d::setWrapMode)
-      .method("uploadFromImage", &PhTexture2d::uploadFromImage)
-      .method("loadFromFile", &PhTexture2d::loadFromFile)
-      .method("start", &PhTexture2d::start)
-      .method("stop", &PhTexture2d::stop);
+      .constructor<int, int, PhGpuTexture::Format>()
+      .base_class<PhGpuTexture>()
+      .readonly_property("width", &PhGpuTexture2d::width)
+      .readonly_property("height", &PhGpuTexture2d::height)
+      .readonly_property("format", &PhGpuTexture2d::format)
+      .readonly_property("minFilter", &PhGpuTexture2d::getMinFilter)
+      .readonly_property("magFilter", &PhGpuTexture2d::getMagFilter)
+      .readonly_property("wrapU", &PhGpuTexture2d::getWrapU)
+      .readonly_property("wrapV", &PhGpuTexture2d::getWrapV)
+      .readonly_property("nativeHandle", &PhGpuTexture2d::getNativeHandle)
+      .readonly_property("valid", &PhGpuTexture2d::isValid)
+      .method("setFilterMode", &PhGpuTexture2d::setFilterMode)
+      .method("setWrapMode", &PhGpuTexture2d::setWrapMode)
+      .method("uploadFromImage", &PhGpuTexture2d::uploadFromImage)
+      .method("loadFromFile", &PhGpuTexture2d::loadFromFile)
+      .method("destroy", &PhGpuTexture2d::destroy);
 }
