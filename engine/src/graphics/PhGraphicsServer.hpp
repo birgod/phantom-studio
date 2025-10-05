@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhGraphics.hpp"
 #include "PhObject.hpp"
 #include "PhServerInterface.hpp"
 #include <memory>
@@ -14,7 +15,6 @@ public:
   PhGraphicsServer();
   ~PhGraphicsServer() override;
 
-  // Delete copy/move to avoid DLL boundary issues
   PhGraphicsServer(const PhGraphicsServer &) = delete;
   PhGraphicsServer &operator=(const PhGraphicsServer &) = delete;
   PhGraphicsServer(PhGraphicsServer &&) = delete;
@@ -23,10 +23,9 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  void render();
+  // Access to graphics system
+  PhGraphics *getGraphics();
+  const PhGraphics *getGraphics() const;
 
-  // Graphics settings
-  void setResolution(int width, int height);
-  void setVSync(bool enabled);
   bool isInitialized() const;
 };

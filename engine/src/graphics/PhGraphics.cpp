@@ -21,8 +21,8 @@ struct PhGraphics::Impl {
   int width = 800;
   int height = 600;
 
-  void *nativeWindow = nullptr;
-  void *nativeDisplay = nullptr;
+  SDL_Window *window = nullptr;
+  SDL_GLContext glContext = nullptr;
 };
 
 PhGraphics::PhGraphics() : PhObject(), _impl(std::make_unique<Impl>()) {
@@ -67,9 +67,20 @@ void PhGraphics::gpuThreadLoop() {
     }
   }
 
+  // Cleanup
   if (_impl->initialized.load(std::memory_order_acquire)) {
     bgfx::shutdown();
     _impl->initialized.store(false, std::memory_order_release);
+  }
+
+  if (_impl->glContext) {
+    SDL_GL_DestroyContext(_impl->glContext);
+    _impl->glContext = nullptr;
+  }
+
+  if (_impl->window) {
+    SDL_DestroyWindow(_impl->window);
+    _impl->window = nullptr;
   }
 
   SDL_Quit();
@@ -84,6 +95,7 @@ void PhGraphics::enqueueCommand(PhGpuCommand &&command) {
   }
   _impl->queueCV.notify_one();
 }
+
 std::future<bool> PhGraphics::initialize(int width, int height) {
   auto promise = std::make_shared<std::promise<bool>>();
   std::future<bool> future = promise->get_future();
@@ -93,48 +105,69 @@ std::future<bool> PhGraphics::initialize(int width, int height) {
     _impl->width = width;
     _impl->height = height;
 
-    SDL_Window *window =
-        SDL_CreateWindow("PhantomStudio", width, height,
-                         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    // Set OpenGL attributes before window creation
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
+                        SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
-    if (!window) {
+    // Create hidden window
+    _impl->window = SDL_CreateWindow("PhantomStudio", width, height,
+                                     SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+
+    if (!_impl->window) {
       std::cerr << "Failed to create SDL window: " << SDL_GetError()
                 << std::endl;
       promise->set_value(false);
       return;
     }
 
-    SDL_PropertiesID props = SDL_GetWindowProperties(window);
+    // Create OpenGL context
+    _impl->glContext = SDL_GL_CreateContext(_impl->window);
+    if (!_impl->glContext) {
+      std::cerr << "Failed to create GL context: " << SDL_GetError()
+                << std::endl;
+      promise->set_value(false);
+      return;
+    }
+
+    // Get native handles
+    SDL_PropertiesID props = SDL_GetWindowProperties(_impl->window);
+    void *nativeWindow = nullptr;
+    void *nativeDisplay = nullptr;
 
 #if BX_PLATFORM_LINUX
-    _impl->nativeWindow =
+    nativeWindow =
         SDL_GetProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
-    if (_impl->nativeWindow) {
-      _impl->nativeDisplay =
+    if (nativeWindow) {
+      nativeDisplay =
           SDL_GetProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, NULL);
     } else {
-      _impl->nativeDisplay =
+      nativeDisplay =
           SDL_GetProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
-      _impl->nativeWindow = (void *)SDL_GetNumberProperty(
+      nativeWindow = (void *)SDL_GetNumberProperty(
           props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
     }
 #elif BX_PLATFORM_WINDOWS
-    _impl->nativeDisplay = nullptr;
-    _impl->nativeWindow =
+    nativeDisplay = nullptr;
+    nativeWindow =
         SDL_GetProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
 #elif BX_PLATFORM_OSX
-    _impl->nativeDisplay = nullptr;
-    _impl->nativeWindow =
+    nativeDisplay = nullptr;
+    nativeWindow =
         SDL_GetProperty(props, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, NULL);
 #endif
 
+    // Initialize bgfx
     bgfx::Init init;
     init.type = bgfx::RendererType::OpenGL;
     init.resolution.width = static_cast<uint32_t>(width);
     init.resolution.height = static_cast<uint32_t>(height);
     init.resolution.reset = BGFX_RESET_VSYNC;
-    init.platformData.ndt = _impl->nativeDisplay;
-    init.platformData.nwh = _impl->nativeWindow;
+    init.platformData.ndt = nativeDisplay;
+    init.platformData.nwh = nativeWindow;
+    init.platformData.context = _impl->glContext;
 
     bool success = bgfx::init(init);
     _impl->initialized.store(success, std::memory_order_release);
