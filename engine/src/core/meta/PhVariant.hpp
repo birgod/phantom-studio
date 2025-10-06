@@ -316,15 +316,23 @@ template <PhObjectType T>
 inline PhVariant::PhVariant(std::weak_ptr<T> &&value)
     : _value(PhWeakObjectHolder{std::move(value), &typeid(T)}) {}
 
-template <PhObjectType T>
-inline PhVariant::PhVariant(T *value)
-    : _value(PhRawPointerHolder{value, value ? &typeid(*value) : &typeid(T),
-                                false}) {}
+template <PhObjectType T> inline PhVariant::PhVariant(T *value) {
+  if constexpr (std::is_void_v<T>) {
+    _value = PhRawPointerHolder{value, &typeid(void), false};
+  } else {
+    _value =
+        PhRawPointerHolder{value, value ? &typeid(*value) : &typeid(T), false};
+  }
+}
 
-template <PhObjectType T>
-inline PhVariant::PhVariant(const T *value)
-    : _value(PhRawPointerHolder{const_cast<T *>(value),
-                                value ? &typeid(*value) : &typeid(T), true}) {}
+template <PhObjectType T> inline PhVariant::PhVariant(const T *value) {
+  if constexpr (std::is_void_v<T>) {
+    _value = PhRawPointerHolder{const_cast<T *>(value), &typeid(void), true};
+  } else {
+    _value = PhRawPointerHolder{const_cast<T *>(value),
+                                value ? &typeid(*value) : &typeid(T), true};
+  }
+}
 
 inline PhVariant &PhVariant::operator=(bool value) {
   _value = value;
