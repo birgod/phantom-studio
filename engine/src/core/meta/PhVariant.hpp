@@ -1,5 +1,6 @@
 #pragma once
 
+#include <charconv>
 #include <compare>
 #include <cstdint>
 #include <iostream>
@@ -703,11 +704,13 @@ inline int64_t PhVariant::toInteger() const {
         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
           return static_cast<int64_t>(arg);
         } else if constexpr (std::is_same_v<T, std::string>) {
-          try {
-            return std::stoll(arg);
-          } catch (...) {
-            return 0;
+          int64_t result = 0;
+          const auto last = arg.data() + arg.size();
+          const auto res = std::from_chars(arg.data(), last, result);
+          if (res.ec == std::errc()) {
+            return result;
           }
+          return 0;
         }
         return 0;
       },
@@ -725,11 +728,13 @@ inline double PhVariant::toReal() const {
         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
           return static_cast<double>(arg);
         } else if constexpr (std::is_same_v<T, std::string>) {
-          try {
-            return std::stod(arg);
-          } catch (...) {
-            return 0.0;
+          double result = 0.0;
+          const auto last = arg.data() + arg.size();
+          const auto res = std::from_chars(arg.data(), last, result);
+          if (res.ec == std::errc()) {
+            return result;
           }
+          return 0.0;
         }
         return 0.0;
       },
