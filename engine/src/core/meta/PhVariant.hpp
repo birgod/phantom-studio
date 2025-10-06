@@ -648,16 +648,15 @@ inline PhVariant PhVariant::fromConstReference(const T &ref) {
 }
 
 template <PhObjectType T> inline bool PhVariant::holdsType() const {
-  if (const auto *holder = std::get_if<PhObjectHolder>(&_value)) {
-    return holder->type_info && (*holder->type_info == typeid(T));
-  }
-  if (const auto *holder = std::get_if<PhWeakObjectHolder>(&_value)) {
-    return holder->type_info && (*holder->type_info == typeid(T));
-  }
-  if (const auto *holder = std::get_if<PhRawPointerHolder>(&_value)) {
-    return holder->type_info && (*holder->type_info == typeid(T));
-  }
-  return false;
+  return std::visit(
+      [](auto &&arg) -> bool {
+        using ArgType = std::decay_t<decltype(arg)>;
+        if constexpr (PhVariantPointerType<ArgType>) {
+          return arg.type_info && (*arg.type_info == typeid(T));
+        }
+        return false;
+      },
+      _value);
 }
 
 inline PhVariant::operator bool() const { return getValue<bool>(); }
