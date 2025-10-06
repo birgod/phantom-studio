@@ -518,18 +518,9 @@ template <typename T> inline T PhVariant::getValue() const {
         throw std::bad_variant_access();
       }
 
-      // For polymorphic types, use dynamic_pointer_cast
-      if constexpr (std::is_polymorphic_v<NonConstExpected>) {
-        if (auto casted =
-                std::dynamic_pointer_cast<NonConstExpected>(holder->ptr)) {
-          return casted.get();
-        }
-      } else {
-        // For non-polymorphic types, use static_pointer_cast
-        if (auto casted =
-                std::static_pointer_cast<NonConstExpected>(holder->ptr)) {
-          return casted.get();
-        }
+      if (auto casted =
+              std::static_pointer_cast<NonConstExpected>(holder->ptr)) {
+        return casted.get();
       }
     }
 
