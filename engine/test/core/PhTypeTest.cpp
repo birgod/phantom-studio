@@ -112,10 +112,8 @@ public:
 
 class ContainerMethodTestClass {
 public:
-  // Return container
   std::vector<int> getNumbers() const { return {10, 20, 30}; }
 
-  // Take container as argument
   int sumVector(const std::vector<int> &nums) {
     int sum = 0;
     for (int n : nums)
@@ -123,7 +121,6 @@ public:
     return sum;
   }
 
-  // Both argument and return are containers
   std::vector<std::string> convertToStrings(const std::vector<int> &nums) {
     std::vector<std::string> result;
     for (int n : nums) {
@@ -132,7 +129,6 @@ public:
     return result;
   }
 
-  // Multiple container arguments
   std::vector<int> mergeVectors(const std::vector<int> &a,
                                 const std::vector<int> &b) {
     std::vector<int> result = a;
@@ -140,7 +136,6 @@ public:
     return result;
   }
 
-  // Map argument
   int sumMapValues(const std::map<std::string, int> &m) {
     int sum = 0;
     for (const auto &[key, val] : m)
@@ -148,18 +143,13 @@ public:
     return sum;
   }
 
-  // Map return
   std::map<std::string, int> createMap() const {
     return {{"a", 1}, {"b", 2}, {"c", 3}};
   }
 
-  // Static method with container
   static std::vector<float> createDefaults() { return {1.0f, 2.0f, 3.0f}; }
 
-  // Void method with container argument
-  void printVector(const std::vector<int> &nums) {
-    // Just for testing signature
-  }
+  void printVector(const std::vector<int> &nums) {}
 };
 
 class ContainerConstructorTestClass {
@@ -177,6 +167,50 @@ public:
   }
 
   const std::vector<int> &getData() const { return _data; }
+};
+
+// Pointer property test classes
+class ReferencedClass {
+private:
+  std::string _name;
+  int _id = 0;
+
+public:
+  ReferencedClass() = default;
+  ReferencedClass(const std::string &name, int id) : _name(name), _id(id) {}
+
+  const std::string &getName() const { return _name; }
+  void setName(const std::string &name) { _name = name; }
+  int getId() const { return _id; }
+  void setId(int id) { _id = id; }
+};
+
+class PointerPropertyClass {
+private:
+  std::shared_ptr<ReferencedClass> _sharedPtr;
+  std::weak_ptr<ReferencedClass> _weakPtr;
+  ReferencedClass *_rawPtr = nullptr;
+
+public:
+  PointerPropertyClass() = default;
+
+  std::shared_ptr<ReferencedClass> getSharedPtr() const { return _sharedPtr; }
+  void setSharedPtr(std::shared_ptr<ReferencedClass> ptr) { _sharedPtr = ptr; }
+
+  std::weak_ptr<ReferencedClass> getWeakPtr() const { return _weakPtr; }
+  void setWeakPtr(std::weak_ptr<ReferencedClass> ptr) { _weakPtr = ptr; }
+
+  ReferencedClass *getRawPtr() const { return _rawPtr; }
+  void setRawPtr(ReferencedClass *ptr) { _rawPtr = ptr; }
+};
+
+class DirectPointerPropertyClass {
+public:
+  std::shared_ptr<ReferencedClass> sharedMember;
+  std::weak_ptr<ReferencedClass> weakMember;
+  ReferencedClass *rawMember = nullptr;
+
+  DirectPointerPropertyClass() = default;
 };
 
 // --- Test Enums ---
@@ -275,6 +309,27 @@ PH_REGISTRATION {
       .constructor<const std::vector<int> &>()
       .constructor<const std::vector<int> &, const std::vector<int> &>()
       .readonly_property("data", &ContainerConstructorTestClass::getData);
+
+  PhType<ReferencedClass>("ReferencedClass")
+      .constructor<>()
+      .constructor<const std::string &, int>()
+      .property("name", &ReferencedClass::getName, &ReferencedClass::setName)
+      .property("id", &ReferencedClass::getId, &ReferencedClass::setId);
+
+  PhType<PointerPropertyClass>("PointerPropertyClass")
+      .constructor<>()
+      .property("sharedPtr", &PointerPropertyClass::getSharedPtr,
+                &PointerPropertyClass::setSharedPtr)
+      .property("weakPtr", &PointerPropertyClass::getWeakPtr,
+                &PointerPropertyClass::setWeakPtr)
+      .property("rawPtr", &PointerPropertyClass::getRawPtr,
+                &PointerPropertyClass::setRawPtr);
+
+  PhType<DirectPointerPropertyClass>("DirectPointerPropertyClass")
+      .constructor<>()
+      .property("sharedMember", &DirectPointerPropertyClass::sharedMember)
+      .property("weakMember", &DirectPointerPropertyClass::weakMember)
+      .property("rawMember", &DirectPointerPropertyClass::rawMember);
 
   PhEnum<TestStatus>("TestStatus")
       .value("Idle", TestStatus::Idle)
@@ -492,7 +547,6 @@ TEST(PhTypeTest, NullInstanceHandling) {
 }
 
 TEST(PhContainerTest, AutoRegistration) {
-  // Check if vector<int> was auto-registered
   auto *vectorIntType = PhTypeRegistry::getType<std::vector<int>>();
   ASSERT_NE(vectorIntType, nullptr);
   EXPECT_TRUE(vectorIntType->isContainer());
@@ -509,7 +563,6 @@ TEST(PhContainerTest, PropertyRegistration) {
   auto *prop = type->getProperty("intVector");
   ASSERT_NE(prop, nullptr);
 
-  // Property type should be the container type
   auto *propType = prop->getType();
   ASSERT_NE(propType, nullptr);
   EXPECT_TRUE(propType->isContainer());
@@ -521,12 +574,10 @@ TEST(PhContainerTest, VectorIntPropertyAccess) {
 
   auto *type = PhTypeRegistry::getType<ContainerTestClass>();
 
-  // Get property value (should be shared_ptr<vector<int>>)
   PhVariant value = type->getPropertyValue(instance.get(), "intVector");
   ASSERT_TRUE(value.isValid());
   ASSERT_TRUE(value.isObjectRef());
 
-  // Get as vector
   auto vecPtr = value.getAs<std::vector<int>>();
   ASSERT_NE(vecPtr, nullptr);
   ASSERT_EQ(vecPtr->size(), 3);
@@ -541,16 +592,13 @@ TEST(PhContainerTest, VectorIntPropertySet) {
 
   auto *type = PhTypeRegistry::getType<ContainerTestClass>();
 
-  // Create new vector
   std::vector<int> newVec = {10, 20, 30, 40};
   auto newVecPtr = std::make_shared<std::vector<int>>(newVec);
 
-  // Set property
   bool success =
       type->setPropertyValue(instance.get(), "intVector", PhVariant(newVecPtr));
   EXPECT_TRUE(success);
 
-  // Verify
   const auto &actualVec = instance->getIntVector();
   ASSERT_EQ(actualVec.size(), 4);
   EXPECT_EQ(actualVec[0], 10);
@@ -564,34 +612,27 @@ TEST(PhContainerTest, ContainerInfoOperations) {
   auto *containerInfo = vectorIntType->getContainerInfo();
   ASSERT_NE(containerInfo, nullptr);
 
-  // Create a test vector
   std::vector<int> testVec = {100, 200, 300};
   void *ptr = &testVec;
 
-  // Test size
   EXPECT_EQ(containerInfo->getSize(ptr), 3);
   EXPECT_FALSE(containerInfo->isEmpty(ptr));
 
-  // Test getAt
   PhVariant val = containerInfo->getAt(ptr, 1);
   EXPECT_EQ(val.toInt32(), 200);
 
-  // Test setAt
   containerInfo->setAt(ptr, 1, PhVariant(250));
   EXPECT_EQ(testVec[1], 250);
 
-  // Test pushBack
   containerInfo->pushBack(ptr, PhVariant(400));
   EXPECT_EQ(testVec.size(), 4);
   EXPECT_EQ(testVec[3], 400);
 
-  // Test toVector
   auto variants = containerInfo->toVector(ptr);
   ASSERT_EQ(variants.size(), 4);
   EXPECT_EQ(variants[0].toInt32(), 100);
   EXPECT_EQ(variants[3].toInt32(), 400);
 
-  // Test clear
   containerInfo->clear(ptr);
   EXPECT_TRUE(testVec.empty());
   EXPECT_TRUE(containerInfo->isEmpty(ptr));
@@ -637,29 +678,23 @@ TEST(PhContainerTest, MapContainerInfo) {
   std::map<std::string, int> testMap = {{"a", 1}, {"b", 2}};
   void *ptr = &testMap;
 
-  // Test size
   EXPECT_EQ(containerInfo->getSize(ptr), 2);
 
-  // Test getValue
   PhVariant val = containerInfo->getValue(ptr, PhVariant(std::string("a")));
   EXPECT_EQ(val.toInt32(), 1);
 
-  // Test setValue
   containerInfo->setValue(ptr, PhVariant(std::string("c")), PhVariant(3));
   EXPECT_EQ(testMap.size(), 3);
   EXPECT_EQ(testMap["c"], 3);
 
-  // Test hasKey
   EXPECT_TRUE(containerInfo->hasKey(ptr, PhVariant(std::string("a"))));
   EXPECT_FALSE(containerInfo->hasKey(ptr, PhVariant(std::string("z"))));
 
-  // Test getKeys
   auto keys = containerInfo->getKeys(ptr);
   EXPECT_EQ(keys.size(), 3);
 }
 
 TEST(PhContainerTest, MultipleContainerTypes) {
-  // Ensure different container types are registered separately
   auto *vecIntType = PhTypeRegistry::getType<std::vector<int>>();
   auto *vecStringType = PhTypeRegistry::getType<std::vector<std::string>>();
   auto *mapType = PhTypeRegistry::getType<std::map<std::string, int>>();
@@ -671,7 +706,6 @@ TEST(PhContainerTest, MultipleContainerTypes) {
   EXPECT_NE(vecIntType, vecStringType);
   EXPECT_NE(vecIntType, mapType);
 
-  // Check element types
   auto *vecIntContainerInfo = vecIntType->getContainerInfo();
   auto *vecStringContainerInfo = vecStringType->getContainerInfo();
 
@@ -686,7 +720,6 @@ TEST(PhContainerMethodTest, ContainerReturnType) {
   auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
   ASSERT_NE(type, nullptr);
 
-  // Call method that returns vector<int>
   PhVariant result = type->invoke("getNumbers", instance.get());
   ASSERT_TRUE(result.isValid());
   ASSERT_TRUE(result.isObjectRef());
@@ -705,11 +738,9 @@ TEST(PhContainerMethodTest, ContainerArgument) {
 
   auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
 
-  // Create input vector
   std::vector<int> input = {5, 10, 15};
   auto inputPtr = std::make_shared<std::vector<int>>(input);
 
-  // Call method with container argument
   PhVariant result =
       type->invoke("sumVector", instance.get(), {PhVariant(inputPtr)});
   ASSERT_TRUE(result.isValid());
@@ -722,11 +753,9 @@ TEST(PhContainerMethodTest, ContainerBothWays) {
 
   auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
 
-  // Create input
   std::vector<int> input = {1, 2, 3};
   auto inputPtr = std::make_shared<std::vector<int>>(input);
 
-  // Call method
   PhVariant result =
       type->invoke("convertToStrings", instance.get(), {PhVariant(inputPtr)});
   ASSERT_TRUE(result.isValid());
@@ -816,15 +845,12 @@ TEST(PhContainerMethodTest, VoidMethodWithContainer) {
   std::vector<int> input = {1, 2, 3};
   auto inputPtr = std::make_shared<std::vector<int>>(input);
 
-  // Should not crash
   PhVariant result =
       type->invoke("printVector", instance.get(), {PhVariant(inputPtr)});
-  EXPECT_FALSE(result.isValid()); // void return
+  EXPECT_FALSE(result.isValid());
 }
 
 TEST(PhContainerMethodTest, MethodRegistrationAutoRegisterContainer) {
-  // Verify that vector<int>, vector<string>, map<string,int> were
-  // auto-registered
   auto *vecIntType = PhTypeRegistry::getType<std::vector<int>>();
   auto *vecStringType = PhTypeRegistry::getType<std::vector<std::string>>();
   auto *vecFloatType = PhTypeRegistry::getType<std::vector<float>>();
@@ -888,6 +914,222 @@ TEST(PhContainerConstructorTest, MultipleVectorArguments) {
 
   ASSERT_TRUE(instance);
   EXPECT_EQ(instance->getData().size(), 4);
+}
+
+// --- Pointer Property Tests ---
+TEST(PhPointerPropertyTest, SharedPtrPropertyGetterSetter) {
+  auto instance = PhType<PointerPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  // Create referenced object
+  auto refObj = std::make_shared<ReferencedClass>("TestObject", 42);
+
+  // Set via reflection
+  bool setResult =
+      type->setPropertyValue(instance.get(), "sharedPtr", PhVariant(refObj));
+  EXPECT_TRUE(setResult);
+
+  // Get via reflection
+  PhVariant value = type->getPropertyValue(instance.get(), "sharedPtr");
+  ASSERT_TRUE(value.isValid());
+  ASSERT_TRUE(value.isObjectRef());
+
+  auto retrievedPtr = value.getAs<ReferencedClass>();
+  ASSERT_NE(retrievedPtr, nullptr);
+  EXPECT_EQ(retrievedPtr->getName(), "TestObject");
+  EXPECT_EQ(retrievedPtr->getId(), 42);
+
+  // Verify same pointer
+  EXPECT_EQ(retrievedPtr.get(), refObj.get());
+}
+
+TEST(PhPointerPropertyTest, WeakPtrPropertyGetterSetter) {
+  auto instance = PhType<PointerPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto refObj = std::make_shared<ReferencedClass>("WeakTest", 123);
+  std::weak_ptr<ReferencedClass> weakRef = refObj;
+
+  // Set via reflection
+  bool setResult =
+      type->setPropertyValue(instance.get(), "weakPtr", PhVariant(weakRef));
+  EXPECT_TRUE(setResult);
+
+  // Get via reflection
+  PhVariant value = type->getPropertyValue(instance.get(), "weakPtr");
+  ASSERT_TRUE(value.isValid());
+
+  auto retrievedWeak = value.getWeakAs<ReferencedClass>();
+  EXPECT_FALSE(retrievedWeak.expired());
+
+  auto locked = retrievedWeak.lock();
+  ASSERT_NE(locked, nullptr);
+  EXPECT_EQ(locked->getName(), "WeakTest");
+  EXPECT_EQ(locked->getId(), 123);
+}
+
+TEST(PhPointerPropertyTest, RawPtrPropertyGetterSetter) {
+  auto instance = PhType<PointerPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  ReferencedClass stackObj("RawTest", 999);
+
+  // Set via reflection
+  bool setResult =
+      type->setPropertyValue(instance.get(), "rawPtr", PhVariant(&stackObj));
+  EXPECT_TRUE(setResult);
+
+  // Get via reflection
+  PhVariant value = type->getPropertyValue(instance.get(), "rawPtr");
+  ASSERT_TRUE(value.isValid());
+
+  auto *retrievedPtr = value.getValue<ReferencedClass *>();
+  ASSERT_NE(retrievedPtr, nullptr);
+  EXPECT_EQ(retrievedPtr->getName(), "RawTest");
+  EXPECT_EQ(retrievedPtr->getId(), 999);
+
+  // Verify same pointer
+  EXPECT_EQ(retrievedPtr, &stackObj);
+}
+
+TEST(PhPointerPropertyTest, DirectSharedPtrMember) {
+  auto instance = PhType<DirectPointerPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<DirectPointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto refObj = std::make_shared<ReferencedClass>("DirectTest", 777);
+
+  // Set via reflection
+  bool setResult =
+      type->setPropertyValue(instance.get(), "sharedMember", PhVariant(refObj));
+  EXPECT_TRUE(setResult);
+
+  // Verify direct member access
+  ASSERT_NE(instance->sharedMember, nullptr);
+  EXPECT_EQ(instance->sharedMember->getName(), "DirectTest");
+  EXPECT_EQ(instance->sharedMember->getId(), 777);
+
+  // Get via reflection
+  PhVariant value = type->getPropertyValue(instance.get(), "sharedMember");
+  auto retrievedPtr = value.getAs<ReferencedClass>();
+  ASSERT_NE(retrievedPtr, nullptr);
+  EXPECT_EQ(retrievedPtr.get(), refObj.get());
+}
+
+TEST(PhPointerPropertyTest, DirectWeakPtrMember) {
+  auto instance = PhType<DirectPointerPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<DirectPointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto refObj = std::make_shared<ReferencedClass>("WeakDirect", 888);
+  std::weak_ptr<ReferencedClass> weakRef = refObj;
+
+  // Set via reflection
+  bool setResult =
+      type->setPropertyValue(instance.get(), "weakMember", PhVariant(weakRef));
+  EXPECT_TRUE(setResult);
+
+  // Verify direct member access
+  EXPECT_FALSE(instance->weakMember.expired());
+  auto locked = instance->weakMember.lock();
+  ASSERT_NE(locked, nullptr);
+  EXPECT_EQ(locked->getName(), "WeakDirect");
+}
+
+TEST(PhPointerPropertyTest, DirectRawPtrMember) {
+  auto instance = PhType<DirectPointerPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<DirectPointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  ReferencedClass stackObj("RawDirect", 555);
+
+  // Set via reflection
+  bool setResult =
+      type->setPropertyValue(instance.get(), "rawMember", PhVariant(&stackObj));
+  EXPECT_TRUE(setResult);
+
+  // Verify direct member access
+  ASSERT_NE(instance->rawMember, nullptr);
+  EXPECT_EQ(instance->rawMember->getName(), "RawDirect");
+  EXPECT_EQ(instance->rawMember->getId(), 555);
+}
+
+TEST(PhPointerPropertyTest, NullPointerHandling) {
+  auto instance = PhType<PointerPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  // Set null shared_ptr
+  type->setPropertyValue(instance.get(), "sharedPtr",
+                         PhVariant(std::shared_ptr<ReferencedClass>(nullptr)));
+
+  PhVariant value = type->getPropertyValue(instance.get(), "sharedPtr");
+  EXPECT_TRUE(value.isValid());
+  auto ptr = value.getAs<ReferencedClass>();
+  EXPECT_EQ(ptr, nullptr);
+
+  // Set null raw pointer
+  type->setPropertyValue(instance.get(), "rawPtr",
+                         PhVariant(static_cast<ReferencedClass *>(nullptr)));
+
+  value = type->getPropertyValue(instance.get(), "rawPtr");
+  EXPECT_TRUE(value.isValid());
+  auto *rawPtr = value.getValue<ReferencedClass *>();
+  EXPECT_EQ(rawPtr, nullptr);
+}
+
+TEST(PhPointerPropertyTest, PropertyTypeRegistration) {
+  auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto *sharedProp = type->getProperty("sharedPtr");
+  ASSERT_NE(sharedProp, nullptr);
+
+  // Property type should be ReferencedClass (element type)
+  auto *propType = sharedProp->getType();
+  ASSERT_NE(propType, nullptr);
+  EXPECT_EQ(propType->getName(), "ReferencedClass");
+}
+
+TEST(PhPointerPropertyTest, WeakPtrExpiration) {
+  auto instance = PhType<PointerPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  {
+    auto refObj = std::make_shared<ReferencedClass>("Expiring", 111);
+    std::weak_ptr<ReferencedClass> weakRef = refObj;
+
+    type->setPropertyValue(instance.get(), "weakPtr", PhVariant(weakRef));
+
+    PhVariant value = type->getPropertyValue(instance.get(), "weakPtr");
+    auto retrievedWeak = value.getWeakAs<ReferencedClass>();
+    EXPECT_FALSE(retrievedWeak.expired());
+  }
+
+  // refObj is now destroyed
+  PhVariant value = type->getPropertyValue(instance.get(), "weakPtr");
+  auto retrievedWeak = value.getWeakAs<ReferencedClass>();
+  EXPECT_TRUE(retrievedWeak.expired());
 }
 
 // --- Enum Tests ---

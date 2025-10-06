@@ -37,5 +37,6 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .readonly_property("valid", &PhGpuContext::isValid)
       .readonly_property("width", &PhGpuContext::width)
-      .readonly_property("height", &PhGpuContext::height);
+      .readonly_property("height", &PhGpuContext::height)
+      .readonly_property("nativeHandle", &PhGpuContext::getNativeHandle);
 }
