@@ -95,9 +95,6 @@ template <typename T> constexpr std::string_view getTypeName() {
     return typeid(T).name();
 }
 
-// Alias for std::decay_t.
-template <typename T> using decay_t = std::decay_t<T>;
-
 // Concept to check if a type is compatible with PhVariant.
 template <typename T>
 concept PhVariantCompatible = requires(T t) {

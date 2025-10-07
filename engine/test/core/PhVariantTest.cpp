@@ -683,12 +683,12 @@ TEST(PhVariantTest, RawPointerGetTypeIndex) {
 
 TEST(PhVariantTest, ConstReferenceFromReference) {
   const std::vector<int> vec = {1, 2, 3};
-  PhVariant prop = PhVariant::fromConstReference(vec);
+  const PhVariant prop = PhVariant::fromReference(vec);
 
   EXPECT_TRUE(prop.isRawRef());
 
   // Should be able to get const reference
-  const auto &constRef = prop.getConstReference<std::vector<int>>();
+  const auto &constRef = prop.getReference<std::vector<int>>();
   EXPECT_EQ(constRef.size(), 3);
   EXPECT_EQ(constRef[0], 1);
 }

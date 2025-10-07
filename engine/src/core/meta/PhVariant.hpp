@@ -13,11 +13,9 @@
 #include <typeinfo>
 #include <variant>
 
-// Concept for types that can be held in a smart pointer.
 template <typename T>
 concept PhObjectType = !std::is_function_v<T>;
 
-// Concept for basic types directly storable in PhVariant
 template <typename T>
 concept PhVariantBasicType =
     std::is_same_v<T, bool> || std::is_same_v<T, int8_t> ||
@@ -27,7 +25,6 @@ concept PhVariantBasicType =
     std::is_same_v<T, uint64_t> || std::is_same_v<T, float> ||
     std::is_same_v<T, double> || std::is_same_v<T, std::string>;
 
-// Internal holders to store pointer and type information
 struct PhObjectHolder {
   std::shared_ptr<void> ptr;
   const std::type_info *type_info;
@@ -44,24 +41,19 @@ struct PhRawPointerHolder {
   bool is_const;
 };
 
-// Concept for smart pointer types
 template <typename T>
 concept PhVariantSmartPtrType =
     std::is_same_v<T, PhObjectHolder> || std::is_same_v<T, PhWeakObjectHolder>;
 
-// Concept for pointer holder types
 template <typename T>
 concept PhVariantPointerType =
     PhVariantSmartPtrType<T> || std::is_same_v<T, PhRawPointerHolder>;
 
-// Combined concept for all variant types
 template <typename T>
 concept PhVariantType = PhVariantBasicType<T> || PhVariantPointerType<T>;
 
-/// A class for holding a variant of property types with type-safe operations
 class PhVariant {
 public:
-  // Store object pointers with their type_info for accurate checking
   using Value =
       std::variant<std::monostate, std::nullptr_t, bool, int8_t, int16_t,
                    int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t,
@@ -93,9 +85,6 @@ private:
   mutable bool _isDirty = false;
 
 public:
-  //
-  // Constructors & Assignment
-  //
   PhVariant();
   PhVariant(std::nullptr_t);
 
@@ -143,9 +132,6 @@ public:
   template <PhObjectType T> PhVariant &operator=(const std::weak_ptr<T> &value);
   template <PhObjectType T> PhVariant &operator=(std::weak_ptr<T> &&value);
 
-  //
-  // Value Access & Conversion
-  //
   void setValue(bool value);
   void setValue(int8_t value);
   void setValue(int16_t value);
@@ -171,8 +157,8 @@ public:
   template <typename T> T getValue() const;
   template <PhObjectType T> std::shared_ptr<T> getAs() const;
   template <PhObjectType T> std::weak_ptr<T> getWeakAs() const;
-  template <typename T> T &getReference() const;
-  template <typename T> const T &getConstReference() const;
+  template <typename T> T &getReference();
+  template <typename T> const T &getReference() const;
 
   static PhVariant fromSharedPtr(const std::shared_ptr<void> &ptr,
                                  const std::type_info *typeInfo);
@@ -183,7 +169,6 @@ public:
   static PhVariant fromWeakPtr(std::weak_ptr<void> &&ptr,
                                const std::type_info *typeInfo);
   template <typename T> static PhVariant fromReference(T &ref);
-  template <typename T> static PhVariant fromConstReference(const T &ref);
 
   bool toBool() const;
   int8_t toInt8() const;
@@ -199,7 +184,6 @@ public:
   std::string toString() const;
   std::shared_ptr<void> toSharedPtr() const;
 
-  // Generic conversions for all integer/floating point types
   int64_t toInteger() const;
   double toReal() const;
 
@@ -217,9 +201,6 @@ public:
   explicit operator std::string() const;
   explicit operator std::shared_ptr<void>() const;
 
-  //
-  // Type Checking & State
-  //
   constexpr bool isValid() const noexcept;
   constexpr bool isNull() const noexcept;
   template <PhVariantType T> constexpr bool is() const noexcept;
@@ -239,7 +220,6 @@ public:
   constexpr bool isRawRef() const noexcept;
   constexpr bool isNumeric() const noexcept;
 
-  // Check for any integer or floating point type
   constexpr bool isInteger() const noexcept;
   constexpr bool isReal() const noexcept;
 
@@ -255,9 +235,6 @@ public:
 
   constexpr ValueType getValueType() const;
 
-  //
-  // Operators
-  //
   template <typename T> bool operator==(const T &other) const;
   bool operator==(std::nullptr_t) const;
 
@@ -276,10 +253,6 @@ public:
   friend PhVariant operator/(const PhVariant &lhs, const PhVariant &rhs);
   friend auto operator<=>(const PhVariant &lhs, const PhVariant &rhs);
 };
-
-//==============================================================================
-// MEMBER FUNCTION IMPLEMENTATIONS
-//==============================================================================
 
 inline PhVariant::PhVariant() : _value(std::monostate{}) {}
 inline PhVariant::PhVariant(std::nullptr_t) : _value(nullptr) {}
@@ -508,12 +481,10 @@ template <typename T> inline T PhVariant::getValue() const {
     using NonConstExpected = std::remove_const_t<ExpectedType>;
 
     if (const auto *holder = std::get_if<PhRawPointerHolder>(&_value)) {
-      // Type check (ignore const difference)
       if (holder->type_info && *holder->type_info != typeid(NonConstExpected)) {
         throw std::bad_variant_access();
       }
 
-      // Const safety check
       if (holder->is_const && !requesting_const) {
         throw std::runtime_error("Cannot remove const qualifier");
       }
@@ -522,7 +493,6 @@ template <typename T> inline T PhVariant::getValue() const {
     }
 
     if (const auto *holder = std::get_if<PhObjectHolder>(&_value)) {
-      // Type check
       if (holder->type_info && *holder->type_info != typeid(NonConstExpected)) {
         throw std::bad_variant_access();
       }
@@ -536,7 +506,6 @@ template <typename T> inline T PhVariant::getValue() const {
     throw std::bad_variant_access();
   }
 
-  // Handle size_t specially
   if constexpr (std::is_same_v<T, size_t>) {
     if (std::holds_alternative<uint64_t>(_value)) {
       return static_cast<size_t>(std::get<uint64_t>(_value));
@@ -544,7 +513,6 @@ template <typename T> inline T PhVariant::getValue() const {
     throw std::bad_variant_access();
   }
 
-  // For non-pointer types stored directly in variant
   if constexpr (std::is_arithmetic_v<T>) {
     return std::visit(
         [](auto &&arg) -> T {
@@ -587,16 +555,20 @@ template <PhObjectType T> inline std::weak_ptr<T> PhVariant::getWeakAs() const {
   return {};
 }
 
-template <typename T> inline T &PhVariant::getReference() const {
+template <typename T> inline T &PhVariant::getReference() {
   if (const auto *holder = std::get_if<PhRawPointerHolder>(&_value)) {
     if (holder->type_info && *holder->type_info == typeid(T)) {
+      if (holder->is_const) {
+        throw std::runtime_error(
+            "Cannot get a non-const reference to a const value.");
+      }
       return *static_cast<T *>(holder->ptr);
     }
   }
   throw std::bad_variant_access();
 }
 
-template <typename T> inline const T &PhVariant::getConstReference() const {
+template <typename T> inline const T &PhVariant::getReference() const {
   if (const auto *holder = std::get_if<PhRawPointerHolder>(&_value)) {
     if (holder->type_info && *holder->type_info == typeid(T)) {
       return *static_cast<const T *>(holder->ptr);
@@ -635,15 +607,12 @@ inline PhVariant PhVariant::fromWeakPtr(std::weak_ptr<void> &&ptr,
 
 template <typename T> inline PhVariant PhVariant::fromReference(T &ref) {
   PhVariant result;
-  result._value = PhRawPointerHolder{&ref, &typeid(T)};
-  return result;
-}
-
-template <typename T>
-inline PhVariant PhVariant::fromConstReference(const T &ref) {
-  PhVariant result;
-  // const_cast for storage, but getConstReference() enforces const access
-  result._value = PhRawPointerHolder{const_cast<T *>(&ref), &typeid(T)};
+  void *ptr = const_cast<std::remove_const_t<T> *>(&ref);
+  if constexpr (std::is_const_v<T>) {
+    result._value = PhRawPointerHolder{ptr, &typeid(T), true};
+  } else {
+    result._value = PhRawPointerHolder{ptr, &typeid(T), false};
+  }
   return result;
 }
 
@@ -892,10 +861,6 @@ inline PhVariant PhVariant::operator--(int) {
   --(*this);
   return temp;
 }
-
-//==============================================================================
-// FREE FUNCTION IMPLEMENTATIONS
-//==============================================================================
 
 inline auto operator<=>(const PhVariant &lhs, const PhVariant &rhs) {
   return std::visit(
