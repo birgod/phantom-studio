@@ -26,19 +26,19 @@ concept PhVariantBasicType =
     std::is_same_v<T, double> || std::is_same_v<T, std::string>;
 
 struct PhObjectHolder {
-  std::shared_ptr<void> ptr;
-  const std::type_info *type_info;
+  std::shared_ptr<void> ptr{nullptr};
+  const std::type_info *type_info{nullptr};
 };
 
 struct PhWeakObjectHolder {
-  std::weak_ptr<void> ptr;
-  const std::type_info *type_info;
+  std::weak_ptr<void> ptr{};
+  const std::type_info *type_info{nullptr};
 };
 
 struct PhRawPointerHolder {
-  void *ptr;
-  const std::type_info *type_info;
-  bool is_const;
+  void *ptr{nullptr};
+  const std::type_info *type_info{nullptr};
+  bool is_const{false};
 };
 
 template <typename T>
