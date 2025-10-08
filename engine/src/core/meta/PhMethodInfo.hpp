@@ -11,7 +11,7 @@
 // Forward declarations
 class PhVariant;
 
-struct PH_API PhMethodInfo {
+class PH_API PhMethodInfo {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

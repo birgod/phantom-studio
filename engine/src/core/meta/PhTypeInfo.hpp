@@ -13,8 +13,8 @@
 #include <unordered_map>
 #include <vector>
 
-struct PhConstructorInfo;
-struct PhBaseClassInfo;
+class PhConstructorInfo;
+class PhBaseClassInfo;
 class PhEnumInfo;
 class PhContainerInfo;
 

@@ -10,7 +10,7 @@
 class PhVariant;
 class PhTypeInfo;
 
-struct PH_API PhConstructorInfo {
+class PH_API PhConstructorInfo {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

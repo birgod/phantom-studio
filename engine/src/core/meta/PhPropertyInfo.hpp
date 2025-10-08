@@ -8,7 +8,7 @@
 class PhVariant;
 class PhTypeInfo;
 
-struct PH_API PhPropertyInfo {
+class PH_API PhPropertyInfo {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

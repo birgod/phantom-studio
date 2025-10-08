@@ -6,8 +6,6 @@
 #include "PhMethodInfo.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhVariant.hpp"
-
-#include <algorithm>
 #include <functional>
 #include <memory>
 #include <ranges>
