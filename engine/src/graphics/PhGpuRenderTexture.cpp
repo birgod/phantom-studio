@@ -1,72 +1,43 @@
 #include "PhGpuRenderTexture.hpp"
+#include "PhEngine.hpp"
+#include "PhGpuGraphics.hpp"
+#include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
-#include <bgfx/bgfx.h>
 
 struct PhGpuRenderTexture::Impl {
+  PhGpuGraphics *graphics = nullptr;
+  PhGpuHandle handle;
+
   std::unique_ptr<PhGpuTexture2d> colorTexture;
-  bgfx::TextureHandle colorHandle = BGFX_INVALID_HANDLE;
-  bgfx::TextureHandle depthHandle = BGFX_INVALID_HANDLE;
-  bgfx::FrameBufferHandle frameBuffer = BGFX_INVALID_HANDLE;
+
   int width = 0;
   int height = 0;
   PhGpuTexture::Format format = PhGpuTexture::Format::RGBA8;
   bool useDepth = true;
+
+  PhGpuGraphics *getGraphics() {
+    if (!graphics) {
+      auto *graphicsServer =
+          PhEngine::getInstance().getServer<PhGraphicsServer>();
+      if (graphicsServer) {
+        graphics = graphicsServer->getGraphics();
+      }
+    }
+    return graphics;
+  }
 };
+
+PhGpuRenderTexture::PhGpuRenderTexture()
+    : PhObject(), _impl(std::make_unique<Impl>()) {
+  _impl->colorTexture = std::make_unique<PhGpuTexture2d>();
+}
 
 PhGpuRenderTexture::PhGpuRenderTexture(int width, int height,
                                        PhGpuTexture::Format format,
                                        bool useDepth)
     : PhObject(), _impl(std::make_unique<Impl>()) {
-  _impl->width = width;
-  _impl->height = height;
-  _impl->format = format;
-  _impl->useDepth = useDepth;
-
-  bgfx::TextureFormat::Enum bgfxFormat = bgfx::TextureFormat::RGBA8;
-  switch (format) {
-  case PhGpuTexture::Format::R8:
-    bgfxFormat = bgfx::TextureFormat::R8;
-    break;
-  case PhGpuTexture::Format::RGB8:
-    bgfxFormat = bgfx::TextureFormat::RGB8;
-    break;
-  case PhGpuTexture::Format::RGBA8:
-    bgfxFormat = bgfx::TextureFormat::RGBA8;
-    break;
-  case PhGpuTexture::Format::R16F:
-    bgfxFormat = bgfx::TextureFormat::R16F;
-    break;
-  case PhGpuTexture::Format::RGBA16F:
-    bgfxFormat = bgfx::TextureFormat::RGBA16F;
-    break;
-  case PhGpuTexture::Format::R32F:
-    bgfxFormat = bgfx::TextureFormat::R32F;
-    break;
-  case PhGpuTexture::Format::RGBA32F:
-    bgfxFormat = bgfx::TextureFormat::RGBA32F;
-    break;
-  default:
-    break;
-  }
-
-  uint64_t textureFlags =
-      BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT;
-  _impl->colorHandle = bgfx::createTexture2D(
-      static_cast<uint16_t>(width), static_cast<uint16_t>(height), false, 1,
-      bgfxFormat, textureFlags, nullptr);
-
-  if (useDepth) {
-    _impl->depthHandle = bgfx::createTexture2D(
-        static_cast<uint16_t>(width), static_cast<uint16_t>(height), false, 1,
-        bgfx::TextureFormat::D24S8, BGFX_TEXTURE_RT, nullptr);
-
-    bgfx::TextureHandle textures[2] = {_impl->colorHandle, _impl->depthHandle};
-    _impl->frameBuffer = bgfx::createFrameBuffer(2, textures, false);
-  } else {
-    _impl->frameBuffer = bgfx::createFrameBuffer(1, &_impl->colorHandle, false);
-  }
-
   _impl->colorTexture = std::make_unique<PhGpuTexture2d>();
+  create(width, height, format, useDepth);
 }
 
 PhGpuRenderTexture::~PhGpuRenderTexture() { destroy(); }
@@ -76,20 +47,29 @@ PhGpuRenderTexture::PhGpuRenderTexture(PhGpuRenderTexture &&) noexcept =
 PhGpuRenderTexture &
 PhGpuRenderTexture::operator=(PhGpuRenderTexture &&) noexcept = default;
 
+void PhGpuRenderTexture::create(int width, int height,
+                                PhGpuTexture::Format format, bool useDepth) {
+  auto *graphics = _impl->getGraphics();
+  if (!graphics) {
+    return;
+  }
+
+  destroy();
+
+  _impl->width = width;
+  _impl->height = height;
+  _impl->format = format;
+  _impl->useDepth = useDepth;
+
+  _impl->handle =
+      graphics->createRenderTexture(width, height, format, useDepth);
+}
+
 void PhGpuRenderTexture::destroy() {
-  if (bgfx::isValid(_impl->frameBuffer)) {
-    bgfx::destroy(_impl->frameBuffer);
-    _impl->frameBuffer = BGFX_INVALID_HANDLE;
-  }
-
-  if (bgfx::isValid(_impl->colorHandle)) {
-    bgfx::destroy(_impl->colorHandle);
-    _impl->colorHandle = BGFX_INVALID_HANDLE;
-  }
-
-  if (bgfx::isValid(_impl->depthHandle)) {
-    bgfx::destroy(_impl->depthHandle);
-    _impl->depthHandle = BGFX_INVALID_HANDLE;
+  auto *graphics = _impl->getGraphics();
+  if (graphics && _impl->handle.isValid()) {
+    graphics->destroyTexture(_impl->handle);
+    _impl->handle = PhGpuHandle::Invalid();
   }
 }
 
@@ -102,11 +82,24 @@ const PhGpuTexture2d *PhGpuRenderTexture::getColorTexture() const {
 }
 
 uint16_t PhGpuRenderTexture::getFrameBufferHandle() const {
-  return _impl->frameBuffer.idx;
+  return static_cast<uint16_t>(_impl->handle.id());
 }
 
-bool PhGpuRenderTexture::isValid() const {
-  return bgfx::isValid(_impl->frameBuffer);
+bool PhGpuRenderTexture::isValid() const { return _impl->handle.isValid(); }
+
+bool PhGpuRenderTexture::isReady() const {
+  auto *graphics = _impl->getGraphics();
+  if (!graphics || !_impl->handle.isValid()) {
+    return false;
+  }
+  return graphics->isResourceReady(_impl->handle);
+}
+
+void PhGpuRenderTexture::waitUntilReady() {
+  auto *graphics = _impl->getGraphics();
+  if (graphics && _impl->handle.isValid()) {
+    graphics->waitForResource(_impl->handle).wait();
+  }
 }
 
 int PhGpuRenderTexture::width() const { return _impl->width; }
@@ -115,20 +108,29 @@ PhGpuTexture::Format PhGpuRenderTexture::format() const {
   return _impl->format;
 }
 
+PhGpuHandle PhGpuRenderTexture::getHandle() const { return _impl->handle; }
+
 PH_REGISTRATION {
   PhType<PhGpuRenderTexture>("PhGpuRenderTexture")
+      .constructor<>()
       .constructor<int, int>()
       .constructor<int, int, PhGpuTexture::Format>()
       .constructor<int, int, PhGpuTexture::Format, bool>()
       .base_class<PhObject>()
+      .method("create", static_cast<void (PhGpuRenderTexture::*)(
+                            int, int, PhGpuTexture::Format, bool)>(
+                            &PhGpuRenderTexture::create))
+      .method("destroy", &PhGpuRenderTexture::destroy)
       .method("getColorTexture",
               static_cast<PhGpuTexture2d *(PhGpuRenderTexture::*)()>(
                   &PhGpuRenderTexture::getColorTexture))
       .readonly_property("frameBufferHandle",
                          &PhGpuRenderTexture::getFrameBufferHandle)
       .readonly_property("valid", &PhGpuRenderTexture::isValid)
+      .readonly_property("ready", &PhGpuRenderTexture::isReady)
       .readonly_property("width", &PhGpuRenderTexture::width)
       .readonly_property("height", &PhGpuRenderTexture::height)
       .readonly_property("format", &PhGpuRenderTexture::format)
-      .method("destroy", &PhGpuRenderTexture::destroy);
+      .method("waitUntilReady", &PhGpuRenderTexture::waitUntilReady)
+      .method("getHandle", &PhGpuRenderTexture::getHandle);
 }
