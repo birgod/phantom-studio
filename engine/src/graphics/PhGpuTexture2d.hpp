@@ -1,11 +1,12 @@
 #pragma once
 
+#include "PhGpuHandle.hpp"
 #include "PhGpuTexture.hpp"
-#include <bgfx/bgfx.h>
 #include <memory>
 #include <string>
 
 class PhImage;
+class PhGpuGraphics;
 
 class PH_API PhGpuTexture2d : public PhGpuTexture {
   struct Impl;
@@ -21,7 +22,6 @@ public:
   PhGpuTexture2d(const PhGpuTexture2d &) = delete;
   PhGpuTexture2d &operator=(const PhGpuTexture2d &) = delete;
 
-  // PhGpuTexture interface
   int width() const override;
   int height() const override;
   Format format() const override;
@@ -36,15 +36,13 @@ public:
   Wrap getWrapU() const override;
   Wrap getWrapV() const override;
 
-  // PhGpuTexture2d specific methods
   void uploadFromImage(const PhImage &image);
   void create(int width, int height, Format format, const void *data = nullptr);
   bool loadFromFile(const std::string &path);
   void destroy();
 
-private:
-  void uploadToGPU(int width, int height, Format format, const void *data,
-                   size_t size);
-  static bgfx::TextureFormat::Enum convertFormat(Format format);
-  static Format convertFromImageFormat(int imageFormat);
+  bool isReady() const;
+  void waitUntilReady();
+
+  PhGpuHandle getHandle() const;
 };
