@@ -25,7 +25,7 @@ public:
   PhGpuGraphics(PhGpuGraphics &&) = delete;
   PhGpuGraphics &operator=(PhGpuGraphics &&) = delete;
 
-  std::future<bool> initialize(int width, int height);
+  std::future<bool> initialize();
   std::future<void> shutdown();
 
   void submitFrame();

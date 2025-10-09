@@ -5,8 +5,6 @@
 struct PhGraphicsServer::Impl {
   std::unique_ptr<PhGpuGraphics> graphics;
   bool initialized = false;
-  int width = 800;
-  int height = 600;
 };
 
 PhGraphicsServer::PhGraphicsServer() : _impl(std::make_unique<Impl>()) {
@@ -23,7 +21,7 @@ bool PhGraphicsServer::initialize() {
 
   std::cout << "PhGraphicsServer Initializing..." << std::endl;
 
-  auto future = _impl->graphics->initialize(_impl->width, _impl->height);
+  auto future = _impl->graphics->initialize();
   bool success = future.get();
 
   if (!success) {

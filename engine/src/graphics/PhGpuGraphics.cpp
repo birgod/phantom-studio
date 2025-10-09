@@ -185,7 +185,7 @@ void PhGpuGraphics::enqueueCommand(PhGpuCommand &&command) {
   _impl->queueCV.notify_one();
 }
 
-std::future<bool> PhGpuGraphics::initialize(int width, int height) {
+std::future<bool> PhGpuGraphics::initialize() {
   auto promise = std::make_shared<std::promise<bool>>();
   std::future<bool> future = promise->get_future();
 
@@ -198,15 +198,14 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
   _impl->mainContextHandle = PhGpuHandle(mainContextId);
 
   PhGpuCommand command(PhGpuCommand::Type::Immediate);
-  command.setExecuteFunc([this, width, height, mainWindowId, mainContextId,
-                          promise]() {
+  command.setExecuteFunc([this, mainWindowId, mainContextId, promise]() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
                         SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
-    _impl->window = SDL_CreateWindow("PhantomStudio", width, height,
+    _impl->window = SDL_CreateWindow("PhantomStudio", 1, 1,
                                      SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
 
     if (!_impl->window) {
@@ -231,8 +230,8 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
       winRes.window = _impl->window;
       winRes.contextHandle = _impl->mainContextHandle;
       winRes.title = "PhantomStudio";
-      winRes.width = width;
-      winRes.height = height;
+      winRes.width = 1;
+      winRes.height = 1;
       winRes.hidden = true;
       winRes.state = PhGpuResourceState::Pending;
       _impl->windows[mainWindowId] = std::move(winRes);
@@ -273,8 +272,8 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
 
     bgfx::Init init;
     init.type = bgfx::RendererType::OpenGL;
-    init.resolution.width = static_cast<uint32_t>(width);
-    init.resolution.height = static_cast<uint32_t>(height);
+    init.resolution.width = 1;
+    init.resolution.height = 1;
     init.resolution.reset = BGFX_RESET_VSYNC;
     init.platformData.ndt = nativeDisplay;
     init.platformData.nwh = nativeWindow;
