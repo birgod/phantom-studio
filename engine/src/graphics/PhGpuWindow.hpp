@@ -15,8 +15,9 @@ class PH_API PhGpuWindow : public PhObject {
 
 public:
   PhGpuWindow();
-  explicit PhGpuWindow(int width, int height, const std::string &title = "",
-                       bool hidden = false);
+  explicit PhGpuWindow(int width, int height,
+                       const std::string &title = "PhantomStudio",
+                       bool hidden = false, PhGpuContext *context = nullptr);
   ~PhGpuWindow() override;
 
   PhGpuWindow(const PhGpuWindow &) = delete;
@@ -24,8 +25,8 @@ public:
   PhGpuWindow(PhGpuWindow &&) noexcept;
   PhGpuWindow &operator=(PhGpuWindow &&) noexcept;
 
-  void create(int width, int height, const std::string &title = "",
-              bool hidden = false);
+  void create(int width, int height, const std::string &title = "PhantomStudio",
+              bool hidden = false, PhGpuContext *context = nullptr);
   void destroy();
 
   bool isValid() const;
@@ -37,16 +38,16 @@ public:
   void show();
   void hide();
 
+  void setContext(PhGpuContext *context);
+  PhGpuContext *getContext();
+  const PhGpuContext *getContext() const;
+
   int width() const;
   int height() const;
   const std::string &title() const;
   bool isVisible() const;
 
-  PhGpuContext *getContext();
-  const PhGpuContext *getContext() const;
-
   PhGpuHandle getHandle() const;
-  PhGpuHandle getContextHandle() const;
 
   static PhGpuWindow *getMain();
 };

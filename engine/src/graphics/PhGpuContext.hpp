@@ -13,7 +13,6 @@ class PH_API PhGpuContext : public PhObject {
 
 public:
   PhGpuContext();
-  explicit PhGpuContext(int width, int height, bool offscreen = false);
   ~PhGpuContext() override;
 
   PhGpuContext(const PhGpuContext &) = delete;
@@ -21,17 +20,11 @@ public:
   PhGpuContext(PhGpuContext &&) noexcept;
   PhGpuContext &operator=(PhGpuContext &&) noexcept;
 
-  void create(int width, int height, bool offscreen = false);
-  void destroy();
-
   bool isValid() const;
   bool isReady() const;
   void waitUntilReady();
 
-  int width() const;
-  int height() const;
   void *getNativeHandle() const;
-
   PhGpuHandle getHandle() const;
 
   static PhGpuContext *getMain();

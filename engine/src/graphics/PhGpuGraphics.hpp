@@ -40,6 +40,7 @@ public:
   const PhGpuContext *getContext() const;
 
   PhGpuHandle getMainWindowHandle() const;
+  PhGpuHandle getMainContextHandle() const;
 
   PhGpuHandle createWindow(int width, int height, const std::string &title,
                            bool hidden = false);
@@ -54,13 +55,10 @@ public:
   int getWindowHeight(PhGpuHandle handle) const;
   std::string getWindowTitle(PhGpuHandle handle) const;
   bool isWindowVisible(PhGpuHandle handle) const;
+  PhGpuHandle getWindowContextHandle(PhGpuHandle windowHandle) const;
 
-  PhGpuHandle createContext(int width, int height, bool offscreen = false);
-  void destroyContext(PhGpuHandle handle);
-
-  int getContextWidth(PhGpuHandle handle) const;
-  int getContextHeight(PhGpuHandle handle) const;
   void *getContextNativeHandle(PhGpuHandle handle) const;
+  PhGpuHandle getContextWindowHandle(PhGpuHandle contextHandle) const;
 
   PhGpuHandle createTexture2d(int width, int height,
                               PhGpuTexture::Format format,

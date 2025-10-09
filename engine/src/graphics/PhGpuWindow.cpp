@@ -7,8 +7,7 @@
 struct PhGpuWindow::Impl {
   PhGpuGraphics *graphics = nullptr;
   PhGpuHandle handle;
-  PhGpuHandle contextHandle;
-  std::unique_ptr<PhGpuContext> context;
+  PhGpuContext *context = nullptr; // 外部から注入（所有しない）
 
   std::string title;
   int width = 0;
@@ -27,6 +26,8 @@ struct PhGpuWindow::Impl {
     return graphics;
   }
 
+  PhGpuContext *getDefaultContext() { return PhGpuContext::getMain(); }
+
   void updateFromGraphics() {
     auto *gfx = getGraphics();
     if (gfx && handle.isValid()) {
@@ -42,13 +43,15 @@ PhGpuWindow::PhGpuWindow() : PhObject(), _impl(std::make_unique<Impl>()) {
   auto *gfx = _impl->getGraphics();
   if (gfx) {
     _impl->isMainWindow = true;
+    _impl->handle = gfx->getMainWindowHandle();
+    _impl->updateFromGraphics();
   }
 }
 
 PhGpuWindow::PhGpuWindow(int width, int height, const std::string &title,
-                         bool hidden)
+                         bool hidden, PhGpuContext *context)
     : PhObject(), _impl(std::make_unique<Impl>()) {
-  create(width, height, title, hidden);
+  create(width, height, title, hidden, context);
 }
 
 PhGpuWindow::~PhGpuWindow() { destroy(); }
@@ -57,7 +60,7 @@ PhGpuWindow::PhGpuWindow(PhGpuWindow &&) noexcept = default;
 PhGpuWindow &PhGpuWindow::operator=(PhGpuWindow &&) noexcept = default;
 
 void PhGpuWindow::create(int width, int height, const std::string &title,
-                         bool hidden) {
+                         bool hidden, PhGpuContext *context) {
   auto *graphics = _impl->getGraphics();
   if (!graphics) {
     return;
@@ -70,6 +73,7 @@ void PhGpuWindow::create(int width, int height, const std::string &title,
   _impl->height = height;
   _impl->visible = !hidden;
   _impl->isMainWindow = false;
+  _impl->context = context; // 注入
 
   _impl->handle = graphics->createWindow(width, height, title, hidden);
 }
@@ -79,8 +83,7 @@ void PhGpuWindow::destroy() {
   if (graphics && _impl->handle.isValid() && !_impl->isMainWindow) {
     graphics->destroyWindow(_impl->handle);
     _impl->handle = PhGpuHandle::Invalid();
-    _impl->contextHandle = PhGpuHandle::Invalid();
-    _impl->context.reset();
+    _impl->context = nullptr; // 所有していないのでnullptrにするだけ
   }
 }
 
@@ -135,6 +138,24 @@ void PhGpuWindow::hide() {
   }
 }
 
+void PhGpuWindow::setContext(PhGpuContext *context) {
+  _impl->context = context;
+}
+
+PhGpuContext *PhGpuWindow::getContext() {
+  if (!_impl->context) {
+    return _impl->getDefaultContext();
+  }
+  return _impl->context;
+}
+
+const PhGpuContext *PhGpuWindow::getContext() const {
+  if (!_impl->context) {
+    return _impl->getDefaultContext();
+  }
+  return _impl->context;
+}
+
 int PhGpuWindow::width() const { return _impl->width; }
 
 int PhGpuWindow::height() const { return _impl->height; }
@@ -143,22 +164,7 @@ const std::string &PhGpuWindow::title() const { return _impl->title; }
 
 bool PhGpuWindow::isVisible() const { return _impl->visible; }
 
-PhGpuContext *PhGpuWindow::getContext() {
-  if (!_impl->context && _impl->contextHandle.isValid()) {
-    _impl->context = std::make_unique<PhGpuContext>();
-  }
-  return _impl->context.get();
-}
-
-const PhGpuContext *PhGpuWindow::getContext() const {
-  return _impl->context.get();
-}
-
 PhGpuHandle PhGpuWindow::getHandle() const { return _impl->handle; }
-
-PhGpuHandle PhGpuWindow::getContextHandle() const {
-  return _impl->contextHandle;
-}
 
 PhGpuWindow *PhGpuWindow::getMain() {
   static PhGpuWindow mainWindow;
@@ -171,10 +177,12 @@ PH_REGISTRATION {
       .constructor<int, int>()
       .constructor<int, int, std::string>()
       .constructor<int, int, std::string, bool>()
+      .constructor<int, int, std::string, bool, PhGpuContext *>()
       .base_class<PhObject>()
       .method("create",
               static_cast<void (PhGpuWindow::*)(int, int, const std::string &,
-                                                bool)>(&PhGpuWindow::create))
+                                                bool, PhGpuContext *)>(
+                  &PhGpuWindow::create))
       .method("destroy", &PhGpuWindow::destroy)
       .readonly_property("valid", &PhGpuWindow::isValid)
       .readonly_property("ready", &PhGpuWindow::isReady)
@@ -187,9 +195,9 @@ PH_REGISTRATION {
       .method("resize", &PhGpuWindow::resize)
       .method("show", &PhGpuWindow::show)
       .method("hide", &PhGpuWindow::hide)
+      .method("setContext", &PhGpuWindow::setContext)
       .method("getContext", static_cast<PhGpuContext *(PhGpuWindow::*)()>(
                                 &PhGpuWindow::getContext))
       .method("getHandle", &PhGpuWindow::getHandle)
-      .method("getContextHandle", &PhGpuWindow::getContextHandle)
       .static_method("getMain", &PhGpuWindow::getMain);
 }
