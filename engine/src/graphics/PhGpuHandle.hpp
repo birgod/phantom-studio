@@ -23,6 +23,8 @@ public:
     return isValid();
   }
 
+  [[nodiscard]] constexpr operator uint64_t() const noexcept { return _id; }
+
   [[nodiscard]] static consteval PhGpuHandle Invalid() noexcept {
     return PhGpuHandle(0);
   }
