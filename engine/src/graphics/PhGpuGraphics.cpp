@@ -242,7 +242,7 @@ std::future<bool> PhGpuGraphics::initialize() {
       WindowResource winRes;
       winRes.window = _impl->window;
       winRes.contextHandle = _impl->mainContextHandle;
-      winRes.title = "PhantomStudio";
+      winRes.title = "PhantomEngine";
       winRes.width = 1;
       winRes.height = 1;
       winRes.hidden = true;
@@ -946,10 +946,7 @@ PH_REGISTRATION {
       .method("getWindowContextHandle", &PhGpuGraphics::getWindowContextHandle)
       .method("getContextNativeHandle", &PhGpuGraphics::getContextNativeHandle)
       .method("getContextWindowHandle", &PhGpuGraphics::getContextWindowHandle)
-      .method("createTexture2d",
-              static_cast<PhGpuHandle (PhGpuGraphics::*)(
-                  int, int, PhGpuTexture::Format, const void *, size_t,
-                  PhGpuTexture::Usage)>(&PhGpuGraphics::createTexture2d))
+      .method("createTexture2d", &PhGpuGraphics::createTexture2d)
       .method("createFrameBuffer", &PhGpuGraphics::createFrameBuffer)
       .method("destroyFrameBuffer", &PhGpuGraphics::destroyFrameBuffer)
       .method("destroyTexture", &PhGpuGraphics::destroyTexture)
