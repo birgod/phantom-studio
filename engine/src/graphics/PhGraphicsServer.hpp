@@ -28,14 +28,15 @@ public:
   PhGpuGraphics *getGraphics();
   const PhGpuGraphics *getGraphics() const;
 
-  PhGpuHandle createTexture2d(int width, int height,
-                              PhGpuTexture::Format format,
-                              const void *data = nullptr, size_t dataSize = 0);
+  PhGpuHandle
+  createTexture2d(int width, int height, PhGpuTexture::Format format,
+                  const void *data = nullptr, size_t dataSize = 0,
+                  PhGpuTexture::Usage usage = PhGpuTexture::Usage::Sampled);
 
   PhGpuHandle
-  createRenderTexture(int width, int height,
-                      PhGpuTexture::Format format = PhGpuTexture::Format::RGBA8,
-                      bool useDepth = true);
+  createFrameBuffer(PhGpuHandle colorTexture,
+                    PhGpuHandle depthTexture = PhGpuHandle::Invalid());
+  void destroyFrameBuffer(PhGpuHandle handle);
 
   void destroyTexture(PhGpuHandle handle);
 

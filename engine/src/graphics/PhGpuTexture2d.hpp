@@ -36,7 +36,8 @@ public:
   Wrap getWrapV() const override;
 
   void uploadFromImage(const PhImage &image);
-  void create(int width, int height, Format format, const void *data = nullptr);
+  void create(int width, int height, Format format, const void *data = nullptr,
+              Usage usage = Usage::Sampled);
   bool loadFromFile(const std::string &path);
   void destroy();
 

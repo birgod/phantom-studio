@@ -1,5 +1,6 @@
 #include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
+#include <future>
 #include <iostream>
 
 struct PhGraphicsServer::Impl {
@@ -41,7 +42,9 @@ void PhGraphicsServer::finalize() {
 
   std::cout << "PhGraphicsServer Finalizing..." << std::endl;
 
-  _impl->graphics->shutdown().wait();
+  if (_impl->graphics) {
+    _impl->graphics->shutdown().wait();
+  }
 
   _impl->initialized = false;
   std::cout << "PhGraphicsServer Finalized." << std::endl;
@@ -55,22 +58,27 @@ const PhGpuGraphics *PhGraphicsServer::getGraphics() const {
 
 PhGpuHandle PhGraphicsServer::createTexture2d(int width, int height,
                                               PhGpuTexture::Format format,
-                                              const void *data,
-                                              size_t dataSize) {
+                                              const void *data, size_t dataSize,
+                                              PhGpuTexture::Usage usage) {
   if (!_impl->graphics) {
     return PhGpuHandle::Invalid();
   }
-  return _impl->graphics->createTexture2d(width, height, format, data,
-                                          dataSize);
+  return _impl->graphics->createTexture2d(width, height, format, data, dataSize,
+                                          usage);
 }
 
-PhGpuHandle PhGraphicsServer::createRenderTexture(int width, int height,
-                                                  PhGpuTexture::Format format,
-                                                  bool useDepth) {
+PhGpuHandle PhGraphicsServer::createFrameBuffer(PhGpuHandle colorTexture,
+                                                PhGpuHandle depthTexture) {
   if (!_impl->graphics) {
     return PhGpuHandle::Invalid();
   }
-  return _impl->graphics->createRenderTexture(width, height, format, useDepth);
+  return _impl->graphics->createFrameBuffer(colorTexture, depthTexture);
+}
+
+void PhGraphicsServer::destroyFrameBuffer(PhGpuHandle handle) {
+  if (_impl->graphics) {
+    _impl->graphics->destroyFrameBuffer(handle);
+  }
 }
 
 void PhGraphicsServer::destroyTexture(PhGpuHandle handle) {
@@ -118,12 +126,10 @@ PH_REGISTRATION {
       .method("isInitialized", &PhGraphicsServer::isInitialized)
       .method("createTexture2d",
               static_cast<PhGpuHandle (PhGraphicsServer::*)(
-                  int, int, PhGpuTexture::Format, const void *, size_t)>(
-                  &PhGraphicsServer::createTexture2d))
-      .method("createRenderTexture",
-              static_cast<PhGpuHandle (PhGraphicsServer::*)(
-                  int, int, PhGpuTexture::Format, bool)>(
-                  &PhGraphicsServer::createRenderTexture))
+                  int, int, PhGpuTexture::Format, const void *, size_t,
+                  PhGpuTexture::Usage)>(&PhGraphicsServer::createTexture2d))
+      .method("createFrameBuffer", &PhGraphicsServer::createFrameBuffer)
+      .method("destroyFrameBuffer", &PhGraphicsServer::destroyFrameBuffer)
       .method("destroyTexture", &PhGraphicsServer::destroyTexture)
       .method("getResourceState", &PhGraphicsServer::getResourceState)
       .method("isResourceReady", &PhGraphicsServer::isResourceReady);

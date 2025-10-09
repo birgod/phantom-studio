@@ -6,14 +6,13 @@
 
 struct PhGpuRenderTexture::Impl {
   PhGpuGraphics *graphics = nullptr;
-  PhGpuHandle handle;
+  PhGpuHandle frameBufferHandle;
 
   std::unique_ptr<PhGpuTexture2d> colorTexture;
+  std::unique_ptr<PhGpuTexture2d> depthTexture;
 
   int width = 0;
   int height = 0;
-  PhGpuTexture::Format format = PhGpuTexture::Format::RGBA8;
-  bool useDepth = true;
 
   PhGpuGraphics *getGraphics() {
     if (!graphics) {
@@ -28,15 +27,12 @@ struct PhGpuRenderTexture::Impl {
 };
 
 PhGpuRenderTexture::PhGpuRenderTexture()
-    : PhObject(), _impl(std::make_unique<Impl>()) {
-  _impl->colorTexture = std::make_unique<PhGpuTexture2d>();
-}
+    : PhObject(), _impl(std::make_unique<Impl>()) {}
 
 PhGpuRenderTexture::PhGpuRenderTexture(int width, int height,
                                        PhGpuTexture::Format format,
                                        bool useDepth)
     : PhObject(), _impl(std::make_unique<Impl>()) {
-  _impl->colorTexture = std::make_unique<PhGpuTexture2d>();
   create(width, height, format, useDepth);
 }
 
@@ -58,19 +54,44 @@ void PhGpuRenderTexture::create(int width, int height,
 
   _impl->width = width;
   _impl->height = height;
-  _impl->format = format;
-  _impl->useDepth = useDepth;
 
-  _impl->handle =
-      graphics->createRenderTexture(width, height, format, useDepth);
+  _impl->colorTexture = std::make_unique<PhGpuTexture2d>();
+  auto colorTexUsage =
+      PhGpuTexture::Usage::RenderTarget | PhGpuTexture::Usage::Sampled;
+  _impl->colorTexture->create(width, height, format, nullptr, colorTexUsage);
+
+  if (!_impl->colorTexture->isValid()) {
+    destroy();
+    return;
+  }
+
+  PhGpuHandle depthHandle = PhGpuHandle::Invalid();
+  if (useDepth) {
+    _impl->depthTexture = std::make_unique<PhGpuTexture2d>();
+    auto depthTexUsage =
+        PhGpuTexture::Usage::RenderTarget | PhGpuTexture::Usage::DepthStencil;
+    _impl->depthTexture->create(width, height, PhGpuTexture::Format::D24S8,
+                                nullptr, depthTexUsage);
+    if (_impl->depthTexture->isValid()) {
+      depthHandle = _impl->depthTexture->getHandle();
+    }
+  }
+
+  _impl->frameBufferHandle = graphics->createFrameBuffer(
+      _impl->colorTexture->getHandle(), depthHandle);
 }
 
 void PhGpuRenderTexture::destroy() {
   auto *graphics = _impl->getGraphics();
-  if (graphics && _impl->handle.isValid()) {
-    graphics->destroyTexture(_impl->handle);
-    _impl->handle = PhGpuHandle::Invalid();
+  if (graphics && _impl->frameBufferHandle.isValid()) {
+    graphics->destroyFrameBuffer(_impl->frameBufferHandle);
+    _impl->frameBufferHandle = PhGpuHandle::Invalid();
   }
+
+  _impl->colorTexture.reset();
+  _impl->depthTexture.reset();
+  _impl->width = 0;
+  _impl->height = 0;
 }
 
 PhGpuTexture2d *PhGpuRenderTexture::getColorTexture() {
@@ -81,30 +102,26 @@ const PhGpuTexture2d *PhGpuRenderTexture::getColorTexture() const {
   return _impl->colorTexture.get();
 }
 
-bool PhGpuRenderTexture::isValid() const { return _impl->handle.isValid(); }
-
-bool PhGpuRenderTexture::isReady() const {
-  auto *graphics = _impl->getGraphics();
-  if (!graphics || !_impl->handle.isValid()) {
-    return false;
-  }
-  return graphics->isResourceReady(_impl->handle);
+PhGpuTexture2d *PhGpuRenderTexture::getDepthTexture() {
+  return _impl->depthTexture.get();
 }
 
-void PhGpuRenderTexture::waitUntilReady() {
-  auto *graphics = _impl->getGraphics();
-  if (graphics && _impl->handle.isValid()) {
-    graphics->waitForResource(_impl->handle).wait();
-  }
+const PhGpuTexture2d *PhGpuRenderTexture::getDepthTexture() const {
+  return _impl->depthTexture.get();
 }
 
 int PhGpuRenderTexture::width() const { return _impl->width; }
+
 int PhGpuRenderTexture::height() const { return _impl->height; }
-PhGpuTexture::Format PhGpuRenderTexture::format() const {
-  return _impl->format;
+
+PhGpuHandle PhGpuRenderTexture::getFrameBufferHandle() const {
+  return _impl->frameBufferHandle;
 }
 
-PhGpuHandle PhGpuRenderTexture::getHandle() const { return _impl->handle; }
+bool PhGpuRenderTexture::isValid() const {
+  return _impl->frameBufferHandle.isValid() && _impl->colorTexture &&
+         _impl->colorTexture->isValid();
+}
 
 PH_REGISTRATION {
   PhType<PhGpuRenderTexture>("PhGpuRenderTexture")
@@ -120,11 +137,12 @@ PH_REGISTRATION {
       .method("getColorTexture",
               static_cast<PhGpuTexture2d *(PhGpuRenderTexture::*)()>(
                   &PhGpuRenderTexture::getColorTexture))
-      .readonly_property("valid", &PhGpuRenderTexture::isValid)
-      .readonly_property("ready", &PhGpuRenderTexture::isReady)
+      .method("getDepthTexture",
+              static_cast<PhGpuTexture2d *(PhGpuRenderTexture::*)()>(
+                  &PhGpuRenderTexture::getDepthTexture))
       .readonly_property("width", &PhGpuRenderTexture::width)
       .readonly_property("height", &PhGpuRenderTexture::height)
-      .readonly_property("format", &PhGpuRenderTexture::format)
-      .method("waitUntilReady", &PhGpuRenderTexture::waitUntilReady)
-      .method("getHandle", &PhGpuRenderTexture::getHandle);
+      .readonly_property("frameBufferHandle",
+                         &PhGpuRenderTexture::getFrameBufferHandle)
+      .readonly_property("valid", &PhGpuRenderTexture::isValid);
 }

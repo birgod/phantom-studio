@@ -126,7 +126,7 @@ void PhGpuTexture2d::uploadFromImage(const PhImage &image) {
 }
 
 void PhGpuTexture2d::create(int width, int height, Format format,
-                            const void *data) {
+                            const void *data, Usage usage) {
   auto *graphics = _impl->getGraphics();
   if (!graphics) {
     return;
@@ -163,6 +163,9 @@ void PhGpuTexture2d::create(int width, int height, Format format,
     case Format::RGBA32F:
       bytesPerPixel = 16;
       break;
+    case Format::D24S8:
+      bytesPerPixel = 4;
+      break;
     default:
       break;
     }
@@ -170,7 +173,7 @@ void PhGpuTexture2d::create(int width, int height, Format format,
   }
 
   _impl->handle =
-      graphics->createTexture2d(width, height, format, data, dataSize);
+      graphics->createTexture2d(width, height, format, data, dataSize, usage);
 }
 
 bool PhGpuTexture2d::loadFromFile(const std::string &path) {
@@ -201,8 +204,8 @@ PH_REGISTRATION {
       .method("setWrapMode", &PhGpuTexture2d::setWrapMode)
       .method("uploadFromImage", &PhGpuTexture2d::uploadFromImage)
       .method("create", static_cast<void (PhGpuTexture2d::*)(
-                            int, int, PhGpuTexture::Format, const void *)>(
-                            &PhGpuTexture2d::create))
+                            int, int, PhGpuTexture::Format, const void *,
+                            PhGpuTexture::Usage)>(&PhGpuTexture2d::create))
       .method("loadFromFile", &PhGpuTexture2d::loadFromFile)
       .method("destroy", &PhGpuTexture2d::destroy)
       .method("waitUntilReady", &PhGpuTexture2d::waitUntilReady)

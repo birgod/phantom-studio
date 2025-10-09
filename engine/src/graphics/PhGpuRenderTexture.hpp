@@ -2,7 +2,6 @@
 
 #include "PhApi.hpp"
 #include "PhGpuHandle.hpp"
-#include "PhGpuTexture.hpp"
 #include "PhGpuTexture2d.hpp"
 #include "PhObject.hpp"
 #include <memory>
@@ -34,13 +33,12 @@ public:
   PhGpuTexture2d *getColorTexture();
   const PhGpuTexture2d *getColorTexture() const;
 
-  bool isValid() const;
-  bool isReady() const;
-  void waitUntilReady();
+  PhGpuTexture2d *getDepthTexture();
+  const PhGpuTexture2d *getDepthTexture() const;
 
   int width() const;
   int height() const;
-  PhGpuTexture::Format format() const;
 
-  PhGpuHandle getHandle() const;
+  PhGpuHandle getFrameBufferHandle() const;
+  bool isValid() const;
 };
