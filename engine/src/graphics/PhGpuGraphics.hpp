@@ -38,6 +38,13 @@ public:
   PhGpuContext *getContext();
   const PhGpuContext *getContext() const;
 
+  PhGpuHandle createContext(int width, int height, bool offscreen = false);
+  void destroyContext(PhGpuHandle handle);
+
+  int getContextWidth(PhGpuHandle handle) const;
+  int getContextHeight(PhGpuHandle handle) const;
+  void *getContextNativeHandle(PhGpuHandle handle) const;
+
   PhGpuHandle createTexture2d(int width, int height,
                               PhGpuTexture::Format format,
                               const void *data = nullptr, size_t dataSize = 0);

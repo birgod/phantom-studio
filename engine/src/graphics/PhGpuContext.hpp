@@ -1,10 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhGpuHandle.hpp"
 #include "PhObject.hpp"
 #include <memory>
 
-// Forward declaration
 class PhGpuGraphics;
 
 class PH_API PhGpuContext : public PhObject {
@@ -13,6 +13,7 @@ class PH_API PhGpuContext : public PhObject {
 
 public:
   PhGpuContext();
+  explicit PhGpuContext(int width, int height, bool offscreen = false);
   ~PhGpuContext() override;
 
   PhGpuContext(const PhGpuContext &) = delete;
@@ -20,18 +21,18 @@ public:
   PhGpuContext(PhGpuContext &&) noexcept;
   PhGpuContext &operator=(PhGpuContext &&) noexcept;
 
-  // Generic context operations
+  void create(int width, int height, bool offscreen = false);
+  void destroy();
+
   bool isValid() const;
+  bool isReady() const;
+  void waitUntilReady();
+
   int width() const;
   int height() const;
-
-  // Internal handle (opaque pointer)
   void *getNativeHandle() const;
-  void setNativeHandle(void *handle);
 
-  // Set dimensions
-  void setDimensions(int width, int height);
+  PhGpuHandle getHandle() const;
 
-private:
-  friend class PhGpuGraphics;
+  static PhGpuContext *getMain();
 };
