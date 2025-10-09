@@ -34,7 +34,6 @@ public:
   PhGpuTexture2d *getColorTexture();
   const PhGpuTexture2d *getColorTexture() const;
 
-  uint16_t getFrameBufferHandle() const;
   bool isValid() const;
   bool isReady() const;
   void waitUntilReady();

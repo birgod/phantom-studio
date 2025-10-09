@@ -81,10 +81,6 @@ const PhGpuTexture2d *PhGpuRenderTexture::getColorTexture() const {
   return _impl->colorTexture.get();
 }
 
-uint16_t PhGpuRenderTexture::getFrameBufferHandle() const {
-  return static_cast<uint16_t>(_impl->handle.id());
-}
-
 bool PhGpuRenderTexture::isValid() const { return _impl->handle.isValid(); }
 
 bool PhGpuRenderTexture::isReady() const {
@@ -124,8 +120,6 @@ PH_REGISTRATION {
       .method("getColorTexture",
               static_cast<PhGpuTexture2d *(PhGpuRenderTexture::*)()>(
                   &PhGpuRenderTexture::getColorTexture))
-      .readonly_property("frameBufferHandle",
-                         &PhGpuRenderTexture::getFrameBufferHandle)
       .readonly_property("valid", &PhGpuRenderTexture::isValid)
       .readonly_property("ready", &PhGpuRenderTexture::isReady)
       .readonly_property("width", &PhGpuRenderTexture::width)
