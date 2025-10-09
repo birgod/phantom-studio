@@ -5,6 +5,7 @@
 #include <bgfx/bgfx.h>
 #include <bgfx/platform.h>
 #include <condition_variable>
+#include <cstring>
 #include <iostream>
 #include <mutex>
 #include <queue>
@@ -782,6 +783,83 @@ void PhGpuGraphics::destroyTexture(PhGpuHandle handle) {
   _pendingCommands.push_back(std::move(command));
 }
 
+void PhGpuGraphics::setViewRect(uint16_t viewId, int x, int y, int width,
+                                int height) {
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([viewId, x, y, width, height]() {
+    bgfx::setViewRect(viewId, static_cast<uint16_t>(x),
+                      static_cast<uint16_t>(y), static_cast<uint16_t>(width),
+                      static_cast<uint16_t>(height));
+  });
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::setViewClear(uint16_t viewId, uint16_t flags, uint32_t rgba,
+                                 float depth, uint8_t stencil) {
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([viewId, flags, rgba, depth, stencil]() {
+    bgfx::setViewClear(viewId, flags, rgba, depth, stencil);
+  });
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::setViewFrameBuffer(uint16_t viewId,
+                                       PhGpuHandle frameBuffer) {
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([viewId, frameBuffer]() {
+    bgfx::FrameBufferHandle fbHandle;
+    fbHandle.idx = static_cast<uint16_t>(frameBuffer.id());
+    bgfx::setViewFrameBuffer(viewId, fbHandle);
+  });
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::setViewTransform(uint16_t viewId, const float *view,
+                                     const float *proj) {
+  std::array<float, 16> viewMatrix;
+  std::array<float, 16> projMatrix;
+
+  if (view) {
+    memcpy(viewMatrix.data(), view, sizeof(float) * 16);
+  }
+  if (proj) {
+    memcpy(projMatrix.data(), proj, sizeof(float) * 16);
+  }
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([viewId, viewMatrix, projMatrix, view, proj]() {
+    bgfx::setViewTransform(viewId, view ? viewMatrix.data() : nullptr,
+                           proj ? projMatrix.data() : nullptr);
+  });
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::setViewScissor(uint16_t viewId, int x, int y, int width,
+                                   int height) {
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([viewId, x, y, width, height]() {
+    bgfx::setViewScissor(viewId, static_cast<uint16_t>(x),
+                         static_cast<uint16_t>(y), static_cast<uint16_t>(width),
+                         static_cast<uint16_t>(height));
+  });
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::setViewMode(uint16_t viewId, bool sequential) {
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([viewId, sequential]() {
+    bgfx::setViewMode(viewId, sequential ? bgfx::ViewMode::Sequential
+                                         : bgfx::ViewMode::Default);
+  });
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::touchView(uint16_t viewId) {
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([viewId]() { bgfx::touch(viewId); });
+  _pendingCommands.push_back(std::move(command));
+}
+
 PhGpuResourceState PhGpuGraphics::getResourceState(PhGpuHandle handle) const {
   std::lock_guard<std::mutex> lock(_impl->resourceMutex);
   uint64_t id = handle.id();
@@ -876,5 +954,12 @@ PH_REGISTRATION {
       .method("destroyFrameBuffer", &PhGpuGraphics::destroyFrameBuffer)
       .method("destroyTexture", &PhGpuGraphics::destroyTexture)
       .method("getResourceState", &PhGpuGraphics::getResourceState)
-      .method("isResourceReady", &PhGpuGraphics::isResourceReady);
+      .method("isResourceReady", &PhGpuGraphics::isResourceReady)
+      .method("setViewRect", &PhGpuGraphics::setViewRect)
+      .method("setViewClear", &PhGpuGraphics::setViewClear)
+      .method("setViewFrameBuffer", &PhGpuGraphics::setViewFrameBuffer)
+      .method("setViewTransform", &PhGpuGraphics::setViewTransform)
+      .method("setViewScissor", &PhGpuGraphics::setViewScissor)
+      .method("setViewMode", &PhGpuGraphics::setViewMode)
+      .method("touchView", &PhGpuGraphics::touchView);
 }

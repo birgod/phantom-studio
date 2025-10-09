@@ -77,6 +77,15 @@ public:
 
   std::shared_future<void> waitForResource(PhGpuHandle handle);
 
+  void setViewRect(uint16_t viewId, int x, int y, int width, int height);
+  void setViewClear(uint16_t viewId, uint16_t flags, uint32_t rgba, float depth,
+                    uint8_t stencil);
+  void setViewFrameBuffer(uint16_t viewId, PhGpuHandle frameBuffer);
+  void setViewTransform(uint16_t viewId, const float *view, const float *proj);
+  void setViewScissor(uint16_t viewId, int x, int y, int width, int height);
+  void setViewMode(uint16_t viewId, bool sequential);
+  void touchView(uint16_t viewId);
+
 private:
   void gpuThreadLoop();
   void enqueueCommand(PhGpuCommand &&command);
