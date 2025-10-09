@@ -27,11 +27,9 @@ public:
   PhGpuTexture(const PhGpuTexture &) = delete;
   PhGpuTexture &operator=(const PhGpuTexture &) = delete;
 
-  // Pure virtual interface
   virtual int width() const = 0;
   virtual int height() const = 0;
   virtual Format format() const = 0;
-  virtual uint16_t getNativeHandle() const = 0;
   virtual bool isValid() const = 0;
 
   virtual void setFilterMode(Filter min, Filter mag) = 0;

@@ -25,7 +25,6 @@ public:
   int width() const override;
   int height() const override;
   Format format() const override;
-  uint16_t getNativeHandle() const override;
   bool isValid() const override;
 
   void setFilterMode(Filter min, Filter mag) override;

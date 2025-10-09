@@ -54,10 +54,6 @@ int PhGpuTexture2d::width() const { return _impl->width; }
 int PhGpuTexture2d::height() const { return _impl->height; }
 PhGpuTexture2d::Format PhGpuTexture2d::format() const { return _impl->format; }
 
-uint16_t PhGpuTexture2d::getNativeHandle() const {
-  return static_cast<uint16_t>(_impl->handle.id());
-}
-
 bool PhGpuTexture2d::isValid() const { return _impl->handle.isValid(); }
 
 bool PhGpuTexture2d::isReady() const {
@@ -199,7 +195,6 @@ PH_REGISTRATION {
       .readonly_property("magFilter", &PhGpuTexture2d::getMagFilter)
       .readonly_property("wrapU", &PhGpuTexture2d::getWrapU)
       .readonly_property("wrapV", &PhGpuTexture2d::getWrapV)
-      .readonly_property("nativeHandle", &PhGpuTexture2d::getNativeHandle)
       .readonly_property("valid", &PhGpuTexture2d::isValid)
       .readonly_property("ready", &PhGpuTexture2d::isReady)
       .method("setFilterMode", &PhGpuTexture2d::setFilterMode)
