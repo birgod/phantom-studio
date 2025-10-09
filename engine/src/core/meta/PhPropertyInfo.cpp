@@ -13,12 +13,9 @@ struct PhPropertyInfo::Impl {
 PhPropertyInfo::PhPropertyInfo() : _impl(std::make_unique<Impl>()) {}
 PhPropertyInfo::~PhPropertyInfo() = default;
 
-// --- Copy & Move Semantics ---
-// Deep copy constructor
 PhPropertyInfo::PhPropertyInfo(const PhPropertyInfo &other)
     : _impl(std::make_unique<Impl>(*other._impl)) {}
 
-// Copy-and-swap assignment operator
 PhPropertyInfo &PhPropertyInfo::operator=(const PhPropertyInfo &other) {
   if (this != &other) {
     _impl = std::make_unique<Impl>(*other._impl);
@@ -26,11 +23,9 @@ PhPropertyInfo &PhPropertyInfo::operator=(const PhPropertyInfo &other) {
   return *this;
 }
 
-// Default move semantics are fine
 PhPropertyInfo::PhPropertyInfo(PhPropertyInfo &&) noexcept = default;
 PhPropertyInfo &PhPropertyInfo::operator=(PhPropertyInfo &&) noexcept = default;
 
-// --- Public Interface ---
 bool PhPropertyInfo::isValid() const noexcept {
   return _impl && !_impl->name.empty() && _impl->type != nullptr &&
          _impl->getter != nullptr;
@@ -51,7 +46,6 @@ bool PhPropertyInfo::setValue(void *object, const PhVariant &value) {
   return true;
 }
 
-// --- Accessors ---
 const std::string &PhPropertyInfo::getName() const { return _impl->name; }
 void PhPropertyInfo::setName(const std::string &name) { _impl->name = name; }
 
