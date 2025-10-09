@@ -3,6 +3,8 @@
 #include "PhApi.hpp"
 #include "PhGpuCommand.hpp"
 #include "PhGpuContext.hpp"
+#include "PhGpuHandle.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhObject.hpp"
 #include <functional>
 #include <future>
@@ -22,23 +24,35 @@ public:
   PhGpuGraphics(PhGpuGraphics &&) = delete;
   PhGpuGraphics &operator=(PhGpuGraphics &&) = delete;
 
-  // Immediate execution (returns future)
   std::future<bool> initialize(int width, int height);
   std::future<void> shutdown();
 
-  // Deferred execution (batched)
   void submitFrame();
   void submitCustomCommand(std::function<void()> func);
 
-  // Flush accumulated deferred commands
   void flush();
   std::future<void> flushAsync();
 
   bool isInitialized() const;
 
-  // Access to context
   PhGpuContext *getContext();
   const PhGpuContext *getContext() const;
+
+  PhGpuHandle createTexture2d(int width, int height,
+                              PhGpuTexture::Format format,
+                              const void *data = nullptr, size_t dataSize = 0);
+
+  PhGpuHandle
+  createRenderTexture(int width, int height,
+                      PhGpuTexture::Format format = PhGpuTexture::Format::RGBA8,
+                      bool useDepth = true);
+
+  void destroyTexture(PhGpuHandle handle);
+
+  PhGpuResourceState getResourceState(PhGpuHandle handle) const;
+  bool isResourceReady(PhGpuHandle handle) const;
+
+  std::shared_future<void> waitForResource(PhGpuHandle handle);
 
 private:
   void gpuThreadLoop();

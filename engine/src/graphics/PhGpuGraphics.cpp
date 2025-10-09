@@ -9,6 +9,59 @@
 #include <mutex>
 #include <queue>
 #include <thread>
+#include <unordered_map>
+
+namespace {
+struct TextureResource {
+  bgfx::TextureHandle bgfxHandle = BGFX_INVALID_HANDLE;
+  PhGpuResourceState state = PhGpuResourceState::Pending;
+  int width = 0;
+  int height = 0;
+  PhGpuTexture::Format format = PhGpuTexture::Format::Unknown;
+
+  std::promise<void> readyPromise;
+  std::shared_future<void> readyFuture;
+
+  TextureResource() { readyFuture = readyPromise.get_future().share(); }
+};
+
+struct RenderTextureResource {
+  bgfx::FrameBufferHandle frameBuffer = BGFX_INVALID_HANDLE;
+  bgfx::TextureHandle colorTexture = BGFX_INVALID_HANDLE;
+  bgfx::TextureHandle depthTexture = BGFX_INVALID_HANDLE;
+  PhGpuResourceState state = PhGpuResourceState::Pending;
+  int width = 0;
+  int height = 0;
+  PhGpuTexture::Format format = PhGpuTexture::Format::Unknown;
+  bool useDepth = false;
+
+  std::promise<void> readyPromise;
+  std::shared_future<void> readyFuture;
+
+  RenderTextureResource() { readyFuture = readyPromise.get_future().share(); }
+};
+
+bgfx::TextureFormat::Enum convertFormat(PhGpuTexture::Format format) {
+  switch (format) {
+  case PhGpuTexture::Format::R8:
+    return bgfx::TextureFormat::R8;
+  case PhGpuTexture::Format::RGB8:
+    return bgfx::TextureFormat::RGB8;
+  case PhGpuTexture::Format::RGBA8:
+    return bgfx::TextureFormat::RGBA8;
+  case PhGpuTexture::Format::R16F:
+    return bgfx::TextureFormat::R16F;
+  case PhGpuTexture::Format::RGBA16F:
+    return bgfx::TextureFormat::RGBA16F;
+  case PhGpuTexture::Format::R32F:
+    return bgfx::TextureFormat::R32F;
+  case PhGpuTexture::Format::RGBA32F:
+    return bgfx::TextureFormat::RGBA32F;
+  default:
+    return bgfx::TextureFormat::RGBA8;
+  }
+}
+} // namespace
 
 struct PhGpuGraphics::Impl {
   std::thread gpuThread;
@@ -22,6 +75,11 @@ struct PhGpuGraphics::Impl {
   SDL_GLContext glContext = nullptr;
 
   std::unique_ptr<PhGpuContext> context;
+
+  std::unordered_map<uint64_t, TextureResource> textures;
+  std::unordered_map<uint64_t, RenderTextureResource> renderTextures;
+  mutable std::mutex resourceMutex;
+  std::atomic<uint64_t> nextResourceId{1};
 };
 
 PhGpuGraphics::PhGpuGraphics() : PhObject(), _impl(std::make_unique<Impl>()) {
@@ -67,7 +125,6 @@ void PhGpuGraphics::gpuThreadLoop() {
     }
   }
 
-  // Cleanup
   if (_impl->initialized.load(std::memory_order_acquire)) {
     bgfx::shutdown();
     _impl->initialized.store(false, std::memory_order_release);
@@ -95,6 +152,7 @@ void PhGpuGraphics::enqueueCommand(PhGpuCommand &&command) {
   }
   _impl->queueCV.notify_one();
 }
+
 std::future<bool> PhGpuGraphics::initialize(int width, int height) {
   auto promise = std::make_shared<std::promise<bool>>();
   std::future<bool> future = promise->get_future();
@@ -125,11 +183,9 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
       return;
     }
 
-    // Update PhGpuContext
     _impl->context->setNativeHandle(_impl->glContext);
     _impl->context->setDimensions(width, height);
 
-    // Get native handles for bgfx
     SDL_PropertiesID props = SDL_GetWindowProperties(_impl->window);
     void *nativeWindow = nullptr;
     void *nativeDisplay = nullptr;
@@ -256,6 +312,186 @@ bool PhGpuGraphics::isInitialized() const {
   return _impl->initialized.load(std::memory_order_acquire);
 }
 
+PhGpuHandle PhGpuGraphics::createTexture2d(int width, int height,
+                                           PhGpuTexture::Format format,
+                                           const void *data, size_t dataSize) {
+  uint64_t id = _impl->nextResourceId.fetch_add(1, std::memory_order_relaxed);
+  PhGpuHandle handle(id);
+
+  {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    TextureResource res;
+    res.width = width;
+    res.height = height;
+    res.format = format;
+    res.state = PhGpuResourceState::Pending;
+    _impl->textures[id] = std::move(res);
+  }
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, id, width, height, format, data, dataSize]() {
+    bgfx::TextureFormat::Enum bgfxFormat = convertFormat(format);
+
+    bgfx::TextureHandle bgfxHandle;
+    if (data && dataSize > 0) {
+      const bgfx::Memory *mem =
+          bgfx::copy(data, static_cast<uint32_t>(dataSize));
+      bgfxHandle = bgfx::createTexture2D(static_cast<uint16_t>(width),
+                                         static_cast<uint16_t>(height), false,
+                                         1, bgfxFormat, BGFX_TEXTURE_NONE, mem);
+    } else {
+      bgfxHandle = bgfx::createTexture2D(
+          static_cast<uint16_t>(width), static_cast<uint16_t>(height), false, 1,
+          bgfxFormat, BGFX_TEXTURE_NONE, nullptr);
+    }
+
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    auto it = _impl->textures.find(id);
+    if (it != _impl->textures.end()) {
+      it->second.bgfxHandle = bgfxHandle;
+      it->second.state = PhGpuResourceState::Ready;
+      it->second.readyPromise.set_value();
+    }
+  });
+
+  _pendingCommands.push_back(std::move(command));
+
+  return handle;
+}
+
+PhGpuHandle PhGpuGraphics::createRenderTexture(int width, int height,
+                                               PhGpuTexture::Format format,
+                                               bool useDepth) {
+  uint64_t id = _impl->nextResourceId.fetch_add(1, std::memory_order_relaxed);
+  PhGpuHandle handle(id);
+
+  {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    RenderTextureResource res;
+    res.width = width;
+    res.height = height;
+    res.format = format;
+    res.useDepth = useDepth;
+    res.state = PhGpuResourceState::Pending;
+    _impl->renderTextures[id] = std::move(res);
+  }
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, id, width, height, format, useDepth]() {
+    bgfx::TextureFormat::Enum bgfxFormat = convertFormat(format);
+
+    uint64_t textureFlags =
+        BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT;
+    bgfx::TextureHandle colorTex = bgfx::createTexture2D(
+        static_cast<uint16_t>(width), static_cast<uint16_t>(height), false, 1,
+        bgfxFormat, textureFlags, nullptr);
+
+    bgfx::TextureHandle depthTex = BGFX_INVALID_HANDLE;
+    bgfx::FrameBufferHandle fb;
+
+    if (useDepth) {
+      depthTex = bgfx::createTexture2D(
+          static_cast<uint16_t>(width), static_cast<uint16_t>(height), false, 1,
+          bgfx::TextureFormat::D24S8, BGFX_TEXTURE_RT, nullptr);
+
+      bgfx::TextureHandle textures[2] = {colorTex, depthTex};
+      fb = bgfx::createFrameBuffer(2, textures, false);
+    } else {
+      fb = bgfx::createFrameBuffer(1, &colorTex, false);
+    }
+
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    auto it = _impl->renderTextures.find(id);
+    if (it != _impl->renderTextures.end()) {
+      it->second.frameBuffer = fb;
+      it->second.colorTexture = colorTex;
+      it->second.depthTexture = depthTex;
+      it->second.state = PhGpuResourceState::Ready;
+      it->second.readyPromise.set_value();
+    }
+  });
+
+  _pendingCommands.push_back(std::move(command));
+
+  return handle;
+}
+
+void PhGpuGraphics::destroyTexture(PhGpuHandle handle) {
+  uint64_t id = handle.id();
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, id]() {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+
+    auto texIt = _impl->textures.find(id);
+    if (texIt != _impl->textures.end()) {
+      if (bgfx::isValid(texIt->second.bgfxHandle)) {
+        bgfx::destroy(texIt->second.bgfxHandle);
+      }
+      texIt->second.state = PhGpuResourceState::Invalid;
+      _impl->textures.erase(texIt);
+      return;
+    }
+
+    auto rtIt = _impl->renderTextures.find(id);
+    if (rtIt != _impl->renderTextures.end()) {
+      if (bgfx::isValid(rtIt->second.frameBuffer)) {
+        bgfx::destroy(rtIt->second.frameBuffer);
+      }
+      if (bgfx::isValid(rtIt->second.colorTexture)) {
+        bgfx::destroy(rtIt->second.colorTexture);
+      }
+      if (bgfx::isValid(rtIt->second.depthTexture)) {
+        bgfx::destroy(rtIt->second.depthTexture);
+      }
+      rtIt->second.state = PhGpuResourceState::Invalid;
+      _impl->renderTextures.erase(rtIt);
+    }
+  });
+
+  _pendingCommands.push_back(std::move(command));
+}
+
+PhGpuResourceState PhGpuGraphics::getResourceState(PhGpuHandle handle) const {
+  std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+  uint64_t id = handle.id();
+
+  auto texIt = _impl->textures.find(id);
+  if (texIt != _impl->textures.end()) {
+    return texIt->second.state;
+  }
+
+  auto rtIt = _impl->renderTextures.find(id);
+  if (rtIt != _impl->renderTextures.end()) {
+    return rtIt->second.state;
+  }
+
+  return PhGpuResourceState::Invalid;
+}
+
+bool PhGpuGraphics::isResourceReady(PhGpuHandle handle) const {
+  return getResourceState(handle) == PhGpuResourceState::Ready;
+}
+
+std::shared_future<void> PhGpuGraphics::waitForResource(PhGpuHandle handle) {
+  std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+  uint64_t id = handle.id();
+
+  auto texIt = _impl->textures.find(id);
+  if (texIt != _impl->textures.end()) {
+    return texIt->second.readyFuture;
+  }
+
+  auto rtIt = _impl->renderTextures.find(id);
+  if (rtIt != _impl->renderTextures.end()) {
+    return rtIt->second.readyFuture;
+  }
+
+  std::promise<void> promise;
+  promise.set_value();
+  return promise.get_future().share();
+}
+
 PH_REGISTRATION {
   PhType<PhGpuGraphics>("PhGpuGraphics")
       .constructor<>()
@@ -266,5 +502,15 @@ PH_REGISTRATION {
       .method("flush", &PhGpuGraphics::flush)
       .method("getContext", static_cast<PhGpuContext *(PhGpuGraphics::*)()>(
                                 &PhGpuGraphics::getContext))
-      .method("isInitialized", &PhGpuGraphics::isInitialized);
+      .method("isInitialized", &PhGpuGraphics::isInitialized)
+      .method("createTexture2d",
+              static_cast<PhGpuHandle (PhGpuGraphics::*)(
+                  int, int, PhGpuTexture::Format, const void *, size_t)>(
+                  &PhGpuGraphics::createTexture2d))
+      .method("createRenderTexture", static_cast<PhGpuHandle (PhGpuGraphics::*)(
+                                         int, int, PhGpuTexture::Format, bool)>(
+                                         &PhGpuGraphics::createRenderTexture))
+      .method("destroyTexture", &PhGpuGraphics::destroyTexture)
+      .method("getResourceState", &PhGpuGraphics::getResourceState)
+      .method("isResourceReady", &PhGpuGraphics::isResourceReady);
 }
