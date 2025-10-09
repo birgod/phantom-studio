@@ -9,6 +9,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <string>
 #include <vector>
 
 class PH_API PhGpuGraphics : public PhObject {
@@ -37,6 +38,22 @@ public:
 
   PhGpuContext *getContext();
   const PhGpuContext *getContext() const;
+
+  PhGpuHandle getMainWindowHandle() const;
+
+  PhGpuHandle createWindow(int width, int height, const std::string &title,
+                           bool hidden = false);
+  void destroyWindow(PhGpuHandle handle);
+
+  void setWindowTitle(PhGpuHandle handle, const std::string &title);
+  void setWindowSize(PhGpuHandle handle, int width, int height);
+  void showWindow(PhGpuHandle handle);
+  void hideWindow(PhGpuHandle handle);
+
+  int getWindowWidth(PhGpuHandle handle) const;
+  int getWindowHeight(PhGpuHandle handle) const;
+  std::string getWindowTitle(PhGpuHandle handle) const;
+  bool isWindowVisible(PhGpuHandle handle) const;
 
   PhGpuHandle createContext(int width, int height, bool offscreen = false);
   void destroyContext(PhGpuHandle handle);

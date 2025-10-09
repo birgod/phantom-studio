@@ -56,6 +56,23 @@ struct ContextResource {
   ContextResource() { readyFuture = readyPromise.get_future().share(); }
 };
 
+struct WindowResource {
+  SDL_Window *window = nullptr;
+  SDL_GLContext glContext = nullptr;
+  PhGpuHandle contextHandle;
+  PhGpuResourceState state = PhGpuResourceState::Pending;
+
+  std::string title;
+  int width = 0;
+  int height = 0;
+  bool hidden = false;
+
+  std::promise<void> readyPromise;
+  std::shared_future<void> readyFuture;
+
+  WindowResource() { readyFuture = readyPromise.get_future().share(); }
+};
+
 bgfx::TextureFormat::Enum convertFormat(PhGpuTexture::Format format) {
   switch (format) {
   case PhGpuTexture::Format::R8:
@@ -89,8 +106,10 @@ struct PhGpuGraphics::Impl {
   SDL_Window *window = nullptr;
   SDL_GLContext glContext = nullptr;
 
-  std::unique_ptr<PhGpuContext> mainContext;
   PhGpuHandle mainContextHandle;
+  std::unique_ptr<PhGpuContext> mainContext;
+  PhGpuHandle mainWindowHandle;
+  std::unordered_map<uint64_t, WindowResource> windows;
 
   std::unordered_map<uint64_t, ContextResource> contexts;
   std::unordered_map<uint64_t, TextureResource> textures;
@@ -174,12 +193,17 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
   auto promise = std::make_shared<std::promise<bool>>();
   std::future<bool> future = promise->get_future();
 
+  uint64_t mainWindowId =
+      _impl->nextResourceId.fetch_add(1, std::memory_order_relaxed);
+  _impl->mainWindowHandle = PhGpuHandle(mainWindowId);
+
   uint64_t mainContextId =
       _impl->nextResourceId.fetch_add(1, std::memory_order_relaxed);
   _impl->mainContextHandle = PhGpuHandle(mainContextId);
 
   PhGpuCommand command(PhGpuCommand::Type::Immediate);
-  command.setExecuteFunc([this, width, height, mainContextId, promise]() {
+  command.setExecuteFunc([this, width, height, mainWindowId, mainContextId,
+                          promise]() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
@@ -206,14 +230,26 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
 
     {
       std::lock_guard<std::mutex> lock(_impl->resourceMutex);
-      ContextResource res;
-      res.window = _impl->window;
-      res.glContext = _impl->glContext;
-      res.width = width;
-      res.height = height;
-      res.state = PhGpuResourceState::Pending;
-      res.isMain = true;
-      _impl->contexts[mainContextId] = std::move(res);
+
+      WindowResource winRes;
+      winRes.window = _impl->window;
+      winRes.glContext = _impl->glContext;
+      winRes.contextHandle = _impl->mainContextHandle;
+      winRes.title = "PhantomStudio";
+      winRes.width = width;
+      winRes.height = height;
+      winRes.hidden = true;
+      winRes.state = PhGpuResourceState::Pending;
+      _impl->windows[mainWindowId] = std::move(winRes);
+
+      ContextResource ctxRes;
+      ctxRes.window = _impl->window;
+      ctxRes.glContext = _impl->glContext;
+      ctxRes.width = width;
+      ctxRes.height = height;
+      ctxRes.state = PhGpuResourceState::Pending;
+      ctxRes.isMain = true;
+      _impl->contexts[mainContextId] = std::move(ctxRes);
     }
 
     SDL_PropertiesID props = SDL_GetWindowProperties(_impl->window);
@@ -256,11 +292,19 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
 
     if (success) {
       std::lock_guard<std::mutex> lock(_impl->resourceMutex);
-      auto it = _impl->contexts.find(mainContextId);
-      if (it != _impl->contexts.end()) {
-        it->second.state = PhGpuResourceState::Ready;
-        it->second.readyPromise.set_value();
+
+      auto winIt = _impl->windows.find(mainWindowId);
+      if (winIt != _impl->windows.end()) {
+        winIt->second.state = PhGpuResourceState::Ready;
+        winIt->second.readyPromise.set_value();
       }
+
+      auto ctxIt = _impl->contexts.find(mainContextId);
+      if (ctxIt != _impl->contexts.end()) {
+        ctxIt->second.state = PhGpuResourceState::Ready;
+        ctxIt->second.readyPromise.set_value();
+      }
+
       std::cout << "bgfx initialized successfully" << std::endl;
     } else {
       std::cerr << "Failed to initialize bgfx" << std::endl;
@@ -271,6 +315,215 @@ std::future<bool> PhGpuGraphics::initialize(int width, int height) {
 
   enqueueCommand(std::move(command));
   return future;
+}
+
+// Window管理メソッド実装
+PhGpuHandle PhGpuGraphics::getMainWindowHandle() const {
+  return _impl->mainWindowHandle;
+}
+
+PhGpuHandle PhGpuGraphics::createWindow(int width, int height,
+                                        const std::string &title, bool hidden) {
+  uint64_t windowId =
+      _impl->nextResourceId.fetch_add(1, std::memory_order_relaxed);
+  PhGpuHandle windowHandle(windowId);
+
+  uint64_t contextId =
+      _impl->nextResourceId.fetch_add(1, std::memory_order_relaxed);
+  PhGpuHandle contextHandle(contextId);
+
+  {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    WindowResource winRes;
+    winRes.title = title;
+    winRes.width = width;
+    winRes.height = height;
+    winRes.hidden = hidden;
+    winRes.contextHandle = contextHandle;
+    winRes.state = PhGpuResourceState::Pending;
+    _impl->windows[windowId] = std::move(winRes);
+  }
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, windowId, contextId, width, height, title,
+                          hidden]() {
+    uint32_t flags = SDL_WINDOW_OPENGL;
+    if (hidden) {
+      flags |= SDL_WINDOW_HIDDEN;
+    }
+
+    SDL_Window *window = SDL_CreateWindow(title.c_str(), width, height, flags);
+    if (!window) {
+      std::cerr << "Failed to create window: " << SDL_GetError() << std::endl;
+      return;
+    }
+
+    SDL_GLContext glContext = SDL_GL_CreateContext(window);
+    if (!glContext) {
+      std::cerr << "Failed to create GL context: " << SDL_GetError()
+                << std::endl;
+      SDL_DestroyWindow(window);
+      return;
+    }
+
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+
+    auto winIt = _impl->windows.find(windowId);
+    if (winIt != _impl->windows.end()) {
+      winIt->second.window = window;
+      winIt->second.glContext = glContext;
+      winIt->second.state = PhGpuResourceState::Ready;
+      winIt->second.readyPromise.set_value();
+    }
+
+    ContextResource ctxRes;
+    ctxRes.window = window;
+    ctxRes.glContext = glContext;
+    ctxRes.width = width;
+    ctxRes.height = height;
+    ctxRes.state = PhGpuResourceState::Ready;
+    ctxRes.isMain = false;
+    _impl->contexts[contextId] = std::move(ctxRes);
+  });
+
+  _pendingCommands.push_back(std::move(command));
+
+  return windowHandle;
+}
+
+void PhGpuGraphics::destroyWindow(PhGpuHandle handle) {
+  uint64_t id = handle.id();
+
+  if (id == _impl->mainWindowHandle.id()) {
+    std::cerr << "Cannot destroy main window" << std::endl;
+    return;
+  }
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, id]() {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+
+    auto it = _impl->windows.find(id);
+    if (it != _impl->windows.end()) {
+      if (it->second.glContext) {
+        SDL_GL_DestroyContext(it->second.glContext);
+      }
+      if (it->second.window) {
+        SDL_DestroyWindow(it->second.window);
+      }
+
+      if (it->second.contextHandle.isValid()) {
+        _impl->contexts.erase(it->second.contextHandle.id());
+      }
+
+      it->second.state = PhGpuResourceState::Invalid;
+      _impl->windows.erase(it);
+    }
+  });
+
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::setWindowTitle(PhGpuHandle handle,
+                                   const std::string &title) {
+  uint64_t id = handle.id();
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, id, title]() {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    auto it = _impl->windows.find(id);
+    if (it != _impl->windows.end() && it->second.window) {
+      SDL_SetWindowTitle(it->second.window, title.c_str());
+      it->second.title = title;
+    }
+  });
+
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::setWindowSize(PhGpuHandle handle, int width, int height) {
+  uint64_t id = handle.id();
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, id, width, height]() {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    auto it = _impl->windows.find(id);
+    if (it != _impl->windows.end() && it->second.window) {
+      SDL_SetWindowSize(it->second.window, width, height);
+      it->second.width = width;
+      it->second.height = height;
+    }
+  });
+
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::showWindow(PhGpuHandle handle) {
+  uint64_t id = handle.id();
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, id]() {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    auto it = _impl->windows.find(id);
+    if (it != _impl->windows.end() && it->second.window) {
+      SDL_ShowWindow(it->second.window);
+      it->second.hidden = false;
+    }
+  });
+
+  _pendingCommands.push_back(std::move(command));
+}
+
+void PhGpuGraphics::hideWindow(PhGpuHandle handle) {
+  uint64_t id = handle.id();
+
+  PhGpuCommand command(PhGpuCommand::Type::Deferred);
+  command.setExecuteFunc([this, id]() {
+    std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+    auto it = _impl->windows.find(id);
+    if (it != _impl->windows.end() && it->second.window) {
+      SDL_HideWindow(it->second.window);
+      it->second.hidden = true;
+    }
+  });
+
+  _pendingCommands.push_back(std::move(command));
+}
+
+int PhGpuGraphics::getWindowWidth(PhGpuHandle handle) const {
+  std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+  auto it = _impl->windows.find(handle.id());
+  if (it != _impl->windows.end()) {
+    return it->second.width;
+  }
+  return 0;
+}
+
+int PhGpuGraphics::getWindowHeight(PhGpuHandle handle) const {
+  std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+  auto it = _impl->windows.find(handle.id());
+  if (it != _impl->windows.end()) {
+    return it->second.height;
+  }
+  return 0;
+}
+
+std::string PhGpuGraphics::getWindowTitle(PhGpuHandle handle) const {
+  std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+  auto it = _impl->windows.find(handle.id());
+  if (it != _impl->windows.end()) {
+    return it->second.title;
+  }
+  return "";
+}
+
+bool PhGpuGraphics::isWindowVisible(PhGpuHandle handle) const {
+  std::lock_guard<std::mutex> lock(_impl->resourceMutex);
+  auto it = _impl->windows.find(handle.id());
+  if (it != _impl->windows.end()) {
+    return !it->second.hidden;
+  }
+  return false;
 }
 
 PhGpuContext *PhGpuGraphics::getContext() { return _impl->mainContext.get(); }
@@ -594,6 +847,11 @@ PhGpuResourceState PhGpuGraphics::getResourceState(PhGpuHandle handle) const {
   std::lock_guard<std::mutex> lock(_impl->resourceMutex);
   uint64_t id = handle.id();
 
+  auto winIt = _impl->windows.find(id);
+  if (winIt != _impl->windows.end()) {
+    return winIt->second.state;
+  }
+
   auto ctxIt = _impl->contexts.find(id);
   if (ctxIt != _impl->contexts.end()) {
     return ctxIt->second.state;
@@ -611,7 +869,6 @@ PhGpuResourceState PhGpuGraphics::getResourceState(PhGpuHandle handle) const {
 
   return PhGpuResourceState::Invalid;
 }
-
 bool PhGpuGraphics::isResourceReady(PhGpuHandle handle) const {
   return getResourceState(handle) == PhGpuResourceState::Ready;
 }
@@ -619,6 +876,11 @@ bool PhGpuGraphics::isResourceReady(PhGpuHandle handle) const {
 std::shared_future<void> PhGpuGraphics::waitForResource(PhGpuHandle handle) {
   std::lock_guard<std::mutex> lock(_impl->resourceMutex);
   uint64_t id = handle.id();
+
+  auto winIt = _impl->windows.find(id);
+  if (winIt != _impl->windows.end()) {
+    return winIt->second.readyFuture;
+  }
 
   auto ctxIt = _impl->contexts.find(id);
   if (ctxIt != _impl->contexts.end()) {
