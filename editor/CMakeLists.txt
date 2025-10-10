@@ -19,7 +19,7 @@ if(USE_CONAN)
 endif()
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets REQUIRED)
+find_package(Qt6 6.8 COMPONENTS GuiPrivate Widgets Quick QuickWidgets REQUIRED)
 
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
