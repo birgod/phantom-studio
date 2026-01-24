@@ -5,6 +5,8 @@
 #include "PhServerInterface.hpp"
 #include <memory>
 
+class PhGpuDevice;
+
 class PH_API PhGraphicsServer : public PhServerInterface, public PhObject {
 private:
   struct Impl;
@@ -23,4 +25,7 @@ public:
   void finalize() override;
 
   bool isInitialized() const;
+
+  PhGpuDevice *getDevice();
+  const PhGpuDevice *getDevice() const;
 };
