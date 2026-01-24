@@ -1,64 +1,114 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhObject.hpp"
 #include <cstdint>
+#include <memory>
 
-class PH_API PhGpuTexture : public PhObject {
-public:
-  enum class Filter { Nearest = 0, Linear = 1, Trilinear = 2 };
-  enum class Wrap { Repeat = 0, Clamp = 1, Mirror = 2 };
-  enum class Format {
-    Unknown = 0,
-    R8 = 1,
-    RGB8 = 3,
-    RGBA8 = 4,
-    R16F = 10,
-    RGBA16F = 11,
-    R32F = 20,
-    RGBA32F = 21,
-    D24S8 = 50
-  };
+class PhGpuDevice;
 
-  enum class Usage : uint32_t {
-    None = 0,
-    Sampled = 1 << 0,
-    RenderTarget = 1 << 1,
-    DepthStencil = 1 << 2,
-    Compute = 1 << 3,
-  };
-
-  PhGpuTexture() = default;
-  virtual ~PhGpuTexture() = default;
-
-  PhGpuTexture(PhGpuTexture &&) noexcept = default;
-  PhGpuTexture &operator=(PhGpuTexture &&) noexcept = default;
-  PhGpuTexture(const PhGpuTexture &) = delete;
-  PhGpuTexture &operator=(const PhGpuTexture &) = delete;
-
-  virtual int width() const = 0;
-  virtual int height() const = 0;
-  virtual Format format() const = 0;
-  virtual bool isValid() const = 0;
-
-  virtual void setFilterMode(Filter min, Filter mag) = 0;
-  virtual Filter getMinFilter() const = 0;
-  virtual Filter getMagFilter() const = 0;
-
-  virtual void setWrapMode(Wrap u, Wrap v) = 0;
-  virtual Wrap getWrapU() const = 0;
-  virtual Wrap getWrapV() const = 0;
-
-protected:
-  static uint32_t buildSamplerFlags(Filter min, Filter mag, Wrap u, Wrap v);
+// Texture type
+enum class PhGpuTextureType : uint8_t {
+  Texture2D,
+  Texture2DArray,
+  Texture3D,
+  Cube,
+  CubeArray
 };
 
-inline PhGpuTexture::Usage operator|(PhGpuTexture::Usage lhs,
-                                     PhGpuTexture::Usage rhs) {
-  return static_cast<PhGpuTexture::Usage>(static_cast<uint32_t>(lhs) |
-                                          static_cast<uint32_t>(rhs));
+// Texture format
+enum class PhGpuTextureFormat : uint8_t {
+  Unknown = 0,
+  // 8-bit
+  R8,
+  RG8,
+  RGBA8,
+  BGRA8,
+  // 16-bit
+  R16,
+  RG16,
+  RGBA16,
+  // 16-bit float
+  R16F,
+  RG16F,
+  RGBA16F,
+  // 32-bit float
+  R32F,
+  RG32F,
+  RGBA32F,
+  // Depth/Stencil
+  D16,
+  D24S8,
+  D32F,
+  D32FS8
+};
+
+// Texture usage flags
+enum class PhGpuTextureUsage : uint32_t {
+  None = 0,
+  Sampler = 1 << 0,
+  ColorTarget = 1 << 1,
+  DepthStencilTarget = 1 << 2,
+  GraphicsStorage = 1 << 3,
+  ComputeStorageRead = 1 << 4,
+  ComputeStorageWrite = 1 << 5,
+  ComputeStorageSimultaneousReadWrite = 1 << 6,
+};
+
+inline PhGpuTextureUsage operator|(PhGpuTextureUsage lhs,
+                                   PhGpuTextureUsage rhs) {
+  return static_cast<PhGpuTextureUsage>(static_cast<uint32_t>(lhs) |
+                                        static_cast<uint32_t>(rhs));
 }
 
-inline bool operator&(PhGpuTexture::Usage lhs, PhGpuTexture::Usage rhs) {
-  return (static_cast<uint32_t>(lhs) & static_cast<uint32_t>(rhs)) != 0;
+inline PhGpuTextureUsage operator&(PhGpuTextureUsage lhs,
+                                   PhGpuTextureUsage rhs) {
+  return static_cast<PhGpuTextureUsage>(static_cast<uint32_t>(lhs) &
+                                        static_cast<uint32_t>(rhs));
 }
+
+inline bool hasFlag(PhGpuTextureUsage usage, PhGpuTextureUsage flag) {
+  return (static_cast<uint32_t>(usage) & static_cast<uint32_t>(flag)) != 0;
+}
+
+// Texture descriptor
+struct PhGpuTextureDesc {
+  PhGpuTextureType type = PhGpuTextureType::Texture2D;
+  PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8;
+  PhGpuTextureUsage usage = PhGpuTextureUsage::Sampler;
+  uint32_t width = 1;
+  uint32_t height = 1;
+  uint32_t depthOrLayers = 1;
+  uint32_t mipLevels = 1;
+  uint32_t sampleCount = 1;
+};
+
+class PH_API PhGpuTexture {
+  friend class PhGpuDevice;
+
+public:
+  PhGpuTexture();
+  ~PhGpuTexture();
+
+  PhGpuTexture(PhGpuTexture &&) noexcept;
+  PhGpuTexture &operator=(PhGpuTexture &&) noexcept;
+
+  void destroy();
+
+  bool isValid() const;
+
+  PhGpuTextureType type() const;
+  PhGpuTextureFormat format() const;
+  PhGpuTextureUsage usage() const;
+  uint32_t width() const;
+  uint32_t height() const;
+  uint32_t depthOrLayers() const;
+  uint32_t mipLevels() const;
+  uint32_t sampleCount() const;
+
+private:
+  // Internal initialization (called by PhGpuDevice)
+  void initInternal(void *device, void *texture, const PhGpuTextureDesc &desc);
+
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

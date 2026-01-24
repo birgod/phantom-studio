@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhGpuTexture.hpp"
 #include <memory>
 #include <string>
 
@@ -17,6 +18,9 @@ public:
   // Device info
   std::string getDeviceName() const;
   std::string getDriverName() const;
+
+  // Resource creation
+  std::unique_ptr<PhGpuTexture> createTexture(const PhGpuTextureDesc &desc);
 
 private:
   struct Impl;
