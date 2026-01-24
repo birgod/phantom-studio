@@ -6,8 +6,8 @@
 #include <string>
 
 class PhImage;
-class PhGpuGraphics;
 
+// TODO: Reimplement with SDL_GPU
 class PH_API PhGpuTexture2d : public PhGpuTexture {
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -40,9 +40,6 @@ public:
               Usage usage = Usage::Sampled);
   bool loadFromFile(const std::string &path);
   void destroy();
-
-  bool isReady() const;
-  void waitUntilReady();
 
   PhGpuHandle getHandle() const;
 };

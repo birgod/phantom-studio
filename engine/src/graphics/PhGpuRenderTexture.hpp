@@ -6,8 +6,7 @@
 #include "PhObject.hpp"
 #include <memory>
 
-class PhGpuGraphics;
-
+// TODO: Reimplement with SDL_GPU
 class PH_API PhGpuRenderTexture : public PhObject {
   struct Impl;
   std::unique_ptr<Impl> _impl;

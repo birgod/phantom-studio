@@ -1,11 +1,9 @@
 #include "PhGpuRenderTexture.hpp"
-#include "PhEngine.hpp"
-#include "PhGpuGraphics.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
 
+// TODO: Reimplement with SDL_GPU
+
 struct PhGpuRenderTexture::Impl {
-  PhGpuGraphics *graphics = nullptr;
   PhGpuHandle frameBufferHandle;
 
   std::unique_ptr<PhGpuTexture2d> colorTexture;
@@ -13,17 +11,6 @@ struct PhGpuRenderTexture::Impl {
 
   int width = 0;
   int height = 0;
-
-  PhGpuGraphics *getGraphics() {
-    if (!graphics) {
-      auto *graphicsServer =
-          PhEngine::getInstance().getServer<PhGraphicsServer>();
-      if (graphicsServer) {
-        graphics = graphicsServer->getGraphics();
-      }
-    }
-    return graphics;
-  }
 };
 
 PhGpuRenderTexture::PhGpuRenderTexture()
@@ -45,11 +32,6 @@ PhGpuRenderTexture::operator=(PhGpuRenderTexture &&) noexcept = default;
 
 void PhGpuRenderTexture::create(int width, int height,
                                 PhGpuTexture::Format format, bool useDepth) {
-  auto *graphics = _impl->getGraphics();
-  if (!graphics) {
-    return;
-  }
-
   destroy();
 
   _impl->width = width;
@@ -60,31 +42,20 @@ void PhGpuRenderTexture::create(int width, int height,
       PhGpuTexture::Usage::RenderTarget | PhGpuTexture::Usage::Sampled;
   _impl->colorTexture->create(width, height, format, nullptr, colorTexUsage);
 
-  if (!_impl->colorTexture->isValid()) {
-    destroy();
-    return;
-  }
-
-  PhGpuHandle depthHandle = PhGpuHandle::Invalid();
   if (useDepth) {
     _impl->depthTexture = std::make_unique<PhGpuTexture2d>();
     auto depthTexUsage =
         PhGpuTexture::Usage::RenderTarget | PhGpuTexture::Usage::DepthStencil;
     _impl->depthTexture->create(width, height, PhGpuTexture::Format::D24S8,
                                 nullptr, depthTexUsage);
-    if (_impl->depthTexture->isValid()) {
-      depthHandle = _impl->depthTexture->getHandle();
-    }
   }
 
-  _impl->frameBufferHandle = graphics->createFrameBuffer(
-      _impl->colorTexture->getHandle(), depthHandle);
+  // TODO: Create framebuffer via PhGpuDevice
 }
 
 void PhGpuRenderTexture::destroy() {
-  auto *graphics = _impl->getGraphics();
-  if (graphics && _impl->frameBufferHandle.isValid()) {
-    graphics->destroyFrameBuffer(_impl->frameBufferHandle);
+  if (_impl->frameBufferHandle.isValid()) {
+    // TODO: Destroy framebuffer via PhGpuDevice
     _impl->frameBufferHandle = PhGpuHandle::Invalid();
   }
 
@@ -119,8 +90,7 @@ PhGpuHandle PhGpuRenderTexture::getFrameBufferHandle() const {
 }
 
 bool PhGpuRenderTexture::isValid() const {
-  return _impl->frameBufferHandle.isValid() && _impl->colorTexture &&
-         _impl->colorTexture->isValid();
+  return _impl->colorTexture && _impl->colorTexture->isValid();
 }
 
 PH_REGISTRATION {

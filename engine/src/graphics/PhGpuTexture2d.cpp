@@ -1,12 +1,10 @@
 #include "PhGpuTexture2d.hpp"
-#include "PhEngine.hpp"
-#include "PhGpuGraphics.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 
+// TODO: Reimplement with SDL_GPU
+
 struct PhGpuTexture2d::Impl {
-  PhGpuGraphics *graphics = nullptr;
   PhGpuHandle handle;
 
   int width = 0;
@@ -16,17 +14,6 @@ struct PhGpuTexture2d::Impl {
   PhGpuTexture::Filter magFilter = PhGpuTexture::Filter::Linear;
   PhGpuTexture::Wrap wrapU = PhGpuTexture::Wrap::Repeat;
   PhGpuTexture::Wrap wrapV = PhGpuTexture::Wrap::Repeat;
-
-  PhGpuGraphics *getGraphics() {
-    if (!graphics) {
-      auto *graphicsServer =
-          PhEngine::getInstance().getServer<PhGraphicsServer>();
-      if (graphicsServer) {
-        graphics = graphicsServer->getGraphics();
-      }
-    }
-    return graphics;
-  }
 };
 
 PhGpuTexture2d::PhGpuTexture2d()
@@ -43,9 +30,8 @@ PhGpuTexture2d::PhGpuTexture2d(PhGpuTexture2d &&) noexcept = default;
 PhGpuTexture2d &PhGpuTexture2d::operator=(PhGpuTexture2d &&) noexcept = default;
 
 void PhGpuTexture2d::destroy() {
-  auto *graphics = _impl->getGraphics();
-  if (graphics && _impl->handle.isValid()) {
-    graphics->destroyTexture(_impl->handle);
+  if (_impl->handle.isValid()) {
+    // TODO: Destroy via PhGpuDevice
     _impl->handle = PhGpuHandle::Invalid();
   }
 }
@@ -55,21 +41,6 @@ int PhGpuTexture2d::height() const { return _impl->height; }
 PhGpuTexture2d::Format PhGpuTexture2d::format() const { return _impl->format; }
 
 bool PhGpuTexture2d::isValid() const { return _impl->handle.isValid(); }
-
-bool PhGpuTexture2d::isReady() const {
-  auto *graphics = _impl->getGraphics();
-  if (!graphics || !_impl->handle.isValid()) {
-    return false;
-  }
-  return graphics->isResourceReady(_impl->handle);
-}
-
-void PhGpuTexture2d::waitUntilReady() {
-  auto *graphics = _impl->getGraphics();
-  if (graphics && _impl->handle.isValid()) {
-    graphics->waitForResource(_impl->handle).wait();
-  }
-}
 
 PhGpuHandle PhGpuTexture2d::getHandle() const { return _impl->handle; }
 
@@ -95,8 +66,7 @@ PhGpuTexture2d::Wrap PhGpuTexture2d::getWrapU() const { return _impl->wrapU; }
 PhGpuTexture2d::Wrap PhGpuTexture2d::getWrapV() const { return _impl->wrapV; }
 
 void PhGpuTexture2d::uploadFromImage(const PhImage &image) {
-  auto *graphics = _impl->getGraphics();
-  if (!image.isValid() || !graphics) {
+  if (!image.isValid()) {
     return;
   }
 
@@ -121,59 +91,20 @@ void PhGpuTexture2d::uploadFromImage(const PhImage &image) {
   _impl->height = image.height();
   _impl->format = format;
 
-  _impl->handle = graphics->createTexture2d(
-      image.width(), image.height(), format, image.data(), image.totalBytes());
+  // TODO: Create texture via PhGpuDevice
 }
 
 void PhGpuTexture2d::create(int width, int height, Format format,
                             const void *data, Usage usage) {
-  auto *graphics = _impl->getGraphics();
-  if (!graphics) {
-    return;
-  }
-
   destroy();
 
   _impl->width = width;
   _impl->height = height;
   _impl->format = format;
 
-  size_t dataSize = 0;
-  if (data) {
-    int bytesPerPixel = 0;
-    switch (format) {
-    case Format::R8:
-      bytesPerPixel = 1;
-      break;
-    case Format::RGB8:
-      bytesPerPixel = 3;
-      break;
-    case Format::RGBA8:
-      bytesPerPixel = 4;
-      break;
-    case Format::R16F:
-      bytesPerPixel = 2;
-      break;
-    case Format::RGBA16F:
-      bytesPerPixel = 8;
-      break;
-    case Format::R32F:
-      bytesPerPixel = 4;
-      break;
-    case Format::RGBA32F:
-      bytesPerPixel = 16;
-      break;
-    case Format::D24S8:
-      bytesPerPixel = 4;
-      break;
-    default:
-      break;
-    }
-    dataSize = static_cast<size_t>(width) * height * bytesPerPixel;
-  }
-
-  _impl->handle =
-      graphics->createTexture2d(width, height, format, data, dataSize, usage);
+  // TODO: Create texture via PhGpuDevice
+  (void)data;
+  (void)usage;
 }
 
 bool PhGpuTexture2d::loadFromFile(const std::string &path) {
@@ -199,7 +130,6 @@ PH_REGISTRATION {
       .readonly_property("wrapU", &PhGpuTexture2d::getWrapU)
       .readonly_property("wrapV", &PhGpuTexture2d::getWrapV)
       .readonly_property("valid", &PhGpuTexture2d::isValid)
-      .readonly_property("ready", &PhGpuTexture2d::isReady)
       .method("setFilterMode", &PhGpuTexture2d::setFilterMode)
       .method("setWrapMode", &PhGpuTexture2d::setWrapMode)
       .method("uploadFromImage", &PhGpuTexture2d::uploadFromImage)
@@ -208,6 +138,5 @@ PH_REGISTRATION {
                             PhGpuTexture::Usage)>(&PhGpuTexture2d::create))
       .method("loadFromFile", &PhGpuTexture2d::loadFromFile)
       .method("destroy", &PhGpuTexture2d::destroy)
-      .method("waitUntilReady", &PhGpuTexture2d::waitUntilReady)
       .method("getHandle", &PhGpuTexture2d::getHandle);
 }
