@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhGpuTexture.hpp"
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -23,6 +24,16 @@ public:
 
   // Resource creation
   std::unique_ptr<PhGpuTexture> createTexture(const PhGpuTextureDesc &desc);
+
+  // Create texture that can export native handle (for Qt RHI interop)
+  // Uses SDL_Texture internally to enable getNativeHandle()
+  std::unique_ptr<PhGpuTexture>
+  createTextureForExport(const PhGpuTextureDesc &desc);
+
+  // External texture import (for Qt RHI interop)
+  std::unique_ptr<PhGpuTexture>
+  createTextureFromNative(uint64_t nativeHandle, PhGpuNativeTextureType type,
+                          const PhGpuTextureDesc &desc);
 
   // Command buffer
   std::unique_ptr<PhGpuCommandBuffer> acquireCommandBuffer();

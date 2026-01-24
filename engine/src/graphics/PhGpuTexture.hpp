@@ -70,6 +70,13 @@ inline bool hasFlag(PhGpuTextureUsage usage, PhGpuTextureUsage flag) {
   return (static_cast<uint32_t>(usage) & static_cast<uint32_t>(flag)) != 0;
 }
 
+// Native texture handle type for interop (SDL_GPU supported backends)
+enum class PhGpuNativeTextureType : uint8_t {
+  Vulkan,
+  D3D12,
+  Metal
+};
+
 // Texture descriptor
 struct PhGpuTextureDesc {
   PhGpuTextureType type = PhGpuTextureType::Texture2D;
@@ -106,9 +113,17 @@ public:
   uint32_t mipLevels() const;
   uint32_t sampleCount() const;
 
+  // Get native texture handle for external interop (Qt RHI, etc.)
+  // Returns 0 if not available or not supported for this backend
+  uint64_t getNativeHandle(PhGpuNativeTextureType type) const;
+
 private:
   // Internal initialization (called by PhGpuDevice)
   void initInternal(void *device, void *texture, const PhGpuTextureDesc &desc);
+
+  // Initialize from SDL_Texture wrapper (for external texture interop)
+  void initFromSdlTexture(void *device, void *sdlTexture, void *gpuTexture,
+                          const PhGpuTextureDesc &desc);
 
   // Native handle access (for internal use)
   void *nativeTexture() const;
