@@ -84,6 +84,7 @@ struct PhGpuTextureDesc {
 
 class PH_API PhGpuTexture {
   friend class PhGpuDevice;
+  friend class PhGpuCommandBuffer;
 
 public:
   PhGpuTexture();
@@ -108,6 +109,9 @@ public:
 private:
   // Internal initialization (called by PhGpuDevice)
   void initInternal(void *device, void *texture, const PhGpuTextureDesc &desc);
+
+  // Native handle access (for internal use)
+  void *nativeTexture() const;
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

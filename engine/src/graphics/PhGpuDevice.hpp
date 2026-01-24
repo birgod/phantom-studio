@@ -5,6 +5,8 @@
 #include <memory>
 #include <string>
 
+class PhGpuCommandBuffer;
+
 class PH_API PhGpuDevice {
 public:
   PhGpuDevice();
@@ -21,6 +23,10 @@ public:
 
   // Resource creation
   std::unique_ptr<PhGpuTexture> createTexture(const PhGpuTextureDesc &desc);
+
+  // Command buffer
+  std::unique_ptr<PhGpuCommandBuffer> acquireCommandBuffer();
+  bool submit(PhGpuCommandBuffer &commandBuffer);
 
 private:
   struct Impl;

@@ -50,6 +50,8 @@ void PhGpuTexture::initInternal(void *device, void *texture,
   _impl->desc = desc;
 }
 
+void *PhGpuTexture::nativeTexture() const { return _impl->texture; }
+
 PH_REGISTRATION {
   PhEnum<PhGpuTextureType>("PhGpuTextureType")
       .value("Texture2D", PhGpuTextureType::Texture2D)

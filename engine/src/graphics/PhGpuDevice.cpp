@@ -1,4 +1,5 @@
 #include "PhGpuDevice.hpp"
+#include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <iostream>
@@ -185,6 +186,53 @@ PhGpuDevice::createTexture(const PhGpuTextureDesc &desc) {
   texture->initInternal(_impl->device, sdlTexture, desc);
 
   return texture;
+}
+
+std::unique_ptr<PhGpuCommandBuffer> PhGpuDevice::acquireCommandBuffer() {
+  if (!_impl->device) {
+    std::cerr << "Error: PhGpuDevice not initialized." << std::endl;
+    return nullptr;
+  }
+
+  SDL_GPUCommandBuffer *sdlCmdBuffer =
+      SDL_AcquireGPUCommandBuffer(_impl->device);
+  if (!sdlCmdBuffer) {
+    std::cerr << "Error: Failed to acquire command buffer: " << SDL_GetError()
+              << std::endl;
+    return nullptr;
+  }
+
+  auto cmdBuffer = std::make_unique<PhGpuCommandBuffer>();
+  cmdBuffer->initInternal(_impl->device, sdlCmdBuffer);
+
+  return cmdBuffer;
+}
+
+bool PhGpuDevice::submit(PhGpuCommandBuffer &commandBuffer) {
+  if (!_impl->device) {
+    std::cerr << "Error: PhGpuDevice not initialized." << std::endl;
+    return false;
+  }
+
+  if (!commandBuffer.isValid()) {
+    std::cerr << "Error: Command buffer is not valid." << std::endl;
+    return false;
+  }
+
+  // Get the native command buffer before invalidating
+  auto *sdlCmdBuffer =
+      static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
+
+  bool result = SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+  if (!result) {
+    std::cerr << "Error: Failed to submit command buffer: " << SDL_GetError()
+              << std::endl;
+  }
+
+  // Invalidate the command buffer after submission
+  commandBuffer.invalidate();
+
+  return result;
 }
 
 PH_REGISTRATION {
