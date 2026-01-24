@@ -1,16 +1,11 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhGpuHandle.hpp"
 #include "PhObject.hpp"
 #include <memory>
 #include <string>
 
-// TODO: Reimplement with SDL_GPU
 class PH_API PhGpuWindow : public PhObject {
-  struct Impl;
-  std::unique_ptr<Impl> _impl;
-
 public:
   PhGpuWindow();
   explicit PhGpuWindow(int width, int height,
@@ -39,7 +34,7 @@ public:
   const std::string &title() const;
   bool isVisible() const;
 
-  PhGpuHandle getHandle() const;
-
-  static PhGpuWindow *getMain();
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
 };

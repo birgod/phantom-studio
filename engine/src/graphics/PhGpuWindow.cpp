@@ -1,15 +1,13 @@
 #include "PhGpuWindow.hpp"
 #include "PhReflection.hpp"
-
-// TODO: Reimplement with SDL_GPU
+#include <SDL3/SDL.h>
 
 struct PhGpuWindow::Impl {
-  PhGpuHandle handle;
+  SDL_Window *window = nullptr;
   std::string title;
   int width = 0;
   int height = 0;
   bool visible = false;
-  bool isMainWindow = false;
 };
 
 PhGpuWindow::PhGpuWindow() : PhObject(), _impl(std::make_unique<Impl>()) {}
@@ -29,43 +27,60 @@ void PhGpuWindow::create(int width, int height, const std::string &title,
                          bool hidden) {
   destroy();
 
-  _impl->title = title;
-  _impl->width = width;
-  _impl->height = height;
-  _impl->visible = !hidden;
-  _impl->isMainWindow = false;
+  SDL_WindowFlags flags = 0;
+  if (hidden) {
+    flags |= SDL_WINDOW_HIDDEN;
+  }
 
-  // TODO: Create window via PhGpuDevice
-}
-
-void PhGpuWindow::destroy() {
-  if (_impl->handle.isValid() && !_impl->isMainWindow) {
-    // TODO: Destroy window via PhGpuDevice
-    _impl->handle = PhGpuHandle::Invalid();
+  _impl->window = SDL_CreateWindow(title.c_str(), width, height, flags);
+  if (_impl->window) {
+    _impl->title = title;
+    _impl->width = width;
+    _impl->height = height;
+    _impl->visible = !hidden;
   }
 }
 
-bool PhGpuWindow::isValid() const { return _impl->handle.isValid(); }
+void PhGpuWindow::destroy() {
+  if (_impl->window) {
+    SDL_DestroyWindow(_impl->window);
+    _impl->window = nullptr;
+    _impl->title.clear();
+    _impl->width = 0;
+    _impl->height = 0;
+    _impl->visible = false;
+  }
+}
+
+bool PhGpuWindow::isValid() const { return _impl->window != nullptr; }
 
 void PhGpuWindow::setTitle(const std::string &title) {
   _impl->title = title;
-  // TODO: Update via PhGpuDevice
+  if (_impl->window) {
+    SDL_SetWindowTitle(_impl->window, title.c_str());
+  }
 }
 
 void PhGpuWindow::resize(int width, int height) {
   _impl->width = width;
   _impl->height = height;
-  // TODO: Update via PhGpuDevice
+  if (_impl->window) {
+    SDL_SetWindowSize(_impl->window, width, height);
+  }
 }
 
 void PhGpuWindow::show() {
   _impl->visible = true;
-  // TODO: Update via PhGpuDevice
+  if (_impl->window) {
+    SDL_ShowWindow(_impl->window);
+  }
 }
 
 void PhGpuWindow::hide() {
   _impl->visible = false;
-  // TODO: Update via PhGpuDevice
+  if (_impl->window) {
+    SDL_HideWindow(_impl->window);
+  }
 }
 
 int PhGpuWindow::width() const { return _impl->width; }
@@ -75,13 +90,6 @@ int PhGpuWindow::height() const { return _impl->height; }
 const std::string &PhGpuWindow::title() const { return _impl->title; }
 
 bool PhGpuWindow::isVisible() const { return _impl->visible; }
-
-PhGpuHandle PhGpuWindow::getHandle() const { return _impl->handle; }
-
-PhGpuWindow *PhGpuWindow::getMain() {
-  static PhGpuWindow mainWindow;
-  return &mainWindow;
-}
 
 PH_REGISTRATION {
   PhType<PhGpuWindow>("PhGpuWindow")
@@ -102,7 +110,5 @@ PH_REGISTRATION {
       .method("setTitle", &PhGpuWindow::setTitle)
       .method("resize", &PhGpuWindow::resize)
       .method("show", &PhGpuWindow::show)
-      .method("hide", &PhGpuWindow::hide)
-      .method("getHandle", &PhGpuWindow::getHandle)
-      .static_method("getMain", &PhGpuWindow::getMain);
+      .method("hide", &PhGpuWindow::hide);
 }
