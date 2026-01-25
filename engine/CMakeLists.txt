@@ -1,12 +1,18 @@
 if(USE_CONAN)
+    conan_bool(CONAN_USE_SYSTEM_SDL ${USE_SYSTEM_SDL})
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
         conan_install(
             CONFIGS
                 tools.system.package_manager:mode=install
                 tools.system.package_manager:sudo=True
+            OPTIONS
+                use_system_sdl=${CONAN_USE_SYSTEM_SDL}
         )
     else()
-        conan_install()
+        conan_install(
+            OPTIONS
+                use_system_sdl=${CONAN_USE_SYSTEM_SDL}
+        )
     endif()
 endif()
 
@@ -62,7 +68,6 @@ target_link_libraries(PhEngine
     PRIVATE
         SDL3::SDL3
         stb::stb
-        bgfx
 )
 
 # Platform-specific DLL settings

@@ -1,5 +1,5 @@
-#include "BgfxRenderer.hpp"
 #include "MainWindow.hpp"
+#include "SdlGpuRenderer.hpp"
 #include <PhEngine.hpp>
 #include <QApplication>
 #include <QQuickWindow>
@@ -9,8 +9,9 @@ int main(int argc, char *argv[]) {
   QApplication app(argc, argv);
   app.setApplicationName("Phantom Studio");
 
-  QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGLRhi);
-  qmlRegisterType<BgfxRenderer>("Phantom", 1, 0, "BgfxRenderer");
+  // Use Vulkan RHI for SDL_GPU interop
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
+  qmlRegisterType<SdlGpuRenderer>("Phantom", 1, 0, "SdlGpuRenderer");
 
   PhEngine::getInstance().initialize();
 
@@ -18,6 +19,9 @@ int main(int argc, char *argv[]) {
   mainWindow.show();
 
   int result = app.exec();
+
+  // Shutdown graphics before engine finalize
+  SdlGpuRenderer::shutdownGraphics();
 
   PhEngine::getInstance().finalize();
 

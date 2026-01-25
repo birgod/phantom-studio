@@ -55,23 +55,31 @@ uint32_t PhGpuTexture::sampleCount() const { return _impl->desc.sampleCount; }
 uint64_t PhGpuTexture::getNativeHandle(PhGpuNativeTextureType type) const {
   if (!_impl->sdlTexture) {
     // Native handle extraction requires SDL_Texture wrapper
+    std::cerr << "Error: getNativeHandle called but sdlTexture is null" << std::endl;
     return 0;
   }
 
   SDL_PropertiesID props = SDL_GetTextureProperties(_impl->sdlTexture);
   if (!props) {
+    std::cerr << "Error: Failed to get texture properties" << std::endl;
     return 0;
   }
 
+  uint64_t handle = 0;
   switch (type) {
   case PhGpuNativeTextureType::Vulkan:
-    return static_cast<uint64_t>(
+    handle = static_cast<uint64_t>(
         SDL_GetNumberProperty(props, SDL_PROP_TEXTURE_VULKAN_TEXTURE_NUMBER, 0));
+    std::cout << "Vulkan VkImage handle: 0x" << std::hex << handle << std::dec << std::endl;
+    return handle;
   case PhGpuNativeTextureType::D3D12:
-    return reinterpret_cast<uint64_t>(SDL_GetPointerProperty(
+    handle = reinterpret_cast<uint64_t>(SDL_GetPointerProperty(
         props, SDL_PROP_TEXTURE_D3D12_TEXTURE_POINTER, nullptr));
+    std::cout << "D3D12 texture handle: 0x" << std::hex << handle << std::dec << std::endl;
+    return handle;
   case PhGpuNativeTextureType::Metal:
     // Metal texture handle extraction is not supported in SDL3
+    std::cerr << "Error: Metal texture handle extraction not supported" << std::endl;
     return 0;
   }
 

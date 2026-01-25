@@ -38,7 +38,6 @@ qt_add_resources(PhantomStudio "qml"
 
 target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::Quick Qt6::QuickWidgets)
 target_link_libraries(PhantomStudio PRIVATE PhEngine)
-target_link_libraries(PhantomStudio PRIVATE bgfx)
 target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
 
 target_compile_definitions(PhantomStudio PRIVATE PH_ENGINE_USE_DLL)

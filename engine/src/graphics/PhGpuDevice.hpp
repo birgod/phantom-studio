@@ -39,6 +39,10 @@ public:
   std::unique_ptr<PhGpuCommandBuffer> acquireCommandBuffer();
   bool submit(PhGpuCommandBuffer &commandBuffer);
 
+  // Texture download (GPU -> CPU)
+  bool downloadTexture(PhGpuCommandBuffer &commandBuffer,
+                       const PhGpuTexture &texture, void *destination);
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

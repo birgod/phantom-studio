@@ -7,10 +7,11 @@ Rectangle {
     height: 600
     color: "lightgray"
 
-    // 背景に BGFX の描画
-    BgfxRenderer {
+    // 背景に SDL_GPU の描画
+    SdlGpuRenderer {
         id: renderer
         anchors.fill: parent
+        viewId: 0
     }
 
     // その上にボタン

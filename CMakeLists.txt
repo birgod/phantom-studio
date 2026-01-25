@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(USE_CONAN "Enable this to run 'conan install' automatically." ON)
 option(USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" ON)
+option(USE_SYSTEM_SDL "Use system-installed SDL3 instead of conan's SDL3" OFF)
 option(ENABLE_TESTING "Build and enable tests" ON)
 
 list(APPEND CMAKE_PREFIX_PATH ${CMAKE_BINARY_DIR})
