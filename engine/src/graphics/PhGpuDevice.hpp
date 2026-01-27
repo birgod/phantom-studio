@@ -7,6 +7,12 @@
 #include <string>
 
 class PhGpuCommandBuffer;
+class PhGpuBuffer;
+struct PhGpuBufferDesc;
+class PhGpuShader;
+class PhGpuPipeline;
+struct PhGpuGraphicsPipelineDesc;
+class PhByteArray;
 
 class PH_API PhGpuDevice {
 public:
@@ -22,7 +28,7 @@ public:
   std::string getDeviceName() const;
   std::string getDriverName() const;
 
-  // Resource creation
+  // Resource creation - Textures
   std::unique_ptr<PhGpuTexture> createTexture(const PhGpuTextureDesc &desc);
 
   // Create texture that can export native handle (for Qt RHI interop)
@@ -34,6 +40,29 @@ public:
   std::unique_ptr<PhGpuTexture>
   createTextureFromNative(uint64_t nativeHandle, PhGpuNativeTextureType type,
                           const PhGpuTextureDesc &desc);
+
+  // Resource creation - Buffers
+  std::unique_ptr<PhGpuBuffer> createBuffer(const PhGpuBufferDesc &desc);
+
+  // Create buffer with initial data (using PhByteArray)
+  std::unique_ptr<PhGpuBuffer> createBuffer(const PhGpuBufferDesc &desc,
+                                             const PhByteArray &initialData);
+
+  // Update buffer data (using PhByteArray)
+  bool updateBuffer(PhGpuBuffer &buffer, const PhByteArray &data,
+                    uint32_t offset = 0);
+
+  // Resource creation - Shaders
+  // Create shader from SPIR-V bytecode (using PhByteArray)
+  std::unique_ptr<PhGpuShader>
+  createShaderFromSpirv(const PhByteArray &vertexSpirv,
+                        const PhByteArray &fragmentSpirv,
+                        const char *vertexEntryPoint = "main",
+                        const char *fragmentEntryPoint = "main");
+
+  // Resource creation - Pipelines
+  std::unique_ptr<PhGpuPipeline>
+  createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc);
 
   // Command buffer
   std::unique_ptr<PhGpuCommandBuffer> acquireCommandBuffer();

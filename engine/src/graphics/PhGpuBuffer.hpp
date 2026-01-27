@@ -1,0 +1,60 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <cstdint>
+#include <memory>
+
+class PhGpuDevice;
+class PhByteArray;
+
+// Buffer type
+enum class PhGpuBufferType : uint8_t {
+  Vertex,
+  Index,
+  Uniform,
+  Storage
+};
+
+// Buffer usage flags
+enum class PhGpuBufferUsage : uint8_t {
+  Static,  // Data will be set once and used many times
+  Dynamic, // Data will be updated frequently
+  Stream   // Data will be updated every frame
+};
+
+// Buffer descriptor
+struct PhGpuBufferDesc {
+  PhGpuBufferType type = PhGpuBufferType::Vertex;
+  PhGpuBufferUsage usage = PhGpuBufferUsage::Static;
+  uint32_t size = 0;
+};
+
+class PH_API PhGpuBuffer {
+  friend class PhGpuDevice;
+  friend class PhGpuCommandBuffer;
+
+public:
+  PhGpuBuffer();
+  ~PhGpuBuffer();
+
+  PhGpuBuffer(PhGpuBuffer &&) noexcept;
+  PhGpuBuffer &operator=(PhGpuBuffer &&) noexcept;
+
+  void destroy();
+
+  bool isValid() const;
+
+  PhGpuBufferType type() const;
+  PhGpuBufferUsage usage() const;
+  uint32_t size() const;
+
+private:
+  // Internal initialization (called by PhGpuDevice)
+  void initInternal(void *device, void *buffer, const PhGpuBufferDesc &desc);
+
+  // Native buffer access (for internal use)
+  void *nativeBuffer() const;
+
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

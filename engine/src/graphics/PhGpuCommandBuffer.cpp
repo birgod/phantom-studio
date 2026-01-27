@@ -1,5 +1,7 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhGpuPipeline.hpp"
+#include "PhGpuBuffer.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <iostream>
@@ -94,6 +96,129 @@ void PhGpuCommandBuffer::endRenderPass() {
     SDL_EndGPURenderPass(_impl->renderPass);
     _impl->renderPass = nullptr;
   }
+}
+
+void PhGpuCommandBuffer::bindGraphicsPipeline(PhGpuPipeline &pipeline) {
+  if (!_impl->renderPass) {
+    std::cerr << "Error: Cannot bind pipeline outside of render pass."
+              << std::endl;
+    return;
+  }
+
+  if (!pipeline.isValid()) {
+    std::cerr << "Error: Pipeline is not valid." << std::endl;
+    return;
+  }
+
+  SDL_BindGPUGraphicsPipeline(
+      _impl->renderPass,
+      static_cast<SDL_GPUGraphicsPipeline *>(pipeline.nativePipeline()));
+}
+
+void PhGpuCommandBuffer::bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer,
+                                           uint32_t offset) {
+  if (!_impl->renderPass) {
+    std::cerr << "Error: Cannot bind vertex buffer outside of render pass."
+              << std::endl;
+    return;
+  }
+
+  if (!buffer.isValid()) {
+    std::cerr << "Error: Buffer is not valid." << std::endl;
+    return;
+  }
+
+  SDL_GPUBufferBinding bufferBinding{};
+  bufferBinding.buffer = static_cast<SDL_GPUBuffer *>(buffer.nativeBuffer());
+  bufferBinding.offset = offset;
+
+  SDL_BindGPUVertexBuffers(_impl->renderPass, binding, &bufferBinding, 1);
+}
+
+void PhGpuCommandBuffer::bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset,
+                                          bool use16BitIndices) {
+  if (!_impl->renderPass) {
+    std::cerr << "Error: Cannot bind index buffer outside of render pass."
+              << std::endl;
+    return;
+  }
+
+  if (!buffer.isValid()) {
+    std::cerr << "Error: Buffer is not valid." << std::endl;
+    return;
+  }
+
+  SDL_GPUBufferBinding bufferBinding{};
+  bufferBinding.buffer = static_cast<SDL_GPUBuffer *>(buffer.nativeBuffer());
+  bufferBinding.offset = offset;
+
+  SDL_GPUIndexElementSize indexSize = use16BitIndices
+                                          ? SDL_GPU_INDEXELEMENTSIZE_16BIT
+                                          : SDL_GPU_INDEXELEMENTSIZE_32BIT;
+
+  SDL_BindGPUIndexBuffer(_impl->renderPass, &bufferBinding, indexSize);
+}
+
+void PhGpuCommandBuffer::setViewport(float x, float y, float width,
+                                      float height, float minDepth,
+                                      float maxDepth) {
+  if (!_impl->renderPass) {
+    std::cerr << "Error: Cannot set viewport outside of render pass."
+              << std::endl;
+    return;
+  }
+
+  SDL_GPUViewport viewport{};
+  viewport.x = x;
+  viewport.y = y;
+  viewport.w = width;
+  viewport.h = height;
+  viewport.min_depth = minDepth;
+  viewport.max_depth = maxDepth;
+
+  SDL_SetGPUViewport(_impl->renderPass, &viewport);
+}
+
+void PhGpuCommandBuffer::setScissor(int32_t x, int32_t y, int32_t width,
+                                     int32_t height) {
+  if (!_impl->renderPass) {
+    std::cerr << "Error: Cannot set scissor outside of render pass."
+              << std::endl;
+    return;
+  }
+
+  SDL_Rect scissor{};
+  scissor.x = x;
+  scissor.y = y;
+  scissor.w = width;
+  scissor.h = height;
+
+  SDL_SetGPUScissor(_impl->renderPass, &scissor);
+}
+
+void PhGpuCommandBuffer::draw(uint32_t vertexCount, uint32_t instanceCount,
+                               uint32_t firstVertex, uint32_t firstInstance) {
+  if (!_impl->renderPass) {
+    std::cerr << "Error: Cannot draw outside of render pass." << std::endl;
+    return;
+  }
+
+  SDL_DrawGPUPrimitives(_impl->renderPass, vertexCount, instanceCount,
+                        firstVertex, firstInstance);
+}
+
+void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
+                                      uint32_t instanceCount,
+                                      uint32_t firstIndex, int32_t vertexOffset,
+                                      uint32_t firstInstance) {
+  if (!_impl->renderPass) {
+    std::cerr << "Error: Cannot draw indexed outside of render pass."
+              << std::endl;
+    return;
+  }
+
+  SDL_DrawGPUIndexedPrimitives(_impl->renderPass, indexCount, instanceCount,
+                                firstIndex, vertexOffset, firstInstance);
 }
 
 void PhGpuCommandBuffer::initInternal(void *device, void *commandBuffer) {

@@ -21,6 +21,55 @@ find_package(Eigen3 REQUIRED CONFIG)
 find_package(stb REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
 
+# Find glslc for shader compilation
+# SPIR-V shaders work on all SDL GPU backends (Vulkan, D3D12, Metal)
+find_package(Vulkan COMPONENTS glslc)
+if(Vulkan_glslc_FOUND)
+    set(GLSLC_EXECUTABLE ${Vulkan_GLSLC_EXECUTABLE})
+else()
+    find_program(GLSLC_EXECUTABLE glslc)
+endif()
+
+if(GLSLC_EXECUTABLE)
+    message(STATUS "glslc found: ${GLSLC_EXECUTABLE}")
+
+    # Shader source directory
+    set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shader)
+    set(SHADER_BINARY_DIR ${CMAKE_BINARY_DIR}/bin/shader)
+
+    # Create shader binary directory
+    file(MAKE_DIRECTORY ${SHADER_BINARY_DIR})
+
+    # Compile shaders
+    file(GLOB SHADER_SOURCES
+        ${SHADER_SOURCE_DIR}/*.vert
+        ${SHADER_SOURCE_DIR}/*.frag
+    )
+
+    set(SHADER_BINARIES)
+    foreach(SHADER_SOURCE ${SHADER_SOURCES})
+        get_filename_component(SHADER_NAME ${SHADER_SOURCE} NAME)
+        set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
+
+        add_custom_command(
+            OUTPUT ${SHADER_BINARY}
+            COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_BINARY}
+            DEPENDS ${SHADER_SOURCE}
+            COMMENT "Compiling shader: ${SHADER_NAME}"
+        )
+
+        list(APPEND SHADER_BINARIES ${SHADER_BINARY})
+    endforeach()
+
+    # Add custom target for shaders
+    add_custom_target(PhEngineShaders ALL DEPENDS ${SHADER_BINARIES})
+else()
+    message(WARNING "glslc not found - shaders will not be compiled.")
+    message(WARNING "  Windows: scoop install vulkan")
+    message(WARNING "  Ubuntu:  sudo apt install vulkan-tools")
+    message(WARNING "  Arch:    sudo pacman -S vulkan-tools")
+endif()
+
 # Collect all source files recursively
 file(GLOB_RECURSE ENGINE_SOURCES
     CONFIGURE_DEPENDS

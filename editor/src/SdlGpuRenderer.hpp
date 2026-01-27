@@ -7,6 +7,9 @@
 
 class PhGpuDevice;
 class PhGpuTexture;
+class PhGpuBuffer;
+class PhGpuShader;
+class PhGpuPipeline;
 
 class SdlGpuRenderer : public QQuickItem {
   Q_OBJECT
@@ -63,6 +66,7 @@ public:
 private:
   void createRenderTarget(int width, int height);
   void cleanupRenderTarget();
+  void initializeTriangle();
 
   QQuickItem *m_item;
   QQuickWindow *m_window;
@@ -72,6 +76,9 @@ private:
 
   // SDL_GPU resources
   std::unique_ptr<PhGpuTexture> m_colorTexture;
+  std::unique_ptr<PhGpuBuffer> m_vertexBuffer;
+  std::unique_ptr<PhGpuShader> m_shader;
+  std::unique_ptr<PhGpuPipeline> m_pipeline;
 
   // CPU transfer resources
   QByteArray m_cpuBuffer;

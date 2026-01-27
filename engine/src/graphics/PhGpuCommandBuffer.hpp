@@ -7,6 +7,8 @@
 
 class PhGpuDevice;
 class PhGpuTexture;
+class PhGpuPipeline;
+class PhGpuBuffer;
 
 // Color target info for render pass
 struct PhGpuColorTargetInfo {
@@ -47,7 +49,20 @@ public:
                        const PhGpuDepthStencilTargetInfo *depthStencilTarget = nullptr);
   void endRenderPass();
 
-  // TODO: Draw commands, compute pass, etc.
+  // Pipeline binding
+  void bindGraphicsPipeline(PhGpuPipeline &pipeline);
+
+  // Buffer binding
+  void bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer, uint32_t offset = 0);
+  void bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset = 0, bool use16BitIndices = false);
+
+  // Viewport and scissor
+  void setViewport(float x, float y, float width, float height, float minDepth = 0.0f, float maxDepth = 1.0f);
+  void setScissor(int32_t x, int32_t y, int32_t width, int32_t height);
+
+  // Draw commands
+  void draw(uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0, uint32_t firstInstance = 0);
+  void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1, uint32_t firstIndex = 0, int32_t vertexOffset = 0, uint32_t firstInstance = 0);
 
 private:
   void initInternal(void *device, void *commandBuffer);
