@@ -15,7 +15,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("onetbb/2022.2.0")
         self.requires("stb/cci.20240531")
         if not self.options.use_system_sdl:
-            self.requires("sdl/3.2.20")
+            self.requires("sdl/3.4.0")
 
     def configure(self):
         if not self.options.use_system_sdl:
