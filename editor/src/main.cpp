@@ -13,6 +13,7 @@ int main(int argc, char *argv[]) {
   QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
   qmlRegisterType<SdlGpuRenderer>("Phantom", 1, 0, "SdlGpuRenderer");
 
+  // Initialize PhEngine (which initializes PhGraphicsServer with SDL_GPU)
   PhEngine::getInstance().initialize();
 
   MainWindow mainWindow;
@@ -20,9 +21,7 @@ int main(int argc, char *argv[]) {
 
   int result = app.exec();
 
-  // Shutdown graphics before engine finalize
-  SdlGpuRenderer::shutdownGraphics();
-
+  // Shutdown PhEngine
   PhEngine::getInstance().finalize();
 
   return result;

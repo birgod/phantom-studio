@@ -2,6 +2,7 @@
 #include "PhGpuDevice.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_gpu.h>
 #include <iostream>
 
 struct PhGraphicsServer::Impl {
@@ -22,30 +23,28 @@ bool PhGraphicsServer::initialize() {
 
   std::cout << "PhGraphicsServer Initializing..." << std::endl;
 
-  // Initialize SDL Video subsystem if not already initialized
-  if (!(SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO)) {
-    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
-      std::cerr << "Error: Failed to initialize SDL Video: " << SDL_GetError()
-                << std::endl;
-      return false;
-    }
-    _impl->ownsSDL = true;
+  // Initialize SDL (same as working sample code)
+  if (!SDL_Init(SDL_INIT_VIDEO)) {
+    std::cerr << "Error: Failed to initialize SDL: " << SDL_GetError()
+              << std::endl;
+    return false;
   }
+  _impl->ownsSDL = true;
 
+  // Create PhGpuDevice
   _impl->device = std::make_unique<PhGpuDevice>();
 
-  if (!_impl->device->initialize()) {
+  if (!_impl->device->initialize(true)) {
     std::cerr << "Error: Failed to initialize PhGpuDevice." << std::endl;
     _impl->device.reset();
-    if (_impl->ownsSDL) {
-      SDL_QuitSubSystem(SDL_INIT_VIDEO);
-      _impl->ownsSDL = false;
-    }
+    SDL_Quit();
+    _impl->ownsSDL = false;
     return false;
   }
 
   _impl->initialized = true;
-  std::cout << "PhGraphicsServer Initialized Successfully." << std::endl;
+  std::cout << "PhGraphicsServer Initialized: " << _impl->device->getDeviceName()
+            << std::endl;
   return true;
 }
 
@@ -62,7 +61,7 @@ void PhGraphicsServer::finalize() {
   }
 
   if (_impl->ownsSDL) {
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    SDL_Quit();
     _impl->ownsSDL = false;
   }
 
@@ -76,6 +75,20 @@ PhGpuDevice *PhGraphicsServer::getDevice() { return _impl->device.get(); }
 
 const PhGpuDevice *PhGraphicsServer::getDevice() const {
   return _impl->device.get();
+}
+
+SDL_GPUDevice *PhGraphicsServer::nativeDevice() {
+  if (_impl->device) {
+    return static_cast<SDL_GPUDevice *>(_impl->device->nativeDevice());
+  }
+  return nullptr;
+}
+
+const SDL_GPUDevice *PhGraphicsServer::nativeDevice() const {
+  if (_impl->device) {
+    return static_cast<const SDL_GPUDevice *>(_impl->device->nativeDevice());
+  }
+  return nullptr;
 }
 
 PH_REGISTRATION {

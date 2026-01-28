@@ -4,12 +4,10 @@
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 #include <memory>
+#include <vector>
 
 class PhGpuDevice;
 class PhGpuTexture;
-class PhGpuBuffer;
-class PhGpuShader;
-class PhGpuPipeline;
 
 class SdlGpuRenderer : public QQuickItem {
   Q_OBJECT
@@ -23,10 +21,8 @@ public:
   int viewId() const { return m_viewId; }
   void setViewId(int viewId);
 
-  // Global initialization/shutdown
-  static bool initializeGraphics();
-  static void shutdownGraphics();
-  static PhGpuDevice *device();
+  // Get device from PhGraphicsServer
+  static PhGpuDevice *gpuDevice();
 
 signals:
   void viewIdChanged();
@@ -66,7 +62,6 @@ public:
 private:
   void createRenderTarget(int width, int height);
   void cleanupRenderTarget();
-  void initializeTriangle();
 
   QQuickItem *m_item;
   QQuickWindow *m_window;
@@ -74,14 +69,11 @@ private:
   qreal m_dpr = 1.0;
   int m_viewId;
 
-  // SDL_GPU resources
-  std::unique_ptr<PhGpuTexture> m_colorTexture;
-  std::unique_ptr<PhGpuBuffer> m_vertexBuffer;
-  std::unique_ptr<PhGpuShader> m_shader;
-  std::unique_ptr<PhGpuPipeline> m_pipeline;
+  // SDL_GPU resources (using PhGpuTexture)
+  std::unique_ptr<PhGpuTexture> m_renderTarget;
 
   // CPU transfer resources
-  QByteArray m_cpuBuffer;
+  std::vector<uint8_t> m_cpuBuffer;
   QImage m_cpuImage;
 
   // Qt resources

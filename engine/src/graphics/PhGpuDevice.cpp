@@ -321,7 +321,8 @@ PhGpuDevice::createTexture(const PhGpuTextureDesc &desc) {
   createInfo.height = desc.height;
   createInfo.layer_count_or_depth = desc.depthOrLayers;
   createInfo.num_levels = desc.mipLevels;
-  createInfo.sample_count = static_cast<SDL_GPUSampleCount>(desc.sampleCount);
+  createInfo.sample_count =
+      static_cast<SDL_GPUSampleCount>(static_cast<uint8_t>(desc.sampleCount));
 
   SDL_GPUTexture *sdlTexture = SDL_CreateGPUTexture(_impl->device, &createInfo);
   if (!sdlTexture) {
@@ -552,6 +553,40 @@ std::unique_ptr<PhGpuShader> PhGpuDevice::createShaderFromSpirv(
   return shader;
 }
 
+std::unique_ptr<PhGpuShader> PhGpuDevice::createShaderFromSpirvFiles(
+    const std::string &vertexPath, const std::string &fragmentPath,
+    const char *vertexEntryPoint, const char *fragmentEntryPoint) {
+  // Load vertex shader file
+  size_t vertexSize;
+  void *vertexCode = SDL_LoadFile(vertexPath.c_str(), &vertexSize);
+  if (!vertexCode) {
+    std::cerr << "Error: Failed to load vertex shader file: " << vertexPath
+              << " - " << SDL_GetError() << std::endl;
+    return nullptr;
+  }
+
+  // Load fragment shader file
+  size_t fragmentSize;
+  void *fragmentCode = SDL_LoadFile(fragmentPath.c_str(), &fragmentSize);
+  if (!fragmentCode) {
+    std::cerr << "Error: Failed to load fragment shader file: " << fragmentPath
+              << " - " << SDL_GetError() << std::endl;
+    SDL_free(vertexCode);
+    return nullptr;
+  }
+
+  // Create PhByteArrays from loaded data
+  PhByteArray vertexSpirv(static_cast<const uint8_t *>(vertexCode), vertexSize);
+  PhByteArray fragmentSpirv(static_cast<const uint8_t *>(fragmentCode),
+                            fragmentSize);
+
+  SDL_free(vertexCode);
+  SDL_free(fragmentCode);
+
+  return createShaderFromSpirv(vertexSpirv, fragmentSpirv, vertexEntryPoint,
+                               fragmentEntryPoint);
+}
+
 std::unique_ptr<PhGpuPipeline>
 PhGpuDevice::createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc) {
   if (!_impl->device) {
@@ -606,43 +641,20 @@ PhGpuDevice::createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc) {
   // Primitive type
   createInfo.primitive_type = convertPrimitiveTopology(desc.topology);
 
-  // Rasterizer state
+  // Rasterizer state - keep it minimal like the sample code
   SDL_GPURasterizerState rasterizerState{};
   rasterizerState.fill_mode = SDL_GPU_FILLMODE_FILL;
   rasterizerState.cull_mode =
       desc.cullMode ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
-  rasterizerState.front_face = desc.frontFaceCounterClockwise
-                                   ? SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE
-                                   : SDL_GPU_FRONTFACE_CLOCKWISE;
-  rasterizerState.depth_bias_constant_factor = 0.0f;
-  rasterizerState.depth_bias_clamp = 0.0f;
-  rasterizerState.depth_bias_slope_factor = 0.0f;
-  rasterizerState.enable_depth_bias = false;
-  rasterizerState.enable_depth_clip = desc.depthClampEnable;
+  rasterizerState.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
 
   createInfo.rasterizer_state = rasterizerState;
-
-  // Depth/Stencil state
-  SDL_GPUDepthStencilState depthStencilState{};
-  depthStencilState.enable_depth_test = desc.depthTestEnable;
-  depthStencilState.enable_depth_write = desc.depthWriteEnable;
-  depthStencilState.compare_op = SDL_GPU_COMPAREOP_LESS;
-  depthStencilState.enable_stencil_test = false;
-
-  createInfo.depth_stencil_state = depthStencilState;
-
-  // Multisample state
-  SDL_GPUMultisampleState multisampleState{};
-  multisampleState.sample_count = SDL_GPU_SAMPLECOUNT_1;
-  multisampleState.sample_mask = 0xFFFFFFFF;
-
-  createInfo.multisample_state = multisampleState;
 
   // Color attachment formats
   std::vector<SDL_GPUTextureFormat> formats;
   if (!desc.colorAttachmentFormats.empty()) {
-    for (uint32_t format : desc.colorAttachmentFormats) {
-      formats.push_back(static_cast<SDL_GPUTextureFormat>(format));
+    for (PhGpuTextureFormat format : desc.colorAttachmentFormats) {
+      formats.push_back(convertTextureFormat(format));
     }
   } else {
     // Default to RGBA8
@@ -686,6 +698,8 @@ PhGpuDevice::createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc) {
   std::cout << "  Color targets: " << colorTargetDescs.size() << std::endl;
   std::cout << "  Primitive type: "
             << static_cast<int>(createInfo.primitive_type) << std::endl;
+  std::cout << "  Color write mask: "
+            << static_cast<int>(blendState.color_write_mask) << std::endl;
 
   // Create pipeline
   SDL_GPUGraphicsPipeline *pipeline =
@@ -755,6 +769,8 @@ bool PhGpuDevice::submit(PhGpuCommandBuffer &commandBuffer) {
 
   return result;
 }
+
+void *PhGpuDevice::nativeDevice() const { return _impl->device; }
 
 bool PhGpuDevice::downloadTexture(PhGpuCommandBuffer &commandBuffer,
                                   const PhGpuTexture &texture,

@@ -5,6 +5,7 @@
 #include "PhServerInterface.hpp"
 #include <memory>
 
+struct SDL_GPUDevice;
 class PhGpuDevice;
 
 class PH_API PhGraphicsServer : public PhServerInterface, public PhObject {
@@ -26,6 +27,11 @@ public:
 
   bool isInitialized() const;
 
+  // Get PhGpuDevice
   PhGpuDevice *getDevice();
   const PhGpuDevice *getDevice() const;
+
+  // Get native SDL_GPU device handle (convenience method)
+  SDL_GPUDevice *nativeDevice();
+  const SDL_GPUDevice *nativeDevice() const;
 };

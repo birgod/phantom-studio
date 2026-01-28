@@ -71,6 +71,14 @@ inline bool hasFlag(PhGpuTextureUsage usage, PhGpuTextureUsage flag) {
 }
 
 
+// Sample count for MSAA (maps to SDL_GPUSampleCount enum values)
+enum class PhGpuSampleCount : uint8_t {
+  Count1 = 0, // No multisampling (SDL_GPU_SAMPLECOUNT_1)
+  Count2 = 1, // MSAA 2x (SDL_GPU_SAMPLECOUNT_2)
+  Count4 = 2, // MSAA 4x (SDL_GPU_SAMPLECOUNT_4)
+  Count8 = 3  // MSAA 8x (SDL_GPU_SAMPLECOUNT_8)
+};
+
 // Texture descriptor
 struct PhGpuTextureDesc {
   PhGpuTextureType type = PhGpuTextureType::Texture2D;
@@ -80,7 +88,7 @@ struct PhGpuTextureDesc {
   uint32_t height = 1;
   uint32_t depthOrLayers = 1;
   uint32_t mipLevels = 1;
-  uint32_t sampleCount = 1;
+  PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
 };
 
 class PH_API PhGpuTexture {
@@ -105,14 +113,14 @@ public:
   uint32_t height() const;
   uint32_t depthOrLayers() const;
   uint32_t mipLevels() const;
-  uint32_t sampleCount() const;
+  PhGpuSampleCount sampleCount() const;
+
+  // Native handle access (for debugging/interop)
+  void *nativeTexture() const;
 
 private:
   // Internal initialization (called by PhGpuDevice)
   void initInternal(void *device, void *texture, const PhGpuTextureDesc &desc);
-
-  // Native handle access (for internal use)
-  void *nativeTexture() const;
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

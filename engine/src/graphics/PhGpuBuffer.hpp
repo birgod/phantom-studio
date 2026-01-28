@@ -48,12 +48,12 @@ public:
   PhGpuBufferUsage usage() const;
   uint32_t size() const;
 
+  // Native buffer access (for debugging/interop)
+  void *nativeBuffer() const;
+
 private:
   // Internal initialization (called by PhGpuDevice)
   void initInternal(void *device, void *buffer, const PhGpuBufferDesc &desc);
-
-  // Native buffer access (for internal use)
-  void *nativeBuffer() const;
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

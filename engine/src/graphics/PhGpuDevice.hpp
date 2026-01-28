@@ -50,6 +50,13 @@ public:
                         const char *vertexEntryPoint = "main",
                         const char *fragmentEntryPoint = "main");
 
+  // Create shader from SPIR-V files
+  std::unique_ptr<PhGpuShader>
+  createShaderFromSpirvFiles(const std::string &vertexPath,
+                             const std::string &fragmentPath,
+                             const char *vertexEntryPoint = "main",
+                             const char *fragmentEntryPoint = "main");
+
   // Resource creation - Pipelines
   std::unique_ptr<PhGpuPipeline>
   createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc);
@@ -61,6 +68,9 @@ public:
   // Texture download (GPU -> CPU)
   bool downloadTexture(PhGpuCommandBuffer &commandBuffer,
                        const PhGpuTexture &texture, void *destination);
+
+  // Get native device handle (for debugging)
+  void *nativeDevice() const;
 
 private:
   struct Impl;

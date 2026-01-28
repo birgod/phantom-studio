@@ -1,13 +1,13 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhGpuTexture.hpp"
 #include <cstdint>
 #include <memory>
 #include <vector>
 
 class PhGpuDevice;
 class PhGpuShader;
-class PhGpuTexture;
 
 // Vertex attribute format
 enum class PhGpuVertexFormat : uint8_t {
@@ -83,7 +83,7 @@ enum class PhGpuColorComponent : uint8_t {
   G = 1 << 1,
   B = 1 << 2,
   A = 1 << 3,
-  RGBA = R | G | B | A
+  RGBA = 0x0F  // R | G | B | A = 1 | 2 | 4 | 8 = 15
 };
 
 inline PhGpuColorComponent operator|(PhGpuColorComponent a, PhGpuColorComponent b) {
@@ -122,7 +122,7 @@ struct PhGpuGraphicsPipelineDesc {
 
   // Render target
   uint32_t colorAttachmentCount = 1;
-  std::vector<uint32_t> colorAttachmentFormats; // SDL_GPUTextureFormat values
+  std::vector<PhGpuTextureFormat> colorAttachmentFormats;
 };
 
 class PH_API PhGpuPipeline {
@@ -140,12 +140,12 @@ public:
 
   bool isValid() const;
 
+  // Native pipeline access (for debugging/interop)
+  void *nativePipeline() const;
+
 private:
   // Internal initialization (called by PhGpuDevice)
   void initInternal(void *device, void *pipeline);
-
-  // Native pipeline access (for internal use)
-  void *nativePipeline() const;
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

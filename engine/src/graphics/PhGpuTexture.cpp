@@ -41,7 +41,9 @@ uint32_t PhGpuTexture::depthOrLayers() const {
 
 uint32_t PhGpuTexture::mipLevels() const { return _impl->desc.mipLevels; }
 
-uint32_t PhGpuTexture::sampleCount() const { return _impl->desc.sampleCount; }
+PhGpuSampleCount PhGpuTexture::sampleCount() const {
+  return _impl->desc.sampleCount;
+}
 
 void PhGpuTexture::initInternal(void *device, void *texture,
                                 const PhGpuTextureDesc &desc) {
