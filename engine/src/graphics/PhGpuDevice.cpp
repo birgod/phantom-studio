@@ -247,15 +247,6 @@ bool PhGpuDevice::initialize(bool enableValidation) {
     return false;
   }
 
-  // Print SDL3 version information
-  int version = SDL_GetVersion();
-  int major = SDL_VERSIONNUM_MAJOR(version);
-  int minor = SDL_VERSIONNUM_MINOR(version);
-  int patch = SDL_VERSIONNUM_MICRO(version);
-  std::cout << "SDL3 Version: " << major << "." << minor << "." << patch
-            << std::endl;
-  std::cout << "SDL3 Revision: " << SDL_GetRevision() << std::endl;
-
   _impl->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,
                                       enableValidation, nullptr);
 
@@ -266,9 +257,6 @@ bool PhGpuDevice::initialize(bool enableValidation) {
   }
 
   _impl->initialized = true;
-
-  std::cout << "PhGpuDevice Initialized: " << getDeviceName() << " ("
-            << getDriverName() << ")" << std::endl;
 
   return true;
 }
@@ -284,8 +272,6 @@ void PhGpuDevice::finalize() {
   }
 
   _impl->initialized = false;
-
-  std::cout << "PhGpuDevice Finalized." << std::endl;
 }
 
 bool PhGpuDevice::isInitialized() const { return _impl->initialized; }
@@ -691,16 +677,6 @@ PhGpuDevice::createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc) {
   createInfo.target_info.num_color_targets = colorTargetDescs.size();
   createInfo.target_info.has_depth_stencil_target = false;
 
-  // Debug output
-  std::cout << "Creating graphics pipeline with:" << std::endl;
-  std::cout << "  Vertex attributes: " << vertexAttributes.size() << std::endl;
-  std::cout << "  Vertex bindings: " << vertexBindings.size() << std::endl;
-  std::cout << "  Color targets: " << colorTargetDescs.size() << std::endl;
-  std::cout << "  Primitive type: "
-            << static_cast<int>(createInfo.primitive_type) << std::endl;
-  std::cout << "  Color write mask: "
-            << static_cast<int>(blendState.color_write_mask) << std::endl;
-
   // Create pipeline
   SDL_GPUGraphicsPipeline *pipeline =
       SDL_CreateGPUGraphicsPipeline(_impl->device, &createInfo);
@@ -710,8 +686,6 @@ PhGpuDevice::createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc) {
               << std::endl;
     return nullptr;
   }
-
-  std::cout << "Graphics pipeline created successfully" << std::endl;
 
   auto pipelineObj = std::make_unique<PhGpuPipeline>();
   pipelineObj->initInternal(_impl->device, pipeline);
@@ -870,9 +844,6 @@ bool PhGpuDevice::downloadTexture(PhGpuCommandBuffer &commandBuffer,
 
   // Mark command buffer as invalid since we submitted it internally
   commandBuffer.invalidate();
-
-  std::cout << "Texture downloaded successfully: " << texture.width() << "x"
-            << texture.height() << std::endl;
 
   return true;
 }

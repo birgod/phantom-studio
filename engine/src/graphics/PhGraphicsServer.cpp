@@ -21,8 +21,6 @@ bool PhGraphicsServer::initialize() {
     return false;
   }
 
-  std::cout << "PhGraphicsServer Initializing..." << std::endl;
-
   // Initialize SDL (same as working sample code)
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     std::cerr << "Error: Failed to initialize SDL: " << SDL_GetError()
@@ -43,8 +41,6 @@ bool PhGraphicsServer::initialize() {
   }
 
   _impl->initialized = true;
-  std::cout << "PhGraphicsServer Initialized: " << _impl->device->getDeviceName()
-            << std::endl;
   return true;
 }
 
@@ -52,8 +48,6 @@ void PhGraphicsServer::finalize() {
   if (!_impl->initialized) {
     return;
   }
-
-  std::cout << "PhGraphicsServer Finalizing..." << std::endl;
 
   if (_impl->device) {
     _impl->device->finalize();
@@ -66,7 +60,6 @@ void PhGraphicsServer::finalize() {
   }
 
   _impl->initialized = false;
-  std::cout << "PhGraphicsServer Finalized." << std::endl;
 }
 
 bool PhGraphicsServer::isInitialized() const { return _impl->initialized; }
