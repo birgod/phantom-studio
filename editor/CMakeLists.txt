@@ -19,7 +19,7 @@ if(USE_CONAN)
 endif()
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS GuiPrivate Widgets Quick QuickWidgets REQUIRED)
+find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets REQUIRED)
 
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
@@ -36,7 +36,7 @@ qt_add_resources(PhantomStudio "qml"
     FILES src/App.qml
 )
 
-target_link_libraries(PhantomStudio PRIVATE Qt6::GuiPrivate Qt6::Widgets Qt6::Quick Qt6::QuickWidgets)
+target_link_libraries(PhantomStudio PRIVATE Qt6::Widgets Qt6::Quick Qt6::QuickWidgets)
 target_link_libraries(PhantomStudio PRIVATE PhEngine)
 target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
 
