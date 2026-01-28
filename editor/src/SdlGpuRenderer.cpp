@@ -256,6 +256,12 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     qDebug() << "Binding graphics pipeline";
     cmdBuffer->bindGraphicsPipeline(*m_pipeline);
 
+    // Set viewport to full render target size
+    qDebug() << "Setting viewport:" << m_size.width() << "x" << m_size.height();
+    cmdBuffer->setViewport(0, 0, static_cast<float>(m_size.width()),
+                           static_cast<float>(m_size.height()), 0.0f, 1.0f);
+    cmdBuffer->setScissor(0, 0, m_size.width(), m_size.height());
+
     qDebug() << "Binding vertex buffer";
     cmdBuffer->bindVertexBuffer(0, *m_vertexBuffer);
 
@@ -310,35 +316,6 @@ void SdlGpuRenderer::SdlGpuNode::createRenderTarget(int width, int height) {
   auto *device = SdlGpuRenderer::device();
   if (!device) {
     qWarning() << "Device is null";
-    return;
-  }
-
-  auto rhi = m_window->rhi();
-  if (!rhi) {
-    qWarning() << "RHI not available";
-    return;
-  }
-
-  QSGRendererInterface *rif = m_window->rendererInterface();
-  qDebug() << "Graphics API:" << rif->graphicsApi();
-
-  // Determine native texture type
-  PhGpuNativeTextureType nativeType = PhGpuNativeTextureType::Vulkan;
-  switch (rif->graphicsApi()) {
-  case QSGRendererInterface::VulkanRhi:
-    nativeType = PhGpuNativeTextureType::Vulkan;
-    qDebug() << "Using Vulkan";
-    break;
-  case QSGRendererInterface::Direct3D11Rhi:
-    nativeType = PhGpuNativeTextureType::D3D12;
-    qDebug() << "Using D3D12";
-    break;
-  case QSGRendererInterface::MetalRhi:
-    nativeType = PhGpuNativeTextureType::Metal;
-    qDebug() << "Using Metal";
-    break;
-  default:
-    qWarning() << "Unsupported RHI backend";
     return;
   }
 
