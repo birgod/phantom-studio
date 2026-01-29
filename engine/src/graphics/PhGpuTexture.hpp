@@ -5,6 +5,7 @@
 #include <memory>
 
 class PhGpuDevice;
+class PhGpuCommandBuffer;
 
 // Texture type
 enum class PhGpuTextureType : uint8_t {
@@ -114,6 +115,10 @@ public:
   uint32_t depthOrLayers() const;
   uint32_t mipLevels() const;
   PhGpuSampleCount sampleCount() const;
+
+  // Download texture data to CPU memory
+  // Note: This submits the command buffer internally and waits for completion
+  bool download(PhGpuCommandBuffer &commandBuffer, void *destination);
 
   // Native handle access (for debugging/interop)
   void *nativeTexture() const;

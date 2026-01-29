@@ -1,6 +1,8 @@
 #include "PhGpuBuffer.hpp"
+#include "PhByteArray.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
+#include <cstring>
 #include <iostream>
 
 struct PhGpuBuffer::Impl {
@@ -37,6 +39,99 @@ void PhGpuBuffer::initInternal(void *device, void *buffer,
   _impl->device = static_cast<SDL_GPUDevice *>(device);
   _impl->buffer = static_cast<SDL_GPUBuffer *>(buffer);
   _impl->desc = desc;
+}
+
+bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
+  if (!_impl->device || !_impl->buffer) {
+    std::cerr << "Error: Buffer is not valid." << std::endl;
+    return false;
+  }
+
+  if (data.empty()) {
+    std::cerr << "Error: Data is empty." << std::endl;
+    return false;
+  }
+
+  if (offset + data.size() > _impl->desc.size) {
+    std::cerr << "Error: Data size + offset exceeds buffer size." << std::endl;
+    return false;
+  }
+
+  // Create transfer buffer for upload
+  SDL_GPUTransferBufferCreateInfo transferInfo{};
+  transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+  transferInfo.size = data.size();
+
+  SDL_GPUTransferBuffer *transferBuffer =
+      SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+
+  if (!transferBuffer) {
+    std::cerr << "Error: Failed to create transfer buffer: " << SDL_GetError()
+              << std::endl;
+    return false;
+  }
+
+  // Map transfer buffer and copy data
+  void *mappedData =
+      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
+  if (!mappedData) {
+    std::cerr << "Error: Failed to map transfer buffer: " << SDL_GetError()
+              << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  std::memcpy(mappedData, data.data(), data.size());
+  SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
+
+  // Acquire command buffer for upload
+  SDL_GPUCommandBuffer *cmdBuffer = SDL_AcquireGPUCommandBuffer(_impl->device);
+  if (!cmdBuffer) {
+    std::cerr << "Error: Failed to acquire command buffer for buffer upload: "
+              << SDL_GetError() << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  // Begin copy pass
+  SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(cmdBuffer);
+  if (!copyPass) {
+    std::cerr << "Error: Failed to begin copy pass: " << SDL_GetError()
+              << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  // Upload from transfer buffer to GPU buffer
+  SDL_GPUTransferBufferLocation transferSrc{};
+  transferSrc.transfer_buffer = transferBuffer;
+  transferSrc.offset = 0;
+
+  SDL_GPUBufferRegion bufferDst{};
+  bufferDst.buffer = _impl->buffer;
+  bufferDst.offset = offset;
+  bufferDst.size = data.size();
+
+  SDL_UploadToGPUBuffer(copyPass, &transferSrc, &bufferDst, false);
+
+  SDL_EndGPUCopyPass(copyPass);
+
+  // Submit command buffer
+  bool submitResult = SDL_SubmitGPUCommandBuffer(cmdBuffer);
+  if (!submitResult) {
+    std::cerr << "Error: Failed to submit upload command buffer: "
+              << SDL_GetError() << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  // Wait for upload to complete
+  SDL_WaitForGPUIdle(_impl->device);
+
+  // Release transfer buffer
+  SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+
+  return true;
 }
 
 void *PhGpuBuffer::nativeBuffer() const { return _impl->buffer; }

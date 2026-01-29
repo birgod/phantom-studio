@@ -6,6 +6,7 @@
 
 class PhGpuDevice;
 class PhByteArray;
+class PhGpuCommandBuffer;
 
 // Buffer type
 enum class PhGpuBufferType : uint8_t {
@@ -47,6 +48,9 @@ public:
   PhGpuBufferType type() const;
   PhGpuBufferUsage usage() const;
   uint32_t size() const;
+
+  // Update buffer data
+  bool update(const PhByteArray &data, uint32_t offset = 0);
 
   // Native buffer access (for debugging/interop)
   void *nativeBuffer() const;

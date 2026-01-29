@@ -228,8 +228,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
   commandBuffer->endRenderPass();
 
   // Download texture to CPU
-  if (!gpuDevice->downloadTexture(*commandBuffer, *m_renderTarget,
-                                  m_cpuBuffer.data())) {
+  if (!m_renderTarget->download(*commandBuffer, m_cpuBuffer.data())) {
     return;
   }
 

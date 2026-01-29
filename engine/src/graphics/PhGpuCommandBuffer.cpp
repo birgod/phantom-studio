@@ -221,6 +221,27 @@ void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
                                 firstIndex, vertexOffset, firstInstance);
 }
 
+bool PhGpuCommandBuffer::submit() {
+  if (!_impl->commandBuffer) {
+    std::cerr << "Error: Command buffer is not valid." << std::endl;
+    return false;
+  }
+
+  bool result = SDL_SubmitGPUCommandBuffer(_impl->commandBuffer);
+  if (!result) {
+    std::cerr << "Error: Failed to submit command buffer: " << SDL_GetError()
+              << std::endl;
+  }
+
+  // Wait for GPU to finish
+  SDL_WaitForGPUIdle(_impl->device);
+
+  // Invalidate after submission
+  invalidate();
+
+  return result;
+}
+
 void PhGpuCommandBuffer::initInternal(void *device, void *commandBuffer) {
   _impl->device = static_cast<SDL_GPUDevice *>(device);
   _impl->commandBuffer = static_cast<SDL_GPUCommandBuffer *>(commandBuffer);

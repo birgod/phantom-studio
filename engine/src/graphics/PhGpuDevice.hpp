@@ -38,10 +38,6 @@ public:
   std::unique_ptr<PhGpuBuffer> createBuffer(const PhGpuBufferDesc &desc,
                                              const PhByteArray &initialData);
 
-  // Update buffer data (using PhByteArray)
-  bool updateBuffer(PhGpuBuffer &buffer, const PhByteArray &data,
-                    uint32_t offset = 0);
-
   // Resource creation - Shaders
   // Create shader from SPIR-V bytecode (using PhByteArray)
   std::unique_ptr<PhGpuShader>
@@ -63,11 +59,6 @@ public:
 
   // Command buffer
   std::unique_ptr<PhGpuCommandBuffer> acquireCommandBuffer();
-  bool submit(PhGpuCommandBuffer &commandBuffer);
-
-  // Texture download (GPU -> CPU)
-  bool downloadTexture(PhGpuCommandBuffer &commandBuffer,
-                       const PhGpuTexture &texture, void *destination);
 
   // Get native device handle (for debugging)
   void *nativeDevice() const;

@@ -64,10 +64,17 @@ public:
   void draw(uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0, uint32_t firstInstance = 0);
   void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1, uint32_t firstIndex = 0, int32_t vertexOffset = 0, uint32_t firstInstance = 0);
 
+  // Submit command buffer (waits for GPU to finish)
+  bool submit();
+
+  // Invalidate the command buffer (for internal use after submission)
+  void invalidate();
+
+  // Native command buffer access (for debugging/interop)
+  void *nativeCommandBuffer() const;
+
 private:
   void initInternal(void *device, void *commandBuffer);
-  void invalidate();
-  void *nativeCommandBuffer() const;
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

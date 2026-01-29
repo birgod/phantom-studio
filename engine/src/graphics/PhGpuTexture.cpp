@@ -1,6 +1,9 @@
 #include "PhGpuTexture.hpp"
+#include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
+#include <cstring>
+#include <iostream>
 
 struct PhGpuTexture::Impl {
   SDL_GPUDevice *device = nullptr;
@@ -50,6 +53,100 @@ void PhGpuTexture::initInternal(void *device, void *texture,
   _impl->device = static_cast<SDL_GPUDevice *>(device);
   _impl->texture = static_cast<SDL_GPUTexture *>(texture);
   _impl->desc = desc;
+}
+
+bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
+                            void *destination) {
+  if (!_impl->device || !_impl->texture) {
+    std::cerr << "Error: Texture is not valid." << std::endl;
+    return false;
+  }
+
+  if (!commandBuffer.isValid()) {
+    std::cerr << "Error: Command buffer is not valid." << std::endl;
+    return false;
+  }
+
+  auto *sdlCmdBuffer =
+      static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
+
+  // Create transfer buffer for download
+  SDL_GPUTransferBufferCreateInfo transferInfo{};
+  transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+  transferInfo.size =
+      _impl->desc.width * _impl->desc.height * 4; // RGBA8 = 4 bytes per pixel
+
+  SDL_GPUTransferBuffer *transferBuffer =
+      SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+
+  if (!transferBuffer) {
+    std::cerr << "Error: Failed to create transfer buffer: " << SDL_GetError()
+              << std::endl;
+    return false;
+  }
+
+  // Download texture to transfer buffer
+  SDL_GPUTextureTransferInfo transferDst{};
+  transferDst.transfer_buffer = transferBuffer;
+  transferDst.offset = 0;
+
+  SDL_GPUTextureRegion textureRegion{};
+  textureRegion.texture = _impl->texture;
+  textureRegion.x = 0;
+  textureRegion.y = 0;
+  textureRegion.z = 0;
+  textureRegion.w = _impl->desc.width;
+  textureRegion.h = _impl->desc.height;
+  textureRegion.d = 1;
+  textureRegion.mip_level = 0;
+  textureRegion.layer = 0;
+
+  // Begin copy pass for texture download
+  SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
+  if (!copyPass) {
+    std::cerr << "Error: Failed to begin copy pass: " << SDL_GetError()
+              << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  SDL_DownloadFromGPUTexture(copyPass, &textureRegion, &transferDst);
+
+  SDL_EndGPUCopyPass(copyPass);
+
+  // Submit command buffer to execute download
+  bool submitResult = SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+  if (!submitResult) {
+    std::cerr << "Error: Failed to submit download command buffer: "
+              << SDL_GetError() << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  // Wait for GPU to finish download
+  SDL_WaitForGPUIdle(_impl->device);
+
+  // Map transfer buffer to CPU memory
+  void *mappedData =
+      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
+  if (!mappedData) {
+    std::cerr << "Error: Failed to map transfer buffer: " << SDL_GetError()
+              << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  // Copy data to destination
+  std::memcpy(destination, mappedData, transferInfo.size);
+
+  // Unmap and release transfer buffer
+  SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
+  SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+
+  // Mark command buffer as invalid since we submitted it internally
+  commandBuffer.invalidate();
+
+  return true;
 }
 
 void *PhGpuTexture::nativeTexture() const { return _impl->texture; }
