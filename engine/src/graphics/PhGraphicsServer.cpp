@@ -70,20 +70,6 @@ const PhGpuDevice *PhGraphicsServer::getDevice() const {
   return _impl->device.get();
 }
 
-SDL_GPUDevice *PhGraphicsServer::nativeDevice() {
-  if (_impl->device) {
-    return static_cast<SDL_GPUDevice *>(_impl->device->nativeDevice());
-  }
-  return nullptr;
-}
-
-const SDL_GPUDevice *PhGraphicsServer::nativeDevice() const {
-  if (_impl->device) {
-    return static_cast<const SDL_GPUDevice *>(_impl->device->nativeDevice());
-  }
-  return nullptr;
-}
-
 PH_REGISTRATION {
   PhType<PhGraphicsServer>("PhGraphicsServer")
       .constructor<>()
