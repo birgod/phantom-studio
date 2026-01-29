@@ -303,55 +303,13 @@ std::unique_ptr<PhGpuTexture> PhGpuDevice::newTexture() {
   return texture;
 }
 
-std::unique_ptr<PhGpuBuffer>
-PhGpuDevice::createBuffer(const PhGpuBufferDesc &desc) {
+std::unique_ptr<PhGpuBuffer> PhGpuDevice::newBuffer() {
   if (!_impl->device) {
     std::cerr << "Error: PhGpuDevice not initialized." << std::endl;
     return nullptr;
   }
-
-  if (desc.size == 0) {
-    std::cerr << "Error: Buffer size cannot be zero." << std::endl;
-    return nullptr;
-  }
-
-  SDL_GPUBufferCreateInfo createInfo{};
-  createInfo.usage = convertBufferUsage(desc.type);
-  createInfo.size = desc.size;
-
-  SDL_GPUBuffer *sdlBuffer = SDL_CreateGPUBuffer(_impl->device, &createInfo);
-  if (!sdlBuffer) {
-    std::cerr << "Error: Failed to create buffer: " << SDL_GetError()
-              << std::endl;
-    return nullptr;
-  }
-
   auto buffer = std::make_unique<PhGpuBuffer>();
-  buffer->initInternal(_impl->device, sdlBuffer, desc);
-
-  return buffer;
-}
-
-std::unique_ptr<PhGpuBuffer>
-PhGpuDevice::createBuffer(const PhGpuBufferDesc &desc,
-                          const PhByteArray &initialData) {
-  if (initialData.size() != desc.size) {
-    std::cerr << "Error: Initial data size (" << initialData.size()
-              << ") does not match buffer size (" << desc.size << ")."
-              << std::endl;
-    return nullptr;
-  }
-
-  auto buffer = createBuffer(desc);
-  if (!buffer) {
-    return nullptr;
-  }
-
-  if (!buffer->update(initialData, 0)) {
-    std::cerr << "Error: Failed to upload initial data to buffer." << std::endl;
-    return nullptr;
-  }
-
+  buffer->initInternal(_impl->device, nullptr, PhGpuBufferDesc{});
   return buffer;
 }
 

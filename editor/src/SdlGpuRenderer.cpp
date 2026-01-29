@@ -161,16 +161,22 @@ void SdlGpuRenderer::SdlGpuNode::render() {
   }
 
   // Vertex buffer
-  PhGpuBufferDesc bufferDesc;
-  bufferDesc.type = PhGpuBufferType::Vertex;
-  bufferDesc.usage = PhGpuBufferUsage::Static;
-  bufferDesc.size = sizeof(triangle_vertices);
+  auto vertexBuffer = gpuDevice->newBuffer();
+  if (!vertexBuffer) {
+    return;
+  }
+
+  vertexBuffer->setType(PhGpuBufferType::Vertex);
+  vertexBuffer->setUsage(PhGpuBufferUsage::Static);
+  vertexBuffer->setSize(sizeof(triangle_vertices));
+
+  if (!vertexBuffer->create()) {
+    return;
+  }
 
   PhByteArray vertexData(reinterpret_cast<const uint8_t *>(triangle_vertices),
                          sizeof(triangle_vertices));
-  auto vertexBuffer = gpuDevice->createBuffer(bufferDesc, vertexData);
-
-  if (!vertexBuffer || !vertexBuffer->isValid()) {
+  if (!vertexBuffer->update(vertexData, 0)) {
     return;
   }
 

@@ -34,6 +34,63 @@ PhGpuBufferUsage PhGpuBuffer::usage() const { return _impl->desc.usage; }
 
 uint32_t PhGpuBuffer::size() const { return _impl->desc.size; }
 
+void PhGpuBuffer::setType(PhGpuBufferType type) { _impl->desc.type = type; }
+
+void PhGpuBuffer::setUsage(PhGpuBufferUsage usage) {
+  _impl->desc.usage = usage;
+}
+
+void PhGpuBuffer::setSize(uint32_t size) { _impl->desc.size = size; }
+
+bool PhGpuBuffer::create() {
+  if (!_impl->device) {
+    std::cerr << "Error: PhGpuBuffer has no associated device." << std::endl;
+    return false;
+  }
+
+  if (_impl->buffer) {
+    std::cerr << "Error: Buffer already created." << std::endl;
+    return false;
+  }
+
+  if (_impl->desc.size == 0) {
+    std::cerr << "Error: Buffer size cannot be zero." << std::endl;
+    return false;
+  }
+
+  SDL_GPUBufferCreateInfo createInfo{};
+  // Convert PhGpuBufferType to SDL_GPUBufferUsageFlags
+  switch (_impl->desc.type) {
+  case PhGpuBufferType::Vertex:
+    createInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    break;
+  case PhGpuBufferType::Index:
+    createInfo.usage = SDL_GPU_BUFFERUSAGE_INDEX;
+    break;
+  case PhGpuBufferType::Uniform:
+    createInfo.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+    break;
+  case PhGpuBufferType::Storage:
+    createInfo.usage = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
+                       SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
+    break;
+  default:
+    createInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    break;
+  }
+  createInfo.size = _impl->desc.size;
+
+  _impl->buffer = SDL_CreateGPUBuffer(_impl->device, &createInfo);
+
+  if (!_impl->buffer) {
+    std::cerr << "Error: Failed to create buffer: " << SDL_GetError()
+              << std::endl;
+    return false;
+  }
+
+  return true;
+}
+
 void PhGpuBuffer::initInternal(void *device, void *buffer,
                                 const PhGpuBufferDesc &desc) {
   _impl->device = static_cast<SDL_GPUDevice *>(device);

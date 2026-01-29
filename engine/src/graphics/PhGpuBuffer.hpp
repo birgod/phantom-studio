@@ -41,6 +41,14 @@ public:
   PhGpuBuffer(PhGpuBuffer &&) noexcept;
   PhGpuBuffer &operator=(PhGpuBuffer &&) noexcept;
 
+  // Configuration (call before create())
+  void setType(PhGpuBufferType type);
+  void setUsage(PhGpuBufferUsage usage);
+  void setSize(uint32_t size);
+
+  // Create buffer using the current configuration
+  bool create();
+
   void destroy();
 
   bool isValid() const;

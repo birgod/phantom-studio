@@ -33,11 +33,7 @@ public:
   std::unique_ptr<PhGpuTexture> newTexture();
 
   // Resource creation - Buffers
-  std::unique_ptr<PhGpuBuffer> createBuffer(const PhGpuBufferDesc &desc);
-
-  // Create buffer with initial data (using PhByteArray)
-  std::unique_ptr<PhGpuBuffer> createBuffer(const PhGpuBufferDesc &desc,
-                                            const PhByteArray &initialData);
+  std::unique_ptr<PhGpuBuffer> newBuffer();
 
   // Resource creation - Shaders
   // Create shader from SPIR-V bytecode (using PhByteArray)
