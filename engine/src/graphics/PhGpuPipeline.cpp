@@ -1,11 +1,174 @@
 #include "PhGpuPipeline.hpp"
+#include "PhGpuShader.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <iostream>
+#include <vector>
+
+namespace {
+SDL_GPUTextureFormat convertTextureFormat(PhGpuTextureFormat format) {
+  switch (format) {
+  case PhGpuTextureFormat::R8:
+    return SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+  case PhGpuTextureFormat::RG8:
+    return SDL_GPU_TEXTUREFORMAT_R8G8_UNORM;
+  case PhGpuTextureFormat::RGBA8:
+    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+  case PhGpuTextureFormat::BGRA8:
+    return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+  case PhGpuTextureFormat::R16:
+    return SDL_GPU_TEXTUREFORMAT_R16_UNORM;
+  case PhGpuTextureFormat::RG16:
+    return SDL_GPU_TEXTUREFORMAT_R16G16_UNORM;
+  case PhGpuTextureFormat::RGBA16:
+    return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM;
+  case PhGpuTextureFormat::R16F:
+    return SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
+  case PhGpuTextureFormat::RG16F:
+    return SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
+  case PhGpuTextureFormat::RGBA16F:
+    return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+  case PhGpuTextureFormat::R32F:
+    return SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
+  case PhGpuTextureFormat::RG32F:
+    return SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT;
+  case PhGpuTextureFormat::RGBA32F:
+    return SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT;
+  case PhGpuTextureFormat::D16:
+    return SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+  case PhGpuTextureFormat::D24S8:
+    return SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
+  case PhGpuTextureFormat::D32F:
+    return SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+  case PhGpuTextureFormat::D32FS8:
+    return SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
+  default:
+    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+  }
+}
+
+SDL_GPUVertexElementFormat convertVertexFormat(PhGpuVertexFormat format) {
+  switch (format) {
+  case PhGpuVertexFormat::Float:
+    return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
+  case PhGpuVertexFormat::Float2:
+    return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+  case PhGpuVertexFormat::Float3:
+    return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
+  case PhGpuVertexFormat::Float4:
+    return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+  case PhGpuVertexFormat::Byte4Norm:
+    return SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM;
+  case PhGpuVertexFormat::UByte4Norm:
+    return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM;
+  case PhGpuVertexFormat::Short2:
+    return SDL_GPU_VERTEXELEMENTFORMAT_SHORT2;
+  case PhGpuVertexFormat::Short2Norm:
+    return SDL_GPU_VERTEXELEMENTFORMAT_SHORT2_NORM;
+  case PhGpuVertexFormat::Short4:
+    return SDL_GPU_VERTEXELEMENTFORMAT_SHORT4;
+  case PhGpuVertexFormat::Short4Norm:
+    return SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM;
+  default:
+    return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
+  }
+}
+
+SDL_GPUVertexInputRate convertVertexInputRate(PhGpuVertexInputRate rate) {
+  switch (rate) {
+  case PhGpuVertexInputRate::Vertex:
+    return SDL_GPU_VERTEXINPUTRATE_VERTEX;
+  case PhGpuVertexInputRate::Instance:
+    return SDL_GPU_VERTEXINPUTRATE_INSTANCE;
+  default:
+    return SDL_GPU_VERTEXINPUTRATE_VERTEX;
+  }
+}
+
+SDL_GPUPrimitiveType convertPrimitiveTopology(PhGpuPrimitiveTopology topology) {
+  switch (topology) {
+  case PhGpuPrimitiveTopology::TriangleList:
+    return SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+  case PhGpuPrimitiveTopology::TriangleStrip:
+    return SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP;
+  case PhGpuPrimitiveTopology::LineList:
+    return SDL_GPU_PRIMITIVETYPE_LINELIST;
+  case PhGpuPrimitiveTopology::LineStrip:
+    return SDL_GPU_PRIMITIVETYPE_LINESTRIP;
+  case PhGpuPrimitiveTopology::PointList:
+    return SDL_GPU_PRIMITIVETYPE_POINTLIST;
+  default:
+    return SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+  }
+}
+
+SDL_GPUBlendFactor convertBlendFactor(PhGpuBlendFactor factor) {
+  switch (factor) {
+  case PhGpuBlendFactor::Zero:
+    return SDL_GPU_BLENDFACTOR_ZERO;
+  case PhGpuBlendFactor::One:
+    return SDL_GPU_BLENDFACTOR_ONE;
+  case PhGpuBlendFactor::SrcColor:
+    return SDL_GPU_BLENDFACTOR_SRC_COLOR;
+  case PhGpuBlendFactor::OneMinusSrcColor:
+    return SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR;
+  case PhGpuBlendFactor::DstColor:
+    return SDL_GPU_BLENDFACTOR_DST_COLOR;
+  case PhGpuBlendFactor::OneMinusDstColor:
+    return SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR;
+  case PhGpuBlendFactor::SrcAlpha:
+    return SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+  case PhGpuBlendFactor::OneMinusSrcAlpha:
+    return SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  case PhGpuBlendFactor::DstAlpha:
+    return SDL_GPU_BLENDFACTOR_DST_ALPHA;
+  case PhGpuBlendFactor::OneMinusDstAlpha:
+    return SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA;
+  default:
+    return SDL_GPU_BLENDFACTOR_ZERO;
+  }
+}
+
+SDL_GPUBlendOp convertBlendOp(PhGpuBlendOp op) {
+  switch (op) {
+  case PhGpuBlendOp::Add:
+    return SDL_GPU_BLENDOP_ADD;
+  case PhGpuBlendOp::Subtract:
+    return SDL_GPU_BLENDOP_SUBTRACT;
+  case PhGpuBlendOp::ReverseSubtract:
+    return SDL_GPU_BLENDOP_REVERSE_SUBTRACT;
+  case PhGpuBlendOp::Min:
+    return SDL_GPU_BLENDOP_MIN;
+  case PhGpuBlendOp::Max:
+    return SDL_GPU_BLENDOP_MAX;
+  default:
+    return SDL_GPU_BLENDOP_ADD;
+  }
+}
+
+SDL_GPUColorComponentFlags convertColorWriteMask(PhGpuColorComponent mask) {
+  SDL_GPUColorComponentFlags flags = 0;
+  uint8_t m = static_cast<uint8_t>(mask);
+  if (m & static_cast<uint8_t>(PhGpuColorComponent::R)) {
+    flags |= SDL_GPU_COLORCOMPONENT_R;
+  }
+  if (m & static_cast<uint8_t>(PhGpuColorComponent::G)) {
+    flags |= SDL_GPU_COLORCOMPONENT_G;
+  }
+  if (m & static_cast<uint8_t>(PhGpuColorComponent::B)) {
+    flags |= SDL_GPU_COLORCOMPONENT_B;
+  }
+  if (m & static_cast<uint8_t>(PhGpuColorComponent::A)) {
+    flags |= SDL_GPU_COLORCOMPONENT_A;
+  }
+  return flags;
+}
+} // namespace
 
 struct PhGpuPipeline::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUGraphicsPipeline *pipeline = nullptr;
+  PhGpuGraphicsPipelineDesc desc;
 };
 
 PhGpuPipeline::PhGpuPipeline() : _impl(std::make_unique<Impl>()) {}
@@ -24,6 +187,133 @@ void PhGpuPipeline::destroy() {
 }
 
 bool PhGpuPipeline::isValid() const { return _impl->pipeline != nullptr; }
+
+void PhGpuPipeline::setDescriptor(const PhGpuGraphicsPipelineDesc &desc) {
+  _impl->desc = desc;
+}
+
+bool PhGpuPipeline::create() {
+  if (!_impl->device) {
+    std::cerr << "Error: PhGpuPipeline has no associated device." << std::endl;
+    return false;
+  }
+
+  if (_impl->pipeline) {
+    std::cerr << "Error: Pipeline already created." << std::endl;
+    return false;
+  }
+
+  if (!_impl->desc.shader || !_impl->desc.shader->isValid()) {
+    std::cerr << "Error: Invalid shader for pipeline." << std::endl;
+    return false;
+  }
+
+  SDL_GPUGraphicsPipelineCreateInfo createInfo{};
+
+  // Vertex shader
+  createInfo.vertex_shader =
+      static_cast<SDL_GPUShader *>(_impl->desc.shader->nativeVertexShader());
+
+  // Fragment shader
+  createInfo.fragment_shader =
+      static_cast<SDL_GPUShader *>(_impl->desc.shader->nativeFragmentShader());
+
+  // Vertex input state
+  std::vector<SDL_GPUVertexAttribute> vertexAttributes;
+  for (const auto &attr : _impl->desc.vertexAttributes) {
+    SDL_GPUVertexAttribute sdlAttr{};
+    sdlAttr.location = attr.location;
+    sdlAttr.buffer_slot = attr.binding;
+    sdlAttr.format = convertVertexFormat(attr.format);
+    sdlAttr.offset = attr.offset;
+    vertexAttributes.push_back(sdlAttr);
+  }
+
+  std::vector<SDL_GPUVertexBufferDescription> vertexBindings;
+  for (const auto &binding : _impl->desc.vertexBindings) {
+    SDL_GPUVertexBufferDescription sdlBinding{};
+    sdlBinding.slot = binding.binding;
+    sdlBinding.pitch = binding.stride;
+    sdlBinding.input_rate = convertVertexInputRate(binding.inputRate);
+    sdlBinding.instance_step_rate = 0;
+    vertexBindings.push_back(sdlBinding);
+  }
+
+  SDL_GPUVertexInputState vertexInputState{};
+  vertexInputState.vertex_buffer_descriptions = vertexBindings.data();
+  vertexInputState.num_vertex_buffers = vertexBindings.size();
+  vertexInputState.vertex_attributes = vertexAttributes.data();
+  vertexInputState.num_vertex_attributes = vertexAttributes.size();
+
+  createInfo.vertex_input_state = vertexInputState;
+
+  // Primitive type
+  createInfo.primitive_type = convertPrimitiveTopology(_impl->desc.topology);
+
+  // Rasterizer state
+  SDL_GPURasterizerState rasterizerState{};
+  rasterizerState.fill_mode = SDL_GPU_FILLMODE_FILL;
+  rasterizerState.cull_mode = _impl->desc.cullMode
+                                   ? SDL_GPU_CULLMODE_BACK
+                                   : SDL_GPU_CULLMODE_NONE;
+  rasterizerState.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+
+  createInfo.rasterizer_state = rasterizerState;
+
+  // Color attachment formats
+  std::vector<SDL_GPUTextureFormat> formats;
+  if (!_impl->desc.colorAttachmentFormats.empty()) {
+    for (PhGpuTextureFormat format : _impl->desc.colorAttachmentFormats) {
+      formats.push_back(convertTextureFormat(format));
+    }
+  } else {
+    // Default to RGBA8
+    for (uint32_t i = 0; i < _impl->desc.colorAttachmentCount; ++i) {
+      formats.push_back(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+    }
+  }
+
+  // Blend state
+  SDL_GPUColorTargetBlendState blendState{};
+  blendState.enable_blend = _impl->desc.blendEnable;
+  blendState.src_color_blendfactor =
+      convertBlendFactor(_impl->desc.srcColorBlendFactor);
+  blendState.dst_color_blendfactor =
+      convertBlendFactor(_impl->desc.dstColorBlendFactor);
+  blendState.color_blend_op = convertBlendOp(_impl->desc.colorBlendOp);
+  blendState.src_alpha_blendfactor =
+      convertBlendFactor(_impl->desc.srcAlphaBlendFactor);
+  blendState.dst_alpha_blendfactor =
+      convertBlendFactor(_impl->desc.dstAlphaBlendFactor);
+  blendState.alpha_blend_op = convertBlendOp(_impl->desc.alphaBlendOp);
+  blendState.color_write_mask =
+      convertColorWriteMask(_impl->desc.colorWriteMask);
+
+  // Color target descriptions
+  std::vector<SDL_GPUColorTargetDescription> colorTargetDescs;
+  for (uint32_t i = 0; i < _impl->desc.colorAttachmentCount; ++i) {
+    SDL_GPUColorTargetDescription colorTargetDesc{};
+    colorTargetDesc.format = formats[i];
+    colorTargetDesc.blend_state = blendState;
+    colorTargetDescs.push_back(colorTargetDesc);
+  }
+
+  createInfo.target_info.color_target_descriptions = colorTargetDescs.data();
+  createInfo.target_info.num_color_targets = colorTargetDescs.size();
+  createInfo.target_info.has_depth_stencil_target = false;
+
+  // Create pipeline
+  _impl->pipeline =
+      SDL_CreateGPUGraphicsPipeline(_impl->device, &createInfo);
+
+  if (!_impl->pipeline) {
+    std::cerr << "Error: Failed to create graphics pipeline: " << SDL_GetError()
+              << std::endl;
+    return false;
+  }
+
+  return true;
+}
 
 void PhGpuPipeline::initInternal(void *device, void *pipeline) {
   _impl->device = static_cast<SDL_GPUDevice *>(device);

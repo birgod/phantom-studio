@@ -181,6 +181,11 @@ void SdlGpuRenderer::SdlGpuNode::render() {
   }
 
   // Pipeline
+  auto pipeline = gpuDevice->newPipeline();
+  if (!pipeline) {
+    return;
+  }
+
   PhGpuGraphicsPipelineDesc pipelineDesc;
   pipelineDesc.shader = shader.get();
   pipelineDesc.topology = PhGpuPrimitiveTopology::TriangleList;
@@ -207,8 +212,9 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
   pipelineDesc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
 
-  auto pipeline = gpuDevice->createGraphicsPipeline(pipelineDesc);
-  if (!pipeline || !pipeline->isValid()) {
+  pipeline->setDescriptor(pipelineDesc);
+
+  if (!pipeline->create()) {
     return;
   }
 

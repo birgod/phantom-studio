@@ -136,6 +136,12 @@ public:
   PhGpuPipeline(PhGpuPipeline &&) noexcept;
   PhGpuPipeline &operator=(PhGpuPipeline &&) noexcept;
 
+  // Configuration (call before create())
+  void setDescriptor(const PhGpuGraphicsPipelineDesc &desc);
+
+  // Create pipeline using the current configuration
+  bool create();
+
   void destroy();
 
   bool isValid() const;

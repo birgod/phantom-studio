@@ -387,124 +387,14 @@ std::unique_ptr<PhGpuShader> PhGpuDevice::createShaderFromSpirvFiles(
   return shader;
 }
 
-std::unique_ptr<PhGpuPipeline>
-PhGpuDevice::createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc) {
+std::unique_ptr<PhGpuPipeline> PhGpuDevice::newPipeline() {
   if (!_impl->device) {
     std::cerr << "Error: PhGpuDevice not initialized." << std::endl;
     return nullptr;
   }
-
-  if (!desc.shader || !desc.shader->isValid()) {
-    std::cerr << "Error: Invalid shader for pipeline." << std::endl;
-    return nullptr;
-  }
-
-  SDL_GPUGraphicsPipelineCreateInfo createInfo{};
-
-  // Vertex shader
-  createInfo.vertex_shader =
-      static_cast<SDL_GPUShader *>(desc.shader->nativeVertexShader());
-
-  // Fragment shader
-  createInfo.fragment_shader =
-      static_cast<SDL_GPUShader *>(desc.shader->nativeFragmentShader());
-
-  // Vertex input state
-  std::vector<SDL_GPUVertexAttribute> vertexAttributes;
-  for (const auto &attr : desc.vertexAttributes) {
-    SDL_GPUVertexAttribute sdlAttr{};
-    sdlAttr.location = attr.location;
-    sdlAttr.buffer_slot = attr.binding;
-    sdlAttr.format = convertVertexFormat(attr.format);
-    sdlAttr.offset = attr.offset;
-    vertexAttributes.push_back(sdlAttr);
-  }
-
-  std::vector<SDL_GPUVertexBufferDescription> vertexBindings;
-  for (const auto &binding : desc.vertexBindings) {
-    SDL_GPUVertexBufferDescription sdlBinding{};
-    sdlBinding.slot = binding.binding;
-    sdlBinding.pitch = binding.stride;
-    sdlBinding.input_rate = convertVertexInputRate(binding.inputRate);
-    sdlBinding.instance_step_rate = 0;
-    vertexBindings.push_back(sdlBinding);
-  }
-
-  SDL_GPUVertexInputState vertexInputState{};
-  vertexInputState.vertex_buffer_descriptions = vertexBindings.data();
-  vertexInputState.num_vertex_buffers = vertexBindings.size();
-  vertexInputState.vertex_attributes = vertexAttributes.data();
-  vertexInputState.num_vertex_attributes = vertexAttributes.size();
-
-  createInfo.vertex_input_state = vertexInputState;
-
-  // Primitive type
-  createInfo.primitive_type = convertPrimitiveTopology(desc.topology);
-
-  // Rasterizer state - keep it minimal like the sample code
-  SDL_GPURasterizerState rasterizerState{};
-  rasterizerState.fill_mode = SDL_GPU_FILLMODE_FILL;
-  rasterizerState.cull_mode =
-      desc.cullMode ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
-  rasterizerState.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
-
-  createInfo.rasterizer_state = rasterizerState;
-
-  // Color attachment formats
-  std::vector<SDL_GPUTextureFormat> formats;
-  if (!desc.colorAttachmentFormats.empty()) {
-    for (PhGpuTextureFormat format : desc.colorAttachmentFormats) {
-      formats.push_back(convertTextureFormat(format));
-    }
-  } else {
-    // Default to RGBA8
-    for (uint32_t i = 0; i < desc.colorAttachmentCount; ++i) {
-      formats.push_back(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
-    }
-  }
-
-  // Blend state
-  SDL_GPUColorTargetBlendState blendState{};
-  blendState.enable_blend = desc.blendEnable;
-  blendState.src_color_blendfactor =
-      convertBlendFactor(desc.srcColorBlendFactor);
-  blendState.dst_color_blendfactor =
-      convertBlendFactor(desc.dstColorBlendFactor);
-  blendState.color_blend_op = convertBlendOp(desc.colorBlendOp);
-  blendState.src_alpha_blendfactor =
-      convertBlendFactor(desc.srcAlphaBlendFactor);
-  blendState.dst_alpha_blendfactor =
-      convertBlendFactor(desc.dstAlphaBlendFactor);
-  blendState.alpha_blend_op = convertBlendOp(desc.alphaBlendOp);
-  blendState.color_write_mask = convertColorWriteMask(desc.colorWriteMask);
-
-  // Color target descriptions
-  std::vector<SDL_GPUColorTargetDescription> colorTargetDescs;
-  for (uint32_t i = 0; i < desc.colorAttachmentCount; ++i) {
-    SDL_GPUColorTargetDescription colorTargetDesc{};
-    colorTargetDesc.format = formats[i];
-    colorTargetDesc.blend_state = blendState;
-    colorTargetDescs.push_back(colorTargetDesc);
-  }
-
-  createInfo.target_info.color_target_descriptions = colorTargetDescs.data();
-  createInfo.target_info.num_color_targets = colorTargetDescs.size();
-  createInfo.target_info.has_depth_stencil_target = false;
-
-  // Create pipeline
-  SDL_GPUGraphicsPipeline *pipeline =
-      SDL_CreateGPUGraphicsPipeline(_impl->device, &createInfo);
-
-  if (!pipeline) {
-    std::cerr << "Error: Failed to create graphics pipeline: " << SDL_GetError()
-              << std::endl;
-    return nullptr;
-  }
-
-  auto pipelineObj = std::make_unique<PhGpuPipeline>();
-  pipelineObj->initInternal(_impl->device, pipeline);
-
-  return pipelineObj;
+  auto pipeline = std::make_unique<PhGpuPipeline>();
+  pipeline->initInternal(_impl->device, nullptr);
+  return pipeline;
 }
 
 std::unique_ptr<PhGpuCommandBuffer> PhGpuDevice::acquireCommandBuffer() {

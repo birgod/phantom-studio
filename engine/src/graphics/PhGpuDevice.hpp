@@ -55,8 +55,8 @@ public:
                              const char *fragmentEntryPoint = "main");
 
   // Resource creation - Pipelines
-  std::unique_ptr<PhGpuPipeline>
-  createGraphicsPipeline(const PhGpuGraphicsPipelineDesc &desc);
+  // Create an uninitialized pipeline object (call create() on it later)
+  std::unique_ptr<PhGpuPipeline> newPipeline();
 
   // Command buffer
   std::unique_ptr<PhGpuCommandBuffer> acquireCommandBuffer();
