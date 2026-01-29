@@ -25,6 +25,13 @@ public:
   PhGpuShader(PhGpuShader &&) noexcept;
   PhGpuShader &operator=(PhGpuShader &&) noexcept;
 
+  // Configuration (call before create())
+  void setVertexSpirv(const PhByteArray &spirv, const char *entryPoint = "main");
+  void setFragmentSpirv(const PhByteArray &spirv, const char *entryPoint = "main");
+
+  // Create shader using the current configuration
+  bool create();
+
   void destroy();
 
   bool isValid() const;

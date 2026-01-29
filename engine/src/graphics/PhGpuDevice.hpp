@@ -36,6 +36,10 @@ public:
   std::unique_ptr<PhGpuBuffer> newBuffer();
 
   // Resource creation - Shaders
+  // Create an uninitialized shader object (call create() on it later)
+  std::unique_ptr<PhGpuShader> newShader();
+
+  // Legacy shader creation methods (deprecated, use newShader() + create())
   // Create shader from SPIR-V bytecode (using PhByteArray)
   std::unique_ptr<PhGpuShader>
   createShaderFromSpirv(const PhByteArray &vertexSpirv,

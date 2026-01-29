@@ -313,67 +313,30 @@ std::unique_ptr<PhGpuBuffer> PhGpuDevice::newBuffer() {
   return buffer;
 }
 
-std::unique_ptr<PhGpuShader> PhGpuDevice::createShaderFromSpirv(
-    const PhByteArray &vertexSpirv, const PhByteArray &fragmentSpirv,
-    const char *vertexEntryPoint, const char *fragmentEntryPoint) {
+std::unique_ptr<PhGpuShader> PhGpuDevice::newShader() {
   if (!_impl->device) {
     std::cerr << "Error: PhGpuDevice not initialized." << std::endl;
     return nullptr;
   }
-
-  if (vertexSpirv.empty()) {
-    std::cerr << "Error: Vertex shader SPIR-V is empty." << std::endl;
-    return nullptr;
-  }
-
-  if (fragmentSpirv.empty()) {
-    std::cerr << "Error: Fragment shader SPIR-V is empty." << std::endl;
-    return nullptr;
-  }
-
-  // Create vertex shader
-  SDL_GPUShaderCreateInfo vertexCreateInfo{};
-  vertexCreateInfo.code = vertexSpirv.data();
-  vertexCreateInfo.code_size = vertexSpirv.size();
-  vertexCreateInfo.entrypoint = vertexEntryPoint;
-  vertexCreateInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
-  vertexCreateInfo.stage = SDL_GPU_SHADERSTAGE_VERTEX;
-  vertexCreateInfo.num_samplers = 0;
-  vertexCreateInfo.num_storage_textures = 0;
-  vertexCreateInfo.num_storage_buffers = 0;
-  vertexCreateInfo.num_uniform_buffers = 0;
-
-  SDL_GPUShader *vertexShader =
-      SDL_CreateGPUShader(_impl->device, &vertexCreateInfo);
-  if (!vertexShader) {
-    std::cerr << "Error: Failed to create vertex shader: " << SDL_GetError()
-              << std::endl;
-    return nullptr;
-  }
-
-  // Create fragment shader
-  SDL_GPUShaderCreateInfo fragmentCreateInfo{};
-  fragmentCreateInfo.code = fragmentSpirv.data();
-  fragmentCreateInfo.code_size = fragmentSpirv.size();
-  fragmentCreateInfo.entrypoint = fragmentEntryPoint;
-  fragmentCreateInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
-  fragmentCreateInfo.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
-  fragmentCreateInfo.num_samplers = 0;
-  fragmentCreateInfo.num_storage_textures = 0;
-  fragmentCreateInfo.num_storage_buffers = 0;
-  fragmentCreateInfo.num_uniform_buffers = 0;
-
-  SDL_GPUShader *fragmentShader =
-      SDL_CreateGPUShader(_impl->device, &fragmentCreateInfo);
-  if (!fragmentShader) {
-    std::cerr << "Error: Failed to create fragment shader: " << SDL_GetError()
-              << std::endl;
-    SDL_ReleaseGPUShader(_impl->device, vertexShader);
-    return nullptr;
-  }
-
   auto shader = std::make_unique<PhGpuShader>();
-  shader->initInternal(_impl->device, vertexShader, fragmentShader);
+  shader->initInternal(_impl->device, nullptr, nullptr);
+  return shader;
+}
+
+std::unique_ptr<PhGpuShader> PhGpuDevice::createShaderFromSpirv(
+    const PhByteArray &vertexSpirv, const PhByteArray &fragmentSpirv,
+    const char *vertexEntryPoint, const char *fragmentEntryPoint) {
+  auto shader = newShader();
+  if (!shader) {
+    return nullptr;
+  }
+
+  shader->setVertexSpirv(vertexSpirv, vertexEntryPoint);
+  shader->setFragmentSpirv(fragmentSpirv, fragmentEntryPoint);
+
+  if (!shader->create()) {
+    return nullptr;
+  }
 
   return shader;
 }
@@ -408,8 +371,20 @@ std::unique_ptr<PhGpuShader> PhGpuDevice::createShaderFromSpirvFiles(
   SDL_free(vertexCode);
   SDL_free(fragmentCode);
 
-  return createShaderFromSpirv(vertexSpirv, fragmentSpirv, vertexEntryPoint,
-                               fragmentEntryPoint);
+  // Use new pattern
+  auto shader = newShader();
+  if (!shader) {
+    return nullptr;
+  }
+
+  shader->setVertexSpirv(vertexSpirv, vertexEntryPoint);
+  shader->setFragmentSpirv(fragmentSpirv, fragmentEntryPoint);
+
+  if (!shader->create()) {
+    return nullptr;
+  }
+
+  return shader;
 }
 
 std::unique_ptr<PhGpuPipeline>
