@@ -71,7 +71,6 @@ inline bool hasFlag(PhGpuTextureUsage usage, PhGpuTextureUsage flag) {
   return (static_cast<uint32_t>(usage) & static_cast<uint32_t>(flag)) != 0;
 }
 
-
 // Sample count for MSAA (maps to SDL_GPUSampleCount enum values)
 enum class PhGpuSampleCount : uint8_t {
   Count1 = 0, // No multisampling (SDL_GPU_SAMPLECOUNT_1)
@@ -102,6 +101,17 @@ public:
 
   PhGpuTexture(PhGpuTexture &&) noexcept;
   PhGpuTexture &operator=(PhGpuTexture &&) noexcept;
+
+  // Configuration (call before create())
+  void setFormat(PhGpuTextureFormat format);
+  void setSize(uint32_t width, uint32_t height, uint32_t depthOrLayers = 1);
+  void setUsage(PhGpuTextureUsage usage);
+  void setType(PhGpuTextureType type);
+  void setMipLevels(uint32_t levels);
+  void setSampleCount(PhGpuSampleCount count);
+
+  // Create texture using the current configuration
+  bool create();
 
   void destroy();
 

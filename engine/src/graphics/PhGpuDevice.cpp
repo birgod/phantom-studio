@@ -292,34 +292,14 @@ std::string PhGpuDevice::getDriverName() const {
   return driver ? driver : "";
 }
 
-std::unique_ptr<PhGpuTexture>
-PhGpuDevice::createTexture(const PhGpuTextureDesc &desc) {
+std::unique_ptr<PhGpuTexture> PhGpuDevice::newTexture() {
   if (!_impl->device) {
     std::cerr << "Error: PhGpuDevice not initialized." << std::endl;
     return nullptr;
   }
-
-  SDL_GPUTextureCreateInfo createInfo{};
-  createInfo.type = convertTextureType(desc.type);
-  createInfo.format = convertTextureFormat(desc.format);
-  createInfo.usage = convertTextureUsage(desc.usage);
-  createInfo.width = desc.width;
-  createInfo.height = desc.height;
-  createInfo.layer_count_or_depth = desc.depthOrLayers;
-  createInfo.num_levels = desc.mipLevels;
-  createInfo.sample_count =
-      static_cast<SDL_GPUSampleCount>(static_cast<uint8_t>(desc.sampleCount));
-
-  SDL_GPUTexture *sdlTexture = SDL_CreateGPUTexture(_impl->device, &createInfo);
-  if (!sdlTexture) {
-    std::cerr << "Error: Failed to create texture: " << SDL_GetError()
-              << std::endl;
-    return nullptr;
-  }
-
   auto texture = std::make_unique<PhGpuTexture>();
-  texture->initInternal(_impl->device, sdlTexture, desc);
-
+  // Initialize with device but no texture handle
+  texture->initInternal(_impl->device, nullptr, PhGpuTextureDesc{});
   return texture;
 }
 

@@ -29,14 +29,15 @@ public:
   std::string getDriverName() const;
 
   // Resource creation - Textures
-  std::unique_ptr<PhGpuTexture> createTexture(const PhGpuTextureDesc &desc);
+  // Create an uninitialized texture object (call create() on it later)
+  std::unique_ptr<PhGpuTexture> newTexture();
 
   // Resource creation - Buffers
   std::unique_ptr<PhGpuBuffer> createBuffer(const PhGpuBufferDesc &desc);
 
   // Create buffer with initial data (using PhByteArray)
   std::unique_ptr<PhGpuBuffer> createBuffer(const PhGpuBufferDesc &desc,
-                                             const PhByteArray &initialData);
+                                            const PhByteArray &initialData);
 
   // Resource creation - Shaders
   // Create shader from SPIR-V bytecode (using PhByteArray)

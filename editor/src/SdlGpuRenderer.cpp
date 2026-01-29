@@ -250,18 +250,19 @@ void SdlGpuRenderer::SdlGpuNode::createRenderTarget(int width, int height) {
   }
 
   // Create render target texture
-  PhGpuTextureDesc desc;
-  desc.type = PhGpuTextureType::Texture2D;
-  desc.format = PhGpuTextureFormat::RGBA8;
-  desc.usage = PhGpuTextureUsage::ColorTarget;
-  desc.width = width;
-  desc.height = height;
-  desc.depthOrLayers = 1;
-  desc.mipLevels = 1;
+  m_renderTarget = gs->getDevice()->newTexture();
+  if (!m_renderTarget) {
+    return;
+  }
 
-  m_renderTarget = gs->getDevice()->createTexture(desc);
+  m_renderTarget->setType(PhGpuTextureType::Texture2D);
+  m_renderTarget->setFormat(PhGpuTextureFormat::RGBA8);
+  m_renderTarget->setUsage(PhGpuTextureUsage::ColorTarget);
+  m_renderTarget->setSize(width, height);
+  m_renderTarget->setMipLevels(1);
 
-  if (!m_renderTarget || !m_renderTarget->isValid()) {
+  if (!m_renderTarget->create()) {
+    m_renderTarget.reset();
     return;
   }
 
