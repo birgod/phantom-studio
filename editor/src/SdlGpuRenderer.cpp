@@ -154,9 +154,17 @@ void SdlGpuRenderer::SdlGpuNode::render() {
   };
 
   // Load shaders
-  auto shader = gpuDevice->createShaderFromSpirvFiles(
-      "../bin/shader/basic.vert.spv", "../bin/shader/basic.frag.spv");
-  if (!shader || !shader->isValid()) {
+  auto shader = gpuDevice->newShader();
+  if (!shader) {
+    return;
+  }
+
+  if (!shader->loadVertexSpirvFromFile("../bin/shader/basic.vert.spv") ||
+      !shader->loadFragmentSpirvFromFile("../bin/shader/basic.frag.spv")) {
+    return;
+  }
+
+  if (!shader->create() || !shader->isValid()) {
     return;
   }
 

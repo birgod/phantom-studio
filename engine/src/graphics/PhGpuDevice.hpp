@@ -39,21 +39,6 @@ public:
   // Create an uninitialized shader object (call create() on it later)
   std::unique_ptr<PhGpuShader> newShader();
 
-  // Legacy shader creation methods (deprecated, use newShader() + create())
-  // Create shader from SPIR-V bytecode (using PhByteArray)
-  std::unique_ptr<PhGpuShader>
-  createShaderFromSpirv(const PhByteArray &vertexSpirv,
-                        const PhByteArray &fragmentSpirv,
-                        const char *vertexEntryPoint = "main",
-                        const char *fragmentEntryPoint = "main");
-
-  // Create shader from SPIR-V files
-  std::unique_ptr<PhGpuShader>
-  createShaderFromSpirvFiles(const std::string &vertexPath,
-                             const std::string &fragmentPath,
-                             const char *vertexEntryPoint = "main",
-                             const char *fragmentEntryPoint = "main");
-
   // Resource creation - Pipelines
   // Create an uninitialized pipeline object (call create() on it later)
   std::unique_ptr<PhGpuPipeline> newPipeline();

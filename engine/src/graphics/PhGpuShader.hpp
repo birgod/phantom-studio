@@ -25,9 +25,13 @@ public:
   PhGpuShader(PhGpuShader &&) noexcept;
   PhGpuShader &operator=(PhGpuShader &&) noexcept;
 
-  // Configuration (call before create())
-  void setVertexSpirv(const PhByteArray &spirv, const char *entryPoint = "main");
-  void setFragmentSpirv(const PhByteArray &spirv, const char *entryPoint = "main");
+  // Load SPIR-V (call before create())
+  bool loadVertexSpirv(const PhByteArray &spirv, const std::string &entryPoint = "main");
+  bool loadFragmentSpirv(const PhByteArray &spirv, const std::string &entryPoint = "main");
+
+  // Load SPIR-V from files
+  bool loadVertexSpirvFromFile(const std::string &path, const std::string &entryPoint = "main");
+  bool loadFragmentSpirvFromFile(const std::string &path, const std::string &entryPoint = "main");
 
   // Create shader using the current configuration
   bool create();

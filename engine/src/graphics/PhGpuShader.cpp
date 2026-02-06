@@ -1,6 +1,7 @@
 #include "PhGpuShader.hpp"
 #include "PhByteArray.hpp"
 #include "PhReflection.hpp"
+#include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <iostream>
 #include <string>
@@ -55,16 +56,58 @@ bool PhGpuShader::hasStage(PhGpuShaderStage stage) const {
   }
 }
 
-void PhGpuShader::setVertexSpirv(const PhByteArray &spirv,
-                                  const char *entryPoint) {
+bool PhGpuShader::loadVertexSpirv(const PhByteArray &spirv,
+                                   const std::string &entryPoint) {
+  if (spirv.empty()) {
+    std::cerr << "Error: Vertex SPIR-V data is empty." << std::endl;
+    return false;
+  }
   _impl->vertexSpirv = spirv;
-  _impl->vertexEntryPoint = entryPoint ? entryPoint : "main";
+  _impl->vertexEntryPoint = entryPoint;
+  return true;
 }
 
-void PhGpuShader::setFragmentSpirv(const PhByteArray &spirv,
-                                    const char *entryPoint) {
+bool PhGpuShader::loadFragmentSpirv(const PhByteArray &spirv,
+                                     const std::string &entryPoint) {
+  if (spirv.empty()) {
+    std::cerr << "Error: Fragment SPIR-V data is empty." << std::endl;
+    return false;
+  }
   _impl->fragmentSpirv = spirv;
-  _impl->fragmentEntryPoint = entryPoint ? entryPoint : "main";
+  _impl->fragmentEntryPoint = entryPoint;
+  return true;
+}
+
+bool PhGpuShader::loadVertexSpirvFromFile(const std::string &path,
+                                           const std::string &entryPoint) {
+  size_t size;
+  void *code = SDL_LoadFile(path.c_str(), &size);
+  if (!code) {
+    std::cerr << "Error: Failed to load vertex shader file: " << path << " - "
+              << SDL_GetError() << std::endl;
+    return false;
+  }
+
+  PhByteArray spirv(static_cast<const uint8_t *>(code), size);
+  SDL_free(code);
+
+  return loadVertexSpirv(spirv, entryPoint);
+}
+
+bool PhGpuShader::loadFragmentSpirvFromFile(const std::string &path,
+                                             const std::string &entryPoint) {
+  size_t size;
+  void *code = SDL_LoadFile(path.c_str(), &size);
+  if (!code) {
+    std::cerr << "Error: Failed to load fragment shader file: " << path << " - "
+              << SDL_GetError() << std::endl;
+    return false;
+  }
+
+  PhByteArray spirv(static_cast<const uint8_t *>(code), size);
+  SDL_free(code);
+
+  return loadFragmentSpirv(spirv, entryPoint);
 }
 
 bool PhGpuShader::create() {
