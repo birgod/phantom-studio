@@ -8,6 +8,9 @@
 
 class PhGpuDevice;
 class PhGpuTexture;
+class PhGpuShader;
+class PhGpuPipeline;
+class PhModel;
 
 class SdlGpuRenderer : public QQuickItem {
   Q_OBJECT
@@ -78,4 +81,9 @@ private:
 
   // Qt resources
   QSGTexture *m_qsgTexture = nullptr;
+
+  // 3D model rendering resources
+  std::shared_ptr<PhModel> m_model;
+  std::unique_ptr<PhGpuShader> m_shader;
+  std::unique_ptr<PhGpuPipeline> m_pipeline;
 };

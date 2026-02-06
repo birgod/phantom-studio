@@ -20,6 +20,7 @@ endif()
 find_package(Eigen3 REQUIRED CONFIG)
 find_package(stb REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
+find_package(TinyGLTF REQUIRED CONFIG)
 
 # Find glslc for shader compilation
 # SPIR-V shaders work on all SDL GPU backends (Vulkan, D3D12, Metal)
@@ -117,6 +118,7 @@ target_link_libraries(PhEngine
     PRIVATE
         SDL3::SDL3
         stb::stb
+        TinyGLTF::TinyGLTF
 )
 
 # Platform-specific DLL settings

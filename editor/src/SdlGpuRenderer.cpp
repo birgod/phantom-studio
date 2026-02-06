@@ -8,7 +8,9 @@
 #include <PhGpuShader.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhGraphicsServer.hpp>
+#include <PhModel.hpp>
 #include <QQuickWindow>
+#include <iostream>
 
 SdlGpuRenderer::SdlGpuRenderer(QQuickItem *parent) : QQuickItem(parent) {
   setFlag(QQuickItem::ItemHasContents, true);
@@ -142,96 +144,92 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
   auto *gpuDevice = gs->getDevice();
 
-  typedef struct {
-    float position[3];
-    float color[4];
-  } Vertex;
+  // モデルの初期化（初回のみ）
+  if (!m_model) {
+    m_model = std::make_shared<PhModel>();
+    if (!m_model->loadFromFile("Duck.glb")) {
+      std::cerr << "Warning: Failed to load model Duck.glb, will not render." << std::endl;
+      return;
+    }
+    // start()を呼び出してGPUリソースを自動作成
+    m_model->start();
 
-  static const Vertex triangle_vertices[] = {
-      {{0.0f, 0.5f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
-      {{0.5f, -0.5f, 0.0f}, {0.0f, 1.0f, 0.0f, 1.0f}},
-      {{-0.5f, -0.5f, 0.0f}, {0.0f, 0.0f, 1.0f, 1.0f}},
-  };
-
-  // Load shaders
-  auto shader = gpuDevice->newShader();
-  if (!shader) {
-    return;
+    if (!m_model->isGpuReady()) {
+      std::cerr << "Warning: Model GPU resources not ready." << std::endl;
+      return;
+    }
   }
 
-  if (!shader->loadVertexSpirvFromFile("../bin/shader/basic.vert.spv") ||
-      !shader->loadFragmentSpirvFromFile("../bin/shader/basic.frag.spv")) {
-    return;
+  // シェーダーとパイプライン作成（初回のみ）
+  if (!m_shader) {
+    m_shader = gpuDevice->newShader();
+    if (!m_shader->loadVertexSpirvFromFile("../bin/shader/mesh.vert.spv") ||
+        !m_shader->loadFragmentSpirvFromFile("../bin/shader/mesh.frag.spv")) {
+      std::cerr << "Error: Failed to load mesh shaders." << std::endl;
+      return;
+    }
+
+    if (!m_shader->create() || !m_shader->isValid()) {
+      std::cerr << "Error: Failed to create mesh shader." << std::endl;
+      return;
+    }
   }
 
-  if (!shader->create() || !shader->isValid()) {
-    return;
+  if (!m_pipeline) {
+    m_pipeline = gpuDevice->newPipeline();
+
+    PhGpuGraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.shader = m_shader.get();
+    pipelineDesc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+    // 頂点バインディング
+    PhGpuVertexBinding binding0;
+    binding0.binding = 0;
+    binding0.stride = sizeof(PhModel::Vertex); // position[3] + normal[3] + color[4] = 40 bytes
+    binding0.inputRate = PhGpuVertexInputRate::Vertex;
+    pipelineDesc.vertexBindings.push_back(binding0);
+
+    // position属性
+    PhGpuVertexAttribute posAttr;
+    posAttr.location = 0;
+    posAttr.binding = 0;
+    posAttr.format = PhGpuVertexFormat::Float3;
+    posAttr.offset = 0;
+    pipelineDesc.vertexAttributes.push_back(posAttr);
+
+    // normal属性
+    PhGpuVertexAttribute normalAttr;
+    normalAttr.location = 1;
+    normalAttr.binding = 0;
+    normalAttr.format = PhGpuVertexFormat::Float3;
+    normalAttr.offset = 12;
+    pipelineDesc.vertexAttributes.push_back(normalAttr);
+
+    // color属性
+    PhGpuVertexAttribute colorAttr;
+    colorAttr.location = 2;
+    colorAttr.binding = 0;
+    colorAttr.format = PhGpuVertexFormat::Float4;
+    colorAttr.offset = 24;
+    pipelineDesc.vertexAttributes.push_back(colorAttr);
+
+    pipelineDesc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+
+    m_pipeline->setDescriptor(pipelineDesc);
+
+    if (!m_pipeline->create()) {
+      std::cerr << "Error: Failed to create mesh pipeline." << std::endl;
+      return;
+    }
   }
 
-  // Vertex buffer
-  auto vertexBuffer = gpuDevice->newBuffer();
-  if (!vertexBuffer) {
-    return;
-  }
-
-  vertexBuffer->setType(PhGpuBufferType::Vertex);
-  vertexBuffer->setUsage(PhGpuBufferUsage::Static);
-  vertexBuffer->setSize(sizeof(triangle_vertices));
-
-  if (!vertexBuffer->create()) {
-    return;
-  }
-
-  PhByteArray vertexData(reinterpret_cast<const uint8_t *>(triangle_vertices),
-                         sizeof(triangle_vertices));
-  if (!vertexBuffer->update(vertexData, 0)) {
-    return;
-  }
-
-  // Pipeline
-  auto pipeline = gpuDevice->newPipeline();
-  if (!pipeline) {
-    return;
-  }
-
-  PhGpuGraphicsPipelineDesc pipelineDesc;
-  pipelineDesc.shader = shader.get();
-  pipelineDesc.topology = PhGpuPrimitiveTopology::TriangleList;
-
-  PhGpuVertexBinding binding0;
-  binding0.binding = 0;
-  binding0.stride = sizeof(Vertex);
-  binding0.inputRate = PhGpuVertexInputRate::Vertex;
-  pipelineDesc.vertexBindings.push_back(binding0);
-
-  PhGpuVertexAttribute posAttr;
-  posAttr.location = 0;
-  posAttr.binding = 0;
-  posAttr.format = PhGpuVertexFormat::Float3;
-  posAttr.offset = 0;
-  pipelineDesc.vertexAttributes.push_back(posAttr);
-
-  PhGpuVertexAttribute colorAttr;
-  colorAttr.location = 1;
-  colorAttr.binding = 0;
-  colorAttr.format = PhGpuVertexFormat::Float4;
-  colorAttr.offset = 12;
-  pipelineDesc.vertexAttributes.push_back(colorAttr);
-
-  pipelineDesc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-
-  pipeline->setDescriptor(pipelineDesc);
-
-  if (!pipeline->create()) {
-    return;
-  }
-
-  // Render
+  // コマンドバッファ取得
   auto commandBuffer = gpuDevice->acquireCommandBuffer();
   if (!commandBuffer || !commandBuffer->isValid()) {
     return;
   }
 
+  // レンダーパス開始
   PhGpuColorTargetInfo colorTarget;
   colorTarget.texture = m_renderTarget.get();
   colorTarget.clearColor = PhColor(0.1f, 0.1f, 0.2f, 1.0f);
@@ -242,9 +240,20 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     return;
   }
 
-  commandBuffer->bindGraphicsPipeline(*pipeline);
-  commandBuffer->bindVertexBuffer(0, *vertexBuffer, 0);
-  commandBuffer->draw(3, 1, 0, 0);
+  commandBuffer->bindGraphicsPipeline(*m_pipeline);
+
+  // 各メッシュを描画
+  for (size_t i = 0; i < m_model->getMeshCount(); ++i) {
+    const auto &mesh = m_model->getMesh(i);
+    if (!mesh.vertexBuffer || !mesh.indexBuffer) {
+      continue;
+    }
+
+    commandBuffer->bindVertexBuffer(0, *mesh.vertexBuffer, 0);
+    commandBuffer->bindIndexBuffer(*mesh.indexBuffer, 0, false);
+    commandBuffer->drawIndexed(mesh.indices.size(), 1, 0, 0, 0);
+  }
+
   commandBuffer->endRenderPass();
 
   // Download texture to CPU
