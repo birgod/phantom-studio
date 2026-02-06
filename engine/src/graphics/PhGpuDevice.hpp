@@ -1,18 +1,14 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhGpuTexture.hpp"
-#include <cstdint>
 #include <memory>
 #include <string>
 
 class PhGpuCommandBuffer;
 class PhGpuBuffer;
-struct PhGpuBufferDesc;
 class PhGpuShader;
 class PhGpuPipeline;
-struct PhGpuGraphicsPipelineDesc;
-class PhByteArray;
+class PhGpuTexture;
 
 class PH_API PhGpuDevice {
 public:
