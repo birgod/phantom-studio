@@ -12,12 +12,14 @@ class PhantomEngineConan(ConanFile):
 
     def requirements(self):
         self.requires("eigen/5.0.1")
-        self.requires("onetbb/2022.2.0")
+        self.requires("tinygltf/2.9.0")
         self.requires("stb/cci.20240531")
         if not self.options.use_system_sdl:
             self.requires("sdl/3.4.0")
 
     def configure(self):
+        self.options["tinygltf"].stb_image = False
+        self.options["tinygltf"].stb_image_write = False
         if not self.options.use_system_sdl:
             self.options["sdl"].pulseaudio = False
 
