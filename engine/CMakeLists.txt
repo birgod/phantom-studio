@@ -19,7 +19,7 @@ endif()
 # Find required packages
 find_package(Eigen3 REQUIRED CONFIG)
 find_package(libjpeg-turbo REQUIRED CONFIG)
-find_package(stb REQUIRED CONFIG)
+find_package(PNG REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
 find_package(TinyGLTF REQUIRED CONFIG)
 
@@ -119,7 +119,7 @@ target_link_libraries(PhEngine
     PRIVATE
         SDL3::SDL3
         libjpeg-turbo::jpeg
-        stb::stb
+        PNG::PNG
         TinyGLTF::TinyGLTF
 )
 
