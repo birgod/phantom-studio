@@ -242,7 +242,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
   commandBuffer->bindGraphicsPipeline(*m_pipeline);
 
-  // 各メッシュを描画
+  // Draw each mesh
   for (size_t i = 0; i < m_model->getMeshCount(); ++i) {
     const auto &mesh = m_model->getMesh(i);
     if (!mesh.vertexBuffer || !mesh.indexBuffer) {
@@ -251,7 +251,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
     commandBuffer->bindVertexBuffer(0, *mesh.vertexBuffer, 0);
     commandBuffer->bindIndexBuffer(*mesh.indexBuffer, 0, false);
-    commandBuffer->drawIndexed(mesh.indices.size(), 1, 0, 0, 0);
+    commandBuffer->drawIndexed(mesh.indexCount, 1, 0, 0, 0);
   }
 
   commandBuffer->endRenderPass();

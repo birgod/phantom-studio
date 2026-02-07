@@ -1,7 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhByteArray.hpp"
+#include "PhColor.hpp"
 #include "PhResource.hpp"
+#include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -13,14 +16,16 @@ class PhGpuBuffer;
 class PH_API PhModel : public PhResource {
 public:
   struct Vertex {
-    float position[3];
-    float normal[3];
-    float color[4]; // 頂点カラー（デフォルト白）
+    PhVector3f position;
+    PhVector3f normal;
+    PhColor color; // Vertex color (default white)
   };
 
   struct Mesh {
-    std::vector<Vertex> vertices;
-    std::vector<uint32_t> indices;
+    PhByteArray vertexData;
+    PhByteArray indexData;
+    uint32_t vertexCount;
+    uint32_t indexCount;
     std::unique_ptr<PhGpuBuffer> vertexBuffer;
     std::unique_ptr<PhGpuBuffer> indexBuffer;
   };

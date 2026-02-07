@@ -45,36 +45,30 @@ void PhModel::start() {
     if (gs && gs->getDevice()) {
       auto *device = gs->getDevice();
 
-      // 各メッシュのGPUバッファを作成
+      // Create GPU buffers for each mesh
       for (auto &mesh : _impl->meshes) {
-        if (!mesh.vertices.empty() && !mesh.vertexBuffer) {
-          // 頂点バッファ作成
+        if (!mesh.vertexData.empty() && !mesh.vertexBuffer) {
+          // Create vertex buffer
           mesh.vertexBuffer = device->newBuffer();
           mesh.vertexBuffer->setType(PhGpuBufferType::Vertex);
           mesh.vertexBuffer->setUsage(PhGpuBufferUsage::Static);
-          mesh.vertexBuffer->setSize(mesh.vertices.size() * sizeof(Vertex));
+          mesh.vertexBuffer->setSize(mesh.vertexData.size());
           if (mesh.vertexBuffer->create()) {
-            PhByteArray vertexData(
-                reinterpret_cast<const uint8_t *>(mesh.vertices.data()),
-                mesh.vertices.size() * sizeof(Vertex));
-            mesh.vertexBuffer->update(vertexData, 0);
+            mesh.vertexBuffer->update(mesh.vertexData, 0);
           } else {
             std::cerr << "Error: Failed to create vertex buffer for mesh."
                       << std::endl;
           }
         }
 
-        if (!mesh.indices.empty() && !mesh.indexBuffer) {
-          // インデックスバッファ作成
+        if (!mesh.indexData.empty() && !mesh.indexBuffer) {
+          // Create index buffer
           mesh.indexBuffer = device->newBuffer();
           mesh.indexBuffer->setType(PhGpuBufferType::Index);
           mesh.indexBuffer->setUsage(PhGpuBufferUsage::Static);
-          mesh.indexBuffer->setSize(mesh.indices.size() * sizeof(uint32_t));
+          mesh.indexBuffer->setSize(mesh.indexData.size());
           if (mesh.indexBuffer->create()) {
-            PhByteArray indexData(
-                reinterpret_cast<const uint8_t *>(mesh.indices.data()),
-                mesh.indices.size() * sizeof(uint32_t));
-            mesh.indexBuffer->update(indexData, 0);
+            mesh.indexBuffer->update(mesh.indexData, 0);
           } else {
             std::cerr << "Error: Failed to create index buffer for mesh."
                       << std::endl;
@@ -213,42 +207,41 @@ bool PhModel::loadFromFile(const std::string &filepath) {
         }
       }
 
-      // 頂点データを構築
-      mesh.vertices.resize(posAccessor.count);
+      // Build vertex data
+      mesh.vertexCount = posAccessor.count;
+      std::vector<Vertex> vertices(posAccessor.count);
+
       for (size_t i = 0; i < posAccessor.count; ++i) {
-        Vertex &v = mesh.vertices[i];
+        Vertex &v = vertices[i];
 
         // Position
-        v.position[0] = positions[i * 3 + 0];
-        v.position[1] = positions[i * 3 + 1];
-        v.position[2] = positions[i * 3 + 2];
+        v.position = PhVector3f(positions[i * 3 + 0], positions[i * 3 + 1],
+                                positions[i * 3 + 2]);
 
         // Normal
         if (normals) {
-          v.normal[0] = normals[i * 3 + 0];
-          v.normal[1] = normals[i * 3 + 1];
-          v.normal[2] = normals[i * 3 + 2];
+          v.normal = PhVector3f(normals[i * 3 + 0], normals[i * 3 + 1],
+                                normals[i * 3 + 2]);
         } else {
-          v.normal[0] = 0.0f;
-          v.normal[1] = 1.0f;
-          v.normal[2] = 0.0f;
+          v.normal = PhVector3f(0.0f, 1.0f, 0.0f);
         }
 
         // Color
         if (colors) {
-          v.color[0] = colors[i * 4 + 0];
-          v.color[1] = colors[i * 4 + 1];
-          v.color[2] = colors[i * 4 + 2];
-          v.color[3] = colors[i * 4 + 3];
+          v.color = PhColor(colors[i * 4 + 0], colors[i * 4 + 1],
+                            colors[i * 4 + 2], colors[i * 4 + 3]);
         } else {
-          v.color[0] = defaultColor[0];
-          v.color[1] = defaultColor[1];
-          v.color[2] = defaultColor[2];
-          v.color[3] = defaultColor[3];
+          v.color = PhColor(defaultColor[0], defaultColor[1], defaultColor[2],
+                            defaultColor[3]);
         }
       }
 
-      // インデックスデータを取得
+      // Convert to PhByteArray
+      mesh.vertexData = PhByteArray(
+          reinterpret_cast<const uint8_t *>(vertices.data()),
+          vertices.size() * sizeof(Vertex));
+
+      // Get index data
       if (primitive.indices >= 0) {
         const tinygltf::Accessor &indexAccessor =
             model.accessors[primitive.indices];
@@ -257,30 +250,36 @@ bool PhModel::loadFromFile(const std::string &filepath) {
         const tinygltf::Buffer &indexBuffer =
             model.buffers[indexBufferView.buffer];
 
-        mesh.indices.resize(indexAccessor.count);
+        mesh.indexCount = indexAccessor.count;
+        std::vector<uint32_t> indices(indexAccessor.count);
 
         const uint8_t *indexData =
             &indexBuffer
                  .data[indexBufferView.byteOffset + indexAccessor.byteOffset];
 
-        // インデックスのコンポーネントタイプに応じて変換
+        // Convert based on component type
         if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-          const uint32_t *indices = reinterpret_cast<const uint32_t *>(indexData);
+          const uint32_t *srcIndices = reinterpret_cast<const uint32_t *>(indexData);
           for (size_t i = 0; i < indexAccessor.count; ++i) {
-            mesh.indices[i] = indices[i];
+            indices[i] = srcIndices[i];
           }
         } else if (indexAccessor.componentType ==
                    TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-          const uint16_t *indices = reinterpret_cast<const uint16_t *>(indexData);
+          const uint16_t *srcIndices = reinterpret_cast<const uint16_t *>(indexData);
           for (size_t i = 0; i < indexAccessor.count; ++i) {
-            mesh.indices[i] = static_cast<uint32_t>(indices[i]);
+            indices[i] = static_cast<uint32_t>(srcIndices[i]);
           }
         } else if (indexAccessor.componentType ==
                    TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
           for (size_t i = 0; i < indexAccessor.count; ++i) {
-            mesh.indices[i] = static_cast<uint32_t>(indexData[i]);
+            indices[i] = static_cast<uint32_t>(indexData[i]);
           }
         }
+
+        // Convert to PhByteArray
+        mesh.indexData = PhByteArray(
+            reinterpret_cast<const uint8_t *>(indices.data()),
+            indices.size() * sizeof(uint32_t));
       }
 
       _impl->meshes.push_back(std::move(mesh));
