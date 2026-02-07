@@ -6,3 +6,17 @@ set_target_properties(qtadvanceddocking-qt6 PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+
+# Add ufbx library
+add_library(ufbx STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/ufbx/ufbx.c
+)
+target_include_directories(ufbx PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/ufbx
+)
+# Set C99 standard for ufbx and enable PIC
+set_target_properties(ufbx PROPERTIES
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON
+)

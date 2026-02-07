@@ -48,7 +48,7 @@ public:
   void stop() override;
   void update(double deltaTime) override;
 
-  // glTFファイルからロード
+  // glTF/FBX/OBJファイルからロード
   bool loadFromFile(const std::string &filepath);
 
   // メッシュアクセス
@@ -63,4 +63,7 @@ public:
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+
+  bool loadGltf(const std::string &filepath);
+  bool loadFbx(const std::string &filepath);
 };

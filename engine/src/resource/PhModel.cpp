@@ -1,12 +1,12 @@
 #include "PhModel.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include <iostream>
@@ -15,6 +15,8 @@
 #define TINYGLTF_NO_INCLUDE_STB_IMAGE
 #define TINYGLTF_NO_INCLUDE_STB_IMAGE_WRITE
 #include <tiny_gltf.h>
+
+#include <ufbx.h>
 
 // 画像ローダーコールバック
 static bool LoadImageData(tinygltf::Image *image, const int image_idx,
@@ -110,7 +112,8 @@ void PhModel::start() {
             texFormat = PhGpuTextureFormat::R8;
             break;
           case PhImage::Format::RGB8:
-            texFormat = PhGpuTextureFormat::RGBA8; // RGB8 not supported, use RGBA8
+            texFormat =
+                PhGpuTextureFormat::RGBA8; // RGB8 not supported, use RGBA8
             break;
           case PhImage::Format::RGBA8:
             texFormat = PhGpuTextureFormat::RGBA8;
@@ -194,6 +197,22 @@ void PhModel::update(double deltaTime) {
 }
 
 bool PhModel::loadFromFile(const std::string &filepath) {
+  // ファイル拡張子で判定
+  if (filepath.find(".fbx") != std::string::npos ||
+      filepath.find(".FBX") != std::string::npos ||
+      filepath.find(".obj") != std::string::npos ||
+      filepath.find(".OBJ") != std::string::npos) {
+    return loadFbx(filepath);
+  } else if (filepath.find(".glb") != std::string::npos ||
+             filepath.find(".gltf") != std::string::npos) {
+    return loadGltf(filepath);
+  } else {
+    std::cerr << "Error: Unsupported file format: " << filepath << std::endl;
+    return false;
+  }
+}
+
+bool PhModel::loadGltf(const std::string &filepath) {
   tinygltf::TinyGLTF loader;
   tinygltf::Model model;
   std::string err;
@@ -254,7 +273,8 @@ bool PhModel::loadFromFile(const std::string &filepath) {
       const float *normals = nullptr;
       auto normIt = primitive.attributes.find("NORMAL");
       if (normIt != primitive.attributes.end()) {
-        const tinygltf::Accessor &normAccessor = model.accessors[normIt->second];
+        const tinygltf::Accessor &normAccessor =
+            model.accessors[normIt->second];
         const tinygltf::BufferView &normBufferView =
             model.bufferViews[normAccessor.bufferView];
         const tinygltf::Buffer &normBuffer =
@@ -273,8 +293,7 @@ bool PhModel::loadFromFile(const std::string &filepath) {
             model.bufferViews[texAccessor.bufferView];
         const tinygltf::Buffer &texBuffer = model.buffers[texBufferView.buffer];
         texCoords = reinterpret_cast<const float *>(
-            &texBuffer
-                 .data[texBufferView.byteOffset + texAccessor.byteOffset]);
+            &texBuffer.data[texBufferView.byteOffset + texAccessor.byteOffset]);
       }
 
       // COLOR_0属性を取得（オプション）
@@ -299,8 +318,8 @@ bool PhModel::loadFromFile(const std::string &filepath) {
         const auto &material = model.materials[primitive.material];
         if (material.pbrMetallicRoughness.baseColorFactor.size() == 4) {
           for (int i = 0; i < 4; ++i) {
-            defaultColor[i] =
-                static_cast<float>(material.pbrMetallicRoughness.baseColorFactor[i]);
+            defaultColor[i] = static_cast<float>(
+                material.pbrMetallicRoughness.baseColorFactor[i]);
           }
         }
       }
@@ -342,9 +361,9 @@ bool PhModel::loadFromFile(const std::string &filepath) {
       }
 
       // Convert to PhByteArray
-      mesh.vertexData = PhByteArray(
-          reinterpret_cast<const uint8_t *>(vertices.data()),
-          vertices.size() * sizeof(Vertex));
+      mesh.vertexData =
+          PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                      vertices.size() * sizeof(Vertex));
 
       // Get index data
       if (primitive.indices >= 0) {
@@ -363,14 +382,17 @@ bool PhModel::loadFromFile(const std::string &filepath) {
                  .data[indexBufferView.byteOffset + indexAccessor.byteOffset];
 
         // Convert based on component type
-        if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-          const uint32_t *srcIndices = reinterpret_cast<const uint32_t *>(indexData);
+        if (indexAccessor.componentType ==
+            TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
+          const uint32_t *srcIndices =
+              reinterpret_cast<const uint32_t *>(indexData);
           for (size_t i = 0; i < indexAccessor.count; ++i) {
             indices[i] = srcIndices[i];
           }
         } else if (indexAccessor.componentType ==
                    TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-          const uint16_t *srcIndices = reinterpret_cast<const uint16_t *>(indexData);
+          const uint16_t *srcIndices =
+              reinterpret_cast<const uint16_t *>(indexData);
           for (size_t i = 0; i < indexAccessor.count; ++i) {
             indices[i] = static_cast<uint32_t>(srcIndices[i]);
           }
@@ -382,9 +404,9 @@ bool PhModel::loadFromFile(const std::string &filepath) {
         }
 
         // Convert to PhByteArray
-        mesh.indexData = PhByteArray(
-            reinterpret_cast<const uint8_t *>(indices.data()),
-            indices.size() * sizeof(uint32_t));
+        mesh.indexData =
+            PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                        indices.size() * sizeof(uint32_t));
       }
 
       // Load texture from material
@@ -393,18 +415,21 @@ bool PhModel::loadFromFile(const std::string &filepath) {
         const auto &material = model.materials[primitive.material];
         const auto &pbr = material.pbrMetallicRoughness;
 
-        std::cout << "Checking material " << primitive.material << " for texture..." << std::endl;
+        std::cout << "Checking material " << primitive.material
+                  << " for texture..." << std::endl;
 
         if (pbr.baseColorTexture.index >= 0 &&
             pbr.baseColorTexture.index < model.textures.size()) {
           const auto &texture = model.textures[pbr.baseColorTexture.index];
 
-          std::cout << "Found baseColorTexture, source index: " << texture.source << std::endl;
+          std::cout << "Found baseColorTexture, source index: "
+                    << texture.source << std::endl;
 
           if (texture.source >= 0 && texture.source < model.images.size()) {
             const auto &gltfImage = model.images[texture.source];
 
-            std::cout << "Loading image: " << gltfImage.width << "x" << gltfImage.height
+            std::cout << "Loading image: " << gltfImage.width << "x"
+                      << gltfImage.height
                       << ", components: " << gltfImage.component << std::endl;
 
             // Create PhImage from glTF image data
@@ -472,6 +497,166 @@ const std::vector<PhModel::Mesh> &PhModel::getMeshes() const {
 bool PhModel::isLoaded() const { return _impl->loaded; }
 
 bool PhModel::isGpuReady() const { return _impl->gpuReady; }
+
+bool PhModel::loadFbx(const std::string &filepath) {
+  ufbx_load_opts opts = {};
+  ufbx_error error;
+  ufbx_scene *scene = ufbx_load_file(filepath.c_str(), &opts, &error);
+
+  if (!scene) {
+    std::cerr << "Error: Failed to load FBX file: " << filepath << std::endl;
+    std::cerr << "ufbx error: " << error.description.data << std::endl;
+    return false;
+  }
+
+  std::cout << "Successfully parsed FBX file structure" << std::endl;
+
+  // メッシュデータを抽出
+  _impl->meshes.clear();
+
+  for (size_t i = 0; i < scene->nodes.count; i++) {
+    ufbx_node *node = scene->nodes.data[i];
+    if (!node->mesh)
+      continue;
+
+    ufbx_mesh *fbx_mesh = node->mesh;
+    Mesh mesh;
+
+    // 三角形化されたメッシュを取得
+    size_t max_triangles = fbx_mesh->num_triangles;
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+
+    // 各面を処理
+    for (size_t face_idx = 0; face_idx < fbx_mesh->num_faces; face_idx++) {
+      ufbx_face face = fbx_mesh->faces.data[face_idx];
+
+      // 面を三角形化
+      uint32_t num_tris = ufbx_triangulate_face(nullptr, 0, fbx_mesh, face);
+      if (num_tris == 0)
+        continue;
+
+      std::vector<uint32_t> tri_indices(num_tris * 3);
+      ufbx_triangulate_face(tri_indices.data(), tri_indices.size(), fbx_mesh,
+                            face);
+
+      // 各三角形の頂点を処理
+      for (size_t tri = 0; tri < num_tris; tri++) {
+        for (size_t vi = 0; vi < 3; vi++) {
+          uint32_t index = tri_indices[tri * 3 + vi];
+          Vertex v;
+
+          // Position
+          ufbx_vec3 pos =
+              ufbx_get_vertex_vec3(&fbx_mesh->vertex_position, index);
+          v.position =
+              PhVector3f(static_cast<float>(pos.x), static_cast<float>(pos.y),
+                         static_cast<float>(pos.z));
+
+          // Normal
+          if (fbx_mesh->vertex_normal.exists) {
+            ufbx_vec3 normal =
+                ufbx_get_vertex_vec3(&fbx_mesh->vertex_normal, index);
+            v.normal = PhVector3f(static_cast<float>(normal.x),
+                                  static_cast<float>(normal.y),
+                                  static_cast<float>(normal.z));
+          } else {
+            v.normal = PhVector3f(0.0f, 1.0f, 0.0f);
+          }
+
+          // UV coordinates
+          if (fbx_mesh->vertex_uv.exists) {
+            ufbx_vec2 uv = ufbx_get_vertex_vec2(&fbx_mesh->vertex_uv, index);
+            v.texCoord =
+                PhVector2f(static_cast<float>(uv.x), static_cast<float>(uv.y));
+          } else {
+            v.texCoord = PhVector2f(0.0f, 0.0f);
+          }
+
+          // Vertex color
+          if (fbx_mesh->vertex_color.exists) {
+            ufbx_vec4 color =
+                ufbx_get_vertex_vec4(&fbx_mesh->vertex_color, index);
+            v.color = PhColor(
+                static_cast<float>(color.x), static_cast<float>(color.y),
+                static_cast<float>(color.z), static_cast<float>(color.w));
+          } else {
+            // Get default color from material
+            float defaultColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            if (fbx_mesh->materials.count > 0) {
+              ufbx_material *material = fbx_mesh->materials.data[0];
+              if (material) {
+                ufbx_vec3 base_color = material->pbr.base_color.value_vec3;
+                defaultColor[0] = static_cast<float>(base_color.x);
+                defaultColor[1] = static_cast<float>(base_color.y);
+                defaultColor[2] = static_cast<float>(base_color.z);
+              }
+            }
+            v.color = PhColor(defaultColor[0], defaultColor[1], defaultColor[2],
+                              defaultColor[3]);
+          }
+
+          indices.push_back(static_cast<uint32_t>(vertices.size()));
+          vertices.push_back(v);
+        }
+      }
+    }
+
+    if (vertices.empty()) {
+      std::cerr << "Warning: Mesh has no vertices, skipping." << std::endl;
+      continue;
+    }
+
+    // Convert to PhByteArray
+    mesh.vertexCount = static_cast<uint32_t>(vertices.size());
+    mesh.vertexData =
+        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                    vertices.size() * sizeof(Vertex));
+
+    mesh.indexCount = static_cast<uint32_t>(indices.size());
+    mesh.indexData =
+        PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                    indices.size() * sizeof(uint32_t));
+
+    // Load texture from material
+    if (fbx_mesh->materials.count > 0) {
+      ufbx_material *material = fbx_mesh->materials.data[0];
+      if (material) {
+        ufbx_texture *texture = material->pbr.base_color.texture;
+        if (texture && texture->content.size > 0) {
+          std::cout << "Found embedded texture in FBX, size: "
+                    << texture->content.size << " bytes" << std::endl;
+
+          // Load texture using PhImage
+          auto phImage = std::make_shared<PhImage>();
+          if (phImage->load(
+                  reinterpret_cast<const uint8_t *>(texture->content.data),
+                  texture->content.size)) {
+            mesh.baseColorTexture = phImage;
+            mesh.hasTexture = true;
+            std::cout << "Successfully loaded texture from FBX!" << std::endl;
+          } else {
+            std::cout << "Failed to load embedded texture" << std::endl;
+          }
+        } else if (texture && texture->filename.length > 0) {
+          std::cout << "Texture references external file: "
+                    << texture->filename.data << std::endl;
+          // External texture file would need to be loaded separately
+        }
+      }
+    }
+
+    _impl->meshes.push_back(std::move(mesh));
+  }
+
+  ufbx_free_scene(scene);
+  _impl->loaded = true;
+
+  std::cout << "Successfully loaded FBX model: " << filepath << " ("
+            << _impl->meshes.size() << " meshes)" << std::endl;
+
+  return true;
+}
 
 PH_REGISTRATION {
   PhType<PhModel>("PhModel")

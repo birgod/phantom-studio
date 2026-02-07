@@ -121,6 +121,7 @@ target_link_libraries(PhEngine
         libjpeg-turbo::jpeg-static
         PNG::PNG
         TinyGLTF::TinyGLTF
+        ufbx
 )
 
 # Platform-specific DLL settings
