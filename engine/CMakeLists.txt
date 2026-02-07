@@ -118,7 +118,7 @@ target_link_libraries(PhEngine
         Eigen3::Eigen
     PRIVATE
         SDL3::SDL3
-        libjpeg-turbo::jpeg
+        libjpeg-turbo::jpeg-static
         PNG::PNG
         TinyGLTF::TinyGLTF
 )
