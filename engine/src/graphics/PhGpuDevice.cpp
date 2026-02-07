@@ -2,6 +2,7 @@
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuPipeline.hpp"
+#include "PhGpuSampler.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhReflection.hpp"
@@ -107,6 +108,16 @@ std::unique_ptr<PhGpuPipeline> PhGpuDevice::newPipeline() {
   auto pipeline = std::make_unique<PhGpuPipeline>();
   pipeline->initInternal(_impl->device, nullptr);
   return pipeline;
+}
+
+std::unique_ptr<PhGpuSampler> PhGpuDevice::newSampler() {
+  if (!_impl->device) {
+    std::cerr << "Error: PhGpuDevice not initialized." << std::endl;
+    return nullptr;
+  }
+  auto sampler = std::make_unique<PhGpuSampler>();
+  sampler->initInternal(_impl->device, nullptr);
+  return sampler;
 }
 
 std::unique_ptr<PhGpuCommandBuffer> PhGpuDevice::acquireCommandBuffer() {

@@ -5,9 +5,11 @@
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
 #include <PhGpuPipeline.hpp>
+#include <PhGpuSampler.hpp>
 #include <PhGpuShader.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhGraphicsServer.hpp>
+#include <PhImage.hpp>
 #include <PhModel.hpp>
 #include <QQuickWindow>
 #include <iostream>
@@ -213,6 +215,17 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     colorAttr.offset = 24;
     pipelineDesc.vertexAttributes.push_back(colorAttr);
 
+    // texCoord属性
+    PhGpuVertexAttribute texCoordAttr;
+    texCoordAttr.location = 3;
+    texCoordAttr.binding = 0;
+    texCoordAttr.format = PhGpuVertexFormat::Float2;
+    texCoordAttr.offset = 40;
+    pipelineDesc.vertexAttributes.push_back(texCoordAttr);
+
+    // Update vertex binding stride
+    binding0.stride = sizeof(PhModel::Vertex); // Now 48 bytes
+
     pipelineDesc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
 
     m_pipeline->setDescriptor(pipelineDesc);
@@ -221,6 +234,34 @@ void SdlGpuRenderer::SdlGpuNode::render() {
       std::cerr << "Error: Failed to create mesh pipeline." << std::endl;
       return;
     }
+  }
+
+  // Create dummy texture and sampler for meshes without texture (初回のみ)
+  if (!m_dummyTexture) {
+    m_dummyTexture = gpuDevice->newTexture();
+    m_dummyTexture->setType(PhGpuTextureType::Texture2D);
+    m_dummyTexture->setFormat(PhGpuTextureFormat::RGBA8);
+    m_dummyTexture->setSize(1, 1);
+    m_dummyTexture->setUsage(PhGpuTextureUsage::Sampler);
+    m_dummyTexture->setMipLevels(1);
+
+    if (m_dummyTexture->create()) {
+      // Upload white pixel
+      auto cmdBuf = gpuDevice->acquireCommandBuffer();
+      if (cmdBuf) {
+        PhImage whiteImage(1, 1, PhImage::Format::RGBA8);
+        whiteImage.fill(255, 255, 255, 255);
+        m_dummyTexture->uploadFromImage(*cmdBuf, whiteImage);
+        cmdBuf->submit();
+      }
+    }
+
+    m_dummySampler = gpuDevice->newSampler();
+    m_dummySampler->setMinFilter(PhGpuSamplerFilter::Linear);
+    m_dummySampler->setMagFilter(PhGpuSamplerFilter::Linear);
+    m_dummySampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+    m_dummySampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+    m_dummySampler->create();
   }
 
   // コマンドバッファ取得
@@ -247,6 +288,13 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     const auto &mesh = m_model->getMesh(i);
     if (!mesh.vertexBuffer || !mesh.indexBuffer) {
       continue;
+    }
+
+    // Bind texture (use mesh texture if available, otherwise use dummy)
+    if (mesh.hasTexture && mesh.gpuTexture && mesh.gpuSampler) {
+      commandBuffer->bindFragmentSampler(0, *mesh.gpuTexture, *mesh.gpuSampler);
+    } else if (m_dummyTexture && m_dummySampler) {
+      commandBuffer->bindFragmentSampler(0, *m_dummyTexture, *m_dummySampler);
     }
 
     commandBuffer->bindVertexBuffer(0, *mesh.vertexBuffer, 0);

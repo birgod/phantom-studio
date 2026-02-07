@@ -12,13 +12,17 @@
 
 class PhGpuDevice;
 class PhGpuBuffer;
+class PhGpuTexture;
+class PhGpuSampler;
+class PhImage;
 
 class PH_API PhModel : public PhResource {
 public:
   struct Vertex {
-    PhVector3f position;
-    PhVector3f normal;
-    PhColor color; // Vertex color (default white)
+    PhVector3f position;  // offset 0, 12 bytes
+    PhVector3f normal;    // offset 12, 12 bytes
+    PhColor color;        // offset 24, 16 bytes
+    PhVector2f texCoord;  // offset 40, 8 bytes
   };
 
   struct Mesh {
@@ -28,6 +32,12 @@ public:
     uint32_t indexCount;
     std::unique_ptr<PhGpuBuffer> vertexBuffer;
     std::unique_ptr<PhGpuBuffer> indexBuffer;
+
+    // Texture support
+    std::shared_ptr<PhImage> baseColorTexture;
+    std::unique_ptr<PhGpuTexture> gpuTexture;
+    std::unique_ptr<PhGpuSampler> gpuSampler;
+    bool hasTexture = false;
   };
 
   PhModel();

@@ -10,6 +10,7 @@ class PhGpuDevice;
 class PhGpuTexture;
 class PhGpuShader;
 class PhGpuPipeline;
+class PhGpuSampler;
 class PhModel;
 
 class SdlGpuRenderer : public QQuickItem {
@@ -86,4 +87,8 @@ private:
   std::shared_ptr<PhModel> m_model;
   std::unique_ptr<PhGpuShader> m_shader;
   std::unique_ptr<PhGpuPipeline> m_pipeline;
+
+  // Dummy texture for meshes without texture
+  std::unique_ptr<PhGpuTexture> m_dummyTexture;
+  std::unique_ptr<PhGpuSampler> m_dummySampler;
 };

@@ -142,6 +142,7 @@ bool PhGpuShader::create() {
   vertexCreateInfo.num_storage_textures = 0;
   vertexCreateInfo.num_storage_buffers = 0;
   vertexCreateInfo.num_uniform_buffers = 0;
+  vertexCreateInfo.props = 0;
 
   _impl->vertexShader =
       SDL_CreateGPUShader(_impl->device, &vertexCreateInfo);
@@ -158,10 +159,11 @@ bool PhGpuShader::create() {
   fragmentCreateInfo.entrypoint = _impl->fragmentEntryPoint.c_str();
   fragmentCreateInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
   fragmentCreateInfo.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
-  fragmentCreateInfo.num_samplers = 0;
+  fragmentCreateInfo.num_samplers = 1; // For colorTexture sampler2D
   fragmentCreateInfo.num_storage_textures = 0;
   fragmentCreateInfo.num_storage_buffers = 0;
   fragmentCreateInfo.num_uniform_buffers = 0;
+  fragmentCreateInfo.props = 0;
 
   _impl->fragmentShader =
       SDL_CreateGPUShader(_impl->device, &fragmentCreateInfo);

@@ -9,6 +9,7 @@ class PhGpuDevice;
 class PhGpuTexture;
 class PhGpuPipeline;
 class PhGpuBuffer;
+class PhGpuSampler;
 
 // Color target info for render pass
 struct PhGpuColorTargetInfo {
@@ -55,6 +56,9 @@ public:
   // Buffer binding
   void bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer, uint32_t offset = 0);
   void bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset = 0, bool use16BitIndices = false);
+
+  // Texture binding
+  void bindFragmentSampler(uint32_t slot, PhGpuTexture &texture, PhGpuSampler &sampler);
 
   // Viewport and scissor
   void setViewport(float x, float y, float width, float height, float minDepth = 0.0f, float maxDepth = 1.0f);

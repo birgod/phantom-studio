@@ -1,0 +1,36 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <memory>
+
+enum class PhGpuSamplerFilter { Nearest, Linear };
+
+enum class PhGpuSamplerAddressMode { Repeat, ClampToEdge, MirrorRepeat };
+
+class PH_API PhGpuSampler {
+public:
+  PhGpuSampler();
+  ~PhGpuSampler();
+
+  // Configuration (must be set before create())
+  void setMinFilter(PhGpuSamplerFilter filter);
+  void setMagFilter(PhGpuSamplerFilter filter);
+  void setAddressModeU(PhGpuSamplerAddressMode mode);
+  void setAddressModeV(PhGpuSamplerAddressMode mode);
+  void setAddressModeW(PhGpuSamplerAddressMode mode);
+
+  // Lifecycle
+  bool create();
+  void destroy();
+  bool isValid() const;
+
+  // Internal use
+  void *nativeSampler() const;
+
+private:
+  void initInternal(void *device, void *sampler);
+  friend class PhGpuDevice;
+
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

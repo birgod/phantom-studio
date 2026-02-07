@@ -2,6 +2,7 @@
 #include "PhGpuTexture.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuBuffer.hpp"
+#include "PhGpuSampler.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <iostream>
@@ -157,6 +158,32 @@ void PhGpuCommandBuffer::bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset,
                                           : SDL_GPU_INDEXELEMENTSIZE_32BIT;
 
   SDL_BindGPUIndexBuffer(_impl->renderPass, &bufferBinding, indexSize);
+}
+
+void PhGpuCommandBuffer::bindFragmentSampler(uint32_t slot,
+                                              PhGpuTexture &texture,
+                                              PhGpuSampler &sampler) {
+  if (!_impl->renderPass) {
+    std::cerr << "Error: Cannot bind sampler outside of render pass."
+              << std::endl;
+    return;
+  }
+
+  if (!texture.isValid()) {
+    std::cerr << "Error: Texture is not valid." << std::endl;
+    return;
+  }
+
+  if (!sampler.isValid()) {
+    std::cerr << "Error: Sampler is not valid." << std::endl;
+    return;
+  }
+
+  SDL_GPUTextureSamplerBinding binding{};
+  binding.texture = static_cast<SDL_GPUTexture *>(texture.nativeTexture());
+  binding.sampler = static_cast<SDL_GPUSampler *>(sampler.nativeSampler());
+
+  SDL_BindGPUFragmentSamplers(_impl->renderPass, slot, &binding, 1);
 }
 
 void PhGpuCommandBuffer::setViewport(float x, float y, float width,

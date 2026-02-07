@@ -209,6 +209,7 @@ bool PhGpuPipeline::create() {
   }
 
   SDL_GPUGraphicsPipelineCreateInfo createInfo{};
+  createInfo.props = 0;
 
   // Vertex shader
   createInfo.vertex_shader =

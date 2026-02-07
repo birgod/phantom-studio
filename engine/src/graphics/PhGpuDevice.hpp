@@ -9,6 +9,7 @@ class PhGpuBuffer;
 class PhGpuShader;
 class PhGpuPipeline;
 class PhGpuTexture;
+class PhGpuSampler;
 
 class PH_API PhGpuDevice {
 public:
@@ -38,6 +39,9 @@ public:
   // Resource creation - Pipelines
   // Create an uninitialized pipeline object (call create() on it later)
   std::unique_ptr<PhGpuPipeline> newPipeline();
+
+  // Resource creation - Samplers
+  std::unique_ptr<PhGpuSampler> newSampler();
 
   // Command buffer
   std::unique_ptr<PhGpuCommandBuffer> acquireCommandBuffer();

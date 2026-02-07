@@ -6,6 +6,7 @@
 
 class PhGpuDevice;
 class PhGpuCommandBuffer;
+class PhImage;
 
 // Texture type
 enum class PhGpuTextureType : uint8_t {
@@ -125,6 +126,10 @@ public:
   uint32_t depthOrLayers() const;
   uint32_t mipLevels() const;
   PhGpuSampleCount sampleCount() const;
+
+  // Upload texture data from PhImage
+  // Note: This uses the command buffer to upload the data
+  bool uploadFromImage(PhGpuCommandBuffer &commandBuffer, const PhImage &image);
 
   // Download texture data to CPU memory
   // Note: This submits the command buffer internally and waits for completion

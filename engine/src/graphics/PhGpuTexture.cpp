@@ -1,6 +1,7 @@
 #include "PhGpuTexture.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
@@ -199,6 +200,128 @@ void PhGpuTexture::initInternal(void *device, void *texture,
   _impl->device = static_cast<SDL_GPUDevice *>(device);
   _impl->texture = static_cast<SDL_GPUTexture *>(texture);
   _impl->desc = desc;
+}
+
+bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
+                                   const PhImage &image) {
+  if (!_impl->device || !_impl->texture) {
+    std::cerr << "Error: Texture is not valid." << std::endl;
+    return false;
+  }
+
+  if (!commandBuffer.isValid()) {
+    std::cerr << "Error: Command buffer is not valid." << std::endl;
+    return false;
+  }
+
+  if (!image.isValid()) {
+    std::cerr << "Error: Image is not valid." << std::endl;
+    return false;
+  }
+
+  // Check texture and image dimensions match
+  if (static_cast<uint32_t>(image.width()) != _impl->desc.width ||
+      static_cast<uint32_t>(image.height()) != _impl->desc.height) {
+    std::cerr << "Error: Image dimensions do not match texture dimensions."
+              << std::endl;
+    return false;
+  }
+
+  // Calculate buffer size based on GPU texture format
+  int gpuBytesPerPixel = 4; // RGBA8
+  switch (_impl->desc.format) {
+  case PhGpuTextureFormat::R8:
+    gpuBytesPerPixel = 1;
+    break;
+  case PhGpuTextureFormat::RG8:
+    gpuBytesPerPixel = 2;
+    break;
+  case PhGpuTextureFormat::RGBA8:
+  case PhGpuTextureFormat::BGRA8:
+    gpuBytesPerPixel = 4;
+    break;
+  default:
+    break;
+  }
+
+  size_t dataSize = image.width() * image.height() * gpuBytesPerPixel;
+
+  auto *sdlCmdBuffer =
+      static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
+
+  // Create transfer buffer for upload
+  SDL_GPUTransferBufferCreateInfo transferInfo{};
+  transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+  transferInfo.size = dataSize;
+
+  SDL_GPUTransferBuffer *transferBuffer =
+      SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+
+  if (!transferBuffer) {
+    std::cerr << "Error: Failed to create transfer buffer: " << SDL_GetError()
+              << std::endl;
+    return false;
+  }
+
+  // Map transfer buffer and copy image data
+  void *mappedData =
+      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
+  if (!mappedData) {
+    std::cerr << "Error: Failed to map transfer buffer: " << SDL_GetError()
+              << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  // Convert image data if necessary (RGB8 -> RGBA8)
+  if (image.format() == PhImage::Format::RGB8 &&
+      _impl->desc.format == PhGpuTextureFormat::RGBA8) {
+    const uint8_t *src = image.data();
+    uint8_t *dst = static_cast<uint8_t *>(mappedData);
+    for (int i = 0; i < image.width() * image.height(); ++i) {
+      dst[i * 4 + 0] = src[i * 3 + 0]; // R
+      dst[i * 4 + 1] = src[i * 3 + 1]; // G
+      dst[i * 4 + 2] = src[i * 3 + 2]; // B
+      dst[i * 4 + 3] = 255;            // A
+    }
+  } else {
+    std::memcpy(mappedData, image.data(), std::min(dataSize, image.totalBytes()));
+  }
+  SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
+
+  // Upload from transfer buffer to texture
+  SDL_GPUTextureTransferInfo transferSrc{};
+  transferSrc.transfer_buffer = transferBuffer;
+  transferSrc.offset = 0;
+
+  SDL_GPUTextureRegion textureRegion{};
+  textureRegion.texture = _impl->texture;
+  textureRegion.x = 0;
+  textureRegion.y = 0;
+  textureRegion.z = 0;
+  textureRegion.w = _impl->desc.width;
+  textureRegion.h = _impl->desc.height;
+  textureRegion.d = 1;
+  textureRegion.mip_level = 0;
+  textureRegion.layer = 0;
+
+  // Begin copy pass for texture upload
+  SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
+  if (!copyPass) {
+    std::cerr << "Error: Failed to begin copy pass: " << SDL_GetError()
+              << std::endl;
+    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+    return false;
+  }
+
+  SDL_UploadToGPUTexture(copyPass, &transferSrc, &textureRegion, false);
+
+  SDL_EndGPUCopyPass(copyPass);
+
+  // Release transfer buffer (it will be freed after GPU finishes using it)
+  SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+
+  return true;
 }
 
 bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,

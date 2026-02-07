@@ -3,7 +3,11 @@
 #include "PhEngine.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhGpuBuffer.hpp"
+#include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuTexture.hpp"
+#include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include <iostream>
 
@@ -14,12 +18,32 @@
 #define TINYGLTF_NO_INCLUDE_STB_IMAGE_WRITE
 #include <tiny_gltf.h>
 
-// 空の画像ローダーコールback（画像を使用しない）
+// 画像ローダーコールバック
 static bool LoadImageData(tinygltf::Image *image, const int image_idx,
                           std::string *err, std::string *warn, int req_width,
                           int req_height, const unsigned char *bytes, int size,
                           void *user_data) {
-  // 画像データは無視
+  // PhImageを使って画像データをロード
+  PhImage img;
+  if (!img.load(bytes, size)) {
+    if (err) {
+      *err = "Failed to load image with PhImage";
+    }
+    return false;
+  }
+
+  // TinyGLTFのImage構造体に格納
+  image->width = img.width();
+  image->height = img.height();
+  image->component = img.channels();
+  image->bits = 8;
+  image->pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE;
+
+  // ピクセルデータをコピー
+  size_t dataSize = img.totalBytes();
+  image->image.resize(dataSize);
+  std::memcpy(image->image.data(), img.data(), dataSize);
+
   return true;
 }
 
@@ -74,6 +98,61 @@ void PhModel::start() {
                       << std::endl;
           }
         }
+
+        // Create GPU texture and sampler if mesh has texture
+        if (mesh.hasTexture && mesh.baseColorTexture && !mesh.gpuTexture) {
+          // Create texture
+          mesh.gpuTexture = device->newTexture();
+          mesh.gpuTexture->setType(PhGpuTextureType::Texture2D);
+
+          // Map PhImage format to GPU texture format
+          PhGpuTextureFormat texFormat = PhGpuTextureFormat::RGBA8;
+          switch (mesh.baseColorTexture->format()) {
+          case PhImage::Format::R8:
+            texFormat = PhGpuTextureFormat::R8;
+            break;
+          case PhImage::Format::RGB8:
+            texFormat = PhGpuTextureFormat::RGBA8; // RGB8 not supported, use RGBA8
+            break;
+          case PhImage::Format::RGBA8:
+            texFormat = PhGpuTextureFormat::RGBA8;
+            break;
+          default:
+            break;
+          }
+
+          mesh.gpuTexture->setFormat(texFormat);
+          mesh.gpuTexture->setSize(mesh.baseColorTexture->width(),
+                                   mesh.baseColorTexture->height());
+          mesh.gpuTexture->setUsage(PhGpuTextureUsage::Sampler);
+          mesh.gpuTexture->setMipLevels(1);
+
+          if (mesh.gpuTexture->create()) {
+            // Upload texture data
+            auto cmdBuffer = device->acquireCommandBuffer();
+            if (cmdBuffer) {
+              mesh.gpuTexture->uploadFromImage(*cmdBuffer,
+                                               *mesh.baseColorTexture);
+              cmdBuffer->submit();
+            }
+          } else {
+            std::cerr << "Error: Failed to create GPU texture for mesh."
+                      << std::endl;
+          }
+
+          // Create sampler
+          mesh.gpuSampler = device->newSampler();
+          mesh.gpuSampler->setMinFilter(PhGpuSamplerFilter::Linear);
+          mesh.gpuSampler->setMagFilter(PhGpuSamplerFilter::Linear);
+          mesh.gpuSampler->setAddressModeU(PhGpuSamplerAddressMode::Repeat);
+          mesh.gpuSampler->setAddressModeV(PhGpuSamplerAddressMode::Repeat);
+          mesh.gpuSampler->setAddressModeW(PhGpuSamplerAddressMode::Repeat);
+
+          if (!mesh.gpuSampler->create()) {
+            std::cerr << "Error: Failed to create GPU sampler for mesh."
+                      << std::endl;
+          }
+        }
       }
 
       _impl->gpuReady = true;
@@ -97,6 +176,14 @@ void PhModel::stop() {
     if (mesh.indexBuffer) {
       mesh.indexBuffer->destroy();
       mesh.indexBuffer.reset();
+    }
+    if (mesh.gpuTexture) {
+      mesh.gpuTexture->destroy();
+      mesh.gpuTexture.reset();
+    }
+    if (mesh.gpuSampler) {
+      mesh.gpuSampler->destroy();
+      mesh.gpuSampler.reset();
     }
   }
 
@@ -179,6 +266,19 @@ bool PhModel::loadFromFile(const std::string &filepath) {
                  .data[normBufferView.byteOffset + normAccessor.byteOffset]);
       }
 
+      // TEXCOORD_0属性を取得（オプション）
+      const float *texCoords = nullptr;
+      auto texIt = primitive.attributes.find("TEXCOORD_0");
+      if (texIt != primitive.attributes.end()) {
+        const tinygltf::Accessor &texAccessor = model.accessors[texIt->second];
+        const tinygltf::BufferView &texBufferView =
+            model.bufferViews[texAccessor.bufferView];
+        const tinygltf::Buffer &texBuffer = model.buffers[texBufferView.buffer];
+        texCoords = reinterpret_cast<const float *>(
+            &texBuffer
+                 .data[texBufferView.byteOffset + texAccessor.byteOffset]);
+      }
+
       // COLOR_0属性を取得（オプション）
       const float *colors = nullptr;
       auto colorIt = primitive.attributes.find("COLOR_0");
@@ -234,6 +334,13 @@ bool PhModel::loadFromFile(const std::string &filepath) {
           v.color = PhColor(defaultColor[0], defaultColor[1], defaultColor[2],
                             defaultColor[3]);
         }
+
+        // Texture coordinates
+        if (texCoords) {
+          v.texCoord = PhVector2f(texCoords[i * 2 + 0], texCoords[i * 2 + 1]);
+        } else {
+          v.texCoord = PhVector2f(0.0f, 0.0f);
+        }
       }
 
       // Convert to PhByteArray
@@ -280,6 +387,66 @@ bool PhModel::loadFromFile(const std::string &filepath) {
         mesh.indexData = PhByteArray(
             reinterpret_cast<const uint8_t *>(indices.data()),
             indices.size() * sizeof(uint32_t));
+      }
+
+      // Load texture from material
+      if (primitive.material >= 0 &&
+          primitive.material < model.materials.size()) {
+        const auto &material = model.materials[primitive.material];
+        const auto &pbr = material.pbrMetallicRoughness;
+
+        std::cout << "Checking material " << primitive.material << " for texture..." << std::endl;
+
+        if (pbr.baseColorTexture.index >= 0 &&
+            pbr.baseColorTexture.index < model.textures.size()) {
+          const auto &texture = model.textures[pbr.baseColorTexture.index];
+
+          std::cout << "Found baseColorTexture, source index: " << texture.source << std::endl;
+
+          if (texture.source >= 0 && texture.source < model.images.size()) {
+            const auto &gltfImage = model.images[texture.source];
+
+            std::cout << "Loading image: " << gltfImage.width << "x" << gltfImage.height
+                      << ", components: " << gltfImage.component << std::endl;
+
+            // Create PhImage from glTF image data
+            auto phImage = std::make_shared<PhImage>();
+            bool loaded = false;
+
+            if (!gltfImage.image.empty()) {
+              // Image data is already loaded
+              PhImage::Format format = PhImage::Format::Unknown;
+              switch (gltfImage.component) {
+              case 1:
+                format = PhImage::Format::R8;
+                break;
+              case 3:
+                format = PhImage::Format::RGB8;
+                break;
+              case 4:
+                format = PhImage::Format::RGBA8;
+                break;
+              }
+
+              if (format != PhImage::Format::Unknown) {
+                *phImage = PhImage(gltfImage.width, gltfImage.height, format);
+                std::memcpy(phImage->data(), gltfImage.image.data(),
+                            gltfImage.image.size());
+                loaded = true;
+              }
+            }
+
+            if (loaded) {
+              mesh.baseColorTexture = phImage;
+              mesh.hasTexture = true;
+              std::cout << "Successfully loaded texture for mesh!" << std::endl;
+            } else {
+              std::cout << "Failed to load texture for mesh" << std::endl;
+            }
+          }
+        }
+      } else {
+        std::cout << "No material or texture found for this mesh" << std::endl;
       }
 
       _impl->meshes.push_back(std::move(mesh));
