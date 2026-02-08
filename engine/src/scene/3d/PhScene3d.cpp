@@ -3,12 +3,13 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhLight3d.hpp"
 #include "PhMeshRenderer3d.hpp"
-#include "PhNode.hpp"
+#include "PhNode3d.hpp"
 #include <algorithm>
 #include <iostream>
 #include <vector>
 
 struct PhScene3d::Impl {
+  std::unique_ptr<PhNode3d> rootNode;
   PhCamera3d *activeCamera = nullptr;
   std::vector<PhLight3d *> lights;
 
@@ -17,7 +18,9 @@ struct PhScene3d::Impl {
 };
 
 PhScene3d::PhScene3d()
-    : PhScene(SceneType::Scene3D), _impl(std::make_unique<Impl>()) {}
+    : PhScene(SceneType::Scene3D), _impl(std::make_unique<Impl>()) {
+  _impl->rootNode = std::make_unique<PhNode3d>("Root");
+}
 
 PhScene3d::~PhScene3d() = default;
 
@@ -69,9 +72,29 @@ void PhScene3d::setAmbientLight(const PhColor &color) {
 
 PhColor PhScene3d::getAmbientLight() const { return _impl->ambientLight; }
 
+PhNode3d *PhScene3d::getRootNode() { return _impl->rootNode.get(); }
+
+const PhNode3d *PhScene3d::getRootNode() const { return _impl->rootNode.get(); }
+
+void PhScene3d::onSceneStart() {
+  // Start root node and all children
+  if (_impl->rootNode) {
+    _impl->rootNode->start();
+  }
+}
+
+void PhScene3d::onSceneStop() {
+  // Stop root node and all children
+  if (_impl->rootNode) {
+    _impl->rootNode->stop();
+  }
+}
+
 void PhScene3d::onSceneUpdate(double deltaTime) {
-  // Base scene update is called by PhScene::update
-  // Additional 3d-specific updates can go here
+  // Update root node (propagates to children and components)
+  if (_impl->rootNode) {
+    _impl->rootNode->update(deltaTime);
+  }
 }
 
 void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
@@ -87,7 +110,7 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
   renderNode(getRootNode(), commandBuffer, viewProjection);
 }
 
-void PhScene3d::renderNode(PhNode *node, PhGpuCommandBuffer &commandBuffer,
+void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                             const PhMatrix4f &viewProjection) {
   if (!node || !node->isActiveInHierarchy()) {
     return;

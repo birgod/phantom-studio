@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhComponent.hpp"
+#include "PhComponent3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
 #include <memory>
@@ -12,7 +12,7 @@
  * PhCamera3d provides camera functionality for 3d scenes, including
  * perspective and orthographic projections.
  */
-class PH_API PhCamera3d : public PhComponent {
+class PH_API PhCamera3d : public PhComponent3d {
 public:
   enum class ProjectionType { Perspective, Orthographic };
 

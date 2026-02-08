@@ -5,40 +5,40 @@
 #include "PhTransform.hpp"
 #include <memory>
 
-class PhNode;
+class PhNode3d;
 
 /**
  * @brief Base component class
  *
- * PhComponent is attached to PhNode and provides specific functionality.
+ * PhComponent3d is attached to PhNode3d and provides specific functionality.
  * Components have lifecycle hooks that are called by the owning node.
  */
-class PH_API PhComponent : public PhObject {
+class PH_API PhComponent3d : public PhObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhComponent();
-  ~PhComponent() override;
+  PhComponent3d();
+  ~PhComponent3d() override;
 
   // Delete copy and move
-  PhComponent(const PhComponent &) = delete;
-  PhComponent &operator=(const PhComponent &) = delete;
-  PhComponent(PhComponent &&) = delete;
-  PhComponent &operator=(PhComponent &&) = delete;
+  PhComponent3d(const PhComponent3d &) = delete;
+  PhComponent3d &operator=(const PhComponent3d &) = delete;
+  PhComponent3d(PhComponent3d &&) = delete;
+  PhComponent3d &operator=(PhComponent3d &&) = delete;
 
   // Node reference (owner)
   /**
    * @brief Get node this component is attached to
    */
-  PhNode *getNode() const;
+  PhNode3d *getNode() const;
 
   /**
    * @brief Set node (internal use)
    * @param node Node pointer
    */
-  void setNode(PhNode *node);
+  void setNode(PhNode3d *node);
 
   // Transform shortcut
   /**

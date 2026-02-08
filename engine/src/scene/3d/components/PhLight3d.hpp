@@ -2,7 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
-#include "PhComponent.hpp"
+#include "PhComponent3d.hpp"
 #include <memory>
 
 /**
@@ -11,7 +11,7 @@
  * PhLight3d provides lighting for 3d scenes.
  * Supports directional, point, and spot lights.
  */
-class PH_API PhLight3d : public PhComponent {
+class PH_API PhLight3d : public PhComponent3d {
 public:
   enum class LightType { Directional, Point, Spot };
 

@@ -3,7 +3,7 @@
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhModel3d.hpp"
-#include "PhNode.hpp"
+#include "PhNode3d.hpp"
 #include "PhTexture.hpp"
 #include <iostream>
 

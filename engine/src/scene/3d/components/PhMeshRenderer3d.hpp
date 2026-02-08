@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhComponent.hpp"
+#include "PhComponent3d.hpp"
 #include "PhMatrix.hpp"
 #include <memory>
 
@@ -14,7 +14,7 @@ class PhGpuCommandBuffer;
  *
  * PhMeshRenderer3d renders a 3d model with a material.
  */
-class PH_API PhMeshRenderer3d : public PhComponent {
+class PH_API PhMeshRenderer3d : public PhComponent3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

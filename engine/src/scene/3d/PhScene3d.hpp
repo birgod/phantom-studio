@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+class PhNode3d;
 class PhCamera3d;
 class PhLight3d;
 class PhGpuCommandBuffer;
@@ -86,11 +87,20 @@ public:
    */
   PhColor getAmbientLight() const;
 
+  // Scene graph root
+  /**
+   * @brief Get root node of the 3d scene
+   */
+  PhNode3d *getRootNode();
+  const PhNode3d *getRootNode() const;
+
 protected:
+  void onSceneStart() override;
+  void onSceneStop() override;
   void onSceneUpdate(double deltaTime) override;
   void onSceneRender(PhGpuCommandBuffer &commandBuffer) override;
 
 private:
-  void renderNode(PhNode *node, PhGpuCommandBuffer &commandBuffer,
+  void renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                   const PhMatrix4f &viewProjection);
 };

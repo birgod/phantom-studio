@@ -9,29 +9,29 @@
 #include <vector>
 
 class PhScene;
-class PhComponent;
+class PhComponent3d;
 
 /**
  * @brief Scene graph node (Unity/Godot GameObject equivalent)
  *
- * PhNode represents an object in the scene with a transform and components.
+ * PhNode3d represents an object in the scene with a transform and components.
  * Nodes form a hierarchy with parent-child relationships.
  */
-class PH_API PhNode : public PhObject {
+class PH_API PhNode3d : public PhObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhNode();
-  explicit PhNode(const std::string &name);
-  ~PhNode() override;
+  PhNode3d();
+  explicit PhNode3d(const std::string &name);
+  ~PhNode3d() override;
 
   // Delete copy and move
-  PhNode(const PhNode &) = delete;
-  PhNode &operator=(const PhNode &) = delete;
-  PhNode(PhNode &&) = delete;
-  PhNode &operator=(PhNode &&) = delete;
+  PhNode3d(const PhNode3d &) = delete;
+  PhNode3d &operator=(const PhNode3d &) = delete;
+  PhNode3d(PhNode3d &&) = delete;
+  PhNode3d &operator=(PhNode3d &&) = delete;
 
   // Transform (composition, not inheritance)
   /**
@@ -45,31 +45,31 @@ public:
    * @brief Set parent node
    * @param parent New parent node (nullptr to remove parent)
    */
-  void setParent(PhNode *parent);
+  void setParent(PhNode3d *parent);
 
   /**
    * @brief Get parent node
    */
-  PhNode *getParent() const;
+  PhNode3d *getParent() const;
 
   /**
    * @brief Add child node
    * @param child Child node to add (must not be nullptr)
    */
-  void addChild(PhNode *child);
+  void addChild(PhNode3d *child);
 
   /**
    * @brief Remove child node
    * @param child Child node to remove
    */
-  void removeChild(PhNode *child);
+  void removeChild(PhNode3d *child);
 
   /**
    * @brief Get child by index
    * @param index Child index
    * @return Pointer to child, or nullptr if index out of bounds
    */
-  PhNode *getChild(size_t index) const;
+  PhNode3d *getChild(size_t index) const;
 
   /**
    * @brief Get child count
@@ -79,20 +79,20 @@ public:
   /**
    * @brief Get all children
    */
-  std::vector<PhNode *> getChildren() const;
+  std::vector<PhNode3d *> getChildren() const;
 
   // Component management
   /**
    * @brief Add component to this node
    * @param component Component to add
    */
-  void addComponent(std::shared_ptr<PhComponent> component);
+  void addComponent(std::shared_ptr<PhComponent3d> component);
 
   /**
    * @brief Remove component from this node
    * @param component Component to remove
    */
-  void removeComponent(PhComponent *component);
+  void removeComponent(PhComponent3d *component);
 
   /**
    * @brief Get first component of type T
@@ -112,7 +112,7 @@ public:
    * @brief Get all components
    * @return Vector of all components
    */
-  std::vector<PhComponent *> getAllComponents() const;
+  std::vector<PhComponent3d *> getAllComponents() const;
 
   // Lifecycle (propagates to components)
   /**
@@ -191,7 +191,7 @@ public:
    * @param recursive Search recursively
    * @return Pointer to child, or nullptr if not found
    */
-  PhNode *findChild(const std::string &name, bool recursive = false) const;
+  PhNode3d *findChild(const std::string &name, bool recursive = false) const;
 
   /**
    * @brief Get component in children
@@ -214,7 +214,7 @@ public:
 };
 
 // Template implementations
-template <typename T> T *PhNode::getComponent() const {
+template <typename T> T *PhNode3d::getComponent() const {
   std::type_index typeIdx(typeid(T));
   auto allComponents = getAllComponents();
 
@@ -227,7 +227,7 @@ template <typename T> T *PhNode::getComponent() const {
   return nullptr;
 }
 
-template <typename T> std::vector<T *> PhNode::getComponents() const {
+template <typename T> std::vector<T *> PhNode3d::getComponents() const {
   std::vector<T *> result;
   auto allComponents = getAllComponents();
 
@@ -240,7 +240,7 @@ template <typename T> std::vector<T *> PhNode::getComponents() const {
   return result;
 }
 
-template <typename T> T *PhNode::getComponentInChildren() const {
+template <typename T> T *PhNode3d::getComponentInChildren() const {
   // Search self first
   if (auto *component = getComponent<T>()) {
     return component;
@@ -258,9 +258,9 @@ template <typename T> T *PhNode::getComponentInChildren() const {
   return nullptr;
 }
 
-template <typename T> T *PhNode::getComponentInParent() const {
+template <typename T> T *PhNode3d::getComponentInParent() const {
   // Search parent chain
-  PhNode *current = getParent();
+  PhNode3d *current = getParent();
   while (current) {
     if (auto *component = current->getComponent<T>()) {
       return component;

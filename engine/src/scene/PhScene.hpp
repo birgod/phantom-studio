@@ -6,7 +6,6 @@
 #include <memory>
 #include <vector>
 
-class PhNode;
 class PhGpuTexture;
 class PhGpuCommandBuffer;
 
@@ -78,13 +77,6 @@ public:
    * @brief Get current FPS
    */
   float getCurrentFPS() const;
-
-  // Scene graph root
-  /**
-   * @brief Get root node of the scene
-   */
-  PhNode *getRootNode();
-  const PhNode *getRootNode() const;
 
   // Render target
   /**

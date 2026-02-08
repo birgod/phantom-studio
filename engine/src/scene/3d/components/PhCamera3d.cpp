@@ -1,5 +1,5 @@
 #include "PhCamera3d.hpp"
-#include "PhNode.hpp"
+#include "PhNode3d.hpp"
 #include <cmath>
 
 struct PhCamera3d::Impl {

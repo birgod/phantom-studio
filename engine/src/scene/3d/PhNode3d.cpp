@@ -1,24 +1,24 @@
-#include "PhNode.hpp"
-#include "PhComponent.hpp"
+#include "PhNode3d.hpp"
+#include "PhComponent3d.hpp"
 #include "PhScene.hpp"
 #include <algorithm>
 #include <iostream>
 #include <typeindex>
 #include <unordered_map>
 
-struct PhNode::Impl {
-  PhNode *self = nullptr;
+struct PhNode3d::Impl {
+  PhNode3d *self = nullptr;
   PhScene *scene = nullptr;
-  PhNode *parent = nullptr;
-  std::vector<PhNode *> children;
+  PhNode3d *parent = nullptr;
+  std::vector<PhNode3d *> children;
 
   PhTransformf transform;
 
   // Component storage
-  std::vector<std::shared_ptr<PhComponent>> components;
+  std::vector<std::shared_ptr<PhComponent3d>> components;
 
   // Component type index for fast lookup
-  std::unordered_map<std::type_index, std::vector<PhComponent *>>
+  std::unordered_map<std::type_index, std::vector<PhComponent3d *>>
       componentsByType;
 
   bool active = true;
@@ -28,14 +28,14 @@ struct PhNode::Impl {
   uint32_t layer = 0;
 };
 
-PhNode::PhNode() : PhNode("Node") {}
+PhNode3d::PhNode3d() : PhNode3d("Node") {}
 
-PhNode::PhNode(const std::string &name) : _impl(std::make_unique<Impl>()) {
+PhNode3d::PhNode3d(const std::string &name) : _impl(std::make_unique<Impl>()) {
   _impl->self = this;
   setName(name);
 }
 
-PhNode::~PhNode() {
+PhNode3d::~PhNode3d() {
   // Remove from parent
   setParent(nullptr);
 
@@ -49,11 +49,11 @@ PhNode::~PhNode() {
   _impl->componentsByType.clear();
 }
 
-PhTransformf &PhNode::transform() { return _impl->transform; }
+PhTransformf &PhNode3d::transform() { return _impl->transform; }
 
-const PhTransformf &PhNode::transform() const { return _impl->transform; }
+const PhTransformf &PhNode3d::transform() const { return _impl->transform; }
 
-void PhNode::setParent(PhNode *parent) {
+void PhNode3d::setParent(PhNode3d *parent) {
   if (_impl->parent == parent) {
     return;
   }
@@ -79,9 +79,9 @@ void PhNode::setParent(PhNode *parent) {
   setScene(parent ? parent->getScene() : nullptr);
 }
 
-PhNode *PhNode::getParent() const { return _impl->parent; }
+PhNode3d *PhNode3d::getParent() const { return _impl->parent; }
 
-void PhNode::addChild(PhNode *child) {
+void PhNode3d::addChild(PhNode3d *child) {
   if (!child) {
     std::cerr << "Cannot add null child." << std::endl;
     return;
@@ -96,7 +96,7 @@ void PhNode::addChild(PhNode *child) {
   child->setParent(this);
 }
 
-void PhNode::removeChild(PhNode *child) {
+void PhNode3d::removeChild(PhNode3d *child) {
   if (!child) {
     return;
   }
@@ -107,18 +107,18 @@ void PhNode::removeChild(PhNode *child) {
   }
 }
 
-PhNode *PhNode::getChild(size_t index) const {
+PhNode3d *PhNode3d::getChild(size_t index) const {
   if (index < _impl->children.size()) {
     return _impl->children[index];
   }
   return nullptr;
 }
 
-size_t PhNode::getChildCount() const { return _impl->children.size(); }
+size_t PhNode3d::getChildCount() const { return _impl->children.size(); }
 
-std::vector<PhNode *> PhNode::getChildren() const { return _impl->children; }
+std::vector<PhNode3d *> PhNode3d::getChildren() const { return _impl->children; }
 
-void PhNode::addComponent(std::shared_ptr<PhComponent> component) {
+void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
   if (!component) {
     std::cerr << "Cannot add null component." << std::endl;
     return;
@@ -137,7 +137,7 @@ void PhNode::addComponent(std::shared_ptr<PhComponent> component) {
   }
 }
 
-void PhNode::removeComponent(PhComponent *component) {
+void PhNode3d::removeComponent(PhComponent3d *component) {
   if (!component) {
     return;
   }
@@ -150,7 +150,7 @@ void PhNode::removeComponent(PhComponent *component) {
   // Remove from components list
   _impl->components.erase(
       std::remove_if(_impl->components.begin(), _impl->components.end(),
-                     [component](const std::shared_ptr<PhComponent> &c) {
+                     [component](const std::shared_ptr<PhComponent3d> &c) {
                        return c.get() == component;
                      }),
       _impl->components.end());
@@ -169,8 +169,8 @@ void PhNode::removeComponent(PhComponent *component) {
   component->setNode(nullptr);
 }
 
-std::vector<PhComponent *> PhNode::getAllComponents() const {
-  std::vector<PhComponent *> result;
+std::vector<PhComponent3d *> PhNode3d::getAllComponents() const {
+  std::vector<PhComponent3d *> result;
   result.reserve(_impl->components.size());
 
   for (auto &component : _impl->components) {
@@ -180,7 +180,7 @@ std::vector<PhComponent *> PhNode::getAllComponents() const {
   return result;
 }
 
-void PhNode::start() {
+void PhNode3d::start() {
   if (_impl->started) {
     return;
   }
@@ -200,7 +200,7 @@ void PhNode::start() {
   }
 }
 
-void PhNode::stop() {
+void PhNode3d::stop() {
   if (!_impl->started) {
     return;
   }
@@ -218,7 +218,7 @@ void PhNode::stop() {
   _impl->started = false;
 }
 
-void PhNode::update(double deltaTime) {
+void PhNode3d::update(double deltaTime) {
   if (!isActiveInHierarchy()) {
     return;
   }
@@ -243,7 +243,7 @@ void PhNode::update(double deltaTime) {
   }
 }
 
-void PhNode::setActive(bool active) {
+void PhNode3d::setActive(bool active) {
   if (_impl->active == active) {
     return;
   }
@@ -269,15 +269,15 @@ void PhNode::setActive(bool active) {
   }
 }
 
-bool PhNode::isActive() const { return _impl->active; }
+bool PhNode3d::isActive() const { return _impl->active; }
 
-bool PhNode::isActiveInHierarchy() const {
+bool PhNode3d::isActiveInHierarchy() const {
   if (!_impl->active) {
     return false;
   }
 
   // Check parent chain
-  PhNode *current = _impl->parent;
+  PhNode3d *current = _impl->parent;
   while (current) {
     if (!current->isActive()) {
       return false;
@@ -288,17 +288,17 @@ bool PhNode::isActiveInHierarchy() const {
   return true;
 }
 
-void PhNode::setTag(const std::string &tag) { _impl->tag = tag; }
+void PhNode3d::setTag(const std::string &tag) { _impl->tag = tag; }
 
-const std::string &PhNode::getTag() const { return _impl->tag; }
+const std::string &PhNode3d::getTag() const { return _impl->tag; }
 
-void PhNode::setLayer(uint32_t layer) { _impl->layer = layer; }
+void PhNode3d::setLayer(uint32_t layer) { _impl->layer = layer; }
 
-uint32_t PhNode::getLayer() const { return _impl->layer; }
+uint32_t PhNode3d::getLayer() const { return _impl->layer; }
 
-PhScene *PhNode::getScene() const { return _impl->scene; }
+PhScene *PhNode3d::getScene() const { return _impl->scene; }
 
-void PhNode::setScene(PhScene *scene) {
+void PhNode3d::setScene(PhScene *scene) {
   _impl->scene = scene;
 
   // Propagate to children
@@ -307,7 +307,7 @@ void PhNode::setScene(PhScene *scene) {
   }
 }
 
-PhNode *PhNode::findChild(const std::string &name, bool recursive) const {
+PhNode3d *PhNode3d::findChild(const std::string &name, bool recursive) const {
   // Search direct children
   for (auto *child : _impl->children) {
     if (child && child->getName() == name) {
@@ -327,6 +327,6 @@ PhNode *PhNode::findChild(const std::string &name, bool recursive) const {
   return nullptr;
 }
 
-PhMatrix4f PhNode::getWorldMatrix() const {
+PhMatrix4f PhNode3d::getWorldMatrix() const {
   return _impl->transform.worldMatrix();
 }

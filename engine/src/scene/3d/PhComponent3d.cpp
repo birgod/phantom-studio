@@ -1,25 +1,25 @@
-#include "PhComponent.hpp"
-#include "PhNode.hpp"
+#include "PhComponent3d.hpp"
+#include "PhNode3d.hpp"
 #include <iostream>
 
-struct PhComponent::Impl {
-  PhNode *node = nullptr;
+struct PhComponent3d::Impl {
+  PhNode3d *node = nullptr;
   bool started = false;
 };
 
-PhComponent::PhComponent() : _impl(std::make_unique<Impl>()) {}
+PhComponent3d::PhComponent3d() : _impl(std::make_unique<Impl>()) {}
 
-PhComponent::~PhComponent() {
+PhComponent3d::~PhComponent3d() {
   if (_impl->node) {
     _impl->node->removeComponent(this);
   }
 }
 
-PhNode *PhComponent::getNode() const { return _impl->node; }
+PhNode3d *PhComponent3d::getNode() const { return _impl->node; }
 
-void PhComponent::setNode(PhNode *node) { _impl->node = node; }
+void PhComponent3d::setNode(PhNode3d *node) { _impl->node = node; }
 
-PhTransformf &PhComponent::transform() {
+PhTransformf &PhComponent3d::transform() {
   if (!_impl->node) {
     static PhTransformf dummy;
     std::cerr << "Component has no node, returning dummy transform."
@@ -29,7 +29,7 @@ PhTransformf &PhComponent::transform() {
   return _impl->node->transform();
 }
 
-const PhTransformf &PhComponent::transform() const {
+const PhTransformf &PhComponent3d::transform() const {
   if (!_impl->node) {
     static PhTransformf dummy;
     std::cerr << "Component has no node, returning dummy transform."
@@ -39,31 +39,31 @@ const PhTransformf &PhComponent::transform() const {
   return _impl->node->transform();
 }
 
-void PhComponent::onStart() {
+void PhComponent3d::onStart() {
   // Default implementation (empty)
 }
 
-void PhComponent::onStop() {
+void PhComponent3d::onStop() {
   // Default implementation (empty)
 }
 
-void PhComponent::onEnable() {
+void PhComponent3d::onEnable() {
   // Default implementation (empty)
 }
 
-void PhComponent::onDisable() {
+void PhComponent3d::onDisable() {
   // Default implementation (empty)
 }
 
-void PhComponent::onUpdate(double deltaTime) {
+void PhComponent3d::onUpdate(double deltaTime) {
   // Default implementation (empty)
 }
 
-void PhComponent::onLateUpdate(double deltaTime) {
+void PhComponent3d::onLateUpdate(double deltaTime) {
   // Default implementation (empty)
 }
 
-void PhComponent::start() {
+void PhComponent3d::start() {
   if (_impl->started) {
     return;
   }
@@ -77,7 +77,7 @@ void PhComponent::start() {
   }
 }
 
-void PhComponent::stop() {
+void PhComponent3d::stop() {
   if (!_impl->started) {
     return;
   }
@@ -91,7 +91,7 @@ void PhComponent::stop() {
   _impl->started = false;
 }
 
-void PhComponent::update(double deltaTime) {
+void PhComponent3d::update(double deltaTime) {
   if (!_impl->started || !isEnabled()) {
     return;
   }
@@ -99,7 +99,7 @@ void PhComponent::update(double deltaTime) {
   onUpdate(deltaTime);
 }
 
-void PhComponent::lateUpdate(double deltaTime) {
+void PhComponent3d::lateUpdate(double deltaTime) {
   if (!_impl->started || !isEnabled()) {
     return;
   }
@@ -107,6 +107,6 @@ void PhComponent::lateUpdate(double deltaTime) {
   onLateUpdate(deltaTime);
 }
 
-bool PhComponent::isStarted() const { return _impl->started; }
+bool PhComponent3d::isStarted() const { return _impl->started; }
 
-void PhComponent::setStarted(bool started) { _impl->started = started; }
+void PhComponent3d::setStarted(bool started) { _impl->started = started; }

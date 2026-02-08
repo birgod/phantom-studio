@@ -4,7 +4,6 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhNode.hpp"
 #include <SDL3/SDL.h>
 #include <array>
 #include <atomic>
@@ -20,9 +19,6 @@ struct PhScene::Impl {
   std::atomic<bool> vsyncEnabled{false};
   std::atomic<float> targetFPS{60.0f};
   std::atomic<float> currentFPS{0.0f};
-
-  // Scene graph
-  std::unique_ptr<PhNode> rootNode;
 
   // Render target (for off-screen rendering)
   std::unique_ptr<PhGpuTexture> renderTarget;
@@ -60,8 +56,6 @@ struct PhScene::Impl {
 
 PhScene::PhScene(SceneType type) : _impl(std::make_unique<Impl>()) {
   _impl->sceneType = type;
-  _impl->rootNode = std::make_unique<PhNode>("Root");
-  _impl->rootNode->setScene(this);
 }
 
 PhScene::~PhScene() { stop(); }
@@ -107,9 +101,6 @@ void PhScene::start() {
     return;
   }
 
-  // Start root node and all children
-  _impl->rootNode->start();
-
   // Call user hook
   onSceneStart();
 
@@ -146,9 +137,6 @@ void PhScene::stop() {
   // Call user hook
   onSceneStop();
 
-  // Stop root node and all children
-  _impl->rootNode->stop();
-
   // Set state to stopped
   _impl->sceneState.store(SceneState::Stopped, std::memory_order_release);
 
@@ -164,9 +152,6 @@ void PhScene::update(double deltaTime) {
       SceneState::Running) {
     return;
   }
-
-  // Update root node (propagates to children and components)
-  _impl->rootNode->update(deltaTime);
 
   // Call user hook
   onSceneUpdate(deltaTime);
@@ -361,10 +346,6 @@ float PhScene::getTargetFPS() const {
 float PhScene::getCurrentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
-
-PhNode *PhScene::getRootNode() { return _impl->rootNode.get(); }
-
-const PhNode *PhScene::getRootNode() const { return _impl->rootNode.get(); }
 
 PhGpuTexture *PhScene::getRenderTarget() { return _impl->renderTarget.get(); }
 
