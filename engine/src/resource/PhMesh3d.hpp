@@ -1,0 +1,101 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhByteArray.hpp"
+#include "PhColor.hpp"
+#include "PhResource.hpp"
+#include "PhVector.hpp"
+#include <cstdint>
+#include <memory>
+
+class PhGpuBuffer;
+
+/**
+ * @brief 3d mesh geometry resource
+ *
+ * PhMesh3d manages vertex and index data for a single mesh,
+ * along with GPU buffer resources.
+ */
+class PH_API PhMesh3d : public PhResource {
+public:
+  struct Vertex {
+    PhVector3f position;  // offset 0, 12 bytes
+    PhVector3f normal;    // offset 12, 12 bytes
+    PhColor color;        // offset 24, 16 bytes
+    PhVector2f texCoord;  // offset 40, 8 bytes
+  };
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMesh3d();
+  ~PhMesh3d() override;
+
+  // Delete copy and move
+  PhMesh3d(const PhMesh3d &) = delete;
+  PhMesh3d &operator=(const PhMesh3d &) = delete;
+  PhMesh3d(PhMesh3d &&) = delete;
+  PhMesh3d &operator=(PhMesh3d &&) = delete;
+
+  // Vertex and index data
+  /**
+   * @brief Set vertex data
+   * @param data Vertex data as byte array
+   * @param count Number of vertices
+   */
+  void setVertexData(const PhByteArray &data, uint32_t count);
+
+  /**
+   * @brief Set index data
+   * @param data Index data as byte array (uint32_t indices)
+   * @param count Number of indices
+   */
+  void setIndexData(const PhByteArray &data, uint32_t count);
+
+  /**
+   * @brief Get vertex data
+   */
+  const PhByteArray &getVertexData() const;
+
+  /**
+   * @brief Get index data
+   */
+  const PhByteArray &getIndexData() const;
+
+  /**
+   * @brief Get vertex count
+   */
+  uint32_t getVertexCount() const;
+
+  /**
+   * @brief Get index count
+   */
+  uint32_t getIndexCount() const;
+
+  // GPU resources
+  /**
+   * @brief Prepare GPU buffers from vertex/index data
+   */
+  void prepareGpuResources();
+
+  /**
+   * @brief Get vertex buffer
+   */
+  PhGpuBuffer *getVertexBuffer() const;
+
+  /**
+   * @brief Get index buffer
+   */
+  PhGpuBuffer *getIndexBuffer() const;
+
+  /**
+   * @brief Check if GPU resources are ready
+   */
+  bool isGpuReady() const;
+
+protected:
+  void enabled() override;
+  void disabled() override;
+};

@@ -5,7 +5,7 @@
 #include "PhMatrix.hpp"
 #include <memory>
 
-class PhModel;
+class PhModel3d;
 class PhMaterial3d;
 class PhGpuCommandBuffer;
 
@@ -29,17 +29,17 @@ public:
   PhMeshRenderer3d(PhMeshRenderer3d &&) = delete;
   PhMeshRenderer3d &operator=(PhMeshRenderer3d &&) = delete;
 
-  // Mesh (reference to PhModel resource)
+  // Mesh (reference to PhModel3d resource)
   /**
    * @brief Set model to render
    * @param model Model resource
    */
-  void setModel(std::shared_ptr<PhModel> model);
+  void setModel(std::shared_ptr<PhModel3d> model);
 
   /**
    * @brief Get model
    */
-  std::shared_ptr<PhModel> getModel() const;
+  std::shared_ptr<PhModel3d> getModel() const;
 
   // Material (shader + textures + parameters)
   /**

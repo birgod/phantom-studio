@@ -1,14 +1,10 @@
-#include "PhModel.hpp"
+#include "PhModel3d.hpp"
 #include "PhByteArray.hpp"
-#include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
+#include "PhMaterial3d.hpp"
+#include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
+#include "PhTexture.hpp"
 #include <iostream>
 
 #define TINYGLTF_IMPLEMENTATION
@@ -47,139 +43,17 @@ static bool LoadImageData(tinygltf::Image *image, const int image_idx,
   return true;
 }
 
-struct PhModel::Impl {
-  std::vector<Mesh> meshes;
+struct PhModel3d::Impl {
+  std::vector<SubMesh> subMeshes;
   bool loaded = false;
   bool gpuReady = false;
 };
 
-PhModel::PhModel() : _impl(std::make_unique<Impl>()) {}
+PhModel3d::PhModel3d() : _impl(std::make_unique<Impl>()) {}
 
-PhModel::~PhModel() {
-  // GPUリソースを破棄
-  for (auto &mesh : _impl->meshes) {
-    if (mesh.vertexBuffer) {
-      mesh.vertexBuffer->destroy();
-      mesh.vertexBuffer.reset();
-    }
-    if (mesh.indexBuffer) {
-      mesh.indexBuffer->destroy();
-      mesh.indexBuffer.reset();
-    }
-    if (mesh.gpuTexture) {
-      mesh.gpuTexture->destroy();
-      mesh.gpuTexture.reset();
-    }
-    if (mesh.gpuSampler) {
-      mesh.gpuSampler->destroy();
-      mesh.gpuSampler.reset();
-    }
-  }
-  _impl->gpuReady = false;
-}
+PhModel3d::~PhModel3d() = default;
 
-void PhModel::prepareGpuResources() {
-  // GPUリソースを自動的に作成
-  if (_impl->loaded && !_impl->gpuReady) {
-    auto *engine = &PhEngine::getInstance();
-    auto *gs = engine->getServer<PhGraphicsServer>();
-    if (gs && gs->getDevice()) {
-      auto *device = gs->getDevice();
-
-      // Create GPU buffers for each mesh
-      for (auto &mesh : _impl->meshes) {
-        if (!mesh.vertexData.empty() && !mesh.vertexBuffer) {
-          // Create vertex buffer
-          mesh.vertexBuffer = device->newBuffer();
-          mesh.vertexBuffer->setType(PhGpuBufferType::Vertex);
-          mesh.vertexBuffer->setUsage(PhGpuBufferUsage::Static);
-          mesh.vertexBuffer->setSize(mesh.vertexData.size());
-          if (mesh.vertexBuffer->create()) {
-            mesh.vertexBuffer->update(mesh.vertexData, 0);
-          } else {
-            std::cerr << "Error: Failed to create vertex buffer for mesh."
-                      << std::endl;
-          }
-        }
-
-        if (!mesh.indexData.empty() && !mesh.indexBuffer) {
-          // Create index buffer
-          mesh.indexBuffer = device->newBuffer();
-          mesh.indexBuffer->setType(PhGpuBufferType::Index);
-          mesh.indexBuffer->setUsage(PhGpuBufferUsage::Static);
-          mesh.indexBuffer->setSize(mesh.indexData.size());
-          if (mesh.indexBuffer->create()) {
-            mesh.indexBuffer->update(mesh.indexData, 0);
-          } else {
-            std::cerr << "Error: Failed to create index buffer for mesh."
-                      << std::endl;
-          }
-        }
-
-        // Create GPU texture and sampler if mesh has texture
-        if (mesh.hasTexture && mesh.baseColorTexture && !mesh.gpuTexture) {
-          // Create texture
-          mesh.gpuTexture = device->newTexture();
-          mesh.gpuTexture->setType(PhGpuTextureType::Texture2D);
-
-          // Map PhImage format to GPU texture format
-          PhGpuTextureFormat texFormat = PhGpuTextureFormat::RGBA8;
-          switch (mesh.baseColorTexture->format()) {
-          case PhImage::Format::R8:
-            texFormat = PhGpuTextureFormat::R8;
-            break;
-          case PhImage::Format::RGB8:
-            texFormat =
-            
-                PhGpuTextureFormat::RGBA8; // RGB8 not supported, use RGBA8
-            break;
-          case PhImage::Format::RGBA8:
-            texFormat = PhGpuTextureFormat::RGBA8;
-            break;
-          default:
-            break;
-          }
-
-          mesh.gpuTexture->setFormat(texFormat);
-          mesh.gpuTexture->setSize(mesh.baseColorTexture->width(),
-                                   mesh.baseColorTexture->height());
-          mesh.gpuTexture->setUsage(PhGpuTextureUsage::Sampler);
-          mesh.gpuTexture->setMipLevels(1);
-
-          if (mesh.gpuTexture->create()) {
-            // Upload texture data
-            auto cmdBuffer = device->acquireCommandBuffer();
-            if (cmdBuffer) {
-              mesh.gpuTexture->uploadFromImage(*cmdBuffer,
-                                               *mesh.baseColorTexture);
-              cmdBuffer->submit();
-            }
-          } else {
-            std::cerr << "Error: Failed to create GPU texture for mesh."
-                      << std::endl;
-          }
-
-          // Create sampler
-          mesh.gpuSampler = device->newSampler();
-          mesh.gpuSampler->setMinFilter(PhGpuSamplerFilter::Linear);
-          mesh.gpuSampler->setMagFilter(PhGpuSamplerFilter::Linear);
-          mesh.gpuSampler->setAddressModeU(PhGpuSamplerAddressMode::Repeat);
-          mesh.gpuSampler->setAddressModeV(PhGpuSamplerAddressMode::Repeat);
-          mesh.gpuSampler->setAddressModeW(PhGpuSamplerAddressMode::Repeat);
-
-          if (!mesh.gpuSampler->create()) {
-            std::cerr << "Error: Failed to create GPU sampler for mesh."
-                      << std::endl;
-          }
-        }
-      }
-
-      _impl->gpuReady = true;
-    }
-  }
-}
-
-bool PhModel::loadFromFile(const std::string &filepath) {
+bool PhModel3d::loadFromFile(const std::string &filepath) {
   // ファイル拡張子で判定
   if (filepath.find(".fbx") != std::string::npos ||
       filepath.find(".FBX") != std::string::npos ||
@@ -195,13 +69,59 @@ bool PhModel::loadFromFile(const std::string &filepath) {
   }
 }
 
-bool PhModel::loadGltf(const std::string &filepath) {
+void PhModel3d::prepareGpuResources() {
+  if (_impl->loaded && !_impl->gpuReady) {
+    // Prepare GPU resources for all submeshes
+    for (auto &subMesh : _impl->subMeshes) {
+      if (subMesh.mesh) {
+        subMesh.mesh->prepareGpuResources();
+      }
+      if (subMesh.texture) {
+        subMesh.texture->prepareGpuResources();
+      }
+    }
+
+    _impl->gpuReady = true;
+    clearDirty();
+    incrementVersion();
+
+    std::cout << "PhModel3d: GPU resources prepared for "
+              << _impl->subMeshes.size() << " submeshes" << std::endl;
+  }
+}
+
+size_t PhModel3d::getSubMeshCount() const { return _impl->subMeshes.size(); }
+
+const PhModel3d::SubMesh &PhModel3d::getSubMesh(size_t index) const {
+  return _impl->subMeshes[index];
+}
+
+const std::vector<PhModel3d::SubMesh> &PhModel3d::getSubMeshes() const {
+  return _impl->subMeshes;
+}
+
+bool PhModel3d::isLoaded() const { return _impl->loaded; }
+
+bool PhModel3d::isGpuReady() const { return _impl->gpuReady; }
+
+void PhModel3d::enabled() {
+  // Called when resource is enabled
+  if (isDirty() && _impl->loaded) {
+    prepareGpuResources();
+  }
+}
+
+void PhModel3d::disabled() {
+  // Called when resource is disabled
+}
+
+bool PhModel3d::loadGltf(const std::string &filepath) {
   tinygltf::TinyGLTF loader;
   tinygltf::Model model;
   std::string err;
   std::string warn;
 
-  // 空の画像ローダーを設定
+  // 画像ローダーを設定
   loader.SetImageLoader(LoadImageData, nullptr);
 
   bool ret = false;
@@ -223,18 +143,20 @@ bool PhModel::loadGltf(const std::string &filepath) {
 
   if (!ret) {
     std::cerr << "Error: Failed to load glTF file: " << filepath << std::endl;
-    std::cerr << "TinyGLTF error details: " << err << std::endl;
     return false;
   }
 
   std::cout << "Successfully parsed glTF file structure" << std::endl;
 
   // メッシュデータを抽出
-  _impl->meshes.clear();
+  _impl->subMeshes.clear();
 
   for (const auto &gltfMesh : model.meshes) {
     for (const auto &primitive : gltfMesh.primitives) {
-      Mesh mesh;
+      SubMesh subMesh;
+
+      // Create PhMesh3d
+      auto mesh = std::make_shared<PhMesh3d>();
 
       // POSITION属性を取得
       auto posIt = primitive.attributes.find("POSITION");
@@ -308,11 +230,11 @@ bool PhModel::loadGltf(const std::string &filepath) {
       }
 
       // Build vertex data
-      mesh.vertexCount = posAccessor.count;
-      std::vector<Vertex> vertices(posAccessor.count);
+      uint32_t vertexCount = posAccessor.count;
+      std::vector<PhMesh3d::Vertex> vertices(vertexCount);
 
-      for (size_t i = 0; i < posAccessor.count; ++i) {
-        Vertex &v = vertices[i];
+      for (size_t i = 0; i < vertexCount; ++i) {
+        PhMesh3d::Vertex &v = vertices[i];
 
         // Position
         v.position = PhVector3f(positions[i * 3 + 0], positions[i * 3 + 1],
@@ -343,10 +265,10 @@ bool PhModel::loadGltf(const std::string &filepath) {
         }
       }
 
-      // Convert to PhByteArray
-      mesh.vertexData =
-          PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
-                      vertices.size() * sizeof(Vertex));
+      // Set vertex data to mesh
+      PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
+                             vertices.size() * sizeof(PhMesh3d::Vertex));
+      mesh->setVertexData(vertexData, vertexCount);
 
       // Get index data
       if (primitive.indices >= 0) {
@@ -357,8 +279,8 @@ bool PhModel::loadGltf(const std::string &filepath) {
         const tinygltf::Buffer &indexBuffer =
             model.buffers[indexBufferView.buffer];
 
-        mesh.indexCount = indexAccessor.count;
-        std::vector<uint32_t> indices(indexAccessor.count);
+        uint32_t indexCount = indexAccessor.count;
+        std::vector<uint32_t> indices(indexCount);
 
         const uint8_t *indexData =
             &indexBuffer
@@ -369,28 +291,31 @@ bool PhModel::loadGltf(const std::string &filepath) {
             TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
           const uint32_t *srcIndices =
               reinterpret_cast<const uint32_t *>(indexData);
-          for (size_t i = 0; i < indexAccessor.count; ++i) {
+          for (size_t i = 0; i < indexCount; ++i) {
             indices[i] = srcIndices[i];
           }
         } else if (indexAccessor.componentType ==
                    TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
           const uint16_t *srcIndices =
               reinterpret_cast<const uint16_t *>(indexData);
-          for (size_t i = 0; i < indexAccessor.count; ++i) {
+          for (size_t i = 0; i < indexCount; ++i) {
             indices[i] = static_cast<uint32_t>(srcIndices[i]);
           }
         } else if (indexAccessor.componentType ==
                    TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
-          for (size_t i = 0; i < indexAccessor.count; ++i) {
+          for (size_t i = 0; i < indexCount; ++i) {
             indices[i] = static_cast<uint32_t>(indexData[i]);
           }
         }
 
-        // Convert to PhByteArray
-        mesh.indexData =
-            PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
-                        indices.size() * sizeof(uint32_t));
+        // Set index data to mesh
+        PhByteArray indexData2(
+            reinterpret_cast<const uint8_t *>(indices.data()),
+            indices.size() * sizeof(uint32_t));
+        mesh->setIndexData(indexData2, indexCount);
       }
+
+      subMesh.mesh = mesh;
 
       // Load texture from material
       if (primitive.material >= 0 &&
@@ -398,30 +323,18 @@ bool PhModel::loadGltf(const std::string &filepath) {
         const auto &material = model.materials[primitive.material];
         const auto &pbr = material.pbrMetallicRoughness;
 
-        std::cout << "Checking material " << primitive.material
-                  << " for texture..." << std::endl;
-
         if (pbr.baseColorTexture.index >= 0 &&
             pbr.baseColorTexture.index < model.textures.size()) {
           const auto &texture = model.textures[pbr.baseColorTexture.index];
 
-          std::cout << "Found baseColorTexture, source index: "
-                    << texture.source << std::endl;
-
           if (texture.source >= 0 && texture.source < model.images.size()) {
             const auto &gltfImage = model.images[texture.source];
 
-            std::cout << "Loading image: " << gltfImage.width << "x"
-                      << gltfImage.height
-                      << ", components: " << gltfImage.component << std::endl;
-
-            // Create PhImage from glTF image data
-            auto phImage = std::make_shared<PhImage>();
-            bool loaded = false;
-
             if (!gltfImage.image.empty()) {
-              // Image data is already loaded
+              // Create PhImage from glTF image data
+              auto phImage = std::make_shared<PhImage>();
               PhImage::Format format = PhImage::Format::Unknown;
+
               switch (gltfImage.component) {
               case 1:
                 format = PhImage::Format::R8;
@@ -438,31 +351,28 @@ bool PhModel::loadGltf(const std::string &filepath) {
                 *phImage = PhImage(gltfImage.width, gltfImage.height, format);
                 std::memcpy(phImage->data(), gltfImage.image.data(),
                             gltfImage.image.size());
-                loaded = true;
-              }
-            }
 
-            if (loaded) {
-              mesh.baseColorTexture = phImage;
-              mesh.hasTexture = true;
-              std::cout << "Successfully loaded texture for mesh!" << std::endl;
-            } else {
-              std::cout << "Failed to load texture for mesh" << std::endl;
+                // Create PhTexture
+                auto phTexture = std::make_shared<PhTexture>();
+                phTexture->setImage(phImage);
+                subMesh.texture = phTexture;
+
+                std::cout << "Successfully loaded texture: " << gltfImage.width
+                          << "x" << gltfImage.height << std::endl;
+              }
             }
           }
         }
-      } else {
-        std::cout << "No material or texture found for this mesh" << std::endl;
       }
 
-      _impl->meshes.push_back(std::move(mesh));
+      _impl->subMeshes.push_back(std::move(subMesh));
     }
   }
 
   _impl->loaded = true;
 
   std::cout << "Successfully loaded glTF model: " << filepath << " ("
-            << _impl->meshes.size() << " meshes)" << std::endl;
+            << _impl->subMeshes.size() << " submeshes)" << std::endl;
 
   // Automatically prepare GPU resources after loading
   prepareGpuResources();
@@ -470,21 +380,7 @@ bool PhModel::loadGltf(const std::string &filepath) {
   return true;
 }
 
-size_t PhModel::getMeshCount() const { return _impl->meshes.size(); }
-
-const PhModel::Mesh &PhModel::getMesh(size_t index) const {
-  return _impl->meshes[index];
-}
-
-const std::vector<PhModel::Mesh> &PhModel::getMeshes() const {
-  return _impl->meshes;
-}
-
-bool PhModel::isLoaded() const { return _impl->loaded; }
-
-bool PhModel::isGpuReady() const { return _impl->gpuReady; }
-
-bool PhModel::loadFbx(const std::string &filepath) {
+bool PhModel3d::loadFbx(const std::string &filepath) {
   ufbx_load_opts opts = {};
   ufbx_error error;
   ufbx_scene *scene = ufbx_load_file(filepath.c_str(), &opts, &error);
@@ -498,7 +394,7 @@ bool PhModel::loadFbx(const std::string &filepath) {
   std::cout << "Successfully parsed FBX file structure" << std::endl;
 
   // メッシュデータを抽出
-  _impl->meshes.clear();
+  _impl->subMeshes.clear();
 
   for (size_t i = 0; i < scene->nodes.count; i++) {
     ufbx_node *node = scene->nodes.data[i];
@@ -506,11 +402,13 @@ bool PhModel::loadFbx(const std::string &filepath) {
       continue;
 
     ufbx_mesh *fbx_mesh = node->mesh;
-    Mesh mesh;
+    SubMesh subMesh;
+
+    // Create PhMesh3d
+    auto mesh = std::make_shared<PhMesh3d>();
 
     // 三角形化されたメッシュを取得
-    size_t max_triangles = fbx_mesh->num_triangles;
-    std::vector<Vertex> vertices;
+    std::vector<PhMesh3d::Vertex> vertices;
     std::vector<uint32_t> indices;
 
     // 各面を処理
@@ -530,7 +428,7 @@ bool PhModel::loadFbx(const std::string &filepath) {
       for (size_t tri = 0; tri < num_tris; tri++) {
         for (size_t vi = 0; vi < 3; vi++) {
           uint32_t index = tri_indices[tri * 3 + vi];
-          Vertex v;
+          PhMesh3d::Vertex v;
 
           // Position
           ufbx_vec3 pos =
@@ -593,16 +491,19 @@ bool PhModel::loadFbx(const std::string &filepath) {
       continue;
     }
 
-    // Convert to PhByteArray
-    mesh.vertexCount = static_cast<uint32_t>(vertices.size());
-    mesh.vertexData =
-        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
-                    vertices.size() * sizeof(Vertex));
+    // Set vertex data to mesh
+    uint32_t vertexCount = static_cast<uint32_t>(vertices.size());
+    PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
+                           vertices.size() * sizeof(PhMesh3d::Vertex));
+    mesh->setVertexData(vertexData, vertexCount);
 
-    mesh.indexCount = static_cast<uint32_t>(indices.size());
-    mesh.indexData =
-        PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
-                    indices.size() * sizeof(uint32_t));
+    // Set index data to mesh
+    uint32_t indexCount = static_cast<uint32_t>(indices.size());
+    PhByteArray indexData(reinterpret_cast<const uint8_t *>(indices.data()),
+                          indices.size() * sizeof(uint32_t));
+    mesh->setIndexData(indexData, indexCount);
+
+    subMesh.mesh = mesh;
 
     // Load texture from material
     if (fbx_mesh->materials.count > 0) {
@@ -618,8 +519,11 @@ bool PhModel::loadFbx(const std::string &filepath) {
           if (phImage->load(
                   reinterpret_cast<const uint8_t *>(texture->content.data),
                   texture->content.size)) {
-            mesh.baseColorTexture = phImage;
-            mesh.hasTexture = true;
+            // Create PhTexture
+            auto phTexture = std::make_shared<PhTexture>();
+            phTexture->setImage(phImage);
+            subMesh.texture = phTexture;
+
             std::cout << "Successfully loaded texture from FBX!" << std::endl;
           } else {
             std::cout << "Failed to load embedded texture" << std::endl;
@@ -632,14 +536,14 @@ bool PhModel::loadFbx(const std::string &filepath) {
       }
     }
 
-    _impl->meshes.push_back(std::move(mesh));
+    _impl->subMeshes.push_back(std::move(subMesh));
   }
 
   ufbx_free_scene(scene);
   _impl->loaded = true;
 
   std::cout << "Successfully loaded FBX model: " << filepath << " ("
-            << _impl->meshes.size() << " meshes)" << std::endl;
+            << _impl->subMeshes.size() << " submeshes)" << std::endl;
 
   // Automatically prepare GPU resources after loading
   prepareGpuResources();
@@ -648,10 +552,12 @@ bool PhModel::loadFbx(const std::string &filepath) {
 }
 
 PH_REGISTRATION {
-  PhType<PhModel>("PhModel")
+  PhType<PhModel3d>("PhModel3d")
       .constructor<>()
-      .method("loadFromFile", &PhModel::loadFromFile)
-      .method("getMeshCount", &PhModel::getMeshCount)
-      .readonly_property("isLoaded", &PhModel::isLoaded)
-      .readonly_property("isGpuReady", &PhModel::isGpuReady);
+      .base_class<PhResource>()
+      .method("loadFromFile", &PhModel3d::loadFromFile)
+      .method("prepareGpuResources", &PhModel3d::prepareGpuResources)
+      .method("getSubMeshCount", &PhModel3d::getSubMeshCount)
+      .readonly_property("isLoaded", &PhModel3d::isLoaded)
+      .readonly_property("isGpuReady", &PhModel3d::isGpuReady);
 }

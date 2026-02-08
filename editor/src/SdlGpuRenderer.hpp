@@ -11,7 +11,7 @@ class PhGpuTexture;
 class PhGpuShader;
 class PhGpuPipeline;
 class PhGpuSampler;
-class PhModel;
+class PhModel3d;
 
 class SdlGpuRenderer : public QQuickItem {
   Q_OBJECT
@@ -84,7 +84,7 @@ private:
   QSGTexture *m_qsgTexture = nullptr;
 
   // 3D model rendering resources
-  std::shared_ptr<PhModel> m_model;
+  std::shared_ptr<PhModel3d> m_model;
   std::unique_ptr<PhGpuShader> m_shader;
   std::unique_ptr<PhGpuPipeline> m_pipeline;
 

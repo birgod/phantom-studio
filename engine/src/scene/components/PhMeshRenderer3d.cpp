@@ -1,12 +1,14 @@
 #include "PhMeshRenderer3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
-#include "PhModel.hpp"
+#include "PhMesh3d.hpp"
+#include "PhModel3d.hpp"
 #include "PhNode.hpp"
+#include "PhTexture.hpp"
 #include <iostream>
 
 struct PhMeshRenderer3d::Impl {
-  std::shared_ptr<PhModel> model;
+  std::shared_ptr<PhModel3d> model;
   std::shared_ptr<PhMaterial3d> material;
 
   bool castShadows = true;
@@ -17,11 +19,11 @@ PhMeshRenderer3d::PhMeshRenderer3d() : _impl(std::make_unique<Impl>()) {}
 
 PhMeshRenderer3d::~PhMeshRenderer3d() = default;
 
-void PhMeshRenderer3d::setModel(std::shared_ptr<PhModel> model) {
+void PhMeshRenderer3d::setModel(std::shared_ptr<PhModel3d> model) {
   _impl->model = model;
 }
 
-std::shared_ptr<PhModel> PhMeshRenderer3d::getModel() const {
+std::shared_ptr<PhModel3d> PhMeshRenderer3d::getModel() const {
   return _impl->model;
 }
 
@@ -58,27 +60,37 @@ void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
   // TODO: Push MVP matrix to GPU (push constants or UBO)
   // For now, we just bind the pipeline and draw
 
-  // Draw each mesh
-  auto &meshes = _impl->model->getMeshes();
-  for (auto &mesh : meshes) {
-    if (!mesh.vertexBuffer || !mesh.indexBuffer) {
+  // Draw each submesh
+  auto &subMeshes = _impl->model->getSubMeshes();
+  for (auto &subMesh : subMeshes) {
+    if (!subMesh.mesh || !subMesh.mesh->isGpuReady()) {
+      continue;
+    }
+
+    auto *vertexBuffer = subMesh.mesh->getVertexBuffer();
+    auto *indexBuffer = subMesh.mesh->getIndexBuffer();
+
+    if (!vertexBuffer || !indexBuffer) {
       continue;
     }
 
     // Bind vertex buffer
-    commandBuffer.bindVertexBuffer(0, *(mesh.vertexBuffer), 0);
+    commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
 
     // Bind index buffer (assuming 32-bit indices)
-    commandBuffer.bindIndexBuffer(*(mesh.indexBuffer), 0, false);
+    commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
 
     // Bind texture if available
-    if (mesh.hasTexture && mesh.gpuTexture && mesh.gpuSampler) {
-      commandBuffer.bindFragmentSampler(0, *(mesh.gpuTexture),
-                                         *(mesh.gpuSampler));
+    if (subMesh.texture && subMesh.texture->isGpuReady()) {
+      auto *gpuTexture = subMesh.texture->getGpuTexture();
+      auto *gpuSampler = subMesh.texture->getGpuSampler();
+      if (gpuTexture && gpuSampler) {
+        commandBuffer.bindFragmentSampler(0, *gpuTexture, *gpuSampler);
+      }
     }
 
     // Draw indexed
-    commandBuffer.drawIndexed(mesh.indexCount, 1, 0, 0, 0);
+    commandBuffer.drawIndexed(subMesh.mesh->getIndexCount(), 1, 0, 0, 0);
   }
 }
 

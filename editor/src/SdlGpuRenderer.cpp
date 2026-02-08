@@ -10,7 +10,9 @@
 #include <PhGpuTexture.hpp>
 #include <PhGraphicsServer.hpp>
 #include <PhImage.hpp>
-#include <PhModel.hpp>
+#include <PhMesh3d.hpp>
+#include <PhModel3d.hpp>
+#include <PhTexture.hpp>
 #include <QQuickWindow>
 #include <iostream>
 
@@ -148,7 +150,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
   // モデルの初期化（初回のみ）
   if (!m_model) {
-    m_model = std::make_shared<PhModel>();
+    m_model = std::make_shared<PhModel3d>();
     if (!m_model->loadFromFile("Duck.glb")) {
       std::cerr << "Warning: Failed to load model Duck.glb, will not render." << std::endl;
       return;
@@ -186,7 +188,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     // 頂点バインディング
     PhGpuVertexBinding binding0;
     binding0.binding = 0;
-    binding0.stride = sizeof(PhModel::Vertex); // position[3] + normal[3] + color[4] = 40 bytes
+    binding0.stride = sizeof(PhMesh3d::Vertex); // position[3] + normal[3] + color[4] + texCoord[2] = 48 bytes
     binding0.inputRate = PhGpuVertexInputRate::Vertex;
     pipelineDesc.vertexBindings.push_back(binding0);
 
@@ -221,9 +223,6 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     texCoordAttr.format = PhGpuVertexFormat::Float2;
     texCoordAttr.offset = 40;
     pipelineDesc.vertexAttributes.push_back(texCoordAttr);
-
-    // Update vertex binding stride
-    binding0.stride = sizeof(PhModel::Vertex); // Now 48 bytes
 
     pipelineDesc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
 
@@ -282,23 +281,36 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
   commandBuffer->bindGraphicsPipeline(*m_pipeline);
 
-  // Draw each mesh
-  for (size_t i = 0; i < m_model->getMeshCount(); ++i) {
-    const auto &mesh = m_model->getMesh(i);
-    if (!mesh.vertexBuffer || !mesh.indexBuffer) {
+  // Draw each submesh
+  for (size_t i = 0; i < m_model->getSubMeshCount(); ++i) {
+    const auto &subMesh = m_model->getSubMesh(i);
+    if (!subMesh.mesh || !subMesh.mesh->isGpuReady()) {
       continue;
     }
 
-    // Bind texture (use mesh texture if available, otherwise use dummy)
-    if (mesh.hasTexture && mesh.gpuTexture && mesh.gpuSampler) {
-      commandBuffer->bindFragmentSampler(0, *mesh.gpuTexture, *mesh.gpuSampler);
+    auto *vertexBuffer = subMesh.mesh->getVertexBuffer();
+    auto *indexBuffer = subMesh.mesh->getIndexBuffer();
+
+    if (!vertexBuffer || !indexBuffer) {
+      continue;
+    }
+
+    // Bind texture (use submesh texture if available, otherwise use dummy)
+    if (subMesh.texture && subMesh.texture->isGpuReady()) {
+      auto *gpuTexture = subMesh.texture->getGpuTexture();
+      auto *gpuSampler = subMesh.texture->getGpuSampler();
+      if (gpuTexture && gpuSampler) {
+        commandBuffer->bindFragmentSampler(0, *gpuTexture, *gpuSampler);
+      } else if (m_dummyTexture && m_dummySampler) {
+        commandBuffer->bindFragmentSampler(0, *m_dummyTexture, *m_dummySampler);
+      }
     } else if (m_dummyTexture && m_dummySampler) {
       commandBuffer->bindFragmentSampler(0, *m_dummyTexture, *m_dummySampler);
     }
 
-    commandBuffer->bindVertexBuffer(0, *mesh.vertexBuffer, 0);
-    commandBuffer->bindIndexBuffer(*mesh.indexBuffer, 0, false);
-    commandBuffer->drawIndexed(mesh.indexCount, 1, 0, 0, 0);
+    commandBuffer->bindVertexBuffer(0, *vertexBuffer, 0);
+    commandBuffer->bindIndexBuffer(*indexBuffer, 0, false);
+    commandBuffer->drawIndexed(subMesh.mesh->getIndexCount(), 1, 0, 0, 0);
   }
 
   commandBuffer->endRenderPass();
