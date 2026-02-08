@@ -5,14 +5,6 @@
 #include <memory>
 
 class PH_API PhResource : public PhObject {
-public:
-  enum class UpdatePolicy {
-    Static = 0,
-    OnDemand = 1,
-    PerFrame = 2,
-    Streamed = 3
-  };
-
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -26,15 +18,9 @@ public:
   PhResource(const PhResource &) = delete;
   PhResource &operator=(const PhResource &) = delete;
 
-  // Lifecycle
-  virtual void start();
-  virtual void stop();
+  // Lifecycle hooks (override in derived classes)
   virtual void enabled();
   virtual void disabled();
-  virtual void update(double deltaTime);
-
-  // State management
-  bool isStarted() const;
 
   // Resource metadata
   size_t getSize() const;
@@ -47,12 +33,4 @@ public:
   void markDirty();
   bool isDirty() const;
   void clearDirty();
-
-  // Update policy
-  void setUpdatePolicy(UpdatePolicy policy);
-  UpdatePolicy getUpdatePolicy() const;
-  bool needsUpdate() const;
-
-protected:
-  void setStarted(bool started);
 };

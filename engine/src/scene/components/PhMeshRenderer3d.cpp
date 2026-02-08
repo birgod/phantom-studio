@@ -1,13 +1,13 @@
 #include "PhMeshRenderer3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhMaterial.hpp"
+#include "PhMaterial3d.hpp"
 #include "PhModel.hpp"
 #include "PhNode.hpp"
 #include <iostream>
 
 struct PhMeshRenderer3d::Impl {
   std::shared_ptr<PhModel> model;
-  std::shared_ptr<PhMaterial> material;
+  std::shared_ptr<PhMaterial3d> material;
 
   bool castShadows = true;
   bool receiveShadows = true;
@@ -25,11 +25,11 @@ std::shared_ptr<PhModel> PhMeshRenderer3d::getModel() const {
   return _impl->model;
 }
 
-void PhMeshRenderer3d::setMaterial(std::shared_ptr<PhMaterial> material) {
+void PhMeshRenderer3d::setMaterial(std::shared_ptr<PhMaterial3d> material) {
   _impl->material = material;
 }
 
-std::shared_ptr<PhMaterial> PhMeshRenderer3d::getMaterial() const {
+std::shared_ptr<PhMaterial3d> PhMeshRenderer3d::getMaterial() const {
   return _impl->material;
 }
 
@@ -97,20 +97,10 @@ bool PhMeshRenderer3d::getReceiveShadows() const {
 }
 
 void PhMeshRenderer3d::onStart() {
-  // Ensure model is loaded and GPU-ready
+  // Resources are managed by PhResourceServer
+  // Check if model is GPU-ready
   if (_impl->model && !_impl->model->isGpuReady()) {
-    if (_impl->model->isStarted()) {
-      // Model is started but not GPU ready - this shouldn't happen
-      std::cerr << "Model is started but not GPU-ready." << std::endl;
-    } else {
-      // Start the model resource
-      _impl->model->start();
-    }
-  }
-
-  // Ensure material is started
-  if (_impl->material && !_impl->material->isStarted()) {
-    _impl->material->start();
+    std::cerr << "Model is not GPU-ready." << std::endl;
   }
 }
 

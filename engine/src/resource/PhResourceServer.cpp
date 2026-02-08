@@ -31,8 +31,6 @@ void PhResourceServer::finalize() {
     return;
   }
 
-  stopAllResources();
-
   {
     std::unique_lock lock(_impl->resourcesMutex);
     _impl->resources.clear();
@@ -60,10 +58,6 @@ bool PhResourceServer::unregisterResource(const std::string &name) {
     return false;
   }
 
-  if (it->second && it->second->isStarted()) {
-    it->second->stop();
-  }
-
   _impl->resources.erase(it);
   return true;
 }
@@ -81,30 +75,18 @@ bool PhResourceServer::hasResource(const std::string &name) const {
 }
 
 void PhResourceServer::updateAllResources(double deltaTime) {
-  std::shared_lock lock(_impl->resourcesMutex);
-  for (auto &[name, resource] : _impl->resources) {
-    if (resource) {
-      resource->update(deltaTime);
-    }
-  }
+  // Resources no longer have update() method
+  // This method is kept for API compatibility but does nothing
 }
 
 void PhResourceServer::startAllResources() {
-  std::shared_lock lock(_impl->resourcesMutex);
-  for (auto &[name, resource] : _impl->resources) {
-    if (resource && !resource->isStarted()) {
-      resource->start();
-    }
-  }
+  // Resources no longer have start() method
+  // This method is kept for API compatibility but does nothing
 }
 
 void PhResourceServer::stopAllResources() {
-  std::shared_lock lock(_impl->resourcesMutex);
-  for (auto &[name, resource] : _impl->resources) {
-    if (resource && resource->isStarted()) {
-      resource->stop();
-    }
-  }
+  // Resources no longer have stop() method
+  // This method is kept for API compatibility but does nothing
 }
 
 size_t PhResourceServer::getResourceCount() const {

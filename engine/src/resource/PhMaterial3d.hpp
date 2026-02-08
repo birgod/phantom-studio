@@ -13,25 +13,25 @@ class PhGpuTexture;
 class PhGpuCommandBuffer;
 
 /**
- * @brief Material resource (shader + parameters)
+ * @brief 3d material resource (shader + parameters)
  *
- * PhMaterial combines a graphics pipeline (shader) with textures and
- * parameters that can be bound to the GPU for rendering.
+ * PhMaterial3d combines a graphics pipeline (shader) with textures and
+ * parameters that can be bound to the GPU for 3d rendering.
  */
-class PH_API PhMaterial : public PhResource {
+class PH_API PhMaterial3d : public PhResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhMaterial();
-  ~PhMaterial() override;
+  PhMaterial3d();
+  ~PhMaterial3d() override;
 
   // Delete copy and move
-  PhMaterial(const PhMaterial &) = delete;
-  PhMaterial &operator=(const PhMaterial &) = delete;
-  PhMaterial(PhMaterial &&) = delete;
-  PhMaterial &operator=(PhMaterial &&) = delete;
+  PhMaterial3d(const PhMaterial3d &) = delete;
+  PhMaterial3d &operator=(const PhMaterial3d &) = delete;
+  PhMaterial3d(PhMaterial3d &&) = delete;
+  PhMaterial3d &operator=(PhMaterial3d &&) = delete;
 
   // Shader
   /**

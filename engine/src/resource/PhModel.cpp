@@ -55,13 +55,30 @@ struct PhModel::Impl {
 
 PhModel::PhModel() : _impl(std::make_unique<Impl>()) {}
 
-PhModel::~PhModel() { stop(); }
-
-void PhModel::start() {
-  if (isStarted()) {
-    return;
+PhModel::~PhModel() {
+  // GPUリソースを破棄
+  for (auto &mesh : _impl->meshes) {
+    if (mesh.vertexBuffer) {
+      mesh.vertexBuffer->destroy();
+      mesh.vertexBuffer.reset();
+    }
+    if (mesh.indexBuffer) {
+      mesh.indexBuffer->destroy();
+      mesh.indexBuffer.reset();
+    }
+    if (mesh.gpuTexture) {
+      mesh.gpuTexture->destroy();
+      mesh.gpuTexture.reset();
+    }
+    if (mesh.gpuSampler) {
+      mesh.gpuSampler->destroy();
+      mesh.gpuSampler.reset();
+    }
   }
+  _impl->gpuReady = false;
+}
 
+void PhModel::prepareGpuResources() {
   // GPUリソースを自動的に作成
   if (_impl->loaded && !_impl->gpuReady) {
     auto *engine = &PhEngine::getInstance();
@@ -160,41 +177,6 @@ void PhModel::start() {
       _impl->gpuReady = true;
     }
   }
-
-  setStarted(true);
-}
-
-void PhModel::stop() {
-  if (!isStarted()) {
-    return;
-  }
-
-  // GPUリソースを破棄
-  for (auto &mesh : _impl->meshes) {
-    if (mesh.vertexBuffer) {
-      mesh.vertexBuffer->destroy();
-      mesh.vertexBuffer.reset();
-    }
-    if (mesh.indexBuffer) {
-      mesh.indexBuffer->destroy();
-      mesh.indexBuffer.reset();
-    }
-    if (mesh.gpuTexture) {
-      mesh.gpuTexture->destroy();
-      mesh.gpuTexture.reset();
-    }
-    if (mesh.gpuSampler) {
-      mesh.gpuSampler->destroy();
-      mesh.gpuSampler.reset();
-    }
-  }
-
-  _impl->gpuReady = false;
-  setStarted(false);
-}
-
-void PhModel::update(double deltaTime) {
-  // 今のところ特に更新処理なし
 }
 
 bool PhModel::loadFromFile(const std::string &filepath) {
@@ -482,6 +464,9 @@ bool PhModel::loadGltf(const std::string &filepath) {
   std::cout << "Successfully loaded glTF model: " << filepath << " ("
             << _impl->meshes.size() << " meshes)" << std::endl;
 
+  // Automatically prepare GPU resources after loading
+  prepareGpuResources();
+
   return true;
 }
 
@@ -655,6 +640,9 @@ bool PhModel::loadFbx(const std::string &filepath) {
 
   std::cout << "Successfully loaded FBX model: " << filepath << " ("
             << _impl->meshes.size() << " meshes)" << std::endl;
+
+  // Automatically prepare GPU resources after loading
+  prepareGpuResources();
 
   return true;
 }

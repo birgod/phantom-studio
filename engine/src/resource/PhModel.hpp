@@ -43,10 +43,8 @@ public:
   PhModel();
   ~PhModel();
 
-  // リソースライフサイクル
-  void start() override;
-  void stop() override;
-  void update(double deltaTime) override;
+  // GPU resource preparation
+  void prepareGpuResources();
 
   // glTF/FBX/OBJファイルからロード
   bool loadFromFile(const std::string &filepath);

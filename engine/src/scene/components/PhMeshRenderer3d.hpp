@@ -6,7 +6,7 @@
 #include <memory>
 
 class PhModel;
-class PhMaterial;
+class PhMaterial3d;
 class PhGpuCommandBuffer;
 
 /**
@@ -46,12 +46,12 @@ public:
    * @brief Set material
    * @param material Material resource
    */
-  void setMaterial(std::shared_ptr<PhMaterial> material);
+  void setMaterial(std::shared_ptr<PhMaterial3d> material);
 
   /**
    * @brief Get material
    */
-  std::shared_ptr<PhMaterial> getMaterial() const;
+  std::shared_ptr<PhMaterial3d> getMaterial() const;
 
   // Rendering
   /**

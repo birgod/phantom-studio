@@ -153,8 +153,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
       std::cerr << "Warning: Failed to load model Duck.glb, will not render." << std::endl;
       return;
     }
-    // start()を呼び出してGPUリソースを自動作成
-    m_model->start();
+    // loadFromFile() automatically calls prepareGpuResources()
 
     if (!m_model->isGpuReady()) {
       std::cerr << "Warning: Model GPU resources not ready." << std::endl;
