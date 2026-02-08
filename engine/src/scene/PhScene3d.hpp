@@ -1,0 +1,96 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhMatrix.hpp"
+#include "PhScene.hpp"
+#include <memory>
+#include <vector>
+
+class PhCamera3d;
+class PhLight3d;
+class PhGpuCommandBuffer;
+
+/**
+ * @brief 3d scene with camera and lighting
+ *
+ * PhScene3d extends PhScene with 3d-specific features like cameras,
+ * lights, and a 3d rendering pipeline.
+ */
+class PH_API PhScene3d : public PhScene {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhScene3d();
+  ~PhScene3d() override;
+
+  // Delete copy and move
+  PhScene3d(const PhScene3d &) = delete;
+  PhScene3d &operator=(const PhScene3d &) = delete;
+  PhScene3d(PhScene3d &&) = delete;
+  PhScene3d &operator=(PhScene3d &&) = delete;
+
+  // Camera management
+  /**
+   * @brief Set active camera
+   * @param camera Camera to activate
+   */
+  void setActiveCamera(PhCamera3d *camera);
+
+  /**
+   * @brief Get active camera
+   */
+  PhCamera3d *getActiveCamera();
+  const PhCamera3d *getActiveCamera() const;
+
+  // Lighting
+  /**
+   * @brief Add light to the scene
+   * @param light Light to add
+   */
+  void addLight(PhLight3d *light);
+
+  /**
+   * @brief Remove light from the scene
+   * @param light Light to remove
+   */
+  void removeLight(PhLight3d *light);
+
+  /**
+   * @brief Get all lights in the scene
+   */
+  std::vector<PhLight3d *> getLights() const;
+
+  // Rendering
+  /**
+   * @brief Set clear color
+   * @param color Clear color
+   */
+  void setClearColor(const PhColor &color);
+
+  /**
+   * @brief Get clear color
+   */
+  PhColor getClearColor() const;
+
+  /**
+   * @brief Set ambient light color
+   * @param color Ambient light color
+   */
+  void setAmbientLight(const PhColor &color);
+
+  /**
+   * @brief Get ambient light color
+   */
+  PhColor getAmbientLight() const;
+
+protected:
+  void onSceneUpdate(double deltaTime) override;
+  void onSceneRender(PhGpuCommandBuffer &commandBuffer) override;
+
+private:
+  void renderNode(PhNode *node, PhGpuCommandBuffer &commandBuffer,
+                  const PhMatrix4f &viewProjection);
+};

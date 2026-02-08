@@ -107,6 +107,8 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/image>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graphics>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/components>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scripting>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/plugin>
         $<INSTALL_INTERFACE:include>

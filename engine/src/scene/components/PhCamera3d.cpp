@@ -1,0 +1,169 @@
+#include "PhCamera3d.hpp"
+#include "PhNode.hpp"
+#include <cmath>
+
+struct PhCamera3d::Impl {
+  ProjectionType projectionType = ProjectionType::Perspective;
+
+  // Perspective parameters
+  float fov = 60.0f;
+  float aspectRatio = 16.0f / 9.0f;
+  float nearPlane = 0.1f;
+  float farPlane = 1000.0f;
+
+  // Orthographic parameters
+  float orthoLeft = -10.0f;
+  float orthoRight = 10.0f;
+  float orthoBottom = -10.0f;
+  float orthoTop = 10.0f;
+
+  // Viewport (normalized 0-1)
+  PhVector4f viewport = PhVector4f(0.0f, 0.0f, 1.0f, 1.0f);
+
+  // Culling
+  bool cullingEnabled = true;
+
+  // Matrices
+  PhMatrix4f projectionMatrix;
+  bool projectionDirty = true;
+};
+
+PhCamera3d::PhCamera3d() : _impl(std::make_unique<Impl>()) {
+  updateProjectionMatrix();
+}
+
+PhCamera3d::~PhCamera3d() = default;
+
+void PhCamera3d::setPerspective(float fov, float aspectRatio, float nearPlane,
+                                 float farPlane) {
+  _impl->projectionType = ProjectionType::Perspective;
+  _impl->fov = fov;
+  _impl->aspectRatio = aspectRatio;
+  _impl->nearPlane = nearPlane;
+  _impl->farPlane = farPlane;
+  _impl->projectionDirty = true;
+}
+
+void PhCamera3d::setOrthographic(float left, float right, float bottom,
+                                  float top, float nearPlane, float farPlane) {
+  _impl->projectionType = ProjectionType::Orthographic;
+  _impl->orthoLeft = left;
+  _impl->orthoRight = right;
+  _impl->orthoBottom = bottom;
+  _impl->orthoTop = top;
+  _impl->nearPlane = nearPlane;
+  _impl->farPlane = farPlane;
+  _impl->projectionDirty = true;
+}
+
+PhCamera3d::ProjectionType PhCamera3d::getProjectionType() const {
+  return _impl->projectionType;
+}
+
+PhMatrix4f PhCamera3d::getProjectionMatrix() const {
+  if (_impl->projectionDirty) {
+    const_cast<PhCamera3d *>(this)->updateProjectionMatrix();
+  }
+  return _impl->projectionMatrix;
+}
+
+PhMatrix4f PhCamera3d::getViewMatrix() const {
+  if (!getNode()) {
+    return PhMatrix4f::Identity();
+  }
+
+  // View matrix is inverse of world matrix
+  PhMatrix4f worldMatrix = getNode()->getWorldMatrix();
+  return worldMatrix.inverse();
+}
+
+PhMatrix4f PhCamera3d::getViewProjectionMatrix() const {
+  return getProjectionMatrix() * getViewMatrix();
+}
+
+void PhCamera3d::setFieldOfView(float fov) {
+  _impl->fov = fov;
+  if (_impl->projectionType == ProjectionType::Perspective) {
+    _impl->projectionDirty = true;
+  }
+}
+
+float PhCamera3d::getFieldOfView() const { return _impl->fov; }
+
+void PhCamera3d::setAspectRatio(float aspectRatio) {
+  _impl->aspectRatio = aspectRatio;
+  if (_impl->projectionType == ProjectionType::Perspective) {
+    _impl->projectionDirty = true;
+  }
+}
+
+float PhCamera3d::getAspectRatio() const { return _impl->aspectRatio; }
+
+void PhCamera3d::setNearPlane(float nearPlane) {
+  _impl->nearPlane = nearPlane;
+  _impl->projectionDirty = true;
+}
+
+float PhCamera3d::getNearPlane() const { return _impl->nearPlane; }
+
+void PhCamera3d::setFarPlane(float farPlane) {
+  _impl->farPlane = farPlane;
+  _impl->projectionDirty = true;
+}
+
+float PhCamera3d::getFarPlane() const { return _impl->farPlane; }
+
+void PhCamera3d::setViewport(float x, float y, float width, float height) {
+  _impl->viewport = PhVector4f(x, y, width, height);
+}
+
+PhVector4f PhCamera3d::getViewport() const { return _impl->viewport; }
+
+void PhCamera3d::setCullingEnabled(bool enabled) {
+  _impl->cullingEnabled = enabled;
+}
+
+bool PhCamera3d::isCullingEnabled() const { return _impl->cullingEnabled; }
+
+void PhCamera3d::onUpdate(double deltaTime) {
+  // Update projection if needed
+  if (_impl->projectionDirty) {
+    updateProjectionMatrix();
+  }
+}
+
+void PhCamera3d::updateProjectionMatrix() {
+  if (_impl->projectionType == ProjectionType::Perspective) {
+    // Perspective projection matrix
+    float fovRad = _impl->fov * (M_PI / 180.0f);
+    float tanHalfFov = std::tan(fovRad / 2.0f);
+
+    _impl->projectionMatrix = PhMatrix4f::Zero();
+    _impl->projectionMatrix(0, 0) =
+        1.0f / (_impl->aspectRatio * tanHalfFov);
+    _impl->projectionMatrix(1, 1) = 1.0f / tanHalfFov;
+    _impl->projectionMatrix(2, 2) =
+        _impl->farPlane / (_impl->farPlane - _impl->nearPlane);
+    _impl->projectionMatrix(2, 3) =
+        -(_impl->farPlane * _impl->nearPlane) /
+        (_impl->farPlane - _impl->nearPlane);
+    _impl->projectionMatrix(3, 2) = 1.0f;
+  } else {
+    // Orthographic projection matrix
+    float width = _impl->orthoRight - _impl->orthoLeft;
+    float height = _impl->orthoTop - _impl->orthoBottom;
+    float depth = _impl->farPlane - _impl->nearPlane;
+
+    _impl->projectionMatrix = PhMatrix4f::Identity();
+    _impl->projectionMatrix(0, 0) = 2.0f / width;
+    _impl->projectionMatrix(1, 1) = 2.0f / height;
+    _impl->projectionMatrix(2, 2) = 1.0f / depth;
+    _impl->projectionMatrix(0, 3) =
+        -(_impl->orthoRight + _impl->orthoLeft) / width;
+    _impl->projectionMatrix(1, 3) =
+        -(_impl->orthoTop + _impl->orthoBottom) / height;
+    _impl->projectionMatrix(2, 3) = -_impl->nearPlane / depth;
+  }
+
+  _impl->projectionDirty = false;
+}

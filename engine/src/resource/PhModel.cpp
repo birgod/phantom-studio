@@ -113,6 +113,7 @@ void PhModel::start() {
             break;
           case PhImage::Format::RGB8:
             texFormat =
+            
                 PhGpuTextureFormat::RGBA8; // RGB8 not supported, use RGBA8
             break;
           case PhImage::Format::RGBA8:

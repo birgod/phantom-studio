@@ -1,0 +1,108 @@
+#include "PhScene3d.hpp"
+#include "PhCamera3d.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhLight3d.hpp"
+#include "PhMeshRenderer3d.hpp"
+#include "PhNode.hpp"
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+struct PhScene3d::Impl {
+  PhCamera3d *activeCamera = nullptr;
+  std::vector<PhLight3d *> lights;
+
+  PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
+  PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
+};
+
+PhScene3d::PhScene3d()
+    : PhScene(SceneType::Scene3D), _impl(std::make_unique<Impl>()) {}
+
+PhScene3d::~PhScene3d() = default;
+
+void PhScene3d::setActiveCamera(PhCamera3d *camera) {
+  _impl->activeCamera = camera;
+}
+
+PhCamera3d *PhScene3d::getActiveCamera() { return _impl->activeCamera; }
+
+const PhCamera3d *PhScene3d::getActiveCamera() const {
+  return _impl->activeCamera;
+}
+
+void PhScene3d::addLight(PhLight3d *light) {
+  if (!light) {
+    return;
+  }
+
+  // Check if already added
+  auto it = std::find(_impl->lights.begin(), _impl->lights.end(), light);
+  if (it != _impl->lights.end()) {
+    return;
+  }
+
+  _impl->lights.push_back(light);
+}
+
+void PhScene3d::removeLight(PhLight3d *light) {
+  if (!light) {
+    return;
+  }
+
+  _impl->lights.erase(
+      std::remove(_impl->lights.begin(), _impl->lights.end(), light),
+      _impl->lights.end());
+}
+
+std::vector<PhLight3d *> PhScene3d::getLights() const { return _impl->lights; }
+
+void PhScene3d::setClearColor(const PhColor &color) {
+  _impl->clearColor = color;
+}
+
+PhColor PhScene3d::getClearColor() const { return _impl->clearColor; }
+
+void PhScene3d::setAmbientLight(const PhColor &color) {
+  _impl->ambientLight = color;
+}
+
+PhColor PhScene3d::getAmbientLight() const { return _impl->ambientLight; }
+
+void PhScene3d::onSceneUpdate(double deltaTime) {
+  // Base scene update is called by PhScene::update
+  // Additional 3d-specific updates can go here
+}
+
+void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
+  if (!_impl->activeCamera) {
+    std::cerr << "No active camera in 3d scene." << std::endl;
+    return;
+  }
+
+  // Get view-projection matrix from camera
+  PhMatrix4f viewProjection = _impl->activeCamera->getViewProjectionMatrix();
+
+  // Render all nodes recursively
+  renderNode(getRootNode(), commandBuffer, viewProjection);
+}
+
+void PhScene3d::renderNode(PhNode *node, PhGpuCommandBuffer &commandBuffer,
+                            const PhMatrix4f &viewProjection) {
+  if (!node || !node->isActiveInHierarchy()) {
+    return;
+  }
+
+  // Render all MeshRenderer3d components on this node
+  auto meshRenderers = node->getComponents<PhMeshRenderer3d>();
+  for (auto *meshRenderer : meshRenderers) {
+    if (meshRenderer && meshRenderer->isEnabled()) {
+      meshRenderer->render(commandBuffer, viewProjection);
+    }
+  }
+
+  // Recursively render children
+  for (size_t i = 0; i < node->getChildCount(); ++i) {
+    renderNode(node->getChild(i), commandBuffer, viewProjection);
+  }
+}

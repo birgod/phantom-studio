@@ -1,0 +1,332 @@
+#include "PhNode.hpp"
+#include "PhComponent.hpp"
+#include "PhScene.hpp"
+#include <algorithm>
+#include <iostream>
+#include <typeindex>
+#include <unordered_map>
+
+struct PhNode::Impl {
+  PhNode *self = nullptr;
+  PhScene *scene = nullptr;
+  PhNode *parent = nullptr;
+  std::vector<PhNode *> children;
+
+  PhTransformf transform;
+
+  // Component storage
+  std::vector<std::shared_ptr<PhComponent>> components;
+
+  // Component type index for fast lookup
+  std::unordered_map<std::type_index, std::vector<PhComponent *>>
+      componentsByType;
+
+  bool active = true;
+  bool started = false;
+
+  std::string tag;
+  uint32_t layer = 0;
+};
+
+PhNode::PhNode() : PhNode("Node") {}
+
+PhNode::PhNode(const std::string &name) : _impl(std::make_unique<Impl>()) {
+  _impl->self = this;
+  setName(name);
+}
+
+PhNode::~PhNode() {
+  // Remove from parent
+  setParent(nullptr);
+
+  // Remove all children
+  while (!_impl->children.empty()) {
+    removeChild(_impl->children.back());
+  }
+
+  // Clear all components
+  _impl->components.clear();
+  _impl->componentsByType.clear();
+}
+
+PhTransformf &PhNode::transform() { return _impl->transform; }
+
+const PhTransformf &PhNode::transform() const { return _impl->transform; }
+
+void PhNode::setParent(PhNode *parent) {
+  if (_impl->parent == parent) {
+    return;
+  }
+
+  // Remove from old parent's children
+  if (_impl->parent) {
+    auto &siblings = _impl->parent->_impl->children;
+    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
+                   siblings.end());
+  }
+
+  _impl->parent = parent;
+
+  // Add to new parent's children
+  if (_impl->parent) {
+    _impl->parent->_impl->children.push_back(this);
+  }
+
+  // Update PhTransform hierarchy
+  _impl->transform.setParent(parent ? &parent->_impl->transform : nullptr);
+
+  // Propagate scene reference
+  setScene(parent ? parent->getScene() : nullptr);
+}
+
+PhNode *PhNode::getParent() const { return _impl->parent; }
+
+void PhNode::addChild(PhNode *child) {
+  if (!child) {
+    std::cerr << "Cannot add null child." << std::endl;
+    return;
+  }
+
+  if (child == this) {
+    std::cerr << "Cannot add self as child." << std::endl;
+    return;
+  }
+
+  // Set parent (which handles adding to children list)
+  child->setParent(this);
+}
+
+void PhNode::removeChild(PhNode *child) {
+  if (!child) {
+    return;
+  }
+
+  // Remove parent (which handles removing from children list)
+  if (child->getParent() == this) {
+    child->setParent(nullptr);
+  }
+}
+
+PhNode *PhNode::getChild(size_t index) const {
+  if (index < _impl->children.size()) {
+    return _impl->children[index];
+  }
+  return nullptr;
+}
+
+size_t PhNode::getChildCount() const { return _impl->children.size(); }
+
+std::vector<PhNode *> PhNode::getChildren() const { return _impl->children; }
+
+void PhNode::addComponent(std::shared_ptr<PhComponent> component) {
+  if (!component) {
+    std::cerr << "Cannot add null component." << std::endl;
+    return;
+  }
+
+  component->setNode(this);
+  _impl->components.push_back(component);
+
+  // Index by type for fast getComponent<T>()
+  std::type_index typeIdx(typeid(*component));
+  _impl->componentsByType[typeIdx].push_back(component.get());
+
+  // If node is already started, start the component
+  if (_impl->started && isActiveInHierarchy()) {
+    component->start();
+  }
+}
+
+void PhNode::removeComponent(PhComponent *component) {
+  if (!component) {
+    return;
+  }
+
+  // Stop component if started
+  if (_impl->started) {
+    component->stop();
+  }
+
+  // Remove from components list
+  _impl->components.erase(
+      std::remove_if(_impl->components.begin(), _impl->components.end(),
+                     [component](const std::shared_ptr<PhComponent> &c) {
+                       return c.get() == component;
+                     }),
+      _impl->components.end());
+
+  // Remove from type index
+  std::type_index typeIdx(typeid(*component));
+  auto it = _impl->componentsByType.find(typeIdx);
+  if (it != _impl->componentsByType.end()) {
+    auto &vec = it->second;
+    vec.erase(std::remove(vec.begin(), vec.end(), component), vec.end());
+    if (vec.empty()) {
+      _impl->componentsByType.erase(it);
+    }
+  }
+
+  component->setNode(nullptr);
+}
+
+std::vector<PhComponent *> PhNode::getAllComponents() const {
+  std::vector<PhComponent *> result;
+  result.reserve(_impl->components.size());
+
+  for (auto &component : _impl->components) {
+    result.push_back(component.get());
+  }
+
+  return result;
+}
+
+void PhNode::start() {
+  if (_impl->started) {
+    return;
+  }
+
+  _impl->started = true;
+
+  // Start all components
+  if (isActiveInHierarchy()) {
+    for (auto &component : _impl->components) {
+      component->start();
+    }
+  }
+
+  // Start all children
+  for (auto *child : _impl->children) {
+    child->start();
+  }
+}
+
+void PhNode::stop() {
+  if (!_impl->started) {
+    return;
+  }
+
+  // Stop all children
+  for (auto *child : _impl->children) {
+    child->stop();
+  }
+
+  // Stop all components
+  for (auto &component : _impl->components) {
+    component->stop();
+  }
+
+  _impl->started = false;
+}
+
+void PhNode::update(double deltaTime) {
+  if (!isActiveInHierarchy()) {
+    return;
+  }
+
+  // Update all components (onUpdate)
+  for (auto &component : _impl->components) {
+    if (component->isEnabled()) {
+      component->update(deltaTime);
+    }
+  }
+
+  // Update all children recursively
+  for (auto *child : _impl->children) {
+    child->update(deltaTime);
+  }
+
+  // Late update all components (after hierarchy update)
+  for (auto &component : _impl->components) {
+    if (component->isEnabled()) {
+      component->lateUpdate(deltaTime);
+    }
+  }
+}
+
+void PhNode::setActive(bool active) {
+  if (_impl->active == active) {
+    return;
+  }
+
+  _impl->active = active;
+
+  // Propagate enable/disable to components
+  if (_impl->started) {
+    for (auto &component : _impl->components) {
+      if (active && isActiveInHierarchy()) {
+        // Only enable if active in hierarchy
+        if (component->isEnabled()) {
+          // Component is already enabled, trigger onEnable
+          // (This happens when node is re-activated)
+        }
+      } else {
+        // Disable component
+        if (component->isEnabled()) {
+          // Component is enabled, trigger onDisable
+        }
+      }
+    }
+  }
+}
+
+bool PhNode::isActive() const { return _impl->active; }
+
+bool PhNode::isActiveInHierarchy() const {
+  if (!_impl->active) {
+    return false;
+  }
+
+  // Check parent chain
+  PhNode *current = _impl->parent;
+  while (current) {
+    if (!current->isActive()) {
+      return false;
+    }
+    current = current->getParent();
+  }
+
+  return true;
+}
+
+void PhNode::setTag(const std::string &tag) { _impl->tag = tag; }
+
+const std::string &PhNode::getTag() const { return _impl->tag; }
+
+void PhNode::setLayer(uint32_t layer) { _impl->layer = layer; }
+
+uint32_t PhNode::getLayer() const { return _impl->layer; }
+
+PhScene *PhNode::getScene() const { return _impl->scene; }
+
+void PhNode::setScene(PhScene *scene) {
+  _impl->scene = scene;
+
+  // Propagate to children
+  for (auto *child : _impl->children) {
+    child->setScene(scene);
+  }
+}
+
+PhNode *PhNode::findChild(const std::string &name, bool recursive) const {
+  // Search direct children
+  for (auto *child : _impl->children) {
+    if (child && child->getName() == name) {
+      return child;
+    }
+  }
+
+  // Search recursively if requested
+  if (recursive) {
+    for (auto *child : _impl->children) {
+      if (auto *found = child->findChild(name, true)) {
+        return found;
+      }
+    }
+  }
+
+  return nullptr;
+}
+
+PhMatrix4f PhNode::getWorldMatrix() const {
+  return _impl->transform.worldMatrix();
+}
