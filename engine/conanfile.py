@@ -13,7 +13,7 @@ class PhantomEngineConan(ConanFile):
     def requirements(self):
         self.requires("eigen/5.0.1")
         self.requires("libjpeg-turbo/3.1.3")
-        self.requires("libpng/1.6.54")
+        self.requires("libpng/1.6.55")
         self.requires("tinygltf/2.9.7")
         if not self.options.use_system_sdl:
             self.requires("sdl/3.4.0")
