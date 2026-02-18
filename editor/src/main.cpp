@@ -1,5 +1,5 @@
 #include "MainWindow.hpp"
-#include "SdlGpuRenderer.hpp"
+#include "PhScene3dView.hpp"
 #include <PhEngine.hpp>
 #include <QApplication>
 #include <QQuickWindow>
@@ -11,7 +11,7 @@ int main(int argc, char *argv[]) {
 
   // Use Vulkan RHI for SDL_GPU interop
   QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
-  qmlRegisterType<SdlGpuRenderer>("Phantom", 1, 0, "SdlGpuRenderer");
+  qmlRegisterType<PhScene3dView>("Phantom", 1, 0, "PhScene3dView");
 
   // Initialize PhEngine (which initializes PhGraphicsServer with SDL_GPU)
   PhEngine::getInstance().initialize();

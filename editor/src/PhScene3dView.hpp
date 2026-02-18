@@ -9,14 +9,14 @@ class PhScene3d;
 class PhNode3d;
 class PhMaterial3d;
 
-class SdlGpuRenderer : public QQuickItem {
+class PhScene3dView : public QQuickItem {
   Q_OBJECT
   Q_PROPERTY(int viewId READ viewId WRITE setViewId NOTIFY viewIdChanged)
-  QML_NAMED_ELEMENT(SdlGpuRenderer)
+  QML_NAMED_ELEMENT(PhScene3dView)
 
 public:
-  explicit SdlGpuRenderer(QQuickItem *parent = nullptr);
-  virtual ~SdlGpuRenderer() override;
+  explicit PhScene3dView(QQuickItem *parent = nullptr);
+  virtual ~PhScene3dView() override;
 
   int viewId() const { return m_viewId; }
   void setViewId(int viewId);
@@ -39,7 +39,7 @@ private slots:
 private:
   void releaseResources() override;
 
-  class SdlGpuNode;
-  SdlGpuNode *m_node = nullptr;
+  class PhScene3dViewNode;
+  PhScene3dViewNode *m_node = nullptr;
   int m_viewId = 0;
 };

@@ -7,8 +7,7 @@ Rectangle {
     height: 600
     color: "lightgray"
 
-    // 背景に SDL_GPU の描画
-    SdlGpuRenderer {
+    PhScene3dView {
         id: renderer
         anchors.fill: parent
         viewId: 0

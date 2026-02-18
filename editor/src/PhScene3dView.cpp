@@ -1,4 +1,4 @@
-#include "SdlGpuRenderer.hpp"
+#include "PhScene3dView.hpp"
 #include <PhCamera3d.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphicsServer.hpp>
@@ -12,16 +12,16 @@
 #include <iostream>
 
 // ============================================================================
-// SdlGpuNode class definition (kept in .cpp to isolate GPU details)
+// PhScene3dViewNode class definition (kept in .cpp to isolate GPU details)
 // ============================================================================
 
-class SdlGpuRenderer::SdlGpuNode : public QSGTextureProvider,
+class PhScene3dView::PhScene3dViewNode : public QSGTextureProvider,
                                    public QSGSimpleTextureNode {
   Q_OBJECT
 
 public:
-  SdlGpuNode(int viewId, QQuickItem *item);
-  ~SdlGpuNode() override;
+  PhScene3dViewNode(int viewId, QQuickItem *item);
+  ~PhScene3dViewNode() override;
 
   QSGTexture *texture() const override;
   void sync();
@@ -53,7 +53,7 @@ private:
 };
 
 // ============================================================================
-// SdlGpuRenderer implementation
+// PhScene3dView implementation
 // ============================================================================
 
 static bool hasGpuDevice() {
@@ -61,15 +61,15 @@ static bool hasGpuDevice() {
   return gs && gs->getDevice();
 }
 
-SdlGpuRenderer::SdlGpuRenderer(QQuickItem *parent) : QQuickItem(parent) {
+PhScene3dView::PhScene3dView(QQuickItem *parent) : QQuickItem(parent) {
   setFlag(QQuickItem::ItemHasContents, true);
   connect(this, &QQuickItem::windowChanged, this,
-          &SdlGpuRenderer::handleWindowChanged);
+          &PhScene3dView::handleWindowChanged);
 }
 
-SdlGpuRenderer::~SdlGpuRenderer() { releaseResources(); }
+PhScene3dView::~PhScene3dView() { releaseResources(); }
 
-void SdlGpuRenderer::setViewId(int viewId) {
+void PhScene3dView::setViewId(int viewId) {
   if (m_viewId == viewId) {
     return;
   }
@@ -78,24 +78,24 @@ void SdlGpuRenderer::setViewId(int viewId) {
   update();
 }
 
-void SdlGpuRenderer::handleWindowChanged(QQuickWindow *window) {
+void PhScene3dView::handleWindowChanged(QQuickWindow *window) {
   if (!window) {
     return;
   }
 
   connect(window, &QQuickWindow::beforeSynchronizing, this,
-          &SdlGpuRenderer::handleBeforeSynchronizing, Qt::DirectConnection);
+          &PhScene3dView::handleBeforeSynchronizing, Qt::DirectConnection);
   connect(window, &QQuickWindow::beforeRendering, this,
-          &SdlGpuRenderer::handleBeforeRendering, Qt::DirectConnection);
+          &PhScene3dView::handleBeforeRendering, Qt::DirectConnection);
   connect(window, &QQuickWindow::sceneGraphInvalidated, this,
-          &SdlGpuRenderer::invalidateSceneGraph, Qt::DirectConnection);
+          &PhScene3dView::invalidateSceneGraph, Qt::DirectConnection);
 }
 
-void SdlGpuRenderer::handleBeforeSynchronizing() {
+void PhScene3dView::handleBeforeSynchronizing() {
   // Called on render thread before scene graph sync
 }
 
-void SdlGpuRenderer::handleBeforeRendering() {
+void PhScene3dView::handleBeforeRendering() {
   if (!hasGpuDevice() || !m_node) {
     return;
   }
@@ -106,13 +106,13 @@ void SdlGpuRenderer::handleBeforeRendering() {
   window()->endExternalCommands();
 }
 
-QSGNode *SdlGpuRenderer::updatePaintNode(QSGNode *oldNode,
+QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode,
                                          UpdatePaintNodeData *) {
   if (!hasGpuDevice()) {
     return oldNode;
   }
 
-  SdlGpuNode *node = static_cast<SdlGpuNode *>(oldNode);
+  PhScene3dViewNode *node = static_cast<PhScene3dViewNode *>(oldNode);
   const QSize size = boundingRect().size().toSize();
 
   if (size.width() <= 0 || size.height() <= 0) {
@@ -122,7 +122,7 @@ QSGNode *SdlGpuRenderer::updatePaintNode(QSGNode *oldNode,
   }
 
   if (!node) {
-    node = new SdlGpuNode(m_viewId, this);
+    node = new PhScene3dViewNode(m_viewId, this);
     m_node = node;
   }
 
@@ -130,7 +130,7 @@ QSGNode *SdlGpuRenderer::updatePaintNode(QSGNode *oldNode,
   return node;
 }
 
-void SdlGpuRenderer::geometryChange(const QRectF &newGeometry,
+void PhScene3dView::geometryChange(const QRectF &newGeometry,
                                     const QRectF &oldGeometry) {
   QQuickItem::geometryChange(newGeometry, oldGeometry);
   if (newGeometry.size() != oldGeometry.size()) {
@@ -138,36 +138,36 @@ void SdlGpuRenderer::geometryChange(const QRectF &newGeometry,
   }
 }
 
-void SdlGpuRenderer::invalidateSceneGraph() {
+void PhScene3dView::invalidateSceneGraph() {
   m_node = nullptr; // Node is deleted by scene graph
 }
 
-void SdlGpuRenderer::releaseResources() {
+void PhScene3dView::releaseResources() {
   // Node is owned by scene graph, don't delete here
   m_node = nullptr;
 }
 
 // ============================================================================
-// SdlGpuNode implementation
+// PhScene3dViewNode implementation
 // ============================================================================
 
-SdlGpuRenderer::SdlGpuNode::SdlGpuNode(int viewId, QQuickItem *item)
+PhScene3dView::PhScene3dViewNode::PhScene3dViewNode(int viewId, QQuickItem *item)
     : m_item(item), m_viewId(viewId) {
   m_window = item->window();
 }
 
-SdlGpuRenderer::SdlGpuNode::~SdlGpuNode() {
+PhScene3dView::PhScene3dViewNode::~PhScene3dViewNode() {
   if (m_qsgTexture) {
     delete m_qsgTexture;
     m_qsgTexture = nullptr;
   }
 }
 
-QSGTexture *SdlGpuRenderer::SdlGpuNode::texture() const {
+QSGTexture *PhScene3dView::PhScene3dViewNode::texture() const {
   return QSGSimpleTextureNode::texture();
 }
 
-void SdlGpuRenderer::SdlGpuNode::sync() {
+void PhScene3dView::PhScene3dViewNode::sync() {
   m_dpr = m_window->effectiveDevicePixelRatio();
   const QSize newSize =
       (QSizeF(m_item->width(), m_item->height()) * m_dpr).toSize();
@@ -200,7 +200,7 @@ void SdlGpuRenderer::SdlGpuNode::sync() {
   setRect(m_item->boundingRect());
 }
 
-void SdlGpuRenderer::SdlGpuNode::render() {
+void PhScene3dView::PhScene3dViewNode::render() {
   if (!m_sceneRenderer.isReady()) {
     return;
   }
@@ -268,4 +268,4 @@ void SdlGpuRenderer::SdlGpuNode::render() {
   }
 }
 
-#include "SdlGpuRenderer.moc"
+#include "PhScene3dView.moc"
