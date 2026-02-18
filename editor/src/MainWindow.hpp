@@ -8,6 +8,7 @@
 class QVBoxLayout;
 class QQuickWidget;
 class QTimer;
+class PhScene3d;
 namespace ads {
 class CDockManager;
 class CDockWidget;
@@ -20,11 +21,14 @@ public:
   explicit MainWindow(QWidget *parent = nullptr);
   ~MainWindow() = default;
 
+  void setScene(PhScene3d *scene);
+
 private:
   ads::CDockWidget *createQmlDockWidget();
 
 private:
   ads::CDockManager *m_DockManager;
+  QQuickWidget *m_quickWidget = nullptr;
 };
 
 #endif // MAINWINDOW_HPP

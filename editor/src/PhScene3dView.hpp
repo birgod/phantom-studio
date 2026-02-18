@@ -4,25 +4,19 @@
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 
-class PhModel3d;
 class PhScene3d;
-class PhNode3d;
-class PhMaterial3d;
 
 class PhScene3dView : public QQuickItem {
   Q_OBJECT
-  Q_PROPERTY(int viewId READ viewId WRITE setViewId NOTIFY viewIdChanged)
   QML_NAMED_ELEMENT(PhScene3dView)
 
 public:
   explicit PhScene3dView(QQuickItem *parent = nullptr);
   virtual ~PhScene3dView() override;
 
-  int viewId() const { return m_viewId; }
-  void setViewId(int viewId);
+  void setScene(PhScene3d *scene);
 
 signals:
-  void viewIdChanged();
 
 protected:
   bool isTextureProvider() const override { return true; }
@@ -41,5 +35,5 @@ private:
 
   class PhScene3dViewNode;
   PhScene3dViewNode *m_node = nullptr;
-  int m_viewId = 0;
+  PhScene3d *m_scene = nullptr; // non-owning
 };

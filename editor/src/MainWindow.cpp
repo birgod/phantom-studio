@@ -1,7 +1,9 @@
 #include "MainWindow.hpp"
+#include "PhScene3dView.hpp"
 #include <QDebug>
 #include <QQmlApplicationEngine>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickWidget>
 #include <QSizePolicy>
 #include <QUrl>
@@ -29,11 +31,26 @@ MainWindow::MainWindow(QWidget *parent)
   m_DockManager->addDockWidget(ads::CenterDockWidgetArea, qmlDockWidget);
 }
 
+void MainWindow::setScene(PhScene3d *scene) {
+  if (!m_quickWidget) {
+    return;
+  }
+  auto *root = m_quickWidget->rootObject();
+  if (!root) {
+    return;
+  }
+  auto *view = root->findChild<PhScene3dView *>();
+  if (view) {
+    view->setScene(scene);
+  }
+}
+
 ads::CDockWidget *MainWindow::createQmlDockWidget() {
   // QQuickWidgetを作成
   ads::CDockWidget *dockWidget = m_DockManager->createDockWidget("Main");
 
   auto quickWidget = new QQuickWidget();
+  m_quickWidget = quickWidget;
 
   if (!quickWidget) {
     qCritical() << "Failed to create QQuickWidget";

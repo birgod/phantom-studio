@@ -10,7 +10,6 @@ Rectangle {
     PhScene3dView {
         id: renderer
         anchors.fill: parent
-        viewId: 0
     }
 
     // その上にボタン
