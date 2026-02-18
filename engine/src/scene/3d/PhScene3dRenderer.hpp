@@ -2,8 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
-#include <cstddef>
-#include <cstdint>
+#include "PhImage.hpp"
 #include <memory>
 
 class PhScene3d;
@@ -26,13 +25,12 @@ public:
   // Clear color used at the start of each render pass
   void setClearColor(const PhColor &color);
 
-  // Render scene and download pixels to CPU buffer
+  // Render scene and download pixels to CPU image
   // Returns true on success
   bool render(PhScene3d &scene);
 
-  // Raw RGBA8 pixel data after a successful render()
-  const uint8_t *pixels() const;
-  size_t pixelDataSize() const;
+  // RGBA8 image data after a successful render()
+  const PhImage *image() const;
 
 private:
   struct Impl;

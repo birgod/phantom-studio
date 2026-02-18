@@ -1,6 +1,7 @@
 #include "PhScene3dView.hpp"
 #include <PhEngine.hpp>
 #include <PhGraphicsServer.hpp>
+#include <PhImage.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <QQuickWindow>
@@ -25,14 +26,12 @@ public:
 private:
   QQuickItem *m_item;
   QQuickWindow *m_window;
-  QSize m_size;
   qreal m_dpr = 1.0;
 
-  // Offscreen scene renderer (owns render target + CPU pixel buffer)
+  // Offscreen scene renderer (owns render target + CPU image)
   PhScene3dRenderer m_sceneRenderer;
 
   // Qt resources
-  QImage m_cpuImage;
   QSGTexture *m_qsgTexture = nullptr;
 
   // Non-owning pointer to the scene set from outside
@@ -161,26 +160,19 @@ void PhScene3dView::PhScene3dViewNode::sync() {
   const QSize newSize =
       (QSizeF(m_item->width(), m_item->height()) * m_dpr).toSize();
 
-  if (newSize == m_size && m_qsgTexture) {
-    return;
-  }
-
-  m_size = newSize;
-
   // (Re)create the render target via PhScene3dRenderer
   m_sceneRenderer.setClearColor(PhColor(0.1f, 0.1f, 0.2f, 1.0f));
-  m_sceneRenderer.setSize(m_size.width(), m_size.height());
+  m_sceneRenderer.setSize(newSize.width(), newSize.height());
 
-  if (m_sceneRenderer.isReady()) {
-    m_cpuImage =
-        QImage(m_sceneRenderer.pixels(), m_size.width(), m_size.height(),
-               m_size.width() * 4, QImage::Format_RGBA8888);
-
+  const PhImage *img = m_sceneRenderer.image();
+  if (img) {
+    QImage qimg(img->data(), img->width(), img->height(),
+                img->width() * 4, QImage::Format_RGBA8888);
     if (m_qsgTexture) {
       delete m_qsgTexture;
     }
-    m_qsgTexture = m_window->createTextureFromImage(
-        m_cpuImage, QQuickWindow::TextureIsOpaque);
+    m_qsgTexture = m_window->createTextureFromImage(qimg,
+                                                    QQuickWindow::TextureIsOpaque);
     setTexture(m_qsgTexture);
     setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
     setFiltering(QSGTexture::Linear);
@@ -196,12 +188,17 @@ void PhScene3dView::PhScene3dViewNode::render() {
 
   // PhScene3dRenderer 経由でシーンをレンダリング（データコピーのみ）
   if (m_sceneRenderer.render(*m_scene3d)) {
-    if (m_qsgTexture) {
-      delete m_qsgTexture;
+    const PhImage *img = m_sceneRenderer.image();
+    if (img) {
+      QImage qimg(img->data(), img->width(), img->height(),
+                  img->width() * 4, QImage::Format_RGBA8888);
+      if (m_qsgTexture) {
+        delete m_qsgTexture;
+      }
+      m_qsgTexture = m_window->createTextureFromImage(
+          qimg, QQuickWindow::TextureIsOpaque);
+      setTexture(m_qsgTexture);
     }
-    m_qsgTexture = m_window->createTextureFromImage(
-        m_cpuImage, QQuickWindow::TextureIsOpaque);
-    setTexture(m_qsgTexture);
   }
 }
 

@@ -6,11 +6,10 @@
 #include "PhGraphicsServer.hpp"
 #include "PhScene3d.hpp"
 #include <iostream>
-#include <vector>
 
 struct PhScene3dRenderer::Impl {
   std::unique_ptr<PhGpuTexture> renderTarget;
-  std::vector<uint8_t> cpuBuffer;
+  PhImage cpuImage;
   int width = 0;
   int height = 0;
   PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
@@ -26,7 +25,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
   }
 
   _impl->renderTarget.reset();
-  _impl->cpuBuffer.clear();
+  _impl->cpuImage.clear();
   _impl->width = 0;
   _impl->height = 0;
 
@@ -57,7 +56,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
   }
 
   _impl->renderTarget = std::move(renderTarget);
-  _impl->cpuBuffer.resize(static_cast<size_t>(width) * height * 4);
+  _impl->cpuImage.resize(width, height, PhImage::Format::RGBA8);
   _impl->width = width;
   _impl->height = height;
 }
@@ -68,7 +67,7 @@ int PhScene3dRenderer::height() const { return _impl->height; }
 
 bool PhScene3dRenderer::isReady() const {
   return _impl->renderTarget && _impl->renderTarget->isValid() &&
-         !_impl->cpuBuffer.empty();
+         _impl->cpuImage.isValid();
 }
 
 void PhScene3dRenderer::setClearColor(const PhColor &color) {
@@ -103,17 +102,13 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
   scene.renderScene(*commandBuffer);
   commandBuffer->endRenderPass();
 
-  if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuBuffer.data())) {
+  if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data())) {
     return false;
   }
 
   return true;
 }
 
-const uint8_t *PhScene3dRenderer::pixels() const {
-  return _impl->cpuBuffer.empty() ? nullptr : _impl->cpuBuffer.data();
-}
-
-size_t PhScene3dRenderer::pixelDataSize() const {
-  return _impl->cpuBuffer.size();
+const PhImage *PhScene3dRenderer::image() const {
+  return _impl->cpuImage.isValid() ? &_impl->cpuImage : nullptr;
 }
