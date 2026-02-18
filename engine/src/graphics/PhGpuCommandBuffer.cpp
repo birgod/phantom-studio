@@ -186,6 +186,17 @@ void PhGpuCommandBuffer::bindFragmentSampler(uint32_t slot,
   SDL_BindGPUFragmentSamplers(_impl->renderPass, slot, &binding, 1);
 }
 
+void PhGpuCommandBuffer::pushVertexUniformData(uint32_t slot,
+                                               const PhByteArray &data) {
+  if (!_impl->commandBuffer) {
+    std::cerr << "Error: Command buffer is not valid." << std::endl;
+    return;
+  }
+
+  SDL_PushGPUVertexUniformData(_impl->commandBuffer, slot, data.data(),
+                               static_cast<uint32_t>(data.size()));
+}
+
 void PhGpuCommandBuffer::setViewport(float x, float y, float width,
                                       float height, float minDepth,
                                       float maxDepth) {

@@ -33,6 +33,11 @@ public:
   bool loadVertexSpirvFromFile(const std::string &path, const std::string &entryPoint = "main");
   bool loadFragmentSpirvFromFile(const std::string &path, const std::string &entryPoint = "main");
 
+  // Resource counts (must be set before create())
+  void setVertexUniformBufferCount(uint32_t count);
+  void setFragmentUniformBufferCount(uint32_t count);
+  void setFragmentSamplerCount(uint32_t count);
+
   // Create shader using the current configuration
   bool create();
 

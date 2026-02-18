@@ -1,10 +1,10 @@
 #include "PhMeshRenderer3d.hpp"
+#include "PhByteArray.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"
-#include "PhTexture.hpp"
 #include <iostream>
 
 struct PhMeshRenderer3d::Impl {
@@ -54,11 +54,11 @@ void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
     modelMatrix = getNode()->getWorldMatrix();
   }
 
-  // Calculate MVP matrix
+  // Calculate MVP matrix and push to vertex shader (set=1, binding=0)
   PhMatrix4f mvp = viewProjection * modelMatrix;
-
-  // TODO: Push MVP matrix to GPU (push constants or UBO)
-  // For now, we just bind the pipeline and draw
+  PhByteArray mvpData(reinterpret_cast<const uint8_t *>(mvp.data()),
+                      sizeof(float) * 16);
+  commandBuffer.pushVertexUniformData(0, mvpData);
 
   // Draw each submesh
   auto &subMeshes = _impl->model->getSubMeshes();
@@ -80,13 +80,9 @@ void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
     // Bind index buffer (assuming 32-bit indices)
     commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
 
-    // Bind texture if available
-    if (subMesh.texture && subMesh.texture->isGpuReady()) {
-      auto *gpuTexture = subMesh.texture->getGpuTexture();
-      auto *gpuSampler = subMesh.texture->getGpuSampler();
-      if (gpuTexture && gpuSampler) {
-        commandBuffer.bindFragmentSampler(0, *gpuTexture, *gpuSampler);
-      }
+    // Bind per-submesh material (textures set during model loading)
+    if (subMesh.material) {
+      subMesh.material->bind(commandBuffer);
     }
 
     // Draw indexed

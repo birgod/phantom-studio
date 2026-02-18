@@ -16,6 +16,11 @@ struct PhGpuShader::Impl {
   PhByteArray fragmentSpirv;
   std::string vertexEntryPoint = "main";
   std::string fragmentEntryPoint = "main";
+
+  // Resource counts
+  uint32_t numVertexUniformBuffers = 0;
+  uint32_t numFragmentUniformBuffers = 0;
+  uint32_t numFragmentSamplers = 0;
 };
 
 PhGpuShader::PhGpuShader() : _impl(std::make_unique<Impl>()) {}
@@ -110,6 +115,18 @@ bool PhGpuShader::loadFragmentSpirvFromFile(const std::string &path,
   return loadFragmentSpirv(spirv, entryPoint);
 }
 
+void PhGpuShader::setVertexUniformBufferCount(uint32_t count) {
+  _impl->numVertexUniformBuffers = count;
+}
+
+void PhGpuShader::setFragmentUniformBufferCount(uint32_t count) {
+  _impl->numFragmentUniformBuffers = count;
+}
+
+void PhGpuShader::setFragmentSamplerCount(uint32_t count) {
+  _impl->numFragmentSamplers = count;
+}
+
 bool PhGpuShader::create() {
   if (!_impl->device) {
     std::cerr << "Error: PhGpuShader has no associated device." << std::endl;
@@ -141,7 +158,7 @@ bool PhGpuShader::create() {
   vertexCreateInfo.num_samplers = 0;
   vertexCreateInfo.num_storage_textures = 0;
   vertexCreateInfo.num_storage_buffers = 0;
-  vertexCreateInfo.num_uniform_buffers = 0;
+  vertexCreateInfo.num_uniform_buffers = _impl->numVertexUniformBuffers;
   vertexCreateInfo.props = 0;
 
   _impl->vertexShader =
@@ -159,10 +176,10 @@ bool PhGpuShader::create() {
   fragmentCreateInfo.entrypoint = _impl->fragmentEntryPoint.c_str();
   fragmentCreateInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
   fragmentCreateInfo.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
-  fragmentCreateInfo.num_samplers = 1; // For colorTexture sampler2D
+  fragmentCreateInfo.num_samplers = _impl->numFragmentSamplers;
   fragmentCreateInfo.num_storage_textures = 0;
   fragmentCreateInfo.num_storage_buffers = 0;
-  fragmentCreateInfo.num_uniform_buffers = 0;
+  fragmentCreateInfo.num_uniform_buffers = _impl->numFragmentUniformBuffers;
   fragmentCreateInfo.props = 0;
 
   _impl->fragmentShader =

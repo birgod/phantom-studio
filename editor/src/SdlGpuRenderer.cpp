@@ -3,17 +3,13 @@
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
-#include <PhGpuPipeline.hpp>
-#include <PhGpuShader.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhGraphicsServer.hpp>
 #include <PhMaterial3d.hpp>
-#include <PhMesh3d.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
-#include <PhTexture.hpp>
 #include <QQuickWindow>
 #include <iostream>
 
@@ -164,85 +160,19 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     }
   }
 
-  // シェーダーとパイプライン作成（初回のみ）
-  if (!m_shader) {
-    m_shader = gpuDevice->newShader();
-    if (!m_shader->loadVertexSpirvFromFile("../bin/shader/mesh.vert.spv") ||
-        !m_shader->loadFragmentSpirvFromFile("../bin/shader/mesh.frag.spv")) {
-      std::cerr << "Error: Failed to load mesh shaders." << std::endl;
-      return;
-    }
-
-    if (!m_shader->create() || !m_shader->isValid()) {
-      std::cerr << "Error: Failed to create mesh shader." << std::endl;
-      return;
-    }
-  }
-
-  if (!m_pipeline) {
-    m_pipeline = std::shared_ptr<PhGpuPipeline>(gpuDevice->newPipeline());
-
-    PhGpuGraphicsPipelineDesc pipelineDesc;
-    pipelineDesc.shader = m_shader.get();
-    pipelineDesc.topology = PhGpuPrimitiveTopology::TriangleList;
-
-    // 頂点バインディング
-    PhGpuVertexBinding binding0;
-    binding0.binding = 0;
-    binding0.stride = sizeof(PhMesh3d::Vertex); // position[3] + normal[3] + color[4] + texCoord[2] = 48 bytes
-    binding0.inputRate = PhGpuVertexInputRate::Vertex;
-    pipelineDesc.vertexBindings.push_back(binding0);
-
-    // position属性
-    PhGpuVertexAttribute posAttr;
-    posAttr.location = 0;
-    posAttr.binding = 0;
-    posAttr.format = PhGpuVertexFormat::Float3;
-    posAttr.offset = 0;
-    pipelineDesc.vertexAttributes.push_back(posAttr);
-
-    // normal属性
-    PhGpuVertexAttribute normalAttr;
-    normalAttr.location = 1;
-    normalAttr.binding = 0;
-    normalAttr.format = PhGpuVertexFormat::Float3;
-    normalAttr.offset = 12;
-    pipelineDesc.vertexAttributes.push_back(normalAttr);
-
-    // color属性
-    PhGpuVertexAttribute colorAttr;
-    colorAttr.location = 2;
-    colorAttr.binding = 0;
-    colorAttr.format = PhGpuVertexFormat::Float4;
-    colorAttr.offset = 24;
-    pipelineDesc.vertexAttributes.push_back(colorAttr);
-
-    // texCoord属性
-    PhGpuVertexAttribute texCoordAttr;
-    texCoordAttr.location = 3;
-    texCoordAttr.binding = 0;
-    texCoordAttr.format = PhGpuVertexFormat::Float2;
-    texCoordAttr.offset = 40;
-    pipelineDesc.vertexAttributes.push_back(texCoordAttr);
-
-    pipelineDesc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-
-    m_pipeline->setDescriptor(pipelineDesc);
-
-    if (!m_pipeline->create()) {
-      std::cerr << "Error: Failed to create mesh pipeline." << std::endl;
-      return;
-    }
-  }
-
   // PhScene3d 初期化（初回のみ）
-  if (!m_scene3d && m_model && m_pipeline) {
-    // マテリアル（既存のパイプラインをラップ）
+  if (!m_scene3d && m_model) {
+    // マテリアル — シェーダーとパイプラインを内部でロード
     m_material = std::make_shared<PhMaterial3d>();
-    m_material->setShader(m_pipeline);
+    if (!m_material->loadShader("../bin/shader/mesh.vert.spv",
+                                "../bin/shader/mesh.frag.spv")) {
+      std::cerr << "Error: Failed to load material shader." << std::endl;
+      return;
+    }
 
     // カメラノード
     m_cameraNode = std::make_unique<PhNode3d>("Camera");
+    m_cameraNode->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
     auto camera = std::make_shared<PhCamera3d>();
     float aspect = m_size.width() > 0 && m_size.height() > 0
                        ? float(m_size.width()) / float(m_size.height())
@@ -252,6 +182,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
     // モデルノード
     m_modelNode = std::make_unique<PhNode3d>("Duck");
+    m_modelNode->transform().setScale(0.01f); // 1/100スケール
     auto meshRenderer = std::make_shared<PhMeshRenderer3d>();
     meshRenderer->setModel(m_model);
     meshRenderer->setMaterial(m_material);

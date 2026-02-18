@@ -8,8 +8,6 @@
 
 class PhGpuDevice;
 class PhGpuTexture;
-class PhGpuShader;
-class PhGpuPipeline;
 class PhModel3d;
 class PhScene3d;
 class PhNode3d;
@@ -87,8 +85,6 @@ private:
 
   // 3D model rendering resources
   std::shared_ptr<PhModel3d> m_model;
-  std::unique_ptr<PhGpuShader> m_shader;
-  std::shared_ptr<PhGpuPipeline> m_pipeline; // shared with PhMaterial3d
 
   // Scene 3d (declare nodes before scene for correct RAII destruction order)
   std::unique_ptr<PhNode3d> m_cameraNode;

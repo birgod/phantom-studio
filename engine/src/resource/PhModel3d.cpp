@@ -357,6 +357,11 @@ bool PhModel3d::loadGltf(const std::string &filepath) {
                 phTexture->setImage(phImage);
                 subMesh.texture = phTexture;
 
+                // Create per-submesh material with the texture
+                auto phMaterial = std::make_shared<PhMaterial3d>();
+                phMaterial->setTexture("colorTexture", phTexture);
+                subMesh.material = phMaterial;
+
                 std::cout << "Successfully loaded texture: " << gltfImage.width
                           << "x" << gltfImage.height << std::endl;
               }
@@ -523,6 +528,11 @@ bool PhModel3d::loadFbx(const std::string &filepath) {
             auto phTexture = std::make_shared<PhTexture>();
             phTexture->setImage(phImage);
             subMesh.texture = phTexture;
+
+            // Create per-submesh material with the texture
+            auto phMaterial = std::make_shared<PhMaterial3d>();
+            phMaterial->setTexture("colorTexture", phTexture);
+            subMesh.material = phMaterial;
 
             std::cout << "Successfully loaded texture from FBX!" << std::endl;
           } else {

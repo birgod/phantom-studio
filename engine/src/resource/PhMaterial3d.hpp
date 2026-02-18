@@ -9,7 +9,8 @@
 #include <string>
 
 class PhGpuPipeline;
-class PhGpuTexture;
+class PhGpuShader;
+class PhTexture;
 class PhGpuCommandBuffer;
 
 /**
@@ -35,7 +36,20 @@ public:
 
   // Shader
   /**
-   * @brief Set graphics pipeline (shader)
+   * @brief Load shader from SPIR-V files and create the graphics pipeline internally.
+   *
+   * The pipeline is built with the standard PhMesh3d::Vertex layout (position,
+   * normal, color, texCoord) and RGBA8 color attachment format.
+   *
+   * @param vertSpvPath Path to vertex shader SPIR-V file
+   * @param fragSpvPath Path to fragment shader SPIR-V file
+   * @return true on success
+   */
+  bool loadShader(const std::string &vertSpvPath,
+                  const std::string &fragSpvPath);
+
+  /**
+   * @brief Set an externally created graphics pipeline.
    * @param pipeline Graphics pipeline
    */
   void setShader(std::shared_ptr<PhGpuPipeline> pipeline);
@@ -47,18 +61,17 @@ public:
 
   // Textures
   /**
-   * @brief Set texture parameter
-   * @param name Parameter name
-   * @param texture Texture
+   * @brief Set texture parameter (PhTexture holds both GPU texture and sampler)
+   * @param name Parameter name (e.g. "colorTexture")
+   * @param texture Texture resource
    */
-  void setTexture(const std::string &name,
-                  std::shared_ptr<PhGpuTexture> texture);
+  void setTexture(const std::string &name, std::shared_ptr<PhTexture> texture);
 
   /**
    * @brief Get texture parameter
    * @param name Parameter name
    */
-  std::shared_ptr<PhGpuTexture> getTexture(const std::string &name) const;
+  std::shared_ptr<PhTexture> getTexture(const std::string &name) const;
 
   // Parameters
   /**
