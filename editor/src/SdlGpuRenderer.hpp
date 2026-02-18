@@ -3,11 +3,7 @@
 #include <QQuickItem>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
-#include <memory>
-#include <vector>
 
-class PhGpuDevice;
-class PhGpuTexture;
 class PhModel3d;
 class PhScene3d;
 class PhNode3d;
@@ -24,9 +20,6 @@ public:
 
   int viewId() const { return m_viewId; }
   void setViewId(int viewId);
-
-  // Get device from PhGraphicsServer
-  static PhGpuDevice *gpuDevice();
 
 signals:
   void viewIdChanged();
@@ -49,46 +42,4 @@ private:
   class SdlGpuNode;
   SdlGpuNode *m_node = nullptr;
   int m_viewId = 0;
-};
-
-class SdlGpuRenderer::SdlGpuNode : public QSGTextureProvider,
-                                   public QSGSimpleTextureNode {
-  Q_OBJECT
-
-public:
-  SdlGpuNode(int viewId, QQuickItem *item);
-  ~SdlGpuNode() override;
-
-  QSGTexture *texture() const override;
-  void sync();
-  void render();
-
-private:
-  void createRenderTarget(int width, int height);
-  void cleanupRenderTarget();
-
-  QQuickItem *m_item;
-  QQuickWindow *m_window;
-  QSize m_size;
-  qreal m_dpr = 1.0;
-  int m_viewId;
-
-  // SDL_GPU resources (using PhGpuTexture)
-  std::unique_ptr<PhGpuTexture> m_renderTarget;
-
-  // CPU transfer resources
-  std::vector<uint8_t> m_cpuBuffer;
-  QImage m_cpuImage;
-
-  // Qt resources
-  QSGTexture *m_qsgTexture = nullptr;
-
-  // 3D model rendering resources
-  std::shared_ptr<PhModel3d> m_model;
-
-  // Scene 3d (declare nodes before scene for correct RAII destruction order)
-  std::unique_ptr<PhNode3d> m_cameraNode;
-  std::unique_ptr<PhNode3d> m_modelNode;
-  std::shared_ptr<PhMaterial3d> m_material;
-  std::unique_ptr<PhScene3d> m_scene3d; // destroyed first (scene root has raw pointers to nodes)
 };

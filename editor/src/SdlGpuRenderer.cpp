@@ -1,17 +1,65 @@
 #include "SdlGpuRenderer.hpp"
 #include <PhCamera3d.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuTexture.hpp>
 #include <PhGraphicsServer.hpp>
 #include <PhMaterial3d.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
 #include <QQuickWindow>
 #include <iostream>
+
+// ============================================================================
+// SdlGpuNode class definition (kept in .cpp to isolate GPU details)
+// ============================================================================
+
+class SdlGpuRenderer::SdlGpuNode : public QSGTextureProvider,
+                                   public QSGSimpleTextureNode {
+  Q_OBJECT
+
+public:
+  SdlGpuNode(int viewId, QQuickItem *item);
+  ~SdlGpuNode() override;
+
+  QSGTexture *texture() const override;
+  void sync();
+  void render();
+
+private:
+  QQuickItem *m_item;
+  QQuickWindow *m_window;
+  QSize m_size;
+  qreal m_dpr = 1.0;
+  int m_viewId;
+
+  // Offscreen scene renderer (owns render target + CPU pixel buffer)
+  PhScene3dRenderer m_sceneRenderer;
+
+  // Qt resources
+  QImage m_cpuImage;
+  QSGTexture *m_qsgTexture = nullptr;
+
+  // 3D model rendering resources
+  std::shared_ptr<PhModel3d> m_model;
+
+  // Scene 3d (declare nodes before scene for correct RAII destruction order)
+  std::unique_ptr<PhNode3d> m_cameraNode;
+  std::unique_ptr<PhNode3d> m_modelNode;
+  std::shared_ptr<PhMaterial3d> m_material;
+  std::unique_ptr<PhScene3d>
+      m_scene3d; // destroyed first (scene root has raw pointers to nodes)
+};
+
+// ============================================================================
+// SdlGpuRenderer implementation
+// ============================================================================
+
+static bool hasGpuDevice() {
+  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  return gs && gs->getDevice();
+}
 
 SdlGpuRenderer::SdlGpuRenderer(QQuickItem *parent) : QQuickItem(parent) {
   setFlag(QQuickItem::ItemHasContents, true);
@@ -28,14 +76,6 @@ void SdlGpuRenderer::setViewId(int viewId) {
   m_viewId = viewId;
   emit viewIdChanged();
   update();
-}
-
-PhGpuDevice *SdlGpuRenderer::gpuDevice() {
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
-  if (gs) {
-    return gs->getDevice();
-  }
-  return nullptr;
 }
 
 void SdlGpuRenderer::handleWindowChanged(QQuickWindow *window) {
@@ -56,7 +96,7 @@ void SdlGpuRenderer::handleBeforeSynchronizing() {
 }
 
 void SdlGpuRenderer::handleBeforeRendering() {
-  if (!gpuDevice() || !m_node) {
+  if (!hasGpuDevice() || !m_node) {
     return;
   }
 
@@ -68,7 +108,7 @@ void SdlGpuRenderer::handleBeforeRendering() {
 
 QSGNode *SdlGpuRenderer::updatePaintNode(QSGNode *oldNode,
                                          UpdatePaintNodeData *) {
-  if (!gpuDevice()) {
+  if (!hasGpuDevice()) {
     return oldNode;
   }
 
@@ -116,7 +156,12 @@ SdlGpuRenderer::SdlGpuNode::SdlGpuNode(int viewId, QQuickItem *item)
   m_window = item->window();
 }
 
-SdlGpuRenderer::SdlGpuNode::~SdlGpuNode() { cleanupRenderTarget(); }
+SdlGpuRenderer::SdlGpuNode::~SdlGpuNode() {
+  if (m_qsgTexture) {
+    delete m_qsgTexture;
+    m_qsgTexture = nullptr;
+  }
+}
 
 QSGTexture *SdlGpuRenderer::SdlGpuNode::texture() const {
   return QSGSimpleTextureNode::texture();
@@ -132,27 +177,42 @@ void SdlGpuRenderer::SdlGpuNode::sync() {
   }
 
   m_size = newSize;
-  createRenderTarget(m_size.width(), m_size.height());
+
+  // (Re)create the render target via PhScene3dRenderer
+  m_sceneRenderer.setClearColor(PhColor(0.1f, 0.1f, 0.2f, 1.0f));
+  m_sceneRenderer.setSize(m_size.width(), m_size.height());
+
+  if (m_sceneRenderer.isReady()) {
+    m_cpuImage =
+        QImage(m_sceneRenderer.pixels(), m_size.width(), m_size.height(),
+               m_size.width() * 4, QImage::Format_RGBA8888);
+
+    if (m_qsgTexture) {
+      delete m_qsgTexture;
+    }
+    m_qsgTexture = m_window->createTextureFromImage(
+        m_cpuImage, QQuickWindow::TextureIsOpaque);
+    setTexture(m_qsgTexture);
+    setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
+    setFiltering(QSGTexture::Linear);
+  }
+
   setRect(m_item->boundingRect());
 }
 
 void SdlGpuRenderer::SdlGpuNode::render() {
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
-  if (!gs || !gs->getDevice() || !m_renderTarget || !m_renderTarget->isValid() ||
-      m_cpuBuffer.empty()) {
+  if (!m_sceneRenderer.isReady()) {
     return;
   }
-
-  auto *gpuDevice = gs->getDevice();
 
   // モデルの初期化（初回のみ）
   if (!m_model) {
     m_model = std::make_shared<PhModel3d>();
     if (!m_model->loadFromFile("Duck.glb")) {
-      std::cerr << "Warning: Failed to load model Duck.glb, will not render." << std::endl;
+      std::cerr << "Warning: Failed to load model Duck.glb, will not render."
+                << std::endl;
       return;
     }
-    // loadFromFile() automatically calls prepareGpuResources()
 
     if (!m_model->isGpuReady()) {
       std::cerr << "Warning: Model GPU resources not ready." << std::endl;
@@ -162,7 +222,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
   // PhScene3d 初期化（初回のみ）
   if (!m_scene3d && m_model) {
-    // マテリアル — シェーダーとパイプラインを内部でロード
+    // マテリアル
     m_material = std::make_shared<PhMaterial3d>();
     if (!m_material->loadShader("../bin/shader/mesh.vert.spv",
                                 "../bin/shader/mesh.frag.spv")) {
@@ -182,7 +242,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
 
     // モデルノード
     m_modelNode = std::make_unique<PhNode3d>("Duck");
-    m_modelNode->transform().setScale(0.01f); // 1/100スケール
+    m_modelNode->transform().setScale(0.01f);
     auto meshRenderer = std::make_shared<PhMeshRenderer3d>();
     meshRenderer->setModel(m_model);
     meshRenderer->setMaterial(m_material);
@@ -196,100 +256,16 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     m_scene3d->start();
   }
 
-  // コマンドバッファ取得
-  auto commandBuffer = gpuDevice->acquireCommandBuffer();
-  if (!commandBuffer || !commandBuffer->isValid()) {
-    return;
-  }
-
-  // レンダーパス開始
-  PhGpuColorTargetInfo colorTarget;
-  colorTarget.texture = m_renderTarget.get();
-  colorTarget.clearColor = PhColor(0.1f, 0.1f, 0.2f, 1.0f);
-  colorTarget.clear = true;
-  colorTarget.store = true;
-
-  if (!commandBuffer->beginRenderPass(&colorTarget, 1, nullptr)) {
-    return;
-  }
-
-  // PhScene3d 経由でシーングラフを描画
-  if (m_scene3d) {
-    m_scene3d->renderScene(*commandBuffer);
-  }
-
-  commandBuffer->endRenderPass();
-
-  // Download texture to CPU
-  if (!m_renderTarget->download(*commandBuffer, m_cpuBuffer.data())) {
-    return;
-  }
-
-  // Update QSGTexture
-  if (m_qsgTexture) {
-    delete m_qsgTexture;
-    m_qsgTexture =
-        m_window->createTextureFromImage(m_cpuImage, QQuickWindow::TextureIsOpaque);
+  // PhScene3dRenderer 経由でシーンをレンダリング
+  if (m_scene3d && m_sceneRenderer.render(*m_scene3d)) {
+    // 新しいピクセルデータで QSGTexture を更新
+    if (m_qsgTexture) {
+      delete m_qsgTexture;
+    }
+    m_qsgTexture = m_window->createTextureFromImage(
+        m_cpuImage, QQuickWindow::TextureIsOpaque);
     setTexture(m_qsgTexture);
   }
 }
 
-void SdlGpuRenderer::SdlGpuNode::createRenderTarget(int width, int height) {
-  cleanupRenderTarget();
-
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
-  if (!gs || !gs->getDevice()) {
-    return;
-  }
-
-  // Create render target texture
-  m_renderTarget = gs->getDevice()->newTexture();
-  if (!m_renderTarget) {
-    return;
-  }
-
-  m_renderTarget->setType(PhGpuTextureType::Texture2D);
-  m_renderTarget->setFormat(PhGpuTextureFormat::RGBA8);
-  m_renderTarget->setUsage(PhGpuTextureUsage::ColorTarget);
-  m_renderTarget->setSize(width, height);
-  m_renderTarget->setMipLevels(1);
-
-  if (!m_renderTarget->create()) {
-    m_renderTarget.reset();
-    return;
-  }
-
-  // Allocate CPU buffer
-  size_t bufferSize = width * height * 4;
-  m_cpuBuffer.resize(bufferSize);
-
-  // Create QImage wrapper
-  m_cpuImage = QImage(m_cpuBuffer.data(), width, height, width * 4,
-                      QImage::Format_RGBA8888);
-
-  // Create QSGTexture
-  m_qsgTexture =
-      m_window->createTextureFromImage(m_cpuImage, QQuickWindow::TextureIsOpaque);
-  if (!m_qsgTexture) {
-    m_renderTarget.reset();
-    m_cpuBuffer.clear();
-    m_cpuImage = QImage();
-    return;
-  }
-
-  setTexture(m_qsgTexture);
-  setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
-  setFiltering(QSGTexture::Linear);
-}
-
-void SdlGpuRenderer::SdlGpuNode::cleanupRenderTarget() {
-  m_renderTarget.reset();
-
-  if (m_qsgTexture) {
-    delete m_qsgTexture;
-    m_qsgTexture = nullptr;
-  }
-
-  m_cpuBuffer.clear();
-  m_cpuImage = QImage();
-}
+#include "SdlGpuRenderer.moc"
