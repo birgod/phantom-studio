@@ -97,6 +97,10 @@ void PhScene3d::onSceneUpdate(double deltaTime) {
   }
 }
 
+void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer) {
+  onSceneRender(commandBuffer);
+}
+
 void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
   if (!_impl->activeCamera) {
     std::cerr << "No active camera in 3d scene." << std::endl;

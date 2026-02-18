@@ -1,17 +1,18 @@
 #include "SdlGpuRenderer.hpp"
-#include <PhByteArray.hpp>
+#include <PhCamera3d.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuBuffer.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
 #include <PhGpuPipeline.hpp>
-#include <PhGpuSampler.hpp>
 #include <PhGpuShader.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhGraphicsServer.hpp>
-#include <PhImage.hpp>
+#include <PhMaterial3d.hpp>
 #include <PhMesh3d.hpp>
+#include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhScene3d.hpp>
 #include <PhTexture.hpp>
 #include <QQuickWindow>
 #include <iostream>
@@ -179,7 +180,7 @@ void SdlGpuRenderer::SdlGpuNode::render() {
   }
 
   if (!m_pipeline) {
-    m_pipeline = gpuDevice->newPipeline();
+    m_pipeline = std::shared_ptr<PhGpuPipeline>(gpuDevice->newPipeline());
 
     PhGpuGraphicsPipelineDesc pipelineDesc;
     pipelineDesc.shader = m_shader.get();
@@ -234,32 +235,34 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     }
   }
 
-  // Create dummy texture and sampler for meshes without texture (初回のみ)
-  if (!m_dummyTexture) {
-    m_dummyTexture = gpuDevice->newTexture();
-    m_dummyTexture->setType(PhGpuTextureType::Texture2D);
-    m_dummyTexture->setFormat(PhGpuTextureFormat::RGBA8);
-    m_dummyTexture->setSize(1, 1);
-    m_dummyTexture->setUsage(PhGpuTextureUsage::Sampler);
-    m_dummyTexture->setMipLevels(1);
+  // PhScene3d 初期化（初回のみ）
+  if (!m_scene3d && m_model && m_pipeline) {
+    // マテリアル（既存のパイプラインをラップ）
+    m_material = std::make_shared<PhMaterial3d>();
+    m_material->setShader(m_pipeline);
 
-    if (m_dummyTexture->create()) {
-      // Upload white pixel
-      auto cmdBuf = gpuDevice->acquireCommandBuffer();
-      if (cmdBuf) {
-        PhImage whiteImage(1, 1, PhImage::Format::RGBA8);
-        whiteImage.fill(255, 255, 255, 255);
-        m_dummyTexture->uploadFromImage(*cmdBuf, whiteImage);
-        cmdBuf->submit();
-      }
-    }
+    // カメラノード
+    m_cameraNode = std::make_unique<PhNode3d>("Camera");
+    auto camera = std::make_shared<PhCamera3d>();
+    float aspect = m_size.width() > 0 && m_size.height() > 0
+                       ? float(m_size.width()) / float(m_size.height())
+                       : 1.0f;
+    camera->setPerspective(60.0f, aspect, 0.1f, 1000.0f);
+    m_cameraNode->addComponent(camera);
 
-    m_dummySampler = gpuDevice->newSampler();
-    m_dummySampler->setMinFilter(PhGpuSamplerFilter::Linear);
-    m_dummySampler->setMagFilter(PhGpuSamplerFilter::Linear);
-    m_dummySampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
-    m_dummySampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
-    m_dummySampler->create();
+    // モデルノード
+    m_modelNode = std::make_unique<PhNode3d>("Duck");
+    auto meshRenderer = std::make_shared<PhMeshRenderer3d>();
+    meshRenderer->setModel(m_model);
+    meshRenderer->setMaterial(m_material);
+    m_modelNode->addComponent(meshRenderer);
+
+    // シーン構築
+    m_scene3d = std::make_unique<PhScene3d>();
+    m_scene3d->getRootNode()->addChild(m_cameraNode.get());
+    m_scene3d->getRootNode()->addChild(m_modelNode.get());
+    m_scene3d->setActiveCamera(camera.get());
+    m_scene3d->start();
   }
 
   // コマンドバッファ取得
@@ -279,38 +282,9 @@ void SdlGpuRenderer::SdlGpuNode::render() {
     return;
   }
 
-  commandBuffer->bindGraphicsPipeline(*m_pipeline);
-
-  // Draw each submesh
-  for (size_t i = 0; i < m_model->getSubMeshCount(); ++i) {
-    const auto &subMesh = m_model->getSubMesh(i);
-    if (!subMesh.mesh || !subMesh.mesh->isGpuReady()) {
-      continue;
-    }
-
-    auto *vertexBuffer = subMesh.mesh->getVertexBuffer();
-    auto *indexBuffer = subMesh.mesh->getIndexBuffer();
-
-    if (!vertexBuffer || !indexBuffer) {
-      continue;
-    }
-
-    // Bind texture (use submesh texture if available, otherwise use dummy)
-    if (subMesh.texture && subMesh.texture->isGpuReady()) {
-      auto *gpuTexture = subMesh.texture->getGpuTexture();
-      auto *gpuSampler = subMesh.texture->getGpuSampler();
-      if (gpuTexture && gpuSampler) {
-        commandBuffer->bindFragmentSampler(0, *gpuTexture, *gpuSampler);
-      } else if (m_dummyTexture && m_dummySampler) {
-        commandBuffer->bindFragmentSampler(0, *m_dummyTexture, *m_dummySampler);
-      }
-    } else if (m_dummyTexture && m_dummySampler) {
-      commandBuffer->bindFragmentSampler(0, *m_dummyTexture, *m_dummySampler);
-    }
-
-    commandBuffer->bindVertexBuffer(0, *vertexBuffer, 0);
-    commandBuffer->bindIndexBuffer(*indexBuffer, 0, false);
-    commandBuffer->drawIndexed(subMesh.mesh->getIndexCount(), 1, 0, 0, 0);
+  // PhScene3d 経由でシーングラフを描画
+  if (m_scene3d) {
+    m_scene3d->renderScene(*commandBuffer);
   }
 
   commandBuffer->endRenderPass();

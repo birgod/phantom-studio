@@ -10,8 +10,10 @@ class PhGpuDevice;
 class PhGpuTexture;
 class PhGpuShader;
 class PhGpuPipeline;
-class PhGpuSampler;
 class PhModel3d;
+class PhScene3d;
+class PhNode3d;
+class PhMaterial3d;
 
 class SdlGpuRenderer : public QQuickItem {
   Q_OBJECT
@@ -86,9 +88,11 @@ private:
   // 3D model rendering resources
   std::shared_ptr<PhModel3d> m_model;
   std::unique_ptr<PhGpuShader> m_shader;
-  std::unique_ptr<PhGpuPipeline> m_pipeline;
+  std::shared_ptr<PhGpuPipeline> m_pipeline; // shared with PhMaterial3d
 
-  // Dummy texture for meshes without texture
-  std::unique_ptr<PhGpuTexture> m_dummyTexture;
-  std::unique_ptr<PhGpuSampler> m_dummySampler;
+  // Scene 3d (declare nodes before scene for correct RAII destruction order)
+  std::unique_ptr<PhNode3d> m_cameraNode;
+  std::unique_ptr<PhNode3d> m_modelNode;
+  std::shared_ptr<PhMaterial3d> m_material;
+  std::unique_ptr<PhScene3d> m_scene3d; // destroyed first (scene root has raw pointers to nodes)
 };

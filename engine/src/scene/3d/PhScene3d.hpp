@@ -94,6 +94,15 @@ public:
   PhNode3d *getRootNode();
   const PhNode3d *getRootNode() const;
 
+  // Direct render (for editor integration without threading)
+  /**
+   * @brief Render the scene directly into the given command buffer.
+   *
+   * Call this between beginRenderPass / endRenderPass.
+   * Requires an active camera to be set.
+   */
+  void renderScene(PhGpuCommandBuffer &commandBuffer);
+
 protected:
   void onSceneStart() override;
   void onSceneStop() override;
