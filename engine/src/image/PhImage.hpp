@@ -42,6 +42,7 @@ public:
   bool load(const uint8_t *data, size_t size);
 
   // Modification
+  void resize(int width, int height, Format format);
   void fill(const PhColor &color);
   void fill(uint8_t r, uint8_t g = 0, uint8_t b = 0, uint8_t a = 255);
   void clear();

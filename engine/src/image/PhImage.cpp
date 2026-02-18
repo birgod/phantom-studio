@@ -460,6 +460,26 @@ bool PhImage::load(const uint8_t *data, size_t size) {
   return true;
 }
 
+void PhImage::resize(int width, int height, Format format) {
+  if (width <= 0 || height <= 0 || format == Format::Unknown) {
+    clear();
+    return;
+  }
+
+  if (width == _impl->width && height == _impl->height &&
+      format == _impl->format) {
+    return;
+  }
+
+  _impl->width = width;
+  _impl->height = height;
+  _impl->format = format;
+
+  size_t size = static_cast<size_t>(width) * height * static_cast<int>(format);
+  _impl->pixelData.resize(size);
+  _impl->pixelData.fill(0);
+}
+
 void PhImage::fill(const PhColor &color) {
   if (!isValid())
     return;
@@ -604,6 +624,7 @@ PH_REGISTRATION {
       .readonly_property("totalBytes", &PhImage::totalBytes)
       .readonly_property("valid", &PhImage::isValid)
       .method("load", PhOverload<bool(const char *)>::of(&PhImage::load))
+      .method("resize", &PhImage::resize)
       .method("fill", PhOverload<void(const PhColor &)>::of(&PhImage::fill))
       .method("fill", PhOverload<void(uint8_t, uint8_t, uint8_t, uint8_t)>::of(
                           &PhImage::fill))
