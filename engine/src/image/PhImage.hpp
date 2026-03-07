@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhImageCodec.hpp"
 #include "PhObject.hpp"
 
 class PH_API PhImage : public PhObject {
@@ -38,8 +39,10 @@ public:
   bool isValid() const;
 
   // Loading
-  bool load(const char *filepath);
-  bool load(const uint8_t *data, size_t size);
+  bool load(const char *filepath,
+            const PhImageDecodeParams &params = {});
+  bool load(const uint8_t *data, size_t size,
+            const PhImageDecodeParams &params = {});
 
   // Modification
   void resize(int width, int height, Format format);
@@ -54,4 +57,7 @@ public:
   // Static factory
   static std::shared_ptr<PhImage> createSolid(int width, int height,
                                               const PhColor &color);
+
+private:
+  bool applyResult(PhImageDecodeResult &&result);
 };

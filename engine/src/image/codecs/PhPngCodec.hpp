@@ -1,0 +1,15 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhImageCodec.hpp"
+
+class PH_API PhPngCodec : public PhImageCodecInterface {
+public:
+  const char *name() const override { return "png"; }
+
+  bool canDecode(const uint8_t *header, size_t headerSize,
+                 const char *ext) const override;
+
+  bool decode(const uint8_t *data, size_t size, PhImageDecodeResult &out,
+              const PhImageDecodeParams &params = {}) const override;
+};
