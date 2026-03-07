@@ -1,6 +1,7 @@
 #include "PhEngine.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhImageCodecServer.hpp"
+#include "PhModelCodecServer.hpp"
 #include "PhPluginServer.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
@@ -37,6 +38,7 @@ struct PhEngine::Impl {
 
     // Define explicit order for known servers
     addIfExists(std::type_index(typeid(PhImageCodecServer)));
+    addIfExists(std::type_index(typeid(PhModelCodecServer)));
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhGraphicsServer)));
     addIfExists(std::type_index(typeid(PhSceneServer)));
@@ -74,6 +76,7 @@ bool PhEngine::initialize() {
 
   std::cout << "Registering core servers..." << std::endl;
   registerServer(std::make_unique<PhImageCodecServer>());
+  registerServer(std::make_unique<PhModelCodecServer>());
   registerServer(std::make_unique<PhGraphicsServer>());
   registerServer(std::make_unique<PhResourceServer>());
   registerServer(std::make_unique<PhSceneServer>());

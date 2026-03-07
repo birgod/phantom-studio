@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhModelCodec.hpp"
 #include "PhResource.hpp"
 #include <memory>
 #include <string>
@@ -84,6 +85,5 @@ protected:
   void disabled() override;
 
 private:
-  bool loadGltf(const std::string &filepath);
-  bool loadFbx(const std::string &filepath);
+  bool applyResult(PhModelDecodeResult &&result);
 };
