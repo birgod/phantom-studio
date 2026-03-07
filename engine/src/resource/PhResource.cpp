@@ -3,8 +3,9 @@
 #include <atomic>
 
 struct PhResource::Impl {
-  std::atomic<size_t> size{0};
+  std::string path;
 
+  std::atomic<size_t> size{0};
   std::atomic<uint64_t> version{0};
   std::atomic<bool> dirty{false};
 };
@@ -16,6 +17,9 @@ PhResource &PhResource::operator=(PhResource &&) noexcept = default;
 
 void PhResource::enabled() {}
 void PhResource::disabled() {}
+
+std::string PhResource::getPath() const { return _impl->path; }
+void PhResource::setPath(std::string path) { _impl->path = std::move(path); }
 
 size_t PhResource::getSize() const {
   return _impl->size.load(std::memory_order_acquire);
@@ -49,6 +53,7 @@ PH_REGISTRATION {
   PhType<PhResource>("PhResource")
       .constructor<>()
       .base_class<PhObject>()
+      .property("path", &PhResource::getPath, &PhResource::setPath)
       .property("size", &PhResource::getSize, &PhResource::setSize)
       .readonly_property("version", &PhResource::getVersion)
       .readonly_property("dirty", &PhResource::isDirty)

@@ -6,6 +6,7 @@
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
 #include <QApplication>
 #include <QQuickWindow>
@@ -23,9 +24,12 @@ int main(int argc, char *argv[]) {
   // Initialize PhEngine (which initializes PhGraphicsServer with SDL_GPU)
   PhEngine::getInstance().initialize();
 
+  // --- ResourceServer の取得 ---
+  auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
+  rs->setProjectRoot(".");
+
   // --- リソースのロードとシーンの構築 ---
   // 注: ノードより後に宣言することで scene3d が先に破棄される（RAIIの逆順）
-  auto model = std::make_shared<PhModel3d>();
   auto material = std::make_shared<PhMaterial3d>();
   auto camera = std::make_shared<PhCamera3d>();
   auto cameraNode = std::make_unique<PhNode3d>("Camera");
@@ -34,7 +38,9 @@ int main(int argc, char *argv[]) {
 
   bool sceneReady = false;
 
-  if (!model->loadFromFile("Duck.glb")) {
+  // create<T> でインスタンスを取得・パス管理。ロードは各リソースのメソッドで行う。
+  auto model = rs->create<PhModel3d>("res://Duck.glb");
+  if (!model->loadFromFile(rs->resolvePath(model->getPath()))) {
     std::cerr << "Warning: Failed to load model Duck.glb, will not render."
               << std::endl;
   } else if (!model->isGpuReady()) {
