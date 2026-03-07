@@ -105,7 +105,6 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/core/meta>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/math>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/image>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/image/codecs>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graphics>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/3d>
@@ -115,6 +114,8 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scripting>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/plugin>
         $<INSTALL_INTERFACE:include>
+    PRIVATE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/image/codecs>
 )
 
 # Link external dependencies
