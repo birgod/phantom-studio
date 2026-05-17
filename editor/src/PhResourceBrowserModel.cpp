@@ -1,9 +1,16 @@
 #include "PhResourceBrowserModel.hpp"
+#include <PhModel3d.hpp>
 #include <PhResourceServer.hpp>
+#include <PhTexture.hpp>
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QQmlEngine>
+#include <QUrl>
+
+// ── Construction ──────────────────────────────────────────────────────────────
 
 PhResourceBrowserModel::PhResourceBrowserModel(QObject *parent)
     : QAbstractListModel(parent) {}
@@ -12,93 +19,87 @@ void PhResourceBrowserModel::setResourceServer(PhResourceServer *rs) {
   m_rs = rs;
 }
 
+// ── QAbstractListModel ────────────────────────────────────────────────────────
+
+int PhResourceBrowserModel::rowCount(const QModelIndex &parent) const {
+  if (parent.isValid() || !m_currentNode)
+    return 0;
+  return static_cast<int>(m_currentNode->children.size());
+}
+
+QVariant PhResourceBrowserModel::data(const QModelIndex &index, int role) const {
+  if (!index.isValid() || !m_currentNode)
+    return {};
+  int row = index.row();
+  if (row < 0 || row >= static_cast<int>(m_currentNode->children.size()))
+    return {};
+  const ResourceNode &n = *m_currentNode->children[row];
+  switch (role) {
+  case Qt::DisplayRole:
+  case NameRole:       return n.name;
+  case PathRole:       return n.absolutePath;
+  case IsDirectoryRole: return n.isDirectory;
+  case IsLoadedRole:   return n.isLoaded;
+  case TypeRole:       return n.type;
+  default:             return {};
+  }
+}
+
+QHash<int, QByteArray> PhResourceBrowserModel::roleNames() const {
+  return {
+      {NameRole,        "fileName"},
+      {PathRole,        "filePath"},
+      {IsDirectoryRole, "isDirectory"},
+      {IsLoadedRole,    "isLoaded"},
+      {TypeRole,        "fileType"},
+  };
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+
 QString PhResourceBrowserModel::rootPath() const { return m_rootPath; }
 
 void PhResourceBrowserModel::setRootPath(const QString &path) {
   if (m_rootPath == path)
     return;
   m_rootPath = path;
-  m_currentPath = path;
   emit rootPathChanged();
-  emit currentPathChanged();
-  rebuildEntries();
+  refresh();
 }
 
-QString PhResourceBrowserModel::currentPath() const { return m_currentPath; }
-
-void PhResourceBrowserModel::setCurrentPath(const QString &path) {
-  if (m_currentPath == path)
-    return;
-  m_currentPath = path;
-  emit currentPathChanged();
-  rebuildEntries();
-}
-
-int PhResourceBrowserModel::rowCount(const QModelIndex &parent) const {
-  if (parent.isValid())
-    return 0;
-  return m_entries.size();
-}
-
-QVariant PhResourceBrowserModel::data(const QModelIndex &index,
-                                      int role) const {
-  if (!index.isValid() || index.row() >= m_entries.size())
-    return {};
-  const auto &e = m_entries[index.row()];
-  switch (role) {
-  case Qt::DisplayRole:
-  case NameRole:
-    return e.name;
-  case PathRole:
-    return e.path;
-  case IsDirectoryRole:
-    return e.isDirectory;
-  case IsLoadedRole:
-    return e.isLoaded;
-  case TypeRole:
-    return e.type;
-  default:
-    return {};
-  }
-}
-
-QHash<int, QByteArray> PhResourceBrowserModel::roleNames() const {
-  return {
-      {NameRole, "fileName"},
-      {PathRole, "filePath"},
-      {IsDirectoryRole, "isDirectory"},
-      {IsLoadedRole, "isLoaded"},
-      {TypeRole, "fileType"},
-  };
+QString PhResourceBrowserModel::currentPath() const {
+  return m_currentNode ? m_currentNode->absolutePath : QString{};
 }
 
 void PhResourceBrowserModel::navigateUp() {
-  QDir dir(m_currentPath);
-  if (dir == QDir(m_rootPath))
+  if (!m_currentNode || !m_currentNode->parent)
     return;
-  dir.cdUp();
-  setCurrentPath(dir.absolutePath());
+  beginResetModel();
+  m_currentNode = m_currentNode->parent;
+  endResetModel();
+  emit currentPathChanged();
 }
 
 void PhResourceBrowserModel::navigateInto(int row) {
-  if (row < 0 || row >= m_entries.size())
+  if (!m_currentNode)
     return;
-  if (!m_entries[row].isDirectory)
+  if (row < 0 || row >= static_cast<int>(m_currentNode->children.size()))
     return;
-  setCurrentPath(m_entries[row].path);
+  ResourceNode *child = m_currentNode->children[row].get();
+  if (!child->isDirectory)
+    return;
+  beginResetModel();
+  m_currentNode = child;
+  endResetModel();
+  emit currentPathChanged();
 }
 
-void PhResourceBrowserModel::refresh() { rebuildEntries(); }
-
-void PhResourceBrowserModel::rebuildEntries() {
-  beginResetModel();
-  m_entries.clear();
-
-  QDir dir(m_currentPath);
-  if (!dir.exists()) {
-    endResetModel();
-    return;
-  }
+void PhResourceBrowserModel::refresh() {
+  // Save current path BEFORE the old tree is destroyed — m_currentNode is a
+  // raw pointer into m_rootNode's subtree and becomes dangling as soon as
+  // m_rootNode is reset below.
+  const QString savedPath =
+      m_currentNode ? m_currentNode->absolutePath : QString{};
 
   QStringList loadedPaths;
   if (m_rs) {
@@ -106,20 +107,148 @@ void PhResourceBrowserModel::rebuildEntries() {
       loadedPaths << QString::fromStdString(p);
   }
 
-  for (const QFileInfo &fi :
-       dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
-                         QDir::DirsFirst | QDir::Name)) {
-    Entry e;
-    e.name = fi.fileName();
-    e.path = fi.absoluteFilePath();
-    e.isDirectory = fi.isDir();
-    e.type = fi.isDir() ? "directory" : resourceType(fi.suffix().toLower());
-    e.isLoaded = !fi.isDir() && loadedPaths.contains(fi.absoluteFilePath());
-    m_entries.append(e);
-  }
+  beginResetModel();
+
+  m_currentNode = nullptr; // prevent any access to the about-to-be-freed tree
+
+  // Rebuild tree from root
+  m_rootNode = std::make_unique<ResourceNode>();
+  m_rootNode->name = QFileInfo(m_rootPath).fileName();
+  m_rootNode->absolutePath = QDir(m_rootPath).absolutePath();
+  m_rootNode->isDirectory = true;
+  m_rootNode->type = "directory";
+  buildTree(m_rootNode.get(), loadedPaths);
+
+  // Restore position in the new tree, fall back to root if not found
+  if (!savedPath.isEmpty())
+    m_currentNode = findNode(savedPath);
+  if (!m_currentNode)
+    m_currentNode = m_rootNode.get();
 
   endResetModel();
+  emit currentPathChanged();
 }
+
+// ── Tree building ─────────────────────────────────────────────────────────────
+
+void PhResourceBrowserModel::buildTree(ResourceNode *node,
+                                        const QStringList &loadedPaths) {
+  QDir dir(node->absolutePath);
+  if (!dir.exists())
+    return;
+
+  const auto entries = dir.entryInfoList(
+      QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
+      QDir::DirsFirst | QDir::Name);
+
+  for (const QFileInfo &fi : entries) {
+    auto child = std::make_unique<ResourceNode>();
+    child->name = fi.fileName();
+    child->absolutePath = fi.absoluteFilePath();
+    child->isDirectory = fi.isDir();
+    child->type = fi.isDir() ? "directory"
+                              : resourceType(fi.suffix().toLower());
+    child->isLoaded = !fi.isDir() &&
+                      loadedPaths.contains(fi.absoluteFilePath());
+    child->parent = node;
+
+    if (fi.isDir())
+      buildTree(child.get(), loadedPaths);
+
+    node->children.push_back(std::move(child));
+  }
+}
+
+PhResourceBrowserModel::ResourceNode *
+PhResourceBrowserModel::findNode(const QString &absolutePath) const {
+  if (!m_rootNode)
+    return nullptr;
+
+  std::function<ResourceNode *(ResourceNode *)> search =
+      [&](ResourceNode *node) -> ResourceNode * {
+    if (node->absolutePath == absolutePath)
+      return node;
+    for (auto &child : node->children) {
+      if (auto *found = search(child.get()))
+        return found;
+    }
+    return nullptr;
+  };
+  return search(m_rootNode.get());
+}
+
+// ── Import (D&D) ──────────────────────────────────────────────────────────────
+
+bool PhResourceBrowserModel::importFile(const QString &sourceUrl) {
+  qDebug() << "[ResourceBrowser] importFile:" << sourceUrl;
+
+  if (!m_currentNode || m_currentNode->absolutePath.isEmpty()) {
+    const QString msg = "No project is open. Open or create a project before importing files.";
+    qWarning() << "[ResourceBrowser]" << msg;
+    emit importFailed(msg);
+    return false;
+  }
+
+  // Accept both file:// URLs and plain absolute paths
+  const QString sourcePath = sourceUrl.startsWith("file://")
+                                 ? QUrl(sourceUrl).toLocalFile()
+                                 : sourceUrl;
+  qDebug() << "[ResourceBrowser] resolved source:" << sourcePath;
+
+  QFileInfo fi(sourcePath);
+  if (!fi.exists() || fi.isDir()) {
+    qWarning() << "[ResourceBrowser] source not found or is directory:" << sourcePath;
+    emit importFailed(QString("File not found: %1").arg(sourcePath));
+    return false;
+  }
+
+  const QString destPath =
+      QDir(m_currentNode->absolutePath).filePath(fi.fileName());
+  qDebug() << "[ResourceBrowser] destination:" << destPath;
+
+  // Copy only if the file is not already inside the project tree
+  if (fi.absoluteFilePath() != QFileInfo(destPath).absoluteFilePath()) {
+    if (!QFile::exists(destPath)) {
+      if (!QFile::copy(sourcePath, destPath)) {
+        const QString msg = QString("Failed to copy file to: %1").arg(destPath);
+        qWarning() << "[ResourceBrowser]" << msg;
+        emit importFailed(msg);
+        return false;
+      }
+      qDebug() << "[ResourceBrowser] copied to:" << destPath;
+    } else {
+      qDebug() << "[ResourceBrowser] already exists at destination, skipping copy";
+    }
+  }
+
+  loadResourceFile(destPath);
+  refresh();
+  return true;
+}
+
+void PhResourceBrowserModel::loadResourceFile(const QString &absolutePath) {
+  if (!m_rs) {
+    qWarning() << "[ResourceBrowser] loadResourceFile: no resource server";
+    return;
+  }
+
+  const QString type = resourceType(QFileInfo(absolutePath).suffix().toLower());
+  const std::string path = absolutePath.toStdString();
+  qDebug() << "[ResourceBrowser] loading" << absolutePath << "as" << type;
+
+  if (type == "model") {
+    auto model = m_rs->create<PhModel3d>(path);
+    if (model && !model->isLoaded()) {
+      const bool ok = model->loadFromFile(path);
+      qDebug() << "[ResourceBrowser] loadFromFile result:" << ok;
+    }
+  } else if (type == "texture") {
+    auto tex = m_rs->create<PhTexture>(path);
+    (void)tex;
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 QString PhResourceBrowserModel::resourceType(const QString &ext) {
   if (ext == "glb" || ext == "gltf" || ext == "fbx" || ext == "obj")

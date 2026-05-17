@@ -49,7 +49,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
   if (rs) {
     m_resourceModel->setResourceServer(rs);
-    m_resourceModel->setRootPath(QString::fromStdString(rs->getProjectRoot()));
+    const QString resRoot = QString::fromStdString(rs->getProjectRoot());
+    if (!resRoot.isEmpty())
+      m_resourceModel->setRootPath(resRoot);
   }
 
   m_DockManager = new ads::CDockManager(this);
@@ -65,6 +67,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
   auto *resourceDock = createPanelDock("Resources", "qrc:/src/ResourcePanel.qml",
       {{"resourceModel", m_resourceModel}, {"hierarchyModel", m_hierarchyModel}});
+  // QQuickWidget does not accept drops by default; enable for the DropArea in QML
+  if (auto *qw = qobject_cast<QQuickWidget *>(resourceDock->widget()))
+    qw->setAcceptDrops(true);
 
   auto *centerArea = m_DockManager->addDockWidget(ads::CenterDockWidgetArea, viewportDock);
   m_DockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, centerArea);

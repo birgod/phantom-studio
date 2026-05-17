@@ -2,16 +2,15 @@
 
 #include <QAbstractListModel>
 #include <QString>
-#include <QStringList>
+#include <memory>
+#include <vector>
 
 class PhResourceServer;
 
 class PhResourceBrowserModel : public QAbstractListModel {
   Q_OBJECT
-  Q_PROPERTY(QString rootPath READ rootPath WRITE setRootPath NOTIFY
-                 rootPathChanged)
-  Q_PROPERTY(QString currentPath READ currentPath WRITE setCurrentPath NOTIFY
-                 currentPathChanged)
+  Q_PROPERTY(QString rootPath READ rootPath WRITE setRootPath NOTIFY rootPathChanged)
+  Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
 
 public:
   enum Roles {
@@ -22,6 +21,17 @@ public:
     TypeRole,
   };
 
+  // Internal node tree — one node per filesystem entry under rootPath
+  struct ResourceNode {
+    QString name;
+    QString absolutePath;
+    bool isDirectory = false;
+    QString type;
+    bool isLoaded = false;
+    ResourceNode *parent = nullptr;
+    std::vector<std::unique_ptr<ResourceNode>> children;
+  };
+
   explicit PhResourceBrowserModel(QObject *parent = nullptr);
 
   void setResourceServer(PhResourceServer *rs);
@@ -30,7 +40,6 @@ public:
   void setRootPath(const QString &path);
 
   QString currentPath() const;
-  void setCurrentPath(const QString &path);
 
   int rowCount(const QModelIndex &parent = QModelIndex()) const override;
   QVariant data(const QModelIndex &index,
@@ -41,24 +50,29 @@ public:
   Q_INVOKABLE void navigateInto(int row);
   Q_INVOKABLE void refresh();
 
+  // Import a file (file:// URL or absolute path) into the current directory.
+  // Copies the file to the project resource folder, then loads it.
+  Q_INVOKABLE bool importFile(const QString &sourceUrl);
+
 signals:
   void rootPathChanged();
   void currentPathChanged();
+  // Emitted when an import operation fails — message is human-readable
+  void importFailed(const QString &message);
 
 private:
-  struct Entry {
-    QString name;
-    QString path;
-    bool isDirectory = false;
-    bool isLoaded = false;
-    QString type;
-  };
+  void buildTree(ResourceNode *node, const QStringList &loadedPaths);
+  ResourceNode *findNode(const QString &absolutePath) const;
+  void updateLoadedState(ResourceNode *node, const QStringList &loadedPaths);
+  void loadResourceFile(const QString &absolutePath);
 
-  void rebuildEntries();
-  static QString resourceType(const QString &name);
+  static QString resourceType(const QString &ext);
 
   PhResourceServer *m_rs = nullptr;
   QString m_rootPath;
-  QString m_currentPath;
-  QList<Entry> m_entries;
+
+  // Owned tree rooted at m_rootPath
+  std::unique_ptr<ResourceNode> m_rootNode;
+  // Pointer into the tree — never null once root is built
+  ResourceNode *m_currentNode = nullptr;
 };
