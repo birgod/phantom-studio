@@ -1,7 +1,16 @@
 #include "PhSceneHierarchyModel.hpp"
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <cstring>
+#include <PhMaterial3d.hpp>
+#include <PhMeshRenderer3d.hpp>
+#include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
+#include <PhTexture.hpp>
 #include <QDebug>
+#include <QFileInfo>
 
 PhSceneHierarchyModel::PhSceneHierarchyModel(QObject *parent)
     : QAbstractItemModel(parent) {}
@@ -140,6 +149,48 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
   endInsertRows();
 
   return createIndex(row, 0, newNode);
+}
+
+QModelIndex PhSceneHierarchyModel::addNodeWithMesh(const QString &filePath) {
+  PhNode3d *root = rootNode();
+  if (!root)
+    return {};
+
+  QFileInfo fi(filePath);
+  std::string name = fi.baseName().toStdString();
+
+  int row = static_cast<int>(root->getChildCount());
+  QModelIndex rootIdx; // invalid = root
+  beginInsertRows(rootIdx, row, row);
+  auto *node = new PhNode3d(name);
+  root->addChild(node);
+
+  auto mr = std::make_shared<PhMeshRenderer3d>();
+  auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
+  if (rs) {
+    std::string p = filePath.toStdString();
+    auto model = rs->create<PhModel3d>(p);
+    if (!model->isLoaded())
+      model->loadFromFile(rs->resolvePath(p));
+    mr->setModel(model);
+  }
+
+  // Default material with mesh shader + 1x1 white fallback texture
+  auto mat = std::make_shared<PhMaterial3d>();
+  mat->loadShader("shader/mesh.vert.spv", "shader/mesh.frag.spv");
+  auto whiteImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
+  uint8_t white[4] = {255, 255, 255, 255};
+  std::memcpy(whiteImg->data(), white, 4);
+  auto whiteTex = std::make_shared<PhTexture>();
+  whiteTex->setImage(whiteImg);
+  whiteTex->prepareGpuResources();
+  mat->setTexture("colorTexture", whiteTex);
+  mr->setMaterial(mat);
+
+  node->addComponent(mr);
+  endInsertRows();
+
+  return createIndex(row, 0, node);
 }
 
 void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {

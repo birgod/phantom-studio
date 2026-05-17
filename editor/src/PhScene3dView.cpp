@@ -86,6 +86,10 @@ void PhScene3dView::handleBeforeRendering() {
   window()->beginExternalCommands();
   m_node->render();
   window()->endExternalCommands();
+
+  // Request next frame to keep continuous rendering
+  update();
+  window()->update();
 }
 
 QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode,
@@ -160,17 +164,15 @@ void PhScene3dView::PhScene3dViewNode::sync() {
   const QSize newSize =
       (QSizeF(m_item->width(), m_item->height()) * m_dpr).toSize();
 
-  // (Re)create the render target via PhScene3dRenderer
   m_sceneRenderer.setClearColor(PhColor(0.1f, 0.1f, 0.2f, 1.0f));
   m_sceneRenderer.setSize(newSize.width(), newSize.height());
 
+  // Upload latest rendered image to QSG texture every frame
   const PhImage *img = m_sceneRenderer.image();
-  if (img) {
+  if (img && img->isValid()) {
     QImage qimg(img->data(), img->width(), img->height(),
                 img->width() * 4, QImage::Format_RGBA8888);
-    if (m_qsgTexture) {
-      delete m_qsgTexture;
-    }
+    delete m_qsgTexture;
     m_qsgTexture = m_window->createTextureFromImage(qimg,
                                                     QQuickWindow::TextureIsOpaque);
     setTexture(m_qsgTexture);
@@ -186,7 +188,6 @@ void PhScene3dView::PhScene3dViewNode::render() {
     return;
   }
 
-  // PhScene3dRenderer 経由でシーンをレンダリング（データコピーのみ）
   if (m_sceneRenderer.render(*m_scene3d)) {
     const PhImage *img = m_sceneRenderer.image();
     if (img) {

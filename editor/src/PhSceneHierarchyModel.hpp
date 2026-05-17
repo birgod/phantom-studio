@@ -57,6 +57,7 @@ public:
   // --- Scene editing (callable from QML) ---
   Q_INVOKABLE QModelIndex addNode(const QModelIndex &parentIndex,
                                   const QString &name = "Node");
+  Q_INVOKABLE QModelIndex addNodeWithMesh(const QString &filePath);
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
 

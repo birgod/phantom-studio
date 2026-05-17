@@ -46,15 +46,17 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
 
     for (size_t faceIdx = 0; faceIdx < fbxMesh->num_faces; ++faceIdx) {
       ufbx_face face = fbxMesh->faces.data[faceIdx];
-      uint32_t numTris =
-          ufbx_triangulate_face(nullptr, 0, fbxMesh, face);
-      if (numTris == 0) {
+      if (face.num_indices < 3) {
         continue;
       }
 
-      std::vector<uint32_t> triIndices(numTris * 3);
-      ufbx_triangulate_face(triIndices.data(), triIndices.size(), fbxMesh,
-                            face);
+      uint32_t maxTris = face.num_indices - 2;
+      std::vector<uint32_t> triIndices(maxTris * 3);
+      uint32_t numTris = ufbx_triangulate_face(triIndices.data(),
+                                               triIndices.size(), fbxMesh, face);
+      if (numTris == 0) {
+        continue;
+      }
 
       for (size_t tri = 0; tri < numTris; ++tri) {
         for (size_t vi = 0; vi < 3; ++vi) {

@@ -18,6 +18,7 @@
 
 #include "DockManager.h"
 #include "DockWidget.h"
+#include <QShowEvent>
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   setWindowTitle("Phantom Studio");
@@ -48,7 +49,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       {{"propertyModel", m_propertyModel}});
 
   auto *resourceDock = createPanelDock("Resources", "qrc:/src/ResourcePanel.qml",
-      {{"resourceModel", m_resourceModel}});
+      {{"resourceModel", m_resourceModel}, {"hierarchyModel", m_hierarchyModel}});
 
   auto *centerArea = m_DockManager->addDockWidget(ads::CenterDockWidgetArea, viewportDock);
   m_DockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, centerArea);
@@ -59,10 +60,24 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 void MainWindow::setScene(PhScene3d *scene) {
   m_hierarchyModel->setScene(scene);
 
-  if (m_viewportWidget && m_viewportWidget->rootObject()) {
-    auto *view = m_viewportWidget->rootObject()->findChild<PhScene3dView *>();
+  if (!m_viewportWidget)
+    return;
+
+  auto *root = m_viewportWidget->rootObject();
+  if (root) {
+    auto *view = root->findChild<PhScene3dView *>();
     if (view)
       view->setScene(scene);
+  } else {
+    m_pendingScene = scene;
+  }
+}
+
+void MainWindow::showEvent(QShowEvent *event) {
+  QMainWindow::showEvent(event);
+  if (m_pendingScene) {
+    setScene(m_pendingScene);
+    m_pendingScene = nullptr;
   }
 }
 

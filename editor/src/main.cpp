@@ -3,7 +3,9 @@
 #include "PhResourceBrowserModel.hpp"
 #include "PhSceneHierarchyModel.hpp"
 #include "PhScene3dView.hpp"
+#include <PhCamera3d.hpp>
 #include <PhEngine.hpp>
+#include <PhNode3d.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
 #include <QApplication>
@@ -30,6 +32,15 @@ int main(int argc, char *argv[]) {
 
   auto scene3d = std::make_unique<PhScene3d>();
   scene3d->start();
+
+  // Default editor camera
+  auto *camNode = new PhNode3d("EditorCamera");
+  camNode->transform().setPosition(PhVector3f(0.0f, 1.0f, 5.0f));
+  auto cam = std::make_shared<PhCamera3d>();
+  cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+  camNode->addComponent(cam);
+  scene3d->getRootNode()->addChild(camNode);
+  scene3d->setActiveCamera(cam.get());
 
   MainWindow mainWindow;
   mainWindow.setScene(scene3d.get());

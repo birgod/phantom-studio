@@ -22,6 +22,9 @@ public:
 
   void setScene(PhScene3d *scene);
 
+protected:
+  void showEvent(QShowEvent *event) override;
+
 private:
   ads::CDockWidget *createPanelDock(const QString &title, const QString &qmlFile,
                                     const QList<QPair<QString, QObject *>> &props);
@@ -29,6 +32,7 @@ private:
 private:
   ads::CDockManager *m_DockManager = nullptr;
   QQuickWidget *m_viewportWidget = nullptr;
+  PhScene3d *m_pendingScene = nullptr;
 
   PhSceneHierarchyModel *m_hierarchyModel = nullptr;
   PhPropertyModel *m_propertyModel = nullptr;

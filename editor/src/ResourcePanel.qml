@@ -47,7 +47,13 @@ Rectangle {
                            horizontalAlignment: Text.AlignHCenter }
                 }
                 MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
-                    onDoubleClicked: { if (model.isDirectory) resourceModel.navigateInto(index) }
+                    onDoubleClicked: {
+                        if (model.isDirectory) {
+                            resourceModel.navigateInto(index)
+                        } else if (model.fileType === "model") {
+                            hierarchyModel.addNodeWithMesh(model.filePath)
+                        }
+                    }
                 }
             }
         }

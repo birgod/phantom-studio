@@ -142,12 +142,13 @@ void PhCamera3d::updateProjectionMatrix() {
     _impl->projectionMatrix(0, 0) =
         1.0f / (_impl->aspectRatio * tanHalfFov);
     _impl->projectionMatrix(1, 1) = 1.0f / tanHalfFov;
+    // Right-hand Vulkan convention: -Z forward, depth [0,1]
     _impl->projectionMatrix(2, 2) =
-        _impl->farPlane / (_impl->farPlane - _impl->nearPlane);
+        -_impl->farPlane / (_impl->farPlane - _impl->nearPlane);
     _impl->projectionMatrix(2, 3) =
         -(_impl->farPlane * _impl->nearPlane) /
         (_impl->farPlane - _impl->nearPlane);
-    _impl->projectionMatrix(3, 2) = 1.0f;
+    _impl->projectionMatrix(3, 2) = -1.0f;
   } else {
     // Orthographic projection matrix
     float width = _impl->orthoRight - _impl->orthoLeft;
