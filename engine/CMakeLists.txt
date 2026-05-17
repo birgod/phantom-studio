@@ -119,16 +119,29 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/3d/codecs>
 )
 
+# libjpeg-turbo target name depends on whether it was built as shared or static
+if(TARGET libjpeg-turbo::jpeg)
+    set(JPEG_TARGET libjpeg-turbo::jpeg)
+else()
+    set(JPEG_TARGET libjpeg-turbo::jpeg-static)
+endif()
+
+# On Linux/Wayland, SDL3 requires libdecor for window decorations
+if(UNIX AND NOT APPLE)
+    find_library(LIBDECOR_LIBRARY NAMES decor-0)
+endif()
+
 # Link external dependencies
 target_link_libraries(PhEngine
     PUBLIC
         Eigen3::Eigen
     PRIVATE
         SDL3::SDL3
-        libjpeg-turbo::jpeg-static
+        ${JPEG_TARGET}
         PNG::PNG
         TinyGLTF::TinyGLTF
         ufbx
+        $<$<BOOL:${LIBDECOR_LIBRARY}>:${LIBDECOR_LIBRARY}>
 )
 
 # Platform-specific DLL settings
