@@ -1,11 +1,25 @@
 #include "MainWindow.hpp"
+#include "PhEditorConfigBackend.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhResourceBrowserModel.hpp"
 #include "PhSceneHierarchyModel.hpp"
 #include "PhScene3dView.hpp"
+#include <PhCamera3d.hpp>
+#include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
+#include <PhNode3d.hpp>
+#include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
+#include <PhScene3d.hpp>
+#include <PhVector.hpp>
+#include <QAction>
 #include <QDebug>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QInputDialog>
+#include <QMenuBar>
+#include <QMessageBox>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -23,6 +37,7 @@
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   setWindowTitle("Phantom Studio");
   setMinimumSize(1280, 720);
+  setupMenuBar();
 
   QWidget *centralWidget = new QWidget();
   setCentralWidget(centralWidget);
@@ -55,7 +70,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_DockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, centerArea);
   m_DockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock, centerArea);
   m_DockManager->addDockWidget(ads::BottomDockWidgetArea, resourceDock, centerArea);
+
+  // No project loaded → show empty scene by default
+  if (m_phantomTomlPath.isEmpty())
+    createDefaultScene();
 }
+
+MainWindow::~MainWindow() = default;
 
 void MainWindow::setScene(PhScene3d *scene) {
   m_hierarchyModel->setScene(scene);
@@ -79,6 +100,188 @@ void MainWindow::showEvent(QShowEvent *event) {
     setScene(m_pendingScene);
     m_pendingScene = nullptr;
   }
+}
+
+// ── Default scene ────────────────────────────────────────────────────────────
+
+void MainWindow::createDefaultScene() {
+  m_scene = std::make_unique<PhScene3d>();
+  m_scene->start();
+
+  auto *camNode = new PhNode3d("EditorCamera");
+  camNode->transform().setPosition(PhVector3f(0.0f, 1.0f, 5.0f));
+  auto cam = std::make_shared<PhCamera3d>();
+  cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+  camNode->addComponent(cam);
+  m_scene->getRootNode()->addChild(camNode);
+  m_scene->setActiveCamera(cam.get());
+  m_editorCamera = cam.get();
+
+  setScene(m_scene.get());
+}
+
+// ── Menu bar ─────────────────────────────────────────────────────────────────
+
+void MainWindow::setupMenuBar() {
+  auto *fileMenu = menuBar()->addMenu(tr("&File"));
+
+  auto *actNew = new QAction(tr("&New Project..."), this);
+  actNew->setShortcut(QKeySequence::New);
+  connect(actNew, &QAction::triggered, this, &MainWindow::newProject);
+  fileMenu->addAction(actNew);
+
+  auto *actOpen = new QAction(tr("&Open Project..."), this);
+  actOpen->setShortcut(QKeySequence::Open);
+  connect(actOpen, &QAction::triggered, this, &MainWindow::openProject);
+  fileMenu->addAction(actOpen);
+
+  fileMenu->addSeparator();
+
+  auto *actSave = new QAction(tr("&Save Project"), this);
+  actSave->setShortcut(QKeySequence::Save);
+  connect(actSave, &QAction::triggered, this, &MainWindow::saveProject);
+  fileMenu->addAction(actSave);
+
+  auto *actSaveAs = new QAction(tr("Save Project &As..."), this);
+  actSaveAs->setShortcut(QKeySequence::SaveAs);
+  connect(actSaveAs, &QAction::triggered, this, &MainWindow::saveProjectAs);
+  fileMenu->addAction(actSaveAs);
+
+  fileMenu->addSeparator();
+
+  auto *actQuit = new QAction(tr("&Quit"), this);
+  actQuit->setShortcut(QKeySequence::Quit);
+  connect(actQuit, &QAction::triggered, this, &QWidget::close);
+  fileMenu->addAction(actQuit);
+}
+
+void MainWindow::newProject() {
+  const QString name = QInputDialog::getText(this, tr("New Project"), tr("Project name:"));
+  if (name.trimmed().isEmpty())
+    return;
+
+  const QString parentDir =
+      QFileDialog::getExistingDirectory(this, tr("Select parent directory"));
+  if (parentDir.isEmpty())
+    return;
+
+  const QString projectDir = QDir(parentDir).filePath(name.trimmed());
+  QDir dir(projectDir);
+  if (!dir.mkpath(".") || !dir.mkpath("resources") ||
+      !dir.mkpath("scenes")   || !dir.mkpath("graphs")) {
+    QMessageBox::critical(this, tr("Error"), tr("Failed to create project directory:\n%1").arg(projectDir));
+    return;
+  }
+
+  // Write default config files
+  PhProjectConfig projCfg;
+  projCfg.name = name.trimmed().toStdString();
+  PhConfigBackend::saveProject(projCfg, dir.filePath("phantom.toml").toStdString());
+  PhConfigBackend::saveEngine(PhEngineConfig{}, dir.filePath("engine.toml").toStdString());
+  PhConfigBackend::savePlugin(PhPluginConfig{}, dir.filePath("plugins.toml").toStdString());
+
+  loadProject(dir.filePath("phantom.toml"));
+}
+
+void MainWindow::openProject() {
+  const QString path = QFileDialog::getOpenFileName(
+      this, tr("Open Project"), QString(),
+      tr("Phantom Project (phantom.toml);;All Files (*)"));
+  if (!path.isEmpty())
+    loadProject(path);
+}
+
+void MainWindow::saveProject() {
+  if (m_phantomTomlPath.isEmpty()) {
+    saveProjectAs();
+    return;
+  }
+
+  auto &engine = PhEngine::getInstance();
+  const bool ok = engine.save(m_phantomTomlPath.toStdString());
+
+  const QString editorPath =
+      QDir(QString::fromStdString(engine.getProjectRoot())).filePath("editor.toml");
+  saveEditorConfig(editorPath);
+
+  if (!ok)
+    QMessageBox::warning(this, tr("Save Failed"), tr("Failed to save project:\n%1").arg(m_phantomTomlPath));
+}
+
+void MainWindow::saveProjectAs() {
+  const QString name = QInputDialog::getText(this, tr("Save Project As"), tr("Project name:"));
+  if (name.trimmed().isEmpty())
+    return;
+
+  const QString parentDir =
+      QFileDialog::getExistingDirectory(this, tr("Select parent directory"));
+  if (parentDir.isEmpty())
+    return;
+
+  const QString projectDir = QDir(parentDir).filePath(name.trimmed());
+  QDir dir(projectDir);
+  if (!dir.mkpath(".") || !dir.mkpath("resources") ||
+      !dir.mkpath("scenes")   || !dir.mkpath("graphs")) {
+    QMessageBox::critical(this, tr("Error"),
+                          tr("Failed to create project directory:\n%1").arg(projectDir));
+    return;
+  }
+
+  // Write config files (use existing engine/plugin config if a project was loaded)
+  PhProjectConfig projCfg;
+  projCfg.name = name.trimmed().toStdString();
+  PhConfigBackend::saveProject(projCfg, dir.filePath("phantom.toml").toStdString());
+  PhConfigBackend::saveEngine(PhEngineConfig{}, dir.filePath("engine.toml").toStdString());
+  PhConfigBackend::savePlugin(PhPluginConfig{}, dir.filePath("plugins.toml").toStdString());
+
+  // Point to the new location and save editor config
+  m_phantomTomlPath = dir.filePath("phantom.toml");
+
+  auto &engine = PhEngine::getInstance();
+  engine.load(m_phantomTomlPath.toStdString());
+
+  const QString editorPath = dir.filePath("editor.toml");
+  saveEditorConfig(editorPath);
+
+  setWindowTitle(QString("Phantom Studio — %1").arg(name.trimmed()));
+}
+
+void MainWindow::loadProject(const QString &phantomTomlPath) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.load(phantomTomlPath.toStdString())) {
+    QMessageBox::critical(this, tr("Load Failed"),
+                          tr("Failed to load project:\n%1").arg(phantomTomlPath));
+    return;
+  }
+
+  m_phantomTomlPath = phantomTomlPath;
+
+  const QString editorPath =
+      QDir(QString::fromStdString(engine.getProjectRoot())).filePath("editor.toml");
+  loadEditorConfig(editorPath);
+
+  applyProjectToUi();
+
+  setWindowTitle(QString("Phantom Studio — %1")
+                     .arg(QFileInfo(phantomTomlPath).absoluteDir().dirName()));
+}
+
+void MainWindow::applyProjectToUi() {
+  if (auto *rs = PhEngine::getInstance().getServer<PhResourceServer>())
+    m_resourceModel->setRootPath(QString::fromStdString(rs->getProjectRoot()));
+}
+
+// ── Editor config ─────────────────────────────────────────────────────────────
+
+bool MainWindow::loadEditorConfig(const QString &path) {
+  const bool ok =
+      PhEditorConfigBackend::load(m_editorConfig, path.toStdString());
+  // Apply loaded settings that affect the window (extend as panels are added)
+  return ok;
+}
+
+bool MainWindow::saveEditorConfig(const QString &path) const {
+  return PhEditorConfigBackend::save(m_editorConfig, path.toStdString());
 }
 
 ads::CDockWidget *MainWindow::createPanelDock(const QString &title, const QString &qmlFile,

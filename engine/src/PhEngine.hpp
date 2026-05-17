@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include <memory>
+#include <string>
 #include <typeindex>
 
 class PhServerInterface;
@@ -48,4 +49,11 @@ public:
   // Engine state
   bool isInitialized() const;
   size_t getServerCount() const;
+
+  // Project load / save (reads/writes phantom.toml and referenced sub-configs)
+  bool load(const std::string &phantomTomlPath);
+  bool save(const std::string &phantomTomlPath) const;
+
+  // Absolute path of the loaded project directory (empty before load())
+  std::string getProjectRoot() const;
 };

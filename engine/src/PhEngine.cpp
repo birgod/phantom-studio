@@ -1,22 +1,33 @@
 #include "PhEngine.hpp"
+#include "PhConfigBackend.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhImageCodecServer.hpp"
 #include "PhModelCodecServer.hpp"
 #include "PhPluginServer.hpp"
+#include "PhProjectConfig.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhServerInterface.hpp"
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <unordered_map>
 #include <vector>
+
+namespace fs = std::filesystem;
 
 struct PhEngine::Impl {
   std::unordered_map<std::type_index, std::unique_ptr<PhServerInterface>>
       servers;
   bool initialized = false;
+
+  // Project state (populated by load())
+  std::string projectRoot;
+  PhProjectConfig projectConfig;
+  PhEngineConfig engineConfig;
+  PhPluginConfig pluginConfig;
 
   // Server initialization order (for dependency management)
   std::vector<std::type_index> initializationOrder;
@@ -166,6 +177,63 @@ bool PhEngine::isInitialized() const { return _impl && _impl->initialized; }
 
 size_t PhEngine::getServerCount() const {
   return _impl ? _impl->servers.size() : 0;
+}
+
+// --- Project load / save ---
+
+bool PhEngine::load(const std::string &phantomTomlPath) {
+  const fs::path projectDir = fs::absolute(phantomTomlPath).parent_path();
+
+  PhProjectConfig projCfg;
+  if (!PhConfigBackend::loadProject(projCfg, phantomTomlPath)) {
+    std::cerr << "PhEngine::load: failed to read " << phantomTomlPath << std::endl;
+    return false;
+  }
+
+  PhEngineConfig engCfg;
+  const std::string enginePath = (projectDir / projCfg.config.engine).string();
+  PhConfigBackend::loadEngine(engCfg, enginePath); // missing file → defaults
+
+  PhPluginConfig plugCfg;
+  const std::string pluginPath = (projectDir / projCfg.config.plugins).string();
+  PhConfigBackend::loadPlugin(plugCfg, pluginPath); // missing file → defaults
+
+  // Apply to servers
+  if (auto *rs = getServer<PhResourceServer>()) {
+    const std::string resRoot = (projectDir / engCfg.resource_server.root).string();
+    rs->setProjectRoot(resRoot);
+  }
+
+  // Store resolved state
+  _impl->projectRoot = projectDir.string();
+  _impl->projectConfig = projCfg;
+  _impl->engineConfig = engCfg;
+  _impl->pluginConfig = plugCfg;
+
+  return true;
+}
+
+bool PhEngine::save(const std::string &phantomTomlPath) const {
+  const fs::path projectDir = fs::absolute(phantomTomlPath).parent_path();
+
+  if (!PhConfigBackend::saveProject(_impl->projectConfig, phantomTomlPath))
+    return false;
+
+  const std::string enginePath =
+      (projectDir / _impl->projectConfig.config.engine).string();
+  if (!PhConfigBackend::saveEngine(_impl->engineConfig, enginePath))
+    return false;
+
+  const std::string pluginPath =
+      (projectDir / _impl->projectConfig.config.plugins).string();
+  if (!PhConfigBackend::savePlugin(_impl->pluginConfig, pluginPath))
+    return false;
+
+  return true;
+}
+
+std::string PhEngine::getProjectRoot() const {
+  return _impl ? _impl->projectRoot : std::string{};
 }
 
 // --- Registration ---
