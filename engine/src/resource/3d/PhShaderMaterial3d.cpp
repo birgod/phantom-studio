@@ -1,0 +1,173 @@
+#include "PhShaderMaterial3d.hpp"
+#include "PhByteArray.hpp"
+#include "PhEngine.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
+#include "PhGpuPipeline.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuShader.hpp"
+#include "PhGpuTexture.hpp"
+#include "PhGraphicsServer.hpp"
+#include "PhMesh3d.hpp"
+#include "PhReflection.hpp"
+#include "PhTexture.hpp"
+#include <iostream>
+#include <unordered_map>
+#include <vector>
+
+struct PhShaderMaterial3d::Impl {
+  std::unique_ptr<PhGpuShader>    gpuShader;
+  std::shared_ptr<PhGpuPipeline>  pipeline;
+
+  // Textures stored in insertion order so slot indices are deterministic
+  std::vector<std::string>                                    textureOrder;
+  std::unordered_map<std::string, std::shared_ptr<PhTexture>> textures;
+
+  std::unordered_map<std::string, float>       floatParams;
+  std::unordered_map<std::string, PhVector4f>  vectorParams;
+  std::unordered_map<std::string, PhColor>     colorParams;
+};
+
+PhShaderMaterial3d::PhShaderMaterial3d() : _impl(std::make_unique<Impl>()) {}
+PhShaderMaterial3d::~PhShaderMaterial3d() = default;
+
+bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
+                                    const std::string &fragSpvPath,
+                                    uint32_t fragSamplerCount,
+                                    uint32_t fragUniformCount) {
+  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  if (!gs || !gs->getDevice()) {
+    std::cerr << "PhShaderMaterial3d::loadShader: no GPU device\n";
+    return false;
+  }
+  auto *device = gs->getDevice();
+
+  auto gpuShader = device->newShader();
+  if (!gpuShader->loadVertexSpirvFromFile(vertSpvPath) ||
+      !gpuShader->loadFragmentSpirvFromFile(fragSpvPath)) {
+    std::cerr << "PhShaderMaterial3d::loadShader: failed to load SPIR-V: "
+              << vertSpvPath << " / " << fragSpvPath << "\n";
+    return false;
+  }
+  gpuShader->setVertexUniformBufferCount(1);
+  gpuShader->setFragmentSamplerCount(fragSamplerCount);
+  gpuShader->setFragmentUniformBufferCount(fragUniformCount);
+  if (!gpuShader->create() || !gpuShader->isValid()) {
+    std::cerr << "PhShaderMaterial3d::loadShader: shader creation failed\n";
+    return false;
+  }
+
+  auto pipeline = device->newPipeline();
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader   = gpuShader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+  PhGpuVertexBinding vb;
+  vb.binding   = 0;
+  vb.stride    = sizeof(PhMesh3d::Vertex);
+  vb.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vb);
+
+  auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
+    PhGpuVertexAttribute a;
+    a.location = loc; a.binding = 0; a.format = fmt; a.offset = off;
+    desc.vertexAttributes.push_back(a);
+  };
+  addAttr(0, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
+  addAttr(1, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
+  addAttr(2, PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
+  addAttr(3, PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
+
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create()) {
+    std::cerr << "PhShaderMaterial3d::loadShader: pipeline creation failed\n";
+    return false;
+  }
+
+  _impl->gpuShader = std::move(gpuShader);
+  _impl->pipeline  = std::move(pipeline);
+  return true;
+}
+
+void PhShaderMaterial3d::setTexture(const std::string &name,
+                                    std::shared_ptr<PhTexture> tex) {
+  if (_impl->textures.find(name) == _impl->textures.end())
+    _impl->textureOrder.push_back(name);
+  _impl->textures[name] = tex;
+}
+
+std::shared_ptr<PhTexture>
+PhShaderMaterial3d::getTexture(const std::string &name) const {
+  auto it = _impl->textures.find(name);
+  return it != _impl->textures.end() ? it->second : nullptr;
+}
+
+void PhShaderMaterial3d::setFloat(const std::string &name, float v) {
+  _impl->floatParams[name] = v;
+}
+float PhShaderMaterial3d::getFloat(const std::string &name) const {
+  auto it = _impl->floatParams.find(name);
+  return it != _impl->floatParams.end() ? it->second : 0.0f;
+}
+void PhShaderMaterial3d::setVector(const std::string &name, const PhVector4f &v) {
+  _impl->vectorParams[name] = v;
+}
+PhVector4f PhShaderMaterial3d::getVector(const std::string &name) const {
+  auto it = _impl->vectorParams.find(name);
+  return it != _impl->vectorParams.end() ? it->second
+                                         : PhVector4f(0, 0, 0, 0);
+}
+void PhShaderMaterial3d::setColor(const std::string &name, const PhColor &v) {
+  _impl->colorParams[name] = v;
+}
+PhColor PhShaderMaterial3d::getColor(const std::string &name) const {
+  auto it = _impl->colorParams.find(name);
+  return it != _impl->colorParams.end() ? it->second
+                                        : PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+}
+
+void PhShaderMaterial3d::bindPipeline(PhGpuCommandBuffer &cb) {
+  if (_impl->pipeline)
+    cb.bindGraphicsPipeline(*_impl->pipeline);
+}
+
+void PhShaderMaterial3d::bindTextureSlot(PhGpuCommandBuffer &cb, uint32_t slot,
+                                         const std::string &name) {
+  auto it = _impl->textures.find(name);
+  if (it == _impl->textures.end()) return;
+  auto &tex = it->second;
+  if (tex && tex->isGpuReady()) {
+    auto *gpuTex = tex->getGpuTexture();
+    auto *gpuSmp = tex->getGpuSampler();
+    if (gpuTex && gpuSmp)
+      cb.bindFragmentSampler(slot, *gpuTex, *gpuSmp);
+  }
+}
+
+void PhShaderMaterial3d::bind(PhGpuCommandBuffer &cb,
+                               const PhMaterialRenderContext &ctx) {
+  bindPipeline(cb);
+
+  // Push MVP (slot 0)
+  PhByteArray mvpData(reinterpret_cast<const uint8_t *>(ctx.mvp.data()),
+                      sizeof(float) * 16);
+  cb.pushVertexUniformData(0, mvpData);
+
+  // Bind textures in declaration order
+  for (uint32_t i = 0; i < _impl->textureOrder.size(); ++i)
+    bindTextureSlot(cb, i, _impl->textureOrder[i]);
+}
+
+void PhShaderMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
+  // Rebind first texture (typically albedo/color) for per-submesh override
+  if (!_impl->textureOrder.empty())
+    bindTextureSlot(cb, 0, _impl->textureOrder[0]);
+}
+
+PH_REGISTRATION {
+  PhType<PhShaderMaterial3d>("PhShaderMaterial3d")
+      .constructor<>()
+      .base_class<PhMaterial3d>();
+}

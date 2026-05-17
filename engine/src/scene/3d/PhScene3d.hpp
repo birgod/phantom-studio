@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhMatrix.hpp"
 #include "PhScene.hpp"
+#include "PhVector.hpp"
 #include <memory>
 #include <vector>
 
@@ -111,5 +112,6 @@ protected:
 
 private:
   void renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
-                  const PhMatrix4f &viewProjection);
+                  const PhMatrix4f &viewProjection,
+                  const PhVector3f &cameraPosition);
 };

@@ -8,7 +8,7 @@
 #include <vector>
 
 class PhMesh3d;
-class PhMaterial3d;
+class PhPBRMaterial3d;
 class PhTexture;
 
 /**
@@ -21,7 +21,7 @@ class PH_API PhModel3d : public PhResource {
 public:
   struct SubMesh {
     std::shared_ptr<PhMesh3d> mesh;
-    std::shared_ptr<PhMaterial3d> material;
+    std::shared_ptr<PhPBRMaterial3d> material;
     std::shared_ptr<PhTexture> texture;
   };
 

@@ -1,17 +1,17 @@
 #include "PhMeshRenderer3d.hpp"
-#include "PhByteArray.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
+#include "PhPBRMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"
 #include <iostream>
 
 struct PhMeshRenderer3d::Impl {
-  std::shared_ptr<PhModel3d> model;
+  std::shared_ptr<PhModel3d>   model;
   std::shared_ptr<PhMaterial3d> material;
 
-  bool castShadows = true;
+  bool castShadows    = true;
   bool receiveShadows = true;
 };
 
@@ -36,56 +36,34 @@ std::shared_ptr<PhMaterial3d> PhMeshRenderer3d::getMaterial() const {
 }
 
 void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
-                               const PhMatrix4f &viewProjection) {
-  if (!_impl->model || !_impl->material) {
+                               const PhMatrix4f &viewProjection,
+                               const PhVector3f &cameraPosition) {
+  if (!_impl->model || !_impl->material || !_impl->model->isLoaded())
     return;
-  }
 
-  if (!_impl->model->isLoaded()) {
-    return;
-  }
+  PhMatrix4f modelMatrix =
+      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
 
-  // Bind material (pipeline, textures, uniforms)
-  _impl->material->bind(commandBuffer);
+  PhMaterialRenderContext ctx;
+  ctx.mvp            = viewProjection * modelMatrix;
+  ctx.modelMatrix    = modelMatrix;
+  ctx.cameraPosition = cameraPosition;
 
-  // Get world matrix from node
-  PhMatrix4f modelMatrix = PhMatrix4f::Identity();
-  if (getNode()) {
-    modelMatrix = getNode()->getWorldMatrix();
-  }
+  _impl->material->bind(commandBuffer, ctx);
 
-  // Calculate MVP matrix and push to vertex shader (set=1, binding=0)
-  PhMatrix4f mvp = viewProjection * modelMatrix;
-  PhByteArray mvpData(reinterpret_cast<const uint8_t *>(mvp.data()),
-                      sizeof(float) * 16);
-  commandBuffer.pushVertexUniformData(0, mvpData);
-
-  // Draw each submesh
   auto &subMeshes = _impl->model->getSubMeshes();
   for (auto &subMesh : subMeshes) {
-    if (!subMesh.mesh || !subMesh.mesh->isGpuReady()) {
-      continue;
-    }
+    if (!subMesh.mesh || !subMesh.mesh->isGpuReady()) continue;
+    auto *vb = subMesh.mesh->getVertexBuffer();
+    auto *ib = subMesh.mesh->getIndexBuffer();
+    if (!vb || !ib) continue;
 
-    auto *vertexBuffer = subMesh.mesh->getVertexBuffer();
-    auto *indexBuffer = subMesh.mesh->getIndexBuffer();
+    commandBuffer.bindVertexBuffer(0, *vb, 0);
+    commandBuffer.bindIndexBuffer(*ib, 0, false);
 
-    if (!vertexBuffer || !indexBuffer) {
-      continue;
-    }
+    if (subMesh.material)
+      subMesh.material->bindSubmesh(commandBuffer);
 
-    // Bind vertex buffer
-    commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
-
-    // Bind index buffer (assuming 32-bit indices)
-    commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
-
-    // Bind per-submesh material (textures set during model loading)
-    if (subMesh.material) {
-      subMesh.material->bind(commandBuffer);
-    }
-
-    // Draw indexed
     commandBuffer.drawIndexed(subMesh.mesh->getIndexCount(), 1, 0, 0, 0);
   }
 }

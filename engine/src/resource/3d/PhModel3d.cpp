@@ -1,7 +1,7 @@
 #include "PhModel3d.hpp"
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
-#include "PhMaterial3d.hpp"
+#include "PhPBRMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhModelCodecServer.hpp"
 #include "PhReflection.hpp"
@@ -151,8 +151,8 @@ bool PhModel3d::applyResult(PhModelDecodeResult &&result) {
         phTexture->setImage(phImage);
         subMesh.texture = phTexture;
 
-        auto phMaterial = std::make_shared<PhMaterial3d>();
-        phMaterial->setTexture("colorTexture", phTexture);
+        auto phMaterial = std::make_shared<PhPBRMaterial3d>();
+        phMaterial->setAlbedoMap(phTexture);
         subMesh.material = phMaterial;
       }
     }

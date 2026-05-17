@@ -5,134 +5,48 @@
 #include "PhMatrix.hpp"
 #include "PhResource.hpp"
 #include "PhVector.hpp"
-#include <memory>
-#include <string>
 
-class PhGpuPipeline;
-class PhGpuShader;
-class PhTexture;
 class PhGpuCommandBuffer;
 
-/**
- * @brief 3d material resource (shader + parameters)
- *
- * PhMaterial3d combines a graphics pipeline (shader) with textures and
- * parameters that can be bound to the GPU for 3d rendering.
- */
+// Per-draw render context passed to PhMaterial3d::bind()
+struct PhMaterialRenderContext {
+  PhMatrix4f mvp;
+  PhMatrix4f modelMatrix;
+  PhVector3f cameraPosition;
+  // Simple directional light — will migrate to scene lights later
+  PhVector3f lightDirection = PhVector3f(0.577f, -0.577f, 0.577f);
+  PhColor    lightColor     = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float      lightIntensity = 3.0f;
+};
+
 class PH_API PhMaterial3d : public PhResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
+  enum class BlendMode { Opaque, Transparent, Additive };
+  enum class CullMode  { Back, Front, None };
+
   PhMaterial3d();
   ~PhMaterial3d() override;
 
-  // Delete copy and move
   PhMaterial3d(const PhMaterial3d &) = delete;
   PhMaterial3d &operator=(const PhMaterial3d &) = delete;
-  PhMaterial3d(PhMaterial3d &&) = delete;
-  PhMaterial3d &operator=(PhMaterial3d &&) = delete;
 
-  // Shader
-  /**
-   * @brief Load shader from SPIR-V files and create the graphics pipeline internally.
-   *
-   * The pipeline is built with the standard PhMesh3d::Vertex layout (position,
-   * normal, color, texCoord) and RGBA8 color attachment format.
-   *
-   * @param vertSpvPath Path to vertex shader SPIR-V file
-   * @param fragSpvPath Path to fragment shader SPIR-V file
-   * @return true on success
-   */
-  bool loadShader(const std::string &vertSpvPath,
-                  const std::string &fragSpvPath);
+  BlendMode getBlendMode() const;
+  void      setBlendMode(BlendMode mode);
+  CullMode  getCullMode() const;
+  void      setCullMode(CullMode mode);
+  bool      getDepthWrite() const;
+  void      setDepthWrite(bool v);
+  bool      getDepthTest() const;
+  void      setDepthTest(bool v);
 
-  /**
-   * @brief Set an externally created graphics pipeline.
-   * @param pipeline Graphics pipeline
-   */
-  void setShader(std::shared_ptr<PhGpuPipeline> pipeline);
+  // Called once per draw: bind pipeline, push transforms, bind textures/params
+  virtual void bind(PhGpuCommandBuffer &cb,
+                    const PhMaterialRenderContext &ctx) = 0;
 
-  /**
-   * @brief Get graphics pipeline
-   */
-  std::shared_ptr<PhGpuPipeline> getShader() const;
-
-  // Textures
-  /**
-   * @brief Set texture parameter (PhTexture holds both GPU texture and sampler)
-   * @param name Parameter name (e.g. "colorTexture")
-   * @param texture Texture resource
-   */
-  void setTexture(const std::string &name, std::shared_ptr<PhTexture> texture);
-
-  /**
-   * @brief Get texture parameter
-   * @param name Parameter name
-   */
-  std::shared_ptr<PhTexture> getTexture(const std::string &name) const;
-
-  // Parameters
-  /**
-   * @brief Set float parameter
-   * @param name Parameter name
-   * @param value Float value
-   */
-  void setFloat(const std::string &name, float value);
-
-  /**
-   * @brief Get float parameter
-   * @param name Parameter name
-   * @return Float value (0.0 if not found)
-   */
-  float getFloat(const std::string &name) const;
-
-  /**
-   * @brief Set vector parameter
-   * @param name Parameter name
-   * @param value Vector value
-   */
-  void setVector(const std::string &name, const PhVector4f &value);
-
-  /**
-   * @brief Get vector parameter
-   * @param name Parameter name
-   * @return Vector value (zero vector if not found)
-   */
-  PhVector4f getVector(const std::string &name) const;
-
-  /**
-   * @brief Set color parameter
-   * @param name Parameter name
-   * @param value Color value
-   */
-  void setColor(const std::string &name, const PhColor &value);
-
-  /**
-   * @brief Get color parameter
-   * @param name Parameter name
-   * @return Color value (black if not found)
-   */
-  PhColor getColor(const std::string &name) const;
-
-  /**
-   * @brief Set matrix parameter
-   * @param name Parameter name
-   * @param value Matrix value
-   */
-  void setMatrix(const std::string &name, const PhMatrix4f &value);
-
-  /**
-   * @brief Get matrix parameter
-   * @param name Parameter name
-   * @return Matrix value (identity if not found)
-   */
-  PhMatrix4f getMatrix(const std::string &name) const;
-
-  /**
-   * @brief Bind material to command buffer (apply pipeline and parameters)
-   * @param commandBuffer Command buffer
-   */
-  void bind(PhGpuCommandBuffer &commandBuffer);
+  // Called per-submesh: rebind only per-submesh resources (e.g. base color texture)
+  virtual void bindSubmesh(PhGpuCommandBuffer &cb) { (void)cb; }
 };

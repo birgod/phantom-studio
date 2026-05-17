@@ -4,6 +4,7 @@
 #include "PhComponent3d.hpp"
 #include "PhLight3d.hpp"
 #include "PhMaterial3d.hpp"
+#include "PhPBRMaterial3d.hpp"
 #include "PhMeshRenderer3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"

@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhMatrix.hpp"
+#include "PhVector.hpp"
 #include <memory>
 
 class PhModel3d;
@@ -41,26 +42,12 @@ public:
    */
   std::shared_ptr<PhModel3d> getModel() const;
 
-  // Material (shader + textures + parameters)
-  /**
-   * @brief Set material
-   * @param material Material resource
-   */
   void setMaterial(std::shared_ptr<PhMaterial3d> material);
-
-  /**
-   * @brief Get material
-   */
   std::shared_ptr<PhMaterial3d> getMaterial() const;
 
-  // Rendering
-  /**
-   * @brief Render the mesh
-   * @param commandBuffer Command buffer for recording commands
-   * @param viewProjection View-projection matrix
-   */
   void render(PhGpuCommandBuffer &commandBuffer,
-              const PhMatrix4f &viewProjection);
+              const PhMatrix4f &viewProjection,
+              const PhVector3f &cameraPosition);
 
   // Visibility
   /**

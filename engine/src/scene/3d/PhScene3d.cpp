@@ -107,29 +107,27 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
     return;
   }
 
-  // Get view-projection matrix from camera
   PhMatrix4f viewProjection = _impl->activeCamera->getViewProjectionMatrix();
 
-  // Render all nodes recursively
-  renderNode(getRootNode(), commandBuffer, viewProjection);
+  // Camera world position: inverse(view)[3].xyz
+  PhMatrix4f viewInv = _impl->activeCamera->getViewMatrix().inverse();
+  PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+
+  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos);
 }
 
 void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
-                            const PhMatrix4f &viewProjection) {
-  if (!node || !node->isActiveInHierarchy()) {
+                            const PhMatrix4f &viewProjection,
+                            const PhVector3f &cameraPosition) {
+  if (!node || !node->isActiveInHierarchy())
     return;
-  }
 
-  // Render all MeshRenderer3d components on this node
   auto meshRenderers = node->getComponents<PhMeshRenderer3d>();
   for (auto *meshRenderer : meshRenderers) {
-    if (meshRenderer && meshRenderer->isEnabled()) {
-      meshRenderer->render(commandBuffer, viewProjection);
-    }
+    if (meshRenderer && meshRenderer->isEnabled())
+      meshRenderer->render(commandBuffer, viewProjection, cameraPosition);
   }
 
-  // Recursively render children
-  for (size_t i = 0; i < node->getChildCount(); ++i) {
-    renderNode(node->getChild(i), commandBuffer, viewProjection);
-  }
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition);
 }

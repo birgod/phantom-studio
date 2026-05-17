@@ -63,6 +63,7 @@ public:
 
   // Uniform data (push constants)
   void pushVertexUniformData(uint32_t slot, const PhByteArray &data);
+  void pushFragmentUniformData(uint32_t slot, const PhByteArray &data);
 
   // Viewport and scissor
   void setViewport(float x, float y, float width, float height, float minDepth = 0.0f, float maxDepth = 1.0f);
