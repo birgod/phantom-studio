@@ -9,6 +9,7 @@
 
 struct PhScene3dRenderer::Impl {
   std::unique_ptr<PhGpuTexture> renderTarget;
+  std::unique_ptr<PhGpuTexture> depthTarget;
   PhImage cpuImage;
   int width = 0;
   int height = 0;
@@ -25,6 +26,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
   }
 
   _impl->renderTarget.reset();
+  _impl->depthTarget.reset();
   _impl->cpuImage.clear();
   _impl->width = 0;
   _impl->height = 0;
@@ -55,7 +57,24 @@ void PhScene3dRenderer::setSize(int width, int height) {
     return;
   }
 
+  auto depthTarget = gs->getDevice()->newTexture();
+  if (!depthTarget) {
+    return;
+  }
+  depthTarget->setType(PhGpuTextureType::Texture2D);
+  depthTarget->setFormat(PhGpuTextureFormat::D32F);
+  depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
+  depthTarget->setSize(width, height);
+  depthTarget->setMipLevels(1);
+
+  if (!depthTarget->create()) {
+    std::cerr << "PhScene3dRenderer: failed to create depth target ("
+              << width << "x" << height << ")" << std::endl;
+    return;
+  }
+
   _impl->renderTarget = std::move(renderTarget);
+  _impl->depthTarget = std::move(depthTarget);
   _impl->cpuImage.resize(width, height, PhImage::Format::RGBA8);
   _impl->width = width;
   _impl->height = height;
@@ -67,6 +86,7 @@ int PhScene3dRenderer::height() const { return _impl->height; }
 
 bool PhScene3dRenderer::isReady() const {
   return _impl->renderTarget && _impl->renderTarget->isValid() &&
+         _impl->depthTarget && _impl->depthTarget->isValid() &&
          _impl->cpuImage.isValid();
 }
 
@@ -95,7 +115,13 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
   colorTarget.clear = true;
   colorTarget.store = true;
 
-  if (!commandBuffer->beginRenderPass(&colorTarget, 1, nullptr)) {
+  PhGpuDepthStencilTargetInfo depthInfo;
+  depthInfo.texture = _impl->depthTarget.get();
+  depthInfo.clearDepth = 1.0f;
+  depthInfo.clearDepthEnabled = true;
+  depthInfo.storeDepth = false;
+
+  if (!commandBuffer->beginRenderPass(&colorTarget, 1, &depthInfo)) {
     return false;
   }
 

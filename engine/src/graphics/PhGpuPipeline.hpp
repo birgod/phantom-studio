@@ -109,6 +109,7 @@ struct PhGpuGraphicsPipelineDesc {
   // Depth/Stencil
   bool depthTestEnable = false;
   bool depthWriteEnable = true;
+  PhGpuTextureFormat depthAttachmentFormat = PhGpuTextureFormat::D32F;
 
   // Blending
   bool blendEnable = false;

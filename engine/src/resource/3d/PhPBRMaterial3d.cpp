@@ -143,6 +143,9 @@ bool PhPBRMaterial3d::ensurePipeline() {
   addAttr(2, PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
   addAttr(3, PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = true;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
 
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
@@ -225,7 +228,7 @@ void PhPBRMaterial3d::bind(PhGpuCommandBuffer &cb,
   mb.lightColor[2] = ctx.lightColor.b;
   mb.lightColor[3] = 1.0f;
 
-  mb.flags[0] = _impl->albedoMap            ? 1 : 0;
+  mb.flags[0] = 1; // always sample albedo slot; fallback white texture is bound when no map
   mb.flags[1] = _impl->normalMap             ? 1 : 0;
   mb.flags[2] = _impl->metallicRoughnessMap  ? 1 : 0;
   mb.flags[3] = _impl->aoMap                ? 1 : 0;

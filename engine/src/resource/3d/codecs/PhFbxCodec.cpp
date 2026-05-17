@@ -1,9 +1,12 @@
 #include "PhFbxCodec.hpp"
 #include "PhEngine.hpp"
 #include "PhImageCodecServer.hpp"
+#include <array>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <ufbx.h>
@@ -44,6 +47,9 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
     std::vector<PhModelDecodeVertex> vertices;
     std::vector<uint32_t> indices;
 
+    const bool needsSmoothNormals = !fbxMesh->vertex_normal.exists;
+    std::vector<uint32_t> posIndices; // used only when normals are missing
+
     for (size_t faceIdx = 0; faceIdx < fbxMesh->num_faces; ++faceIdx) {
       ufbx_face face = fbxMesh->faces.data[faceIdx];
       if (face.num_indices < 3) {
@@ -69,14 +75,15 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
                                   static_cast<float>(pos.y),
                                   static_cast<float>(pos.z));
 
-          if (fbxMesh->vertex_normal.exists) {
+          if (!needsSmoothNormals) {
             ufbx_vec3 normal =
                 ufbx_get_vertex_vec3(&fbxMesh->vertex_normal, index);
             v.normal = PhVector3f(static_cast<float>(normal.x),
                                   static_cast<float>(normal.y),
                                   static_cast<float>(normal.z));
           } else {
-            v.normal = PhVector3f(0.0f, 1.0f, 0.0f);
+            v.normal = PhVector3f(0.0f, 1.0f, 0.0f); // placeholder, replaced below
+            posIndices.push_back(fbxMesh->vertex_position.indices.data[index]);
           }
 
           if (fbxMesh->vertex_uv.exists) {
@@ -108,6 +115,33 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
           indices.push_back(static_cast<uint32_t>(vertices.size()));
           vertices.push_back(v);
         }
+      }
+    }
+
+    // Compute smooth normals by averaging face normals at shared positions.
+    // Only runs when the file has no normal data.
+    if (needsSmoothNormals && vertices.size() >= 3) {
+      std::unordered_map<uint32_t, std::array<float, 3>> accum;
+      for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
+        const PhVector3f& p0 = vertices[i].position;
+        const PhVector3f& p1 = vertices[i + 1].position;
+        const PhVector3f& p2 = vertices[i + 2].position;
+        PhVector3f fn = (p1 - p0).cross(p2 - p0);
+        float len = fn.length();
+        if (len < 1e-7f) continue;
+        fn = fn / len;
+        for (int k = 0; k < 3; ++k) {
+          auto& a = accum[posIndices[i + k]];
+          a[0] += fn.x(); a[1] += fn.y(); a[2] += fn.z();
+        }
+      }
+      for (size_t i = 0; i < vertices.size(); ++i) {
+        auto it = accum.find(posIndices[i]);
+        if (it == accum.end()) continue;
+        const auto& a = it->second;
+        float l = std::sqrt(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);
+        if (l > 1e-7f)
+          vertices[i].normal = PhVector3f(a[0]/l, a[1]/l, a[2]/l);
       }
     }
 

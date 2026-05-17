@@ -2,6 +2,8 @@
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhImageCodecServer.hpp"
+#include <array>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -198,6 +200,44 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
           for (uint32_t i = 0; i < indexCount; ++i) {
             subMesh.mesh.indices[i] = idxData[i];
           }
+        }
+      }
+
+      // Recompute smooth normals when NORMAL attribute is absent.
+      // When normals exist but are flat (per-face), they are preserved as-is
+      // since GLTF's indexed vertex format already encodes hard/soft edges correctly.
+      if (normals == nullptr && vertexCount >= 3) {
+        std::vector<std::array<float, 3>> accumN(vertexCount, {0.0f, 0.0f, 0.0f});
+
+        auto addFaceNormal = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
+          if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount) return;
+          const PhVector3f& p0 = subMesh.mesh.vertices[i0].position;
+          const PhVector3f& p1 = subMesh.mesh.vertices[i1].position;
+          const PhVector3f& p2 = subMesh.mesh.vertices[i2].position;
+          PhVector3f fn = (p1 - p0).cross(p2 - p0);
+          float len = fn.length();
+          if (len < 1e-7f) return;
+          fn = fn / len;
+          for (uint32_t idx : {i0, i1, i2}) {
+            accumN[idx][0] += fn.x();
+            accumN[idx][1] += fn.y();
+            accumN[idx][2] += fn.z();
+          }
+        };
+
+        if (!subMesh.mesh.indices.empty()) {
+          for (size_t i = 0; i + 2 < subMesh.mesh.indices.size(); i += 3)
+            addFaceNormal(subMesh.mesh.indices[i], subMesh.mesh.indices[i+1], subMesh.mesh.indices[i+2]);
+        } else {
+          for (uint32_t i = 0; i + 2 < vertexCount; i += 3)
+            addFaceNormal(i, i+1, i+2);
+        }
+
+        for (uint32_t i = 0; i < vertexCount; ++i) {
+          const auto& a = accumN[i];
+          float l = std::sqrt(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);
+          if (l > 1e-7f)
+            subMesh.mesh.vertices[i].normal = PhVector3f(a[0]/l, a[1]/l, a[2]/l);
         }
       }
 
