@@ -54,6 +54,12 @@ public:
   // Copies the file to the project resource folder, then loads it.
   Q_INVOKABLE bool importFile(const QString &sourceUrl);
 
+  // Returns names of all non-abstract PhResource-derived types in the registry.
+  Q_INVOKABLE QStringList availableResourceTypes() const;
+
+  // Instantiate a registered resource type and write a placeholder file.
+  Q_INVOKABLE bool createResource(const QString &typeName, const QString &fileName);
+
 signals:
   void rootPathChanged();
   void currentPathChanged();

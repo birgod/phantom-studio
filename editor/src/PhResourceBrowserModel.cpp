@@ -1,7 +1,10 @@
 #include "PhResourceBrowserModel.hpp"
 #include <PhModel3d.hpp>
+#include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhTexture.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -246,6 +249,67 @@ void PhResourceBrowserModel::loadResourceFile(const QString &absolutePath) {
     auto tex = m_rs->create<PhTexture>(path);
     (void)tex;
   }
+}
+
+// ── Reflection-based resource creation ───────────────────────────────────────
+
+QStringList PhResourceBrowserModel::availableResourceTypes() const {
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
+  if (!base)
+    return {};
+  QStringList result;
+  for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
+    if (!ti->isAbstract() && ti->getConstructorCount() > 0)
+      result << QString::fromStdString(ti->getName());
+  }
+  result.sort();
+  return result;
+}
+
+bool PhResourceBrowserModel::createResource(const QString &typeName,
+                                            const QString &fileName) {
+  if (!m_currentNode || m_currentNode->absolutePath.isEmpty() || !m_rs) {
+    emit importFailed("No project open.");
+    return false;
+  }
+
+  PhTypeInfo *typeInfo = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  PhTypeInfo *baseInfo = PhTypeRegistry::getTypeByName("PhResource");
+  if (!typeInfo || !baseInfo ||
+      !PhTypeRegistry::isDerivedFrom(typeInfo, baseInfo)) {
+    emit importFailed("Unknown resource type: " + typeName);
+    return false;
+  }
+
+  const QString filePath =
+      QDir(m_currentNode->absolutePath).filePath(fileName);
+
+  auto resource = m_rs->createInternal(
+      filePath.toStdString(),
+      [typeInfo, baseInfo]() -> std::shared_ptr<PhResource> {
+        PhVariant v = typeInfo->create();
+        if (!v.isObjectRef())
+          return nullptr;
+        auto sharedVoid = v.getObjectRef();
+        void *resPtr = typeInfo->castTo(sharedVoid.get(), baseInfo);
+        if (!resPtr)
+          return nullptr;
+        return std::shared_ptr<PhResource>(sharedVoid,
+                                           static_cast<PhResource *>(resPtr));
+      });
+
+  if (!resource) {
+    emit importFailed("Failed to instantiate: " + typeName);
+    return false;
+  }
+
+  QFile file(filePath);
+  if (file.open(QIODevice::WriteOnly | QIODevice::Text))
+    file.write(
+        QString("[resource]\ntype = \"%1\"\n").arg(typeName).toUtf8());
+
+  refresh();
+  return true;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

@@ -35,6 +35,55 @@ Rectangle {
                width: parent.width - 20; horizontalAlignment: Text.AlignHCenter }
     }
 
+    // Menu: choose resource type
+    Menu {
+        id: typePickerMenu
+        property var types: []
+        Instantiator {
+            model: typePickerMenu.types
+            delegate: MenuItem {
+                text: modelData
+                onTriggered: {
+                    nameDialog.selectedType = modelData
+                    nameDialog.nameField.text = modelData.toLowerCase() + ".asset"
+                    nameDialog.open()
+                }
+            }
+            onObjectAdded: (index, object) => typePickerMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => typePickerMenu.removeItem(object)
+        }
+    }
+
+    // Dialog: enter file name
+    Dialog {
+        id: nameDialog
+        title: "Create Resource"
+        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
+        anchors.centerIn: parent
+        width: 320
+
+        property string selectedType: ""
+        property alias nameField: nameInput
+
+        onAccepted: {
+            const fname = nameInput.text.trim()
+            if (fname.length > 0)
+                resourceModel.createResource(selectedType, fname)
+        }
+
+        ColumnLayout {
+            width: parent.width; spacing: 8
+            Text { text: "Type: " + nameDialog.selectedType; color: "#aaaaaa"; font.pixelSize: 11 }
+            TextField {
+                id: nameInput
+                Layout.fillWidth: true
+                placeholderText: "filename.asset"
+                color: "#cccccc"
+                background: Rectangle { color: "#3c3c3c"; radius: 3 }
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 4; spacing: 4
 
@@ -43,6 +92,12 @@ Rectangle {
             Text { text: "Resources"; color: "#cccccc"; font.pixelSize: 12; font.bold: true }
             Text { text: resourceModel.currentPath; color: "#555555"; font.pixelSize: 10
                    elide: Text.ElideLeft; Layout.fillWidth: true }
+            ToolButton { text: "+"; implicitWidth: 22; implicitHeight: 22
+                onClicked: {
+                    typePickerMenu.types = resourceModel.availableResourceTypes()
+                    typePickerMenu.popup()
+                }
+            }
             ToolButton { text: "^"; implicitWidth: 22; implicitHeight: 22; onClicked: resourceModel.navigateUp() }
             ToolButton { text: "R"; implicitWidth: 22; implicitHeight: 22; onClicked: resourceModel.refresh() }
         }
