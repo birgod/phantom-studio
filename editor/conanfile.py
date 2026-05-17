@@ -12,7 +12,7 @@ class PhantomEditorConan(ConanFile):
 
     def requirements(self):
         if not self.options.use_system_qt:
-            self.requires("qt/6.10.1")
+            self.requires("qt/6.11.0")
 
     def configure(self):
         if not self.options.use_system_qt:
