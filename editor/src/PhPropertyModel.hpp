@@ -1,0 +1,91 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+#include <memory>
+
+class PhNode3d;
+class PhCamera3d;
+class PhLight3d;
+class PhMeshRenderer3d;
+
+/**
+ * @brief Exposes selected PhNode3d properties to QML.
+ *
+ * Provides Q_PROPERTYs for node name, active state, transform,
+ * and a componentList QVariantList for the components panel.
+ */
+class PhPropertyModel : public QObject {
+  Q_OBJECT
+
+  Q_PROPERTY(QString name READ name WRITE setName NOTIFY nodeChanged)
+  Q_PROPERTY(bool active READ active WRITE setActive NOTIFY nodeChanged)
+  Q_PROPERTY(QString tag READ tag WRITE setTag NOTIFY nodeChanged)
+
+  Q_PROPERTY(float posX READ posX WRITE setPosX NOTIFY nodeChanged)
+  Q_PROPERTY(float posY READ posY WRITE setPosY NOTIFY nodeChanged)
+  Q_PROPERTY(float posZ READ posZ WRITE setPosZ NOTIFY nodeChanged)
+
+  Q_PROPERTY(float scaleX READ scaleX WRITE setScaleX NOTIFY nodeChanged)
+  Q_PROPERTY(float scaleY READ scaleY WRITE setScaleY NOTIFY nodeChanged)
+  Q_PROPERTY(float scaleZ READ scaleZ WRITE setScaleZ NOTIFY nodeChanged)
+
+  Q_PROPERTY(
+      QVariantList components READ components NOTIFY nodeChanged)
+
+  Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
+
+public:
+  explicit PhPropertyModel(QObject *parent = nullptr);
+
+  void setNode(PhNode3d *node);
+  PhNode3d *node() const { return m_node; }
+  bool hasNode() const { return m_node != nullptr; }
+
+  // --- Name / active / tag ---
+  QString name() const;
+  void setName(const QString &name);
+  bool active() const;
+  void setActive(bool active);
+  QString tag() const;
+  void setTag(const QString &tag);
+
+  // --- Position ---
+  float posX() const;
+  void setPosX(float v);
+  float posY() const;
+  void setPosY(float v);
+  float posZ() const;
+  void setPosZ(float v);
+
+  // --- Scale ---
+  float scaleX() const;
+  void setScaleX(float v);
+  float scaleY() const;
+  void setScaleY(float v);
+  float scaleZ() const;
+  void setScaleZ(float v);
+
+  // --- Component list (read-only, each entry is a QVariantMap) ---
+  QVariantList components() const;
+
+  Q_INVOKABLE void setNodePointer(const QVariant &ptr);
+
+  // --- Actions ---
+  Q_INVOKABLE void addCameraComponent();
+  Q_INVOKABLE void addLightComponent();
+  Q_INVOKABLE void addMeshRendererComponent();
+  Q_INVOKABLE void removeComponentAt(int index);
+
+  Q_INVOKABLE void setModelPath(int componentIndex, const QString &path);
+
+signals:
+  void nodeChanged();
+
+private:
+  void applyPosition();
+  void applyScale();
+
+  PhNode3d *m_node = nullptr;
+};

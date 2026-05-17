@@ -1,0 +1,170 @@
+#include "PhSceneHierarchyModel.hpp"
+#include <PhNode3d.hpp>
+#include <PhScene3d.hpp>
+#include <QDebug>
+
+PhSceneHierarchyModel::PhSceneHierarchyModel(QObject *parent)
+    : QAbstractItemModel(parent) {}
+
+PhScene3d *PhSceneHierarchyModel::scene() const { return m_scene; }
+
+void PhSceneHierarchyModel::setScene(PhScene3d *scene) {
+  if (m_scene == scene)
+    return;
+  beginResetModel();
+  m_scene = scene;
+  endResetModel();
+  emit sceneChanged();
+}
+
+PhNode3d *PhSceneHierarchyModel::rootNode() const {
+  return m_scene ? m_scene->getRootNode() : nullptr;
+}
+
+PhNode3d *PhSceneHierarchyModel::nodeFromIndex(const QModelIndex &index) const {
+  if (!index.isValid())
+    return rootNode();
+  return static_cast<PhNode3d *>(index.internalPointer());
+}
+
+// ============================================================================
+// QAbstractItemModel interface
+// ============================================================================
+
+QModelIndex PhSceneHierarchyModel::index(int row, int column,
+                                          const QModelIndex &parent) const {
+  if (!m_scene || column != 0)
+    return {};
+  PhNode3d *parentNode = nodeFromIndex(parent);
+  if (!parentNode || row < 0 ||
+      static_cast<size_t>(row) >= parentNode->getChildCount())
+    return {};
+  return createIndex(row, 0, parentNode->getChild(row));
+}
+
+QModelIndex PhSceneHierarchyModel::parent(const QModelIndex &child) const {
+  if (!child.isValid())
+    return {};
+  auto *node = static_cast<PhNode3d *>(child.internalPointer());
+  if (!node)
+    return {};
+  PhNode3d *parentNode = node->getParent();
+  if (!parentNode || parentNode == rootNode())
+    return {};
+  PhNode3d *grandParent = parentNode->getParent();
+  if (!grandParent)
+    return {};
+  for (size_t i = 0; i < grandParent->getChildCount(); ++i) {
+    if (grandParent->getChild(i) == parentNode)
+      return createIndex(static_cast<int>(i), 0, parentNode);
+  }
+  return {};
+}
+
+int PhSceneHierarchyModel::rowCount(const QModelIndex &parent) const {
+  if (!m_scene)
+    return 0;
+  auto *node = nodeFromIndex(parent);
+  return node ? static_cast<int>(node->getChildCount()) : 0;
+}
+
+int PhSceneHierarchyModel::columnCount(const QModelIndex &) const { return 1; }
+
+QVariant PhSceneHierarchyModel::data(const QModelIndex &index, int role) const {
+  auto *node = nodeFromIndex(index);
+  if (!node)
+    return {};
+  switch (role) {
+  case Qt::DisplayRole:
+  case NameRole:
+    return QString::fromStdString(node->getName());
+  case ActiveRole:
+    return node->isActive();
+  case TagRole:
+    return QString::fromStdString(node->getTag());
+  case TypeRole:
+    return QString("node");
+  default:
+    return {};
+  }
+}
+
+bool PhSceneHierarchyModel::setData(const QModelIndex &index,
+                                     const QVariant &value, int role) {
+  auto *node = nodeFromIndex(index);
+  if (!node)
+    return false;
+  if (role == Qt::EditRole || role == NameRole) {
+    node->setName(value.toString().toStdString());
+    emit dataChanged(index, index, {role, Qt::DisplayRole});
+    return true;
+  }
+  if (role == ActiveRole) {
+    node->setActive(value.toBool());
+    emit dataChanged(index, index, {role});
+    return true;
+  }
+  return false;
+}
+
+Qt::ItemFlags PhSceneHierarchyModel::flags(const QModelIndex &index) const {
+  if (!index.isValid())
+    return Qt::NoItemFlags;
+  return Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable;
+}
+
+QHash<int, QByteArray> PhSceneHierarchyModel::roleNames() const {
+  return {
+      {Qt::DisplayRole, "display"},
+      {NameRole, "nodeName"},
+      {ActiveRole, "active"},
+      {TagRole, "tag"},
+      {TypeRole, "nodeType"},
+  };
+}
+
+// ============================================================================
+// Scene editing
+// ============================================================================
+
+QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
+                                            const QString &name) {
+  PhNode3d *parentNode = nodeFromIndex(parentIndex);
+  if (!parentNode)
+    return {};
+
+  int row = static_cast<int>(parentNode->getChildCount());
+  beginInsertRows(parentIndex, row, row);
+  auto *newNode = new PhNode3d(name.toStdString());
+  parentNode->addChild(newNode);
+  endInsertRows();
+
+  return createIndex(row, 0, newNode);
+}
+
+void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
+  auto *node = nodeFromIndex(index);
+  if (!node || !node->getParent())
+    return;
+
+  QModelIndex parentIdx = parent(index);
+  beginRemoveRows(parentIdx, index.row(), index.row());
+  node->getParent()->removeChild(node);
+  delete node;
+  endRemoveRows();
+}
+
+void PhSceneHierarchyModel::renameNode(const QModelIndex &index,
+                                        const QString &name) {
+  setData(index, name, NameRole);
+}
+
+QVariant PhSceneHierarchyModel::nodePointer(const QModelIndex &index) const {
+  auto *node = nodeFromIndex(index);
+  return QVariant::fromValue(static_cast<void *>(node));
+}
+
+void PhSceneHierarchyModel::refresh() {
+  beginResetModel();
+  endResetModel();
+}

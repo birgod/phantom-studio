@@ -23,7 +23,7 @@ find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets REQUIRED)
 
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
-file(GLOB QML_FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.qml)
+file(GLOB QML_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} src/*.qml)
 
 source_group("" FILES ${SOURCES} ${INCLUDES} ${QML_FILES} ${SHADERS})
 
@@ -33,7 +33,7 @@ qt6_add_executable(PhantomStudio ${SOURCES} ${INCLUDES} ${SHADERS})
 
 qt_add_resources(PhantomStudio "qml"
     PREFIX "/"
-    FILES src/App.qml
+    FILES ${QML_FILES}
 )
 
 target_link_libraries(PhantomStudio PRIVATE Qt6::Widgets Qt6::Quick Qt6::QuickWidgets)

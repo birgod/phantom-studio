@@ -8,12 +8,15 @@
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include <iostream>
+#include <mutex>
 
 struct PhTexture::Impl {
   std::shared_ptr<PhImage> image;
   std::unique_ptr<PhGpuTexture> gpuTexture;
   std::unique_ptr<PhGpuSampler> gpuSampler;
   bool gpuReady = false;
+
+  mutable std::mutex gpuMutex;
 
   // Sampler settings
   PhTexture::FilterMode minFilter = PhTexture::FilterMode::Linear;
@@ -43,6 +46,7 @@ void PhTexture::setImage(std::shared_ptr<PhImage> image) {
 std::shared_ptr<PhImage> PhTexture::getImage() const { return _impl->image; }
 
 void PhTexture::prepareGpuResources() {
+  std::lock_guard lock(_impl->gpuMutex);
   if (!_impl->image || _impl->gpuReady) {
     return;
   }
@@ -139,10 +143,14 @@ void PhTexture::prepareGpuResources() {
 }
 
 PhGpuTexture *PhTexture::getGpuTexture() const {
+  if (!_impl->gpuReady && _impl->image)
+    const_cast<PhTexture *>(this)->prepareGpuResources();
   return _impl->gpuTexture.get();
 }
 
 PhGpuSampler *PhTexture::getGpuSampler() const {
+  if (!_impl->gpuReady && _impl->image)
+    const_cast<PhTexture *>(this)->prepareGpuResources();
   return _impl->gpuSampler.get();
 }
 

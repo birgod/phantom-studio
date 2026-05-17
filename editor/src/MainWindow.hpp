@@ -1,14 +1,13 @@
-#ifndef MAINWINDOW_HPP
-#define MAINWINDOW_HPP
+#pragma once
 
 #include <QMainWindow>
 #include <QWidget>
 
-// Forward declarations
-class QVBoxLayout;
 class QQuickWidget;
-class QTimer;
 class PhScene3d;
+class PhSceneHierarchyModel;
+class PhPropertyModel;
+class PhResourceBrowserModel;
 namespace ads {
 class CDockManager;
 class CDockWidget;
@@ -27,8 +26,10 @@ private:
   ads::CDockWidget *createQmlDockWidget();
 
 private:
-  ads::CDockManager *m_DockManager;
+  ads::CDockManager *m_DockManager = nullptr;
   QQuickWidget *m_quickWidget = nullptr;
-};
 
-#endif // MAINWINDOW_HPP
+  PhSceneHierarchyModel *m_hierarchyModel = nullptr;
+  PhPropertyModel *m_propertyModel = nullptr;
+  PhResourceBrowserModel *m_resourceModel = nullptr;
+};
