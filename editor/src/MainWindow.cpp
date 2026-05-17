@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlError>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QSizePolicy>
@@ -32,55 +33,62 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
   if (rs) {
     m_resourceModel->setResourceServer(rs);
-    m_resourceModel->setRootPath(
-        QString::fromStdString(rs->getProjectRoot()));
+    m_resourceModel->setRootPath(QString::fromStdString(rs->getProjectRoot()));
   }
 
   m_DockManager = new ads::CDockManager(this);
-  auto qmlDockWidget = createQmlDockWidget();
-  m_DockManager->addDockWidget(ads::CenterDockWidgetArea, qmlDockWidget);
+
+  auto *hierarchyDock = createPanelDock("Hierarchy", "qrc:/src/HierarchyPanel.qml",
+      {{"hierarchyModel", m_hierarchyModel}, {"propertyModel", m_propertyModel}});
+
+  auto *viewportDock = createPanelDock("Viewport", "qrc:/src/ViewportPanel.qml", {});
+  m_viewportWidget = qobject_cast<QQuickWidget *>(viewportDock->widget());
+
+  auto *propertiesDock = createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
+      {{"propertyModel", m_propertyModel}});
+
+  auto *resourceDock = createPanelDock("Resources", "qrc:/src/ResourcePanel.qml",
+      {{"resourceModel", m_resourceModel}});
+
+  auto *centerArea = m_DockManager->addDockWidget(ads::CenterDockWidgetArea, viewportDock);
+  m_DockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, centerArea);
+  m_DockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock, centerArea);
+  m_DockManager->addDockWidget(ads::BottomDockWidgetArea, resourceDock, centerArea);
 }
 
 void MainWindow::setScene(PhScene3d *scene) {
   m_hierarchyModel->setScene(scene);
 
-  if (!m_quickWidget)
-    return;
-  auto *root = m_quickWidget->rootObject();
-  if (!root)
-    return;
-  auto *view = root->findChild<PhScene3dView *>();
-  if (view)
-    view->setScene(scene);
+  if (m_viewportWidget && m_viewportWidget->rootObject()) {
+    auto *view = m_viewportWidget->rootObject()->findChild<PhScene3dView *>();
+    if (view)
+      view->setScene(scene);
+  }
 }
 
-ads::CDockWidget *MainWindow::createQmlDockWidget() {
-  ads::CDockWidget *dockWidget = m_DockManager->createDockWidget("Main");
+ads::CDockWidget *MainWindow::createPanelDock(const QString &title, const QString &qmlFile,
+                                               const QList<QPair<QString, QObject *>> &props) {
+  auto *dock = m_DockManager->createDockWidget(title);
 
-  auto *quickWidget = new QQuickWidget();
-  m_quickWidget = quickWidget;
+  auto *qw = new QQuickWidget();
+  qw->engine()->setOutputWarningsToStandardError(true);
+  connect(qw->engine(), &QQmlEngine::warnings, [title](const QList<QQmlError> &warns) {
+    for (const auto &w : warns)
+      qCritical() << "[QML:" << title << "]" << w.toString();
+  });
 
-  auto *ctx = quickWidget->rootContext();
-  ctx->setContextProperty("hierarchyModel", m_hierarchyModel);
-  ctx->setContextProperty("propertyModel", m_propertyModel);
-  ctx->setContextProperty("resourceModel", m_resourceModel);
+  auto *ctx = qw->rootContext();
+  for (const auto &[name, obj] : props)
+    ctx->setContextProperty(name, obj);
 
-  quickWidget->engine()->setOutputWarningsToStandardError(true);
-  connect(quickWidget->engine(), &QQmlEngine::warnings,
-      [](const QList<QQmlError> &warns) {
-        for (const auto &w : warns)
-          qCritical() << "[QML]" << w.toString();
-      });
+  qw->setSource(QUrl(qmlFile));
 
-  quickWidget->engine()->addImportPath("qrc:/src");
-  quickWidget->setSource(QUrl("qrc:/src/App.qml"));
+  if (qw->status() == QQuickWidget::Error)
+    qDebug() << "[QML:" << title << "] loading errors:" << qw->errors();
 
-  if (quickWidget->status() == QQuickWidget::Error)
-    qDebug() << "QML loading errors:" << quickWidget->errors();
+  qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
+  qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-  quickWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  quickWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-
-  dockWidget->setWidget(quickWidget);
-  return dockWidget;
+  dock->setWidget(qw);
+  return dock;
 }

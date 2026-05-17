@@ -23,11 +23,12 @@ public:
   void setScene(PhScene3d *scene);
 
 private:
-  ads::CDockWidget *createQmlDockWidget();
+  ads::CDockWidget *createPanelDock(const QString &title, const QString &qmlFile,
+                                    const QList<QPair<QString, QObject *>> &props);
 
 private:
   ads::CDockManager *m_DockManager = nullptr;
-  QQuickWidget *m_quickWidget = nullptr;
+  QQuickWidget *m_viewportWidget = nullptr;
 
   PhSceneHierarchyModel *m_hierarchyModel = nullptr;
   PhPropertyModel *m_propertyModel = nullptr;
