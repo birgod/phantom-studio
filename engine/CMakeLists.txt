@@ -23,6 +23,7 @@ find_package(PNG REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
 find_package(TinyGLTF REQUIRED CONFIG)
 find_package(tomlplusplus REQUIRED CONFIG)
+find_package(nlohmann_json REQUIRED CONFIG)
 
 # Find glslc for shader compilation
 # SPIR-V shaders work on all SDL GPU backends (Vulkan, D3D12, Metal)
@@ -114,6 +115,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/3d/components>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scripting>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/plugin>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/serialization>
         $<INSTALL_INTERFACE:include>
     PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/image/codecs>
@@ -137,6 +139,7 @@ target_link_libraries(PhEngine
     PUBLIC
         Eigen3::Eigen
         tomlplusplus::tomlplusplus
+        nlohmann_json::nlohmann_json
     PRIVATE
         SDL3::SDL3
         ${JPEG_TARGET}

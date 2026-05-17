@@ -389,13 +389,29 @@ public:
     }
     // Normal property handling
     else {
-      propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
+      // For enum member types: ensure a PhTypeInfo placeholder exists so that
+      // prop->getType()->isEnum() works even if PhEnum<E> runs after this.
+      if constexpr (std::is_enum_v<DecayedPropType>) {
+        auto *enumTypeInfo = PhTypeRegistry::getType<DecayedPropType>();
+        if (!enumTypeInfo)
+          enumTypeInfo = PhTypeRegistry::registerType<DecayedPropType>(
+              typeid(DecayedPropType).name());
+        propInfo.setType(enumTypeInfo);
+      } else {
+        propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
+      }
 
       propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
         if constexpr (std::is_enum_v<PropType>) {
           auto value = static_cast<T *>(obj)->*memberPtr;
           return PhVariant(
               static_cast<std::underlying_type_t<PropType>>(value));
+        } else if constexpr (std::is_class_v<DecayedPropType> &&
+                             !std::is_same_v<DecayedPropType, std::string>) {
+          // Nested struct: return as raw reference so callers can
+          // inspect/mutate via the reflection system
+          return PhVariant::fromReference(
+              static_cast<T *>(obj)->*memberPtr);
         } else {
           return PhVariant(static_cast<T *>(obj)->*memberPtr);
         }
@@ -406,6 +422,15 @@ public:
         if constexpr (std::is_enum_v<ValueType>) {
           static_cast<T *>(obj)->*memberPtr =
               static_cast<ValueType>(value.toInt64());
+        } else if constexpr (std::is_class_v<ValueType> &&
+                             !std::is_same_v<ValueType, std::string>) {
+          // Copy-assign from raw pointer or shared pointer
+          if (const auto *rawPtr =
+                  static_cast<const ValueType *>(value.getRawPtr())) {
+            static_cast<T *>(obj)->*memberPtr = *rawPtr;
+          } else if (auto sharedPtr = value.getAs<ValueType>()) {
+            static_cast<T *>(obj)->*memberPtr = *sharedPtr;
+          }
         } else {
           static_cast<T *>(obj)->*memberPtr = value.getValue<ValueType>();
         }
@@ -472,6 +497,11 @@ public:
           auto value = (static_cast<const T *>(obj)->*getter)();
           return PhVariant(
               static_cast<std::underlying_type_t<PropType>>(value));
+        } else if constexpr (std::is_class_v<DecayedPropType> &&
+                             !std::is_same_v<DecayedPropType, std::string>) {
+          auto &ref = (static_cast<const T *>(obj)->*getter)();
+          return PhVariant::fromReference(
+              const_cast<DecayedPropType &>(ref));
         } else {
           return PhVariant((static_cast<const T *>(obj)->*getter)());
         }

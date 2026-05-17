@@ -12,8 +12,13 @@ private:
 
 public:
   explicit PhEnum(std::string_view name) {
-    using UnderlyingType = std::underlying_type_t<E>;
     _enumInfo = PhTypeRegistry::registerEnum<E>(name);
+    // Ensure a PhTypeInfo exists for this enum so that property type
+    // lookups (prop->getType()->isEnum()) work regardless of registration order
+    auto *typeInfo = PhTypeRegistry::getType<E>();
+    if (!typeInfo)
+      typeInfo = PhTypeRegistry::registerType<E>(name);
+    typeInfo->setEnumInfo(_enumInfo);
   }
 
   PhEnum &value(std::string_view name, E val) {
