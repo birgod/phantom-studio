@@ -41,7 +41,7 @@ void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
     return;
   }
 
-  if (!_impl->model->isGpuReady()) {
+  if (!_impl->model->isLoaded()) {
     return;
   }
 

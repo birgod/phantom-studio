@@ -77,6 +77,8 @@ const PhModel3d::SubMesh &PhModel3d::getSubMesh(size_t index) const {
 }
 
 const std::vector<PhModel3d::SubMesh> &PhModel3d::getSubMeshes() const {
+  if (_impl->loaded && !_impl->gpuReady)
+    const_cast<PhModel3d *>(this)->prepareGpuResources();
   return _impl->subMeshes;
 }
 

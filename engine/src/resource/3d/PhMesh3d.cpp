@@ -5,6 +5,7 @@
 #include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
 #include <iostream>
+#include <mutex>
 
 struct PhMesh3d::Impl {
   PhByteArray vertexData;
@@ -15,6 +16,9 @@ struct PhMesh3d::Impl {
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
   bool gpuReady = false;
+
+  // Protects GPU resource creation when multiple scenes access concurrently
+  mutable std::mutex gpuMutex;
 };
 
 PhMesh3d::PhMesh3d() : _impl(std::make_unique<Impl>()) {}
@@ -53,6 +57,7 @@ uint32_t PhMesh3d::getVertexCount() const { return _impl->vertexCount; }
 uint32_t PhMesh3d::getIndexCount() const { return _impl->indexCount; }
 
 void PhMesh3d::prepareGpuResources() {
+  std::lock_guard lock(_impl->gpuMutex);
   if (_impl->gpuReady) {
     return;
   }
@@ -105,10 +110,14 @@ void PhMesh3d::prepareGpuResources() {
 }
 
 PhGpuBuffer *PhMesh3d::getVertexBuffer() const {
+  if (!_impl->gpuReady && !_impl->vertexData.empty())
+    const_cast<PhMesh3d *>(this)->prepareGpuResources();
   return _impl->vertexBuffer.get();
 }
 
 PhGpuBuffer *PhMesh3d::getIndexBuffer() const {
+  if (!_impl->gpuReady && !_impl->indexData.empty())
+    const_cast<PhMesh3d *>(this)->prepareGpuResources();
   return _impl->indexBuffer.get();
 }
 
