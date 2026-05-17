@@ -22,6 +22,7 @@ find_package(libjpeg-turbo REQUIRED CONFIG)
 find_package(PNG REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
 find_package(TinyGLTF REQUIRED CONFIG)
+find_package(tomlplusplus REQUIRED CONFIG)
 
 # Find glslc for shader compilation
 # SPIR-V shaders work on all SDL GPU backends (Vulkan, D3D12, Metal)
@@ -135,6 +136,7 @@ endif()
 target_link_libraries(PhEngine
     PUBLIC
         Eigen3::Eigen
+        tomlplusplus::tomlplusplus
     PRIVATE
         SDL3::SDL3
         ${JPEG_TARGET}
