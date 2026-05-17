@@ -1,4 +1,5 @@
 #include <PhReflection.hpp>
+#include <PhTypeTraits.hpp>
 #include <gtest/gtest.h>
 #include <string>
 
@@ -359,6 +360,65 @@ PH_REGISTRATION {
                 &TestClassWithEnum::setStatus)
       .property("flags", &TestClassWithEnum::getFlags,
                 &TestClassWithEnum::setFlags);
+}
+
+// --- Type name test types ---
+struct NamedPoint {
+  float x = 0.f;
+  float y = 0.f;
+};
+
+struct NamedTransform {
+  NamedPoint position;
+  std::string label;
+};
+
+enum class NamedStatus : int32_t { Active = 0, Inactive = 1, Pending = 2 };
+
+struct NamedWithEnum {
+  NamedStatus status = NamedStatus::Active;
+};
+
+struct NamedWithContainers {
+  std::vector<int32_t> ints;
+  std::vector<float> floats;
+  std::map<std::string, float> params;
+};
+
+PH_REGISTRATION {
+  PhType<NamedPoint>("NamedPoint")
+      .property("x", &NamedPoint::x)
+      .property("y", &NamedPoint::y);
+
+  PhType<NamedTransform>("NamedTransform")
+      .property("label", &NamedTransform::label)
+      .property("position", &NamedTransform::position);
+
+  PhEnum<NamedStatus>("NamedStatus")
+      .value("Active", NamedStatus::Active)
+      .value("Inactive", NamedStatus::Inactive)
+      .value("Pending", NamedStatus::Pending);
+
+  PhType<NamedWithEnum>("NamedWithEnum")
+      .property("status", &NamedWithEnum::status);
+
+  PhType<NamedWithContainers>("NamedWithContainers")
+      .property("ints", &NamedWithContainers::ints)
+      .property("floats", &NamedWithContainers::floats)
+      .property("params", &NamedWithContainers::params);
+};
+
+// --- Type name helpers ---
+static bool containsDigitPrefix(const std::string &name) {
+  return !name.empty() && std::isdigit(static_cast<unsigned char>(name[0]));
+}
+
+static bool looksMangled(const std::string &name) {
+  if (containsDigitPrefix(name))
+    return true;
+  if (name.find("_Z") != std::string::npos)
+    return true;
+  return false;
 }
 
 // --- Tests ---
@@ -1306,4 +1366,114 @@ TEST(PhEnumTest, NonEnumTypeCheck) {
   auto *typeInfo = PhTypeRegistry::getType<TestClass>();
   ASSERT_NE(typeInfo, nullptr);
   EXPECT_FALSE(typeInfo->isEnum());
+}
+
+// --- Type name tests ---
+TEST(PhTypeNameTest, DemangledBasicTypes) {
+  EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<int32_t>()));
+  EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<float>()));
+  EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<double>()));
+  EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<bool>()));
+  EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<std::string>()));
+}
+
+TEST(PhTypeNameTest, DemangledUserTypes) {
+  EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<NamedPoint>()));
+  EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<NamedTransform>()));
+  EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<NamedStatus>()));
+}
+
+TEST(PhTypeNameTest, ExplicitlyRegisteredNames) {
+  auto *ti = PhTypeRegistry::getType<NamedPoint>();
+  ASSERT_NE(ti, nullptr);
+  EXPECT_EQ(ti->getName(), "NamedPoint");
+  EXPECT_FALSE(looksMangled(ti->getName()));
+}
+
+TEST(PhTypeNameTest, NestedStructTypeName) {
+  auto *ti = PhTypeRegistry::getType<NamedTransform>();
+  ASSERT_NE(ti, nullptr);
+  EXPECT_EQ(ti->getName(), "NamedTransform");
+  EXPECT_FALSE(looksMangled(ti->getName()));
+}
+
+TEST(PhTypeNameTest, EnumTypeName) {
+  auto *ti = PhTypeRegistry::getType<NamedStatus>();
+  ASSERT_NE(ti, nullptr);
+  EXPECT_EQ(ti->getName(), "NamedStatus");
+  EXPECT_FALSE(looksMangled(ti->getName()));
+  EXPECT_TRUE(ti->isEnum());
+}
+
+TEST(PhTypeNameTest, AutoRegisteredNestedStructName) {
+  auto *posType = PhTypeRegistry::getType<NamedPoint>();
+  ASSERT_NE(posType, nullptr);
+  EXPECT_FALSE(looksMangled(posType->getName()));
+}
+
+TEST(PhTypeNameTest, AutoRegisteredEnumPlaceholderName) {
+  auto *statusType = PhTypeRegistry::getType<NamedStatus>();
+  ASSERT_NE(statusType, nullptr);
+  EXPECT_EQ(statusType->getName(), "NamedStatus");
+  EXPECT_FALSE(looksMangled(statusType->getName()));
+}
+
+TEST(PhTypeNameTest, VectorContainerTypeName) {
+  auto *ti = PhTypeRegistry::getType<std::vector<int32_t>>();
+  ASSERT_NE(ti, nullptr);
+  EXPECT_FALSE(looksMangled(ti->getName()));
+  EXPECT_NE(ti->getName().find("vector"), std::string::npos);
+}
+
+TEST(PhTypeNameTest, MapContainerTypeName) {
+  auto *ti = PhTypeRegistry::getType<std::map<std::string, float>>();
+  ASSERT_NE(ti, nullptr);
+  EXPECT_FALSE(looksMangled(ti->getName()));
+}
+
+TEST(PhTypeNameTest, VectorFloatContainerName) {
+  auto *ti = PhTypeRegistry::getType<std::vector<float>>();
+  ASSERT_NE(ti, nullptr);
+  const std::string &name = ti->getName();
+  EXPECT_FALSE(looksMangled(name));
+  EXPECT_NE(name.find("vector"), std::string::npos);
+}
+
+TEST(PhTypeNameTest, PropertyTypeNameForNestedStruct) {
+  auto *transformType = PhTypeRegistry::getType<NamedTransform>();
+  ASSERT_NE(transformType, nullptr);
+
+  auto *posProp = transformType->getProperty("position");
+  ASSERT_NE(posProp, nullptr);
+
+  auto *propType = posProp->getType();
+  ASSERT_NE(propType, nullptr);
+  EXPECT_FALSE(looksMangled(propType->getName()));
+}
+
+TEST(PhTypeNameTest, PropertyTypeNameForEnum) {
+  auto *withEnumType = PhTypeRegistry::getType<NamedWithEnum>();
+  ASSERT_NE(withEnumType, nullptr);
+
+  auto *statusProp = withEnumType->getProperty("status");
+  ASSERT_NE(statusProp, nullptr);
+
+  auto *propType = statusProp->getType();
+  ASSERT_NE(propType, nullptr);
+  EXPECT_FALSE(looksMangled(propType->getName()));
+  EXPECT_TRUE(propType->isEnum());
+  EXPECT_EQ(propType->getName(), "NamedStatus");
+}
+
+TEST(PhTypeNameTest, PropertyTypeNameForContainer) {
+  auto *withConType = PhTypeRegistry::getType<NamedWithContainers>();
+  ASSERT_NE(withConType, nullptr);
+
+  auto *intsProp = withConType->getProperty("ints");
+  ASSERT_NE(intsProp, nullptr);
+
+  auto *propType = intsProp->getType();
+  ASSERT_NE(propType, nullptr);
+  EXPECT_FALSE(looksMangled(propType->getName()));
+  EXPECT_TRUE(propType->isContainer());
 }

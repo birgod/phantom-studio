@@ -35,19 +35,20 @@ template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
 
-  // Helper: Generate container type name
+  // Helper: Generate container type name (human-readable)
   template <typename Container> static std::string getContainerTypeName() {
-    std::string name = typeid(Container).name();
     if constexpr (requires { typename Container::value_type; }) {
       using ValueType = typename Container::value_type;
       if constexpr (std::is_same_v<Container, std::vector<ValueType>>) {
-        return std::format("vector<{}>", typeid(ValueType).name());
+        return std::format("vector<{}>",
+                           PhTypeTraits::typeNameOf<ValueType>());
       }
       if constexpr (std::is_same_v<Container, std::list<ValueType>>) {
-        return std::format("list<{}>", typeid(ValueType).name());
+        return std::format("list<{}>",
+                           PhTypeTraits::typeNameOf<ValueType>());
       }
     }
-    return name;
+    return PhTypeTraits::typeNameOf<Container>();
   }
 
   // Helper: Register container type if needed
@@ -91,7 +92,7 @@ private:
       if (!ptr) {
         throw std::runtime_error(
             std::format("Failed to get object of type '{}' from PhVariant.",
-                        typeid(DecayedType).name()));
+                        PhTypeTraits::typeNameOf<DecayedType>()));
       }
       return *ptr;
     } else {
@@ -233,7 +234,7 @@ public:
       auto *elementTypeInfo = PhTypeRegistry::getType<ElementType>();
       if (!elementTypeInfo) {
         elementTypeInfo = PhTypeRegistry::registerType<ElementType>(
-            typeid(ElementType).name());
+            PhTypeTraits::typeNameOf<ElementType>());
       }
       propInfo.setType(elementTypeInfo);
 
@@ -340,7 +341,7 @@ public:
       auto *elementTypeInfo = PhTypeRegistry::getType<ElementType>();
       if (!elementTypeInfo) {
         elementTypeInfo = PhTypeRegistry::registerType<ElementType>(
-            typeid(ElementType).name());
+            PhTypeTraits::typeNameOf<ElementType>());
       }
       propInfo.setType(elementTypeInfo);
 
@@ -395,7 +396,7 @@ public:
         auto *enumTypeInfo = PhTypeRegistry::getType<DecayedPropType>();
         if (!enumTypeInfo)
           enumTypeInfo = PhTypeRegistry::registerType<DecayedPropType>(
-              typeid(DecayedPropType).name());
+              PhTypeTraits::typeNameOf<DecayedPropType>());
         propInfo.setType(enumTypeInfo);
       } else {
         propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
@@ -456,7 +457,7 @@ public:
       auto *elementTypeInfo = PhTypeRegistry::getType<ElementType>();
       if (!elementTypeInfo) {
         elementTypeInfo = PhTypeRegistry::registerType<ElementType>(
-            typeid(ElementType).name());
+            PhTypeTraits::typeNameOf<ElementType>());
       }
       propInfo.setType(elementTypeInfo);
 
@@ -657,7 +658,8 @@ public:
 
     PhTypeInfo *baseType = PhTypeRegistry::getType<Base>();
     if (!baseType) {
-      baseType = PhTypeRegistry::registerType<Base>(typeid(Base).name());
+      baseType = PhTypeRegistry::registerType<Base>(
+          PhTypeTraits::typeNameOf<Base>());
     }
 
     PhTypeRegistry::registerInheritance(_typeInfo, baseType);

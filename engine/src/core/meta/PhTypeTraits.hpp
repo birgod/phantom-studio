@@ -1,9 +1,36 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <type_traits>
+#include <typeinfo>
+
+#if defined(__GNUC__) || defined(__clang__)
+#include <cxxabi.h>
+#endif
 
 namespace PhTypeTraits {
+
+// Demangle a C++ mangled type name.
+// On GCC/Clang: uses __cxa_demangle. On MSVC: name() is already readable.
+inline std::string demangle(const char *mangledName) {
+#if defined(__GNUC__) || defined(__clang__)
+  int status = 0;
+  char *demangled =
+      abi::__cxa_demangle(mangledName, nullptr, nullptr, &status);
+  if (status == 0 && demangled) {
+    std::string result(demangled);
+    ::free(demangled);
+    return result;
+  }
+#endif
+  return mangledName;
+}
+
+template <typename T>
+inline std::string typeNameOf() {
+  return demangle(typeid(T).name());
+}
 
 // Concept to identify smart-pointer-like types that have an ::element_type.
 template <typename T>
