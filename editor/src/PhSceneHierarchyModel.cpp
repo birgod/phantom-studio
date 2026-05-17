@@ -1,6 +1,8 @@
 #include "PhSceneHierarchyModel.hpp"
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
+#include <QCoreApplication>
+#include <QQmlEngine>
 #include <cstring>
 #include <PhMaterial3d.hpp>
 #include <PhMeshRenderer3d.hpp>
@@ -219,3 +221,9 @@ void PhSceneHierarchyModel::refresh() {
   beginResetModel();
   endResetModel();
 }
+
+static void registerQmlTypes_PhSceneHierarchyModel() {
+  qmlRegisterUncreatableType<PhSceneHierarchyModel>(
+      "Phantom", 1, 0, "PhSceneHierarchyModel", "Created by engine");
+}
+Q_COREAPP_STARTUP_FUNCTION(registerQmlTypes_PhSceneHierarchyModel)

@@ -4,6 +4,8 @@
 #include <PhImage.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <QCoreApplication>
+#include <QQmlEngine>
 #include <QQuickWindow>
 
 // ============================================================================
@@ -202,5 +204,10 @@ void PhScene3dView::PhScene3dViewNode::render() {
     }
   }
 }
+
+static void registerQmlTypes_PhScene3dView() {
+  qmlRegisterType<PhScene3dView>("Phantom", 1, 0, "PhScene3dView");
+}
+Q_COREAPP_STARTUP_FUNCTION(registerQmlTypes_PhScene3dView)
 
 #include "PhScene3dView.moc"

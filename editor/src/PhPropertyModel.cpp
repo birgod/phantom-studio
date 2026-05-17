@@ -2,6 +2,8 @@
 #include <PhCamera3d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
+#include <QCoreApplication>
+#include <QQmlEngine>
 #include <PhLight3d.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
@@ -226,3 +228,9 @@ void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
   mr->setModel(model);
   emit nodeChanged();
 }
+
+static void registerQmlTypes_PhPropertyModel() {
+  qmlRegisterUncreatableType<PhPropertyModel>(
+      "Phantom", 1, 0, "PhPropertyModel", "Created by engine");
+}
+Q_COREAPP_STARTUP_FUNCTION(registerQmlTypes_PhPropertyModel)

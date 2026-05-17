@@ -1,7 +1,9 @@
 #include "PhResourceBrowserModel.hpp"
 #include <PhResourceServer.hpp>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QQmlEngine>
 
 PhResourceBrowserModel::PhResourceBrowserModel(QObject *parent)
     : QAbstractListModel(parent) {}
@@ -133,3 +135,9 @@ QString PhResourceBrowserModel::resourceType(const QString &ext) {
     return "shader";
   return "file";
 }
+
+static void registerQmlTypes_PhResourceBrowserModel() {
+  qmlRegisterUncreatableType<PhResourceBrowserModel>(
+      "Phantom", 1, 0, "PhResourceBrowserModel", "Created by engine");
+}
+Q_COREAPP_STARTUP_FUNCTION(registerQmlTypes_PhResourceBrowserModel)

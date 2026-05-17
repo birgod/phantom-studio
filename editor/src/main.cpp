@@ -1,8 +1,4 @@
 #include "MainWindow.hpp"
-#include "PhPropertyModel.hpp"
-#include "PhResourceBrowserModel.hpp"
-#include "PhSceneHierarchyModel.hpp"
-#include "PhScene3dView.hpp"
 #include <PhEngine.hpp>
 #include <QApplication>
 #include <QQuickWindow>
@@ -13,13 +9,6 @@ int main(int argc, char *argv[]) {
   app.setApplicationName("Phantom Studio");
 
   QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
-  qmlRegisterType<PhScene3dView>("Phantom", 1, 0, "PhScene3dView");
-  qmlRegisterUncreatableType<PhSceneHierarchyModel>("Phantom", 1, 0,
-      "PhSceneHierarchyModel", "Created by engine");
-  qmlRegisterUncreatableType<PhPropertyModel>("Phantom", 1, 0,
-      "PhPropertyModel", "Created by engine");
-  qmlRegisterUncreatableType<PhResourceBrowserModel>("Phantom", 1, 0,
-      "PhResourceBrowserModel", "Created by engine");
 
   PhEngine::getInstance().initialize();
 
