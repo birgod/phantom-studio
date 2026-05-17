@@ -8,7 +8,7 @@ struct PhRenderConfig {
 };
 
 struct PhResourceServerConfig {
-  std::string root = "resources";
+  std::string root = "data";
   bool hot_reload = false;
 };
 
@@ -34,7 +34,8 @@ struct PhProjectConfigRefs {
 };
 
 struct PhProjectPaths {
-  std::string resources = "resources";
+  std::string assets = "assets";
+  std::string data = "data";
   std::string scenes = "scenes";
   std::string graphs = "graphs";
 };

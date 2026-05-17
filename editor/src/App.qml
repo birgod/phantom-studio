@@ -203,22 +203,22 @@ Rectangle {
             }
         }
 
-        // Resource browser
+        // Asset browser
         Rectangle {
             Layout.fillWidth: true; Layout.preferredHeight: 160; color: "#1e1e1e"
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: 4; spacing: 4
                 RowLayout {
                     Layout.fillWidth: true
-                    Text { text: "Resources"; color: "#cccccc"; font.pixelSize: 12; font.bold: true }
-                    Text { text: resourceModel.currentPath; color: "#555555"; font.pixelSize: 10
+                    Text { text: "Assets"; color: "#cccccc"; font.pixelSize: 12; font.bold: true }
+                    Text { text: assetModel.currentPath; color: "#555555"; font.pixelSize: 10
                            elide: Text.ElideLeft; Layout.fillWidth: true }
-                    ToolButton { text: "^"; implicitWidth: 22; implicitHeight: 22; onClicked: resourceModel.navigateUp() }
-                    ToolButton { text: "R"; implicitWidth: 22; implicitHeight: 22; onClicked: resourceModel.refresh() }
+                    ToolButton { text: "^"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.navigateUp() }
+                    ToolButton { text: "R"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.refresh() }
                 }
                 GridView {
                     Layout.fillWidth: true; Layout.fillHeight: true
-                    model: resourceModel; cellWidth: 80; cellHeight: 68; clip: true
+                    model: assetModel; cellWidth: 80; cellHeight: 68; clip: true
                     delegate: Rectangle {
                         width: 76; height: 64; color: rma.containsMouse ? "#2a2d2e" : "transparent"; radius: 3
                         Column {
@@ -226,17 +226,19 @@ Rectangle {
                             Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 width: 30; height: 20; radius: 3
-                                color: model.isDirectory    ? "#569cd6"
-                                     : model.fileType === "model"   ? "#4ec9b0"
-                                     : model.fileType === "texture" ? "#ce9178"
-                                     : model.fileType === "scene"   ? "#dcdcaa"
-                                     : model.fileType === "shader"  ? "#c586c0" : "#666666"
+                                color: model.isDirectory               ? "#569cd6"
+                                     : model.assetType === "model"     ? "#4ec9b0"
+                                     : model.assetType === "texture"   ? "#ce9178"
+                                     : model.assetType === "scene"     ? "#dcdcaa"
+                                     : model.assetType === "material"  ? "#f0a070"
+                                     : model.assetType === "shader"    ? "#c586c0" : "#666666"
                                 Text { anchors.centerIn: parent
-                                       text: model.isDirectory ? "DIR"
-                                           : model.fileType === "model"   ? "MDL"
-                                           : model.fileType === "texture" ? "TEX"
-                                           : model.fileType === "scene"   ? "SCN"
-                                           : model.fileType === "shader"  ? "SHD" : "FILE"
+                                       text: model.isDirectory              ? "DIR"
+                                           : model.assetType === "model"    ? "MDL"
+                                           : model.assetType === "texture"  ? "TEX"
+                                           : model.assetType === "scene"    ? "SCN"
+                                           : model.assetType === "material" ? "MAT"
+                                           : model.assetType === "shader"   ? "SHD" : "FILE"
                                        color: "#1e1e1e"; font.pixelSize: 8; font.bold: true }
                             }
                             Text { anchors.horizontalCenter: parent.horizontalCenter
@@ -246,7 +248,7 @@ Rectangle {
                                    horizontalAlignment: Text.AlignHCenter }
                         }
                         MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
-                            onDoubleClicked: { if (model.isDirectory) resourceModel.navigateInto(index) } }
+                            onDoubleClicked: { if (model.isDirectory) assetModel.navigateInto(index) } }
                     }
                 }
             }

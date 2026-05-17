@@ -1,0 +1,228 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Rectangle {
+    color: "#1e1e1e"
+
+    Connections {
+        target: assetModel
+        function onImportFailed(message) { errorToast.show(message) }
+    }
+
+    // ── Error toast ───────────────────────────────────────────────────────────
+    Rectangle {
+        id: errorToast
+        z: 100
+        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 12 }
+        width: Math.min(parent.width - 24, errorText.implicitWidth + 24)
+        height: errorText.implicitHeight + 16; radius: 6
+        color: "#c0392b"; opacity: 0; visible: opacity > 0
+
+        function show(msg) { errorText.text = msg; showAnim.restart() }
+
+        SequentialAnimation { id: showAnim
+            PropertyAnimation { target: errorToast; property: "opacity"; to: 1; duration: 150 }
+            PauseAnimation    { duration: 3000 }
+            PropertyAnimation { target: errorToast; property: "opacity"; to: 0; duration: 300 }
+        }
+        Text { id: errorText; anchors.centerIn: parent; color: "white"
+               font.pixelSize: 11; wrapMode: Text.WordWrap
+               width: parent.width - 20; horizontalAlignment: Text.AlignHCenter }
+    }
+
+    // ── Reference / Copy dialog (shown on drop or file pick) ─────────────────
+    Dialog {
+        id: importDialog
+        title: "Import Asset"
+        modal: true
+        anchors.centerIn: parent
+        width: 300
+        closePolicy: Popup.CloseOnEscape
+
+        property string pendingUrl: ""
+
+        // No standard buttons — we provide our own to avoid OK/Cancel ambiguity
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Button {
+                text: "Reference"
+                onClicked: {
+                    assetModel.importAsReference(importDialog.pendingUrl)
+                    importDialog.close()
+                }
+            }
+            Button {
+                text: "Copy"
+                onClicked: {
+                    assetModel.importAsCopy(importDialog.pendingUrl)
+                    importDialog.close()
+                }
+            }
+            Button {
+                text: "Cancel"
+                onClicked: importDialog.close()
+            }
+            Item { width: 4 }
+        }
+
+        ColumnLayout {
+            width: parent.width; spacing: 8
+            Text {
+                Layout.fillWidth: true
+                text: "How to import this file?"
+                color: "#cccccc"; font.pixelSize: 12; font.bold: true
+            }
+            Text {
+                Layout.fillWidth: true
+                text: importDialog.pendingUrl.split("/").pop()
+                color: "#888888"; font.pixelSize: 11
+                elide: Text.ElideLeft
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: "#333333" }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "<b>Reference</b> — links to the original file.\n" +
+                      "<b>Copy</b> — copies the file into the project's data directory."
+                color: "#aaaaaa"; font.pixelSize: 11
+            }
+        }
+    }
+
+    // ── Create asset type picker ──────────────────────────────────────────────
+    Menu {
+        id: typePickerMenu
+        property var types: []
+        Instantiator {
+            model: typePickerMenu.types
+            delegate: MenuItem {
+                text: modelData
+                onTriggered: {
+                    nameDialog.selectedType = modelData
+                    nameDialog.nameField.text = modelData.toLowerCase() + ".asset"
+                    nameDialog.open()
+                }
+            }
+            onObjectAdded: (index, object) => typePickerMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => typePickerMenu.removeItem(object)
+        }
+    }
+
+    Dialog {
+        id: nameDialog
+        title: "Create Asset"
+        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
+        anchors.centerIn: parent; width: 320
+
+        property string selectedType: ""
+        property alias nameField: nameInput
+
+        onAccepted: {
+            const fname = nameInput.text.trim()
+            if (fname.length > 0) assetModel.createAsset(selectedType, fname)
+        }
+
+        ColumnLayout {
+            width: parent.width; spacing: 8
+            Text { text: "Type: " + nameDialog.selectedType; color: "#aaaaaa"; font.pixelSize: 11 }
+            TextField {
+                id: nameInput; Layout.fillWidth: true
+                placeholderText: "filename.asset"; color: "#cccccc"
+                background: Rectangle { color: "#3c3c3c"; radius: 3 }
+            }
+        }
+    }
+
+    // ── Main layout ───────────────────────────────────────────────────────────
+    ColumnLayout {
+        anchors.fill: parent; anchors.margins: 4; spacing: 4
+
+        RowLayout {
+            Layout.fillWidth: true
+            Text { text: "Assets"; color: "#cccccc"; font.pixelSize: 12; font.bold: true }
+            Text { text: assetModel.currentPath; color: "#555555"; font.pixelSize: 10
+                   elide: Text.ElideLeft; Layout.fillWidth: true }
+            ToolButton { text: "+"; implicitWidth: 22; implicitHeight: 22
+                onClicked: {
+                    typePickerMenu.types = assetModel.availableAssetTypes()
+                    typePickerMenu.popup()
+                }
+            }
+            ToolButton { text: "^"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.navigateUp() }
+            ToolButton { text: "R"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.refresh() }
+        }
+
+        Item {
+            Layout.fillWidth: true; Layout.fillHeight: true
+
+            GridView {
+                anchors.fill: parent
+                model: assetModel; cellWidth: 80; cellHeight: 68; clip: true
+                delegate: Rectangle {
+                    width: 76; height: 64
+                    color: rma.containsMouse ? "#2a2d2e" : "transparent"; radius: 3
+                    Column {
+                        anchors.centerIn: parent; spacing: 3
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 30; height: 20; radius: 3
+                            color: model.isDirectory               ? "#569cd6"
+                                 : model.assetType === "model"     ? "#4ec9b0"
+                                 : model.assetType === "texture"   ? "#ce9178"
+                                 : model.assetType === "scene"     ? "#dcdcaa"
+                                 : model.assetType === "material"  ? "#f0a070"
+                                 : model.assetType === "shader"    ? "#c586c0" : "#666666"
+                            Text { anchors.centerIn: parent
+                                   text: model.isDirectory              ? "DIR"
+                                       : model.assetType === "model"    ? "MDL"
+                                       : model.assetType === "texture"  ? "TEX"
+                                       : model.assetType === "scene"    ? "SCN"
+                                       : model.assetType === "material" ? "MAT"
+                                       : model.assetType === "shader"   ? "SHD" : "FILE"
+                                   color: "#1e1e1e"; font.pixelSize: 8; font.bold: true }
+                        }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               width: 68; text: model.fileName
+                               color: model.isLoaded ? "#4ec9b0" : "#999999"
+                               font.pixelSize: 10; elide: Text.ElideMiddle
+                               horizontalAlignment: Text.AlignHCenter }
+                    }
+                    MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
+                        onDoubleClicked: {
+                            if (model.isDirectory)
+                                assetModel.navigateInto(index)
+                            else if (model.assetType === "model")
+                                hierarchyModel.addNodeWithMesh(model.filePath)
+                            else
+                                assetModel.openAsset(model.filePath)
+                        }
+                    }
+                }
+            }
+
+            // Drop zone
+            DropArea {
+                anchors.fill: parent
+                keys: ["text/uri-list"]
+                onDropped: (drop) => {
+                    for (var i = 0; i < drop.urls.length; i++) {
+                        importDialog.pendingUrl = drop.urls[i].toString()
+                        importDialog.open()
+                    }
+                }
+                Rectangle {
+                    anchors.fill: parent; visible: parent.containsDrag
+                    color: "#4ec9b0"; opacity: 0.08; radius: 4
+                    border.color: "#4ec9b0"; border.width: 2
+                }
+                Text {
+                    anchors.centerIn: parent; visible: parent.containsDrag
+                    text: "Drop to import"; color: "#4ec9b0"
+                    font.pixelSize: 14; font.bold: true
+                }
+            }
+        }
+    }
+}

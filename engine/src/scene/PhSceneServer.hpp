@@ -8,12 +8,22 @@
 #include <vector>
 
 class PhScene;
+class PhSceneLoop;
+class PhSceneAsset;
+class PhResourceServer;
 
 /**
- * @brief Scene management server
+ * @brief Scene runtime lifecycle manager
  *
- * PhSceneServer manages the lifecycle of all scenes in the engine.
- * It provides thread-safe registration, retrieval, and control of scenes.
+ * PhSceneServer owns PhSceneLoop instances (each loop wraps a PhScene).
+ * Scenes are created from PhSceneAsset definitions and run independently
+ * with their own thread, FPS, and render target via PhSceneLoop.
+ *
+ * Typical flow:
+ *   auto asset = rs->create<PhSceneAsset>("res://scenes/main.phscene");
+ *   asset->loadFromFile(path);
+ *   sceneServer->createFromAsset("main", asset.get(), rs);
+ *   sceneServer->startScene("main");
  */
 class PH_API PhSceneServer : public PhServerInterface, public PhObject {
 private:
@@ -24,74 +34,55 @@ public:
   PhSceneServer();
   ~PhSceneServer() override;
 
-  // Delete copy and move
   PhSceneServer(const PhSceneServer &) = delete;
   PhSceneServer &operator=(const PhSceneServer &) = delete;
   PhSceneServer(PhSceneServer &&) = delete;
   PhSceneServer &operator=(PhSceneServer &&) = delete;
 
-  // PhServerInterface implementation
   bool initialize() override;
   void finalize() override;
 
-  /**
-   * @brief Register a scene
-   * @param name Unique name for the scene
-   * @param scene Scene to register
-   * @return true if registration succeeded
-   */
-  bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);
+  // --- Asset <-> Scene conversion ---
 
   /**
-   * @brief Unregister a scene
-   * @param name Name of the scene to unregister
-   * @return true if unregistration succeeded
+   * @brief Create a Scene3d from a SceneAsset, wrap it in a PhSceneLoop,
+   *        and register it under the given name.
    */
-  bool unregisterScene(const std::string &name);
+  std::shared_ptr<PhSceneLoop>
+  createFromAsset(const std::string &name, PhSceneAsset *asset,
+                  PhResourceServer *rs = nullptr);
 
   /**
-   * @brief Get a scene by name
-   * @param name Name of the scene
-   * @return Pointer to the scene, or nullptr if not found
+   * @brief Serialize a registered scene back into a SceneAsset.
    */
-  std::shared_ptr<PhScene> getScene(const std::string &name) const;
+  bool saveToAsset(const std::string &name, PhSceneAsset *asset) const;
 
-  /**
-   * @brief Get all scene names
-   * @return Vector of scene names
-   */
-  std::vector<std::string> getSceneNames() const;
+  // --- Loop / scene access ---
 
-  /**
-   * @brief Check if a scene exists
-   * @param name Name of the scene
-   * @return true if scene exists
-   */
+  std::shared_ptr<PhSceneLoop> getLoop(const std::string &name) const;
+  PhScene *getScene(const std::string &name) const;
+
   bool hasScene(const std::string &name) const;
-
-  /**
-   * @brief Get scene count
-   * @return Number of registered scenes
-   */
+  std::vector<std::string> getSceneNames() const;
   size_t getSceneCount() const;
 
-  /**
-   * @brief Start all registered scenes
-   */
+  // --- Registration (for manually created scenes) ---
+
+  bool registerScene(const std::string &name,
+                     std::shared_ptr<PhScene> scene);
+  bool unregisterScene(const std::string &name);
+
+  // --- Per-scene lifecycle ---
+
+  void startScene(const std::string &name);
+  void stopScene(const std::string &name);
+  void pauseScene(const std::string &name);
+  void resumeScene(const std::string &name);
+
+  // --- Bulk lifecycle ---
+
   void startAllScenes();
-
-  /**
-   * @brief Stop all registered scenes
-   */
   void stopAllScenes();
-
-  /**
-   * @brief Pause all registered scenes
-   */
   void pauseAllScenes();
-
-  /**
-   * @brief Resume all registered scenes
-   */
   void resumeAllScenes();
 };

@@ -40,8 +40,10 @@ bool PhConfigBackend::loadProject(PhProjectConfig &cfg,
     }
 
     if (auto *paths = tbl["paths"].as_table()) {
-      if (auto v = (*paths)["resources"].value<std::string>())
-        cfg.paths.resources = *v;
+      if (auto v = (*paths)["assets"].value<std::string>())
+        cfg.paths.assets = *v;
+      if (auto v = (*paths)["data"].value<std::string>())
+        cfg.paths.data = *v;
       if (auto v = (*paths)["scenes"].value<std::string>())
         cfg.paths.scenes = *v;
       if (auto v = (*paths)["graphs"].value<std::string>())
@@ -70,9 +72,10 @@ bool PhConfigBackend::saveProject(const PhProjectConfig &cfg,
   });
 
   tbl.insert_or_assign("paths", toml::table{
-    {"resources", cfg.paths.resources},
-    {"scenes",    cfg.paths.scenes},
-    {"graphs",    cfg.paths.graphs}
+    {"assets", cfg.paths.assets},
+    {"data",   cfg.paths.data},
+    {"scenes", cfg.paths.scenes},
+    {"graphs", cfg.paths.graphs}
   });
 
   return writeTable(tbl, path);

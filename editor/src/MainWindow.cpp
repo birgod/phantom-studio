@@ -1,7 +1,7 @@
 #include "MainWindow.hpp"
 #include "PhEditorConfigBackend.hpp"
 #include "PhPropertyModel.hpp"
-#include "PhResourceBrowserModel.hpp"
+#include "PhAssetBrowserModel.hpp"
 #include "PhSceneHierarchyModel.hpp"
 #include "PhScene3dView.hpp"
 #include <PhCamera3d.hpp>
@@ -45,13 +45,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_hierarchyModel = new PhSceneHierarchyModel(this);
   m_propertyModel = new PhPropertyModel(this);
 
-  m_resourceModel = new PhResourceBrowserModel(this);
+  m_assetModel = new PhAssetBrowserModel(this);
   auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
   if (rs) {
-    m_resourceModel->setResourceServer(rs);
-    const QString resRoot = QString::fromStdString(rs->getProjectRoot());
-    if (!resRoot.isEmpty())
-      m_resourceModel->setRootPath(resRoot);
+    m_assetModel->setResourceServer(rs);
+    const QString projectRoot =
+        QString::fromStdString(PhEngine::getInstance().getProjectRoot());
+    if (!projectRoot.isEmpty()) {
+      m_assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
+      m_assetModel->setDataPath(QDir(projectRoot).filePath("data"));
+    }
   }
 
   m_DockManager = new ads::CDockManager(this);
@@ -65,8 +68,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *propertiesDock = createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
       {{"propertyModel", m_propertyModel}});
 
-  auto *resourceDock = createPanelDock("Resources", "qrc:/src/ResourcePanel.qml",
-      {{"resourceModel", m_resourceModel}, {"hierarchyModel", m_hierarchyModel}});
+  auto *resourceDock = createPanelDock("Assets", "qrc:/src/AssetPanel.qml",
+      {{"assetModel", m_assetModel}, {"hierarchyModel", m_hierarchyModel}});
   // QQuickWidget does not accept drops by default; enable for the DropArea in QML
   if (auto *qw = qobject_cast<QQuickWidget *>(resourceDock->widget()))
     qw->setAcceptDrops(true);
@@ -172,8 +175,9 @@ void MainWindow::newProject() {
 
   const QString projectDir = QDir(parentDir).filePath(name.trimmed());
   QDir dir(projectDir);
-  if (!dir.mkpath(".") || !dir.mkpath("resources") ||
-      !dir.mkpath("scenes")   || !dir.mkpath("graphs")) {
+  if (!dir.mkpath(".") || !dir.mkpath("assets") ||
+      !dir.mkpath("data")   || !dir.mkpath("scenes") ||
+      !dir.mkpath("graphs")) {
     QMessageBox::critical(this, tr("Error"), tr("Failed to create project directory:\n%1").arg(projectDir));
     return;
   }
@@ -225,8 +229,9 @@ void MainWindow::saveProjectAs() {
 
   const QString projectDir = QDir(parentDir).filePath(name.trimmed());
   QDir dir(projectDir);
-  if (!dir.mkpath(".") || !dir.mkpath("resources") ||
-      !dir.mkpath("scenes")   || !dir.mkpath("graphs")) {
+  if (!dir.mkpath(".") || !dir.mkpath("assets") ||
+      !dir.mkpath("data")   || !dir.mkpath("scenes") ||
+      !dir.mkpath("graphs")) {
     QMessageBox::critical(this, tr("Error"),
                           tr("Failed to create project directory:\n%1").arg(projectDir));
     return;
@@ -272,8 +277,16 @@ void MainWindow::loadProject(const QString &phantomTomlPath) {
 }
 
 void MainWindow::applyProjectToUi() {
-  if (auto *rs = PhEngine::getInstance().getServer<PhResourceServer>())
-    m_resourceModel->setRootPath(QString::fromStdString(rs->getProjectRoot()));
+  auto &engine = PhEngine::getInstance();
+  if (auto *rs = engine.getServer<PhResourceServer>()) {
+    m_assetModel->setResourceServer(rs);
+  }
+  const QString projectRoot =
+      QString::fromStdString(engine.getProjectRoot());
+  if (!projectRoot.isEmpty()) {
+    m_assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
+    m_assetModel->setDataPath(QDir(projectRoot).filePath("data"));
+  }
 }
 
 // ── Editor config ─────────────────────────────────────────────────────────────
