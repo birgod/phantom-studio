@@ -367,9 +367,10 @@ bool PhAssetBrowserModel::deleteItem(int row) {
         if (QFileInfo::exists(src))
           QFile::remove(src);
       }
+      m_as->unloadAsset(n.absolutePath.toStdString());
     }
     if (!QFile::remove(n.absolutePath)) {
-      emit importFailed("Failed to delete asset: " + n.name);
+      emit importFailed(QString("Failed to delete: %1").arg(n.absolutePath));
       return false;
     }
   }
