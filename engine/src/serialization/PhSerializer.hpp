@@ -7,7 +7,7 @@ class PhTypeInfo;
 
 class PH_API PhSerializer {
 public:
-  enum class Format { TOML, JSON };
+  enum class Format { TOML, JSON, YAML };
 
   // Serialize reflected object to string (TOML or JSON)
   static std::string serializeToString(void *obj, PhTypeInfo *typeInfo,

@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <toml++/toml.hpp>
+#include <yaml-cpp/yaml.h>
 
 // ============================================================================
 // Forward declarations
@@ -361,12 +362,83 @@ static nlohmann::json tomlNodeToJson(const toml::node &n) {
 }
 
 // ============================================================================
+// YAML <-> toml::table bridge (for Format::YAML)
+// ============================================================================
+
+static toml::table yamlToTomlTable(const YAML::Node &node);
+
+static void yamlNodeIntoTable(toml::table &tbl, const std::string &key,
+                              const YAML::Node &n) {
+  switch (n.Type()) {
+  case YAML::NodeType::Scalar: {
+    // Try numeric types before falling back to string
+    try { tbl.insert_or_assign(key, n.as<bool>()); return; } catch (...) {}
+    try { tbl.insert_or_assign(key, n.as<int64_t>()); return; } catch (...) {}
+    try { tbl.insert_or_assign(key, n.as<double>()); return; } catch (...) {}
+    tbl.insert_or_assign(key, n.as<std::string>());
+    return;
+  }
+  case YAML::NodeType::Map:
+    tbl.insert_or_assign(key, yamlToTomlTable(n));
+    return;
+  case YAML::NodeType::Sequence: {
+    toml::array arr;
+    for (const auto &elem : n) {
+      toml::table tmp;
+      yamlNodeIntoTable(tmp, "__v", elem);
+      if (auto *node = tmp.get("__v"))
+        arr.push_back(*node);
+    }
+    tbl.insert_or_assign(key, std::move(arr));
+    return;
+  }
+  default:
+    return;
+  }
+}
+
+static toml::table yamlToTomlTable(const YAML::Node &node) {
+  toml::table tbl;
+  for (const auto &kv : node)
+    yamlNodeIntoTable(tbl, kv.first.as<std::string>(), kv.second);
+  return tbl;
+}
+
+static YAML::Node tomlNodeToYaml(const toml::node &n);
+
+static YAML::Node tomlTableToYaml(const toml::table &tbl) {
+  YAML::Node out(YAML::NodeType::Map);
+  for (auto &&[key, value] : tbl)
+    out[std::string(key.str())] = tomlNodeToYaml(value);
+  return out;
+}
+
+static YAML::Node tomlNodeToYaml(const toml::node &n) {
+  if (n.is_boolean())  return YAML::Node(n.as_boolean()->get());
+  if (n.is_integer())  return YAML::Node(static_cast<int64_t>(n.as_integer()->get()));
+  if (n.is_floating_point()) return YAML::Node(n.as_floating_point()->get());
+  if (n.is_string())   return YAML::Node(std::string(n.as_string()->get()));
+  if (n.is_table())    return tomlTableToYaml(*n.as_table());
+  if (n.is_array()) {
+    YAML::Node arr(YAML::NodeType::Sequence);
+    for (const auto &elem : *n.as_array())
+      arr.push_back(tomlNodeToYaml(elem));
+    return arr;
+  }
+  return YAML::Node();
+}
+
+// ============================================================================
 // PhSerializer public API
 // ============================================================================
 
 PhSerializer::Format PhSerializer::inferFormat(const std::string &path) {
   if (path.size() >= 5 && path.substr(path.size() - 5) == ".json")
     return Format::JSON;
+  if (path.size() >= 5 && path.substr(path.size() - 5) == ".yaml")
+    return Format::YAML;
+  if (path.size() >= 4 && path.substr(path.size() - 4) == ".yml")
+    return Format::YAML;
   return Format::TOML;
 }
 
@@ -375,7 +447,11 @@ std::string PhSerializer::serializeToString(void *obj, PhTypeInfo *typeInfo,
   toml::table tbl = serializeObjectToTable(obj, typeInfo);
   if (format == Format::JSON)
     return tomlTableToJson(tbl).dump(2);
-
+  if (format == Format::YAML) {
+    std::ostringstream oss;
+    oss << tomlTableToYaml(tbl);
+    return oss.str();
+  }
   std::ostringstream oss;
   oss << tbl;
   return oss.str();
@@ -397,6 +473,8 @@ bool PhSerializer::deserializeFromString(void *obj, PhTypeInfo *typeInfo,
     toml::table tbl;
     if (format == Format::JSON)
       tbl = jsonToTomlTable(nlohmann::json::parse(data));
+    else if (format == Format::YAML)
+      tbl = yamlToTomlTable(YAML::Load(data));
     else
       tbl = toml::parse(data);
     return deserializeObjectFromTable(obj, typeInfo, tbl);
