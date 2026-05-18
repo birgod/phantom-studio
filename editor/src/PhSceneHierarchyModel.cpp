@@ -211,11 +211,17 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
   if (!node || !node->getParent())
     return;
 
-  QModelIndex parentIdx = parent(index);
-  beginRemoveRows(parentIdx, index.row(), index.row());
-  node->getParent()->removeChild(node);
-  delete node;
-  endRemoveRows();
+  if (m_scene) {
+    // removeNodeSafe blocks until render is not running, then detaches from parent.
+    // Actual delete is deferred to updatePaintNode sync point via flushPendingDeletions.
+    m_scene->removeNodeSafe(node);
+  } else {
+    node->getParent()->removeChild(node);
+    delete node;
+  }
+
+  beginResetModel();
+  endResetModel();
 }
 
 void PhSceneHierarchyModel::renameNode(const QModelIndex &index,

@@ -7,6 +7,7 @@
 #include <PhReflection.hpp>
 #include <algorithm>
 #include <iostream>
+#include <mutex>
 #include <vector>
 
 struct PhScene3d::Impl {
@@ -16,6 +17,10 @@ struct PhScene3d::Impl {
 
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
+
+  // Protects scene graph traversal against concurrent modification
+  std::mutex renderMutex;
+  std::vector<std::unique_ptr<PhNode3d>> pendingDestroyNodes;
 };
 
 PhScene3d::PhScene3d()
@@ -103,6 +108,8 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer) {
 }
 
 void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+
   if (!_impl->activeCamera) {
     std::cerr << "No active camera in 3d scene." << std::endl;
     return;
@@ -131,6 +138,23 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition);
+}
+
+void PhScene3d::removeNodeSafe(PhNode3d *node) {
+  if (!node || node->isDestroyPending()) return;
+  // Block until any in-progress render finishes, then detach from the tree.
+  // The unique_ptr takes ownership; actual deletion is deferred to
+  // flushPendingDeletions() at the render/main-thread sync point.
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+  node->destroyLater();
+  if (node->getParent())
+    node->getParent()->removeChild(node);
+  _impl->pendingDestroyNodes.push_back(std::unique_ptr<PhNode3d>(node));
+}
+
+void PhScene3d::flushPendingDeletions() {
+  // Clearing unique_ptrs recursively deletes each node and its entire subtree.
+  _impl->pendingDestroyNodes.clear();
 }
 
 PH_REGISTRATION {

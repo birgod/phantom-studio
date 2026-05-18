@@ -23,6 +23,7 @@ struct PhNode3d::Impl {
 
   bool active = true;
   bool started = false;
+  bool destroyPending = false;
 
   std::string tag;
   uint32_t layer = 0;
@@ -36,15 +37,31 @@ PhNode3d::PhNode3d(const std::string &name) : _impl(std::make_unique<Impl>()) {
 }
 
 PhNode3d::~PhNode3d() {
-  // Remove from parent
-  setParent(nullptr);
-
-  // Remove all children
-  while (!_impl->children.empty()) {
-    removeChild(_impl->children.back());
+  // Detach from parent without going through setParent (avoids modification
+  // of a parent that may itself be mid-destruction)
+  if (_impl->parent) {
+    auto &siblings = _impl->parent->_impl->children;
+    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
+                   siblings.end());
+    _impl->parent = nullptr;
   }
 
-  // Clear all components
+  // Delete children recursively. Null out each child's parent pointer first
+  // so the child destructor does not try to remove itself from our (already
+  // being destroyed) children list.
+  for (auto *child : _impl->children) {
+    child->_impl->parent = nullptr;
+    delete child;
+  }
+  _impl->children.clear();
+
+  // Disconnect components from this node before releasing shared_ptrs.
+  // PhComponent3d::~PhComponent3d calls node->removeComponent(this), so
+  // nulling the node pointer first breaks the infinite recursion that would
+  // otherwise occur when clear() drops the last shared_ptr reference.
+  for (auto &c : _impl->components) {
+    if (c) c->setNode(nullptr);
+  }
   _impl->components.clear();
   _impl->componentsByType.clear();
 }
@@ -340,3 +357,7 @@ PhNode3d *PhNode3d::findChild(const std::string &name, bool recursive) const {
 PhMatrix4f PhNode3d::getWorldMatrix() const {
   return _impl->transform.worldMatrix();
 }
+
+void PhNode3d::destroyLater() { _impl->destroyPending = true; }
+
+bool PhNode3d::isDestroyPending() const { return _impl->destroyPending; }

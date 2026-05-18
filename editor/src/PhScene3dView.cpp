@@ -114,6 +114,10 @@ QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode,
     m_node = node;
   }
 
+  // Flush deferred node deletions before render thread resumes (safe sync point)
+  if (m_scene)
+    m_scene->flushPendingDeletions();
+
   // Pass the externally set scene to the node (called with main thread blocked)
   node->setScene(m_scene);
   node->sync();

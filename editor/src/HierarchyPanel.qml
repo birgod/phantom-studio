@@ -60,6 +60,18 @@ Rectangle {
                     hierarchyModel.selectNode(idx)
                 }
 
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.RightButton
+                    onClicked: (mouse) => {
+                        var idx = treeView.index(row, 0)
+                        selModel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
+                        hierarchyModel.selectNode(idx)
+                        nodeContextMenu.targetIndex = idx
+                        nodeContextMenu.popup()
+                    }
+                }
+
                 contentItem: Text {
                     leftPadding: 4
                     text: model.nodeName ?? model.display ?? ""
@@ -70,6 +82,21 @@ Rectangle {
 
                 background: Rectangle {
                     color: selected ? "#094771" : (hovered ? "#2a2d2e" : "transparent")
+                }
+            }
+
+            Menu {
+                id: nodeContextMenu
+                property var targetIndex
+
+                MenuItem {
+                    text: "Delete Node"
+                    onTriggered: {
+                        if (nodeContextMenu.targetIndex) {
+                            hierarchyModel.selectNode(hierarchyModel.index(-1, -1))
+                            hierarchyModel.removeNode(nodeContextMenu.targetIndex)
+                        }
+                    }
                 }
             }
         }

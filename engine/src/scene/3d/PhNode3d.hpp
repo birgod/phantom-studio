@@ -211,6 +211,18 @@ public:
    * @brief Get world matrix
    */
   PhMatrix4f getWorldMatrix() const;
+
+  // Deferred destruction
+  /**
+   * @brief Mark this node for deferred deletion via the scene destroy queue.
+   * After calling this, do not use the pointer — the scene owns it.
+   */
+  void destroyLater();
+
+  /**
+   * @brief Returns true if destroyLater() has been called on this node.
+   */
+  bool isDestroyPending() const;
 };
 
 // Template implementations

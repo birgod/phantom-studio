@@ -104,6 +104,12 @@ public:
    */
   void renderScene(PhGpuCommandBuffer &commandBuffer);
 
+  // Thread-safe node removal: blocks until the render is not in progress,
+  // detaches the node from its parent, then queues it for deletion.
+  // Must call flushPendingDeletions() at the render/main-thread sync point.
+  void removeNodeSafe(PhNode3d *node);
+  void flushPendingDeletions();
+
 protected:
   void onSceneStart() override;
   void onSceneStop() override;
