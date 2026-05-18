@@ -1,4 +1,4 @@
-#include "MainWindow.hpp"
+#include "PhMainWindow.hpp"
 #include <PhEngine.hpp>
 #include <QApplication>
 #include <QQuickWindow>
@@ -12,7 +12,7 @@ int main(int argc, char *argv[]) {
 
   PhEngine::getInstance().initialize();
 
-  MainWindow mainWindow;
+  PhMainWindow mainWindow;
   mainWindow.show();
 
   int result = app.exec();

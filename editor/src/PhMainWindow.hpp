@@ -17,22 +17,20 @@ class CDockManager;
 class CDockWidget;
 } // namespace ads
 
-class MainWindow : public QMainWindow {
+class PhMainWindow : public QMainWindow {
   Q_OBJECT
 
 public:
-  explicit MainWindow(QWidget *parent = nullptr);
-  ~MainWindow();
+  explicit PhMainWindow(QWidget *parent = nullptr);
+  ~PhMainWindow();
 
   void setScene(PhScene3d *scene);
 
   bool loadEditorConfig(const QString &path);
   bool saveEditorConfig(const QString &path) const;
 
-  const PhEditorConfig &editorConfig() const { return m_editorConfig; }
-
-  // Current phantom.toml path (empty if no project is open)
-  QString phantomTomlPath() const { return m_phantomTomlPath; }
+  const PhEditorConfig &editorConfig() const { return _editorConfig; }
+  QString phantomTomlPath() const { return _phantomTomlPath; }
 
 protected:
   void showEvent(QShowEvent *event) override;
@@ -53,18 +51,17 @@ private:
                                     const QList<QPair<QString, QObject *>> &props);
 
 private:
-  ads::CDockManager *m_DockManager = nullptr;
-  QQuickWidget *m_viewportWidget = nullptr;
-  PhScene3d *m_pendingScene = nullptr;
+  ads::CDockManager *_dockManager = nullptr;
+  QQuickWidget *_viewportWidget = nullptr;
+  PhScene3d *_pendingScene = nullptr;
 
-  PhSceneHierarchyModel *m_hierarchyModel = nullptr;
-  PhPropertyModel *m_propertyModel = nullptr;
-  PhAssetBrowserModel *m_assetModel = nullptr;
+  PhSceneHierarchyModel *_hierarchyModel = nullptr;
+  PhPropertyModel *_propertyModel = nullptr;
+  PhAssetBrowserModel *_assetModel = nullptr;
 
-  PhEditorConfig m_editorConfig;
-  QString m_phantomTomlPath;
+  PhEditorConfig _editorConfig;
+  QString _phantomTomlPath;
 
-  // Scene owned by the editor (default empty scene, or loaded from project)
-  std::unique_ptr<PhScene3d> m_scene;
-  PhCamera3d *m_editorCamera = nullptr;
+  std::unique_ptr<PhScene3d> _scene;
+  PhCamera3d *_editorCamera = nullptr;
 };
