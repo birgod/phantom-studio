@@ -18,7 +18,6 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QInputDialog>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QQmlContext>
@@ -26,8 +25,10 @@
 #include <QQmlError>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QSettings>
 #include <QShowEvent>
 #include <QSizePolicy>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -79,7 +80,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _dockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock, centerArea);
   _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea, assetDock, centerArea);
 
-  if (_phantomTomlPath.isEmpty())
+  const QString lastProject =
+      QSettings("PhantomStudio", "PhantomStudio").value("lastProjectPath").toString();
+  if (!lastProject.isEmpty() && QFileInfo::exists(lastProject))
+    loadProject(lastProject);
+  else
     createDefaultScene();
 }
 
@@ -188,17 +193,10 @@ void PhMainWindow::setupMenuBar() {
 }
 
 void PhMainWindow::newProject() {
-  const QString name =
-      QInputDialog::getText(this, tr("New Project"), tr("Project name:"));
-  if (name.trimmed().isEmpty())
-    return;
-
-  const QString parentDir =
-      QFileDialog::getExistingDirectory(this, tr("Select parent directory"));
-  if (parentDir.isEmpty())
-    return;
-
-  const QString projectDir = QDir(parentDir).filePath(name.trimmed());
+  const QString startPath = QDir(lastBrowseDir()).filePath(tr("NewProject"));
+  const QString projectDir =
+      QFileDialog::getSaveFileName(this, tr("New Project"), startPath);
+  if (projectDir.isEmpty()) return;
   QDir dir(projectDir);
   if (!dir.mkpath(".") || !dir.mkpath("assets") ||
       !dir.mkpath("data")   || !dir.mkpath("scenes") ||
@@ -209,7 +207,7 @@ void PhMainWindow::newProject() {
   }
 
   PhProjectConfig projCfg;
-  projCfg.name = name.trimmed().toStdString();
+  projCfg.name = QFileInfo(projectDir).fileName().toStdString();
   PhConfigBackend::saveProject(projCfg, dir.filePath("phantom.toml").toStdString());
   PhConfigBackend::saveEngine(PhEngineConfig{}, dir.filePath("engine.toml").toStdString());
   PhConfigBackend::savePlugin(PhPluginConfig{}, dir.filePath("plugins.toml").toStdString());
@@ -218,11 +216,18 @@ void PhMainWindow::newProject() {
 }
 
 void PhMainWindow::openProject() {
-  const QString path = QFileDialog::getOpenFileName(
-      this, tr("Open Project"), QString(),
-      tr("Phantom Project (phantom.toml);;All Files (*)"));
-  if (!path.isEmpty())
-    loadProject(path);
+  const QString startDir = lastBrowseDir();
+  const QString projectDir =
+      QFileDialog::getExistingDirectory(this, tr("Open Project"), startDir);
+  if (projectDir.isEmpty()) return;
+
+  const QString tomlPath = QDir(projectDir).filePath("phantom.toml");
+  if (!QFileInfo::exists(tomlPath)) {
+    QMessageBox::warning(this, tr("Not a Phantom Project"),
+                         tr("phantom.toml not found in:\n%1").arg(projectDir));
+    return;
+  }
+  loadProject(tomlPath);
 }
 
 void PhMainWindow::saveProject() {
@@ -244,17 +249,13 @@ void PhMainWindow::saveProject() {
 }
 
 void PhMainWindow::saveProjectAs() {
-  const QString name =
-      QInputDialog::getText(this, tr("Save Project As"), tr("Project name:"));
-  if (name.trimmed().isEmpty())
-    return;
-
-  const QString parentDir =
-      QFileDialog::getExistingDirectory(this, tr("Select parent directory"));
-  if (parentDir.isEmpty())
-    return;
-
-  const QString projectDir = QDir(parentDir).filePath(name.trimmed());
+  const QString defaultName = _phantomTomlPath.isEmpty()
+      ? tr("NewProject")
+      : QFileInfo(_phantomTomlPath).absoluteDir().dirName();
+  const QString startPath = QDir(lastBrowseDir()).filePath(defaultName);
+  const QString projectDir =
+      QFileDialog::getSaveFileName(this, tr("Save Project As"), startPath);
+  if (projectDir.isEmpty()) return;
   QDir dir(projectDir);
   if (!dir.mkpath(".") || !dir.mkpath("assets") ||
       !dir.mkpath("data")   || !dir.mkpath("scenes") ||
@@ -265,7 +266,7 @@ void PhMainWindow::saveProjectAs() {
   }
 
   PhProjectConfig projCfg;
-  projCfg.name = name.trimmed().toStdString();
+  projCfg.name = QFileInfo(projectDir).fileName().toStdString();
   PhConfigBackend::saveProject(projCfg, dir.filePath("phantom.toml").toStdString());
   PhConfigBackend::saveEngine(PhEngineConfig{}, dir.filePath("engine.toml").toStdString());
   PhConfigBackend::savePlugin(PhPluginConfig{}, dir.filePath("plugins.toml").toStdString());
@@ -276,8 +277,9 @@ void PhMainWindow::saveProjectAs() {
   engine.load(_phantomTomlPath.toStdString());
 
   saveEditorConfig(dir.filePath("editor.toml"));
+  saveLastProjectPath(_phantomTomlPath);
 
-  setWindowTitle(QString("Phantom Studio — %1").arg(name.trimmed()));
+  setWindowTitle(QString("Phantom Studio — %1").arg(QFileInfo(projectDir).fileName()));
 }
 
 void PhMainWindow::loadProject(const QString &phantomTomlPath) {
@@ -289,6 +291,7 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
   }
 
   _phantomTomlPath = phantomTomlPath;
+  saveLastProjectPath(phantomTomlPath);
 
   const QString editorPath =
       QDir(QString::fromStdString(engine.getProjectRoot())).filePath("editor.toml");
@@ -310,6 +313,24 @@ void PhMainWindow::applyProjectToUi() {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
     _assetModel->setDataPath(QDir(projectRoot).filePath("data"));
   }
+}
+
+// ── Settings helpers ──────────────────────────────────────────────────────────
+
+static QSettings appSettings() {
+  return QSettings("PhantomStudio", "PhantomStudio");
+}
+
+void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
+  auto s = appSettings();
+  s.setValue("lastProjectPath", tomlPath);
+  s.setValue("lastBrowseDir", QFileInfo(tomlPath).absolutePath());
+}
+
+QString PhMainWindow::lastBrowseDir() const {
+  const QString saved = appSettings().value("lastBrowseDir").toString();
+  if (!saved.isEmpty() && QFileInfo::exists(saved)) return saved;
+  return QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
 }
 
 // ── Editor config ─────────────────────────────────────────────────────────────

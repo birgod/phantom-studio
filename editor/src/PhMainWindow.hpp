@@ -49,6 +49,9 @@ private:
   void applyProjectToUi();
   void applyInitialPanelSizes();
 
+  void saveLastProjectPath(const QString &tomlPath);
+  QString lastBrowseDir() const;
+
   ads::CDockWidget *createPanelDock(const QString &title, const QString &qmlFile,
                                     const QList<QPair<QString, QObject *>> &props);
 
