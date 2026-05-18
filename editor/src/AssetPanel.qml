@@ -231,8 +231,18 @@ Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true
 
             GridView {
+                id: assetGrid
                 anchors.fill: parent
                 model: assetModel; cellWidth: 80; cellHeight: 68; clip: true
+
+                property int renamingRow: -1
+
+                function commitRename(row, newName) {
+                    if (newName.trim().length > 0)
+                        assetModel.renameItem(row, newName.trim())
+                    renamingRow = -1
+                }
+
                 delegate: Rectangle {
                     width: 76; height: 64
                     color: (assetModel.selectedRow === index && !model.isDirectory) ? "#1a3a4a"
@@ -240,6 +250,10 @@ Rectangle {
                     border.color: (assetModel.selectedRow === index && !model.isDirectory) ? "#4ec9b0" : "transparent"
                     border.width: 1
                     radius: 3
+
+                    readonly property bool isRenaming: assetGrid.renamingRow === index
+                                                       && model.assetType !== "parent"
+
                     Column {
                         anchors.centerIn: parent; spacing: 3
                         Rectangle {
@@ -263,15 +277,47 @@ Rectangle {
                                    color: model.assetType === "parent" ? "#888888" : "#1e1e1e"
                                    font.pixelSize: 8; font.bold: true }
                         }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter
-                               width: 68; text: model.fileName
-                               color: model.isLoaded ? "#4ec9b0" : "#999999"
-                               font.pixelSize: 10; elide: Text.ElideMiddle
-                               horizontalAlignment: Text.AlignHCenter }
+
+                        // ── Inline rename editor / label ──────────────────────
+                        Loader {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 68
+                            sourceComponent: isRenaming ? renameField : nameLabel
+
+                            Component {
+                                id: nameLabel
+                                Text {
+                                    width: 68; text: model.fileName
+                                    color: model.isLoaded ? "#4ec9b0" : "#999999"
+                                    font.pixelSize: 10; elide: Text.ElideMiddle
+                                    horizontalAlignment: Text.AlignHCenter
+                                }
+                            }
+
+                            Component {
+                                id: renameField
+                                TextField {
+                                    width: 68
+                                    text: model.fileName
+                                    font.pixelSize: 10
+                                    color: "#cccccc"
+                                    horizontalAlignment: Text.AlignHCenter
+                                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                    Component.onCompleted: { selectAll(); forceActiveFocus() }
+                                    onEditingFinished: assetGrid.commitRename(index, text)
+                                    Keys.onEscapePressed: assetGrid.renamingRow = -1
+                                }
+                            }
+                        }
                     }
+
                     MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: (mouse) => {
+                            if (assetGrid.renamingRow >= 0) {
+                                assetGrid.renamingRow = -1
+                                return
+                            }
                             if (mouse.button === Qt.RightButton) {
                                 const isParent = model.assetType === "parent"
                                 contextMenu.targetRow = isParent ? -1 : index
@@ -283,7 +329,12 @@ Rectangle {
                                     assetModel.selectAsset(index)
                             }
                         }
-                        onDoubleClicked: {
+                        onDoubleClicked: (mouse) => {
+                            // Double-click on the label area (lower half) → rename
+                            if (mouse.y > 32 && model.assetType !== "parent") {
+                                assetGrid.renamingRow = index
+                                return
+                            }
                             if (model.isDirectory)
                                 assetModel.navigateInto(index)
                             else if (model.assetType === "model")

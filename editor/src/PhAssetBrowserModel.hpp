@@ -62,6 +62,7 @@ public:
   Q_INVOKABLE bool createAsset(const QString &typeName, const QString &fileName);
   Q_INVOKABLE bool createFolder(const QString &folderName);
   Q_INVOKABLE bool deleteItem(int row);
+  Q_INVOKABLE bool renameItem(int row, const QString &newName);
 
 signals:
   void rootPathChanged();

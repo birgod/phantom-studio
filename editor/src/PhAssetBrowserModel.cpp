@@ -191,9 +191,10 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
       const PhAsset *asset =
           m_as ? m_as->getByPath(fi.absoluteFilePath().toStdString()) : nullptr;
       if (asset) {
-        child->name = asset->originalName.empty()
-                          ? fi.completeBaseName()
-                          : QString::fromStdString(asset->originalName);
+        const QString rawName = asset->originalName.empty()
+                                    ? fi.completeBaseName()
+                                    : QString::fromStdString(asset->originalName);
+        child->name = QFileInfo(rawName).completeBaseName();
         child->assetType = QString::fromStdString(asset->typeName);
         child->isLoaded  =
             m_rs ? m_rs->isCreated(asset->uuid) : false;
@@ -372,6 +373,62 @@ bool PhAssetBrowserModel::deleteItem(int row) {
     emit selectedRowChanged();
     emit assetSelected({});
   }
+  refresh();
+  return true;
+}
+
+// ── Rename ────────────────────────────────────────────────────────────────────
+
+bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
+  const QString trimmed = newName.trimmed();
+  if (trimmed.isEmpty()) return false;
+
+  const int childRow = row - parentOffset();
+  if (!m_currentNode || childRow < 0 ||
+      childRow >= static_cast<int>(m_currentNode->children.size()))
+    return false;
+
+  const AssetNode &n = *m_currentNode->children[childRow];
+  const QFileInfo fi(n.absolutePath);
+  const QString dir = fi.absolutePath();
+
+  if (n.isDirectory) {
+    const QString newPath = dir + "/" + trimmed;
+    if (!QDir().rename(n.absolutePath, newPath)) {
+      emit importFailed("Failed to rename folder: " + n.name);
+      return false;
+    }
+  } else {
+    // Rename companion data file first (source), then the .asset file
+    if (m_as) {
+      const PhAsset *asset = m_as->getByPath(n.absolutePath.toStdString());
+      if (asset && !asset->source.empty()) {
+        const QFileInfo srcFi(QString::fromStdString(asset->source));
+        if (srcFi.exists()) {
+          const QString newSrcPath = srcFi.absolutePath() + "/" +
+                                     trimmed + "." + srcFi.suffix();
+          QFile::rename(srcFi.absoluteFilePath(), newSrcPath);
+          // Update .asset on disk with new source path and originalName
+          PhAsset updated = *asset;
+          updated.source       = newSrcPath.toStdString();
+          updated.originalName = (trimmed + "." + srcFi.suffix()).toStdString();
+          updated.save(n.absolutePath.toStdString());
+        }
+      }
+      m_as->unloadAsset(n.absolutePath.toStdString());
+    }
+
+    const QString newAssetPath = dir + "/" + trimmed + ".asset";
+    if (!QFile::rename(n.absolutePath, newAssetPath)) {
+      emit importFailed("Failed to rename: " + n.name);
+      refresh();
+      return false;
+    }
+
+    if (m_as)
+      m_as->loadAsset(newAssetPath.toStdString());
+  }
+
   refresh();
   return true;
 }
