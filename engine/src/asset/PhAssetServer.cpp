@@ -1,12 +1,12 @@
 #include "PhAssetServer.hpp"
 #include <PhModel3d.hpp>
 #include <PhResourceServer.hpp>
-#include <PhSceneAsset.hpp>
 #include <PhTexture.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 
 namespace fs = std::filesystem;
@@ -163,14 +163,28 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
   return loadAsset(assetPath.string());
 }
 
+static bool isSceneType(const std::string &typeName) {
+  PhTypeInfo *ti   = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
+  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
+
 bool PhAssetServer::createAsset(const std::string &typeName,
                                  const std::string &assetPath) {
   PhAsset asset;
   asset.uuid         = PhAsset::generateUuid();
   asset.typeName     = typeName;
   asset.mode         = "internal";
-  asset.source       = fs::absolute(assetPath).string();
   asset.originalName = fs::path(assetPath).filename().string();
+
+  if (isSceneType(typeName)) {
+    const auto dataPath = fs::path(assetPath).replace_extension(".phscene");
+    asset.source = fs::absolute(dataPath).string();
+    std::ofstream f(dataPath);
+    f << "{}";
+  } else {
+    asset.source = fs::absolute(assetPath).string();
+  }
 
   if (!asset.save(assetPath)) return false;
   return loadAsset(assetPath);
@@ -191,9 +205,6 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
     if (model && !model->isLoaded()) model->loadFromFile(source);
   } else if (asset->typeName == "texture") {
     rs->create<PhTexture>(uuid);
-  } else if (asset->typeName == "scene") {
-    auto scene = rs->create<PhSceneAsset>(uuid);
-    if (scene) scene->loadFromFile(source);
   } else {
     // Generic fallback: create any PhResource-derived type via reflection
     PhTypeInfo *ti   = PhTypeRegistry::getTypeByName(asset->typeName);
@@ -221,13 +232,16 @@ std::string PhAssetServer::typeForExtension(const std::string &ext) {
 }
 
 std::vector<std::string> PhAssetServer::availableAssetTypes() const {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
-  if (!base) return {};
   std::vector<std::string> result;
-  for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
-    if (!ti->isAbstract() && ti->getConstructorCount() > 0)
-      result.push_back(ti->getName());
+  for (const char *baseName : {"PhResource", "PhScene"}) {
+    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
+    if (!base) continue;
+    for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
+      if (!ti->isAbstract() && ti->getConstructorCount() > 0)
+        result.push_back(ti->getName());
+    }
   }
   std::sort(result.begin(), result.end());
+  result.erase(std::unique(result.begin(), result.end()), result.end());
   return result;
 }

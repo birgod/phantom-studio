@@ -13,12 +13,14 @@
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneSerializer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QDebug>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QQmlContext>
@@ -68,14 +70,20 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   }
   connect(_assetModel, &PhAssetBrowserModel::assetSelected,
           _assetPropertyModel, &PhAssetPropertyModel::loadAsset);
+  connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated,
+          this, &PhMainWindow::openSceneAsset);
 
   _dockManager = new ads::CDockManager(this);
 
   auto *hierarchyDock = createPanelDock("Hierarchy", "qrc:/src/HierarchyPanel.qml",
       {{"hierarchyModel", _hierarchyModel}, {"propertyModel", _propertyModel}});
 
-  auto *viewportDock = createPanelDock("Viewport", "qrc:/src/ViewportPanel.qml", {});
-  _viewportWidget = qobject_cast<QQuickWidget *>(viewportDock->widget());
+  // Placeholder dock: hidden tab, empty background — visually an empty area
+  _placeholderDock = _dockManager->createDockWidget("Viewport");
+  auto *emptyWidget = new QWidget();
+  emptyWidget->setStyleSheet("background-color: #1a1a2e;");
+  _placeholderDock->setWidget(emptyWidget);
+  _placeholderDock->setFeatures(ads::CDockWidget::NoTab | ads::CDockWidget::NoDockWidgetFeatures);
 
   auto *propertiesDock = createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
       {{"propertyModel", _propertyModel}, {"assetPropertyModel", _assetPropertyModel}});
@@ -85,63 +93,43 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (auto *qw = qobject_cast<QQuickWidget *>(assetDock->widget()))
     qw->setAcceptDrops(true);
 
-  auto *centerArea = _dockManager->addDockWidget(ads::CenterDockWidgetArea, viewportDock);
-  _hierarchyArea = _dockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, centerArea);
-  _dockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock, centerArea);
-  _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea, assetDock, centerArea);
+  _viewportArea = _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
+  _hierarchyArea = _dockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, _viewportArea);
+  _dockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock, _viewportArea);
+  _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea, assetDock, _viewportArea);
+
+  connect(_viewportArea, &ads::CDockAreaWidget::currentChanged,
+          this, &PhMainWindow::onViewportAreaCurrentChanged);
 
   const QString lastProject =
       QSettings("PhantomStudio", "PhantomStudio").value("lastProjectPath").toString();
   if (!lastProject.isEmpty() && QFileInfo::exists(lastProject))
     loadProject(lastProject);
-  else
-    createDefaultScene();
 }
 
 PhMainWindow::~PhMainWindow() = default;
 
-void PhMainWindow::setScene(PhScene3d *scene) {
-  _hierarchyModel->setScene(scene);
-
-  if (!_viewportWidget)
-    return;
-
-  auto *root = _viewportWidget->rootObject();
-  if (root) {
-    if (auto *view = root->findChild<PhScene3dView *>())
-      view->setScene(scene);
-  } else {
-    _pendingScene = scene;
-  }
-}
-
 void PhMainWindow::showEvent(QShowEvent *event) {
   QMainWindow::showEvent(event);
-  if (_pendingScene) {
-    setScene(_pendingScene);
-    _pendingScene = nullptr;
-  }
   applyInitialPanelSizes();
 }
 
 void PhMainWindow::applyInitialPanelSizes() {
-  // Resize horizontal splitter: hierarchy | viewport+properties | (properties)
   if (_hierarchyArea) {
     auto *s = ads::internal::findParent<ads::CDockSplitter *>(_hierarchyArea);
     if (s && s->orientation() == Qt::Horizontal) {
       const int total = s->width();
-      const int side = total / 5;  // ~20% each side
+      const int side = total / 5;
       const QList<int> sizes = s->sizes();
       if (sizes.size() == 3)
         s->setSizes({side, total - 2 * side, side});
     }
   }
-  // Resize vertical splitter: main | assets
   if (_assetsArea) {
     auto *s = ads::internal::findParent<ads::CDockSplitter *>(_assetsArea);
     if (s && s->orientation() == Qt::Vertical) {
       const int total = s->height();
-      const int bottom = total / 4;  // ~25% bottom
+      const int bottom = total / 4;
       const QList<int> sizes = s->sizes();
       if (sizes.size() == 2)
         s->setSizes({total - bottom, bottom});
@@ -149,22 +137,133 @@ void PhMainWindow::applyInitialPanelSizes() {
   }
 }
 
-// ── Default scene ─────────────────────────────────────────────────────────────
+// ── Scene management ──────────────────────────────────────────────────────────
 
-void PhMainWindow::createDefaultScene() {
-  _scene = std::make_unique<PhScene3d>();
-  _scene->start();
+void PhMainWindow::openSceneAsset(const QString &assetPath) {
+  // Already open → just activate
+  auto it = _sceneEntries.find(assetPath);
+  if (it != _sceneEntries.end()) {
+    if (it->second.dock)
+      it->second.dock->setAsCurrentTab();
+    return;
+  }
 
-  auto *camNode = new PhNode3d("EditorCamera");
-  camNode->transform().setPosition(PhVector3f(0.0f, 1.0f, 5.0f));
-  auto cam = std::make_shared<PhCamera3d>();
-  cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
-  camNode->addComponent(cam);
-  _scene->getRootNode()->addChild(camNode);
-  _scene->setActiveCamera(cam.get());
-  _editorCamera = cam.get();
+  auto &engine = PhEngine::getInstance();
+  auto *as = engine.getServer<PhAssetServer>();
+  auto *rs = engine.getServer<PhResourceServer>();
 
-  setScene(_scene.get());
+  const PhAsset *asset = as->getByPath(assetPath.toStdString());
+  if (!asset) return;
+
+  auto scene = std::make_unique<PhScene3d>();
+
+  // Load scene data if a valid .phscene file exists
+  const QString sourcePath = QString::fromStdString(asset->source);
+  if (sourcePath.endsWith(".phscene") && QFileInfo::exists(sourcePath))
+    PhSceneSerializer::loadFromFile(*scene, sourcePath.toStdString(), rs, as);
+
+  // Add editor camera if none exists after loading
+  if (!scene->getActiveCamera()) {
+    auto *camNode = new PhNode3d("EditorCamera");
+    camNode->transform().setPosition(PhVector3f(0.0f, 1.0f, 5.0f));
+    auto cam = std::make_shared<PhCamera3d>();
+    cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+    camNode->addComponent(cam);
+    scene->getRootNode()->addChild(camNode);
+    scene->setActiveCamera(cam.get());
+  }
+
+  scene->start();
+
+  // Create a viewport dock widget for this scene
+  const QString sceneName = QFileInfo(assetPath).completeBaseName();
+  auto *dock = _dockManager->createDockWidget(sceneName);
+  dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
+
+  auto *qw = new QQuickWidget();
+  qw->engine()->setOutputWarningsToStandardError(true);
+  qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
+  qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  qw->setSource(QUrl("qrc:/src/ViewportPanel.qml"));
+  dock->setWidget(qw);
+
+  PhScene3d *scenePtr = scene.get();
+
+  auto applyScene = [qw, scenePtr]() {
+    if (auto *root = qw->rootObject())
+      if (auto *view = root->findChild<PhScene3dView *>())
+        view->setScene(scenePtr);
+  };
+  if (qw->rootObject()) applyScene();
+  else connect(qw, &QQuickWidget::statusChanged, this,
+               [applyScene](QQuickWidget::Status s) {
+                 if (s == QQuickWidget::Ready) applyScene();
+               });
+
+  // Store entry before adding to dock (currentChanged fires on addDockWidget)
+  SceneEntry entry;
+  entry.scene = std::move(scene);
+  entry.dock  = dock;
+  _sceneEntries.emplace(assetPath, std::move(entry));
+
+  connect(dock, &ads::CDockWidget::closed, this, [this, assetPath]() {
+    onSceneDockClosed(assetPath);
+  });
+
+  // Add to the viewport area as a tab
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
+  dock->setAsCurrentTab();
+
+  // Update hierarchy and clear selection for the newly opened scene
+  _hierarchyModel->setScene(scenePtr);
+  _propertyModel->setNode(nullptr);
+}
+
+void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
+  // Null out the scene in the view before destroying it
+  auto it = _sceneEntries.find(assetPath);
+  if (it != _sceneEntries.end()) {
+    if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget()))
+      if (auto *root = qw->rootObject())
+        if (auto *view = root->findChild<PhScene3dView *>())
+          view->setScene(nullptr);
+    _sceneEntries.erase(it);
+  }
+  // Update hierarchy: show the now-current scene (if any)
+  onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex() : -1);
+}
+
+void PhMainWindow::onViewportAreaCurrentChanged(int index) {
+  auto clearScene = [this]() {
+    _hierarchyModel->setScene(nullptr);
+    _propertyModel->setNode(nullptr);
+  };
+
+  if (!_viewportArea || index < 0) { clearScene(); return; }
+  auto *dock = _viewportArea->dockWidget(index);
+  if (!dock) { clearScene(); return; }
+
+  for (auto &[path, entry] : _sceneEntries) {
+    if (entry.dock == dock) {
+      _hierarchyModel->setScene(entry.scene.get());
+      _propertyModel->setNode(nullptr);
+      return;
+    }
+  }
+  clearScene();
+}
+
+void PhMainWindow::clearAllScenes() {
+  for (auto &[path, entry] : _sceneEntries) {
+    if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
+      if (auto *root = qw->rootObject())
+        if (auto *view = root->findChild<PhScene3dView *>())
+          view->setScene(nullptr);
+    if (entry.dock)
+      entry.dock->closeDockWidget();
+  }
+  _sceneEntries.clear();
+  _hierarchyModel->setScene(nullptr);
 }
 
 // ── Menu bar ──────────────────────────────────────────────────────────────────
@@ -299,6 +398,8 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
                           tr("Failed to load project:\n%1").arg(phantomTomlPath));
     return;
   }
+
+  clearAllScenes();
 
   _phantomTomlPath = phantomTomlPath;
   saveLastProjectPath(phantomTomlPath);

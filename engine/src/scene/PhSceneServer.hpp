@@ -9,23 +9,9 @@
 
 class PhScene;
 class PhSceneLoop;
-class PhSceneAsset;
 class PhAssetServer;
 class PhResourceServer;
 
-/**
- * @brief Scene runtime lifecycle manager
- *
- * PhSceneServer owns PhSceneLoop instances (each loop wraps a PhScene).
- * Scenes are created from PhSceneAsset definitions and run independently
- * with their own thread, FPS, and render target via PhSceneLoop.
- *
- * Typical flow:
- *   auto asset = rs->create<PhSceneAsset>("res://scenes/main.phscene");
- *   asset->loadFromFile(path);
- *   sceneServer->createFromAsset("main", asset.get(), rs);
- *   sceneServer->startScene("main");
- */
 class PH_API PhSceneServer : public PhServerInterface, public PhObject {
 private:
   struct Impl;
@@ -43,21 +29,21 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // --- Asset <-> Scene conversion ---
+  // --- File <-> Scene ---
 
   /**
-   * @brief Create a Scene3d from a SceneAsset, wrap it in a PhSceneLoop,
+   * @brief Create a Scene3d from a .phscene file, wrap it in a PhSceneLoop,
    *        and register it under the given name.
    */
   std::shared_ptr<PhSceneLoop>
-  createFromAsset(const std::string &name, PhSceneAsset *asset,
-                  PhResourceServer *rs = nullptr,
-                  PhAssetServer *as = nullptr);
+  createFromFile(const std::string &name, const std::string &path,
+                 PhResourceServer *rs = nullptr,
+                 PhAssetServer *as = nullptr);
 
   /**
-   * @brief Serialize a registered scene back into a SceneAsset.
+   * @brief Serialize a registered scene back to a .phscene file.
    */
-  bool saveToAsset(const std::string &name, PhSceneAsset *asset) const;
+  bool saveToFile(const std::string &name, const std::string &path) const;
 
   // --- Loop / scene access ---
 

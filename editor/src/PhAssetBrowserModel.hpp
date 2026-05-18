@@ -56,6 +56,8 @@ public:
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
   Q_INVOKABLE bool openAsset(const QString &assetPath);
+  Q_INVOKABLE void activateScene(int row);
+  Q_INVOKABLE bool isSceneType(const QString &typeName) const;
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
   Q_INVOKABLE bool createAsset(const QString &typeName, const QString &fileName);
@@ -66,6 +68,7 @@ signals:
   void selectedRowChanged();
   void assetSelected(const QString &path);
   void importFailed(const QString &message);
+  void sceneAssetActivated(const QString &assetPath);
 
 private:
   void buildTree(AssetNode *node);

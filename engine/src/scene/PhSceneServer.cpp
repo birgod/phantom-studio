@@ -2,7 +2,6 @@
 #include "PhAssetServer.hpp"
 #include "PhScene.hpp"
 #include "PhScene3d.hpp"
-#include "PhSceneAsset.hpp"
 #include "PhSceneLoop.hpp"
 #include "PhSceneSerializer.hpp"
 #include <iostream>
@@ -49,20 +48,15 @@ void PhSceneServer::finalize() {
   std::cout << "PhSceneServer: finalized." << std::endl;
 }
 
-// --- Asset <-> Scene ---
+// --- File <-> Scene ---
 
 std::shared_ptr<PhSceneLoop>
-PhSceneServer::createFromAsset(const std::string &name, PhSceneAsset *asset,
+PhSceneServer::createFromFile(const std::string &name, const std::string &path,
                                PhResourceServer *rs, PhAssetServer *as) {
-  if (!asset || asset->getData().empty()) {
-    std::cerr << "PhSceneServer: asset is null or has no data." << std::endl;
-    return nullptr;
-  }
-
   auto scene = std::make_shared<PhScene3d>();
-  if (!PhSceneSerializer::deserializeFromJson(*scene, asset->getData(), rs, as)) {
-    std::cerr << "PhSceneServer: failed to deserialize scene '" << name << "'."
-              << std::endl;
+  if (!PhSceneSerializer::loadFromFile(*scene, path, rs, as)) {
+    std::cerr << "PhSceneServer: failed to load scene '" << name
+              << "' from '" << path << "'." << std::endl;
     return nullptr;
   }
 
@@ -78,17 +72,13 @@ PhSceneServer::createFromAsset(const std::string &name, PhSceneAsset *asset,
     _impl->entries[name] = {scene, loop};
   }
 
-  std::cout << "PhSceneServer: scene '" << name << "' created from asset."
-            << std::endl;
+  std::cout << "PhSceneServer: scene '" << name << "' created from '"
+            << path << "'." << std::endl;
   return loop;
 }
 
-bool PhSceneServer::saveToAsset(const std::string &name,
-                                PhSceneAsset *asset) const {
-  if (!asset) {
-    return false;
-  }
-
+bool PhSceneServer::saveToFile(const std::string &name,
+                                const std::string &path) const {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
   if (it == _impl->entries.end()) {
@@ -100,13 +90,12 @@ bool PhSceneServer::saveToAsset(const std::string &name,
   auto *scene3d = dynamic_cast<PhScene3d *>(it->second.scene.get());
   if (!scene3d) {
     std::cerr << "PhSceneServer: scene '" << name
-              << "' is not a PhScene3d — saveToAsset not supported."
+              << "' is not a PhScene3d — saveToFile not supported."
               << std::endl;
     return false;
   }
 
-  asset->setData(PhSceneSerializer::serializeToJson(*scene3d));
-  return true;
+  return PhSceneSerializer::saveToFile(*scene3d, path);
 }
 
 // --- Loop / scene access ---

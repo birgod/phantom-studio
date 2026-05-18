@@ -5,6 +5,14 @@ import QtQuick.Layouts
 Rectangle {
     color: "#252526"
 
+    Connections {
+        target: hierarchyModel
+        function onSceneChanged() {
+            selModel.clearCurrentIndex()
+            propertyModel.setNodePointer(null)
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 4; spacing: 4
 

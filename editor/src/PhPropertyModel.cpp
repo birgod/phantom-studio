@@ -23,7 +23,7 @@ void PhPropertyModel::setNodePointer(const QVariant &ptr) {
 }
 
 void PhPropertyModel::setNode(PhNode3d *node) {
-  if (m_node == node)
+  if (m_node == node && node != nullptr)
     return;
   m_node = node;
   emit nodeChanged();

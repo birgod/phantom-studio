@@ -4,11 +4,10 @@
 #include <QMainWindow>
 #include <QString>
 #include <QWidget>
+#include <map>
 #include <memory>
 
-class QQuickWidget;
 class PhScene3d;
-class PhCamera3d;
 class PhSceneHierarchyModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
@@ -26,8 +25,6 @@ public:
   explicit PhMainWindow(QWidget *parent = nullptr);
   ~PhMainWindow();
 
-  void setScene(PhScene3d *scene);
-
   bool loadEditorConfig(const QString &path);
   bool saveEditorConfig(const QString &path) const;
 
@@ -42,13 +39,16 @@ private slots:
   void openProject();
   void saveProject();
   void saveProjectAs();
+  void openSceneAsset(const QString &assetPath);
+  void onSceneDockClosed(const QString &assetPath);
+  void onViewportAreaCurrentChanged(int index);
 
 private:
   void setupMenuBar();
-  void createDefaultScene();
   void loadProject(const QString &phantomTomlPath);
   void applyProjectToUi();
   void applyInitialPanelSizes();
+  void clearAllScenes();
 
   void saveLastProjectPath(const QString &tomlPath);
   QString lastBrowseDir() const;
@@ -60,8 +60,8 @@ private:
   ads::CDockManager *_dockManager = nullptr;
   ads::CDockAreaWidget *_hierarchyArea = nullptr;
   ads::CDockAreaWidget *_assetsArea = nullptr;
-  QQuickWidget *_viewportWidget = nullptr;
-  PhScene3d *_pendingScene = nullptr;
+  ads::CDockAreaWidget *_viewportArea = nullptr;  // center area holding scene docks
+  ads::CDockWidget *_placeholderDock = nullptr;
 
   PhSceneHierarchyModel *_hierarchyModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;
@@ -71,6 +71,9 @@ private:
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;
 
-  std::unique_ptr<PhScene3d> _scene;
-  PhCamera3d *_editorCamera = nullptr;
+  struct SceneEntry {
+    std::unique_ptr<PhScene3d> scene;
+    ads::CDockWidget *dock = nullptr;
+  };
+  std::map<QString, SceneEntry> _sceneEntries;
 };

@@ -101,7 +101,9 @@ Rectangle {
                 text: modelData
                 onTriggered: {
                     nameDialog.selectedType = modelData
-                    nameDialog.nameField.text = modelData.toLowerCase() + ".asset"
+                    const defaultNames = { "scene": "NewScene" }
+                    const base = defaultNames[modelData] || modelData.toLowerCase()
+                    nameDialog.nameField.text = base + ".asset"
                     nameDialog.open()
                 }
             }
@@ -172,19 +174,19 @@ Rectangle {
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 30; height: 20; radius: 3
-                            color: model.isDirectory               ? "#569cd6"
-                                 : model.assetType === "model"     ? "#4ec9b0"
-                                 : model.assetType === "texture"   ? "#ce9178"
-                                 : model.assetType === "scene"     ? "#dcdcaa"
-                                 : model.assetType === "material"  ? "#f0a070"
-                                 : model.assetType === "shader"    ? "#c586c0" : "#666666"
+                            color: model.isDirectory                             ? "#569cd6"
+                                 : model.assetType === "model"                  ? "#4ec9b0"
+                                 : model.assetType === "texture"                ? "#ce9178"
+                                 : assetModel.isSceneType(model.assetType)      ? "#dcdcaa"
+                                 : model.assetType === "material"               ? "#f0a070"
+                                 : model.assetType === "shader"                 ? "#c586c0" : "#666666"
                             Text { anchors.centerIn: parent
-                                   text: model.isDirectory              ? "DIR"
-                                       : model.assetType === "model"    ? "MDL"
-                                       : model.assetType === "texture"  ? "TEX"
-                                       : model.assetType === "scene"    ? "SCN"
-                                       : model.assetType === "material" ? "MAT"
-                                       : model.assetType === "shader"   ? "SHD" : "FILE"
+                                   text: model.isDirectory                          ? "DIR"
+                                       : model.assetType === "model"               ? "MDL"
+                                       : model.assetType === "texture"             ? "TEX"
+                                       : assetModel.isSceneType(model.assetType)   ? "SCN"
+                                       : model.assetType === "material"            ? "MAT"
+                                       : model.assetType === "shader"              ? "SHD" : "FILE"
                                    color: "#1e1e1e"; font.pixelSize: 8; font.bold: true }
                         }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
@@ -203,6 +205,8 @@ Rectangle {
                                 assetModel.navigateInto(index)
                             else if (model.assetType === "model")
                                 hierarchyModel.addNodeWithMesh(model.filePath)
+                            else if (assetModel.isSceneType(model.assetType))
+                                assetModel.activateScene(index)
                             else
                                 assetModel.openAsset(model.filePath)
                         }

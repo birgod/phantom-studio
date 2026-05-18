@@ -1,6 +1,7 @@
 #include "PhAssetBrowserModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhResourceServer.hpp>
+#include <PhTypeRegistry.hpp>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -263,6 +264,21 @@ bool PhAssetBrowserModel::openAsset(const QString &assetPath) {
   return m_as->openAsset(assetPath.toStdString(), m_rs);
 }
 
+bool PhAssetBrowserModel::isSceneType(const QString &typeName) const {
+  if (typeName == "scene") return true;  // legacy type name for imported .phscene files
+  PhTypeInfo *ti   = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
+  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
+
+void PhAssetBrowserModel::activateScene(int row) {
+  if (!m_currentNode || row < 0 ||
+      row >= static_cast<int>(m_currentNode->children.size())) return;
+  const AssetNode &n = *m_currentNode->children[row];
+  if (n.isDirectory) return;
+  emit sceneAssetActivated(n.absolutePath);
+}
+
 // ── Asset types / creation ────────────────────────────────────────────────────
 
 QStringList PhAssetBrowserModel::availableAssetTypes() const {
@@ -286,6 +302,8 @@ bool PhAssetBrowserModel::createAsset(const QString &typeName,
     return false;
   }
   refresh();
+  if (isSceneType(typeName))
+    emit sceneAssetActivated(assetPath);
   return true;
 }
 

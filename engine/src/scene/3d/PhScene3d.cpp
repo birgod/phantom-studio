@@ -4,6 +4,7 @@
 #include "PhLight3d.hpp"
 #include "PhMeshRenderer3d.hpp"
 #include "PhNode3d.hpp"
+#include <PhReflection.hpp>
 #include <algorithm>
 #include <iostream>
 #include <vector>
@@ -130,4 +131,10 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition);
+}
+
+PH_REGISTRATION {
+  PhType<PhScene3d>("PhScene3d")
+      .constructor<>()
+      .base_class<PhScene>();
 }

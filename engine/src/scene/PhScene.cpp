@@ -1,5 +1,6 @@
 #include "PhScene.hpp"
 #include "PhGpuCommandBuffer.hpp"
+#include <PhReflection.hpp>
 #include <iostream>
 
 struct PhScene::Impl {
@@ -89,3 +90,9 @@ void PhScene::onSceneResume() {}
 void PhScene::onSceneUpdate(double) {}
 
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
+
+
+PH_REGISTRATION {
+  PhType<PhScene>("PhScene")
+      .base_class<PhObject>();
+}
