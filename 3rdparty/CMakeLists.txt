@@ -1,4 +1,5 @@
 set(QT_VERSION_MAJOR 6)
+set(QT_NO_PRIVATE_MODULE_WARNING ON CACHE BOOL "Disable Qt private module warning" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/Qt-Advanced-Docking-System)
 set_target_properties(qtadvanceddocking-qt6 PROPERTIES
