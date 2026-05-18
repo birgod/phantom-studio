@@ -61,6 +61,8 @@ public:
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
   Q_INVOKABLE bool createAsset(const QString &typeName, const QString &fileName);
+  Q_INVOKABLE bool createFolder(const QString &folderName);
+  Q_INVOKABLE bool deleteItem(int row);
 
 signals:
   void rootPathChanged();
@@ -71,6 +73,7 @@ signals:
   void sceneAssetActivated(const QString &assetPath);
 
 private:
+  int parentOffset() const;
   void buildTree(AssetNode *node);
   AssetNode *findNode(const QString &absolutePath) const;
 

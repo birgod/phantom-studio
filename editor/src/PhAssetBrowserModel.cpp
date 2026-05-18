@@ -4,6 +4,7 @@
 #include <PhTypeRegistry.hpp>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QQmlEngine>
 #include <QUrl>
@@ -23,16 +24,33 @@ void PhAssetBrowserModel::setDataPath(const QString &path) {
 
 // ── QAbstractListModel ────────────────────────────────────────────────────────
 
+int PhAssetBrowserModel::parentOffset() const {
+  return (m_currentNode && m_currentNode->parent) ? 1 : 0;
+}
+
 int PhAssetBrowserModel::rowCount(const QModelIndex &parent) const {
   if (parent.isValid() || !m_currentNode) return 0;
-  return static_cast<int>(m_currentNode->children.size());
+  return static_cast<int>(m_currentNode->children.size()) + parentOffset();
 }
 
 QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
   if (!index.isValid() || !m_currentNode) return {};
   int row = index.row();
-  if (row < 0 || row >= static_cast<int>(m_currentNode->children.size())) return {};
-  const AssetNode &n = *m_currentNode->children[row];
+  const int offset = parentOffset();
+  if (row == 0 && offset == 1) {
+    switch (role) {
+    case Qt::DisplayRole:
+    case NameRole:        return QString("..");
+    case PathRole:        return m_currentNode->parent->absolutePath;
+    case IsDirectoryRole: return true;
+    case IsLoadedRole:    return false;
+    case AssetTypeRole:   return QString("parent");
+    default:              return {};
+    }
+  }
+  const int childRow = row - offset;
+  if (childRow < 0 || childRow >= static_cast<int>(m_currentNode->children.size())) return {};
+  const AssetNode &n = *m_currentNode->children[childRow];
   switch (role) {
   case Qt::DisplayRole:
   case NameRole:        return n.name;
@@ -83,8 +101,11 @@ void PhAssetBrowserModel::navigateUp() {
 
 void PhAssetBrowserModel::navigateInto(int row) {
   if (!m_currentNode) return;
-  if (row < 0 || row >= static_cast<int>(m_currentNode->children.size())) return;
-  AssetNode *child = m_currentNode->children[row].get();
+  const int offset = parentOffset();
+  if (row == 0 && offset == 1) { navigateUp(); return; }
+  const int childRow = row - offset;
+  if (childRow < 0 || childRow >= static_cast<int>(m_currentNode->children.size())) return;
+  AssetNode *child = m_currentNode->children[childRow].get();
   if (!child->isDirectory) return;
   beginResetModel();
   m_currentNode = child;
@@ -96,14 +117,16 @@ void PhAssetBrowserModel::navigateInto(int row) {
 }
 
 void PhAssetBrowserModel::selectAsset(int row) {
-  if (!m_currentNode || row < 0 ||
-      row >= static_cast<int>(m_currentNode->children.size())) {
+  const int offset = parentOffset();
+  const int childRow = row - offset;
+  if (!m_currentNode || childRow < 0 ||
+      childRow >= static_cast<int>(m_currentNode->children.size())) {
     m_selectedRow = -1;
     emit selectedRowChanged();
     emit assetSelected({});
     return;
   }
-  const AssetNode &n = *m_currentNode->children[row];
+  const AssetNode &n = *m_currentNode->children[childRow];
   if (n.isDirectory) {
     m_selectedRow = -1;
     emit selectedRowChanged();
@@ -272,9 +295,10 @@ bool PhAssetBrowserModel::isSceneType(const QString &typeName) const {
 }
 
 void PhAssetBrowserModel::activateScene(int row) {
-  if (!m_currentNode || row < 0 ||
-      row >= static_cast<int>(m_currentNode->children.size())) return;
-  const AssetNode &n = *m_currentNode->children[row];
+  const int childRow = row - parentOffset();
+  if (!m_currentNode || childRow < 0 ||
+      childRow >= static_cast<int>(m_currentNode->children.size())) return;
+  const AssetNode &n = *m_currentNode->children[childRow];
   if (n.isDirectory) return;
   emit sceneAssetActivated(n.absolutePath);
 }
@@ -304,6 +328,58 @@ bool PhAssetBrowserModel::createAsset(const QString &typeName,
   refresh();
   if (isSceneType(typeName))
     emit sceneAssetActivated(assetPath);
+  return true;
+}
+
+bool PhAssetBrowserModel::createFolder(const QString &folderName) {
+  if (!m_currentNode || m_currentNode->absolutePath.isEmpty()) {
+    emit importFailed("No project open.");
+    return false;
+  }
+  const QString path = QDir(m_currentNode->absolutePath).filePath(folderName);
+  if (!QDir().mkpath(path)) {
+    emit importFailed("Failed to create folder: " + folderName);
+    return false;
+  }
+  refresh();
+  return true;
+}
+
+bool PhAssetBrowserModel::deleteItem(int row) {
+  const int childRow = row - parentOffset();
+  if (!m_currentNode || childRow < 0 ||
+      childRow >= static_cast<int>(m_currentNode->children.size()))
+    return false;
+
+  const AssetNode &n = *m_currentNode->children[childRow];
+
+  if (n.isDirectory) {
+    if (!QDir(n.absolutePath).removeRecursively()) {
+      emit importFailed("Failed to delete folder: " + n.name);
+      return false;
+    }
+  } else {
+    // Remove companion data file (.phscene etc.) if asset references one
+    if (m_as) {
+      const PhAsset *asset = m_as->getByPath(n.absolutePath.toStdString());
+      if (asset && !asset->source.empty()) {
+        const QString src = QString::fromStdString(asset->source);
+        if (QFileInfo::exists(src))
+          QFile::remove(src);
+      }
+    }
+    if (!QFile::remove(n.absolutePath)) {
+      emit importFailed("Failed to delete asset: " + n.name);
+      return false;
+    }
+  }
+
+  if (m_selectedRow == row) {
+    m_selectedRow = -1;
+    emit selectedRowChanged();
+    emit assetSelected({});
+  }
+  refresh();
   return true;
 }
 

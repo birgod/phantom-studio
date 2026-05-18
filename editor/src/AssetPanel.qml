@@ -101,7 +101,7 @@ Rectangle {
                 text: modelData
                 onTriggered: {
                     nameDialog.selectedType = modelData
-                    const defaultNames = { "scene": "NewScene" }
+                    const defaultNames = { "scene": "NewScene", "PhScene3d": "NewScene" }
                     const base = defaultNames[modelData] || modelData.toLowerCase()
                     nameDialog.nameField.text = base + ".asset"
                     nameDialog.open()
@@ -133,6 +133,77 @@ Rectangle {
                 id: nameInput; Layout.fillWidth: true
                 placeholderText: "filename.asset"; color: "#cccccc"
                 background: Rectangle { color: "#3c3c3c"; radius: 3 }
+            }
+        }
+    }
+
+    // ── New folder dialog ─────────────────────────────────────────────────────
+    Dialog {
+        id: folderDialog
+        title: "New Folder"
+        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
+        anchors.centerIn: parent; width: 280
+
+        onAccepted: {
+            const name = folderInput.text.trim()
+            if (name.length > 0) assetModel.createFolder(name)
+        }
+        onOpened: { folderInput.text = "NewFolder"; folderInput.selectAll() }
+
+        TextField {
+            id: folderInput; width: parent.width
+            placeholderText: "FolderName"; color: "#cccccc"
+            background: Rectangle { color: "#3c3c3c"; radius: 3 }
+        }
+    }
+
+    // ── Delete confirmation dialog ────────────────────────────────────────────
+    Dialog {
+        id: deleteDialog
+        title: "Delete"
+        modal: true; standardButtons: Dialog.Yes | Dialog.No
+        anchors.centerIn: parent; width: 300
+
+        property int targetRow: -1
+        property string targetName: ""
+
+        onAccepted: {
+            if (targetRow >= 0) assetModel.deleteItem(targetRow)
+        }
+
+        Text {
+            width: parent.width; wrapMode: Text.WordWrap
+            text: "Delete \"" + deleteDialog.targetName + "\"?"
+            color: "#cccccc"; font.pixelSize: 12
+        }
+    }
+
+    // ── Right-click context menu ──────────────────────────────────────────────
+    Menu {
+        id: contextMenu
+        property int targetRow: -1
+        property bool targetIsDirectory: false
+        property string targetName: ""
+
+        MenuItem {
+            text: "New Asset..."
+            onTriggered: {
+                typePickerMenu.types = assetModel.availableAssetTypes()
+                typePickerMenu.popup()
+            }
+        }
+        MenuItem {
+            text: "New Folder..."
+            onTriggered: folderDialog.open()
+        }
+        MenuSeparator { visible: contextMenu.targetRow >= 0 }
+        MenuItem {
+            visible: contextMenu.targetRow >= 0
+            text: "Delete"
+            onTriggered: {
+                deleteDialog.targetRow  = contextMenu.targetRow
+                deleteDialog.targetName = contextMenu.targetName
+                deleteDialog.open()
             }
         }
     }
@@ -174,20 +245,23 @@ Rectangle {
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 30; height: 20; radius: 3
-                            color: model.isDirectory                             ? "#569cd6"
+                            color: model.assetType === "parent"                  ? "#3a3a3a"
+                                 : model.isDirectory                             ? "#569cd6"
                                  : model.assetType === "model"                  ? "#4ec9b0"
                                  : model.assetType === "texture"                ? "#ce9178"
                                  : assetModel.isSceneType(model.assetType)      ? "#dcdcaa"
                                  : model.assetType === "material"               ? "#f0a070"
                                  : model.assetType === "shader"                 ? "#c586c0" : "#666666"
                             Text { anchors.centerIn: parent
-                                   text: model.isDirectory                          ? "DIR"
+                                   text: model.assetType === "parent"               ? "↑"
+                                       : model.isDirectory                          ? "DIR"
                                        : model.assetType === "model"               ? "MDL"
                                        : model.assetType === "texture"             ? "TEX"
                                        : assetModel.isSceneType(model.assetType)   ? "SCN"
                                        : model.assetType === "material"            ? "MAT"
                                        : model.assetType === "shader"              ? "SHD" : "FILE"
-                                   color: "#1e1e1e"; font.pixelSize: 8; font.bold: true }
+                                   color: model.assetType === "parent" ? "#888888" : "#1e1e1e"
+                                   font.pixelSize: 8; font.bold: true }
                         }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                width: 68; text: model.fileName
@@ -196,9 +270,18 @@ Rectangle {
                                horizontalAlignment: Text.AlignHCenter }
                     }
                     MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
-                        onClicked: {
-                            if (!model.isDirectory)
-                                assetModel.selectAsset(index)
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: (mouse) => {
+                            if (mouse.button === Qt.RightButton) {
+                                const isParent = model.assetType === "parent"
+                                contextMenu.targetRow = isParent ? -1 : index
+                                contextMenu.targetIsDirectory = model.isDirectory
+                                contextMenu.targetName = model.fileName
+                                contextMenu.popup()
+                            } else {
+                                if (!model.isDirectory)
+                                    assetModel.selectAsset(index)
+                            }
                         }
                         onDoubleClicked: {
                             if (model.isDirectory)
@@ -211,6 +294,19 @@ Rectangle {
                                 assetModel.openAsset(model.filePath)
                         }
                     }
+                }
+            }
+
+            // Right-click on empty area
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                z: -1
+                onClicked: (mouse) => {
+                    contextMenu.targetRow = -1
+                    contextMenu.targetIsDirectory = false
+                    contextMenu.targetName = ""
+                    contextMenu.popup()
                 }
             }
 

@@ -224,8 +224,9 @@ void PhSceneHierarchyModel::renameNode(const QModelIndex &index,
 }
 
 QVariant PhSceneHierarchyModel::nodePointer(const QModelIndex &index) const {
-  auto *node = nodeFromIndex(index);
-  return QVariant::fromValue(static_cast<void *>(node));
+  if (!index.isValid())
+    return QVariant::fromValue(static_cast<void *>(nullptr));
+  return QVariant::fromValue(static_cast<void *>(index.internalPointer()));
 }
 
 void PhSceneHierarchyModel::refresh() {
