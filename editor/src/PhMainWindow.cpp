@@ -31,8 +31,11 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include "DockAreaWidget.h"
 #include "DockManager.h"
+#include "DockSplitter.h"
 #include "DockWidget.h"
+#include "ads_globals.h"
 
 PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   setWindowTitle("Phantom Studio");
@@ -73,9 +76,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     qw->setAcceptDrops(true);
 
   auto *centerArea = _dockManager->addDockWidget(ads::CenterDockWidgetArea, viewportDock);
-  _dockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, centerArea);
+  _hierarchyArea = _dockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, centerArea);
   _dockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock, centerArea);
-  _dockManager->addDockWidget(ads::BottomDockWidgetArea, assetDock, centerArea);
+  _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea, assetDock, centerArea);
 
   if (_phantomTomlPath.isEmpty())
     createDefaultScene();
@@ -103,6 +106,32 @@ void PhMainWindow::showEvent(QShowEvent *event) {
   if (_pendingScene) {
     setScene(_pendingScene);
     _pendingScene = nullptr;
+  }
+  applyInitialPanelSizes();
+}
+
+void PhMainWindow::applyInitialPanelSizes() {
+  // Resize horizontal splitter: hierarchy | viewport+properties | (properties)
+  if (_hierarchyArea) {
+    auto *s = ads::internal::findParent<ads::CDockSplitter *>(_hierarchyArea);
+    if (s && s->orientation() == Qt::Horizontal) {
+      const int total = s->width();
+      const int side = total / 5;  // ~20% each side
+      const QList<int> sizes = s->sizes();
+      if (sizes.size() == 3)
+        s->setSizes({side, total - 2 * side, side});
+    }
+  }
+  // Resize vertical splitter: main | assets
+  if (_assetsArea) {
+    auto *s = ads::internal::findParent<ads::CDockSplitter *>(_assetsArea);
+    if (s && s->orientation() == Qt::Vertical) {
+      const int total = s->height();
+      const int bottom = total / 4;  // ~25% bottom
+      const QList<int> sizes = s->sizes();
+      if (sizes.size() == 2)
+        s->setSizes({total - bottom, bottom});
+    }
   }
 }
 

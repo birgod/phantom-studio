@@ -15,6 +15,7 @@ class PhAssetBrowserModel;
 namespace ads {
 class CDockManager;
 class CDockWidget;
+class CDockAreaWidget;
 } // namespace ads
 
 class PhMainWindow : public QMainWindow {
@@ -46,12 +47,15 @@ private:
   void createDefaultScene();
   void loadProject(const QString &phantomTomlPath);
   void applyProjectToUi();
+  void applyInitialPanelSizes();
 
   ads::CDockWidget *createPanelDock(const QString &title, const QString &qmlFile,
                                     const QList<QPair<QString, QObject *>> &props);
 
 private:
   ads::CDockManager *_dockManager = nullptr;
+  ads::CDockAreaWidget *_hierarchyArea = nullptr;
+  ads::CDockAreaWidget *_assetsArea = nullptr;
   QQuickWidget *_viewportWidget = nullptr;
   PhScene3d *_pendingScene = nullptr;
 
