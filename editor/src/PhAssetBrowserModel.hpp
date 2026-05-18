@@ -37,7 +37,6 @@ public:
 
   void setResourceServer(PhResourceServer *rs);
   void setAssetServer(PhAssetServer *as);
-  void setDataPath(const QString &path);
 
   QString rootPath() const;
   void setRootPath(const QString &path);
@@ -80,7 +79,6 @@ private:
   PhResourceServer *m_rs = nullptr;
   PhAssetServer    *m_as = nullptr;
   QString m_rootPath;
-  QString m_dataPath;
   std::unique_ptr<AssetNode> m_rootNode;
   AssetNode *m_currentNode = nullptr;
   int m_selectedRow = -1;

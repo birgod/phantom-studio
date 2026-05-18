@@ -66,7 +66,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
-    _assetModel->setDataPath(QDir(projectRoot).filePath("data"));
   }
   connect(_assetModel, &PhAssetBrowserModel::assetSelected,
           _assetPropertyModel, &PhAssetPropertyModel::loadAsset);
@@ -159,9 +158,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   auto scene = std::make_unique<PhScene3d>();
 
-  // Load scene data if a valid .phscene file exists
   const QString sourcePath = QString::fromStdString(asset->source);
-  if (sourcePath.endsWith(".phscene") && QFileInfo::exists(sourcePath))
+  if (sourcePath.endsWith(".scene") && QFileInfo::exists(sourcePath))
     PhSceneSerializer::loadFromFile(*scene, sourcePath.toStdString(), rs, as);
 
   // Add editor camera if none exists after loading
@@ -310,9 +308,7 @@ void PhMainWindow::newProject() {
       QFileDialog::getSaveFileName(this, tr("New Project"), startPath);
   if (projectDir.isEmpty()) return;
   QDir dir(projectDir);
-  if (!dir.mkpath(".") || !dir.mkpath("assets") ||
-      !dir.mkpath("data")   || !dir.mkpath("scenes") ||
-      !dir.mkpath("graphs")) {
+  if (!dir.mkpath(".") || !dir.mkpath("assets")) {
     QMessageBox::critical(this, tr("Error"),
                           tr("Failed to create project directory:\n%1").arg(projectDir));
     return;
@@ -351,7 +347,7 @@ void PhMainWindow::saveProject() {
   auto &engine = PhEngine::getInstance();
   const bool ok = engine.save(_phantomTomlPath.toStdString());
 
-  // Save all open scenes to their .phscene files
+  // Save all open scenes
   auto *as = engine.getServer<PhAssetServer>();
   if (as) {
     for (auto &[assetPath, entry] : _sceneEntries) {
@@ -380,9 +376,7 @@ void PhMainWindow::saveProjectAs() {
       QFileDialog::getSaveFileName(this, tr("Save Project As"), startPath);
   if (projectDir.isEmpty()) return;
   QDir dir(projectDir);
-  if (!dir.mkpath(".") || !dir.mkpath("assets") ||
-      !dir.mkpath("data")   || !dir.mkpath("scenes") ||
-      !dir.mkpath("graphs")) {
+  if (!dir.mkpath(".") || !dir.mkpath("assets")) {
     QMessageBox::critical(this, tr("Error"),
                           tr("Failed to create project directory:\n%1").arg(projectDir));
     return;
@@ -442,7 +436,6 @@ void PhMainWindow::applyProjectToUi() {
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
-    _assetModel->setDataPath(QDir(projectRoot).filePath("data"));
   }
 }
 

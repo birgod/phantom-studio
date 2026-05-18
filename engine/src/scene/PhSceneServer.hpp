@@ -32,7 +32,7 @@ public:
   // --- File <-> Scene ---
 
   /**
-   * @brief Create a Scene3d from a .phscene file, wrap it in a PhSceneLoop,
+   * @brief Create a Scene3d from a .scene file, wrap it in a PhSceneLoop,
    *        and register it under the given name.
    */
   std::shared_ptr<PhSceneLoop>
@@ -41,7 +41,7 @@ public:
                  PhAssetServer *as = nullptr);
 
   /**
-   * @brief Serialize a registered scene back to a .phscene file.
+   * @brief Serialize a registered scene back to a .scene file.
    */
   bool saveToFile(const std::string &name, const std::string &path) const;
 

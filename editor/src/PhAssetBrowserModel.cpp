@@ -17,10 +17,7 @@ PhAssetBrowserModel::PhAssetBrowserModel(QObject *parent)
 void PhAssetBrowserModel::setResourceServer(PhResourceServer *rs) { m_rs = rs; }
 void PhAssetBrowserModel::setAssetServer(PhAssetServer *as) { m_as = as; }
 
-void PhAssetBrowserModel::setDataPath(const QString &path) {
-  m_dataPath = path;
-  QDir().mkpath(path);
-}
+
 
 // ── QAbstractListModel ────────────────────────────────────────────────────────
 
@@ -257,18 +254,13 @@ bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
     emit importFailed("No project open.");
     return false;
   }
-  if (m_dataPath.isEmpty()) {
-    emit importFailed("Data path not configured.");
-    return false;
-  }
   const QString src = normalizeUrl(sourceUrl);
   if (!QFileInfo::exists(src)) {
     emit importFailed(QString("File not found: %1").arg(src));
     return false;
   }
   if (!m_as->importAsCopy(src.toStdString(),
-                           m_currentNode->absolutePath.toStdString(),
-                           m_dataPath.toStdString())) {
+                           m_currentNode->absolutePath.toStdString())) {
     emit importFailed("Failed to import as copy.");
     return false;
   }
@@ -288,7 +280,7 @@ bool PhAssetBrowserModel::openAsset(const QString &assetPath) {
 }
 
 bool PhAssetBrowserModel::isSceneType(const QString &typeName) const {
-  if (typeName == "scene") return true;  // legacy type name for imported .phscene files
+  if (typeName == "scene") return true;
   PhTypeInfo *ti   = PhTypeRegistry::getTypeByName(typeName.toStdString());
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
@@ -359,7 +351,7 @@ bool PhAssetBrowserModel::deleteItem(int row) {
       return false;
     }
   } else {
-    // Remove companion data file (.phscene etc.) if asset references one
+    // Remove companion data file (.scene etc.) if asset references one
     if (m_as) {
       const PhAsset *asset = m_as->getByPath(n.absolutePath.toStdString());
       if (asset && !asset->source.empty()) {

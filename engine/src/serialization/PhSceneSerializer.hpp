@@ -9,11 +9,9 @@ class PhAssetServer;
 
 class PH_API PhSceneSerializer {
 public:
-  static std::string serializeToJson(const PhScene3d &scene);
+  static std::string serializeToYaml(const PhScene3d &scene);
 
-  // Deserialize into an existing scene. AssetServer is used to resolve
-  // model UUIDs to their source file paths for loading.
-  static bool deserializeFromJson(PhScene3d &scene, const std::string &json,
+  static bool deserializeFromYaml(PhScene3d &scene, const std::string &yaml,
                                   PhResourceServer *rs = nullptr,
                                   PhAssetServer *as = nullptr);
 

@@ -37,9 +37,8 @@ public:
   bool importAsReference(const std::string &sourcePath,
                          const std::string &assetDir);
 
-  // Copy sourcePath to dataDir/{uuid}.ext, create .asset in assetDir.
-  bool importAsCopy(const std::string &sourcePath, const std::string &assetDir,
-                    const std::string &dataDir);
+  // Copy sourcePath to assetDir keeping original filename, create .asset in assetDir.
+  bool importAsCopy(const std::string &sourcePath, const std::string &assetDir);
 
   // Create a blank .asset of the given type at assetPath.
   bool createAsset(const std::string &typeName, const std::string &assetPath);
@@ -53,6 +52,9 @@ public:
 
   // Map a file extension (lower-case, no dot) to an asset type name.
   static std::string typeForExtension(const std::string &ext);
+
+  // Resolve the actual data path for an asset (reads .ref file if mode=="reference").
+  static std::string resolveSource(const PhAsset &asset);
 
   // List instantiable PhResource-derived type names via reflection.
   std::vector<std::string> availableAssetTypes() const;

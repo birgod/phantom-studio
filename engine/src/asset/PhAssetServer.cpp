@@ -16,7 +16,7 @@ static const std::unordered_map<std::string, std::string> kExtensionTypes = {
     {"png", "texture"},  {"jpg", "texture"}, {"jpeg", "texture"},
     {"bmp", "texture"},  {"tga", "texture"},
     {"wav", "audio"},    {"mp3", "audio"},   {"ogg", "audio"},
-    {"phscene", "scene"},{"json", "scene"},  {"scene", "scene"},
+    {"scene", "scene"},  {"yml", "scene"},
     {"spv", "shader"},
     {"phmat", "material"},
 };
@@ -123,13 +123,21 @@ bool PhAssetServer::importAsReference(const std::string &sourcePath,
 
   const std::string ext      = src.extension().string().substr(1); // strip '.'
   const std::string stem     = src.stem().string();
+  const fs::path    refPath   = fs::path(assetDir) / (stem + ".ref");
   const fs::path    assetPath = fs::path(assetDir) / (stem + ".asset");
+
+  // Write .ref YAML: records where the external source lives
+  {
+    std::ofstream f(refPath);
+    if (!f.is_open()) return false;
+    f << "source: " << fs::absolute(src).string() << "\n";
+  }
 
   PhAsset asset;
   asset.uuid         = PhAsset::generateUuid();
   asset.typeName     = typeForExtension(ext);
   asset.mode         = "reference";
-  asset.source       = fs::absolute(src).string();
+  asset.source       = fs::absolute(refPath).string();
   asset.originalName = src.filename().string();
 
   if (!asset.save(assetPath.string())) return false;
@@ -137,23 +145,21 @@ bool PhAssetServer::importAsReference(const std::string &sourcePath,
 }
 
 bool PhAssetServer::importAsCopy(const std::string &sourcePath,
-                                  const std::string &assetDir,
-                                  const std::string &dataDir) {
+                                  const std::string &assetDir) {
   fs::path src(sourcePath);
   if (!fs::exists(src) || fs::is_directory(src)) return false;
 
-  const std::string uuid         = PhAsset::generateUuid();
   const std::string ext          = src.extension().string(); // includes '.'
-  const fs::path    dataFilePath = fs::path(dataDir) / (uuid + ext);
+  const fs::path    dataFilePath = fs::path(assetDir) / src.filename();
 
-  fs::create_directories(dataDir);
+  fs::create_directories(assetDir);
   fs::copy_file(src, dataFilePath, fs::copy_options::overwrite_existing);
 
   const std::string stem     = src.stem().string();
   const fs::path    assetPath = fs::path(assetDir) / (stem + ".asset");
 
   PhAsset asset;
-  asset.uuid         = uuid;
+  asset.uuid         = PhAsset::generateUuid();
   asset.typeName     = typeForExtension(ext.empty() ? ext : ext.substr(1));
   asset.mode         = "copy";
   asset.source       = fs::absolute(dataFilePath).string();
@@ -178,7 +184,7 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   asset.originalName = fs::path(assetPath).filename().string();
 
   if (isSceneType(typeName)) {
-    const auto dataPath = fs::path(assetPath).replace_extension(".phscene");
+    const auto dataPath = fs::path(assetPath).replace_extension(".scene");
     asset.source = fs::absolute(dataPath).string();
     std::ofstream f(dataPath);
     f << "{}";
@@ -192,14 +198,34 @@ bool PhAssetServer::createAsset(const std::string &typeName,
 
 // ── Open ──────────────────────────────────────────────────────────────────────
 
+std::string PhAssetServer::resolveSource(const PhAsset &asset) {
+  if (asset.mode != "reference") return asset.source;
+  if (asset.source.size() < 4) return asset.source;
+  const std::string &refPath = asset.source;
+  if (refPath.substr(refPath.size() - 4) != ".ref") return asset.source;
+  std::ifstream f(refPath);
+  if (!f.is_open()) return asset.source;
+  // Parse "source: <path>" from YAML-like .ref file
+  std::string line;
+  while (std::getline(f, line)) {
+    const std::string key = "source:";
+    if (line.substr(0, key.size()) == key) {
+      std::string val = line.substr(key.size());
+      val.erase(0, val.find_first_not_of(" \t"));
+      return val;
+    }
+  }
+  return asset.source;
+}
+
 bool PhAssetServer::openAsset(const std::string &assetPath,
                                PhResourceServer *rs) {
   if (!rs) return false;
   const PhAsset *asset = getByPath(assetPath);
   if (!asset || !asset->isValid()) return false;
 
-  const std::string &uuid   = asset->uuid;
-  const std::string &source = asset->source;
+  const std::string &uuid = asset->uuid;
+  const std::string source = resolveSource(*asset);
   if (asset->typeName == "model") {
     auto model = rs->create<PhModel3d>(uuid);
     if (model && !model->isLoaded()) model->loadFromFile(source);
