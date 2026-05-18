@@ -13,7 +13,7 @@ int main(int argc, char *argv[]) {
   PhEngine::getInstance().initialize();
 
   PhMainWindow mainWindow;
-  mainWindow.show();
+  mainWindow.showMaximized();
 
   int result = app.exec();
 
