@@ -4,6 +4,7 @@
 #include "PhPropertyModel.hpp"
 #include "PhScene3dView.hpp"
 #include "PhSceneHierarchyModel.hpp"
+#include <PhAssetServer.hpp>
 #include <PhCamera3d.hpp>
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
@@ -48,15 +49,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel = new PhPropertyModel(this);
 
   _assetModel = new PhAssetBrowserModel(this);
-  auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
-  if (rs) {
-    _assetModel->setResourceServer(rs);
-    const QString projectRoot =
-        QString::fromStdString(PhEngine::getInstance().getProjectRoot());
-    if (!projectRoot.isEmpty()) {
-      _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
-      _assetModel->setDataPath(QDir(projectRoot).filePath("data"));
-    }
+  auto &engine = PhEngine::getInstance();
+  _assetModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
+  const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
+  if (!projectRoot.isEmpty()) {
+    _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
+    _assetModel->setDataPath(QDir(projectRoot).filePath("data"));
   }
 
   _dockManager = new ads::CDockManager(this);
@@ -303,8 +302,8 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
 
 void PhMainWindow::applyProjectToUi() {
   auto &engine = PhEngine::getInstance();
-  if (auto *rs = engine.getServer<PhResourceServer>())
-    _assetModel->setResourceServer(rs);
+  _assetModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
 
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {

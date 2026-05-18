@@ -1,0 +1,216 @@
+#include "PhAssetServer.hpp"
+#include <PhModel3d.hpp>
+#include <PhResourceServer.hpp>
+#include <PhSceneAsset.hpp>
+#include <PhTexture.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <filesystem>
+#include <iostream>
+
+namespace fs = std::filesystem;
+
+static const std::unordered_map<std::string, std::string> kExtensionTypes = {
+    {"glb", "model"},    {"gltf", "model"},  {"fbx", "model"},  {"obj", "model"},
+    {"png", "texture"},  {"jpg", "texture"}, {"jpeg", "texture"},
+    {"bmp", "texture"},  {"tga", "texture"},
+    {"wav", "audio"},    {"mp3", "audio"},   {"ogg", "audio"},
+    {"phscene", "scene"},{"json", "scene"},  {"scene", "scene"},
+    {"spv", "shader"},
+    {"phmat", "material"},
+};
+
+// ── Lifecycle ──────────────────────────────────────────────────────────────────
+
+bool PhAssetServer::initialize() { return true; }
+
+void PhAssetServer::finalize() {
+  _uuidToPath.clear();
+  _byPath.clear();
+}
+
+// ── Internal ──────────────────────────────────────────────────────────────────
+
+bool PhAssetServer::registerAsset(PhAsset asset, const std::string &canonicalPath) {
+  if (!asset.isValid()) return false;
+  auto it = _byPath.find(canonicalPath);
+  if (it != _byPath.end())
+    _uuidToPath.erase(it->second.uuid);
+  _uuidToPath[asset.uuid] = canonicalPath;
+  _byPath[canonicalPath]  = std::move(asset);
+  return true;
+}
+
+// ── Scan / load / unload ──────────────────────────────────────────────────────
+
+bool PhAssetServer::loadAsset(const std::string &assetPath) {
+  std::string canonical;
+  try { canonical = fs::canonical(assetPath).string(); }
+  catch (...) { canonical = assetPath; }
+
+  PhAsset asset = PhAsset::load(canonical);
+  if (!asset.isValid()) {
+    std::cerr << "[PhAssetServer] invalid asset: " << canonical << "\n";
+    return false;
+  }
+  return registerAsset(std::move(asset), canonical);
+}
+
+int PhAssetServer::scanDirectory(const std::string &rootPath) {
+  if (!fs::exists(rootPath)) return 0;
+  int count = 0;
+  for (const auto &entry : fs::recursive_directory_iterator(rootPath)) {
+    if (entry.is_regular_file() && entry.path().extension() == ".asset")
+      if (loadAsset(entry.path().string())) ++count;
+  }
+  return count;
+}
+
+void PhAssetServer::unloadAsset(const std::string &assetPath) {
+  std::string canonical;
+  try { canonical = fs::canonical(assetPath).string(); }
+  catch (...) { canonical = assetPath; }
+  auto it = _byPath.find(canonical);
+  if (it == _byPath.end()) return;
+  _uuidToPath.erase(it->second.uuid);
+  _byPath.erase(it);
+}
+
+// ── Query ─────────────────────────────────────────────────────────────────────
+
+const PhAsset *PhAssetServer::getByUuid(const std::string &uuid) const {
+  auto it = _uuidToPath.find(uuid);
+  if (it == _uuidToPath.end()) return nullptr;
+  auto jt = _byPath.find(it->second);
+  return jt != _byPath.end() ? &jt->second : nullptr;
+}
+
+const PhAsset *PhAssetServer::getByPath(const std::string &assetPath) const {
+  std::string canonical;
+  try { canonical = fs::canonical(assetPath).string(); }
+  catch (...) { canonical = assetPath; }
+  auto it = _byPath.find(canonical);
+  return it != _byPath.end() ? &it->second : nullptr;
+}
+
+std::vector<const PhAsset *>
+PhAssetServer::getAssetsInDirectory(const std::string &dirPath) const {
+  std::string canonical;
+  try { canonical = fs::canonical(dirPath).string(); }
+  catch (...) { canonical = dirPath; }
+  std::vector<const PhAsset *> result;
+  for (const auto &[path, asset] : _byPath)
+    if (fs::path(path).parent_path().string() == canonical)
+      result.push_back(&asset);
+  return result;
+}
+
+std::vector<const PhAsset *> PhAssetServer::allAssets() const {
+  std::vector<const PhAsset *> result;
+  result.reserve(_byPath.size());
+  for (const auto &[path, asset] : _byPath)
+    result.push_back(&asset);
+  return result;
+}
+
+// ── Import ────────────────────────────────────────────────────────────────────
+
+bool PhAssetServer::importAsReference(const std::string &sourcePath,
+                                      const std::string &assetDir) {
+  fs::path src(sourcePath);
+  if (!fs::exists(src) || fs::is_directory(src)) return false;
+
+  const std::string ext      = src.extension().string().substr(1); // strip '.'
+  const std::string stem     = src.stem().string();
+  const fs::path    assetPath = fs::path(assetDir) / (stem + ".asset");
+
+  PhAsset asset;
+  asset.uuid         = PhAsset::generateUuid();
+  asset.typeName     = typeForExtension(ext);
+  asset.mode         = "reference";
+  asset.source       = fs::absolute(src).string();
+  asset.originalName = src.filename().string();
+
+  if (!asset.save(assetPath.string())) return false;
+  return loadAsset(assetPath.string());
+}
+
+bool PhAssetServer::importAsCopy(const std::string &sourcePath,
+                                  const std::string &assetDir,
+                                  const std::string &dataDir) {
+  fs::path src(sourcePath);
+  if (!fs::exists(src) || fs::is_directory(src)) return false;
+
+  const std::string uuid         = PhAsset::generateUuid();
+  const std::string ext          = src.extension().string(); // includes '.'
+  const fs::path    dataFilePath = fs::path(dataDir) / (uuid + ext);
+
+  fs::create_directories(dataDir);
+  fs::copy_file(src, dataFilePath, fs::copy_options::overwrite_existing);
+
+  const std::string stem     = src.stem().string();
+  const fs::path    assetPath = fs::path(assetDir) / (stem + ".asset");
+
+  PhAsset asset;
+  asset.uuid         = uuid;
+  asset.typeName     = typeForExtension(ext.empty() ? ext : ext.substr(1));
+  asset.mode         = "copy";
+  asset.source       = fs::absolute(dataFilePath).string();
+  asset.originalName = src.filename().string();
+
+  if (!asset.save(assetPath.string())) return false;
+  return loadAsset(assetPath.string());
+}
+
+bool PhAssetServer::createAsset(const std::string &typeName,
+                                 const std::string &assetPath) {
+  PhAsset asset;
+  asset.uuid         = PhAsset::generateUuid();
+  asset.typeName     = typeName;
+  asset.mode         = "internal";
+  asset.source       = fs::absolute(assetPath).string();
+  asset.originalName = fs::path(assetPath).filename().string();
+
+  if (!asset.save(assetPath)) return false;
+  return loadAsset(assetPath);
+}
+
+// ── Open ──────────────────────────────────────────────────────────────────────
+
+bool PhAssetServer::openAsset(const std::string &assetPath,
+                               PhResourceServer *rs) {
+  if (!rs) return false;
+  const PhAsset *asset = getByPath(assetPath);
+  if (!asset || !asset->isValid()) return false;
+
+  const std::string &source = asset->source;
+  if (asset->typeName == "model") {
+    auto model = rs->create<PhModel3d>(source);
+    if (model && !model->isLoaded()) model->loadFromFile(source);
+  } else if (asset->typeName == "texture") {
+    rs->create<PhTexture>(source);
+  } else if (asset->typeName == "scene") {
+    auto scene = rs->create<PhSceneAsset>(source);
+    if (scene) scene->loadFromFile(source);
+  }
+  return true;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+std::string PhAssetServer::typeForExtension(const std::string &ext) {
+  auto it = kExtensionTypes.find(ext);
+  return it != kExtensionTypes.end() ? it->second : "file";
+}
+
+std::vector<std::string> PhAssetServer::availableAssetTypes() const {
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
+  if (!base) return {};
+  std::vector<std::string> result;
+  for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
+    if (!ti->isAbstract() && ti->getConstructorCount() > 0)
+      result.push_back(ti->getName());
+  }
+  std::sort(result.begin(), result.end());
+  return result;
+}

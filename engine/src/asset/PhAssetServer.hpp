@@ -1,0 +1,65 @@
+#pragma once
+
+#include "PhAsset.hpp"
+#include <PhApi.hpp>
+#include <PhServerInterface.hpp>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+class PhResourceServer;
+
+class PH_API PhAssetServer : public PhServerInterface {
+public:
+  bool initialize() override;
+  void finalize() override;
+
+  // ── Query ──────────────────────────────────────────────────────────────────
+
+  const PhAsset *getByUuid(const std::string &uuid) const;
+  const PhAsset *getByPath(const std::string &assetPath) const;
+  std::vector<const PhAsset *> getAssetsInDirectory(const std::string &dirPath) const;
+  std::vector<const PhAsset *> allAssets() const;
+
+  // ── Scan / load / unload ───────────────────────────────────────────────────
+
+  // Load a single .asset file and register it.
+  bool loadAsset(const std::string &assetPath);
+
+  // Recursively scan a directory and load all .asset files found.
+  int scanDirectory(const std::string &rootPath);
+
+  void unloadAsset(const std::string &assetPath);
+
+  // ── Import ─────────────────────────────────────────────────────────────────
+
+  // Create a .asset in assetDir that references sourcePath (no file copy).
+  bool importAsReference(const std::string &sourcePath,
+                         const std::string &assetDir);
+
+  // Copy sourcePath to dataDir/{uuid}.ext, create .asset in assetDir.
+  bool importAsCopy(const std::string &sourcePath, const std::string &assetDir,
+                    const std::string &dataDir);
+
+  // Create a blank .asset of the given type at assetPath.
+  bool createAsset(const std::string &typeName, const std::string &assetPath);
+
+  // ── Open / use ─────────────────────────────────────────────────────────────
+
+  // Load the asset's source file into the given ResourceServer.
+  bool openAsset(const std::string &assetPath, PhResourceServer *rs);
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  // Map a file extension (lower-case, no dot) to an asset type name.
+  static std::string typeForExtension(const std::string &ext);
+
+  // List instantiable PhResource-derived type names via reflection.
+  std::vector<std::string> availableAssetTypes() const;
+
+private:
+  bool registerAsset(PhAsset asset, const std::string &canonicalPath);
+
+  std::unordered_map<std::string, PhAsset>      _byPath;     // canonical path → asset
+  std::unordered_map<std::string, std::string>  _uuidToPath; // uuid → canonical path
+};

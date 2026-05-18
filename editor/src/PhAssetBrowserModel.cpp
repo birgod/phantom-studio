@@ -1,31 +1,11 @@
 #include "PhAssetBrowserModel.hpp"
-#include "PhAsset.hpp"
-#include <PhModel3d.hpp>
-#include <PhResource.hpp>
+#include <PhAssetServer.hpp>
 #include <PhResourceServer.hpp>
-#include <PhSceneAsset.hpp>
-#include <PhTexture.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
 #include <QCoreApplication>
-#include <QDebug>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QQmlEngine>
 #include <QUrl>
-#include <unordered_map>
-
-static const std::unordered_map<std::string, std::string> kExtensionTypes = {
-    {"glb", "model"},    {"gltf", "model"},   {"fbx", "model"},   {"obj", "model"},
-    {"png", "texture"},  {"jpg", "texture"},  {"jpeg", "texture"},
-    {"bmp", "texture"},  {"tga", "texture"},
-    {"wav", "audio"},    {"mp3", "audio"},     {"ogg", "audio"},
-    {"phscene", "scene"},{"json", "scene"},    {"scene", "scene"},
-    {"spv", "shader"},
-    {"phmat", "material"},
-};
 
 // ── Construction ──────────────────────────────────────────────────────────────
 
@@ -33,6 +13,7 @@ PhAssetBrowserModel::PhAssetBrowserModel(QObject *parent)
     : QAbstractListModel(parent) {}
 
 void PhAssetBrowserModel::setResourceServer(PhResourceServer *rs) { m_rs = rs; }
+void PhAssetBrowserModel::setAssetServer(PhAssetServer *as) { m_as = as; }
 
 void PhAssetBrowserModel::setDataPath(const QString &path) {
   m_dataPath = path;
@@ -108,23 +89,22 @@ void PhAssetBrowserModel::navigateInto(int row) {
 }
 
 void PhAssetBrowserModel::refresh() {
+  if (m_rootPath.isEmpty()) return;
+
   const QString savedPath = m_currentNode ? m_currentNode->absolutePath : QString{};
 
-  QStringList loadedPaths;
-  if (m_rs) {
-    for (const auto &p : m_rs->getCreatedPaths())
-      loadedPaths << QString::fromStdString(p);
-  }
+  if (m_as)
+    m_as->scanDirectory(m_rootPath.toStdString());
 
   beginResetModel();
   m_currentNode = nullptr;
 
-  m_rootNode = std::make_unique<AssetNode>();
-  m_rootNode->name = QFileInfo(m_rootPath).fileName();
+  m_rootNode               = std::make_unique<AssetNode>();
+  m_rootNode->name         = QFileInfo(m_rootPath).fileName();
   m_rootNode->absolutePath = QDir(m_rootPath).absolutePath();
-  m_rootNode->isDirectory = true;
-  m_rootNode->assetType = "directory";
-  buildTree(m_rootNode.get(), loadedPaths);
+  m_rootNode->isDirectory  = true;
+  m_rootNode->assetType    = "directory";
+  buildTree(m_rootNode.get());
 
   m_currentNode = savedPath.isEmpty() ? nullptr : findNode(savedPath);
   if (!m_currentNode) m_currentNode = m_rootNode.get();
@@ -133,41 +113,49 @@ void PhAssetBrowserModel::refresh() {
   emit currentPathChanged();
 }
 
-// ── Tree building (.asset files only) ────────────────────────────────────────
+// ── Tree building ─────────────────────────────────────────────────────────────
 
-void PhAssetBrowserModel::buildTree(AssetNode *node,
-                                    const QStringList &loadedPaths) {
+void PhAssetBrowserModel::buildTree(AssetNode *node) {
   QDir dir(node->absolutePath);
   if (!dir.exists()) return;
+
+  QStringList loadedPaths;
+  if (m_rs)
+    for (const auto &p : m_rs->getCreatedPaths())
+      loadedPaths << QString::fromStdString(p);
 
   const auto entries = dir.entryInfoList(
       QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
       QDir::DirsFirst | QDir::Name);
 
   for (const QFileInfo &fi : entries) {
-    // Skip non-.asset files (raw data files are managed internally)
     if (!fi.isDir() && fi.suffix().toLower() != "asset") continue;
 
-    auto child = std::make_unique<AssetNode>();
+    auto child          = std::make_unique<AssetNode>();
     child->absolutePath = fi.absoluteFilePath();
-    child->isDirectory = fi.isDir();
-    child->parent = node;
+    child->isDirectory  = fi.isDir();
+    child->parent       = node;
 
     if (fi.isDir()) {
-      child->name = fi.fileName();
+      child->name      = fi.fileName();
       child->assetType = "directory";
+      buildTree(child.get());
     } else {
-      // Read .asset metadata for display
-      PhAsset asset = PhAsset::load(fi.absoluteFilePath());
-      child->name = asset.originalName.isEmpty() ? fi.completeBaseName()
-                                                  : asset.originalName;
-      child->assetType = asset.typeName;
-      child->isLoaded = loadedPaths.contains(asset.source);
-
-      if (fi.isDir()) buildTree(child.get(), loadedPaths);
+      const PhAsset *asset =
+          m_as ? m_as->getByPath(fi.absoluteFilePath().toStdString()) : nullptr;
+      if (asset) {
+        child->name = asset->originalName.empty()
+                          ? fi.completeBaseName()
+                          : QString::fromStdString(asset->originalName);
+        child->assetType = QString::fromStdString(asset->typeName);
+        child->isLoaded  =
+            loadedPaths.contains(QString::fromStdString(asset->source));
+      } else {
+        child->name      = fi.completeBaseName();
+        child->assetType = "file";
+      }
     }
 
-    if (fi.isDir()) buildTree(child.get(), loadedPaths);
     node->children.push_back(std::move(child));
   }
 }
@@ -187,40 +175,35 @@ PhAssetBrowserModel::findNode(const QString &absolutePath) const {
 
 // ── Import ────────────────────────────────────────────────────────────────────
 
+static QString normalizeUrl(const QString &url) {
+  return url.startsWith("file://") ? QUrl(url).toLocalFile() : url;
+}
+
 bool PhAssetBrowserModel::importAsReference(const QString &sourceUrl) {
-  if (!m_currentNode || m_currentNode->absolutePath.isEmpty()) {
+  if (!m_as || !m_currentNode || m_currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
-
-  const QString sourcePath = sourceUrl.startsWith("file://")
-                                 ? QUrl(sourceUrl).toLocalFile() : sourceUrl;
-  QFileInfo fi(sourcePath);
-  if (!fi.exists() || fi.isDir()) {
-    emit importFailed(QString("File not found: %1").arg(sourcePath));
+  const QString src = normalizeUrl(sourceUrl);
+  if (!QFileInfo::exists(src)) {
+    emit importFailed(QString("File not found: %1").arg(src));
     return false;
   }
-
-  const QString uuid = PhAsset::generateUuid();
-  const QString assetName = fi.completeBaseName() + ".asset";
-  const QString assetPath =
-      QDir(m_currentNode->absolutePath).filePath(assetName);
-  const QString typeName =
-      assetTypeForExtension(fi.suffix().toLower());
-
-  if (!createAssetFile(assetPath, typeName, "reference",
-                       fi.absoluteFilePath(), fi.fileName())) {
-    emit importFailed("Failed to create asset file.");
+  if (!m_as->importAsReference(src.toStdString(),
+                                m_currentNode->absolutePath.toStdString())) {
+    emit importFailed("Failed to import as reference.");
     return false;
   }
-
-  openAsset(assetPath);
+  m_as->openAsset(
+      (m_currentNode->absolutePath + "/" + QFileInfo(src).completeBaseName() + ".asset")
+          .toStdString(),
+      m_rs);
   refresh();
   return true;
 }
 
 bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
-  if (!m_currentNode || m_currentNode->absolutePath.isEmpty()) {
+  if (!m_as || !m_currentNode || m_currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
@@ -228,125 +211,59 @@ bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
     emit importFailed("Data path not configured.");
     return false;
   }
-
-  const QString sourcePath = sourceUrl.startsWith("file://")
-                                 ? QUrl(sourceUrl).toLocalFile() : sourceUrl;
-  QFileInfo fi(sourcePath);
-  if (!fi.exists() || fi.isDir()) {
-    emit importFailed(QString("File not found: %1").arg(sourcePath));
+  const QString src = normalizeUrl(sourceUrl);
+  if (!QFileInfo::exists(src)) {
+    emit importFailed(QString("File not found: %1").arg(src));
     return false;
   }
-
-  const QString uuid = PhAsset::generateUuid();
-  const QString ext = fi.suffix().toLower();
-  const QString dataFileName = uuid + (ext.isEmpty() ? "" : "." + ext);
-  const QString dataFilePath = QDir(m_dataPath).filePath(dataFileName);
-
-  if (!QFile::copy(fi.absoluteFilePath(), dataFilePath)) {
-    emit importFailed(QString("Failed to copy to data dir: %1").arg(dataFilePath));
+  if (!m_as->importAsCopy(src.toStdString(),
+                           m_currentNode->absolutePath.toStdString(),
+                           m_dataPath.toStdString())) {
+    emit importFailed("Failed to import as copy.");
     return false;
   }
-
-  const QString assetName = fi.completeBaseName() + ".asset";
-  const QString assetPath =
-      QDir(m_currentNode->absolutePath).filePath(assetName);
-  const QString typeName = assetTypeForExtension(ext);
-
-  if (!createAssetFile(assetPath, typeName, "copy", dataFilePath,
-                       fi.fileName())) {
-    emit importFailed("Failed to create asset file.");
-    return false;
-  }
-
-  openAsset(assetPath);
+  m_as->openAsset(
+      (m_currentNode->absolutePath + "/" + QFileInfo(src).completeBaseName() + ".asset")
+          .toStdString(),
+      m_rs);
   refresh();
   return true;
 }
 
-bool PhAssetBrowserModel::createAssetFile(const QString &assetPath,
-                                          const QString &typeName,
-                                          const QString &mode,
-                                          const QString &source,
-                                          const QString &originalName) {
-  PhAsset asset;
-  asset.uuid = PhAsset::generateUuid();
-  asset.typeName = typeName;
-  asset.mode = mode;
-  asset.source = source;
-  asset.originalName = originalName;
-  return asset.save(assetPath);
-}
-
-// ── Open / Load ───────────────────────────────────────────────────────────────
+// ── Open ──────────────────────────────────────────────────────────────────────
 
 bool PhAssetBrowserModel::openAsset(const QString &assetPath) {
-  if (!m_rs) return false;
-
-  PhAsset asset = PhAsset::load(assetPath);
-  if (!asset.isValid()) return false;
-
-  const std::string source = asset.source.toStdString();
-
-  if (asset.typeName == "model") {
-    auto model = m_rs->create<PhModel3d>(source);
-    if (model && !model->isLoaded())
-      model->loadFromFile(source);
-  } else if (asset.typeName == "texture") {
-    m_rs->create<PhTexture>(source);
-  } else if (asset.typeName == "scene") {
-    auto scene = m_rs->create<PhSceneAsset>(source);
-    if (scene) scene->loadFromFile(asset.source.toStdString());
-  }
-
-  return true;
+  if (!m_as) return false;
+  return m_as->openAsset(assetPath.toStdString(), m_rs);
 }
 
-// ── Reflection-based asset creation ──────────────────────────────────────────
+// ── Asset types / creation ────────────────────────────────────────────────────
 
 QStringList PhAssetBrowserModel::availableAssetTypes() const {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
-  if (!base) return {};
+  if (!m_as) return {};
   QStringList result;
-  for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
-    if (!ti->isAbstract() && ti->getConstructorCount() > 0)
-      result << QString::fromStdString(ti->getName());
-  }
-  result.sort();
+  for (const auto &t : m_as->availableAssetTypes())
+    result << QString::fromStdString(t);
   return result;
 }
 
 bool PhAssetBrowserModel::createAsset(const QString &typeName,
                                       const QString &fileName) {
-  if (!m_currentNode || m_currentNode->absolutePath.isEmpty() || !m_rs) {
+  if (!m_as || !m_currentNode || m_currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
-
   const QString assetPath =
       QDir(m_currentNode->absolutePath).filePath(fileName);
-
-  PhAsset asset;
-  asset.uuid = PhAsset::generateUuid();
-  asset.typeName = typeName;
-  asset.mode = "internal";
-  asset.source = assetPath;
-  asset.originalName = fileName;
-  if (!asset.save(assetPath)) {
+  if (!m_as->createAsset(typeName.toStdString(), assetPath.toStdString())) {
     emit importFailed("Failed to create asset: " + fileName);
     return false;
   }
-
   refresh();
   return true;
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-QString PhAssetBrowserModel::assetTypeForExtension(const QString &ext) {
-  auto it = kExtensionTypes.find(ext.toStdString());
-  return it != kExtensionTypes.end() ? QString::fromStdString(it->second)
-                                     : QStringLiteral("file");
-}
+// ── QML registration ──────────────────────────────────────────────────────────
 
 static void registerQmlTypes_PhAssetBrowserModel() {
   qmlRegisterUncreatableType<PhAssetBrowserModel>(
