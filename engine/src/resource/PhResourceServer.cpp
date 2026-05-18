@@ -1,6 +1,5 @@
 #include "PhResourceServer.hpp"
 #include "PhReflection.hpp"
-#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <mutex>
@@ -10,11 +9,11 @@
 struct PhResourceServer::Impl {
   bool initialized = false;
 
-  // Project root for "res://" resolution
+  // Project root for "res://" path resolution (file I/O only)
   std::string projectRoot;
   mutable std::mutex projectRootMutex;
 
-  // Path-based cache: normalized absolute path → resource
+  // UUID-based cache: asset UUID → resource
   mutable std::shared_mutex cacheMutex;
   std::unordered_map<std::string, std::shared_ptr<PhResource>> cache;
 
@@ -31,28 +30,23 @@ bool PhResourceServer::initialize() {
     std::cerr << "PhResourceServer already initialized." << std::endl;
     return false;
   }
-
   std::cout << "PhResourceServer initialized." << std::endl;
   _impl->initialized = true;
   return true;
 }
 
 void PhResourceServer::finalize() {
-  if (!_impl->initialized) {
-    return;
-  }
-
+  if (!_impl->initialized) return;
   destroyAll();
   {
     std::unique_lock lock(_impl->namedMutex);
     _impl->named.clear();
   }
-
   std::cout << "PhResourceServer finalized." << std::endl;
   _impl->initialized = false;
 }
 
-// --- Project root ---
+// --- Project root (for file I/O path resolution only) ---
 
 void PhResourceServer::setProjectRoot(std::string rootPath) {
   std::lock_guard lock(_impl->projectRootMutex);
@@ -74,58 +68,39 @@ std::string PhResourceServer::resolvePath(const std::string &path) const {
   return path;
 }
 
-// --- Resource lifecycle ---
-
-static std::string normalizePath(const std::string &path) {
-  std::error_code ec;
-  auto canonical = std::filesystem::weakly_canonical(path, ec);
-  return ec ? path : canonical.string();
-}
+// --- Resource lifecycle (UUID-keyed) ---
 
 std::shared_ptr<PhResource>
-PhResourceServer::createInternal(const std::string &path,
+PhResourceServer::createInternal(const std::string &uuid,
                                  std::function<std::shared_ptr<PhResource>()> factory) {
-  const std::string resolved = normalizePath(resolvePath(path));
-
   // Return cached instance if already created
   {
     std::shared_lock lock(_impl->cacheMutex);
-    auto it = _impl->cache.find(resolved);
-    if (it != _impl->cache.end()) {
-      return it->second;
-    }
+    auto it = _impl->cache.find(uuid);
+    if (it != _impl->cache.end()) return it->second;
   }
 
-  // Instantiate via factory (T-specific construction)
   auto resource = factory();
-
-  // Register path and notify resource it is now active
-  resource->setPath(path);
+  resource->setUuid(uuid);
   resource->enabled();
 
   {
     std::unique_lock lock(_impl->cacheMutex);
-    _impl->cache.emplace(resolved, resource);
+    _impl->cache.emplace(uuid, resource);
   }
 
   return resource;
 }
 
-void PhResourceServer::destroy(const std::string &path) {
-  const std::string resolved = normalizePath(resolvePath(path));
-
+void PhResourceServer::destroy(const std::string &uuid) {
   std::shared_ptr<PhResource> resource;
   {
     std::unique_lock lock(_impl->cacheMutex);
-    auto it = _impl->cache.find(resolved);
-    if (it == _impl->cache.end()) {
-      return;
-    }
+    auto it = _impl->cache.find(uuid);
+    if (it == _impl->cache.end()) return;
     resource = std::move(it->second);
     _impl->cache.erase(it);
   }
-
-  // Notify resource it is being deactivated before destruction
   resource->disabled();
 }
 
@@ -135,39 +110,32 @@ void PhResourceServer::destroyAll() {
     std::unique_lock lock(_impl->cacheMutex);
     snapshot.swap(_impl->cache);
   }
-
-  for (auto &[key, resource] : snapshot) {
+  for (auto &[uuid, resource] : snapshot)
     resource->disabled();
-  }
 }
 
 // --- Cache query ---
 
-std::shared_ptr<PhResource> PhResourceServer::getByPath(const std::string &path) const {
-  const std::string resolved = normalizePath(resolvePath(path));
+std::shared_ptr<PhResource> PhResourceServer::getByUuid(const std::string &uuid) const {
   std::shared_lock lock(_impl->cacheMutex);
-  auto it = _impl->cache.find(resolved);
+  auto it = _impl->cache.find(uuid);
   return (it != _impl->cache.end()) ? it->second : nullptr;
 }
 
-bool PhResourceServer::isCreated(const std::string &path) const {
-  const std::string resolved = normalizePath(resolvePath(path));
+bool PhResourceServer::isCreated(const std::string &uuid) const {
   std::shared_lock lock(_impl->cacheMutex);
-  return _impl->cache.find(resolved) != _impl->cache.end();
+  return _impl->cache.find(uuid) != _impl->cache.end();
 }
 
 // --- Query ---
 
-std::vector<std::string> PhResourceServer::getCreatedPaths() const {
+std::vector<std::string> PhResourceServer::getCreatedUuids() const {
   std::shared_lock lock(_impl->cacheMutex);
-  std::vector<std::string> paths;
-  paths.reserve(_impl->cache.size());
-  for (const auto &[resolvedPath, resource] : _impl->cache) {
-    // Prefer the virtual path stored on the resource for display
-    const std::string &vpath = resource->getPath();
-    paths.push_back(vpath.empty() ? resolvedPath : vpath);
-  }
-  return paths;
+  std::vector<std::string> uuids;
+  uuids.reserve(_impl->cache.size());
+  for (const auto &[uuid, _] : _impl->cache)
+    uuids.push_back(uuid);
+  return uuids;
 }
 
 size_t PhResourceServer::getCacheSize() const {
@@ -179,12 +147,9 @@ size_t PhResourceServer::getCacheSize() const {
 
 bool PhResourceServer::registerResource(const std::string &name,
                                         std::shared_ptr<PhResource> resource) {
-  if (!resource) {
-    return false;
-  }
+  if (!resource) return false;
   std::unique_lock lock(_impl->namedMutex);
-  auto [it, inserted] = _impl->named.emplace(name, std::move(resource));
-  return inserted;
+  return _impl->named.emplace(name, std::move(resource)).second;
 }
 
 bool PhResourceServer::unregisterResource(const std::string &name) {
@@ -208,13 +173,11 @@ std::vector<std::string> PhResourceServer::getResourceNames() const {
   std::shared_lock lock(_impl->namedMutex);
   std::vector<std::string> names;
   names.reserve(_impl->named.size());
-  for (const auto &[name, _] : _impl->named) {
+  for (const auto &[name, _] : _impl->named)
     names.push_back(name);
-  }
   return names;
 }
 
-// Registration
 PH_REGISTRATION {
   PhType<PhResourceServer>("PhResourceServer")
       .constructor<>()
@@ -228,7 +191,7 @@ PH_REGISTRATION {
       .method("isCreated", &PhResourceServer::isCreated)
       .method("destroy", &PhResourceServer::destroy)
       .method("destroyAll", &PhResourceServer::destroyAll)
-      .method("getCreatedPaths", &PhResourceServer::getCreatedPaths)
+      .method("getCreatedUuids", &PhResourceServer::getCreatedUuids)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("registerResource", &PhResourceServer::registerResource)
       .method("unregisterResource", &PhResourceServer::unregisterResource)

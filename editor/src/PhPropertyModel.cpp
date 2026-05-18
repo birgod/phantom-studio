@@ -1,4 +1,5 @@
 #include "PhPropertyModel.hpp"
+#include <PhAssetServer.hpp>
 #include <PhCamera3d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
@@ -13,6 +14,9 @@
 #include <QVariantMap>
 
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
+
+void PhPropertyModel::setAssetServer(PhAssetServer *as) { m_as = as; }
+void PhPropertyModel::setResourceServer(PhResourceServer *rs) { m_rs = rs; }
 
 void PhPropertyModel::setNodePointer(const QVariant &ptr) {
   setNode(static_cast<PhNode3d *>(ptr.value<void *>()));
@@ -160,7 +164,7 @@ QVariantList PhPropertyModel::components() const {
       auto *mr = static_cast<PhMeshRenderer3d *>(comp);
       auto model = mr->getModel();
       m["type"] = QString("PhMeshRenderer3d");
-      m["model_path"] = model ? QString::fromStdString(model->getPath())
+      m["model_uuid"] = model ? QString::fromStdString(model->getUuid())
                                : QString();
       m["cast_shadows"] = mr->getCastShadows();
     } else {
@@ -217,15 +221,25 @@ void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
   if (!mr)
     return;
 
-  auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
   if (!rs)
     return;
 
-  std::string p = path.toStdString();
-  auto model = rs->create<PhModel3d>(p);
-  if (!model->isLoaded())
-    model->loadFromFile(rs->resolvePath(p));
-  mr->setModel(model);
+  if (m_as) {
+    const PhAsset *asset = m_as->getByPath(path.toStdString());
+    if (asset) {
+      auto model = rs->create<PhModel3d>(asset->uuid);
+      if (model && !model->isLoaded())
+        model->loadFromFile(asset->source);
+      mr->setModel(model);
+    }
+  } else {
+    std::string p = path.toStdString();
+    auto model = rs->create<PhModel3d>(p);
+    if (!model->isLoaded())
+      model->loadFromFile(rs->resolvePath(p));
+    mr->setModel(model);
+  }
   emit nodeChanged();
 }
 

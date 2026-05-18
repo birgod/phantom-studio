@@ -1,4 +1,5 @@
 #include "PhSceneServer.hpp"
+#include "PhAssetServer.hpp"
 #include "PhScene.hpp"
 #include "PhScene3d.hpp"
 #include "PhSceneAsset.hpp"
@@ -52,14 +53,14 @@ void PhSceneServer::finalize() {
 
 std::shared_ptr<PhSceneLoop>
 PhSceneServer::createFromAsset(const std::string &name, PhSceneAsset *asset,
-                               PhResourceServer *rs) {
+                               PhResourceServer *rs, PhAssetServer *as) {
   if (!asset || asset->getData().empty()) {
     std::cerr << "PhSceneServer: asset is null or has no data." << std::endl;
     return nullptr;
   }
 
   auto scene = std::make_shared<PhScene3d>();
-  if (!PhSceneSerializer::deserializeFromJson(*scene, asset->getData(), rs)) {
+  if (!PhSceneSerializer::deserializeFromJson(*scene, asset->getData(), rs, as)) {
     std::cerr << "PhSceneServer: failed to deserialize scene '" << name << "'."
               << std::endl;
     return nullptr;

@@ -9,6 +9,8 @@ class PhNode3d;
 class PhCamera3d;
 class PhLight3d;
 class PhMeshRenderer3d;
+class PhAssetServer;
+class PhResourceServer;
 
 /**
  * @brief Exposes selected PhNode3d properties to QML.
@@ -38,6 +40,9 @@ class PhPropertyModel : public QObject {
 
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
+
+  void setAssetServer(PhAssetServer *as);
+  void setResourceServer(PhResourceServer *rs);
 
   void setNode(PhNode3d *node);
   PhNode3d *node() const { return m_node; }
@@ -88,4 +93,6 @@ private:
   void applyScale();
 
   PhNode3d *m_node = nullptr;
+  PhAssetServer *m_as = nullptr;
+  PhResourceServer *m_rs = nullptr;
 };

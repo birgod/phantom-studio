@@ -8,6 +8,8 @@
 class PhNode3d;
 class PhScene3d;
 class PhComponent3d;
+class PhAssetServer;
+class PhResourceServer;
 
 Q_DECLARE_OPAQUE_POINTER(PhScene3d *)
 
@@ -40,6 +42,9 @@ public:
   // Scene binding
   PhScene3d *scene() const;
   void setScene(PhScene3d *scene);
+
+  void setAssetServer(PhAssetServer *as);
+  void setResourceServer(PhResourceServer *rs);
 
   // --- QAbstractItemModel interface ---
   QModelIndex index(int row, int column,
@@ -75,4 +80,6 @@ private:
   PhNode3d *rootNode() const;
 
   PhScene3d *m_scene = nullptr;
+  PhAssetServer *m_as = nullptr;
+  PhResourceServer *m_rs = nullptr;
 };

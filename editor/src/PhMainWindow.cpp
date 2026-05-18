@@ -57,6 +57,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
   _assetPropertyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _assetPropertyModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _hierarchyModel->setAssetServer(engine.getServer<PhAssetServer>());
+  _hierarchyModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _propertyModel->setAssetServer(engine.getServer<PhAssetServer>());
+  _propertyModel->setResourceServer(engine.getServer<PhResourceServer>());
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
@@ -315,6 +319,10 @@ void PhMainWindow::applyProjectToUi() {
   _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
   _assetPropertyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _assetPropertyModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _hierarchyModel->setAssetServer(engine.getServer<PhAssetServer>());
+  _hierarchyModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _propertyModel->setAssetServer(engine.getServer<PhAssetServer>());
+  _propertyModel->setResourceServer(engine.getServer<PhResourceServer>());
 
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {

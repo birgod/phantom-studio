@@ -26,41 +26,35 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // --- Project root for "res://" path resolution ---
+  // --- Project root for "res://" path resolution (file I/O only) ---
   void setProjectRoot(std::string rootPath);
   std::string getProjectRoot() const;
-
-  // Resolve "res://..." to an absolute filesystem path
   std::string resolvePath(const std::string &path) const;
 
-  // --- Resource lifecycle (main API) ---
-  // create<T>: instantiates T, registers it under path, calls enabled().
-  // The returned instance is empty — caller is responsible for loading
-  // (e.g. resource->loadFromFile(...)).
-  // Calling create<T> again with the same path returns the cached instance.
+  // --- Resource lifecycle (UUID-keyed) ---
+  // create<T>: instantiates T, registers it under the asset UUID, calls enabled().
+  // Calling create<T> again with the same UUID returns the cached instance.
   template <typename T>
-  std::shared_ptr<T> create(const std::string &path) {
+  std::shared_ptr<T> create(const std::string &uuid) {
     return std::static_pointer_cast<T>(
-        createInternal(path, []() -> std::shared_ptr<PhResource> {
+        createInternal(uuid, []() -> std::shared_ptr<PhResource> {
           return std::make_shared<T>();
         }));
   }
 
-  // Internal: path resolution, dedup cache, setPath, enabled()
   std::shared_ptr<PhResource>
-  createInternal(const std::string &path,
+  createInternal(const std::string &uuid,
                  std::function<std::shared_ptr<PhResource>()> factory);
 
-  // Destroy: disabled() → remove from cache
-  void destroy(const std::string &path);
+  void destroy(const std::string &uuid);
   void destroyAll();
 
   // --- Cache query ---
-  std::shared_ptr<PhResource> getByPath(const std::string &path) const;
-  bool isCreated(const std::string &path) const;
+  std::shared_ptr<PhResource> getByUuid(const std::string &uuid) const;
+  bool isCreated(const std::string &uuid) const;
 
   // --- Query (for editor) ---
-  std::vector<std::string> getCreatedPaths() const;
+  std::vector<std::string> getCreatedUuids() const;
   size_t getCacheSize() const;
 
   // --- Named resource management (for procedural/runtime resources) ---

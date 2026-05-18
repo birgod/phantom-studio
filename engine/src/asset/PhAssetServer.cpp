@@ -5,6 +5,7 @@
 #include <PhTexture.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhVariant.hpp>
 #include <filesystem>
 #include <iostream>
 
@@ -183,15 +184,31 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
   const PhAsset *asset = getByPath(assetPath);
   if (!asset || !asset->isValid()) return false;
 
+  const std::string &uuid   = asset->uuid;
   const std::string &source = asset->source;
   if (asset->typeName == "model") {
-    auto model = rs->create<PhModel3d>(source);
+    auto model = rs->create<PhModel3d>(uuid);
     if (model && !model->isLoaded()) model->loadFromFile(source);
   } else if (asset->typeName == "texture") {
-    rs->create<PhTexture>(source);
+    rs->create<PhTexture>(uuid);
   } else if (asset->typeName == "scene") {
-    auto scene = rs->create<PhSceneAsset>(source);
+    auto scene = rs->create<PhSceneAsset>(uuid);
     if (scene) scene->loadFromFile(source);
+  } else {
+    // Generic fallback: create any PhResource-derived type via reflection
+    PhTypeInfo *ti   = PhTypeRegistry::getTypeByName(asset->typeName);
+    PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
+    if (ti && base && PhTypeRegistry::isDerivedFrom(ti, base) &&
+        !ti->isAbstract() && ti->getConstructorCount() > 0) {
+      PhVariant created = ti->create();
+      auto voidPtr = created.toSharedPtr();
+      if (voidPtr) {
+        auto resourcePtr = std::static_pointer_cast<PhResource>(voidPtr);
+        rs->createInternal(uuid, [resourcePtr]() -> std::shared_ptr<PhResource> {
+          return resourcePtr;
+        });
+      }
+    }
   }
   return true;
 }

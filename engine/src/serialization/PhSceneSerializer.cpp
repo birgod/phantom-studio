@@ -1,4 +1,5 @@
 #include "PhSceneSerializer.hpp"
+#include "PhAssetServer.hpp"
 #include "PhCamera3d.hpp"
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
@@ -98,7 +99,7 @@ static json serializeComponent(const PhComponent3d *comp) {
     j["cast_shadows"] = mr->getCastShadows();
     j["receive_shadows"] = mr->getReceiveShadows();
     auto model = mr->getModel();
-    j["model_path"] = model ? model->getPath() : "";
+    j["model_uuid"] = model ? model->getUuid() : "";
   } else {
     j["type"] = "Unknown";
   }
@@ -106,7 +107,7 @@ static json serializeComponent(const PhComponent3d *comp) {
 }
 
 static std::shared_ptr<PhComponent3d>
-deserializeComponent(const json &j, PhResourceServer *rs) {
+deserializeComponent(const json &j, PhResourceServer *rs, PhAssetServer *as) {
   const std::string type = j.value("type", "");
 
   if (type == "PhCamera3d") {
@@ -143,11 +144,13 @@ deserializeComponent(const json &j, PhResourceServer *rs) {
     mr->setCastShadows(j.value("cast_shadows", true));
     mr->setReceiveShadows(j.value("receive_shadows", true));
     if (rs) {
-      std::string modelPath = j.value("model_path", "");
-      if (!modelPath.empty()) {
-        auto model = rs->create<PhModel3d>(modelPath);
-        if (model && !model->isLoaded())
-          model->loadFromFile(rs->resolvePath(modelPath));
+      std::string modelUuid = j.value("model_uuid", "");
+      if (!modelUuid.empty()) {
+        auto model = rs->create<PhModel3d>(modelUuid);
+        if (model && !model->isLoaded() && as) {
+          const PhAsset *asset = as->getByUuid(modelUuid);
+          if (asset) model->loadFromFile(asset->source);
+        }
         mr->setModel(model);
       }
     }
@@ -187,7 +190,8 @@ static json serializeNode(const PhNode3d *node) {
   return j;
 }
 
-static PhNode3d *deserializeNode(const json &j, PhResourceServer *rs) {
+static PhNode3d *deserializeNode(const json &j, PhResourceServer *rs,
+                                  PhAssetServer *as) {
   auto *node = new PhNode3d(j.value("name", "Node"));
   node->setActive(j.value("active", true));
   node->setTag(j.value("tag", ""));
@@ -202,13 +206,13 @@ static PhNode3d *deserializeNode(const json &j, PhResourceServer *rs) {
     t.setScale(jsonToVec3(j["scale"]));
 
   for (const auto &jc : j.value("components", json::array())) {
-    auto comp = deserializeComponent(jc, rs);
+    auto comp = deserializeComponent(jc, rs, as);
     if (comp)
       node->addComponent(comp);
   }
 
   for (const auto &jch : j.value("children", json::array())) {
-    auto *child = deserializeNode(jch, rs);
+    auto *child = deserializeNode(jch, rs, as);
     if (child)
       node->addChild(child);
   }
@@ -237,7 +241,8 @@ std::string PhSceneSerializer::serializeToJson(const PhScene3d &scene) {
 
 bool PhSceneSerializer::deserializeFromJson(PhScene3d &scene,
                                             const std::string &jsonStr,
-                                            PhResourceServer *rs) {
+                                            PhResourceServer *rs,
+                                            PhAssetServer *as) {
   try {
     json j = json::parse(jsonStr);
 
@@ -253,7 +258,7 @@ bool PhSceneSerializer::deserializeFromJson(PhScene3d &scene,
       root->removeChild(root->getChild(0));
 
     for (const auto &jn : j.value("nodes", json::array())) {
-      auto *node = deserializeNode(jn, rs);
+      auto *node = deserializeNode(jn, rs, as);
       if (node)
         root->addChild(node);
     }
@@ -274,11 +279,12 @@ bool PhSceneSerializer::saveToFile(const PhScene3d &scene,
 }
 
 bool PhSceneSerializer::loadFromFile(PhScene3d &scene, const std::string &path,
-                                     PhResourceServer *rs) {
+                                     PhResourceServer *rs,
+                                     PhAssetServer *as) {
   std::ifstream f(path);
   if (!f.is_open())
     return false;
   std::string data((std::istreambuf_iterator<char>(f)),
                    std::istreambuf_iterator<char>());
-  return deserializeFromJson(scene, data, rs);
+  return deserializeFromJson(scene, data, rs, as);
 }

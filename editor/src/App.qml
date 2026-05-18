@@ -183,7 +183,7 @@ Rectangle {
                                     Text { text: (modelData.intensity ?? 1).toFixed(2); color: "#cccccc"; font.pixelSize: 10 } }
                                 RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4
                                     Text { text: "Model"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
-                                    TextField { Layout.fillWidth: true; text: modelData.model_path ?? ""
+                                    TextField { Layout.fillWidth: true; text: modelData.model_uuid ?? ""
                                         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
                                         background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                         onEditingFinished: propertyModel.setModelPath(modelData.index, text) } }

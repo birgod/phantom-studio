@@ -91,8 +91,8 @@ std::shared_ptr<PhResource> PhAssetPropertyModel::resolveResource() const {
   if (!m_hasAsset) return nullptr;
 
   // Prefer ResourceServer (authoritative, may have loaded data)
-  if (m_rs && !m_assetSource.isEmpty()) {
-    auto rs = m_rs->getByPath(m_assetSource.toStdString());
+  if (m_rs && !m_assetUuid.isEmpty()) {
+    auto rs = m_rs->getByUuid(m_assetUuid.toStdString());
     if (rs) return rs;
   }
 
@@ -133,12 +133,12 @@ void PhAssetPropertyModel::loadAsset(const QString &path) {
   m_assetUuid   = QString::fromStdString(asset->uuid);
 
   // Try to load into ResourceServer (handles model/texture/scene)
-  if (m_as && m_rs && !m_rs->isCreated(m_assetSource.toStdString()))
+  if (m_as && m_rs && !m_rs->isCreated(m_assetUuid.toStdString()))
     m_as->openAsset(path.toStdString(), m_rs);
 
   // If still not in ResourceServer (e.g. material/shader created as asset),
   // create a local instance via reflection so we can inspect/edit properties.
-  if (m_rs && !m_rs->getByPath(m_assetSource.toStdString()))
+  if (m_rs && !m_rs->getByUuid(m_assetUuid.toStdString()))
     m_localResource = createResourceByTypeName(m_assetType.toStdString());
 
   emit assetChanged();

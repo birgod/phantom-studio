@@ -23,9 +23,9 @@ public:
   virtual void enabled();
   virtual void disabled();
 
-  // Source path (virtual path e.g. "res://textures/ground.png", set on load)
-  std::string getPath() const;
-  void setPath(std::string path);
+  // Asset UUID that this resource is associated with
+  std::string getUuid() const;
+  void setUuid(std::string uuid);
 
   // Resource metadata
   size_t getSize() const;

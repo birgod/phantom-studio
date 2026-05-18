@@ -10,6 +10,7 @@
 class PhScene;
 class PhSceneLoop;
 class PhSceneAsset;
+class PhAssetServer;
 class PhResourceServer;
 
 /**
@@ -50,7 +51,8 @@ public:
    */
   std::shared_ptr<PhSceneLoop>
   createFromAsset(const std::string &name, PhSceneAsset *asset,
-                  PhResourceServer *rs = nullptr);
+                  PhResourceServer *rs = nullptr,
+                  PhAssetServer *as = nullptr);
 
   /**
    * @brief Serialize a registered scene back into a SceneAsset.

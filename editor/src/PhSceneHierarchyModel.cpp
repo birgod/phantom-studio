@@ -1,4 +1,5 @@
 #include "PhSceneHierarchyModel.hpp"
+#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <QCoreApplication>
@@ -27,6 +28,9 @@ void PhSceneHierarchyModel::setScene(PhScene3d *scene) {
   endResetModel();
   emit sceneChanged();
 }
+
+void PhSceneHierarchyModel::setAssetServer(PhAssetServer *as) { m_as = as; }
+void PhSceneHierarchyModel::setResourceServer(PhResourceServer *rs) { m_rs = rs; }
 
 PhNode3d *PhSceneHierarchyModel::rootNode() const {
   return m_scene ? m_scene->getRootNode() : nullptr;
@@ -168,8 +172,16 @@ QModelIndex PhSceneHierarchyModel::addNodeWithMesh(const QString &filePath) {
   root->addChild(node);
 
   auto mr = std::make_shared<PhMeshRenderer3d>();
-  auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
-  if (rs) {
+  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  if (rs && m_as) {
+    const PhAsset *asset = m_as->getByPath(filePath.toStdString());
+    if (asset) {
+      auto model = rs->create<PhModel3d>(asset->uuid);
+      if (model && !model->isLoaded())
+        model->loadFromFile(asset->source);
+      mr->setModel(model);
+    }
+  } else if (rs) {
     std::string p = filePath.toStdString();
     auto model = rs->create<PhModel3d>(p);
     if (!model->isLoaded())
