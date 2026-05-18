@@ -142,6 +142,16 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
     return;
   }
 
+  // Keep a local reference so the component is not destroyed mid-function
+  std::shared_ptr<PhComponent3d> keepAlive;
+  for (auto &c : _impl->components) {
+    if (c.get() == component) {
+      keepAlive = c;
+      break;
+    }
+  }
+  if (!keepAlive) return;
+
   // Stop component if started
   if (_impl->started) {
     component->stop();

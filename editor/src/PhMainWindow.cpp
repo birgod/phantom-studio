@@ -72,6 +72,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           _assetPropertyModel, &PhAssetPropertyModel::loadAsset);
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated,
           this, &PhMainWindow::openSceneAsset);
+  connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
+          [this](PhNode3d *node) { _propertyModel->setNode(node); });
 
   _dockManager = new ads::CDockManager(this);
 
@@ -247,6 +249,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
     if (entry.dock == dock) {
       _hierarchyModel->setScene(entry.scene.get());
       _propertyModel->setNode(nullptr);
+      _assetPropertyModel->loadAsset(path);
       return;
     }
   }
@@ -347,6 +350,17 @@ void PhMainWindow::saveProject() {
 
   auto &engine = PhEngine::getInstance();
   const bool ok = engine.save(_phantomTomlPath.toStdString());
+
+  // Save all open scenes to their .phscene files
+  auto *as = engine.getServer<PhAssetServer>();
+  if (as) {
+    for (auto &[assetPath, entry] : _sceneEntries) {
+      if (!entry.scene) continue;
+      const PhAsset *asset = as->getByPath(assetPath.toStdString());
+      if (asset && !asset->source.empty())
+        PhSceneSerializer::saveToFile(*entry.scene, asset->source);
+    }
+  }
 
   const QString editorPath =
       QDir(QString::fromStdString(engine.getProjectRoot())).filePath("editor.toml");

@@ -56,6 +56,26 @@ Rectangle {
                 onEditingFinished: propertyModel.posZ = parseFloat(text) }
         }
 
+        // Rotation
+        RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 2
+            Text { text: "Rot"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 32 }
+            Rectangle { width: 3; height: 16; color: "#f44747"; radius: 1 }
+            TextField { Layout.preferredWidth: 50; text: propertyModel.rotX.toFixed(2)
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                onEditingFinished: propertyModel.rotX = parseFloat(text) }
+            Rectangle { width: 3; height: 16; color: "#6a9955"; radius: 1 }
+            TextField { Layout.preferredWidth: 50; text: propertyModel.rotY.toFixed(2)
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                onEditingFinished: propertyModel.rotY = parseFloat(text) }
+            Rectangle { width: 3; height: 16; color: "#569cd6"; radius: 1 }
+            TextField { Layout.preferredWidth: 50; text: propertyModel.rotZ.toFixed(2)
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                onEditingFinished: propertyModel.rotZ = parseFloat(text) }
+        }
+
         // Scale
         RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 2
             Text { text: "Scl"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 32 }
@@ -99,18 +119,63 @@ Rectangle {
                         ToolButton { text: "x"; implicitWidth: 18; implicitHeight: 18; font.pixelSize: 9
                             onClicked: propertyModel.removeComponentAt(modelData.index) }
                     }
-                    RowLayout { visible: modelData.type === "PhCamera3d"; spacing: 4
+                    // Camera properties
+                    RowLayout { visible: modelData.type === "PhCamera3d"; spacing: 4; Layout.fillWidth: true
                         Text { text: "FOV"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
-                        Text { text: (modelData.fov ?? 60).toFixed(1); color: "#cccccc"; font.pixelSize: 10 } }
-                    RowLayout { visible: modelData.type === "PhLight3d"; spacing: 4
+                        TextField { Layout.fillWidth: true; text: (modelData.fov ?? 60).toFixed(1)
+                            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                            onEditingFinished: propertyModel.setCameraFov(modelData.index, parseFloat(text)) } }
+                    RowLayout { visible: modelData.type === "PhCamera3d"; spacing: 4; Layout.fillWidth: true
+                        Text { text: "Near"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
+                        TextField { Layout.fillWidth: true; text: (modelData.near_plane ?? 0.1).toFixed(3)
+                            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                            onEditingFinished: propertyModel.setCameraNearPlane(modelData.index, parseFloat(text)) } }
+                    RowLayout { visible: modelData.type === "PhCamera3d"; spacing: 4; Layout.fillWidth: true
+                        Text { text: "Far"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
+                        TextField { Layout.fillWidth: true; text: (modelData.far_plane ?? 1000).toFixed(1)
+                            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                            onEditingFinished: propertyModel.setCameraFarPlane(modelData.index, parseFloat(text)) } }
+                    // Light properties
+                    RowLayout { visible: modelData.type === "PhLight3d"; spacing: 4; Layout.fillWidth: true
+                        Text { text: "Type"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
+                        ComboBox { model: ["Directional","Point","Spot"]
+                            currentIndex: ["Directional","Point","Spot"].indexOf(modelData.light_type ?? "Directional")
+                            font.pixelSize: 10; implicitHeight: 22; Layout.fillWidth: true
+                            onActivated: propertyModel.setLightType(modelData.index, currentText) } }
+                    RowLayout { visible: modelData.type === "PhLight3d"; spacing: 4; Layout.fillWidth: true
                         Text { text: "Intensity"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
-                        Text { text: (modelData.intensity ?? 1).toFixed(2); color: "#cccccc"; font.pixelSize: 10 } }
-                    RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4
+                        TextField { Layout.fillWidth: true; text: (modelData.intensity ?? 1).toFixed(3)
+                            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                            onEditingFinished: propertyModel.setLightIntensity(modelData.index, parseFloat(text)) } }
+                    RowLayout { visible: modelData.type === "PhLight3d"; spacing: 4; Layout.fillWidth: true
+                        Text { text: "Color"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
+                        TextField { Layout.preferredWidth: 40; text: (modelData.color_r ?? 1).toFixed(2)
+                            font.pixelSize: 10; color: "#f44747"; leftPadding: 3; implicitHeight: 20
+                            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                            onEditingFinished: propertyModel.setLightColor(modelData.index, parseFloat(text), modelData.color_g ?? 1, modelData.color_b ?? 1) }
+                        TextField { Layout.preferredWidth: 40; text: (modelData.color_g ?? 1).toFixed(2)
+                            font.pixelSize: 10; color: "#6a9955"; leftPadding: 3; implicitHeight: 20
+                            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                            onEditingFinished: propertyModel.setLightColor(modelData.index, modelData.color_r ?? 1, parseFloat(text), modelData.color_b ?? 1) }
+                        TextField { Layout.preferredWidth: 40; text: (modelData.color_b ?? 1).toFixed(2)
+                            font.pixelSize: 10; color: "#569cd6"; leftPadding: 3; implicitHeight: 20
+                            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                            onEditingFinished: propertyModel.setLightColor(modelData.index, modelData.color_r ?? 1, modelData.color_g ?? 1, parseFloat(text)) } }
+                    // MeshRenderer properties
+                    RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4; Layout.fillWidth: true
                         Text { text: "Model"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
                         TextField { Layout.fillWidth: true; text: modelData.model_uuid ?? ""
                             font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
                             background: Rectangle { color: "#3c3c3c"; radius: 2 }
                             onEditingFinished: propertyModel.setModelPath(modelData.index, text) } }
+                    RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4; Layout.fillWidth: true
+                        Text { text: "Shadows"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
+                        CheckBox { checked: modelData.cast_shadows ?? true; implicitHeight: 20
+                            onToggled: propertyModel.setMeshCastShadows(modelData.index, checked) } }
                 }
             }
         }

@@ -262,6 +262,23 @@ bool PhSceneSerializer::deserializeFromJson(PhScene3d &scene,
       if (node)
         root->addChild(node);
     }
+
+    // Restore active camera: find first PhCamera3d in the hierarchy
+    if (!scene.getActiveCamera()) {
+      std::function<PhCamera3d *(PhNode3d *)> findCamera =
+          [&](PhNode3d *node) -> PhCamera3d * {
+        for (auto *comp : node->getAllComponents())
+          if (auto *cam = dynamic_cast<PhCamera3d *>(comp))
+            return cam;
+        for (size_t i = 0; i < node->getChildCount(); ++i)
+          if (auto *cam = findCamera(node->getChild(i)))
+            return cam;
+        return nullptr;
+      };
+      if (auto *cam = findCamera(root))
+        scene.setActiveCamera(cam);
+    }
+
     return true;
   } catch (const std::exception &e) {
     std::cerr << "PhSceneSerializer: parse error: " << e.what() << std::endl;

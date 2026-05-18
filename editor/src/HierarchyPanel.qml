@@ -48,15 +48,17 @@ Rectangle {
             selectionModel: ItemSelectionModel {
                 id: selModel
                 model: hierarchyModel
-                onCurrentChanged: {
-                    propertyModel.setNodePointer(
-                        hierarchyModel.nodePointer(currentIndex))
-                }
             }
 
             delegate: TreeViewDelegate {
                 implicitWidth: treeView.width
                 implicitHeight: 22
+
+                onClicked: {
+                    var idx = treeView.index(row, 0)
+                    selModel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
+                    hierarchyModel.selectNode(idx)
+                }
 
                 contentItem: Text {
                     leftPadding: 4

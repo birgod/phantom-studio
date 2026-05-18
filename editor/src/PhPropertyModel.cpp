@@ -1,6 +1,7 @@
 #include "PhPropertyModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCamera3d.hpp>
+#include <PhColor.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <QCoreApplication>
@@ -9,9 +10,11 @@
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhQuaternion.hpp>
 #include <PhResourceServer.hpp>
 #include <PhTransform.hpp>
 #include <QVariantMap>
+#include <cmath>
 
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
 
@@ -137,6 +140,47 @@ void PhPropertyModel::setScaleZ(float v) {
 }
 
 // ============================================================================
+// Rotation (Euler degrees, ZYX convention: X=roll, Y=pitch, Z=yaw)
+// ============================================================================
+
+static constexpr float kRad2Deg = 180.0f / M_PI;
+static constexpr float kDeg2Rad = M_PI / 180.0f;
+
+float PhPropertyModel::rotX() const {
+  if (!m_node) return 0.0f;
+  return m_node->transform().rotation().toEuler().x() * kRad2Deg;
+}
+void PhPropertyModel::setRotX(float v) {
+  if (!m_node) return;
+  auto e = m_node->transform().rotation().toEuler();
+  m_node->transform().setRotation(
+      PhQuaternionf::fromEuler(v * kDeg2Rad, e.y(), e.z()));
+  emit nodeChanged();
+}
+float PhPropertyModel::rotY() const {
+  if (!m_node) return 0.0f;
+  return m_node->transform().rotation().toEuler().y() * kRad2Deg;
+}
+void PhPropertyModel::setRotY(float v) {
+  if (!m_node) return;
+  auto e = m_node->transform().rotation().toEuler();
+  m_node->transform().setRotation(
+      PhQuaternionf::fromEuler(e.x(), v * kDeg2Rad, e.z()));
+  emit nodeChanged();
+}
+float PhPropertyModel::rotZ() const {
+  if (!m_node) return 0.0f;
+  return m_node->transform().rotation().toEuler().z() * kRad2Deg;
+}
+void PhPropertyModel::setRotZ(float v) {
+  if (!m_node) return;
+  auto e = m_node->transform().rotation().toEuler();
+  m_node->transform().setRotation(
+      PhQuaternionf::fromEuler(e.x(), e.y(), v * kDeg2Rad));
+  emit nodeChanged();
+}
+
+// ============================================================================
 // Component list
 // ============================================================================
 
@@ -152,14 +196,22 @@ QVariantList PhPropertyModel::components() const {
     m["enabled"] = comp->isEnabled();
     if (dynamic_cast<PhCamera3d *>(comp)) {
       auto *cam = static_cast<PhCamera3d *>(comp);
-      m["type"] = QString("PhCamera3d");
-      m["fov"] = cam->getFieldOfView();
-      m["near_plane"] = cam->getNearPlane();
-      m["far_plane"] = cam->getFarPlane();
+      m["type"]        = QString("PhCamera3d");
+      m["fov"]         = cam->getFieldOfView();
+      m["near_plane"]  = cam->getNearPlane();
+      m["far_plane"]   = cam->getFarPlane();
+      m["aspect_ratio"] = cam->getAspectRatio();
     } else if (dynamic_cast<PhLight3d *>(comp)) {
       auto *light = static_cast<PhLight3d *>(comp);
       m["type"] = QString("PhLight3d");
       m["intensity"] = light->getIntensity();
+      auto c = light->getColor();
+      m["color_r"] = c.r; m["color_g"] = c.g; m["color_b"] = c.b;
+      switch (light->getLightType()) {
+      case PhLight3d::LightType::Directional: m["light_type"] = QString("Directional"); break;
+      case PhLight3d::LightType::Point:       m["light_type"] = QString("Point"); break;
+      case PhLight3d::LightType::Spot:        m["light_type"] = QString("Spot"); break;
+      }
     } else if (dynamic_cast<PhMeshRenderer3d *>(comp)) {
       auto *mr = static_cast<PhMeshRenderer3d *>(comp);
       auto model = mr->getModel();
@@ -241,6 +293,56 @@ void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
     mr->setModel(model);
   }
   emit nodeChanged();
+}
+
+// ============================================================================
+// Component property setters
+// ============================================================================
+
+static PhComponent3d *getComp(PhNode3d *node, int idx) {
+  if (!node) return nullptr;
+  auto comps = node->getAllComponents();
+  if (idx < 0 || idx >= static_cast<int>(comps.size())) return nullptr;
+  return comps[idx];
+}
+
+void PhPropertyModel::setCameraFov(int idx, float fov) {
+  auto *cam = dynamic_cast<PhCamera3d *>(getComp(m_node, idx));
+  if (cam) { cam->setFieldOfView(fov); emit nodeChanged(); }
+}
+
+void PhPropertyModel::setCameraNearPlane(int idx, float v) {
+  auto *cam = dynamic_cast<PhCamera3d *>(getComp(m_node, idx));
+  if (cam) { cam->setNearPlane(v); emit nodeChanged(); }
+}
+
+void PhPropertyModel::setCameraFarPlane(int idx, float v) {
+  auto *cam = dynamic_cast<PhCamera3d *>(getComp(m_node, idx));
+  if (cam) { cam->setFarPlane(v); emit nodeChanged(); }
+}
+
+void PhPropertyModel::setLightIntensity(int idx, float v) {
+  auto *light = dynamic_cast<PhLight3d *>(getComp(m_node, idx));
+  if (light) { light->setIntensity(v); emit nodeChanged(); }
+}
+
+void PhPropertyModel::setLightType(int idx, const QString &type) {
+  auto *light = dynamic_cast<PhLight3d *>(getComp(m_node, idx));
+  if (!light) return;
+  if (type == "Point")       light->setLightType(PhLight3d::LightType::Point);
+  else if (type == "Spot")   light->setLightType(PhLight3d::LightType::Spot);
+  else                       light->setLightType(PhLight3d::LightType::Directional);
+  emit nodeChanged();
+}
+
+void PhPropertyModel::setLightColor(int idx, float r, float g, float b) {
+  auto *light = dynamic_cast<PhLight3d *>(getComp(m_node, idx));
+  if (light) { light->setColor(PhColor(r, g, b, 1.0f)); emit nodeChanged(); }
+}
+
+void PhPropertyModel::setMeshCastShadows(int idx, bool v) {
+  auto *mr = dynamic_cast<PhMeshRenderer3d *>(getComp(m_node, idx));
+  if (mr) { mr->setCastShadows(v); emit nodeChanged(); }
 }
 
 static void registerQmlTypes_PhPropertyModel() {

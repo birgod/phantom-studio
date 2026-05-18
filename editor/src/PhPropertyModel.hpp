@@ -33,6 +33,10 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(float scaleY READ scaleY WRITE setScaleY NOTIFY nodeChanged)
   Q_PROPERTY(float scaleZ READ scaleZ WRITE setScaleZ NOTIFY nodeChanged)
 
+  Q_PROPERTY(float rotX READ rotX WRITE setRotX NOTIFY nodeChanged)
+  Q_PROPERTY(float rotY READ rotY WRITE setRotY NOTIFY nodeChanged)
+  Q_PROPERTY(float rotZ READ rotZ WRITE setRotZ NOTIFY nodeChanged)
+
   Q_PROPERTY(
       QVariantList components READ components NOTIFY nodeChanged)
 
@@ -72,6 +76,14 @@ public:
   float scaleZ() const;
   void setScaleZ(float v);
 
+  // --- Rotation (Euler degrees) ---
+  float rotX() const;
+  void setRotX(float v);
+  float rotY() const;
+  void setRotY(float v);
+  float rotZ() const;
+  void setRotZ(float v);
+
   // --- Component list (read-only, each entry is a QVariantMap) ---
   QVariantList components() const;
 
@@ -84,6 +96,15 @@ public:
   Q_INVOKABLE void removeComponentAt(int index);
 
   Q_INVOKABLE void setModelPath(int componentIndex, const QString &path);
+
+  // --- Component property setters ---
+  Q_INVOKABLE void setCameraFov(int idx, float fov);
+  Q_INVOKABLE void setCameraNearPlane(int idx, float v);
+  Q_INVOKABLE void setCameraFarPlane(int idx, float v);
+  Q_INVOKABLE void setLightIntensity(int idx, float v);
+  Q_INVOKABLE void setLightType(int idx, const QString &type);
+  Q_INVOKABLE void setLightColor(int idx, float r, float g, float b);
+  Q_INVOKABLE void setMeshCastShadows(int idx, bool v);
 
 signals:
   void nodeChanged();

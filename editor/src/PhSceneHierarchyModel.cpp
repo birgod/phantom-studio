@@ -229,6 +229,13 @@ QVariant PhSceneHierarchyModel::nodePointer(const QModelIndex &index) const {
   return QVariant::fromValue(static_cast<void *>(index.internalPointer()));
 }
 
+void PhSceneHierarchyModel::selectNode(const QModelIndex &index) {
+  PhNode3d *node = index.isValid()
+      ? static_cast<PhNode3d *>(index.internalPointer())
+      : nullptr;
+  emit nodeSelected(node);
+}
+
 void PhSceneHierarchyModel::refresh() {
   beginResetModel();
   endResetModel();

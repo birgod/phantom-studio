@@ -69,11 +69,15 @@ public:
   // Returns the PhNode3d* for a given index (for property panel binding)
   Q_INVOKABLE QVariant nodePointer(const QModelIndex &index) const;
 
+  // Select node at the given index — emits nodeSelected signal (C++ chain)
+  Q_INVOKABLE void selectNode(const QModelIndex &index);
+
   // Refresh the whole model (call after external changes)
   Q_INVOKABLE void refresh();
 
 signals:
   void sceneChanged();
+  void nodeSelected(PhNode3d *node);
 
 private:
   PhNode3d *nodeFromIndex(const QModelIndex &index) const;
