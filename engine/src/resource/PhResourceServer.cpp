@@ -143,6 +143,13 @@ void PhResourceServer::destroyAll() {
 
 // --- Cache query ---
 
+std::shared_ptr<PhResource> PhResourceServer::getByPath(const std::string &path) const {
+  const std::string resolved = normalizePath(resolvePath(path));
+  std::shared_lock lock(_impl->cacheMutex);
+  auto it = _impl->cache.find(resolved);
+  return (it != _impl->cache.end()) ? it->second : nullptr;
+}
+
 bool PhResourceServer::isCreated(const std::string &path) const {
   const std::string resolved = normalizePath(resolvePath(path));
   std::shared_lock lock(_impl->cacheMutex);

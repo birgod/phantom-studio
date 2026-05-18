@@ -56,6 +56,7 @@ public:
   void destroyAll();
 
   // --- Cache query ---
+  std::shared_ptr<PhResource> getByPath(const std::string &path) const;
   bool isCreated(const std::string &path) const;
 
   // --- Query (for editor) ---

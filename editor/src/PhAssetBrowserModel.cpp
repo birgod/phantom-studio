@@ -75,6 +75,9 @@ void PhAssetBrowserModel::navigateUp() {
   m_currentNode = m_currentNode->parent;
   endResetModel();
   emit currentPathChanged();
+  m_selectedRow = -1;
+  emit selectedRowChanged();
+  emit assetSelected({});
 }
 
 void PhAssetBrowserModel::navigateInto(int row) {
@@ -86,6 +89,29 @@ void PhAssetBrowserModel::navigateInto(int row) {
   m_currentNode = child;
   endResetModel();
   emit currentPathChanged();
+  m_selectedRow = -1;
+  emit selectedRowChanged();
+  emit assetSelected({});
+}
+
+void PhAssetBrowserModel::selectAsset(int row) {
+  if (!m_currentNode || row < 0 ||
+      row >= static_cast<int>(m_currentNode->children.size())) {
+    m_selectedRow = -1;
+    emit selectedRowChanged();
+    emit assetSelected({});
+    return;
+  }
+  const AssetNode &n = *m_currentNode->children[row];
+  if (n.isDirectory) {
+    m_selectedRow = -1;
+    emit selectedRowChanged();
+    emit assetSelected({});
+    return;
+  }
+  m_selectedRow = row;
+  emit selectedRowChanged();
+  emit assetSelected(n.absolutePath);
 }
 
 void PhAssetBrowserModel::refresh() {
@@ -111,6 +137,9 @@ void PhAssetBrowserModel::refresh() {
 
   endResetModel();
   emit currentPathChanged();
+  m_selectedRow = -1;
+  emit selectedRowChanged();
+  emit assetSelected({});
 }
 
 // ── Tree building ─────────────────────────────────────────────────────────────

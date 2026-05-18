@@ -162,7 +162,11 @@ Rectangle {
                 model: assetModel; cellWidth: 80; cellHeight: 68; clip: true
                 delegate: Rectangle {
                     width: 76; height: 64
-                    color: rma.containsMouse ? "#2a2d2e" : "transparent"; radius: 3
+                    color: (assetModel.selectedRow === index && !model.isDirectory) ? "#1a3a4a"
+                         : rma.containsMouse ? "#2a2d2e" : "transparent"
+                    border.color: (assetModel.selectedRow === index && !model.isDirectory) ? "#4ec9b0" : "transparent"
+                    border.width: 1
+                    radius: 3
                     Column {
                         anchors.centerIn: parent; spacing: 3
                         Rectangle {
@@ -190,6 +194,10 @@ Rectangle {
                                horizontalAlignment: Text.AlignHCenter }
                     }
                     MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
+                        onClicked: {
+                            if (!model.isDirectory)
+                                assetModel.selectAsset(index)
+                        }
                         onDoubleClicked: {
                             if (model.isDirectory)
                                 assetModel.navigateInto(index)

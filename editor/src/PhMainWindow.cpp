@@ -1,5 +1,6 @@
 #include "PhMainWindow.hpp"
 #include "PhAssetBrowserModel.hpp"
+#include "PhAssetPropertyModel.hpp"
 #include "PhEditorConfigBackend.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhScene3dView.hpp"
@@ -50,14 +51,19 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel = new PhPropertyModel(this);
 
   _assetModel = new PhAssetBrowserModel(this);
+  _assetPropertyModel = new PhAssetPropertyModel(this);
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getServer<PhResourceServer>());
   _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
+  _assetPropertyModel->setAssetServer(engine.getServer<PhAssetServer>());
+  _assetPropertyModel->setResourceServer(engine.getServer<PhResourceServer>());
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
     _assetModel->setDataPath(QDir(projectRoot).filePath("data"));
   }
+  connect(_assetModel, &PhAssetBrowserModel::assetSelected,
+          _assetPropertyModel, &PhAssetPropertyModel::loadAsset);
 
   _dockManager = new ads::CDockManager(this);
 
@@ -68,7 +74,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _viewportWidget = qobject_cast<QQuickWidget *>(viewportDock->widget());
 
   auto *propertiesDock = createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
-      {{"propertyModel", _propertyModel}});
+      {{"propertyModel", _propertyModel}, {"assetPropertyModel", _assetPropertyModel}});
 
   auto *assetDock = createPanelDock("Assets", "qrc:/src/AssetPanel.qml",
       {{"assetModel", _assetModel}, {"hierarchyModel", _hierarchyModel}});
@@ -307,6 +313,8 @@ void PhMainWindow::applyProjectToUi() {
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getServer<PhResourceServer>());
   _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
+  _assetPropertyModel->setAssetServer(engine.getServer<PhAssetServer>());
+  _assetPropertyModel->setResourceServer(engine.getServer<PhResourceServer>());
 
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {

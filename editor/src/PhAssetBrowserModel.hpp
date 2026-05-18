@@ -12,6 +12,7 @@ class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
   Q_PROPERTY(QString rootPath READ rootPath WRITE setRootPath NOTIFY rootPathChanged)
   Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
+  Q_PROPERTY(int selectedRow READ selectedRow NOTIFY selectedRowChanged)
 
 public:
   enum Roles {
@@ -41,6 +42,7 @@ public:
   QString rootPath() const;
   void setRootPath(const QString &path);
   QString currentPath() const;
+  int selectedRow() const { return m_selectedRow; }
 
   int rowCount(const QModelIndex &parent = QModelIndex()) const override;
   QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
@@ -49,6 +51,7 @@ public:
   Q_INVOKABLE void navigateUp();
   Q_INVOKABLE void navigateInto(int row);
   Q_INVOKABLE void refresh();
+  Q_INVOKABLE void selectAsset(int row);
 
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
@@ -60,6 +63,8 @@ public:
 signals:
   void rootPathChanged();
   void currentPathChanged();
+  void selectedRowChanged();
+  void assetSelected(const QString &path);
   void importFailed(const QString &message);
 
 private:
@@ -72,4 +77,5 @@ private:
   QString m_dataPath;
   std::unique_ptr<AssetNode> m_rootNode;
   AssetNode *m_currentNode = nullptr;
+  int m_selectedRow = -1;
 };

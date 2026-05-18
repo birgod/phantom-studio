@@ -122,6 +122,128 @@ Rectangle {
             Button { text: "Mesh";   font.pixelSize: 10; implicitHeight: 22; onClicked: propertyModel.addMeshRendererComponent() }
         }
 
+        // ── Asset info ─────────────────────────────────────────────────────────
+
+        Rectangle { visible: assetPropertyModel.hasAsset; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: "Asset"; color: "#ce9178"; font.pixelSize: 11; font.bold: true } }
+
+        RowLayout { visible: assetPropertyModel.hasAsset; Layout.fillWidth: true; spacing: 4
+            Text { text: "Name"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
+            Text { text: assetPropertyModel.assetName; color: "#cccccc"; font.pixelSize: 11 }
+        }
+        RowLayout { visible: assetPropertyModel.hasAsset; Layout.fillWidth: true; spacing: 4
+            Text { text: "Type"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
+            Text { text: assetPropertyModel.assetType; color: "#4ec9b0"; font.pixelSize: 11 }
+        }
+        RowLayout { visible: assetPropertyModel.hasAsset; Layout.fillWidth: true; spacing: 4
+            Text { text: "Mode"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
+            Text { text: assetPropertyModel.assetMode; color: "#cccccc"; font.pixelSize: 11 }
+        }
+        RowLayout { visible: assetPropertyModel.hasAsset; Layout.fillWidth: true; spacing: 4
+            Text { text: "UUID"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
+            Text { text: assetPropertyModel.assetUuid; color: "#666666"; font.pixelSize: 9
+                   elide: Text.ElideMiddle; Layout.fillWidth: true }
+        }
+        RowLayout { visible: assetPropertyModel.hasAsset; Layout.fillWidth: true; spacing: 4
+            Text { text: "Source"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
+            TextField {
+                Layout.fillWidth: true; text: assetPropertyModel.assetSource
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                onEditingFinished: assetPropertyModel.assetSource = text
+            }
+        }
+
+        // ── Resource properties (reflection) ───────────────────────────────────
+
+        Rectangle {
+            visible: assetPropertyModel.hasAsset && assetPropertyModel.resourceProperties.length > 0
+            Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: "Resource"; color: "#569cd6"; font.pixelSize: 11; font.bold: true }
+        }
+
+        Repeater {
+            model: assetPropertyModel.hasAsset ? assetPropertyModel.resourceProperties : []
+            delegate: RowLayout {
+                Layout.fillWidth: true; spacing: 4
+
+                // Capture immutable per-delegate data to avoid use-after-free
+                // when assetChanged() rebuilds the Repeater mid-callback.
+                readonly property string propName:     modelData.name
+                readonly property string propTypeName: modelData.typeName
+                readonly property bool   propReadonly: modelData.readonly
+
+                Text {
+                    text: propName; color: "#aaaaaa"; font.pixelSize: 11
+                    Layout.preferredWidth: 64
+                }
+                // bool
+                CheckBox {
+                    visible: propTypeName === "bool" && !propReadonly
+                    checked: modelData.value === true
+                    implicitHeight: 20
+                    onToggled: {
+                        var n = propName; var v = checked
+                        Qt.callLater(function() {
+                            assetPropertyModel.setResourceProperty(n, v)
+                        })
+                    }
+                }
+                Text {
+                    visible: propTypeName === "bool" && propReadonly
+                    text: modelData.value ? "true" : "false"
+                    color: "#cccccc"; font.pixelSize: 11
+                }
+                // numeric (float, double, int)
+                TextField {
+                    visible: (propTypeName === "float" || propTypeName === "double" ||
+                              propTypeName === "int") && !propReadonly
+                    Layout.fillWidth: true
+                    text: propTypeName === "int"
+                          ? modelData.value.toString()
+                          : Number(modelData.value).toFixed(4)
+                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    onEditingFinished: {
+                        var n = propName; var t = propTypeName; var s = text
+                        Qt.callLater(function() {
+                            assetPropertyModel.setResourceProperty(
+                                n, t === "int" ? parseInt(s) : parseFloat(s))
+                        })
+                    }
+                }
+                Text {
+                    visible: (propTypeName === "float" || propTypeName === "double" ||
+                              propTypeName === "int") && propReadonly
+                    text: propTypeName === "int"
+                          ? modelData.value.toString()
+                          : Number(modelData.value).toFixed(4)
+                    color: "#888888"; font.pixelSize: 11
+                }
+                // string
+                TextField {
+                    visible: propTypeName === "string" && !propReadonly
+                    Layout.fillWidth: true
+                    text: modelData.value
+                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    onEditingFinished: {
+                        var n = propName; var s = text
+                        Qt.callLater(function() {
+                            assetPropertyModel.setResourceProperty(n, s)
+                        })
+                    }
+                }
+                Text {
+                    visible: propTypeName === "string" && propReadonly
+                    text: modelData.value; color: "#888888"; font.pixelSize: 10
+                    elide: Text.ElideMiddle; Layout.fillWidth: true
+                }
+            }
+        }
+
         Item { Layout.fillHeight: true }
     }
 }

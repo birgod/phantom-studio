@@ -12,6 +12,7 @@ class PhCamera3d;
 class PhSceneHierarchyModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
+class PhAssetPropertyModel;
 namespace ads {
 class CDockManager;
 class CDockWidget;
@@ -65,6 +66,7 @@ private:
   PhSceneHierarchyModel *_hierarchyModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
+  PhAssetPropertyModel *_assetPropertyModel = nullptr;
 
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;
