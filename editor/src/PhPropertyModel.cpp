@@ -1,7 +1,9 @@
 #include "PhPropertyModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
+#include <PhColor.hpp>
 #include <PhComponent3d.hpp>
+#include <PhVector.hpp>
 #include <PhEngine.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
@@ -15,6 +17,7 @@
 #include <QCoreApplication>
 #include <QQmlEngine>
 #include <QVariantMap>
+#include <QtGlobal>
 #include <cmath>
 
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
@@ -31,6 +34,10 @@ void PhPropertyModel::setNode(PhNode3d *node) {
     return;
   m_node = node;
   emit nodeChanged();
+}
+
+quintptr PhPropertyModel::nodeKey() const {
+  return reinterpret_cast<quintptr>(m_node);
 }
 
 // ============================================================================
@@ -195,9 +202,14 @@ static QString phVariantTypeName(const PhVariant &v) {
   case VT::UINT8: case VT::UINT16: case VT::UINT32: case VT::UINT64:
     return "int";
   case VT::STRING: return "string";
-  case VT::OBJECT_SHARED:
-    if (v.getTypeInfo() == typeid(PhColor)) return "PhColor";
+  case VT::OBJECT_SHARED: {
+    const auto &ti = v.getTypeInfo();
+    if (ti == typeid(PhColor))    return "PhColor";
+    if (ti == typeid(PhVector2f)) return "PhVector2f";
+    if (ti == typeid(PhVector3f)) return "PhVector3f";
+    if (ti == typeid(PhVector4f)) return "PhVector4f";
     return "object";
+  }
   default: return "unknown";
   }
 }
@@ -213,15 +225,34 @@ static QVariant phVariantToQVariant(const PhVariant &v) {
     return QVariant(static_cast<int>(v.toInteger()));
   case VT::STRING:
     return QVariant(QString::fromStdString(v.toString()));
-  case VT::OBJECT_SHARED:
-    if (v.getTypeInfo() == typeid(PhColor)) {
+  case VT::OBJECT_SHARED: {
+    const auto &ti = v.getTypeInfo();
+    if (ti == typeid(PhColor)) {
       if (auto ptr = v.getAs<PhColor>()) {
         QVariantMap m;
         m["r"] = ptr->r; m["g"] = ptr->g; m["b"] = ptr->b; m["a"] = ptr->a;
         return m;
       }
     }
+    if (ti == typeid(PhVector2f)) {
+      if (auto ptr = v.getAs<PhVector2f>()) {
+        QVariantMap m; m["x"] = ptr->x(); m["y"] = ptr->y(); return m;
+      }
+    }
+    if (ti == typeid(PhVector3f)) {
+      if (auto ptr = v.getAs<PhVector3f>()) {
+        QVariantMap m; m["x"] = ptr->x(); m["y"] = ptr->y(); m["z"] = ptr->z(); return m;
+      }
+    }
+    if (ti == typeid(PhVector4f)) {
+      if (auto ptr = v.getAs<PhVector4f>()) {
+        QVariantMap m;
+        m["x"] = ptr->x(); m["y"] = ptr->y(); m["z"] = ptr->z(); m["w"] = ptr->w();
+        return m;
+      }
+    }
     return QVariant();
+  }
   default:
     return QVariant();
   }
@@ -401,15 +432,28 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
   case VT::STRING:
     phValue = value.toString().toStdString();
     break;
-  case VT::OBJECT_SHARED:
-    if (current.getTypeInfo() == typeid(PhColor)) {
-      auto map = value.toMap();
-      PhColor c(map.value("r").toFloat(), map.value("g").toFloat(),
-                map.value("b").toFloat(),
-                map.contains("a") ? map.value("a").toFloat() : 1.0f);
-      phValue = std::make_shared<PhColor>(c);
+  case VT::OBJECT_SHARED: {
+    const auto &ti = current.getTypeInfo();
+    auto map = value.toMap();
+    if (ti == typeid(PhColor)) {
+      phValue = std::make_shared<PhColor>(
+          map.value("r").toFloat(), map.value("g").toFloat(),
+          map.value("b").toFloat(),
+          map.contains("a") ? map.value("a").toFloat() : 1.0f);
+    } else if (ti == typeid(PhVector2f)) {
+      phValue = std::make_shared<PhVector2f>(
+          map.value("x").toFloat(), map.value("y").toFloat());
+    } else if (ti == typeid(PhVector3f)) {
+      phValue = std::make_shared<PhVector3f>(
+          map.value("x").toFloat(), map.value("y").toFloat(),
+          map.value("z").toFloat());
+    } else if (ti == typeid(PhVector4f)) {
+      phValue = std::make_shared<PhVector4f>(
+          map.value("x").toFloat(), map.value("y").toFloat(),
+          map.value("z").toFloat(), map.value("w").toFloat());
     }
     break;
+  }
   default:
     return;
   }

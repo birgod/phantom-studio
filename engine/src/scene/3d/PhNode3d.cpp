@@ -1,5 +1,7 @@
 #include "PhNode3d.hpp"
 #include "PhComponent3d.hpp"
+#include "PhObject.hpp"
+#include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include <algorithm>
 #include <iostream>
@@ -361,3 +363,23 @@ PhMatrix4f PhNode3d::getWorldMatrix() const {
 void PhNode3d::destroyLater() { _impl->destroyPending = true; }
 
 bool PhNode3d::isDestroyPending() const { return _impl->destroyPending; }
+
+PH_REGISTRATION {
+  PhType<PhNode3d>("PhNode3d")
+      .constructor<>()
+      .constructor<const std::string &>()
+      .base_class<PhObject>()
+      .property("active",
+                [](const PhNode3d &n) { return n.isActive(); },
+                [](PhNode3d &n, bool v) { n.setActive(v); })
+      .readonly_property("activeInHierarchy",
+                         [](const PhNode3d &n) { return n.isActiveInHierarchy(); })
+      .property("tag",
+                [](const PhNode3d &n) { return n.getTag(); },
+                [](PhNode3d &n, const std::string &v) { n.setTag(v); })
+      .property("layer",
+                [](const PhNode3d &n) { return static_cast<int32_t>(n.getLayer()); },
+                [](PhNode3d &n, int32_t v) { n.setLayer(static_cast<uint32_t>(v)); })
+      .readonly_property("childCount",
+                         [](const PhNode3d &n) { return static_cast<int32_t>(n.getChildCount()); });
+}

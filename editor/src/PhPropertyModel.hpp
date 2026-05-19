@@ -22,6 +22,7 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QString name READ name WRITE setName NOTIFY nodeChanged)
   Q_PROPERTY(bool active READ active WRITE setActive NOTIFY nodeChanged)
   Q_PROPERTY(QString tag READ tag WRITE setTag NOTIFY nodeChanged)
+  Q_PROPERTY(quintptr nodeKey READ nodeKey NOTIFY nodeChanged)
 
   Q_PROPERTY(float posX READ posX WRITE setPosX NOTIFY nodeChanged)
   Q_PROPERTY(float posY READ posY WRITE setPosY NOTIFY nodeChanged)
@@ -48,6 +49,7 @@ public:
 
   void setNode(PhNode3d *node);
   PhNode3d *node() const { return m_node; }
+  quintptr nodeKey() const;
   bool hasNode() const { return m_node != nullptr; }
 
   // --- Name / active / tag ---

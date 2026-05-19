@@ -5,6 +5,94 @@ import QtQuick.Layouts
 Rectangle {
     color: "#252526"; clip: true
 
+    // Reusable XYZ row
+    component Vec3Row: RowLayout {
+        property string label: ""
+        property real vx: 0; property real vy: 0; property real vz: 0
+        property int decimals: 3
+        property real step: 0.01
+        property var syncKey: null
+        signal xChanged(real v)
+        signal yChanged(real v)
+        signal zChanged(real v)
+
+        // Sync text when value changes externally (node switch, wheel, etc.)
+        onVxChanged: if (!xField.activeFocus) xField.text = vx.toFixed(decimals)
+        onVyChanged: if (!yField.activeFocus) yField.text = vy.toFixed(decimals)
+        onVzChanged: if (!zField.activeFocus) zField.text = vz.toFixed(decimals)
+        onDecimalsChanged: syncText()
+        onSyncKeyChanged: syncText()
+
+        function syncText() {
+            xField.text = vx.toFixed(decimals)
+            yField.text = vy.toFixed(decimals)
+            zField.text = vz.toFixed(decimals)
+        }
+
+        function parsedValue(field, fallback) {
+            var value = parseFloat(field.text)
+            return Number.isFinite(value) ? value : fallback
+        }
+
+        function commitField(field, fallback, callback) {
+            var value = parsedValue(field, fallback)
+            field.text = value.toFixed(decimals)
+            callback(value)
+        }
+
+        function applyWheel(field, fallback, callback, wheel) {
+            var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+            if (delta === 0)
+                return
+            var value = parsedValue(field, fallback) + (delta / 120) * step
+            field.text = value.toFixed(decimals)
+            callback(value)
+            wheel.accepted = true
+        }
+
+        Layout.fillWidth: true; spacing: 2
+        Text { text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+        Rectangle { width: 3; height: 20; color: "#f44747"; radius: 1 }
+        TextField {
+            id: xField; Layout.fillWidth: true
+            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+            Component.onCompleted: text = vx.toFixed(decimals)
+            onAccepted: commitField(xField, vx, xChanged)
+            onEditingFinished: commitField(xField, vx, xChanged)
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: wheel => applyWheel(xField, vx, xChanged, wheel)
+            }
+        }
+        Rectangle { width: 3; height: 20; color: "#6a9955"; radius: 1 }
+        TextField {
+            id: yField; Layout.fillWidth: true
+            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+            Component.onCompleted: text = vy.toFixed(decimals)
+            onAccepted: commitField(yField, vy, yChanged)
+            onEditingFinished: commitField(yField, vy, yChanged)
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: wheel => applyWheel(yField, vy, yChanged, wheel)
+            }
+        }
+        Rectangle { width: 3; height: 20; color: "#569cd6"; radius: 1 }
+        TextField {
+            id: zField; Layout.fillWidth: true
+            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+            Component.onCompleted: text = vz.toFixed(decimals)
+            onAccepted: commitField(zField, vz, zChanged)
+            onEditingFinished: commitField(zField, vz, zChanged)
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: wheel => applyWheel(zField, vz, zChanged, wheel)
+            }
+        }
+    }
+
     ColumnLayout {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         anchors.margins: 8
@@ -37,64 +125,31 @@ Rectangle {
                    leftPadding: 8; text: "Transform"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
 
         // Position
-        RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 2
-            Text { text: "Pos"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 32 }
-            Rectangle { width: 3; height: 16; color: "#f44747"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.posX.toFixed(3)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.posX = parseFloat(text) }
-            Rectangle { width: 3; height: 16; color: "#6a9955"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.posY.toFixed(3)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.posY = parseFloat(text) }
-            Rectangle { width: 3; height: 16; color: "#569cd6"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.posZ.toFixed(3)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.posZ = parseFloat(text) }
-        }
+        Vec3Row { visible: propertyModel.hasNode
+            label: "Position"
+            syncKey: propertyModel.nodeKey
+            vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
+            onXChanged: v => propertyModel.posX = v
+            onYChanged: v => propertyModel.posY = v
+            onZChanged: v => propertyModel.posZ = v }
 
         // Rotation
-        RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 2
-            Text { text: "Rot"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 32 }
-            Rectangle { width: 3; height: 16; color: "#f44747"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.rotX.toFixed(2)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.rotX = parseFloat(text) }
-            Rectangle { width: 3; height: 16; color: "#6a9955"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.rotY.toFixed(2)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.rotY = parseFloat(text) }
-            Rectangle { width: 3; height: 16; color: "#569cd6"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.rotZ.toFixed(2)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.rotZ = parseFloat(text) }
-        }
+        Vec3Row { visible: propertyModel.hasNode
+            label: "Rotation"; decimals: 2
+            syncKey: propertyModel.nodeKey
+            vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
+            onXChanged: v => propertyModel.rotX = v
+            onYChanged: v => propertyModel.rotY = v
+            onZChanged: v => propertyModel.rotZ = v }
 
         // Scale
-        RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 2
-            Text { text: "Scl"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 32 }
-            Rectangle { width: 3; height: 16; color: "#f44747"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.scaleX.toFixed(3)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.scaleX = parseFloat(text) }
-            Rectangle { width: 3; height: 16; color: "#6a9955"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.scaleY.toFixed(3)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.scaleY = parseFloat(text) }
-            Rectangle { width: 3; height: 16; color: "#569cd6"; radius: 1 }
-            TextField { Layout.preferredWidth: 50; text: propertyModel.scaleZ.toFixed(3)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.scaleZ = parseFloat(text) }
-        }
+        Vec3Row { visible: propertyModel.hasNode
+            label: "Scale"
+            syncKey: propertyModel.nodeKey
+            vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
+            onXChanged: v => propertyModel.scaleX = v
+            onYChanged: v => propertyModel.scaleY = v
+            onZChanged: v => propertyModel.scaleZ = v }
 
         // Components header
         Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
@@ -175,6 +230,7 @@ Rectangle {
                             }
 
                             // PhColor
+                            // PhColor
                             RowLayout {
                                 visible: pType === "PhColor"; spacing: 2
                                 TextField { Layout.preferredWidth: 38
@@ -214,6 +270,26 @@ Rectangle {
                                     }
                                 }
                             }
+                            // PhVector3f
+                            Vec3Row {
+                                visible: pType === "PhVector3f" && !pReadonly
+                                Layout.fillWidth: true
+                                label: ""; decimals: 3
+                                vx: modelData.value?.x ?? 0
+                                vy: modelData.value?.y ?? 0
+                                vz: modelData.value?.z ?? 0
+                                onXChanged: nx => { var n=pName; var ci=compIndex; var v=modelData.value??{}
+                                    Qt.callLater(function(){ propertyModel.setComponentProperty(ci,n,({x:nx,y:v.y??0,z:v.z??0})) }) }
+                                onYChanged: ny => { var n=pName; var ci=compIndex; var v=modelData.value??{}
+                                    Qt.callLater(function(){ propertyModel.setComponentProperty(ci,n,({x:v.x??0,y:ny,z:v.z??0})) }) }
+                                onZChanged: nz => { var n=pName; var ci=compIndex; var v=modelData.value??{}
+                                    Qt.callLater(function(){ propertyModel.setComponentProperty(ci,n,({x:v.x??0,y:v.y??0,z:nz})) }) }
+                            }
+                            Text { visible: pType === "PhVector3f" && pReadonly
+                                text: "(" + (modelData.value?.x??0).toFixed(3) + ", " +
+                                            (modelData.value?.y??0).toFixed(3) + ", " +
+                                            (modelData.value?.z??0).toFixed(3) + ")"
+                                color: "#888888"; font.pixelSize: 10 }
                         }
                     }
                 }
