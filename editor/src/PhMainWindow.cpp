@@ -78,6 +78,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   auto *hierarchyDock = createPanelDock("Hierarchy", "qrc:/src/HierarchyPanel.qml",
       {{"hierarchyModel", _hierarchyModel}, {"propertyModel", _propertyModel}});
+  if (auto *qw = qobject_cast<QQuickWidget *>(hierarchyDock->widget()))
+    qw->setAcceptDrops(true);
 
   // Placeholder dock: hidden tab, empty background — visually an empty area
   _placeholderDock = _dockManager->createDockWidget("Viewport");

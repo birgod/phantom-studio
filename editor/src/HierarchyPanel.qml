@@ -40,9 +40,12 @@ Rectangle {
             }
         }
 
+        Item {
+            Layout.fillWidth: true; Layout.fillHeight: true
+
         TreeView {
             id: treeView
-            Layout.fillWidth: true; Layout.fillHeight: true
+            anchors.fill: parent
             model: hierarchyModel; clip: true
 
             selectionModel: ItemSelectionModel {
@@ -100,5 +103,23 @@ Rectangle {
                 }
             }
         }
+
+        DropArea {
+            anchors.fill: parent
+            keys: ["application/x-phantom-model-path"]
+            onDropped: (drop) => {
+                var filePath = drop.getDataAsString("application/x-phantom-model-path")
+                if (filePath)
+                    hierarchyModel.addNodeWithMesh(filePath)
+                drop.accept()
+            }
+            Rectangle {
+                anchors.fill: parent; visible: parent.containsDrag
+                color: "#4ec9b0"; opacity: 0.08; radius: 4
+                border.color: "#4ec9b0"; border.width: 2
+            }
+        }
+
+        } // Item
     }
 }

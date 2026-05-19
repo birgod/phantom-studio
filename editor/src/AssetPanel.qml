@@ -254,6 +254,12 @@ Rectangle {
                     readonly property bool isRenaming: assetGrid.renamingRow === index
                                                        && model.assetType !== "parent"
 
+                    Drag.active: rma.isDragging
+                    Drag.dragType: Drag.Automatic
+                    Drag.mimeData: ({ "application/x-phantom-model-path": model.filePath ?? "" })
+                    Drag.hotSpot.x: width / 2
+                    Drag.hotSpot.y: height / 2
+
                     Column {
                         anchors.centerIn: parent; spacing: 3
                         Rectangle {
@@ -313,6 +319,23 @@ Rectangle {
 
                     MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        property point pressPos
+                        property bool isDragging: false
+
+                        onPressed: (mouse) => {
+                            pressPos = Qt.point(mouse.x, mouse.y)
+                            isDragging = false
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (pressed && !isDragging && model.assetType === "model" && !model.isDirectory) {
+                                var dx = mouse.x - pressPos.x
+                                var dy = mouse.y - pressPos.y
+                                if (dx * dx + dy * dy > 64)
+                                    isDragging = true
+                            }
+                        }
+                        onReleased: { isDragging = false }
+
                         onClicked: (mouse) => {
                             if (assetGrid.renamingRow >= 0) {
                                 assetGrid.renamingRow = -1
@@ -337,11 +360,9 @@ Rectangle {
                             }
                             if (model.isDirectory)
                                 assetModel.navigateInto(index)
-                            else if (model.assetType === "model")
-                                hierarchyModel.addNodeWithMesh(model.filePath)
                             else if (assetModel.isSceneType(model.assetType))
                                 assetModel.activateScene(index)
-                            else
+                            else if (model.assetType !== "model")
                                 assetModel.openAsset(model.filePath)
                         }
                     }
