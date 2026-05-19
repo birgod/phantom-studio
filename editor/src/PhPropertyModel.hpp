@@ -104,8 +104,15 @@ signals:
 private:
   void applyPosition();
   void applyScale();
+  void refreshRotCache() const;
 
   PhNode3d *m_node = nullptr;
   PhAssetServer *m_as = nullptr;
   PhResourceServer *m_rs = nullptr;
+
+  // Cached Euler angles (degrees) to prevent quaternion round-trip drift
+  mutable float m_cachedRotX = 0.0f;
+  mutable float m_cachedRotY = 0.0f;
+  mutable float m_cachedRotZ = 0.0f;
+  mutable bool  m_rotCacheValid = false;
 };

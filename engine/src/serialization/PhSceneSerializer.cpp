@@ -3,15 +3,19 @@
 #include "PhCamera3d.hpp"
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
+#include "PhImage.hpp"
 #include "PhLight3d.hpp"
 #include "PhMeshRenderer3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPBRMaterial3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
+#include "PhTexture.hpp"
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -62,6 +66,22 @@ static PhQuaternionf yamlToQuat(const YAML::Node &n) {
   q.x() = n[0].as<float>(); q.y() = n[1].as<float>();
   q.z() = n[2].as<float>(); q.w() = n[3].as<float>();
   return q;
+}
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+static std::shared_ptr<PhPBRMaterial3d> createDefaultMaterial() {
+  auto mat = std::make_shared<PhPBRMaterial3d>();
+  auto img = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
+  uint8_t white[4] = {255, 255, 255, 255};
+  std::memcpy(img->data(), white, 4);
+  auto tex = std::make_shared<PhTexture>();
+  tex->setImage(img);
+  tex->prepareGpuResources();
+  mat->setAlbedoMap(tex);
+  return mat;
 }
 
 // ============================================================================
@@ -146,6 +166,7 @@ deserializeComponent(const YAML::Node &n, PhResourceServer *rs, PhAssetServer *a
           if (asset) model->loadFromFile(PhAssetServer::resolveSource(*asset));
         }
         mr->setModel(model);
+        mr->setMaterial(createDefaultMaterial());
       }
     }
     mr->setEnabled(n["enabled"] ? n["enabled"].as<bool>() : true);

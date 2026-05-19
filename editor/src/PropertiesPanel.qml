@@ -12,9 +12,9 @@ Rectangle {
         property int decimals: 3
         property real step: 0.01
         property var syncKey: null
-        signal xChanged(real v)
-        signal yChanged(real v)
-        signal zChanged(real v)
+        signal xCommit(real v)
+        signal yCommit(real v)
+        signal zCommit(real v)
 
         // Sync text when value changes externally (node switch, wheel, etc.)
         onVxChanged: if (!xField.activeFocus) xField.text = vx.toFixed(decimals)
@@ -34,22 +34,6 @@ Rectangle {
             return Number.isFinite(value) ? value : fallback
         }
 
-        function commitField(field, fallback, callback) {
-            var value = parsedValue(field, fallback)
-            field.text = value.toFixed(decimals)
-            callback(value)
-        }
-
-        function applyWheel(field, fallback, callback, wheel) {
-            var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
-            if (delta === 0)
-                return
-            var value = parsedValue(field, fallback) + (delta / 120) * step
-            field.text = value.toFixed(decimals)
-            callback(value)
-            wheel.accepted = true
-        }
-
         Layout.fillWidth: true; spacing: 2
         Text { text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
         Rectangle { width: 3; height: 20; color: "#f44747"; radius: 1 }
@@ -58,11 +42,17 @@ Rectangle {
             font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: "#3c3c3c"; radius: 2 }
             Component.onCompleted: text = vx.toFixed(decimals)
-            onAccepted: commitField(xField, vx, xChanged)
-            onEditingFinished: commitField(xField, vx, xChanged)
+            onEditingFinished: {
+                var v = parseFloat(text); if (Number.isFinite(v)) { text = v.toFixed(decimals); xCommit(v) }
+            }
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: wheel => applyWheel(xField, vx, xChanged, wheel)
+                onWheel: wheel => {
+                    var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                    if (delta === 0) return
+                    var v = (parseFloat(xField.text) || vx) + (delta / 120) * step
+                    xField.text = v.toFixed(decimals); xCommit(v); wheel.accepted = true
+                }
             }
         }
         Rectangle { width: 3; height: 20; color: "#6a9955"; radius: 1 }
@@ -71,11 +61,17 @@ Rectangle {
             font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: "#3c3c3c"; radius: 2 }
             Component.onCompleted: text = vy.toFixed(decimals)
-            onAccepted: commitField(yField, vy, yChanged)
-            onEditingFinished: commitField(yField, vy, yChanged)
+            onEditingFinished: {
+                var v = parseFloat(text); if (Number.isFinite(v)) { text = v.toFixed(decimals); yCommit(v) }
+            }
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: wheel => applyWheel(yField, vy, yChanged, wheel)
+                onWheel: wheel => {
+                    var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                    if (delta === 0) return
+                    var v = (parseFloat(yField.text) || vy) + (delta / 120) * step
+                    yField.text = v.toFixed(decimals); yCommit(v); wheel.accepted = true
+                }
             }
         }
         Rectangle { width: 3; height: 20; color: "#569cd6"; radius: 1 }
@@ -84,11 +80,17 @@ Rectangle {
             font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: "#3c3c3c"; radius: 2 }
             Component.onCompleted: text = vz.toFixed(decimals)
-            onAccepted: commitField(zField, vz, zChanged)
-            onEditingFinished: commitField(zField, vz, zChanged)
+            onEditingFinished: {
+                var v = parseFloat(text); if (Number.isFinite(v)) { text = v.toFixed(decimals); zCommit(v) }
+            }
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: wheel => applyWheel(zField, vz, zChanged, wheel)
+                onWheel: wheel => {
+                    var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                    if (delta === 0) return
+                    var v = (parseFloat(zField.text) || vz) + (delta / 120) * step
+                    zField.text = v.toFixed(decimals); zCommit(v); wheel.accepted = true
+                }
             }
         }
     }
@@ -129,27 +131,27 @@ Rectangle {
             label: "Position"
             syncKey: propertyModel.nodeKey
             vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
-            onXChanged: v => propertyModel.posX = v
-            onYChanged: v => propertyModel.posY = v
-            onZChanged: v => propertyModel.posZ = v }
+            onXCommit: v => propertyModel.posX = v
+            onYCommit: v => propertyModel.posY = v
+            onZCommit: v => propertyModel.posZ = v }
 
         // Rotation
         Vec3Row { visible: propertyModel.hasNode
             label: "Rotation"; decimals: 2
             syncKey: propertyModel.nodeKey
             vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
-            onXChanged: v => propertyModel.rotX = v
-            onYChanged: v => propertyModel.rotY = v
-            onZChanged: v => propertyModel.rotZ = v }
+            onXCommit: v => propertyModel.rotX = v
+            onYCommit: v => propertyModel.rotY = v
+            onZCommit: v => propertyModel.rotZ = v }
 
         // Scale
         Vec3Row { visible: propertyModel.hasNode
             label: "Scale"
             syncKey: propertyModel.nodeKey
             vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
-            onXChanged: v => propertyModel.scaleX = v
-            onYChanged: v => propertyModel.scaleY = v
-            onZChanged: v => propertyModel.scaleZ = v }
+            onXCommit: v => propertyModel.scaleX = v
+            onYCommit: v => propertyModel.scaleY = v
+            onZCommit: v => propertyModel.scaleZ = v }
 
         // Components header
         Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
@@ -278,11 +280,11 @@ Rectangle {
                                 vx: modelData.value?.x ?? 0
                                 vy: modelData.value?.y ?? 0
                                 vz: modelData.value?.z ?? 0
-                                onXChanged: nx => { var n=pName; var ci=compIndex; var v=modelData.value??{}
+                                onXCommit: nx => { var n=pName; var ci=compIndex; var v=modelData.value??{}
                                     Qt.callLater(function(){ propertyModel.setComponentProperty(ci,n,({x:nx,y:v.y??0,z:v.z??0})) }) }
-                                onYChanged: ny => { var n=pName; var ci=compIndex; var v=modelData.value??{}
+                                onYCommit: ny => { var n=pName; var ci=compIndex; var v=modelData.value??{}
                                     Qt.callLater(function(){ propertyModel.setComponentProperty(ci,n,({x:v.x??0,y:ny,z:v.z??0})) }) }
-                                onZChanged: nz => { var n=pName; var ci=compIndex; var v=modelData.value??{}
+                                onZCommit: nz => { var n=pName; var ci=compIndex; var v=modelData.value??{}
                                     Qt.callLater(function(){ propertyModel.setComponentProperty(ci,n,({x:v.x??0,y:v.y??0,z:nz})) }) }
                             }
                             Text { visible: pType === "PhVector3f" && pReadonly

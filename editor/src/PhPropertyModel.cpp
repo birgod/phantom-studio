@@ -33,6 +33,7 @@ void PhPropertyModel::setNode(PhNode3d *node) {
   if (m_node == node && node != nullptr)
     return;
   m_node = node;
+  m_rotCacheValid = false;
   emit nodeChanged();
 }
 
@@ -154,37 +155,52 @@ void PhPropertyModel::setScaleZ(float v) {
 static constexpr float kRad2Deg = 180.0f / M_PI;
 static constexpr float kDeg2Rad = M_PI / 180.0f;
 
+void PhPropertyModel::refreshRotCache() const {
+  if (!m_node) { m_cachedRotX = m_cachedRotY = m_cachedRotZ = 0.0f; return; }
+  auto e = m_node->transform().rotation().toEuler();
+  m_cachedRotX = e.x() * kRad2Deg;
+  m_cachedRotY = e.y() * kRad2Deg;
+  m_cachedRotZ = e.z() * kRad2Deg;
+  m_rotCacheValid = true;
+}
+
 float PhPropertyModel::rotX() const {
   if (!m_node) return 0.0f;
-  return m_node->transform().rotation().toEuler().x() * kRad2Deg;
+  if (!m_rotCacheValid) refreshRotCache();
+  return m_cachedRotX;
 }
 void PhPropertyModel::setRotX(float v) {
   if (!m_node) return;
-  auto e = m_node->transform().rotation().toEuler();
+  if (!m_rotCacheValid) refreshRotCache();
+  m_cachedRotX = v;
   m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(v * kDeg2Rad, e.y(), e.z()));
+      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad, m_cachedRotZ * kDeg2Rad));
   emit nodeChanged();
 }
 float PhPropertyModel::rotY() const {
   if (!m_node) return 0.0f;
-  return m_node->transform().rotation().toEuler().y() * kRad2Deg;
+  if (!m_rotCacheValid) refreshRotCache();
+  return m_cachedRotY;
 }
 void PhPropertyModel::setRotY(float v) {
   if (!m_node) return;
-  auto e = m_node->transform().rotation().toEuler();
+  if (!m_rotCacheValid) refreshRotCache();
+  m_cachedRotY = v;
   m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(e.x(), v * kDeg2Rad, e.z()));
+      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad, m_cachedRotZ * kDeg2Rad));
   emit nodeChanged();
 }
 float PhPropertyModel::rotZ() const {
   if (!m_node) return 0.0f;
-  return m_node->transform().rotation().toEuler().z() * kRad2Deg;
+  if (!m_rotCacheValid) refreshRotCache();
+  return m_cachedRotZ;
 }
 void PhPropertyModel::setRotZ(float v) {
   if (!m_node) return;
-  auto e = m_node->transform().rotation().toEuler();
+  if (!m_rotCacheValid) refreshRotCache();
+  m_cachedRotZ = v;
   m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(e.x(), e.y(), v * kDeg2Rad));
+      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad, m_cachedRotZ * kDeg2Rad));
   emit nodeChanged();
 }
 
