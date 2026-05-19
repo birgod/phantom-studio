@@ -1477,3 +1477,93 @@ TEST(PhTypeNameTest, PropertyTypeNameForContainer) {
   EXPECT_FALSE(looksMangled(propType->getName()));
   EXPECT_TRUE(propType->isContainer());
 }
+
+// --- Lambda Property Tests ---
+
+struct Vec2 {
+  float x = 0.f;
+  float y = 0.f;
+};
+
+class LambdaPropertyClass {
+  Vec2 _position;
+
+public:
+  float speed = 1.f;
+
+  LambdaPropertyClass() = default;
+
+  const Vec2 &getPosition() const { return _position; }
+  void setPosition(const Vec2 &v) { _position = v; }
+};
+
+PH_REGISTRATION {
+  PhType<Vec2>("Vec2").property("x", &Vec2::x).property("y", &Vec2::y);
+
+  PhType<LambdaPropertyClass>("LambdaPropertyClass")
+      .constructor<>()
+      // lambda getter+setter for scalar
+      .property("speed",
+                [](const LambdaPropertyClass &o) { return o.speed; },
+                [](LambdaPropertyClass &o, float v) { o.speed = v; })
+      // member-function getter (returns const Vec2&) + setter
+      .property("position", &LambdaPropertyClass::getPosition,
+                &LambdaPropertyClass::setPosition)
+      // lambda readonly
+      .readonly_property("readonlySpeed",
+                         [](const LambdaPropertyClass &o) { return o.speed; });
+}
+
+TEST(PhLambdaPropertyTest, LambdaScalarGetSet) {
+  auto instance = PhType<LambdaPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<LambdaPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  PhVariant v = type->getPropertyValue(instance.get(), "speed");
+  EXPECT_FLOAT_EQ(v.toFloat(), 1.f);
+
+  type->setPropertyValue(instance.get(), "speed", PhVariant(5.f));
+  EXPECT_FLOAT_EQ(instance->speed, 5.f);
+}
+
+TEST(PhLambdaPropertyTest, ClassTypeConstGetterSetter) {
+  auto instance = PhType<LambdaPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<LambdaPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  // getter returns const Vec2& — should produce a copy via make_shared
+  PhVariant v = type->getPropertyValue(instance.get(), "position");
+  ASSERT_TRUE(v.isValid());
+  auto posPtr = v.getAs<Vec2>();
+  ASSERT_NE(posPtr, nullptr);
+  EXPECT_FLOAT_EQ(posPtr->x, 0.f);
+
+  // setter
+  auto newPosPtr = std::make_shared<Vec2>(Vec2{3.f, 4.f});
+  bool ok = type->setPropertyValue(instance.get(), "position", PhVariant(newPosPtr));
+  EXPECT_TRUE(ok);
+  EXPECT_FLOAT_EQ(instance->getPosition().x, 3.f);
+  EXPECT_FLOAT_EQ(instance->getPosition().y, 4.f);
+}
+
+TEST(PhLambdaPropertyTest, LambdaReadonlyProperty) {
+  auto instance = PhType<LambdaPropertyClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<LambdaPropertyClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto *prop = type->getProperty("readonlySpeed");
+  ASSERT_NE(prop, nullptr);
+  EXPECT_TRUE(prop->isReadOnly());
+
+  PhVariant v = prop->getValue(instance.get());
+  EXPECT_FLOAT_EQ(v.toFloat(), 1.f);
+
+  bool result = prop->setValue(instance.get(), PhVariant(9.f));
+  EXPECT_FALSE(result);
+}

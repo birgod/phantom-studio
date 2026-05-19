@@ -1,0 +1,68 @@
+#include "PhVector.hpp"
+#include "PhReflection.hpp"
+
+PH_REGISTRATION {
+  PhType<PhVector2f>("PhVector2f")
+      .constructor<>()
+      .constructor<float, float>()
+      .property("x",
+                [](const PhVector2f &v) { return v.x(); },
+                [](PhVector2f &v, float val) { v.x() = val; })
+      .property("y",
+                [](const PhVector2f &v) { return v.y(); },
+                [](PhVector2f &v, float val) { v.y() = val; })
+      .method("dot", &PhVector2f::dot)
+      .method("length", &PhVector2f::length)
+      .method("lengthSquared", &PhVector2f::lengthSquared)
+      .method("normalized", &PhVector2f::normalized)
+      .method("normalize", &PhVector2f::normalize)
+      .method("distance", &PhVector2f::distance)
+      .method("lerp", &PhVector2f::lerp);
+}
+
+PH_REGISTRATION {
+  PhType<PhVector3f>("PhVector3f")
+      .constructor<>()
+      .constructor<float, float, float>()
+      .property("x",
+                [](const PhVector3f &v) { return v.x(); },
+                [](PhVector3f &v, float val) { v.x() = val; })
+      .property("y",
+                [](const PhVector3f &v) { return v.y(); },
+                [](PhVector3f &v, float val) { v.y() = val; })
+      .property("z",
+                [](const PhVector3f &v) { return v.z(); },
+                [](PhVector3f &v, float val) { v.z() = val; })
+      .method("dot", &PhVector3f::dot)
+      .method("cross", &PhVector3f::cross)
+      .method("length", &PhVector3f::length)
+      .method("lengthSquared", &PhVector3f::lengthSquared)
+      .method("normalized", &PhVector3f::normalized)
+      .method("normalize", &PhVector3f::normalize)
+      .method("distance", &PhVector3f::distance)
+      .method("lerp", &PhVector3f::lerp);
+}
+
+PH_REGISTRATION {
+  PhType<PhVector4f>("PhVector4f")
+      .constructor<>()
+      .constructor<float, float, float, float>()
+      .property("x",
+                [](const PhVector4f &v) { return v.x(); },
+                [](PhVector4f &v, float val) { v.x() = val; })
+      .property("y",
+                [](const PhVector4f &v) { return v.y(); },
+                [](PhVector4f &v, float val) { v.y() = val; })
+      .property("z",
+                [](const PhVector4f &v) { return v.z(); },
+                [](PhVector4f &v, float val) { v.z() = val; })
+      .property("w",
+                [](const PhVector4f &v) { return v.w(); },
+                [](PhVector4f &v, float val) { v.w() = val; })
+      .method("dot", &PhVector4f::dot)
+      .method("length", &PhVector4f::length)
+      .method("lengthSquared", &PhVector4f::lengthSquared)
+      .method("normalized", &PhVector4f::normalized)
+      .method("normalize", &PhVector4f::normalize)
+      .method("lerp", &PhVector4f::lerp);
+}

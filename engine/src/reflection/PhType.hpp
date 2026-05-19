@@ -305,6 +305,10 @@ public:
           auto value = (static_cast<const T *>(obj)->*getter)();
           return PhVariant(
               static_cast<std::underlying_type_t<PropType>>(value));
+        } else if constexpr (std::is_class_v<DecayedPropType> &&
+                             !std::is_same_v<DecayedPropType, std::string>) {
+          return PhVariant(std::make_shared<DecayedPropType>(
+              (static_cast<const T *>(obj)->*getter)()));
         } else {
           return PhVariant((static_cast<const T *>(obj)->*getter)());
         }
@@ -316,6 +320,14 @@ public:
           if constexpr (std::is_enum_v<ValueType>) {
             auto enumValue = static_cast<ValueType>(value.toInt64());
             (static_cast<T *>(obj)->*setter)(enumValue);
+          } else if constexpr (std::is_class_v<ValueType> &&
+                               !std::is_same_v<ValueType, std::string>) {
+            if (auto ptr = value.getAs<ValueType>()) {
+              (static_cast<T *>(obj)->*setter)(*ptr);
+            } else if (const auto *rawPtr =
+                           static_cast<const ValueType *>(value.getRawPtr())) {
+              (static_cast<T *>(obj)->*setter)(*rawPtr);
+            }
           } else {
             (static_cast<T *>(obj)->*setter)(value.getValue<ValueType>());
           }
@@ -500,14 +512,82 @@ public:
               static_cast<std::underlying_type_t<PropType>>(value));
         } else if constexpr (std::is_class_v<DecayedPropType> &&
                              !std::is_same_v<DecayedPropType, std::string>) {
-          auto &ref = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant::fromReference(
-              const_cast<DecayedPropType &>(ref));
+          return PhVariant(std::make_shared<DecayedPropType>(
+              (static_cast<const T *>(obj)->*getter)()));
         } else {
           return PhVariant((static_cast<const T *>(obj)->*getter)());
         }
       });
     }
+
+    _typeInfo->addProperty(std::move(propInfo));
+    return *this;
+  }
+
+  // Lambda/callable-based property (getter + setter)
+  template <typename GetFn, typename SetFn>
+    requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
+             !std::is_member_pointer_v<std::decay_t<GetFn>>)
+  PhType &property(std::string_view name, GetFn &&getter_fn, SetFn &&setter_fn) {
+    using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
+
+    PhPropertyInfo propInfo;
+    propInfo.setName(std::string(name));
+    propInfo.setType(PhTypeRegistry::getType<PropType>());
+
+    propInfo.setGetter(
+        [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
+          const T *instance = static_cast<const T *>(obj);
+          if constexpr (std::is_class_v<PropType> &&
+                        !std::is_same_v<PropType, std::string>) {
+            return PhVariant(std::make_shared<PropType>(gfn(*instance)));
+          } else {
+            return PhVariant(gfn(*instance));
+          }
+        });
+
+    propInfo.setSetter(
+        [sfn = std::forward<SetFn>(setter_fn)](void *obj,
+                                               const PhVariant &value) {
+          T *instance = static_cast<T *>(obj);
+          if constexpr (std::is_class_v<PropType> &&
+                        !std::is_same_v<PropType, std::string>) {
+            if (auto ptr = value.getAs<PropType>()) {
+              sfn(*instance, *ptr);
+            } else if (const auto *rawPtr =
+                           static_cast<const PropType *>(value.getRawPtr())) {
+              sfn(*instance, *rawPtr);
+            }
+          } else {
+            sfn(*instance, value.getValue<PropType>());
+          }
+        });
+
+    _typeInfo->addProperty(std::move(propInfo));
+    return *this;
+  }
+
+  // Lambda/callable-based readonly property
+  template <typename GetFn>
+    requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
+             !std::is_member_pointer_v<std::decay_t<GetFn>>)
+  PhType &readonly_property(std::string_view name, GetFn &&getter_fn) {
+    using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
+
+    PhPropertyInfo propInfo;
+    propInfo.setName(std::string(name));
+    propInfo.setType(PhTypeRegistry::getType<PropType>());
+
+    propInfo.setGetter(
+        [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
+          const T *instance = static_cast<const T *>(obj);
+          if constexpr (std::is_class_v<PropType> &&
+                        !std::is_same_v<PropType, std::string>) {
+            return PhVariant(std::make_shared<PropType>(gfn(*instance)));
+          } else {
+            return PhVariant(gfn(*instance));
+          }
+        });
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
