@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <memory>
 
 class PhNode3d;
@@ -38,6 +39,10 @@ class PhPropertyModel : public QObject {
 
   Q_PROPERTY(QVariantList components READ components NOTIFY nodeChanged)
   Q_PROPERTY(QStringList componentTypes READ componentTypes CONSTANT)
+
+  Q_PROPERTY(QVariantMap positionMeta READ positionMeta CONSTANT)
+  Q_PROPERTY(QVariantMap rotationMeta READ rotationMeta CONSTANT)
+  Q_PROPERTY(QVariantMap scaleMeta    READ scaleMeta    CONSTANT)
 
   Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
 
@@ -83,6 +88,11 @@ public:
   void setRotY(float v);
   float rotZ() const;
   void setRotZ(float v);
+
+  // --- Transform metadata (decimals, step) from reflection ---
+  QVariantMap positionMeta() const;
+  QVariantMap rotationMeta() const;
+  QVariantMap scaleMeta() const;
 
   // --- Component list (read-only, each entry is a QVariantMap) ---
   QVariantList components() const;

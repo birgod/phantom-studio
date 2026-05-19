@@ -275,6 +275,18 @@ static QVariant phVariantToQVariant(const PhVariant &v) {
   }
 }
 
+static QVariantMap phTransformPropMeta(const char *propName) {
+  auto *ti = PhTypeRegistry::getType<PhTransformf>();
+  if (!ti) return {{"editorVisible", true}};
+  auto *prop = ti->getProperty(propName);
+  if (!prop) return {{"editorVisible", true}};
+  QVariantMap meta;
+  for (const auto &key : prop->getMetadataKeys())
+    meta[QString::fromStdString(key)] = phVariantToQVariant(prop->getMetadata(key));
+  if (!meta.contains("editorVisible")) meta["editorVisible"] = true;
+  return meta;
+}
+
 static QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   QVariantMap meta;
   for (const auto &key : prop->getMetadataKeys()) {
@@ -285,6 +297,10 @@ static QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
     meta["editorVisible"] = true;
   return meta;
 }
+
+QVariantMap PhPropertyModel::positionMeta() const { return phTransformPropMeta("position"); }
+QVariantMap PhPropertyModel::rotationMeta() const { return phTransformPropMeta("rotation"); }
+QVariantMap PhPropertyModel::scaleMeta()    const { return phTransformPropMeta("scale"); }
 
 QVariantList PhPropertyModel::components() const {
   if (!m_node)

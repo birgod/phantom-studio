@@ -129,6 +129,8 @@ Rectangle {
         // Position
         Vec3Row { visible: propertyModel.hasNode
             label: "Position"
+            decimals: propertyModel.positionMeta.decimals ?? 3
+            step:     propertyModel.positionMeta.step     ?? 0.1
             syncKey: propertyModel.nodeKey
             vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
             onXCommit: v => propertyModel.posX = v
@@ -137,7 +139,9 @@ Rectangle {
 
         // Rotation
         Vec3Row { visible: propertyModel.hasNode
-            label: "Rotation"; decimals: 2
+            label: "Rotation"
+            decimals: propertyModel.rotationMeta.decimals ?? 2
+            step:     propertyModel.rotationMeta.step     ?? 1.0
             syncKey: propertyModel.nodeKey
             vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
             onXCommit: v => propertyModel.rotX = v
@@ -147,6 +151,8 @@ Rectangle {
         // Scale
         Vec3Row { visible: propertyModel.hasNode
             label: "Scale"
+            decimals: propertyModel.scaleMeta.decimals ?? 3
+            step:     propertyModel.scaleMeta.step     ?? 0.01
             syncKey: propertyModel.nodeKey
             vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
             onXCommit: v => propertyModel.scaleX = v
