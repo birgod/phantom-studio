@@ -196,6 +196,11 @@ Rectangle {
                             readonly property string pType:     modelData.typeName
                             readonly property bool   pReadonly: modelData.readonly
                             readonly property int    compIndex: compDelegate.compIndex
+                            readonly property var    pMeta:     modelData.meta ?? {}
+                            readonly property int    pDecimals: pMeta.decimals !== undefined ? pMeta.decimals : 3
+                            readonly property real   pStep:     pMeta.step     !== undefined ? pMeta.step     : 0.01
+
+                            visible: pMeta.editorVisible !== false
 
                             Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
 
@@ -215,7 +220,7 @@ Rectangle {
                             TextField {
                                 visible: (pType === "float" || pType === "double" || pType === "int") && !pReadonly
                                 Layout.fillWidth: true
-                                text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(3)
+                                text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(pDecimals)
                                 font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
                                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                 onEditingFinished: {
@@ -224,10 +229,23 @@ Rectangle {
                                         propertyModel.setComponentProperty(ci, n, t === "int" ? parseInt(s) : parseFloat(s))
                                     })
                                 }
+                                WheelHandler {
+                                    enabled: pType === "float" || pType === "double"
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: wheel => {
+                                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                                        if (delta === 0) return
+                                        var v = (parseFloat(parent.text) || modelData.value) + (delta / 120) * pStep
+                                        parent.text = v.toFixed(pDecimals)
+                                        var n = pName; var ci = compIndex
+                                        Qt.callLater(function() { propertyModel.setComponentProperty(ci, n, v) })
+                                        wheel.accepted = true
+                                    }
+                                }
                             }
                             Text {
                                 visible: (pType === "float" || pType === "double" || pType === "int") && pReadonly
-                                text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(3)
+                                text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(pDecimals)
                                 color: "#888888"; font.pixelSize: 10
                             }
 
@@ -371,6 +389,11 @@ Rectangle {
                 readonly property string propName:     modelData.name
                 readonly property string propTypeName: modelData.typeName
                 readonly property bool   propReadonly: modelData.readonly
+                readonly property var    propMeta:     modelData.meta ?? {}
+                readonly property int    propDecimals: propMeta.decimals !== undefined ? propMeta.decimals : 4
+                readonly property real   propStep:     propMeta.step     !== undefined ? propMeta.step     : 0.01
+
+                visible: propMeta.editorVisible !== false
 
                 Text {
                     text: propName; color: "#aaaaaa"; font.pixelSize: 11
@@ -400,7 +423,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: propTypeName === "int"
                           ? modelData.value.toString()
-                          : Number(modelData.value).toFixed(4)
+                          : Number(modelData.value).toFixed(propDecimals)
                     font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
                     background: Rectangle { color: "#3c3c3c"; radius: 2 }
                     onEditingFinished: {
@@ -410,13 +433,26 @@ Rectangle {
                                 n, t === "int" ? parseInt(s) : parseFloat(s))
                         })
                     }
+                    WheelHandler {
+                        enabled: propTypeName === "float" || propTypeName === "double"
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: wheel => {
+                            var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                            if (delta === 0) return
+                            var v = (parseFloat(parent.text) || modelData.value) + (delta / 120) * propStep
+                            parent.text = v.toFixed(propDecimals)
+                            var n = propName
+                            Qt.callLater(function() { assetPropertyModel.setResourceProperty(n, v) })
+                            wheel.accepted = true
+                        }
+                    }
                 }
                 Text {
                     visible: (propTypeName === "float" || propTypeName === "double" ||
                               propTypeName === "int") && propReadonly
                     text: propTypeName === "int"
                           ? modelData.value.toString()
-                          : Number(modelData.value).toFixed(4)
+                          : Number(modelData.value).toFixed(propDecimals)
                     color: "#888888"; font.pixelSize: 11
                 }
                 // string

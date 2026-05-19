@@ -1,4 +1,5 @@
 #include "PhPropertyModel.hpp"
+#include <PhPropertyInfo.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhColor.hpp>
@@ -274,6 +275,17 @@ static QVariant phVariantToQVariant(const PhVariant &v) {
   }
 }
 
+static QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
+  QVariantMap meta;
+  for (const auto &key : prop->getMetadataKeys()) {
+    meta[QString::fromStdString(key)] =
+        phVariantToQVariant(prop->getMetadata(key));
+  }
+  if (!meta.contains("editorVisible"))
+    meta["editorVisible"] = true;
+  return meta;
+}
+
 QVariantList PhPropertyModel::components() const {
   if (!m_node)
     return {};
@@ -305,6 +317,7 @@ QVariantList PhPropertyModel::components() const {
         pm["typeName"] = phVariantTypeName(val);
         pm["value"]    = phVariantToQVariant(val);
         pm["readonly"] = prop->isReadOnly();
+        pm["meta"]     = phPropertyMetadata(prop);
         props.append(pm);
       }
     }

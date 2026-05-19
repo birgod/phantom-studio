@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhVariant;
 class PhTypeInfo;
@@ -40,6 +41,8 @@ public:
 
   bool isReadOnly() const;
 
-  const PhVariant &getMetadata() const;
-  void setMetadata(const PhVariant &metadata);
+  void addMetadata(std::string_view key, const PhVariant &value);
+  PhVariant getMetadata(std::string_view key) const;
+  bool hasMetadata(std::string_view key) const;
+  std::vector<std::string> getMetadataKeys() const;
 };

@@ -1,13 +1,14 @@
 #include "PhPropertyInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhVariant.hpp"
+#include <unordered_map>
 
 struct PhPropertyInfo::Impl {
   std::string name;
   PhTypeInfo *type = nullptr;
   std::function<PhVariant(void *)> getter;
   std::function<void(void *, const PhVariant &)> setter;
-  PhVariant metadata;
+  std::unordered_map<std::string, PhVariant> metadata;
 };
 
 PhPropertyInfo::PhPropertyInfo() : _impl(std::make_unique<Impl>()) {}
@@ -70,7 +71,23 @@ void PhPropertyInfo::setSetter(
 
 bool PhPropertyInfo::isReadOnly() const { return !_impl->setter; }
 
-const PhVariant &PhPropertyInfo::getMetadata() const { return _impl->metadata; }
-void PhPropertyInfo::setMetadata(const PhVariant &metadata) {
-  _impl->metadata = metadata;
+void PhPropertyInfo::addMetadata(std::string_view key, const PhVariant &value) {
+  _impl->metadata[std::string(key)] = value;
+}
+
+PhVariant PhPropertyInfo::getMetadata(std::string_view key) const {
+  auto it = _impl->metadata.find(std::string(key));
+  return it != _impl->metadata.end() ? it->second : PhVariant();
+}
+
+bool PhPropertyInfo::hasMetadata(std::string_view key) const {
+  return _impl->metadata.count(std::string(key)) > 0;
+}
+
+std::vector<std::string> PhPropertyInfo::getMetadataKeys() const {
+  std::vector<std::string> keys;
+  keys.reserve(_impl->metadata.size());
+  for (const auto &[k, _] : _impl->metadata)
+    keys.push_back(k);
+  return keys;
 }

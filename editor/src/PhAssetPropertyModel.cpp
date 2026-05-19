@@ -36,6 +36,16 @@ static QString phTypeName(const PhVariant &v) {
   return {};
 }
 
+static QVariantMap phAssetPropertyMetadata(const PhPropertyInfo *prop) {
+  QVariantMap meta;
+  for (const auto &key : prop->getMetadataKeys()) {
+    meta[QString::fromStdString(key)] = phToQ(prop->getMetadata(key));
+  }
+  if (!meta.contains("editorVisible"))
+    meta["editorVisible"] = true;
+  return meta;
+}
+
 // ── Collect type + all ancestor types ────────────────────────────────────────
 
 static void collectTypes(PhTypeInfo *type, std::vector<PhTypeInfo *> &out,
@@ -187,6 +197,7 @@ QVariantList PhAssetPropertyModel::resourceProperties() const {
       entry["typeName"] = tn;
       entry["value"]    = phToQ(val);
       entry["readonly"] = prop->isReadOnly();
+      entry["meta"]     = phAssetPropertyMetadata(prop);
       result.append(entry);
     }
   }

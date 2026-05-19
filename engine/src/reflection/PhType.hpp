@@ -776,6 +776,16 @@ public:
     return *this;
   }
 
+  PhType &meta(std::string_view key, PhVariant value) {
+    if (_typeInfo->getPropertyCount() > 0) {
+      auto *lastProp =
+          _typeInfo->getPropertyAt(_typeInfo->getPropertyCount() - 1);
+      if (lastProp)
+        lastProp->addMetadata(key, value);
+    }
+    return *this;
+  }
+
   PhType &defaults(std::initializer_list<PhVariant> defaults) {
 #ifdef PH_PLATFORM_WINDOWS
     if (_typeInfo->getMethodCount() > 0) {
