@@ -105,7 +105,7 @@ target_include_directories(PhEngine
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/core>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/core/meta>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/reflection>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/math>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/image>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graphics>
