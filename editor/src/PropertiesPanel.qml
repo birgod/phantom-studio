@@ -216,11 +216,25 @@ Rectangle {
             }
         }
 
-        // Component add buttons
-        RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 4
-            Button { text: "Camera"; font.pixelSize: 10; implicitHeight: 22; onClicked: propertyModel.addCameraComponent() }
-            Button { text: "Light";  font.pixelSize: 10; implicitHeight: 22; onClicked: propertyModel.addLightComponent() }
-            Button { text: "Mesh";   font.pixelSize: 10; implicitHeight: 22; onClicked: propertyModel.addMeshRendererComponent() }
+        // Add Component button
+        Button {
+            visible: propertyModel.hasNode
+            text: "Add Component"
+            Layout.fillWidth: true; font.pixelSize: 10; implicitHeight: 24
+
+            onClicked: addComponentMenu.popup()
+
+            Menu {
+                id: addComponentMenu
+                Repeater {
+                    model: propertyModel.componentTypes
+                    MenuItem {
+                        text: modelData
+                        font.pixelSize: 10
+                        onTriggered: propertyModel.addComponent(modelData)
+                    }
+                }
+            }
         }
 
         // ── Asset info ─────────────────────────────────────────────────────────

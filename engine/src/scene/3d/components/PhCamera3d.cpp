@@ -1,4 +1,5 @@
 #include "PhCamera3d.hpp"
+#include "PhComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include <cmath>
@@ -136,6 +137,7 @@ void PhCamera3d::onUpdate(double deltaTime) {
 PH_REGISTRATION {
   PhType<PhCamera3d>("PhCamera3d")
       .constructor<>()
+      .base_class<PhComponent3d>()
       .property("fieldOfView",
                 [](const PhCamera3d &c) { return c.getFieldOfView(); },
                 [](PhCamera3d &c, float v) { c.setFieldOfView(v); })

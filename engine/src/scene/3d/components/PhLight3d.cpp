@@ -1,4 +1,5 @@
 #include "PhLight3d.hpp"
+#include "PhComponent3d.hpp"
 #include "PhReflection.hpp"
 
 struct PhLight3d::Impl {
@@ -61,6 +62,7 @@ void PhLight3d::onUpdate(double deltaTime) {
 PH_REGISTRATION {
   PhType<PhLight3d>("PhLight3d")
       .constructor<>()
+      .base_class<PhComponent3d>()
       .property("lightType",
                 [](const PhLight3d &l) {
                   return static_cast<int>(l.getLightType());

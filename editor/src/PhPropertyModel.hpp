@@ -2,13 +2,11 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <memory>
 
 class PhNode3d;
-class PhCamera3d;
-class PhLight3d;
-class PhMeshRenderer3d;
 class PhAssetServer;
 class PhResourceServer;
 
@@ -37,8 +35,8 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(float rotY READ rotY WRITE setRotY NOTIFY nodeChanged)
   Q_PROPERTY(float rotZ READ rotZ WRITE setRotZ NOTIFY nodeChanged)
 
-  Q_PROPERTY(
-      QVariantList components READ components NOTIFY nodeChanged)
+  Q_PROPERTY(QVariantList components READ components NOTIFY nodeChanged)
+  Q_PROPERTY(QStringList componentTypes READ componentTypes CONSTANT)
 
   Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
 
@@ -86,13 +84,12 @@ public:
 
   // --- Component list (read-only, each entry is a QVariantMap) ---
   QVariantList components() const;
+  QStringList componentTypes() const;
 
   Q_INVOKABLE void setNodePointer(const QVariant &ptr);
 
   // --- Actions ---
-  Q_INVOKABLE void addCameraComponent();
-  Q_INVOKABLE void addLightComponent();
-  Q_INVOKABLE void addMeshRendererComponent();
+  Q_INVOKABLE void addComponent(const QString &typeName);
   Q_INVOKABLE void removeComponentAt(int index);
 
   Q_INVOKABLE void setModelPath(int componentIndex, const QString &path);

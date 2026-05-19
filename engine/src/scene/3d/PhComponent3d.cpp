@@ -1,5 +1,6 @@
 #include "PhComponent3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhReflection.hpp"
 #include <iostream>
 
 struct PhComponent3d::Impl {
@@ -110,3 +111,10 @@ void PhComponent3d::lateUpdate(double deltaTime) {
 bool PhComponent3d::isStarted() const { return _impl->started; }
 
 void PhComponent3d::setStarted(bool started) { _impl->started = started; }
+
+PH_REGISTRATION {
+  PhType<PhComponent3d>("PhComponent3d")
+      .property("enabled",
+                [](const PhComponent3d &c) { return c.isEnabled(); },
+                [](PhComponent3d &c, bool v) { c.setEnabled(v); });
+}

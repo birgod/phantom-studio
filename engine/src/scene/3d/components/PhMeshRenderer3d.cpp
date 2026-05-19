@@ -1,4 +1,5 @@
 #include "PhMeshRenderer3d.hpp"
+#include "PhComponent3d.hpp"
 #include "PhReflection.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
@@ -86,6 +87,7 @@ bool PhMeshRenderer3d::getReceiveShadows() const {
 PH_REGISTRATION {
   PhType<PhMeshRenderer3d>("PhMeshRenderer3d")
       .constructor<>()
+      .base_class<PhComponent3d>()
       .property("castShadows",
                 [](const PhMeshRenderer3d &m) { return m.getCastShadows(); },
                 [](PhMeshRenderer3d &m, bool v) { m.setCastShadows(v); })

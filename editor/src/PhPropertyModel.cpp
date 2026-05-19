@@ -1,17 +1,14 @@
 #include "PhPropertyModel.hpp"
 #include <PhAssetServer.hpp>
-#include <PhCamera3d.hpp>
-#include <PhColor.hpp>
+#include <PhBaseClassInfo.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhLight3d.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhQuaternion.hpp>
 #include <PhResourceServer.hpp>
 #include <PhTransform.hpp>
-#include <PhPropertyInfo.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
@@ -274,24 +271,46 @@ QVariantList PhPropertyModel::components() const {
 // Actions
 // ============================================================================
 
-void PhPropertyModel::addCameraComponent() {
-  if (!m_node)
-    return;
-  m_node->addComponent(std::make_shared<PhCamera3d>());
-  emit nodeChanged();
+QStringList PhPropertyModel::componentTypes() const {
+  auto *baseType = PhTypeRegistry::getType<PhComponent3d>();
+  if (!baseType)
+    return {};
+  QStringList result;
+  for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType)) {
+    if (t->getConstructorCount() > 0)
+      result << QString::fromStdString(t->getName());
+  }
+  return result;
 }
 
-void PhPropertyModel::addLightComponent() {
+void PhPropertyModel::addComponent(const QString &typeName) {
   if (!m_node)
     return;
-  m_node->addComponent(std::make_shared<PhLight3d>());
-  emit nodeChanged();
-}
 
-void PhPropertyModel::addMeshRendererComponent() {
-  if (!m_node)
+  auto *typeInfo = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  if (!typeInfo || typeInfo->getConstructorCount() == 0)
     return;
-  m_node->addComponent(std::make_shared<PhMeshRenderer3d>());
+
+  auto *baseType = PhTypeRegistry::getType<PhComponent3d>();
+  PhBaseClassInfo *baseClassInfo = nullptr;
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    if (typeInfo->getBaseClassAt(i)->getType() == baseType) {
+      baseClassInfo = typeInfo->getBaseClassAt(i);
+      break;
+    }
+  }
+  if (!baseClassInfo)
+    return;
+
+  auto variant = typeInfo->create();
+  auto sharedVoid = variant.getObjectRef();
+  if (!sharedVoid)
+    return;
+
+  void *basePtrRaw = baseClassInfo->cast(sharedVoid.get());
+  auto comp = std::shared_ptr<PhComponent3d>(sharedVoid,
+                                             static_cast<PhComponent3d *>(basePtrRaw));
+  m_node->addComponent(comp);
   emit nodeChanged();
 }
 
