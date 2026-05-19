@@ -96,15 +96,8 @@ public:
   Q_INVOKABLE void removeComponentAt(int index);
 
   Q_INVOKABLE void setModelPath(int componentIndex, const QString &path);
-
-  // --- Component property setters ---
-  Q_INVOKABLE void setCameraFov(int idx, float fov);
-  Q_INVOKABLE void setCameraNearPlane(int idx, float v);
-  Q_INVOKABLE void setCameraFarPlane(int idx, float v);
-  Q_INVOKABLE void setLightIntensity(int idx, float v);
-  Q_INVOKABLE void setLightType(int idx, const QString &type);
-  Q_INVOKABLE void setLightColor(int idx, float r, float g, float b);
-  Q_INVOKABLE void setMeshCastShadows(int idx, bool v);
+  Q_INVOKABLE void setComponentProperty(int componentIndex, const QString &name,
+                                        const QVariant &value);
 
 signals:
   void nodeChanged();

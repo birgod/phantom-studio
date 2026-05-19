@@ -4,8 +4,6 @@
 #include <PhColor.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <QCoreApplication>
-#include <QQmlEngine>
 #include <PhLight3d.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
@@ -13,6 +11,12 @@
 #include <PhQuaternion.hpp>
 #include <PhResourceServer.hpp>
 #include <PhTransform.hpp>
+#include <PhPropertyInfo.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <PhVariant.hpp>
+#include <QCoreApplication>
+#include <QQmlEngine>
 #include <QVariantMap>
 #include <cmath>
 
@@ -184,6 +188,48 @@ void PhPropertyModel::setRotZ(float v) {
 // Component list
 // ============================================================================
 
+static QString phVariantTypeName(const PhVariant &v) {
+  using VT = PhVariant::ValueType;
+  switch (v.getValueType()) {
+  case VT::BOOL:   return "bool";
+  case VT::FLOAT:  return "float";
+  case VT::DOUBLE: return "double";
+  case VT::INT8: case VT::INT16: case VT::INT32: case VT::INT64:
+  case VT::UINT8: case VT::UINT16: case VT::UINT32: case VT::UINT64:
+    return "int";
+  case VT::STRING: return "string";
+  case VT::OBJECT_SHARED:
+    if (v.getTypeInfo() == typeid(PhColor)) return "PhColor";
+    return "object";
+  default: return "unknown";
+  }
+}
+
+static QVariant phVariantToQVariant(const PhVariant &v) {
+  using VT = PhVariant::ValueType;
+  switch (v.getValueType()) {
+  case VT::BOOL:   return QVariant(v.toBool());
+  case VT::FLOAT:  return QVariant(v.toFloat());
+  case VT::DOUBLE: return QVariant(v.toDouble());
+  case VT::INT8: case VT::INT16: case VT::INT32: case VT::INT64:
+  case VT::UINT8: case VT::UINT16: case VT::UINT32: case VT::UINT64:
+    return QVariant(static_cast<int>(v.toInteger()));
+  case VT::STRING:
+    return QVariant(QString::fromStdString(v.toString()));
+  case VT::OBJECT_SHARED:
+    if (v.getTypeInfo() == typeid(PhColor)) {
+      if (auto ptr = v.getAs<PhColor>()) {
+        QVariantMap m;
+        m["r"] = ptr->r; m["g"] = ptr->g; m["b"] = ptr->b; m["a"] = ptr->a;
+        return m;
+      }
+    }
+    return QVariant();
+  default:
+    return QVariant();
+  }
+}
+
 QVariantList PhPropertyModel::components() const {
   if (!m_node)
     return {};
@@ -191,37 +237,34 @@ QVariantList PhPropertyModel::components() const {
   auto comps = m_node->getAllComponents();
   for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
     auto *comp = comps[i];
+    auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+
     QVariantMap m;
-    m["index"] = i;
+    m["index"]   = i;
     m["enabled"] = comp->isEnabled();
-    if (dynamic_cast<PhCamera3d *>(comp)) {
-      auto *cam = static_cast<PhCamera3d *>(comp);
-      m["type"]        = QString("PhCamera3d");
-      m["fov"]         = cam->getFieldOfView();
-      m["near_plane"]  = cam->getNearPlane();
-      m["far_plane"]   = cam->getFarPlane();
-      m["aspect_ratio"] = cam->getAspectRatio();
-    } else if (dynamic_cast<PhLight3d *>(comp)) {
-      auto *light = static_cast<PhLight3d *>(comp);
-      m["type"] = QString("PhLight3d");
-      m["intensity"] = light->getIntensity();
-      auto c = light->getColor();
-      m["color_r"] = c.r; m["color_g"] = c.g; m["color_b"] = c.b;
-      switch (light->getLightType()) {
-      case PhLight3d::LightType::Directional: m["light_type"] = QString("Directional"); break;
-      case PhLight3d::LightType::Point:       m["light_type"] = QString("Point"); break;
-      case PhLight3d::LightType::Spot:        m["light_type"] = QString("Spot"); break;
-      }
-    } else if (dynamic_cast<PhMeshRenderer3d *>(comp)) {
-      auto *mr = static_cast<PhMeshRenderer3d *>(comp);
+    m["type"]    = typeInfo ? QString::fromStdString(typeInfo->getName())
+                            : QString("Unknown");
+
+    // model_uuid special case for MeshRenderer
+    if (auto *mr = dynamic_cast<PhMeshRenderer3d *>(comp)) {
       auto model = mr->getModel();
-      m["type"] = QString("PhMeshRenderer3d");
-      m["model_uuid"] = model ? QString::fromStdString(model->getUuid())
-                               : QString();
-      m["cast_shadows"] = mr->getCastShadows();
-    } else {
-      m["type"] = QString("Unknown");
+      m["model_uuid"] = model ? QString::fromStdString(model->getUuid()) : QString();
     }
+
+    QVariantList props;
+    if (typeInfo) {
+      for (size_t j = 0; j < typeInfo->getPropertyCount(); ++j) {
+        auto *prop = typeInfo->getPropertyAt(j);
+        auto val   = prop->getValue(comp);
+        QVariantMap pm;
+        pm["name"]     = QString::fromStdString(prop->getName());
+        pm["typeName"] = phVariantTypeName(val);
+        pm["value"]    = phVariantToQVariant(val);
+        pm["readonly"] = prop->isReadOnly();
+        props.append(pm);
+      }
+    }
+    m["properties"] = props;
     list.append(m);
   }
   return list;
@@ -306,43 +349,54 @@ static PhComponent3d *getComp(PhNode3d *node, int idx) {
   return comps[idx];
 }
 
-void PhPropertyModel::setCameraFov(int idx, float fov) {
-  auto *cam = dynamic_cast<PhCamera3d *>(getComp(m_node, idx));
-  if (cam) { cam->setFieldOfView(fov); emit nodeChanged(); }
-}
+void PhPropertyModel::setComponentProperty(int componentIndex,
+                                            const QString &name,
+                                            const QVariant &value) {
+  auto *comp = getComp(m_node, componentIndex);
+  if (!comp) return;
 
-void PhPropertyModel::setCameraNearPlane(int idx, float v) {
-  auto *cam = dynamic_cast<PhCamera3d *>(getComp(m_node, idx));
-  if (cam) { cam->setNearPlane(v); emit nodeChanged(); }
-}
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  if (!typeInfo) return;
 
-void PhPropertyModel::setCameraFarPlane(int idx, float v) {
-  auto *cam = dynamic_cast<PhCamera3d *>(getComp(m_node, idx));
-  if (cam) { cam->setFarPlane(v); emit nodeChanged(); }
-}
+  auto *prop = typeInfo->getProperty(name.toStdString());
+  if (!prop || prop->isReadOnly()) return;
 
-void PhPropertyModel::setLightIntensity(int idx, float v) {
-  auto *light = dynamic_cast<PhLight3d *>(getComp(m_node, idx));
-  if (light) { light->setIntensity(v); emit nodeChanged(); }
-}
+  auto current = prop->getValue(comp);
+  PhVariant phValue;
 
-void PhPropertyModel::setLightType(int idx, const QString &type) {
-  auto *light = dynamic_cast<PhLight3d *>(getComp(m_node, idx));
-  if (!light) return;
-  if (type == "Point")       light->setLightType(PhLight3d::LightType::Point);
-  else if (type == "Spot")   light->setLightType(PhLight3d::LightType::Spot);
-  else                       light->setLightType(PhLight3d::LightType::Directional);
+  using VT = PhVariant::ValueType;
+  switch (current.getValueType()) {
+  case VT::BOOL:
+    phValue = value.toBool();
+    break;
+  case VT::FLOAT:
+    phValue = value.toFloat();
+    break;
+  case VT::DOUBLE:
+    phValue = static_cast<double>(value.toDouble());
+    break;
+  case VT::INT8: case VT::INT16: case VT::INT32: case VT::INT64:
+  case VT::UINT8: case VT::UINT16: case VT::UINT32: case VT::UINT64:
+    phValue = static_cast<int32_t>(value.toInt());
+    break;
+  case VT::STRING:
+    phValue = value.toString().toStdString();
+    break;
+  case VT::OBJECT_SHARED:
+    if (current.getTypeInfo() == typeid(PhColor)) {
+      auto map = value.toMap();
+      PhColor c(map.value("r").toFloat(), map.value("g").toFloat(),
+                map.value("b").toFloat(),
+                map.contains("a") ? map.value("a").toFloat() : 1.0f);
+      phValue = std::make_shared<PhColor>(c);
+    }
+    break;
+  default:
+    return;
+  }
+
+  prop->setValue(comp, phValue);
   emit nodeChanged();
-}
-
-void PhPropertyModel::setLightColor(int idx, float r, float g, float b) {
-  auto *light = dynamic_cast<PhLight3d *>(getComp(m_node, idx));
-  if (light) { light->setColor(PhColor(r, g, b, 1.0f)); emit nodeChanged(); }
-}
-
-void PhPropertyModel::setMeshCastShadows(int idx, bool v) {
-  auto *mr = dynamic_cast<PhMeshRenderer3d *>(getComp(m_node, idx));
-  if (mr) { mr->setCastShadows(v); emit nodeChanged(); }
 }
 
 static void registerQmlTypes_PhPropertyModel() {

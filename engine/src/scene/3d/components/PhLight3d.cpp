@@ -1,4 +1,5 @@
 #include "PhLight3d.hpp"
+#include "PhReflection.hpp"
 
 struct PhLight3d::Impl {
   LightType lightType = LightType::Directional;
@@ -55,4 +56,31 @@ bool PhLight3d::getCastShadows() const { return _impl->castShadows; }
 
 void PhLight3d::onUpdate(double deltaTime) {
   // Light update logic (if needed)
+}
+
+PH_REGISTRATION {
+  PhType<PhLight3d>("PhLight3d")
+      .constructor<>()
+      .property("lightType",
+                [](const PhLight3d &l) {
+                  return static_cast<int>(l.getLightType());
+                },
+                [](PhLight3d &l, int v) {
+                  l.setLightType(static_cast<PhLight3d::LightType>(v));
+                })
+      .property("color",
+                [](const PhLight3d &l) { return l.getColor(); },
+                [](PhLight3d &l, const PhColor &v) { l.setColor(v); })
+      .property("intensity",
+                [](const PhLight3d &l) { return l.getIntensity(); },
+                [](PhLight3d &l, float v) { l.setIntensity(v); })
+      .property("range",
+                [](const PhLight3d &l) { return l.getRange(); },
+                [](PhLight3d &l, float v) { l.setRange(v); })
+      .property("spotAngle",
+                [](const PhLight3d &l) { return l.getSpotAngle(); },
+                [](PhLight3d &l, float v) { l.setSpotAngle(v); })
+      .property("castShadows",
+                [](const PhLight3d &l) { return l.getCastShadows(); },
+                [](PhLight3d &l, bool v) { l.setCastShadows(v); });
 }

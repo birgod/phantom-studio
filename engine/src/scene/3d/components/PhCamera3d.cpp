@@ -1,5 +1,6 @@
 #include "PhCamera3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhReflection.hpp"
 #include <cmath>
 
 struct PhCamera3d::Impl {
@@ -130,6 +131,28 @@ void PhCamera3d::onUpdate(double deltaTime) {
   if (_impl->projectionDirty) {
     updateProjectionMatrix();
   }
+}
+
+PH_REGISTRATION {
+  PhType<PhCamera3d>("PhCamera3d")
+      .constructor<>()
+      .property("fieldOfView",
+                [](const PhCamera3d &c) { return c.getFieldOfView(); },
+                [](PhCamera3d &c, float v) { c.setFieldOfView(v); })
+      .property("nearPlane",
+                [](const PhCamera3d &c) { return c.getNearPlane(); },
+                [](PhCamera3d &c, float v) { c.setNearPlane(v); })
+      .property("farPlane",
+                [](const PhCamera3d &c) { return c.getFarPlane(); },
+                [](PhCamera3d &c, float v) { c.setFarPlane(v); })
+      .readonly_property("aspectRatio",
+                         [](const PhCamera3d &c) { return c.getAspectRatio(); })
+      .property("cullingEnabled",
+                [](const PhCamera3d &c) { return c.isCullingEnabled(); },
+                [](PhCamera3d &c, bool v) { c.setCullingEnabled(v); })
+      .readonly_property("projectionType", [](const PhCamera3d &c) {
+        return static_cast<int>(c.getProjectionType());
+      });
 }
 
 void PhCamera3d::updateProjectionMatrix() {
