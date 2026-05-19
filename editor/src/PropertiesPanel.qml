@@ -105,9 +105,13 @@ Rectangle {
         Repeater {
             model: propertyModel.hasNode ? propertyModel.components : []
             delegate: Rectangle {
+                id: compDelegate
                 Layout.fillWidth: true; Layout.bottomMargin: 2
                 color: "#2d2d2d"; radius: 4
                 implicitHeight: cBody.implicitHeight + 16
+
+                readonly property int compIndex: modelData.index
+
                 ColumnLayout {
                     id: cBody
                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
@@ -134,7 +138,7 @@ Rectangle {
                             readonly property string pName:     modelData.name
                             readonly property string pType:     modelData.typeName
                             readonly property bool   pReadonly: modelData.readonly
-                            readonly property int    compIndex: parent.parent.parent.parent.parent.modelData.index
+                            readonly property int    compIndex: compDelegate.compIndex
 
                             Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
 
