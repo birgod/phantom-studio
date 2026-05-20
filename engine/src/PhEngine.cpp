@@ -51,9 +51,9 @@ struct PhEngine::Impl {
     // Define explicit order for known servers
     addIfExists(std::type_index(typeid(PhImageCodecRegistry)));
     addIfExists(std::type_index(typeid(PhModelCodecRegistry)));
+    addIfExists(std::type_index(typeid(PhGraphicsServer)));
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhAssetServer)));
-    addIfExists(std::type_index(typeid(PhGraphicsServer)));
     addIfExists(std::type_index(typeid(PhSceneServer)));
     addIfExists(std::type_index(typeid(PhScriptingServer)));
     addIfExists(std::type_index(typeid(PhPluginServer)));
