@@ -16,6 +16,7 @@ class QWheelEvent;
 // Controls:
 //   LMB drag              → turntable orbit around pivot
 //   MMB drag              → pan (camera + pivot translate together)
+//   Shift + LMB drag      → pan (camera + pivot translate together)
 //   Scroll wheel          → dolly zoom
 class PhEditorCameraController : public QObject {
   Q_OBJECT
@@ -40,7 +41,8 @@ public:
 private:
   enum class DragMode { None, Orbit, Pan };
 
-  void beginDrag(Qt::MouseButton button, const QPointF &position);
+  void beginDrag(Qt::MouseButton button, Qt::KeyboardModifiers mods,
+                 const QPointF &position);
   void resetDrag();
   void applyDragDelta(const QPointF &position);
   void initializeTargetPosition();

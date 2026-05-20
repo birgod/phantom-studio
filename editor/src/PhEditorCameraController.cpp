@@ -61,7 +61,7 @@ void PhEditorCameraController::mousePressEvent(QMouseEvent *e) {
   if (!isControlDrag)
     return;
 
-  beginDrag(e->button(), e->position());
+  beginDrag(e->button(), e->modifiers(), e->position());
   e->accept();
 }
 
@@ -102,6 +102,7 @@ void PhEditorCameraController::resize(int w, int h) {
 }
 
 void PhEditorCameraController::beginDrag(Qt::MouseButton button,
+                                         Qt::KeyboardModifiers mods,
                                          const QPointF &position) {
   _dragButton = button;
   _pressPoint = position;
@@ -112,7 +113,10 @@ void PhEditorCameraController::beginDrag(Qt::MouseButton button,
   initializeTargetPosition();
   _savedTargetPosition = _targetPosition;
 
-  _dragMode = button == Qt::MiddleButton ? DragMode::Pan : DragMode::Orbit;
+  _dragMode = (button == Qt::MiddleButton ||
+               (button == Qt::LeftButton && mods.testFlag(Qt::ShiftModifier)))
+                  ? DragMode::Pan
+                  : DragMode::Orbit;
 }
 
 void PhEditorCameraController::resetDrag() {
@@ -121,8 +125,8 @@ void PhEditorCameraController::resetDrag() {
 }
 
 void PhEditorCameraController::applyDragDelta(const QPointF &position) {
-  float dx = float(position.x() - _pressPoint.x());
-  float dy = float(position.y() - _pressPoint.y());
+  float dx = -float(position.x() - _pressPoint.x());
+  float dy = -float(position.y() - _pressPoint.y());
 
   auto &t = _cameraNode->transform();
   ScopedCameraChange applying(_applyingCameraChange);
@@ -194,7 +198,7 @@ void PhEditorCameraController::applyPan(float dx, float dy) {
   PhVector3f right = _savedRot * PhVector3f(1.0f, 0.0f, 0.0f);
   PhVector3f up = _savedRot * PhVector3f(0.0f, 1.0f, 0.0f);
 
-  PhVector3f delta = right * (-dx * scaleX) + up * (dy * scaleY);
+  PhVector3f delta = right * (dx * scaleX) + up * (-dy * scaleY);
 
   t.setPosition(_savedPos + delta);
   _targetPosition = _savedTargetPosition + delta;
