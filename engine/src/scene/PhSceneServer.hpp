@@ -35,10 +35,10 @@ public:
    * @brief Create a Scene3d from a .scene file, wrap it in a PhSceneLoop,
    *        and register it under the given name.
    */
-  std::shared_ptr<PhSceneLoop>
-  createFromFile(const std::string &name, const std::string &path,
-                 PhResourceServer *rs = nullptr,
-                 PhAssetServer *as = nullptr);
+  std::shared_ptr<PhSceneLoop> createFromFile(const std::string &name,
+                                              const std::string &path,
+                                              PhResourceServer *rs = nullptr,
+                                              PhAssetServer *as = nullptr);
 
   /**
    * @brief Serialize a registered scene back to a .scene file.
@@ -56,8 +56,7 @@ public:
 
   // --- Registration (for manually created scenes) ---
 
-  bool registerScene(const std::string &name,
-                     std::shared_ptr<PhScene> scene);
+  bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);
   bool unregisterScene(const std::string &name);
 
   // --- Per-scene lifecycle ---

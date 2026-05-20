@@ -62,7 +62,7 @@ bool PhGpuShader::hasStage(PhGpuShaderStage stage) const {
 }
 
 bool PhGpuShader::loadVertexSpirv(const PhByteArray &spirv,
-                                   const std::string &entryPoint) {
+                                  const std::string &entryPoint) {
   if (spirv.empty()) {
     std::cerr << "Error: Vertex SPIR-V data is empty." << std::endl;
     return false;
@@ -73,7 +73,7 @@ bool PhGpuShader::loadVertexSpirv(const PhByteArray &spirv,
 }
 
 bool PhGpuShader::loadFragmentSpirv(const PhByteArray &spirv,
-                                     const std::string &entryPoint) {
+                                    const std::string &entryPoint) {
   if (spirv.empty()) {
     std::cerr << "Error: Fragment SPIR-V data is empty." << std::endl;
     return false;
@@ -84,10 +84,11 @@ bool PhGpuShader::loadFragmentSpirv(const PhByteArray &spirv,
 }
 
 bool PhGpuShader::loadVertexSpirvFromFile(const std::string &path,
-                                           const std::string &entryPoint) {
+                                          const std::string &entryPoint) {
   PhFile file(path);
   if (!file.open(PhFile::ReadOnly)) {
-    std::cerr << "Error: Failed to load vertex shader file: " << path << std::endl;
+    std::cerr << "Error: Failed to load vertex shader file: " << path
+              << std::endl;
     return false;
   }
 
@@ -98,10 +99,11 @@ bool PhGpuShader::loadVertexSpirvFromFile(const std::string &path,
 }
 
 bool PhGpuShader::loadFragmentSpirvFromFile(const std::string &path,
-                                             const std::string &entryPoint) {
+                                            const std::string &entryPoint) {
   PhFile file(path);
   if (!file.open(PhFile::ReadOnly)) {
-    std::cerr << "Error: Failed to load fragment shader file: " << path << std::endl;
+    std::cerr << "Error: Failed to load fragment shader file: " << path
+              << std::endl;
     return false;
   }
 
@@ -157,8 +159,7 @@ bool PhGpuShader::create() {
   vertexCreateInfo.num_uniform_buffers = _impl->numVertexUniformBuffers;
   vertexCreateInfo.props = 0;
 
-  _impl->vertexShader =
-      SDL_CreateGPUShader(_impl->device, &vertexCreateInfo);
+  _impl->vertexShader = SDL_CreateGPUShader(_impl->device, &vertexCreateInfo);
   if (!_impl->vertexShader) {
     std::cerr << "Error: Failed to create vertex shader: " << SDL_GetError()
               << std::endl;
@@ -192,7 +193,7 @@ bool PhGpuShader::create() {
 }
 
 void PhGpuShader::initInternal(void *device, void *vertexShader,
-                                void *fragmentShader) {
+                               void *fragmentShader) {
   _impl->device = static_cast<SDL_GPUDevice *>(device);
   _impl->vertexShader = static_cast<SDL_GPUShader *>(vertexShader);
   _impl->fragmentShader = static_cast<SDL_GPUShader *>(fragmentShader);

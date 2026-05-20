@@ -66,9 +66,7 @@ void PhScene::resume() {
 
 PhScene::SceneType PhScene::getSceneType() const { return _impl->sceneType; }
 
-PhScene::SceneState PhScene::getSceneState() const {
-  return _impl->sceneState;
-}
+PhScene::SceneState PhScene::getSceneState() const { return _impl->sceneState; }
 
 // --- Render target size config ---
 
@@ -91,8 +89,4 @@ void PhScene::onSceneUpdate(double) {}
 
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
-
-PH_REGISTRATION {
-  PhType<PhScene>("PhScene")
-      .base_class<PhObject>();
-}
+PH_REGISTRATION { PhType<PhScene>("PhScene").base_class<PhObject>(); }

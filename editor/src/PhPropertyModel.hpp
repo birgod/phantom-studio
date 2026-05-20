@@ -44,7 +44,7 @@ class PhPropertyModel : public QObject {
 
   Q_PROPERTY(QVariantMap positionMeta READ positionMeta CONSTANT)
   Q_PROPERTY(QVariantMap rotationMeta READ rotationMeta CONSTANT)
-  Q_PROPERTY(QVariantMap scaleMeta    READ scaleMeta    CONSTANT)
+  Q_PROPERTY(QVariantMap scaleMeta READ scaleMeta CONSTANT)
 
   Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
 
@@ -136,5 +136,5 @@ private:
   mutable float m_cachedRotX = 0.0f;
   mutable float m_cachedRotY = 0.0f;
   mutable float m_cachedRotZ = 0.0f;
-  mutable bool  m_rotCacheValid = false;
+  mutable bool m_rotCacheValid = false;
 };

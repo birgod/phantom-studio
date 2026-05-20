@@ -120,7 +120,7 @@ void PhComponent3d::setStarted(bool started) { _impl->started = started; }
 
 PH_REGISTRATION {
   PhType<PhComponent3d>("PhComponent3d")
-      .property("enabled",
-                [](const PhComponent3d &c) { return c.isEnabled(); },
-                [](PhComponent3d &c, bool v) { c.setEnabled(v); });
+      .property(
+          "enabled", [](const PhComponent3d &c) { return c.isEnabled(); },
+          [](PhComponent3d &c, bool v) { c.setEnabled(v); });
 }

@@ -9,12 +9,7 @@ class PhByteArray;
 class PhGpuCommandBuffer;
 
 // Buffer type
-enum class PhGpuBufferType : uint8_t {
-  Vertex,
-  Index,
-  Uniform,
-  Storage
-};
+enum class PhGpuBufferType : uint8_t { Vertex, Index, Uniform, Storage };
 
 // Buffer usage flags
 enum class PhGpuBufferUsage : uint8_t {

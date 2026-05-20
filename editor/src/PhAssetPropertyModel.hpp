@@ -17,9 +17,11 @@ class PhAssetPropertyModel : public QObject {
   Q_PROPERTY(QString assetName READ assetName NOTIFY assetChanged)
   Q_PROPERTY(QString assetType READ assetType NOTIFY assetChanged)
   Q_PROPERTY(QString assetMode READ assetMode NOTIFY assetChanged)
-  Q_PROPERTY(QString assetSource READ assetSource WRITE setAssetSource NOTIFY assetChanged)
+  Q_PROPERTY(QString assetSource READ assetSource WRITE setAssetSource NOTIFY
+                 assetChanged)
   Q_PROPERTY(QString assetUuid READ assetUuid NOTIFY assetChanged)
-  Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY assetChanged)
+  Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY
+                 assetChanged)
 
 public:
   explicit PhAssetPropertyModel(QObject *parent = nullptr);
@@ -38,7 +40,8 @@ public:
 
   Q_INVOKABLE void loadAsset(const QString &path);
   void setAssetSource(const QString &source);
-  Q_INVOKABLE void setResourceProperty(const QString &name, const QVariant &value);
+  Q_INVOKABLE void setResourceProperty(const QString &name,
+                                       const QVariant &value);
 
 signals:
   void assetChanged();
@@ -46,9 +49,9 @@ signals:
 private:
   std::shared_ptr<PhResource> resolveResource() const;
 
-  PhAssetServer    *m_as = nullptr;
+  PhAssetServer *m_as = nullptr;
   PhResourceServer *m_rs = nullptr;
-  bool    m_hasAsset = false;
+  bool m_hasAsset = false;
   QString m_assetPath;
   QString m_assetName;
   QString m_assetType;
@@ -57,6 +60,7 @@ private:
   QString m_assetUuid;
 
   // Holds a locally-created resource for asset types not loaded via openAsset
-  // (e.g. materials created with createAsset whose source is the .asset file itself)
+  // (e.g. materials created with createAsset whose source is the .asset file
+  // itself)
   mutable std::shared_ptr<PhResource> m_localResource;
 };

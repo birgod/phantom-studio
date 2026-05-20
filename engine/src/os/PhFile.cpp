@@ -21,15 +21,14 @@ PhFile::PhFile(std::string path) : _path(std::move(path)) {}
 PhFile::~PhFile() { close(); }
 
 PhFile::PhFile(PhFile &&other) noexcept
-    : _path(std::move(other._path)),
-      _stream(std::move(other._stream)),
-      _mode(other._mode),
-      _error(std::move(other._error)) {
+    : _path(std::move(other._path)), _stream(std::move(other._stream)),
+      _mode(other._mode), _error(std::move(other._error)) {
   other._mode = NotOpen;
 }
 
 PhFile &PhFile::operator=(PhFile &&other) noexcept {
-  if (this == &other) return *this;
+  if (this == &other)
+    return *this;
   close();
   _path = std::move(other._path);
   _stream = std::move(other._stream);
@@ -40,7 +39,8 @@ PhFile &PhFile::operator=(PhFile &&other) noexcept {
 }
 
 void PhFile::setPath(std::string path) {
-  if (isOpen()) close();
+  if (isOpen())
+    close();
   _path = std::move(path);
 }
 
@@ -63,7 +63,8 @@ bool PhFile::open(OpenMode mode) {
   if (hasFlag(mode, WriteOnly)) {
     std::error_code ec;
     const auto parent = resolved.parent_path();
-    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+    if (!parent.empty())
+      std::filesystem::create_directories(parent, ec);
     if (ec) {
       setError(ec.message());
       return false;
@@ -87,7 +88,8 @@ bool PhFile::open(const std::string &path, OpenMode mode) {
 }
 
 void PhFile::close() {
-  if (_stream.is_open()) _stream.close();
+  if (_stream.is_open())
+    _stream.close();
   _mode = NotOpen;
 }
 
@@ -97,7 +99,8 @@ PhFile::OpenMode PhFile::openMode() const { return _mode; }
 
 std::string PhFile::readAll() {
   const auto bytes = readAllBytes();
-  return std::string(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+  return std::string(reinterpret_cast<const char *>(bytes.data()),
+                     bytes.size());
 }
 
 std::vector<uint8_t> PhFile::readAllBytes() {
@@ -113,7 +116,8 @@ std::vector<uint8_t> PhFile::readAllBytes() {
 
   if (end < 0) {
     setError("Failed to determine file size.");
-    if (oldPosition >= 0) _stream.seekg(oldPosition);
+    if (oldPosition >= 0)
+      _stream.seekg(oldPosition);
     return {};
   }
 
@@ -131,13 +135,15 @@ std::vector<uint8_t> PhFile::readAllBytes() {
 }
 
 size_t PhFile::read(uint8_t *data, size_t size) {
-  if (!data || size == 0) return 0;
+  if (!data || size == 0)
+    return 0;
   if (!isOpen() || !hasFlag(_mode, ReadOnly)) {
     setError("File is not open for reading.");
     return 0;
   }
 
-  _stream.read(reinterpret_cast<char *>(data), static_cast<std::streamsize>(size));
+  _stream.read(reinterpret_cast<char *>(data),
+               static_cast<std::streamsize>(size));
   if (_stream.bad()) {
     setError("Failed to read file.");
     return 0;
@@ -194,8 +200,10 @@ bool PhFile::seek(uint64_t position) {
     return false;
   }
   _stream.clear();
-  if (hasFlag(_mode, ReadOnly)) _stream.seekg(static_cast<std::streamoff>(position));
-  if (hasFlag(_mode, WriteOnly)) _stream.seekp(static_cast<std::streamoff>(position));
+  if (hasFlag(_mode, ReadOnly))
+    _stream.seekg(static_cast<std::streamoff>(position));
+  if (hasFlag(_mode, WriteOnly))
+    _stream.seekp(static_cast<std::streamoff>(position));
   if (!_stream.good()) {
     setError("Failed to seek file.");
     return false;
@@ -205,18 +213,21 @@ bool PhFile::seek(uint64_t position) {
 }
 
 uint64_t PhFile::position() {
-  if (!isOpen()) return 0;
+  if (!isOpen())
+    return 0;
   const auto pos = hasFlag(_mode, ReadOnly) ? _stream.tellg() : _stream.tellp();
   return pos < 0 ? 0 : static_cast<uint64_t>(pos);
 }
 
 uint64_t PhFile::size() const {
-  if (_path.empty()) return 0;
+  if (_path.empty())
+    return 0;
   return size(_path);
 }
 
 bool PhFile::atEnd() {
-  if (!isOpen() || !hasFlag(_mode, ReadOnly)) return true;
+  if (!isOpen() || !hasFlag(_mode, ReadOnly))
+    return true;
   return _stream.peek() == std::char_traits<char>::eof();
 }
 
@@ -252,33 +263,42 @@ bool PhFile::rename(const std::string &from, const std::string &to) {
   std::error_code ec;
   const auto resolvedTo = PhFilePath::resolve(to);
   const auto parent = resolvedTo.parent_path();
-  if (!parent.empty()) std::filesystem::create_directories(parent, ec);
-  if (ec) return false;
+  if (!parent.empty())
+    std::filesystem::create_directories(parent, ec);
+  if (ec)
+    return false;
   std::filesystem::rename(PhFilePath::resolve(from), resolvedTo, ec);
   return !ec;
 }
 
-bool PhFile::copy(const std::string &from, const std::string &to, bool overwrite) {
+bool PhFile::copy(const std::string &from, const std::string &to,
+                  bool overwrite) {
   std::error_code ec;
   const auto resolvedTo = PhFilePath::resolve(to);
   const auto parent = resolvedTo.parent_path();
-  if (!parent.empty()) std::filesystem::create_directories(parent, ec);
-  if (ec) return false;
+  if (!parent.empty())
+    std::filesystem::create_directories(parent, ec);
+  if (ec)
+    return false;
 
-  const auto options = overwrite ? std::filesystem::copy_options::overwrite_existing
-                                 : std::filesystem::copy_options::none;
-  return std::filesystem::copy_file(PhFilePath::resolve(from), resolvedTo, options, ec) &&
+  const auto options = overwrite
+                           ? std::filesystem::copy_options::overwrite_existing
+                           : std::filesystem::copy_options::none;
+  return std::filesystem::copy_file(PhFilePath::resolve(from), resolvedTo,
+                                    options, ec) &&
          !ec;
 }
 
 bool PhFile::makeDir(const std::string &path) {
   std::error_code ec;
-  return std::filesystem::create_directory(PhFilePath::resolve(path), ec) && !ec;
+  return std::filesystem::create_directory(PhFilePath::resolve(path), ec) &&
+         !ec;
 }
 
 bool PhFile::makePath(const std::string &path) {
   std::error_code ec;
-  return std::filesystem::create_directories(PhFilePath::resolve(path), ec) && !ec;
+  return std::filesystem::create_directories(PhFilePath::resolve(path), ec) &&
+         !ec;
 }
 
 std::string PhFile::resolvePath(const std::string &path) {
@@ -287,11 +307,16 @@ std::string PhFile::resolvePath(const std::string &path) {
 
 std::ios::openmode PhFile::toStdMode(OpenMode mode) const {
   std::ios::openmode stdMode = std::ios::binary;
-  if (hasFlag(mode, Text)) stdMode &= ~std::ios::binary;
-  if (hasFlag(mode, ReadOnly)) stdMode |= std::ios::in;
-  if (hasFlag(mode, WriteOnly)) stdMode |= std::ios::out;
-  if (hasFlag(mode, Append)) stdMode |= std::ios::app;
-  if (hasFlag(mode, Truncate)) stdMode |= std::ios::trunc;
+  if (hasFlag(mode, Text))
+    stdMode &= ~std::ios::binary;
+  if (hasFlag(mode, ReadOnly))
+    stdMode |= std::ios::in;
+  if (hasFlag(mode, WriteOnly))
+    stdMode |= std::ios::out;
+  if (hasFlag(mode, Append))
+    stdMode |= std::ios::app;
+  if (hasFlag(mode, Truncate))
+    stdMode |= std::ios::trunc;
   return stdMode;
 }
 

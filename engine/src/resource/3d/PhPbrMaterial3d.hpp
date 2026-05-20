@@ -25,17 +25,17 @@ public:
 
   // PBR scalar properties
   PhColor getBaseColor() const;
-  void    setBaseColor(const PhColor &color);
-  float   getMetallic() const;
-  void    setMetallic(float v);
-  float   getRoughness() const;
-  void    setRoughness(float v);
-  float   getAO() const;
-  void    setAO(float v);
+  void setBaseColor(const PhColor &color);
+  float getMetallic() const;
+  void setMetallic(float v);
+  float getRoughness() const;
+  void setRoughness(float v);
+  float getAO() const;
+  void setAO(float v);
   PhColor getEmissiveColor() const;
-  void    setEmissiveColor(const PhColor &color);
-  float   getEmissiveStrength() const;
-  void    setEmissiveStrength(float v);
+  void setEmissiveColor(const PhColor &color);
+  float getEmissiveStrength() const;
+  void setEmissiveStrength(float v);
 
   // PBR texture maps (all optional)
   void setAlbedoMap(std::shared_ptr<PhTexture> tex);
@@ -51,7 +51,8 @@ public:
   std::shared_ptr<PhTexture> getEmissiveMap() const;
 
   // PhMaterial interface
-  void bind(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) override;
+  void bind(PhGpuCommandBuffer &cb,
+            const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 
 private:

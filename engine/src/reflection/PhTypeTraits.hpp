@@ -16,8 +16,7 @@ namespace PhTypeTraits {
 inline std::string demangle(const char *mangledName) {
 #if defined(__GNUC__) || defined(__clang__)
   int status = 0;
-  char *demangled =
-      abi::__cxa_demangle(mangledName, nullptr, nullptr, &status);
+  char *demangled = abi::__cxa_demangle(mangledName, nullptr, nullptr, &status);
   if (status == 0 && demangled) {
     std::string result(demangled);
     ::free(demangled);
@@ -27,8 +26,7 @@ inline std::string demangle(const char *mangledName) {
   return mangledName;
 }
 
-template <typename T>
-inline std::string typeNameOf() {
+template <typename T> inline std::string typeNameOf() {
   return demangle(typeid(T).name());
 }
 

@@ -187,12 +187,14 @@ size_t PhEngine::getServerCount() const {
 // --- Project load / save ---
 
 bool PhEngine::load(const std::string &phantomTomlPath) {
-  const fs::path projectDir = fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
+  const fs::path projectDir =
+      fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
   PhFilePath::setProjectRoot(projectDir);
 
   PhProjectConfig projCfg;
   if (!PhConfigBackend::loadProject(projCfg, phantomTomlPath)) {
-    std::cerr << "PhEngine::load: failed to read " << phantomTomlPath << std::endl;
+    std::cerr << "PhEngine::load: failed to read " << phantomTomlPath
+              << std::endl;
     return false;
   }
 
@@ -220,7 +222,8 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
 }
 
 bool PhEngine::save(const std::string &phantomTomlPath) const {
-  const fs::path projectDir = fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
+  const fs::path projectDir =
+      fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
   PhFilePath::setProjectRoot(projectDir);
 
   if (!PhConfigBackend::saveProject(_impl->projectConfig, phantomTomlPath))

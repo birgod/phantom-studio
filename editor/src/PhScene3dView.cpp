@@ -16,7 +16,7 @@
 // ============================================================================
 
 class PhScene3dView::PhScene3dViewNode : public QSGTextureProvider,
-                                   public QSGSimpleTextureNode {
+                                         public QSGSimpleTextureNode {
   Q_OBJECT
 
 public:
@@ -109,7 +109,7 @@ void PhScene3dView::handleBeforeRendering() {
 }
 
 QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode,
-                                         UpdatePaintNodeData *) {
+                                        UpdatePaintNodeData *) {
   if (!hasGpuDevice()) {
     return oldNode;
   }
@@ -128,7 +128,8 @@ QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode,
     m_node = node;
   }
 
-  // Flush deferred node deletions before render thread resumes (safe sync point)
+  // Flush deferred node deletions before render thread resumes (safe sync
+  // point)
   if (m_scene)
     m_scene->flushPendingDeletions();
 
@@ -139,11 +140,11 @@ QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode,
 }
 
 void PhScene3dView::geometryChange(const QRectF &newGeometry,
-                                    const QRectF &oldGeometry) {
+                                   const QRectF &oldGeometry) {
   QQuickItem::geometryChange(newGeometry, oldGeometry);
   if (newGeometry.size() != oldGeometry.size()) {
     m_cameraController->resize(int(newGeometry.width()),
-                                int(newGeometry.height()));
+                               int(newGeometry.height()));
     update();
   }
 }
@@ -226,11 +227,11 @@ void PhScene3dView::PhScene3dViewNode::sync() {
   // Upload latest rendered image to QSG texture every frame
   const PhImage *img = m_sceneRenderer.image();
   if (img && img->isValid()) {
-    QImage qimg(img->data(), img->width(), img->height(),
-                img->width() * 4, QImage::Format_RGBA8888);
+    QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,
+                QImage::Format_RGBA8888);
     delete m_qsgTexture;
-    m_qsgTexture = m_window->createTextureFromImage(qimg,
-                                                    QQuickWindow::TextureIsOpaque);
+    m_qsgTexture =
+        m_window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
     setTexture(m_qsgTexture);
     setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
     setFiltering(QSGTexture::Linear);
@@ -247,13 +248,13 @@ void PhScene3dView::PhScene3dViewNode::render() {
   if (m_sceneRenderer.render(*m_scene3d)) {
     const PhImage *img = m_sceneRenderer.image();
     if (img) {
-      QImage qimg(img->data(), img->width(), img->height(),
-                  img->width() * 4, QImage::Format_RGBA8888);
+      QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,
+                  QImage::Format_RGBA8888);
       if (m_qsgTexture) {
         delete m_qsgTexture;
       }
-      m_qsgTexture = m_window->createTextureFromImage(
-          qimg, QQuickWindow::TextureIsOpaque);
+      m_qsgTexture =
+          m_window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
       setTexture(m_qsgTexture);
     }
   }

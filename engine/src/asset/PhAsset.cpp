@@ -9,13 +9,14 @@ PhAsset PhAsset::load(const std::string &assetPath) {
   PhAsset asset;
   try {
     PhFile file(assetPath);
-    if (!file.open(PhFile::ReadOnly | PhFile::Text)) return asset;
+    if (!file.open(PhFile::ReadOnly | PhFile::Text))
+      return asset;
 
-    auto tbl          = toml::parse(file.readAll());
-    asset.uuid         = tbl["uuid"].value_or<std::string>("");
-    asset.typeName     = tbl["type"].value_or<std::string>("");
-    asset.mode         = tbl["mode"].value_or<std::string>("");
-    asset.source       = tbl["source"].value_or<std::string>("");
+    auto tbl = toml::parse(file.readAll());
+    asset.uuid = tbl["uuid"].value_or<std::string>("");
+    asset.typeName = tbl["type"].value_or<std::string>("");
+    asset.mode = tbl["mode"].value_or<std::string>("");
+    asset.source = tbl["source"].value_or<std::string>("");
     asset.originalName = tbl["original_name"].value_or<std::string>("");
   } catch (...) {
   }
@@ -24,10 +25,10 @@ PhAsset PhAsset::load(const std::string &assetPath) {
 
 bool PhAsset::save(const std::string &assetPath) const {
   toml::table tbl;
-  tbl.insert("uuid",          uuid);
-  tbl.insert("type",          typeName);
-  tbl.insert("mode",          mode);
-  tbl.insert("source",        source);
+  tbl.insert("uuid", uuid);
+  tbl.insert("type", typeName);
+  tbl.insert("mode", mode);
+  tbl.insert("source", source);
   tbl.insert("original_name", originalName);
 
   std::ostringstream ss;
@@ -50,5 +51,6 @@ std::string PhAsset::generateUuid() {
     return ss.str().substr(0, len);
   };
 
-  return hex(8) + "-" + hex(4) + "-" + hex(4) + "-" + hex(4) + "-" + hex(8) + hex(4);
+  return hex(8) + "-" + hex(4) + "-" + hex(4) + "-" + hex(4) + "-" + hex(8) +
+         hex(4);
 }

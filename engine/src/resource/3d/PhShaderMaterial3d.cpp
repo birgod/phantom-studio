@@ -16,16 +16,16 @@
 #include <vector>
 
 struct PhShaderMaterial3d::Impl {
-  std::unique_ptr<PhGpuShader>    gpuShader;
-  std::shared_ptr<PhGpuPipeline>  pipeline;
+  std::unique_ptr<PhGpuShader> gpuShader;
+  std::shared_ptr<PhGpuPipeline> pipeline;
 
   // Textures stored in insertion order so slot indices are deterministic
-  std::vector<std::string>                                    textureOrder;
+  std::vector<std::string> textureOrder;
   std::unordered_map<std::string, std::shared_ptr<PhTexture>> textures;
 
-  std::unordered_map<std::string, float>       floatParams;
-  std::unordered_map<std::string, PhVector4f>  vectorParams;
-  std::unordered_map<std::string, PhColor>     colorParams;
+  std::unordered_map<std::string, float> floatParams;
+  std::unordered_map<std::string, PhVector4f> vectorParams;
+  std::unordered_map<std::string, PhColor> colorParams;
 };
 
 PhShaderMaterial3d::PhShaderMaterial3d() : _impl(std::make_unique<Impl>()) {}
@@ -59,18 +59,21 @@ bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
 
   auto pipeline = device->newPipeline();
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader   = gpuShader.get();
+  desc.shader = gpuShader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
 
   PhGpuVertexBinding vb;
-  vb.binding   = 0;
-  vb.stride    = sizeof(PhMesh3d::Vertex);
+  vb.binding = 0;
+  vb.stride = sizeof(PhMesh3d::Vertex);
   vb.inputRate = PhGpuVertexInputRate::Vertex;
   desc.vertexBindings.push_back(vb);
 
   auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
     PhGpuVertexAttribute a;
-    a.location = loc; a.binding = 0; a.format = fmt; a.offset = off;
+    a.location = loc;
+    a.binding = 0;
+    a.format = fmt;
+    a.offset = off;
     desc.vertexAttributes.push_back(a);
   };
   addAttr(0, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
@@ -87,7 +90,7 @@ bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
   }
 
   _impl->gpuShader = std::move(gpuShader);
-  _impl->pipeline  = std::move(pipeline);
+  _impl->pipeline = std::move(pipeline);
   return true;
 }
 
@@ -111,13 +114,13 @@ float PhShaderMaterial3d::getFloat(const std::string &name) const {
   auto it = _impl->floatParams.find(name);
   return it != _impl->floatParams.end() ? it->second : 0.0f;
 }
-void PhShaderMaterial3d::setVector(const std::string &name, const PhVector4f &v) {
+void PhShaderMaterial3d::setVector(const std::string &name,
+                                   const PhVector4f &v) {
   _impl->vectorParams[name] = v;
 }
 PhVector4f PhShaderMaterial3d::getVector(const std::string &name) const {
   auto it = _impl->vectorParams.find(name);
-  return it != _impl->vectorParams.end() ? it->second
-                                         : PhVector4f(0, 0, 0, 0);
+  return it != _impl->vectorParams.end() ? it->second : PhVector4f(0, 0, 0, 0);
 }
 void PhShaderMaterial3d::setColor(const std::string &name, const PhColor &v) {
   _impl->colorParams[name] = v;
@@ -136,7 +139,8 @@ void PhShaderMaterial3d::bindPipeline(PhGpuCommandBuffer &cb) {
 void PhShaderMaterial3d::bindTextureSlot(PhGpuCommandBuffer &cb, uint32_t slot,
                                          const std::string &name) {
   auto it = _impl->textures.find(name);
-  if (it == _impl->textures.end()) return;
+  if (it == _impl->textures.end())
+    return;
   auto &tex = it->second;
   if (tex && tex->isGpuReady()) {
     auto *gpuTex = tex->getGpuTexture();
@@ -147,7 +151,7 @@ void PhShaderMaterial3d::bindTextureSlot(PhGpuCommandBuffer &cb, uint32_t slot,
 }
 
 void PhShaderMaterial3d::bind(PhGpuCommandBuffer &cb,
-                               const PhMaterialRenderContext &ctx) {
+                              const PhMaterialRenderContext &ctx) {
   bindPipeline(cb);
 
   // Push MVP (slot 0)

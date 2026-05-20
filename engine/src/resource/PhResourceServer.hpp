@@ -32,10 +32,10 @@ public:
   std::string resolvePath(const std::string &path) const;
 
   // --- Resource lifecycle (UUID-keyed) ---
-  // create<T>: instantiates T, registers it under the asset UUID, calls enabled().
-  // Calling create<T> again with the same UUID returns the cached instance.
-  template <typename T>
-  std::shared_ptr<T> create(const std::string &uuid) {
+  // create<T>: instantiates T, registers it under the asset UUID, calls
+  // enabled(). Calling create<T> again with the same UUID returns the cached
+  // instance.
+  template <typename T> std::shared_ptr<T> create(const std::string &uuid) {
     return std::static_pointer_cast<T>(
         createInternal(uuid, []() -> std::shared_ptr<PhResource> {
           return std::make_shared<T>();

@@ -25,8 +25,8 @@ enum class PhGpuVertexFormat : uint8_t {
 
 // Vertex input rate
 enum class PhGpuVertexInputRate : uint8_t {
-  Vertex,   // Per-vertex data
-  Instance  // Per-instance data
+  Vertex,  // Per-vertex data
+  Instance // Per-instance data
 };
 
 // Vertex attribute description
@@ -68,13 +68,7 @@ enum class PhGpuBlendFactor : uint8_t {
 };
 
 // Blend operation
-enum class PhGpuBlendOp : uint8_t {
-  Add,
-  Subtract,
-  ReverseSubtract,
-  Min,
-  Max
-};
+enum class PhGpuBlendOp : uint8_t { Add, Subtract, ReverseSubtract, Min, Max };
 
 // Color component flags
 enum class PhGpuColorComponent : uint8_t {
@@ -83,11 +77,13 @@ enum class PhGpuColorComponent : uint8_t {
   G = 1 << 1,
   B = 1 << 2,
   A = 1 << 3,
-  RGBA = 0x0F  // R | G | B | A = 1 | 2 | 4 | 8 = 15
+  RGBA = 0x0F // R | G | B | A = 1 | 2 | 4 | 8 = 15
 };
 
-inline PhGpuColorComponent operator|(PhGpuColorComponent a, PhGpuColorComponent b) {
-  return static_cast<PhGpuColorComponent>(static_cast<uint8_t>(a) | static_cast<uint8_t>(b));
+inline PhGpuColorComponent operator|(PhGpuColorComponent a,
+                                     PhGpuColorComponent b) {
+  return static_cast<PhGpuColorComponent>(static_cast<uint8_t>(a) |
+                                          static_cast<uint8_t>(b));
 }
 
 // Graphics pipeline descriptor

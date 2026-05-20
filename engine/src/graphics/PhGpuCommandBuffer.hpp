@@ -46,32 +46,39 @@ public:
   bool isValid() const;
 
   // Render pass
-  bool beginRenderPass(const PhGpuColorTargetInfo *colorTargets,
-                       uint32_t colorTargetCount,
-                       const PhGpuDepthStencilTargetInfo *depthStencilTarget = nullptr);
+  bool beginRenderPass(
+      const PhGpuColorTargetInfo *colorTargets, uint32_t colorTargetCount,
+      const PhGpuDepthStencilTargetInfo *depthStencilTarget = nullptr);
   void endRenderPass();
 
   // Pipeline binding
   void bindGraphicsPipeline(PhGpuPipeline &pipeline);
 
   // Buffer binding
-  void bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer, uint32_t offset = 0);
-  void bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset = 0, bool use16BitIndices = false);
+  void bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer,
+                        uint32_t offset = 0);
+  void bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset = 0,
+                       bool use16BitIndices = false);
 
   // Texture binding
-  void bindFragmentSampler(uint32_t slot, PhGpuTexture &texture, PhGpuSampler &sampler);
+  void bindFragmentSampler(uint32_t slot, PhGpuTexture &texture,
+                           PhGpuSampler &sampler);
 
   // Uniform data (push constants)
   void pushVertexUniformData(uint32_t slot, const PhByteArray &data);
   void pushFragmentUniformData(uint32_t slot, const PhByteArray &data);
 
   // Viewport and scissor
-  void setViewport(float x, float y, float width, float height, float minDepth = 0.0f, float maxDepth = 1.0f);
+  void setViewport(float x, float y, float width, float height,
+                   float minDepth = 0.0f, float maxDepth = 1.0f);
   void setScissor(int32_t x, int32_t y, int32_t width, int32_t height);
 
   // Draw commands
-  void draw(uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0, uint32_t firstInstance = 0);
-  void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1, uint32_t firstIndex = 0, int32_t vertexOffset = 0, uint32_t firstInstance = 0);
+  void draw(uint32_t vertexCount, uint32_t instanceCount = 1,
+            uint32_t firstVertex = 0, uint32_t firstInstance = 0);
+  void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1,
+                   uint32_t firstIndex = 0, int32_t vertexOffset = 0,
+                   uint32_t firstInstance = 0);
 
   // Submit command buffer (waits for GPU to finish)
   bool submit();

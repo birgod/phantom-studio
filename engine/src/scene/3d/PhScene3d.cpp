@@ -126,8 +126,8 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
 }
 
 void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
-                            const PhMatrix4f &viewProjection,
-                            const PhVector3f &cameraPosition) {
+                           const PhMatrix4f &viewProjection,
+                           const PhVector3f &cameraPosition) {
   if (!node || !node->isActiveInHierarchy())
     return;
 
@@ -144,11 +144,13 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
   }
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
-    renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition);
+    renderNode(node->getChild(i), commandBuffer, viewProjection,
+               cameraPosition);
 }
 
 void PhScene3d::removeNodeSafe(PhNode3d *node) {
-  if (!node || node->isDestroyPending()) return;
+  if (!node || node->isDestroyPending())
+    return;
   // Block until any in-progress render finishes, then detach from the tree.
   // The unique_ptr takes ownership; actual deletion is deferred to
   // flushPendingDeletions() at the render/main-thread sync point.
@@ -165,7 +167,5 @@ void PhScene3d::flushPendingDeletions() {
 }
 
 PH_REGISTRATION {
-  PhType<PhScene3d>("PhScene3d")
-      .constructor<>()
-      .base_class<PhScene>();
+  PhType<PhScene3d>("PhScene3d").constructor<>().base_class<PhScene>();
 }

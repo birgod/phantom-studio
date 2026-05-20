@@ -9,9 +9,9 @@ class PH_API PhFilePath {
 public:
   static constexpr std::string_view AssetsPrefix = "assets://";
   static constexpr std::string_view ProjectPrefix = "project://";
-  static constexpr std::string_view UserPrefix   = "user://";
-  static constexpr std::string_view CachePrefix  = "cache://";
-  static constexpr std::string_view ExePrefix    = "exe://";
+  static constexpr std::string_view UserPrefix = "user://";
+  static constexpr std::string_view CachePrefix = "cache://";
+  static constexpr std::string_view ExePrefix = "exe://";
 
   static void setApplicationInfo(std::string organizationName,
                                  std::string applicationName);

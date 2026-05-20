@@ -76,8 +76,7 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
   loader.SetImageLoader(loadImageData, nullptr);
 
   bool ret = false;
-  if (filepath.size() >= 4 &&
-      filepath.substr(filepath.size() - 4) == ".glb") {
+  if (filepath.size() >= 4 && filepath.substr(filepath.size() - 4) == ".glb") {
     ret = loader.LoadBinaryFromFile(&model, &err, &warn, filepath);
   } else {
     ret = loader.LoadASCIIFromFile(&model, &err, &warn, filepath);
@@ -143,8 +142,8 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
         const auto &mat = model.materials[primitive.material];
         if (mat.pbrMetallicRoughness.baseColorFactor.size() == 4) {
           for (int i = 0; i < 4; ++i) {
-            defaultColor[i] = static_cast<float>(
-                mat.pbrMetallicRoughness.baseColorFactor[i]);
+            defaultColor[i] =
+                static_cast<float>(mat.pbrMetallicRoughness.baseColorFactor[i]);
           }
         }
       }
@@ -162,22 +161,21 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
         v.normal = normals ? PhVector3f(normals[i * 3 + 0], normals[i * 3 + 1],
                                         normals[i * 3 + 2])
                            : PhVector3f(0.0f, 1.0f, 0.0f);
-        v.color = colors
-                      ? PhColor(colors[i * 4 + 0], colors[i * 4 + 1],
-                                colors[i * 4 + 2], colors[i * 4 + 3])
-                      : PhColor(defaultColor[0], defaultColor[1],
-                                defaultColor[2], defaultColor[3]);
-        v.texCoord = texCoords ? PhVector2f(texCoords[i * 2 + 0],
-                                            texCoords[i * 2 + 1])
-                               : PhVector2f(0.0f, 0.0f);
+        v.color = colors ? PhColor(colors[i * 4 + 0], colors[i * 4 + 1],
+                                   colors[i * 4 + 2], colors[i * 4 + 3])
+                         : PhColor(defaultColor[0], defaultColor[1],
+                                   defaultColor[2], defaultColor[3]);
+        v.texCoord =
+            texCoords ? PhVector2f(texCoords[i * 2 + 0], texCoords[i * 2 + 1])
+                      : PhVector2f(0.0f, 0.0f);
       }
 
       if (primitive.indices >= 0) {
         const auto &idxAcc = model.accessors[primitive.indices];
         const auto &idxView = model.bufferViews[idxAcc.bufferView];
-        const uint8_t *idxData = &model.buffers[idxView.buffer]
-                                      .data[idxView.byteOffset +
-                                            idxAcc.byteOffset];
+        const uint8_t *idxData =
+            &model.buffers[idxView.buffer]
+                 .data[idxView.byteOffset + idxAcc.byteOffset];
         uint32_t indexCount = static_cast<uint32_t>(idxAcc.count);
         subMesh.mesh.indices.resize(indexCount);
 
@@ -202,16 +200,19 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
 
       // Recompute smooth normals when NORMAL attribute is absent.
       if (normals == nullptr && vertexCount >= 3) {
-        std::vector<std::array<float, 3>> accumN(vertexCount, {0.0f, 0.0f, 0.0f});
+        std::vector<std::array<float, 3>> accumN(vertexCount,
+                                                 {0.0f, 0.0f, 0.0f});
 
         auto addFaceNormal = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
-          if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount) return;
-          const PhVector3f& p0 = subMesh.mesh.vertices[i0].position;
-          const PhVector3f& p1 = subMesh.mesh.vertices[i1].position;
-          const PhVector3f& p2 = subMesh.mesh.vertices[i2].position;
+          if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount)
+            return;
+          const PhVector3f &p0 = subMesh.mesh.vertices[i0].position;
+          const PhVector3f &p1 = subMesh.mesh.vertices[i1].position;
+          const PhVector3f &p2 = subMesh.mesh.vertices[i2].position;
           PhVector3f fn = (p1 - p0).cross(p2 - p0);
           float len = fn.length();
-          if (len < 1e-7f) return;
+          if (len < 1e-7f)
+            return;
           fn = fn / len;
           for (uint32_t idx : {i0, i1, i2}) {
             accumN[idx][0] += fn.x();
@@ -222,17 +223,19 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
 
         if (!subMesh.mesh.indices.empty()) {
           for (size_t i = 0; i + 2 < subMesh.mesh.indices.size(); i += 3)
-            addFaceNormal(subMesh.mesh.indices[i], subMesh.mesh.indices[i+1], subMesh.mesh.indices[i+2]);
+            addFaceNormal(subMesh.mesh.indices[i], subMesh.mesh.indices[i + 1],
+                          subMesh.mesh.indices[i + 2]);
         } else {
           for (uint32_t i = 0; i + 2 < vertexCount; i += 3)
-            addFaceNormal(i, i+1, i+2);
+            addFaceNormal(i, i + 1, i + 2);
         }
 
         for (uint32_t i = 0; i < vertexCount; ++i) {
-          const auto& a = accumN[i];
-          float l = std::sqrt(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);
+          const auto &a = accumN[i];
+          float l = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
           if (l > 1e-7f)
-            subMesh.mesh.vertices[i].normal = PhVector3f(a[0]/l, a[1]/l, a[2]/l);
+            subMesh.mesh.vertices[i].normal =
+                PhVector3f(a[0] / l, a[1] / l, a[2] / l);
         }
       }
 

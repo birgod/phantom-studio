@@ -17,9 +17,7 @@ PhModelCodecRegistry::PhModelCodecRegistry() : _impl(std::make_unique<Impl>()) {
   _instance = this;
 }
 
-PhModelCodecRegistry::~PhModelCodecRegistry() {
-  _instance = nullptr;
-}
+PhModelCodecRegistry::~PhModelCodecRegistry() { _instance = nullptr; }
 
 bool PhModelCodecRegistry::initialize() {
   registerCodec(std::make_shared<PhGltfCodec>());

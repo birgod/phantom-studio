@@ -52,11 +52,11 @@ void PhSceneServer::finalize() {
 
 std::shared_ptr<PhSceneLoop>
 PhSceneServer::createFromFile(const std::string &name, const std::string &path,
-                               PhResourceServer *rs, PhAssetServer *as) {
+                              PhResourceServer *rs, PhAssetServer *as) {
   auto scene = std::make_shared<PhScene3d>();
   if (!PhSceneSerializer::loadFromFile(*scene, path, rs, as)) {
-    std::cerr << "PhSceneServer: failed to load scene '" << name
-              << "' from '" << path << "'." << std::endl;
+    std::cerr << "PhSceneServer: failed to load scene '" << name << "' from '"
+              << path << "'." << std::endl;
     return nullptr;
   }
 
@@ -72,13 +72,13 @@ PhSceneServer::createFromFile(const std::string &name, const std::string &path,
     _impl->entries[name] = {scene, loop};
   }
 
-  std::cout << "PhSceneServer: scene '" << name << "' created from '"
-            << path << "'." << std::endl;
+  std::cout << "PhSceneServer: scene '" << name << "' created from '" << path
+            << "'." << std::endl;
   return loop;
 }
 
 bool PhSceneServer::saveToFile(const std::string &name,
-                                const std::string &path) const {
+                               const std::string &path) const {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
   if (it == _impl->entries.end()) {

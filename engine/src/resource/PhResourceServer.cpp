@@ -38,7 +38,8 @@ bool PhResourceServer::initialize() {
 }
 
 void PhResourceServer::finalize() {
-  if (!_impl->initialized) return;
+  if (!_impl->initialized)
+    return;
   destroyAll();
   {
     std::unique_lock lock(_impl->namedMutex);
@@ -73,14 +74,15 @@ std::string PhResourceServer::resolvePath(const std::string &path) const {
 
 // --- Resource lifecycle (UUID-keyed) ---
 
-std::shared_ptr<PhResource>
-PhResourceServer::createInternal(const std::string &uuid,
-                                 std::function<std::shared_ptr<PhResource>()> factory) {
+std::shared_ptr<PhResource> PhResourceServer::createInternal(
+    const std::string &uuid,
+    std::function<std::shared_ptr<PhResource>()> factory) {
   // Return cached instance if already created
   {
     std::shared_lock lock(_impl->cacheMutex);
     auto it = _impl->cache.find(uuid);
-    if (it != _impl->cache.end()) return it->second;
+    if (it != _impl->cache.end())
+      return it->second;
   }
 
   auto resource = factory();
@@ -100,7 +102,8 @@ void PhResourceServer::destroy(const std::string &uuid) {
   {
     std::unique_lock lock(_impl->cacheMutex);
     auto it = _impl->cache.find(uuid);
-    if (it == _impl->cache.end()) return;
+    if (it == _impl->cache.end())
+      return;
     resource = std::move(it->second);
     _impl->cache.erase(it);
   }
@@ -119,7 +122,8 @@ void PhResourceServer::destroyAll() {
 
 // --- Cache query ---
 
-std::shared_ptr<PhResource> PhResourceServer::getByUuid(const std::string &uuid) const {
+std::shared_ptr<PhResource>
+PhResourceServer::getByUuid(const std::string &uuid) const {
   std::shared_lock lock(_impl->cacheMutex);
   auto it = _impl->cache.find(uuid);
   return (it != _impl->cache.end()) ? it->second : nullptr;
@@ -150,7 +154,8 @@ size_t PhResourceServer::getCacheSize() const {
 
 bool PhResourceServer::registerResource(const std::string &name,
                                         std::shared_ptr<PhResource> resource) {
-  if (!resource) return false;
+  if (!resource)
+    return false;
   std::unique_lock lock(_impl->namedMutex);
   return _impl->named.emplace(name, std::move(resource)).second;
 }

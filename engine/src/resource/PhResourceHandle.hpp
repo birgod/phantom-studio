@@ -12,8 +12,7 @@
  *   PhResourceHandle<PhPbrMaterial3d> mat = material;
  *   if (auto m = mat.lock()) { m->setAlbedo(...); }
  */
-template <typename T>
-class PhResourceHandle {
+template <typename T> class PhResourceHandle {
   std::weak_ptr<T> _weak;
 
 public:

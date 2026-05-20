@@ -60,7 +60,8 @@ static void bindUnlitTex(PhGpuCommandBuffer &cb, uint32_t slot,
                          const std::shared_ptr<PhTexture> &tex,
                          const std::shared_ptr<PhTexture> &fallback) {
   const PhTexture *t = (tex && tex->isGpuReady()) ? tex.get() : fallback.get();
-  if (!t || !t->isGpuReady()) return;
+  if (!t || !t->isGpuReady())
+    return;
 
   auto *gt = t->getGpuTexture();
   auto *gs = t->getGpuSampler();
@@ -69,10 +70,12 @@ static void bindUnlitTex(PhGpuCommandBuffer &cb, uint32_t slot,
 }
 
 bool PhUnlitMaterial3d::ensurePipeline() {
-  if (_impl->pipeline) return true;
+  if (_impl->pipeline)
+    return true;
 
   auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
-  if (!gs || !gs->getDevice()) return false;
+  if (!gs || !gs->getDevice())
+    return false;
   auto *device = gs->getDevice();
 
   const std::string vertPath = "exe://shader/unlit.vert.spv";
@@ -81,8 +84,8 @@ bool PhUnlitMaterial3d::ensurePipeline() {
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
       !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
-    std::cerr << "PhUnlitMaterial3d: failed to load SPIR-V from "
-              << vertPath << "\n";
+    std::cerr << "PhUnlitMaterial3d: failed to load SPIR-V from " << vertPath
+              << "\n";
     return false;
   }
 
@@ -144,7 +147,8 @@ bool PhUnlitMaterial3d::ensurePipeline() {
 
 void PhUnlitMaterial3d::bind(PhGpuCommandBuffer &cb,
                              const PhMaterialRenderContext &ctx) {
-  if (!ensurePipeline()) return;
+  if (!ensurePipeline())
+    return;
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
   UnlitTransformBlock tb{};

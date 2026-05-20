@@ -8,7 +8,7 @@ namespace {
 
 struct PathState {
   std::string organizationName = "PhantomStudio";
-  std::string applicationName  = "PhantomStudio";
+  std::string applicationName = "PhantomStudio";
 
   std::filesystem::path assetsRoot;
   std::filesystem::path projectRoot;
@@ -28,20 +28,23 @@ std::mutex &stateMutex() {
 }
 
 bool startsWith(std::string_view value, std::string_view prefix) {
-  return value.size() >= prefix.size() && value.substr(0, prefix.size()) == prefix;
+  return value.size() >= prefix.size() &&
+         value.substr(0, prefix.size()) == prefix;
 }
 
 std::filesystem::path joinRoot(std::filesystem::path root,
-                               std::string_view prefix,
-                               std::string_view path) {
+                               std::string_view prefix, std::string_view path) {
   std::string_view relative = path.substr(prefix.size());
-  while (!relative.empty() && (relative.front() == '/' || relative.front() == '\\'))
+  while (!relative.empty() &&
+         (relative.front() == '/' || relative.front() == '\\'))
     relative.remove_prefix(1);
-  return relative.empty() ? std::move(root) : (std::move(root) / std::string(relative));
+  return relative.empty() ? std::move(root)
+                          : (std::move(root) / std::string(relative));
 }
 
 std::filesystem::path userHome() {
-  if (const char *home = std::getenv("HOME"); home && *home) return home;
+  if (const char *home = std::getenv("HOME"); home && *home)
+    return home;
   if (const char *profile = std::getenv("USERPROFILE"); profile && *profile)
     return profile;
   return std::filesystem::current_path();
@@ -69,8 +72,10 @@ void PhFilePath::setApplicationInfo(std::string organizationName,
                                     std::string applicationName) {
   std::lock_guard lock(stateMutex());
   auto &s = state();
-  s.organizationName = organizationName.empty() ? "PhantomStudio" : std::move(organizationName);
-  s.applicationName  = applicationName.empty() ? "PhantomStudio" : std::move(applicationName);
+  s.organizationName =
+      organizationName.empty() ? "PhantomStudio" : std::move(organizationName);
+  s.applicationName =
+      applicationName.empty() ? "PhantomStudio" : std::move(applicationName);
   s.userRoot.clear();
   s.cacheRoot.clear();
 }
@@ -103,44 +108,54 @@ void PhFilePath::setExeRoot(std::filesystem::path rootPath) {
 std::filesystem::path PhFilePath::assetsRoot() {
   std::lock_guard lock(stateMutex());
   auto &root = state().assetsRoot;
-  if (root.empty()) root = defaultAssetsRoot();
+  if (root.empty())
+    root = defaultAssetsRoot();
   return root;
 }
 
 std::filesystem::path PhFilePath::projectRoot() {
   std::lock_guard lock(stateMutex());
   auto &root = state().projectRoot;
-  if (root.empty()) root = defaultProjectRoot();
+  if (root.empty())
+    root = defaultProjectRoot();
   return root;
 }
 
 std::filesystem::path PhFilePath::userRoot() {
   std::lock_guard lock(stateMutex());
   auto &root = state().userRoot;
-  if (root.empty()) root = defaultUserRoot();
+  if (root.empty())
+    root = defaultUserRoot();
   return root;
 }
 
 std::filesystem::path PhFilePath::cacheRoot() {
   std::lock_guard lock(stateMutex());
   auto &root = state().cacheRoot;
-  if (root.empty()) root = defaultCacheRoot();
+  if (root.empty())
+    root = defaultCacheRoot();
   return root;
 }
 
 std::filesystem::path PhFilePath::exeRoot() {
   std::lock_guard lock(stateMutex());
   auto &root = state().exeRoot;
-  if (root.empty()) root = defaultExeRoot();
+  if (root.empty())
+    root = defaultExeRoot();
   return root;
 }
 
 std::filesystem::path PhFilePath::resolve(std::string_view path) {
-  if (startsWith(path, AssetsPrefix)) return joinRoot(assetsRoot(), AssetsPrefix, path);
-  if (startsWith(path, ProjectPrefix)) return joinRoot(projectRoot(), ProjectPrefix, path);
-  if (startsWith(path, UserPrefix)) return joinRoot(userRoot(), UserPrefix, path);
-  if (startsWith(path, CachePrefix)) return joinRoot(cacheRoot(), CachePrefix, path);
-  if (startsWith(path, ExePrefix)) return joinRoot(exeRoot(), ExePrefix, path);
+  if (startsWith(path, AssetsPrefix))
+    return joinRoot(assetsRoot(), AssetsPrefix, path);
+  if (startsWith(path, ProjectPrefix))
+    return joinRoot(projectRoot(), ProjectPrefix, path);
+  if (startsWith(path, UserPrefix))
+    return joinRoot(userRoot(), UserPrefix, path);
+  if (startsWith(path, CachePrefix))
+    return joinRoot(cacheRoot(), CachePrefix, path);
+  if (startsWith(path, ExePrefix))
+    return joinRoot(exeRoot(), ExePrefix, path);
   return std::filesystem::path(std::string(path));
 }
 
@@ -156,7 +171,8 @@ bool PhFilePath::hasVirtualPrefix(std::string_view path) {
 
 std::filesystem::path PhFilePath::defaultAssetsRoot() {
   auto &project = state().projectRoot;
-  return (project.empty() ? std::filesystem::current_path() : project) / "assets";
+  return (project.empty() ? std::filesystem::current_path() : project) /
+         "assets";
 }
 
 std::filesystem::path PhFilePath::defaultProjectRoot() {
@@ -165,8 +181,10 @@ std::filesystem::path PhFilePath::defaultProjectRoot() {
 
 std::filesystem::path PhFilePath::defaultUserRoot() {
   auto &s = state();
-  char *pref = SDL_GetPrefPath(s.organizationName.c_str(), s.applicationName.c_str());
-  if (!pref) return userHome() / s.applicationName;
+  char *pref =
+      SDL_GetPrefPath(s.organizationName.c_str(), s.applicationName.c_str());
+  if (!pref)
+    return userHome() / s.applicationName;
 
   std::filesystem::path result(pref);
   SDL_free(pref);
@@ -179,6 +197,7 @@ std::filesystem::path PhFilePath::defaultCacheRoot() {
 
 std::filesystem::path PhFilePath::defaultExeRoot() {
   const char *basePath = SDL_GetBasePath();
-  if (basePath && *basePath) return basePath;
+  if (basePath && *basePath)
+    return basePath;
   return std::filesystem::current_path();
 }

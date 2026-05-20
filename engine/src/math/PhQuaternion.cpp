@@ -5,18 +5,18 @@ PH_REGISTRATION {
   PhType<PhQuaternionf>("PhQuaternionf")
       .constructor<>()
       .constructor<float, float, float, float>()
-      .property("w",
-                [](const PhQuaternionf &q) { return q.w(); },
-                [](PhQuaternionf &q, float val) { q.w() = val; })
-      .property("x",
-                [](const PhQuaternionf &q) { return q.x(); },
-                [](PhQuaternionf &q, float val) { q.x() = val; })
-      .property("y",
-                [](const PhQuaternionf &q) { return q.y(); },
-                [](PhQuaternionf &q, float val) { q.y() = val; })
-      .property("z",
-                [](const PhQuaternionf &q) { return q.z(); },
-                [](PhQuaternionf &q, float val) { q.z() = val; })
+      .property(
+          "w", [](const PhQuaternionf &q) { return q.w(); },
+          [](PhQuaternionf &q, float val) { q.w() = val; })
+      .property(
+          "x", [](const PhQuaternionf &q) { return q.x(); },
+          [](PhQuaternionf &q, float val) { q.x() = val; })
+      .property(
+          "y", [](const PhQuaternionf &q) { return q.y(); },
+          [](PhQuaternionf &q, float val) { q.y() = val; })
+      .property(
+          "z", [](const PhQuaternionf &q) { return q.z(); },
+          [](PhQuaternionf &q, float val) { q.z() = val; })
       .method("conjugate", &PhQuaternionf::conjugate)
       .method("inverse", &PhQuaternionf::inverse)
       .method("norm", &PhQuaternionf::norm)

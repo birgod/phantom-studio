@@ -92,7 +92,7 @@ bool PhGpuBuffer::create() {
 }
 
 void PhGpuBuffer::initInternal(void *device, void *buffer,
-                                const PhGpuBufferDesc &desc) {
+                               const PhGpuBufferDesc &desc) {
   _impl->device = static_cast<SDL_GPUDevice *>(device);
   _impl->buffer = static_cast<SDL_GPUBuffer *>(buffer);
   _impl->desc = desc;

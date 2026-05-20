@@ -17,9 +17,7 @@ PhImageCodecRegistry::PhImageCodecRegistry() : _impl(std::make_unique<Impl>()) {
   _instance = this;
 }
 
-PhImageCodecRegistry::~PhImageCodecRegistry() {
-  _instance = nullptr;
-}
+PhImageCodecRegistry::~PhImageCodecRegistry() { _instance = nullptr; }
 
 bool PhImageCodecRegistry::initialize() {
   registerCodec(std::make_shared<PhJpegCodec>());

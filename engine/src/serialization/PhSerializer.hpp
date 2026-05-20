@@ -15,8 +15,7 @@ public:
 
   // Save to file (format inferred from extension if not specified)
   static bool saveToFile(void *obj, PhTypeInfo *typeInfo,
-                         const std::string &path,
-                         Format format = Format::TOML);
+                         const std::string &path, Format format = Format::TOML);
 
   // Deserialize from string into existing object
   static bool deserializeFromString(void *obj, PhTypeInfo *typeInfo,

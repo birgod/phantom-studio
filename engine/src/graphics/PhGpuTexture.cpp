@@ -142,7 +142,7 @@ void PhGpuTexture::setFormat(PhGpuTextureFormat format) {
 }
 
 void PhGpuTexture::setSize(uint32_t width, uint32_t height,
-                            uint32_t depthOrLayers) {
+                           uint32_t depthOrLayers) {
   _impl->desc.width = width;
   _impl->desc.height = height;
   _impl->desc.depthOrLayers = depthOrLayers;
@@ -285,7 +285,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
       dst[i * 4 + 3] = 255;            // A
     }
   } else {
-    std::memcpy(mappedData, image.data(), std::min(dataSize, image.totalBytes()));
+    std::memcpy(mappedData, image.data(),
+                std::min(dataSize, image.totalBytes()));
   }
   SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
 

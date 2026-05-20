@@ -12,9 +12,7 @@
 
 namespace {
 
-int positiveDimension(int value) {
-  return value > 0 ? value : 1;
-}
+int positiveDimension(int value) { return value > 0 ? value : 1; }
 
 class ScopedCameraChange {
 public:
@@ -47,8 +45,8 @@ void PhEditorCameraController::setTargetPosition(const PhVector3f &pos) {
   _targetInitialized = true;
 }
 
-bool PhEditorCameraController::isControlButton(Qt::MouseButton button,
-                                               Qt::KeyboardModifiers mods) const {
+bool PhEditorCameraController::isControlButton(
+    Qt::MouseButton button, Qt::KeyboardModifiers mods) const {
   (void)mods;
   if (button == Qt::LeftButton || button == Qt::MiddleButton)
     return true;
@@ -216,8 +214,7 @@ void PhEditorCameraController::applyZoom(float delta) {
   const PhVector3f fromTarget = t.position() - target;
   float dist = fromTarget.length();
 
-  float newDist =
-      std::clamp(dist * (1.0f - delta), kMinDistance, kMaxDistance);
+  float newDist = std::clamp(dist * (1.0f - delta), kMinDistance, kMaxDistance);
   PhVector3f direction =
       dist > 1e-5f ? fromTarget.normalized() : -t.forward().normalized();
   t.setPosition(target + direction * newDist);
@@ -249,8 +246,8 @@ void PhEditorCameraController::attachCameraListener() {
   }
 
   QPointer<PhEditorCameraController> guard(this);
-  _cameraListenerId =
-      _cameraNode->addChangeListener([guard](const PhObject::ChangeEvent &event) {
+  _cameraListenerId = _cameraNode->addChangeListener(
+      [guard](const PhObject::ChangeEvent &event) {
         if (!guard || event.property != "transform") {
           return;
         }
@@ -276,9 +273,8 @@ void PhEditorCameraController::syncTargetToCameraTransform() {
   }
 
   auto &t = _cameraNode->transform();
-  const float distance = _targetInitialized
-                             ? distanceToTarget(t.position())
-                             : std::max(kMinDistance, 5.0f);
+  const float distance = _targetInitialized ? distanceToTarget(t.position())
+                                            : std::max(kMinDistance, 5.0f);
   _targetPosition = t.position() + t.forward().normalized() * distance;
   _targetInitialized = true;
 }

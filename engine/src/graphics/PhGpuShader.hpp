@@ -8,11 +8,7 @@ class PhGpuDevice;
 class PhByteArray;
 
 // Shader stage
-enum class PhGpuShaderStage : uint8_t {
-  Vertex,
-  Fragment,
-  Compute
-};
+enum class PhGpuShaderStage : uint8_t { Vertex, Fragment, Compute };
 
 class PH_API PhGpuShader {
   friend class PhGpuDevice;
@@ -26,12 +22,16 @@ public:
   PhGpuShader &operator=(PhGpuShader &&) noexcept;
 
   // Load SPIR-V (call before create())
-  bool loadVertexSpirv(const PhByteArray &spirv, const std::string &entryPoint = "main");
-  bool loadFragmentSpirv(const PhByteArray &spirv, const std::string &entryPoint = "main");
+  bool loadVertexSpirv(const PhByteArray &spirv,
+                       const std::string &entryPoint = "main");
+  bool loadFragmentSpirv(const PhByteArray &spirv,
+                         const std::string &entryPoint = "main");
 
   // Load SPIR-V from files
-  bool loadVertexSpirvFromFile(const std::string &path, const std::string &entryPoint = "main");
-  bool loadFragmentSpirvFromFile(const std::string &path, const std::string &entryPoint = "main");
+  bool loadVertexSpirvFromFile(const std::string &path,
+                               const std::string &entryPoint = "main");
+  bool loadFragmentSpirvFromFile(const std::string &path,
+                                 const std::string &entryPoint = "main");
 
   // Resource counts (must be set before create())
   void setVertexUniformBufferCount(uint32_t count);

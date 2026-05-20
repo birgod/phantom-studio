@@ -15,8 +15,8 @@ struct PhMaterialRenderContext {
   PhVector3f cameraPosition;
   // Simple directional light — will migrate to scene lights later
   PhVector3f lightDirection = PhVector3f(0.577f, -0.577f, 0.577f);
-  PhColor    lightColor     = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-  float      lightIntensity = 3.0f;
+  PhColor lightColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float lightIntensity = 3.0f;
 };
 
 class PH_API PhMaterial3d : public PhResource {
@@ -26,7 +26,7 @@ private:
 
 public:
   enum class BlendMode { Opaque, Transparent, Additive };
-  enum class CullMode  { Back, Front, None };
+  enum class CullMode { Back, Front, None };
 
   PhMaterial3d();
   ~PhMaterial3d() override;
@@ -35,18 +35,19 @@ public:
   PhMaterial3d &operator=(const PhMaterial3d &) = delete;
 
   BlendMode getBlendMode() const;
-  void      setBlendMode(BlendMode mode);
-  CullMode  getCullMode() const;
-  void      setCullMode(CullMode mode);
-  bool      getDepthWrite() const;
-  void      setDepthWrite(bool v);
-  bool      getDepthTest() const;
-  void      setDepthTest(bool v);
+  void setBlendMode(BlendMode mode);
+  CullMode getCullMode() const;
+  void setCullMode(CullMode mode);
+  bool getDepthWrite() const;
+  void setDepthWrite(bool v);
+  bool getDepthTest() const;
+  void setDepthTest(bool v);
 
   // Called once per draw: bind pipeline, push transforms, bind textures/params
   virtual void bind(PhGpuCommandBuffer &cb,
                     const PhMaterialRenderContext &ctx) = 0;
 
-  // Called per-submesh: rebind only per-submesh resources (e.g. base color texture)
+  // Called per-submesh: rebind only per-submesh resources (e.g. base color
+  // texture)
   virtual void bindSubmesh(PhGpuCommandBuffer &cb) { (void)cb; }
 };

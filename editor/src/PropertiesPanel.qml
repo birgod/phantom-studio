@@ -123,7 +123,7 @@ Rectangle {
         RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 4
             Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
             TextField { Layout.fillWidth: true; text: propertyModel.tag
-                font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 22
+                font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                 onEditingFinished: propertyModel.tag = text }
         }
@@ -200,7 +200,7 @@ Rectangle {
                     RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4; Layout.fillWidth: true
                         Text { text: "Model"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
                         TextField { Layout.fillWidth: true; text: modelData.model_uuid ?? ""
-                            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                             background: Rectangle { color: "#3c3c3c"; radius: 2 }
                             onEditingFinished: propertyModel.setModelPath(modelData.index, text) } }
                     // Generic properties from reflection
@@ -208,6 +208,7 @@ Rectangle {
                         model: modelData.properties ?? []
                         delegate: RowLayout {
                             Layout.fillWidth: true; spacing: 4
+                            Layout.minimumHeight: 24
                             readonly property string pName:     modelData.name
                             readonly property string pType:     modelData.typeName
                             readonly property bool   pReadonly: modelData.readonly
@@ -237,7 +238,7 @@ Rectangle {
                                 visible: (pType === "float" || pType === "double" || pType === "int") && !pReadonly
                                 Layout.fillWidth: true
                                 text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(pDecimals)
-                                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                 onEditingFinished: {
                                     var n = pName; var t = pType; var s = text; var ci = compIndex
@@ -271,7 +272,7 @@ Rectangle {
                                 visible: pType === "PhColor"; spacing: 2
                                 TextField { Layout.preferredWidth: 38
                                     text: (modelData.value?.r ?? 1).toFixed(2)
-                                    font.pixelSize: 10; color: "#f44747"; leftPadding: 3; implicitHeight: 20
+                                    font.pixelSize: 10; color: "#f44747"; leftPadding: 3; implicitHeight: 24
                                     background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                     onEditingFinished: {
                                         var n = pName; var ci = compIndex; var v = modelData.value ?? {}
@@ -283,7 +284,7 @@ Rectangle {
                                 }
                                 TextField { Layout.preferredWidth: 38
                                     text: (modelData.value?.g ?? 1).toFixed(2)
-                                    font.pixelSize: 10; color: "#6a9955"; leftPadding: 3; implicitHeight: 20
+                                    font.pixelSize: 10; color: "#6a9955"; leftPadding: 3; implicitHeight: 24
                                     background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                     onEditingFinished: {
                                         var n = pName; var ci = compIndex; var v = modelData.value ?? {}
@@ -295,7 +296,7 @@ Rectangle {
                                 }
                                 TextField { Layout.preferredWidth: 38
                                     text: (modelData.value?.b ?? 1).toFixed(2)
-                                    font.pixelSize: 10; color: "#569cd6"; leftPadding: 3; implicitHeight: 20
+                                    font.pixelSize: 10; color: "#569cd6"; leftPadding: 3; implicitHeight: 24
                                     background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                     onEditingFinished: {
                                         var n = pName; var ci = compIndex; var v = modelData.value ?? {}
@@ -380,7 +381,7 @@ Rectangle {
             Text { text: "Source"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
             TextField {
                 Layout.fillWidth: true; text: assetPropertyModel.assetSource
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                 onEditingFinished: assetPropertyModel.assetSource = text
             }
@@ -399,6 +400,7 @@ Rectangle {
             model: assetPropertyModel.hasAsset ? assetPropertyModel.resourceProperties : []
             delegate: RowLayout {
                 Layout.fillWidth: true; spacing: 4
+                Layout.minimumHeight: 24
 
                 // Capture immutable per-delegate data to avoid use-after-free
                 // when assetChanged() rebuilds the Repeater mid-callback.
@@ -440,7 +442,7 @@ Rectangle {
                     text: propTypeName === "int"
                           ? modelData.value.toString()
                           : Number(modelData.value).toFixed(propDecimals)
-                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                     background: Rectangle { color: "#3c3c3c"; radius: 2 }
                     onEditingFinished: {
                         var n = propName; var t = propTypeName; var s = text
@@ -476,7 +478,7 @@ Rectangle {
                     visible: propTypeName === "string" && !propReadonly
                     Layout.fillWidth: true
                     text: modelData.value
-                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
+                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                     background: Rectangle { color: "#3c3c3c"; radius: 2 }
                     onEditingFinished: {
                         var n = propName; var s = text

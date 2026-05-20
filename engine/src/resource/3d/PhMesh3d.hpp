@@ -19,10 +19,10 @@ class PhGpuBuffer;
 class PH_API PhMesh3d : public PhResource {
 public:
   struct Vertex {
-    PhVector3f position;  // offset 0, 12 bytes
-    PhVector3f normal;    // offset 12, 12 bytes
-    PhColor color;        // offset 24, 16 bytes
-    PhVector2f texCoord;  // offset 40, 8 bytes
+    PhVector3f position; // offset 0, 12 bytes
+    PhVector3f normal;   // offset 12, 12 bytes
+    PhColor color;       // offset 24, 16 bytes
+    PhVector2f texCoord; // offset 40, 8 bytes
   };
 
 private:

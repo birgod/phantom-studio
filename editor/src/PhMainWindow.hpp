@@ -53,14 +53,16 @@ private:
   void saveLastProjectPath(const QString &tomlPath);
   QString lastBrowseDir() const;
 
-  ads::CDockWidget *createPanelDock(const QString &title, const QString &qmlFile,
-                                    const QList<QPair<QString, QObject *>> &props);
+  ads::CDockWidget *
+  createPanelDock(const QString &title, const QString &qmlFile,
+                  const QList<QPair<QString, QObject *>> &props);
 
 private:
   ads::CDockManager *_dockManager = nullptr;
   ads::CDockAreaWidget *_hierarchyArea = nullptr;
   ads::CDockAreaWidget *_assetsArea = nullptr;
-  ads::CDockAreaWidget *_viewportArea = nullptr;  // center area holding scene docks
+  ads::CDockAreaWidget *_viewportArea =
+      nullptr; // center area holding scene docks
   ads::CDockWidget *_placeholderDock = nullptr;
 
   PhSceneHierarchyModel *_hierarchyModel = nullptr;

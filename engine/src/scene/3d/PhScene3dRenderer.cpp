@@ -52,8 +52,8 @@ void PhScene3dRenderer::setSize(int width, int height) {
   renderTarget->setMipLevels(1);
 
   if (!renderTarget->create()) {
-    std::cerr << "PhScene3dRenderer: failed to create render target ("
-              << width << "x" << height << ")" << std::endl;
+    std::cerr << "PhScene3dRenderer: failed to create render target (" << width
+              << "x" << height << ")" << std::endl;
     return;
   }
 
@@ -68,8 +68,8 @@ void PhScene3dRenderer::setSize(int width, int height) {
   depthTarget->setMipLevels(1);
 
   if (!depthTarget->create()) {
-    std::cerr << "PhScene3dRenderer: failed to create depth target ("
-              << width << "x" << height << ")" << std::endl;
+    std::cerr << "PhScene3dRenderer: failed to create depth target (" << width
+              << "x" << height << ")" << std::endl;
     return;
   }
 

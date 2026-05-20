@@ -205,9 +205,9 @@ static bool trySetProperty(void *obj, PhTypeInfo *typeInfo,
   if (value.is_table()) {
     // Nested object: mutate in-place (no new instance created)
     PhVariant cur = prop->getValue(obj);
-    void *subPtr = cur.isRawRef()   ? cur.getRawPtr()
+    void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
                    : cur.isObjectRef() ? cur.getObjectRef().get()
-                                      : nullptr;
+                                       : nullptr;
     if (!subPtr)
       return false;
     PhTypeInfo *subType = PhTypeRegistry::getType(&cur.getTypeInfo());
@@ -234,9 +234,9 @@ static bool trySetProperty(void *obj, PhTypeInfo *typeInfo,
 
   if (value.is_array()) {
     PhVariant cur = prop->getValue(obj);
-    void *subPtr = cur.isRawRef()   ? cur.getRawPtr()
+    void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
                    : cur.isObjectRef() ? cur.getObjectRef().get()
-                                      : nullptr;
+                                       : nullptr;
     if (!subPtr)
       return false;
     PhTypeInfo *subType = PhTypeRegistry::getType(&cur.getTypeInfo());
@@ -372,9 +372,21 @@ static void yamlNodeIntoTable(toml::table &tbl, const std::string &key,
   switch (n.Type()) {
   case YAML::NodeType::Scalar: {
     // Try numeric types before falling back to string
-    try { tbl.insert_or_assign(key, n.as<bool>()); return; } catch (...) {}
-    try { tbl.insert_or_assign(key, n.as<int64_t>()); return; } catch (...) {}
-    try { tbl.insert_or_assign(key, n.as<double>()); return; } catch (...) {}
+    try {
+      tbl.insert_or_assign(key, n.as<bool>());
+      return;
+    } catch (...) {
+    }
+    try {
+      tbl.insert_or_assign(key, n.as<int64_t>());
+      return;
+    } catch (...) {
+    }
+    try {
+      tbl.insert_or_assign(key, n.as<double>());
+      return;
+    } catch (...) {
+    }
     tbl.insert_or_assign(key, n.as<std::string>());
     return;
   }
@@ -414,11 +426,16 @@ static YAML::Node tomlTableToYaml(const toml::table &tbl) {
 }
 
 static YAML::Node tomlNodeToYaml(const toml::node &n) {
-  if (n.is_boolean())  return YAML::Node(n.as_boolean()->get());
-  if (n.is_integer())  return YAML::Node(static_cast<int64_t>(n.as_integer()->get()));
-  if (n.is_floating_point()) return YAML::Node(n.as_floating_point()->get());
-  if (n.is_string())   return YAML::Node(std::string(n.as_string()->get()));
-  if (n.is_table())    return tomlTableToYaml(*n.as_table());
+  if (n.is_boolean())
+    return YAML::Node(n.as_boolean()->get());
+  if (n.is_integer())
+    return YAML::Node(static_cast<int64_t>(n.as_integer()->get()));
+  if (n.is_floating_point())
+    return YAML::Node(n.as_floating_point()->get());
+  if (n.is_string())
+    return YAML::Node(std::string(n.as_string()->get()));
+  if (n.is_table())
+    return tomlTableToYaml(*n.as_table());
   if (n.is_array()) {
     YAML::Node arr(YAML::NodeType::Sequence);
     for (const auto &elem : *n.as_array())

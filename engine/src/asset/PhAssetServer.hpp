@@ -18,7 +18,8 @@ public:
 
   const PhAsset *getByUuid(const std::string &uuid) const;
   const PhAsset *getByPath(const std::string &assetPath) const;
-  std::vector<const PhAsset *> getAssetsInDirectory(const std::string &dirPath) const;
+  std::vector<const PhAsset *>
+  getAssetsInDirectory(const std::string &dirPath) const;
   std::vector<const PhAsset *> allAssets() const;
 
   // ── Scan / load / unload ───────────────────────────────────────────────────
@@ -37,7 +38,8 @@ public:
   bool importAsReference(const std::string &sourcePath,
                          const std::string &assetDir);
 
-  // Copy sourcePath to assetDir keeping original filename, create .asset in assetDir.
+  // Copy sourcePath to assetDir keeping original filename, create .asset in
+  // assetDir.
   bool importAsCopy(const std::string &sourcePath, const std::string &assetDir);
 
   // Create a blank .asset of the given type at assetPath.
@@ -53,7 +55,8 @@ public:
   // Map a file extension (lower-case, no dot) to an asset type name.
   static std::string typeForExtension(const std::string &ext);
 
-  // Resolve the actual data path for an asset (reads .ref file if mode=="reference").
+  // Resolve the actual data path for an asset (reads .ref file if
+  // mode=="reference").
   static std::string resolveSource(const PhAsset &asset);
 
   // List instantiable PhResource-derived type names via reflection.
@@ -62,6 +65,7 @@ public:
 private:
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
 
-  std::unordered_map<std::string, PhAsset>      _byPath;     // canonical path → asset
-  std::unordered_map<std::string, std::string>  _uuidToPath; // uuid → canonical path
+  std::unordered_map<std::string, PhAsset> _byPath; // canonical path → asset
+  std::unordered_map<std::string, std::string>
+      _uuidToPath; // uuid → canonical path
 };

@@ -16,34 +16,36 @@ struct VertGridUniform {
 static_assert(sizeof(VertGridUniform) == 64);
 
 struct FragGridUniform {
-  float vp[16];        // offset  0, 64 bytes
-  float cameraPos[4];  // offset 64, 16 bytes
-  float nearFade;      // offset 80,  4 bytes
-  float farFade;       // offset 84,  4 bytes
-  float pad[2];        // offset 88,  8 bytes
+  float vp[16];       // offset  0, 64 bytes
+  float cameraPos[4]; // offset 64, 16 bytes
+  float nearFade;     // offset 80,  4 bytes
+  float farFade;      // offset 84,  4 bytes
+  float pad[2];       // offset 88,  8 bytes
 };
 static_assert(sizeof(FragGridUniform) == 96);
 
 struct PhGridRenderer3d::Impl {
-  std::unique_ptr<PhGpuShader>   gpuShader;
+  std::unique_ptr<PhGpuShader> gpuShader;
   std::shared_ptr<PhGpuPipeline> pipeline;
   float nearFade = 20.0f;
-  float farFade  = 200.0f;
+  float farFade = 200.0f;
 };
 
 PhGridRenderer3d::PhGridRenderer3d() : _impl(std::make_unique<Impl>()) {}
 PhGridRenderer3d::~PhGridRenderer3d() = default;
 
-void  PhGridRenderer3d::setNearFade(float d) { _impl->nearFade = d; }
-float PhGridRenderer3d::getNearFade() const   { return _impl->nearFade; }
-void  PhGridRenderer3d::setFarFade(float d)  { _impl->farFade = d; }
-float PhGridRenderer3d::getFarFade() const    { return _impl->farFade; }
+void PhGridRenderer3d::setNearFade(float d) { _impl->nearFade = d; }
+float PhGridRenderer3d::getNearFade() const { return _impl->nearFade; }
+void PhGridRenderer3d::setFarFade(float d) { _impl->farFade = d; }
+float PhGridRenderer3d::getFarFade() const { return _impl->farFade; }
 
 bool PhGridRenderer3d::ensurePipeline() {
-  if (_impl->pipeline) return true;
+  if (_impl->pipeline)
+    return true;
 
   auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
-  if (!gs || !gs->getDevice()) return false;
+  if (!gs || !gs->getDevice())
+    return false;
   auto *device = gs->getDevice();
 
   const std::string vertPath = "exe://shader/grid.vert.spv";
@@ -56,7 +58,7 @@ bool PhGridRenderer3d::ensurePipeline() {
               << vertPath << "\n";
     return false;
   }
-  gpuShader->setVertexUniformBufferCount(1);   // set=1 binding=0: VertGridBlock
+  gpuShader->setVertexUniformBufferCount(1); // set=1 binding=0: VertGridBlock
   gpuShader->setFragmentSamplerCount(0);
   gpuShader->setFragmentUniformBufferCount(1); // set=3 binding=0: FragGridBlock
   if (!gpuShader->create() || !gpuShader->isValid()) {
@@ -65,22 +67,22 @@ bool PhGridRenderer3d::ensurePipeline() {
   }
 
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader   = gpuShader.get();
+  desc.shader = gpuShader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
   // No vertex bindings: positions are generated from gl_VertexIndex
 
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-  desc.depthTestEnable       = true;
-  desc.depthWriteEnable      = false; // transparent — don't occlude scene objects
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = false; // transparent — don't occlude scene objects
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
 
-  desc.blendEnable         = true;
+  desc.blendEnable = true;
   desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
   desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-  desc.colorBlendOp        = PhGpuBlendOp::Add;
+  desc.colorBlendOp = PhGpuBlendOp::Add;
   desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
   desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-  desc.alphaBlendOp        = PhGpuBlendOp::Add;
+  desc.alphaBlendOp = PhGpuBlendOp::Add;
 
   auto pipeline = device->newPipeline();
   pipeline->setDescriptor(desc);
@@ -90,14 +92,15 @@ bool PhGridRenderer3d::ensurePipeline() {
   }
 
   _impl->gpuShader = std::move(gpuShader);
-  _impl->pipeline  = std::move(pipeline);
+  _impl->pipeline = std::move(pipeline);
   return true;
 }
 
 void PhGridRenderer3d::render(PhGpuCommandBuffer &cb,
-                               const PhMatrix4f   &viewProjection,
-                               const PhVector3f   &cameraPosition) {
-  if (!ensurePipeline()) return;
+                              const PhMatrix4f &viewProjection,
+                              const PhVector3f &cameraPosition) {
+  if (!ensurePipeline())
+    return;
 
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
@@ -114,8 +117,8 @@ void PhGridRenderer3d::render(PhGpuCommandBuffer &cb,
   frag.cameraPos[1] = cameraPosition.y();
   frag.cameraPos[2] = cameraPosition.z();
   frag.cameraPos[3] = 0.0f;
-  frag.nearFade     = _impl->nearFade;
-  frag.farFade      = _impl->farFade;
+  frag.nearFade = _impl->nearFade;
+  frag.farFade = _impl->farFade;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&frag), sizeof(frag)));
 
@@ -134,10 +137,10 @@ PH_REGISTRATION {
   PhType<PhGridRenderer3d>("PhGridRenderer3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .property("nearFade",
-                [](const PhGridRenderer3d &g) { return g.getNearFade(); },
-                [](PhGridRenderer3d &g, float v) { g.setNearFade(v); })
-      .property("farFade",
-                [](const PhGridRenderer3d &g) { return g.getFarFade(); },
-                [](PhGridRenderer3d &g, float v) { g.setFarFade(v); });
+      .property(
+          "nearFade", [](const PhGridRenderer3d &g) { return g.getNearFade(); },
+          [](PhGridRenderer3d &g, float v) { g.setNearFade(v); })
+      .property(
+          "farFade", [](const PhGridRenderer3d &g) { return g.getFarFade(); },
+          [](PhGridRenderer3d &g, float v) { g.setFarFade(v); });
 }

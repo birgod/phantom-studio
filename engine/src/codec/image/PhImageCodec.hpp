@@ -21,7 +21,8 @@ public:
 
   virtual const char *name() const = 0;
 
-  // header: up to 16 leading bytes, ext: lowercase extension without dot (nullable)
+  // header: up to 16 leading bytes, ext: lowercase extension without dot
+  // (nullable)
   virtual bool canDecode(const uint8_t *header, size_t headerSize,
                          const char *ext) const = 0;
 

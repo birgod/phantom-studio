@@ -1503,9 +1503,9 @@ PH_REGISTRATION {
   PhType<LambdaPropertyClass>("LambdaPropertyClass")
       .constructor<>()
       // lambda getter+setter for scalar
-      .property("speed",
-                [](const LambdaPropertyClass &o) { return o.speed; },
-                [](LambdaPropertyClass &o, float v) { o.speed = v; })
+      .property(
+          "speed", [](const LambdaPropertyClass &o) { return o.speed; },
+          [](LambdaPropertyClass &o, float v) { o.speed = v; })
       // member-function getter (returns const Vec2&) + setter
       .property("position", &LambdaPropertyClass::getPosition,
                 &LambdaPropertyClass::setPosition)
@@ -1544,7 +1544,8 @@ TEST(PhLambdaPropertyTest, ClassTypeConstGetterSetter) {
 
   // setter
   auto newPosPtr = std::make_shared<Vec2>(Vec2{3.f, 4.f});
-  bool ok = type->setPropertyValue(instance.get(), "position", PhVariant(newPosPtr));
+  bool ok =
+      type->setPropertyValue(instance.get(), "position", PhVariant(newPosPtr));
   EXPECT_TRUE(ok);
   EXPECT_FLOAT_EQ(instance->getPosition().x, 3.f);
   EXPECT_FLOAT_EQ(instance->getPosition().y, 4.f);

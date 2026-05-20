@@ -158,7 +158,9 @@ PhNode3d *PhNode3d::getChild(size_t index) const {
 
 size_t PhNode3d::getChildCount() const { return _impl->children.size(); }
 
-std::vector<PhNode3d *> PhNode3d::getChildren() const { return _impl->children; }
+std::vector<PhNode3d *> PhNode3d::getChildren() const {
+  return _impl->children;
+}
 
 void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
   if (!component) {
@@ -198,7 +200,8 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
       break;
     }
   }
-  if (!keepAlive) return;
+  if (!keepAlive)
+    return;
 
   if (auto it = _impl->componentListeners.find(component);
       it != _impl->componentListeners.end()) {
@@ -424,17 +427,20 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<const std::string &>()
       .base_class<PhObject>()
-      .property("active",
-                [](const PhNode3d &n) { return n.isActive(); },
-                [](PhNode3d &n, bool v) { n.setActive(v); })
-      .readonly_property("activeInHierarchy",
-                         [](const PhNode3d &n) { return n.isActiveInHierarchy(); })
-      .property("tag",
-                [](const PhNode3d &n) { return n.getTag(); },
-                [](PhNode3d &n, const std::string &v) { n.setTag(v); })
-      .property("layer",
-                [](const PhNode3d &n) { return static_cast<int32_t>(n.getLayer()); },
-                [](PhNode3d &n, int32_t v) { n.setLayer(static_cast<uint32_t>(v)); })
-      .readonly_property("childCount",
-                         [](const PhNode3d &n) { return static_cast<int32_t>(n.getChildCount()); });
+      .property(
+          "active", [](const PhNode3d &n) { return n.isActive(); },
+          [](PhNode3d &n, bool v) { n.setActive(v); })
+      .readonly_property(
+          "activeInHierarchy",
+          [](const PhNode3d &n) { return n.isActiveInHierarchy(); })
+      .property(
+          "tag", [](const PhNode3d &n) { return n.getTag(); },
+          [](PhNode3d &n, const std::string &v) { n.setTag(v); })
+      .property(
+          "layer",
+          [](const PhNode3d &n) { return static_cast<int32_t>(n.getLayer()); },
+          [](PhNode3d &n, int32_t v) { n.setLayer(static_cast<uint32_t>(v)); })
+      .readonly_property("childCount", [](const PhNode3d &n) {
+        return static_cast<int32_t>(n.getChildCount());
+      });
 }

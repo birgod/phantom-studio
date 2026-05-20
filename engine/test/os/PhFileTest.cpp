@@ -43,7 +43,8 @@ TEST(PhFileTest, WritesAndReadsVirtualPath) {
   PhFilePath::setUserRoot(root / "user");
 
   PhFile file("user://settings/test.txt");
-  ASSERT_TRUE(file.open(PhFile::WriteOnly | PhFile::Truncate)) << file.errorString();
+  ASSERT_TRUE(file.open(PhFile::WriteOnly | PhFile::Truncate))
+      << file.errorString();
   ASSERT_TRUE(file.write("hello"));
   file.close();
 

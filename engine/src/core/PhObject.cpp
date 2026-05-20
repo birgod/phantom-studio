@@ -57,8 +57,7 @@ PhObject::addChangeListener(ChangeListener listener) {
     return 0;
   }
 
-  const auto id =
-      _impl->nextListenerId.fetch_add(1, std::memory_order_relaxed);
+  const auto id = _impl->nextListenerId.fetch_add(1, std::memory_order_relaxed);
   std::lock_guard lock(_impl->listenersMutex);
   _impl->listeners.emplace(id, std::move(listener));
   return id;

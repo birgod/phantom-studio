@@ -1,8 +1,8 @@
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhGpuPipeline.hpp"
 #include "PhGpuBuffer.hpp"
+#include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <iostream>
@@ -17,7 +17,8 @@ PhGpuCommandBuffer::PhGpuCommandBuffer() : _impl(std::make_unique<Impl>()) {}
 
 PhGpuCommandBuffer::~PhGpuCommandBuffer() = default;
 
-PhGpuCommandBuffer::PhGpuCommandBuffer(PhGpuCommandBuffer &&) noexcept = default;
+PhGpuCommandBuffer::PhGpuCommandBuffer(PhGpuCommandBuffer &&) noexcept =
+    default;
 PhGpuCommandBuffer &
 PhGpuCommandBuffer::operator=(PhGpuCommandBuffer &&) noexcept = default;
 
@@ -44,13 +45,13 @@ bool PhGpuCommandBuffer::beginRenderPass(
     auto &src = colorTargets[i];
     auto &dst = sdlColorTargets[i];
     dst = {};
-    dst.texture = src.texture
-                      ? static_cast<SDL_GPUTexture *>(src.texture->nativeTexture())
-                      : nullptr;
+    dst.texture =
+        src.texture
+            ? static_cast<SDL_GPUTexture *>(src.texture->nativeTexture())
+            : nullptr;
     dst.clear_color = {src.clearColor.r, src.clearColor.g, src.clearColor.b,
                        src.clearColor.a};
-    dst.load_op =
-        src.clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+    dst.load_op = src.clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
     dst.store_op =
         src.store ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
   }
@@ -79,9 +80,9 @@ bool PhGpuCommandBuffer::beginRenderPass(
     sdlDepthStencilPtr = &sdlDepthStencil;
   }
 
-  _impl->renderPass = SDL_BeginGPURenderPass(
-      _impl->commandBuffer, sdlColorTargets.data(), colorTargetCount,
-      sdlDepthStencilPtr);
+  _impl->renderPass =
+      SDL_BeginGPURenderPass(_impl->commandBuffer, sdlColorTargets.data(),
+                             colorTargetCount, sdlDepthStencilPtr);
 
   if (!_impl->renderPass) {
     std::cerr << "Error: Failed to begin render pass: " << SDL_GetError()
@@ -117,7 +118,7 @@ void PhGpuCommandBuffer::bindGraphicsPipeline(PhGpuPipeline &pipeline) {
 }
 
 void PhGpuCommandBuffer::bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer,
-                                           uint32_t offset) {
+                                          uint32_t offset) {
   if (!_impl->renderPass) {
     std::cerr << "Error: Cannot bind vertex buffer outside of render pass."
               << std::endl;
@@ -137,7 +138,7 @@ void PhGpuCommandBuffer::bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer,
 }
 
 void PhGpuCommandBuffer::bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset,
-                                          bool use16BitIndices) {
+                                         bool use16BitIndices) {
   if (!_impl->renderPass) {
     std::cerr << "Error: Cannot bind index buffer outside of render pass."
               << std::endl;
@@ -161,8 +162,8 @@ void PhGpuCommandBuffer::bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset,
 }
 
 void PhGpuCommandBuffer::bindFragmentSampler(uint32_t slot,
-                                              PhGpuTexture &texture,
-                                              PhGpuSampler &sampler) {
+                                             PhGpuTexture &texture,
+                                             PhGpuSampler &sampler) {
   if (!_impl->renderPass) {
     std::cerr << "Error: Cannot bind sampler outside of render pass."
               << std::endl;
@@ -208,8 +209,8 @@ void PhGpuCommandBuffer::pushFragmentUniformData(uint32_t slot,
 }
 
 void PhGpuCommandBuffer::setViewport(float x, float y, float width,
-                                      float height, float minDepth,
-                                      float maxDepth) {
+                                     float height, float minDepth,
+                                     float maxDepth) {
   if (!_impl->renderPass) {
     std::cerr << "Error: Cannot set viewport outside of render pass."
               << std::endl;
@@ -228,7 +229,7 @@ void PhGpuCommandBuffer::setViewport(float x, float y, float width,
 }
 
 void PhGpuCommandBuffer::setScissor(int32_t x, int32_t y, int32_t width,
-                                     int32_t height) {
+                                    int32_t height) {
   if (!_impl->renderPass) {
     std::cerr << "Error: Cannot set scissor outside of render pass."
               << std::endl;
@@ -245,7 +246,7 @@ void PhGpuCommandBuffer::setScissor(int32_t x, int32_t y, int32_t width,
 }
 
 void PhGpuCommandBuffer::draw(uint32_t vertexCount, uint32_t instanceCount,
-                               uint32_t firstVertex, uint32_t firstInstance) {
+                              uint32_t firstVertex, uint32_t firstInstance) {
   if (!_impl->renderPass) {
     std::cerr << "Error: Cannot draw outside of render pass." << std::endl;
     return;
@@ -256,9 +257,9 @@ void PhGpuCommandBuffer::draw(uint32_t vertexCount, uint32_t instanceCount,
 }
 
 void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
-                                      uint32_t instanceCount,
-                                      uint32_t firstIndex, int32_t vertexOffset,
-                                      uint32_t firstInstance) {
+                                     uint32_t instanceCount,
+                                     uint32_t firstIndex, int32_t vertexOffset,
+                                     uint32_t firstInstance) {
   if (!_impl->renderPass) {
     std::cerr << "Error: Cannot draw indexed outside of render pass."
               << std::endl;
@@ -266,7 +267,7 @@ void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
   }
 
   SDL_DrawGPUIndexedPrimitives(_impl->renderPass, indexCount, instanceCount,
-                                firstIndex, vertexOffset, firstInstance);
+                               firstIndex, vertexOffset, firstInstance);
 }
 
 bool PhGpuCommandBuffer::submit() {

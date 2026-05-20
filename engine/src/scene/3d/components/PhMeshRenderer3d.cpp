@@ -1,19 +1,19 @@
 #include "PhMeshRenderer3d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhReflection.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
-#include "PhPbrMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPbrMaterial3d.hpp"
+#include "PhReflection.hpp"
 #include <iostream>
 
 struct PhMeshRenderer3d::Impl {
-  std::shared_ptr<PhModel3d>   model;
+  std::shared_ptr<PhModel3d> model;
   std::shared_ptr<PhMaterial3d> material;
 
-  bool castShadows    = true;
+  bool castShadows = true;
   bool receiveShadows = true;
 };
 
@@ -38,8 +38,8 @@ std::shared_ptr<PhMaterial3d> PhMeshRenderer3d::getMaterial() const {
 }
 
 void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
-                               const PhMatrix4f &viewProjection,
-                               const PhVector3f &cameraPosition) {
+                              const PhMatrix4f &viewProjection,
+                              const PhVector3f &cameraPosition) {
   if (!_impl->model || !_impl->material || !_impl->model->isLoaded())
     return;
 
@@ -47,18 +47,20 @@ void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
       getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
 
   PhMaterialRenderContext ctx;
-  ctx.mvp            = viewProjection * modelMatrix;
-  ctx.modelMatrix    = modelMatrix;
+  ctx.mvp = viewProjection * modelMatrix;
+  ctx.modelMatrix = modelMatrix;
   ctx.cameraPosition = cameraPosition;
 
   _impl->material->bind(commandBuffer, ctx);
 
   auto &subMeshes = _impl->model->getSubMeshes();
   for (auto &subMesh : subMeshes) {
-    if (!subMesh.mesh || !subMesh.mesh->isGpuReady()) continue;
+    if (!subMesh.mesh || !subMesh.mesh->isGpuReady())
+      continue;
     auto *vb = subMesh.mesh->getVertexBuffer();
     auto *ib = subMesh.mesh->getIndexBuffer();
-    if (!vb || !ib) continue;
+    if (!vb || !ib)
+      continue;
 
     commandBuffer.bindVertexBuffer(0, *vb, 0);
     commandBuffer.bindIndexBuffer(*ib, 0, false);
@@ -88,12 +90,14 @@ PH_REGISTRATION {
   PhType<PhMeshRenderer3d>("PhMeshRenderer3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .property("castShadows",
-                [](const PhMeshRenderer3d &m) { return m.getCastShadows(); },
-                [](PhMeshRenderer3d &m, bool v) { m.setCastShadows(v); })
-      .property("receiveShadows",
-                [](const PhMeshRenderer3d &m) { return m.getReceiveShadows(); },
-                [](PhMeshRenderer3d &m, bool v) { m.setReceiveShadows(v); });
+      .property(
+          "castShadows",
+          [](const PhMeshRenderer3d &m) { return m.getCastShadows(); },
+          [](PhMeshRenderer3d &m, bool v) { m.setCastShadows(v); })
+      .property(
+          "receiveShadows",
+          [](const PhMeshRenderer3d &m) { return m.getReceiveShadows(); },
+          [](PhMeshRenderer3d &m, bool v) { m.setReceiveShadows(v); });
 }
 
 void PhMeshRenderer3d::onStart() {

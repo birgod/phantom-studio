@@ -26,7 +26,8 @@ public:
   void setColorMap(std::shared_ptr<PhTexture> tex);
   std::shared_ptr<PhTexture> getColorMap() const;
 
-  void bind(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) override;
+  void bind(PhGpuCommandBuffer &cb,
+            const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 
 private:

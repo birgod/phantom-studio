@@ -29,7 +29,8 @@ public:
   void setTargetPosition(const PhVector3f &pos);
 
   // Returns true if this button+modifier combo starts a drag
-  bool isControlButton(Qt::MouseButton button, Qt::KeyboardModifiers mods) const;
+  bool isControlButton(Qt::MouseButton button,
+                       Qt::KeyboardModifiers mods) const;
   bool isDragging() const { return _dragMode != DragMode::None; }
 
   void mousePressEvent(QMouseEvent *e);

@@ -10,7 +10,8 @@ class PhAssetServer;
 
 class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
-  Q_PROPERTY(QString rootPath READ rootPath WRITE setRootPath NOTIFY rootPathChanged)
+  Q_PROPERTY(
+      QString rootPath READ rootPath WRITE setRootPath NOTIFY rootPathChanged)
   Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
   Q_PROPERTY(int selectedRow READ selectedRow NOTIFY selectedRowChanged)
 
@@ -44,7 +45,8 @@ public:
   int selectedRow() const { return m_selectedRow; }
 
   int rowCount(const QModelIndex &parent = QModelIndex()) const override;
-  QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+  QVariant data(const QModelIndex &index,
+                int role = Qt::DisplayRole) const override;
   QHash<int, QByteArray> roleNames() const override;
 
   Q_INVOKABLE void navigateUp();
@@ -60,7 +62,8 @@ public:
   Q_INVOKABLE bool isSceneType(const QString &typeName) const;
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
-  Q_INVOKABLE bool createAsset(const QString &typeName, const QString &fileName);
+  Q_INVOKABLE bool createAsset(const QString &typeName,
+                               const QString &fileName);
   Q_INVOKABLE bool createFolder(const QString &folderName);
   Q_INVOKABLE bool deleteItem(int row);
   Q_INVOKABLE bool renameItem(int row, const QString &newName);
@@ -79,7 +82,7 @@ private:
   AssetNode *findNode(const QString &absolutePath) const;
 
   PhResourceServer *m_rs = nullptr;
-  PhAssetServer    *m_as = nullptr;
+  PhAssetServer *m_as = nullptr;
   QString m_rootPath;
   std::unique_ptr<AssetNode> m_rootNode;
   AssetNode *m_currentNode = nullptr;

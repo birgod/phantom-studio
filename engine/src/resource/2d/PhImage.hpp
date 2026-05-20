@@ -39,8 +39,7 @@ public:
   bool isValid() const;
 
   // Loading
-  bool load(const char *filepath,
-            const PhImageDecodeParams &params = {});
+  bool load(const char *filepath, const PhImageDecodeParams &params = {});
   bool load(const uint8_t *data, size_t size,
             const PhImageDecodeParams &params = {});
 

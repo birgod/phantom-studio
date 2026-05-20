@@ -11,7 +11,7 @@
 class PH_API PhFile {
 public:
   enum OpenMode : uint32_t {
-    NotOpen  = 0,
+    NotOpen = 0,
     ReadOnly = 1 << 0,
     WriteOnly = 1 << 1,
     ReadWrite = ReadOnly | WriteOnly,
@@ -80,10 +80,10 @@ private:
 
 inline PhFile::OpenMode operator|(PhFile::OpenMode a, PhFile::OpenMode b) {
   return static_cast<PhFile::OpenMode>(static_cast<uint32_t>(a) |
-                                      static_cast<uint32_t>(b));
+                                       static_cast<uint32_t>(b));
 }
 
 inline PhFile::OpenMode operator&(PhFile::OpenMode a, PhFile::OpenMode b) {
   return static_cast<PhFile::OpenMode>(static_cast<uint32_t>(a) &
-                                      static_cast<uint32_t>(b));
+                                       static_cast<uint32_t>(b));
 }

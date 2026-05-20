@@ -40,12 +40,10 @@ private:
     if constexpr (requires { typename Container::value_type; }) {
       using ValueType = typename Container::value_type;
       if constexpr (std::is_same_v<Container, std::vector<ValueType>>) {
-        return std::format("vector<{}>",
-                           PhTypeTraits::typeNameOf<ValueType>());
+        return std::format("vector<{}>", PhTypeTraits::typeNameOf<ValueType>());
       }
       if constexpr (std::is_same_v<Container, std::list<ValueType>>) {
-        return std::format("list<{}>",
-                           PhTypeTraits::typeNameOf<ValueType>());
+        return std::format("list<{}>", PhTypeTraits::typeNameOf<ValueType>());
       }
     }
     return PhTypeTraits::typeNameOf<Container>();
@@ -423,8 +421,7 @@ public:
                              !std::is_same_v<DecayedPropType, std::string>) {
           // Nested struct: return as raw reference so callers can
           // inspect/mutate via the reflection system
-          return PhVariant::fromReference(
-              static_cast<T *>(obj)->*memberPtr);
+          return PhVariant::fromReference(static_cast<T *>(obj)->*memberPtr);
         } else {
           return PhVariant(static_cast<T *>(obj)->*memberPtr);
         }
@@ -528,7 +525,8 @@ public:
   template <typename GetFn, typename SetFn>
     requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
              !std::is_member_pointer_v<std::decay_t<GetFn>>)
-  PhType &property(std::string_view name, GetFn &&getter_fn, SetFn &&setter_fn) {
+  PhType &property(std::string_view name, GetFn &&getter_fn,
+                   SetFn &&setter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
 
     PhPropertyInfo propInfo;
@@ -546,22 +544,21 @@ public:
           }
         });
 
-    propInfo.setSetter(
-        [sfn = std::forward<SetFn>(setter_fn)](void *obj,
-                                               const PhVariant &value) {
-          T *instance = static_cast<T *>(obj);
-          if constexpr (std::is_class_v<PropType> &&
-                        !std::is_same_v<PropType, std::string>) {
-            if (auto ptr = value.getAs<PropType>()) {
-              sfn(*instance, *ptr);
-            } else if (const auto *rawPtr =
-                           static_cast<const PropType *>(value.getRawPtr())) {
-              sfn(*instance, *rawPtr);
-            }
-          } else {
-            sfn(*instance, value.getValue<PropType>());
-          }
-        });
+    propInfo.setSetter([sfn = std::forward<SetFn>(setter_fn)](
+                           void *obj, const PhVariant &value) {
+      T *instance = static_cast<T *>(obj);
+      if constexpr (std::is_class_v<PropType> &&
+                    !std::is_same_v<PropType, std::string>) {
+        if (auto ptr = value.getAs<PropType>()) {
+          sfn(*instance, *ptr);
+        } else if (const auto *rawPtr =
+                       static_cast<const PropType *>(value.getRawPtr())) {
+          sfn(*instance, *rawPtr);
+        }
+      } else {
+        sfn(*instance, value.getValue<PropType>());
+      }
+    });
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
@@ -738,8 +735,8 @@ public:
 
     PhTypeInfo *baseType = PhTypeRegistry::getType<Base>();
     if (!baseType) {
-      baseType = PhTypeRegistry::registerType<Base>(
-          PhTypeTraits::typeNameOf<Base>());
+      baseType =
+          PhTypeRegistry::registerType<Base>(PhTypeTraits::typeNameOf<Base>());
     }
 
     PhTypeRegistry::registerInheritance(_typeInfo, baseType);

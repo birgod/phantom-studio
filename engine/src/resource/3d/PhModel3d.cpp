@@ -1,8 +1,8 @@
 #include "PhModel3d.hpp"
 #include "PhImage.hpp"
+#include "PhMesh3d.hpp"
 #include "PhModelCodecRegistry.hpp"
 #include "PhPbrMaterial3d.hpp"
-#include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
 #include "PhTexture.hpp"
 #include <cctype>
@@ -108,9 +108,8 @@ bool PhModel3d::applyResult(PhModelDecodeResult &&result) {
       const auto &src = subMeshData.mesh.vertices[i];
       vertices[i] = {src.position, src.normal, src.color, src.texCoord};
     }
-    PhByteArray vertexData(
-        reinterpret_cast<const uint8_t *>(vertices.data()),
-        vertexCount * sizeof(PhMesh3d::Vertex));
+    PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
+                           vertexCount * sizeof(PhMesh3d::Vertex));
     mesh->setVertexData(vertexData, vertexCount);
 
     uint32_t indexCount =

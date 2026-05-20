@@ -47,7 +47,7 @@ PhCamera3d::PhCamera3d() : _impl(std::make_unique<Impl>()) {
 PhCamera3d::~PhCamera3d() = default;
 
 void PhCamera3d::setPerspective(float fov, float aspectRatio, float nearPlane,
-                                 float farPlane) {
+                                float farPlane) {
   _impl->projectionType = ProjectionType::Perspective;
   _impl->fov = fov;
   _impl->aspectRatio = aspectRatio;
@@ -57,7 +57,7 @@ void PhCamera3d::setPerspective(float fov, float aspectRatio, float nearPlane,
 }
 
 void PhCamera3d::setOrthographic(float left, float right, float bottom,
-                                  float top, float nearPlane, float farPlane) {
+                                 float top, float nearPlane, float farPlane) {
   _impl->projectionType = ProjectionType::Orthographic;
   _impl->orthoLeft = left;
   _impl->orthoRight = right;
@@ -149,20 +149,21 @@ PH_REGISTRATION {
   PhType<PhCamera3d>("PhCamera3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .property("fieldOfView",
-                [](const PhCamera3d &c) { return c.getFieldOfView(); },
-                [](PhCamera3d &c, float v) { c.setFieldOfView(v); })
-      .property("nearPlane",
-                [](const PhCamera3d &c) { return c.getNearPlane(); },
-                [](PhCamera3d &c, float v) { c.setNearPlane(v); })
-      .property("farPlane",
-                [](const PhCamera3d &c) { return c.getFarPlane(); },
-                [](PhCamera3d &c, float v) { c.setFarPlane(v); })
+      .property(
+          "fieldOfView", [](const PhCamera3d &c) { return c.getFieldOfView(); },
+          [](PhCamera3d &c, float v) { c.setFieldOfView(v); })
+      .property(
+          "nearPlane", [](const PhCamera3d &c) { return c.getNearPlane(); },
+          [](PhCamera3d &c, float v) { c.setNearPlane(v); })
+      .property(
+          "farPlane", [](const PhCamera3d &c) { return c.getFarPlane(); },
+          [](PhCamera3d &c, float v) { c.setFarPlane(v); })
       .readonly_property("aspectRatio",
                          [](const PhCamera3d &c) { return c.getAspectRatio(); })
-      .property("cullingEnabled",
-                [](const PhCamera3d &c) { return c.isCullingEnabled(); },
-                [](PhCamera3d &c, bool v) { c.setCullingEnabled(v); })
+      .property(
+          "cullingEnabled",
+          [](const PhCamera3d &c) { return c.isCullingEnabled(); },
+          [](PhCamera3d &c, bool v) { c.setCullingEnabled(v); })
       .readonly_property("projectionType", [](const PhCamera3d &c) {
         return static_cast<int>(c.getProjectionType());
       });
@@ -175,15 +176,13 @@ void PhCamera3d::updateProjectionMatrix() {
     float tanHalfFov = std::tan(fovRad / 2.0f);
 
     _impl->projectionMatrix = PhMatrix4f::Zero();
-    _impl->projectionMatrix(0, 0) =
-        1.0f / (_impl->aspectRatio * tanHalfFov);
+    _impl->projectionMatrix(0, 0) = 1.0f / (_impl->aspectRatio * tanHalfFov);
     _impl->projectionMatrix(1, 1) = 1.0f / tanHalfFov;
     // GPU view space: -Z forward, depth [0,1].
     _impl->projectionMatrix(2, 2) =
         -_impl->farPlane / (_impl->farPlane - _impl->nearPlane);
-    _impl->projectionMatrix(2, 3) =
-        -(_impl->farPlane * _impl->nearPlane) /
-        (_impl->farPlane - _impl->nearPlane);
+    _impl->projectionMatrix(2, 3) = -(_impl->farPlane * _impl->nearPlane) /
+                                    (_impl->farPlane - _impl->nearPlane);
     _impl->projectionMatrix(3, 2) = -1.0f;
   } else {
     // Orthographic projection matrix

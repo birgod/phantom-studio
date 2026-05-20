@@ -1,21 +1,21 @@
 #include "PhPropertyModel.hpp"
-#include <PhPropertyInfo.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhColor.hpp>
 #include <PhComponent3d.hpp>
-#include <PhVector.hpp>
 #include <PhEngine.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
+#include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
 #include <PhResourceServer.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
+#include <PhVector.hpp>
 #include <QCoreApplication>
 #include <QMetaObject>
 #include <QPointer>
@@ -113,8 +113,7 @@ void PhPropertyModel::scheduleNodeRefresh(uint64_t revision) {
 
   m_refreshPending = true;
   QMetaObject::invokeMethod(
-      this,
-      [this]() { refreshFromNodeChange(m_pendingRevision); },
+      this, [this]() { refreshFromNodeChange(m_pendingRevision); },
       Qt::QueuedConnection);
 }
 
@@ -294,42 +293,57 @@ void PhPropertyModel::refreshRotCache() const {
 }
 
 float PhPropertyModel::rotX() const {
-  if (!m_node) return 0.0f;
-  if (!m_rotCacheValid) refreshRotCache();
+  if (!m_node)
+    return 0.0f;
+  if (!m_rotCacheValid)
+    refreshRotCache();
   return m_cachedRotX;
 }
 void PhPropertyModel::setRotX(float v) {
-  if (!m_node) return;
-  if (!m_rotCacheValid) refreshRotCache();
+  if (!m_node)
+    return;
+  if (!m_rotCacheValid)
+    refreshRotCache();
   m_cachedRotX = v;
   m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad, m_cachedRotZ * kDeg2Rad));
+      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad,
+                               m_cachedRotZ * kDeg2Rad));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::rotY() const {
-  if (!m_node) return 0.0f;
-  if (!m_rotCacheValid) refreshRotCache();
+  if (!m_node)
+    return 0.0f;
+  if (!m_rotCacheValid)
+    refreshRotCache();
   return m_cachedRotY;
 }
 void PhPropertyModel::setRotY(float v) {
-  if (!m_node) return;
-  if (!m_rotCacheValid) refreshRotCache();
+  if (!m_node)
+    return;
+  if (!m_rotCacheValid)
+    refreshRotCache();
   m_cachedRotY = v;
   m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad, m_cachedRotZ * kDeg2Rad));
+      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad,
+                               m_cachedRotZ * kDeg2Rad));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::rotZ() const {
-  if (!m_node) return 0.0f;
-  if (!m_rotCacheValid) refreshRotCache();
+  if (!m_node)
+    return 0.0f;
+  if (!m_rotCacheValid)
+    refreshRotCache();
   return m_cachedRotZ;
 }
 void PhPropertyModel::setRotZ(float v) {
-  if (!m_node) return;
-  if (!m_rotCacheValid) refreshRotCache();
+  if (!m_node)
+    return;
+  if (!m_rotCacheValid)
+    refreshRotCache();
   m_cachedRotZ = v;
   m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad, m_cachedRotZ * kDeg2Rad));
+      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad,
+                               m_cachedRotZ * kDeg2Rad));
   refreshFromLocalEdit();
 }
 
@@ -340,33 +354,57 @@ void PhPropertyModel::setRotZ(float v) {
 static QString phVariantTypeName(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
-  case VT::BOOL:   return "bool";
-  case VT::FLOAT:  return "float";
-  case VT::DOUBLE: return "double";
-  case VT::INT8: case VT::INT16: case VT::INT32: case VT::INT64:
-  case VT::UINT8: case VT::UINT16: case VT::UINT32: case VT::UINT64:
+  case VT::BOOL:
+    return "bool";
+  case VT::FLOAT:
+    return "float";
+  case VT::DOUBLE:
+    return "double";
+  case VT::INT8:
+  case VT::INT16:
+  case VT::INT32:
+  case VT::INT64:
+  case VT::UINT8:
+  case VT::UINT16:
+  case VT::UINT32:
+  case VT::UINT64:
     return "int";
-  case VT::STRING: return "string";
+  case VT::STRING:
+    return "string";
   case VT::OBJECT_SHARED: {
     const auto &ti = v.getTypeInfo();
-    if (ti == typeid(PhColor))    return "PhColor";
-    if (ti == typeid(PhVector2f)) return "PhVector2f";
-    if (ti == typeid(PhVector3f)) return "PhVector3f";
-    if (ti == typeid(PhVector4f)) return "PhVector4f";
+    if (ti == typeid(PhColor))
+      return "PhColor";
+    if (ti == typeid(PhVector2f))
+      return "PhVector2f";
+    if (ti == typeid(PhVector3f))
+      return "PhVector3f";
+    if (ti == typeid(PhVector4f))
+      return "PhVector4f";
     return "object";
   }
-  default: return "unknown";
+  default:
+    return "unknown";
   }
 }
 
 static QVariant phVariantToQVariant(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
-  case VT::BOOL:   return QVariant(v.toBool());
-  case VT::FLOAT:  return QVariant(v.toFloat());
-  case VT::DOUBLE: return QVariant(v.toDouble());
-  case VT::INT8: case VT::INT16: case VT::INT32: case VT::INT64:
-  case VT::UINT8: case VT::UINT16: case VT::UINT32: case VT::UINT64:
+  case VT::BOOL:
+    return QVariant(v.toBool());
+  case VT::FLOAT:
+    return QVariant(v.toFloat());
+  case VT::DOUBLE:
+    return QVariant(v.toDouble());
+  case VT::INT8:
+  case VT::INT16:
+  case VT::INT32:
+  case VT::INT64:
+  case VT::UINT8:
+  case VT::UINT16:
+  case VT::UINT32:
+  case VT::UINT64:
     return QVariant(static_cast<int>(v.toInteger()));
   case VT::STRING:
     return QVariant(QString::fromStdString(v.toString()));
@@ -375,24 +413,37 @@ static QVariant phVariantToQVariant(const PhVariant &v) {
     if (ti == typeid(PhColor)) {
       if (auto ptr = v.getAs<PhColor>()) {
         QVariantMap m;
-        m["r"] = ptr->r; m["g"] = ptr->g; m["b"] = ptr->b; m["a"] = ptr->a;
+        m["r"] = ptr->r;
+        m["g"] = ptr->g;
+        m["b"] = ptr->b;
+        m["a"] = ptr->a;
         return m;
       }
     }
     if (ti == typeid(PhVector2f)) {
       if (auto ptr = v.getAs<PhVector2f>()) {
-        QVariantMap m; m["x"] = ptr->x(); m["y"] = ptr->y(); return m;
+        QVariantMap m;
+        m["x"] = ptr->x();
+        m["y"] = ptr->y();
+        return m;
       }
     }
     if (ti == typeid(PhVector3f)) {
       if (auto ptr = v.getAs<PhVector3f>()) {
-        QVariantMap m; m["x"] = ptr->x(); m["y"] = ptr->y(); m["z"] = ptr->z(); return m;
+        QVariantMap m;
+        m["x"] = ptr->x();
+        m["y"] = ptr->y();
+        m["z"] = ptr->z();
+        return m;
       }
     }
     if (ti == typeid(PhVector4f)) {
       if (auto ptr = v.getAs<PhVector4f>()) {
         QVariantMap m;
-        m["x"] = ptr->x(); m["y"] = ptr->y(); m["z"] = ptr->z(); m["w"] = ptr->w();
+        m["x"] = ptr->x();
+        m["y"] = ptr->y();
+        m["z"] = ptr->z();
+        m["w"] = ptr->w();
         return m;
       }
     }
@@ -405,13 +456,17 @@ static QVariant phVariantToQVariant(const PhVariant &v) {
 
 static QVariantMap phTransformPropMeta(const char *propName) {
   auto *ti = PhTypeRegistry::getType<PhTransformf>();
-  if (!ti) return {{"editorVisible", true}};
+  if (!ti)
+    return {{"editorVisible", true}};
   auto *prop = ti->getProperty(propName);
-  if (!prop) return {{"editorVisible", true}};
+  if (!prop)
+    return {{"editorVisible", true}};
   QVariantMap meta;
   for (const auto &key : prop->getMetadataKeys())
-    meta[QString::fromStdString(key)] = phVariantToQVariant(prop->getMetadata(key));
-  if (!meta.contains("editorVisible")) meta["editorVisible"] = true;
+    meta[QString::fromStdString(key)] =
+        phVariantToQVariant(prop->getMetadata(key));
+  if (!meta.contains("editorVisible"))
+    meta["editorVisible"] = true;
   return meta;
 }
 
@@ -426,9 +481,15 @@ static QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   return meta;
 }
 
-QVariantMap PhPropertyModel::positionMeta() const { return phTransformPropMeta("position"); }
-QVariantMap PhPropertyModel::rotationMeta() const { return phTransformPropMeta("rotation"); }
-QVariantMap PhPropertyModel::scaleMeta()    const { return phTransformPropMeta("scale"); }
+QVariantMap PhPropertyModel::positionMeta() const {
+  return phTransformPropMeta("position");
+}
+QVariantMap PhPropertyModel::rotationMeta() const {
+  return phTransformPropMeta("rotation");
+}
+QVariantMap PhPropertyModel::scaleMeta() const {
+  return phTransformPropMeta("scale");
+}
 
 QVariantList PhPropertyModel::components() const {
   if (!m_node)
@@ -440,28 +501,29 @@ QVariantList PhPropertyModel::components() const {
     auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
 
     QVariantMap m;
-    m["index"]   = i;
+    m["index"] = i;
     m["enabled"] = comp->isEnabled();
-    m["type"]    = typeInfo ? QString::fromStdString(typeInfo->getName())
-                            : QString("Unknown");
+    m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName())
+                         : QString("Unknown");
 
     // model_uuid special case for MeshRenderer
     if (auto *mr = dynamic_cast<PhMeshRenderer3d *>(comp)) {
       auto model = mr->getModel();
-      m["model_uuid"] = model ? QString::fromStdString(model->getUuid()) : QString();
+      m["model_uuid"] =
+          model ? QString::fromStdString(model->getUuid()) : QString();
     }
 
     QVariantList props;
     if (typeInfo) {
       for (size_t j = 0; j < typeInfo->getPropertyCount(); ++j) {
         auto *prop = typeInfo->getPropertyAt(j);
-        auto val   = prop->getValue(comp);
+        auto val = prop->getValue(comp);
         QVariantMap pm;
-        pm["name"]     = QString::fromStdString(prop->getName());
+        pm["name"] = QString::fromStdString(prop->getName());
         pm["typeName"] = phVariantTypeName(val);
-        pm["value"]    = phVariantToQVariant(val);
+        pm["value"] = phVariantToQVariant(val);
         pm["readonly"] = prop->isReadOnly();
-        pm["meta"]     = phPropertyMetadata(prop);
+        pm["meta"] = phPropertyMetadata(prop);
         props.append(pm);
       }
     }
@@ -512,8 +574,8 @@ void PhPropertyModel::addComponent(const QString &typeName) {
     return;
 
   void *basePtrRaw = baseClassInfo->cast(sharedVoid.get());
-  auto comp = std::shared_ptr<PhComponent3d>(sharedVoid,
-                                             static_cast<PhComponent3d *>(basePtrRaw));
+  auto comp = std::shared_ptr<PhComponent3d>(
+      sharedVoid, static_cast<PhComponent3d *>(basePtrRaw));
   m_node->addComponent(comp);
   refreshFromLocalEdit();
 }
@@ -532,14 +594,14 @@ void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
   if (!m_node)
     return;
   auto comps = m_node->getAllComponents();
-  if (componentIndex < 0 ||
-      componentIndex >= static_cast<int>(comps.size()))
+  if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
     return;
   auto *mr = dynamic_cast<PhMeshRenderer3d *>(comps[componentIndex]);
   if (!mr)
     return;
 
-  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs =
+      m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
   if (!rs)
     return;
 
@@ -566,23 +628,28 @@ void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
 // ============================================================================
 
 static PhComponent3d *getComp(PhNode3d *node, int idx) {
-  if (!node) return nullptr;
+  if (!node)
+    return nullptr;
   auto comps = node->getAllComponents();
-  if (idx < 0 || idx >= static_cast<int>(comps.size())) return nullptr;
+  if (idx < 0 || idx >= static_cast<int>(comps.size()))
+    return nullptr;
   return comps[idx];
 }
 
 void PhPropertyModel::setComponentProperty(int componentIndex,
-                                            const QString &name,
-                                            const QVariant &value) {
+                                           const QString &name,
+                                           const QVariant &value) {
   auto *comp = getComp(m_node, componentIndex);
-  if (!comp) return;
+  if (!comp)
+    return;
 
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
-  if (!typeInfo) return;
+  if (!typeInfo)
+    return;
 
   auto *prop = typeInfo->getProperty(name.toStdString());
-  if (!prop || prop->isReadOnly()) return;
+  if (!prop || prop->isReadOnly())
+    return;
 
   auto current = prop->getValue(comp);
   PhVariant phValue;
@@ -598,8 +665,14 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
   case VT::DOUBLE:
     phValue = static_cast<double>(value.toDouble());
     break;
-  case VT::INT8: case VT::INT16: case VT::INT32: case VT::INT64:
-  case VT::UINT8: case VT::UINT16: case VT::UINT32: case VT::UINT64:
+  case VT::INT8:
+  case VT::INT16:
+  case VT::INT32:
+  case VT::INT64:
+  case VT::UINT8:
+  case VT::UINT16:
+  case VT::UINT32:
+  case VT::UINT64:
     phValue = static_cast<int32_t>(value.toInt());
     break;
   case VT::STRING:
@@ -614,12 +687,12 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
           map.value("b").toFloat(),
           map.contains("a") ? map.value("a").toFloat() : 1.0f);
     } else if (ti == typeid(PhVector2f)) {
-      phValue = std::make_shared<PhVector2f>(
-          map.value("x").toFloat(), map.value("y").toFloat());
+      phValue = std::make_shared<PhVector2f>(map.value("x").toFloat(),
+                                             map.value("y").toFloat());
     } else if (ti == typeid(PhVector3f)) {
-      phValue = std::make_shared<PhVector3f>(
-          map.value("x").toFloat(), map.value("y").toFloat(),
-          map.value("z").toFloat());
+      phValue = std::make_shared<PhVector3f>(map.value("x").toFloat(),
+                                             map.value("y").toFloat(),
+                                             map.value("z").toFloat());
     } else if (ti == typeid(PhVector4f)) {
       phValue = std::make_shared<PhVector4f>(
           map.value("x").toFloat(), map.value("y").toFloat(),

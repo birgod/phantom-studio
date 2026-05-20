@@ -254,9 +254,8 @@ bool PhGpuPipeline::create() {
   // Rasterizer state
   SDL_GPURasterizerState rasterizerState{};
   rasterizerState.fill_mode = SDL_GPU_FILLMODE_FILL;
-  rasterizerState.cull_mode = _impl->desc.cullMode
-                                   ? SDL_GPU_CULLMODE_BACK
-                                   : SDL_GPU_CULLMODE_NONE;
+  rasterizerState.cull_mode =
+      _impl->desc.cullMode ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
   rasterizerState.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
 
   createInfo.rasterizer_state = rasterizerState;
@@ -317,8 +316,7 @@ bool PhGpuPipeline::create() {
   }
 
   // Create pipeline
-  _impl->pipeline =
-      SDL_CreateGPUGraphicsPipeline(_impl->device, &createInfo);
+  _impl->pipeline = SDL_CreateGPUGraphicsPipeline(_impl->device, &createInfo);
 
   if (!_impl->pipeline) {
     std::cerr << "Error: Failed to create graphics pipeline: " << SDL_GetError()

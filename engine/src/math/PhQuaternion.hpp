@@ -1,8 +1,8 @@
 #pragma once
 
+#include "PhMath.hpp"
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
-#include "PhMath.hpp"
 #include <Eigen/Geometry>
 #include <limits>
 #include <random>

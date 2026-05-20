@@ -46,9 +46,7 @@ void PhMesh3d::setIndexData(const PhByteArray &data, uint32_t count) {
   markDirty();
 }
 
-const PhByteArray &PhMesh3d::getVertexData() const {
-  return _impl->vertexData;
-}
+const PhByteArray &PhMesh3d::getVertexData() const { return _impl->vertexData; }
 
 const PhByteArray &PhMesh3d::getIndexData() const { return _impl->indexData; }
 

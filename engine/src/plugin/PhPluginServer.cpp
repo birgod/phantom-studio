@@ -163,7 +163,8 @@ void PhPluginServer::Impl::unloadAllPlugins() {
   for (auto &[path, loadedPlugin] : loadedPlugins) {
     if (loadedPlugin.pluginInstance) {
       loadedPlugin.pluginInstance->finalize();
-      loadedPlugin.pluginInstance.reset(); // calls destroyPlugin via custom deleter
+      loadedPlugin.pluginInstance
+          .reset(); // calls destroyPlugin via custom deleter
     }
     if (loadedPlugin.handle) {
       SDL_UnloadObject(static_cast<SDL_SharedObject *>(loadedPlugin.handle));

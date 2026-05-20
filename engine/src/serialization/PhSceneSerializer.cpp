@@ -1,20 +1,20 @@
 #include "PhSceneSerializer.hpp"
-#include "PhFile.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCamera3d.hpp"
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
+#include "PhFile.hpp"
 #include "PhImage.hpp"
 #include "PhLight3d.hpp"
 #include "PhMeshRenderer3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"
-#include "PhUnlitMaterial3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
 #include "PhTexture.hpp"
 #include "PhTransform.hpp"
+#include "PhUnlitMaterial3d.hpp"
 #include "PhVector.hpp"
 #include <cstring>
 #include <functional>
@@ -28,21 +28,25 @@
 
 static YAML::Node colorToYaml(const PhColor &c) {
   YAML::Node n;
-  n.push_back(c.r); n.push_back(c.g);
-  n.push_back(c.b); n.push_back(c.a);
+  n.push_back(c.r);
+  n.push_back(c.g);
+  n.push_back(c.b);
+  n.push_back(c.a);
   return n;
 }
 
 static PhColor yamlToColor(const YAML::Node &n) {
   if (!n.IsSequence() || n.size() < 4)
     return PhColor(0.0f, 0.0f, 0.0f, 1.0f);
-  return PhColor(n[0].as<float>(), n[1].as<float>(),
-                 n[2].as<float>(), n[3].as<float>());
+  return PhColor(n[0].as<float>(), n[1].as<float>(), n[2].as<float>(),
+                 n[3].as<float>());
 }
 
 static YAML::Node vec3ToYaml(const PhVector3f &v) {
   YAML::Node n;
-  n.push_back(v.x()); n.push_back(v.y()); n.push_back(v.z());
+  n.push_back(v.x());
+  n.push_back(v.y());
+  n.push_back(v.z());
   return n;
 }
 
@@ -54,8 +58,10 @@ static PhVector3f yamlToVec3(const YAML::Node &n) {
 
 static YAML::Node quatToYaml(const PhQuaternionf &q) {
   YAML::Node n;
-  n.push_back(q.x()); n.push_back(q.y());
-  n.push_back(q.z()); n.push_back(q.w());
+  n.push_back(q.x());
+  n.push_back(q.y());
+  n.push_back(q.z());
+  n.push_back(q.w());
   return n;
 }
 
@@ -63,8 +69,10 @@ static PhQuaternionf yamlToQuat(const YAML::Node &n) {
   if (!n.IsSequence() || n.size() < 4)
     return PhQuaternionf::Identity();
   PhQuaternionf q;
-  q.x() = n[0].as<float>(); q.y() = n[1].as<float>();
-  q.z() = n[2].as<float>(); q.w() = n[3].as<float>();
+  q.x() = n[0].as<float>();
+  q.y() = n[1].as<float>();
+  q.z() = n[2].as<float>();
+  q.w() = n[3].as<float>();
   return q;
 }
 
@@ -98,18 +106,24 @@ static YAML::Node serializeComponent(const PhComponent3d *comp) {
     n["aspect_ratio"] = cam->getAspectRatio();
     n["near_plane"] = cam->getNearPlane();
     n["far_plane"] = cam->getFarPlane();
-    n["projection"] = (cam->getProjectionType() ==
-                       PhCamera3d::ProjectionType::Orthographic)
-                          ? "Orthographic"
-                          : "Perspective";
+    n["projection"] =
+        (cam->getProjectionType() == PhCamera3d::ProjectionType::Orthographic)
+            ? "Orthographic"
+            : "Perspective";
   } else if (const auto *light = dynamic_cast<const PhLight3d *>(comp)) {
     n["type"] = "PhLight3d";
     n["color"] = colorToYaml(light->getColor());
     n["intensity"] = light->getIntensity();
     switch (light->getLightType()) {
-    case PhLight3d::LightType::Directional: n["light_type"] = "Directional"; break;
-    case PhLight3d::LightType::Point:       n["light_type"] = "Point";       break;
-    case PhLight3d::LightType::Spot:        n["light_type"] = "Spot";        break;
+    case PhLight3d::LightType::Directional:
+      n["light_type"] = "Directional";
+      break;
+    case PhLight3d::LightType::Point:
+      n["light_type"] = "Point";
+      break;
+    case PhLight3d::LightType::Spot:
+      n["light_type"] = "Spot";
+      break;
     }
   } else if (const auto *mr = dynamic_cast<const PhMeshRenderer3d *>(comp)) {
     n["type"] = "PhMeshRenderer3d";
@@ -123,17 +137,20 @@ static YAML::Node serializeComponent(const PhComponent3d *comp) {
   return n;
 }
 
-static std::shared_ptr<PhComponent3d>
-deserializeComponent(const YAML::Node &n, PhResourceServer *rs, PhAssetServer *as) {
+static std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
+                                                           PhResourceServer *rs,
+                                                           PhAssetServer *as) {
   const std::string type = n["type"] ? n["type"].as<std::string>() : "";
 
   if (type == "PhCamera3d") {
     auto cam = std::make_shared<PhCamera3d>();
-    float fov    = n["fov"]          ? n["fov"].as<float>()          : 60.0f;
-    float aspect = n["aspect_ratio"] ? n["aspect_ratio"].as<float>() : 16.0f / 9.0f;
-    float near   = n["near_plane"]   ? n["near_plane"].as<float>()   : 0.1f;
-    float far    = n["far_plane"]    ? n["far_plane"].as<float>()    : 1000.0f;
-    std::string proj = n["projection"] ? n["projection"].as<std::string>() : "Perspective";
+    float fov = n["fov"] ? n["fov"].as<float>() : 60.0f;
+    float aspect =
+        n["aspect_ratio"] ? n["aspect_ratio"].as<float>() : 16.0f / 9.0f;
+    float near = n["near_plane"] ? n["near_plane"].as<float>() : 0.1f;
+    float far = n["far_plane"] ? n["far_plane"].as<float>() : 1000.0f;
+    std::string proj =
+        n["projection"] ? n["projection"].as<std::string>() : "Perspective";
     if (proj == "Orthographic")
       cam->setOrthographic(-10, 10, -10, 10, near, far);
     else
@@ -146,24 +163,30 @@ deserializeComponent(const YAML::Node &n, PhResourceServer *rs, PhAssetServer *a
     if (n["color"])
       light->setColor(yamlToColor(n["color"]));
     light->setIntensity(n["intensity"] ? n["intensity"].as<float>() : 1.0f);
-    std::string lt = n["light_type"] ? n["light_type"].as<std::string>() : "Directional";
-    if (lt == "Point")       light->setLightType(PhLight3d::LightType::Point);
-    else if (lt == "Spot")   light->setLightType(PhLight3d::LightType::Spot);
-    else                     light->setLightType(PhLight3d::LightType::Directional);
+    std::string lt =
+        n["light_type"] ? n["light_type"].as<std::string>() : "Directional";
+    if (lt == "Point")
+      light->setLightType(PhLight3d::LightType::Point);
+    else if (lt == "Spot")
+      light->setLightType(PhLight3d::LightType::Spot);
+    else
+      light->setLightType(PhLight3d::LightType::Directional);
     light->setEnabled(n["enabled"] ? n["enabled"].as<bool>() : true);
     return light;
 
   } else if (type == "PhMeshRenderer3d") {
     auto mr = std::make_shared<PhMeshRenderer3d>();
-    mr->setCastShadows(n["cast_shadows"]     ? n["cast_shadows"].as<bool>()     : true);
-    mr->setReceiveShadows(n["receive_shadows"] ? n["receive_shadows"].as<bool>() : true);
+    mr->setCastShadows(n["cast_shadows"] ? n["cast_shadows"].as<bool>() : true);
+    mr->setReceiveShadows(n["receive_shadows"] ? n["receive_shadows"].as<bool>()
+                                               : true);
     if (rs && n["model_uuid"]) {
       std::string modelUuid = n["model_uuid"].as<std::string>();
       if (!modelUuid.empty()) {
         auto model = rs->create<PhModel3d>(modelUuid);
         if (model && !model->isLoaded() && as) {
           const PhAsset *asset = as->getByUuid(modelUuid);
-          if (asset) model->loadFromFile(PhAssetServer::resolveSource(*asset));
+          if (asset)
+            model->loadFromFile(PhAssetServer::resolveSource(*asset));
         }
         mr->setModel(model);
         mr->setMaterial(createDefaultMaterial());
@@ -182,15 +205,15 @@ deserializeComponent(const YAML::Node &n, PhResourceServer *rs, PhAssetServer *a
 
 static YAML::Node serializeNode(const PhNode3d *node) {
   YAML::Node n;
-  n["name"]   = node->getName();
+  n["name"] = node->getName();
   n["active"] = node->isActive();
-  n["tag"]    = node->getTag();
-  n["layer"]  = node->getLayer();
+  n["tag"] = node->getTag();
+  n["layer"] = node->getLayer();
 
   const auto &t = node->transform();
   n["position"] = vec3ToYaml(t.position());
   n["rotation"] = quatToYaml(t.rotation());
-  n["scale"]    = vec3ToYaml(t.scale());
+  n["scale"] = vec3ToYaml(t.scale());
 
   YAML::Node comps(YAML::NodeType::Sequence);
   for (auto *comp : node->getAllComponents())
@@ -206,28 +229,33 @@ static YAML::Node serializeNode(const PhNode3d *node) {
 }
 
 static PhNode3d *deserializeNode(const YAML::Node &n, PhResourceServer *rs,
-                                  PhAssetServer *as) {
+                                 PhAssetServer *as) {
   auto *node = new PhNode3d(n["name"] ? n["name"].as<std::string>() : "Node");
   node->setActive(n["active"] ? n["active"].as<bool>() : true);
-  node->setTag(n["tag"]       ? n["tag"].as<std::string>()  : "");
-  node->setLayer(n["layer"]   ? n["layer"].as<uint32_t>()   : 0u);
+  node->setTag(n["tag"] ? n["tag"].as<std::string>() : "");
+  node->setLayer(n["layer"] ? n["layer"].as<uint32_t>() : 0u);
 
   auto &t = node->transform();
-  if (n["position"]) t.setPosition(yamlToVec3(n["position"]));
-  if (n["rotation"]) t.setRotation(yamlToQuat(n["rotation"]));
-  if (n["scale"])    t.setScale(yamlToVec3(n["scale"]));
+  if (n["position"])
+    t.setPosition(yamlToVec3(n["position"]));
+  if (n["rotation"])
+    t.setRotation(yamlToQuat(n["rotation"]));
+  if (n["scale"])
+    t.setScale(yamlToVec3(n["scale"]));
 
   if (n["components"] && n["components"].IsSequence()) {
     for (const auto &c : n["components"]) {
       auto comp = deserializeComponent(c, rs, as);
-      if (comp) node->addComponent(comp);
+      if (comp)
+        node->addComponent(comp);
     }
   }
 
   if (n["children"] && n["children"].IsSequence()) {
     for (const auto &ch : n["children"]) {
       auto *child = deserializeNode(ch, rs, as);
-      if (child) node->addChild(child);
+      if (child)
+        node->addChild(child);
     }
   }
 
@@ -240,8 +268,8 @@ static PhNode3d *deserializeNode(const YAML::Node &n, PhResourceServer *rs,
 
 std::string PhSceneSerializer::serializeToYaml(const PhScene3d &scene) {
   YAML::Node root;
-  root["name"]          = scene.getName();
-  root["clear_color"]   = colorToYaml(scene.getClearColor());
+  root["name"] = scene.getName();
+  root["clear_color"] = colorToYaml(scene.getClearColor());
   root["ambient_light"] = colorToYaml(scene.getAmbientLight());
 
   YAML::Node nodes(YAML::NodeType::Sequence);
@@ -256,15 +284,17 @@ std::string PhSceneSerializer::serializeToYaml(const PhScene3d &scene) {
 }
 
 bool PhSceneSerializer::deserializeFromYaml(PhScene3d &scene,
-                                             const std::string &yaml,
-                                             PhResourceServer *rs,
-                                             PhAssetServer *as) {
+                                            const std::string &yaml,
+                                            PhResourceServer *rs,
+                                            PhAssetServer *as) {
   try {
     YAML::Node root = YAML::Load(yaml);
 
     scene.setName(root["name"] ? root["name"].as<std::string>() : "Scene");
-    if (root["clear_color"])   scene.setClearColor(yamlToColor(root["clear_color"]));
-    if (root["ambient_light"]) scene.setAmbientLight(yamlToColor(root["ambient_light"]));
+    if (root["clear_color"])
+      scene.setClearColor(yamlToColor(root["clear_color"]));
+    if (root["ambient_light"])
+      scene.setAmbientLight(yamlToColor(root["ambient_light"]));
 
     auto *rootNode = scene.getRootNode();
     while (rootNode->getChildCount() > 0)
@@ -273,7 +303,8 @@ bool PhSceneSerializer::deserializeFromYaml(PhScene3d &scene,
     if (root["nodes"] && root["nodes"].IsSequence()) {
       for (const auto &n : root["nodes"]) {
         auto *node = deserializeNode(n, rs, as);
-        if (node) rootNode->addChild(node);
+        if (node)
+          rootNode->addChild(node);
       }
     }
 
@@ -311,6 +342,7 @@ bool PhSceneSerializer::saveToFile(const PhScene3d &scene,
 bool PhSceneSerializer::loadFromFile(PhScene3d &scene, const std::string &path,
                                      PhResourceServer *rs, PhAssetServer *as) {
   PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text)) return false;
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return false;
   return deserializeFromYaml(scene, file.readAll(), rs, as);
 }

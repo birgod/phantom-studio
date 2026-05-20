@@ -20,9 +20,9 @@ public:
   PhGridRenderer3d(const PhGridRenderer3d &) = delete;
   PhGridRenderer3d &operator=(const PhGridRenderer3d &) = delete;
 
-  void  setNearFade(float dist);
+  void setNearFade(float dist);
   float getNearFade() const;
-  void  setFarFade(float dist);
+  void setFarFade(float dist);
   float getFarFade() const;
 
   void render(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,

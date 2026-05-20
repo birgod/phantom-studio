@@ -109,9 +109,8 @@ bool PhImage::load(const char *filepath, const PhImageDecodeParams &params) {
   std::string ext = extractExtension(filepath);
   constexpr size_t headerBytes = 16;
   auto *codec =
-      codecRegistry->findCodec(fileData.data(),
-                                std::min(fileSize, headerBytes),
-                                ext.empty() ? nullptr : ext.c_str());
+      codecRegistry->findCodec(fileData.data(), std::min(fileSize, headerBytes),
+                               ext.empty() ? nullptr : ext.c_str());
   if (!codec) {
     std::cerr << "PhImage: no codec found for: " << filepath << std::endl;
     return false;
@@ -254,8 +253,7 @@ void PhImage::fill(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
 }
 
 PhColor PhImage::getPixel(int x, int y) const {
-  if (!isValid() || x < 0 || x >= _impl->width || y < 0 ||
-      y >= _impl->height) {
+  if (!isValid() || x < 0 || x >= _impl->width || y < 0 || y >= _impl->height) {
     return PhColor::Transparent;
   }
 
@@ -282,8 +280,7 @@ PhColor PhImage::getPixel(int x, int y) const {
 }
 
 void PhImage::setPixel(int x, int y, const PhColor &color) {
-  if (!isValid() || x < 0 || x >= _impl->width || y < 0 ||
-      y >= _impl->height) {
+  if (!isValid() || x < 0 || x >= _impl->width || y < 0 || y >= _impl->height) {
     return;
   }
 
@@ -344,7 +341,9 @@ PH_REGISTRATION {
       .readonly_property("bytesPerPixel", &PhImage::bytesPerPixel)
       .readonly_property("totalBytes", &PhImage::totalBytes)
       .readonly_property("valid", &PhImage::isValid)
-      .method("load", PhOverload<bool(const char *, const PhImageDecodeParams &)>::of(&PhImage::load))
+      .method("load",
+              PhOverload<bool(const char *, const PhImageDecodeParams &)>::of(
+                  &PhImage::load))
       .method("resize", &PhImage::resize)
       .method("fill", PhOverload<void(const PhColor &)>::of(&PhImage::fill))
       .method("fill", PhOverload<void(uint8_t, uint8_t, uint8_t, uint8_t)>::of(

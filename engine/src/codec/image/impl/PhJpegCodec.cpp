@@ -6,7 +6,7 @@
 #include <string>
 
 bool PhJpegCodec::canDecode(const uint8_t *header, size_t headerSize,
-                             const char *ext) const {
+                            const char *ext) const {
   if (header && headerSize >= 2 && header[0] == 0xFF && header[1] == 0xD8) {
     return true;
   }
@@ -23,8 +23,8 @@ bool PhJpegCodec::canDecode(const uint8_t *header, size_t headerSize,
 }
 
 bool PhJpegCodec::decode(const uint8_t *data, size_t size,
-                          PhImageDecodeResult &out,
-                          const PhImageDecodeParams & /*params*/) const {
+                         PhImageDecodeResult &out,
+                         const PhImageDecodeParams & /*params*/) const {
   struct jpeg_decompress_struct cinfo;
   struct jpeg_error_mgr jerr;
 

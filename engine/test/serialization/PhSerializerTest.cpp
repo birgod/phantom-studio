@@ -1,9 +1,9 @@
-#include "PhReflection.hpp"
 #include "PhSerializer.hpp"
+#include "PhReflection.hpp"
 #include "PhTypeRegistry.hpp"
 #include <gtest/gtest.h>
-#include <vector>
 #include <map>
+#include <vector>
 
 // ============================================================================
 // Test types
@@ -62,28 +62,26 @@ PH_REGISTRATION {
 // Helpers
 // ============================================================================
 
-template <typename T>
-static std::string toToml(T &obj) {
+template <typename T> static std::string toToml(T &obj) {
   auto *ti = PhTypeRegistry::getType<T>();
   return PhSerializer::serializeToString(&obj, ti, PhSerializer::Format::TOML);
 }
 
-template <typename T>
-static std::string toJson(T &obj) {
+template <typename T> static std::string toJson(T &obj) {
   auto *ti = PhTypeRegistry::getType<T>();
   return PhSerializer::serializeToString(&obj, ti, PhSerializer::Format::JSON);
 }
 
-template <typename T>
-static bool fromToml(T &obj, const std::string &data) {
+template <typename T> static bool fromToml(T &obj, const std::string &data) {
   auto *ti = PhTypeRegistry::getType<T>();
-  return PhSerializer::deserializeFromString(&obj, ti, data, PhSerializer::Format::TOML);
+  return PhSerializer::deserializeFromString(&obj, ti, data,
+                                             PhSerializer::Format::TOML);
 }
 
-template <typename T>
-static bool fromJson(T &obj, const std::string &data) {
+template <typename T> static bool fromJson(T &obj, const std::string &data) {
   auto *ti = PhTypeRegistry::getType<T>();
-  return PhSerializer::deserializeFromString(&obj, ti, data, PhSerializer::Format::JSON);
+  return PhSerializer::deserializeFromString(&obj, ti, data,
+                                             PhSerializer::Format::JSON);
 }
 
 // ============================================================================
@@ -120,7 +118,7 @@ TEST(PhSerializerTest, TomlNestedObjectRoundtrip) {
   Transform src;
   src.name = "root";
   src.position = {1.f, 2.f, 3.f};
-  src.scale    = {2.f, 2.f, 2.f};
+  src.scale = {2.f, 2.f, 2.f};
 
   const std::string toml = toToml(src);
 

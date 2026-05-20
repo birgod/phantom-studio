@@ -68,16 +68,17 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
   }
-  connect(_assetModel, &PhAssetBrowserModel::assetSelected,
-          _assetPropertyModel, &PhAssetPropertyModel::loadAsset);
-  connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated,
-          this, &PhMainWindow::openSceneAsset);
+  connect(_assetModel, &PhAssetBrowserModel::assetSelected, _assetPropertyModel,
+          &PhAssetPropertyModel::loadAsset);
+  connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
+          &PhMainWindow::openSceneAsset);
   connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
           [this](PhNode3d *node) { _propertyModel->setNode(node); });
 
   _dockManager = new ads::CDockManager(this);
 
-  auto *hierarchyDock = createPanelDock("Hierarchy", "qrc:/src/HierarchyPanel.qml",
+  auto *hierarchyDock = createPanelDock(
+      "Hierarchy", "qrc:/src/HierarchyPanel.qml",
       {{"hierarchyModel", _hierarchyModel}, {"propertyModel", _propertyModel}});
   if (auto *qw = qobject_cast<QQuickWidget *>(hierarchyDock->widget()))
     qw->setAcceptDrops(true);
@@ -87,35 +88,45 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *emptyWidget = new QWidget();
   emptyWidget->setStyleSheet("background-color: #1a1a2e;");
   _placeholderDock->setWidget(emptyWidget);
-  _placeholderDock->setFeatures(ads::CDockWidget::NoTab | ads::CDockWidget::NoDockWidgetFeatures);
+  _placeholderDock->setFeatures(ads::CDockWidget::NoTab |
+                                ads::CDockWidget::NoDockWidgetFeatures);
 
-  auto *propertiesDock = createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
-      {{"propertyModel", _propertyModel}, {"assetPropertyModel", _assetPropertyModel}});
+  auto *propertiesDock =
+      createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
+                      {{"propertyModel", _propertyModel},
+                       {"assetPropertyModel", _assetPropertyModel}});
 
-  auto *assetDock = createPanelDock("Assets", "qrc:/src/AssetPanel.qml",
+  auto *assetDock = createPanelDock(
+      "Assets", "qrc:/src/AssetPanel.qml",
       {{"assetModel", _assetModel}, {"hierarchyModel", _hierarchyModel}});
   if (auto *qw = qobject_cast<QQuickWidget *>(assetDock->widget()))
     qw->setAcceptDrops(true);
 
-  _viewportArea = _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
-  _hierarchyArea = _dockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock, _viewportArea);
-  _dockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock, _viewportArea);
-  _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea, assetDock, _viewportArea);
+  _viewportArea =
+      _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
+  _hierarchyArea = _dockManager->addDockWidget(ads::LeftDockWidgetArea,
+                                               hierarchyDock, _viewportArea);
+  _dockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock,
+                              _viewportArea);
+  _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea,
+                                            assetDock, _viewportArea);
 
-  connect(_viewportArea, &ads::CDockAreaWidget::currentChanged,
-          this, &PhMainWindow::onViewportAreaCurrentChanged);
+  connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
+          &PhMainWindow::onViewportAreaCurrentChanged);
 
-  const QString lastProject =
-      QSettings("PhantomStudio", "PhantomStudio").value("lastProjectPath").toString();
+  const QString lastProject = QSettings("PhantomStudio", "PhantomStudio")
+                                  .value("lastProjectPath")
+                                  .toString();
   if (!lastProject.isEmpty() && QFileInfo::exists(lastProject))
     loadProject(lastProject);
 }
 
 PhMainWindow::~PhMainWindow() {
-  // Explicitly destroy the dock manager (and its QQuickWidget/QML engines) before
-  // the model objects are destroyed.  Without this, Qt's LIFO child-deletion order
-  // can leave QML bindings alive when the models are freed, causing a SIGSEGV inside
-  // QQmlBinding::update via QObject::~QObject notifications.
+  // Explicitly destroy the dock manager (and its QQuickWidget/QML engines)
+  // before the model objects are destroyed.  Without this, Qt's LIFO
+  // child-deletion order can leave QML bindings alive when the models are
+  // freed, causing a SIGSEGV inside QQmlBinding::update via QObject::~QObject
+  // notifications.
   delete _dockManager;
   _dockManager = nullptr;
 }
@@ -148,7 +159,8 @@ void PhMainWindow::applyInitialPanelSizes() {
   }
 }
 
-// ── Scene management ──────────────────────────────────────────────────────────
+// ── Scene management
+// ──────────────────────────────────────────────────────────
 
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // Already open → just activate
@@ -164,7 +176,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   auto *rs = engine.getServer<PhResourceServer>();
 
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
-  if (!asset) return;
+  if (!asset)
+    return;
 
   auto scene = std::make_unique<PhScene3d>();
 
@@ -186,7 +199,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   // Add editor grid (not part of scene data, editor-only helper)
   auto *gridNode = new PhNode3d("EditorGrid");
-  auto  grid     = std::make_shared<PhGridRenderer3d>();
+  auto grid = std::make_shared<PhGridRenderer3d>();
   gridNode->addComponent(grid);
   scene->getRootNode()->addChild(gridNode);
 
@@ -214,21 +227,23 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         view->setCameraNode(camNodePtr);
       }
   };
-  if (qw->rootObject()) applyScene();
-  else connect(qw, &QQuickWidget::statusChanged, this,
-               [applyScene](QQuickWidget::Status s) {
-                 if (s == QQuickWidget::Ready) applyScene();
-               });
+  if (qw->rootObject())
+    applyScene();
+  else
+    connect(qw, &QQuickWidget::statusChanged, this,
+            [applyScene](QQuickWidget::Status s) {
+              if (s == QQuickWidget::Ready)
+                applyScene();
+            });
 
   // Store entry before adding to dock (currentChanged fires on addDockWidget)
   SceneEntry entry;
   entry.scene = std::move(scene);
-  entry.dock  = dock;
+  entry.dock = dock;
   _sceneEntries.emplace(assetPath, std::move(entry));
 
-  connect(dock, &ads::CDockWidget::closed, this, [this, assetPath]() {
-    onSceneDockClosed(assetPath);
-  });
+  connect(dock, &ads::CDockWidget::closed, this,
+          [this, assetPath]() { onSceneDockClosed(assetPath); });
 
   // Add to the viewport area as a tab
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
@@ -250,7 +265,8 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
     _sceneEntries.erase(it);
   }
   // Update hierarchy: show the now-current scene (if any)
-  onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex() : -1);
+  onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
+                                             : -1);
 }
 
 void PhMainWindow::onViewportAreaCurrentChanged(int index) {
@@ -259,9 +275,15 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
     _propertyModel->setNode(nullptr);
   };
 
-  if (!_viewportArea || index < 0) { clearScene(); return; }
+  if (!_viewportArea || index < 0) {
+    clearScene();
+    return;
+  }
   auto *dock = _viewportArea->dockWidget(index);
-  if (!dock) { clearScene(); return; }
+  if (!dock) {
+    clearScene();
+    return;
+  }
 
   for (auto &[path, entry] : _sceneEntries) {
     if (entry.dock == dock) {
@@ -287,7 +309,8 @@ void PhMainWindow::clearAllScenes() {
   _hierarchyModel->setScene(nullptr);
 }
 
-// ── Menu bar ──────────────────────────────────────────────────────────────────
+// ── Menu bar
+// ──────────────────────────────────────────────────────────────────
 
 void PhMainWindow::setupMenuBar() {
   auto *fileMenu = menuBar()->addMenu(tr("&File"));
@@ -326,19 +349,24 @@ void PhMainWindow::newProject() {
   const QString startPath = QDir(lastBrowseDir()).filePath(tr("NewProject"));
   const QString projectDir =
       QFileDialog::getSaveFileName(this, tr("New Project"), startPath);
-  if (projectDir.isEmpty()) return;
+  if (projectDir.isEmpty())
+    return;
   QDir dir(projectDir);
   if (!dir.mkpath(".") || !dir.mkpath("assets")) {
-    QMessageBox::critical(this, tr("Error"),
-                          tr("Failed to create project directory:\n%1").arg(projectDir));
+    QMessageBox::critical(
+        this, tr("Error"),
+        tr("Failed to create project directory:\n%1").arg(projectDir));
     return;
   }
 
   PhProjectConfig projCfg;
   projCfg.name = QFileInfo(projectDir).fileName().toStdString();
-  PhConfigBackend::saveProject(projCfg, dir.filePath("phantom.toml").toStdString());
-  PhConfigBackend::saveEngine(PhEngineConfig{}, dir.filePath("engine.toml").toStdString());
-  PhConfigBackend::savePlugin(PhPluginConfig{}, dir.filePath("plugins.toml").toStdString());
+  PhConfigBackend::saveProject(projCfg,
+                               dir.filePath("phantom.toml").toStdString());
+  PhConfigBackend::saveEngine(PhEngineConfig{},
+                              dir.filePath("engine.toml").toStdString());
+  PhConfigBackend::savePlugin(PhPluginConfig{},
+                              dir.filePath("plugins.toml").toStdString());
 
   loadProject(dir.filePath("phantom.toml"));
 }
@@ -347,7 +375,8 @@ void PhMainWindow::openProject() {
   const QString startDir = lastBrowseDir();
   const QString projectDir =
       QFileDialog::getExistingDirectory(this, tr("Open Project"), startDir);
-  if (projectDir.isEmpty()) return;
+  if (projectDir.isEmpty())
+    return;
 
   const QString tomlPath = QDir(projectDir).filePath("phantom.toml");
   if (!QFileInfo::exists(tomlPath)) {
@@ -371,7 +400,8 @@ void PhMainWindow::saveProject() {
   auto *as = engine.getServer<PhAssetServer>();
   if (as) {
     for (auto &[assetPath, entry] : _sceneEntries) {
-      if (!entry.scene) continue;
+      if (!entry.scene)
+        continue;
       const PhAsset *asset = as->getByPath(assetPath.toStdString());
       if (asset && !asset->source.empty())
         PhSceneSerializer::saveToFile(*entry.scene, asset->source);
@@ -381,30 +411,37 @@ void PhMainWindow::saveProject() {
   saveEditorConfig(QStringLiteral("project://editor.toml"));
 
   if (!ok)
-    QMessageBox::warning(this, tr("Save Failed"),
-                         tr("Failed to save project:\n%1").arg(_phantomTomlPath));
+    QMessageBox::warning(
+        this, tr("Save Failed"),
+        tr("Failed to save project:\n%1").arg(_phantomTomlPath));
 }
 
 void PhMainWindow::saveProjectAs() {
-  const QString defaultName = _phantomTomlPath.isEmpty()
-      ? tr("NewProject")
-      : QFileInfo(_phantomTomlPath).absoluteDir().dirName();
+  const QString defaultName =
+      _phantomTomlPath.isEmpty()
+          ? tr("NewProject")
+          : QFileInfo(_phantomTomlPath).absoluteDir().dirName();
   const QString startPath = QDir(lastBrowseDir()).filePath(defaultName);
   const QString projectDir =
       QFileDialog::getSaveFileName(this, tr("Save Project As"), startPath);
-  if (projectDir.isEmpty()) return;
+  if (projectDir.isEmpty())
+    return;
   QDir dir(projectDir);
   if (!dir.mkpath(".") || !dir.mkpath("assets")) {
-    QMessageBox::critical(this, tr("Error"),
-                          tr("Failed to create project directory:\n%1").arg(projectDir));
+    QMessageBox::critical(
+        this, tr("Error"),
+        tr("Failed to create project directory:\n%1").arg(projectDir));
     return;
   }
 
   PhProjectConfig projCfg;
   projCfg.name = QFileInfo(projectDir).fileName().toStdString();
-  PhConfigBackend::saveProject(projCfg, dir.filePath("phantom.toml").toStdString());
-  PhConfigBackend::saveEngine(PhEngineConfig{}, dir.filePath("engine.toml").toStdString());
-  PhConfigBackend::savePlugin(PhPluginConfig{}, dir.filePath("plugins.toml").toStdString());
+  PhConfigBackend::saveProject(projCfg,
+                               dir.filePath("phantom.toml").toStdString());
+  PhConfigBackend::saveEngine(PhEngineConfig{},
+                              dir.filePath("engine.toml").toStdString());
+  PhConfigBackend::savePlugin(PhPluginConfig{},
+                              dir.filePath("plugins.toml").toStdString());
 
   _phantomTomlPath = dir.filePath("phantom.toml");
 
@@ -414,14 +451,16 @@ void PhMainWindow::saveProjectAs() {
   saveEditorConfig(QStringLiteral("project://editor.toml"));
   saveLastProjectPath(_phantomTomlPath);
 
-  setWindowTitle(QString("Phantom Studio — %1").arg(QFileInfo(projectDir).fileName()));
+  setWindowTitle(
+      QString("Phantom Studio — %1").arg(QFileInfo(projectDir).fileName()));
 }
 
 void PhMainWindow::loadProject(const QString &phantomTomlPath) {
   auto &engine = PhEngine::getInstance();
   if (!engine.load(phantomTomlPath.toStdString())) {
-    QMessageBox::critical(this, tr("Load Failed"),
-                          tr("Failed to load project:\n%1").arg(phantomTomlPath));
+    QMessageBox::critical(
+        this, tr("Load Failed"),
+        tr("Failed to load project:\n%1").arg(phantomTomlPath));
     return;
   }
 
@@ -455,7 +494,8 @@ void PhMainWindow::applyProjectToUi() {
   }
 }
 
-// ── Settings helpers ──────────────────────────────────────────────────────────
+// ── Settings helpers
+// ──────────────────────────────────────────────────────────
 
 static QSettings appSettings() {
   return QSettings("PhantomStudio", "PhantomStudio");
@@ -469,11 +509,13 @@ void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
 
 QString PhMainWindow::lastBrowseDir() const {
   const QString saved = appSettings().value("lastBrowseDir").toString();
-  if (!saved.isEmpty() && QFileInfo::exists(saved)) return saved;
+  if (!saved.isEmpty() && QFileInfo::exists(saved))
+    return saved;
   return QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
 }
 
-// ── Editor config ─────────────────────────────────────────────────────────────
+// ── Editor config
+// ─────────────────────────────────────────────────────────────
 
 bool PhMainWindow::loadEditorConfig(const QString &path) {
   return PhEditorConfigBackend::load(_editorConfig, path.toStdString());
@@ -483,11 +525,12 @@ bool PhMainWindow::saveEditorConfig(const QString &path) const {
   return PhEditorConfigBackend::save(_editorConfig, path.toStdString());
 }
 
-// ── Panel dock helper ─────────────────────────────────────────────────────────
+// ── Panel dock helper
+// ─────────────────────────────────────────────────────────
 
 ads::CDockWidget *
 PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
-                               const QList<QPair<QString, QObject *>> &props) {
+                              const QList<QPair<QString, QObject *>> &props) {
   auto *dock = _dockManager->createDockWidget(title);
 
   auto *qw = new QQuickWidget();
