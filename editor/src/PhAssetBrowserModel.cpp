@@ -200,7 +200,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
   if (!dir.exists())
     return;
 
-  // unused after UUID migration — isLoaded now uses rs->isCreated(uuid)
+  // unused after ID migration — isLoaded now uses rs->isCreated(id)
 
   const auto entries =
       dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
@@ -229,7 +229,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
                 : QString::fromStdString(asset->originalName);
         child->name = QFileInfo(rawName).completeBaseName();
         child->assetType = QString::fromStdString(asset->typeName);
-        child->isLoaded = m_rs ? m_rs->isCreated(asset->uuid) : false;
+        child->isLoaded = m_rs ? m_rs->isCreated(asset->id) : false;
       } else {
         child->name = fi.completeBaseName();
         child->assetType = "file";

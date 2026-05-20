@@ -22,7 +22,8 @@ public:
   using ChangeListener = std::function<void(const ChangeEvent &)>;
   using ChangeListenerId = uint64_t;
 
-  explicit PhObject(int64_t id = -1);
+  PhObject();
+  explicit PhObject(std::string id);
   virtual ~PhObject();
 
   PhObject(PhObject &&) noexcept;
@@ -30,7 +31,10 @@ public:
   PhObject(const PhObject &) = delete;
   PhObject &operator=(const PhObject &) = delete;
 
-  int64_t getId() const;
+  const std::string &getId() const;
+  void setId(std::string id);
+
+  int64_t getRuntimeId() const;
   const std::string &getName() const;
   void setName(const std::string &name);
 

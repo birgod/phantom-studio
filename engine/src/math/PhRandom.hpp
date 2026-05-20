@@ -3,6 +3,8 @@
 #include "PhApi.hpp"
 #include <concepts>
 #include <cstdint>
+#include <string>
+#include <type_traits>
 
 class PH_API PhRandom {
 public:
@@ -11,6 +13,7 @@ public:
   static int randInt(int min, int max);
   static uint32_t randUint32();
   static bool randBool();
+  static std::string randId();
 
   // Sets the seed for the current thread's RNG engine.
   static void setSeed(uint32_t seed);

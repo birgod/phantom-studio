@@ -130,7 +130,7 @@ static YAML::Node serializeComponent(const PhComponent3d *comp) {
     n["cast_shadows"] = mr->getCastShadows();
     n["receive_shadows"] = mr->getReceiveShadows();
     auto model = mr->getModel();
-    n["model_uuid"] = model ? model->getUuid() : "";
+    n["model_id"] = model ? model->getId() : "";
   } else {
     n["type"] = "Unknown";
   }
@@ -179,12 +179,14 @@ static std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
     mr->setCastShadows(n["cast_shadows"] ? n["cast_shadows"].as<bool>() : true);
     mr->setReceiveShadows(n["receive_shadows"] ? n["receive_shadows"].as<bool>()
                                                : true);
-    if (rs && n["model_uuid"]) {
-      std::string modelUuid = n["model_uuid"].as<std::string>();
-      if (!modelUuid.empty()) {
-        auto model = rs->create<PhModel3d>(modelUuid);
+    const YAML::Node modelIdNode =
+        n["model_id"] ? n["model_id"] : n["model_uuid"];
+    if (rs && modelIdNode) {
+      std::string modelId = modelIdNode.as<std::string>();
+      if (!modelId.empty()) {
+        auto model = rs->create<PhModel3d>(modelId);
         if (model && !model->isLoaded() && as) {
-          const PhAsset *asset = as->getByUuid(modelUuid);
+          const PhAsset *asset = as->getById(modelId);
           if (asset)
             model->loadFromFile(PhAssetServer::resolveSource(*asset));
         }

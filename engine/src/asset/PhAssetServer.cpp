@@ -40,7 +40,7 @@ static const std::unordered_map<std::string, std::string> kExtensionTypes = {
 bool PhAssetServer::initialize() { return true; }
 
 void PhAssetServer::finalize() {
-  _uuidToPath.clear();
+  _idToPath.clear();
   _byPath.clear();
 }
 
@@ -53,8 +53,8 @@ bool PhAssetServer::registerAsset(PhAsset asset,
     return false;
   auto it = _byPath.find(canonicalPath);
   if (it != _byPath.end())
-    _uuidToPath.erase(it->second.uuid);
-  _uuidToPath[asset.uuid] = canonicalPath;
+    _idToPath.erase(it->second.id);
+  _idToPath[asset.id] = canonicalPath;
   _byPath[canonicalPath] = std::move(asset);
   return true;
 }
@@ -90,16 +90,16 @@ void PhAssetServer::unloadAsset(const std::string &assetPath) {
   auto it = _byPath.find(canonical);
   if (it == _byPath.end())
     return;
-  _uuidToPath.erase(it->second.uuid);
+  _idToPath.erase(it->second.id);
   _byPath.erase(it);
 }
 
 // ── Query
 // ─────────────────────────────────────────────────────────────────────
 
-const PhAsset *PhAssetServer::getByUuid(const std::string &uuid) const {
-  auto it = _uuidToPath.find(uuid);
-  if (it == _uuidToPath.end())
+const PhAsset *PhAssetServer::getById(const std::string &id) const {
+  auto it = _idToPath.find(id);
+  if (it == _idToPath.end())
     return nullptr;
   auto jt = _byPath.find(it->second);
   return jt != _byPath.end() ? &jt->second : nullptr;
@@ -153,7 +153,7 @@ bool PhAssetServer::importAsReference(const std::string &sourcePath,
     return false;
 
   PhAsset asset;
-  asset.uuid = PhAsset::generateUuid();
+  asset.id = PhAsset::generateId();
   asset.typeName = typeForExtension(ext);
   asset.mode = "reference";
   asset.source = fs::absolute(refPath).string();
@@ -183,7 +183,7 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
   const fs::path assetPath = fs::path(assetDir) / (stem + ".asset");
 
   PhAsset asset;
-  asset.uuid = PhAsset::generateUuid();
+  asset.id = PhAsset::generateId();
   asset.typeName = typeForExtension(ext.empty() ? ext : ext.substr(1));
   asset.mode = "copy";
   asset.source = fs::absolute(dataFilePath).string();
@@ -203,7 +203,7 @@ static bool isSceneType(const std::string &typeName) {
 bool PhAssetServer::createAsset(const std::string &typeName,
                                 const std::string &assetPath) {
   PhAsset asset;
-  asset.uuid = PhAsset::generateUuid();
+  asset.id = PhAsset::generateId();
   asset.typeName = typeName;
   asset.mode = "internal";
   const fs::path resolvedAssetPath = PhFile::resolvePath(assetPath);
@@ -263,14 +263,14 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
   if (!asset || !asset->isValid())
     return false;
 
-  const std::string &uuid = asset->uuid;
+  const std::string &id = asset->id;
   const std::string source = resolveSource(*asset);
   if (asset->typeName == "model") {
-    auto model = rs->create<PhModel3d>(uuid);
+    auto model = rs->create<PhModel3d>(id);
     if (model && !model->isLoaded())
       model->loadFromFile(source);
   } else if (asset->typeName == "texture") {
-    rs->create<PhTexture>(uuid);
+    rs->create<PhTexture>(id);
   } else {
     // Generic fallback: create any PhResource-derived type via reflection
     PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
@@ -281,10 +281,9 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
       auto voidPtr = created.toSharedPtr();
       if (voidPtr) {
         auto resourcePtr = std::static_pointer_cast<PhResource>(voidPtr);
-        rs->createInternal(uuid,
-                           [resourcePtr]() -> std::shared_ptr<PhResource> {
-                             return resourcePtr;
-                           });
+        rs->createInternal(id, [resourcePtr]() -> std::shared_ptr<PhResource> {
+          return resourcePtr;
+        });
       }
     }
   }

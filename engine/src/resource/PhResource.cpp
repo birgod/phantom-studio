@@ -3,8 +3,6 @@
 #include <atomic>
 
 struct PhResource::Impl {
-  std::string uuid;
-
   std::atomic<size_t> size{0};
   std::atomic<uint64_t> version{0};
   std::atomic<bool> dirty{false};
@@ -17,9 +15,6 @@ PhResource &PhResource::operator=(PhResource &&) noexcept = default;
 
 void PhResource::enabled() {}
 void PhResource::disabled() {}
-
-std::string PhResource::getUuid() const { return _impl->uuid; }
-void PhResource::setUuid(std::string uuid) { _impl->uuid = std::move(uuid); }
 
 size_t PhResource::getSize() const {
   return _impl->size.load(std::memory_order_acquire);
@@ -53,7 +48,6 @@ PH_REGISTRATION {
   PhType<PhResource>("PhResource")
       .constructor<>()
       .base_class<PhObject>()
-      .property("uuid", &PhResource::getUuid, &PhResource::setUuid)
       .property("size", &PhResource::getSize, &PhResource::setSize)
       .readonly_property("version", &PhResource::getVersion)
       .readonly_property("dirty", &PhResource::isDirty)

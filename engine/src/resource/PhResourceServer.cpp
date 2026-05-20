@@ -15,7 +15,7 @@ struct PhResourceServer::Impl {
   std::string projectRoot;
   mutable std::mutex projectRootMutex;
 
-  // UUID-based cache: asset UUID → resource
+  // ID-based cache: asset ID → resource
   mutable std::shared_mutex cacheMutex;
   std::unordered_map<std::string, std::shared_ptr<PhResource>> cache;
 
@@ -72,36 +72,36 @@ std::string PhResourceServer::resolvePath(const std::string &path) const {
   return PhFilePath::resolveString(path);
 }
 
-// --- Resource lifecycle (UUID-keyed) ---
+// --- Resource lifecycle (ID-keyed) ---
 
 std::shared_ptr<PhResource> PhResourceServer::createInternal(
-    const std::string &uuid,
+    const std::string &id,
     std::function<std::shared_ptr<PhResource>()> factory) {
   // Return cached instance if already created
   {
     std::shared_lock lock(_impl->cacheMutex);
-    auto it = _impl->cache.find(uuid);
+    auto it = _impl->cache.find(id);
     if (it != _impl->cache.end())
       return it->second;
   }
 
   auto resource = factory();
-  resource->setUuid(uuid);
+  resource->setId(id);
   resource->enabled();
 
   {
     std::unique_lock lock(_impl->cacheMutex);
-    _impl->cache.emplace(uuid, resource);
+    _impl->cache.emplace(id, resource);
   }
 
   return resource;
 }
 
-void PhResourceServer::destroy(const std::string &uuid) {
+void PhResourceServer::destroy(const std::string &id) {
   std::shared_ptr<PhResource> resource;
   {
     std::unique_lock lock(_impl->cacheMutex);
-    auto it = _impl->cache.find(uuid);
+    auto it = _impl->cache.find(id);
     if (it == _impl->cache.end())
       return;
     resource = std::move(it->second);
@@ -116,33 +116,33 @@ void PhResourceServer::destroyAll() {
     std::unique_lock lock(_impl->cacheMutex);
     snapshot.swap(_impl->cache);
   }
-  for (auto &[uuid, resource] : snapshot)
+  for (auto &[id, resource] : snapshot)
     resource->disabled();
 }
 
 // --- Cache query ---
 
 std::shared_ptr<PhResource>
-PhResourceServer::getByUuid(const std::string &uuid) const {
+PhResourceServer::getById(const std::string &id) const {
   std::shared_lock lock(_impl->cacheMutex);
-  auto it = _impl->cache.find(uuid);
+  auto it = _impl->cache.find(id);
   return (it != _impl->cache.end()) ? it->second : nullptr;
 }
 
-bool PhResourceServer::isCreated(const std::string &uuid) const {
+bool PhResourceServer::isCreated(const std::string &id) const {
   std::shared_lock lock(_impl->cacheMutex);
-  return _impl->cache.find(uuid) != _impl->cache.end();
+  return _impl->cache.find(id) != _impl->cache.end();
 }
 
 // --- Query ---
 
-std::vector<std::string> PhResourceServer::getCreatedUuids() const {
+std::vector<std::string> PhResourceServer::getCreatedIds() const {
   std::shared_lock lock(_impl->cacheMutex);
-  std::vector<std::string> uuids;
-  uuids.reserve(_impl->cache.size());
-  for (const auto &[uuid, _] : _impl->cache)
-    uuids.push_back(uuid);
-  return uuids;
+  std::vector<std::string> ids;
+  ids.reserve(_impl->cache.size());
+  for (const auto &[id, _] : _impl->cache)
+    ids.push_back(id);
+  return ids;
 }
 
 size_t PhResourceServer::getCacheSize() const {
@@ -199,7 +199,7 @@ PH_REGISTRATION {
       .method("isCreated", &PhResourceServer::isCreated)
       .method("destroy", &PhResourceServer::destroy)
       .method("destroyAll", &PhResourceServer::destroyAll)
-      .method("getCreatedUuids", &PhResourceServer::getCreatedUuids)
+      .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("registerResource", &PhResourceServer::registerResource)
       .method("unregisterResource", &PhResourceServer::unregisterResource)

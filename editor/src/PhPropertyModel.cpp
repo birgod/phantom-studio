@@ -506,11 +506,11 @@ QVariantList PhPropertyModel::components() const {
     m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName())
                          : QString("Unknown");
 
-    // model_uuid special case for MeshRenderer
+    // model_id special case for MeshRenderer
     if (auto *mr = dynamic_cast<PhMeshRenderer3d *>(comp)) {
       auto model = mr->getModel();
-      m["model_uuid"] =
-          model ? QString::fromStdString(model->getUuid()) : QString();
+      m["model_id"] =
+          model ? QString::fromStdString(model->getId()) : QString();
     }
 
     QVariantList props;
@@ -608,7 +608,7 @@ void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
   if (m_as) {
     const PhAsset *asset = m_as->getByPath(path.toStdString());
     if (asset) {
-      auto model = rs->create<PhModel3d>(asset->uuid);
+      auto model = rs->create<PhModel3d>(asset->id);
       if (model && !model->isLoaded())
         model->loadFromFile(asset->source);
       mr->setModel(model);

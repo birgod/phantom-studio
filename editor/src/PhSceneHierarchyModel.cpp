@@ -177,7 +177,7 @@ QModelIndex PhSceneHierarchyModel::addNodeWithMesh(const QString &filePath) {
   if (rs && m_as) {
     const PhAsset *asset = m_as->getByPath(filePath.toStdString());
     if (asset) {
-      auto model = rs->create<PhModel3d>(asset->uuid);
+      auto model = rs->create<PhModel3d>(asset->id);
       if (model && !model->isLoaded())
         model->loadFromFile(asset->source);
       mr->setModel(model);

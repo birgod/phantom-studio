@@ -23,10 +23,6 @@ public:
   virtual void enabled();
   virtual void disabled();
 
-  // Asset UUID that this resource is associated with
-  std::string getUuid() const;
-  void setUuid(std::string uuid);
-
   // Resource metadata
   size_t getSize() const;
   void setSize(size_t size);

@@ -1,13 +1,20 @@
 #include "PhObject.hpp"
+#include "PhRandom.hpp"
 #include "PhReflection.hpp"
 #include <atomic>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
+namespace {
+std::atomic<int64_t> nextRuntimeId{1};
+} // namespace
+
 struct PhObject::Impl {
-  int64_t id = -1;
+  std::string id;
+  int64_t runtimeId = 0;
   std::string name;
   std::atomic<bool> enabled{true};
   std::atomic<uint64_t> revision{0};
@@ -16,15 +23,28 @@ struct PhObject::Impl {
   std::unordered_map<ChangeListenerId, ChangeListener> listeners;
 };
 
-PhObject::PhObject(int64_t id) : _impl(std::make_unique<Impl>()) {
-  _impl->id = id;
+PhObject::PhObject() : PhObject(PhRandom::randId()) {}
+
+PhObject::PhObject(std::string id) : _impl(std::make_unique<Impl>()) {
+  _impl->id = std::move(id);
+  _impl->runtimeId = nextRuntimeId.fetch_add(1, std::memory_order_relaxed);
 }
 
 PhObject::~PhObject() = default;
 PhObject::PhObject(PhObject &&) noexcept = default;
 PhObject &PhObject::operator=(PhObject &&) noexcept = default;
 
-int64_t PhObject::getId() const { return _impl->id; }
+const std::string &PhObject::getId() const { return _impl->id; }
+
+void PhObject::setId(std::string id) {
+  if (_impl->id == id) {
+    return;
+  }
+  _impl->id = std::move(id);
+  notifyChanged("id");
+}
+
+int64_t PhObject::getRuntimeId() const { return _impl->runtimeId; }
 
 const std::string &PhObject::getName() const { return _impl->name; }
 
@@ -94,9 +114,10 @@ void PhObject::notifyChanged(std::string_view property) {
 
 PH_REGISTRATION {
   PhType<PhObject>("PhObject")
-      .constructor<int64_t>()
-      .defaults({-1})
-      .readonly_property("id", &PhObject::getId)
+      .constructor<>()
+      .constructor<std::string>()
+      .property("id", &PhObject::getId, &PhObject::setId)
+      .readonly_property("runtimeId", &PhObject::getRuntimeId)
       .property("name", &PhObject::getName, &PhObject::setName)
       .property("enabled", &PhObject::isEnabled, &PhObject::setEnabled);
 }

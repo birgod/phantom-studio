@@ -196,10 +196,10 @@ Rectangle {
                         ToolButton { text: "x"; implicitWidth: 18; implicitHeight: 18; font.pixelSize: 9
                             onClicked: propertyModel.removeComponentAt(modelData.index) }
                     }
-                    // Model UUID (MeshRenderer special case)
+                    // Model ID (MeshRenderer special case)
                     RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4; Layout.fillWidth: true
                         Text { text: "Model"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
-                        TextField { Layout.fillWidth: true; text: modelData.model_uuid ?? ""
+                        TextField { Layout.fillWidth: true; text: modelData.model_id ?? ""
                             font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                             background: Rectangle { color: "#3c3c3c"; radius: 2 }
                             onEditingFinished: propertyModel.setModelPath(modelData.index, text) } }
@@ -373,8 +373,8 @@ Rectangle {
             Text { text: assetPropertyModel.assetMode; color: "#cccccc"; font.pixelSize: 11 }
         }
         RowLayout { visible: assetPropertyModel.hasAsset; Layout.fillWidth: true; spacing: 4
-            Text { text: "UUID"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            Text { text: assetPropertyModel.assetUuid; color: "#666666"; font.pixelSize: 9
+            Text { text: "ID"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
+            Text { text: assetPropertyModel.assetId; color: "#666666"; font.pixelSize: 9
                    elide: Text.ElideMiddle; Layout.fillWidth: true }
         }
         RowLayout { visible: assetPropertyModel.hasAsset; Layout.fillWidth: true; spacing: 4

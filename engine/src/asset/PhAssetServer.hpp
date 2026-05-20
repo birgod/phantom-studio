@@ -16,7 +16,7 @@ public:
 
   // ── Query ──────────────────────────────────────────────────────────────────
 
-  const PhAsset *getByUuid(const std::string &uuid) const;
+  const PhAsset *getById(const std::string &id) const;
   const PhAsset *getByPath(const std::string &assetPath) const;
   std::vector<const PhAsset *>
   getAssetsInDirectory(const std::string &dirPath) const;
@@ -66,6 +66,5 @@ private:
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
 
   std::unordered_map<std::string, PhAsset> _byPath; // canonical path → asset
-  std::unordered_map<std::string, std::string>
-      _uuidToPath; // uuid → canonical path
+  std::unordered_map<std::string, std::string> _idToPath; // id → canonical path
 };

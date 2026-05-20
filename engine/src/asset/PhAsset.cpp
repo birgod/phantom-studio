@@ -1,7 +1,6 @@
 #include "PhAsset.hpp"
 #include "PhFile.hpp"
 #include "PhRandom.hpp"
-#include <iomanip>
 #include <sstream>
 #include <toml++/toml.hpp>
 
@@ -13,7 +12,8 @@ PhAsset PhAsset::load(const std::string &assetPath) {
       return asset;
 
     auto tbl = toml::parse(file.readAll());
-    asset.uuid = tbl["uuid"].value_or<std::string>("");
+    asset.id =
+        tbl["id"].value_or<std::string>(tbl["uuid"].value_or<std::string>(""));
     asset.typeName = tbl["type"].value_or<std::string>("");
     asset.mode = tbl["mode"].value_or<std::string>("");
     asset.source = tbl["source"].value_or<std::string>("");
@@ -25,7 +25,7 @@ PhAsset PhAsset::load(const std::string &assetPath) {
 
 bool PhAsset::save(const std::string &assetPath) const {
   toml::table tbl;
-  tbl.insert("uuid", uuid);
+  tbl.insert("id", id);
   tbl.insert("type", typeName);
   tbl.insert("mode", mode);
   tbl.insert("source", source);
@@ -40,14 +40,4 @@ bool PhAsset::save(const std::string &assetPath) const {
   return file.write(ss.str());
 }
 
-std::string PhAsset::generateUuid() {
-  auto hex = [](int len) {
-    std::ostringstream ss;
-    ss << std::hex << std::setfill('0') << std::setw(len)
-       << PhRandom::randUint32();
-    return ss.str().substr(0, len);
-  };
-
-  return hex(8) + "-" + hex(4) + "-" + hex(4) + "-" + hex(4) + "-" + hex(8) +
-         hex(4);
-}
+std::string PhAsset::generateId() { return PhRandom::randId(); }

@@ -31,30 +31,30 @@ public:
   std::string getProjectRoot() const;
   std::string resolvePath(const std::string &path) const;
 
-  // --- Resource lifecycle (UUID-keyed) ---
-  // create<T>: instantiates T, registers it under the asset UUID, calls
-  // enabled(). Calling create<T> again with the same UUID returns the cached
+  // --- Resource lifecycle (ID-keyed) ---
+  // create<T>: instantiates T, registers it under the asset ID, calls
+  // enabled(). Calling create<T> again with the same ID returns the cached
   // instance.
-  template <typename T> std::shared_ptr<T> create(const std::string &uuid) {
+  template <typename T> std::shared_ptr<T> create(const std::string &id) {
     return std::static_pointer_cast<T>(
-        createInternal(uuid, []() -> std::shared_ptr<PhResource> {
+        createInternal(id, []() -> std::shared_ptr<PhResource> {
           return std::make_shared<T>();
         }));
   }
 
   std::shared_ptr<PhResource>
-  createInternal(const std::string &uuid,
+  createInternal(const std::string &id,
                  std::function<std::shared_ptr<PhResource>()> factory);
 
-  void destroy(const std::string &uuid);
+  void destroy(const std::string &id);
   void destroyAll();
 
   // --- Cache query ---
-  std::shared_ptr<PhResource> getByUuid(const std::string &uuid) const;
-  bool isCreated(const std::string &uuid) const;
+  std::shared_ptr<PhResource> getById(const std::string &id) const;
+  bool isCreated(const std::string &id) const;
 
   // --- Query (for editor) ---
-  std::vector<std::string> getCreatedUuids() const;
+  std::vector<std::string> getCreatedIds() const;
   size_t getCacheSize() const;
 
   // --- Named resource management (for procedural/runtime resources) ---

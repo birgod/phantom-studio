@@ -19,7 +19,7 @@ class PhAssetPropertyModel : public QObject {
   Q_PROPERTY(QString assetMode READ assetMode NOTIFY assetChanged)
   Q_PROPERTY(QString assetSource READ assetSource WRITE setAssetSource NOTIFY
                  assetChanged)
-  Q_PROPERTY(QString assetUuid READ assetUuid NOTIFY assetChanged)
+  Q_PROPERTY(QString assetId READ assetId NOTIFY assetChanged)
   Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY
                  assetChanged)
 
@@ -35,7 +35,7 @@ public:
   QString assetType() const { return m_assetType; }
   QString assetMode() const { return m_assetMode; }
   QString assetSource() const { return m_assetSource; }
-  QString assetUuid() const { return m_assetUuid; }
+  QString assetId() const { return m_assetId; }
   QVariantList resourceProperties() const;
 
   Q_INVOKABLE void loadAsset(const QString &path);
@@ -57,7 +57,7 @@ private:
   QString m_assetType;
   QString m_assetMode;
   QString m_assetSource;
-  QString m_assetUuid;
+  QString m_assetId;
 
   // Holds a locally-created resource for asset types not loaded via openAsset
   // (e.g. materials created with createAsset whose source is the .asset file

@@ -217,13 +217,17 @@ public:
     return EnumBuilder<E>(*this, name);
   }
 
-  template <typename PropType>
-  PhType &property(std::string_view name, PropType (T::*getter)() const,
-                   void (T::*setter)(PropType)) {
+  template <typename GetterType, typename SetterType>
+  PhType &property(std::string_view name, GetterType (T::*getter)() const,
+                   void (T::*setter)(SetterType)) {
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
 
-    using DecayedPropType = std::decay_t<PropType>;
+    using DecayedPropType = std::decay_t<GetterType>;
+    using DecayedSetterType = std::decay_t<SetterType>;
+    static_assert(std::is_same_v<DecayedPropType, DecayedSetterType>,
+                  "Getter return type and setter parameter type must match "
+                  "after removing cv/ref qualifiers.");
 
     // Pointer type handling
     if constexpr (PhTypeTraits::AnyPointer<DecayedPropType>) {
@@ -299,10 +303,10 @@ public:
       propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
 
       propInfo.setGetter([getter](void *obj) -> PhVariant {
-        if constexpr (std::is_enum_v<PropType>) {
+        if constexpr (std::is_enum_v<DecayedPropType>) {
           auto value = (static_cast<const T *>(obj)->*getter)();
           return PhVariant(
-              static_cast<std::underlying_type_t<PropType>>(value));
+              static_cast<std::underlying_type_t<DecayedPropType>>(value));
         } else if constexpr (std::is_class_v<DecayedPropType> &&
                              !std::is_same_v<DecayedPropType, std::string>) {
           return PhVariant(std::make_shared<DecayedPropType>(
@@ -314,7 +318,7 @@ public:
 
       if (setter) {
         propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-          using ValueType = std::decay_t<PropType>;
+          using ValueType = DecayedPropType;
           if constexpr (std::is_enum_v<ValueType>) {
             auto enumValue = static_cast<ValueType>(value.toInt64());
             (static_cast<T *>(obj)->*setter)(enumValue);
