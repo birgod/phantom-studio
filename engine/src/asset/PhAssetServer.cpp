@@ -153,7 +153,9 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
   const fs::path    dataFilePath = fs::path(assetDir) / src.filename();
 
   fs::create_directories(assetDir);
-  fs::copy_file(src, dataFilePath, fs::copy_options::overwrite_existing);
+  std::error_code ec;
+  if (!fs::equivalent(src, dataFilePath, ec) || ec)
+    fs::copy_file(src, dataFilePath, fs::copy_options::overwrite_existing);
 
   const std::string stem     = src.stem().string();
   const fs::path    assetPath = fs::path(assetDir) / (stem + ".asset");
