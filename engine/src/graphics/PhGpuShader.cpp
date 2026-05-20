@@ -1,7 +1,7 @@
 #include "PhGpuShader.hpp"
 #include "PhByteArray.hpp"
+#include "PhFile.hpp"
 #include "PhReflection.hpp"
-#include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <iostream>
 #include <string>
@@ -85,32 +85,28 @@ bool PhGpuShader::loadFragmentSpirv(const PhByteArray &spirv,
 
 bool PhGpuShader::loadVertexSpirvFromFile(const std::string &path,
                                            const std::string &entryPoint) {
-  size_t size;
-  void *code = SDL_LoadFile(path.c_str(), &size);
-  if (!code) {
-    std::cerr << "Error: Failed to load vertex shader file: " << path << " - "
-              << SDL_GetError() << std::endl;
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly)) {
+    std::cerr << "Error: Failed to load vertex shader file: " << path << std::endl;
     return false;
   }
 
-  PhByteArray spirv(static_cast<const uint8_t *>(code), size);
-  SDL_free(code);
+  const auto bytes = file.readAllBytes();
+  PhByteArray spirv(bytes.data(), bytes.size());
 
   return loadVertexSpirv(spirv, entryPoint);
 }
 
 bool PhGpuShader::loadFragmentSpirvFromFile(const std::string &path,
                                              const std::string &entryPoint) {
-  size_t size;
-  void *code = SDL_LoadFile(path.c_str(), &size);
-  if (!code) {
-    std::cerr << "Error: Failed to load fragment shader file: " << path << " - "
-              << SDL_GetError() << std::endl;
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly)) {
+    std::cerr << "Error: Failed to load fragment shader file: " << path << std::endl;
     return false;
   }
 
-  PhByteArray spirv(static_cast<const uint8_t *>(code), size);
-  SDL_free(code);
+  const auto bytes = file.readAllBytes();
+  PhByteArray spirv(bytes.data(), bytes.size());
 
   return loadFragmentSpirv(spirv, entryPoint);
 }

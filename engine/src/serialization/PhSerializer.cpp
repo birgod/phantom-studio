@@ -2,11 +2,11 @@
 #include "PhBaseClassInfo.hpp"
 #include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
+#include "PhFile.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
-#include <fstream>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <toml++/toml.hpp>
@@ -459,11 +459,10 @@ std::string PhSerializer::serializeToString(void *obj, PhTypeInfo *typeInfo,
 
 bool PhSerializer::saveToFile(void *obj, PhTypeInfo *typeInfo,
                               const std::string &path, Format format) {
-  std::ofstream f(path);
-  if (!f.is_open())
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
     return false;
-  f << serializeToString(obj, typeInfo, format);
-  return f.good();
+  return file.write(serializeToString(obj, typeInfo, format));
 }
 
 bool PhSerializer::deserializeFromString(void *obj, PhTypeInfo *typeInfo,
@@ -485,10 +484,8 @@ bool PhSerializer::deserializeFromString(void *obj, PhTypeInfo *typeInfo,
 
 bool PhSerializer::loadFromFile(void *obj, PhTypeInfo *typeInfo,
                                 const std::string &path, Format format) {
-  std::ifstream f(path);
-  if (!f.is_open())
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
     return false;
-  const std::string data((std::istreambuf_iterator<char>(f)),
-                          std::istreambuf_iterator<char>());
-  return deserializeFromString(obj, typeInfo, data, format);
+  return deserializeFromString(obj, typeInfo, file.readAll(), format);
 }

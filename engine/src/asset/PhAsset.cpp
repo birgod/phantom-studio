@@ -1,17 +1,17 @@
 #include "PhAsset.hpp"
-#include <filesystem>
-#include <fstream>
+#include "PhFile.hpp"
 #include <iomanip>
 #include <random>
 #include <sstream>
 #include <toml++/toml.hpp>
 
-namespace fs = std::filesystem;
-
 PhAsset PhAsset::load(const std::string &assetPath) {
   PhAsset asset;
   try {
-    auto tbl          = toml::parse_file(assetPath);
+    PhFile file(assetPath);
+    if (!file.open(PhFile::ReadOnly | PhFile::Text)) return asset;
+
+    auto tbl          = toml::parse(file.readAll());
     asset.uuid         = tbl["uuid"].value_or<std::string>("");
     asset.typeName     = tbl["type"].value_or<std::string>("");
     asset.mode         = tbl["mode"].value_or<std::string>("");
@@ -30,12 +30,13 @@ bool PhAsset::save(const std::string &assetPath) const {
   tbl.insert("source",        source);
   tbl.insert("original_name", originalName);
 
-  fs::create_directories(fs::path(assetPath).parent_path());
-  std::ofstream f(assetPath);
-  if (!f.is_open())
+  std::ostringstream ss;
+  ss << tbl;
+
+  PhFile file(assetPath);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
     return false;
-  f << tbl;
-  return f.good();
+  return file.write(ss.str());
 }
 
 std::string PhAsset::generateUuid() {

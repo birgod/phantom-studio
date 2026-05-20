@@ -1,14 +1,15 @@
 #include "PhEditorConfigBackend.hpp"
-#include <filesystem>
-#include <fstream>
+#include <PhFile.hpp>
+#include <sstream>
 #include <toml++/toml.hpp>
-
-namespace fs = std::filesystem;
 
 bool PhEditorConfigBackend::load(PhEditorConfig &cfg,
                                   const std::string &path) {
   try {
-    auto tbl = toml::parse_file(path);
+    PhFile file(path);
+    if (!file.open(PhFile::ReadOnly | PhFile::Text)) return false;
+
+    auto tbl = toml::parse(file.readAll());
 
     if (auto *editor = tbl["editor"].as_table()) {
       if (auto v = (*editor)["theme"].value<std::string>())
@@ -56,10 +57,11 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
     {"node_graph",       cfg.panels.node_graph}
   });
 
-  fs::create_directories(fs::path(path).parent_path());
-  std::ofstream f(path);
-  if (!f.is_open())
+  std::ostringstream ss;
+  ss << tbl;
+
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
     return false;
-  f << tbl;
-  return f.good();
+  return file.write(ss.str());
 }

@@ -5,8 +5,7 @@
 #include <string>
 
 // TOML-based backend for loading and saving project configuration files.
-// Paths passed to each method must be absolute or relative to the CWD.
-// Sub-config paths (e.g. engine.toml) are resolved by the caller.
+// Paths can be absolute, relative to the CWD, or virtual PhFile paths.
 class PH_API PhConfigBackend {
 public:
   static bool loadProject(PhProjectConfig &cfg, const std::string &path);

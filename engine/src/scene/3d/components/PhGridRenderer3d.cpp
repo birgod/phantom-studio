@@ -7,7 +7,6 @@
 #include "PhGpuShader.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
-#include <SDL3/SDL.h>
 #include <cstring>
 #include <iostream>
 
@@ -47,10 +46,8 @@ bool PhGridRenderer3d::ensurePipeline() {
   if (!gs || !gs->getDevice()) return false;
   auto *device = gs->getDevice();
 
-  const char *basePath = SDL_GetBasePath();
-  std::string base     = basePath ? basePath : "./";
-  std::string vertPath = base + "shader/grid.vert.spv";
-  std::string fragPath = base + "shader/grid.frag.spv";
+  const std::string vertPath = "exe://shader/grid.vert.spv";
+  const std::string fragPath = "exe://shader/grid.frag.spv";
 
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||

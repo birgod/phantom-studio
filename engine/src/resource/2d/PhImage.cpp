@@ -1,9 +1,9 @@
 #include "PhImage.hpp"
 #include "PhByteArray.hpp"
+#include "PhFile.hpp"
 #include "PhImageCodecRegistry.hpp"
 #include "PhReflection.hpp"
 #include <cstring>
-#include <fstream>
 #include <iostream>
 
 struct PhImage::Impl {
@@ -86,20 +86,19 @@ bool PhImage::load(const char *filepath, const PhImageDecodeParams &params) {
     return false;
   }
 
-  std::ifstream file(filepath, std::ios::binary | std::ios::ate);
-  if (!file) {
+  PhFile file(filepath);
+  if (!file.open(PhFile::ReadOnly)) {
     std::cerr << "PhImage: failed to open file: " << filepath << std::endl;
     return false;
   }
 
-  auto fileSize = static_cast<size_t>(file.tellg());
-  file.seekg(0);
-  PhByteArray fileData(fileSize);
-  file.read(reinterpret_cast<char *>(fileData.data()), fileSize);
-  if (!file) {
+  auto bytes = file.readAllBytes();
+  if (bytes.empty()) {
     std::cerr << "PhImage: failed to read file: " << filepath << std::endl;
     return false;
   }
+  PhByteArray fileData(bytes.data(), bytes.size());
+  const size_t fileSize = fileData.size();
 
   auto *codecRegistry = PhImageCodecRegistry::instance();
   if (!codecRegistry) {

@@ -1,19 +1,26 @@
 #include "PhConfigBackend.hpp"
-#include <filesystem>
-#include <fstream>
+#include "PhFile.hpp"
+#include <sstream>
 #include <toml++/toml.hpp>
-
-namespace fs = std::filesystem;
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-static bool writeTable(const toml::table &tbl, const std::string &path) {
-  fs::create_directories(fs::path(path).parent_path());
-  std::ofstream f(path);
-  if (!f.is_open())
+static bool readTable(toml::table &tbl, const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
     return false;
-  f << tbl;
-  return f.good();
+  tbl = toml::parse(file.readAll());
+  return true;
+}
+
+static bool writeTable(const toml::table &tbl, const std::string &path) {
+  std::ostringstream ss;
+  ss << tbl;
+
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(ss.str());
 }
 
 // ── PhProjectConfig ──────────────────────────────────────────────────────────
@@ -21,7 +28,8 @@ static bool writeTable(const toml::table &tbl, const std::string &path) {
 bool PhConfigBackend::loadProject(PhProjectConfig &cfg,
                                    const std::string &path) {
   try {
-    auto tbl = toml::parse_file(path);
+    toml::table tbl;
+    if (!readTable(tbl, path)) return false;
 
     if (auto *phantom = tbl["phantom"].as_table()) {
       if (auto v = (*phantom)["name"].value<std::string>())
@@ -86,7 +94,8 @@ bool PhConfigBackend::saveProject(const PhProjectConfig &cfg,
 bool PhConfigBackend::loadEngine(PhEngineConfig &cfg,
                                   const std::string &path) {
   try {
-    auto tbl = toml::parse_file(path);
+    toml::table tbl;
+    if (!readTable(tbl, path)) return false;
 
     if (auto *engine = tbl["engine"].as_table()) {
       if (auto v = (*engine)["target_fps"].value<int64_t>())
@@ -152,7 +161,8 @@ bool PhConfigBackend::saveEngine(const PhEngineConfig &cfg,
 bool PhConfigBackend::loadPlugin(PhPluginConfig &cfg,
                                   const std::string &path) {
   try {
-    auto tbl = toml::parse_file(path);
+    toml::table tbl;
+    if (!readTable(tbl, path)) return false;
 
     if (auto *plugins = tbl["plugins"].as_table()) {
       cfg.enabled.clear();

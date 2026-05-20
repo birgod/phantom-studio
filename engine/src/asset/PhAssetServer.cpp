@@ -1,4 +1,5 @@
 #include "PhAssetServer.hpp"
+#include <PhFile.hpp>
 #include <PhModel3d.hpp>
 #include <PhResourceServer.hpp>
 #include <PhTexture.hpp>
@@ -6,10 +7,23 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
+#include <sstream>
 
 namespace fs = std::filesystem;
+
+namespace {
+
+std::string canonicalPath(const std::string &path) {
+  const std::string resolved = PhFile::resolvePath(path);
+  try {
+    return fs::canonical(resolved).string();
+  } catch (...) {
+    return resolved;
+  }
+}
+
+} // namespace
 
 static const std::unordered_map<std::string, std::string> kExtensionTypes = {
     {"glb", "model"},    {"gltf", "model"},  {"fbx", "model"},  {"obj", "model"},
@@ -45,9 +59,7 @@ bool PhAssetServer::registerAsset(PhAsset asset, const std::string &canonicalPat
 // ── Scan / load / unload ──────────────────────────────────────────────────────
 
 bool PhAssetServer::loadAsset(const std::string &assetPath) {
-  std::string canonical;
-  try { canonical = fs::canonical(assetPath).string(); }
-  catch (...) { canonical = assetPath; }
+  std::string canonical = canonicalPath(assetPath);
 
   PhAsset asset = PhAsset::load(canonical);
   if (!asset.isValid()) {
@@ -68,9 +80,7 @@ int PhAssetServer::scanDirectory(const std::string &rootPath) {
 }
 
 void PhAssetServer::unloadAsset(const std::string &assetPath) {
-  std::string canonical;
-  try { canonical = fs::canonical(assetPath).string(); }
-  catch (...) { canonical = assetPath; }
+  std::string canonical = canonicalPath(assetPath);
   auto it = _byPath.find(canonical);
   if (it == _byPath.end()) return;
   _uuidToPath.erase(it->second.uuid);
@@ -87,18 +97,14 @@ const PhAsset *PhAssetServer::getByUuid(const std::string &uuid) const {
 }
 
 const PhAsset *PhAssetServer::getByPath(const std::string &assetPath) const {
-  std::string canonical;
-  try { canonical = fs::canonical(assetPath).string(); }
-  catch (...) { canonical = assetPath; }
+  std::string canonical = canonicalPath(assetPath);
   auto it = _byPath.find(canonical);
   return it != _byPath.end() ? &it->second : nullptr;
 }
 
 std::vector<const PhAsset *>
 PhAssetServer::getAssetsInDirectory(const std::string &dirPath) const {
-  std::string canonical;
-  try { canonical = fs::canonical(dirPath).string(); }
-  catch (...) { canonical = dirPath; }
+  std::string canonical = canonicalPath(dirPath);
   std::vector<const PhAsset *> result;
   for (const auto &[path, asset] : _byPath)
     if (fs::path(path).parent_path().string() == canonical)
@@ -118,20 +124,20 @@ std::vector<const PhAsset *> PhAssetServer::allAssets() const {
 
 bool PhAssetServer::importAsReference(const std::string &sourcePath,
                                       const std::string &assetDir) {
-  fs::path src(sourcePath);
-  if (!fs::exists(src) || fs::is_directory(src)) return false;
+  fs::path src(PhFile::resolvePath(sourcePath));
+  if (!PhFile::exists(sourcePath) || PhFile::isDirectory(sourcePath)) return false;
 
   const std::string ext      = src.extension().string().substr(1); // strip '.'
   const std::string stem     = src.stem().string();
-  const fs::path    refPath   = fs::path(assetDir) / (stem + ".ref");
-  const fs::path    assetPath = fs::path(assetDir) / (stem + ".asset");
+  const fs::path    refPath   = fs::path(PhFile::resolvePath(assetDir)) / (stem + ".ref");
+  const fs::path    assetPath = fs::path(PhFile::resolvePath(assetDir)) / (stem + ".asset");
 
   // Write .ref YAML: records where the external source lives
-  {
-    std::ofstream f(refPath);
-    if (!f.is_open()) return false;
-    f << "source: " << fs::absolute(src).string() << "\n";
-  }
+  PhFile refFile(refPath.string());
+  if (!refFile.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  if (!refFile.write("source: " + fs::absolute(src).string() + "\n"))
+    return false;
 
   PhAsset asset;
   asset.uuid         = PhAsset::generateUuid();
@@ -146,16 +152,15 @@ bool PhAssetServer::importAsReference(const std::string &sourcePath,
 
 bool PhAssetServer::importAsCopy(const std::string &sourcePath,
                                   const std::string &assetDir) {
-  fs::path src(sourcePath);
-  if (!fs::exists(src) || fs::is_directory(src)) return false;
+  fs::path src(PhFile::resolvePath(sourcePath));
+  if (!PhFile::exists(sourcePath) || PhFile::isDirectory(sourcePath)) return false;
 
   const std::string ext          = src.extension().string(); // includes '.'
-  const fs::path    dataFilePath = fs::path(assetDir) / src.filename();
+  const fs::path    dataFilePath = fs::path(PhFile::resolvePath(assetDir)) / src.filename();
 
-  fs::create_directories(assetDir);
   std::error_code ec;
   if (!fs::equivalent(src, dataFilePath, ec) || ec)
-    fs::copy_file(src, dataFilePath, fs::copy_options::overwrite_existing);
+    if (!PhFile::copy(src.string(), dataFilePath.string())) return false;
 
   const std::string stem     = src.stem().string();
   const fs::path    assetPath = fs::path(assetDir) / (stem + ".asset");
@@ -183,13 +188,16 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   asset.uuid         = PhAsset::generateUuid();
   asset.typeName     = typeName;
   asset.mode         = "internal";
-  asset.originalName = fs::path(assetPath).filename().string();
+  const fs::path resolvedAssetPath = PhFile::resolvePath(assetPath);
+  asset.originalName = resolvedAssetPath.filename().string();
 
   if (isSceneType(typeName)) {
-    const auto dataPath = fs::path(assetPath).replace_extension(".scene");
+    const auto dataPath = fs::path(resolvedAssetPath).replace_extension(".scene");
     asset.source = fs::absolute(dataPath).string();
-    std::ofstream f(dataPath);
-    f << "{}";
+    PhFile file(dataPath.string());
+    if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+      return false;
+    if (!file.write("{}")) return false;
   } else {
     asset.source = fs::absolute(assetPath).string();
   }
@@ -205,11 +213,12 @@ std::string PhAssetServer::resolveSource(const PhAsset &asset) {
   if (asset.source.size() < 4) return asset.source;
   const std::string &refPath = asset.source;
   if (refPath.substr(refPath.size() - 4) != ".ref") return asset.source;
-  std::ifstream f(refPath);
-  if (!f.is_open()) return asset.source;
+  PhFile file(refPath);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text)) return asset.source;
   // Parse "source: <path>" from YAML-like .ref file
+  std::istringstream stream(file.readAll());
   std::string line;
-  while (std::getline(f, line)) {
+  while (std::getline(stream, line)) {
     const std::string key = "source:";
     if (line.substr(0, key.size()) == key) {
       std::string val = line.substr(key.size());

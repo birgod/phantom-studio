@@ -378,9 +378,7 @@ void PhMainWindow::saveProject() {
     }
   }
 
-  const QString editorPath =
-      QDir(QString::fromStdString(engine.getProjectRoot())).filePath("editor.toml");
-  saveEditorConfig(editorPath);
+  saveEditorConfig(QStringLiteral("project://editor.toml"));
 
   if (!ok)
     QMessageBox::warning(this, tr("Save Failed"),
@@ -413,7 +411,7 @@ void PhMainWindow::saveProjectAs() {
   auto &engine = PhEngine::getInstance();
   engine.load(_phantomTomlPath.toStdString());
 
-  saveEditorConfig(dir.filePath("editor.toml"));
+  saveEditorConfig(QStringLiteral("project://editor.toml"));
   saveLastProjectPath(_phantomTomlPath);
 
   setWindowTitle(QString("Phantom Studio — %1").arg(QFileInfo(projectDir).fileName()));
@@ -432,9 +430,7 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
   _phantomTomlPath = phantomTomlPath;
   saveLastProjectPath(phantomTomlPath);
 
-  const QString editorPath =
-      QDir(QString::fromStdString(engine.getProjectRoot())).filePath("editor.toml");
-  loadEditorConfig(editorPath);
+  loadEditorConfig(QStringLiteral("project://editor.toml"));
 
   applyProjectToUi();
 

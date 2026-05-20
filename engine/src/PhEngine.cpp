@@ -1,6 +1,7 @@
 #include "PhEngine.hpp"
 #include "PhAssetServer.hpp"
 #include "PhConfigBackend.hpp"
+#include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhImageCodecRegistry.hpp"
@@ -186,7 +187,8 @@ size_t PhEngine::getServerCount() const {
 // --- Project load / save ---
 
 bool PhEngine::load(const std::string &phantomTomlPath) {
-  const fs::path projectDir = fs::absolute(phantomTomlPath).parent_path();
+  const fs::path projectDir = fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
+  PhFilePath::setProjectRoot(projectDir);
 
   PhProjectConfig projCfg;
   if (!PhConfigBackend::loadProject(projCfg, phantomTomlPath)) {
@@ -195,14 +197,12 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   }
 
   PhEngineConfig engCfg;
-  const std::string enginePath = (projectDir / projCfg.config.engine).string();
+  const std::string enginePath = "project://" + projCfg.config.engine;
   PhConfigBackend::loadEngine(engCfg, enginePath); // missing file → defaults
 
   PhPluginConfig plugCfg;
-  const std::string pluginPath = (projectDir / projCfg.config.plugins).string();
+  const std::string pluginPath = "project://" + projCfg.config.plugins;
   PhConfigBackend::loadPlugin(plugCfg, pluginPath); // missing file → defaults
-
-  PhFilePath::setProjectRoot(projectDir);
 
   // Apply to servers
   if (auto *rs = getServer<PhResourceServer>()) {
@@ -220,18 +220,19 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
 }
 
 bool PhEngine::save(const std::string &phantomTomlPath) const {
-  const fs::path projectDir = fs::absolute(phantomTomlPath).parent_path();
+  const fs::path projectDir = fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
+  PhFilePath::setProjectRoot(projectDir);
 
   if (!PhConfigBackend::saveProject(_impl->projectConfig, phantomTomlPath))
     return false;
 
   const std::string enginePath =
-      (projectDir / _impl->projectConfig.config.engine).string();
+      "project://" + _impl->projectConfig.config.engine;
   if (!PhConfigBackend::saveEngine(_impl->engineConfig, enginePath))
     return false;
 
   const std::string pluginPath =
-      (projectDir / _impl->projectConfig.config.plugins).string();
+      "project://" + _impl->projectConfig.config.plugins;
   if (!PhConfigBackend::savePlugin(_impl->pluginConfig, pluginPath))
     return false;
 

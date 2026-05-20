@@ -12,7 +12,6 @@
 #include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
 #include "PhTexture.hpp"
-#include <SDL3/SDL.h>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -102,11 +101,8 @@ bool PhPBRMaterial3d::ensurePipeline() {
   if (!gs || !gs->getDevice()) return false;
   auto *device = gs->getDevice();
 
-  // Locate built-in PBR shaders next to the executable
-  const char *basePath = SDL_GetBasePath();
-  std::string base = basePath ? basePath : "./";
-  std::string vertPath = base + "shader/pbr.vert.spv";
-  std::string fragPath = base + "shader/pbr.frag.spv";
+  const std::string vertPath = "exe://shader/pbr.vert.spv";
+  const std::string fragPath = "exe://shader/pbr.frag.spv";
 
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||

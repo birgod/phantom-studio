@@ -1,4 +1,5 @@
 #include "PhSceneSerializer.hpp"
+#include "PhFile.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCamera3d.hpp"
 #include "PhColor.hpp"
@@ -16,7 +17,6 @@
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
 #include <cstring>
-#include <fstream>
 #include <functional>
 #include <iostream>
 #include <sstream>
@@ -302,17 +302,15 @@ bool PhSceneSerializer::deserializeFromYaml(PhScene3d &scene,
 
 bool PhSceneSerializer::saveToFile(const PhScene3d &scene,
                                    const std::string &path) {
-  std::ofstream f(path);
-  if (!f.is_open()) return false;
-  f << serializeToYaml(scene);
-  return f.good();
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(serializeToYaml(scene));
 }
 
 bool PhSceneSerializer::loadFromFile(PhScene3d &scene, const std::string &path,
                                      PhResourceServer *rs, PhAssetServer *as) {
-  std::ifstream f(path);
-  if (!f.is_open()) return false;
-  std::string data((std::istreambuf_iterator<char>(f)),
-                   std::istreambuf_iterator<char>());
-  return deserializeFromYaml(scene, data, rs, as);
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text)) return false;
+  return deserializeFromYaml(scene, file.readAll(), rs, as);
 }
