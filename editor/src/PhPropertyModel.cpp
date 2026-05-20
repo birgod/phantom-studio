@@ -4,6 +4,7 @@
 #include <PhColor.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
+#include <PhEnumInfo.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
@@ -388,6 +389,21 @@ static QString phVariantTypeName(const PhVariant &v) {
   }
 }
 
+static QVariantList phEnumValues(const PhEnumInfo *enumInfo) {
+  QVariantList values;
+  if (!enumInfo) {
+    return values;
+  }
+
+  for (const auto &[name, value] : enumInfo->getValues()) {
+    QVariantMap entry;
+    entry["name"] = QString::fromStdString(name);
+    entry["value"] = static_cast<qlonglong>(value);
+    values.append(entry);
+  }
+  return values;
+}
+
 static QVariant phVariantToQVariant(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
@@ -518,12 +534,19 @@ QVariantList PhPropertyModel::components() const {
       for (size_t j = 0; j < typeInfo->getPropertyCount(); ++j) {
         auto *prop = typeInfo->getPropertyAt(j);
         auto val = prop->getValue(comp);
+        auto *propType = prop->getType();
+        auto *enumInfo =
+            propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
         QVariantMap pm;
         pm["name"] = QString::fromStdString(prop->getName());
-        pm["typeName"] = phVariantTypeName(val);
+        pm["typeName"] = enumInfo ? QString("enum") : phVariantTypeName(val);
         pm["value"] = phVariantToQVariant(val);
         pm["readonly"] = prop->isReadOnly();
         pm["meta"] = phPropertyMetadata(prop);
+        if (enumInfo) {
+          pm["enumName"] = QString::fromStdString(enumInfo->getName());
+          pm["enumValues"] = phEnumValues(enumInfo);
+        }
         props.append(pm);
       }
     }
@@ -653,6 +676,14 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
 
   auto current = prop->getValue(comp);
   PhVariant phValue;
+
+  auto *propType = prop->getType();
+  if (propType && propType->isEnum()) {
+    phValue = static_cast<int64_t>(value.toLongLong());
+    prop->setValue(comp, phValue);
+    refreshFromLocalEdit();
+    return;
+  }
 
   using VT = PhVariant::ValueType;
   switch (current.getValueType()) {

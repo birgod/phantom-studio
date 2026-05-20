@@ -59,6 +59,11 @@ public:
   ProjectionType getProjectionType() const;
 
   /**
+   * @brief Set projection type while keeping the current projection values
+   */
+  void setProjectionType(ProjectionType type);
+
+  /**
    * @brief Get projection matrix
    */
   PhMatrix4f getProjectionMatrix() const;

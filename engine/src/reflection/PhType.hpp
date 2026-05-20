@@ -157,6 +157,10 @@ private:
     EnumBuilder(PhType &parent, std::string_view name) : _parent(parent) {
       using UnderlyingType = std::underlying_type_t<E>;
       _enumInfo = PhTypeRegistry::registerEnum<E>(name);
+      auto *enumTypeInfo = PhTypeRegistry::getType<E>();
+      if (!enumTypeInfo)
+        enumTypeInfo = PhTypeRegistry::registerType<E>(name);
+      enumTypeInfo->setEnumInfo(_enumInfo);
       parent._typeInfo->addInnerEnum(name, _enumInfo);
     }
 

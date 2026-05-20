@@ -193,8 +193,19 @@ Rectangle {
                         Layout.fillWidth: true
                         Text { text: modelData.type ?? ""; color: "#dcdcaa"; font.pixelSize: 11; font.bold: true }
                         Item { Layout.fillWidth: true }
-                        ToolButton { text: "x"; implicitWidth: 18; implicitHeight: 18; font.pixelSize: 9
-                            onClicked: propertyModel.removeComponentAt(modelData.index) }
+                        ToolButton {
+                            id: removeComponentButton
+                            property string labelText: "x"
+                            text: ""; implicitWidth: 18; implicitHeight: 18; font.pixelSize: 8
+                            contentItem: Text {
+                                text: removeComponentButton.labelText
+                                color: "#cccccc"
+                                font.pixelSize: 8
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: propertyModel.removeComponentAt(modelData.index)
+                        }
                     }
                     // Model ID (MeshRenderer special case)
                     RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4; Layout.fillWidth: true
@@ -214,10 +225,27 @@ Rectangle {
                             readonly property bool   pReadonly: modelData.readonly
                             readonly property int    compIndex: compDelegate.compIndex
                             readonly property var    pMeta:     modelData.meta ?? {}
+                            readonly property var    pEnumValues: modelData.enumValues ?? []
                             readonly property int    pDecimals: pMeta.decimals !== undefined ? pMeta.decimals : 3
                             readonly property real   pStep:     pMeta.step     !== undefined ? pMeta.step     : 0.01
 
                             visible: pMeta.editorVisible !== false
+
+                            function enumIndexFor(value) {
+                                for (var i = 0; i < pEnumValues.length; ++i) {
+                                    if (pEnumValues[i].value === value)
+                                        return i
+                                }
+                                return -1
+                            }
+
+                            function enumNameFor(value) {
+                                for (var i = 0; i < pEnumValues.length; ++i) {
+                                    if (pEnumValues[i].value === value)
+                                        return pEnumValues[i].name
+                                }
+                                return value !== undefined ? value.toString() : ""
+                            }
 
                             Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
 
@@ -232,6 +260,29 @@ Rectangle {
                             }
                             Text { visible: pType === "bool" && pReadonly
                                 text: modelData.value ? "true" : "false"; color: "#888888"; font.pixelSize: 10 }
+
+                            // enum
+                            ComboBox {
+                                visible: pType === "enum" && !pReadonly
+                                Layout.fillWidth: true
+                                model: pEnumValues
+                                textRole: "name"
+                                valueRole: "value"
+                                currentIndex: enumIndexFor(modelData.value)
+                                font.pixelSize: 9
+                                implicitHeight: 22
+                                onActivated: {
+                                    var n = pName; var ci = compIndex; var v = currentValue
+                                    Qt.callLater(function() {
+                                        propertyModel.setComponentProperty(ci, n, v)
+                                    })
+                                }
+                            }
+                            Text {
+                                visible: pType === "enum" && pReadonly
+                                text: enumNameFor(modelData.value)
+                                color: "#888888"; font.pixelSize: 10
+                            }
 
                             // float / double / int
                             TextField {
@@ -337,9 +388,18 @@ Rectangle {
 
         // Add Component button
         Button {
+            id: addComponentButton
+            property string labelText: "Add Component"
             visible: propertyModel.hasNode
-            text: "Add Component"
-            Layout.fillWidth: true; font.pixelSize: 10; implicitHeight: 24
+            text: ""
+            Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
+            contentItem: Text {
+                text: addComponentButton.labelText
+                color: "#cccccc"
+                font.pixelSize: 9
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
 
             onClicked: addComponentMenu.popup()
 
@@ -348,9 +408,19 @@ Rectangle {
                 Repeater {
                     model: propertyModel.componentTypes
                     MenuItem {
-                        text: modelData
-                        font.pixelSize: 10
-                        onTriggered: propertyModel.addComponent(modelData)
+                        id: addComponentMenuItem
+                        property string labelText: modelData
+                        text: ""
+                        font.pixelSize: 9
+                        implicitHeight: 22
+                        contentItem: Text {
+                            text: addComponentMenuItem.labelText
+                            color: "#cccccc"
+                            font.pixelSize: 9
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        onTriggered: propertyModel.addComponent(labelText)
                     }
                 }
             }

@@ -85,6 +85,15 @@ PhCamera3d::ProjectionType PhCamera3d::getProjectionType() const {
   return _impl->projectionType;
 }
 
+void PhCamera3d::setProjectionType(ProjectionType type) {
+  if (_impl->projectionType == type) {
+    return;
+  }
+  _impl->projectionType = type;
+  _impl->projectionDirty = true;
+  notifyChanged("projectionType");
+}
+
 PhMatrix4f PhCamera3d::getProjectionMatrix() const {
   if (_impl->projectionDirty) {
     const_cast<PhCamera3d *>(this)->updateProjectionMatrix();
@@ -187,6 +196,12 @@ PH_REGISTRATION {
   PhType<PhCamera3d>("PhCamera3d")
       .constructor<>()
       .base_class<PhComponent3d>()
+      .begin_enum<PhCamera3d::ProjectionType>("ProjectionType")
+      .value("Perspective", PhCamera3d::ProjectionType::Perspective)
+      .value("Orthographic", PhCamera3d::ProjectionType::Orthographic)
+      .end_enum()
+      .property("projectionType", &PhCamera3d::getProjectionType,
+                &PhCamera3d::setProjectionType)
       .property(
           "fieldOfView", [](const PhCamera3d &c) { return c.getFieldOfView(); },
           [](PhCamera3d &c, float v) { c.setFieldOfView(v); })
@@ -201,10 +216,7 @@ PH_REGISTRATION {
       .property(
           "cullingEnabled",
           [](const PhCamera3d &c) { return c.isCullingEnabled(); },
-          [](PhCamera3d &c, bool v) { c.setCullingEnabled(v); })
-      .readonly_property("projectionType", [](const PhCamera3d &c) {
-        return static_cast<int>(c.getProjectionType());
-      });
+          [](PhCamera3d &c, bool v) { c.setCullingEnabled(v); });
 }
 
 void PhCamera3d::updateProjectionMatrix() {
