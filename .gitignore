@@ -1,5 +1,5 @@
-# Created by https://www.toptal.com/developers/gitignore/api/macos,windows,linux,c++,qt,qtcreator,visualstudiocode,cmake
-# Edit at https://www.toptal.com/developers/gitignore?templates=macos,windows,linux,c++,qt,qtcreator,visualstudiocode,cmake
+# Created by https://www.toptal.com/developers/gitignore/api/qt,c++,cmake,linux,macos,windows,qtcreator,visualstudiocode
+# Edit at https://www.toptal.com/developers/gitignore?templates=qt,c++,cmake,linux,macos,windows,qtcreator,visualstudiocode
 
 ### C++ ###
 # Prerequisites
@@ -225,6 +225,8 @@ $RECYCLE.BIN/
 # Windows shortcuts
 *.lnk
 
-# End of https://www.toptal.com/developers/gitignore/api/macos,windows,linux,c++,qt,qtcreator,visualstudiocode,cmake
+# End of https://www.toptal.com/developers/gitignore/api/qt,c++,cmake,linux,macos,windows,qtcreator,visualstudiocode
 
-build
+build/*
+CLAUDE.md
+AGENTS.md
