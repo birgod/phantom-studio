@@ -1,4 +1,5 @@
 #include "PhEditorCameraController.hpp"
+#include <PhCamera3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhTransform.hpp>
@@ -37,6 +38,7 @@ void PhEditorCameraController::setCameraNode(PhNode3d *node) {
   _cameraNode = node;
   _targetInitialized = false;
   initializeTargetPosition();
+  updateCameraAspectRatio();
   attachCameraListener();
 }
 
@@ -99,6 +101,7 @@ void PhEditorCameraController::wheelEvent(QWheelEvent *e) {
 void PhEditorCameraController::resize(int w, int h) {
   _viewW = positiveDimension(w);
   _viewH = positiveDimension(h);
+  updateCameraAspectRatio();
 }
 
 void PhEditorCameraController::beginDrag(Qt::MouseButton button,
@@ -218,6 +221,19 @@ void PhEditorCameraController::applyZoom(float delta) {
   PhVector3f direction =
       dist > 1e-5f ? fromTarget.normalized() : -t.forward().normalized();
   t.setPosition(target + direction * newDist);
+}
+
+void PhEditorCameraController::updateCameraAspectRatio() {
+  if (!_cameraNode) {
+    return;
+  }
+
+  auto *camera = _cameraNode->getComponent<PhCamera3d>();
+  if (!camera) {
+    return;
+  }
+
+  camera->setAspectRatio(float(_viewW) / float(_viewH));
 }
 
 void PhEditorCameraController::clearCameraListener() {

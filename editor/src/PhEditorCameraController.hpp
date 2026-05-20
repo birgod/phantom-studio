@@ -51,6 +51,7 @@ private:
   void applyOrbit(float dx, float dy);
   void applyPan(float dx, float dy);
   void applyZoom(float delta);
+  void updateCameraAspectRatio();
   void clearCameraListener();
   void attachCameraListener();
   void syncTargetToCameraTransform();
