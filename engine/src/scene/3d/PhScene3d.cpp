@@ -1,6 +1,7 @@
 #include "PhScene3d.hpp"
 #include "PhCamera3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
+#include "PhGridRenderer3d.hpp"
 #include "PhLight3d.hpp"
 #include "PhMeshRenderer3d.hpp"
 #include "PhNode3d.hpp"
@@ -134,6 +135,12 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
   for (auto *meshRenderer : meshRenderers) {
     if (meshRenderer && meshRenderer->isEnabled())
       meshRenderer->render(commandBuffer, viewProjection, cameraPosition);
+  }
+
+  auto gridRenderers = node->getComponents<PhGridRenderer3d>();
+  for (auto *gridRenderer : gridRenderers) {
+    if (gridRenderer && gridRenderer->isEnabled())
+      gridRenderer->render(commandBuffer, viewProjection, cameraPosition);
   }
 
   for (size_t i = 0; i < node->getChildCount(); ++i)

@@ -9,6 +9,7 @@
 #include <PhCamera3d.hpp>
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
+#include <PhGridRenderer3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
@@ -182,6 +183,12 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     scene->getRootNode()->addChild(camNode);
     scene->setActiveCamera(cam.get());
   }
+
+  // Add editor grid (not part of scene data, editor-only helper)
+  auto *gridNode = new PhNode3d("EditorGrid");
+  auto  grid     = std::make_shared<PhGridRenderer3d>();
+  gridNode->addComponent(grid);
+  scene->getRootNode()->addChild(gridNode);
 
   scene->start();
 
