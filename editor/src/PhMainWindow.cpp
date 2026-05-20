@@ -110,7 +110,14 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     loadProject(lastProject);
 }
 
-PhMainWindow::~PhMainWindow() = default;
+PhMainWindow::~PhMainWindow() {
+  // Explicitly destroy the dock manager (and its QQuickWidget/QML engines) before
+  // the model objects are destroyed.  Without this, Qt's LIFO child-deletion order
+  // can leave QML bindings alive when the models are freed, causing a SIGSEGV inside
+  // QQmlBinding::update via QObject::~QObject notifications.
+  delete _dockManager;
+  _dockManager = nullptr;
+}
 
 void PhMainWindow::showEvent(QShowEvent *event) {
   QMainWindow::showEvent(event);
