@@ -1,7 +1,5 @@
-#include "PhGltfCodec.hpp"
-#include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhImageCodecServer.hpp"
+#include "impl/PhGltfCodec.hpp"
+#include "PhImageCodecRegistry.hpp"
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -19,18 +17,17 @@ bool loadImageData(tinygltf::Image *image, const int /*image_idx*/,
                    std::string *err, std::string * /*warn*/, int /*req_width*/,
                    int /*req_height*/, const unsigned char *bytes, int size,
                    void * /*user_data*/) {
-  auto *codecServer =
-      PhEngine::getInstance().getServer<PhImageCodecServer>();
-  if (!codecServer) {
+  auto *codecRegistry = PhImageCodecRegistry::instance();
+  if (!codecRegistry) {
     if (err) {
-      *err = "PhImageCodecServer not available";
+      *err = "PhImageCodecRegistry not available";
     }
     return false;
   }
 
   constexpr size_t headerBytes = 16;
   auto headerSize = std::min(static_cast<size_t>(size), headerBytes);
-  auto *codec = codecServer->findCodec(
+  auto *codec = codecRegistry->findCodec(
       reinterpret_cast<const uint8_t *>(bytes), headerSize, nullptr);
   if (!codec) {
     if (err) {
@@ -204,8 +201,6 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
       }
 
       // Recompute smooth normals when NORMAL attribute is absent.
-      // When normals exist but are flat (per-face), they are preserved as-is
-      // since GLTF's indexed vertex format already encodes hard/soft edges correctly.
       if (normals == nullptr && vertexCount >= 3) {
         std::vector<std::array<float, 3>> accumN(vertexCount, {0.0f, 0.0f, 0.0f});
 

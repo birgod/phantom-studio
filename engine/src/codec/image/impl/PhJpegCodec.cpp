@@ -1,4 +1,4 @@
-#include "PhJpegCodec.hpp"
+#include "impl/PhJpegCodec.hpp"
 #include <PhByteArray.hpp>
 #include <cctype>
 #include <iostream>

@@ -1,7 +1,6 @@
 #include "PhImage.hpp"
 #include "PhByteArray.hpp"
-#include "PhEngine.hpp"
-#include "PhImageCodecServer.hpp"
+#include "PhImageCodecRegistry.hpp"
 #include "PhReflection.hpp"
 #include <cstring>
 #include <fstream>
@@ -14,10 +13,10 @@ struct PhImage::Impl {
   Format format = Format::Unknown;
 };
 
-PhImage::PhImage() : PhObject(), _impl(std::make_unique<Impl>()) {}
+PhImage::PhImage() : PhResource(), _impl(std::make_unique<Impl>()) {}
 
 PhImage::PhImage(int width, int height, Format format)
-    : PhObject(), _impl(std::make_unique<Impl>()) {
+    : PhResource(), _impl(std::make_unique<Impl>()) {
   if (width <= 0 || height <= 0 || format == Format::Unknown) {
     return;
   }
@@ -32,12 +31,12 @@ PhImage::PhImage(int width, int height, Format format)
 }
 
 PhImage::PhImage(const char *filepath)
-    : PhObject(), _impl(std::make_unique<Impl>()) {
+    : PhResource(), _impl(std::make_unique<Impl>()) {
   load(filepath);
 }
 
 PhImage::PhImage(const uint8_t *data, size_t size)
-    : PhObject(), _impl(std::make_unique<Impl>()) {
+    : PhResource(), _impl(std::make_unique<Impl>()) {
   load(data, size);
 }
 
@@ -102,18 +101,18 @@ bool PhImage::load(const char *filepath, const PhImageDecodeParams &params) {
     return false;
   }
 
-  auto *codecServer = PhEngine::getInstance().getServer<PhImageCodecServer>();
-  if (!codecServer) {
-    std::cerr << "PhImage: PhImageCodecServer not available" << std::endl;
+  auto *codecRegistry = PhImageCodecRegistry::instance();
+  if (!codecRegistry) {
+    std::cerr << "PhImage: PhImageCodecRegistry not available" << std::endl;
     return false;
   }
 
   std::string ext = extractExtension(filepath);
   constexpr size_t headerBytes = 16;
   auto *codec =
-      codecServer->findCodec(fileData.data(),
-                             std::min(fileSize, headerBytes),
-                             ext.empty() ? nullptr : ext.c_str());
+      codecRegistry->findCodec(fileData.data(),
+                                std::min(fileSize, headerBytes),
+                                ext.empty() ? nullptr : ext.c_str());
   if (!codec) {
     std::cerr << "PhImage: no codec found for: " << filepath << std::endl;
     return false;
@@ -133,15 +132,15 @@ bool PhImage::load(const uint8_t *data, size_t size,
     return false;
   }
 
-  auto *codecServer = PhEngine::getInstance().getServer<PhImageCodecServer>();
-  if (!codecServer) {
-    std::cerr << "PhImage: PhImageCodecServer not available" << std::endl;
+  auto *codecRegistry = PhImageCodecRegistry::instance();
+  if (!codecRegistry) {
+    std::cerr << "PhImage: PhImageCodecRegistry not available" << std::endl;
     return false;
   }
 
   constexpr size_t headerBytes = 16;
   auto *codec =
-      codecServer->findCodec(data, std::min(size, headerBytes), nullptr);
+      codecRegistry->findCodec(data, std::min(size, headerBytes), nullptr);
   if (!codec) {
     std::cerr << "PhImage: no codec found for in-memory data" << std::endl;
     return false;
@@ -332,7 +331,7 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<int, int, PhImage::Format>()
       .constructor<const char *>()
-      .base_class<PhObject>()
+      .base_class<PhResource>()
       .begin_enum<PhImage::Format>("Format")
       .value("Unknown", PhImage::Format::Unknown)
       .value("R8", PhImage::Format::R8)

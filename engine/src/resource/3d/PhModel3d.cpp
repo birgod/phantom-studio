@@ -1,9 +1,8 @@
 #include "PhModel3d.hpp"
-#include "PhEngine.hpp"
 #include "PhImage.hpp"
+#include "PhModelCodecRegistry.hpp"
 #include "PhPBRMaterial3d.hpp"
 #include "PhMesh3d.hpp"
-#include "PhModelCodecServer.hpp"
 #include "PhReflection.hpp"
 #include "PhTexture.hpp"
 #include <cctype>
@@ -21,9 +20,9 @@ PhModel3d::PhModel3d() : _impl(std::make_unique<Impl>()) {}
 PhModel3d::~PhModel3d() = default;
 
 bool PhModel3d::loadFromFile(const std::string &filepath) {
-  auto *codecServer = PhEngine::getInstance().getServer<PhModelCodecServer>();
-  if (!codecServer) {
-    std::cerr << "PhModel3d: PhModelCodecServer not available" << std::endl;
+  auto *codecRegistry = PhModelCodecRegistry::instance();
+  if (!codecRegistry) {
+    std::cerr << "PhModel3d: PhModelCodecRegistry not available" << std::endl;
     return false;
   }
 
@@ -36,7 +35,7 @@ bool PhModel3d::loadFromFile(const std::string &filepath) {
     }
   }
 
-  auto *codec = codecServer->findCodec(ext.empty() ? nullptr : ext.c_str());
+  auto *codec = codecRegistry->findCodec(ext.empty() ? nullptr : ext.c_str());
   if (!codec) {
     std::cerr << "PhModel3d: no codec found for: " << filepath << std::endl;
     return false;

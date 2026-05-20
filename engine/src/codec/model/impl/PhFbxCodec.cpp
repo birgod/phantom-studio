@@ -1,6 +1,5 @@
-#include "PhFbxCodec.hpp"
-#include "PhEngine.hpp"
-#include "PhImageCodecServer.hpp"
+#include "impl/PhFbxCodec.hpp"
+#include "PhImageCodecRegistry.hpp"
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -159,7 +158,7 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
       ufbx_texture *tex = mat->pbr.base_color.texture;
       if (tex && tex->content.size > 0) {
         auto *codecServer =
-            PhEngine::getInstance().getServer<PhImageCodecServer>();
+            PhImageCodecRegistry::instance();
         if (codecServer) {
           constexpr size_t headerBytes = 16;
           auto headerSize = std::min(tex->content.size, headerBytes);

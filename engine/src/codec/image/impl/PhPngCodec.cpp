@@ -1,4 +1,4 @@
-#include "PhPngCodec.hpp"
+#include "impl/PhPngCodec.hpp"
 #include <PhByteArray.hpp>
 #include <cctype>
 #include <cstring>

@@ -3,9 +3,9 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhImageCodec.hpp"
-#include "PhObject.hpp"
+#include "PhResource.hpp"
 
-class PH_API PhImage : public PhObject {
+class PH_API PhImage : public PhResource {
 public:
   enum class Format { Unknown = 0, R8 = 1, RGB8 = 3, RGBA8 = 4 };
 

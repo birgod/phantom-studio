@@ -5,19 +5,22 @@
 #include "PhServerInterface.hpp"
 #include <memory>
 
-class PH_API PhImageCodecServer : public PhServerInterface {
-private:
+class PH_API PhImageCodecRegistry : public PhServerInterface {
+  static PhImageCodecRegistry *_instance;
+
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhImageCodecServer();
-  ~PhImageCodecServer() override;
+  PhImageCodecRegistry();
+  ~PhImageCodecRegistry() override;
 
-  PhImageCodecServer(const PhImageCodecServer &) = delete;
-  PhImageCodecServer &operator=(const PhImageCodecServer &) = delete;
-  PhImageCodecServer(PhImageCodecServer &&) = delete;
-  PhImageCodecServer &operator=(PhImageCodecServer &&) = delete;
+  static PhImageCodecRegistry *instance() { return _instance; }
+
+  PhImageCodecRegistry(const PhImageCodecRegistry &) = delete;
+  PhImageCodecRegistry &operator=(const PhImageCodecRegistry &) = delete;
+  PhImageCodecRegistry(PhImageCodecRegistry &&) = delete;
+  PhImageCodecRegistry &operator=(PhImageCodecRegistry &&) = delete;
 
   bool initialize() override;
   void finalize() override;
