@@ -1,12 +1,14 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include <functional>
 #include <memory>
 
 class PhTypeInfo;
 
 class PH_API PhBaseClassInfo {
+public:
+  using CastFunc = void *(void *);
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -24,8 +26,8 @@ public:
   PhTypeInfo *getType() const;
   void setType(PhTypeInfo *type);
 
-  void setCastFunction(std::function<void *(void *)> func);
-  std::function<void *(void *)> getCastFunction() const;
+  void setCastFunction(CastFunc *func);
+  CastFunc *getCastFunction() const;
 
   bool isValid() const noexcept;
 

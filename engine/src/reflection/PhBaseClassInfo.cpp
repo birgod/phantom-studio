@@ -1,10 +1,9 @@
 #include "PhBaseClassInfo.hpp"
 #include "PhTypeInfo.hpp"
-#include <utility>
 
 struct PhBaseClassInfo::Impl {
   PhTypeInfo *type = nullptr;
-  std::function<void *(void *)> castFunc;
+  CastFunc *castFunc = nullptr;
 };
 
 PhBaseClassInfo::PhBaseClassInfo() : _impl(std::make_unique<Impl>()) {}
@@ -40,14 +39,14 @@ void PhBaseClassInfo::setType(PhTypeInfo *type) {
   }
 }
 
-void PhBaseClassInfo::setCastFunction(std::function<void *(void *)> func) {
+void PhBaseClassInfo::setCastFunction(CastFunc *func) {
   if (_impl) {
-    _impl->castFunc = std::move(func);
+    _impl->castFunc = func;
   }
 }
 
-std::function<void *(void *)> PhBaseClassInfo::getCastFunction() const {
-  return _impl ? _impl->castFunc : std::function<void *(void *)>{};
+PhBaseClassInfo::CastFunc *PhBaseClassInfo::getCastFunction() const {
+  return _impl ? _impl->castFunc : nullptr;
 }
 
 bool PhBaseClassInfo::isValid() const noexcept {
@@ -55,8 +54,7 @@ bool PhBaseClassInfo::isValid() const noexcept {
 }
 
 void *PhBaseClassInfo::cast(void *derived) const {
-  if (_impl && _impl->castFunc) {
+  if (_impl && _impl->castFunc)
     return _impl->castFunc(derived);
-  }
   return nullptr;
 }
