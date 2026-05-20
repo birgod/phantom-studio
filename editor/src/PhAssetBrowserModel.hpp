@@ -54,6 +54,7 @@ public:
 
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
+  Q_INVOKABLE void importWithDialog(const QStringList &sourceUrls);
   Q_INVOKABLE bool openAsset(const QString &assetPath);
   Q_INVOKABLE void activateScene(int row);
   Q_INVOKABLE bool isSceneType(const QString &typeName) const;

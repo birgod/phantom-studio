@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QQmlEngine>
 #include <QUrl>
 
@@ -271,6 +273,32 @@ bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
       m_rs);
   refresh();
   return true;
+}
+
+void PhAssetBrowserModel::importWithDialog(const QStringList &sourceUrls) {
+  for (const QString &url : sourceUrls) {
+    const QString src      = normalizeUrl(url);
+    const QString filename = QFileInfo(src).fileName();
+
+    QMessageBox msgBox;
+    msgBox.setWindowTitle("Import Asset");
+    msgBox.setText(QString("Import \"%1\"").arg(filename));
+    msgBox.setInformativeText(
+        "Reference — links to the original file.\n"
+        "Copy — copies the file into the project's data directory.");
+
+    QPushButton *refBtn  = msgBox.addButton("Reference", QMessageBox::AcceptRole);
+    QPushButton *copyBtn = msgBox.addButton("Copy",      QMessageBox::ActionRole);
+    msgBox.addButton("Cancel",                           QMessageBox::RejectRole);
+    msgBox.setDefaultButton(refBtn);
+
+    msgBox.exec();
+
+    if (msgBox.clickedButton() == refBtn)
+      importAsReference(url);
+    else if (msgBox.clickedButton() == copyBtn)
+      importAsCopy(url);
+  }
 }
 
 // ── Open ──────────────────────────────────────────────────────────────────────

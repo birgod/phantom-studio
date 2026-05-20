@@ -1,18 +1,10 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 Rectangle {
     color: "#1e1e1e"
-
-    property var pendingImportUrls: []
-
-    function processNextImport() {
-        if (pendingImportUrls.length === 0) return
-        importDialog.pendingUrl = pendingImportUrls[0]
-        pendingImportUrls = pendingImportUrls.slice(1)
-        importDialog.open()
-    }
 
     Connections {
         target: assetModel
@@ -40,65 +32,21 @@ Rectangle {
                width: parent.width - 20; horizontalAlignment: Text.AlignHCenter }
     }
 
-    // ── Reference / Copy dialog (shown on drop or file pick) ─────────────────
-    Dialog {
-        id: importDialog
+    // ── Native file picker ────────────────────────────────────────────────────
+    FileDialog {
+        id: filePickerDialog
         title: "Import Asset"
-        modal: true
-        anchors.centerIn: parent
-        width: 300
-        closePolicy: Popup.CloseOnEscape
-
-        property string pendingUrl: ""
-
-        onClosed: processNextImport()
-
-        // No standard buttons — we provide our own to avoid OK/Cancel ambiguity
-        footer: RowLayout {
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            Button {
-                text: "Reference"
-                onClicked: {
-                    assetModel.importAsReference(importDialog.pendingUrl)
-                    importDialog.close()
-                }
-            }
-            Button {
-                text: "Copy"
-                onClicked: {
-                    assetModel.importAsCopy(importDialog.pendingUrl)
-                    importDialog.close()
-                }
-            }
-            Button {
-                text: "Cancel"
-                onClicked: importDialog.close()
-            }
-            Item { width: 4 }
-        }
-
-        ColumnLayout {
-            width: parent.width; spacing: 8
-            Text {
-                Layout.fillWidth: true
-                text: "How to import this file?"
-                color: "#cccccc"; font.pixelSize: 12; font.bold: true
-            }
-            Text {
-                Layout.fillWidth: true
-                text: importDialog.pendingUrl.split("/").pop()
-                color: "#888888"; font.pixelSize: 11
-                elide: Text.ElideLeft
-            }
-            Rectangle { Layout.fillWidth: true; height: 1; color: "#333333" }
-            Text {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: "<b>Reference</b> — links to the original file.\n" +
-                      "<b>Copy</b> — copies the file into the project's data directory."
-                color: "#aaaaaa"; font.pixelSize: 11
-            }
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [
+            "All supported (*.png *.jpg *.jpeg *.bmp *.tga *.glb *.gltf *.fbx *.obj)",
+            "Images (*.png *.jpg *.jpeg *.bmp *.tga)",
+            "3D Models (*.glb *.gltf *.fbx *.obj)"
+        ]
+        onAccepted: {
+            var urls = []
+            for (var i = 0; i < selectedFiles.length; i++)
+                urls.push(selectedFiles[i].toString())
+            assetModel.importWithDialog(urls)
         }
     }
 
@@ -197,6 +145,11 @@ Rectangle {
         property string targetName: ""
 
         MenuItem {
+            text: "Import File..."
+            onTriggered: filePickerDialog.open()
+        }
+        MenuSeparator {}
+        MenuItem {
             text: "New Asset..."
             onTriggered: {
                 typePickerMenu.types = assetModel.availableAssetTypes()
@@ -233,6 +186,10 @@ Rectangle {
                     typePickerMenu.types = assetModel.availableAssetTypes()
                     typePickerMenu.popup()
                 }
+            }
+            ToolButton { text: "↓"; implicitWidth: 22; implicitHeight: 22
+                ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500
+                onClicked: filePickerDialog.open()
             }
             ToolButton { text: "^"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.navigateUp() }
             ToolButton { text: "R"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.refresh() }
@@ -401,8 +358,7 @@ Rectangle {
                     var urls = []
                     for (var i = 0; i < drop.urls.length; i++)
                         urls.push(drop.urls[i].toString())
-                    pendingImportUrls = urls
-                    processNextImport()
+                    assetModel.importWithDialog(urls)
                 }
                 Rectangle {
                     anchors.fill: parent; visible: parent.containsDrag
