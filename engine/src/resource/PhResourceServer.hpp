@@ -26,7 +26,7 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // --- Project root for "res://" path resolution (file I/O only) ---
+  // --- Asset root for "assets://" path resolution (file I/O only) ---
   void setProjectRoot(std::string rootPath);
   std::string getProjectRoot() const;
   std::string resolvePath(const std::string &path) const;

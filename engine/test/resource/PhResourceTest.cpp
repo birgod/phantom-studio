@@ -109,7 +109,7 @@ TEST(PhResourceServerTest, PathResolution) {
   server.initialize();
   server.setProjectRoot("/project");
 
-  EXPECT_EQ(server.resolvePath("res://textures/t.png"),
+  EXPECT_EQ(server.resolvePath("assets://textures/t.png"),
             "/project/textures/t.png");
   EXPECT_EQ(server.resolvePath("/abs/path.bin"), "/abs/path.bin");
 

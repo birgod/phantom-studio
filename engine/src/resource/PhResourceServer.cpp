@@ -1,15 +1,17 @@
 #include "PhResourceServer.hpp"
+#include "PhFilePath.hpp"
 #include "PhReflection.hpp"
 #include <functional>
 #include <iostream>
 #include <mutex>
 #include <shared_mutex>
+#include <string_view>
 #include <unordered_map>
 
 struct PhResourceServer::Impl {
   bool initialized = false;
 
-  // Project root for "res://" path resolution (file I/O only)
+  // Asset root for "assets://" path resolution (file I/O only)
   std::string projectRoot;
   mutable std::mutex projectRootMutex;
 
@@ -51,6 +53,7 @@ void PhResourceServer::finalize() {
 void PhResourceServer::setProjectRoot(std::string rootPath) {
   std::lock_guard lock(_impl->projectRootMutex);
   _impl->projectRoot = std::move(rootPath);
+  PhFilePath::setAssetsRoot(_impl->projectRoot);
 }
 
 std::string PhResourceServer::getProjectRoot() const {
@@ -59,13 +62,13 @@ std::string PhResourceServer::getProjectRoot() const {
 }
 
 std::string PhResourceServer::resolvePath(const std::string &path) const {
-  constexpr std::string_view prefix = "res://";
+  constexpr std::string_view prefix = PhFilePath::AssetsPrefix;
   if (path.starts_with(prefix)) {
     std::lock_guard lock(_impl->projectRootMutex);
     const std::string rel(path.substr(prefix.size()));
     return _impl->projectRoot.empty() ? rel : (_impl->projectRoot + "/" + rel);
   }
-  return path;
+  return PhFilePath::resolveString(path);
 }
 
 // --- Resource lifecycle (UUID-keyed) ---

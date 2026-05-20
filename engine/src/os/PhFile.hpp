@@ -1,0 +1,89 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+class PH_API PhFile {
+public:
+  enum OpenMode : uint32_t {
+    NotOpen  = 0,
+    ReadOnly = 1 << 0,
+    WriteOnly = 1 << 1,
+    ReadWrite = ReadOnly | WriteOnly,
+    Append = 1 << 2,
+    Truncate = 1 << 3,
+    Text = 1 << 4,
+  };
+
+  PhFile();
+  explicit PhFile(std::string path);
+  ~PhFile();
+
+  PhFile(const PhFile &) = delete;
+  PhFile &operator=(const PhFile &) = delete;
+  PhFile(PhFile &&) noexcept;
+  PhFile &operator=(PhFile &&) noexcept;
+
+  void setPath(std::string path);
+  const std::string &path() const;
+  std::filesystem::path resolvedPath() const;
+
+  bool open(OpenMode mode);
+  bool open(const std::string &path, OpenMode mode);
+  void close();
+  bool isOpen() const;
+  OpenMode openMode() const;
+
+  std::string readAll();
+  std::vector<uint8_t> readAllBytes();
+  size_t read(uint8_t *data, size_t size);
+
+  bool write(std::string_view data);
+  bool write(const uint8_t *data, size_t size);
+  bool write(const std::vector<uint8_t> &data);
+  bool flush();
+
+  bool seek(uint64_t position);
+  uint64_t position();
+  uint64_t size() const;
+  bool atEnd();
+
+  std::string errorString() const;
+
+  static bool exists(const std::string &path);
+  static bool isFile(const std::string &path);
+  static bool isDirectory(const std::string &path);
+  static uint64_t size(const std::string &path);
+  static bool remove(const std::string &path);
+  static bool rename(const std::string &from, const std::string &to);
+  static bool copy(const std::string &from, const std::string &to,
+                   bool overwrite = true);
+  static bool makeDir(const std::string &path);
+  static bool makePath(const std::string &path);
+  static std::string resolvePath(const std::string &path);
+
+private:
+  std::ios::openmode toStdMode(OpenMode mode) const;
+  void setError(std::string error);
+  void clearError();
+
+  std::string _path;
+  mutable std::fstream _stream;
+  OpenMode _mode = NotOpen;
+  std::string _error;
+};
+
+inline PhFile::OpenMode operator|(PhFile::OpenMode a, PhFile::OpenMode b) {
+  return static_cast<PhFile::OpenMode>(static_cast<uint32_t>(a) |
+                                      static_cast<uint32_t>(b));
+}
+
+inline PhFile::OpenMode operator&(PhFile::OpenMode a, PhFile::OpenMode b) {
+  return static_cast<PhFile::OpenMode>(static_cast<uint32_t>(a) &
+                                      static_cast<uint32_t>(b));
+}

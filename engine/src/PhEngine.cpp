@@ -1,6 +1,7 @@
 #include "PhEngine.hpp"
 #include "PhAssetServer.hpp"
 #include "PhConfigBackend.hpp"
+#include "PhFilePath.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhImageCodecRegistry.hpp"
 #include "PhModelCodecRegistry.hpp"
@@ -201,9 +202,11 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   const std::string pluginPath = (projectDir / projCfg.config.plugins).string();
   PhConfigBackend::loadPlugin(plugCfg, pluginPath); // missing file → defaults
 
+  PhFilePath::setProjectRoot(projectDir);
+
   // Apply to servers
   if (auto *rs = getServer<PhResourceServer>()) {
-    const std::string resRoot = (projectDir / engCfg.resource_server.root).string();
+    const std::string resRoot = (projectDir / projCfg.paths.assets).string();
     rs->setProjectRoot(resRoot);
   }
 

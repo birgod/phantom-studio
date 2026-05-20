@@ -1,0 +1,41 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+class PH_API PhFilePath {
+public:
+  static constexpr std::string_view AssetsPrefix = "assets://";
+  static constexpr std::string_view ProjectPrefix = "project://";
+  static constexpr std::string_view UserPrefix   = "user://";
+  static constexpr std::string_view CachePrefix  = "cache://";
+  static constexpr std::string_view ExePrefix    = "exe://";
+
+  static void setApplicationInfo(std::string organizationName,
+                                 std::string applicationName);
+
+  static void setAssetsRoot(std::filesystem::path rootPath);
+  static void setProjectRoot(std::filesystem::path rootPath);
+  static void setUserRoot(std::filesystem::path rootPath);
+  static void setCacheRoot(std::filesystem::path rootPath);
+  static void setExeRoot(std::filesystem::path rootPath);
+
+  static std::filesystem::path assetsRoot();
+  static std::filesystem::path projectRoot();
+  static std::filesystem::path userRoot();
+  static std::filesystem::path cacheRoot();
+  static std::filesystem::path exeRoot();
+
+  static std::filesystem::path resolve(std::string_view path);
+  static std::string resolveString(std::string_view path);
+  static bool hasVirtualPrefix(std::string_view path);
+
+private:
+  static std::filesystem::path defaultAssetsRoot();
+  static std::filesystem::path defaultProjectRoot();
+  static std::filesystem::path defaultUserRoot();
+  static std::filesystem::path defaultCacheRoot();
+  static std::filesystem::path defaultExeRoot();
+};
