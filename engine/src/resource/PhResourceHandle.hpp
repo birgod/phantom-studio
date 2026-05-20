@@ -9,7 +9,7 @@
  * without preventing their unload. Use lock() before accessing.
  *
  * Example:
- *   PhResourceHandle<PhPBRMaterial3d> mat = material;
+ *   PhResourceHandle<PhPbrMaterial3d> mat = material;
  *   if (auto m = mat.lock()) { m->setAlbedo(...); }
  */
 template <typename T>

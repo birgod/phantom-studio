@@ -3,7 +3,7 @@
 #include "PhReflection.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
-#include "PhPBRMaterial3d.hpp"
+#include "PhPbrMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"

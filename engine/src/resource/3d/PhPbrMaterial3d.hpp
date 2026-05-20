@@ -11,17 +11,17 @@ class PhGpuShader;
 
 // Physically-based rendering material.
 // Automatically loads the built-in PBR SPIR-V shaders on first bind.
-class PH_API PhPBRMaterial3d : public PhMaterial3d {
+class PH_API PhPbrMaterial3d : public PhMaterial3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhPBRMaterial3d();
-  ~PhPBRMaterial3d() override;
+  PhPbrMaterial3d();
+  ~PhPbrMaterial3d() override;
 
-  PhPBRMaterial3d(const PhPBRMaterial3d &) = delete;
-  PhPBRMaterial3d &operator=(const PhPBRMaterial3d &) = delete;
+  PhPbrMaterial3d(const PhPbrMaterial3d &) = delete;
+  PhPbrMaterial3d &operator=(const PhPbrMaterial3d &) = delete;
 
   // PBR scalar properties
   PhColor getBaseColor() const;

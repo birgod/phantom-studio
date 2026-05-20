@@ -1,4 +1,4 @@
-#include "PhPBRMaterial3d.hpp"
+#include "PhPbrMaterial3d.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -17,7 +17,7 @@
 #include <string>
 
 // GPU fragment uniform block — must match pbr.frag MaterialBlock (std140, 128 bytes)
-struct PBRMaterialBlock {
+struct PbrMaterialBlock {
   float baseColor[4];          // vec4
   float pbrParams[4];          // vec4: x=metallic, y=roughness, z=ao, w=emissiveStrength
   float cameraPos[4];          // vec4: xyz=pos, w=unused
@@ -27,16 +27,16 @@ struct PBRMaterialBlock {
   float emissiveColor[4];      // vec4: rgb=emissive, a=unused
   int32_t flags2[4];           // ivec4: useEmissive, pad, pad, pad
 };
-static_assert(sizeof(PBRMaterialBlock) == 128, "PBRMaterialBlock must be 128 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 128, "PbrMaterialBlock must be 128 bytes");
 
 // GPU vertex uniform block — must match pbr.vert TransformBlock (128 bytes)
-struct PBRTransformBlock {
+struct PbrTransformBlock {
   float mvp[16];    // mat4
   float model[16];  // mat4
 };
-static_assert(sizeof(PBRTransformBlock) == 128, "PBRTransformBlock must be 128 bytes");
+static_assert(sizeof(PbrTransformBlock) == 128, "PbrTransformBlock must be 128 bytes");
 
-struct PhPBRMaterial3d::Impl {
+struct PhPbrMaterial3d::Impl {
   // Pipeline (lazy-loaded on first bind)
   std::unique_ptr<PhGpuShader>   gpuShader;
   std::shared_ptr<PhGpuPipeline> pipeline;
@@ -60,41 +60,41 @@ struct PhPBRMaterial3d::Impl {
   std::shared_ptr<PhTexture> emissiveMap;
 };
 
-PhPBRMaterial3d::PhPBRMaterial3d() : _impl(std::make_unique<Impl>()) {}
-PhPBRMaterial3d::~PhPBRMaterial3d() = default;
+PhPbrMaterial3d::PhPbrMaterial3d() : _impl(std::make_unique<Impl>()) {}
+PhPbrMaterial3d::~PhPbrMaterial3d() = default;
 
 // ── Scalar getters/setters ────────────────────────────────────────────────────
 
-PhColor PhPBRMaterial3d::getBaseColor() const          { return _impl->baseColor; }
-void    PhPBRMaterial3d::setBaseColor(const PhColor &c){ _impl->baseColor = c; }
-float   PhPBRMaterial3d::getMetallic() const           { return _impl->metallic; }
-void    PhPBRMaterial3d::setMetallic(float v)          { _impl->metallic = v; }
-float   PhPBRMaterial3d::getRoughness() const          { return _impl->roughness; }
-void    PhPBRMaterial3d::setRoughness(float v)         { _impl->roughness = v; }
-float   PhPBRMaterial3d::getAO() const                 { return _impl->ao; }
-void    PhPBRMaterial3d::setAO(float v)                { _impl->ao = v; }
-PhColor PhPBRMaterial3d::getEmissiveColor() const      { return _impl->emissiveColor; }
-void    PhPBRMaterial3d::setEmissiveColor(const PhColor &c){ _impl->emissiveColor = c; }
-float   PhPBRMaterial3d::getEmissiveStrength() const   { return _impl->emissiveStrength; }
-void    PhPBRMaterial3d::setEmissiveStrength(float v)  { _impl->emissiveStrength = v; }
+PhColor PhPbrMaterial3d::getBaseColor() const          { return _impl->baseColor; }
+void    PhPbrMaterial3d::setBaseColor(const PhColor &c){ _impl->baseColor = c; }
+float   PhPbrMaterial3d::getMetallic() const           { return _impl->metallic; }
+void    PhPbrMaterial3d::setMetallic(float v)          { _impl->metallic = v; }
+float   PhPbrMaterial3d::getRoughness() const          { return _impl->roughness; }
+void    PhPbrMaterial3d::setRoughness(float v)         { _impl->roughness = v; }
+float   PhPbrMaterial3d::getAO() const                 { return _impl->ao; }
+void    PhPbrMaterial3d::setAO(float v)                { _impl->ao = v; }
+PhColor PhPbrMaterial3d::getEmissiveColor() const      { return _impl->emissiveColor; }
+void    PhPbrMaterial3d::setEmissiveColor(const PhColor &c){ _impl->emissiveColor = c; }
+float   PhPbrMaterial3d::getEmissiveStrength() const   { return _impl->emissiveStrength; }
+void    PhPbrMaterial3d::setEmissiveStrength(float v)  { _impl->emissiveStrength = v; }
 
 // ── Texture getters/setters ───────────────────────────────────────────────────
 
-void PhPBRMaterial3d::setAlbedoMap(std::shared_ptr<PhTexture> t)           { _impl->albedoMap = t; }
-void PhPBRMaterial3d::setNormalMap(std::shared_ptr<PhTexture> t)           { _impl->normalMap = t; }
-void PhPBRMaterial3d::setMetallicRoughnessMap(std::shared_ptr<PhTexture> t){ _impl->metallicRoughnessMap = t; }
-void PhPBRMaterial3d::setAOMap(std::shared_ptr<PhTexture> t)               { _impl->aoMap = t; }
-void PhPBRMaterial3d::setEmissiveMap(std::shared_ptr<PhTexture> t)         { _impl->emissiveMap = t; }
+void PhPbrMaterial3d::setAlbedoMap(std::shared_ptr<PhTexture> t)           { _impl->albedoMap = t; }
+void PhPbrMaterial3d::setNormalMap(std::shared_ptr<PhTexture> t)           { _impl->normalMap = t; }
+void PhPbrMaterial3d::setMetallicRoughnessMap(std::shared_ptr<PhTexture> t){ _impl->metallicRoughnessMap = t; }
+void PhPbrMaterial3d::setAOMap(std::shared_ptr<PhTexture> t)               { _impl->aoMap = t; }
+void PhPbrMaterial3d::setEmissiveMap(std::shared_ptr<PhTexture> t)         { _impl->emissiveMap = t; }
 
-std::shared_ptr<PhTexture> PhPBRMaterial3d::getAlbedoMap() const           { return _impl->albedoMap; }
-std::shared_ptr<PhTexture> PhPBRMaterial3d::getNormalMap() const           { return _impl->normalMap; }
-std::shared_ptr<PhTexture> PhPBRMaterial3d::getMetallicRoughnessMap() const{ return _impl->metallicRoughnessMap; }
-std::shared_ptr<PhTexture> PhPBRMaterial3d::getAOMap() const               { return _impl->aoMap; }
-std::shared_ptr<PhTexture> PhPBRMaterial3d::getEmissiveMap() const         { return _impl->emissiveMap; }
+std::shared_ptr<PhTexture> PhPbrMaterial3d::getAlbedoMap() const           { return _impl->albedoMap; }
+std::shared_ptr<PhTexture> PhPbrMaterial3d::getNormalMap() const           { return _impl->normalMap; }
+std::shared_ptr<PhTexture> PhPbrMaterial3d::getMetallicRoughnessMap() const{ return _impl->metallicRoughnessMap; }
+std::shared_ptr<PhTexture> PhPbrMaterial3d::getAOMap() const               { return _impl->aoMap; }
+std::shared_ptr<PhTexture> PhPbrMaterial3d::getEmissiveMap() const         { return _impl->emissiveMap; }
 
 // ── Pipeline lazy-load ────────────────────────────────────────────────────────
 
-bool PhPBRMaterial3d::ensurePipeline() {
+bool PhPbrMaterial3d::ensurePipeline() {
   if (_impl->pipeline) return true;
 
   auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
@@ -107,7 +107,7 @@ bool PhPBRMaterial3d::ensurePipeline() {
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
       !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
-    std::cerr << "PhPBRMaterial3d: failed to load PBR SPIR-V from "
+    std::cerr << "PhPbrMaterial3d: failed to load PBR SPIR-V from "
               << vertPath << "\n";
     return false;
   }
@@ -115,7 +115,7 @@ bool PhPBRMaterial3d::ensurePipeline() {
   gpuShader->setFragmentSamplerCount(5);         // albedo, normal, metallicRoughness, ao, emissive
   gpuShader->setFragmentUniformBufferCount(1);   // slot 0: MaterialBlock
   if (!gpuShader->create() || !gpuShader->isValid()) {
-    std::cerr << "PhPBRMaterial3d: shader creation failed\n";
+    std::cerr << "PhPbrMaterial3d: shader creation failed\n";
     return false;
   }
 
@@ -145,7 +145,7 @@ bool PhPBRMaterial3d::ensurePipeline() {
 
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    std::cerr << "PhPBRMaterial3d: pipeline creation failed\n";
+    std::cerr << "PhPbrMaterial3d: pipeline creation failed\n";
     return false;
   }
 
@@ -177,13 +177,13 @@ static void bindTex(PhGpuCommandBuffer &cb, uint32_t slot,
     cb.bindFragmentSampler(slot, *gt, *gs);
 }
 
-void PhPBRMaterial3d::bind(PhGpuCommandBuffer &cb,
+void PhPbrMaterial3d::bind(PhGpuCommandBuffer &cb,
                           const PhMaterialRenderContext &ctx) {
   if (!ensurePipeline()) return;
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
   // Vertex uniform slot 0: mvp + model (128 bytes)
-  PBRTransformBlock tb{};
+  PbrTransformBlock tb{};
   std::memcpy(tb.mvp,   ctx.mvp.data(),         64);
   std::memcpy(tb.model, ctx.modelMatrix.data(),  64);
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
@@ -198,7 +198,7 @@ void PhPBRMaterial3d::bind(PhGpuCommandBuffer &cb,
   bindTex(cb, 4, _impl->emissiveMap,           fb);
 
   // Fragment uniform slot 0: material params (128 bytes)
-  PBRMaterialBlock mb{};
+  PbrMaterialBlock mb{};
   mb.baseColor[0] = _impl->baseColor.r;
   mb.baseColor[1] = _impl->baseColor.g;
   mb.baseColor[2] = _impl->baseColor.b;
@@ -241,16 +241,16 @@ void PhPBRMaterial3d::bind(PhGpuCommandBuffer &cb,
   cb.pushFragmentUniformData(0, mbData);
 }
 
-void PhPBRMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
+void PhPbrMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
   bindTex(cb, 0, _impl->albedoMap, _impl->fallbackTex);
 }
 
 PH_REGISTRATION {
-  PhType<PhPBRMaterial3d>("PhPBRMaterial3d")
+  PhType<PhPbrMaterial3d>("PhPbrMaterial3d")
       .constructor<>()
       .base_class<PhMaterial3d>()
-      .property("metallic",        &PhPBRMaterial3d::getMetallic,  &PhPBRMaterial3d::setMetallic)
-      .property("roughness",       &PhPBRMaterial3d::getRoughness, &PhPBRMaterial3d::setRoughness)
-      .property("ao",              &PhPBRMaterial3d::getAO,        &PhPBRMaterial3d::setAO)
-      .property("emissiveStrength",&PhPBRMaterial3d::getEmissiveStrength, &PhPBRMaterial3d::setEmissiveStrength);
+      .property("metallic",        &PhPbrMaterial3d::getMetallic,  &PhPbrMaterial3d::setMetallic)
+      .property("roughness",       &PhPbrMaterial3d::getRoughness, &PhPbrMaterial3d::setRoughness)
+      .property("ao",              &PhPbrMaterial3d::getAO,        &PhPbrMaterial3d::setAO)
+      .property("emissiveStrength",&PhPbrMaterial3d::getEmissiveStrength, &PhPbrMaterial3d::setEmissiveStrength);
 }
