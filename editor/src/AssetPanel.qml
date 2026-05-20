@@ -5,6 +5,15 @@ import QtQuick.Layouts
 Rectangle {
     color: "#1e1e1e"
 
+    property var pendingImportUrls: []
+
+    function processNextImport() {
+        if (pendingImportUrls.length === 0) return
+        importDialog.pendingUrl = pendingImportUrls[0]
+        pendingImportUrls = pendingImportUrls.slice(1)
+        importDialog.open()
+    }
+
     Connections {
         target: assetModel
         function onImportFailed(message) { errorToast.show(message) }
@@ -41,6 +50,8 @@ Rectangle {
         closePolicy: Popup.CloseOnEscape
 
         property string pendingUrl: ""
+
+        onClosed: processNextImport()
 
         // No standard buttons — we provide our own to avoid OK/Cancel ambiguity
         footer: RowLayout {
@@ -387,10 +398,11 @@ Rectangle {
                 anchors.fill: parent
                 keys: ["text/uri-list"]
                 onDropped: (drop) => {
-                    for (var i = 0; i < drop.urls.length; i++) {
-                        importDialog.pendingUrl = drop.urls[i].toString()
-                        importDialog.open()
-                    }
+                    var urls = []
+                    for (var i = 0; i < drop.urls.length; i++)
+                        urls.push(drop.urls[i].toString())
+                    pendingImportUrls = urls
+                    processNextImport()
                 }
                 Rectangle {
                     anchors.fill: parent; visible: parent.containsDrag
