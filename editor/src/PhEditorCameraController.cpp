@@ -1,7 +1,10 @@
 #include "PhEditorCameraController.hpp"
 #include <PhNode3d.hpp>
+#include <PhObject.hpp>
 #include <PhTransform.hpp>
+#include <QMetaObject>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
@@ -12,16 +15,29 @@ int positiveDimension(int value) {
   return value > 0 ? value : 1;
 }
 
+class ScopedCameraChange {
+public:
+  explicit ScopedCameraChange(bool &flag) : _flag(flag) { _flag = true; }
+  ~ScopedCameraChange() { _flag = false; }
+
+private:
+  bool &_flag;
+};
+
 } // namespace
 
 PhEditorCameraController::PhEditorCameraController(QObject *parent)
     : QObject(parent) {}
 
+PhEditorCameraController::~PhEditorCameraController() { clearCameraListener(); }
+
 void PhEditorCameraController::setCameraNode(PhNode3d *node) {
   resetDrag();
+  clearCameraListener();
   _cameraNode = node;
   _targetInitialized = false;
   initializeTargetPosition();
+  attachCameraListener();
 }
 
 void PhEditorCameraController::setTargetPosition(const PhVector3f &pos) {
@@ -109,6 +125,7 @@ void PhEditorCameraController::applyDragDelta(const QPointF &position) {
   float dy = float(position.y() - _pressPoint.y());
 
   auto &t = _cameraNode->transform();
+  ScopedCameraChange applying(_applyingCameraChange);
   t.setPosition(_savedPos);
   t.setRotation(_savedRot);
   _targetPosition = _savedTargetPosition;
@@ -161,12 +178,14 @@ void PhEditorCameraController::applyOrbit(float dx, float dy) {
                        radius * std::cos(pitch) * std::cos(yaw));
 
   auto &t = _cameraNode->transform();
+  ScopedCameraChange applying(_applyingCameraChange);
   t.setPosition(_savedTargetPosition + newOffset);
   lookAtTarget();
 }
 
 void PhEditorCameraController::applyPan(float dx, float dy) {
   auto &t = _cameraNode->transform();
+  ScopedCameraChange applying(_applyingCameraChange);
 
   float dist = distanceToTarget(_savedPos);
   float scaleX = dist / float(_viewW);
@@ -184,6 +203,7 @@ void PhEditorCameraController::applyPan(float dx, float dy) {
 
 void PhEditorCameraController::applyZoom(float delta) {
   auto &t = _cameraNode->transform();
+  ScopedCameraChange applying(_applyingCameraChange);
 
   const PhVector3f target = _targetPosition;
   const PhVector3f fromTarget = t.position() - target;
@@ -194,4 +214,51 @@ void PhEditorCameraController::applyZoom(float delta) {
   PhVector3f direction =
       dist > 1e-5f ? fromTarget.normalized() : -t.forward().normalized();
   t.setPosition(target + direction * newDist);
+}
+
+void PhEditorCameraController::clearCameraListener() {
+  if (_cameraNode && _cameraListenerId != 0) {
+    _cameraNode->removeChangeListener(_cameraListenerId);
+  }
+  _cameraListenerId = 0;
+}
+
+void PhEditorCameraController::attachCameraListener() {
+  if (!_cameraNode) {
+    return;
+  }
+
+  QPointer<PhEditorCameraController> guard(this);
+  _cameraListenerId =
+      _cameraNode->addChangeListener([guard](const PhObject::ChangeEvent &event) {
+        if (!guard || event.property != "transform") {
+          return;
+        }
+
+        auto *changedObject = event.object;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, changedObject]() {
+              if (!guard || guard->_cameraNode != changedObject ||
+                  guard->_applyingCameraChange ||
+                  guard->_dragMode != DragMode::None) {
+                return;
+              }
+              guard->syncTargetToCameraTransform();
+            },
+            Qt::QueuedConnection);
+      });
+}
+
+void PhEditorCameraController::syncTargetToCameraTransform() {
+  if (!_cameraNode) {
+    return;
+  }
+
+  auto &t = _cameraNode->transform();
+  const float distance = _targetInitialized
+                             ? distanceToTarget(t.position())
+                             : std::max(kMinDistance, 5.0f);
+  _targetPosition = t.position() + t.forward().normalized() * distance;
+  _targetInitialized = true;
 }

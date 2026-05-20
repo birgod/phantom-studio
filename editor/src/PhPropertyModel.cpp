@@ -23,6 +23,7 @@
 #include <QVariantMap>
 #include <QtGlobal>
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
@@ -94,7 +95,7 @@ void PhPropertyModel::refreshFromNodeChange(uint64_t revision) {
     return;
   }
   m_revision = revision;
-  m_rotCacheValid = false;
+  refreshRotCache();
   emit nodeChanged();
   emit revisionChanged();
 }
@@ -231,12 +232,64 @@ void PhPropertyModel::setScaleZ(float v) {
 static constexpr float kRad2Deg = 180.0f / M_PI;
 static constexpr float kDeg2Rad = M_PI / 180.0f;
 
+static float nearestEulerAngle(float angle, float reference) {
+  return angle + std::round((reference - angle) / 360.0f) * 360.0f;
+}
+
+static float cleanDisplayZero(float value) {
+  return std::abs(value) < 0.00001f ? 0.0f : value;
+}
+
+static float eulerDistanceSquared(const std::array<float, 3> &a,
+                                  const std::array<float, 3> &b) {
+  const float dx = a[0] - b[0];
+  const float dy = a[1] - b[1];
+  const float dz = a[2] - b[2];
+  return dx * dx + dy * dy + dz * dz;
+}
+
 void PhPropertyModel::refreshRotCache() const {
-  if (!m_node) { m_cachedRotX = m_cachedRotY = m_cachedRotZ = 0.0f; return; }
+  if (!m_node) {
+    m_cachedRotX = m_cachedRotY = m_cachedRotZ = 0.0f;
+    m_rotCacheValid = false;
+    return;
+  }
+
   auto e = m_node->transform().rotation().toEuler();
-  m_cachedRotX = e.x() * kRad2Deg;
-  m_cachedRotY = e.y() * kRad2Deg;
-  m_cachedRotZ = e.z() * kRad2Deg;
+  std::array<float, 3> base = {
+      e.x() * kRad2Deg,
+      e.y() * kRad2Deg,
+      e.z() * kRad2Deg,
+  };
+
+  if (m_rotCacheValid) {
+    const std::array<float, 3> reference = {
+        m_cachedRotX,
+        m_cachedRotY,
+        m_cachedRotZ,
+    };
+
+    base = {
+        nearestEulerAngle(base[0], reference[0]),
+        nearestEulerAngle(base[1], reference[1]),
+        nearestEulerAngle(base[2], reference[2]),
+    };
+
+    std::array<float, 3> alternate = {
+        nearestEulerAngle(base[0] + 180.0f, reference[0]),
+        nearestEulerAngle(180.0f - base[1], reference[1]),
+        nearestEulerAngle(base[2] + 180.0f, reference[2]),
+    };
+
+    if (eulerDistanceSquared(alternate, reference) <
+        eulerDistanceSquared(base, reference)) {
+      base = alternate;
+    }
+  }
+
+  m_cachedRotX = cleanDisplayZero(base[0]);
+  m_cachedRotY = cleanDisplayZero(base[1]);
+  m_cachedRotZ = cleanDisplayZero(base[2]);
   m_rotCacheValid = true;
 }
 

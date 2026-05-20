@@ -4,6 +4,7 @@
 #include <PhVector.hpp>
 #include <QObject>
 #include <QPointF>
+#include <cstdint>
 
 class PhNode3d;
 class QMouseEvent;
@@ -21,6 +22,7 @@ class PhEditorCameraController : public QObject {
 
 public:
   explicit PhEditorCameraController(QObject *parent = nullptr);
+  ~PhEditorCameraController() override;
 
   void setCameraNode(PhNode3d *node);
   void setTargetPosition(const PhVector3f &pos);
@@ -47,8 +49,12 @@ private:
   void applyOrbit(float dx, float dy);
   void applyPan(float dx, float dy);
   void applyZoom(float delta);
+  void clearCameraListener();
+  void attachCameraListener();
+  void syncTargetToCameraTransform();
 
   PhNode3d *_cameraNode = nullptr;
+  uint64_t _cameraListenerId = 0;
   int _viewW = 1;
   int _viewH = 1;
 
@@ -63,6 +69,7 @@ private:
 
   DragMode _dragMode = DragMode::None;
   Qt::MouseButton _dragButton = Qt::NoButton;
+  bool _applyingCameraChange = false;
 
   static constexpr float kOrbitSensitivity = 0.005f;
   static constexpr float kScrollZoomSensitivity = 0.001f;

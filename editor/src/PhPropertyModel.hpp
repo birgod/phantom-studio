@@ -122,8 +122,6 @@ private:
   void refreshFromNodeChange(uint64_t revision);
   void refreshFromLocalEdit();
   void scheduleNodeRefresh(uint64_t revision);
-  void applyPosition();
-  void applyScale();
   void refreshRotCache() const;
 
   PhNode3d *m_node = nullptr;
