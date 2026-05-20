@@ -160,13 +160,10 @@ std::string PhPluginServer::Impl::getPlatformExtension() const {
 }
 
 void PhPluginServer::Impl::unloadAllPlugins() {
-  // Unload all loaded plugins
-  for (auto const &[path, loadedPlugin] : loadedPlugins) {
+  for (auto &[path, loadedPlugin] : loadedPlugins) {
     if (loadedPlugin.pluginInstance) {
       loadedPlugin.pluginInstance->finalize();
-      if (loadedPlugin.destroyPlugin) {
-        loadedPlugin.destroyPlugin(loadedPlugin.pluginInstance.get());
-      }
+      loadedPlugin.pluginInstance.reset(); // calls destroyPlugin via custom deleter
     }
     if (loadedPlugin.handle) {
       SDL_UnloadObject(static_cast<SDL_SharedObject *>(loadedPlugin.handle));
