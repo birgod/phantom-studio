@@ -174,7 +174,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // Add editor camera if none exists after loading
   if (!scene->getActiveCamera()) {
     auto *camNode = new PhNode3d("EditorCamera");
-    camNode->transform().setPosition(PhVector3f(0.0f, 1.0f, 5.0f));
+    camNode->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
+    camNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
     auto cam = std::make_shared<PhCamera3d>();
     cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
     camNode->addComponent(cam);
@@ -197,11 +198,14 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   dock->setWidget(qw);
 
   PhScene3d *scenePtr = scene.get();
+  PhNode3d *camNodePtr = scenePtr->getActiveCamera()->getNode();
 
-  auto applyScene = [qw, scenePtr]() {
+  auto applyScene = [qw, scenePtr, camNodePtr]() {
     if (auto *root = qw->rootObject())
-      if (auto *view = root->findChild<PhScene3dView *>())
+      if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setScene(scenePtr);
+        view->setCameraNode(camNodePtr);
+      }
   };
   if (qw->rootObject()) applyScene();
   else connect(qw, &QQuickWidget::statusChanged, this,

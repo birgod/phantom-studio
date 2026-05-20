@@ -1,12 +1,15 @@
 #include "PhScene3dView.hpp"
+#include "PhEditorCameraController.hpp"
 #include <PhEngine.hpp>
 #include <PhGraphicsServer.hpp>
 #include <PhImage.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <QCoreApplication>
+#include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QWheelEvent>
 
 // ============================================================================
 // PhScene3dViewNode class definition (kept in .cpp to isolate GPU details)
@@ -51,6 +54,9 @@ static bool hasGpuDevice() {
 
 PhScene3dView::PhScene3dView(QQuickItem *parent) : QQuickItem(parent) {
   setFlag(QQuickItem::ItemHasContents, true);
+  setAcceptedMouseButtons(Qt::AllButtons);
+  setAcceptHoverEvents(false);
+  m_cameraController = new PhEditorCameraController(this);
   connect(this, &QQuickItem::windowChanged, this,
           &PhScene3dView::handleWindowChanged);
 }
@@ -60,6 +66,14 @@ PhScene3dView::~PhScene3dView() { releaseResources(); }
 void PhScene3dView::setScene(PhScene3d *scene) {
   m_scene = scene;
   update();
+}
+
+void PhScene3dView::setCameraNode(PhNode3d *node) {
+  m_cameraController->setCameraNode(node);
+}
+
+void PhScene3dView::setTargetPosition(const PhVector3f &pos) {
+  m_cameraController->setTargetPosition(pos);
 }
 
 void PhScene3dView::handleWindowChanged(QQuickWindow *window) {
@@ -128,8 +142,44 @@ void PhScene3dView::geometryChange(const QRectF &newGeometry,
                                     const QRectF &oldGeometry) {
   QQuickItem::geometryChange(newGeometry, oldGeometry);
   if (newGeometry.size() != oldGeometry.size()) {
+    m_cameraController->resize(int(newGeometry.width()),
+                                int(newGeometry.height()));
     update();
   }
+}
+
+void PhScene3dView::mousePressEvent(QMouseEvent *e) {
+  m_cameraController->mousePressEvent(e);
+  if (m_cameraController->isDragging()) {
+    grabMouse();
+    setKeepMouseGrab(true);
+    e->accept();
+    update();
+  }
+}
+
+void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
+  m_cameraController->mouseMoveEvent(e);
+  if (m_cameraController->isDragging()) {
+    e->accept();
+    update();
+  }
+}
+
+void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
+  m_cameraController->mouseReleaseEvent(e);
+  if (!m_cameraController->isDragging()) {
+    setKeepMouseGrab(false);
+    ungrabMouse();
+  }
+  if (e->isAccepted())
+    update();
+}
+
+void PhScene3dView::wheelEvent(QWheelEvent *e) {
+  m_cameraController->wheelEvent(e);
+  if (e->isAccepted())
+    update();
 }
 
 void PhScene3dView::invalidateSceneGraph() {
