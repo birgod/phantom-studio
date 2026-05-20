@@ -254,12 +254,12 @@ public:
 
   // Convert world position to local
   [[nodiscard]] Vector3 worldToLocal(const Vector3 &worldPoint) const {
-    return toInverseMatrix() * worldPoint;
+    return worldMatrix().inverse() * worldPoint;
   }
 
   // Convert local position to world
   [[nodiscard]] Vector3 localToWorld(const Vector3 &localPoint) const {
-    return toMatrix() * localPoint;
+    return worldMatrix() * localPoint;
   }
 
   // ============= Transform Combination =============

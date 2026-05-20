@@ -4,6 +4,16 @@
 #include "PhReflection.hpp"
 #include <cmath>
 
+namespace {
+
+PhMatrix4f cameraToGpuViewSpace() {
+  PhMatrix4f m = PhMatrix4f::Identity();
+  m(2, 2) = -1.0f;
+  return m;
+}
+
+} // namespace
+
 struct PhCamera3d::Impl {
   ProjectionType projectionType = ProjectionType::Perspective;
 
@@ -74,9 +84,10 @@ PhMatrix4f PhCamera3d::getViewMatrix() const {
     return PhMatrix4f::Identity();
   }
 
-  // View matrix is inverse of world matrix
+  // Engine/world transforms use +Z as forward. The projection matrices below
+  // use GPU view space with the camera looking down -Z and depth in [0, 1].
   PhMatrix4f worldMatrix = getNode()->getWorldMatrix();
-  return worldMatrix.inverse();
+  return cameraToGpuViewSpace() * worldMatrix.inverse();
 }
 
 PhMatrix4f PhCamera3d::getViewProjectionMatrix() const {
@@ -167,7 +178,7 @@ void PhCamera3d::updateProjectionMatrix() {
     _impl->projectionMatrix(0, 0) =
         1.0f / (_impl->aspectRatio * tanHalfFov);
     _impl->projectionMatrix(1, 1) = 1.0f / tanHalfFov;
-    // Right-hand Vulkan convention: -Z forward, depth [0,1]
+    // GPU view space: -Z forward, depth [0,1].
     _impl->projectionMatrix(2, 2) =
         -_impl->farPlane / (_impl->farPlane - _impl->nearPlane);
     _impl->projectionMatrix(2, 3) =
@@ -183,7 +194,7 @@ void PhCamera3d::updateProjectionMatrix() {
     _impl->projectionMatrix = PhMatrix4f::Identity();
     _impl->projectionMatrix(0, 0) = 2.0f / width;
     _impl->projectionMatrix(1, 1) = 2.0f / height;
-    _impl->projectionMatrix(2, 2) = 1.0f / depth;
+    _impl->projectionMatrix(2, 2) = -1.0f / depth;
     _impl->projectionMatrix(0, 3) =
         -(_impl->orthoRight + _impl->orthoLeft) / width;
     _impl->projectionMatrix(1, 3) =

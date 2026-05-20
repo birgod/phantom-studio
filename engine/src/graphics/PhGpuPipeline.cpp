@@ -257,7 +257,7 @@ bool PhGpuPipeline::create() {
   rasterizerState.cull_mode = _impl->desc.cullMode
                                    ? SDL_GPU_CULLMODE_BACK
                                    : SDL_GPU_CULLMODE_NONE;
-  rasterizerState.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+  rasterizerState.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
 
   createInfo.rasterizer_state = rasterizerState;
 
