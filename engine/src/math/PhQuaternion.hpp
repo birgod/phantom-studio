@@ -2,10 +2,10 @@
 
 #include "PhMath.hpp"
 #include "PhMatrix.hpp"
+#include "PhRandom.hpp"
 #include "PhVector.hpp"
 #include <Eigen/Geometry>
 #include <limits>
-#include <random>
 
 // Forward declaration
 template <typename Scalar> class PhQuaternion;
@@ -310,13 +310,9 @@ public:
 
   static PhQuaternion Random() {
     // Generate uniform random quaternion
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_real_distribution<Scalar> dist(0, 1);
-
-    Scalar u1 = dist(gen);
-    Scalar u2 = dist(gen) * PH_TAU<Scalar>;
-    Scalar u3 = dist(gen) * PH_TAU<Scalar>;
+    Scalar u1 = PhRandom::rand01<Scalar>();
+    Scalar u2 = PhRandom::rand01<Scalar>() * PH_TAU<Scalar>;
+    Scalar u3 = PhRandom::rand01<Scalar>() * PH_TAU<Scalar>;
 
     Scalar sqrtU1 = std::sqrt(u1);
     Scalar sqrt1MinusU1 = std::sqrt(1 - u1);

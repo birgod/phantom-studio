@@ -1,7 +1,7 @@
 #include "PhAsset.hpp"
 #include "PhFile.hpp"
+#include "PhRandom.hpp"
 #include <iomanip>
-#include <random>
 #include <sstream>
 #include <toml++/toml.hpp>
 
@@ -41,13 +41,10 @@ bool PhAsset::save(const std::string &assetPath) const {
 }
 
 std::string PhAsset::generateUuid() {
-  std::random_device rd;
-  std::mt19937 gen(rd());
-  std::uniform_int_distribution<uint32_t> dist;
-
-  auto hex = [&](int len) {
+  auto hex = [](int len) {
     std::ostringstream ss;
-    ss << std::hex << std::setfill('0') << std::setw(len) << dist(gen);
+    ss << std::hex << std::setfill('0') << std::setw(len)
+       << PhRandom::randUint32();
     return ss.str().substr(0, len);
   };
 
