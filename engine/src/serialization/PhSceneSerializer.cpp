@@ -9,7 +9,7 @@
 #include "PhMeshRenderer3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"
-#include "PhPBRMaterial3d.hpp"
+#include "PhUnlitMaterial3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
@@ -72,15 +72,15 @@ static PhQuaternionf yamlToQuat(const YAML::Node &n) {
 // Helpers
 // ============================================================================
 
-static std::shared_ptr<PhPBRMaterial3d> createDefaultMaterial() {
-  auto mat = std::make_shared<PhPBRMaterial3d>();
+static std::shared_ptr<PhUnlitMaterial3d> createDefaultMaterial() {
+  auto mat = std::make_shared<PhUnlitMaterial3d>();
   auto img = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
   uint8_t white[4] = {255, 255, 255, 255};
   std::memcpy(img->data(), white, 4);
   auto tex = std::make_shared<PhTexture>();
   tex->setImage(img);
   tex->prepareGpuResources();
-  mat->setAlbedoMap(tex);
+  mat->setColorMap(tex);
   return mat;
 }
 

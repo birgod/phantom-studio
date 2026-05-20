@@ -5,7 +5,7 @@
 #include <QCoreApplication>
 #include <QQmlEngine>
 #include <cstring>
-#include <PhPBRMaterial3d.hpp>
+#include <PhUnlitMaterial3d.hpp>
 #include <PhMeshRenderer3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
@@ -189,15 +189,15 @@ QModelIndex PhSceneHierarchyModel::addNodeWithMesh(const QString &filePath) {
     mr->setModel(model);
   }
 
-  // Default PBR material with 1x1 white albedo fallback
-  auto mat = std::make_shared<PhPBRMaterial3d>();
+  // Default unlit material with 1x1 white color fallback
+  auto mat = std::make_shared<PhUnlitMaterial3d>();
   auto whiteImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
   uint8_t white[4] = {255, 255, 255, 255};
   std::memcpy(whiteImg->data(), white, 4);
   auto whiteTex = std::make_shared<PhTexture>();
   whiteTex->setImage(whiteImg);
   whiteTex->prepareGpuResources();
-  mat->setAlbedoMap(whiteTex);
+  mat->setColorMap(whiteTex);
   mr->setMaterial(mat);
 
   node->addComponent(mr);

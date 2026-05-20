@@ -1,0 +1,177 @@
+#include "PhUnlitMaterial3d.hpp"
+#include "PhByteArray.hpp"
+#include "PhEngine.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
+#include "PhGpuPipeline.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuShader.hpp"
+#include "PhGpuTexture.hpp"
+#include "PhGraphicsServer.hpp"
+#include "PhImage.hpp"
+#include "PhMesh3d.hpp"
+#include "PhReflection.hpp"
+#include "PhTexture.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+struct UnlitTransformBlock {
+  float mvp[16];
+};
+static_assert(sizeof(UnlitTransformBlock) == 64,
+              "UnlitTransformBlock must be 64 bytes");
+
+struct UnlitMaterialBlock {
+  float baseColor[4];
+  int32_t flags[4];
+};
+static_assert(sizeof(UnlitMaterialBlock) == 32,
+              "UnlitMaterialBlock must be 32 bytes");
+
+struct PhUnlitMaterial3d::Impl {
+  std::unique_ptr<PhGpuShader> gpuShader;
+  std::shared_ptr<PhGpuPipeline> pipeline;
+  std::shared_ptr<PhTexture> fallbackTex;
+
+  PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  std::shared_ptr<PhTexture> colorMap;
+};
+
+PhUnlitMaterial3d::PhUnlitMaterial3d() : _impl(std::make_unique<Impl>()) {}
+PhUnlitMaterial3d::~PhUnlitMaterial3d() = default;
+
+PhColor PhUnlitMaterial3d::getBaseColor() const { return _impl->baseColor; }
+void PhUnlitMaterial3d::setBaseColor(const PhColor &color) {
+  _impl->baseColor = color;
+}
+
+void PhUnlitMaterial3d::setColorMap(std::shared_ptr<PhTexture> tex) {
+  _impl->colorMap = tex;
+}
+
+std::shared_ptr<PhTexture> PhUnlitMaterial3d::getColorMap() const {
+  return _impl->colorMap;
+}
+
+static void bindUnlitTex(PhGpuCommandBuffer &cb, uint32_t slot,
+                         const std::shared_ptr<PhTexture> &tex,
+                         const std::shared_ptr<PhTexture> &fallback) {
+  const PhTexture *t = (tex && tex->isGpuReady()) ? tex.get() : fallback.get();
+  if (!t || !t->isGpuReady()) return;
+
+  auto *gt = t->getGpuTexture();
+  auto *gs = t->getGpuSampler();
+  if (gt && gs)
+    cb.bindFragmentSampler(slot, *gt, *gs);
+}
+
+bool PhUnlitMaterial3d::ensurePipeline() {
+  if (_impl->pipeline) return true;
+
+  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  if (!gs || !gs->getDevice()) return false;
+  auto *device = gs->getDevice();
+
+  const std::string vertPath = "exe://shader/unlit.vert.spv";
+  const std::string fragPath = "exe://shader/unlit.frag.spv";
+
+  auto gpuShader = device->newShader();
+  if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
+      !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
+    std::cerr << "PhUnlitMaterial3d: failed to load SPIR-V from "
+              << vertPath << "\n";
+    return false;
+  }
+
+  gpuShader->setVertexUniformBufferCount(1);
+  gpuShader->setFragmentSamplerCount(1);
+  gpuShader->setFragmentUniformBufferCount(1);
+  if (!gpuShader->create() || !gpuShader->isValid()) {
+    std::cerr << "PhUnlitMaterial3d: shader creation failed\n";
+    return false;
+  }
+
+  auto pipeline = device->newPipeline();
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = gpuShader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+  PhGpuVertexBinding vb;
+  vb.binding = 0;
+  vb.stride = sizeof(PhMesh3d::Vertex);
+  vb.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vb);
+
+  auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
+    PhGpuVertexAttribute a;
+    a.location = loc;
+    a.binding = 0;
+    a.format = fmt;
+    a.offset = off;
+    desc.vertexAttributes.push_back(a);
+  };
+  addAttr(0, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
+  addAttr(1, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
+  addAttr(2, PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
+  addAttr(3, PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
+
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = true;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create()) {
+    std::cerr << "PhUnlitMaterial3d: pipeline creation failed\n";
+    return false;
+  }
+
+  auto fallbackImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
+  uint8_t white[4] = {255, 255, 255, 255};
+  std::memcpy(fallbackImg->data(), white, 4);
+  auto fallbackTex = std::make_shared<PhTexture>();
+  fallbackTex->setImage(fallbackImg);
+  fallbackTex->prepareGpuResources();
+
+  _impl->gpuShader = std::move(gpuShader);
+  _impl->pipeline = std::move(pipeline);
+  _impl->fallbackTex = std::move(fallbackTex);
+  return true;
+}
+
+void PhUnlitMaterial3d::bind(PhGpuCommandBuffer &cb,
+                             const PhMaterialRenderContext &ctx) {
+  if (!ensurePipeline()) return;
+  cb.bindGraphicsPipeline(*_impl->pipeline);
+
+  UnlitTransformBlock tb{};
+  std::memcpy(tb.mvp, ctx.mvp.data(), sizeof(tb.mvp));
+  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
+  cb.pushVertexUniformData(0, tbData);
+
+  bindUnlitTex(cb, 0, _impl->colorMap, _impl->fallbackTex);
+
+  UnlitMaterialBlock mb{};
+  mb.baseColor[0] = _impl->baseColor.r;
+  mb.baseColor[1] = _impl->baseColor.g;
+  mb.baseColor[2] = _impl->baseColor.b;
+  mb.baseColor[3] = _impl->baseColor.a;
+  mb.flags[0] = _impl->colorMap ? 1 : 0;
+  mb.flags[1] = mb.flags[2] = mb.flags[3] = 0;
+
+  PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
+  cb.pushFragmentUniformData(0, mbData);
+}
+
+void PhUnlitMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
+  bindUnlitTex(cb, 0, _impl->colorMap, _impl->fallbackTex);
+}
+
+PH_REGISTRATION {
+  PhType<PhUnlitMaterial3d>("PhUnlitMaterial3d")
+      .constructor<>()
+      .base_class<PhMaterial3d>();
+}
