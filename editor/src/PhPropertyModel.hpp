@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <cstdint>
 #include <memory>
 
 class PhNode3d;
@@ -24,6 +25,7 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(bool active READ active WRITE setActive NOTIFY nodeChanged)
   Q_PROPERTY(QString tag READ tag WRITE setTag NOTIFY nodeChanged)
   Q_PROPERTY(quintptr nodeKey READ nodeKey NOTIFY nodeChanged)
+  Q_PROPERTY(qulonglong revision READ revision NOTIFY revisionChanged)
 
   Q_PROPERTY(float posX READ posX WRITE setPosX NOTIFY nodeChanged)
   Q_PROPERTY(float posY READ posY WRITE setPosY NOTIFY nodeChanged)
@@ -48,6 +50,7 @@ class PhPropertyModel : public QObject {
 
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
+  ~PhPropertyModel() override;
 
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
@@ -55,6 +58,7 @@ public:
   void setNode(PhNode3d *node);
   PhNode3d *node() const { return m_node; }
   quintptr nodeKey() const;
+  qulonglong revision() const { return m_revision; }
   bool hasNode() const { return m_node != nullptr; }
 
   // --- Name / active / tag ---
@@ -110,13 +114,23 @@ public:
 
 signals:
   void nodeChanged();
+  void revisionChanged();
 
 private:
+  void clearNodeListener();
+  void attachNodeListener();
+  void refreshFromNodeChange(uint64_t revision);
+  void refreshFromLocalEdit();
+  void scheduleNodeRefresh(uint64_t revision);
   void applyPosition();
   void applyScale();
   void refreshRotCache() const;
 
   PhNode3d *m_node = nullptr;
+  uint64_t m_nodeListenerId = 0;
+  uint64_t m_revision = 0;
+  uint64_t m_pendingRevision = 0;
+  bool m_refreshPending = false;
   PhAssetServer *m_as = nullptr;
   PhResourceServer *m_rs = nullptr;
 

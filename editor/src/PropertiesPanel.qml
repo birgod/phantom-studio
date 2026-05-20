@@ -131,7 +131,7 @@ Rectangle {
             label: "Position"
             decimals: propertyModel.positionMeta.decimals ?? 3
             step:     propertyModel.positionMeta.step     ?? 0.1
-            syncKey: propertyModel.nodeKey
+            syncKey: propertyModel.nodeKey + ":" + propertyModel.revision
             vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
             onXCommit: v => propertyModel.posX = v
             onYCommit: v => propertyModel.posY = v
@@ -142,7 +142,7 @@ Rectangle {
             label: "Rotation"
             decimals: propertyModel.rotationMeta.decimals ?? 2
             step:     propertyModel.rotationMeta.step     ?? 1.0
-            syncKey: propertyModel.nodeKey
+            syncKey: propertyModel.nodeKey + ":" + propertyModel.revision
             vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
             onXCommit: v => propertyModel.rotX = v
             onYCommit: v => propertyModel.rotY = v
@@ -153,7 +153,7 @@ Rectangle {
             label: "Scale"
             decimals: propertyModel.scaleMeta.decimals ?? 3
             step:     propertyModel.scaleMeta.step     ?? 0.01
-            syncKey: propertyModel.nodeKey
+            syncKey: propertyModel.nodeKey + ":" + propertyModel.revision
             vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
             onXCommit: v => propertyModel.scaleX = v
             onYCommit: v => propertyModel.scaleY = v

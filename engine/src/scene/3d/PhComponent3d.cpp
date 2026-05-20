@@ -18,7 +18,13 @@ PhComponent3d::~PhComponent3d() {
 
 PhNode3d *PhComponent3d::getNode() const { return _impl->node; }
 
-void PhComponent3d::setNode(PhNode3d *node) { _impl->node = node; }
+void PhComponent3d::setNode(PhNode3d *node) {
+  if (_impl->node == node) {
+    return;
+  }
+  _impl->node = node;
+  notifyChanged("node");
+}
 
 PhTransformf &PhComponent3d::transform() {
   if (!_impl->node) {

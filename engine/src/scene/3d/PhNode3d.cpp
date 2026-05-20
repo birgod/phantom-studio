@@ -22,6 +22,8 @@ struct PhNode3d::Impl {
   // Component type index for fast lookup
   std::unordered_map<std::type_index, std::vector<PhComponent3d *>>
       componentsByType;
+  std::unordered_map<PhComponent3d *, PhObject::ChangeListenerId>
+      componentListeners;
 
   bool active = true;
   bool started = false;
@@ -35,10 +37,14 @@ PhNode3d::PhNode3d() : PhNode3d("Node") {}
 
 PhNode3d::PhNode3d(const std::string &name) : _impl(std::make_unique<Impl>()) {
   _impl->self = this;
+  _impl->transform.setOnChangedCallback(
+      [this]() { notifyChanged("transform"); });
   setName(name);
 }
 
 PhNode3d::~PhNode3d() {
+  _impl->transform.setOnChangedCallback(nullptr);
+
   // Detach from parent without going through setParent (avoids modification
   // of a parent that may itself be mid-destruction)
   if (_impl->parent) {
@@ -62,10 +68,17 @@ PhNode3d::~PhNode3d() {
   // nulling the node pointer first breaks the infinite recursion that would
   // otherwise occur when clear() drops the last shared_ptr reference.
   for (auto &c : _impl->components) {
-    if (c) c->setNode(nullptr);
+    if (c) {
+      if (auto it = _impl->componentListeners.find(c.get());
+          it != _impl->componentListeners.end()) {
+        c->removeChangeListener(it->second);
+      }
+      c->setNode(nullptr);
+    }
   }
   _impl->components.clear();
   _impl->componentsByType.clear();
+  _impl->componentListeners.clear();
 }
 
 PhTransformf &PhNode3d::transform() { return _impl->transform; }
@@ -77,9 +90,11 @@ void PhNode3d::setParent(PhNode3d *parent) {
     return;
   }
 
+  auto *oldParent = _impl->parent;
+
   // Remove from old parent's children
-  if (_impl->parent) {
-    auto &siblings = _impl->parent->_impl->children;
+  if (oldParent) {
+    auto &siblings = oldParent->_impl->children;
     siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
                    siblings.end());
   }
@@ -96,6 +111,14 @@ void PhNode3d::setParent(PhNode3d *parent) {
 
   // Propagate scene reference
   setScene(parent ? parent->getScene() : nullptr);
+
+  notifyChanged("parent");
+  if (oldParent) {
+    oldParent->notifyChanged("children");
+  }
+  if (parent) {
+    parent->notifyChanged("children");
+  }
 }
 
 PhNode3d *PhNode3d::getParent() const { return _impl->parent; }
@@ -145,6 +168,10 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
 
   component->setNode(this);
   _impl->components.push_back(component);
+  _impl->componentListeners[component.get()] =
+      component->addChangeListener([this](const PhObject::ChangeEvent &event) {
+        notifyChanged(std::string("component.") + event.property);
+      });
 
   // Index by type for fast getComponent<T>()
   std::type_index typeIdx(typeid(*component));
@@ -154,6 +181,8 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
   if (_impl->started && isActiveInHierarchy()) {
     component->start();
   }
+
+  notifyChanged("components");
 }
 
 void PhNode3d::removeComponent(PhComponent3d *component) {
@@ -170,6 +199,12 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
     }
   }
   if (!keepAlive) return;
+
+  if (auto it = _impl->componentListeners.find(component);
+      it != _impl->componentListeners.end()) {
+    component->removeChangeListener(it->second);
+    _impl->componentListeners.erase(it);
+  }
 
   // Stop component if started
   if (_impl->started) {
@@ -196,6 +231,7 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
   }
 
   component->setNode(nullptr);
+  notifyChanged("components");
 }
 
 std::vector<PhComponent3d *> PhNode3d::getAllComponents() const {
@@ -278,6 +314,7 @@ void PhNode3d::setActive(bool active) {
   }
 
   _impl->active = active;
+  notifyChanged("active");
 
   // Propagate enable/disable to components
   if (_impl->started) {
@@ -317,11 +354,23 @@ bool PhNode3d::isActiveInHierarchy() const {
   return true;
 }
 
-void PhNode3d::setTag(const std::string &tag) { _impl->tag = tag; }
+void PhNode3d::setTag(const std::string &tag) {
+  if (_impl->tag == tag) {
+    return;
+  }
+  _impl->tag = tag;
+  notifyChanged("tag");
+}
 
 const std::string &PhNode3d::getTag() const { return _impl->tag; }
 
-void PhNode3d::setLayer(uint32_t layer) { _impl->layer = layer; }
+void PhNode3d::setLayer(uint32_t layer) {
+  if (_impl->layer == layer) {
+    return;
+  }
+  _impl->layer = layer;
+  notifyChanged("layer");
+}
 
 uint32_t PhNode3d::getLayer() const { return _impl->layer; }
 
@@ -360,7 +409,13 @@ PhMatrix4f PhNode3d::getWorldMatrix() const {
   return _impl->transform.worldMatrix();
 }
 
-void PhNode3d::destroyLater() { _impl->destroyPending = true; }
+void PhNode3d::destroyLater() {
+  if (_impl->destroyPending) {
+    return;
+  }
+  _impl->destroyPending = true;
+  notifyChanged("destroyPending");
+}
 
 bool PhNode3d::isDestroyPending() const { return _impl->destroyPending; }
 
