@@ -34,9 +34,21 @@ struct PhGridRenderer3d::Impl {
 PhGridRenderer3d::PhGridRenderer3d() : _impl(std::make_unique<Impl>()) {}
 PhGridRenderer3d::~PhGridRenderer3d() = default;
 
-void PhGridRenderer3d::setNearFade(float d) { _impl->nearFade = d; }
+void PhGridRenderer3d::setNearFade(float d) {
+  if (_impl->nearFade == d) {
+    return;
+  }
+  _impl->nearFade = d;
+  notifyChanged("nearFade");
+}
 float PhGridRenderer3d::getNearFade() const { return _impl->nearFade; }
-void PhGridRenderer3d::setFarFade(float d) { _impl->farFade = d; }
+void PhGridRenderer3d::setFarFade(float d) {
+  if (_impl->farFade == d) {
+    return;
+  }
+  _impl->farFade = d;
+  notifyChanged("farFade");
+}
 float PhGridRenderer3d::getFarFade() const { return _impl->farFade; }
 
 bool PhGridRenderer3d::ensurePipeline() {

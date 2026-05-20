@@ -312,6 +312,8 @@ Rectangle {
                                 visible: pType === "PhVector3f" && !pReadonly
                                 Layout.fillWidth: true
                                 label: ""; decimals: 3
+                                syncKey: propertyModel.revision
+                                forceSyncKey: propertyModel.nodeKey
                                 vx: modelData.value?.x ?? 0
                                 vy: modelData.value?.y ?? 0
                                 vz: modelData.value?.z ?? 0

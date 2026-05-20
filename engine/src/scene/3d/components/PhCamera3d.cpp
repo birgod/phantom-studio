@@ -48,16 +48,28 @@ PhCamera3d::~PhCamera3d() = default;
 
 void PhCamera3d::setPerspective(float fov, float aspectRatio, float nearPlane,
                                 float farPlane) {
+  if (_impl->projectionType == ProjectionType::Perspective &&
+      _impl->fov == fov && _impl->aspectRatio == aspectRatio &&
+      _impl->nearPlane == nearPlane && _impl->farPlane == farPlane) {
+    return;
+  }
   _impl->projectionType = ProjectionType::Perspective;
   _impl->fov = fov;
   _impl->aspectRatio = aspectRatio;
   _impl->nearPlane = nearPlane;
   _impl->farPlane = farPlane;
   _impl->projectionDirty = true;
+  notifyChanged("projection");
 }
 
 void PhCamera3d::setOrthographic(float left, float right, float bottom,
                                  float top, float nearPlane, float farPlane) {
+  if (_impl->projectionType == ProjectionType::Orthographic &&
+      _impl->orthoLeft == left && _impl->orthoRight == right &&
+      _impl->orthoBottom == bottom && _impl->orthoTop == top &&
+      _impl->nearPlane == nearPlane && _impl->farPlane == farPlane) {
+    return;
+  }
   _impl->projectionType = ProjectionType::Orthographic;
   _impl->orthoLeft = left;
   _impl->orthoRight = right;
@@ -66,6 +78,7 @@ void PhCamera3d::setOrthographic(float left, float right, float bottom,
   _impl->nearPlane = nearPlane;
   _impl->farPlane = farPlane;
   _impl->projectionDirty = true;
+  notifyChanged("projection");
 }
 
 PhCamera3d::ProjectionType PhCamera3d::getProjectionType() const {
@@ -95,45 +108,70 @@ PhMatrix4f PhCamera3d::getViewProjectionMatrix() const {
 }
 
 void PhCamera3d::setFieldOfView(float fov) {
+  if (_impl->fov == fov) {
+    return;
+  }
   _impl->fov = fov;
   if (_impl->projectionType == ProjectionType::Perspective) {
     _impl->projectionDirty = true;
   }
+  notifyChanged("fieldOfView");
 }
 
 float PhCamera3d::getFieldOfView() const { return _impl->fov; }
 
 void PhCamera3d::setAspectRatio(float aspectRatio) {
+  if (_impl->aspectRatio == aspectRatio) {
+    return;
+  }
   _impl->aspectRatio = aspectRatio;
   if (_impl->projectionType == ProjectionType::Perspective) {
     _impl->projectionDirty = true;
   }
+  notifyChanged("aspectRatio");
 }
 
 float PhCamera3d::getAspectRatio() const { return _impl->aspectRatio; }
 
 void PhCamera3d::setNearPlane(float nearPlane) {
+  if (_impl->nearPlane == nearPlane) {
+    return;
+  }
   _impl->nearPlane = nearPlane;
   _impl->projectionDirty = true;
+  notifyChanged("nearPlane");
 }
 
 float PhCamera3d::getNearPlane() const { return _impl->nearPlane; }
 
 void PhCamera3d::setFarPlane(float farPlane) {
+  if (_impl->farPlane == farPlane) {
+    return;
+  }
   _impl->farPlane = farPlane;
   _impl->projectionDirty = true;
+  notifyChanged("farPlane");
 }
 
 float PhCamera3d::getFarPlane() const { return _impl->farPlane; }
 
 void PhCamera3d::setViewport(float x, float y, float width, float height) {
-  _impl->viewport = PhVector4f(x, y, width, height);
+  PhVector4f viewport(x, y, width, height);
+  if (_impl->viewport == viewport) {
+    return;
+  }
+  _impl->viewport = viewport;
+  notifyChanged("viewport");
 }
 
 PhVector4f PhCamera3d::getViewport() const { return _impl->viewport; }
 
 void PhCamera3d::setCullingEnabled(bool enabled) {
+  if (_impl->cullingEnabled == enabled) {
+    return;
+  }
   _impl->cullingEnabled = enabled;
+  notifyChanged("cullingEnabled");
 }
 
 bool PhCamera3d::isCullingEnabled() const { return _impl->cullingEnabled; }

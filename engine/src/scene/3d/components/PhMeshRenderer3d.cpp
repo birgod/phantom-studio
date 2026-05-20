@@ -22,7 +22,11 @@ PhMeshRenderer3d::PhMeshRenderer3d() : _impl(std::make_unique<Impl>()) {}
 PhMeshRenderer3d::~PhMeshRenderer3d() = default;
 
 void PhMeshRenderer3d::setModel(std::shared_ptr<PhModel3d> model) {
+  if (_impl->model == model) {
+    return;
+  }
   _impl->model = model;
+  notifyChanged("model");
 }
 
 std::shared_ptr<PhModel3d> PhMeshRenderer3d::getModel() const {
@@ -30,7 +34,11 @@ std::shared_ptr<PhModel3d> PhMeshRenderer3d::getModel() const {
 }
 
 void PhMeshRenderer3d::setMaterial(std::shared_ptr<PhMaterial3d> material) {
+  if (_impl->material == material) {
+    return;
+  }
   _impl->material = material;
+  notifyChanged("material");
 }
 
 std::shared_ptr<PhMaterial3d> PhMeshRenderer3d::getMaterial() const {
@@ -73,13 +81,21 @@ void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
 }
 
 void PhMeshRenderer3d::setCastShadows(bool castShadows) {
+  if (_impl->castShadows == castShadows) {
+    return;
+  }
   _impl->castShadows = castShadows;
+  notifyChanged("castShadows");
 }
 
 bool PhMeshRenderer3d::getCastShadows() const { return _impl->castShadows; }
 
 void PhMeshRenderer3d::setReceiveShadows(bool receiveShadows) {
+  if (_impl->receiveShadows == receiveShadows) {
+    return;
+  }
   _impl->receiveShadows = receiveShadows;
+  notifyChanged("receiveShadows");
 }
 
 bool PhMeshRenderer3d::getReceiveShadows() const {
