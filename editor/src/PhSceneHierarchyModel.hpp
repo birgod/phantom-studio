@@ -71,6 +71,7 @@ public:
                                    const QModelIndex &newParentIndex, int row);
   Q_INVOKABLE QModelIndex parentIndex(const QModelIndex &index) const;
   Q_INVOKABLE int rowInParent(const QModelIndex &index) const;
+  Q_INVOKABLE int childCount(const QModelIndex &index) const;
 
   // Returns the PhNode3d* for a given index (for property panel binding)
   Q_INVOKABLE QVariant nodePointer(const QModelIndex &index) const;

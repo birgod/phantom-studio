@@ -58,15 +58,21 @@ Rectangle {
                 model: hierarchyModel
             }
 
-            delegate: TreeViewDelegate {
+            delegate: Item {
                 implicitWidth: treeView.width
                 implicitHeight: 22
+                required property TreeView treeView
+                required property bool expanded
+                required property bool hasChildren
+                required property int depth
+                required property int row
                 readonly property var nodeIndex: treeView.index(row, 0)
+                readonly property bool selected: treeView.currentRow === row
 
                 function dropMode(y) {
-                    if (y < implicitHeight * 0.25)
+                    if (y < implicitHeight * 0.15)
                         return "before"
-                    if (y > implicitHeight * 0.75)
+                    if (y > implicitHeight * 0.85)
                         return "after"
                     return "child"
                 }
@@ -84,13 +90,41 @@ Rectangle {
                     hierarchyPanel.draggedIndex = undefined
                 }
 
-                onClicked: {
-                    selModel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
-                    hierarchyModel.selectNode(nodeIndex)
+                Rectangle {
+                    anchors.fill: parent
+                    color: nodeMouse.isDragging ? "#3a3d41"
+                         : selected ? "#094771"
+                         : nodeMouse.containsMouse ? "#2a2d2e" : "transparent"
+                }
+
+                Text {
+                    id: indicator
+                    x: 4 + depth * 14
+                    width: 12
+                    height: parent.height
+                    visible: hasChildren
+                    text: expanded ? "v" : ">"
+                    color: "#999999"
+                    font.pixelSize: 10
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 20 + depth * 14
+                    anchors.right: parent.right
+                    height: parent.height
+                    text: model.nodeName ?? model.display ?? ""
+                    color: model.active ? "#cccccc" : "#777777"
+                    font.pixelSize: 12
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
                 }
 
                 MouseArea {
                     id: nodeMouse
+                    z: 5
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     hoverEnabled: true
@@ -147,6 +181,7 @@ Rectangle {
                         if (!sourceIndex)
                             return
 
+                        var oldParentIdx = hierarchyModel.parentIndex(sourceIndex)
                         var newIndex
                         var mode = dropMode(drop.y)
                         if (mode === "child") {
@@ -164,6 +199,12 @@ Rectangle {
                         }
 
                         if (newIndex.valid) {
+                            if (oldParentIdx.valid
+                                    && hierarchyModel.childCount(oldParentIdx) === 0) {
+                                var oldParentRow = treeView.rowAtIndex(oldParentIdx)
+                                if (oldParentRow >= 0)
+                                    treeView.collapse(oldParentRow)
+                            }
                             if (mode === "child")
                                 treeView.expand(row)
                             selModel.setCurrentIndex(
@@ -200,19 +241,6 @@ Rectangle {
                     }
                 }
 
-                contentItem: Text {
-                    leftPadding: 4
-                    text: model.nodeName ?? model.display ?? ""
-                    color: model.active ? "#cccccc" : "#777777"
-                    font.pixelSize: 12
-                    verticalAlignment: Text.AlignVCenter
-                }
-
-                background: Rectangle {
-                    color: nodeMouse.isDragging ? "#3a3d41"
-                         : selected ? "#094771"
-                         : hovered ? "#2a2d2e" : "transparent"
-                }
             }
 
             Menu {

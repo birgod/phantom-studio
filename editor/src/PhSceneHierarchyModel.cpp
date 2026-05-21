@@ -314,6 +314,11 @@ QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
   node->transform().decompose(localMatrix);
   endMoveRows();
 
+  if (oldParentIndex.isValid())
+    emit dataChanged(oldParentIndex, oldParentIndex);
+  if (newParentIndex.isValid())
+    emit dataChanged(newParentIndex, newParentIndex);
+
   auto newIndex = indexFromNode(node);
   emit nodeSelected(node);
   return newIndex;
@@ -328,6 +333,10 @@ int PhSceneHierarchyModel::rowInParent(const QModelIndex &index) const {
                    ? static_cast<PhNode3d *>(index.internalPointer())
                    : nullptr;
   return node ? rowOfChild(node->getParent(), node) : -1;
+}
+
+int PhSceneHierarchyModel::childCount(const QModelIndex &index) const {
+  return rowCount(index);
 }
 
 QVariant PhSceneHierarchyModel::nodePointer(const QModelIndex &index) const {
