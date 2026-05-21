@@ -5,7 +5,7 @@
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
-#include <PhMeshRenderer3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
@@ -523,7 +523,7 @@ QVariantList PhPropertyModel::components() const {
                          : QString("Unknown");
 
     // model_id special case for MeshRenderer
-    if (auto *mr = dynamic_cast<PhMeshRenderer3d *>(comp)) {
+    if (auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comp)) {
       auto model = mr->getModel();
       m["model_id"] =
           model ? QString::fromStdString(model->getId()) : QString();
@@ -619,7 +619,7 @@ void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
   auto comps = m_node->getAllComponents();
   if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
     return;
-  auto *mr = dynamic_cast<PhMeshRenderer3d *>(comps[componentIndex]);
+  auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comps[componentIndex]);
   if (!mr)
     return;
 

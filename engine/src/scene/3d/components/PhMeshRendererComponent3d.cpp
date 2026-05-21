@@ -1,4 +1,4 @@
-#include "PhMeshRenderer3d.hpp"
+#include "PhMeshRendererComponent3d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
@@ -9,7 +9,7 @@
 #include "PhReflection.hpp"
 #include <iostream>
 
-struct PhMeshRenderer3d::Impl {
+struct PhMeshRendererComponent3d::Impl {
   std::shared_ptr<PhModel3d> model;
   std::shared_ptr<PhMaterial3d> material;
 
@@ -17,11 +17,12 @@ struct PhMeshRenderer3d::Impl {
   bool receiveShadows = true;
 };
 
-PhMeshRenderer3d::PhMeshRenderer3d() : _impl(std::make_unique<Impl>()) {}
+PhMeshRendererComponent3d::PhMeshRendererComponent3d()
+    : _impl(std::make_unique<Impl>()) {}
 
-PhMeshRenderer3d::~PhMeshRenderer3d() = default;
+PhMeshRendererComponent3d::~PhMeshRendererComponent3d() = default;
 
-void PhMeshRenderer3d::setModel(std::shared_ptr<PhModel3d> model) {
+void PhMeshRendererComponent3d::setModel(std::shared_ptr<PhModel3d> model) {
   if (_impl->model == model) {
     return;
   }
@@ -29,11 +30,12 @@ void PhMeshRenderer3d::setModel(std::shared_ptr<PhModel3d> model) {
   notifyChanged("model");
 }
 
-std::shared_ptr<PhModel3d> PhMeshRenderer3d::getModel() const {
+std::shared_ptr<PhModel3d> PhMeshRendererComponent3d::getModel() const {
   return _impl->model;
 }
 
-void PhMeshRenderer3d::setMaterial(std::shared_ptr<PhMaterial3d> material) {
+void PhMeshRendererComponent3d::setMaterial(
+    std::shared_ptr<PhMaterial3d> material) {
   if (_impl->material == material) {
     return;
   }
@@ -41,13 +43,13 @@ void PhMeshRenderer3d::setMaterial(std::shared_ptr<PhMaterial3d> material) {
   notifyChanged("material");
 }
 
-std::shared_ptr<PhMaterial3d> PhMeshRenderer3d::getMaterial() const {
+std::shared_ptr<PhMaterial3d> PhMeshRendererComponent3d::getMaterial() const {
   return _impl->material;
 }
 
-void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
-                              const PhMatrix4f &viewProjection,
-                              const PhVector3f &cameraPosition) {
+void PhMeshRendererComponent3d::render(PhGpuCommandBuffer &commandBuffer,
+                                       const PhMatrix4f &viewProjection,
+                                       const PhVector3f &cameraPosition) {
   if (!_impl->model || !_impl->material || !_impl->model->isLoaded())
     return;
 
@@ -80,7 +82,7 @@ void PhMeshRenderer3d::render(PhGpuCommandBuffer &commandBuffer,
   }
 }
 
-void PhMeshRenderer3d::setCastShadows(bool castShadows) {
+void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {
   if (_impl->castShadows == castShadows) {
     return;
   }
@@ -88,9 +90,11 @@ void PhMeshRenderer3d::setCastShadows(bool castShadows) {
   notifyChanged("castShadows");
 }
 
-bool PhMeshRenderer3d::getCastShadows() const { return _impl->castShadows; }
+bool PhMeshRendererComponent3d::getCastShadows() const {
+  return _impl->castShadows;
+}
 
-void PhMeshRenderer3d::setReceiveShadows(bool receiveShadows) {
+void PhMeshRendererComponent3d::setReceiveShadows(bool receiveShadows) {
   if (_impl->receiveShadows == receiveShadows) {
     return;
   }
@@ -98,25 +102,27 @@ void PhMeshRenderer3d::setReceiveShadows(bool receiveShadows) {
   notifyChanged("receiveShadows");
 }
 
-bool PhMeshRenderer3d::getReceiveShadows() const {
+bool PhMeshRendererComponent3d::getReceiveShadows() const {
   return _impl->receiveShadows;
 }
 
 PH_REGISTRATION {
-  PhType<PhMeshRenderer3d>("PhMeshRenderer3d")
+  PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .property(
           "castShadows",
-          [](const PhMeshRenderer3d &m) { return m.getCastShadows(); },
-          [](PhMeshRenderer3d &m, bool v) { m.setCastShadows(v); })
+          [](const PhMeshRendererComponent3d &m) { return m.getCastShadows(); },
+          [](PhMeshRendererComponent3d &m, bool v) { m.setCastShadows(v); })
       .property(
           "receiveShadows",
-          [](const PhMeshRenderer3d &m) { return m.getReceiveShadows(); },
-          [](PhMeshRenderer3d &m, bool v) { m.setReceiveShadows(v); });
+          [](const PhMeshRendererComponent3d &m) {
+            return m.getReceiveShadows();
+          },
+          [](PhMeshRendererComponent3d &m, bool v) { m.setReceiveShadows(v); });
 }
 
-void PhMeshRenderer3d::onStart() {
+void PhMeshRendererComponent3d::onStart() {
   // Resources are managed by PhResourceServer
   // Check if model is GPU-ready
   if (_impl->model && !_impl->model->isGpuReady()) {
@@ -124,6 +130,6 @@ void PhMeshRenderer3d::onStart() {
   }
 }
 
-void PhMeshRenderer3d::onStop() {
+void PhMeshRendererComponent3d::onStop() {
   // Resources are managed by PhResourceServer, no cleanup needed here
 }

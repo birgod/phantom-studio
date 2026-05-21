@@ -8,17 +8,18 @@
 
 class PhGpuCommandBuffer;
 
-class PH_API PhGridRenderer3d : public PhComponent3d {
+class PH_API PhGridRendererComponent3d : public PhComponent3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhGridRenderer3d();
-  ~PhGridRenderer3d() override;
+  PhGridRendererComponent3d();
+  ~PhGridRendererComponent3d() override;
 
-  PhGridRenderer3d(const PhGridRenderer3d &) = delete;
-  PhGridRenderer3d &operator=(const PhGridRenderer3d &) = delete;
+  PhGridRendererComponent3d(const PhGridRendererComponent3d &) = delete;
+  PhGridRendererComponent3d &
+  operator=(const PhGridRendererComponent3d &) = delete;
 
   void setNearFade(float dist);
   float getNearFade() const;

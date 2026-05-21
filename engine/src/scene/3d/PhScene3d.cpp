@@ -1,9 +1,9 @@
 #include "PhScene3d.hpp"
-#include "PhCamera3d.hpp"
+#include "PhCameraComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGridRenderer3d.hpp"
-#include "PhLight3d.hpp"
-#include "PhMeshRenderer3d.hpp"
+#include "PhGridRendererComponent3d.hpp"
+#include "PhLightComponent3d.hpp"
+#include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include <PhReflection.hpp>
 #include <algorithm>
@@ -13,8 +13,8 @@
 
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
-  PhCamera3d *activeCamera = nullptr;
-  std::vector<PhLight3d *> lights;
+  PhCameraComponent3d *activeCamera = nullptr;
+  std::vector<PhLightComponent3d *> lights;
 
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
@@ -31,17 +31,19 @@ PhScene3d::PhScene3d()
 
 PhScene3d::~PhScene3d() = default;
 
-void PhScene3d::setActiveCamera(PhCamera3d *camera) {
+void PhScene3d::setActiveCamera(PhCameraComponent3d *camera) {
   _impl->activeCamera = camera;
 }
 
-PhCamera3d *PhScene3d::getActiveCamera() { return _impl->activeCamera; }
-
-const PhCamera3d *PhScene3d::getActiveCamera() const {
+PhCameraComponent3d *PhScene3d::getActiveCamera() {
   return _impl->activeCamera;
 }
 
-void PhScene3d::addLight(PhLight3d *light) {
+const PhCameraComponent3d *PhScene3d::getActiveCamera() const {
+  return _impl->activeCamera;
+}
+
+void PhScene3d::addLight(PhLightComponent3d *light) {
   if (!light) {
     return;
   }
@@ -55,7 +57,7 @@ void PhScene3d::addLight(PhLight3d *light) {
   _impl->lights.push_back(light);
 }
 
-void PhScene3d::removeLight(PhLight3d *light) {
+void PhScene3d::removeLight(PhLightComponent3d *light) {
   if (!light) {
     return;
   }
@@ -65,7 +67,9 @@ void PhScene3d::removeLight(PhLight3d *light) {
       _impl->lights.end());
 }
 
-std::vector<PhLight3d *> PhScene3d::getLights() const { return _impl->lights; }
+std::vector<PhLightComponent3d *> PhScene3d::getLights() const {
+  return _impl->lights;
+}
 
 void PhScene3d::setClearColor(const PhColor &color) {
   _impl->clearColor = color;
@@ -131,13 +135,13 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
   if (!node || !node->isActiveInHierarchy())
     return;
 
-  auto meshRenderers = node->getComponents<PhMeshRenderer3d>();
+  auto meshRenderers = node->getComponents<PhMeshRendererComponent3d>();
   for (auto *meshRenderer : meshRenderers) {
     if (meshRenderer && meshRenderer->isEnabled())
       meshRenderer->render(commandBuffer, viewProjection, cameraPosition);
   }
 
-  auto gridRenderers = node->getComponents<PhGridRenderer3d>();
+  auto gridRenderers = node->getComponents<PhGridRendererComponent3d>();
   for (auto *gridRenderer : gridRenderers) {
     if (gridRenderer && gridRenderer->isEnabled())
       gridRenderer->render(commandBuffer, viewProjection, cameraPosition);

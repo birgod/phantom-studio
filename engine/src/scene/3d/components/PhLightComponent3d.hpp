@@ -8,10 +8,10 @@
 /**
  * @brief 3d light component
  *
- * PhLight3d provides lighting for 3d scenes.
+ * PhLightComponent3d provides lighting for 3d scenes.
  * Supports directional, point, and spot lights.
  */
-class PH_API PhLight3d : public PhComponent3d {
+class PH_API PhLightComponent3d : public PhComponent3d {
 public:
   enum class LightType { Directional, Point, Spot };
 
@@ -20,14 +20,14 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhLight3d();
-  ~PhLight3d() override;
+  PhLightComponent3d();
+  ~PhLightComponent3d() override;
 
   // Delete copy and move
-  PhLight3d(const PhLight3d &) = delete;
-  PhLight3d &operator=(const PhLight3d &) = delete;
-  PhLight3d(PhLight3d &&) = delete;
-  PhLight3d &operator=(const PhLight3d &&) = delete;
+  PhLightComponent3d(const PhLightComponent3d &) = delete;
+  PhLightComponent3d &operator=(const PhLightComponent3d &) = delete;
+  PhLightComponent3d(PhLightComponent3d &&) = delete;
+  PhLightComponent3d &operator=(const PhLightComponent3d &&) = delete;
 
   // Type
   /**

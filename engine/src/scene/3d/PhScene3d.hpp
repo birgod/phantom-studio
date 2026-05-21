@@ -9,8 +9,8 @@
 #include <vector>
 
 class PhNode3d;
-class PhCamera3d;
-class PhLight3d;
+class PhCameraComponent3d;
+class PhLightComponent3d;
 class PhGpuCommandBuffer;
 
 /**
@@ -39,31 +39,31 @@ public:
    * @brief Set active camera
    * @param camera Camera to activate
    */
-  void setActiveCamera(PhCamera3d *camera);
+  void setActiveCamera(PhCameraComponent3d *camera);
 
   /**
    * @brief Get active camera
    */
-  PhCamera3d *getActiveCamera();
-  const PhCamera3d *getActiveCamera() const;
+  PhCameraComponent3d *getActiveCamera();
+  const PhCameraComponent3d *getActiveCamera() const;
 
   // Lighting
   /**
    * @brief Add light to the scene
    * @param light Light to add
    */
-  void addLight(PhLight3d *light);
+  void addLight(PhLightComponent3d *light);
 
   /**
    * @brief Remove light from the scene
    * @param light Light to remove
    */
-  void removeLight(PhLight3d *light);
+  void removeLight(PhLightComponent3d *light);
 
   /**
    * @brief Get all lights in the scene
    */
-  std::vector<PhLight3d *> getLights() const;
+  std::vector<PhLightComponent3d *> getLights() const;
 
   // Rendering
   /**

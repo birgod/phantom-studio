@@ -1,12 +1,12 @@
 #include "PhSceneSerializer.hpp"
 #include "PhAssetServer.hpp"
-#include "PhCamera3d.hpp"
+#include "PhCameraComponent3d.hpp"
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
 #include "PhFile.hpp"
 #include "PhImage.hpp"
-#include "PhLight3d.hpp"
-#include "PhMeshRenderer3d.hpp"
+#include "PhLightComponent3d.hpp"
+#include "PhMeshRendererComponent3d.hpp"
 #include "PhModel3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
@@ -100,33 +100,35 @@ static YAML::Node serializeComponent(const PhComponent3d *comp) {
   YAML::Node n;
   n["enabled"] = comp->isEnabled();
 
-  if (const auto *cam = dynamic_cast<const PhCamera3d *>(comp)) {
-    n["type"] = "PhCamera3d";
+  if (const auto *cam = dynamic_cast<const PhCameraComponent3d *>(comp)) {
+    n["type"] = "PhCameraComponent3d";
     n["fov"] = cam->getFieldOfView();
     n["aspect_ratio"] = cam->getAspectRatio();
     n["near_plane"] = cam->getNearPlane();
     n["far_plane"] = cam->getFarPlane();
-    n["projection"] =
-        (cam->getProjectionType() == PhCamera3d::ProjectionType::Orthographic)
-            ? "Orthographic"
-            : "Perspective";
-  } else if (const auto *light = dynamic_cast<const PhLight3d *>(comp)) {
-    n["type"] = "PhLight3d";
+    n["projection"] = (cam->getProjectionType() ==
+                       PhCameraComponent3d::ProjectionType::Orthographic)
+                          ? "Orthographic"
+                          : "Perspective";
+  } else if (const auto *light =
+                 dynamic_cast<const PhLightComponent3d *>(comp)) {
+    n["type"] = "PhLightComponent3d";
     n["color"] = colorToYaml(light->getColor());
     n["intensity"] = light->getIntensity();
     switch (light->getLightType()) {
-    case PhLight3d::LightType::Directional:
+    case PhLightComponent3d::LightType::Directional:
       n["light_type"] = "Directional";
       break;
-    case PhLight3d::LightType::Point:
+    case PhLightComponent3d::LightType::Point:
       n["light_type"] = "Point";
       break;
-    case PhLight3d::LightType::Spot:
+    case PhLightComponent3d::LightType::Spot:
       n["light_type"] = "Spot";
       break;
     }
-  } else if (const auto *mr = dynamic_cast<const PhMeshRenderer3d *>(comp)) {
-    n["type"] = "PhMeshRenderer3d";
+  } else if (const auto *mr =
+                 dynamic_cast<const PhMeshRendererComponent3d *>(comp)) {
+    n["type"] = "PhMeshRendererComponent3d";
     n["cast_shadows"] = mr->getCastShadows();
     n["receive_shadows"] = mr->getReceiveShadows();
     auto model = mr->getModel();
@@ -137,13 +139,18 @@ static YAML::Node serializeComponent(const PhComponent3d *comp) {
   return n;
 }
 
+static bool isComponentType(const std::string &type, const char *current,
+                            const char *legacy) {
+  return type == current || type == legacy;
+}
+
 static std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
                                                            PhResourceServer *rs,
                                                            PhAssetServer *as) {
   const std::string type = n["type"] ? n["type"].as<std::string>() : "";
 
-  if (type == "PhCamera3d") {
-    auto cam = std::make_shared<PhCamera3d>();
+  if (isComponentType(type, "PhCameraComponent3d", "PhCamera3d")) {
+    auto cam = std::make_shared<PhCameraComponent3d>();
     float fov = n["fov"] ? n["fov"].as<float>() : 60.0f;
     float aspect =
         n["aspect_ratio"] ? n["aspect_ratio"].as<float>() : 16.0f / 9.0f;
@@ -158,24 +165,25 @@ static std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
     cam->setEnabled(n["enabled"] ? n["enabled"].as<bool>() : true);
     return cam;
 
-  } else if (type == "PhLight3d") {
-    auto light = std::make_shared<PhLight3d>();
+  } else if (isComponentType(type, "PhLightComponent3d", "PhLight3d")) {
+    auto light = std::make_shared<PhLightComponent3d>();
     if (n["color"])
       light->setColor(yamlToColor(n["color"]));
     light->setIntensity(n["intensity"] ? n["intensity"].as<float>() : 1.0f);
     std::string lt =
         n["light_type"] ? n["light_type"].as<std::string>() : "Directional";
     if (lt == "Point")
-      light->setLightType(PhLight3d::LightType::Point);
+      light->setLightType(PhLightComponent3d::LightType::Point);
     else if (lt == "Spot")
-      light->setLightType(PhLight3d::LightType::Spot);
+      light->setLightType(PhLightComponent3d::LightType::Spot);
     else
-      light->setLightType(PhLight3d::LightType::Directional);
+      light->setLightType(PhLightComponent3d::LightType::Directional);
     light->setEnabled(n["enabled"] ? n["enabled"].as<bool>() : true);
     return light;
 
-  } else if (type == "PhMeshRenderer3d") {
-    auto mr = std::make_shared<PhMeshRenderer3d>();
+  } else if (isComponentType(type, "PhMeshRendererComponent3d",
+                             "PhMeshRenderer3d")) {
+    auto mr = std::make_shared<PhMeshRendererComponent3d>();
     mr->setCastShadows(n["cast_shadows"] ? n["cast_shadows"].as<bool>() : true);
     mr->setReceiveShadows(n["receive_shadows"] ? n["receive_shadows"].as<bool>()
                                                : true);
@@ -323,12 +331,12 @@ bool PhSceneSerializer::deserializeFromYaml(PhScene3d &scene,
       }
     }
 
-    // Restore active camera: find first PhCamera3d in the hierarchy
+    // Restore active camera: find first PhCameraComponent3d in the hierarchy
     if (!scene.getActiveCamera()) {
-      std::function<PhCamera3d *(PhNode3d *)> findCamera =
-          [&](PhNode3d *node) -> PhCamera3d * {
+      std::function<PhCameraComponent3d *(PhNode3d *)> findCamera =
+          [&](PhNode3d *node) -> PhCameraComponent3d * {
         for (auto *comp : node->getAllComponents())
-          if (auto *cam = dynamic_cast<PhCamera3d *>(comp))
+          if (auto *cam = dynamic_cast<PhCameraComponent3d *>(comp))
             return cam;
         for (size_t i = 0; i < node->getChildCount(); ++i)
           if (auto *cam = findCamera(node->getChild(i)))

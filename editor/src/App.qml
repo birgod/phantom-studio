@@ -175,13 +175,13 @@ Rectangle {
                                     ToolButton { text: "x"; implicitWidth: 18; implicitHeight: 18; font.pixelSize: 9
                                         onClicked: propertyModel.removeComponentAt(modelData.index) }
                                 }
-                                RowLayout { visible: modelData.type === "PhCamera3d"; spacing: 4
+                                RowLayout { visible: modelData.type === "PhCameraComponent3d"; spacing: 4
                                     Text { text: "FOV"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
                                     Text { text: (modelData.fov ?? 60).toFixed(1); color: "#cccccc"; font.pixelSize: 10 } }
-                                RowLayout { visible: modelData.type === "PhLight3d"; spacing: 4
+                                RowLayout { visible: modelData.type === "PhLightComponent3d"; spacing: 4
                                     Text { text: "Intensity"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
                                     Text { text: (modelData.intensity ?? 1).toFixed(2); color: "#cccccc"; font.pixelSize: 10 } }
-                                RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4
+                                RowLayout { visible: modelData.type === "PhMeshRendererComponent3d"; spacing: 4
                                     Text { text: "Model"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
                                     TextField { Layout.fillWidth: true; text: modelData.model_id ?? ""
                                         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20

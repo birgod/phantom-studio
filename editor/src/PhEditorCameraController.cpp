@@ -1,5 +1,5 @@
 #include "PhEditorCameraController.hpp"
-#include <PhCamera3d.hpp>
+#include <PhCameraComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhTransform.hpp>
@@ -225,7 +225,7 @@ void PhEditorCameraController::updateCameraAspectRatio() {
     return;
   }
 
-  auto *camera = _cameraNode->getComponent<PhCamera3d>();
+  auto *camera = _cameraNode->getComponent<PhCameraComponent3d>();
   if (!camera) {
     return;
   }

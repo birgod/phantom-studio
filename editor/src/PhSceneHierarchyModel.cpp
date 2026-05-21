@@ -2,7 +2,7 @@
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
-#include <PhMeshRenderer3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
 #include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhResourceServer.hpp>
@@ -270,7 +270,7 @@ QModelIndex PhSceneHierarchyModel::addNodeWithMesh(const QString &filePath) {
   auto *node = new PhNode3d(name);
   root->addChild(node);
 
-  auto mr = std::make_shared<PhMeshRenderer3d>();
+  auto mr = std::make_shared<PhMeshRendererComponent3d>();
   auto *rs =
       m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
   if (rs && m_as) {

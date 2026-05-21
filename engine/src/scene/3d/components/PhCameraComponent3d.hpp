@@ -9,10 +9,10 @@
 /**
  * @brief 3d camera component
  *
- * PhCamera3d provides camera functionality for 3d scenes, including
+ * PhCameraComponent3d provides camera functionality for 3d scenes, including
  * perspective and orthographic projections.
  */
-class PH_API PhCamera3d : public PhComponent3d {
+class PH_API PhCameraComponent3d : public PhComponent3d {
 public:
   enum class ProjectionType { Perspective, Orthographic };
 
@@ -21,14 +21,14 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhCamera3d();
-  ~PhCamera3d() override;
+  PhCameraComponent3d();
+  ~PhCameraComponent3d() override;
 
   // Delete copy and move
-  PhCamera3d(const PhCamera3d &) = delete;
-  PhCamera3d &operator=(const PhCamera3d &) = delete;
-  PhCamera3d(PhCamera3d &&) = delete;
-  PhCamera3d &operator=(PhCamera3d &&) = delete;
+  PhCameraComponent3d(const PhCameraComponent3d &) = delete;
+  PhCameraComponent3d &operator=(const PhCameraComponent3d &) = delete;
+  PhCameraComponent3d(PhCameraComponent3d &&) = delete;
+  PhCameraComponent3d &operator=(PhCameraComponent3d &&) = delete;
 
   // Projection
   /**

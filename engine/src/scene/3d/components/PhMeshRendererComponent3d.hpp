@@ -13,22 +13,23 @@ class PhGpuCommandBuffer;
 /**
  * @brief 3d mesh renderer component
  *
- * PhMeshRenderer3d renders a 3d model with a material.
+ * PhMeshRendererComponent3d renders a 3d model with a material.
  */
-class PH_API PhMeshRenderer3d : public PhComponent3d {
+class PH_API PhMeshRendererComponent3d : public PhComponent3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhMeshRenderer3d();
-  ~PhMeshRenderer3d() override;
+  PhMeshRendererComponent3d();
+  ~PhMeshRendererComponent3d() override;
 
   // Delete copy and move
-  PhMeshRenderer3d(const PhMeshRenderer3d &) = delete;
-  PhMeshRenderer3d &operator=(const PhMeshRenderer3d &) = delete;
-  PhMeshRenderer3d(PhMeshRenderer3d &&) = delete;
-  PhMeshRenderer3d &operator=(PhMeshRenderer3d &&) = delete;
+  PhMeshRendererComponent3d(const PhMeshRendererComponent3d &) = delete;
+  PhMeshRendererComponent3d &
+  operator=(const PhMeshRendererComponent3d &) = delete;
+  PhMeshRendererComponent3d(PhMeshRendererComponent3d &&) = delete;
+  PhMeshRendererComponent3d &operator=(PhMeshRendererComponent3d &&) = delete;
 
   // Mesh (reference to PhModel3d resource)
   /**

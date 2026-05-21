@@ -6,10 +6,10 @@
 #include "PhScene3dView.hpp"
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
-#include <PhCamera3d.hpp>
+#include <PhCameraComponent3d.hpp>
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
-#include <PhGridRenderer3d.hpp>
+#include <PhGridRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
@@ -89,7 +89,7 @@ PhNode3d *createEditorCameraNode(PhScene3d &scene) {
   camNode->setFlags(kEditorCameraFlags);
   camNode->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
   camNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
-  auto cam = std::make_shared<PhCamera3d>();
+  auto cam = std::make_shared<PhCameraComponent3d>();
   cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
   camNode->addComponent(cam);
   scene.getRootNode()->addChild(camNode);
@@ -109,7 +109,7 @@ void ensureSingleEditorCamera(PhScene3d &scene) {
     keep = activeCameraNode;
   } else if (!activeCamera) {
     for (auto *node : editorCameras)
-      if (node->getComponent<PhCamera3d>()) {
+      if (node->getComponent<PhCameraComponent3d>()) {
         keep = node;
         break;
       }
@@ -118,11 +118,11 @@ void ensureSingleEditorCamera(PhScene3d &scene) {
   if (!activeCamera) {
     if (keep) {
       keep->setFlags(kEditorCameraFlags);
-      scene.setActiveCamera(keep->getComponent<PhCamera3d>());
+      scene.setActiveCamera(keep->getComponent<PhCameraComponent3d>());
     } else if (!editorCameras.empty()) {
       keep = editorCameras.front();
       keep->setFlags(kEditorCameraFlags);
-      auto cam = std::make_shared<PhCamera3d>();
+      auto cam = std::make_shared<PhCameraComponent3d>();
       cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
       keep->addComponent(cam);
       scene.setActiveCamera(cam.get());
@@ -150,7 +150,7 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
 
   auto *gridNode = new PhNode3d(kEditorGridName);
   gridNode->setFlags(kEditorGridFlags);
-  auto grid = std::make_shared<PhGridRenderer3d>();
+  auto grid = std::make_shared<PhGridRendererComponent3d>();
   gridNode->addComponent(grid);
   scene.getRootNode()->addChild(gridNode);
 }

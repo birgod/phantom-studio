@@ -11,7 +11,7 @@ class QMouseEvent;
 class QWheelEvent;
 
 // Blender-style 3D viewport camera controller.
-// Attach to a PhNode3d that owns a PhCamera3d component.
+// Attach to a PhNode3d that owns a PhCameraComponent3d component.
 //
 // Controls:
 //   LMB drag              → turntable orbit around pivot

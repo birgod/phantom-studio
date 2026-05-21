@@ -1,4 +1,4 @@
-#include "PhGridRenderer3d.hpp"
+#include "PhGridRendererComponent3d.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -24,34 +24,35 @@ struct FragGridUniform {
 };
 static_assert(sizeof(FragGridUniform) == 96);
 
-struct PhGridRenderer3d::Impl {
+struct PhGridRendererComponent3d::Impl {
   std::unique_ptr<PhGpuShader> gpuShader;
   std::shared_ptr<PhGpuPipeline> pipeline;
   float nearFade = 20.0f;
   float farFade = 200.0f;
 };
 
-PhGridRenderer3d::PhGridRenderer3d() : _impl(std::make_unique<Impl>()) {}
-PhGridRenderer3d::~PhGridRenderer3d() = default;
+PhGridRendererComponent3d::PhGridRendererComponent3d()
+    : _impl(std::make_unique<Impl>()) {}
+PhGridRendererComponent3d::~PhGridRendererComponent3d() = default;
 
-void PhGridRenderer3d::setNearFade(float d) {
+void PhGridRendererComponent3d::setNearFade(float d) {
   if (_impl->nearFade == d) {
     return;
   }
   _impl->nearFade = d;
   notifyChanged("nearFade");
 }
-float PhGridRenderer3d::getNearFade() const { return _impl->nearFade; }
-void PhGridRenderer3d::setFarFade(float d) {
+float PhGridRendererComponent3d::getNearFade() const { return _impl->nearFade; }
+void PhGridRendererComponent3d::setFarFade(float d) {
   if (_impl->farFade == d) {
     return;
   }
   _impl->farFade = d;
   notifyChanged("farFade");
 }
-float PhGridRenderer3d::getFarFade() const { return _impl->farFade; }
+float PhGridRendererComponent3d::getFarFade() const { return _impl->farFade; }
 
-bool PhGridRenderer3d::ensurePipeline() {
+bool PhGridRendererComponent3d::ensurePipeline() {
   if (_impl->pipeline)
     return true;
 
@@ -66,7 +67,7 @@ bool PhGridRenderer3d::ensurePipeline() {
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
       !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
-    std::cerr << "PhGridRenderer3d: failed to load grid SPIR-V from "
+    std::cerr << "PhGridRendererComponent3d: failed to load grid SPIR-V from "
               << vertPath << "\n";
     return false;
   }
@@ -74,7 +75,7 @@ bool PhGridRenderer3d::ensurePipeline() {
   gpuShader->setFragmentSamplerCount(0);
   gpuShader->setFragmentUniformBufferCount(1); // set=3 binding=0: FragGridBlock
   if (!gpuShader->create() || !gpuShader->isValid()) {
-    std::cerr << "PhGridRenderer3d: shader creation failed\n";
+    std::cerr << "PhGridRendererComponent3d: shader creation failed\n";
     return false;
   }
 
@@ -99,7 +100,7 @@ bool PhGridRenderer3d::ensurePipeline() {
   auto pipeline = device->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    std::cerr << "PhGridRenderer3d: pipeline creation failed\n";
+    std::cerr << "PhGridRendererComponent3d: pipeline creation failed\n";
     return false;
   }
 
@@ -108,9 +109,9 @@ bool PhGridRenderer3d::ensurePipeline() {
   return true;
 }
 
-void PhGridRenderer3d::render(PhGpuCommandBuffer &cb,
-                              const PhMatrix4f &viewProjection,
-                              const PhVector3f &cameraPosition) {
+void PhGridRendererComponent3d::render(PhGpuCommandBuffer &cb,
+                                       const PhMatrix4f &viewProjection,
+                                       const PhVector3f &cameraPosition) {
   if (!ensurePipeline())
     return;
 
@@ -138,21 +139,23 @@ void PhGridRenderer3d::render(PhGpuCommandBuffer &cb,
   cb.draw(6);
 }
 
-void PhGridRenderer3d::onStart() {}
+void PhGridRendererComponent3d::onStart() {}
 
-void PhGridRenderer3d::onStop() {
+void PhGridRendererComponent3d::onStop() {
   _impl->pipeline.reset();
   _impl->gpuShader.reset();
 }
 
 PH_REGISTRATION {
-  PhType<PhGridRenderer3d>("PhGridRenderer3d")
+  PhType<PhGridRendererComponent3d>("PhGridRendererComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .property(
-          "nearFade", [](const PhGridRenderer3d &g) { return g.getNearFade(); },
-          [](PhGridRenderer3d &g, float v) { g.setNearFade(v); })
+          "nearFade",
+          [](const PhGridRendererComponent3d &g) { return g.getNearFade(); },
+          [](PhGridRendererComponent3d &g, float v) { g.setNearFade(v); })
       .property(
-          "farFade", [](const PhGridRenderer3d &g) { return g.getFarFade(); },
-          [](PhGridRenderer3d &g, float v) { g.setFarFade(v); });
+          "farFade",
+          [](const PhGridRendererComponent3d &g) { return g.getFarFade(); },
+          [](PhGridRendererComponent3d &g, float v) { g.setFarFade(v); });
 }

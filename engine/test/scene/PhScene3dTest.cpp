@@ -1,4 +1,4 @@
-#include <PhCamera3d.hpp>
+#include <PhCameraComponent3d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
@@ -324,12 +324,12 @@ TEST(PhNode3dTest, WorldMatrix) {
   EXPECT_FLOAT_EQ(mat(3, 3), 1.f);
 }
 
-TEST(PhCamera3dTest, ViewMatrixConvertsWorldForwardToNegativeViewZ) {
+TEST(PhCameraComponent3dTest, ViewMatrixConvertsWorldForwardToNegativeViewZ) {
   PhNode3d cameraNode("Camera");
   cameraNode.transform().setPosition({0.0f, 0.0f, 0.0f});
   cameraNode.transform().lookAt({0.0f, 0.0f, 10.0f});
 
-  auto camera = std::make_shared<PhCamera3d>();
+  auto camera = std::make_shared<PhCameraComponent3d>();
   cameraNode.addComponent(camera);
 
   PhVector3f viewPoint =
@@ -337,8 +337,9 @@ TEST(PhCamera3dTest, ViewMatrixConvertsWorldForwardToNegativeViewZ) {
   EXPECT_TRUE(viewPoint.isApprox({0.0f, 0.0f, -10.0f}, 1e-6f));
 }
 
-TEST(PhCamera3dTest, PerspectiveProjectionMapsNearAndFarToZeroOneDepth) {
-  PhCamera3d camera;
+TEST(PhCameraComponent3dTest,
+     PerspectiveProjectionMapsNearAndFarToZeroOneDepth) {
+  PhCameraComponent3d camera;
   camera.setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
 
   PhMatrix4f projection = camera.getProjectionMatrix();
@@ -351,8 +352,9 @@ TEST(PhCamera3dTest, PerspectiveProjectionMapsNearAndFarToZeroOneDepth) {
   EXPECT_NEAR(farClip.z() / farClip.w(), 1.0f, 1e-5f);
 }
 
-TEST(PhCamera3dTest, OrthographicProjectionMapsNearAndFarToZeroOneDepth) {
-  PhCamera3d camera;
+TEST(PhCameraComponent3dTest,
+     OrthographicProjectionMapsNearAndFarToZeroOneDepth) {
+  PhCameraComponent3d camera;
   camera.setOrthographic(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 100.0f);
 
   PhMatrix4f projection = camera.getProjectionMatrix();

@@ -211,7 +211,7 @@ Rectangle {
                         }
                     }
                     // Model ID (MeshRenderer special case)
-                    RowLayout { visible: modelData.type === "PhMeshRenderer3d"; spacing: 4; Layout.fillWidth: true
+                    RowLayout { visible: modelData.type === "PhMeshRendererComponent3d"; spacing: 4; Layout.fillWidth: true
                         Text { text: "Model"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
                         TextField { Layout.fillWidth: true; text: modelData.model_id ?? ""
                             font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
