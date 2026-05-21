@@ -19,11 +19,13 @@ struct Ph3dDecodeVertex {
 };
 
 struct Ph3dDecodeMesh {
+  std::string name;
   std::vector<Ph3dDecodeVertex> vertices;
   std::vector<uint32_t> indices;
 };
 
 struct Ph3dDecodeTexture {
+  std::string name;
   PhByteArray data;
   int width = 0;
   int height = 0;
@@ -32,6 +34,7 @@ struct Ph3dDecodeTexture {
 
 struct Ph3dDecodePrimitive {
   Ph3dDecodeMesh mesh;
+  std::string materialName;
   bool hasTexture = false;
   Ph3dDecodeTexture texture;
   PhColor baseColor = {1.0f, 1.0f, 1.0f, 1.0f};

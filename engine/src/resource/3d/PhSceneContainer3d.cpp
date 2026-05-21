@@ -319,7 +319,10 @@ bool PhSceneContainer3d::applyDecodeResult(Ph3dDecodeResult &&result) {
           indexCount * sizeof(uint32_t));
       mesh->setIndexData(indexData, indexCount);
     }
-    addMesh(meshId, "Mesh " + index, mesh);
+    const std::string meshName = primitiveData.mesh.name.empty()
+                                     ? "Mesh " + index
+                                     : primitiveData.mesh.name;
+    addMesh(meshId, meshName, mesh);
 
     auto material = std::make_shared<PhPbrMaterial3d>();
     material->setBaseColor(primitiveData.baseColor);
@@ -348,11 +351,16 @@ bool PhSceneContainer3d::applyDecodeResult(Ph3dDecodeResult &&result) {
         auto texture = std::make_shared<PhTexture>();
         texture->setImage(image);
         const std::string textureId = "textures/" + index;
-        addTexture(textureId, "Texture " + index, texture);
+        const std::string textureName =
+            texData.name.empty() ? "Texture " + index : texData.name;
+        addTexture(textureId, textureName, texture);
         material->setAlbedoMap(texture);
       }
     }
-    addMaterial(materialId, "Material " + index, material);
+    const std::string materialName = primitiveData.materialName.empty()
+                                         ? "Material " + index
+                                         : primitiveData.materialName;
+    addMaterial(materialId, materialName, material);
     addPrimitive({primitiveId, meshId, materialId});
   }
 

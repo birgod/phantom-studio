@@ -3,12 +3,54 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include <ufbx.h>
+
+namespace {
+
+std::string fallbackMeshName(const std::string &filepath) {
+  auto name = std::filesystem::path(filepath).stem().string();
+  return name.empty() ? filepath : name;
+}
+
+std::string toString(ufbx_string value) {
+  if (!value.data || value.length == 0) {
+    return {};
+  }
+  return std::string(value.data, value.length);
+}
+
+std::string fallbackTextureName(ufbx_string filename) {
+  auto filenameText = toString(filename);
+  auto name = std::filesystem::path(filenameText).stem().string();
+  return name.empty() ? filenameText : name;
+}
+
+std::string sourceMeshName(const ufbx_node &node, const ufbx_mesh &mesh,
+                           const std::string &filepath) {
+  auto name = toString(node.name);
+  if (!name.empty()) {
+    return name;
+  }
+
+  name = toString(mesh.name);
+  return name.empty() ? fallbackMeshName(filepath) : name;
+}
+
+std::string sourceTextureName(const ufbx_texture &texture) {
+  auto name = toString(texture.name);
+  if (!name.empty()) {
+    return name;
+  }
+  return fallbackTextureName(texture.filename);
+}
+
+} // namespace
 
 const char *PhFbxCodec::name() const { return "fbx"; }
 
@@ -42,6 +84,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
     ufbx_mesh *fbxMesh = node->mesh;
     Ph3dDecodePrimitive primitiveData;
+    primitiveData.mesh.name = sourceMeshName(*node, *fbxMesh, filepath);
 
     std::vector<Ph3dDecodeVertex> vertices;
     std::vector<uint32_t> indices;
@@ -160,6 +203,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     // Load embedded texture
     if (fbxMesh->materials.count > 0 && fbxMesh->materials.data[0]) {
       ufbx_material *mat = fbxMesh->materials.data[0];
+      primitiveData.materialName = toString(mat->name);
       ufbx_texture *tex = mat->pbr.base_color.texture;
       if (tex && tex->content.size > 0) {
         auto *codecServer = PhImageCodecRegistry::instance();
@@ -175,6 +219,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
                     reinterpret_cast<const uint8_t *>(tex->content.data),
                     tex->content.size, imgResult)) {
               primitiveData.hasTexture = true;
+              primitiveData.texture.name = sourceTextureName(*tex);
               primitiveData.texture.width = imgResult.width;
               primitiveData.texture.height = imgResult.height;
               primitiveData.texture.channels = imgResult.channels;

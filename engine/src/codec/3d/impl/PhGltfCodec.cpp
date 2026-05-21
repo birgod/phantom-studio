@@ -3,8 +3,10 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 #include <string>
+#include <unordered_map>
 
 #define TINYGLTF_IMPLEMENTATION
 #define TINYGLTF_NO_INCLUDE_STB_IMAGE
@@ -57,6 +59,36 @@ bool loadImageData(tinygltf::Image *image, const int /*image_idx*/,
 
 } // namespace
 
+namespace {
+
+std::string fallbackMeshName(const std::string &filepath) {
+  auto name = std::filesystem::path(filepath).stem().string();
+  return name.empty() ? filepath : name;
+}
+
+std::string sourceMeshName(const tinygltf::Mesh &mesh,
+                           const std::string &nodeName,
+                           const std::string &filepath) {
+  if (!mesh.name.empty()) {
+    return mesh.name;
+  }
+  return nodeName.empty() ? fallbackMeshName(filepath) : nodeName;
+}
+
+std::string sourceMaterialName(const tinygltf::Material &material) {
+  return material.name;
+}
+
+std::string sourceTextureName(const tinygltf::Texture &texture,
+                              const tinygltf::Image &image) {
+  if (!image.name.empty()) {
+    return image.name;
+  }
+  return texture.name;
+}
+
+} // namespace
+
 const char *PhGltfCodec::name() const { return "gltf"; }
 
 bool PhGltfCodec::canDecode(const char *ext) const {
@@ -95,7 +127,18 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
   out.primitives.clear();
 
-  for (const auto &gltfMesh : model.meshes) {
+  std::unordered_map<int, std::string> meshNodeNames;
+  for (const auto &node : model.nodes) {
+    if (node.mesh >= 0 && !node.name.empty()) {
+      meshNodeNames.emplace(node.mesh, node.name);
+    }
+  }
+
+  for (size_t meshIndex = 0; meshIndex < model.meshes.size(); ++meshIndex) {
+    const auto &gltfMesh = model.meshes[meshIndex];
+    auto nodeNameIt = meshNodeNames.find(static_cast<int>(meshIndex));
+    const std::string nodeName =
+        nodeNameIt != meshNodeNames.end() ? nodeNameIt->second : std::string();
     for (const auto &primitive : gltfMesh.primitives) {
       auto posIt = primitive.attributes.find("POSITION");
       if (posIt == primitive.attributes.end()) {
@@ -136,10 +179,14 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
             &model.buffers[view.buffer].data[view.byteOffset + acc.byteOffset]);
       }
 
+      Ph3dDecodePrimitive primitiveData;
+      primitiveData.mesh.name = sourceMeshName(gltfMesh, nodeName, filepath);
+
       float defaultColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
       if (primitive.material >= 0 &&
           primitive.material < static_cast<int>(model.materials.size())) {
         const auto &mat = model.materials[primitive.material];
+        primitiveData.materialName = sourceMaterialName(mat);
         if (mat.pbrMetallicRoughness.baseColorFactor.size() == 4) {
           for (int i = 0; i < 4; ++i) {
             defaultColor[i] =
@@ -149,7 +196,6 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       }
 
       uint32_t vertexCount = static_cast<uint32_t>(posAccessor.count);
-      Ph3dDecodePrimitive primitiveData;
       primitiveData.baseColor = PhColor(defaultColor[0], defaultColor[1],
                                         defaultColor[2], defaultColor[3]);
       primitiveData.mesh.vertices.resize(vertexCount);
@@ -255,6 +301,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
             const auto &img = model.images[tex.source];
             if (!img.image.empty()) {
               primitiveData.hasTexture = true;
+              primitiveData.texture.name = sourceTextureName(tex, img);
               primitiveData.texture.width = img.width;
               primitiveData.texture.height = img.height;
               primitiveData.texture.channels = img.component;
