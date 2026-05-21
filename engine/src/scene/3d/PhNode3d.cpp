@@ -4,6 +4,7 @@
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include <algorithm>
+#include <cstddef>
 #include <iostream>
 #include <typeindex>
 #include <unordered_map>
@@ -136,6 +137,45 @@ void PhNode3d::addChild(PhNode3d *child) {
 
   // Set parent (which handles adding to children list)
   child->setParent(this);
+}
+
+void PhNode3d::insertChild(PhNode3d *child, size_t index) {
+  if (!child) {
+    std::cerr << "Cannot insert null child." << std::endl;
+    return;
+  }
+
+  if (child == this) {
+    std::cerr << "Cannot insert self as child." << std::endl;
+    return;
+  }
+
+  auto *oldParent = child->_impl->parent;
+  if (oldParent) {
+    auto &siblings = oldParent->_impl->children;
+    auto it = std::find(siblings.begin(), siblings.end(), child);
+    if (it != siblings.end()) {
+      if (oldParent == this) {
+        const auto oldIndex = static_cast<size_t>(it - siblings.begin());
+        if (oldIndex < index)
+          --index;
+      }
+      siblings.erase(it);
+    }
+  }
+
+  index = std::min(index, _impl->children.size());
+  _impl->children.insert(
+      _impl->children.begin() + static_cast<std::ptrdiff_t>(index), child);
+  child->_impl->parent = this;
+
+  child->_impl->transform.setParent(&_impl->transform);
+  child->setScene(getScene());
+
+  child->notifyChanged("parent");
+  if (oldParent)
+    oldParent->notifyChanged("children");
+  notifyChanged("children");
 }
 
 void PhNode3d::removeChild(PhNode3d *child) {

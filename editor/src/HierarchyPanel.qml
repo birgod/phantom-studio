@@ -3,7 +3,11 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
+    id: hierarchyPanel
     color: "#252526"
+    property var draggedIndex
+    property bool draggingNode: false
+    readonly property string hierarchyDragKey: "application/x-phantom-hierarchy-node"
 
     Connections {
         target: hierarchyModel
@@ -43,10 +47,11 @@ Rectangle {
         Item {
             Layout.fillWidth: true; Layout.fillHeight: true
 
-        TreeView {
-            id: treeView
-            anchors.fill: parent
-            model: hierarchyModel; clip: true
+            TreeView {
+                id: treeView
+                anchors.fill: parent
+                model: hierarchyModel; clip: true
+                interactive: !hierarchyPanel.draggingNode
 
             selectionModel: ItemSelectionModel {
                 id: selModel
@@ -56,22 +61,142 @@ Rectangle {
             delegate: TreeViewDelegate {
                 implicitWidth: treeView.width
                 implicitHeight: 22
+                readonly property var nodeIndex: treeView.index(row, 0)
+
+                function dropMode(y) {
+                    if (y < implicitHeight * 0.25)
+                        return "before"
+                    if (y > implicitHeight * 0.75)
+                        return "after"
+                    return "child"
+                }
+
+                Drag.active: nodeMouse.isDragging
+                Drag.dragType: Drag.Automatic
+                Drag.keys: [hierarchyPanel.hierarchyDragKey]
+                Drag.mimeData: ({ "application/x-phantom-hierarchy-node": "node" })
+                Drag.supportedActions: Qt.MoveAction
+                Drag.hotSpot.x: width / 2
+                Drag.hotSpot.y: height / 2
+                Drag.onDragFinished: {
+                    nodeMouse.isDragging = false
+                    hierarchyPanel.draggingNode = false
+                    hierarchyPanel.draggedIndex = undefined
+                }
 
                 onClicked: {
-                    var idx = treeView.index(row, 0)
-                    selModel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
-                    hierarchyModel.selectNode(idx)
+                    selModel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
+                    hierarchyModel.selectNode(nodeIndex)
                 }
 
                 MouseArea {
+                    id: nodeMouse
                     anchors.fill: parent
-                    acceptedButtons: Qt.RightButton
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    hoverEnabled: true
+                    preventStealing: true
+                    property point pressPos
+                    property bool isDragging: false
+
+                    onPressed: (mouse) => {
+                        pressPos = Qt.point(mouse.x, mouse.y)
+                        isDragging = false
+                        mouse.accepted = true
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (pressed && (mouse.buttons & Qt.LeftButton) && !isDragging) {
+                            var dx = mouse.x - pressPos.x
+                            var dy = mouse.y - pressPos.y
+                            if (dx * dx + dy * dy > 64) {
+                                hierarchyPanel.draggedIndex = nodeIndex
+                                hierarchyPanel.draggingNode = true
+                                isDragging = true
+                            }
+                        }
+                        if (isDragging)
+                            mouse.accepted = true
+                    }
+                    onReleased: {
+                        if (isDragging)
+                            isDragging = false
+                    }
                     onClicked: (mouse) => {
-                        var idx = treeView.index(row, 0)
-                        selModel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
-                        hierarchyModel.selectNode(idx)
-                        nodeContextMenu.targetIndex = idx
-                        nodeContextMenu.popup()
+                        selModel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
+                        hierarchyModel.selectNode(nodeIndex)
+                        if (mouse.button === Qt.LeftButton)
+                            treeView.toggleExpanded(row)
+                        if (mouse.button === Qt.RightButton) {
+                            nodeContextMenu.targetIndex = nodeIndex
+                            nodeContextMenu.popup()
+                        }
+                    }
+                }
+
+                DropArea {
+                    anchors.fill: parent
+                    z: 10
+                    keys: [hierarchyPanel.hierarchyDragKey]
+                    property real dragY: height / 2
+                    readonly property string currentDropMode: dropMode(dragY)
+
+                    onEntered: (drag) => dragY = drag.y
+                    onPositionChanged: (drag) => dragY = drag.y
+                    onDropped: (drop) => {
+                        var sourceIndex = drop.source ? drop.source.nodeIndex
+                                                      : hierarchyPanel.draggedIndex
+                        if (!sourceIndex)
+                            return
+
+                        var newIndex
+                        var mode = dropMode(drop.y)
+                        if (mode === "child") {
+                            newIndex = hierarchyModel.reparentNode(
+                                        sourceIndex,
+                                        nodeIndex)
+                        } else {
+                            var parentIdx = hierarchyModel.parentIndex(nodeIndex)
+                            var insertRow = hierarchyModel.rowInParent(nodeIndex)
+                            if (mode === "after")
+                                insertRow += 1
+                            newIndex = hierarchyModel.moveNode(sourceIndex,
+                                                              parentIdx,
+                                                              insertRow)
+                        }
+
+                        if (newIndex.valid) {
+                            if (mode === "child")
+                                treeView.expand(row)
+                            selModel.setCurrentIndex(
+                                        newIndex,
+                                        ItemSelectionModel.ClearAndSelect)
+                        }
+                        drop.accept(Qt.MoveAction)
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: parent.containsDrag
+                                 && parent.currentDropMode === "child"
+                        color: "#4ec9b0"
+                        opacity: 0.10
+                    }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        height: 2
+                        visible: parent.containsDrag
+                                 && parent.currentDropMode === "before"
+                        color: "#4ec9b0"
+                    }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 2
+                        visible: parent.containsDrag
+                                 && parent.currentDropMode === "after"
+                        color: "#4ec9b0"
                     }
                 }
 
@@ -84,7 +209,9 @@ Rectangle {
                 }
 
                 background: Rectangle {
-                    color: selected ? "#094771" : (hovered ? "#2a2d2e" : "transparent")
+                    color: nodeMouse.isDragging ? "#3a3d41"
+                         : selected ? "#094771"
+                         : hovered ? "#2a2d2e" : "transparent"
                 }
             }
 
@@ -98,6 +225,19 @@ Rectangle {
                         if (nodeContextMenu.targetIndex) {
                             hierarchyModel.selectNode(hierarchyModel.index(-1, -1))
                             hierarchyModel.removeNode(nodeContextMenu.targetIndex)
+                        }
+                    }
+                }
+                MenuItem {
+                    text: "Move to Scene Root"
+                    onTriggered: {
+                        if (nodeContextMenu.targetIndex) {
+                            var newIndex = hierarchyModel.reparentNode(
+                                        nodeContextMenu.targetIndex,
+                                        hierarchyModel.index(-1, -1))
+                            if (newIndex.valid)
+                                selModel.setCurrentIndex(newIndex,
+                                                         ItemSelectionModel.ClearAndSelect)
                         }
                     }
                 }

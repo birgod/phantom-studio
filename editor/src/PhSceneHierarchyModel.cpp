@@ -13,6 +13,7 @@
 #include <QDebug>
 #include <QFileInfo>
 #include <QQmlEngine>
+#include <algorithm>
 #include <cstring>
 
 PhSceneHierarchyModel::PhSceneHierarchyModel(QObject *parent)
@@ -42,6 +43,43 @@ PhNode3d *PhSceneHierarchyModel::nodeFromIndex(const QModelIndex &index) const {
   if (!index.isValid())
     return rootNode();
   return static_cast<PhNode3d *>(index.internalPointer());
+}
+
+QModelIndex PhSceneHierarchyModel::indexFromNode(PhNode3d *node) const {
+  if (!node || node == rootNode())
+    return {};
+
+  auto *parentNode = node->getParent();
+  if (!parentNode)
+    return {};
+
+  for (size_t i = 0; i < parentNode->getChildCount(); ++i) {
+    if (parentNode->getChild(i) == node)
+      return createIndex(static_cast<int>(i), 0, node);
+  }
+
+  return {};
+}
+
+bool PhSceneHierarchyModel::isDescendantOf(PhNode3d *node,
+                                           PhNode3d *ancestor) const {
+  for (auto *current = node; current; current = current->getParent()) {
+    if (current == ancestor)
+      return true;
+  }
+  return false;
+}
+
+int PhSceneHierarchyModel::rowOfChild(PhNode3d *parent, PhNode3d *child) const {
+  if (!parent || !child)
+    return -1;
+
+  for (size_t i = 0; i < parent->getChildCount(); ++i) {
+    if (parent->getChild(i) == child)
+      return static_cast<int>(i);
+  }
+
+  return -1;
 }
 
 // ============================================================================
@@ -229,6 +267,67 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
 void PhSceneHierarchyModel::renameNode(const QModelIndex &index,
                                        const QString &name) {
   setData(index, name, NameRole);
+}
+
+QModelIndex
+PhSceneHierarchyModel::reparentNode(const QModelIndex &index,
+                                    const QModelIndex &newParentIndex) {
+  auto *newParent = nodeFromIndex(newParentIndex);
+  if (!newParent)
+    return {};
+
+  return moveNode(index, newParentIndex,
+                  static_cast<int>(newParent->getChildCount()));
+}
+
+QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
+                                            const QModelIndex &newParentIndex,
+                                            int row) {
+  auto *node = index.isValid()
+                   ? static_cast<PhNode3d *>(index.internalPointer())
+                   : nullptr;
+  auto *newParent = nodeFromIndex(newParentIndex);
+  if (!node || !newParent || node == rootNode() || node == newParent ||
+      isDescendantOf(newParent, node)) {
+    return {};
+  }
+
+  auto *oldParent = node->getParent();
+  const int oldRow = rowOfChild(oldParent, node);
+  if (!oldParent || oldRow < 0)
+    return {};
+
+  const QModelIndex oldParentIndex = indexFromNode(oldParent);
+  const int childCount = static_cast<int>(newParent->getChildCount());
+  const int destinationRow = std::clamp(row, 0, childCount);
+  const auto worldMatrix = node->transform().worldMatrix();
+  const auto localMatrix =
+      newParent == rootNode()
+          ? worldMatrix
+          : newParent->transform().worldMatrix().inverse() * worldMatrix;
+
+  if (!beginMoveRows(oldParentIndex, oldRow, oldRow, newParentIndex,
+                     destinationRow)) {
+    return {};
+  }
+  newParent->insertChild(node, static_cast<size_t>(destinationRow));
+  node->transform().decompose(localMatrix);
+  endMoveRows();
+
+  auto newIndex = indexFromNode(node);
+  emit nodeSelected(node);
+  return newIndex;
+}
+
+QModelIndex PhSceneHierarchyModel::parentIndex(const QModelIndex &index) const {
+  return parent(index);
+}
+
+int PhSceneHierarchyModel::rowInParent(const QModelIndex &index) const {
+  auto *node = index.isValid()
+                   ? static_cast<PhNode3d *>(index.internalPointer())
+                   : nullptr;
+  return node ? rowOfChild(node->getParent(), node) : -1;
 }
 
 QVariant PhSceneHierarchyModel::nodePointer(const QModelIndex &index) const {

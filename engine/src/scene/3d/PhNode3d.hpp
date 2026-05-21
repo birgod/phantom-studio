@@ -59,6 +59,13 @@ public:
   void addChild(PhNode3d *child);
 
   /**
+   * @brief Insert child node at index
+   * @param child Child node to insert (must not be nullptr)
+   * @param index Destination index, clamped to child count
+   */
+  void insertChild(PhNode3d *child, size_t index);
+
+  /**
    * @brief Remove child node
    * @param child Child node to remove
    */

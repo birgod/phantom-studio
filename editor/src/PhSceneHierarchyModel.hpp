@@ -65,6 +65,12 @@ public:
   Q_INVOKABLE QModelIndex addNodeWithMesh(const QString &filePath);
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
+  Q_INVOKABLE QModelIndex reparentNode(const QModelIndex &index,
+                                       const QModelIndex &newParentIndex);
+  Q_INVOKABLE QModelIndex moveNode(const QModelIndex &index,
+                                   const QModelIndex &newParentIndex, int row);
+  Q_INVOKABLE QModelIndex parentIndex(const QModelIndex &index) const;
+  Q_INVOKABLE int rowInParent(const QModelIndex &index) const;
 
   // Returns the PhNode3d* for a given index (for property panel binding)
   Q_INVOKABLE QVariant nodePointer(const QModelIndex &index) const;
@@ -81,6 +87,9 @@ signals:
 
 private:
   PhNode3d *nodeFromIndex(const QModelIndex &index) const;
+  QModelIndex indexFromNode(PhNode3d *node) const;
+  bool isDescendantOf(PhNode3d *node, PhNode3d *ancestor) const;
+  int rowOfChild(PhNode3d *parent, PhNode3d *child) const;
   PhNode3d *rootNode() const;
 
   PhScene3d *m_scene = nullptr;
