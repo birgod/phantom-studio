@@ -206,14 +206,18 @@ PH_REGISTRATION {
           "fieldOfView", [](const PhCamera3d &c) { return c.getFieldOfView(); },
           [](PhCamera3d &c, float v) { c.setFieldOfView(v); })
       .meta("step", PhVariant(1.0f))
+      .meta("min", PhVariant(1.0f))
+      .meta("max", PhVariant(179.0f))
       .property(
           "nearPlane", [](const PhCamera3d &c) { return c.getNearPlane(); },
           [](PhCamera3d &c, float v) { c.setNearPlane(v); })
       .meta("step", PhVariant(0.1f))
+      .meta("min", PhVariant(0.001f))
       .property(
           "farPlane", [](const PhCamera3d &c) { return c.getFarPlane(); },
           [](PhCamera3d &c, float v) { c.setFarPlane(v); })
       .meta("step", PhVariant(0.1f))
+      .meta("min", PhVariant(0.1f))
       .readonly_property("aspectRatio",
                          [](const PhCamera3d &c) { return c.getAspectRatio(); })
       .property(

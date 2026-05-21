@@ -228,6 +228,8 @@ Rectangle {
                             readonly property var    pEnumValues: modelData.enumValues ?? []
                             readonly property int    pDecimals: pMeta.decimals !== undefined ? pMeta.decimals : 3
                             readonly property real   pStep:     pMeta.step     !== undefined ? pMeta.step     : 0.01
+                            readonly property real   pMin:      pMeta.min      !== undefined ? pMeta.min      : -Infinity
+                            readonly property real   pMax:      pMeta.max      !== undefined ? pMeta.max      :  Infinity
 
                             visible: pMeta.editorVisible !== false
 
@@ -293,8 +295,10 @@ Rectangle {
                                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                 onEditingFinished: {
                                     var n = pName; var t = pType; var s = text; var ci = compIndex
+                                    var mn = pMin; var mx = pMax
                                     Qt.callLater(function() {
-                                        propertyModel.setComponentProperty(ci, n, t === "int" ? parseInt(s) : parseFloat(s))
+                                        var raw = t === "int" ? parseInt(s) : parseFloat(s)
+                                        propertyModel.setComponentProperty(ci, n, Math.max(mn, Math.min(mx, raw)))
                                     })
                                 }
                                 WheelHandler {
@@ -303,7 +307,7 @@ Rectangle {
                                     onWheel: wheel => {
                                         var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                                         if (delta === 0) return
-                                        var v = (parseFloat(parent.text) || modelData.value) + (delta / 120) * pStep
+                                        var v = Math.max(pMin, Math.min(pMax, (parseFloat(parent.text) || modelData.value) + (delta / 120) * pStep))
                                         parent.text = v.toFixed(pDecimals)
                                         var n = pName; var ci = compIndex
                                         Qt.callLater(function() { propertyModel.setComponentProperty(ci, n, v) })
@@ -482,6 +486,8 @@ Rectangle {
                 readonly property var    propMeta:     modelData.meta ?? {}
                 readonly property int    propDecimals: propMeta.decimals !== undefined ? propMeta.decimals : 4
                 readonly property real   propStep:     propMeta.step     !== undefined ? propMeta.step     : 0.01
+                readonly property real   propMin:      propMeta.min      !== undefined ? propMeta.min      : -Infinity
+                readonly property real   propMax:      propMeta.max      !== undefined ? propMeta.max      :  Infinity
 
                 visible: propMeta.editorVisible !== false
 
@@ -518,9 +524,10 @@ Rectangle {
                     background: Rectangle { color: "#3c3c3c"; radius: 2 }
                     onEditingFinished: {
                         var n = propName; var t = propTypeName; var s = text
+                        var mn = propMin; var mx = propMax
                         Qt.callLater(function() {
-                            assetPropertyModel.setResourceProperty(
-                                n, t === "int" ? parseInt(s) : parseFloat(s))
+                            var raw = t === "int" ? parseInt(s) : parseFloat(s)
+                            assetPropertyModel.setResourceProperty(n, Math.max(mn, Math.min(mx, raw)))
                         })
                     }
                     WheelHandler {
@@ -529,7 +536,7 @@ Rectangle {
                         onWheel: wheel => {
                             var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                             if (delta === 0) return
-                            var v = (parseFloat(parent.text) || modelData.value) + (delta / 120) * propStep
+                            var v = Math.max(propMin, Math.min(propMax, (parseFloat(parent.text) || modelData.value) + (delta / 120) * propStep))
                             parent.text = v.toFixed(propDecimals)
                             var n = propName
                             Qt.callLater(function() { assetPropertyModel.setResourceProperty(n, v) })
