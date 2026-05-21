@@ -280,6 +280,26 @@ TEST(PhNode3dTest, TagAndLayer) {
   EXPECT_EQ(node.getLayer(), 0x02u);
 }
 
+TEST(PhNode3dTest, Flags) {
+  PhNode3d node;
+
+  EXPECT_EQ(node.getFlags(), 0u);
+  EXPECT_FALSE(node.hasFlag(PhNodeFlag::EditorOnly));
+
+  node.setFlag(PhNodeFlag::EditorOnly);
+  node.setFlag(PhNodeFlag::HiddenInHierarchy);
+  EXPECT_TRUE(node.hasFlag(PhNodeFlag::EditorOnly));
+  EXPECT_TRUE(node.hasFlag(PhNodeFlag::HiddenInHierarchy));
+
+  node.setFlag(PhNodeFlag::EditorOnly, false);
+  EXPECT_FALSE(node.hasFlag(PhNodeFlag::EditorOnly));
+  EXPECT_TRUE(node.hasFlag(PhNodeFlag::HiddenInHierarchy));
+
+  node.setFlags(static_cast<uint32_t>(PhNodeFlag::NotSerializable));
+  EXPECT_TRUE(node.hasFlag(PhNodeFlag::NotSerializable));
+  EXPECT_FALSE(node.hasFlag(PhNodeFlag::HiddenInHierarchy));
+}
+
 // ============================================================================
 // PhNode3d: transform
 // ============================================================================

@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhTransform.hpp"
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <typeindex>
@@ -10,6 +11,13 @@
 
 class PhScene;
 class PhComponent3d;
+
+enum class PhNodeFlag : uint32_t {
+  EditorOnly = 1u << 0,
+  HiddenInHierarchy = 1u << 1,
+  NotSerializable = 1u << 2,
+  NotSelectable = 1u << 3,
+};
 
 /**
  * @brief Scene graph node (Unity/Godot GameObject equivalent)
@@ -178,6 +186,26 @@ public:
    * @brief Get node layer
    */
   uint32_t getLayer() const;
+
+  /**
+   * @brief Set node behavior flags.
+   */
+  void setFlags(uint32_t flags);
+
+  /**
+   * @brief Get node behavior flags.
+   */
+  uint32_t getFlags() const;
+
+  /**
+   * @brief Enable or disable one node behavior flag.
+   */
+  void setFlag(PhNodeFlag flag, bool enabled = true);
+
+  /**
+   * @brief Check if a node behavior flag is enabled.
+   */
+  bool hasFlag(PhNodeFlag flag) const;
 
   // Scene reference
   /**

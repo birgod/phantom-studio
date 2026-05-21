@@ -57,7 +57,8 @@ Rectangle {
                 onWheel: wheel => {
                     var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                     if (delta === 0) return
-                    var v = parsedValue(xField, vx) + (delta / 120) * step
+                    var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
+                    var v = parsedValue(xField, vx) + (delta / 120) * s
                     xField.text = formattedValue(v); xCommit(v); wheel.accepted = true
                 }
             }
@@ -76,7 +77,8 @@ Rectangle {
                 onWheel: wheel => {
                     var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                     if (delta === 0) return
-                    var v = parsedValue(yField, vy) + (delta / 120) * step
+                    var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
+                    var v = parsedValue(yField, vy) + (delta / 120) * s
                     yField.text = formattedValue(v); yCommit(v); wheel.accepted = true
                 }
             }
@@ -95,7 +97,8 @@ Rectangle {
                 onWheel: wheel => {
                     var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                     if (delta === 0) return
-                    var v = parsedValue(zField, vz) + (delta / 120) * step
+                    var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
+                    var v = parsedValue(zField, vz) + (delta / 120) * s
                     zField.text = formattedValue(v); zCommit(v); wheel.accepted = true
                 }
             }
@@ -286,9 +289,87 @@ Rectangle {
                                 color: "#888888"; font.pixelSize: 10
                             }
 
-                            // float / double / int
+                            // float / double — slider variant
+                            Slider {
+                                id: compSlider
+                                readonly property bool isSlider: (pType === "float" || pType === "double") && !pReadonly && pMeta.widget === "slider" && isFinite(pMin) && isFinite(pMax)
+                                visible: isSlider
+                                Layout.fillWidth: true
+                                implicitHeight: 24
+                                padding: 0
+                                from: pMin; to: pMax; stepSize: pStep
+
+                                property real _lastValue: modelData.value
+
+                                Binding {
+                                    target: compSlider; property: "value"
+                                    value: modelData.value; when: !compSlider.pressed
+                                    restoreMode: Binding.RestoreNone
+                                }
+
+                                onMoved: _lastValue = value
+
+                                onPressedChanged: {
+                                    if (!pressed) {
+                                        var n = pName; var ci = compIndex; var v = _lastValue
+                                        propertyModel.setComponentProperty(ci, n, v)
+                                    }
+                                }
+
+                                background: Rectangle {
+                                    x: 0; y: (compSlider.availableHeight - height) / 2
+                                    width: compSlider.availableWidth; height: 4; radius: 2
+                                    color: "#555555"
+                                    Rectangle {
+                                        width: compSlider.visualPosition * parent.width
+                                        height: parent.height; color: "#569cd6"; radius: 2
+                                    }
+                                }
+                                handle: Rectangle {
+                                    x: compSlider.visualPosition * compSlider.availableWidth - width / 2
+                                    y: (compSlider.availableHeight - height) / 2
+                                    width: 12; height: 12; radius: 6
+                                    color: compSlider.pressed ? "#cccccc" : "#aaaaaa"
+                                }
+
+                            }
                             TextField {
-                                visible: (pType === "float" || pType === "double" || pType === "int") && !pReadonly
+                                id: compSliderField
+                                visible: compSlider.isSlider
+                                Layout.preferredWidth: 50
+                                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+
+                                Binding {
+                                    target: compSliderField; property: "text"
+                                    value: Number(compSlider.value).toFixed(pDecimals)
+                                    when: !compSliderField.activeFocus
+                                }
+
+                                onEditingFinished: {
+                                    var n = pName; var ci = compIndex; var mn = pMin; var mx = pMax; var s = text
+                                    Qt.callLater(function() {
+                                        propertyModel.setComponentProperty(ci, n, Math.max(mn, Math.min(mx, parseFloat(s))))
+                                    })
+                                }
+                                WheelHandler {
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: wheel => {
+                                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                                        if (delta === 0) return
+                                        var s = (wheel.modifiers & Qt.ShiftModifier) ? pStep * 10 : pStep
+                                        var v = Math.max(pMin, Math.min(pMax, (parseFloat(parent.text) || modelData.value) + (delta / 120) * s))
+                                        parent.text = v.toFixed(pDecimals)
+                                        var n = pName; var ci = compIndex
+                                        Qt.callLater(function() { propertyModel.setComponentProperty(ci, n, v) })
+                                        wheel.accepted = true
+                                    }
+                                }
+                            }
+
+                            // float / double / int — plain text field
+                            TextField {
+                                visible: (pType === "float" || pType === "double" || pType === "int") && !pReadonly && pMeta.widget !== "slider"
                                 Layout.fillWidth: true
                                 text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(pDecimals)
                                 font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
@@ -307,7 +388,8 @@ Rectangle {
                                     onWheel: wheel => {
                                         var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                                         if (delta === 0) return
-                                        var v = Math.max(pMin, Math.min(pMax, (parseFloat(parent.text) || modelData.value) + (delta / 120) * pStep))
+                                        var s = (wheel.modifiers & Qt.ShiftModifier) ? pStep * 10 : pStep
+                                        var v = Math.max(pMin, Math.min(pMax, (parseFloat(parent.text) || modelData.value) + (delta / 120) * s))
                                         parent.text = v.toFixed(pDecimals)
                                         var n = pName; var ci = compIndex
                                         Qt.callLater(function() { propertyModel.setComponentProperty(ci, n, v) })
@@ -536,7 +618,8 @@ Rectangle {
                         onWheel: wheel => {
                             var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                             if (delta === 0) return
-                            var v = Math.max(propMin, Math.min(propMax, (parseFloat(parent.text) || modelData.value) + (delta / 120) * propStep))
+                            var s = (wheel.modifiers & Qt.ShiftModifier) ? propStep * 10 : propStep
+                            var v = Math.max(propMin, Math.min(propMax, (parseFloat(parent.text) || modelData.value) + (delta / 120) * s))
                             parent.text = v.toFixed(propDecimals)
                             var n = propName
                             Qt.callLater(function() { assetPropertyModel.setResourceProperty(n, v) })

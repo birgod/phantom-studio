@@ -36,12 +36,126 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
 
 #include "DockAreaWidget.h"
 #include "DockManager.h"
 #include "DockSplitter.h"
 #include "DockWidget.h"
 #include "ads_globals.h"
+
+namespace {
+
+constexpr const char *kEditorCameraName = "EditorCamera";
+constexpr const char *kEditorGridName = "EditorGrid";
+
+constexpr uint32_t kEditorCameraFlags =
+    static_cast<uint32_t>(PhNodeFlag::EditorOnly) |
+    static_cast<uint32_t>(PhNodeFlag::HiddenInHierarchy) |
+    static_cast<uint32_t>(PhNodeFlag::NotSerializable) |
+    static_cast<uint32_t>(PhNodeFlag::NotSelectable);
+
+constexpr uint32_t kEditorGridFlags =
+    static_cast<uint32_t>(PhNodeFlag::EditorOnly) |
+    static_cast<uint32_t>(PhNodeFlag::HiddenInHierarchy) |
+    static_cast<uint32_t>(PhNodeFlag::NotSerializable) |
+    static_cast<uint32_t>(PhNodeFlag::NotSelectable);
+
+void collectNodesNamed(PhNode3d *node, const std::string &name,
+                       std::vector<PhNode3d *> &out) {
+  if (!node)
+    return;
+
+  if (node->getName() == name)
+    out.push_back(node);
+
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    collectNodesNamed(node->getChild(i), name, out);
+}
+
+void deleteDetachedNode(PhNode3d *node) {
+  if (!node)
+    return;
+  if (auto *parent = node->getParent())
+    parent->removeChild(node);
+  delete node;
+}
+
+PhNode3d *createEditorCameraNode(PhScene3d &scene) {
+  auto *camNode = new PhNode3d(kEditorCameraName);
+  camNode->setFlags(kEditorCameraFlags);
+  camNode->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
+  camNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+  auto cam = std::make_shared<PhCamera3d>();
+  cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+  camNode->addComponent(cam);
+  scene.getRootNode()->addChild(camNode);
+  scene.setActiveCamera(cam.get());
+  return camNode;
+}
+
+void ensureSingleEditorCamera(PhScene3d &scene) {
+  std::vector<PhNode3d *> editorCameras;
+  collectNodesNamed(scene.getRootNode(), kEditorCameraName, editorCameras);
+
+  auto *activeCamera = scene.getActiveCamera();
+  auto *activeCameraNode = activeCamera ? activeCamera->getNode() : nullptr;
+
+  PhNode3d *keep = nullptr;
+  if (activeCameraNode && activeCameraNode->getName() == kEditorCameraName) {
+    keep = activeCameraNode;
+  } else if (!activeCamera) {
+    for (auto *node : editorCameras)
+      if (node->getComponent<PhCamera3d>()) {
+        keep = node;
+        break;
+      }
+  }
+
+  if (!activeCamera) {
+    if (keep) {
+      keep->setFlags(kEditorCameraFlags);
+      scene.setActiveCamera(keep->getComponent<PhCamera3d>());
+    } else if (!editorCameras.empty()) {
+      keep = editorCameras.front();
+      keep->setFlags(kEditorCameraFlags);
+      auto cam = std::make_shared<PhCamera3d>();
+      cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+      keep->addComponent(cam);
+      scene.setActiveCamera(cam.get());
+    } else {
+      keep = createEditorCameraNode(scene);
+    }
+  }
+
+  for (auto it = editorCameras.rbegin(); it != editorCameras.rend(); ++it) {
+    auto *node = *it;
+    if (node != keep)
+      deleteDetachedNode(node);
+  }
+
+  if (keep)
+    keep->setFlags(kEditorCameraFlags);
+}
+
+void ensureSingleEditorGrid(PhScene3d &scene) {
+  std::vector<PhNode3d *> editorGrids;
+  collectNodesNamed(scene.getRootNode(), kEditorGridName, editorGrids);
+
+  for (auto it = editorGrids.rbegin(); it != editorGrids.rend(); ++it)
+    deleteDetachedNode(*it);
+
+  auto *gridNode = new PhNode3d(kEditorGridName);
+  gridNode->setFlags(kEditorGridFlags);
+  auto grid = std::make_shared<PhGridRenderer3d>();
+  gridNode->addComponent(grid);
+  scene.getRootNode()->addChild(gridNode);
+}
+
+} // namespace
 
 PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   setWindowTitle("Phantom Studio");
@@ -185,23 +299,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   if (sourcePath.endsWith(".scene") && QFileInfo::exists(sourcePath))
     PhSceneSerializer::loadFromFile(*scene, sourcePath.toStdString(), rs, as);
 
-  // Add editor camera if none exists after loading
-  if (!scene->getActiveCamera()) {
-    auto *camNode = new PhNode3d("EditorCamera");
-    camNode->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
-    camNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
-    auto cam = std::make_shared<PhCamera3d>();
-    cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
-    camNode->addComponent(cam);
-    scene->getRootNode()->addChild(camNode);
-    scene->setActiveCamera(cam.get());
-  }
-
-  // Add editor grid (not part of scene data, editor-only helper)
-  auto *gridNode = new PhNode3d("EditorGrid");
-  auto grid = std::make_shared<PhGridRenderer3d>();
-  gridNode->addComponent(grid);
-  scene->getRootNode()->addChild(gridNode);
+  ensureSingleEditorCamera(*scene);
+  ensureSingleEditorGrid(*scene);
 
   scene->start();
 

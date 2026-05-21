@@ -3,6 +3,7 @@
 #include <QAbstractItemModel>
 #include <QObject>
 #include <QString>
+#include <cstddef>
 #include <memory>
 
 class PhNode3d;
@@ -90,7 +91,11 @@ private:
   PhNode3d *nodeFromIndex(const QModelIndex &index) const;
   QModelIndex indexFromNode(PhNode3d *node) const;
   bool isDescendantOf(PhNode3d *node, PhNode3d *ancestor) const;
+  bool isVisibleNode(PhNode3d *node) const;
   int rowOfChild(PhNode3d *parent, PhNode3d *child) const;
+  int visibleChildCount(PhNode3d *parent) const;
+  PhNode3d *visibleChildAt(PhNode3d *parent, int row) const;
+  size_t rawInsertIndexForVisibleRow(PhNode3d *parent, int row) const;
   PhNode3d *rootNode() const;
 
   PhScene3d *m_scene = nullptr;

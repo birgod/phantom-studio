@@ -32,7 +32,12 @@ struct PhNode3d::Impl {
 
   std::string tag;
   uint32_t layer = 0;
+  uint32_t flags = 0;
 };
+
+static uint32_t nodeFlagMask(PhNodeFlag flag) {
+  return static_cast<uint32_t>(flag);
+}
 
 PhNode3d::PhNode3d() : PhNode3d("Node") {}
 
@@ -417,6 +422,27 @@ void PhNode3d::setLayer(uint32_t layer) {
 
 uint32_t PhNode3d::getLayer() const { return _impl->layer; }
 
+void PhNode3d::setFlags(uint32_t flags) {
+  if (_impl->flags == flags) {
+    return;
+  }
+  _impl->flags = flags;
+  notifyChanged("flags");
+}
+
+uint32_t PhNode3d::getFlags() const { return _impl->flags; }
+
+void PhNode3d::setFlag(PhNodeFlag flag, bool enabled) {
+  const uint32_t mask = nodeFlagMask(flag);
+  const uint32_t flags =
+      enabled ? (_impl->flags | mask) : (_impl->flags & ~mask);
+  setFlags(flags);
+}
+
+bool PhNode3d::hasFlag(PhNodeFlag flag) const {
+  return (_impl->flags & nodeFlagMask(flag)) != 0;
+}
+
 PhScene *PhNode3d::getScene() const { return _impl->scene; }
 
 void PhNode3d::setScene(PhScene *scene) {
@@ -480,6 +506,10 @@ PH_REGISTRATION {
           "layer",
           [](const PhNode3d &n) { return static_cast<int32_t>(n.getLayer()); },
           [](PhNode3d &n, int32_t v) { n.setLayer(static_cast<uint32_t>(v)); })
+      .property(
+          "flags",
+          [](const PhNode3d &n) { return static_cast<int32_t>(n.getFlags()); },
+          [](PhNode3d &n, int32_t v) { n.setFlags(static_cast<uint32_t>(v)); })
       .readonly_property("childCount", [](const PhNode3d &n) {
         return static_cast<int32_t>(n.getChildCount());
       });

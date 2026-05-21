@@ -42,21 +42,24 @@ PhNode3d *PhSceneHierarchyModel::rootNode() const {
 PhNode3d *PhSceneHierarchyModel::nodeFromIndex(const QModelIndex &index) const {
   if (!index.isValid())
     return rootNode();
-  return static_cast<PhNode3d *>(index.internalPointer());
+  if (index.model() != this)
+    return nullptr;
+
+  auto *node = static_cast<PhNode3d *>(index.internalPointer());
+  return isVisibleNode(node) ? node : nullptr;
 }
 
 QModelIndex PhSceneHierarchyModel::indexFromNode(PhNode3d *node) const {
-  if (!node || node == rootNode())
+  if (!node || node == rootNode() || !isVisibleNode(node))
     return {};
 
   auto *parentNode = node->getParent();
   if (!parentNode)
     return {};
 
-  for (size_t i = 0; i < parentNode->getChildCount(); ++i) {
-    if (parentNode->getChild(i) == node)
-      return createIndex(static_cast<int>(i), 0, node);
-  }
+  const int row = rowOfChild(parentNode, node);
+  if (row >= 0)
+    return createIndex(row, 0, node);
 
   return {};
 }
@@ -74,12 +77,72 @@ int PhSceneHierarchyModel::rowOfChild(PhNode3d *parent, PhNode3d *child) const {
   if (!parent || !child)
     return -1;
 
+  int row = 0;
   for (size_t i = 0; i < parent->getChildCount(); ++i) {
-    if (parent->getChild(i) == child)
-      return static_cast<int>(i);
+    auto *candidate = parent->getChild(i);
+    if (!isVisibleNode(candidate))
+      continue;
+
+    if (candidate == child)
+      return row;
+    ++row;
   }
 
   return -1;
+}
+
+bool PhSceneHierarchyModel::isVisibleNode(PhNode3d *node) const {
+  return node && !node->hasFlag(PhNodeFlag::HiddenInHierarchy);
+}
+
+int PhSceneHierarchyModel::visibleChildCount(PhNode3d *parent) const {
+  if (!parent)
+    return 0;
+
+  int count = 0;
+  for (size_t i = 0; i < parent->getChildCount(); ++i)
+    if (isVisibleNode(parent->getChild(i)))
+      ++count;
+
+  return count;
+}
+
+PhNode3d *PhSceneHierarchyModel::visibleChildAt(PhNode3d *parent,
+                                                int row) const {
+  if (!parent || row < 0)
+    return nullptr;
+
+  int visibleRow = 0;
+  for (size_t i = 0; i < parent->getChildCount(); ++i) {
+    auto *child = parent->getChild(i);
+    if (!isVisibleNode(child))
+      continue;
+
+    if (visibleRow == row)
+      return child;
+    ++visibleRow;
+  }
+
+  return nullptr;
+}
+
+size_t PhSceneHierarchyModel::rawInsertIndexForVisibleRow(PhNode3d *parent,
+                                                          int row) const {
+  if (!parent || row < 0)
+    return 0;
+
+  int visibleRow = 0;
+  for (size_t i = 0; i < parent->getChildCount(); ++i) {
+    auto *child = parent->getChild(i);
+    if (!isVisibleNode(child))
+      continue;
+
+    if (visibleRow == row)
+      return i;
+    ++visibleRow;
+  }
+
+  return parent->getChildCount();
 }
 
 // ============================================================================
@@ -91,16 +154,16 @@ QModelIndex PhSceneHierarchyModel::index(int row, int column,
   if (!m_scene || column != 0)
     return {};
   PhNode3d *parentNode = nodeFromIndex(parent);
-  if (!parentNode || row < 0 ||
-      static_cast<size_t>(row) >= parentNode->getChildCount())
+  if (!parentNode || row < 0)
     return {};
-  return createIndex(row, 0, parentNode->getChild(row));
+  auto *child = visibleChildAt(parentNode, row);
+  return child ? createIndex(row, 0, child) : QModelIndex{};
 }
 
 QModelIndex PhSceneHierarchyModel::parent(const QModelIndex &child) const {
   if (!child.isValid())
     return {};
-  auto *node = static_cast<PhNode3d *>(child.internalPointer());
+  auto *node = nodeFromIndex(child);
   if (!node)
     return {};
   PhNode3d *parentNode = node->getParent();
@@ -109,18 +172,16 @@ QModelIndex PhSceneHierarchyModel::parent(const QModelIndex &child) const {
   PhNode3d *grandParent = parentNode->getParent();
   if (!grandParent)
     return {};
-  for (size_t i = 0; i < grandParent->getChildCount(); ++i) {
-    if (grandParent->getChild(i) == parentNode)
-      return createIndex(static_cast<int>(i), 0, parentNode);
-  }
-  return {};
+
+  const int row = rowOfChild(grandParent, parentNode);
+  return row >= 0 ? createIndex(row, 0, parentNode) : QModelIndex{};
 }
 
 int PhSceneHierarchyModel::rowCount(const QModelIndex &parent) const {
   if (!m_scene)
     return 0;
   auto *node = nodeFromIndex(parent);
-  return node ? static_cast<int>(node->getChildCount()) : 0;
+  return visibleChildCount(node);
 }
 
 int PhSceneHierarchyModel::columnCount(const QModelIndex &) const { return 1; }
@@ -186,7 +247,7 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
   if (!parentNode)
     return {};
 
-  int row = static_cast<int>(parentNode->getChildCount());
+  int row = visibleChildCount(parentNode);
   beginInsertRows(parentIndex, row, row);
   auto *newNode = new PhNode3d(name.toStdString());
   parentNode->addChild(newNode);
@@ -203,7 +264,7 @@ QModelIndex PhSceneHierarchyModel::addNodeWithMesh(const QString &filePath) {
   QFileInfo fi(filePath);
   std::string name = fi.baseName().toStdString();
 
-  int row = static_cast<int>(root->getChildCount());
+  int row = visibleChildCount(root);
   QModelIndex rootIdx; // invalid = root
   beginInsertRows(rootIdx, row, row);
   auto *node = new PhNode3d(name);
@@ -276,16 +337,13 @@ PhSceneHierarchyModel::reparentNode(const QModelIndex &index,
   if (!newParent)
     return {};
 
-  return moveNode(index, newParentIndex,
-                  static_cast<int>(newParent->getChildCount()));
+  return moveNode(index, newParentIndex, visibleChildCount(newParent));
 }
 
 QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
                                             const QModelIndex &newParentIndex,
                                             int row) {
-  auto *node = index.isValid()
-                   ? static_cast<PhNode3d *>(index.internalPointer())
-                   : nullptr;
+  auto *node = nodeFromIndex(index);
   auto *newParent = nodeFromIndex(newParentIndex);
   if (!node || !newParent || node == rootNode() || node == newParent ||
       isDescendantOf(newParent, node)) {
@@ -298,8 +356,10 @@ QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
     return {};
 
   const QModelIndex oldParentIndex = indexFromNode(oldParent);
-  const int childCount = static_cast<int>(newParent->getChildCount());
+  const int childCount = visibleChildCount(newParent);
   const int destinationRow = std::clamp(row, 0, childCount);
+  const size_t rawDestinationIndex =
+      rawInsertIndexForVisibleRow(newParent, destinationRow);
   const auto worldMatrix = node->transform().worldMatrix();
   const auto localMatrix =
       newParent == rootNode()
@@ -310,7 +370,7 @@ QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
                      destinationRow)) {
     return {};
   }
-  newParent->insertChild(node, static_cast<size_t>(destinationRow));
+  newParent->insertChild(node, rawDestinationIndex);
   node->transform().decompose(localMatrix);
   endMoveRows();
 
@@ -329,9 +389,7 @@ QModelIndex PhSceneHierarchyModel::parentIndex(const QModelIndex &index) const {
 }
 
 int PhSceneHierarchyModel::rowInParent(const QModelIndex &index) const {
-  auto *node = index.isValid()
-                   ? static_cast<PhNode3d *>(index.internalPointer())
-                   : nullptr;
+  auto *node = nodeFromIndex(index);
   return node ? rowOfChild(node->getParent(), node) : -1;
 }
 
@@ -340,15 +398,18 @@ int PhSceneHierarchyModel::childCount(const QModelIndex &index) const {
 }
 
 QVariant PhSceneHierarchyModel::nodePointer(const QModelIndex &index) const {
-  if (!index.isValid())
+  auto *node = nodeFromIndex(index);
+  if (!node || node == rootNode())
     return QVariant::fromValue(static_cast<void *>(nullptr));
-  return QVariant::fromValue(static_cast<void *>(index.internalPointer()));
+  return QVariant::fromValue(static_cast<void *>(node));
 }
 
 void PhSceneHierarchyModel::selectNode(const QModelIndex &index) {
-  PhNode3d *node = index.isValid()
-                       ? static_cast<PhNode3d *>(index.internalPointer())
-                       : nullptr;
+  PhNode3d *node = nodeFromIndex(index);
+  if (node == rootNode())
+    node = nullptr;
+  if (node && node->hasFlag(PhNodeFlag::NotSelectable))
+    node = nullptr;
   emit nodeSelected(node);
 }
 

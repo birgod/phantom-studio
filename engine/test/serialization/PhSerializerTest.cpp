@@ -1,5 +1,8 @@
 #include "PhSerializer.hpp"
+#include "PhNode3d.hpp"
 #include "PhReflection.hpp"
+#include "PhScene3d.hpp"
+#include "PhSceneSerializer.hpp"
 #include "PhTypeRegistry.hpp"
 #include <gtest/gtest.h>
 #include <map>
@@ -199,4 +202,23 @@ TEST(PhSerializerTest, TypeFieldPresent) {
   const std::string toml = toToml(v);
   EXPECT_NE(toml.find("__type"), std::string::npos);
   EXPECT_NE(toml.find("Vec3"), std::string::npos);
+}
+
+TEST(PhSceneSerializerTest, SkipsNotSerializableNodes) {
+  PhScene3d scene;
+
+  auto *grid = new PhNode3d("EditorGrid");
+  grid->setFlag(PhNodeFlag::NotSerializable);
+  scene.getRootNode()->addChild(grid);
+
+  auto *parent = new PhNode3d("Parent");
+  auto *nestedGrid = new PhNode3d("EditorGrid");
+  nestedGrid->setFlag(PhNodeFlag::NotSerializable);
+  parent->addChild(nestedGrid);
+  scene.getRootNode()->addChild(parent);
+
+  const std::string yaml = PhSceneSerializer::serializeToYaml(scene);
+
+  EXPECT_EQ(yaml.find("EditorGrid"), std::string::npos);
+  EXPECT_NE(yaml.find("Parent"), std::string::npos);
 }

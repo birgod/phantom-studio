@@ -205,12 +205,18 @@ static std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
 // Node serialization (recursive)
 // ============================================================================
 
+static bool shouldSerializeNode(const PhNode3d *node) {
+  return node && !node->hasFlag(PhNodeFlag::NotSerializable);
+}
+
 static YAML::Node serializeNode(const PhNode3d *node) {
   YAML::Node n;
   n["name"] = node->getName();
   n["active"] = node->isActive();
   n["tag"] = node->getTag();
   n["layer"] = node->getLayer();
+  if (node->getFlags() != 0)
+    n["flags"] = node->getFlags();
 
   const auto &t = node->transform();
   n["position"] = vec3ToYaml(t.position());
@@ -223,8 +229,11 @@ static YAML::Node serializeNode(const PhNode3d *node) {
   n["components"] = comps;
 
   YAML::Node children(YAML::NodeType::Sequence);
-  for (size_t i = 0; i < node->getChildCount(); ++i)
-    children.push_back(serializeNode(node->getChild(i)));
+  for (size_t i = 0; i < node->getChildCount(); ++i) {
+    auto *child = node->getChild(i);
+    if (shouldSerializeNode(child))
+      children.push_back(serializeNode(child));
+  }
   n["children"] = children;
 
   return n;
@@ -236,6 +245,7 @@ static PhNode3d *deserializeNode(const YAML::Node &n, PhResourceServer *rs,
   node->setActive(n["active"] ? n["active"].as<bool>() : true);
   node->setTag(n["tag"] ? n["tag"].as<std::string>() : "");
   node->setLayer(n["layer"] ? n["layer"].as<uint32_t>() : 0u);
+  node->setFlags(n["flags"] ? n["flags"].as<uint32_t>() : 0u);
 
   auto &t = node->transform();
   if (n["position"])
@@ -276,8 +286,11 @@ std::string PhSceneSerializer::serializeToYaml(const PhScene3d &scene) {
 
   YAML::Node nodes(YAML::NodeType::Sequence);
   const auto *rootNode = scene.getRootNode();
-  for (size_t i = 0; i < rootNode->getChildCount(); ++i)
-    nodes.push_back(serializeNode(rootNode->getChild(i)));
+  for (size_t i = 0; i < rootNode->getChildCount(); ++i) {
+    auto *node = rootNode->getChild(i);
+    if (shouldSerializeNode(node))
+      nodes.push_back(serializeNode(node));
+  }
   root["nodes"] = nodes;
 
   std::ostringstream ss;

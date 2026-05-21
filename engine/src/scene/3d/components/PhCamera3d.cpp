@@ -208,6 +208,7 @@ PH_REGISTRATION {
       .meta("step", PhVariant(1.0f))
       .meta("min", PhVariant(1.0f))
       .meta("max", PhVariant(179.0f))
+      .meta("widget", PhVariant("slider"))
       .property(
           "nearPlane", [](const PhCamera3d &c) { return c.getNearPlane(); },
           [](PhCamera3d &c, float v) { c.setNearPlane(v); })
