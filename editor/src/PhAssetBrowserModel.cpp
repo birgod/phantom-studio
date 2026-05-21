@@ -1,6 +1,7 @@
 #include "PhAssetBrowserModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhResourceServer.hpp>
+#include <PhSceneContainer3d.hpp>
 #include <PhTypeRegistry.hpp>
 #include <QCoreApplication>
 #include <QDir>
@@ -230,6 +231,14 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         child->name = QFileInfo(rawName).completeBaseName();
         child->assetType = QString::fromStdString(asset->typeName);
         child->isLoaded = m_rs ? m_rs->isCreated(asset->id) : false;
+        if (asset->typeName == "scene3d") {
+          child->isDirectory = true;
+          if (m_as && m_rs) {
+            m_as->openAsset(fi.absoluteFilePath().toStdString(), m_rs);
+            child->isLoaded = m_rs->isCreated(asset->id);
+            buildSceneContainerChildren(child.get(), asset->id);
+          }
+        }
       } else {
         child->name = fi.completeBaseName();
         child->assetType = "file";
@@ -237,6 +246,87 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
     }
 
     node->children.push_back(std::move(child));
+  }
+}
+
+void PhAssetBrowserModel::buildSceneContainerChildren(
+    AssetNode *assetNode, const std::string &assetId) {
+  if (!assetNode || !m_rs) {
+    return;
+  }
+
+  auto sceneContainer =
+      std::dynamic_pointer_cast<PhSceneContainer3d>(m_rs->getById(assetId));
+  if (!sceneContainer || !sceneContainer->isLoaded()) {
+    return;
+  }
+
+  auto addCategory = [&](const QString &name, const QString &type) {
+    auto category = std::make_unique<AssetNode>();
+    category->name = name;
+    category->absolutePath = assetNode->absolutePath + "#" + type;
+    category->isDirectory = true;
+    category->isVirtual = true;
+    category->assetType = type;
+    category->isLoaded = true;
+    category->parent = assetNode;
+    assetNode->children.push_back(std::move(category));
+    return assetNode->children.back().get();
+  };
+
+  AssetNode *meshes = addCategory("Meshes", "scene3d_meshes");
+  for (const auto &mesh : sceneContainer->getMeshes()) {
+    QString primitiveId;
+    for (const auto &primitive : sceneContainer->getPrimitives()) {
+      if (primitive.meshId == mesh.id) {
+        primitiveId = QString::fromStdString(primitive.id);
+        break;
+      }
+    }
+    if (primitiveId.isEmpty()) {
+      continue;
+    }
+
+    auto item = std::make_unique<AssetNode>();
+    item->name =
+        QString::fromStdString(mesh.name.empty() ? mesh.id : mesh.name);
+    item->absolutePath = assetNode->absolutePath + "#primitive:" + primitiveId;
+    item->isDirectory = false;
+    item->isVirtual = true;
+    item->assetType = "mesh3d";
+    item->isLoaded = true;
+    item->parent = meshes;
+    meshes->children.push_back(std::move(item));
+  }
+
+  AssetNode *materials = addCategory("Materials", "scene3d_materials");
+  for (const auto &material : sceneContainer->getMaterials()) {
+    auto item = std::make_unique<AssetNode>();
+    item->name = QString::fromStdString(material.name.empty() ? material.id
+                                                              : material.name);
+    item->absolutePath = assetNode->absolutePath +
+                         "#material:" + QString::fromStdString(material.id);
+    item->isDirectory = false;
+    item->isVirtual = true;
+    item->assetType = "material";
+    item->isLoaded = true;
+    item->parent = materials;
+    materials->children.push_back(std::move(item));
+  }
+
+  AssetNode *textures = addCategory("Textures", "scene3d_textures");
+  for (const auto &texture : sceneContainer->getTextures()) {
+    auto item = std::make_unique<AssetNode>();
+    item->name = QString::fromStdString(texture.name.empty() ? texture.id
+                                                             : texture.name);
+    item->absolutePath = assetNode->absolutePath +
+                         "#texture:" + QString::fromStdString(texture.id);
+    item->isDirectory = false;
+    item->isVirtual = true;
+    item->assetType = "texture";
+    item->isLoaded = true;
+    item->parent = textures;
+    textures->children.push_back(std::move(item));
   }
 }
 

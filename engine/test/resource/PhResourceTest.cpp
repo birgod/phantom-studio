@@ -25,7 +25,7 @@ TEST(PhResourceTest, InitialState) {
   TestResource r;
   EXPECT_FALSE(r.isDirty());
   EXPECT_EQ(r.getVersion(), 0u);
-  EXPECT_TRUE(r.getUuid().empty());
+  EXPECT_FALSE(r.getId().empty());
 }
 
 TEST(PhResourceTest, DirtyTracking) {
@@ -45,33 +45,33 @@ TEST(PhResourceTest, VersionIncrement) {
   EXPECT_EQ(r.getVersion(), 2u);
 }
 
-TEST(PhResourceTest, UuidAndSize) {
+TEST(PhResourceTest, IdAndSize) {
   TestResource r;
-  r.setUuid("test-uuid-1234");
-  EXPECT_EQ(r.getUuid(), "test-uuid-1234");
+  r.setId("test-id-1234");
+  EXPECT_EQ(r.getId(), "test-id-1234");
 
   r.setSize(1024);
   EXPECT_EQ(r.getSize(), 1024u);
 }
 
 // ============================================================================
-// PhResourceServer: UUID cache & lifecycle
+// PhResourceServer: ID cache & lifecycle
 // ============================================================================
 
 TEST(PhResourceServerTest, CreateAndCache) {
   PhResourceServer server;
   server.initialize();
 
-  auto r1 = server.create<TestResource>("uuid-foo");
+  auto r1 = server.create<TestResource>("id-foo");
   ASSERT_NE(r1, nullptr);
   EXPECT_TRUE(r1->enabledCalled);
 
-  // Same UUID returns the same instance
-  auto r2 = server.create<TestResource>("uuid-foo");
+  // Same ID returns the same instance
+  auto r2 = server.create<TestResource>("id-foo");
   EXPECT_EQ(r1.get(), r2.get());
 
   EXPECT_EQ(server.getCacheSize(), 1u);
-  EXPECT_TRUE(server.isCreated("uuid-foo"));
+  EXPECT_TRUE(server.isCreated("id-foo"));
 
   server.finalize();
 }
@@ -80,11 +80,11 @@ TEST(PhResourceServerTest, Destroy) {
   PhResourceServer server;
   server.initialize();
 
-  auto r = server.create<TestResource>("uuid-bar");
+  auto r = server.create<TestResource>("id-bar");
   ASSERT_NE(r, nullptr);
 
-  server.destroy("uuid-bar");
-  EXPECT_FALSE(server.isCreated("uuid-bar"));
+  server.destroy("id-bar");
+  EXPECT_FALSE(server.isCreated("id-bar"));
   EXPECT_TRUE(r->disabledCalled);
 
   server.finalize();
@@ -94,8 +94,8 @@ TEST(PhResourceServerTest, DestroyAll) {
   PhResourceServer server;
   server.initialize();
 
-  server.create<TestResource>("uuid-a");
-  server.create<TestResource>("uuid-b");
+  server.create<TestResource>("id-a");
+  server.create<TestResource>("id-b");
   EXPECT_EQ(server.getCacheSize(), 2u);
 
   server.destroyAll();
@@ -133,15 +133,15 @@ TEST(PhResourceServerTest, NamedResources) {
   server.finalize();
 }
 
-TEST(PhResourceServerTest, GetCreatedUuids) {
+TEST(PhResourceServerTest, GetCreatedIds) {
   PhResourceServer server;
   server.initialize();
 
-  server.create<TestResource>("uuid-x");
-  server.create<TestResource>("uuid-y");
+  server.create<TestResource>("id-x");
+  server.create<TestResource>("id-y");
 
-  auto uuids = server.getCreatedUuids();
-  EXPECT_EQ(uuids.size(), 2u);
+  auto ids = server.getCreatedIds();
+  EXPECT_EQ(ids.size(), 2u);
 
   server.finalize();
 }

@@ -224,7 +224,7 @@ Rectangle {
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
-                    Drag.mimeData: ({ "application/x-phantom-model-path": model.filePath ?? "" })
+                    Drag.mimeData: ({ "application/x-phantom-scene-container-path": model.filePath ?? "" })
                     Drag.hotSpot.x: width / 2
                     Drag.hotSpot.y: height / 2
 
@@ -235,7 +235,8 @@ Rectangle {
                             width: 30; height: 20; radius: 3
                             color: model.assetType === "parent"                  ? "#3a3a3a"
                                  : model.isDirectory                             ? "#569cd6"
-                                 : model.assetType === "model"                  ? "#4ec9b0"
+                                 : model.assetType === "scene3d"                  ? "#4ec9b0"
+                                 : model.assetType === "mesh3d"                  ? "#7aa2f7"
                                  : model.assetType === "texture"                ? "#ce9178"
                                  : assetModel.isSceneType(model.assetType)      ? "#dcdcaa"
                                  : model.assetType === "material"               ? "#f0a070"
@@ -243,7 +244,8 @@ Rectangle {
                             Text { anchors.centerIn: parent
                                    text: model.assetType === "parent"               ? "↑"
                                        : model.isDirectory                          ? "DIR"
-                                       : model.assetType === "model"               ? "MDL"
+                                       : model.assetType === "scene3d"               ? "3D"
+                                       : model.assetType === "mesh3d"               ? "MSH"
                                        : model.assetType === "texture"             ? "TEX"
                                        : assetModel.isSceneType(model.assetType)   ? "SCN"
                                        : model.assetType === "material"            ? "MAT"
@@ -295,7 +297,8 @@ Rectangle {
                             isDragging = false
                         }
                         onPositionChanged: (mouse) => {
-                            if (pressed && !isDragging && model.assetType === "model" && !model.isDirectory) {
+                            if (pressed && !isDragging &&
+                                    (model.assetType === "scene3d" || model.assetType === "mesh3d")) {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y
                                 if (dx * dx + dy * dy > 64)
@@ -330,7 +333,7 @@ Rectangle {
                                 assetModel.navigateInto(index)
                             else if (assetModel.isSceneType(model.assetType))
                                 assetModel.activateScene(index)
-                            else if (model.assetType !== "model")
+                            else if (model.assetType !== "scene3d")
                                 assetModel.openAsset(model.filePath)
                         }
                     }

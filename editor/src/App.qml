@@ -182,11 +182,11 @@ Rectangle {
                                     Text { text: "Intensity"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
                                     Text { text: (modelData.intensity ?? 1).toFixed(2); color: "#cccccc"; font.pixelSize: 10 } }
                                 RowLayout { visible: modelData.type === "PhMeshRendererComponent3d"; spacing: 4
-                                    Text { text: "Model"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
-                                    TextField { Layout.fillWidth: true; text: modelData.model_id ?? ""
+                                    Text { text: "Scene3D"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 48 }
+                                    TextField { Layout.fillWidth: true; text: modelData.scene_container_id ?? ""
                                         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 20
                                         background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                                        onEditingFinished: propertyModel.setModelPath(modelData.index, text) } }
+                                        onEditingFinished: propertyModel.setSceneContainerPath(modelData.index, text) } }
                             }
                         }
                     }
@@ -227,14 +227,16 @@ Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 width: 30; height: 20; radius: 3
                                 color: model.isDirectory               ? "#569cd6"
-                                     : model.assetType === "model"     ? "#4ec9b0"
+                                     : model.assetType === "scene3d"     ? "#4ec9b0"
+                                     : model.assetType === "mesh3d"    ? "#7aa2f7"
                                      : model.assetType === "texture"   ? "#ce9178"
                                      : model.assetType === "scene"     ? "#dcdcaa"
                                      : model.assetType === "material"  ? "#f0a070"
                                      : model.assetType === "shader"    ? "#c586c0" : "#666666"
                                 Text { anchors.centerIn: parent
                                        text: model.isDirectory              ? "DIR"
-                                           : model.assetType === "model"    ? "MDL"
+                                           : model.assetType === "scene3d"    ? "3D"
+                                           : model.assetType === "mesh3d"   ? "MSH"
                                            : model.assetType === "texture"  ? "TEX"
                                            : model.assetType === "scene"    ? "SCN"
                                            : model.assetType === "material" ? "MAT"

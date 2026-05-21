@@ -6,12 +6,12 @@
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
 #include <PhResourceServer.hpp>
+#include <PhSceneContainer3d.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -522,11 +522,11 @@ QVariantList PhPropertyModel::components() const {
     m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName())
                          : QString("Unknown");
 
-    // model_id special case for MeshRenderer
     if (auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comp)) {
-      auto model = mr->getModel();
-      m["model_id"] =
-          model ? QString::fromStdString(model->getId()) : QString();
+      auto sceneContainer = mr->getSceneContainer();
+      m["scene_container_id"] =
+          sceneContainer ? QString::fromStdString(sceneContainer->getId())
+                         : QString();
     }
 
     QVariantList props;
@@ -613,7 +613,8 @@ void PhPropertyModel::removeComponentAt(int idx) {
   refreshFromLocalEdit();
 }
 
-void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
+void PhPropertyModel::setSceneContainerPath(int componentIndex,
+                                            const QString &path) {
   if (!m_node)
     return;
   auto comps = m_node->getAllComponents();
@@ -631,17 +632,17 @@ void PhPropertyModel::setModelPath(int componentIndex, const QString &path) {
   if (m_as) {
     const PhAsset *asset = m_as->getByPath(path.toStdString());
     if (asset) {
-      auto model = rs->create<PhModel3d>(asset->id);
-      if (model && !model->isLoaded())
-        model->loadFromFile(asset->source);
-      mr->setModel(model);
+      auto sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
+      if (sceneContainer && !sceneContainer->isLoaded())
+        sceneContainer->loadFromFile(asset->source);
+      mr->setSceneContainer(sceneContainer);
     }
   } else {
     std::string p = path.toStdString();
-    auto model = rs->create<PhModel3d>(p);
-    if (!model->isLoaded())
-      model->loadFromFile(rs->resolvePath(p));
-    mr->setModel(model);
+    auto sceneContainer = rs->create<PhSceneContainer3d>(p);
+    if (!sceneContainer->isLoaded())
+      sceneContainer->loadFromFile(rs->resolvePath(p));
+    mr->setSceneContainer(sceneContainer);
   }
   refreshFromLocalEdit();
 }

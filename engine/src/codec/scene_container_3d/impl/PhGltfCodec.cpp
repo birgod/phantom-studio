@@ -66,8 +66,9 @@ bool PhGltfCodec::canDecode(const char *ext) const {
   return std::string(ext) == "gltf" || std::string(ext) == "glb";
 }
 
-bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
-                         const PhModelDecodeParams & /*params*/) const {
+bool PhGltfCodec::decode(
+    const std::string &filepath, PhSceneContainer3dDecodeResult &out,
+    const PhSceneContainer3dDecodeParams & /*params*/) const {
   tinygltf::TinyGLTF loader;
   tinygltf::Model model;
   std::string err;
@@ -93,7 +94,7 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
     return false;
   }
 
-  out.subMeshes.clear();
+  out.primitives.clear();
 
   for (const auto &gltfMesh : model.meshes) {
     for (const auto &primitive : gltfMesh.primitives) {
@@ -149,13 +150,13 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
       }
 
       uint32_t vertexCount = static_cast<uint32_t>(posAccessor.count);
-      PhModelDecodeSubMesh subMesh;
-      subMesh.baseColor = PhColor(defaultColor[0], defaultColor[1],
-                                  defaultColor[2], defaultColor[3]);
-      subMesh.mesh.vertices.resize(vertexCount);
+      PhSceneContainer3dDecodePrimitive primitiveData;
+      primitiveData.baseColor = PhColor(defaultColor[0], defaultColor[1],
+                                        defaultColor[2], defaultColor[3]);
+      primitiveData.mesh.vertices.resize(vertexCount);
 
       for (uint32_t i = 0; i < vertexCount; ++i) {
-        auto &v = subMesh.mesh.vertices[i];
+        auto &v = primitiveData.mesh.vertices[i];
         v.position = PhVector3f(positions[i * 3 + 0], positions[i * 3 + 1],
                                 positions[i * 3 + 2]);
         v.normal = normals ? PhVector3f(normals[i * 3 + 0], normals[i * 3 + 1],
@@ -177,23 +178,23 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
             &model.buffers[idxView.buffer]
                  .data[idxView.byteOffset + idxAcc.byteOffset];
         uint32_t indexCount = static_cast<uint32_t>(idxAcc.count);
-        subMesh.mesh.indices.resize(indexCount);
+        primitiveData.mesh.indices.resize(indexCount);
 
         if (idxAcc.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
           const auto *src = reinterpret_cast<const uint32_t *>(idxData);
           for (uint32_t i = 0; i < indexCount; ++i) {
-            subMesh.mesh.indices[i] = src[i];
+            primitiveData.mesh.indices[i] = src[i];
           }
         } else if (idxAcc.componentType ==
                    TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
           const auto *src = reinterpret_cast<const uint16_t *>(idxData);
           for (uint32_t i = 0; i < indexCount; ++i) {
-            subMesh.mesh.indices[i] = src[i];
+            primitiveData.mesh.indices[i] = src[i];
           }
         } else if (idxAcc.componentType ==
                    TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
           for (uint32_t i = 0; i < indexCount; ++i) {
-            subMesh.mesh.indices[i] = idxData[i];
+            primitiveData.mesh.indices[i] = idxData[i];
           }
         }
       }
@@ -206,9 +207,9 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
         auto addFaceNormal = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
           if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount)
             return;
-          const PhVector3f &p0 = subMesh.mesh.vertices[i0].position;
-          const PhVector3f &p1 = subMesh.mesh.vertices[i1].position;
-          const PhVector3f &p2 = subMesh.mesh.vertices[i2].position;
+          const PhVector3f &p0 = primitiveData.mesh.vertices[i0].position;
+          const PhVector3f &p1 = primitiveData.mesh.vertices[i1].position;
+          const PhVector3f &p2 = primitiveData.mesh.vertices[i2].position;
           PhVector3f fn = (p1 - p0).cross(p2 - p0);
           float len = fn.length();
           if (len < 1e-7f)
@@ -221,10 +222,11 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
           }
         };
 
-        if (!subMesh.mesh.indices.empty()) {
-          for (size_t i = 0; i + 2 < subMesh.mesh.indices.size(); i += 3)
-            addFaceNormal(subMesh.mesh.indices[i], subMesh.mesh.indices[i + 1],
-                          subMesh.mesh.indices[i + 2]);
+        if (!primitiveData.mesh.indices.empty()) {
+          for (size_t i = 0; i + 2 < primitiveData.mesh.indices.size(); i += 3)
+            addFaceNormal(primitiveData.mesh.indices[i],
+                          primitiveData.mesh.indices[i + 1],
+                          primitiveData.mesh.indices[i + 2]);
         } else {
           for (uint32_t i = 0; i + 2 < vertexCount; i += 3)
             addFaceNormal(i, i + 1, i + 2);
@@ -234,7 +236,7 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
           const auto &a = accumN[i];
           float l = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
           if (l > 1e-7f)
-            subMesh.mesh.vertices[i].normal =
+            primitiveData.mesh.vertices[i].normal =
                 PhVector3f(a[0] / l, a[1] / l, a[2] / l);
         }
       }
@@ -253,11 +255,11 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
               tex.source < static_cast<int>(model.images.size())) {
             const auto &img = model.images[tex.source];
             if (!img.image.empty()) {
-              subMesh.hasTexture = true;
-              subMesh.texture.width = img.width;
-              subMesh.texture.height = img.height;
-              subMesh.texture.channels = img.component;
-              subMesh.texture.data = PhByteArray(
+              primitiveData.hasTexture = true;
+              primitiveData.texture.width = img.width;
+              primitiveData.texture.height = img.height;
+              primitiveData.texture.channels = img.component;
+              primitiveData.texture.data = PhByteArray(
                   reinterpret_cast<const uint8_t *>(img.image.data()),
                   img.image.size());
             }
@@ -265,11 +267,11 @@ bool PhGltfCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
         }
       }
 
-      out.subMeshes.push_back(std::move(subMesh));
+      out.primitives.push_back(std::move(primitiveData));
     }
   }
 
   std::cout << "PhGltfCodec: loaded " << filepath << " ("
-            << out.subMeshes.size() << " submeshes)" << std::endl;
+            << out.primitives.size() << " primitives)" << std::endl;
   return true;
 }

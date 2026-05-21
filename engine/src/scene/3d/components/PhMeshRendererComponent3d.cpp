@@ -3,15 +3,17 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
-#include "PhModel3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPbrMaterial3d.hpp"
 #include "PhReflection.hpp"
+#include "PhSceneContainer3d.hpp"
+#include <algorithm>
 #include <iostream>
 
 struct PhMeshRendererComponent3d::Impl {
-  std::shared_ptr<PhModel3d> model;
+  std::shared_ptr<PhSceneContainer3d> sceneContainer;
   std::shared_ptr<PhMaterial3d> material;
+  std::vector<std::string> primitiveIds;
 
   bool castShadows = true;
   bool receiveShadows = true;
@@ -22,16 +24,40 @@ PhMeshRendererComponent3d::PhMeshRendererComponent3d()
 
 PhMeshRendererComponent3d::~PhMeshRendererComponent3d() = default;
 
-void PhMeshRendererComponent3d::setModel(std::shared_ptr<PhModel3d> model) {
-  if (_impl->model == model) {
+void PhMeshRendererComponent3d::setSceneContainer(
+    std::shared_ptr<PhSceneContainer3d> sceneContainer) {
+  if (_impl->sceneContainer == sceneContainer) {
     return;
   }
-  _impl->model = model;
-  notifyChanged("model");
+  _impl->sceneContainer = std::move(sceneContainer);
+  notifyChanged("sceneContainer");
 }
 
-std::shared_ptr<PhModel3d> PhMeshRendererComponent3d::getModel() const {
-  return _impl->model;
+std::shared_ptr<PhSceneContainer3d>
+PhMeshRendererComponent3d::getSceneContainer() const {
+  return _impl->sceneContainer;
+}
+
+void PhMeshRendererComponent3d::setPrimitiveIds(
+    std::vector<std::string> primitiveIds) {
+  if (_impl->primitiveIds == primitiveIds) {
+    return;
+  }
+  _impl->primitiveIds = std::move(primitiveIds);
+  notifyChanged("primitiveIds");
+}
+
+const std::vector<std::string> &
+PhMeshRendererComponent3d::getPrimitiveIds() const {
+  return _impl->primitiveIds;
+}
+
+void PhMeshRendererComponent3d::clearPrimitiveIds() {
+  if (_impl->primitiveIds.empty()) {
+    return;
+  }
+  _impl->primitiveIds.clear();
+  notifyChanged("primitiveIds");
 }
 
 void PhMeshRendererComponent3d::setMaterial(
@@ -50,8 +76,10 @@ std::shared_ptr<PhMaterial3d> PhMeshRendererComponent3d::getMaterial() const {
 void PhMeshRendererComponent3d::render(PhGpuCommandBuffer &commandBuffer,
                                        const PhMatrix4f &viewProjection,
                                        const PhVector3f &cameraPosition) {
-  if (!_impl->model || !_impl->material || !_impl->model->isLoaded())
+  if (!_impl->sceneContainer || !_impl->material ||
+      !_impl->sceneContainer->isLoaded()) {
     return;
+  }
 
   PhMatrix4f modelMatrix =
       getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
@@ -63,22 +91,32 @@ void PhMeshRendererComponent3d::render(PhGpuCommandBuffer &commandBuffer,
 
   _impl->material->bind(commandBuffer, ctx);
 
-  auto &subMeshes = _impl->model->getSubMeshes();
-  for (auto &subMesh : subMeshes) {
-    if (!subMesh.mesh || !subMesh.mesh->isGpuReady())
+  for (const auto &primitive : _impl->sceneContainer->getPrimitives()) {
+    if (!_impl->primitiveIds.empty() &&
+        std::find(_impl->primitiveIds.begin(), _impl->primitiveIds.end(),
+                  primitive.id) == _impl->primitiveIds.end()) {
       continue;
-    auto *vb = subMesh.mesh->getVertexBuffer();
-    auto *ib = subMesh.mesh->getIndexBuffer();
-    if (!vb || !ib)
+    }
+
+    auto mesh = _impl->sceneContainer->getMesh(primitive.meshId);
+    if (!mesh || !mesh->isGpuReady()) {
       continue;
+    }
+    auto *vb = mesh->getVertexBuffer();
+    auto *ib = mesh->getIndexBuffer();
+    if (!vb || !ib) {
+      continue;
+    }
 
     commandBuffer.bindVertexBuffer(0, *vb, 0);
     commandBuffer.bindIndexBuffer(*ib, 0, false);
 
-    if (subMesh.material)
-      subMesh.material->bindSubmesh(commandBuffer);
+    if (auto material =
+            _impl->sceneContainer->getMaterial(primitive.materialId)) {
+      material->bindSubmesh(commandBuffer);
+    }
 
-    commandBuffer.drawIndexed(subMesh.mesh->getIndexCount(), 1, 0, 0, 0);
+    commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
   }
 }
 
@@ -123,10 +161,8 @@ PH_REGISTRATION {
 }
 
 void PhMeshRendererComponent3d::onStart() {
-  // Resources are managed by PhResourceServer
-  // Check if model is GPU-ready
-  if (_impl->model && !_impl->model->isGpuReady()) {
-    std::cerr << "Model is not GPU-ready." << std::endl;
+  if (_impl->sceneContainer && !_impl->sceneContainer->isGpuReady()) {
+    std::cerr << "Scene container is not GPU-ready." << std::endl;
   }
 }
 

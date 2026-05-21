@@ -47,7 +47,7 @@ public:
   virtual void bind(PhGpuCommandBuffer &cb,
                     const PhMaterialRenderContext &ctx) = 0;
 
-  // Called per-submesh: rebind only per-submesh resources (e.g. base color
+  // Called per-primitive: rebind only per-primitive resources (e.g. base color
   // texture)
   virtual void bindSubmesh(PhGpuCommandBuffer &cb) { (void)cb; }
 };

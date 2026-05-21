@@ -108,7 +108,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/reflection>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/math>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/model>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/scene_container_3d>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graphics>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/2d>
@@ -125,7 +125,7 @@ target_include_directories(PhEngine
         $<INSTALL_INTERFACE:include>
     PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image/impl>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/model/impl>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/scene_container_3d/impl>
 )
 
 # libjpeg-turbo target name depends on whether it was built as shared or static

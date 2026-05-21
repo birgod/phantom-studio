@@ -1,0 +1,80 @@
+#include "PhResourceContainer.hpp"
+#include "PhReflection.hpp"
+#include <unordered_map>
+
+struct PhResourceContainer::Impl {
+  std::vector<Entry> entries;
+  std::unordered_map<std::string, size_t> indexById;
+};
+
+PhResourceContainer::PhResourceContainer() : _impl(std::make_unique<Impl>()) {}
+
+PhResourceContainer::~PhResourceContainer() = default;
+
+bool PhResourceContainer::addResource(const std::string &id,
+                                      const std::string &name,
+                                      const std::string &typeName,
+                                      std::shared_ptr<PhResource> resource) {
+  if (id.empty() || !resource) {
+    return false;
+  }
+
+  auto found = _impl->indexById.find(id);
+  if (found != _impl->indexById.end()) {
+    Entry &entry = _impl->entries[found->second];
+    entry.name = name;
+    entry.typeName = typeName;
+    entry.resource = std::move(resource);
+    markDirty();
+    incrementVersion();
+    return true;
+  }
+
+  const size_t index = _impl->entries.size();
+  _impl->entries.push_back({id, name, typeName, std::move(resource)});
+  _impl->indexById.emplace(id, index);
+  markDirty();
+  incrementVersion();
+  return true;
+}
+
+std::shared_ptr<PhResource>
+PhResourceContainer::getResource(const std::string &id) const {
+  const Entry *entry = getResourceEntry(id);
+  return entry ? entry->resource : nullptr;
+}
+
+const PhResourceContainer::Entry *
+PhResourceContainer::getResourceEntry(const std::string &id) const {
+  auto found = _impl->indexById.find(id);
+  if (found == _impl->indexById.end()) {
+    return nullptr;
+  }
+  return &_impl->entries[found->second];
+}
+
+const std::vector<PhResourceContainer::Entry> &
+PhResourceContainer::getResourceEntries() const {
+  return _impl->entries;
+}
+
+size_t PhResourceContainer::getResourceCount() const {
+  return _impl->entries.size();
+}
+
+void PhResourceContainer::clearResources() {
+  if (_impl->entries.empty()) {
+    return;
+  }
+  _impl->entries.clear();
+  _impl->indexById.clear();
+  markDirty();
+  incrementVersion();
+}
+
+PH_REGISTRATION {
+  PhType<PhResourceContainer>("PhResourceContainer")
+      .constructor<>()
+      .base_class<PhResource>()
+      .method("getResourceCount", &PhResourceContainer::getResourceCount);
+}

@@ -274,11 +274,11 @@ Rectangle {
 
         DropArea {
             anchors.fill: parent
-            keys: ["application/x-phantom-model-path"]
+            keys: ["application/x-phantom-scene-container-path"]
             onDropped: (drop) => {
-                var filePath = drop.getDataAsString("application/x-phantom-model-path")
+                var filePath = drop.getDataAsString("application/x-phantom-scene-container-path")
                 if (filePath)
-                    hierarchyModel.addNodeWithMesh(filePath)
+                    hierarchyModel.addNodeWithSceneContainer(filePath)
                 drop.accept()
             }
             Rectangle {

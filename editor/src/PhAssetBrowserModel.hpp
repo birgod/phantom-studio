@@ -28,6 +28,7 @@ public:
     QString name;
     QString absolutePath;
     bool isDirectory = false;
+    bool isVirtual = false;
     QString assetType;
     bool isLoaded = false;
     AssetNode *parent = nullptr;
@@ -79,6 +80,8 @@ signals:
 private:
   int parentOffset() const;
   void buildTree(AssetNode *node);
+  void buildSceneContainerChildren(AssetNode *assetNode,
+                                   const std::string &assetId);
   AssetNode *findNode(const QString &absolutePath) const;
 
   PhResourceServer *m_rs = nullptr;

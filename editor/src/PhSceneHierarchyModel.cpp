@@ -3,10 +3,10 @@
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhModel3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
 #include <PhUnlitMaterial3d.hpp>
 #include <QCoreApplication>
@@ -256,13 +256,26 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
   return createIndex(row, 0, newNode);
 }
 
-QModelIndex PhSceneHierarchyModel::addNodeWithMesh(const QString &filePath) {
+QModelIndex
+PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
   PhNode3d *root = rootNode();
   if (!root)
     return {};
 
-  QFileInfo fi(filePath);
-  std::string name = fi.baseName().toStdString();
+  const int fragmentPos = filePath.indexOf('#');
+  const QString assetPath =
+      fragmentPos >= 0 ? filePath.left(fragmentPos) : filePath;
+  const QString fragment =
+      fragmentPos >= 0 ? filePath.mid(fragmentPos + 1) : QString{};
+  QString primitiveId;
+  if (fragment.startsWith("primitive:")) {
+    primitiveId = fragment.mid(QString("primitive:").size());
+  }
+
+  QFileInfo fi(assetPath);
+  std::string name = primitiveId.isEmpty()
+                         ? fi.baseName().toStdString()
+                         : QFileInfo(primitiveId).fileName().toStdString();
 
   int row = visibleChildCount(root);
   QModelIndex rootIdx; // invalid = root
@@ -274,19 +287,22 @@ QModelIndex PhSceneHierarchyModel::addNodeWithMesh(const QString &filePath) {
   auto *rs =
       m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
   if (rs && m_as) {
-    const PhAsset *asset = m_as->getByPath(filePath.toStdString());
+    const PhAsset *asset = m_as->getByPath(assetPath.toStdString());
     if (asset) {
-      auto model = rs->create<PhModel3d>(asset->id);
-      if (model && !model->isLoaded())
-        model->loadFromFile(asset->source);
-      mr->setModel(model);
+      auto sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
+      if (sceneContainer && !sceneContainer->isLoaded())
+        sceneContainer->loadFromFile(PhAssetServer::resolveSource(*asset));
+      mr->setSceneContainer(sceneContainer);
     }
   } else if (rs) {
-    std::string p = filePath.toStdString();
-    auto model = rs->create<PhModel3d>(p);
-    if (!model->isLoaded())
-      model->loadFromFile(rs->resolvePath(p));
-    mr->setModel(model);
+    std::string p = assetPath.toStdString();
+    auto sceneContainer = rs->create<PhSceneContainer3d>(p);
+    if (!sceneContainer->isLoaded())
+      sceneContainer->loadFromFile(rs->resolvePath(p));
+    mr->setSceneContainer(sceneContainer);
+  }
+  if (!primitiveId.isEmpty()) {
+    mr->setPrimitiveIds({primitiveId.toStdString()});
   }
 
   // Default unlit material with 1x1 white color fallback

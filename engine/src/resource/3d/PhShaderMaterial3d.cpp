@@ -165,7 +165,7 @@ void PhShaderMaterial3d::bind(PhGpuCommandBuffer &cb,
 }
 
 void PhShaderMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
-  // Rebind first texture (typically albedo/color) for per-submesh override
+  // Rebind first texture (typically albedo/color) for per-primitive override
   if (!_impl->textureOrder.empty())
     bindTextureSlot(cb, 0, _impl->textureOrder[0]);
 }

@@ -210,13 +210,13 @@ Rectangle {
                             onClicked: propertyModel.removeComponentAt(modelData.index)
                         }
                     }
-                    // Model ID (MeshRenderer special case)
+                    // Scene container ID (MeshRenderer special case)
                     RowLayout { visible: modelData.type === "PhMeshRendererComponent3d"; spacing: 4; Layout.fillWidth: true
-                        Text { text: "Model"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
-                        TextField { Layout.fillWidth: true; text: modelData.model_id ?? ""
+                        Text { text: "Scene3D"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
+                        TextField { Layout.fillWidth: true; text: modelData.scene_container_id ?? ""
                             font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                             background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                            onEditingFinished: propertyModel.setModelPath(modelData.index, text) } }
+                            onEditingFinished: propertyModel.setSceneContainerPath(modelData.index, text) } }
                     // Generic properties from reflection
                     Repeater {
                         model: modelData.properties ?? []

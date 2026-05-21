@@ -1,0 +1,45 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhResource.hpp"
+#include <memory>
+#include <string>
+#include <vector>
+
+/**
+ * Base resource for assets that own named subresources.
+ *
+ * A container is still a resource itself, but it can expose stable local IDs
+ * for embedded resources imported from a single file or generated as one unit.
+ */
+class PH_API PhResourceContainer : public PhResource {
+public:
+  struct Entry {
+    std::string id;
+    std::string name;
+    std::string typeName;
+    std::shared_ptr<PhResource> resource;
+  };
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhResourceContainer();
+  ~PhResourceContainer() override;
+
+  PhResourceContainer(const PhResourceContainer &) = delete;
+  PhResourceContainer &operator=(const PhResourceContainer &) = delete;
+  PhResourceContainer(PhResourceContainer &&) = delete;
+  PhResourceContainer &operator=(PhResourceContainer &&) = delete;
+
+  bool addResource(const std::string &id, const std::string &name,
+                   const std::string &typeName,
+                   std::shared_ptr<PhResource> resource);
+  std::shared_ptr<PhResource> getResource(const std::string &id) const;
+  const Entry *getResourceEntry(const std::string &id) const;
+  const std::vector<Entry> &getResourceEntries() const;
+  size_t getResourceCount() const;
+  void clearResources();
+};

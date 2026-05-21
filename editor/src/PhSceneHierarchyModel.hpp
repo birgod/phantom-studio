@@ -63,7 +63,7 @@ public:
   // --- Scene editing (callable from QML) ---
   Q_INVOKABLE QModelIndex addNode(const QModelIndex &parentIndex,
                                   const QString &name = "Node");
-  Q_INVOKABLE QModelIndex addNodeWithMesh(const QString &filePath);
+  Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
   Q_INVOKABLE QModelIndex reparentNode(const QModelIndex &index,
@@ -80,7 +80,7 @@ public:
   // Select node at the given index — emits nodeSelected signal (C++ chain)
   Q_INVOKABLE void selectNode(const QModelIndex &index);
 
-  // Refresh the whole model (call after external changes)
+  // Refresh the whole view (call after external changes)
   Q_INVOKABLE void refresh();
 
 signals:

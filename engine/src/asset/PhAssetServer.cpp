@@ -1,7 +1,7 @@
 #include "PhAssetServer.hpp"
 #include <PhFile.hpp>
-#include <PhModel3d.hpp>
 #include <PhResourceServer.hpp>
+#include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -26,11 +26,11 @@ std::string canonicalPath(const std::string &path) {
 } // namespace
 
 static const std::unordered_map<std::string, std::string> kExtensionTypes = {
-    {"glb", "model"},      {"gltf", "model"},  {"fbx", "model"},
-    {"obj", "model"},      {"png", "texture"}, {"jpg", "texture"},
-    {"jpeg", "texture"},   {"bmp", "texture"}, {"tga", "texture"},
-    {"wav", "audio"},      {"mp3", "audio"},   {"ogg", "audio"},
-    {"scene", "scene"},    {"yml", "scene"},   {"spv", "shader"},
+    {"glb", "scene3d"},    {"gltf", "scene3d"}, {"fbx", "scene3d"},
+    {"obj", "scene3d"},    {"png", "texture"},  {"jpg", "texture"},
+    {"jpeg", "texture"},   {"bmp", "texture"},  {"tga", "texture"},
+    {"wav", "audio"},      {"mp3", "audio"},    {"ogg", "audio"},
+    {"scene", "scene"},    {"yml", "scene"},    {"spv", "shader"},
     {"phmat", "material"},
 };
 
@@ -265,10 +265,10 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
 
   const std::string &id = asset->id;
   const std::string source = resolveSource(*asset);
-  if (asset->typeName == "model") {
-    auto model = rs->create<PhModel3d>(id);
-    if (model && !model->isLoaded())
-      model->loadFromFile(source);
+  if (asset->typeName == "scene3d") {
+    auto sceneContainer = rs->create<PhSceneContainer3d>(id);
+    if (sceneContainer && !sceneContainer->isLoaded())
+      sceneContainer->loadFromFile(source);
   } else if (asset->typeName == "texture") {
     rs->create<PhTexture>(id);
   } else {

@@ -20,8 +20,9 @@ bool PhFbxCodec::canDecode(const char *ext) const {
   return e == "fbx" || e == "obj";
 }
 
-bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
-                        const PhModelDecodeParams & /*params*/) const {
+bool PhFbxCodec::decode(
+    const std::string &filepath, PhSceneContainer3dDecodeResult &out,
+    const PhSceneContainer3dDecodeParams & /*params*/) const {
   ufbx_load_opts opts = {};
   ufbx_error error;
   ufbx_scene *scene = ufbx_load_file(filepath.c_str(), &opts, &error);
@@ -32,7 +33,7 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
     return false;
   }
 
-  out.subMeshes.clear();
+  out.primitives.clear();
 
   for (size_t i = 0; i < scene->nodes.count; ++i) {
     ufbx_node *node = scene->nodes.data[i];
@@ -41,9 +42,9 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
     }
 
     ufbx_mesh *fbxMesh = node->mesh;
-    PhModelDecodeSubMesh subMesh;
+    PhSceneContainer3dDecodePrimitive primitiveData;
 
-    std::vector<PhModelDecodeVertex> vertices;
+    std::vector<PhSceneContainer3dDecodeVertex> vertices;
     std::vector<uint32_t> indices;
 
     const bool needsSmoothNormals = !fbxMesh->vertex_normal.exists;
@@ -66,7 +67,7 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
       for (size_t tri = 0; tri < numTris; ++tri) {
         for (size_t vi = 0; vi < 3; ++vi) {
           uint32_t index = triIndices[tri * 3 + vi];
-          PhModelDecodeVertex v;
+          PhSceneContainer3dDecodeVertex v;
 
           ufbx_vec3 pos =
               ufbx_get_vertex_vec3(&fbxMesh->vertex_position, index);
@@ -154,8 +155,8 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
       continue;
     }
 
-    subMesh.mesh.vertices = std::move(vertices);
-    subMesh.mesh.indices = std::move(indices);
+    primitiveData.mesh.vertices = std::move(vertices);
+    primitiveData.mesh.indices = std::move(indices);
 
     // Load embedded texture
     if (fbxMesh->materials.count > 0 && fbxMesh->materials.data[0]) {
@@ -174,11 +175,11 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
             if (codec->decode(
                     reinterpret_cast<const uint8_t *>(tex->content.data),
                     tex->content.size, imgResult)) {
-              subMesh.hasTexture = true;
-              subMesh.texture.width = imgResult.width;
-              subMesh.texture.height = imgResult.height;
-              subMesh.texture.channels = imgResult.channels;
-              subMesh.texture.data = std::move(imgResult.data);
+              primitiveData.hasTexture = true;
+              primitiveData.texture.width = imgResult.width;
+              primitiveData.texture.height = imgResult.height;
+              primitiveData.texture.channels = imgResult.channels;
+              primitiveData.texture.data = std::move(imgResult.data);
             }
           }
         }
@@ -188,12 +189,12 @@ bool PhFbxCodec::decode(const std::string &filepath, PhModelDecodeResult &out,
       }
     }
 
-    out.subMeshes.push_back(std::move(subMesh));
+    out.primitives.push_back(std::move(primitiveData));
   }
 
   ufbx_free_scene(scene);
 
-  std::cout << "PhFbxCodec: loaded " << filepath << " (" << out.subMeshes.size()
-            << " submeshes)" << std::endl;
+  std::cout << "PhFbxCodec: loaded " << filepath << " ("
+            << out.primitives.size() << " primitives)" << std::endl;
   return true;
 }
