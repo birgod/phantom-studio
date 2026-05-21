@@ -1,5 +1,6 @@
 #include "PhAssetServer.hpp"
 #include <PhFile.hpp>
+#include <PhFilePath.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
@@ -21,6 +22,18 @@ std::string canonicalPath(const std::string &path) {
   } catch (...) {
     return resolved;
   }
+}
+
+bool isPathInside(const fs::path &path, const fs::path &root,
+                  fs::path &relativePath) {
+  std::error_code ec;
+  relativePath = fs::relative(path, root, ec);
+  if (ec || relativePath.empty() || !relativePath.is_relative())
+    return false;
+  for (const auto &part : relativePath)
+    if (part == "..")
+      return false;
+  return true;
 }
 
 } // namespace
@@ -156,7 +169,7 @@ bool PhAssetServer::importAsReference(const std::string &sourcePath,
   asset.id = PhAsset::generateId();
   asset.typeName = typeForExtension(ext);
   asset.mode = "reference";
-  asset.source = fs::absolute(refPath).string();
+  asset.source = makeAssetSourcePath(refPath.string());
   asset.originalName = src.filename().string();
 
   if (!asset.save(assetPath.string()))
@@ -186,7 +199,7 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
   asset.id = PhAsset::generateId();
   asset.typeName = typeForExtension(ext.empty() ? ext : ext.substr(1));
   asset.mode = "copy";
-  asset.source = fs::absolute(dataFilePath).string();
+  asset.source = makeAssetSourcePath(dataFilePath.string());
   asset.originalName = src.filename().string();
 
   if (!asset.save(assetPath.string()))
@@ -212,14 +225,14 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   if (isSceneType(typeName)) {
     const auto dataPath =
         fs::path(resolvedAssetPath).replace_extension(".scene");
-    asset.source = fs::absolute(dataPath).string();
+    asset.source = makeAssetSourcePath(dataPath.string());
     PhFile file(dataPath.string());
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
     if (!file.write("{}"))
       return false;
   } else {
-    asset.source = fs::absolute(assetPath).string();
+    asset.source = makeAssetSourcePath(assetPath);
   }
 
   if (!asset.save(assetPath))
@@ -232,15 +245,15 @@ bool PhAssetServer::createAsset(const std::string &typeName,
 
 std::string PhAssetServer::resolveSource(const PhAsset &asset) {
   if (asset.mode != "reference")
-    return asset.source;
+    return PhFile::resolvePath(asset.source);
   if (asset.source.size() < 4)
-    return asset.source;
-  const std::string &refPath = asset.source;
+    return PhFile::resolvePath(asset.source);
+  const std::string refPath = PhFile::resolvePath(asset.source);
   if (refPath.substr(refPath.size() - 4) != ".ref")
-    return asset.source;
+    return refPath;
   PhFile file(refPath);
   if (!file.open(PhFile::ReadOnly | PhFile::Text))
-    return asset.source;
+    return refPath;
   // Parse "source: <path>" from YAML-like .ref file
   std::istringstream stream(file.readAll());
   std::string line;
@@ -249,10 +262,10 @@ std::string PhAssetServer::resolveSource(const PhAsset &asset) {
     if (line.substr(0, key.size()) == key) {
       std::string val = line.substr(key.size());
       val.erase(0, val.find_first_not_of(" \t"));
-      return val;
+      return PhFile::resolvePath(val);
     }
   }
-  return asset.source;
+  return refPath;
 }
 
 bool PhAssetServer::openAsset(const std::string &assetPath,
@@ -296,6 +309,23 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
 std::string PhAssetServer::typeForExtension(const std::string &ext) {
   auto it = kExtensionTypes.find(ext);
   return it != kExtensionTypes.end() ? it->second : "file";
+}
+
+std::string PhAssetServer::makeAssetSourcePath(const std::string &path) {
+  const fs::path resolvedPath = PhFile::resolvePath(path);
+  const fs::path absolutePath = fs::absolute(resolvedPath).lexically_normal();
+  const fs::path assetsRoot =
+      fs::absolute(PhFilePath::assetsRoot()).lexically_normal();
+
+  fs::path relativePath;
+  if (isPathInside(absolutePath, assetsRoot, relativePath)) {
+    if (relativePath == ".")
+      return std::string(PhFilePath::AssetsPrefix);
+    return std::string(PhFilePath::AssetsPrefix) +
+           relativePath.generic_string();
+  }
+
+  return absolutePath.string();
 }
 
 std::vector<std::string> PhAssetServer::availableAssetTypes() const {

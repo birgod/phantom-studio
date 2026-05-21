@@ -66,9 +66,8 @@ bool PhGltfCodec::canDecode(const char *ext) const {
   return std::string(ext) == "gltf" || std::string(ext) == "glb";
 }
 
-bool PhGltfCodec::decode(
-    const std::string &filepath, PhSceneContainer3dDecodeResult &out,
-    const PhSceneContainer3dDecodeParams & /*params*/) const {
+bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
+                         const Ph3dDecodeParams & /*params*/) const {
   tinygltf::TinyGLTF loader;
   tinygltf::Model model;
   std::string err;
@@ -150,7 +149,7 @@ bool PhGltfCodec::decode(
       }
 
       uint32_t vertexCount = static_cast<uint32_t>(posAccessor.count);
-      PhSceneContainer3dDecodePrimitive primitiveData;
+      Ph3dDecodePrimitive primitiveData;
       primitiveData.baseColor = PhColor(defaultColor[0], defaultColor[1],
                                         defaultColor[2], defaultColor[3]);
       primitiveData.mesh.vertices.resize(vertexCount);

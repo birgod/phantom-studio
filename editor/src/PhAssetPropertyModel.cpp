@@ -197,9 +197,9 @@ void PhAssetPropertyModel::setAssetSource(const QString &source) {
   if (!a.isValid())
     return;
 
-  a.source = source.toStdString();
+  a.source = PhAssetServer::makeAssetSourcePath(source.toStdString());
   if (a.save(m_assetPath.toStdString())) {
-    m_assetSource = source;
+    m_assetSource = QString::fromStdString(a.source);
     if (m_as)
       m_as->loadAsset(m_assetPath.toStdString());
     emit assetChanged();

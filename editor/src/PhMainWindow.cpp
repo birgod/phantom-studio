@@ -295,7 +295,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   auto scene = std::make_unique<PhScene3d>();
 
-  const QString sourcePath = QString::fromStdString(asset->source);
+  const QString sourcePath =
+      QString::fromStdString(PhAssetServer::resolveSource(*asset));
   if (sourcePath.endsWith(".scene") && QFileInfo::exists(sourcePath))
     PhSceneSerializer::loadFromFile(*scene, sourcePath.toStdString(), rs, as);
 
@@ -503,7 +504,8 @@ void PhMainWindow::saveProject() {
         continue;
       const PhAsset *asset = as->getByPath(assetPath.toStdString());
       if (asset && !asset->source.empty())
-        PhSceneSerializer::saveToFile(*entry.scene, asset->source);
+        PhSceneSerializer::saveToFile(*entry.scene,
+                                      PhAssetServer::resolveSource(*asset));
     }
   }
 

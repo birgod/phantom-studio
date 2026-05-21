@@ -1,5 +1,6 @@
 #include "PhAssetBrowserModel.hpp"
 #include <PhAssetServer.hpp>
+#include <PhFile.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTypeRegistry.hpp>
@@ -516,7 +517,8 @@ bool PhAssetBrowserModel::deleteItem(int row) {
     if (m_as) {
       const PhAsset *asset = m_as->getByPath(n.absolutePath.toStdString());
       if (asset && !asset->source.empty()) {
-        const QString src = QString::fromStdString(asset->source);
+        const QString src =
+            QString::fromStdString(PhFile::resolvePath(asset->source));
         if (QFileInfo::exists(src))
           QFile::remove(src);
       }
@@ -565,14 +567,16 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
     if (m_as) {
       const PhAsset *asset = m_as->getByPath(n.absolutePath.toStdString());
       if (asset && !asset->source.empty()) {
-        const QFileInfo srcFi(QString::fromStdString(asset->source));
+        const QFileInfo srcFi(
+            QString::fromStdString(PhFile::resolvePath(asset->source)));
         if (srcFi.exists()) {
           const QString newSrcPath =
               srcFi.absolutePath() + "/" + trimmed + "." + srcFi.suffix();
           QFile::rename(srcFi.absoluteFilePath(), newSrcPath);
           // Update .asset on disk with new source path and originalName
           PhAsset updated = *asset;
-          updated.source = newSrcPath.toStdString();
+          updated.source =
+              PhAssetServer::makeAssetSourcePath(newSrcPath.toStdString());
           updated.originalName = (trimmed + "." + srcFi.suffix()).toStdString();
           updated.save(n.absolutePath.toStdString());
         }

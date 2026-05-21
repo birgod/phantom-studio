@@ -634,7 +634,7 @@ void PhPropertyModel::setSceneContainerPath(int componentIndex,
     if (asset) {
       auto sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
       if (sceneContainer && !sceneContainer->isLoaded())
-        sceneContainer->loadFromFile(asset->source);
+        sceneContainer->loadFromFile(PhAssetServer::resolveSource(*asset));
       mr->setSceneContainer(sceneContainer);
     }
   } else {

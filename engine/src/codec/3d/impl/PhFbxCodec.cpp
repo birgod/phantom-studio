@@ -20,9 +20,8 @@ bool PhFbxCodec::canDecode(const char *ext) const {
   return e == "fbx" || e == "obj";
 }
 
-bool PhFbxCodec::decode(
-    const std::string &filepath, PhSceneContainer3dDecodeResult &out,
-    const PhSceneContainer3dDecodeParams & /*params*/) const {
+bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
+                        const Ph3dDecodeParams & /*params*/) const {
   ufbx_load_opts opts = {};
   ufbx_error error;
   ufbx_scene *scene = ufbx_load_file(filepath.c_str(), &opts, &error);
@@ -42,9 +41,9 @@ bool PhFbxCodec::decode(
     }
 
     ufbx_mesh *fbxMesh = node->mesh;
-    PhSceneContainer3dDecodePrimitive primitiveData;
+    Ph3dDecodePrimitive primitiveData;
 
-    std::vector<PhSceneContainer3dDecodeVertex> vertices;
+    std::vector<Ph3dDecodeVertex> vertices;
     std::vector<uint32_t> indices;
 
     const bool needsSmoothNormals = !fbxMesh->vertex_normal.exists;
@@ -67,7 +66,7 @@ bool PhFbxCodec::decode(
       for (size_t tri = 0; tri < numTris; ++tri) {
         for (size_t vi = 0; vi < 3; ++vi) {
           uint32_t index = triIndices[tri * 3 + vi];
-          PhSceneContainer3dDecodeVertex v;
+          Ph3dDecodeVertex v;
 
           ufbx_vec3 pos =
               ufbx_get_vertex_vec3(&fbxMesh->vertex_position, index);

@@ -1,9 +1,9 @@
 #include "PhSceneContainer3d.hpp"
+#include "Ph3dCodecRegistry.hpp"
 #include "PhImage.hpp"
 #include "PhMesh3d.hpp"
 #include "PhPbrMaterial3d.hpp"
 #include "PhReflection.hpp"
-#include "PhSceneContainer3dCodecRegistry.hpp"
 #include "PhTexture.hpp"
 #include <cctype>
 #include <cstring>
@@ -102,7 +102,7 @@ bool PhSceneContainer3d::addNode(Node node) {
 }
 
 bool PhSceneContainer3d::loadFromFile(const std::string &filepath) {
-  auto *codecRegistry = PhSceneContainer3dCodecRegistry::instance();
+  auto *codecRegistry = Ph3dCodecRegistry::instance();
   if (!codecRegistry) {
     std::cerr << "PhSceneContainer3d: codec registry not available"
               << std::endl;
@@ -125,7 +125,7 @@ bool PhSceneContainer3d::loadFromFile(const std::string &filepath) {
     return false;
   }
 
-  PhSceneContainer3dDecodeResult result;
+  Ph3dDecodeResult result;
   if (!codec->decode(filepath, result)) {
     return false;
   }
@@ -288,8 +288,7 @@ void PhSceneContainer3d::enabled() {
 
 void PhSceneContainer3d::disabled() {}
 
-bool PhSceneContainer3d::applyDecodeResult(
-    PhSceneContainer3dDecodeResult &&result) {
+bool PhSceneContainer3d::applyDecodeResult(Ph3dDecodeResult &&result) {
   clearSceneContents();
 
   for (size_t i = 0; i < result.primitives.size(); ++i) {

@@ -59,6 +59,9 @@ public:
   // mode=="reference").
   static std::string resolveSource(const PhAsset &asset);
 
+  // Store project-local files under assets:// when possible.
+  static std::string makeAssetSourcePath(const std::string &path);
+
   // List instantiable PhResource-derived type names via reflection.
   std::vector<std::string> availableAssetTypes() const;
 

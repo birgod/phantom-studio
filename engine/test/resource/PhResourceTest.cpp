@@ -1,6 +1,11 @@
+#include <PhAsset.hpp>
+#include <PhAssetServer.hpp>
+#include <PhFile.hpp>
+#include <PhFilePath.hpp>
 #include <PhReflection.hpp>
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
+#include <filesystem>
 #include <gtest/gtest.h>
 
 // ============================================================================
@@ -144,4 +149,54 @@ TEST(PhResourceServerTest, GetCreatedIds) {
   EXPECT_EQ(ids.size(), 2u);
 
   server.finalize();
+}
+
+// ============================================================================
+// PhAssetServer: project-local source paths
+// ============================================================================
+
+TEST(PhAssetServerTest, MakeAssetSourcePathUsesAssetsUriForProjectFiles) {
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhAssetServerTest_assets";
+  const auto assets = root / "assets";
+  const auto model = assets / "Models" / "sample.glb";
+  const auto external = root / "external.glb";
+
+  std::filesystem::create_directories(model.parent_path());
+  PhFilePath::setAssetsRoot(assets);
+
+  EXPECT_EQ(PhAssetServer::makeAssetSourcePath(model.string()),
+            "assets://Models/sample.glb");
+  EXPECT_EQ(PhAssetServer::makeAssetSourcePath(external.string()),
+            std::filesystem::absolute(external).lexically_normal().string());
+}
+
+TEST(PhAssetServerTest, ResolveSourceSupportsAssetsUri) {
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhAssetServerTest_resolve";
+  const auto assets = root / "assets";
+  const auto model = assets / "Models" / "sample.glb";
+  const auto ref = assets / "Refs" / "sample.ref";
+
+  std::filesystem::create_directories(model.parent_path());
+  std::filesystem::create_directories(ref.parent_path());
+  PhFilePath::setAssetsRoot(assets);
+
+  PhFile refFile(ref.string());
+  ASSERT_TRUE(
+      refFile.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text));
+  ASSERT_TRUE(refFile.write("source: assets://Models/sample.glb\n"));
+  refFile.close();
+
+  PhAsset copied;
+  copied.mode = "copy";
+  copied.source = "assets://Models/sample.glb";
+  EXPECT_EQ(PhAssetServer::resolveSource(copied),
+            std::filesystem::absolute(model).lexically_normal().string());
+
+  PhAsset referenced;
+  referenced.mode = "reference";
+  referenced.source = "assets://Refs/sample.ref";
+  EXPECT_EQ(PhAssetServer::resolveSource(referenced),
+            std::filesystem::absolute(model).lexically_normal().string());
 }

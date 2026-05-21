@@ -1,7 +1,7 @@
 #pragma once
 
+#include "Ph3dCodec.hpp"
 #include "PhResourceContainer.hpp"
-#include "PhSceneContainer3dCodec.hpp"
 #include "PhTransform.hpp"
 #include <memory>
 #include <string>
@@ -129,5 +129,5 @@ protected:
   void disabled() override;
 
 private:
-  bool applyDecodeResult(PhSceneContainer3dDecodeResult &&result);
+  bool applyDecodeResult(Ph3dDecodeResult &&result);
 };

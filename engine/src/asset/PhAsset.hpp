@@ -6,8 +6,8 @@
 struct PH_API PhAsset {
   std::string id;
   std::string typeName;
-  std::string mode;   // "reference" | "copy"
-  std::string source; // absolute path to the actual data file
+  std::string mode;   // "reference" | "copy" | "internal"
+  std::string source; // path or virtual URI to the actual data file
   std::string originalName;
 
   bool isValid() const { return !id.empty() && !source.empty(); }
