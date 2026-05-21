@@ -205,12 +205,15 @@ PH_REGISTRATION {
       .property(
           "fieldOfView", [](const PhCamera3d &c) { return c.getFieldOfView(); },
           [](PhCamera3d &c, float v) { c.setFieldOfView(v); })
+      .meta("step", PhVariant(1.0f))
       .property(
           "nearPlane", [](const PhCamera3d &c) { return c.getNearPlane(); },
           [](PhCamera3d &c, float v) { c.setNearPlane(v); })
+      .meta("step", PhVariant(0.1f))
       .property(
           "farPlane", [](const PhCamera3d &c) { return c.getFarPlane(); },
           [](PhCamera3d &c, float v) { c.setFarPlane(v); })
+      .meta("step", PhVariant(0.1f))
       .readonly_property("aspectRatio",
                          [](const PhCamera3d &c) { return c.getAspectRatio(); })
       .property(
