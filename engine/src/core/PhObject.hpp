@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhRef.hpp"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -45,6 +46,13 @@ public:
   ChangeListenerId addChangeListener(ChangeListener listener);
   void removeChangeListener(ChangeListenerId id);
 
+  template <typename T = PhObject> PhWeakRef<T> makeWeakRef() const {
+    return PhWeakRef<T>(_weakCtrl());
+  }
+
 protected:
   void notifyChanged(std::string_view property = {});
+
+private:
+  PH_API std::weak_ptr<std::atomic<PhObject *>> _weakCtrl() const;
 };

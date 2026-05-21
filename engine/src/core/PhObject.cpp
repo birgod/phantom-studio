@@ -21,6 +21,7 @@ struct PhObject::Impl {
   std::atomic<ChangeListenerId> nextListenerId{1};
   std::mutex listenersMutex;
   std::unordered_map<ChangeListenerId, ChangeListener> listeners;
+  std::shared_ptr<std::atomic<PhObject *>> selfPtr;
 };
 
 PhObject::PhObject() : PhObject(PhRandom::randId()) {}
@@ -28,11 +29,37 @@ PhObject::PhObject() : PhObject(PhRandom::randId()) {}
 PhObject::PhObject(std::string id) : _impl(std::make_unique<Impl>()) {
   _impl->id = std::move(id);
   _impl->runtimeId = nextRuntimeId.fetch_add(1, std::memory_order_relaxed);
+  _impl->selfPtr = std::make_shared<std::atomic<PhObject *>>(this);
 }
 
-PhObject::~PhObject() = default;
-PhObject::PhObject(PhObject &&) noexcept = default;
-PhObject &PhObject::operator=(PhObject &&) noexcept = default;
+PhObject::~PhObject() {
+  if (_impl && _impl->selfPtr) {
+    _impl->selfPtr->store(nullptr, std::memory_order_release);
+  }
+}
+
+PhObject::PhObject(PhObject &&other) noexcept : _impl(std::move(other._impl)) {
+  if (_impl && _impl->selfPtr) {
+    _impl->selfPtr->store(this, std::memory_order_release);
+  }
+}
+
+PhObject &PhObject::operator=(PhObject &&other) noexcept {
+  if (this != &other) {
+    if (_impl && _impl->selfPtr) {
+      _impl->selfPtr->store(nullptr, std::memory_order_release);
+    }
+    _impl = std::move(other._impl);
+    if (_impl && _impl->selfPtr) {
+      _impl->selfPtr->store(this, std::memory_order_release);
+    }
+  }
+  return *this;
+}
+
+std::weak_ptr<std::atomic<PhObject *>> PhObject::_weakCtrl() const {
+  return _impl->selfPtr;
+}
 
 const std::string &PhObject::getId() const { return _impl->id; }
 
