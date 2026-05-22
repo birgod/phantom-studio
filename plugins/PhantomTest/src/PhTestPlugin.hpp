@@ -4,7 +4,7 @@
 #include <PhPlugin.hpp>
 #include <memory>
 
-class PhTestPlugin : public PhPluginInterface, public PhObject {
+class PhTestPlugin : public PhPlugin, public PhObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

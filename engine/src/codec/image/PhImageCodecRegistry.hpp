@@ -2,10 +2,10 @@
 
 #include "PhApi.hpp"
 #include "PhImageCodec.hpp"
-#include "PhServer.hpp"
+#include "PhSubsystem.hpp"
 #include <memory>
 
-class PH_API PhImageCodecRegistry : public PhServerInterface {
+class PH_API PhImageCodecRegistry : public PhSubsystem {
   static PhImageCodecRegistry *_instance;
 
   struct Impl;

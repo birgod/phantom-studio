@@ -2,14 +2,14 @@
 
 #include "PhAsset.hpp"
 #include <PhApi.hpp>
-#include <PhServer.hpp>
+#include <PhSubsystem.hpp>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 class PhResourceServer;
 
-class PH_API PhAssetServer : public PhServerInterface {
+class PH_API PhAssetServer : public PhSubsystem {
 public:
   bool initialize() override;
   void finalize() override;

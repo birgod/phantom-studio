@@ -5,7 +5,7 @@
 #include <string>
 #include <typeindex>
 
-class PhServerInterface;
+class PhSubsystem;
 
 class PH_API PhEngine {
 private:
@@ -30,19 +30,19 @@ public:
 
   // Server management
   void registerServerInternal(std::type_index typeIdx,
-                              std::unique_ptr<PhServerInterface> server);
-  PhServerInterface *getServerInternal(std::type_index typeIdx) const;
+                              std::unique_ptr<PhSubsystem> server);
+  PhSubsystem *getServerInternal(std::type_index typeIdx) const;
 
   // Template methods (must be in header)
   template <typename T> void registerServer(std::unique_ptr<T> server) {
-    static_assert(std::is_base_of_v<PhServerInterface, T>,
-                  "T must be derived from PhServerInterface");
+    static_assert(std::is_base_of_v<PhSubsystem, T>,
+                  "T must be derived from PhSubsystem");
     registerServerInternal(std::type_index(typeid(T)), std::move(server));
   }
 
   template <typename T> T *getServer() const {
-    static_assert(std::is_base_of_v<PhServerInterface, T>,
-                  "T must be derived from PhServerInterface");
+    static_assert(std::is_base_of_v<PhSubsystem, T>,
+                  "T must be derived from PhSubsystem");
     return static_cast<T *>(getServerInternal(std::type_index(typeid(T))));
   }
 

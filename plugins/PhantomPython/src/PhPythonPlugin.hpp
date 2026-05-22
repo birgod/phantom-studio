@@ -4,7 +4,7 @@
 #include <PhPlugin.hpp>
 #include <memory>
 
-class PhPythonPlugin : public PhPluginInterface, public PhObject {
+class PhPythonPlugin : public PhPlugin, public PhObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

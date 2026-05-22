@@ -3,13 +3,13 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhResource.hpp"
-#include "PhServer.hpp"
+#include "PhSubsystem.hpp"
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
-class PH_API PhResourceServer : public PhServerInterface, public PhObject {
+class PH_API PhResourceServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

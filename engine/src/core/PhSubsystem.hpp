@@ -1,8 +1,8 @@
 #pragma once
 
-class PhServerInterface {
+class PhSubsystem {
 public:
-  virtual ~PhServerInterface() = default;
+  virtual ~PhSubsystem() = default;
 
   virtual bool initialize() = 0;
   virtual void finalize() = 0;

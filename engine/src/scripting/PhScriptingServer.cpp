@@ -131,7 +131,7 @@ void PhScriptingServer::Impl::cleanExpiredBackends() {
 PH_REGISTRATION {
   PhType<PhScriptingServer>("PhScriptingServer")
       .constructor<>()
-      .base_class<PhServerInterface>()
+      .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("initialize", &PhScriptingServer::initialize)
       .method("finalize", &PhScriptingServer::finalize)

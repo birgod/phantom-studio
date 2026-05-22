@@ -34,7 +34,7 @@ void PhTestPlugin::finalize() {
 PH_REGISTRATION {
   PhType<PhTestPlugin>("PhTestPlugin")
       .constructor<>()
-      .base_class<PhPluginInterface>()
+      .base_class<PhPlugin>()
       .base_class<PhObject>()
       .method("initialize", &PhTestPlugin::initialize)
       .method("finalize", &PhTestPlugin::finalize);

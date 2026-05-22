@@ -167,7 +167,7 @@ std::vector<std::string> PhResourceServer::getResourceNames() const {
 PH_REGISTRATION {
   PhType<PhResourceServer>("PhResourceServer")
       .constructor<>()
-      .base_class<PhServerInterface>()
+      .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("initialize", &PhResourceServer::initialize)
       .method("finalize", &PhResourceServer::finalize)

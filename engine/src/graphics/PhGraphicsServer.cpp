@@ -64,7 +64,7 @@ PH_REGISTRATION {
   PhType<PhGraphicsServer>("PhGraphicsServer")
       .constructor<>()
       .base_class<PhObject>()
-      .base_class<PhServerInterface>()
+      .base_class<PhSubsystem>()
       .method("initialize", &PhGraphicsServer::initialize)
       .method("finalize", &PhGraphicsServer::finalize)
       .method("isInitialized", &PhGraphicsServer::isInitialized);

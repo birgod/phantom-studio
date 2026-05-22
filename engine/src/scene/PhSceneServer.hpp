@@ -2,7 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
-#include "PhServer.hpp"
+#include "PhSubsystem.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,7 +12,7 @@ class PhSceneLoop;
 class PhAssetServer;
 class PhResourceServer;
 
-class PH_API PhSceneServer : public PhServerInterface, public PhObject {
+class PH_API PhSceneServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

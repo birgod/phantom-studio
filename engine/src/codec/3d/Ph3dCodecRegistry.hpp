@@ -2,10 +2,10 @@
 
 #include "Ph3dCodec.hpp"
 #include "PhApi.hpp"
-#include "PhServer.hpp"
+#include "PhSubsystem.hpp"
 #include <memory>
 
-class PH_API Ph3dCodecRegistry : public PhServerInterface {
+class PH_API Ph3dCodecRegistry : public PhSubsystem {
   static Ph3dCodecRegistry *_instance;
 
   struct Impl;

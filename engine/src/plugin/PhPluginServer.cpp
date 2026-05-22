@@ -6,14 +6,14 @@
 #include <unordered_map>
 
 extern "C" {
-typedef PhPluginInterface *(*CreatePluginFunc)();
-typedef void (*DestroyPluginFunc)(PhPluginInterface *);
+typedef PhPlugin *(*CreatePluginFunc)();
+typedef void (*DestroyPluginFunc)(PhPlugin *);
 }
 
 struct PhPluginServer::Impl {
   struct LoadedPlugin {
     void *handle = nullptr;
-    std::shared_ptr<PhPluginInterface> pluginInstance;
+    std::shared_ptr<PhPlugin> pluginInstance;
     CreatePluginFunc createPlugin = nullptr;
     DestroyPluginFunc destroyPlugin = nullptr;
   };
@@ -46,7 +46,7 @@ void PhPluginServer::loadPluginsFromDirectory(
   }
 }
 
-std::shared_ptr<PhPluginInterface>
+std::shared_ptr<PhPlugin>
 PhPluginServer::loadPlugin(const std::string &path) {
   if (_impl->loadedPlugins.contains(path))
     return _impl->loadedPlugins.at(path).pluginInstance;
@@ -65,14 +65,14 @@ PhPluginServer::loadPlugin(const std::string &path) {
     return nullptr;
   }
 
-  PhPluginInterface *rawPlugin = createFunc();
+  PhPlugin *rawPlugin = createFunc();
   if (!rawPlugin) {
     SDL_UnloadObject(handle);
     return nullptr;
   }
 
-  std::shared_ptr<PhPluginInterface> pluginInstance(
-      rawPlugin, [destroyFunc](PhPluginInterface *p) {
+  std::shared_ptr<PhPlugin> pluginInstance(
+      rawPlugin, [destroyFunc](PhPlugin *p) {
         if (p)
           destroyFunc(p);
       });
@@ -130,7 +130,7 @@ void PhPluginServer::Impl::unloadAllPlugins() {
 PH_REGISTRATION {
   PhType<PhPluginServer>("PhPluginServer")
       .constructor<>()
-      .base_class<PhServerInterface>()
+      .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)

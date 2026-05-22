@@ -12,7 +12,7 @@
 #include "PhResourceServer.hpp"
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
-#include "PhServer.hpp"
+#include "PhSubsystem.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <unordered_map>
@@ -21,7 +21,7 @@
 namespace fs = std::filesystem;
 
 struct PhEngine::Impl {
-  std::unordered_map<std::type_index, std::unique_ptr<PhServerInterface>>
+  std::unordered_map<std::type_index, std::unique_ptr<PhSubsystem>>
       servers;
   bool initialized = false;
 
@@ -116,13 +116,13 @@ void PhEngine::finalize() {
 }
 
 void PhEngine::registerServerInternal(
-    std::type_index typeIdx, std::unique_ptr<PhServerInterface> server) {
+    std::type_index typeIdx, std::unique_ptr<PhSubsystem> server) {
   if (!_impl || _impl->initialized)
     return;
   _impl->servers[typeIdx] = std::move(server);
 }
 
-PhServerInterface *PhEngine::getServerInternal(std::type_index typeIdx) const {
+PhSubsystem *PhEngine::getServerInternal(std::type_index typeIdx) const {
   if (!_impl)
     return nullptr;
   auto it = _impl->servers.find(typeIdx);

@@ -2,12 +2,12 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
-#include "PhServer.hpp"
+#include "PhSubsystem.hpp"
 #include <memory>
 
 class PhGpuDevice;
 
-class PH_API PhGraphicsServer : public PhServerInterface, public PhObject {
+class PH_API PhGraphicsServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
