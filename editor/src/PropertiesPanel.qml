@@ -210,13 +210,6 @@ Rectangle {
                             onClicked: propertyModel.removeComponentAt(modelData.index)
                         }
                     }
-                    // Scene container ID (MeshRenderer special case)
-                    RowLayout { visible: modelData.type === "PhMeshRendererComponent3d"; spacing: 4; Layout.fillWidth: true
-                        Text { text: "Scene3D"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
-                        TextField { Layout.fillWidth: true; text: modelData.scene_container_id ?? ""
-                            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-                            background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                            onEditingFinished: propertyModel.setSceneContainerPath(modelData.index, text) } }
                     // Generic properties from reflection
                     Repeater {
                         model: modelData.properties ?? []
@@ -466,6 +459,36 @@ Rectangle {
                                             (modelData.value?.y??0).toFixed(3) + ", " +
                                             (modelData.value?.z??0).toFixed(3) + ")"
                                 color: "#888888"; font.pixelSize: 10 }
+
+                            // ref — drag & drop from asset browser
+                            Item {
+                                visible: pType === "ref"
+                                Layout.fillWidth: true; implicitHeight: 24
+                                readonly property string refValue: modelData.valueName ?? ""
+                                Rectangle {
+                                    anchors.fill: parent; radius: 2
+                                    color: refDrop.containsDrag ? "#1a3a4a" : "#3c3c3c"
+                                    border.color: refDrop.containsDrag ? "#4ec9b0" : "transparent"
+                                    border.width: 1
+                                    Text {
+                                        anchors { left: parent.left; right: parent.right
+                                                  leftMargin: 4; verticalCenter: parent.verticalCenter }
+                                        text: parent.parent.refValue || "None"
+                                        color: parent.parent.refValue ? "#cccccc" : "#666666"
+                                        font.pixelSize: 10; elide: Text.ElideMiddle
+                                    }
+                                    DropArea {
+                                        id: refDrop
+                                        anchors.fill: parent
+                                        keys: ["application/x-phantom-scene-container-path"]
+                                        onDropped: {
+                                            var path = drop.getDataAsString("application/x-phantom-scene-container-path")
+                                            if (path)
+                                                propertyModel.setRefPropertyFromAsset(compIndex, pName, path)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

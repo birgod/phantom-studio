@@ -245,7 +245,28 @@ public:
       propInfo.setType(elementTypeInfo);
 
       // Getter
-      if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
+      if constexpr (PhTypeTraits::PhSharedRefPointer<DecayedPropType>) {
+        propInfo.addMetadata("refType",
+                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
+        propInfo.setGetter([getter](void *obj) -> PhVariant {
+          auto ref = (static_cast<const T *>(obj)->*getter)();
+          return PhVariant(ref.shared());
+        });
+      } else if constexpr (PhTypeTraits::PhRefPointer<DecayedPropType>) {
+        propInfo.addMetadata("refType",
+                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
+        propInfo.setGetter([getter](void *obj) -> PhVariant {
+          auto ref = (static_cast<const T *>(obj)->*getter)();
+          return PhVariant(ref.get());
+        });
+      } else if constexpr (PhTypeTraits::PhWeakRefPointer<DecayedPropType>) {
+        propInfo.addMetadata("refType",
+                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
+        propInfo.setGetter([getter](void *obj) -> PhVariant {
+          auto ref = (static_cast<const T *>(obj)->*getter)();
+          return PhVariant(ref.get());
+        });
+      } else if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
         propInfo.setGetter([getter](void *obj) -> PhVariant {
           auto ptr = (static_cast<const T *>(obj)->*getter)();
           return PhVariant(ptr);
@@ -264,7 +285,20 @@ public:
 
       // Setter
       if (setter) {
-        if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
+        if constexpr (PhTypeTraits::PhSharedRefPointer<DecayedPropType>) {
+          propInfo.setSetter([setter](void *obj, const PhVariant &value) {
+            auto ptr = value.getAs<ElementType>();
+            DecayedPropType ref(ptr);
+            (static_cast<T *>(obj)->*setter)(ref);
+          });
+        } else if constexpr (PhTypeTraits::PhRefPointer<DecayedPropType> ||
+                             PhTypeTraits::PhWeakRefPointer<DecayedPropType>) {
+          propInfo.setSetter([setter](void *obj, const PhVariant &value) {
+            auto *rawPtr = value.getValue<ElementType *>();
+            DecayedPropType ref(rawPtr);
+            (static_cast<T *>(obj)->*setter)(ref);
+          });
+        } else if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
           propInfo.setSetter([setter](void *obj, const PhVariant &value) {
             auto ptr = value.getAs<ElementType>();
             (static_cast<T *>(obj)->*setter)(ptr);
@@ -363,7 +397,28 @@ public:
       }
       propInfo.setType(elementTypeInfo);
 
-      if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
+      if constexpr (PhTypeTraits::PhSharedRefPointer<DecayedPropType>) {
+        propInfo.addMetadata("refType",
+                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
+        propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
+          return PhVariant((static_cast<T *>(obj)->*memberPtr).shared());
+        });
+        propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
+          auto ptr = value.getAs<ElementType>();
+          static_cast<T *>(obj)->*memberPtr = DecayedPropType(ptr);
+        });
+      } else if constexpr (PhTypeTraits::PhRefPointer<DecayedPropType> ||
+                           PhTypeTraits::PhWeakRefPointer<DecayedPropType>) {
+        propInfo.addMetadata("refType",
+                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
+        propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
+          return PhVariant((static_cast<T *>(obj)->*memberPtr).get());
+        });
+        propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
+          auto *rawPtr = value.getValue<ElementType *>();
+          static_cast<T *>(obj)->*memberPtr = DecayedPropType(rawPtr);
+        });
+      } else if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
         propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
           return PhVariant(static_cast<T *>(obj)->*memberPtr);
         });
@@ -478,7 +533,22 @@ public:
       }
       propInfo.setType(elementTypeInfo);
 
-      if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
+      if constexpr (PhTypeTraits::PhSharedRefPointer<DecayedPropType>) {
+        propInfo.addMetadata("refType",
+                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
+        propInfo.setGetter([getter](void *obj) -> PhVariant {
+          auto ref = (static_cast<const T *>(obj)->*getter)();
+          return PhVariant(ref.shared());
+        });
+      } else if constexpr (PhTypeTraits::PhRefPointer<DecayedPropType> ||
+                           PhTypeTraits::PhWeakRefPointer<DecayedPropType>) {
+        propInfo.addMetadata("refType",
+                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
+        propInfo.setGetter([getter](void *obj) -> PhVariant {
+          auto ref = (static_cast<const T *>(obj)->*getter)();
+          return PhVariant(ref.get());
+        });
+      } else if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
         propInfo.setGetter([getter](void *obj) -> PhVariant {
           auto ptr = (static_cast<const T *>(obj)->*getter)();
           return PhVariant(ptr);

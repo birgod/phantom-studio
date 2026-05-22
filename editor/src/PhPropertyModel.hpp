@@ -108,8 +108,12 @@ public:
   Q_INVOKABLE void addComponent(const QString &typeName);
   Q_INVOKABLE void removeComponentAt(int index);
 
-  Q_INVOKABLE void setSceneContainerPath(int componentIndex,
-                                         const QString &path);
+  Q_INVOKABLE QVariantList getRefCandidates(const QString &typeName) const;
+  Q_INVOKABLE void setRefProperty(int componentIndex, const QString &propName,
+                                  const QString &objectId);
+  Q_INVOKABLE void setRefPropertyFromAsset(int componentIndex,
+                                           const QString &propName,
+                                           const QString &assetPath);
   Q_INVOKABLE void setComponentProperty(int componentIndex, const QString &name,
                                         const QVariant &value);
 

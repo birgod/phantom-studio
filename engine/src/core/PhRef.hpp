@@ -11,6 +11,8 @@ template <typename T> class PhWeakRef {
   std::weak_ptr<std::atomic<PhObject *>> _ctrl;
 
 public:
+  using element_type = T;
+
   PhWeakRef() = default;
   explicit PhWeakRef(std::weak_ptr<std::atomic<PhObject *>> ctrl)
       : _ctrl(std::move(ctrl)) {}
@@ -34,6 +36,8 @@ template <typename T> class PhRef {
   PhWeakRef<T> _weak;
 
 public:
+  using element_type = T;
+
   PhRef() = default;
 
   PhRef(T *obj) { *this = obj; }
@@ -64,6 +68,8 @@ template <typename T> class PhSharedRef {
   std::shared_ptr<T> _ptr;
 
 public:
+  using element_type = T;
+
   PhSharedRef() = default;
   PhSharedRef(std::shared_ptr<T> ptr) : _ptr(std::move(ptr)) {}
 

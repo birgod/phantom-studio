@@ -48,8 +48,38 @@ concept WeakPointer = requires {
   typename T::element_type;
 } && std::is_same_v<T, std::weak_ptr<typename T::element_type>>;
 
+// Structural concepts for Ph*Ref types — no #include of core/ needed.
+// Any type with element_type + .shared() returning shared_ptr<element_type>.
 template <typename T>
-concept AnyPointer = RawPointer<T> || SharedPointer<T> || WeakPointer<T>;
+concept PhSharedRefPointer =
+    requires { typename T::element_type; } &&
+    requires(T t) {
+      { t.shared() } -> std::same_as<std::shared_ptr<typename T::element_type>>;
+      { t.get() } -> std::same_as<typename T::element_type *>;
+    } && !SharedPointer<T>;
+
+// Any type with element_type + .get() + .getId() (serializable ref).
+template <typename T>
+concept PhRefPointer =
+    requires { typename T::element_type; } &&
+    requires(T t) {
+      { t.get() } -> std::same_as<typename T::element_type *>;
+      { t.getId() } -> std::convertible_to<const std::string &>;
+    } && !PhSharedRefPointer<T>;
+
+// Any type with element_type + .get() + .isValid() (runtime-only weak ref).
+template <typename T>
+concept PhWeakRefPointer =
+    requires { typename T::element_type; } &&
+    requires(T t) {
+      { t.get() } -> std::same_as<typename T::element_type *>;
+      { t.isValid() } -> std::same_as<bool>;
+    } && !PhSharedRefPointer<T> && !PhRefPointer<T>;
+
+template <typename T>
+concept AnyPointer = RawPointer<T> || SharedPointer<T> || WeakPointer<T> ||
+                     PhSharedRefPointer<T> || PhRefPointer<T> ||
+                     PhWeakRefPointer<T>;
 
 // Extract element type from pointer types
 template <typename T> struct pointer_element_type {
@@ -66,6 +96,13 @@ template <typename T> struct pointer_element_type<std::shared_ptr<T>> {
 
 template <typename T> struct pointer_element_type<std::weak_ptr<T>> {
   using type = T;
+};
+
+// Ph*Ref structural specializations — matched via concept, not type name.
+template <typename T>
+  requires PhSharedRefPointer<T> || PhRefPointer<T> || PhWeakRefPointer<T>
+struct pointer_element_type<T> {
+  using type = typename T::element_type;
 };
 
 template <typename T>

@@ -25,17 +25,18 @@ PhMeshRendererComponent3d::PhMeshRendererComponent3d()
 PhMeshRendererComponent3d::~PhMeshRendererComponent3d() = default;
 
 void PhMeshRendererComponent3d::setSceneContainer(
-    std::shared_ptr<PhSceneContainer3d> sceneContainer) {
-  if (_impl->sceneContainer == sceneContainer) {
+    PhSharedRef<PhSceneContainer3d> sceneContainer) {
+  auto ptr = sceneContainer.shared();
+  if (_impl->sceneContainer == ptr) {
     return;
   }
-  _impl->sceneContainer = std::move(sceneContainer);
+  _impl->sceneContainer = std::move(ptr);
   notifyChanged("sceneContainer");
 }
 
-std::shared_ptr<PhSceneContainer3d>
+PhSharedRef<PhSceneContainer3d>
 PhMeshRendererComponent3d::getSceneContainer() const {
-  return _impl->sceneContainer;
+  return PhSharedRef<PhSceneContainer3d>(_impl->sceneContainer);
 }
 
 void PhMeshRendererComponent3d::setPrimitiveIds(
@@ -148,6 +149,9 @@ PH_REGISTRATION {
   PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
+      .property("sceneContainer",
+                &PhMeshRendererComponent3d::getSceneContainer,
+                &PhMeshRendererComponent3d::setSceneContainer)
       .property(
           "castShadows",
           [](const PhMeshRendererComponent3d &m) { return m.getCastShadows(); },
@@ -157,7 +161,9 @@ PH_REGISTRATION {
           [](const PhMeshRendererComponent3d &m) {
             return m.getReceiveShadows();
           },
-          [](PhMeshRendererComponent3d &m, bool v) { m.setReceiveShadows(v); });
+          [](PhMeshRendererComponent3d &m, bool v) {
+            m.setReceiveShadows(v);
+          });
 }
 
 void PhMeshRendererComponent3d::onStart() {

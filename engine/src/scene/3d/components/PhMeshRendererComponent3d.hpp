@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhMatrix.hpp"
+#include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <memory>
 #include <string>
@@ -33,8 +34,8 @@ public:
   PhMeshRendererComponent3d(PhMeshRendererComponent3d &&) = delete;
   PhMeshRendererComponent3d &operator=(PhMeshRendererComponent3d &&) = delete;
 
-  void setSceneContainer(std::shared_ptr<PhSceneContainer3d> sceneContainer);
-  std::shared_ptr<PhSceneContainer3d> getSceneContainer() const;
+  void setSceneContainer(PhSharedRef<PhSceneContainer3d> sceneContainer);
+  PhSharedRef<PhSceneContainer3d> getSceneContainer() const;
 
   void setPrimitiveIds(std::vector<std::string> primitiveIds);
   const std::vector<std::string> &getPrimitiveIds() const;

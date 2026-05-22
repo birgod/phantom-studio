@@ -5,7 +5,6 @@
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
-#include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
@@ -522,13 +521,6 @@ QVariantList PhPropertyModel::components() const {
     m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName())
                          : QString("Unknown");
 
-    if (auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comp)) {
-      auto sceneContainer = mr->getSceneContainer();
-      m["scene_container_id"] =
-          sceneContainer ? QString::fromStdString(sceneContainer->getId())
-                         : QString();
-    }
-
     QVariantList props;
     if (typeInfo) {
       for (size_t j = 0; j < typeInfo->getPropertyCount(); ++j) {
@@ -539,13 +531,33 @@ QVariantList PhPropertyModel::components() const {
             propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
         QVariantMap pm;
         pm["name"] = QString::fromStdString(prop->getName());
-        pm["typeName"] = enumInfo ? QString("enum") : phVariantTypeName(val);
-        pm["value"] = phVariantToQVariant(val);
         pm["readonly"] = prop->isReadOnly();
         pm["meta"] = phPropertyMetadata(prop);
-        if (enumInfo) {
+
+        if (prop->hasMetadata("refType")) {
+          pm["typeName"] = QString("ref");
+          pm["refTypeName"] =
+              QString::fromStdString(prop->getMetadata("refType").toString());
+          auto sharedPtr = val.toSharedPtr();
+          if (sharedPtr) {
+            auto *obj = static_cast<PhObject *>(sharedPtr.get());
+            const std::string &id = obj->getId();
+            const std::string &name = obj->getName();
+            pm["value"] = QString::fromStdString(id);
+            pm["valueName"] =
+                QString::fromStdString(name.empty() ? id : name);
+          } else {
+            pm["value"] = QString();
+            pm["valueName"] = QString("None");
+          }
+        } else if (enumInfo) {
+          pm["typeName"] = QString("enum");
+          pm["value"] = phVariantToQVariant(val);
           pm["enumName"] = QString::fromStdString(enumInfo->getName());
           pm["enumValues"] = phEnumValues(enumInfo);
+        } else {
+          pm["typeName"] = phVariantTypeName(val);
+          pm["value"] = phVariantToQVariant(val);
         }
         props.append(pm);
       }
@@ -613,37 +625,110 @@ void PhPropertyModel::removeComponentAt(int idx) {
   refreshFromLocalEdit();
 }
 
-void PhPropertyModel::setSceneContainerPath(int componentIndex,
-                                            const QString &path) {
-  if (!m_node)
-    return;
-  auto comps = m_node->getAllComponents();
-  if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
-    return;
-  auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comps[componentIndex]);
-  if (!mr)
+static PhComponent3d *getComp(PhNode3d *node, int idx);
+
+QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
+  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  if (!rs)
+    return {};
+
+  auto *targetType =
+      PhTypeRegistry::getTypeByName(typeName.toStdString());
+
+  QVariantList result;
+  for (const auto &id : rs->getCreatedIds()) {
+    auto resource = rs->getById(id);
+    if (!resource)
+      continue;
+    auto *resType = PhTypeRegistry::getType(&typeid(*resource));
+    if (!resType)
+      continue;
+    if (targetType &&
+        (resType == targetType || resType->isDerivedFrom(targetType))) {
+      QVariantMap entry;
+      entry["id"] = QString::fromStdString(resource->getId());
+      const auto &name = resource->getName();
+      entry["name"] =
+          QString::fromStdString(name.empty() ? resource->getId() : name);
+      result.append(entry);
+    }
+  }
+  return result;
+}
+
+void PhPropertyModel::setRefProperty(int componentIndex,
+                                     const QString &propName,
+                                     const QString &objectId) {
+  auto *comp = getComp(m_node, componentIndex);
+  if (!comp)
     return;
 
-  auto *rs =
-      m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  if (!typeInfo)
+    return;
+
+  auto *prop = typeInfo->getProperty(propName.toStdString());
+  if (!prop || prop->isReadOnly())
+    return;
+
+  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
   if (!rs)
     return;
 
+  auto resource = rs->getById(objectId.toStdString());
+  if (!resource)
+    return;
+
+  auto *propType = prop->getType();
+  auto variant = PhVariant::fromSharedPtr(
+      std::static_pointer_cast<void>(resource),
+      propType ? &propType->getTypeInfo() : &typeid(*resource));
+  prop->setValue(comp, variant);
+  refreshFromLocalEdit();
+}
+
+void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
+                                              const QString &propName,
+                                              const QString &assetPath) {
+  auto *comp = getComp(m_node, componentIndex);
+  if (!comp)
+    return;
+
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  if (!typeInfo)
+    return;
+
+  auto *prop = typeInfo->getProperty(propName.toStdString());
+  if (!prop || prop->isReadOnly())
+    return;
+
+  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  if (!rs)
+    return;
+
+  std::shared_ptr<PhSceneContainer3d> sceneContainer;
   if (m_as) {
-    const PhAsset *asset = m_as->getByPath(path.toStdString());
+    const PhAsset *asset = m_as->getByPath(assetPath.toStdString());
     if (asset) {
-      auto sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
+      sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
       if (sceneContainer && !sceneContainer->isLoaded())
         sceneContainer->loadFromFile(PhAssetServer::resolveSource(*asset));
-      mr->setSceneContainer(sceneContainer);
     }
   } else {
-    std::string p = path.toStdString();
-    auto sceneContainer = rs->create<PhSceneContainer3d>(p);
-    if (!sceneContainer->isLoaded())
+    std::string p = assetPath.toStdString();
+    sceneContainer = rs->create<PhSceneContainer3d>(p);
+    if (sceneContainer && !sceneContainer->isLoaded())
       sceneContainer->loadFromFile(rs->resolvePath(p));
-    mr->setSceneContainer(sceneContainer);
   }
+
+  if (!sceneContainer)
+    return;
+
+  auto *propType = prop->getType();
+  auto variant = PhVariant::fromSharedPtr(
+      std::static_pointer_cast<void>(sceneContainer),
+      propType ? &propType->getTypeInfo() : &typeid(*sceneContainer));
+  prop->setValue(comp, variant);
   refreshFromLocalEdit();
 }
 
