@@ -1,7 +1,7 @@
 #pragma once
 
 #include <PhObject.hpp>
-#include <PhPluginInterface.hpp>
+#include <PhPlugin.hpp>
 #include <memory>
 
 class PhTestPlugin : public PhPluginInterface, public PhObject {

@@ -2,7 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhImageCodec.hpp"
-#include "PhServerInterface.hpp"
+#include "PhServer.hpp"
 #include <memory>
 
 class PH_API PhImageCodecRegistry : public PhServerInterface {

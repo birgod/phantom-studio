@@ -2,7 +2,7 @@
 
 #include "PhAsset.hpp"
 #include <PhApi.hpp>
-#include <PhServerInterface.hpp>
+#include <PhServer.hpp>
 #include <string>
 #include <unordered_map>
 #include <vector>

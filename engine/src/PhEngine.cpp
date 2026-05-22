@@ -12,7 +12,7 @@
 #include "PhResourceServer.hpp"
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
-#include "PhServerInterface.hpp"
+#include "PhServer.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <unordered_map>

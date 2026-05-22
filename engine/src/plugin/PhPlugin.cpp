@@ -1,4 +1,4 @@
-#include "PhPluginInterface.hpp"
+#include "PhPlugin.hpp"
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {

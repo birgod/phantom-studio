@@ -1,4 +1,4 @@
-#include "PhServerInterface.hpp"
+#include "PhServer.hpp"
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {

@@ -2,7 +2,7 @@
 
 #include "Ph3dCodec.hpp"
 #include "PhApi.hpp"
-#include "PhServerInterface.hpp"
+#include "PhServer.hpp"
 #include <memory>
 
 class PH_API Ph3dCodecRegistry : public PhServerInterface {

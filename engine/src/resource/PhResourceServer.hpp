@@ -3,7 +3,7 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhResource.hpp"
-#include "PhServerInterface.hpp"
+#include "PhServer.hpp"
 #include <functional>
 #include <memory>
 #include <string>

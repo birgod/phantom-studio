@@ -1,5 +1,5 @@
 #include "PhPluginServer.hpp"
-#include "PhPluginInterface.hpp"
+#include "PhPlugin.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <filesystem>
