@@ -31,14 +31,12 @@ struct PhTypeInfo::Impl {
   std::unordered_map<std::string, PhEnumInfo *> innerEnums;
   PhEnumInfo *enumInfo = nullptr;
 
-  // Container info
   std::unique_ptr<PhContainerInfo> containerInfo;
 
   bool isCopyConstructible = false;
   bool isMoveConstructible = false;
   bool isAbstract = false;
 
-  // Helper functions
   void rebuildPropertyMap() {
     propertyMap.clear();
     for (auto &prop : properties) {
@@ -81,7 +79,6 @@ void PhTypeInfo::setAlignment(size_t alignment) {
   _impl->alignment = alignment;
 }
 
-// --- Traits ---
 bool PhTypeInfo::isCopyConstructible() const {
   return _impl->isCopyConstructible;
 }
@@ -97,7 +94,6 @@ void PhTypeInfo::setMoveConstructible(bool value) {
 }
 void PhTypeInfo::setAbstract(bool value) { _impl->isAbstract = value; }
 
-// --- Container Info ---
 void PhTypeInfo::setContainerInfo(PhContainerInfo &&info) {
   _impl->containerInfo = std::make_unique<PhContainerInfo>(std::move(info));
 }
@@ -108,7 +104,6 @@ PhContainerInfo *PhTypeInfo::getContainerInfo() const {
 
 bool PhTypeInfo::isContainer() const { return _impl->containerInfo != nullptr; }
 
-// --- Constructors ---
 void PhTypeInfo::addConstructor(PhConstructorInfo &&ctor) {
   _impl->constructors.push_back(std::move(ctor));
 }
@@ -169,7 +164,6 @@ PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
   return nullptr;
 }
 
-// --- Singleton ---
 void PhTypeInfo::setSingletonInstanceGetter(std::function<PhVariant()> func) {
   _impl->singletonInstanceGetter = std::move(func);
 }
@@ -182,7 +176,6 @@ bool PhTypeInfo::isSingleton() const {
   return _impl->singletonInstanceGetter != nullptr;
 }
 
-// --- Enum Info ---
 void PhTypeInfo::setEnumInfo(PhEnumInfo *enumInfo) {
   _impl->enumInfo = enumInfo;
 }
@@ -205,7 +198,6 @@ std::vector<PhEnumInfo *> PhTypeInfo::getInnerEnums() const {
   return result;
 }
 
-// --- Object Creation ---
 PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
   if (isSingleton()) {
     if (!args.empty())
@@ -229,7 +221,6 @@ PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
   return ctor->construct(finalArgs.data(), finalArgs.size());
 }
 
-// --- Properties ---
 void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
   _impl->properties.push_back(std::move(prop));
   _impl->rebuildPropertyMap();
@@ -272,7 +263,6 @@ PhVariant PhTypeInfo::getPropertyValue(void *obj, std::string_view name) {
   return PhVariant();
 }
 
-// --- Methods ---
 void PhTypeInfo::addMethod(PhMethodInfo &&method) {
   _impl->methods.push_back(std::move(method));
   _impl->rebuildMethodMap();
@@ -309,10 +299,9 @@ std::span<const PhMethodInfo> PhTypeInfo::getMethods() const {
 #endif
 
 bool PhTypeInfo::hasMethod(std::string_view name) const {
-  return _impl->methodMap.count(std::string(name)) > 0;
+  return _impl->methodMap.contains(std::string(name));
 }
 
-// --- Base Classes ---
 void PhTypeInfo::addBaseClass(PhBaseClassInfo &&base) {
   _impl->baseClasses.push_back(std::move(base));
 }
@@ -370,7 +359,6 @@ void *PhTypeInfo::castTo(void *obj, const PhTypeInfo *targetType) const {
   return nullptr;
 }
 
-// --- Metadata ---
 void PhTypeInfo::addMetadata(std::string_view key, PhVariant value) {
   _impl->metadata[std::string(key)] = std::move(value);
 }
@@ -382,7 +370,7 @@ PhVariant PhTypeInfo::getMetadata(std::string_view key) const {
   return PhVariant();
 }
 bool PhTypeInfo::hasMetadata(std::string_view key) const {
-  return _impl->metadata.count(std::string(key)) > 0;
+  return _impl->metadata.contains(std::string(key));
 }
 const std::unordered_map<std::string, PhVariant> &
 PhTypeInfo::getAllMetadata() const {

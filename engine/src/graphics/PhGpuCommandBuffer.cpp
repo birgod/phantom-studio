@@ -5,7 +5,6 @@
 #include "PhGpuTexture.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
-#include <iostream>
 
 struct PhGpuCommandBuffer::Impl {
   SDL_GPUDevice *device = nullptr;
@@ -29,17 +28,12 @@ bool PhGpuCommandBuffer::isValid() const {
 bool PhGpuCommandBuffer::beginRenderPass(
     const PhGpuColorTargetInfo *colorTargets, uint32_t colorTargetCount,
     const PhGpuDepthStencilTargetInfo *depthStencilTarget) {
-  if (!_impl->commandBuffer) {
-    std::cerr << "Error: Command buffer is not valid." << std::endl;
+  if (!_impl->commandBuffer)
     return false;
-  }
 
-  if (_impl->renderPass) {
-    std::cerr << "Error: Render pass already in progress." << std::endl;
+  if (_impl->renderPass)
     return false;
-  }
 
-  // Convert color targets
   std::vector<SDL_GPUColorTargetInfo> sdlColorTargets(colorTargetCount);
   for (uint32_t i = 0; i < colorTargetCount; ++i) {
     auto &src = colorTargets[i];
@@ -56,7 +50,6 @@ bool PhGpuCommandBuffer::beginRenderPass(
         src.store ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
   }
 
-  // Convert depth stencil target
   SDL_GPUDepthStencilTargetInfo sdlDepthStencil{};
   SDL_GPUDepthStencilTargetInfo *sdlDepthStencilPtr = nullptr;
 
@@ -84,11 +77,8 @@ bool PhGpuCommandBuffer::beginRenderPass(
       SDL_BeginGPURenderPass(_impl->commandBuffer, sdlColorTargets.data(),
                              colorTargetCount, sdlDepthStencilPtr);
 
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Failed to begin render pass: " << SDL_GetError()
-              << std::endl;
+  if (!_impl->renderPass)
     return false;
-  }
 
   return true;
 }
@@ -101,16 +91,11 @@ void PhGpuCommandBuffer::endRenderPass() {
 }
 
 void PhGpuCommandBuffer::bindGraphicsPipeline(PhGpuPipeline &pipeline) {
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Cannot bind pipeline outside of render pass."
-              << std::endl;
+  if (!_impl->renderPass)
     return;
-  }
 
-  if (!pipeline.isValid()) {
-    std::cerr << "Error: Pipeline is not valid." << std::endl;
+  if (!pipeline.isValid())
     return;
-  }
 
   SDL_BindGPUGraphicsPipeline(
       _impl->renderPass,
@@ -119,16 +104,11 @@ void PhGpuCommandBuffer::bindGraphicsPipeline(PhGpuPipeline &pipeline) {
 
 void PhGpuCommandBuffer::bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer,
                                           uint32_t offset) {
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Cannot bind vertex buffer outside of render pass."
-              << std::endl;
+  if (!_impl->renderPass)
     return;
-  }
 
-  if (!buffer.isValid()) {
-    std::cerr << "Error: Buffer is not valid." << std::endl;
+  if (!buffer.isValid())
     return;
-  }
 
   SDL_GPUBufferBinding bufferBinding{};
   bufferBinding.buffer = static_cast<SDL_GPUBuffer *>(buffer.nativeBuffer());
@@ -139,16 +119,11 @@ void PhGpuCommandBuffer::bindVertexBuffer(uint32_t binding, PhGpuBuffer &buffer,
 
 void PhGpuCommandBuffer::bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset,
                                          bool use16BitIndices) {
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Cannot bind index buffer outside of render pass."
-              << std::endl;
+  if (!_impl->renderPass)
     return;
-  }
 
-  if (!buffer.isValid()) {
-    std::cerr << "Error: Buffer is not valid." << std::endl;
+  if (!buffer.isValid())
     return;
-  }
 
   SDL_GPUBufferBinding bufferBinding{};
   bufferBinding.buffer = static_cast<SDL_GPUBuffer *>(buffer.nativeBuffer());
@@ -164,21 +139,14 @@ void PhGpuCommandBuffer::bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset,
 void PhGpuCommandBuffer::bindFragmentSampler(uint32_t slot,
                                              PhGpuTexture &texture,
                                              PhGpuSampler &sampler) {
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Cannot bind sampler outside of render pass."
-              << std::endl;
+  if (!_impl->renderPass)
     return;
-  }
 
-  if (!texture.isValid()) {
-    std::cerr << "Error: Texture is not valid." << std::endl;
+  if (!texture.isValid())
     return;
-  }
 
-  if (!sampler.isValid()) {
-    std::cerr << "Error: Sampler is not valid." << std::endl;
+  if (!sampler.isValid())
     return;
-  }
 
   SDL_GPUTextureSamplerBinding binding{};
   binding.texture = static_cast<SDL_GPUTexture *>(texture.nativeTexture());
@@ -189,10 +157,8 @@ void PhGpuCommandBuffer::bindFragmentSampler(uint32_t slot,
 
 void PhGpuCommandBuffer::pushVertexUniformData(uint32_t slot,
                                                const PhByteArray &data) {
-  if (!_impl->commandBuffer) {
-    std::cerr << "Error: Command buffer is not valid." << std::endl;
+  if (!_impl->commandBuffer)
     return;
-  }
 
   SDL_PushGPUVertexUniformData(_impl->commandBuffer, slot, data.data(),
                                static_cast<uint32_t>(data.size()));
@@ -200,10 +166,9 @@ void PhGpuCommandBuffer::pushVertexUniformData(uint32_t slot,
 
 void PhGpuCommandBuffer::pushFragmentUniformData(uint32_t slot,
                                                  const PhByteArray &data) {
-  if (!_impl->commandBuffer) {
-    std::cerr << "Error: Command buffer is not valid." << std::endl;
+  if (!_impl->commandBuffer)
     return;
-  }
+
   SDL_PushGPUFragmentUniformData(_impl->commandBuffer, slot, data.data(),
                                  static_cast<uint32_t>(data.size()));
 }
@@ -211,11 +176,8 @@ void PhGpuCommandBuffer::pushFragmentUniformData(uint32_t slot,
 void PhGpuCommandBuffer::setViewport(float x, float y, float width,
                                      float height, float minDepth,
                                      float maxDepth) {
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Cannot set viewport outside of render pass."
-              << std::endl;
+  if (!_impl->renderPass)
     return;
-  }
 
   SDL_GPUViewport viewport{};
   viewport.x = x;
@@ -230,11 +192,8 @@ void PhGpuCommandBuffer::setViewport(float x, float y, float width,
 
 void PhGpuCommandBuffer::setScissor(int32_t x, int32_t y, int32_t width,
                                     int32_t height) {
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Cannot set scissor outside of render pass."
-              << std::endl;
+  if (!_impl->renderPass)
     return;
-  }
 
   SDL_Rect scissor{};
   scissor.x = x;
@@ -247,10 +206,8 @@ void PhGpuCommandBuffer::setScissor(int32_t x, int32_t y, int32_t width,
 
 void PhGpuCommandBuffer::draw(uint32_t vertexCount, uint32_t instanceCount,
                               uint32_t firstVertex, uint32_t firstInstance) {
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Cannot draw outside of render pass." << std::endl;
+  if (!_impl->renderPass)
     return;
-  }
 
   SDL_DrawGPUPrimitives(_impl->renderPass, vertexCount, instanceCount,
                         firstVertex, firstInstance);
@@ -260,32 +217,21 @@ void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
                                      uint32_t instanceCount,
                                      uint32_t firstIndex, int32_t vertexOffset,
                                      uint32_t firstInstance) {
-  if (!_impl->renderPass) {
-    std::cerr << "Error: Cannot draw indexed outside of render pass."
-              << std::endl;
+  if (!_impl->renderPass)
     return;
-  }
 
   SDL_DrawGPUIndexedPrimitives(_impl->renderPass, indexCount, instanceCount,
                                firstIndex, vertexOffset, firstInstance);
 }
 
 bool PhGpuCommandBuffer::submit() {
-  if (!_impl->commandBuffer) {
-    std::cerr << "Error: Command buffer is not valid." << std::endl;
+  if (!_impl->commandBuffer)
     return false;
-  }
 
   bool result = SDL_SubmitGPUCommandBuffer(_impl->commandBuffer);
-  if (!result) {
-    std::cerr << "Error: Failed to submit command buffer: " << SDL_GetError()
-              << std::endl;
-  }
 
-  // Wait for GPU to finish
   SDL_WaitForGPUIdle(_impl->device);
 
-  // Invalidate after submission
   invalidate();
 
   return result;

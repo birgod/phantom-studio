@@ -27,7 +27,6 @@ public:
 
   static PhTypeRegistry &getInstance();
 
-  // --- Type Registration & Query ---
   static void registerInheritance(PhTypeInfo *derived, PhTypeInfo *base);
 
   static PhTypeInfo *getType(const std::type_info *typeInfo);
@@ -38,13 +37,11 @@ public:
   static bool isRegistered(std::string_view name);
   static size_t getTypeCount();
 
-  // --- Inheritance Query ---
   static std::vector<PhTypeInfo *> getDerivedTypes(PhTypeInfo *baseType);
   static std::vector<PhTypeInfo *> getBaseTypes(PhTypeInfo *derivedType);
   static std::vector<PhTypeInfo *> getAllDerivedTypes(PhTypeInfo *baseType);
   static bool isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base);
 
-  // --- Enum Registration & Query ---
   static PhEnumInfo *registerEnum(const std::type_info *typeInfo,
                                   std::string_view name,
                                   const std::type_info *underlyingType);
@@ -54,11 +51,8 @@ public:
   static bool isEnumRegistered(const std::type_info *typeInfo);
   static bool isEnumRegistered(std::string_view name);
 
-  // --- Utility ---
   static void clear();
-  static void printInheritanceTree(PhTypeInfo *root = nullptr);
 
-  // --- Template Methods ---
   template <typename T> static PhTypeInfo *registerType(std::string_view name) {
     return registerTypeImpl(typeid(T), name);
   }

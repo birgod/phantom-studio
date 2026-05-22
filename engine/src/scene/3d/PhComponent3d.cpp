@@ -1,7 +1,6 @@
 #include "PhComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include <iostream>
 
 struct PhComponent3d::Impl {
   PhNode3d *node = nullptr;
@@ -27,48 +26,27 @@ void PhComponent3d::setNode(PhNode3d *node) {
 }
 
 PhTransformf &PhComponent3d::transform() {
+  static thread_local PhTransformf dummy;
   if (!_impl->node) {
-    static PhTransformf dummy;
-    std::cerr << "Component has no node, returning dummy transform."
-              << std::endl;
     return dummy;
   }
   return _impl->node->transform();
 }
 
 const PhTransformf &PhComponent3d::transform() const {
+  static thread_local PhTransformf dummy;
   if (!_impl->node) {
-    static PhTransformf dummy;
-    std::cerr << "Component has no node, returning dummy transform."
-              << std::endl;
     return dummy;
   }
   return _impl->node->transform();
 }
 
-void PhComponent3d::onStart() {
-  // Default implementation (empty)
-}
-
-void PhComponent3d::onStop() {
-  // Default implementation (empty)
-}
-
-void PhComponent3d::onEnable() {
-  // Default implementation (empty)
-}
-
-void PhComponent3d::onDisable() {
-  // Default implementation (empty)
-}
-
-void PhComponent3d::onUpdate(double deltaTime) {
-  // Default implementation (empty)
-}
-
-void PhComponent3d::onLateUpdate(double deltaTime) {
-  // Default implementation (empty)
-}
+void PhComponent3d::onStart() {}
+void PhComponent3d::onStop() {}
+void PhComponent3d::onEnable() {}
+void PhComponent3d::onDisable() {}
+void PhComponent3d::onUpdate(double) {}
+void PhComponent3d::onLateUpdate(double) {}
 
 void PhComponent3d::start() {
   if (_impl->started) {
@@ -76,7 +54,6 @@ void PhComponent3d::start() {
   }
 
   _impl->started = true;
-
   onStart();
 
   if (isEnabled()) {
@@ -94,7 +71,6 @@ void PhComponent3d::stop() {
   }
 
   onStop();
-
   _impl->started = false;
 }
 
@@ -102,7 +78,6 @@ void PhComponent3d::update(double deltaTime) {
   if (!_impl->started || !isEnabled()) {
     return;
   }
-
   onUpdate(deltaTime);
 }
 
@@ -110,7 +85,6 @@ void PhComponent3d::lateUpdate(double deltaTime) {
   if (!_impl->started || !isEnabled()) {
     return;
   }
-
   onLateUpdate(deltaTime);
 }
 

@@ -13,7 +13,6 @@
 #include "PhReflection.hpp"
 #include "PhTexture.hpp"
 #include <cstring>
-#include <iostream>
 #include <string>
 
 // GPU fragment uniform block — must match pbr.frag MaterialBlock (std140, 128
@@ -40,14 +39,10 @@ static_assert(sizeof(PbrTransformBlock) == 128,
               "PbrTransformBlock must be 128 bytes");
 
 struct PhPbrMaterial3d::Impl {
-  // Pipeline (lazy-loaded on first bind)
   std::unique_ptr<PhGpuShader> gpuShader;
   std::shared_ptr<PhGpuPipeline> pipeline;
-
-  // Fallback 1x1 white texture bound to unused sampler slots
   std::shared_ptr<PhTexture> fallbackTex;
 
-  // Scalar properties
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float metallic = 0.0f;
   float roughness = 0.5f;
@@ -55,7 +50,6 @@ struct PhPbrMaterial3d::Impl {
   PhColor emissiveColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissiveStrength = 0.0f;
 
-  // Texture maps
   std::shared_ptr<PhTexture> albedoMap;
   std::shared_ptr<PhTexture> normalMap;
   std::shared_ptr<PhTexture> metallicRoughnessMap;
@@ -65,9 +59,6 @@ struct PhPbrMaterial3d::Impl {
 
 PhPbrMaterial3d::PhPbrMaterial3d() : _impl(std::make_unique<Impl>()) {}
 PhPbrMaterial3d::~PhPbrMaterial3d() = default;
-
-// ── Scalar getters/setters
-// ────────────────────────────────────────────────────
 
 PhColor PhPbrMaterial3d::getBaseColor() const { return _impl->baseColor; }
 void PhPbrMaterial3d::setBaseColor(const PhColor &c) { _impl->baseColor = c; }
@@ -89,9 +80,6 @@ float PhPbrMaterial3d::getEmissiveStrength() const {
 void PhPbrMaterial3d::setEmissiveStrength(float v) {
   _impl->emissiveStrength = v;
 }
-
-// ── Texture getters/setters
-// ───────────────────────────────────────────────────
 
 void PhPbrMaterial3d::setAlbedoMap(std::shared_ptr<PhTexture> t) {
   _impl->albedoMap = t;
@@ -125,9 +113,6 @@ std::shared_ptr<PhTexture> PhPbrMaterial3d::getEmissiveMap() const {
   return _impl->emissiveMap;
 }
 
-// ── Pipeline lazy-load
-// ────────────────────────────────────────────────────────
-
 bool PhPbrMaterial3d::ensurePipeline() {
   if (_impl->pipeline)
     return true;
@@ -143,16 +128,12 @@ bool PhPbrMaterial3d::ensurePipeline() {
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
       !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
-    std::cerr << "PhPbrMaterial3d: failed to load PBR SPIR-V from " << vertPath
-              << "\n";
     return false;
   }
-  gpuShader->setVertexUniformBufferCount(1); // slot 0: TransformBlock
-  gpuShader->setFragmentSamplerCount(
-      5); // albedo, normal, metallicRoughness, ao, emissive
-  gpuShader->setFragmentUniformBufferCount(1); // slot 0: MaterialBlock
+  gpuShader->setVertexUniformBufferCount(1);
+  gpuShader->setFragmentSamplerCount(5);
+  gpuShader->setFragmentUniformBufferCount(1);
   if (!gpuShader->create() || !gpuShader->isValid()) {
-    std::cerr << "PhPbrMaterial3d: shader creation failed\n";
     return false;
   }
 
@@ -186,14 +167,12 @@ bool PhPbrMaterial3d::ensurePipeline() {
 
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    std::cerr << "PhPbrMaterial3d: pipeline creation failed\n";
     return false;
   }
 
   _impl->gpuShader = std::move(gpuShader);
   _impl->pipeline = std::move(pipeline);
 
-  // Build fallback 1x1 white RGBA texture for unbound sampler slots
   auto fallbackImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
   uint8_t white[4] = {255, 255, 255, 255};
   std::memcpy(fallbackImg->data(), white, 4);
@@ -205,12 +184,11 @@ bool PhPbrMaterial3d::ensurePipeline() {
   return true;
 }
 
-// ── Bind
-// ──────────────────────────────────────────────────────────────────────
+namespace {
 
-static void bindTex(PhGpuCommandBuffer &cb, uint32_t slot,
-                    const std::shared_ptr<PhTexture> &tex,
-                    const std::shared_ptr<PhTexture> &fallback) {
+void bindTex(PhGpuCommandBuffer &cb, uint32_t slot,
+             const std::shared_ptr<PhTexture> &tex,
+             const std::shared_ptr<PhTexture> &fallback) {
   const PhTexture *t = (tex && tex->isGpuReady()) ? tex.get() : fallback.get();
   if (!t || !t->isGpuReady())
     return;
@@ -220,21 +198,20 @@ static void bindTex(PhGpuCommandBuffer &cb, uint32_t slot,
     cb.bindFragmentSampler(slot, *gt, *gs);
 }
 
+} // namespace
+
 void PhPbrMaterial3d::bind(PhGpuCommandBuffer &cb,
                            const PhMaterialRenderContext &ctx) {
   if (!ensurePipeline())
     return;
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
-  // Vertex uniform slot 0: mvp + model (128 bytes)
   PbrTransformBlock tb{};
   std::memcpy(tb.mvp, ctx.mvp.data(), 64);
   std::memcpy(tb.model, ctx.modelMatrix.data(), 64);
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
 
-  // Fragment samplers — all 5 slots must be bound; use fallback for missing
-  // maps
   auto &fb = _impl->fallbackTex;
   bindTex(cb, 0, _impl->albedoMap, fb);
   bindTex(cb, 1, _impl->normalMap, fb);
@@ -242,7 +219,6 @@ void PhPbrMaterial3d::bind(PhGpuCommandBuffer &cb,
   bindTex(cb, 3, _impl->aoMap, fb);
   bindTex(cb, 4, _impl->emissiveMap, fb);
 
-  // Fragment uniform slot 0: material params (128 bytes)
   PbrMaterialBlock mb{};
   mb.baseColor[0] = _impl->baseColor.r;
   mb.baseColor[1] = _impl->baseColor.g;

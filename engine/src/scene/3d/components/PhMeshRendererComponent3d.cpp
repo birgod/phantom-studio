@@ -8,7 +8,6 @@
 #include "PhReflection.hpp"
 #include "PhSceneContainer3d.hpp"
 #include <algorithm>
-#include <iostream>
 
 struct PhMeshRendererComponent3d::Impl {
   std::shared_ptr<PhSceneContainer3d> sceneContainer;
@@ -149,8 +148,7 @@ PH_REGISTRATION {
   PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .property("sceneContainer",
-                &PhMeshRendererComponent3d::getSceneContainer,
+      .property("sceneContainer", &PhMeshRendererComponent3d::getSceneContainer,
                 &PhMeshRendererComponent3d::setSceneContainer)
       .property(
           "castShadows",
@@ -161,17 +159,9 @@ PH_REGISTRATION {
           [](const PhMeshRendererComponent3d &m) {
             return m.getReceiveShadows();
           },
-          [](PhMeshRendererComponent3d &m, bool v) {
-            m.setReceiveShadows(v);
-          });
+          [](PhMeshRendererComponent3d &m, bool v) { m.setReceiveShadows(v); });
 }
 
-void PhMeshRendererComponent3d::onStart() {
-  if (_impl->sceneContainer && !_impl->sceneContainer->isGpuReady()) {
-    std::cerr << "Scene container is not GPU-ready." << std::endl;
-  }
-}
+void PhMeshRendererComponent3d::onStart() {}
 
-void PhMeshRendererComponent3d::onStop() {
-  // Resources are managed by PhResourceServer, no cleanup needed here
-}
+void PhMeshRendererComponent3d::onStop() {}

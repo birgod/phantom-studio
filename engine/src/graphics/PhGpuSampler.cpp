@@ -2,7 +2,6 @@
 #include "PhGpuDevice.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
-#include <iostream>
 
 namespace {
 SDL_GPUFilter convertFilter(PhGpuSamplerFilter filter) {
@@ -34,7 +33,6 @@ struct PhGpuSampler::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUSampler *sampler = nullptr;
 
-  // Configuration
   PhGpuSamplerFilter minFilter = PhGpuSamplerFilter::Linear;
   PhGpuSamplerFilter magFilter = PhGpuSamplerFilter::Linear;
   PhGpuSamplerAddressMode addressModeU = PhGpuSamplerAddressMode::Repeat;
@@ -67,15 +65,11 @@ void PhGpuSampler::setAddressModeW(PhGpuSamplerAddressMode mode) {
 }
 
 bool PhGpuSampler::create() {
-  if (_impl->sampler) {
-    std::cerr << "Error: Sampler already created" << std::endl;
+  if (_impl->sampler)
     return false;
-  }
 
-  if (!_impl->device) {
-    std::cerr << "Error: Device not initialized" << std::endl;
+  if (!_impl->device)
     return false;
-  }
 
   SDL_GPUSamplerCreateInfo createInfo{};
   createInfo.min_filter = convertFilter(_impl->minFilter);
@@ -94,11 +88,8 @@ bool PhGpuSampler::create() {
 
   _impl->sampler = SDL_CreateGPUSampler(_impl->device, &createInfo);
 
-  if (!_impl->sampler) {
-    std::cerr << "Error: Failed to create sampler: " << SDL_GetError()
-              << std::endl;
+  if (!_impl->sampler)
     return false;
-  }
 
   return true;
 }

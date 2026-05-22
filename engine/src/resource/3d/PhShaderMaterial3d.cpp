@@ -11,7 +11,6 @@
 #include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
 #include "PhTexture.hpp"
-#include <iostream>
 #include <unordered_map>
 #include <vector>
 
@@ -36,24 +35,19 @@ bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
                                     uint32_t fragSamplerCount,
                                     uint32_t fragUniformCount) {
   auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
-  if (!gs || !gs->getDevice()) {
-    std::cerr << "PhShaderMaterial3d::loadShader: no GPU device\n";
+  if (!gs || !gs->getDevice())
     return false;
-  }
   auto *device = gs->getDevice();
 
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertSpvPath) ||
       !gpuShader->loadFragmentSpirvFromFile(fragSpvPath)) {
-    std::cerr << "PhShaderMaterial3d::loadShader: failed to load SPIR-V: "
-              << vertSpvPath << " / " << fragSpvPath << "\n";
     return false;
   }
   gpuShader->setVertexUniformBufferCount(1);
   gpuShader->setFragmentSamplerCount(fragSamplerCount);
   gpuShader->setFragmentUniformBufferCount(fragUniformCount);
   if (!gpuShader->create() || !gpuShader->isValid()) {
-    std::cerr << "PhShaderMaterial3d::loadShader: shader creation failed\n";
     return false;
   }
 
@@ -85,7 +79,6 @@ bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
 
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    std::cerr << "PhShaderMaterial3d::loadShader: pipeline creation failed\n";
     return false;
   }
 
@@ -154,18 +147,15 @@ void PhShaderMaterial3d::bind(PhGpuCommandBuffer &cb,
                               const PhMaterialRenderContext &ctx) {
   bindPipeline(cb);
 
-  // Push MVP (slot 0)
   PhByteArray mvpData(reinterpret_cast<const uint8_t *>(ctx.mvp.data()),
                       sizeof(float) * 16);
   cb.pushVertexUniformData(0, mvpData);
 
-  // Bind textures in declaration order
   for (uint32_t i = 0; i < _impl->textureOrder.size(); ++i)
     bindTextureSlot(cb, i, _impl->textureOrder[i]);
 }
 
 void PhShaderMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
-  // Rebind first texture (typically albedo/color) for per-primitive override
   if (!_impl->textureOrder.empty())
     bindTextureSlot(cb, 0, _impl->textureOrder[0]);
 }

@@ -7,15 +7,6 @@
 
 class PhGpuCommandBuffer;
 
-/**
- * @brief Abstract scene base class
- *
- * PhScene defines what a scene IS and what it does (lifecycle + rendering).
- * How and when it runs (thread, FPS, render targets) is managed separately
- * by PhSceneLoop.
- *
- * Subclass PhScene3d (or Scene2D, etc.) for concrete scene logic.
- */
 class PH_API PhScene : public PhObject {
 public:
   enum class SceneType { Scene3D, Scene2D, SceneGraph, Custom };
@@ -34,26 +25,18 @@ public:
   PhScene(PhScene &&) = delete;
   PhScene &operator=(PhScene &&) = delete;
 
-  // --- Lifecycle ---
-
   void start();
   void stop();
   void update(double deltaTime);
   void pause();
   void resume();
 
-  // --- State ---
-
   SceneType getSceneType() const;
   SceneState getSceneState() const;
-
-  // --- Render target size config (actual GPU textures live in PhSceneLoop) ---
 
   void setRenderTargetSize(uint32_t width, uint32_t height);
   uint32_t getRenderTargetWidth() const;
   uint32_t getRenderTargetHeight() const;
-
-  // --- Render hook (called by PhSceneLoop inside a render pass) ---
 
   virtual void onSceneRender(PhGpuCommandBuffer &commandBuffer);
 

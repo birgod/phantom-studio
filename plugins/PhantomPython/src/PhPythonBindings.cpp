@@ -6,7 +6,6 @@
 #include <PhVariant.hpp>
 #include <Python.h>
 #include <filesystem>
-#include <iostream>
 #include <pybind11/embed.h>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
@@ -16,13 +15,9 @@ namespace py = pybind11;
 using namespace py::literals;
 
 void PhPythonBindings::initialize() {
-  if (Py_IsInitialized()) {
-    std::cout << "[PhPythonBindings] Python already initialized" << std::endl;
+  if (Py_IsInitialized())
     return;
-  }
 
-  std::cout << "[PhPythonBindings] Initializing Python interpreter"
-            << std::endl;
   Py_Initialize();
 
   try {
@@ -37,33 +32,21 @@ void PhPythonBindings::initialize() {
     path.append((exe_path / "python_modules").string());
     path.append((exe_path / "scripts").string());
 
-    std::cout << "[PhPythonBindings] Added Python paths:" << std::endl;
-    std::cout << "  - " << (exe_path / "lib" / "python3.12").string()
-              << std::endl;
-    std::cout << "  - " << (exe_path / "python_modules").string() << std::endl;
-    std::cout << "[PhPythonBindings] Python paths configured" << std::endl;
-
-  } catch (const std::exception &e) {
-    std::cerr << "[PhPythonBindings] Path setup error: " << e.what()
-              << std::endl;
+  } catch (const std::exception &) {
   }
 
   py::module_::import("__main__");
 
   try {
     initializeModule();
-  } catch (const std::exception &e) {
-    std::cerr << "[PhPythonBindings] Module initialization error: " << e.what()
-              << std::endl;
+  } catch (const std::exception &) {
   }
 }
 
 void PhPythonBindings::finalize() {
-  if (!Py_IsInitialized()) {
+  if (!Py_IsInitialized())
     return;
-  }
 
-  std::cout << "[PhPythonBindings] Finalizing Python interpreter" << std::endl;
   Py_Finalize();
 }
 
@@ -74,8 +57,7 @@ void PhPythonBindings::executeString(const std::string &code) {
 
   try {
     py::exec(code);
-  } catch (const py::error_already_set &e) {
-    std::cerr << "Python error: " << e.what() << std::endl;
+  } catch (const py::error_already_set &) {
     throw;
   }
 }
@@ -156,9 +138,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
               });
 
           return instance;
-        } catch (const std::exception &e) {
-          std::cerr << "[toPyObject] Failed to wrap object: " << e.what()
-                    << std::endl;
+        } catch (const std::exception &) {
           return py::none();
         }
       }
@@ -262,10 +242,8 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
           obj.attr("__class__").attr("__name__").cast<std::string>();
       auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
 
-      if (!typeInfo) {
-        std::cerr << "[toPhVariant] Unknown type: " << typeName << std::endl;
+      if (!typeInfo)
         return PhVariant();
-      }
 
       auto holder = obj.attr("_cpp_holder").cast<py::capsule>();
       auto *sharedPtr =
@@ -274,9 +252,7 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
       if (sharedPtr && *sharedPtr) {
         return PhVariant::fromSharedPtr(*sharedPtr, &typeInfo->getTypeInfo());
       }
-    } catch (const std::exception &e) {
-      std::cerr << "[toPhVariant] Failed to extract C++ object: " << e.what()
-                << std::endl;
+    } catch (const std::exception &) {
     }
   }
 
@@ -303,9 +279,6 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
       [enumInfo](const std::string &str) { return enumInfo->fromString(str); });
 
   m.attr(enumInfo->getName().c_str()) = enum_class;
-
-  std::cout << "[PhPythonBindings] Bound enum: " << enumInfo->getName()
-            << std::endl;
 }
 
 py::object
@@ -497,20 +470,13 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
   m.attr(typeInfo->getName().c_str()) = cls;
 
-  std::cout << "[PhPythonBindings] Bound type: " << typeInfo->getName()
-            << std::endl;
-
   return cls;
 }
 
 void PhPythonBindings::initializeModule() {
   try {
     py::module_::import("PhEngine");
-    std::cout << "[PhPythonBindings] PhEngine module imported successfully"
-              << std::endl;
-  } catch (const std::exception &e) {
-    std::cerr << "[PhPythonBindings] Failed to import PhEngine module: "
-              << e.what() << std::endl;
+  } catch (const std::exception &) {
   }
 }
 
@@ -531,13 +497,9 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
   for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
     try {
       bindType(typeInfo, m, processed);
-    } catch (const std::exception &e) {
-      std::cerr << "[PhPythonBindings] Failed to bind type "
-                << typeInfo->getName() << ": " << e.what() << std::endl;
+    } catch (const std::exception &) {
     }
   }
-
-  std::cout << "[PhPythonBindings] Type binding complete" << std::endl;
 }
 
 PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
@@ -545,7 +507,6 @@ PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
 
   try {
     PhPythonBindings::bindAllTypes(m);
-  } catch (const std::exception &e) {
-    std::cerr << "[PYBIND11_EMBEDDED_MODULE] Error: " << e.what() << std::endl;
+  } catch (const std::exception &) {
   }
 }

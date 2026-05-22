@@ -7,11 +7,9 @@ struct PhConstructorInfo::Impl {
   std::function<PhVariant(PhVariant *, size_t)> construct;
 };
 
-// --- Construction & Lifetime ---
 PhConstructorInfo::PhConstructorInfo() : _impl(std::make_unique<Impl>()) {}
 PhConstructorInfo::~PhConstructorInfo() = default;
 
-// --- Copy & Move Semantics ---
 PhConstructorInfo::PhConstructorInfo(const PhConstructorInfo &other)
     : _impl(std::make_unique<Impl>(*other._impl)) {}
 
@@ -27,7 +25,6 @@ PhConstructorInfo::PhConstructorInfo(PhConstructorInfo &&) noexcept = default;
 PhConstructorInfo &
 PhConstructorInfo::operator=(PhConstructorInfo &&) noexcept = default;
 
-// --- Public Interface ---
 PhVariant PhConstructorInfo::construct(PhVariant *args, size_t argCount) const {
   if (_impl->construct) {
     return _impl->construct(args, argCount);
@@ -35,7 +32,6 @@ PhVariant PhConstructorInfo::construct(PhVariant *args, size_t argCount) const {
   return PhVariant();
 }
 
-// --- Accessors ---
 size_t PhConstructorInfo::getParameterCount() const {
   return _impl->parameterTypes.size();
 }

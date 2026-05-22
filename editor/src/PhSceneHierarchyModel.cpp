@@ -19,24 +19,24 @@
 PhSceneHierarchyModel::PhSceneHierarchyModel(QObject *parent)
     : QAbstractItemModel(parent) {}
 
-PhScene3d *PhSceneHierarchyModel::scene() const { return m_scene; }
+PhScene3d *PhSceneHierarchyModel::scene() const { return _scene; }
 
 void PhSceneHierarchyModel::setScene(PhScene3d *scene) {
-  if (m_scene == scene)
+  if (_scene == scene)
     return;
   beginResetModel();
-  m_scene = scene;
+  _scene = scene;
   endResetModel();
   emit sceneChanged();
 }
 
-void PhSceneHierarchyModel::setAssetServer(PhAssetServer *as) { m_as = as; }
+void PhSceneHierarchyModel::setAssetServer(PhAssetServer *as) { _as = as; }
 void PhSceneHierarchyModel::setResourceServer(PhResourceServer *rs) {
-  m_rs = rs;
+  _rs = rs;
 }
 
 PhNode3d *PhSceneHierarchyModel::rootNode() const {
-  return m_scene ? m_scene->getRootNode() : nullptr;
+  return _scene ? _scene->getRootNode() : nullptr;
 }
 
 PhNode3d *PhSceneHierarchyModel::nodeFromIndex(const QModelIndex &index) const {
@@ -145,13 +145,9 @@ size_t PhSceneHierarchyModel::rawInsertIndexForVisibleRow(PhNode3d *parent,
   return parent->getChildCount();
 }
 
-// ============================================================================
-// QAbstractItemModel interface
-// ============================================================================
-
 QModelIndex PhSceneHierarchyModel::index(int row, int column,
                                          const QModelIndex &parent) const {
-  if (!m_scene || column != 0)
+  if (!_scene || column != 0)
     return {};
   PhNode3d *parentNode = nodeFromIndex(parent);
   if (!parentNode || row < 0)
@@ -178,7 +174,7 @@ QModelIndex PhSceneHierarchyModel::parent(const QModelIndex &child) const {
 }
 
 int PhSceneHierarchyModel::rowCount(const QModelIndex &parent) const {
-  if (!m_scene)
+  if (!_scene)
     return 0;
   auto *node = nodeFromIndex(parent);
   return visibleChildCount(node);
@@ -237,10 +233,6 @@ QHash<int, QByteArray> PhSceneHierarchyModel::roleNames() const {
   };
 }
 
-// ============================================================================
-// Scene editing
-// ============================================================================
-
 QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
                                            const QString &name) {
   PhNode3d *parentNode = nodeFromIndex(parentIndex);
@@ -284,10 +276,9 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
   root->addChild(node);
 
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
-  auto *rs =
-      m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
-  if (rs && m_as) {
-    const PhAsset *asset = m_as->getByPath(assetPath.toStdString());
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  if (rs && _as) {
+    const PhAsset *asset = _as->getByPath(assetPath.toStdString());
     if (asset) {
       auto sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
       if (sceneContainer && !sceneContainer->isLoaded())
@@ -327,11 +318,11 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
   if (!node || !node->getParent())
     return;
 
-  if (m_scene) {
+  if (_scene) {
     // removeNodeSafe blocks until render is not running, then detaches from
     // parent. Actual delete is deferred to updatePaintNode sync point via
     // flushPendingDeletions.
-    m_scene->removeNodeSafe(node);
+    _scene->removeNodeSafe(node);
   } else {
     node->getParent()->removeChild(node);
     delete node;

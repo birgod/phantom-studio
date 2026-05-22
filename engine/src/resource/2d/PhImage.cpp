@@ -4,7 +4,6 @@
 #include "PhImageCodecRegistry.hpp"
 #include "PhReflection.hpp"
 #include <cstring>
-#include <iostream>
 
 struct PhImage::Impl {
   PhByteArray pixelData;
@@ -87,34 +86,26 @@ bool PhImage::load(const char *filepath, const PhImageDecodeParams &params) {
   }
 
   PhFile file(filepath);
-  if (!file.open(PhFile::ReadOnly)) {
-    std::cerr << "PhImage: failed to open file: " << filepath << std::endl;
+  if (!file.open(PhFile::ReadOnly))
     return false;
-  }
 
   auto bytes = file.readAllBytes();
-  if (bytes.empty()) {
-    std::cerr << "PhImage: failed to read file: " << filepath << std::endl;
+  if (bytes.empty())
     return false;
-  }
   PhByteArray fileData(bytes.data(), bytes.size());
   const size_t fileSize = fileData.size();
 
   auto *codecRegistry = PhImageCodecRegistry::instance();
-  if (!codecRegistry) {
-    std::cerr << "PhImage: PhImageCodecRegistry not available" << std::endl;
+  if (!codecRegistry)
     return false;
-  }
 
   std::string ext = extractExtension(filepath);
   constexpr size_t headerBytes = 16;
   auto *codec =
       codecRegistry->findCodec(fileData.data(), std::min(fileSize, headerBytes),
                                ext.empty() ? nullptr : ext.c_str());
-  if (!codec) {
-    std::cerr << "PhImage: no codec found for: " << filepath << std::endl;
+  if (!codec)
     return false;
-  }
 
   PhImageDecodeResult result;
   if (!codec->decode(fileData.data(), fileSize, result, params)) {
@@ -131,18 +122,14 @@ bool PhImage::load(const uint8_t *data, size_t size,
   }
 
   auto *codecRegistry = PhImageCodecRegistry::instance();
-  if (!codecRegistry) {
-    std::cerr << "PhImage: PhImageCodecRegistry not available" << std::endl;
+  if (!codecRegistry)
     return false;
-  }
 
   constexpr size_t headerBytes = 16;
   auto *codec =
       codecRegistry->findCodec(data, std::min(size, headerBytes), nullptr);
-  if (!codec) {
-    std::cerr << "PhImage: no codec found for in-memory data" << std::endl;
+  if (!codec)
     return false;
-  }
 
   PhImageDecodeResult result;
   if (!codec->decode(data, size, result, params)) {
@@ -165,8 +152,6 @@ bool PhImage::applyResult(PhImageDecodeResult &&result) {
     newFormat = Format::RGBA8;
     break;
   default:
-    std::cerr << "PhImage: unsupported channel count: " << result.channels
-              << std::endl;
     return false;
   }
   _impl->pixelData = std::move(result.data);
@@ -321,7 +306,6 @@ void PhImage::clear() {
   _impl->format = Format::Unknown;
 }
 
-// Registration
 PH_REGISTRATION {
   PhType<PhImage>("PhImage")
       .constructor<>()

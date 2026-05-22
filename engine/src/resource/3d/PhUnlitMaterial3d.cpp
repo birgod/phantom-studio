@@ -15,7 +15,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iostream>
 #include <string>
 
 struct UnlitTransformBlock {
@@ -56,9 +55,11 @@ std::shared_ptr<PhTexture> PhUnlitMaterial3d::getColorMap() const {
   return _impl->colorMap;
 }
 
-static void bindUnlitTex(PhGpuCommandBuffer &cb, uint32_t slot,
-                         const std::shared_ptr<PhTexture> &tex,
-                         const std::shared_ptr<PhTexture> &fallback) {
+namespace {
+
+void bindUnlitTex(PhGpuCommandBuffer &cb, uint32_t slot,
+                  const std::shared_ptr<PhTexture> &tex,
+                  const std::shared_ptr<PhTexture> &fallback) {
   const PhTexture *t = (tex && tex->isGpuReady()) ? tex.get() : fallback.get();
   if (!t || !t->isGpuReady())
     return;
@@ -68,6 +69,8 @@ static void bindUnlitTex(PhGpuCommandBuffer &cb, uint32_t slot,
   if (gt && gs)
     cb.bindFragmentSampler(slot, *gt, *gs);
 }
+
+} // namespace
 
 bool PhUnlitMaterial3d::ensurePipeline() {
   if (_impl->pipeline)
@@ -84,8 +87,6 @@ bool PhUnlitMaterial3d::ensurePipeline() {
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
       !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
-    std::cerr << "PhUnlitMaterial3d: failed to load SPIR-V from " << vertPath
-              << "\n";
     return false;
   }
 
@@ -93,7 +94,6 @@ bool PhUnlitMaterial3d::ensurePipeline() {
   gpuShader->setFragmentSamplerCount(1);
   gpuShader->setFragmentUniformBufferCount(1);
   if (!gpuShader->create() || !gpuShader->isValid()) {
-    std::cerr << "PhUnlitMaterial3d: shader creation failed\n";
     return false;
   }
 
@@ -128,7 +128,6 @@ bool PhUnlitMaterial3d::ensurePipeline() {
 
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    std::cerr << "PhUnlitMaterial3d: pipeline creation failed\n";
     return false;
   }
 

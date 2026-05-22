@@ -14,18 +14,6 @@ class PhResourceServer;
 
 Q_DECLARE_OPAQUE_POINTER(PhScene3d *)
 
-/**
- * @brief QAbstractItemModel wrapping a PhNode3d hierarchy.
- *
- * Each QModelIndex holds a PhNode3d* as internal pointer.
- * The root item is PhScene3d::getRootNode() (invisible in the view).
- *
- * Exposed roles:
- *   Qt::DisplayRole / NameRole  - node name
- *   ActiveRole                  - bool active
- *   TagRole                     - string tag
- *   TypeRole                    - "node" or "root"
- */
 class PhSceneHierarchyModel : public QAbstractItemModel {
   Q_OBJECT
   Q_PROPERTY(PhScene3d *scene READ scene WRITE setScene NOTIFY sceneChanged)
@@ -40,14 +28,12 @@ public:
 
   explicit PhSceneHierarchyModel(QObject *parent = nullptr);
 
-  // Scene binding
   PhScene3d *scene() const;
   void setScene(PhScene3d *scene);
 
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
 
-  // --- QAbstractItemModel interface ---
   QModelIndex index(int row, int column,
                     const QModelIndex &parent = QModelIndex()) const override;
   QModelIndex parent(const QModelIndex &child) const override;
@@ -60,7 +46,6 @@ public:
   Qt::ItemFlags flags(const QModelIndex &index) const override;
   QHash<int, QByteArray> roleNames() const override;
 
-  // --- Scene editing (callable from QML) ---
   Q_INVOKABLE QModelIndex addNode(const QModelIndex &parentIndex,
                                   const QString &name = "Node");
   Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
@@ -74,13 +59,8 @@ public:
   Q_INVOKABLE int rowInParent(const QModelIndex &index) const;
   Q_INVOKABLE int childCount(const QModelIndex &index) const;
 
-  // Returns the PhNode3d* for a given index (for property panel binding)
   Q_INVOKABLE QVariant nodePointer(const QModelIndex &index) const;
-
-  // Select node at the given index — emits nodeSelected signal (C++ chain)
   Q_INVOKABLE void selectNode(const QModelIndex &index);
-
-  // Refresh the whole view (call after external changes)
   Q_INVOKABLE void refresh();
 
 signals:
@@ -98,7 +78,7 @@ private:
   size_t rawInsertIndexForVisibleRow(PhNode3d *parent, int row) const;
   PhNode3d *rootNode() const;
 
-  PhScene3d *m_scene = nullptr;
-  PhAssetServer *m_as = nullptr;
-  PhResourceServer *m_rs = nullptr;
+  PhScene3d *_scene = nullptr;
+  PhAssetServer *_as = nullptr;
+  PhResourceServer *_rs = nullptr;
 };

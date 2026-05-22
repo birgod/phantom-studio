@@ -155,6 +155,8 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
   scene.getRootNode()->addChild(gridNode);
 }
 
+QSettings appSettings() { return QSettings("PhantomStudio", "PhantomStudio"); }
+
 } // namespace
 
 PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
@@ -273,9 +275,6 @@ void PhMainWindow::applyInitialPanelSizes() {
   }
 }
 
-// ── Scene management
-// ──────────────────────────────────────────────────────────
-
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // Already open → just activate
   auto it = _sceneEntries.find(assetPath);
@@ -305,7 +304,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   scene->start();
 
-  // Create a viewport dock widget for this scene
   const QString sceneName = QFileInfo(assetPath).completeBaseName();
   auto *dock = _dockManager->createDockWidget(sceneName);
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
@@ -345,17 +343,14 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   connect(dock, &ads::CDockWidget::closed, this,
           [this, assetPath]() { onSceneDockClosed(assetPath); });
 
-  // Add to the viewport area as a tab
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
   dock->setAsCurrentTab();
 
-  // Update hierarchy and clear selection for the newly opened scene
   _hierarchyModel->setScene(scenePtr);
   _propertyModel->setNode(nullptr);
 }
 
 void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
-  // Null out the scene in the view before destroying it
   auto it = _sceneEntries.find(assetPath);
   if (it != _sceneEntries.end()) {
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget()))
@@ -364,7 +359,6 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
           view->setScene(nullptr);
     _sceneEntries.erase(it);
   }
-  // Update hierarchy: show the now-current scene (if any)
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
                                              : -1);
 }
@@ -408,9 +402,6 @@ void PhMainWindow::clearAllScenes() {
   _sceneEntries.clear();
   _hierarchyModel->setScene(nullptr);
 }
-
-// ── Menu bar
-// ──────────────────────────────────────────────────────────────────
 
 void PhMainWindow::setupMenuBar() {
   auto *fileMenu = menuBar()->addMenu(tr("&File"));
@@ -496,7 +487,6 @@ void PhMainWindow::saveProject() {
   auto &engine = PhEngine::getInstance();
   const bool ok = engine.save(_phantomTomlPath.toStdString());
 
-  // Save all open scenes
   auto *as = engine.getServer<PhAssetServer>();
   if (as) {
     for (auto &[assetPath, entry] : _sceneEntries) {
@@ -595,13 +585,6 @@ void PhMainWindow::applyProjectToUi() {
   }
 }
 
-// ── Settings helpers
-// ──────────────────────────────────────────────────────────
-
-static QSettings appSettings() {
-  return QSettings("PhantomStudio", "PhantomStudio");
-}
-
 void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
   auto s = appSettings();
   s.setValue("lastProjectPath", tomlPath);
@@ -615,9 +598,6 @@ QString PhMainWindow::lastBrowseDir() const {
   return QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
 }
 
-// ── Editor config
-// ─────────────────────────────────────────────────────────────
-
 bool PhMainWindow::loadEditorConfig(const QString &path) {
   return PhEditorConfigBackend::load(_editorConfig, path.toStdString());
 }
@@ -625,9 +605,6 @@ bool PhMainWindow::loadEditorConfig(const QString &path) {
 bool PhMainWindow::saveEditorConfig(const QString &path) const {
   return PhEditorConfigBackend::save(_editorConfig, path.toStdString());
 }
-
-// ── Panel dock helper
-// ─────────────────────────────────────────────────────────
 
 ads::CDockWidget *
 PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,

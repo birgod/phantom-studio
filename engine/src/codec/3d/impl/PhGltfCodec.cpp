@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
-#include <iostream>
 #include <string>
 #include <unordered_map>
 
@@ -114,16 +113,8 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     ret = loader.LoadASCIIFromFile(&model, &err, &warn, filepath);
   }
 
-  if (!warn.empty()) {
-    std::cout << "PhGltfCodec warning: " << warn << std::endl;
-  }
-  if (!err.empty()) {
-    std::cerr << "PhGltfCodec error: " << err << std::endl;
-  }
-  if (!ret) {
-    std::cerr << "PhGltfCodec: failed to load: " << filepath << std::endl;
+  if (!ret)
     return false;
-  }
 
   out.primitives.clear();
 
@@ -141,10 +132,8 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
         nodeNameIt != meshNodeNames.end() ? nodeNameIt->second : std::string();
     for (const auto &primitive : gltfMesh.primitives) {
       auto posIt = primitive.attributes.find("POSITION");
-      if (posIt == primitive.attributes.end()) {
-        std::cerr << "PhGltfCodec: mesh has no POSITION, skipping" << std::endl;
+      if (posIt == primitive.attributes.end())
         continue;
-      }
 
       const auto &posAccessor = model.accessors[posIt->second];
       const auto &posView = model.bufferViews[posAccessor.bufferView];
@@ -286,7 +275,6 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
         }
       }
 
-      // Load texture from material
       if (primitive.material >= 0 &&
           primitive.material < static_cast<int>(model.materials.size())) {
         const auto &mat = model.materials[primitive.material];
@@ -317,7 +305,5 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     }
   }
 
-  std::cout << "PhGltfCodec: loaded " << filepath << " ("
-            << out.primitives.size() << " primitives)" << std::endl;
   return true;
 }

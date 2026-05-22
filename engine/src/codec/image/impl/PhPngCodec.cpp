@@ -2,7 +2,6 @@
 #include <PhByteArray.hpp>
 #include <cctype>
 #include <cstring>
-#include <iostream>
 #include <png.h>
 #include <string>
 #include <vector>
@@ -102,7 +101,6 @@ bool PhPngCodec::decode(const uint8_t *data, size_t size,
     break;
   default:
     png_destroy_read_struct(&png, &info, nullptr);
-    std::cerr << "PhPngCodec: unsupported color type" << std::endl;
     return false;
   }
 

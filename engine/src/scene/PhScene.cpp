@@ -1,7 +1,6 @@
 #include "PhScene.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include <PhReflection.hpp>
-#include <iostream>
+#include "PhReflection.hpp"
 
 struct PhScene::Impl {
   SceneType sceneType;
@@ -20,11 +19,8 @@ PhScene::~PhScene() {
   }
 }
 
-// --- Lifecycle ---
-
 void PhScene::start() {
   if (_impl->sceneState != SceneState::Stopped) {
-    std::cerr << "PhScene: already running or paused." << std::endl;
     return;
   }
   _impl->sceneState = SceneState::Running;
@@ -62,13 +58,9 @@ void PhScene::resume() {
   onSceneResume();
 }
 
-// --- State ---
-
 PhScene::SceneType PhScene::getSceneType() const { return _impl->sceneType; }
 
 PhScene::SceneState PhScene::getSceneState() const { return _impl->sceneState; }
-
-// --- Render target size config ---
 
 void PhScene::setRenderTargetSize(uint32_t width, uint32_t height) {
   _impl->renderWidth = width;
@@ -77,8 +69,6 @@ void PhScene::setRenderTargetSize(uint32_t width, uint32_t height) {
 
 uint32_t PhScene::getRenderTargetWidth() const { return _impl->renderWidth; }
 uint32_t PhScene::getRenderTargetHeight() const { return _impl->renderHeight; }
-
-// --- Hooks (default empty) ---
 
 void PhScene::onSceneRender(PhGpuCommandBuffer &) {}
 void PhScene::onSceneStart() {}

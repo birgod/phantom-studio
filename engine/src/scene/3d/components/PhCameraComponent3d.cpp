@@ -3,6 +3,7 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include <cmath>
+#include <numbers>
 
 namespace {
 
@@ -238,8 +239,7 @@ PH_REGISTRATION {
 
 void PhCameraComponent3d::updateProjectionMatrix() {
   if (_impl->projectionType == ProjectionType::Perspective) {
-    // Perspective projection matrix
-    float fovRad = _impl->fov * (M_PI / 180.0f);
+    float fovRad = _impl->fov * (std::numbers::pi_v<float> / 180.0f);
     float tanHalfFov = std::tan(fovRad / 2.0f);
 
     _impl->projectionMatrix = PhMatrix4f::Zero();

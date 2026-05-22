@@ -50,8 +50,6 @@ protected: // Changed from private to allow PhVector access
   EigenType _data;
 
 public:
-  // ============= Constructors =============
-
   // Default constructor
   PhMatrix()
     requires IsFixedSize
@@ -89,16 +87,12 @@ public:
     std::copy(list.begin(), list.end(), _data.data());
   }
 
-  // ============= Eigen Interop =============
-
   [[nodiscard]] const EigenType &toEigen() const { return _data; }
   [[nodiscard]] EigenType &toEigen() { return _data; }
 
   // Implicit conversion for convenience (use with caution)
   [[nodiscard]] operator const EigenType &() const { return _data; }
   [[nodiscard]] operator EigenType &() { return _data; }
-
-  // ============= Size Methods =============
 
   [[nodiscard]] int rows() const { return _data.rows(); }
   [[nodiscard]] int cols() const { return _data.cols(); }
@@ -115,8 +109,6 @@ public:
   {
     _data.conservativeResize(rows, cols);
   }
-
-  // ============= Element Access =============
 
   Scalar &operator()(int row, int col) { return _data(row, col); }
 
@@ -150,8 +142,6 @@ public:
     return _data.operator<<(value);
   }
 
-  // ============= Row/Column Access =============
-
   auto row(int index) { return _data.row(index); }
 
   auto row(int index) const { return _data.row(index); }
@@ -159,8 +149,6 @@ public:
   auto col(int index) { return _data.col(index); }
 
   auto col(int index) const { return _data.col(index); }
-
-  // ============= Initialization Methods =============
 
   void setZero() { _data.setZero(); }
   void setOnes() { _data.setOnes(); }
@@ -172,8 +160,6 @@ public:
   {
     _data.setIdentity();
   }
-
-  // ============= Static Factory Methods =============
 
   static PhMatrix Zero(int rows, int cols)
     requires IsDynamic
@@ -222,8 +208,6 @@ public:
     result.setRandom();
     return result;
   }
-
-  // ============= Basic Operations =============
 
   [[nodiscard]] PhMatrix operator+(const PhMatrix &other) const {
     PhMatrix result;
@@ -278,8 +262,6 @@ public:
     return *this;
   }
 
-  // ============= Unary Operations =============
-
   [[nodiscard]] PhMatrix operator-() const {
     PhMatrix result;
     result._data = -_data;
@@ -312,8 +294,6 @@ public:
     return _data.trace();
   }
 
-  // ============= Norms =============
-
   [[nodiscard]] Scalar norm() const { return _data.norm(); }
   [[nodiscard]] Scalar squaredNorm() const { return _data.squaredNorm(); }
   [[nodiscard]] Scalar lpNorm(int p) const { return _data.lpNorm(p); }
@@ -331,8 +311,6 @@ public:
     result._data = _data.normalized();
     return result;
   }
-
-  // ============= Comparison =============
 
   [[nodiscard]] bool operator==(const PhMatrix &other) const {
     return _data == other._data;
@@ -360,8 +338,6 @@ public:
     return _data.isIdentity(precision);
   }
 
-  // ============= Block Operations =============
-
   template <int BlockRows, int BlockCols>
   [[nodiscard]] auto block(int startRow, int startCol) const {
     PhMatrix<Scalar, BlockRows, BlockCols> result;
@@ -377,8 +353,6 @@ public:
     result._data = _data.block(startRow, startCol, blockRows, blockCols);
     return result;
   }
-
-  // ============= Component-wise Operations =============
 
   [[nodiscard]] PhMatrix cwiseProduct(const PhMatrix &other) const {
     PhMatrix result;
@@ -404,14 +378,10 @@ public:
     return result;
   }
 
-  // ============= Reduction Operations =============
-
   [[nodiscard]] Scalar sum() const { return _data.sum(); }
   [[nodiscard]] Scalar mean() const { return _data.mean(); }
   [[nodiscard]] Scalar minCoeff() const { return _data.minCoeff(); }
   [[nodiscard]] Scalar maxCoeff() const { return _data.maxCoeff(); }
-
-  // ============= Utility =============
 
   [[nodiscard]] Scalar *data() { return _data.data(); }
   [[nodiscard]] const Scalar *data() const { return _data.data(); }
@@ -422,8 +392,6 @@ public:
     return os;
   }
 };
-
-// ============= Non-member operators =============
 
 template <typename Scalar, int Rows, int Cols>
 [[nodiscard]] PhMatrix<Scalar, Rows, Cols>

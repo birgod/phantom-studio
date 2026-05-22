@@ -13,11 +13,9 @@ struct PhMethodInfo::Impl {
   std::unordered_map<std::string, PhVariant> metadata;
 };
 
-// --- Construction & Lifetime ---
 PhMethodInfo::PhMethodInfo() : _impl(std::make_unique<Impl>()) {}
 PhMethodInfo::~PhMethodInfo() = default;
 
-// --- Copy & Move Semantics ---
 PhMethodInfo::PhMethodInfo(const PhMethodInfo &other)
     : _impl(std::make_unique<Impl>(*other._impl)) {}
 
@@ -31,7 +29,6 @@ PhMethodInfo &PhMethodInfo::operator=(const PhMethodInfo &other) {
 PhMethodInfo::PhMethodInfo(PhMethodInfo &&) noexcept = default;
 PhMethodInfo &PhMethodInfo::operator=(PhMethodInfo &&) noexcept = default;
 
-// --- Public Interface ---
 PhVariant PhMethodInfo::call(void *object,
                              std::span<const PhVariant> args) const {
   if (!_impl->invoke) {
@@ -50,7 +47,6 @@ PhVariant PhMethodInfo::call(void *object,
     return PhVariant();
   }
 
-  // Type checking
   for (size_t i = 0; i < args.size(); ++i) {
     if (_impl->parameterTypes[i] &&
         args[i].getTypeInfo() != *_impl->parameterTypes[i]) {
@@ -70,7 +66,6 @@ PhVariant PhMethodInfo::call(void *object,
                        args.size());
 }
 
-// --- Accessors ---
 const std::string &PhMethodInfo::getName() const { return _impl->name; }
 void PhMethodInfo::setName(const std::string &name) { _impl->name = name; }
 

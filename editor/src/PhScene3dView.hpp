@@ -43,7 +43,7 @@ private:
   void releaseResources() override;
 
   class PhScene3dViewNode;
-  PhScene3dViewNode *m_node = nullptr;
-  PhScene3d *m_scene = nullptr; // non-owning
-  PhEditorCameraController *m_cameraController = nullptr;
+  PhScene3dViewNode *_node = nullptr;
+  PhScene3d *_scene = nullptr;
+  PhEditorCameraController *_cameraController = nullptr;
 };

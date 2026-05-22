@@ -12,24 +12,16 @@
 #include <toml++/toml.hpp>
 #include <yaml-cpp/yaml.h>
 
-// ============================================================================
-// Forward declarations
-// ============================================================================
+namespace {
 
-static toml::table serializeObjectToTable(void *obj, PhTypeInfo *typeInfo);
-static void insertVariantIntoTable(toml::table &out, const std::string &key,
-                                   const PhVariant &v,
-                                   PhPropertyInfo *prop = nullptr);
-static bool deserializeObjectFromTable(void *obj, PhTypeInfo *typeInfo,
-                                       const toml::table &tbl);
-static PhVariant tomlNodeToVariant(const toml::node &node,
-                                   PhPropertyInfo *prop);
+toml::table serializeObjectToTable(void *obj, PhTypeInfo *typeInfo);
+void insertVariantIntoTable(toml::table &out, const std::string &key,
+                            const PhVariant &v, PhPropertyInfo *prop = nullptr);
+bool deserializeObjectFromTable(void *obj, PhTypeInfo *typeInfo,
+                                const toml::table &tbl);
+PhVariant tomlNodeToVariant(const toml::node &node, PhPropertyInfo *prop);
 
-// ============================================================================
-// Serialization helpers
-// ============================================================================
-
-static toml::array serializeSequential(void *ptr, PhTypeInfo *containerType) {
+toml::array serializeSequential(void *ptr, PhTypeInfo *containerType) {
   auto *ci = containerType->getContainerInfo();
   toml::array arr;
   const size_t n = ci->getSize(ptr);
@@ -43,7 +35,7 @@ static toml::array serializeSequential(void *ptr, PhTypeInfo *containerType) {
   return arr;
 }
 
-static toml::table serializeAssociative(void *ptr, PhTypeInfo *containerType) {
+toml::table serializeAssociative(void *ptr, PhTypeInfo *containerType) {
   auto *ci = containerType->getContainerInfo();
   toml::table tbl;
   for (const auto &k : ci->getKeys(ptr)) {
@@ -53,8 +45,8 @@ static toml::table serializeAssociative(void *ptr, PhTypeInfo *containerType) {
   return tbl;
 }
 
-static void insertVariantIntoTable(toml::table &out, const std::string &key,
-                                   const PhVariant &v, PhPropertyInfo *prop) {
+void insertVariantIntoTable(toml::table &out, const std::string &key,
+                            const PhVariant &v, PhPropertyInfo *prop) {
   if (!v.isValid() || v.isNull())
     return;
 
@@ -135,10 +127,8 @@ static void insertVariantIntoTable(toml::table &out, const std::string &key,
   }
 }
 
-// Walk a type's own properties plus all inherited base class properties
-static void serializePropertiesInto(toml::table &tbl, void *obj,
-                                    PhTypeInfo *typeInfo) {
-  // Own properties
+void serializePropertiesInto(toml::table &tbl, void *obj,
+                             PhTypeInfo *typeInfo) {
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     PhPropertyInfo *prop = typeInfo->getPropertyAt(i);
     if (!prop || prop->getName().empty())
@@ -146,7 +136,6 @@ static void serializePropertiesInto(toml::table &tbl, void *obj,
     PhVariant val = prop->getValue(obj);
     insertVariantIntoTable(tbl, prop->getName(), val, prop);
   }
-  // Base class properties (recursive upward)
   for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
     const PhBaseClassInfo *base = typeInfo->getBaseClassAt(i);
     if (!base)
@@ -161,19 +150,14 @@ static void serializePropertiesInto(toml::table &tbl, void *obj,
   }
 }
 
-static toml::table serializeObjectToTable(void *obj, PhTypeInfo *typeInfo) {
+toml::table serializeObjectToTable(void *obj, PhTypeInfo *typeInfo) {
   toml::table tbl;
   tbl.insert_or_assign("__type", typeInfo->getName());
   serializePropertiesInto(tbl, obj, typeInfo);
   return tbl;
 }
 
-// ============================================================================
-// Deserialization helpers
-// ============================================================================
-
-static PhVariant tomlNodeToVariant(const toml::node &node,
-                                   PhPropertyInfo *prop) {
+PhVariant tomlNodeToVariant(const toml::node &node, PhPropertyInfo *prop) {
   // Enum: deserialize from string using property type info
   if (prop && node.is_string()) {
     PhTypeInfo *propType = prop->getType();
@@ -195,9 +179,8 @@ static PhVariant tomlNodeToVariant(const toml::node &node,
   return PhVariant();
 }
 
-// Try to set a property by key on obj/typeInfo; returns false if not found
-static bool trySetProperty(void *obj, PhTypeInfo *typeInfo,
-                           const std::string &key, const toml::node &value) {
+bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
+                    const toml::node &value) {
   PhPropertyInfo *prop = typeInfo->getProperty(key);
   if (!prop || prop->isReadOnly())
     return false;
@@ -266,8 +249,8 @@ static bool trySetProperty(void *obj, PhTypeInfo *typeInfo,
   return false;
 }
 
-static bool deserializeObjectFromTable(void *obj, PhTypeInfo *typeInfo,
-                                       const toml::table &tbl) {
+bool deserializeObjectFromTable(void *obj, PhTypeInfo *typeInfo,
+                                const toml::table &tbl) {
   for (auto &&[rawKey, value] : tbl) {
     const std::string key(rawKey.str());
     if (key == "__type")
@@ -295,14 +278,10 @@ static bool deserializeObjectFromTable(void *obj, PhTypeInfo *typeInfo,
   return true;
 }
 
-// ============================================================================
-// JSON <-> toml::table bridge (for Format::JSON)
-// ============================================================================
+toml::table jsonToTomlTable(const nlohmann::json &j);
 
-static toml::table jsonToTomlTable(const nlohmann::json &j);
-
-static void jsonValueIntoTable(toml::table &tbl, const std::string &key,
-                               const nlohmann::json &j) {
+void jsonValueIntoTable(toml::table &tbl, const std::string &key,
+                        const nlohmann::json &j) {
   if (j.is_boolean())
     tbl.insert_or_assign(key, j.get<bool>());
   else if (j.is_number_integer())
@@ -325,23 +304,23 @@ static void jsonValueIntoTable(toml::table &tbl, const std::string &key,
   }
 }
 
-static toml::table jsonToTomlTable(const nlohmann::json &j) {
+toml::table jsonToTomlTable(const nlohmann::json &j) {
   toml::table tbl;
   for (auto it = j.begin(); it != j.end(); ++it)
     jsonValueIntoTable(tbl, it.key(), it.value());
   return tbl;
 }
 
-static nlohmann::json tomlNodeToJson(const toml::node &n);
+nlohmann::json tomlNodeToJson(const toml::node &n);
 
-static nlohmann::json tomlTableToJson(const toml::table &tbl) {
+nlohmann::json tomlTableToJson(const toml::table &tbl) {
   nlohmann::json obj = nlohmann::json::object();
   for (auto &&[key, value] : tbl)
     obj[std::string(key.str())] = tomlNodeToJson(value);
   return obj;
 }
 
-static nlohmann::json tomlNodeToJson(const toml::node &n) {
+nlohmann::json tomlNodeToJson(const toml::node &n) {
   if (n.is_boolean())
     return n.as_boolean()->get();
   if (n.is_integer())
@@ -361,14 +340,10 @@ static nlohmann::json tomlNodeToJson(const toml::node &n) {
   return nullptr;
 }
 
-// ============================================================================
-// YAML <-> toml::table bridge (for Format::YAML)
-// ============================================================================
+toml::table yamlToTomlTable(const YAML::Node &node);
 
-static toml::table yamlToTomlTable(const YAML::Node &node);
-
-static void yamlNodeIntoTable(toml::table &tbl, const std::string &key,
-                              const YAML::Node &n) {
+void yamlNodeIntoTable(toml::table &tbl, const std::string &key,
+                       const YAML::Node &n) {
   switch (n.Type()) {
   case YAML::NodeType::Scalar: {
     // Try numeric types before falling back to string
@@ -409,23 +384,23 @@ static void yamlNodeIntoTable(toml::table &tbl, const std::string &key,
   }
 }
 
-static toml::table yamlToTomlTable(const YAML::Node &node) {
+toml::table yamlToTomlTable(const YAML::Node &node) {
   toml::table tbl;
   for (const auto &kv : node)
     yamlNodeIntoTable(tbl, kv.first.as<std::string>(), kv.second);
   return tbl;
 }
 
-static YAML::Node tomlNodeToYaml(const toml::node &n);
+YAML::Node tomlNodeToYaml(const toml::node &n);
 
-static YAML::Node tomlTableToYaml(const toml::table &tbl) {
+YAML::Node tomlTableToYaml(const toml::table &tbl) {
   YAML::Node out(YAML::NodeType::Map);
   for (auto &&[key, value] : tbl)
     out[std::string(key.str())] = tomlNodeToYaml(value);
   return out;
 }
 
-static YAML::Node tomlNodeToYaml(const toml::node &n) {
+YAML::Node tomlNodeToYaml(const toml::node &n) {
   if (n.is_boolean())
     return YAML::Node(n.as_boolean()->get());
   if (n.is_integer())
@@ -445,16 +420,12 @@ static YAML::Node tomlNodeToYaml(const toml::node &n) {
   return YAML::Node();
 }
 
-// ============================================================================
-// PhSerializer public API
-// ============================================================================
+} // namespace
 
 PhSerializer::Format PhSerializer::inferFormat(const std::string &path) {
-  if (path.size() >= 5 && path.substr(path.size() - 5) == ".json")
+  if (path.ends_with(".json"))
     return Format::JSON;
-  if (path.size() >= 5 && path.substr(path.size() - 5) == ".yaml")
-    return Format::YAML;
-  if (path.size() >= 4 && path.substr(path.size() - 4) == ".yml")
+  if (path.ends_with(".yaml") || path.ends_with(".yml"))
     return Format::YAML;
   return Format::TOML;
 }
@@ -464,11 +435,8 @@ std::string PhSerializer::serializeToString(void *obj, PhTypeInfo *typeInfo,
   toml::table tbl = serializeObjectToTable(obj, typeInfo);
   if (format == Format::JSON)
     return tomlTableToJson(tbl).dump(2);
-  if (format == Format::YAML) {
-    std::ostringstream oss;
-    oss << tomlTableToYaml(tbl);
-    return oss.str();
-  }
+  if (format == Format::YAML)
+    return YAML::Dump(tomlTableToYaml(tbl));
   std::ostringstream oss;
   oss << tbl;
   return oss.str();

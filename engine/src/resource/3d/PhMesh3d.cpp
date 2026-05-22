@@ -4,7 +4,6 @@
 #include "PhGpuDevice.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
-#include <iostream>
 #include <mutex>
 
 struct PhMesh3d::Impl {
@@ -56,20 +55,15 @@ uint32_t PhMesh3d::getIndexCount() const { return _impl->indexCount; }
 
 void PhMesh3d::prepareGpuResources() {
   std::lock_guard lock(_impl->gpuMutex);
-  if (_impl->gpuReady) {
+  if (_impl->gpuReady)
     return;
-  }
 
-  auto *engine = &PhEngine::getInstance();
-  auto *gs = engine->getServer<PhGraphicsServer>();
-  if (!gs || !gs->getDevice()) {
-    std::cerr << "Error: Graphics server not available" << std::endl;
+  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  if (!gs || !gs->getDevice())
     return;
-  }
 
   auto *device = gs->getDevice();
 
-  // Create vertex buffer
   if (!_impl->vertexData.empty() && !_impl->vertexBuffer) {
     _impl->vertexBuffer = device->newBuffer();
     _impl->vertexBuffer->setType(PhGpuBufferType::Vertex);
@@ -79,12 +73,10 @@ void PhMesh3d::prepareGpuResources() {
     if (_impl->vertexBuffer->create()) {
       _impl->vertexBuffer->update(_impl->vertexData, 0);
     } else {
-      std::cerr << "Error: Failed to create vertex buffer" << std::endl;
       return;
     }
   }
 
-  // Create index buffer
   if (!_impl->indexData.empty() && !_impl->indexBuffer) {
     _impl->indexBuffer = device->newBuffer();
     _impl->indexBuffer->setType(PhGpuBufferType::Index);
@@ -94,7 +86,6 @@ void PhMesh3d::prepareGpuResources() {
     if (_impl->indexBuffer->create()) {
       _impl->indexBuffer->update(_impl->indexData, 0);
     } else {
-      std::cerr << "Error: Failed to create index buffer" << std::endl;
       return;
     }
   }
@@ -102,9 +93,6 @@ void PhMesh3d::prepareGpuResources() {
   _impl->gpuReady = true;
   clearDirty();
   incrementVersion();
-
-  std::cout << "PhMesh3d: GPU resources prepared (" << _impl->vertexCount
-            << " vertices, " << _impl->indexCount << " indices)" << std::endl;
 }
 
 PhGpuBuffer *PhMesh3d::getVertexBuffer() const {
@@ -122,16 +110,11 @@ PhGpuBuffer *PhMesh3d::getIndexBuffer() const {
 bool PhMesh3d::isGpuReady() const { return _impl->gpuReady; }
 
 void PhMesh3d::enabled() {
-  // Called when resource is enabled
-  if (isDirty() && !_impl->vertexData.empty()) {
+  if (isDirty() && !_impl->vertexData.empty())
     prepareGpuResources();
-  }
 }
 
-void PhMesh3d::disabled() {
-  // Called when resource is disabled
-  // GPU resources are kept alive, just mark for potential cleanup
-}
+void PhMesh3d::disabled() {}
 
 PH_REGISTRATION {
   PhType<PhMesh3d>("PhMesh3d")

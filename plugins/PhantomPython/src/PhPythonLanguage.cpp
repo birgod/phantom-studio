@@ -3,7 +3,6 @@
 #include "PhReflection.hpp"
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -12,7 +11,6 @@ struct PhPythonLanguage::Impl {
   std::string languageName = "python";
   std::string extension = ".py";
 
-  // Helper methods
   std::string readFile(const std::string &path) {
     std::ifstream file(path);
     if (!file.is_open()) {
@@ -25,17 +23,11 @@ struct PhPythonLanguage::Impl {
   }
 };
 
-// --- Constructor & Destructor ---
 PhPythonLanguage::PhPythonLanguage()
-    : PhObject(), _impl(std::make_unique<Impl>()) {
-  std::cout << "[PhPythonLanguage] Created" << std::endl;
-}
+    : PhObject(), _impl(std::make_unique<Impl>()) {}
 
-PhPythonLanguage::~PhPythonLanguage() {
-  std::cout << "[PhPythonLanguage] Destroyed" << std::endl;
-}
+PhPythonLanguage::~PhPythonLanguage() = default;
 
-// --- PhScriptingLanguage Interface ---
 const std::string &PhPythonLanguage::getName() { return _impl->languageName; }
 
 const std::string &PhPythonLanguage::getExtension() { return _impl->extension; }
@@ -43,25 +35,16 @@ const std::string &PhPythonLanguage::getExtension() { return _impl->extension; }
 void PhPythonLanguage::executeString(const std::string &code) {
   try {
     PhPythonBindings::executeString(code);
-  } catch (const std::exception &e) {
-    std::cerr << "[PhPythonLanguage] Python execution error: " << e.what()
-              << std::endl;
+  } catch (const std::exception &) {
     throw std::runtime_error("Python execution failed");
   }
 }
 
 void PhPythonLanguage::executeFile(const std::string &path) {
-  try {
-    std::string code = _impl->readFile(path);
-    executeString(code);
-  } catch (const std::exception &e) {
-    std::cerr << "[PhPythonLanguage] Failed to execute file " << path << ": "
-              << e.what() << std::endl;
-    throw;
-  }
+  std::string code = _impl->readFile(path);
+  executeString(code);
 }
 
-// --- Registration ---
 PH_REGISTRATION {
   PhType<PhPythonLanguage>("PhPythonLanguage")
       .constructor<>()

@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
-#include <iostream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -68,11 +67,8 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   ufbx_error error;
   ufbx_scene *scene = ufbx_load_file(filepath.c_str(), &opts, &error);
 
-  if (!scene) {
-    std::cerr << "PhFbxCodec: failed to load: " << filepath << std::endl;
-    std::cerr << "  ufbx error: " << error.description.data << std::endl;
+  if (!scene)
     return false;
-  }
 
   out.primitives.clear();
 
@@ -90,7 +86,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     std::vector<uint32_t> indices;
 
     const bool needsSmoothNormals = !fbxMesh->vertex_normal.exists;
-    std::vector<uint32_t> posIndices; // used only when normals are missing
+    std::vector<uint32_t> posIndices;
 
     for (size_t faceIdx = 0; faceIdx < fbxMesh->num_faces; ++faceIdx) {
       ufbx_face face = fbxMesh->faces.data[faceIdx];
@@ -124,8 +120,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
                                   static_cast<float>(normal.y),
                                   static_cast<float>(normal.z));
           } else {
-            v.normal =
-                PhVector3f(0.0f, 1.0f, 0.0f); // placeholder, replaced below
+            v.normal = PhVector3f(0.0f, 1.0f, 0.0f);
             posIndices.push_back(fbxMesh->vertex_position.indices.data[index]);
           }
 
@@ -192,15 +187,12 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       }
     }
 
-    if (vertices.empty()) {
-      std::cerr << "PhFbxCodec: mesh has no vertices, skipping" << std::endl;
+    if (vertices.empty())
       continue;
-    }
 
     primitiveData.mesh.vertices = std::move(vertices);
     primitiveData.mesh.indices = std::move(indices);
 
-    // Load embedded texture
     if (fbxMesh->materials.count > 0 && fbxMesh->materials.data[0]) {
       ufbx_material *mat = fbxMesh->materials.data[0];
       primitiveData.materialName = toString(mat->name);
@@ -227,9 +219,6 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
             }
           }
         }
-      } else if (tex && tex->filename.length > 0) {
-        std::cout << "PhFbxCodec: external texture referenced: "
-                  << tex->filename.data << std::endl;
       }
     }
 
@@ -237,8 +226,5 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   }
 
   ufbx_free_scene(scene);
-
-  std::cout << "PhFbxCodec: loaded " << filepath << " ("
-            << out.primitives.size() << " primitives)" << std::endl;
   return true;
 }

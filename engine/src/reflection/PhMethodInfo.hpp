@@ -18,20 +18,16 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  // --- Construction & Lifetime ---
   PhMethodInfo();
   ~PhMethodInfo();
 
-  // --- Copy & Move Semantics ---
   PhMethodInfo(const PhMethodInfo &other);
   PhMethodInfo &operator=(const PhMethodInfo &other);
   PhMethodInfo(PhMethodInfo &&) noexcept;
   PhMethodInfo &operator=(PhMethodInfo &&) noexcept;
 
-  // --- Public Interface ---
   PhVariant call(void *object, std::span<const PhVariant> args) const;
 
-  // --- Accessors ---
   const std::string &getName() const;
   void setName(const std::string &name);
 

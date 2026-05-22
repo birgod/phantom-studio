@@ -69,17 +69,7 @@ const uint8_t &PhByteArray::at(size_t index) const {
 
 void PhByteArray::append(const uint8_t *data, size_t size) {
   if (data && size > 0) {
-    size_t oldSize = _impl->data.size();
-    size_t newSize = oldSize + size;
-
-    // Smart reserve: if capacity is insufficient, reserve more
-    if (newSize > _impl->data.capacity()) {
-      size_t newCapacity = std::max(newSize, _impl->data.capacity() * 2);
-      _impl->data.reserve(newCapacity);
-    }
-
-    _impl->data.resize(newSize);
-    std::memcpy(_impl->data.data() + oldSize, data, size);
+    _impl->data.insert(_impl->data.end(), data, data + size);
   }
 }
 
@@ -94,17 +84,10 @@ void PhByteArray::fill(uint8_t value) {
 void PhByteArray::copyFrom(const uint8_t *src, size_t srcSize, size_t offset) {
   if (!src || srcSize == 0)
     return;
-
-  size_t requiredSize = offset + srcSize;
+  const size_t requiredSize = offset + srcSize;
   if (requiredSize > _impl->data.size()) {
-    // Smart reserve before resize
-    if (requiredSize > _impl->data.capacity()) {
-      size_t newCapacity = std::max(requiredSize, _impl->data.capacity() * 2);
-      _impl->data.reserve(newCapacity);
-    }
     _impl->data.resize(requiredSize);
   }
-
   std::memcpy(_impl->data.data() + offset, src, srcSize);
 }
 

@@ -7,7 +7,6 @@
 #include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
-#include <iostream>
 #include <mutex>
 
 struct PhTexture::Impl {
@@ -18,7 +17,6 @@ struct PhTexture::Impl {
 
   mutable std::mutex gpuMutex;
 
-  // Sampler settings
   PhTexture::FilterMode minFilter = PhTexture::FilterMode::Linear;
   PhTexture::FilterMode magFilter = PhTexture::FilterMode::Linear;
   PhTexture::WrapMode wrapU = PhTexture::WrapMode::Repeat;
@@ -47,37 +45,30 @@ std::shared_ptr<PhImage> PhTexture::getImage() const { return _impl->image; }
 
 void PhTexture::prepareGpuResources() {
   std::lock_guard lock(_impl->gpuMutex);
-  if (!_impl->image || _impl->gpuReady) {
+  if (!_impl->image || _impl->gpuReady)
     return;
-  }
 
-  auto *engine = &PhEngine::getInstance();
-  auto *gs = engine->getServer<PhGraphicsServer>();
-  if (!gs || !gs->getDevice()) {
-    std::cerr << "Error: Graphics server not available" << std::endl;
+  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  if (!gs || !gs->getDevice())
     return;
-  }
 
   auto *device = gs->getDevice();
 
-  // Create GPU texture
   _impl->gpuTexture = device->newTexture();
   _impl->gpuTexture->setType(PhGpuTextureType::Texture2D);
 
-  // Map PhImage format to GPU texture format
   PhGpuTextureFormat texFormat = PhGpuTextureFormat::RGBA8;
   switch (_impl->image->format()) {
   case PhImage::Format::R8:
     texFormat = PhGpuTextureFormat::R8;
     break;
   case PhImage::Format::RGB8:
-    texFormat = PhGpuTextureFormat::RGBA8; // RGB8 not supported, use RGBA8
+    texFormat = PhGpuTextureFormat::RGBA8;
     break;
   case PhImage::Format::RGBA8:
     texFormat = PhGpuTextureFormat::RGBA8;
     break;
   default:
-    std::cerr << "Error: Unsupported image format" << std::endl;
     return;
   }
 
@@ -86,31 +77,23 @@ void PhTexture::prepareGpuResources() {
   _impl->gpuTexture->setUsage(PhGpuTextureUsage::Sampler);
   _impl->gpuTexture->setMipLevels(1);
 
-  if (!_impl->gpuTexture->create()) {
-    std::cerr << "Error: Failed to create GPU texture" << std::endl;
+  if (!_impl->gpuTexture->create())
     return;
-  }
 
-  // Upload texture data
   auto cmdBuffer = device->acquireCommandBuffer();
-  if (cmdBuffer) {
-    _impl->gpuTexture->uploadFromImage(*cmdBuffer, *_impl->image);
-    cmdBuffer->submit();
-  } else {
-    std::cerr << "Error: Failed to acquire command buffer" << std::endl;
+  if (!cmdBuffer)
     return;
-  }
 
-  // Create sampler
+  _impl->gpuTexture->uploadFromImage(*cmdBuffer, *_impl->image);
+  cmdBuffer->submit();
+
   _impl->gpuSampler = device->newSampler();
 
-  // Map filter modes
   auto mapFilter = [](FilterMode mode) {
     return mode == FilterMode::Linear ? PhGpuSamplerFilter::Linear
                                       : PhGpuSamplerFilter::Nearest;
   };
 
-  // Map wrap modes
   auto mapWrap = [](WrapMode mode) {
     switch (mode) {
     case WrapMode::ClampToEdge:
@@ -129,17 +112,12 @@ void PhTexture::prepareGpuResources() {
   _impl->gpuSampler->setAddressModeV(mapWrap(_impl->wrapV));
   _impl->gpuSampler->setAddressModeW(mapWrap(_impl->wrapW));
 
-  if (!_impl->gpuSampler->create()) {
-    std::cerr << "Error: Failed to create GPU sampler" << std::endl;
+  if (!_impl->gpuSampler->create())
     return;
-  }
 
   _impl->gpuReady = true;
   clearDirty();
   incrementVersion();
-
-  std::cout << "PhTexture: GPU resources prepared (" << _impl->image->width()
-            << "x" << _impl->image->height() << ")" << std::endl;
 }
 
 PhGpuTexture *PhTexture::getGpuTexture() const {
@@ -187,16 +165,11 @@ void PhTexture::setWrapW(WrapMode mode) {
 }
 
 void PhTexture::enabled() {
-  // Called when resource is enabled
-  if (isDirty() && _impl->image) {
+  if (isDirty() && _impl->image)
     prepareGpuResources();
-  }
 }
 
-void PhTexture::disabled() {
-  // Called when resource is disabled
-  // GPU resources are kept alive, just mark for potential cleanup
-}
+void PhTexture::disabled() {}
 
 PH_REGISTRATION {
   PhType<PhTexture>("PhTexture")

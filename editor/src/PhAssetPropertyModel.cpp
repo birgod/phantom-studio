@@ -13,15 +13,12 @@
 
 PhAssetPropertyModel::PhAssetPropertyModel(QObject *parent) : QObject(parent) {}
 
-void PhAssetPropertyModel::setAssetServer(PhAssetServer *as) { m_as = as; }
-void PhAssetPropertyModel::setResourceServer(PhResourceServer *rs) {
-  m_rs = rs;
-}
+void PhAssetPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
+void PhAssetPropertyModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
 
-// ── PhVariant → QVariant
-// ──────────────────────────────────────────────────────
+namespace {
 
-static QVariant phToQ(const PhVariant &v) {
+QVariant phToQ(const PhVariant &v) {
   if (v.isBool())
     return v.toBool();
   if (v.isFloat())
@@ -35,7 +32,7 @@ static QVariant phToQ(const PhVariant &v) {
   return {};
 }
 
-static QString phTypeName(const PhVariant &v) {
+QString phTypeName(const PhVariant &v) {
   if (v.isBool())
     return "bool";
   if (v.isFloat())
@@ -49,7 +46,7 @@ static QString phTypeName(const PhVariant &v) {
   return {};
 }
 
-static QVariantMap phAssetPropertyMetadata(const PhPropertyInfo *prop) {
+QVariantMap phAssetPropertyMetadata(const PhPropertyInfo *prop) {
   QVariantMap meta;
   for (const auto &key : prop->getMetadataKeys()) {
     meta[QString::fromStdString(key)] = phToQ(prop->getMetadata(key));
@@ -59,10 +56,8 @@ static QVariantMap phAssetPropertyMetadata(const PhPropertyInfo *prop) {
   return meta;
 }
 
-// ── Collect type + all ancestor types ────────────────────────────────────────
-
-static void collectTypes(PhTypeInfo *type, std::vector<PhTypeInfo *> &out,
-                         std::set<PhTypeInfo *> &visited) {
+void collectTypes(PhTypeInfo *type, std::vector<PhTypeInfo *> &out,
+                  std::set<PhTypeInfo *> &visited) {
   if (!type || !visited.insert(type).second)
     return;
   out.push_back(type);
@@ -70,10 +65,8 @@ static void collectTypes(PhTypeInfo *type, std::vector<PhTypeInfo *> &out,
     collectTypes(base, out, visited);
 }
 
-// ── QVariant → PhVariant with exact type matching ────────────────────────────
-// The setter lambda uses getValue<T>() which requires the exact variant type.
-
-static PhVariant qToPhExact(const QVariant &qv, const PhVariant &current) {
+// The setter requires the exact variant type to match getValue<T>().
+PhVariant qToPhExact(const QVariant &qv, const PhVariant &current) {
   using VT = PhVariant::ValueType;
   switch (current.getValueType()) {
   case VT::BOOL:
@@ -105,9 +98,7 @@ static PhVariant qToPhExact(const QVariant &qv, const PhVariant &current) {
   }
 }
 
-// ── Try to create resource via reflection for types not handled by openAsset ─
-
-static std::shared_ptr<PhResource>
+std::shared_ptr<PhResource>
 createResourceByTypeName(const std::string &typeName) {
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
@@ -127,81 +118,76 @@ createResourceByTypeName(const std::string &typeName) {
   return std::static_pointer_cast<PhResource>(voidPtr);
 }
 
-// ── Resolve the live resource object ─────────────────────────────────────────
+} // namespace
 
 std::shared_ptr<PhResource> PhAssetPropertyModel::resolveResource() const {
-  if (!m_hasAsset)
+  if (!_hasAsset)
     return nullptr;
 
-  // Prefer ResourceServer (authoritative, may have loaded data)
-  if (m_rs && !m_assetId.isEmpty()) {
-    auto rs = m_rs->getById(m_assetId.toStdString());
+  if (_rs && !_assetId.isEmpty()) {
+    auto rs = _rs->getById(_assetId.toStdString());
     if (rs)
       return rs;
   }
 
-  // Fall back to locally created resource
-  return m_localResource;
+  return _localResource;
 }
 
-// ── Public API
-// ────────────────────────────────────────────────────────────────
-
 void PhAssetPropertyModel::loadAsset(const QString &path) {
-  m_localResource.reset();
+  _localResource.reset();
 
   if (path.isEmpty()) {
-    m_hasAsset = false;
-    m_assetPath.clear();
-    m_assetName.clear();
-    m_assetType.clear();
-    m_assetMode.clear();
-    m_assetSource.clear();
-    m_assetId.clear();
+    _hasAsset = false;
+    _assetPath.clear();
+    _assetName.clear();
+    _assetType.clear();
+    _assetMode.clear();
+    _assetSource.clear();
+    _assetId.clear();
     emit assetChanged();
     return;
   }
 
-  const PhAsset *asset = m_as ? m_as->getByPath(path.toStdString()) : nullptr;
+  const PhAsset *asset = _as ? _as->getByPath(path.toStdString()) : nullptr;
   if (!asset) {
-    m_hasAsset = false;
+    _hasAsset = false;
     emit assetChanged();
     return;
   }
 
-  m_hasAsset = true;
-  m_assetPath = path;
-  m_assetName = QString::fromStdString(asset->originalName);
-  m_assetType = QString::fromStdString(asset->typeName);
-  m_assetMode = QString::fromStdString(asset->mode);
-  m_assetSource = QString::fromStdString(asset->source);
-  m_assetId = QString::fromStdString(asset->id);
+  _hasAsset = true;
+  _assetPath = path;
+  _assetName = QString::fromStdString(asset->originalName);
+  _assetType = QString::fromStdString(asset->typeName);
+  _assetMode = QString::fromStdString(asset->mode);
+  _assetSource = QString::fromStdString(asset->source);
+  _assetId = QString::fromStdString(asset->id);
 
   // Try to load into ResourceServer (handles model/texture/scene)
-  if (m_as && m_rs && !m_rs->isCreated(m_assetId.toStdString()))
-    m_as->openAsset(path.toStdString(), m_rs);
+  if (_as && _rs && !_rs->isCreated(_assetId.toStdString()))
+    _as->openAsset(path.toStdString(), _rs);
 
   // If still not in ResourceServer (e.g. material/shader created as asset),
   // create a local instance via reflection so we can inspect/edit properties.
-  if (m_rs && !m_rs->getById(m_assetId.toStdString()))
-    m_localResource = createResourceByTypeName(m_assetType.toStdString());
+  if (_rs && !_rs->getById(_assetId.toStdString()))
+    _localResource = createResourceByTypeName(_assetType.toStdString());
 
   emit assetChanged();
 }
 
 void PhAssetPropertyModel::setAssetSource(const QString &source) {
-  if (!m_hasAsset || m_assetPath.isEmpty() || source == m_assetSource)
+  if (!_hasAsset || _assetPath.isEmpty() || source == _assetSource)
     return;
 
-  PhAsset a = PhAsset::load(m_assetPath.toStdString());
+  PhAsset a = PhAsset::load(_assetPath.toStdString());
   if (!a.isValid())
     return;
 
   a.source = PhAssetServer::makeAssetSourcePath(source.toStdString());
-  if (a.save(m_assetPath.toStdString())) {
-    m_assetSource = QString::fromStdString(a.source);
-    if (m_as)
-      m_as->loadAsset(m_assetPath.toStdString());
+  if (a.save(_assetPath.toStdString())) {
+    _assetSource = QString::fromStdString(a.source);
+    if (_as)
+      _as->loadAsset(_assetPath.toStdString());
     emit assetChanged();
   }
 }

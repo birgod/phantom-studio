@@ -26,12 +26,10 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // --- Asset root for "assets://" path resolution (file I/O only) ---
   void setProjectRoot(std::string rootPath);
   std::string getProjectRoot() const;
   std::string resolvePath(const std::string &path) const;
 
-  // --- Resource lifecycle (ID-keyed) ---
   // create<T>: instantiates T, registers it under the asset ID, calls
   // enabled(). Calling create<T> again with the same ID returns the cached
   // instance.
@@ -49,15 +47,12 @@ public:
   void destroy(const std::string &id);
   void destroyAll();
 
-  // --- Cache query ---
   std::shared_ptr<PhResource> getById(const std::string &id) const;
   bool isCreated(const std::string &id) const;
 
-  // --- Query (for editor) ---
   std::vector<std::string> getCreatedIds() const;
   size_t getCacheSize() const;
 
-  // --- Named resource management (for procedural/runtime resources) ---
   bool registerResource(const std::string &name,
                         std::shared_ptr<PhResource> resource);
   bool unregisterResource(const std::string &name);

@@ -5,7 +5,6 @@
 #include "PhScene.hpp"
 #include <algorithm>
 #include <cstddef>
-#include <iostream>
 #include <typeindex>
 #include <unordered_map>
 
@@ -17,10 +16,7 @@ struct PhNode3d::Impl {
 
   PhTransformf transform;
 
-  // Component storage
   std::vector<std::shared_ptr<PhComponent3d>> components;
-
-  // Component type index for fast lookup
   std::unordered_map<std::type_index, std::vector<PhComponent3d *>>
       componentsByType;
   std::unordered_map<PhComponent3d *, PhObject::ChangeListenerId>
@@ -35,9 +31,9 @@ struct PhNode3d::Impl {
   uint32_t flags = 0;
 };
 
-static uint32_t nodeFlagMask(PhNodeFlag flag) {
-  return static_cast<uint32_t>(flag);
-}
+namespace {
+uint32_t nodeFlagMask(PhNodeFlag flag) { return static_cast<uint32_t>(flag); }
+} // namespace
 
 PhNode3d::PhNode3d() : PhNode3d("Node") {}
 
@@ -107,15 +103,11 @@ void PhNode3d::setParent(PhNode3d *parent) {
 
   _impl->parent = parent;
 
-  // Add to new parent's children
   if (_impl->parent) {
     _impl->parent->_impl->children.push_back(this);
   }
 
-  // Update PhTransform hierarchy
   _impl->transform.setParent(parent ? &parent->_impl->transform : nullptr);
-
-  // Propagate scene reference
   setScene(parent ? parent->getScene() : nullptr);
 
   notifyChanged("parent");
@@ -130,28 +122,14 @@ void PhNode3d::setParent(PhNode3d *parent) {
 PhNode3d *PhNode3d::getParent() const { return _impl->parent; }
 
 void PhNode3d::addChild(PhNode3d *child) {
-  if (!child) {
-    std::cerr << "Cannot add null child." << std::endl;
+  if (!child || child == this) {
     return;
   }
-
-  if (child == this) {
-    std::cerr << "Cannot add self as child." << std::endl;
-    return;
-  }
-
-  // Set parent (which handles adding to children list)
   child->setParent(this);
 }
 
 void PhNode3d::insertChild(PhNode3d *child, size_t index) {
-  if (!child) {
-    std::cerr << "Cannot insert null child." << std::endl;
-    return;
-  }
-
-  if (child == this) {
-    std::cerr << "Cannot insert self as child." << std::endl;
+  if (!child || child == this) {
     return;
   }
 
@@ -188,7 +166,6 @@ void PhNode3d::removeChild(PhNode3d *child) {
     return;
   }
 
-  // Remove parent (which handles removing from children list)
   if (child->getParent() == this) {
     child->setParent(nullptr);
   }
@@ -209,7 +186,6 @@ std::vector<PhNode3d *> PhNode3d::getChildren() const {
 
 void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
   if (!component) {
-    std::cerr << "Cannot add null component." << std::endl;
     return;
   }
 
@@ -220,11 +196,9 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
         notifyChanged(std::string("component.") + event.property);
       });
 
-  // Index by type for fast getComponent<T>()
   std::type_index typeIdx(typeid(*component));
   _impl->componentsByType[typeIdx].push_back(component.get());
 
-  // If node is already started, start the component
   if (_impl->started && isActiveInHierarchy()) {
     component->start();
   }
@@ -237,7 +211,6 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
     return;
   }
 
-  // Keep a local reference so the component is not destroyed mid-function
   std::shared_ptr<PhComponent3d> keepAlive;
   for (auto &c : _impl->components) {
     if (c.get() == component) {
@@ -254,12 +227,10 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
     _impl->componentListeners.erase(it);
   }
 
-  // Stop component if started
   if (_impl->started) {
     component->stop();
   }
 
-  // Remove from components list
   _impl->components.erase(
       std::remove_if(_impl->components.begin(), _impl->components.end(),
                      [component](const std::shared_ptr<PhComponent3d> &c) {
@@ -267,7 +238,6 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
                      }),
       _impl->components.end());
 
-  // Remove from type index
   std::type_index typeIdx(typeid(*component));
   auto it = _impl->componentsByType.find(typeIdx);
   if (it != _impl->componentsByType.end()) {
@@ -300,14 +270,12 @@ void PhNode3d::start() {
 
   _impl->started = true;
 
-  // Start all components
   if (isActiveInHierarchy()) {
     for (auto &component : _impl->components) {
       component->start();
     }
   }
 
-  // Start all children
   for (auto *child : _impl->children) {
     child->start();
   }
@@ -318,12 +286,10 @@ void PhNode3d::stop() {
     return;
   }
 
-  // Stop all children
   for (auto *child : _impl->children) {
     child->stop();
   }
 
-  // Stop all components
   for (auto &component : _impl->components) {
     component->stop();
   }
@@ -336,19 +302,16 @@ void PhNode3d::update(double deltaTime) {
     return;
   }
 
-  // Update all components (onUpdate)
   for (auto &component : _impl->components) {
     if (component->isEnabled()) {
       component->update(deltaTime);
     }
   }
 
-  // Update all children recursively
   for (auto *child : _impl->children) {
     child->update(deltaTime);
   }
 
-  // Late update all components (after hierarchy update)
   for (auto &component : _impl->components) {
     if (component->isEnabled()) {
       component->lateUpdate(deltaTime);
@@ -360,27 +323,8 @@ void PhNode3d::setActive(bool active) {
   if (_impl->active == active) {
     return;
   }
-
   _impl->active = active;
   notifyChanged("active");
-
-  // Propagate enable/disable to components
-  if (_impl->started) {
-    for (auto &component : _impl->components) {
-      if (active && isActiveInHierarchy()) {
-        // Only enable if active in hierarchy
-        if (component->isEnabled()) {
-          // Component is already enabled, trigger onEnable
-          // (This happens when node is re-activated)
-        }
-      } else {
-        // Disable component
-        if (component->isEnabled()) {
-          // Component is enabled, trigger onDisable
-        }
-      }
-    }
-  }
 }
 
 bool PhNode3d::isActive() const { return _impl->active; }
@@ -390,7 +334,6 @@ bool PhNode3d::isActiveInHierarchy() const {
     return false;
   }
 
-  // Check parent chain
   PhNode3d *current = _impl->parent;
   while (current) {
     if (!current->isActive()) {
@@ -448,21 +391,18 @@ PhScene *PhNode3d::getScene() const { return _impl->scene; }
 void PhNode3d::setScene(PhScene *scene) {
   _impl->scene = scene;
 
-  // Propagate to children
   for (auto *child : _impl->children) {
     child->setScene(scene);
   }
 }
 
 PhNode3d *PhNode3d::findChild(const std::string &name, bool recursive) const {
-  // Search direct children
   for (auto *child : _impl->children) {
     if (child && child->getName() == name) {
       return child;
     }
   }
 
-  // Search recursively if requested
   if (recursive) {
     for (auto *child : _impl->children) {
       if (auto *found = child->findChild(name, true)) {

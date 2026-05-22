@@ -48,7 +48,6 @@ public:
   void setSize(size_t size);
   void setAlignment(size_t alignment);
 
-  // --- Traits ---
   bool isCopyConstructible() const;
   bool isMoveConstructible() const;
   bool isAbstract() const;
@@ -56,12 +55,10 @@ public:
   void setMoveConstructible(bool value);
   void setAbstract(bool value);
 
-  // --- Container Info ---
   void setContainerInfo(PhContainerInfo &&info);
   PhContainerInfo *getContainerInfo() const;
   bool isContainer() const;
 
-  // --- Constructors ---
   void addConstructor(PhConstructorInfo &&ctor);
 
   size_t getConstructorCount() const;
@@ -72,12 +69,10 @@ public:
   std::span<const PhConstructorInfo> getConstructors() const;
 #endif
 
-  // --- Singleton ---
   void setSingletonInstanceGetter(std::function<PhVariant()> func);
   PhVariant getInstance() const;
   bool isSingleton() const;
 
-  // --- Enum Info ---
   void setEnumInfo(PhEnumInfo *enumInfo);
   PhEnumInfo *getEnumInfo() const;
   bool isEnum() const;
@@ -85,7 +80,6 @@ public:
   PhEnumInfo *getInnerEnum(std::string_view name) const;
   std::vector<PhEnumInfo *> getInnerEnums() const;
 
-  // --- Object Creation ---
   template <PhVariantContainer Container>
   PhVariant create(const Container &args) {
     std::vector<PhVariant> vec;
@@ -102,7 +96,6 @@ public:
 
   PhVariant create() { return createImpl({}); }
 
-  // --- Properties ---
   void addProperty(PhPropertyInfo &&prop);
   PhPropertyInfo *getProperty(std::string_view name);
 
@@ -124,7 +117,6 @@ public:
     return false;
   }
 
-  // --- Methods ---
   void addMethod(PhMethodInfo &&method);
   PhMethodInfo *getMethod(std::string_view name);
   bool hasMethod(std::string_view name) const;
@@ -165,7 +157,6 @@ public:
     return PhVariant();
   }
 
-  // --- Base Classes ---
   void addBaseClass(PhBaseClassInfo &&base);
 
   size_t getBaseClassCount() const;
@@ -178,7 +169,6 @@ public:
   bool isDerivedFrom(const PhTypeInfo *base) const;
   void *castTo(void *obj, const PhTypeInfo *targetType) const;
 
-  // --- Metadata ---
   void addMetadata(std::string_view key, PhVariant value);
   PhVariant getMetadata(std::string_view key) const;
   bool hasMetadata(std::string_view key) const;

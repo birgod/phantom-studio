@@ -27,11 +27,6 @@ std::mutex &stateMutex() {
   return m;
 }
 
-bool startsWith(std::string_view value, std::string_view prefix) {
-  return value.size() >= prefix.size() &&
-         value.substr(0, prefix.size()) == prefix;
-}
-
 std::filesystem::path joinRoot(std::filesystem::path root,
                                std::string_view prefix, std::string_view path) {
   std::string_view relative = path.substr(prefix.size());
@@ -146,15 +141,15 @@ std::filesystem::path PhFilePath::exeRoot() {
 }
 
 std::filesystem::path PhFilePath::resolve(std::string_view path) {
-  if (startsWith(path, AssetsPrefix))
+  if (path.starts_with(AssetsPrefix))
     return joinRoot(assetsRoot(), AssetsPrefix, path);
-  if (startsWith(path, ProjectPrefix))
+  if (path.starts_with(ProjectPrefix))
     return joinRoot(projectRoot(), ProjectPrefix, path);
-  if (startsWith(path, UserPrefix))
+  if (path.starts_with(UserPrefix))
     return joinRoot(userRoot(), UserPrefix, path);
-  if (startsWith(path, CachePrefix))
+  if (path.starts_with(CachePrefix))
     return joinRoot(cacheRoot(), CachePrefix, path);
-  if (startsWith(path, ExePrefix))
+  if (path.starts_with(ExePrefix))
     return joinRoot(exeRoot(), ExePrefix, path);
   return std::filesystem::path(std::string(path));
 }
@@ -164,9 +159,9 @@ std::string PhFilePath::resolveString(std::string_view path) {
 }
 
 bool PhFilePath::hasVirtualPrefix(std::string_view path) {
-  return startsWith(path, AssetsPrefix) || startsWith(path, ProjectPrefix) ||
-         startsWith(path, UserPrefix) || startsWith(path, CachePrefix) ||
-         startsWith(path, ExePrefix);
+  return path.starts_with(AssetsPrefix) || path.starts_with(ProjectPrefix) ||
+         path.starts_with(UserPrefix) || path.starts_with(CachePrefix) ||
+         path.starts_with(ExePrefix);
 }
 
 std::filesystem::path PhFilePath::defaultAssetsRoot() {

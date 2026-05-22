@@ -16,20 +16,16 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  // --- Construction & Lifetime ---
   PhConstructorInfo();
   ~PhConstructorInfo();
 
-  // --- Copy & Move Semantics ---
   PhConstructorInfo(const PhConstructorInfo &other);
   PhConstructorInfo &operator=(const PhConstructorInfo &other);
   PhConstructorInfo(PhConstructorInfo &&) noexcept;
   PhConstructorInfo &operator=(PhConstructorInfo &&) noexcept;
 
-  // --- Public Interface ---
   PhVariant construct(PhVariant *args, size_t argCount) const;
 
-  // --- Accessors ---
   size_t getParameterCount() const;
 
   const std::vector<const std::type_info *> &getParameterTypes() const;

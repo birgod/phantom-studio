@@ -18,15 +18,11 @@
 #include "PhVector.hpp"
 #include <cstring>
 #include <functional>
-#include <iostream>
-#include <sstream>
 #include <yaml-cpp/yaml.h>
 
-// ============================================================================
-// Helpers
-// ============================================================================
+namespace {
 
-static YAML::Node colorToYaml(const PhColor &c) {
+YAML::Node colorToYaml(const PhColor &c) {
   YAML::Node n;
   n.push_back(c.r);
   n.push_back(c.g);
@@ -35,14 +31,14 @@ static YAML::Node colorToYaml(const PhColor &c) {
   return n;
 }
 
-static PhColor yamlToColor(const YAML::Node &n) {
+PhColor yamlToColor(const YAML::Node &n) {
   if (!n.IsSequence() || n.size() < 4)
     return PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   return PhColor(n[0].as<float>(), n[1].as<float>(), n[2].as<float>(),
                  n[3].as<float>());
 }
 
-static YAML::Node vec3ToYaml(const PhVector3f &v) {
+YAML::Node vec3ToYaml(const PhVector3f &v) {
   YAML::Node n;
   n.push_back(v.x());
   n.push_back(v.y());
@@ -50,13 +46,13 @@ static YAML::Node vec3ToYaml(const PhVector3f &v) {
   return n;
 }
 
-static PhVector3f yamlToVec3(const YAML::Node &n) {
+PhVector3f yamlToVec3(const YAML::Node &n) {
   if (!n.IsSequence() || n.size() < 3)
     return PhVector3f::Zero();
   return PhVector3f(n[0].as<float>(), n[1].as<float>(), n[2].as<float>());
 }
 
-static YAML::Node quatToYaml(const PhQuaternionf &q) {
+YAML::Node quatToYaml(const PhQuaternionf &q) {
   YAML::Node n;
   n.push_back(q.x());
   n.push_back(q.y());
@@ -65,7 +61,7 @@ static YAML::Node quatToYaml(const PhQuaternionf &q) {
   return n;
 }
 
-static PhQuaternionf yamlToQuat(const YAML::Node &n) {
+PhQuaternionf yamlToQuat(const YAML::Node &n) {
   if (!n.IsSequence() || n.size() < 4)
     return PhQuaternionf::Identity();
   PhQuaternionf q;
@@ -76,11 +72,7 @@ static PhQuaternionf yamlToQuat(const YAML::Node &n) {
   return q;
 }
 
-// ============================================================================
-// Helpers
-// ============================================================================
-
-static std::shared_ptr<PhUnlitMaterial3d> createDefaultMaterial() {
+std::shared_ptr<PhUnlitMaterial3d> createDefaultMaterial() {
   auto mat = std::make_shared<PhUnlitMaterial3d>();
   auto img = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
   uint8_t white[4] = {255, 255, 255, 255};
@@ -92,11 +84,7 @@ static std::shared_ptr<PhUnlitMaterial3d> createDefaultMaterial() {
   return mat;
 }
 
-// ============================================================================
-// Component serialization
-// ============================================================================
-
-static YAML::Node serializeComponent(const PhComponent3d *comp) {
+YAML::Node serializeComponent(const PhComponent3d *comp) {
   YAML::Node n;
   n["enabled"] = comp->isEnabled();
 
@@ -146,14 +134,14 @@ static YAML::Node serializeComponent(const PhComponent3d *comp) {
   return n;
 }
 
-static bool isComponentType(const std::string &type, const char *current,
-                            const char *legacy) {
+bool isComponentType(const std::string &type, const char *current,
+                     const char *legacy) {
   return type == current || type == legacy;
 }
 
-static std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
-                                                           PhResourceServer *rs,
-                                                           PhAssetServer *as) {
+std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
+                                                    PhResourceServer *rs,
+                                                    PhAssetServer *as) {
   const std::string type = n["type"] ? n["type"].as<std::string>() : "";
 
   if (isComponentType(type, "PhCameraComponent3d", "PhCamera3d")) {
@@ -222,15 +210,11 @@ static std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
   return nullptr;
 }
 
-// ============================================================================
-// Node serialization (recursive)
-// ============================================================================
-
-static bool shouldSerializeNode(const PhNode3d *node) {
+bool shouldSerializeNode(const PhNode3d *node) {
   return node && !node->hasFlag(PhNodeFlag::NotSerializable);
 }
 
-static YAML::Node serializeNode(const PhNode3d *node) {
+YAML::Node serializeNode(const PhNode3d *node) {
   YAML::Node n;
   n["name"] = node->getName();
   n["active"] = node->isActive();
@@ -260,8 +244,8 @@ static YAML::Node serializeNode(const PhNode3d *node) {
   return n;
 }
 
-static PhNode3d *deserializeNode(const YAML::Node &n, PhResourceServer *rs,
-                                 PhAssetServer *as) {
+PhNode3d *deserializeNode(const YAML::Node &n, PhResourceServer *rs,
+                          PhAssetServer *as) {
   auto *node = new PhNode3d(n["name"] ? n["name"].as<std::string>() : "Node");
   node->setActive(n["active"] ? n["active"].as<bool>() : true);
   node->setTag(n["tag"] ? n["tag"].as<std::string>() : "");
@@ -295,9 +279,7 @@ static PhNode3d *deserializeNode(const YAML::Node &n, PhResourceServer *rs,
   return node;
 }
 
-// ============================================================================
-// Public API
-// ============================================================================
+} // namespace
 
 std::string PhSceneSerializer::serializeToYaml(const PhScene3d &scene) {
   YAML::Node root;
@@ -314,9 +296,7 @@ std::string PhSceneSerializer::serializeToYaml(const PhScene3d &scene) {
   }
   root["nodes"] = nodes;
 
-  std::ostringstream ss;
-  ss << root;
-  return ss.str();
+  return YAML::Dump(root);
 }
 
 bool PhSceneSerializer::deserializeFromYaml(PhScene3d &scene,
@@ -344,7 +324,6 @@ bool PhSceneSerializer::deserializeFromYaml(PhScene3d &scene,
       }
     }
 
-    // Restore active camera: find first PhCameraComponent3d in the hierarchy
     if (!scene.getActiveCamera()) {
       std::function<PhCameraComponent3d *(PhNode3d *)> findCamera =
           [&](PhNode3d *node) -> PhCameraComponent3d * {
@@ -361,8 +340,7 @@ bool PhSceneSerializer::deserializeFromYaml(PhScene3d &scene,
     }
 
     return true;
-  } catch (const std::exception &e) {
-    std::cerr << "PhSceneSerializer: parse error: " << e.what() << std::endl;
+  } catch (const std::exception &) {
     return false;
   }
 }

@@ -2,7 +2,6 @@
 #include "PhFilePath.hpp"
 #include "PhReflection.hpp"
 #include <functional>
-#include <iostream>
 #include <mutex>
 #include <shared_mutex>
 #include <string_view>
@@ -10,16 +9,10 @@
 
 struct PhResourceServer::Impl {
   bool initialized = false;
-
-  // Asset root for "assets://" path resolution (file I/O only)
   std::string projectRoot;
   mutable std::mutex projectRootMutex;
-
-  // ID-based cache: asset ID → resource
   mutable std::shared_mutex cacheMutex;
   std::unordered_map<std::string, std::shared_ptr<PhResource>> cache;
-
-  // Named resources for procedural/runtime resources
   mutable std::shared_mutex namedMutex;
   std::unordered_map<std::string, std::shared_ptr<PhResource>> named;
 };
@@ -28,11 +21,8 @@ PhResourceServer::PhResourceServer() : _impl(std::make_unique<Impl>()) {}
 PhResourceServer::~PhResourceServer() = default;
 
 bool PhResourceServer::initialize() {
-  if (_impl->initialized) {
-    std::cerr << "PhResourceServer already initialized." << std::endl;
+  if (_impl->initialized)
     return false;
-  }
-  std::cout << "PhResourceServer initialized." << std::endl;
   _impl->initialized = true;
   return true;
 }
@@ -45,11 +35,8 @@ void PhResourceServer::finalize() {
     std::unique_lock lock(_impl->namedMutex);
     _impl->named.clear();
   }
-  std::cout << "PhResourceServer finalized." << std::endl;
   _impl->initialized = false;
 }
-
-// --- Project root (for file I/O path resolution only) ---
 
 void PhResourceServer::setProjectRoot(std::string rootPath) {
   std::lock_guard lock(_impl->projectRootMutex);
@@ -72,12 +59,9 @@ std::string PhResourceServer::resolvePath(const std::string &path) const {
   return PhFilePath::resolveString(path);
 }
 
-// --- Resource lifecycle (ID-keyed) ---
-
 std::shared_ptr<PhResource> PhResourceServer::createInternal(
     const std::string &id,
     std::function<std::shared_ptr<PhResource>()> factory) {
-  // Return cached instance if already created
   {
     std::shared_lock lock(_impl->cacheMutex);
     auto it = _impl->cache.find(id);
@@ -120,8 +104,6 @@ void PhResourceServer::destroyAll() {
     resource->disabled();
 }
 
-// --- Cache query ---
-
 std::shared_ptr<PhResource>
 PhResourceServer::getById(const std::string &id) const {
   std::shared_lock lock(_impl->cacheMutex);
@@ -131,10 +113,8 @@ PhResourceServer::getById(const std::string &id) const {
 
 bool PhResourceServer::isCreated(const std::string &id) const {
   std::shared_lock lock(_impl->cacheMutex);
-  return _impl->cache.find(id) != _impl->cache.end();
+  return _impl->cache.contains(id);
 }
-
-// --- Query ---
 
 std::vector<std::string> PhResourceServer::getCreatedIds() const {
   std::shared_lock lock(_impl->cacheMutex);
@@ -149,8 +129,6 @@ size_t PhResourceServer::getCacheSize() const {
   std::shared_lock lock(_impl->cacheMutex);
   return _impl->cache.size();
 }
-
-// --- Named resource management ---
 
 bool PhResourceServer::registerResource(const std::string &name,
                                         std::shared_ptr<PhResource> resource) {
@@ -174,7 +152,7 @@ PhResourceServer::getResource(const std::string &name) const {
 
 bool PhResourceServer::hasResource(const std::string &name) const {
   std::shared_lock lock(_impl->namedMutex);
-  return _impl->named.find(name) != _impl->named.end();
+  return _impl->named.contains(name);
 }
 
 std::vector<std::string> PhResourceServer::getResourceNames() const {

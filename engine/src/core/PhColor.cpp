@@ -2,8 +2,7 @@
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
-#include <sstream>
+#include <format>
 
 PhColor::PhColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
     : r(byteToFloat(r)), g(byteToFloat(g)), b(byteToFloat(b)),
@@ -42,15 +41,12 @@ uint32_t PhColor::toRGBA8() const {
 }
 
 std::string PhColor::toHex(bool includeAlpha) const {
-  std::stringstream ss;
-  ss << "#" << std::hex << std::uppercase << std::setfill('0');
-  ss << std::setw(2) << static_cast<int>(floatToByte(r));
-  ss << std::setw(2) << static_cast<int>(floatToByte(g));
-  ss << std::setw(2) << static_cast<int>(floatToByte(b));
   if (includeAlpha) {
-    ss << std::setw(2) << static_cast<int>(floatToByte(a));
+    return std::format("#{:02X}{:02X}{:02X}{:02X}", floatToByte(r),
+                       floatToByte(g), floatToByte(b), floatToByte(a));
   }
-  return ss.str();
+  return std::format("#{:02X}{:02X}{:02X}", floatToByte(r), floatToByte(g),
+                     floatToByte(b));
 }
 
 PhColor::HSV PhColor::toHSV() const {
@@ -87,11 +83,7 @@ PhColor::HSV PhColor::toHSV() const {
 }
 
 PhColor PhColor::fromHSV(float h, float s, float v, float a) {
-  while (h < 0.0f)
-    h += 360.0f;
-  while (h >= 360.0f)
-    h -= 360.0f;
-
+  h = std::fmod(std::fmod(h, 360.0f) + 360.0f, 360.0f);
   s = clampValue(s);
   v = clampValue(v);
 
@@ -199,7 +191,6 @@ float PhColor::byteToFloat(uint8_t value) {
   return static_cast<float>(value) / 255.0f;
 }
 
-// Predefined colors
 const PhColor PhColor::Transparent(0.0f, 0.0f, 0.0f, 0.0f);
 const PhColor PhColor::White(1.0f, 1.0f, 1.0f, 1.0f);
 const PhColor PhColor::Black(0.0f, 0.0f, 0.0f, 1.0f);
@@ -213,7 +204,6 @@ const PhColor PhColor::Gray(0.5f, 0.5f, 0.5f, 1.0f);
 const PhColor PhColor::Orange(1.0f, 0.5f, 0.0f, 1.0f);
 const PhColor PhColor::Purple(0.5f, 0.0f, 0.5f, 1.0f);
 
-// Registration
 PH_REGISTRATION {
   PhType<PhColor>("PhColor")
       .constructor<>()

@@ -7,7 +7,6 @@
 #include "PhTexture.hpp"
 #include <cctype>
 #include <cstring>
-#include <iostream>
 
 struct PhSceneContainer3d::Impl {
   std::vector<MeshEntry> meshes;
@@ -103,11 +102,8 @@ bool PhSceneContainer3d::addNode(Node node) {
 
 bool PhSceneContainer3d::loadFromFile(const std::string &filepath) {
   auto *codecRegistry = Ph3dCodecRegistry::instance();
-  if (!codecRegistry) {
-    std::cerr << "PhSceneContainer3d: codec registry not available"
-              << std::endl;
+  if (!codecRegistry)
     return false;
-  }
 
   std::string ext;
   auto dot = filepath.rfind('.');
@@ -119,11 +115,8 @@ bool PhSceneContainer3d::loadFromFile(const std::string &filepath) {
   }
 
   auto *codec = codecRegistry->findCodec(ext.empty() ? nullptr : ext.c_str());
-  if (!codec) {
-    std::cerr << "PhSceneContainer3d: no codec found for: " << filepath
-              << std::endl;
+  if (!codec)
     return false;
-  }
 
   Ph3dDecodeResult result;
   if (!codec->decode(filepath, result)) {

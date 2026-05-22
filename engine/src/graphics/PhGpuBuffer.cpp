@@ -3,7 +3,6 @@
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <cstring>
-#include <iostream>
 
 struct PhGpuBuffer::Impl {
   SDL_GPUDevice *device = nullptr;
@@ -43,23 +42,16 @@ void PhGpuBuffer::setUsage(PhGpuBufferUsage usage) {
 void PhGpuBuffer::setSize(uint32_t size) { _impl->desc.size = size; }
 
 bool PhGpuBuffer::create() {
-  if (!_impl->device) {
-    std::cerr << "Error: PhGpuBuffer has no associated device." << std::endl;
+  if (!_impl->device)
     return false;
-  }
 
-  if (_impl->buffer) {
-    std::cerr << "Error: Buffer already created." << std::endl;
+  if (_impl->buffer)
     return false;
-  }
 
-  if (_impl->desc.size == 0) {
-    std::cerr << "Error: Buffer size cannot be zero." << std::endl;
+  if (_impl->desc.size == 0)
     return false;
-  }
 
   SDL_GPUBufferCreateInfo createInfo{};
-  // Convert PhGpuBufferType to SDL_GPUBufferUsageFlags
   switch (_impl->desc.type) {
   case PhGpuBufferType::Vertex:
     createInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
@@ -82,11 +74,8 @@ bool PhGpuBuffer::create() {
 
   _impl->buffer = SDL_CreateGPUBuffer(_impl->device, &createInfo);
 
-  if (!_impl->buffer) {
-    std::cerr << "Error: Failed to create buffer: " << SDL_GetError()
-              << std::endl;
+  if (!_impl->buffer)
     return false;
-  }
 
   return true;
 }
@@ -99,22 +88,15 @@ void PhGpuBuffer::initInternal(void *device, void *buffer,
 }
 
 bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
-  if (!_impl->device || !_impl->buffer) {
-    std::cerr << "Error: Buffer is not valid." << std::endl;
+  if (!_impl->device || !_impl->buffer)
     return false;
-  }
 
-  if (data.empty()) {
-    std::cerr << "Error: Data is empty." << std::endl;
+  if (data.empty())
     return false;
-  }
 
-  if (offset + data.size() > _impl->desc.size) {
-    std::cerr << "Error: Data size + offset exceeds buffer size." << std::endl;
+  if (offset + data.size() > _impl->desc.size)
     return false;
-  }
 
-  // Create transfer buffer for upload
   SDL_GPUTransferBufferCreateInfo transferInfo{};
   transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
   transferInfo.size = data.size();
@@ -122,18 +104,12 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   SDL_GPUTransferBuffer *transferBuffer =
       SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
 
-  if (!transferBuffer) {
-    std::cerr << "Error: Failed to create transfer buffer: " << SDL_GetError()
-              << std::endl;
+  if (!transferBuffer)
     return false;
-  }
 
-  // Map transfer buffer and copy data
   void *mappedData =
       SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
   if (!mappedData) {
-    std::cerr << "Error: Failed to map transfer buffer: " << SDL_GetError()
-              << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
@@ -141,25 +117,18 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   std::memcpy(mappedData, data.data(), data.size());
   SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
 
-  // Acquire command buffer for upload
   SDL_GPUCommandBuffer *cmdBuffer = SDL_AcquireGPUCommandBuffer(_impl->device);
   if (!cmdBuffer) {
-    std::cerr << "Error: Failed to acquire command buffer for buffer upload: "
-              << SDL_GetError() << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
 
-  // Begin copy pass
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(cmdBuffer);
   if (!copyPass) {
-    std::cerr << "Error: Failed to begin copy pass: " << SDL_GetError()
-              << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
 
-  // Upload from transfer buffer to GPU buffer
   SDL_GPUTransferBufferLocation transferSrc{};
   transferSrc.transfer_buffer = transferBuffer;
   transferSrc.offset = 0;
@@ -173,19 +142,14 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
 
   SDL_EndGPUCopyPass(copyPass);
 
-  // Submit command buffer
   bool submitResult = SDL_SubmitGPUCommandBuffer(cmdBuffer);
   if (!submitResult) {
-    std::cerr << "Error: Failed to submit upload command buffer: "
-              << SDL_GetError() << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
 
-  // Wait for upload to complete
   SDL_WaitForGPUIdle(_impl->device);
 
-  // Release transfer buffer
   SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
 
   return true;

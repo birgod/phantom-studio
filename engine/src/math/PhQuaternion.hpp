@@ -27,8 +27,6 @@ private:
   EigenType _data; // Eigen stores as [x, y, z, w] internally
 
 public:
-  // ============= Constructors =============
-
   // Default constructor - identity quaternion
   PhQuaternion() : _data(Scalar(1), Scalar(0), Scalar(0), Scalar(0)) {}
 
@@ -66,12 +64,8 @@ public:
     return result;
   }
 
-  // ============= Eigen Interop =============
-
   [[nodiscard]] const EigenType &toEigen() const { return _data; }
   [[nodiscard]] EigenType &toEigen() { return _data; }
-
-  // ============= Component Access =============
 
   [[nodiscard]] Scalar w() const { return _data.w(); }
   [[nodiscard]] Scalar x() const { return _data.x(); }
@@ -88,8 +82,6 @@ public:
   }
 
   [[nodiscard]] Scalar scalar() const { return _data.w(); }
-
-  // ============= Conversions =============
 
   [[nodiscard]] Matrix3 toRotationMatrix() const {
     Matrix3 result;
@@ -138,8 +130,6 @@ public:
     return Vector3(roll, pitch, yaw);
   }
 
-  // ============= Operations =============
-
   [[nodiscard]] PhQuaternion conjugate() const {
     PhQuaternion result;
     result._data = _data.conjugate();
@@ -164,8 +154,6 @@ public:
     return result;
   }
 
-  // ============= Quaternion Multiplication =============
-
   [[nodiscard]] PhQuaternion operator*(const PhQuaternion &other) const {
     PhQuaternion result;
     result._data = _data * other._data;
@@ -189,8 +177,6 @@ public:
   [[nodiscard]] Vector3 rotateInverse(const Vector3 &v) const {
     return conjugate() * v;
   }
-
-  // ============= Interpolation =============
 
   [[nodiscard]] PhQuaternion slerp(const PhQuaternion &other, Scalar t) const {
     PhQuaternion result;
@@ -227,8 +213,6 @@ public:
     return q0.slerp(q1, t).slerp(s0.slerp(s1, t), 2 * t * (1 - t));
   }
 
-  // ============= Comparison =============
-
   [[nodiscard]] bool operator==(const PhQuaternion &other) const {
     return _data.isApprox(other._data);
   }
@@ -250,8 +234,6 @@ public:
       Scalar precision = std::numeric_limits<Scalar>::epsilon() * 10) const {
     return isApprox(Identity(), precision);
   }
-
-  // ============= Utilities =============
 
   [[nodiscard]] Scalar dot(const PhQuaternion &other) const {
     return _data.dot(other._data);
@@ -304,8 +286,6 @@ public:
     return (log() * exponent).exp();
   }
 
-  // ============= Static Factory Methods =============
-
   static PhQuaternion Identity() { return PhQuaternion(); }
 
   static PhQuaternion Random() {
@@ -336,16 +316,12 @@ public:
     return PhQuaternion(m);
   }
 
-  // ============= Stream Output =============
-
   friend std::ostream &operator<<(std::ostream &os, const PhQuaternion &q) {
     os << "(" << q.w() << ", " << q.x() << "i, " << q.y() << "j, " << q.z()
        << "k)";
     return os;
   }
 };
-
-// ============= Non-member operators =============
 
 template <typename Scalar>
 [[nodiscard]] PhQuaternion<Scalar> operator*(Scalar scalar,

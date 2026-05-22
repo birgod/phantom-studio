@@ -2,7 +2,7 @@
 #include "PhTypeInfo.hpp"
 #include <algorithm>
 #include <bit>
-#include <sstream>
+#include <ranges>
 #include <unordered_map>
 
 struct PhEnumInfo::Impl {
@@ -25,7 +25,6 @@ struct PhEnumInfo::Impl {
   int64_t parseFlagsString(std::string_view str) const;
 };
 
-// --- Constructor & Destructor ---
 PhEnumInfo::PhEnumInfo(std::string_view name, const std::type_info *typeInfo,
                        const std::type_info *underlyingType)
     : _impl(std::make_unique<Impl>()) {
@@ -36,14 +35,12 @@ PhEnumInfo::PhEnumInfo(std::string_view name, const std::type_info *typeInfo,
 
 PhEnumInfo::~PhEnumInfo() = default;
 
-// --- Value Registration ---
 void PhEnumInfo::addValue(std::string_view name, int64_t value) {
   _impl->values.push_back({std::string(name), value});
   _impl->valueToIndex[value] = _impl->values.size() - 1;
   _impl->nameToValue[std::string(name)] = value;
 }
 
-// --- String Conversion ---
 std::string PhEnumInfo::toString(int64_t value) const {
   if (_impl->isFlags) {
     return _impl->toFlagsString(value);
@@ -73,7 +70,6 @@ int64_t PhEnumInfo::fromString(std::string_view str) const {
   }
 }
 
-// --- Validation ---
 bool PhEnumInfo::isValid(int64_t value) const {
   if (_impl->isFlags) {
     int64_t allFlags = 0;
@@ -82,10 +78,9 @@ bool PhEnumInfo::isValid(int64_t value) const {
     }
     return (value & ~allFlags) == 0;
   }
-  return _impl->valueToIndex.count(value) > 0;
+  return _impl->valueToIndex.contains(value);
 }
 
-// --- Properties ---
 void PhEnumInfo::setIsFlags(bool isFlags) { _impl->isFlags = isFlags; }
 bool PhEnumInfo::isFlags() const { return _impl->isFlags; }
 
@@ -105,7 +100,6 @@ const std::type_info &PhEnumInfo::getUnderlyingTypeInfo() const {
   return *_impl->underlyingTypeInfo;
 }
 
-// --- PhVariant Integration ---
 PhVariant PhEnumInfo::toVariant(int64_t value) const {
   if (*_impl->underlyingTypeInfo == typeid(int)) {
     return PhVariant(static_cast<int>(value));
@@ -120,7 +114,6 @@ int64_t PhEnumInfo::fromVariant(const PhVariant &var) const {
   return var.toInteger();
 }
 
-// --- Get All Values ---
 std::vector<std::pair<std::string, int64_t>> PhEnumInfo::getValues() const {
   std::vector<std::pair<std::string, int64_t>> result;
   for (const auto &v : _impl->values) {
@@ -129,7 +122,6 @@ std::vector<std::pair<std::string, int64_t>> PhEnumInfo::getValues() const {
   return result;
 }
 
-// --- Private Helper Functions (unchanged) ---
 std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   if (flags == 0) {
     auto it = valueToIndex.find(0);
@@ -147,11 +139,10 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
       sortedValues.push_back({ev.name, ev.value});
     }
   }
-  std::sort(sortedValues.begin(), sortedValues.end(),
-            [](const auto &a, const auto &b) {
-              return std::popcount(static_cast<uint64_t>(a.second)) <
-                     std::popcount(static_cast<uint64_t>(b.second));
-            });
+  std::ranges::sort(sortedValues, [](const auto &a, const auto &b) {
+    return std::popcount(static_cast<uint64_t>(a.second)) <
+           std::popcount(static_cast<uint64_t>(b.second));
+  });
 
   int64_t remainingFlags = flags;
 
@@ -185,29 +176,30 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
 }
 
 int64_t PhEnumInfo::Impl::parseFlagsString(std::string_view str) const {
-  std::string s(str);
   int64_t result = 0;
+  while (!str.empty()) {
+    auto sep = str.find('|');
+    std::string_view token = str.substr(0, sep);
+    if (sep != std::string_view::npos)
+      str.remove_prefix(sep + 1);
+    else
+      str = {};
 
-  std::istringstream iss(s);
-  std::string token;
+    const auto s = token.find_first_not_of(" \t");
+    const auto e = token.find_last_not_of(" \t");
+    if (s == std::string_view::npos)
+      continue;
+    token = token.substr(s, e - s + 1);
 
-  while (std::getline(iss, token, '|')) {
-    size_t start = token.find_first_not_of(" \t");
-    size_t end = token.find_last_not_of(" \t");
-    if (start != std::string::npos) {
-      token = token.substr(start, end - start + 1);
-    }
-
-    auto it = nameToValue.find(token);
-    if (it != nameToValue.end()) {
+    if (auto it = nameToValue.find(std::string(token));
+        it != nameToValue.end()) {
       result |= it->second;
     } else {
       try {
-        result |= std::stoll(token);
+        result |= std::stoll(std::string(token));
       } catch (...) {
       }
     }
   }
-
   return result;
 }

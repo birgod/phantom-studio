@@ -29,13 +29,13 @@ public:
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
 
-  bool hasAsset() const { return m_hasAsset; }
-  QString assetPath() const { return m_assetPath; }
-  QString assetName() const { return m_assetName; }
-  QString assetType() const { return m_assetType; }
-  QString assetMode() const { return m_assetMode; }
-  QString assetSource() const { return m_assetSource; }
-  QString assetId() const { return m_assetId; }
+  bool hasAsset() const { return _hasAsset; }
+  QString assetPath() const { return _assetPath; }
+  QString assetName() const { return _assetName; }
+  QString assetType() const { return _assetType; }
+  QString assetMode() const { return _assetMode; }
+  QString assetSource() const { return _assetSource; }
+  QString assetId() const { return _assetId; }
   QVariantList resourceProperties() const;
 
   Q_INVOKABLE void loadAsset(const QString &path);
@@ -49,18 +49,18 @@ signals:
 private:
   std::shared_ptr<PhResource> resolveResource() const;
 
-  PhAssetServer *m_as = nullptr;
-  PhResourceServer *m_rs = nullptr;
-  bool m_hasAsset = false;
-  QString m_assetPath;
-  QString m_assetName;
-  QString m_assetType;
-  QString m_assetMode;
-  QString m_assetSource;
-  QString m_assetId;
+  PhAssetServer *_as = nullptr;
+  PhResourceServer *_rs = nullptr;
+  bool _hasAsset = false;
+  QString _assetPath;
+  QString _assetName;
+  QString _assetType;
+  QString _assetMode;
+  QString _assetSource;
+  QString _assetId;
 
   // Holds a locally-created resource for asset types not loaded via openAsset
   // (e.g. materials created with createAsset whose source is the .asset file
   // itself)
-  mutable std::shared_ptr<PhResource> m_localResource;
+  mutable std::shared_ptr<PhResource> _localResource;
 };

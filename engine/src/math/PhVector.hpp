@@ -39,7 +39,6 @@ public:
   static constexpr bool IsFixedSize = (Size != Eigen::Dynamic);
   static constexpr bool IsDynamic = !IsFixedSize;
 
-  // ============= Constructors =============
   using Base::Base; // Inherit base constructors
 
   // Default constructor
@@ -83,8 +82,6 @@ public:
 
   // From PhMatrix (column vector)
   explicit PhVector(const Base &matrix) : Base(matrix) {}
-
-  // ============= Component Access =============
 
   Scalar &x()
     requires(Size >= 1)
@@ -130,8 +127,6 @@ public:
     return (*this)[3];
   }
 
-  // ============= Vector Operations =============
-
   [[nodiscard]] Scalar dot(const PhVector &other) const {
     return this->toEigen().dot(other.toEigen());
   }
@@ -164,8 +159,6 @@ public:
     return (*this - other).lengthSquared();
   }
 
-  // ============= Angle Operations =============
-
   [[nodiscard]] Scalar angle(const PhVector &other) const {
     Scalar cosAngle = dot(other) / (length() * other.length());
     return std::acos(std::clamp(cosAngle, Scalar(-1), Scalar(1)));
@@ -187,8 +180,6 @@ public:
     return (dot * dot) >= (sqNormA * sqNormB) * (Scalar(1) - precision);
   }
 
-  // ============= Projection =============
-
   [[nodiscard]] PhVector project(const PhVector &onto) const {
     Scalar d = onto.dot(onto);
     if (d > Scalar(0)) {
@@ -200,8 +191,6 @@ public:
   [[nodiscard]] PhVector reject(const PhVector &from) const {
     return *this - project(from);
   }
-
-  // ============= Reflection =============
 
   [[nodiscard]] PhVector reflect(const PhVector &normal) const {
     return *this - normal * (2 * dot(normal));
@@ -219,8 +208,6 @@ public:
     return *this * eta + normal * (eta * cosI - cosT);
   }
 
-  // ============= Interpolation =============
-
   [[nodiscard]] PhVector lerp(const PhVector &other, Scalar t) const {
     return *this + (other - *this) * t;
   }
@@ -237,8 +224,6 @@ public:
 
     return *this * a + other * b;
   }
-
-  // ============= 2D Specific Operations =============
 
   [[nodiscard]] Scalar cross2D(const PhVector &other) const
     requires(Size == 2)
@@ -264,8 +249,6 @@ public:
     return PhVector(std::cos(angle), std::sin(angle));
   }
 
-  // ============= 3D Specific Operations =============
-
   [[nodiscard]] PhVector orthogonal() const
     requires(Size == 3)
   {
@@ -274,8 +257,6 @@ public:
     }
     return cross(PhVector(0, 1, 0));
   }
-
-  // ============= 4D Specific Operations =============
 
   [[nodiscard]] PhVector<Scalar, 3> toVec3() const
     requires(Size == 4)
@@ -291,8 +272,6 @@ public:
     }
     return PhVector<Scalar, 3>(x(), y(), z());
   }
-
-  // ============= Static Factory Methods =============
 
   static PhVector Zero(int size = Size) {
     if constexpr (IsDynamic) {
@@ -342,8 +321,6 @@ public:
     return result;
   }
 
-  // ============= Operators =============
-
   [[nodiscard]] PhVector operator+(const PhVector &other) const {
     PhVector result;
     result.toEigen() = this->toEigen() + other.toEigen();
@@ -387,8 +364,6 @@ public:
     return result;
   }
 };
-
-// ============= Non-member functions =============
 
 template <typename Scalar, int Size>
 [[nodiscard]] PhVector<Scalar, Size>

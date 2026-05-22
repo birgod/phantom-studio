@@ -4,7 +4,6 @@
 #include "PhScene3d.hpp"
 #include "PhSceneLoop.hpp"
 #include "PhSceneSerializer.hpp"
-#include <iostream>
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
@@ -25,12 +24,9 @@ PhSceneServer::~PhSceneServer() { finalize(); }
 
 bool PhSceneServer::initialize() {
   if (_impl->initialized) {
-    std::cerr << "PhSceneServer: already initialized." << std::endl;
     return false;
   }
-  std::cout << "PhSceneServer: initializing..." << std::endl;
   _impl->initialized = true;
-  std::cout << "PhSceneServer: ready." << std::endl;
   return true;
 }
 
@@ -38,25 +34,19 @@ void PhSceneServer::finalize() {
   if (!_impl->initialized) {
     return;
   }
-  std::cout << "PhSceneServer: finalizing..." << std::endl;
   stopAllScenes();
   {
     std::unique_lock lock(_impl->mutex);
     _impl->entries.clear();
   }
   _impl->initialized = false;
-  std::cout << "PhSceneServer: finalized." << std::endl;
 }
-
-// --- File <-> Scene ---
 
 std::shared_ptr<PhSceneLoop>
 PhSceneServer::createFromFile(const std::string &name, const std::string &path,
                               PhResourceServer *rs, PhAssetServer *as) {
   auto scene = std::make_shared<PhScene3d>();
   if (!PhSceneSerializer::loadFromFile(*scene, path, rs, as)) {
-    std::cerr << "PhSceneServer: failed to load scene '" << name << "' from '"
-              << path << "'." << std::endl;
     return nullptr;
   }
 
@@ -64,16 +54,12 @@ PhSceneServer::createFromFile(const std::string &name, const std::string &path,
 
   {
     std::unique_lock lock(_impl->mutex);
-    if (_impl->entries.count(name)) {
-      std::cerr << "PhSceneServer: scene '" << name << "' already registered."
-                << std::endl;
+    if (_impl->entries.contains(name)) {
       return nullptr;
     }
     _impl->entries[name] = {scene, loop};
   }
 
-  std::cout << "PhSceneServer: scene '" << name << "' created from '" << path
-            << "'." << std::endl;
   return loop;
 }
 
@@ -82,23 +68,16 @@ bool PhSceneServer::saveToFile(const std::string &name,
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
   if (it == _impl->entries.end()) {
-    std::cerr << "PhSceneServer: scene '" << name << "' not found."
-              << std::endl;
     return false;
   }
 
   auto *scene3d = dynamic_cast<PhScene3d *>(it->second.scene.get());
   if (!scene3d) {
-    std::cerr << "PhSceneServer: scene '" << name
-              << "' is not a PhScene3d — saveToFile not supported."
-              << std::endl;
     return false;
   }
 
   return PhSceneSerializer::saveToFile(*scene3d, path);
 }
-
-// --- Loop / scene access ---
 
 std::shared_ptr<PhSceneLoop>
 PhSceneServer::getLoop(const std::string &name) const {
@@ -115,7 +94,7 @@ PhScene *PhSceneServer::getScene(const std::string &name) const {
 
 bool PhSceneServer::hasScene(const std::string &name) const {
   std::shared_lock lock(_impl->mutex);
-  return _impl->entries.count(name) > 0;
+  return _impl->entries.contains(name);
 }
 
 std::vector<std::string> PhSceneServer::getSceneNames() const {
@@ -133,26 +112,20 @@ size_t PhSceneServer::getSceneCount() const {
   return _impl->entries.size();
 }
 
-// --- Registration (manual) ---
-
 bool PhSceneServer::registerScene(const std::string &name,
                                   std::shared_ptr<PhScene> scene) {
   if (!scene) {
-    std::cerr << "PhSceneServer: cannot register null scene." << std::endl;
     return false;
   }
 
   auto loop = std::make_shared<PhSceneLoop>(scene);
 
   std::unique_lock lock(_impl->mutex);
-  if (_impl->entries.count(name)) {
-    std::cerr << "PhSceneServer: scene '" << name << "' already registered."
-              << std::endl;
+  if (_impl->entries.contains(name)) {
     return false;
   }
 
   _impl->entries[name] = {scene, loop};
-  std::cout << "PhSceneServer: scene '" << name << "' registered." << std::endl;
   return true;
 }
 
@@ -160,8 +133,6 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
   std::unique_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
   if (it == _impl->entries.end()) {
-    std::cerr << "PhSceneServer: scene '" << name << "' not found."
-              << std::endl;
     return false;
   }
 
@@ -170,12 +141,8 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
   }
 
   _impl->entries.erase(it);
-  std::cout << "PhSceneServer: scene '" << name << "' unregistered."
-            << std::endl;
   return true;
 }
-
-// --- Per-scene lifecycle ---
 
 void PhSceneServer::startScene(const std::string &name) {
   std::shared_lock lock(_impl->mutex);
@@ -208,8 +175,6 @@ void PhSceneServer::resumeScene(const std::string &name) {
     it->second.loop->resume();
   }
 }
-
-// --- Bulk lifecycle ---
 
 void PhSceneServer::startAllScenes() {
   std::shared_lock lock(_impl->mutex);

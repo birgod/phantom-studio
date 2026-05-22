@@ -11,10 +11,6 @@
 #include <QQuickWindow>
 #include <QWheelEvent>
 
-// ============================================================================
-// PhScene3dViewNode class definition (kept in .cpp to isolate GPU details)
-// ============================================================================
-
 class PhScene3dView::PhScene3dViewNode : public QSGTextureProvider,
                                          public QSGSimpleTextureNode {
   Q_OBJECT
@@ -29,34 +25,31 @@ public:
   void render();
 
 private:
-  QQuickItem *m_item;
-  QQuickWindow *m_window;
-  qreal m_dpr = 1.0;
+  QQuickItem *_item;
+  QQuickWindow *_window;
+  qreal _dpr = 1.0;
 
-  // Offscreen scene renderer (owns render target + CPU image)
-  PhScene3dRenderer m_sceneRenderer;
+  // Owns render target + CPU image for readback
+  PhScene3dRenderer _sceneRenderer;
 
-  // Qt resources
-  QSGTexture *m_qsgTexture = nullptr;
+  QSGTexture *_qsgTexture = nullptr;
 
   // Non-owning pointer to the scene set from outside
-  PhScene3d *m_scene3d = nullptr;
+  PhScene3d *_scene3d = nullptr;
 };
 
-// ============================================================================
-// PhScene3dView implementation
-// ============================================================================
-
-static bool hasGpuDevice() {
+namespace {
+bool hasGpuDevice() {
   auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
   return gs && gs->getDevice();
 }
+} // namespace
 
 PhScene3dView::PhScene3dView(QQuickItem *parent) : QQuickItem(parent) {
   setFlag(QQuickItem::ItemHasContents, true);
   setAcceptedMouseButtons(Qt::AllButtons);
   setAcceptHoverEvents(false);
-  m_cameraController = new PhEditorCameraController(this);
+  _cameraController = new PhEditorCameraController(this);
   connect(this, &QQuickItem::windowChanged, this,
           &PhScene3dView::handleWindowChanged);
 }
@@ -64,16 +57,16 @@ PhScene3dView::PhScene3dView(QQuickItem *parent) : QQuickItem(parent) {
 PhScene3dView::~PhScene3dView() { releaseResources(); }
 
 void PhScene3dView::setScene(PhScene3d *scene) {
-  m_scene = scene;
+  _scene = scene;
   update();
 }
 
 void PhScene3dView::setCameraNode(PhNode3d *node) {
-  m_cameraController->setCameraNode(node);
+  _cameraController->setCameraNode(node);
 }
 
 void PhScene3dView::setTargetPosition(const PhVector3f &pos) {
-  m_cameraController->setTargetPosition(pos);
+  _cameraController->setTargetPosition(pos);
 }
 
 void PhScene3dView::handleWindowChanged(QQuickWindow *window) {
@@ -89,21 +82,18 @@ void PhScene3dView::handleWindowChanged(QQuickWindow *window) {
           &PhScene3dView::invalidateSceneGraph, Qt::DirectConnection);
 }
 
-void PhScene3dView::handleBeforeSynchronizing() {
-  // Called on render thread before scene graph sync
-}
+void PhScene3dView::handleBeforeSynchronizing() {}
 
 void PhScene3dView::handleBeforeRendering() {
-  if (!hasGpuDevice() || !m_node) {
+  if (!hasGpuDevice() || !_node) {
     return;
   }
 
-  // Render to our offscreen texture
   window()->beginExternalCommands();
-  m_node->render();
+  _node->render();
   window()->endExternalCommands();
 
-  // Request next frame to keep continuous rendering
+  // Keep continuous rendering for live scene updates
   update();
   window()->update();
 }
@@ -119,22 +109,22 @@ QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode,
 
   if (size.width() <= 0 || size.height() <= 0) {
     delete node;
-    m_node = nullptr;
+    _node = nullptr;
     return nullptr;
   }
 
   if (!node) {
     node = new PhScene3dViewNode(this);
-    m_node = node;
+    _node = node;
   }
 
   // Flush deferred node deletions before render thread resumes (safe sync
   // point)
-  if (m_scene)
-    m_scene->flushPendingDeletions();
+  if (_scene)
+    _scene->flushPendingDeletions();
 
-  // Pass the externally set scene to the node (called with main thread blocked)
-  node->setScene(m_scene);
+  // Called with main thread blocked — safe to pass scene to render node
+  node->setScene(_scene);
   node->sync();
   return node;
 }
@@ -143,15 +133,15 @@ void PhScene3dView::geometryChange(const QRectF &newGeometry,
                                    const QRectF &oldGeometry) {
   QQuickItem::geometryChange(newGeometry, oldGeometry);
   if (newGeometry.size() != oldGeometry.size()) {
-    m_cameraController->resize(int(newGeometry.width()),
-                               int(newGeometry.height()));
+    _cameraController->resize(int(newGeometry.width()),
+                              int(newGeometry.height()));
     update();
   }
 }
 
 void PhScene3dView::mousePressEvent(QMouseEvent *e) {
-  m_cameraController->mousePressEvent(e);
-  if (m_cameraController->isDragging()) {
+  _cameraController->mousePressEvent(e);
+  if (_cameraController->isDragging()) {
     grabMouse();
     setKeepMouseGrab(true);
     e->accept();
@@ -160,16 +150,16 @@ void PhScene3dView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
-  m_cameraController->mouseMoveEvent(e);
-  if (m_cameraController->isDragging()) {
+  _cameraController->mouseMoveEvent(e);
+  if (_cameraController->isDragging()) {
     e->accept();
     update();
   }
 }
 
 void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
-  m_cameraController->mouseReleaseEvent(e);
-  if (!m_cameraController->isDragging()) {
+  _cameraController->mouseReleaseEvent(e);
+  if (!_cameraController->isDragging()) {
     setKeepMouseGrab(false);
     ungrabMouse();
   }
@@ -178,33 +168,28 @@ void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void PhScene3dView::wheelEvent(QWheelEvent *e) {
-  m_cameraController->wheelEvent(e);
+  _cameraController->wheelEvent(e);
   if (e->isAccepted())
     update();
 }
 
 void PhScene3dView::invalidateSceneGraph() {
-  m_node = nullptr; // Node is deleted by scene graph
+  _node = nullptr; // Node is deleted by scene graph
 }
 
 void PhScene3dView::releaseResources() {
-  // Node is owned by scene graph, don't delete here
-  m_node = nullptr;
+  _node = nullptr; // Node is owned by scene graph
 }
 
-// ============================================================================
-// PhScene3dViewNode implementation
-// ============================================================================
-
 PhScene3dView::PhScene3dViewNode::PhScene3dViewNode(QQuickItem *item)
-    : m_item(item) {
-  m_window = item->window();
+    : _item(item) {
+  _window = item->window();
 }
 
 PhScene3dView::PhScene3dViewNode::~PhScene3dViewNode() {
-  if (m_qsgTexture) {
-    delete m_qsgTexture;
-    m_qsgTexture = nullptr;
+  if (_qsgTexture) {
+    delete _qsgTexture;
+    _qsgTexture = nullptr;
   }
 }
 
@@ -213,49 +198,48 @@ QSGTexture *PhScene3dView::PhScene3dViewNode::texture() const {
 }
 
 void PhScene3dView::PhScene3dViewNode::setScene(PhScene3d *scene) {
-  m_scene3d = scene;
+  _scene3d = scene;
 }
 
 void PhScene3dView::PhScene3dViewNode::sync() {
-  m_dpr = m_window->effectiveDevicePixelRatio();
+  _dpr = _window->effectiveDevicePixelRatio();
   const QSize newSize =
-      (QSizeF(m_item->width(), m_item->height()) * m_dpr).toSize();
+      (QSizeF(_item->width(), _item->height()) * _dpr).toSize();
 
-  m_sceneRenderer.setClearColor(PhColor(0.1f, 0.1f, 0.2f, 1.0f));
-  m_sceneRenderer.setSize(newSize.width(), newSize.height());
+  _sceneRenderer.setClearColor(PhColor(0.1f, 0.1f, 0.2f, 1.0f));
+  _sceneRenderer.setSize(newSize.width(), newSize.height());
 
-  // Upload latest rendered image to QSG texture every frame
-  const PhImage *img = m_sceneRenderer.image();
+  const PhImage *img = _sceneRenderer.image();
   if (img && img->isValid()) {
     QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,
                 QImage::Format_RGBA8888);
-    delete m_qsgTexture;
-    m_qsgTexture =
-        m_window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
-    setTexture(m_qsgTexture);
+    delete _qsgTexture;
+    _qsgTexture =
+        _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
+    setTexture(_qsgTexture);
     setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
     setFiltering(QSGTexture::Linear);
   }
 
-  setRect(m_item->boundingRect());
+  setRect(_item->boundingRect());
 }
 
 void PhScene3dView::PhScene3dViewNode::render() {
-  if (!m_sceneRenderer.isReady() || !m_scene3d) {
+  if (!_sceneRenderer.isReady() || !_scene3d) {
     return;
   }
 
-  if (m_sceneRenderer.render(*m_scene3d)) {
-    const PhImage *img = m_sceneRenderer.image();
+  if (_sceneRenderer.render(*_scene3d)) {
+    const PhImage *img = _sceneRenderer.image();
     if (img) {
       QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,
                   QImage::Format_RGBA8888);
-      if (m_qsgTexture) {
-        delete m_qsgTexture;
+      if (_qsgTexture) {
+        delete _qsgTexture;
       }
-      m_qsgTexture =
-          m_window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
-      setTexture(m_qsgTexture);
+      _qsgTexture =
+          _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
+      setTexture(_qsgTexture);
     }
   }
 }

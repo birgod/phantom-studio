@@ -25,51 +25,52 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
 
 PhPropertyModel::~PhPropertyModel() { clearNodeListener(); }
 
-void PhPropertyModel::setAssetServer(PhAssetServer *as) { m_as = as; }
-void PhPropertyModel::setResourceServer(PhResourceServer *rs) { m_rs = rs; }
+void PhPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
+void PhPropertyModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
 
 void PhPropertyModel::setNodePointer(const QVariant &ptr) {
   setNode(static_cast<PhNode3d *>(ptr.value<void *>()));
 }
 
 void PhPropertyModel::setNode(PhNode3d *node) {
-  if (m_node == node)
+  if (_node == node)
     return;
   clearNodeListener();
-  m_node = node;
-  m_rotCacheValid = false;
-  m_revision = m_node ? m_node->getChangeRevision() : 0;
-  m_pendingRevision = m_revision;
-  m_refreshPending = false;
+  _node = node;
+  _rotCacheValid = false;
+  _revision = _node ? _node->getChangeRevision() : 0;
+  _pendingRevision = _revision;
+  _refreshPending = false;
   attachNodeListener();
   emit nodeChanged();
   emit revisionChanged();
 }
 
 quintptr PhPropertyModel::nodeKey() const {
-  return reinterpret_cast<quintptr>(m_node);
+  return reinterpret_cast<quintptr>(_node);
 }
 
 void PhPropertyModel::clearNodeListener() {
-  if (m_node && m_nodeListenerId != 0) {
-    m_node->removeChangeListener(m_nodeListenerId);
+  if (_node && _nodeListenerId != 0) {
+    _node->removeChangeListener(_nodeListenerId);
   }
-  m_nodeListenerId = 0;
+  _nodeListenerId = 0;
 }
 
 void PhPropertyModel::attachNodeListener() {
-  if (!m_node) {
+  if (!_node) {
     return;
   }
 
   QPointer<PhPropertyModel> guard(this);
-  m_nodeListenerId =
-      m_node->addChangeListener([guard](const PhObject::ChangeEvent &event) {
+  _nodeListenerId =
+      _node->addChangeListener([guard](const PhObject::ChangeEvent &event) {
         if (!guard) {
           return;
         }
@@ -79,7 +80,7 @@ void PhPropertyModel::attachNodeListener() {
         QMetaObject::invokeMethod(
             guard,
             [guard, changedObject, revision]() {
-              if (!guard || guard->m_node != changedObject) {
+              if (!guard || guard->_node != changedObject) {
                 return;
               }
               guard->scheduleNodeRefresh(revision);
@@ -89,183 +90,169 @@ void PhPropertyModel::attachNodeListener() {
 }
 
 void PhPropertyModel::refreshFromNodeChange(uint64_t revision) {
-  m_refreshPending = false;
-  m_pendingRevision = revision;
-  if (revision <= m_revision) {
+  _refreshPending = false;
+  _pendingRevision = revision;
+  if (revision <= _revision) {
     return;
   }
-  m_revision = revision;
+  _revision = revision;
   refreshRotCache();
   emit nodeChanged();
   emit revisionChanged();
 }
 
 void PhPropertyModel::refreshFromLocalEdit() {
-  const uint64_t objectRevision = m_node ? m_node->getChangeRevision() : 0;
-  refreshFromNodeChange(std::max(m_revision + 1, objectRevision));
+  const uint64_t objectRevision = _node ? _node->getChangeRevision() : 0;
+  refreshFromNodeChange(std::max(_revision + 1, objectRevision));
 }
 
 void PhPropertyModel::scheduleNodeRefresh(uint64_t revision) {
-  m_pendingRevision = std::max(m_pendingRevision, revision);
-  if (m_refreshPending) {
+  _pendingRevision = std::max(_pendingRevision, revision);
+  if (_refreshPending) {
     return;
   }
 
-  m_refreshPending = true;
+  _refreshPending = true;
   QMetaObject::invokeMethod(
-      this, [this]() { refreshFromNodeChange(m_pendingRevision); },
+      this, [this]() { refreshFromNodeChange(_pendingRevision); },
       Qt::QueuedConnection);
 }
 
-// ============================================================================
-// Name / active / tag
-// ============================================================================
-
 QString PhPropertyModel::name() const {
-  return m_node ? QString::fromStdString(m_node->getName()) : QString();
+  return _node ? QString::fromStdString(_node->getName()) : QString();
 }
 
 void PhPropertyModel::setName(const QString &name) {
-  if (m_node) {
-    m_node->setName(name.toStdString());
+  if (_node) {
+    _node->setName(name.toStdString());
     refreshFromLocalEdit();
   }
 }
 
 bool PhPropertyModel::active() const {
-  return m_node ? m_node->isActive() : false;
+  return _node ? _node->isActive() : false;
 }
 
 void PhPropertyModel::setActive(bool active) {
-  if (m_node) {
-    m_node->setActive(active);
+  if (_node) {
+    _node->setActive(active);
     refreshFromLocalEdit();
   }
 }
 
 QString PhPropertyModel::tag() const {
-  return m_node ? QString::fromStdString(m_node->getTag()) : QString();
+  return _node ? QString::fromStdString(_node->getTag()) : QString();
 }
 
 void PhPropertyModel::setTag(const QString &tag) {
-  if (m_node) {
-    m_node->setTag(tag.toStdString());
+  if (_node) {
+    _node->setTag(tag.toStdString());
     refreshFromLocalEdit();
   }
 }
 
-// ============================================================================
-// Position
-// ============================================================================
-
 float PhPropertyModel::posX() const {
-  return m_node ? m_node->transform().position().x() : 0.0f;
+  return _node ? _node->transform().position().x() : 0.0f;
 }
 void PhPropertyModel::setPosX(float v) {
-  if (m_node) {
-    auto pos = m_node->transform().position();
-    m_node->transform().setPosition(PhVector3f(v, pos.y(), pos.z()));
+  if (_node) {
+    auto pos = _node->transform().position();
+    _node->transform().setPosition(PhVector3f(v, pos.y(), pos.z()));
     refreshFromLocalEdit();
   }
 }
 float PhPropertyModel::posY() const {
-  return m_node ? m_node->transform().position().y() : 0.0f;
+  return _node ? _node->transform().position().y() : 0.0f;
 }
 void PhPropertyModel::setPosY(float v) {
-  if (m_node) {
-    auto pos = m_node->transform().position();
-    m_node->transform().setPosition(PhVector3f(pos.x(), v, pos.z()));
+  if (_node) {
+    auto pos = _node->transform().position();
+    _node->transform().setPosition(PhVector3f(pos.x(), v, pos.z()));
     refreshFromLocalEdit();
   }
 }
 float PhPropertyModel::posZ() const {
-  return m_node ? m_node->transform().position().z() : 0.0f;
+  return _node ? _node->transform().position().z() : 0.0f;
 }
 void PhPropertyModel::setPosZ(float v) {
-  if (m_node) {
-    auto pos = m_node->transform().position();
-    m_node->transform().setPosition(PhVector3f(pos.x(), pos.y(), v));
+  if (_node) {
+    auto pos = _node->transform().position();
+    _node->transform().setPosition(PhVector3f(pos.x(), pos.y(), v));
     refreshFromLocalEdit();
   }
 }
 
-// ============================================================================
-// Scale
-// ============================================================================
-
 float PhPropertyModel::scaleX() const {
-  return m_node ? m_node->transform().scale().x() : 1.0f;
+  return _node ? _node->transform().scale().x() : 1.0f;
 }
 void PhPropertyModel::setScaleX(float v) {
-  if (m_node) {
-    auto s = m_node->transform().scale();
-    m_node->transform().setScale(PhVector3f(v, s.y(), s.z()));
+  if (_node) {
+    auto s = _node->transform().scale();
+    _node->transform().setScale(PhVector3f(v, s.y(), s.z()));
     refreshFromLocalEdit();
   }
 }
 float PhPropertyModel::scaleY() const {
-  return m_node ? m_node->transform().scale().y() : 1.0f;
+  return _node ? _node->transform().scale().y() : 1.0f;
 }
 void PhPropertyModel::setScaleY(float v) {
-  if (m_node) {
-    auto s = m_node->transform().scale();
-    m_node->transform().setScale(PhVector3f(s.x(), v, s.z()));
+  if (_node) {
+    auto s = _node->transform().scale();
+    _node->transform().setScale(PhVector3f(s.x(), v, s.z()));
     refreshFromLocalEdit();
   }
 }
 float PhPropertyModel::scaleZ() const {
-  return m_node ? m_node->transform().scale().z() : 1.0f;
+  return _node ? _node->transform().scale().z() : 1.0f;
 }
 void PhPropertyModel::setScaleZ(float v) {
-  if (m_node) {
-    auto s = m_node->transform().scale();
-    m_node->transform().setScale(PhVector3f(s.x(), s.y(), v));
+  if (_node) {
+    auto s = _node->transform().scale();
+    _node->transform().setScale(PhVector3f(s.x(), s.y(), v));
     refreshFromLocalEdit();
   }
 }
 
-// ============================================================================
-// Rotation (Euler degrees, ZYX convention: X=roll, Y=pitch, Z=yaw)
-// ============================================================================
+namespace {
+constexpr float kRad2Deg = 180.0f / std::numbers::pi_v<float>;
+constexpr float kDeg2Rad = std::numbers::pi_v<float> / 180.0f;
 
-static constexpr float kRad2Deg = 180.0f / M_PI;
-static constexpr float kDeg2Rad = M_PI / 180.0f;
-
-static float nearestEulerAngle(float angle, float reference) {
+float nearestEulerAngle(float angle, float reference) {
   return angle + std::round((reference - angle) / 360.0f) * 360.0f;
 }
 
-static float cleanDisplayZero(float value) {
+float cleanDisplayZero(float value) {
   return std::abs(value) < 0.00001f ? 0.0f : value;
 }
 
-static float eulerDistanceSquared(const std::array<float, 3> &a,
-                                  const std::array<float, 3> &b) {
+float eulerDistanceSquared(const std::array<float, 3> &a,
+                           const std::array<float, 3> &b) {
   const float dx = a[0] - b[0];
   const float dy = a[1] - b[1];
   const float dz = a[2] - b[2];
   return dx * dx + dy * dy + dz * dz;
 }
+} // namespace
 
 void PhPropertyModel::refreshRotCache() const {
-  if (!m_node) {
-    m_cachedRotX = m_cachedRotY = m_cachedRotZ = 0.0f;
-    m_rotCacheValid = false;
+  if (!_node) {
+    _cachedRotX = _cachedRotY = _cachedRotZ = 0.0f;
+    _rotCacheValid = false;
     return;
   }
 
-  auto e = m_node->transform().rotation().toEuler();
+  auto e = _node->transform().rotation().toEuler();
   std::array<float, 3> base = {
       e.x() * kRad2Deg,
       e.y() * kRad2Deg,
       e.z() * kRad2Deg,
   };
 
-  if (m_rotCacheValid) {
+  if (_rotCacheValid) {
     const std::array<float, 3> reference = {
-        m_cachedRotX,
-        m_cachedRotY,
-        m_cachedRotZ,
+        _cachedRotX,
+        _cachedRotY,
+        _cachedRotZ,
     };
 
     base = {
@@ -286,72 +273,66 @@ void PhPropertyModel::refreshRotCache() const {
     }
   }
 
-  m_cachedRotX = cleanDisplayZero(base[0]);
-  m_cachedRotY = cleanDisplayZero(base[1]);
-  m_cachedRotZ = cleanDisplayZero(base[2]);
-  m_rotCacheValid = true;
+  _cachedRotX = cleanDisplayZero(base[0]);
+  _cachedRotY = cleanDisplayZero(base[1]);
+  _cachedRotZ = cleanDisplayZero(base[2]);
+  _rotCacheValid = true;
 }
 
 float PhPropertyModel::rotX() const {
-  if (!m_node)
+  if (!_node)
     return 0.0f;
-  if (!m_rotCacheValid)
+  if (!_rotCacheValid)
     refreshRotCache();
-  return m_cachedRotX;
+  return _cachedRotX;
 }
 void PhPropertyModel::setRotX(float v) {
-  if (!m_node)
+  if (!_node)
     return;
-  if (!m_rotCacheValid)
+  if (!_rotCacheValid)
     refreshRotCache();
-  m_cachedRotX = v;
-  m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad,
-                               m_cachedRotZ * kDeg2Rad));
+  _cachedRotX = v;
+  _node->transform().setRotation(PhQuaternionf::fromEuler(
+      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::rotY() const {
-  if (!m_node)
+  if (!_node)
     return 0.0f;
-  if (!m_rotCacheValid)
+  if (!_rotCacheValid)
     refreshRotCache();
-  return m_cachedRotY;
+  return _cachedRotY;
 }
 void PhPropertyModel::setRotY(float v) {
-  if (!m_node)
+  if (!_node)
     return;
-  if (!m_rotCacheValid)
+  if (!_rotCacheValid)
     refreshRotCache();
-  m_cachedRotY = v;
-  m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad,
-                               m_cachedRotZ * kDeg2Rad));
+  _cachedRotY = v;
+  _node->transform().setRotation(PhQuaternionf::fromEuler(
+      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::rotZ() const {
-  if (!m_node)
+  if (!_node)
     return 0.0f;
-  if (!m_rotCacheValid)
+  if (!_rotCacheValid)
     refreshRotCache();
-  return m_cachedRotZ;
+  return _cachedRotZ;
 }
 void PhPropertyModel::setRotZ(float v) {
-  if (!m_node)
+  if (!_node)
     return;
-  if (!m_rotCacheValid)
+  if (!_rotCacheValid)
     refreshRotCache();
-  m_cachedRotZ = v;
-  m_node->transform().setRotation(
-      PhQuaternionf::fromEuler(m_cachedRotX * kDeg2Rad, m_cachedRotY * kDeg2Rad,
-                               m_cachedRotZ * kDeg2Rad));
+  _cachedRotZ = v;
+  _node->transform().setRotation(PhQuaternionf::fromEuler(
+      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad));
   refreshFromLocalEdit();
 }
 
-// ============================================================================
-// Component list
-// ============================================================================
-
-static QString phVariantTypeName(const PhVariant &v) {
+namespace {
+QString phVariantTypeName(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
   case VT::BOOL:
@@ -388,7 +369,7 @@ static QString phVariantTypeName(const PhVariant &v) {
   }
 }
 
-static QVariantList phEnumValues(const PhEnumInfo *enumInfo) {
+QVariantList phEnumValues(const PhEnumInfo *enumInfo) {
   QVariantList values;
   if (!enumInfo) {
     return values;
@@ -403,7 +384,7 @@ static QVariantList phEnumValues(const PhEnumInfo *enumInfo) {
   return values;
 }
 
-static QVariant phVariantToQVariant(const PhVariant &v) {
+QVariant phVariantToQVariant(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
   case VT::BOOL:
@@ -469,7 +450,7 @@ static QVariant phVariantToQVariant(const PhVariant &v) {
   }
 }
 
-static QVariantMap phTransformPropMeta(const char *propName) {
+QVariantMap phTransformPropMeta(const char *propName) {
   auto *ti = PhTypeRegistry::getType<PhTransformf>();
   if (!ti)
     return {{"editorVisible", true}};
@@ -485,7 +466,7 @@ static QVariantMap phTransformPropMeta(const char *propName) {
   return meta;
 }
 
-static QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
+QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   QVariantMap meta;
   for (const auto &key : prop->getMetadataKeys()) {
     meta[QString::fromStdString(key)] =
@@ -495,6 +476,16 @@ static QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
     meta["editorVisible"] = true;
   return meta;
 }
+
+PhComponent3d *getComp(PhNode3d *node, int idx) {
+  if (!node)
+    return nullptr;
+  auto comps = node->getAllComponents();
+  if (idx < 0 || idx >= static_cast<int>(comps.size()))
+    return nullptr;
+  return comps[idx];
+}
+} // namespace
 
 QVariantMap PhPropertyModel::positionMeta() const {
   return phTransformPropMeta("position");
@@ -507,10 +498,10 @@ QVariantMap PhPropertyModel::scaleMeta() const {
 }
 
 QVariantList PhPropertyModel::components() const {
-  if (!m_node)
+  if (!_node)
     return {};
   QVariantList list;
-  auto comps = m_node->getAllComponents();
+  auto comps = _node->getAllComponents();
   for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
     auto *comp = comps[i];
     auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
@@ -544,8 +535,7 @@ QVariantList PhPropertyModel::components() const {
             const std::string &id = obj->getId();
             const std::string &name = obj->getName();
             pm["value"] = QString::fromStdString(id);
-            pm["valueName"] =
-                QString::fromStdString(name.empty() ? id : name);
+            pm["valueName"] = QString::fromStdString(name.empty() ? id : name);
           } else {
             pm["value"] = QString();
             pm["valueName"] = QString("None");
@@ -568,10 +558,6 @@ QVariantList PhPropertyModel::components() const {
   return list;
 }
 
-// ============================================================================
-// Actions
-// ============================================================================
-
 QStringList PhPropertyModel::componentTypes() const {
   auto *baseType = PhTypeRegistry::getType<PhComponent3d>();
   if (!baseType)
@@ -585,7 +571,7 @@ QStringList PhPropertyModel::componentTypes() const {
 }
 
 void PhPropertyModel::addComponent(const QString &typeName) {
-  if (!m_node)
+  if (!_node)
     return;
 
   auto *typeInfo = PhTypeRegistry::getTypeByName(typeName.toStdString());
@@ -611,29 +597,26 @@ void PhPropertyModel::addComponent(const QString &typeName) {
   void *basePtrRaw = baseClassInfo->cast(sharedVoid.get());
   auto comp = std::shared_ptr<PhComponent3d>(
       sharedVoid, static_cast<PhComponent3d *>(basePtrRaw));
-  m_node->addComponent(comp);
+  _node->addComponent(comp);
   refreshFromLocalEdit();
 }
 
 void PhPropertyModel::removeComponentAt(int idx) {
-  if (!m_node)
+  if (!_node)
     return;
-  auto comps = m_node->getAllComponents();
+  auto comps = _node->getAllComponents();
   if (idx < 0 || idx >= static_cast<int>(comps.size()))
     return;
-  m_node->removeComponent(comps[idx]);
+  _node->removeComponent(comps[idx]);
   refreshFromLocalEdit();
 }
 
-static PhComponent3d *getComp(PhNode3d *node, int idx);
-
 QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
-  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
   if (!rs)
     return {};
 
-  auto *targetType =
-      PhTypeRegistry::getTypeByName(typeName.toStdString());
+  auto *targetType = PhTypeRegistry::getTypeByName(typeName.toStdString());
 
   QVariantList result;
   for (const auto &id : rs->getCreatedIds()) {
@@ -659,7 +642,7 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
 void PhPropertyModel::setRefProperty(int componentIndex,
                                      const QString &propName,
                                      const QString &objectId) {
-  auto *comp = getComp(m_node, componentIndex);
+  auto *comp = getComp(_node, componentIndex);
   if (!comp)
     return;
 
@@ -671,7 +654,7 @@ void PhPropertyModel::setRefProperty(int componentIndex,
   if (!prop || prop->isReadOnly())
     return;
 
-  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
   if (!rs)
     return;
 
@@ -690,7 +673,7 @@ void PhPropertyModel::setRefProperty(int componentIndex,
 void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
                                               const QString &propName,
                                               const QString &assetPath) {
-  auto *comp = getComp(m_node, componentIndex);
+  auto *comp = getComp(_node, componentIndex);
   if (!comp)
     return;
 
@@ -702,13 +685,13 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
   if (!prop || prop->isReadOnly())
     return;
 
-  auto *rs = m_rs ? m_rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
   if (!rs)
     return;
 
   std::shared_ptr<PhSceneContainer3d> sceneContainer;
-  if (m_as) {
-    const PhAsset *asset = m_as->getByPath(assetPath.toStdString());
+  if (_as) {
+    const PhAsset *asset = _as->getByPath(assetPath.toStdString());
     if (asset) {
       sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
       if (sceneContainer && !sceneContainer->isLoaded())
@@ -732,23 +715,10 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
   refreshFromLocalEdit();
 }
 
-// ============================================================================
-// Component property setters
-// ============================================================================
-
-static PhComponent3d *getComp(PhNode3d *node, int idx) {
-  if (!node)
-    return nullptr;
-  auto comps = node->getAllComponents();
-  if (idx < 0 || idx >= static_cast<int>(comps.size()))
-    return nullptr;
-  return comps[idx];
-}
-
 void PhPropertyModel::setComponentProperty(int componentIndex,
                                            const QString &name,
                                            const QVariant &value) {
-  auto *comp = getComp(m_node, componentIndex);
+  auto *comp = getComp(_node, componentIndex);
   if (!comp)
     return;
 

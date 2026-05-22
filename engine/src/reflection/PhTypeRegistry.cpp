@@ -2,13 +2,11 @@
 #include "PhEnumInfo.hpp"
 #include "PhTypeInfo.hpp"
 
-#include <iostream>
 #include <mutex>
 #include <queue>
 #include <shared_mutex>
 #include <unordered_set>
 
-// PIMPL struct definition
 struct PhTypeRegistry::Impl {
   std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> typesByName;
   std::unordered_map<std::type_index, PhTypeInfo *> typesByIndex;
@@ -19,8 +17,6 @@ struct PhTypeRegistry::Impl {
   mutable std::shared_mutex mutex;
 };
 
-// --- Constructor, Destructor, Singleton Instance ---
-
 PhTypeRegistry::PhTypeRegistry() : _impl(std::make_unique<Impl>()) {}
 PhTypeRegistry::~PhTypeRegistry() = default;
 
@@ -28,8 +24,6 @@ PhTypeRegistry &PhTypeRegistry::getInstance() {
   static PhTypeRegistry instance;
   return instance;
 }
-
-// --- Type Registration & Query ---
 
 PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
                                              std::string_view name) {
@@ -87,13 +81,13 @@ bool PhTypeRegistry::isRegistered(const std::type_info *typeInfo) {
   auto &registry = getInstance();
   std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->typesByIndex.count(typeIndex) > 0;
+  return registry._impl->typesByIndex.contains(typeIndex);
 }
 
 bool PhTypeRegistry::isRegistered(std::string_view name) {
   auto &registry = getInstance();
   std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->typesByName.count(std::string(name)) > 0;
+  return registry._impl->typesByName.contains(std::string(name));
 }
 
 size_t PhTypeRegistry::getTypeCount() {
@@ -102,7 +96,30 @@ size_t PhTypeRegistry::getTypeCount() {
   return registry._impl->typesByName.size();
 }
 
-// --- Inheritance Query ---
+namespace {
+
+void bfsTypes(PhTypeInfo *start,
+              const std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>>
+                  &adjacency,
+              std::vector<PhTypeInfo *> &out) {
+  std::queue<PhTypeInfo *> queue;
+  std::unordered_set<PhTypeInfo *> visited;
+  queue.push(start);
+  while (!queue.empty()) {
+    auto *current = queue.front();
+    queue.pop();
+    if (auto it = adjacency.find(current); it != adjacency.end()) {
+      for (auto *next : it->second) {
+        if (visited.insert(next).second) {
+          out.push_back(next);
+          queue.push(next);
+        }
+      }
+    }
+  }
+}
+
+} // namespace
 
 void PhTypeRegistry::registerInheritance(PhTypeInfo *derived,
                                          PhTypeInfo *base) {
@@ -144,24 +161,10 @@ std::vector<PhTypeInfo *>
 PhTypeRegistry::getAllDerivedTypes(PhTypeInfo *baseType) {
   if (!baseType)
     return {};
+  auto &registry = getInstance();
+  std::shared_lock lock(registry._impl->mutex);
   std::vector<PhTypeInfo *> result;
-  std::unordered_set<PhTypeInfo *> visited;
-  std::queue<PhTypeInfo *> toCheck;
-  toCheck.push(baseType);
-
-  while (!toCheck.empty()) {
-    PhTypeInfo *current = toCheck.front();
-    toCheck.pop();
-
-    auto directDerived = getDerivedTypes(current);
-    for (auto *derived : directDerived) {
-      if (visited.find(derived) == visited.end()) {
-        visited.insert(derived);
-        result.push_back(derived);
-        toCheck.push(derived);
-      }
-    }
-  }
+  bfsTypes(baseType, registry._impl->derivedTypes, result);
   return result;
 }
 
@@ -170,30 +173,16 @@ bool PhTypeRegistry::isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base) {
     return false;
   if (derived == base)
     return true;
-
-  std::queue<PhTypeInfo *> toCheck;
-  std::unordered_set<PhTypeInfo *> visited;
-  toCheck.push(derived);
-
-  while (!toCheck.empty()) {
-    auto *current = toCheck.front();
-    toCheck.pop();
-
-    if (visited.count(current))
-      continue;
-    visited.insert(current);
-
-    auto baseTypes = getBaseTypes(current);
-    for (auto *baseType : baseTypes) {
-      if (baseType == base)
-        return true;
-      toCheck.push(baseType);
-    }
+  auto &registry = getInstance();
+  std::shared_lock lock(registry._impl->mutex);
+  std::vector<PhTypeInfo *> ancestors;
+  bfsTypes(derived, registry._impl->baseTypes, ancestors);
+  for (auto *t : ancestors) {
+    if (t == base)
+      return true;
   }
   return false;
 }
-
-// --- Enum Registration & Query ---
 
 PhEnumInfo *PhTypeRegistry::registerEnum(const std::type_info *typeInfo,
                                          std::string_view name,
@@ -252,16 +241,14 @@ bool PhTypeRegistry::isEnumRegistered(const std::type_info *typeInfo) {
   auto &registry = getInstance();
   std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->enumsByIndex.count(typeIndex) > 0;
+  return registry._impl->enumsByIndex.contains(typeIndex);
 }
 
 bool PhTypeRegistry::isEnumRegistered(std::string_view name) {
   auto &registry = getInstance();
   std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->enumsByName.count(std::string(name)) > 0;
+  return registry._impl->enumsByName.contains(std::string(name));
 }
-
-// --- Utility ---
 
 void PhTypeRegistry::clear() {
   auto &registry = getInstance();
@@ -272,35 +259,4 @@ void PhTypeRegistry::clear() {
   registry._impl->baseTypes.clear();
   registry._impl->enumsByIndex.clear();
   registry._impl->enumsByName.clear();
-}
-
-void PhTypeRegistry::printInheritanceTree(PhTypeInfo *root) {
-  auto &registry = getInstance();
-  std::shared_lock lock(registry._impl->mutex);
-
-  std::function<void(PhTypeInfo *, int)> printNode = [&](PhTypeInfo *type,
-                                                         int indent) {
-    for (int i = 0; i < indent; ++i)
-      std::cout << "  ";
-    std::cout << "- " << type->getName() << std::endl;
-
-    if (auto it = registry._impl->derivedTypes.find(type);
-        it != registry._impl->derivedTypes.end()) {
-      for (auto *derived : it->second) {
-        printNode(derived, indent + 1);
-      }
-    }
-  };
-
-  if (root) {
-    printNode(root, 0);
-  } else {
-    for (const auto &[name, type] : registry._impl->typesByName) {
-      if (registry._impl->baseTypes.find(type.get()) ==
-              registry._impl->baseTypes.end() ||
-          registry._impl->baseTypes[type.get()].empty()) {
-        printNode(type.get(), 0);
-      }
-    }
-  }
 }

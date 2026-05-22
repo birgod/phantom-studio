@@ -36,41 +36,27 @@ public:
   PhSceneLoop(PhSceneLoop &&) = delete;
   PhSceneLoop &operator=(PhSceneLoop &&) = delete;
 
-  // --- Lifecycle ---
-
   void start();
   void stop();
   void pause();
   void resume();
 
-  // --- Scene access ---
-
   PhScene *getScene() const;
-
-  // --- Thread control ---
 
   void setThreaded(bool threaded);
   bool isThreaded() const;
-
-  // --- FPS ---
 
   void setTargetFPS(float fps);
   float getTargetFPS() const;
   float getCurrentFPS() const;
 
-  // --- VSync ---
-
   void setVSyncEnabled(bool enabled);
   bool isVSyncEnabled() const;
-
-  // --- Render target ---
 
   PhGpuTexture *getRenderTarget() const;
   void setRenderTargetSize(uint32_t width, uint32_t height);
   uint32_t getRenderTargetWidth() const;
   uint32_t getRenderTargetHeight() const;
-
-  // --- Frame readback (for editor / compositor) ---
 
   bool readFrameData(std::vector<uint8_t> &outPixels, uint32_t &outWidth,
                      uint32_t &outHeight);

@@ -8,30 +8,25 @@
 #include <SDL3/SDL.h>
 #include <array>
 #include <atomic>
-#include <iostream>
 #include <thread>
 #include <vector>
 
 struct PhSceneLoop::Impl {
   std::shared_ptr<PhScene> scene;
 
-  // Thread
   std::unique_ptr<std::thread> thread;
   std::atomic<bool> shouldStop{false};
   std::atomic<bool> threaded{false};
 
-  // FPS / VSync
   std::atomic<float> targetFPS{60.0f};
   std::atomic<float> currentFPS{0.0f};
   std::atomic<bool> vsyncEnabled{false};
 
-  // Render targets (GPU objects owned here)
   std::unique_ptr<PhGpuTexture> renderTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
 
-  // Lock-free ring buffer for frame readback
   static constexpr size_t RING_SIZE = 3;
   struct FrameData {
     std::atomic<bool> ready{false};
@@ -52,18 +47,14 @@ PhSceneLoop::PhSceneLoop(std::shared_ptr<PhScene> scene)
 
 PhSceneLoop::~PhSceneLoop() { stop(); }
 
-// --- Lifecycle ---
-
 void PhSceneLoop::start() {
   if (!_impl->scene) {
-    std::cerr << "PhSceneLoop: no scene attached." << std::endl;
     return;
   }
 
   auto *engine = &PhEngine::getInstance();
   auto *gs = engine->getServer<PhGraphicsServer>();
   if (!gs || !gs->getDevice()) {
-    std::cerr << "PhSceneLoop: GraphicsServer unavailable." << std::endl;
     return;
   }
 
@@ -76,7 +67,6 @@ void PhSceneLoop::start() {
       static_cast<uint32_t>(PhGpuTextureUsage::ColorTarget) |
       static_cast<uint32_t>(PhGpuTextureUsage::Sampler)));
   if (!_impl->renderTarget->create()) {
-    std::cerr << "PhSceneLoop: failed to create render target." << std::endl;
     return;
   }
 
@@ -85,7 +75,6 @@ void PhSceneLoop::start() {
   _impl->depthTarget->setSize(_impl->renderWidth, _impl->renderHeight);
   _impl->depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
   if (!_impl->depthTarget->create()) {
-    std::cerr << "PhSceneLoop: failed to create depth target." << std::endl;
     return;
   }
 
@@ -95,7 +84,6 @@ void PhSceneLoop::start() {
     _impl->shouldStop.store(false, std::memory_order_release);
     _impl->thread =
         std::make_unique<std::thread>([this]() { this->loopThread(); });
-    std::cout << "PhSceneLoop: thread started." << std::endl;
   }
 }
 
@@ -104,7 +92,6 @@ void PhSceneLoop::stop() {
     _impl->shouldStop.store(true, std::memory_order_release);
     _impl->thread->join();
     _impl->thread.reset();
-    std::cout << "PhSceneLoop: thread stopped." << std::endl;
   }
 
   if (_impl->scene) {
@@ -127,11 +114,7 @@ void PhSceneLoop::resume() {
   }
 }
 
-// --- Scene access ---
-
 PhScene *PhSceneLoop::getScene() const { return _impl->scene.get(); }
-
-// --- Thread control ---
 
 void PhSceneLoop::setThreaded(bool threaded) {
   _impl->threaded.store(threaded, std::memory_order_release);
@@ -140,8 +123,6 @@ void PhSceneLoop::setThreaded(bool threaded) {
 bool PhSceneLoop::isThreaded() const {
   return _impl->threaded.load(std::memory_order_acquire);
 }
-
-// --- FPS ---
 
 void PhSceneLoop::setTargetFPS(float fps) {
   _impl->targetFPS.store(fps, std::memory_order_release);
@@ -155,8 +136,6 @@ float PhSceneLoop::getCurrentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
 
-// --- VSync ---
-
 void PhSceneLoop::setVSyncEnabled(bool enabled) {
   _impl->vsyncEnabled.store(enabled, std::memory_order_release);
 }
@@ -164,8 +143,6 @@ void PhSceneLoop::setVSyncEnabled(bool enabled) {
 bool PhSceneLoop::isVSyncEnabled() const {
   return _impl->vsyncEnabled.load(std::memory_order_acquire);
 }
-
-// --- Render target ---
 
 PhGpuTexture *PhSceneLoop::getRenderTarget() const {
   return _impl->renderTarget.get();
@@ -183,8 +160,6 @@ uint32_t PhSceneLoop::getRenderTargetWidth() const {
 uint32_t PhSceneLoop::getRenderTargetHeight() const {
   return _impl->renderHeight;
 }
-
-// --- Frame readback ---
 
 bool PhSceneLoop::readFrameData(std::vector<uint8_t> &outPixels,
                                 uint32_t &outWidth, uint32_t &outHeight) {
@@ -210,8 +185,6 @@ bool PhSceneLoop::readFrameData(std::vector<uint8_t> &outPixels,
   return true;
 }
 
-// --- Private ---
-
 void PhSceneLoop::loopThread() {
   uint64_t frequency = SDL_GetPerformanceFrequency();
   uint64_t lastTime = SDL_GetPerformanceCounter();
@@ -221,7 +194,8 @@ void PhSceneLoop::loopThread() {
   while (!_impl->shouldStop.load(std::memory_order_acquire)) {
     if (!_impl->scene ||
         _impl->scene->getSceneState() != PhScene::SceneState::Running) {
-      SDL_Delay(16);
+      const float fps = _impl->targetFPS.load(std::memory_order_relaxed);
+      SDL_Delay(fps > 0.0f ? static_cast<uint32_t>(1000.0f / fps) : 16u);
       lastTime = SDL_GetPerformanceCounter();
       accumulator = 0.0;
       continue;
@@ -245,8 +219,6 @@ void PhSceneLoop::loopThread() {
     renderFrame();
     limitFrameRate(now, frequency);
   }
-
-  std::cout << "PhSceneLoop: thread exited." << std::endl;
 }
 
 void PhSceneLoop::renderFrame() {

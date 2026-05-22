@@ -53,8 +53,6 @@ private:
   }
 
 public:
-  // ============= Constructors =============
-
   PhTransform()
       : _position(Vector3::Zero()), _rotation(Quaternion::Identity()),
         _scale(Vector3::Ones()) {}
@@ -66,8 +64,6 @@ public:
 
   // From matrix
   explicit PhTransform(const Matrix4 &matrix) { decompose(matrix); }
-
-  // ============= Component Access =============
 
   [[nodiscard]] const Vector3 &position() const { return _position; }
   [[nodiscard]] const Quaternion &rotation() const { return _rotation; }
@@ -92,8 +88,6 @@ public:
     _scale = Vector3::Ones() * uniformScale;
     markDirty();
   }
-
-  // ============= Transform Operations =============
 
   void translate(const Vector3 &delta) {
     _position += delta;
@@ -136,8 +130,6 @@ public:
     markDirty();
   }
 
-  // ============= Direction Vectors =============
-
   [[nodiscard]] Vector3 forward() const { return _rotation * Vector3::UnitZ(); }
 
   [[nodiscard]] Vector3 backward() const { return -forward(); }
@@ -150,8 +142,6 @@ public:
 
   [[nodiscard]] Vector3 down() const { return -up(); }
 
-  // ============= Look At =============
-
   void lookAt(const Vector3 &target, const Vector3 &up = Vector3::UnitY()) {
     Vector3 forward = (target - _position).normalized();
     _rotation = Quaternion::lookAt(forward, up);
@@ -163,8 +153,6 @@ public:
     _rotation = Quaternion::lookAt(direction.normalized(), up);
     markDirty();
   }
-
-  // ============= Matrix Conversion =============
 
   [[nodiscard]] const Matrix4 &toMatrix() const {
     if (_matrixDirty) {
@@ -206,8 +194,6 @@ public:
     _rotation = Quaternion(rotMat);
     markDirty();
   }
-
-  // ============= Hierarchy =============
 
   void setParent(PhTransform *parent) {
     if (_parent) {
@@ -262,8 +248,6 @@ public:
     return worldMatrix() * localPoint;
   }
 
-  // ============= Transform Combination =============
-
   [[nodiscard]] PhTransform operator*(const PhTransform &other) const {
     PhTransform result;
 
@@ -302,8 +286,6 @@ public:
     return result;
   }
 
-  // ============= Interpolation =============
-
   [[nodiscard]] PhTransform lerp(const PhTransform &other, Scalar t) const {
     PhTransform result;
     result._position = _position.lerp(other._position, t);
@@ -311,8 +293,6 @@ public:
     result._scale = _scale.lerp(other._scale, t);
     return result;
   }
-
-  // ============= Comparison =============
 
   [[nodiscard]] bool isApprox(
       const PhTransform &other,
@@ -322,13 +302,9 @@ public:
            _scale.isApprox(other._scale, epsilon);
   }
 
-  // ============= Callbacks =============
-
   void setOnChangedCallback(std::function<void()> callback) {
     _onChanged = callback;
   }
-
-  // ============= Static Factory Methods =============
 
   static PhTransform Identity() { return PhTransform(); }
 

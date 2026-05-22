@@ -3,7 +3,6 @@
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
-#include <iostream>
 
 struct PhGraphicsServer::Impl {
   std::unique_ptr<PhGpuDevice> device;
@@ -16,24 +15,16 @@ PhGraphicsServer::PhGraphicsServer() : _impl(std::make_unique<Impl>()) {}
 PhGraphicsServer::~PhGraphicsServer() { finalize(); }
 
 bool PhGraphicsServer::initialize() {
-  if (_impl->initialized) {
-    std::cerr << "Error: PhGraphicsServer already initialized." << std::endl;
+  if (_impl->initialized)
     return false;
-  }
 
-  // Initialize SDL (same as working sample code)
-  if (!SDL_Init(SDL_INIT_VIDEO)) {
-    std::cerr << "Error: Failed to initialize SDL: " << SDL_GetError()
-              << std::endl;
+  if (!SDL_Init(SDL_INIT_VIDEO))
     return false;
-  }
   _impl->ownsSDL = true;
 
-  // Create PhGpuDevice
   _impl->device = std::make_unique<PhGpuDevice>();
 
   if (!_impl->device->initialize(true)) {
-    std::cerr << "Error: Failed to initialize PhGpuDevice." << std::endl;
     _impl->device.reset();
     SDL_Quit();
     _impl->ownsSDL = false;
@@ -45,9 +36,8 @@ bool PhGraphicsServer::initialize() {
 }
 
 void PhGraphicsServer::finalize() {
-  if (!_impl->initialized) {
+  if (!_impl->initialized)
     return;
-  }
 
   if (_impl->device) {
     _impl->device->finalize();

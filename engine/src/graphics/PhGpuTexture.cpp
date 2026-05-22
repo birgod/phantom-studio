@@ -6,7 +6,6 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <cstring>
-#include <iostream>
 
 namespace {
 SDL_GPUTextureType convertTextureType(PhGpuTextureType type) {
@@ -163,15 +162,11 @@ void PhGpuTexture::setSampleCount(PhGpuSampleCount count) {
 }
 
 bool PhGpuTexture::create() {
-  if (!_impl->device) {
-    std::cerr << "Error: PhGpuTexture has no associated device." << std::endl;
+  if (!_impl->device)
     return false;
-  }
 
-  if (_impl->texture) {
-    std::cerr << "Error: Texture already created." << std::endl;
+  if (_impl->texture)
     return false;
-  }
 
   SDL_GPUTextureCreateInfo createInfo{};
   createInfo.type = convertTextureType(_impl->desc.type);
@@ -186,11 +181,8 @@ bool PhGpuTexture::create() {
 
   _impl->texture = SDL_CreateGPUTexture(_impl->device, &createInfo);
 
-  if (!_impl->texture) {
-    std::cerr << "Error: Failed to create texture: " << SDL_GetError()
-              << std::endl;
+  if (!_impl->texture)
     return false;
-  }
 
   return true;
 }
@@ -204,31 +196,20 @@ void PhGpuTexture::initInternal(void *device, void *texture,
 
 bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
                                    const PhImage &image) {
-  if (!_impl->device || !_impl->texture) {
-    std::cerr << "Error: Texture is not valid." << std::endl;
+  if (!_impl->device || !_impl->texture)
     return false;
-  }
 
-  if (!commandBuffer.isValid()) {
-    std::cerr << "Error: Command buffer is not valid." << std::endl;
+  if (!commandBuffer.isValid())
     return false;
-  }
 
-  if (!image.isValid()) {
-    std::cerr << "Error: Image is not valid." << std::endl;
+  if (!image.isValid())
     return false;
-  }
 
-  // Check texture and image dimensions match
   if (static_cast<uint32_t>(image.width()) != _impl->desc.width ||
-      static_cast<uint32_t>(image.height()) != _impl->desc.height) {
-    std::cerr << "Error: Image dimensions do not match texture dimensions."
-              << std::endl;
+      static_cast<uint32_t>(image.height()) != _impl->desc.height)
     return false;
-  }
 
-  // Calculate buffer size based on GPU texture format
-  int gpuBytesPerPixel = 4; // RGBA8
+  int gpuBytesPerPixel = 4;
   switch (_impl->desc.format) {
   case PhGpuTextureFormat::R8:
     gpuBytesPerPixel = 1;
@@ -249,7 +230,6 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
 
-  // Create transfer buffer for upload
   SDL_GPUTransferBufferCreateInfo transferInfo{};
   transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
   transferInfo.size = dataSize;
@@ -257,32 +237,25 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   SDL_GPUTransferBuffer *transferBuffer =
       SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
 
-  if (!transferBuffer) {
-    std::cerr << "Error: Failed to create transfer buffer: " << SDL_GetError()
-              << std::endl;
+  if (!transferBuffer)
     return false;
-  }
 
-  // Map transfer buffer and copy image data
   void *mappedData =
       SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
   if (!mappedData) {
-    std::cerr << "Error: Failed to map transfer buffer: " << SDL_GetError()
-              << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
 
-  // Convert image data if necessary (RGB8 -> RGBA8)
   if (image.format() == PhImage::Format::RGB8 &&
       _impl->desc.format == PhGpuTextureFormat::RGBA8) {
     const uint8_t *src = image.data();
     uint8_t *dst = static_cast<uint8_t *>(mappedData);
     for (int i = 0; i < image.width() * image.height(); ++i) {
-      dst[i * 4 + 0] = src[i * 3 + 0]; // R
-      dst[i * 4 + 1] = src[i * 3 + 1]; // G
-      dst[i * 4 + 2] = src[i * 3 + 2]; // B
-      dst[i * 4 + 3] = 255;            // A
+      dst[i * 4 + 0] = src[i * 3 + 0];
+      dst[i * 4 + 1] = src[i * 3 + 1];
+      dst[i * 4 + 2] = src[i * 3 + 2];
+      dst[i * 4 + 3] = 255;
     }
   } else {
     std::memcpy(mappedData, image.data(),
@@ -290,7 +263,6 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   }
   SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
 
-  // Upload from transfer buffer to texture
   SDL_GPUTextureTransferInfo transferSrc{};
   transferSrc.transfer_buffer = transferBuffer;
   transferSrc.offset = 0;
@@ -306,11 +278,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   textureRegion.mip_level = 0;
   textureRegion.layer = 0;
 
-  // Begin copy pass for texture upload
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
   if (!copyPass) {
-    std::cerr << "Error: Failed to begin copy pass: " << SDL_GetError()
-              << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
@@ -319,7 +288,6 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
 
   SDL_EndGPUCopyPass(copyPass);
 
-  // Release transfer buffer (it will be freed after GPU finishes using it)
   SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
 
   return true;
@@ -327,35 +295,25 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
 
 bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
                             void *destination) {
-  if (!_impl->device || !_impl->texture) {
-    std::cerr << "Error: Texture is not valid." << std::endl;
+  if (!_impl->device || !_impl->texture)
     return false;
-  }
 
-  if (!commandBuffer.isValid()) {
-    std::cerr << "Error: Command buffer is not valid." << std::endl;
+  if (!commandBuffer.isValid())
     return false;
-  }
 
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
 
-  // Create transfer buffer for download
   SDL_GPUTransferBufferCreateInfo transferInfo{};
   transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-  transferInfo.size =
-      _impl->desc.width * _impl->desc.height * 4; // RGBA8 = 4 bytes per pixel
+  transferInfo.size = _impl->desc.width * _impl->desc.height * 4;
 
   SDL_GPUTransferBuffer *transferBuffer =
       SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
 
-  if (!transferBuffer) {
-    std::cerr << "Error: Failed to create transfer buffer: " << SDL_GetError()
-              << std::endl;
+  if (!transferBuffer)
     return false;
-  }
 
-  // Download texture to transfer buffer
   SDL_GPUTextureTransferInfo transferDst{};
   transferDst.transfer_buffer = transferBuffer;
   transferDst.offset = 0;
@@ -371,11 +329,8 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   textureRegion.mip_level = 0;
   textureRegion.layer = 0;
 
-  // Begin copy pass for texture download
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
   if (!copyPass) {
-    std::cerr << "Error: Failed to begin copy pass: " << SDL_GetError()
-              << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
@@ -384,36 +339,26 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
 
   SDL_EndGPUCopyPass(copyPass);
 
-  // Submit command buffer to execute download
   bool submitResult = SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
   if (!submitResult) {
-    std::cerr << "Error: Failed to submit download command buffer: "
-              << SDL_GetError() << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
 
-  // Wait for GPU to finish download
   SDL_WaitForGPUIdle(_impl->device);
 
-  // Map transfer buffer to CPU memory
   void *mappedData =
       SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
   if (!mappedData) {
-    std::cerr << "Error: Failed to map transfer buffer: " << SDL_GetError()
-              << std::endl;
     SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
     return false;
   }
 
-  // Copy data to destination
   std::memcpy(destination, mappedData, transferInfo.size);
 
-  // Unmap and release transfer buffer
   SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
   SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
 
-  // Mark command buffer as invalid since we submitted it internally
   commandBuffer.invalidate();
 
   return true;

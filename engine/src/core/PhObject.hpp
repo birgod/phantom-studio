@@ -54,5 +54,5 @@ protected:
   void notifyChanged(std::string_view property = {});
 
 private:
-  PH_API std::weak_ptr<std::atomic<PhObject *>> _weakCtrl() const;
+  std::weak_ptr<std::atomic<PhObject *>> _weakCtrl() const;
 };

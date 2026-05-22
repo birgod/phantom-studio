@@ -2,7 +2,6 @@
 #include "PhGpuShader.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
-#include <iostream>
 #include <vector>
 
 namespace {
@@ -193,33 +192,24 @@ void PhGpuPipeline::setDescriptor(const PhGpuGraphicsPipelineDesc &desc) {
 }
 
 bool PhGpuPipeline::create() {
-  if (!_impl->device) {
-    std::cerr << "Error: PhGpuPipeline has no associated device." << std::endl;
+  if (!_impl->device)
     return false;
-  }
 
-  if (_impl->pipeline) {
-    std::cerr << "Error: Pipeline already created." << std::endl;
+  if (_impl->pipeline)
     return false;
-  }
 
-  if (!_impl->desc.shader || !_impl->desc.shader->isValid()) {
-    std::cerr << "Error: Invalid shader for pipeline." << std::endl;
+  if (!_impl->desc.shader || !_impl->desc.shader->isValid())
     return false;
-  }
 
   SDL_GPUGraphicsPipelineCreateInfo createInfo{};
   createInfo.props = 0;
 
-  // Vertex shader
   createInfo.vertex_shader =
       static_cast<SDL_GPUShader *>(_impl->desc.shader->nativeVertexShader());
 
-  // Fragment shader
   createInfo.fragment_shader =
       static_cast<SDL_GPUShader *>(_impl->desc.shader->nativeFragmentShader());
 
-  // Vertex input state
   std::vector<SDL_GPUVertexAttribute> vertexAttributes;
   for (const auto &attr : _impl->desc.vertexAttributes) {
     SDL_GPUVertexAttribute sdlAttr{};
@@ -248,10 +238,8 @@ bool PhGpuPipeline::create() {
 
   createInfo.vertex_input_state = vertexInputState;
 
-  // Primitive type
   createInfo.primitive_type = convertPrimitiveTopology(_impl->desc.topology);
 
-  // Rasterizer state
   SDL_GPURasterizerState rasterizerState{};
   rasterizerState.fill_mode = SDL_GPU_FILLMODE_FILL;
   rasterizerState.cull_mode =
@@ -260,20 +248,17 @@ bool PhGpuPipeline::create() {
 
   createInfo.rasterizer_state = rasterizerState;
 
-  // Color attachment formats
   std::vector<SDL_GPUTextureFormat> formats;
   if (!_impl->desc.colorAttachmentFormats.empty()) {
     for (PhGpuTextureFormat format : _impl->desc.colorAttachmentFormats) {
       formats.push_back(convertTextureFormat(format));
     }
   } else {
-    // Default to RGBA8
     for (uint32_t i = 0; i < _impl->desc.colorAttachmentCount; ++i) {
       formats.push_back(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
     }
   }
 
-  // Blend state
   SDL_GPUColorTargetBlendState blendState{};
   blendState.enable_blend = _impl->desc.blendEnable;
   blendState.src_color_blendfactor =
@@ -289,7 +274,6 @@ bool PhGpuPipeline::create() {
   blendState.color_write_mask =
       convertColorWriteMask(_impl->desc.colorWriteMask);
 
-  // Color target descriptions
   std::vector<SDL_GPUColorTargetDescription> colorTargetDescs;
   for (uint32_t i = 0; i < _impl->desc.colorAttachmentCount; ++i) {
     SDL_GPUColorTargetDescription colorTargetDesc{};
@@ -315,14 +299,10 @@ bool PhGpuPipeline::create() {
     createInfo.target_info.has_depth_stencil_target = false;
   }
 
-  // Create pipeline
   _impl->pipeline = SDL_CreateGPUGraphicsPipeline(_impl->device, &createInfo);
 
-  if (!_impl->pipeline) {
-    std::cerr << "Error: Failed to create graphics pipeline: " << SDL_GetError()
-              << std::endl;
+  if (!_impl->pipeline)
     return false;
-  }
 
   return true;
 }

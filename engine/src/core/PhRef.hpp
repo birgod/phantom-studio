@@ -6,7 +6,6 @@
 
 class PhObject;
 
-// Non-owning safe reference to a PhObject. get() returns nullptr after destroy.
 template <typename T> class PhWeakRef {
   std::weak_ptr<std::atomic<PhObject *>> _ctrl;
 
@@ -30,7 +29,6 @@ public:
   void reset() { _ctrl.reset(); }
 };
 
-// PhWeakRef + UUID for serialization.
 template <typename T> class PhRef {
   std::string _id;
   PhWeakRef<T> _weak;
@@ -40,7 +38,7 @@ public:
 
   PhRef() = default;
 
-  PhRef(T *obj) { *this = obj; }
+  explicit PhRef(T *obj) { *this = obj; }
 
   PhRef &operator=(T *obj) {
     if (obj) {
@@ -63,7 +61,6 @@ public:
   }
 };
 
-// Shared ownership reference. Replaces PhResourceHandle.
 template <typename T> class PhSharedRef {
   std::shared_ptr<T> _ptr;
 

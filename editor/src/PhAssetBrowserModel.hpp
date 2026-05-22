@@ -43,7 +43,7 @@ public:
   QString rootPath() const;
   void setRootPath(const QString &path);
   QString currentPath() const;
-  int selectedRow() const { return m_selectedRow; }
+  int selectedRow() const { return _selectedRow; }
 
   int rowCount(const QModelIndex &parent = QModelIndex()) const override;
   QVariant data(const QModelIndex &index,
@@ -84,10 +84,10 @@ private:
                                    const std::string &assetId);
   AssetNode *findNode(const QString &absolutePath) const;
 
-  PhResourceServer *m_rs = nullptr;
-  PhAssetServer *m_as = nullptr;
-  QString m_rootPath;
-  std::unique_ptr<AssetNode> m_rootNode;
-  AssetNode *m_currentNode = nullptr;
-  int m_selectedRow = -1;
+  PhResourceServer *_rs = nullptr;
+  PhAssetServer *_as = nullptr;
+  QString _rootPath;
+  std::unique_ptr<AssetNode> _rootNode;
+  AssetNode *_currentNode = nullptr;
+  int _selectedRow = -1;
 };

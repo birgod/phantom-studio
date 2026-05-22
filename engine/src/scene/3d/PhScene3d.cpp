@@ -5,9 +5,8 @@
 #include "PhLightComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
-#include <PhReflection.hpp>
+#include "PhReflection.hpp"
 #include <algorithm>
-#include <iostream>
 #include <mutex>
 #include <vector>
 
@@ -116,7 +115,6 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   if (!_impl->activeCamera) {
-    std::cerr << "No active camera in 3d scene." << std::endl;
     return;
   }
 

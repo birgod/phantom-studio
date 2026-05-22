@@ -12,12 +12,6 @@ class PhNode3d;
 class PhAssetServer;
 class PhResourceServer;
 
-/**
- * @brief Exposes selected PhNode3d properties to QML.
- *
- * Provides Q_PROPERTYs for node name, active state, transform,
- * and a componentList QVariantList for the components panel.
- */
 class PhPropertyModel : public QObject {
   Q_OBJECT
 
@@ -56,12 +50,11 @@ public:
   void setResourceServer(PhResourceServer *rs);
 
   void setNode(PhNode3d *node);
-  PhNode3d *node() const { return m_node; }
+  PhNode3d *node() const { return _node; }
   quintptr nodeKey() const;
-  qulonglong revision() const { return m_revision; }
-  bool hasNode() const { return m_node != nullptr; }
+  qulonglong revision() const { return _revision; }
+  bool hasNode() const { return _node != nullptr; }
 
-  // --- Name / active / tag ---
   QString name() const;
   void setName(const QString &name);
   bool active() const;
@@ -69,7 +62,6 @@ public:
   QString tag() const;
   void setTag(const QString &tag);
 
-  // --- Position ---
   float posX() const;
   void setPosX(float v);
   float posY() const;
@@ -77,7 +69,6 @@ public:
   float posZ() const;
   void setPosZ(float v);
 
-  // --- Scale ---
   float scaleX() const;
   void setScaleX(float v);
   float scaleY() const;
@@ -85,7 +76,6 @@ public:
   float scaleZ() const;
   void setScaleZ(float v);
 
-  // --- Rotation (Euler degrees) ---
   float rotX() const;
   void setRotX(float v);
   float rotY() const;
@@ -93,18 +83,15 @@ public:
   float rotZ() const;
   void setRotZ(float v);
 
-  // --- Transform metadata (decimals, step) from reflection ---
   QVariantMap positionMeta() const;
   QVariantMap rotationMeta() const;
   QVariantMap scaleMeta() const;
 
-  // --- Component list (read-only, each entry is a QVariantMap) ---
   QVariantList components() const;
   QStringList componentTypes() const;
 
   Q_INVOKABLE void setNodePointer(const QVariant &ptr);
 
-  // --- Actions ---
   Q_INVOKABLE void addComponent(const QString &typeName);
   Q_INVOKABLE void removeComponentAt(int index);
 
@@ -129,17 +116,18 @@ private:
   void scheduleNodeRefresh(uint64_t revision);
   void refreshRotCache() const;
 
-  PhNode3d *m_node = nullptr;
-  uint64_t m_nodeListenerId = 0;
-  uint64_t m_revision = 0;
-  uint64_t m_pendingRevision = 0;
-  bool m_refreshPending = false;
-  PhAssetServer *m_as = nullptr;
-  PhResourceServer *m_rs = nullptr;
+  PhNode3d *_node = nullptr;
+  uint64_t _nodeListenerId = 0;
+  uint64_t _revision = 0;
+  uint64_t _pendingRevision = 0;
+  bool _refreshPending = false;
+  PhAssetServer *_as = nullptr;
+  PhResourceServer *_rs = nullptr;
 
-  // Cached Euler angles (degrees) to prevent quaternion round-trip drift
-  mutable float m_cachedRotX = 0.0f;
-  mutable float m_cachedRotY = 0.0f;
-  mutable float m_cachedRotZ = 0.0f;
-  mutable bool m_rotCacheValid = false;
+  // Cached Euler angles to prevent quaternion round-trip drift on repeated
+  // edits
+  mutable float _cachedRotX = 0.0f;
+  mutable float _cachedRotY = 0.0f;
+  mutable float _cachedRotZ = 0.0f;
+  mutable bool _rotCacheValid = false;
 };

@@ -1,7 +1,6 @@
 #include "impl/PhJpegCodec.hpp"
 #include <PhByteArray.hpp>
 #include <cctype>
-#include <iostream>
 #include <jpeglib.h>
 #include <string>
 
@@ -35,7 +34,6 @@ bool PhJpegCodec::decode(const uint8_t *data, size_t size,
 
   if (jpeg_read_header(&cinfo, TRUE) != JPEG_HEADER_OK) {
     jpeg_destroy_decompress(&cinfo);
-    std::cerr << "PhJpegCodec: invalid JPEG header" << std::endl;
     return false;
   }
 

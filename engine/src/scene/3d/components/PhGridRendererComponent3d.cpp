@@ -8,7 +8,6 @@
 #include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
 #include <cstring>
-#include <iostream>
 
 struct VertGridUniform {
   float invVP[16];
@@ -67,15 +66,12 @@ bool PhGridRendererComponent3d::ensurePipeline() {
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
       !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
-    std::cerr << "PhGridRendererComponent3d: failed to load grid SPIR-V from "
-              << vertPath << "\n";
     return false;
   }
   gpuShader->setVertexUniformBufferCount(1); // set=1 binding=0: VertGridBlock
   gpuShader->setFragmentSamplerCount(0);
   gpuShader->setFragmentUniformBufferCount(1); // set=3 binding=0: FragGridBlock
   if (!gpuShader->create() || !gpuShader->isValid()) {
-    std::cerr << "PhGridRendererComponent3d: shader creation failed\n";
     return false;
   }
 
@@ -100,7 +96,6 @@ bool PhGridRendererComponent3d::ensurePipeline() {
   auto pipeline = device->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    std::cerr << "PhGridRendererComponent3d: pipeline creation failed\n";
     return false;
   }
 

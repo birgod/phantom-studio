@@ -7,9 +7,9 @@
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
+#include <algorithm>
 #include <filesystem>
-#include <iostream>
-#include <sstream>
+#include <ranges>
 
 namespace fs = std::filesystem;
 
@@ -36,9 +36,13 @@ bool isPathInside(const fs::path &path, const fs::path &root,
   return true;
 }
 
-} // namespace
+bool isSceneType(const std::string &typeName) {
+  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
+  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
 
-static const std::unordered_map<std::string, std::string> kExtensionTypes = {
+const std::unordered_map<std::string, std::string> kExtensionTypes = {
     {"glb", "scene3d"},    {"gltf", "scene3d"}, {"fbx", "scene3d"},
     {"obj", "scene3d"},    {"png", "texture"},  {"jpg", "texture"},
     {"jpeg", "texture"},   {"bmp", "texture"},  {"tga", "texture"},
@@ -47,8 +51,7 @@ static const std::unordered_map<std::string, std::string> kExtensionTypes = {
     {"phmat", "material"},
 };
 
-// ── Lifecycle
-// ──────────────────────────────────────────────────────────────────
+} // namespace
 
 bool PhAssetServer::initialize() { return true; }
 
@@ -56,9 +59,6 @@ void PhAssetServer::finalize() {
   _idToPath.clear();
   _byPath.clear();
 }
-
-// ── Internal
-// ──────────────────────────────────────────────────────────────────
 
 bool PhAssetServer::registerAsset(PhAsset asset,
                                   const std::string &canonicalPath) {
@@ -72,17 +72,12 @@ bool PhAssetServer::registerAsset(PhAsset asset,
   return true;
 }
 
-// ── Scan / load / unload
-// ──────────────────────────────────────────────────────
-
 bool PhAssetServer::loadAsset(const std::string &assetPath) {
   std::string canonical = canonicalPath(assetPath);
 
   PhAsset asset = PhAsset::load(canonical);
-  if (!asset.isValid()) {
-    std::cerr << "[PhAssetServer] invalid asset: " << canonical << "\n";
+  if (!asset.isValid())
     return false;
-  }
   return registerAsset(std::move(asset), canonical);
 }
 
@@ -106,9 +101,6 @@ void PhAssetServer::unloadAsset(const std::string &assetPath) {
   _idToPath.erase(it->second.id);
   _byPath.erase(it);
 }
-
-// ── Query
-// ─────────────────────────────────────────────────────────────────────
 
 const PhAsset *PhAssetServer::getById(const std::string &id) const {
   auto it = _idToPath.find(id);
@@ -141,9 +133,6 @@ std::vector<const PhAsset *> PhAssetServer::allAssets() const {
     result.push_back(&asset);
   return result;
 }
-
-// ── Import
-// ────────────────────────────────────────────────────────────────────
 
 bool PhAssetServer::importAsReference(const std::string &sourcePath,
                                       const std::string &assetDir) {
@@ -207,12 +196,6 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
   return loadAsset(assetPath.string());
 }
 
-static bool isSceneType(const std::string &typeName) {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
-  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
-}
-
 bool PhAssetServer::createAsset(const std::string &typeName,
                                 const std::string &assetPath) {
   PhAsset asset;
@@ -240,9 +223,6 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   return loadAsset(assetPath);
 }
 
-// ── Open
-// ──────────────────────────────────────────────────────────────────────
-
 std::string PhAssetServer::resolveSource(const PhAsset &asset) {
   if (asset.mode != "reference")
     return PhFile::resolvePath(asset.source);
@@ -254,16 +234,21 @@ std::string PhAssetServer::resolveSource(const PhAsset &asset) {
   PhFile file(refPath);
   if (!file.open(PhFile::ReadOnly | PhFile::Text))
     return refPath;
-  // Parse "source: <path>" from YAML-like .ref file
-  std::istringstream stream(file.readAll());
-  std::string line;
-  while (std::getline(stream, line)) {
-    const std::string key = "source:";
-    if (line.substr(0, key.size()) == key) {
-      std::string val = line.substr(key.size());
-      val.erase(0, val.find_first_not_of(" \t"));
-      return PhFile::resolvePath(val);
+  const std::string contents = file.readAll();
+  std::string_view sv(contents);
+  constexpr std::string_view key = "source:";
+  while (!sv.empty()) {
+    auto nl = sv.find('\n');
+    std::string_view line = sv.substr(0, nl);
+    if (line.starts_with(key)) {
+      std::string_view val = line.substr(key.size());
+      auto first = val.find_first_not_of(" \t");
+      if (first != std::string_view::npos)
+        return PhFile::resolvePath(std::string(val.substr(first)));
     }
+    if (nl == std::string_view::npos)
+      break;
+    sv = sv.substr(nl + 1);
   }
   return refPath;
 }
@@ -303,9 +288,6 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
   return true;
 }
 
-// ── Helpers
-// ───────────────────────────────────────────────────────────────────
-
 std::string PhAssetServer::typeForExtension(const std::string &ext) {
   auto it = kExtensionTypes.find(ext);
   return it != kExtensionTypes.end() ? it->second : "file";
@@ -339,7 +321,7 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
         result.push_back(ti->getName());
     }
   }
-  std::sort(result.begin(), result.end());
-  result.erase(std::unique(result.begin(), result.end()), result.end());
+  std::ranges::sort(result);
+  result.erase(std::ranges::unique(result).begin(), result.end());
   return result;
 }

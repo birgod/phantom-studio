@@ -28,7 +28,6 @@ public:
   void setCameraNode(PhNode3d *node);
   void setTargetPosition(const PhVector3f &pos);
 
-  // Returns true if this button+modifier combo starts a drag
   bool isControlButton(Qt::MouseButton button,
                        Qt::KeyboardModifiers mods) const;
   bool isDragging() const { return _dragMode != DragMode::None; }
@@ -65,7 +64,6 @@ private:
   PhVector3f _targetPosition;
   bool _targetInitialized = false;
 
-  // State saved at mouse press
   QPointF _pressPoint;
   PhVector3f _savedPos;
   PhQuaternionf _savedRot;

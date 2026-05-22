@@ -3,9 +3,9 @@
 #include <sstream>
 #include <toml++/toml.hpp>
 
-// ── helpers ──────────────────────────────────────────────────────────────────
+namespace {
 
-static bool readTable(toml::table &tbl, const std::string &path) {
+bool readTable(toml::table &tbl, const std::string &path) {
   PhFile file(path);
   if (!file.open(PhFile::ReadOnly | PhFile::Text))
     return false;
@@ -13,7 +13,7 @@ static bool readTable(toml::table &tbl, const std::string &path) {
   return true;
 }
 
-static bool writeTable(const toml::table &tbl, const std::string &path) {
+bool writeTable(const toml::table &tbl, const std::string &path) {
   std::ostringstream ss;
   ss << tbl;
 
@@ -23,7 +23,7 @@ static bool writeTable(const toml::table &tbl, const std::string &path) {
   return file.write(ss.str());
 }
 
-// ── PhProjectConfig ──────────────────────────────────────────────────────────
+} // namespace
 
 bool PhConfigBackend::loadProject(PhProjectConfig &cfg,
                                   const std::string &path) {
@@ -83,8 +83,6 @@ bool PhConfigBackend::saveProject(const PhProjectConfig &cfg,
 
   return writeTable(tbl, path);
 }
-
-// ── PhEngineConfig ───────────────────────────────────────────────────────────
 
 bool PhConfigBackend::loadEngine(PhEngineConfig &cfg, const std::string &path) {
   try {
@@ -147,8 +145,6 @@ bool PhConfigBackend::saveEngine(const PhEngineConfig &cfg,
 
   return writeTable(tbl, path);
 }
-
-// ── PhPluginConfig ───────────────────────────────────────────────────────────
 
 bool PhConfigBackend::loadPlugin(PhPluginConfig &cfg, const std::string &path) {
   try {
