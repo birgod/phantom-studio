@@ -7,6 +7,8 @@
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
 class PhGpuBuffer;
 
@@ -23,6 +25,18 @@ public:
     PhVector3f normal;   // offset 12, 12 bytes
     PhColor color;       // offset 24, 16 bytes
     PhVector2f texCoord; // offset 40, 8 bytes
+  };
+
+  struct PhMaterialSlot {
+    uint32_t    index = 0;
+    std::string name;
+  };
+
+  struct PhSubMesh3d {
+    uint32_t firstIndex        = 0;
+    uint32_t indexCount        = 0;
+    int32_t  vertexOffset      = 0;
+    uint32_t materialSlotIndex = 0;
   };
 
 private:
@@ -94,6 +108,16 @@ public:
    * @brief Check if GPU resources are ready
    */
   bool isGpuReady() const;
+
+  // MaterialSlot
+  void addMaterialSlot(PhMaterialSlot slot);
+  const std::vector<PhMaterialSlot> &getMaterialSlots() const;
+  void clearMaterialSlots();
+
+  // SubMesh
+  void addSubMesh(PhSubMesh3d subMesh);
+  const std::vector<PhSubMesh3d> &getSubMeshes() const;
+  void clearSubMeshes();
 
 protected:
   void enabled() override;

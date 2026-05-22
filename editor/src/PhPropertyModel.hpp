@@ -104,6 +104,9 @@ public:
   Q_INVOKABLE void setComponentProperty(int componentIndex, const QString &name,
                                         const QVariant &value);
 
+  Q_INVOKABLE void setMeshFromAsset(int componentIndex,
+                                    const QString &assetPath);
+
 signals:
   void nodeChanged();
   void revisionChanged();

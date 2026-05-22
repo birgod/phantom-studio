@@ -4,15 +4,12 @@
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhNode3d.hpp"
-#include "PhPbrMaterial3d.hpp"
 #include "PhReflection.hpp"
-#include "PhSceneContainer3d.hpp"
-#include <algorithm>
 
 struct PhMeshRendererComponent3d::Impl {
-  std::shared_ptr<PhSceneContainer3d> sceneContainer;
-  std::shared_ptr<PhMaterial3d> material;
-  std::vector<std::string> primitiveIds;
+  std::shared_ptr<PhMesh3d> mesh;
+  std::vector<std::shared_ptr<PhMaterial3d>> materials;
+  std::string sourceContainerId;
 
   bool castShadows = true;
   bool receiveShadows = true;
@@ -23,61 +20,51 @@ PhMeshRendererComponent3d::PhMeshRendererComponent3d()
 
 PhMeshRendererComponent3d::~PhMeshRendererComponent3d() = default;
 
-void PhMeshRendererComponent3d::setSceneContainer(
-    PhSharedRef<PhSceneContainer3d> sceneContainer) {
-  auto ptr = sceneContainer.shared();
-  if (_impl->sceneContainer == ptr) {
+void PhMeshRendererComponent3d::setMesh(PhSharedRef<PhMesh3d> mesh) {
+  auto ptr = mesh.shared();
+  if (_impl->mesh == ptr) {
     return;
   }
-  _impl->sceneContainer = std::move(ptr);
-  notifyChanged("sceneContainer");
+  _impl->mesh = std::move(ptr);
+  notifyChanged("mesh");
 }
 
-PhSharedRef<PhSceneContainer3d>
-PhMeshRendererComponent3d::getSceneContainer() const {
-  return PhSharedRef<PhSceneContainer3d>(_impl->sceneContainer);
+PhSharedRef<PhMesh3d> PhMeshRendererComponent3d::getMesh() const {
+  return PhSharedRef<PhMesh3d>(_impl->mesh);
 }
 
-void PhMeshRendererComponent3d::setPrimitiveIds(
-    std::vector<std::string> primitiveIds) {
-  if (_impl->primitiveIds == primitiveIds) {
-    return;
+void PhMeshRendererComponent3d::setMaterials(
+    std::vector<std::shared_ptr<PhMaterial3d>> materials) {
+  _impl->materials = std::move(materials);
+  notifyChanged("materials");
+}
+
+const std::vector<std::shared_ptr<PhMaterial3d>> &
+PhMeshRendererComponent3d::getMaterials() const {
+  return _impl->materials;
+}
+
+void PhMeshRendererComponent3d::setMaterialAt(
+    uint32_t slotIndex, std::shared_ptr<PhMaterial3d> material) {
+  if (slotIndex >= _impl->materials.size()) {
+    _impl->materials.resize(slotIndex + 1);
   }
-  _impl->primitiveIds = std::move(primitiveIds);
-  notifyChanged("primitiveIds");
+  _impl->materials[slotIndex] = std::move(material);
+  notifyChanged("materials");
 }
 
-const std::vector<std::string> &
-PhMeshRendererComponent3d::getPrimitiveIds() const {
-  return _impl->primitiveIds;
-}
-
-void PhMeshRendererComponent3d::clearPrimitiveIds() {
-  if (_impl->primitiveIds.empty()) {
-    return;
+std::shared_ptr<PhMaterial3d>
+PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
+  if (slotIndex >= _impl->materials.size()) {
+    return nullptr;
   }
-  _impl->primitiveIds.clear();
-  notifyChanged("primitiveIds");
-}
-
-void PhMeshRendererComponent3d::setMaterial(
-    std::shared_ptr<PhMaterial3d> material) {
-  if (_impl->material == material) {
-    return;
-  }
-  _impl->material = material;
-  notifyChanged("material");
-}
-
-std::shared_ptr<PhMaterial3d> PhMeshRendererComponent3d::getMaterial() const {
-  return _impl->material;
+  return _impl->materials[slotIndex];
 }
 
 void PhMeshRendererComponent3d::render(PhGpuCommandBuffer &commandBuffer,
                                        const PhMatrix4f &viewProjection,
                                        const PhVector3f &cameraPosition) {
-  if (!_impl->sceneContainer || !_impl->material ||
-      !_impl->sceneContainer->isLoaded()) {
+  if (!_impl->mesh) {
     return;
   }
 
@@ -89,35 +76,47 @@ void PhMeshRendererComponent3d::render(PhGpuCommandBuffer &commandBuffer,
   ctx.modelMatrix = modelMatrix;
   ctx.cameraPosition = cameraPosition;
 
-  _impl->material->bind(commandBuffer, ctx);
+  auto *vb = _impl->mesh->getVertexBuffer();
+  auto *ib = _impl->mesh->getIndexBuffer();
+  if (!vb || !ib) {
+    return;
+  }
 
-  for (const auto &primitive : _impl->sceneContainer->getPrimitives()) {
-    if (!_impl->primitiveIds.empty() &&
-        std::find(_impl->primitiveIds.begin(), _impl->primitiveIds.end(),
-                  primitive.id) == _impl->primitiveIds.end()) {
-      continue;
-    }
+  const auto &subMeshes = _impl->mesh->getSubMeshes();
 
-    auto mesh = _impl->sceneContainer->getMesh(primitive.meshId);
-    if (!mesh || !mesh->isGpuReady()) {
-      continue;
+  if (subMeshes.empty()) {
+    auto mat = _impl->materials.empty() ? nullptr : _impl->materials[0];
+    if (!mat) {
+      return;
     }
-    auto *vb = mesh->getVertexBuffer();
-    auto *ib = mesh->getIndexBuffer();
-    if (!vb || !ib) {
-      continue;
-    }
-
+    mat->bind(commandBuffer, ctx);
     commandBuffer.bindVertexBuffer(0, *vb, 0);
     commandBuffer.bindIndexBuffer(*ib, 0, false);
-
-    if (auto material =
-            _impl->sceneContainer->getMaterial(primitive.materialId)) {
-      material->bindSubmesh(commandBuffer);
+    commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
+  } else {
+    commandBuffer.bindVertexBuffer(0, *vb, 0);
+    commandBuffer.bindIndexBuffer(*ib, 0, false);
+    for (const auto &sub : subMeshes) {
+      uint32_t slotIdx = sub.materialSlotIndex;
+      auto mat = (slotIdx < _impl->materials.size())
+                     ? _impl->materials[slotIdx]
+                     : nullptr;
+      if (!mat) {
+        continue;
+      }
+      mat->bind(commandBuffer, ctx);
+      commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
+                                sub.vertexOffset, 0);
     }
-
-    commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
   }
+}
+
+void PhMeshRendererComponent3d::setSourceContainerId(const std::string &id) {
+  _impl->sourceContainerId = id;
+}
+
+const std::string &PhMeshRendererComponent3d::getSourceContainerId() const {
+  return _impl->sourceContainerId;
 }
 
 void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {
@@ -148,8 +147,6 @@ PH_REGISTRATION {
   PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .property("sceneContainer", &PhMeshRendererComponent3d::getSceneContainer,
-                &PhMeshRendererComponent3d::setSceneContainer)
       .property(
           "castShadows",
           [](const PhMeshRendererComponent3d &m) { return m.getCastShadows(); },

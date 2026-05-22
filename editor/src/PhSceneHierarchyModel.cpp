@@ -1,20 +1,16 @@
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneContainer3d.hpp>
-#include <PhTexture.hpp>
-#include <PhUnlitMaterial3d.hpp>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
 #include <QQmlEngine>
 #include <algorithm>
-#include <cstring>
 
 PhSceneHierarchyModel::PhSceneHierarchyModel(QObject *parent)
     : QAbstractItemModel(parent) {}
@@ -277,35 +273,25 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
 
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
   auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  std::shared_ptr<PhSceneContainer3d> container;
   if (rs && _as) {
     const PhAsset *asset = _as->getByPath(assetPath.toStdString());
     if (asset) {
-      auto sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
-      if (sceneContainer && !sceneContainer->isLoaded())
-        sceneContainer->loadFromFile(PhAssetServer::resolveSource(*asset));
-      mr->setSceneContainer(sceneContainer);
+      container = rs->create<PhSceneContainer3d>(asset->id);
+      if (container && !container->isLoaded())
+        container->loadFromFile(PhAssetServer::resolveSource(*asset));
     }
   } else if (rs) {
     std::string p = assetPath.toStdString();
-    auto sceneContainer = rs->create<PhSceneContainer3d>(p);
-    if (!sceneContainer->isLoaded())
-      sceneContainer->loadFromFile(rs->resolvePath(p));
-    mr->setSceneContainer(sceneContainer);
+    container = rs->create<PhSceneContainer3d>(p);
+    if (container && !container->isLoaded())
+      container->loadFromFile(rs->resolvePath(p));
   }
-  if (!primitiveId.isEmpty()) {
-    mr->setPrimitiveIds({primitiveId.toStdString()});
+  if (container && container->isLoaded()) {
+    mr->setMesh(container->toMesh3d());
+    mr->setMaterials(container->toMaterialList());
+    mr->setSourceContainerId(container->getId());
   }
-
-  // Default unlit material with 1x1 white color fallback
-  auto mat = std::make_shared<PhUnlitMaterial3d>();
-  auto whiteImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
-  uint8_t white[4] = {255, 255, 255, 255};
-  std::memcpy(whiteImg->data(), white, 4);
-  auto whiteTex = std::make_shared<PhTexture>();
-  whiteTex->setImage(whiteImg);
-  whiteTex->prepareGpuResources();
-  mat->setColorMap(whiteTex);
-  mr->setMaterial(mat);
 
   node->addComponent(mr);
   endInsertRows();

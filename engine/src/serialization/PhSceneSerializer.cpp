@@ -4,7 +4,6 @@
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
 #include "PhFile.hpp"
-#include "PhImage.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
@@ -12,11 +11,8 @@
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
 #include "PhSceneContainer3d.hpp"
-#include "PhTexture.hpp"
 #include "PhTransform.hpp"
-#include "PhUnlitMaterial3d.hpp"
 #include "PhVector.hpp"
-#include <cstring>
 #include <functional>
 #include <yaml-cpp/yaml.h>
 
@@ -72,17 +68,6 @@ PhQuaternionf yamlToQuat(const YAML::Node &n) {
   return q;
 }
 
-std::shared_ptr<PhUnlitMaterial3d> createDefaultMaterial() {
-  auto mat = std::make_shared<PhUnlitMaterial3d>();
-  auto img = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
-  uint8_t white[4] = {255, 255, 255, 255};
-  std::memcpy(img->data(), white, 4);
-  auto tex = std::make_shared<PhTexture>();
-  tex->setImage(img);
-  tex->prepareGpuResources();
-  mat->setColorMap(tex);
-  return mat;
-}
 
 YAML::Node serializeComponent(const PhComponent3d *comp) {
   YAML::Node n;
@@ -119,15 +104,7 @@ YAML::Node serializeComponent(const PhComponent3d *comp) {
     n["type"] = "PhMeshRendererComponent3d";
     n["cast_shadows"] = mr->getCastShadows();
     n["receive_shadows"] = mr->getReceiveShadows();
-    auto sceneContainer = mr->getSceneContainer();
-    n["scene_container_id"] = sceneContainer ? sceneContainer->getId() : "";
-    if (!mr->getPrimitiveIds().empty()) {
-      YAML::Node primitiveIds;
-      for (const auto &id : mr->getPrimitiveIds()) {
-        primitiveIds.push_back(id);
-      }
-      n["primitive_ids"] = primitiveIds;
-    }
+    n["scene_container_id"] = mr->getSourceContainerId();
   } else {
     n["type"] = "Unknown";
   }
@@ -184,23 +161,19 @@ std::shared_ptr<PhComponent3d> deserializeComponent(const YAML::Node &n,
                                                : true);
     const YAML::Node sceneContainerIdNode = n["scene_container_id"];
     if (rs && sceneContainerIdNode) {
-      std::string sceneContainerId = sceneContainerIdNode.as<std::string>();
-      if (!sceneContainerId.empty()) {
-        auto sceneContainer = rs->create<PhSceneContainer3d>(sceneContainerId);
-        if (sceneContainer && !sceneContainer->isLoaded() && as) {
-          const PhAsset *asset = as->getById(sceneContainerId);
+      std::string containerId = sceneContainerIdNode.as<std::string>();
+      if (!containerId.empty()) {
+        auto container = rs->create<PhSceneContainer3d>(containerId);
+        if (container && !container->isLoaded() && as) {
+          const PhAsset *asset = as->getById(containerId);
           if (asset)
-            sceneContainer->loadFromFile(PhAssetServer::resolveSource(*asset));
+            container->loadFromFile(PhAssetServer::resolveSource(*asset));
         }
-        mr->setSceneContainer(sceneContainer);
-        if (n["primitive_ids"] && n["primitive_ids"].IsSequence()) {
-          std::vector<std::string> primitiveIds;
-          for (const auto &primitiveId : n["primitive_ids"]) {
-            primitiveIds.push_back(primitiveId.as<std::string>());
-          }
-          mr->setPrimitiveIds(std::move(primitiveIds));
+        if (container && container->isLoaded()) {
+          mr->setMesh(container->toMesh3d());
+          mr->setMaterials(container->toMaterialList());
+          mr->setSourceContainerId(containerId);
         }
-        mr->setMaterial(createDefaultMaterial());
       }
     }
     mr->setEnabled(n["enabled"] ? n["enabled"].as<bool>() : true);

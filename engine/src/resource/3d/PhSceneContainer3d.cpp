@@ -1,6 +1,7 @@
 #include "PhSceneContainer3d.hpp"
 #include "Ph3dCodecRegistry.hpp"
 #include "PhImage.hpp"
+#include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhPbrMaterial3d.hpp"
 #include "PhReflection.hpp"
@@ -259,6 +260,82 @@ size_t PhSceneContainer3d::getNodeCount() const { return _impl->nodes.size(); }
 bool PhSceneContainer3d::isLoaded() const { return _impl->loaded; }
 
 bool PhSceneContainer3d::isGpuReady() const { return _impl->gpuReady; }
+
+std::shared_ptr<PhMesh3d> PhSceneContainer3d::toMesh3d() const {
+  std::vector<PhMesh3d::Vertex> allVertices;
+  std::vector<uint32_t> allIndices;
+
+  auto result = std::make_shared<PhMesh3d>();
+
+  for (size_t i = 0; i < _impl->primitives.size(); ++i) {
+    const auto &prim = _impl->primitives[i];
+    auto mesh = getMesh(prim.meshId);
+    if (!mesh) {
+      continue;
+    }
+
+    const uint32_t vertexBase = static_cast<uint32_t>(allVertices.size());
+    const uint32_t firstIndex = static_cast<uint32_t>(allIndices.size());
+
+    const auto &vdata = mesh->getVertexData();
+    const uint32_t vCount = mesh->getVertexCount();
+    const auto *vptr =
+        reinterpret_cast<const PhMesh3d::Vertex *>(vdata.data());
+    for (uint32_t v = 0; v < vCount; ++v) {
+      allVertices.push_back(vptr[v]);
+    }
+
+    const auto &idata = mesh->getIndexData();
+    const uint32_t iCount = mesh->getIndexCount();
+    const auto *iptr = reinterpret_cast<const uint32_t *>(idata.data());
+    for (uint32_t idx = 0; idx < iCount; ++idx) {
+      allIndices.push_back(iptr[idx] + vertexBase);
+    }
+
+    PhMesh3d::PhSubMesh3d sub;
+    sub.firstIndex = firstIndex;
+    sub.indexCount = iCount;
+    sub.vertexOffset = 0;
+    sub.materialSlotIndex = static_cast<uint32_t>(i);
+    result->addSubMesh(sub);
+
+    PhMesh3d::PhMaterialSlot slot;
+    slot.index = static_cast<uint32_t>(i);
+    slot.name = "Material " + std::to_string(i);
+    for (const auto &matEntry : _impl->materials) {
+      if (matEntry.id == prim.materialId) {
+        slot.name = matEntry.name;
+        break;
+      }
+    }
+    result->addMaterialSlot(slot);
+  }
+
+  if (!allVertices.empty()) {
+    PhByteArray vbytes(
+        reinterpret_cast<const uint8_t *>(allVertices.data()),
+        allVertices.size() * sizeof(PhMesh3d::Vertex));
+    result->setVertexData(vbytes, static_cast<uint32_t>(allVertices.size()));
+  }
+
+  if (!allIndices.empty()) {
+    PhByteArray ibytes(reinterpret_cast<const uint8_t *>(allIndices.data()),
+                       allIndices.size() * sizeof(uint32_t));
+    result->setIndexData(ibytes, static_cast<uint32_t>(allIndices.size()));
+  }
+
+  return result;
+}
+
+std::vector<std::shared_ptr<PhMaterial3d>>
+PhSceneContainer3d::toMaterialList() const {
+  std::vector<std::shared_ptr<PhMaterial3d>> list;
+  list.reserve(_impl->primitives.size());
+  for (const auto &prim : _impl->primitives) {
+    list.push_back(getMaterial(prim.materialId));
+  }
+  return list;
+}
 
 void PhSceneContainer3d::clearSceneContents() {
   _impl->meshes.clear();

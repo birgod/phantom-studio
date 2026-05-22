@@ -9,6 +9,7 @@
 
 class PhCameraComponent3d;
 class PhLightComponent3d;
+class PhMaterial3d;
 class PhMesh3d;
 class PhPbrMaterial3d;
 class PhTexture;
@@ -121,6 +122,11 @@ public:
 
   bool isLoaded() const;
   bool isGpuReady() const;
+
+  // Convert all primitives into a single PhMesh3d with SubMeshes.
+  // MaterialSlot indices correspond to toMaterialList() order.
+  std::shared_ptr<PhMesh3d> toMesh3d() const;
+  std::vector<std::shared_ptr<PhMaterial3d>> toMaterialList() const;
 
   void clearSceneContents();
 

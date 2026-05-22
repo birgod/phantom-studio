@@ -210,6 +210,76 @@ Rectangle {
                             onClicked: propertyModel.removeComponentAt(modelData.index)
                         }
                     }
+                    // MeshRenderer: Mesh + Materials
+                    ColumnLayout {
+                        visible: modelData.type === "PhMeshRendererComponent3d"
+                        Layout.fillWidth: true; spacing: 4
+
+                        // Mesh slot
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            Text { text: "Mesh"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
+                            Item {
+                                Layout.fillWidth: true; implicitHeight: 24
+                                Rectangle {
+                                    anchors.fill: parent; radius: 2
+                                    color: meshDrop.containsDrag ? "#1a3a4a" : "#3c3c3c"
+                                    border.color: meshDrop.containsDrag ? "#4ec9b0" : "transparent"
+                                    border.width: 1
+                                    Text {
+                                        anchors { left: parent.left; right: parent.right
+                                                  leftMargin: 4; verticalCenter: parent.verticalCenter }
+                                        text: modelData.meshName ?? "None"
+                                        color: (modelData.meshName && modelData.meshName !== "None") ? "#cccccc" : "#666666"
+                                        font.pixelSize: 10; elide: Text.ElideMiddle
+                                    }
+                                    DropArea {
+                                        id: meshDrop
+                                        anchors.fill: parent
+                                        keys: ["application/x-phantom-scene-container-path"]
+                                        onDropped: {
+                                            var path = drop.getDataAsString("application/x-phantom-scene-container-path")
+                                            if (path)
+                                                propertyModel.setMeshFromAsset(compIndex, path)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Materials header
+                        Text {
+                            visible: (modelData.materialSlots ?? []).length > 0
+                            text: "Materials"; color: "#aaaaaa"; font.pixelSize: 10; font.bold: true
+                        }
+
+                        // Material slot list
+                        Repeater {
+                            model: modelData.materialSlots ?? []
+                            delegate: RowLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                Text {
+                                    text: "[" + modelData.index + "] " + modelData.slotName
+                                    color: "#777777"; font.pixelSize: 10
+                                    Layout.preferredWidth: 72; elide: Text.ElideRight
+                                }
+                                Item {
+                                    Layout.fillWidth: true; implicitHeight: 20
+                                    Rectangle {
+                                        anchors.fill: parent; radius: 2; color: "#3c3c3c"
+                                        Text {
+                                            anchors { left: parent.left; right: parent.right
+                                                      leftMargin: 4; verticalCenter: parent.verticalCenter }
+                                            text: modelData.materialName ?? "None"
+                                            color: (modelData.materialName && modelData.materialName !== "None") ? "#cccccc" : "#666666"
+                                            font.pixelSize: 10; elide: Text.ElideMiddle
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Generic properties from reflection
                     Repeater {
                         model: modelData.properties ?? []

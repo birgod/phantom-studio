@@ -5,6 +5,9 @@
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhMaterial3d.hpp>
+#include <PhMesh3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
@@ -553,6 +556,40 @@ QVariantList PhPropertyModel::components() const {
       }
     }
     m["properties"] = props;
+
+    // MeshRenderer special data: mesh name + material slots
+    if (auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comp)) {
+      auto meshRef = mr->getMesh();
+      auto mesh = meshRef.shared();
+      QString meshName = "None";
+      if (mesh) {
+        auto meshObjName = mesh->getName();
+        meshName = QString::fromStdString(
+            meshObjName.empty() ? mesh->getId() : meshObjName);
+      }
+      m["meshName"] = meshName;
+
+      QVariantList slotList;
+      if (mesh) {
+        const auto &matSlots = mesh->getMaterialSlots();
+        const auto &materials = mr->getMaterials();
+        for (size_t si = 0; si < matSlots.size(); ++si) {
+          QVariantMap s;
+          s["index"] = static_cast<int>(matSlots[si].index);
+          s["slotName"] = QString::fromStdString(matSlots[si].name);
+          std::string matName = "None";
+          if (si < materials.size() && materials[si]) {
+            auto matObjName = materials[si]->getName();
+            matName =
+                matObjName.empty() ? materials[si]->getId() : matObjName;
+          }
+          s["materialName"] = QString::fromStdString(matName);
+          slotList.append(s);
+        }
+      }
+      m["materialSlots"] = slotList;
+    }
+
     list.append(m);
   }
   return list;
@@ -792,6 +829,44 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
   }
 
   prop->setValue(comp, phValue);
+  refreshFromLocalEdit();
+}
+
+void PhPropertyModel::setMeshFromAsset(int componentIndex,
+                                       const QString &assetPath) {
+  auto *comp = getComp(_node, componentIndex);
+  if (!comp)
+    return;
+
+  auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comp);
+  if (!mr)
+    return;
+
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  if (!rs)
+    return;
+
+  std::shared_ptr<PhSceneContainer3d> container;
+  if (_as) {
+    const PhAsset *asset = _as->getByPath(assetPath.toStdString());
+    if (asset) {
+      container = rs->create<PhSceneContainer3d>(asset->id);
+      if (container && !container->isLoaded())
+        container->loadFromFile(PhAssetServer::resolveSource(*asset));
+    }
+  } else {
+    std::string p = assetPath.toStdString();
+    container = rs->create<PhSceneContainer3d>(p);
+    if (container && !container->isLoaded())
+      container->loadFromFile(rs->resolvePath(p));
+  }
+
+  if (!container || !container->isLoaded())
+    return;
+
+  mr->setMesh(container->toMesh3d());
+  mr->setMaterials(container->toMaterialList());
+  mr->setSourceContainerId(container->getId());
   refreshFromLocalEdit();
 }
 
