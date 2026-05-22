@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <typeinfo>
 #include <vector>
 
@@ -50,4 +51,9 @@ public:
   void setDefaultArguments(const std::vector<PhVariant> &args);
 
   void setInvoke(std::function<PhVariant(void *, PhVariant *, size_t)> func);
+
+  void addMetadata(std::string_view key, const PhVariant &value);
+  PhVariant getMetadata(std::string_view key) const;
+  bool hasMetadata(std::string_view key) const;
+  std::vector<std::string> getMetadataKeys() const;
 };

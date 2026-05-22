@@ -211,22 +211,22 @@ PH_REGISTRATION {
           "fieldOfView",
           [](const PhCameraComponent3d &c) { return c.getFieldOfView(); },
           [](PhCameraComponent3d &c, float v) { c.setFieldOfView(v); })
-      .meta("step", PhVariant(1.0f))
-      .meta("min", PhVariant(1.0f))
-      .meta("max", PhVariant(179.0f))
-      .meta("widget", PhVariant("slider"))
+      .property_meta("step", 1.0f)
+      .property_meta("min", 1.0f)
+      .property_meta("max", 179.0f)
+      .property_meta("widget", "slider")
       .property(
           "nearPlane",
           [](const PhCameraComponent3d &c) { return c.getNearPlane(); },
           [](PhCameraComponent3d &c, float v) { c.setNearPlane(v); })
-      .meta("step", PhVariant(0.1f))
-      .meta("min", PhVariant(0.001f))
+      .property_meta("step", 0.1f)
+      .property_meta("min", 0.001f)
       .property(
           "farPlane",
           [](const PhCameraComponent3d &c) { return c.getFarPlane(); },
           [](PhCameraComponent3d &c, float v) { c.setFarPlane(v); })
-      .meta("step", PhVariant(0.1f))
-      .meta("min", PhVariant(0.1f))
+      .property_meta("step", 0.1f)
+      .property_meta("min", 0.1f)
       .readonly_property(
           "aspectRatio",
           [](const PhCameraComponent3d &c) { return c.getAspectRatio(); })

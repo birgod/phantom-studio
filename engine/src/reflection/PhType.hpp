@@ -647,18 +647,25 @@ public:
     return *this;
   }
 
-  PhType &metadata(std::string_view key, PhVariant value) {
+  PhType &type_meta(std::string_view key, PhVariant value) {
     _typeInfo->addMetadata(key, std::move(value));
     return *this;
   }
 
-  // Add metadata to the last registered property.
-  PhType &meta(std::string_view key, PhVariant value) {
+  PhType &property_meta(std::string_view key, PhVariant value) {
     if (_typeInfo->getPropertyCount() > 0) {
-      auto *lastProp =
-          _typeInfo->getPropertyAt(_typeInfo->getPropertyCount() - 1);
-      if (lastProp)
-        lastProp->addMetadata(key, value);
+      auto *last = _typeInfo->getPropertyAt(_typeInfo->getPropertyCount() - 1);
+      if (last)
+        last->addMetadata(key, value);
+    }
+    return *this;
+  }
+
+  PhType &method_meta(std::string_view key, PhVariant value) {
+    if (_typeInfo->getMethodCount() > 0) {
+      auto *last = _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1);
+      if (last)
+        last->addMetadata(key, value);
     }
     return *this;
   }

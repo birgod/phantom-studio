@@ -1,7 +1,7 @@
 #include "PhMethodInfo.hpp"
 #include "PhVariant.hpp"
+#include <unordered_map>
 
-// --- Implementation Struct ---
 struct PhMethodInfo::Impl {
   std::string name;
   const std::type_info *returnType = nullptr;
@@ -10,6 +10,7 @@ struct PhMethodInfo::Impl {
   std::vector<const std::type_info *> parameterTypes;
   std::vector<PhVariant> defaultArguments;
   std::function<PhVariant(void *, PhVariant *, size_t)> invoke;
+  std::unordered_map<std::string, PhVariant> metadata;
 };
 
 // --- Construction & Lifetime ---
@@ -105,4 +106,25 @@ void PhMethodInfo::setDefaultArguments(const std::vector<PhVariant> &args) {
 void PhMethodInfo::setInvoke(
     std::function<PhVariant(void *, PhVariant *, size_t)> func) {
   _impl->invoke = std::move(func);
+}
+
+void PhMethodInfo::addMetadata(std::string_view key, const PhVariant &value) {
+  _impl->metadata[std::string(key)] = value;
+}
+
+PhVariant PhMethodInfo::getMetadata(std::string_view key) const {
+  auto it = _impl->metadata.find(std::string(key));
+  return it != _impl->metadata.end() ? it->second : PhVariant();
+}
+
+bool PhMethodInfo::hasMetadata(std::string_view key) const {
+  return _impl->metadata.contains(std::string(key));
+}
+
+std::vector<std::string> PhMethodInfo::getMetadataKeys() const {
+  std::vector<std::string> keys;
+  keys.reserve(_impl->metadata.size());
+  for (const auto &[k, _] : _impl->metadata)
+    keys.push_back(k);
+  return keys;
 }

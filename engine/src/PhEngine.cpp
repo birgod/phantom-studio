@@ -254,6 +254,6 @@ PH_REGISTRATION {
       .method("finalize", &PhEngine::finalize)
       .method("isInitialized", &PhEngine::isInitialized)
       .method("getServerCount", &PhEngine::getServerCount)
-      .metadata("version", 1.0)
-      .metadata("description", "Core engine singleton");
+      .type_meta("version", 1.0)
+      .type_meta("description", "Core engine singleton");
 }

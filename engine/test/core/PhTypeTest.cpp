@@ -266,7 +266,7 @@ PH_REGISTRATION {
       .static_method("staticMethod", &TestClass::staticMethod)
       .static_method("staticVoidMethod", &TestClass::staticVoidMethod)
       .base_class<TestBase>()
-      .metadata("version", 1.0);
+      .type_meta("version", 1.0);
 
   PhType<DerivedClass>("DerivedClass")
       .constructor<>()
