@@ -271,7 +271,7 @@ TEST(PhVariantTest, NamedConversions) {
 
   auto obj = std::make_shared<TestObject>(TestObject{999});
   PhVariant objProp(obj);
-  std::shared_ptr<void> objValue = objProp.toSharedPtr();
+  std::shared_ptr<void> objValue = objProp.getObjectRef();
   ASSERT_NE(objValue, nullptr);
   auto derived = std::static_pointer_cast<TestObject>(objValue);
   EXPECT_EQ(derived->id, 999);

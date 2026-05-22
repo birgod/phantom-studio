@@ -538,7 +538,7 @@ QVariantList PhPropertyModel::components() const {
           pm["typeName"] = QString("ref");
           pm["refTypeName"] =
               QString::fromStdString(prop->getMetadata("refType").toString());
-          auto sharedPtr = val.toSharedPtr();
+          auto sharedPtr = val.getObjectRef();
           if (sharedPtr) {
             auto *obj = static_cast<PhObject *>(sharedPtr.get());
             const std::string &id = obj->getId();

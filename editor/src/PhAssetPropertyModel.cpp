@@ -119,7 +119,7 @@ createResourceByTypeName(const std::string &typeName) {
     return nullptr;
 
   PhVariant created = ti->create();
-  auto voidPtr = created.toSharedPtr();
+  auto voidPtr = created.getObjectRef();
   if (!voidPtr)
     return nullptr;
 

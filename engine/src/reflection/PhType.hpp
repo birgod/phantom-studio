@@ -35,7 +35,6 @@ template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
 
-  // Helper: Generate container type name (human-readable)
   template <typename Container> static std::string getContainerTypeName() {
     if constexpr (requires { typename Container::value_type; }) {
       using ValueType = typename Container::value_type;
@@ -49,7 +48,6 @@ private:
     return PhTypeTraits::typeNameOf<Container>();
   }
 
-  // Helper: Register container type if needed
   template <typename Container> static PhTypeInfo *ensureContainerRegistered() {
     auto *containerType = PhTypeRegistry::getType<Container>();
     if (!containerType) {
@@ -65,6 +63,135 @@ private:
       }
     }
     return containerType;
+  }
+
+  // Resolve and register the PhTypeInfo for a property type.
+  template <typename PropType> static PhTypeInfo *resolvePropType() {
+    using D = std::decay_t<PropType>;
+    if constexpr (PhTypeTraits::AnyPointer<D>) {
+      using E = PhTypeTraits::pointer_element_type_t<D>;
+      auto *info = PhTypeRegistry::getType<E>();
+      if (!info)
+        info = PhTypeRegistry::registerType<E>(PhTypeTraits::typeNameOf<E>());
+      return info;
+    } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
+      return ensureContainerRegistered<D>();
+    } else if constexpr (std::is_enum_v<D>) {
+      auto *info = PhTypeRegistry::getType<D>();
+      if (!info)
+        info = PhTypeRegistry::registerType<D>(PhTypeTraits::typeNameOf<D>());
+      return info;
+    } else {
+      return PhTypeRegistry::getType<D>();
+    }
+  }
+
+  // Build a getter function from a raw accessor callable (void* -> PropType).
+  // ByRef=true: class types returned via fromReference instead of shared_ptr copy.
+  template <typename PropType, bool ByRef = false>
+  static std::function<PhVariant(void *)> makeGetter(auto rawGet) {
+    using D = std::decay_t<PropType>;
+    if constexpr (PhTypeTraits::AnyPointer<D>) {
+      if constexpr (PhTypeTraits::PhSharedRefPointer<D>) {
+        return [rawGet](void *obj) -> PhVariant {
+          return PhVariant(rawGet(obj).shared());
+        };
+      } else if constexpr (PhTypeTraits::PhRefPointer<D> ||
+                           PhTypeTraits::PhWeakRefPointer<D>) {
+        return [rawGet](void *obj) -> PhVariant {
+          return PhVariant(rawGet(obj).get());
+        };
+      } else {
+        return [rawGet](void *obj) -> PhVariant {
+          return PhVariant(rawGet(obj));
+        };
+      }
+    } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
+      return [rawGet](void *obj) -> PhVariant {
+        return PhVariant(std::make_shared<D>(rawGet(obj)));
+      };
+    } else if constexpr (std::is_enum_v<D>) {
+      return [rawGet](void *obj) -> PhVariant {
+        return PhVariant(static_cast<std::underlying_type_t<D>>(rawGet(obj)));
+      };
+    } else if constexpr (std::is_class_v<D> && !std::is_same_v<D, std::string>) {
+      if constexpr (ByRef) {
+        return [rawGet](void *obj) -> PhVariant {
+          return PhVariant::fromReference(rawGet(obj));
+        };
+      } else {
+        return [rawGet](void *obj) -> PhVariant {
+          return PhVariant(std::make_shared<D>(rawGet(obj)));
+        };
+      }
+    } else {
+      return [rawGet](void *obj) -> PhVariant { return PhVariant(rawGet(obj)); };
+    }
+  }
+
+  // Build a setter function from a raw mutator callable (void*, PropType) -> void.
+  template <typename PropType>
+  static std::function<void(void *, const PhVariant &)>
+  makeSetter(auto rawSet) {
+    using D = std::decay_t<PropType>;
+    if constexpr (PhTypeTraits::AnyPointer<D>) {
+      using E = PhTypeTraits::pointer_element_type_t<D>;
+      if constexpr (PhTypeTraits::PhSharedRefPointer<D>) {
+        return [rawSet](void *obj, const PhVariant &v) {
+          rawSet(obj, D(v.getAs<E>()));
+        };
+      } else if constexpr (PhTypeTraits::PhRefPointer<D> ||
+                           PhTypeTraits::PhWeakRefPointer<D>) {
+        return [rawSet](void *obj, const PhVariant &v) {
+          rawSet(obj, D(v.getValue<E *>()));
+        };
+      } else if constexpr (PhTypeTraits::SharedPointer<D>) {
+        return [rawSet](void *obj, const PhVariant &v) {
+          rawSet(obj, v.getAs<E>());
+        };
+      } else if constexpr (PhTypeTraits::WeakPointer<D>) {
+        return [rawSet](void *obj, const PhVariant &v) {
+          rawSet(obj, v.getWeakAs<E>());
+        };
+      } else {
+        return [rawSet](void *obj, const PhVariant &v) {
+          rawSet(obj, v.getValue<D>());
+        };
+      }
+    } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
+      return [rawSet](void *obj, const PhVariant &v) {
+        if (auto ptr = v.getAs<D>())
+          rawSet(obj, *ptr);
+      };
+    } else if constexpr (std::is_enum_v<D>) {
+      return [rawSet](void *obj, const PhVariant &v) {
+        rawSet(obj, static_cast<D>(v.toInt64()));
+      };
+    } else if constexpr (std::is_class_v<D> && !std::is_same_v<D, std::string>) {
+      return [rawSet](void *obj, const PhVariant &v) {
+        if (const auto *rawPtr = static_cast<const D *>(v.getRawPtr())) {
+          rawSet(obj, *rawPtr);
+        } else if (auto sharedPtr = v.getAs<D>()) {
+          rawSet(obj, *sharedPtr);
+        }
+      };
+    } else {
+      return [rawSet](void *obj, const PhVariant &v) {
+        rawSet(obj, v.getValue<D>());
+      };
+    }
+  }
+
+  // Register container types for method parameters/return.
+  template <typename... Args> static void registerContainerArgs() {
+    (
+        []() {
+          using D = std::decay_t<Args>;
+          if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
+            ensureContainerRegistered<D>();
+          }
+        }(),
+        ...);
   }
 
   template <typename TargetType>
@@ -100,19 +227,15 @@ private:
 
   template <typename ResultType>
   static PhVariant resultToVariant(ResultType &&result) {
-    using DecayedType = std::decay_t<ResultType>;
-
-    if constexpr (std::is_void_v<DecayedType>) {
+    using D = std::decay_t<ResultType>;
+    if constexpr (std::is_void_v<D>) {
       return PhVariant();
-    } else if constexpr (SequentialContainer<DecayedType> ||
-                         AssociativeContainer<DecayedType>) {
-      return PhVariant(
-          std::make_shared<DecayedType>(std::forward<ResultType>(result)));
-    } else if constexpr (PhVariantBasicType<DecayedType>) {
+    } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
+      return PhVariant(std::make_shared<D>(std::forward<ResultType>(result)));
+    } else if constexpr (PhVariantBasicType<D>) {
       return PhVariant(std::forward<ResultType>(result));
     } else {
-      return PhVariant(
-          std::make_shared<DecayedType>(std::forward<ResultType>(result)));
+      return PhVariant(std::make_shared<D>(std::forward<ResultType>(result)));
     }
   }
 
@@ -123,29 +246,18 @@ private:
         std::make_shared<T>(getArgumentFromVariant<Args>(args[Is])...));
   }
 
-  template <typename RetType, typename... Args, size_t... Is>
+  // Unified invoke helper — IsConst selects const T* vs T*.
+  template <bool IsConst, typename RetType, typename... Args, size_t... Is>
   static PhVariant invokeHelper(void *obj, auto method, PhVariant *args,
                                 std::index_sequence<Is...>) {
-    T *instance = static_cast<T *>(obj);
+    using ObjPtr = std::conditional_t<IsConst, const T *, T *>;
     if constexpr (std::is_void_v<RetType>) {
-      (instance->*method)(getArgumentFromVariant<Args>(args[Is])...);
+      (static_cast<ObjPtr>(obj)->*method)(
+          getArgumentFromVariant<Args>(args[Is])...);
       return PhVariant();
     } else {
-      return resultToVariant(
-          (instance->*method)(getArgumentFromVariant<Args>(args[Is])...));
-    }
-  }
-
-  template <typename RetType, typename... Args, size_t... Is>
-  static PhVariant invokeConstHelper(void *obj, auto method, PhVariant *args,
-                                     std::index_sequence<Is...>) {
-    const T *instance = static_cast<const T *>(obj);
-    if constexpr (std::is_void_v<RetType>) {
-      (instance->*method)(getArgumentFromVariant<Args>(args[Is])...);
-      return PhVariant();
-    } else {
-      return resultToVariant(
-          (instance->*method)(getArgumentFromVariant<Args>(args[Is])...));
+      return resultToVariant((static_cast<ObjPtr>(obj)->*method)(
+          getArgumentFromVariant<Args>(args[Is])...));
     }
   }
 
@@ -155,7 +267,6 @@ private:
 
   public:
     EnumBuilder(PhType &parent, std::string_view name) : _parent(parent) {
-      using UnderlyingType = std::underlying_type_t<E>;
       _enumInfo = PhTypeRegistry::registerEnum<E>(name);
       auto *enumTypeInfo = PhTypeRegistry::getType<E>();
       if (!enumTypeInfo)
@@ -221,385 +332,105 @@ public:
     return EnumBuilder<E>(*this, name);
   }
 
+  // property(getter, setter) — const member function getter + member function setter
   template <typename GetterType, typename SetterType>
   PhType &property(std::string_view name, GetterType (T::*getter)() const,
                    void (T::*setter)(SetterType)) {
+    using D = std::decay_t<GetterType>;
+    static_assert(
+        std::is_same_v<D, std::decay_t<SetterType>>,
+        "Getter return type and setter parameter type must match after cv/ref.");
+
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
+    propInfo.setType(resolvePropType<D>());
 
-    using DecayedPropType = std::decay_t<GetterType>;
-    using DecayedSetterType = std::decay_t<SetterType>;
-    static_assert(std::is_same_v<DecayedPropType, DecayedSetterType>,
-                  "Getter return type and setter parameter type must match "
-                  "after removing cv/ref qualifiers.");
-
-    // Pointer type handling
-    if constexpr (PhTypeTraits::AnyPointer<DecayedPropType>) {
-      using ElementType = PhTypeTraits::pointer_element_type_t<DecayedPropType>;
-
-      auto *elementTypeInfo = PhTypeRegistry::getType<ElementType>();
-      if (!elementTypeInfo) {
-        elementTypeInfo = PhTypeRegistry::registerType<ElementType>(
-            PhTypeTraits::typeNameOf<ElementType>());
-      }
-      propInfo.setType(elementTypeInfo);
-
-      // Getter
-      if constexpr (PhTypeTraits::PhSharedRefPointer<DecayedPropType>) {
-        propInfo.addMetadata("refType",
-                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto ref = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(ref.shared());
-        });
-      } else if constexpr (PhTypeTraits::PhRefPointer<DecayedPropType>) {
-        propInfo.addMetadata("refType",
-                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto ref = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(ref.get());
-        });
-      } else if constexpr (PhTypeTraits::PhWeakRefPointer<DecayedPropType>) {
-        propInfo.addMetadata("refType",
-                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto ref = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(ref.get());
-        });
-      } else if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto ptr = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(ptr);
-        });
-      } else if constexpr (PhTypeTraits::WeakPointer<DecayedPropType>) {
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto weak = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(weak);
-        });
-      } else if constexpr (PhTypeTraits::RawPointer<DecayedPropType>) {
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto *rawPtr = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(rawPtr);
-        });
-      }
-
-      // Setter
-      if (setter) {
-        if constexpr (PhTypeTraits::PhSharedRefPointer<DecayedPropType>) {
-          propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-            auto ptr = value.getAs<ElementType>();
-            DecayedPropType ref(ptr);
-            (static_cast<T *>(obj)->*setter)(ref);
-          });
-        } else if constexpr (PhTypeTraits::PhRefPointer<DecayedPropType> ||
-                             PhTypeTraits::PhWeakRefPointer<DecayedPropType>) {
-          propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-            auto *rawPtr = value.getValue<ElementType *>();
-            DecayedPropType ref(rawPtr);
-            (static_cast<T *>(obj)->*setter)(ref);
-          });
-        } else if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
-          propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-            auto ptr = value.getAs<ElementType>();
-            (static_cast<T *>(obj)->*setter)(ptr);
-          });
-        } else if constexpr (PhTypeTraits::WeakPointer<DecayedPropType>) {
-          propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-            auto weak = value.getWeakAs<ElementType>();
-            (static_cast<T *>(obj)->*setter)(weak);
-          });
-        } else if constexpr (PhTypeTraits::RawPointer<DecayedPropType>) {
-          propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-            auto *rawPtr = value.getValue<DecayedPropType>();
-            (static_cast<T *>(obj)->*setter)(rawPtr);
-          });
-        }
-      }
+    if constexpr (PhTypeTraits::AnyPointer<D> &&
+                  (PhTypeTraits::PhSharedRefPointer<D> ||
+                   PhTypeTraits::PhRefPointer<D> ||
+                   PhTypeTraits::PhWeakRefPointer<D>)) {
+      using E = PhTypeTraits::pointer_element_type_t<D>;
+      propInfo.addMetadata("refType",
+                           PhVariant(PhTypeTraits::typeNameOf<E>()));
     }
-    // Container handling
-    else if constexpr (SequentialContainer<DecayedPropType> ||
-                       AssociativeContainer<DecayedPropType>) {
-      auto *containerType = ensureContainerRegistered<DecayedPropType>();
-      propInfo.setType(containerType);
 
-      propInfo.setGetter([getter](void *obj) -> PhVariant {
-        auto &container = (static_cast<const T *>(obj)->*getter)();
-        return PhVariant(std::make_shared<DecayedPropType>(container));
-      });
+    propInfo.setGetter(makeGetter<D>(
+        [getter](void *obj) { return (static_cast<const T *>(obj)->*getter)(); }));
 
-      if (setter) {
-        propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-          auto ptr = value.getAs<DecayedPropType>();
-          if (ptr) {
-            (static_cast<T *>(obj)->*setter)(*ptr);
-          }
-        });
-      }
-    }
-    // Normal property handling
-    else {
-      propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
-
-      propInfo.setGetter([getter](void *obj) -> PhVariant {
-        if constexpr (std::is_enum_v<DecayedPropType>) {
-          auto value = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(
-              static_cast<std::underlying_type_t<DecayedPropType>>(value));
-        } else if constexpr (std::is_class_v<DecayedPropType> &&
-                             !std::is_same_v<DecayedPropType, std::string>) {
-          return PhVariant(std::make_shared<DecayedPropType>(
-              (static_cast<const T *>(obj)->*getter)()));
-        } else {
-          return PhVariant((static_cast<const T *>(obj)->*getter)());
-        }
-      });
-
-      if (setter) {
-        propInfo.setSetter([setter](void *obj, const PhVariant &value) {
-          using ValueType = DecayedPropType;
-          if constexpr (std::is_enum_v<ValueType>) {
-            auto enumValue = static_cast<ValueType>(value.toInt64());
-            (static_cast<T *>(obj)->*setter)(enumValue);
-          } else if constexpr (std::is_class_v<ValueType> &&
-                               !std::is_same_v<ValueType, std::string>) {
-            if (auto ptr = value.getAs<ValueType>()) {
-              (static_cast<T *>(obj)->*setter)(*ptr);
-            } else if (const auto *rawPtr =
-                           static_cast<const ValueType *>(value.getRawPtr())) {
-              (static_cast<T *>(obj)->*setter)(*rawPtr);
-            }
-          } else {
-            (static_cast<T *>(obj)->*setter)(value.getValue<ValueType>());
-          }
-        });
-      }
+    if (setter) {
+      propInfo.setSetter(makeSetter<D>(
+          [setter](void *obj, const D &val) { (static_cast<T *>(obj)->*setter)(val); }));
     }
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
   }
 
+  // property(memberPtr) — direct member variable binding
   template <typename PropType>
   PhType &property(std::string_view name, PropType T::*memberPtr) {
+    using D = std::decay_t<PropType>;
+
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
+    propInfo.setType(resolvePropType<D>());
 
-    using DecayedPropType = std::decay_t<PropType>;
-
-    // Pointer type handling
-    if constexpr (PhTypeTraits::AnyPointer<DecayedPropType>) {
-      using ElementType = PhTypeTraits::pointer_element_type_t<DecayedPropType>;
-
-      auto *elementTypeInfo = PhTypeRegistry::getType<ElementType>();
-      if (!elementTypeInfo) {
-        elementTypeInfo = PhTypeRegistry::registerType<ElementType>(
-            PhTypeTraits::typeNameOf<ElementType>());
-      }
-      propInfo.setType(elementTypeInfo);
-
-      if constexpr (PhTypeTraits::PhSharedRefPointer<DecayedPropType>) {
-        propInfo.addMetadata("refType",
-                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
-        propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
-          return PhVariant((static_cast<T *>(obj)->*memberPtr).shared());
-        });
-        propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
-          auto ptr = value.getAs<ElementType>();
-          static_cast<T *>(obj)->*memberPtr = DecayedPropType(ptr);
-        });
-      } else if constexpr (PhTypeTraits::PhRefPointer<DecayedPropType> ||
-                           PhTypeTraits::PhWeakRefPointer<DecayedPropType>) {
-        propInfo.addMetadata("refType",
-                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
-        propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
-          return PhVariant((static_cast<T *>(obj)->*memberPtr).get());
-        });
-        propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
-          auto *rawPtr = value.getValue<ElementType *>();
-          static_cast<T *>(obj)->*memberPtr = DecayedPropType(rawPtr);
-        });
-      } else if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
-        propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
-          return PhVariant(static_cast<T *>(obj)->*memberPtr);
-        });
-        propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
-          auto ptr = value.getAs<ElementType>();
-          static_cast<T *>(obj)->*memberPtr = ptr;
-        });
-      } else if constexpr (PhTypeTraits::WeakPointer<DecayedPropType>) {
-        propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
-          return PhVariant(static_cast<T *>(obj)->*memberPtr);
-        });
-        propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
-          auto weak = value.getWeakAs<ElementType>();
-          static_cast<T *>(obj)->*memberPtr = weak;
-        });
-      } else if constexpr (PhTypeTraits::RawPointer<DecayedPropType>) {
-        propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
-          return PhVariant(static_cast<T *>(obj)->*memberPtr);
-        });
-        propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
-          static_cast<T *>(obj)->*memberPtr = value.getValue<DecayedPropType>();
-        });
-      }
+    if constexpr (PhTypeTraits::AnyPointer<D> &&
+                  (PhTypeTraits::PhSharedRefPointer<D> ||
+                   PhTypeTraits::PhRefPointer<D> ||
+                   PhTypeTraits::PhWeakRefPointer<D>)) {
+      using E = PhTypeTraits::pointer_element_type_t<D>;
+      propInfo.addMetadata("refType",
+                           PhVariant(PhTypeTraits::typeNameOf<E>()));
     }
-    // Container handling
-    else if constexpr (SequentialContainer<DecayedPropType> ||
-                       AssociativeContainer<DecayedPropType>) {
-      auto *containerType = ensureContainerRegistered<DecayedPropType>();
-      propInfo.setType(containerType);
 
-      propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
-        auto &container = static_cast<T *>(obj)->*memberPtr;
-        return PhVariant(std::make_shared<DecayedPropType>(container));
-      });
+    // Class members returned by reference for in-place mutation.
+    constexpr bool byRef =
+        std::is_class_v<D> && !std::is_same_v<D, std::string> &&
+        !PhTypeTraits::AnyPointer<D> && !SequentialContainer<D> &&
+        !AssociativeContainer<D>;
 
-      propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
-        auto ptr = value.getAs<DecayedPropType>();
-        if (ptr) {
-          static_cast<T *>(obj)->*memberPtr = *ptr;
-        }
-      });
-    }
-    // Normal property handling
-    else {
-      // For enum member types: ensure a PhTypeInfo placeholder exists so that
-      // prop->getType()->isEnum() works even if PhEnum<E> runs after this.
-      if constexpr (std::is_enum_v<DecayedPropType>) {
-        auto *enumTypeInfo = PhTypeRegistry::getType<DecayedPropType>();
-        if (!enumTypeInfo)
-          enumTypeInfo = PhTypeRegistry::registerType<DecayedPropType>(
-              PhTypeTraits::typeNameOf<DecayedPropType>());
-        propInfo.setType(enumTypeInfo);
-      } else {
-        propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
-      }
+    propInfo.setGetter(makeGetter<D, byRef>(
+        [memberPtr](void *obj) -> decltype(auto) {
+          return static_cast<T *>(obj)->*memberPtr;
+        }));
 
-      propInfo.setGetter([memberPtr](void *obj) -> PhVariant {
-        if constexpr (std::is_enum_v<PropType>) {
-          auto value = static_cast<T *>(obj)->*memberPtr;
-          return PhVariant(
-              static_cast<std::underlying_type_t<PropType>>(value));
-        } else if constexpr (std::is_class_v<DecayedPropType> &&
-                             !std::is_same_v<DecayedPropType, std::string>) {
-          // Nested struct: return as raw reference so callers can
-          // inspect/mutate via the reflection system
-          return PhVariant::fromReference(static_cast<T *>(obj)->*memberPtr);
-        } else {
-          return PhVariant(static_cast<T *>(obj)->*memberPtr);
-        }
-      });
-
-      propInfo.setSetter([memberPtr](void *obj, const PhVariant &value) {
-        using ValueType = std::decay_t<PropType>;
-        if constexpr (std::is_enum_v<ValueType>) {
-          static_cast<T *>(obj)->*memberPtr =
-              static_cast<ValueType>(value.toInt64());
-        } else if constexpr (std::is_class_v<ValueType> &&
-                             !std::is_same_v<ValueType, std::string>) {
-          // Copy-assign from raw pointer or shared pointer
-          if (const auto *rawPtr =
-                  static_cast<const ValueType *>(value.getRawPtr())) {
-            static_cast<T *>(obj)->*memberPtr = *rawPtr;
-          } else if (auto sharedPtr = value.getAs<ValueType>()) {
-            static_cast<T *>(obj)->*memberPtr = *sharedPtr;
-          }
-        } else {
-          static_cast<T *>(obj)->*memberPtr = value.getValue<ValueType>();
-        }
-      });
-    }
+    propInfo.setSetter(makeSetter<D>(
+        [memberPtr](void *obj, const D &val) {
+          static_cast<T *>(obj)->*memberPtr = val;
+        }));
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
   }
 
+  // readonly_property(getter) — const member function, no setter
   template <typename PropType>
   PhType &readonly_property(std::string_view name,
                             PropType (T::*getter)() const) {
+    using D = std::decay_t<PropType>;
+
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
+    propInfo.setType(resolvePropType<D>());
 
-    using DecayedPropType = std::decay_t<PropType>;
-
-    // Pointer type handling
-    if constexpr (PhTypeTraits::AnyPointer<DecayedPropType>) {
-      using ElementType = PhTypeTraits::pointer_element_type_t<DecayedPropType>;
-
-      auto *elementTypeInfo = PhTypeRegistry::getType<ElementType>();
-      if (!elementTypeInfo) {
-        elementTypeInfo = PhTypeRegistry::registerType<ElementType>(
-            PhTypeTraits::typeNameOf<ElementType>());
-      }
-      propInfo.setType(elementTypeInfo);
-
-      if constexpr (PhTypeTraits::PhSharedRefPointer<DecayedPropType>) {
-        propInfo.addMetadata("refType",
-                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto ref = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(ref.shared());
-        });
-      } else if constexpr (PhTypeTraits::PhRefPointer<DecayedPropType> ||
-                           PhTypeTraits::PhWeakRefPointer<DecayedPropType>) {
-        propInfo.addMetadata("refType",
-                             PhVariant(PhTypeTraits::typeNameOf<ElementType>()));
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto ref = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(ref.get());
-        });
-      } else if constexpr (PhTypeTraits::SharedPointer<DecayedPropType>) {
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto ptr = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(ptr);
-        });
-      } else if constexpr (PhTypeTraits::WeakPointer<DecayedPropType>) {
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto weak = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(weak);
-        });
-      } else if constexpr (PhTypeTraits::RawPointer<DecayedPropType>) {
-        propInfo.setGetter([getter](void *obj) -> PhVariant {
-          auto *rawPtr = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(rawPtr);
-        });
-      }
+    if constexpr (PhTypeTraits::AnyPointer<D> &&
+                  (PhTypeTraits::PhSharedRefPointer<D> ||
+                   PhTypeTraits::PhRefPointer<D> ||
+                   PhTypeTraits::PhWeakRefPointer<D>)) {
+      using E = PhTypeTraits::pointer_element_type_t<D>;
+      propInfo.addMetadata("refType",
+                           PhVariant(PhTypeTraits::typeNameOf<E>()));
     }
-    // Container handling
-    else if constexpr (SequentialContainer<DecayedPropType> ||
-                       AssociativeContainer<DecayedPropType>) {
-      auto *containerType = ensureContainerRegistered<DecayedPropType>();
-      propInfo.setType(containerType);
 
-      propInfo.setGetter([getter](void *obj) -> PhVariant {
-        auto &container = (static_cast<const T *>(obj)->*getter)();
-        return PhVariant(std::make_shared<DecayedPropType>(container));
-      });
-    }
-    // Normal property handling
-    else {
-      propInfo.setType(PhTypeRegistry::getType<DecayedPropType>());
-
-      propInfo.setGetter([getter](void *obj) -> PhVariant {
-        if constexpr (std::is_enum_v<PropType>) {
-          auto value = (static_cast<const T *>(obj)->*getter)();
-          return PhVariant(
-              static_cast<std::underlying_type_t<PropType>>(value));
-        } else if constexpr (std::is_class_v<DecayedPropType> &&
-                             !std::is_same_v<DecayedPropType, std::string>) {
-          return PhVariant(std::make_shared<DecayedPropType>(
-              (static_cast<const T *>(obj)->*getter)()));
-        } else {
-          return PhVariant((static_cast<const T *>(obj)->*getter)());
-        }
-      });
-    }
+    propInfo.setGetter(makeGetter<D>(
+        [getter](void *obj) { return (static_cast<const T *>(obj)->*getter)(); }));
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
   }
 
-  // Lambda/callable-based property (getter + setter)
+  // property(getter_fn, setter_fn) — lambda-based getter + setter
   template <typename GetFn, typename SetFn>
     requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
              !std::is_member_pointer_v<std::decay_t<GetFn>>)
@@ -642,7 +473,7 @@ public:
     return *this;
   }
 
-  // Lambda/callable-based readonly property
+  // readonly_property(getter_fn) — lambda-based getter only
   template <typename GetFn>
     requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
              !std::is_member_pointer_v<std::decay_t<GetFn>>)
@@ -668,82 +499,62 @@ public:
     return *this;
   }
 
+  // method() — non-const member function
   template <typename RetType, typename... Args>
   PhType &method(std::string_view name, RetType (T::*methodPtr)(Args...)) {
+    using D = std::decay_t<RetType>;
+    if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
+      ensureContainerRegistered<D>();
+    }
+    registerContainerArgs<Args...>();
+
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
-
-    using DecayedRetType = std::decay_t<RetType>;
-    if constexpr (SequentialContainer<DecayedRetType> ||
-                  AssociativeContainer<DecayedRetType>) {
-      ensureContainerRegistered<DecayedRetType>();
-    }
     methodInfo.setReturnType(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
-
     methodInfo.setConst(false);
     methodInfo.setStatic(false);
 
     if constexpr (sizeof...(Args) > 0) {
-      (
-          []() {
-            using DecayedArg = std::decay_t<Args>;
-            if constexpr (SequentialContainer<DecayedArg> ||
-                          AssociativeContainer<DecayedArg>) {
-              ensureContainerRegistered<DecayedArg>();
-            }
-          }(),
-          ...);
-
       methodInfo.setParameterTypes(
           {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
 
     methodInfo.setInvoke([methodPtr](void *obj, PhVariant *args,
                                      size_t) -> PhVariant {
-      return invokeHelper<RetType, Args...>(obj, methodPtr, args,
-                                            std::index_sequence_for<Args...>{});
+      return invokeHelper<false, RetType, Args...>(
+          obj, methodPtr, args, std::index_sequence_for<Args...>{});
     });
 
     _typeInfo->addMethod(std::move(methodInfo));
     return *this;
   }
 
+  // method() — const member function
   template <typename RetType, typename... Args>
   PhType &method(std::string_view name,
                  RetType (T::*methodPtr)(Args...) const) {
+    using D = std::decay_t<RetType>;
+    if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
+      ensureContainerRegistered<D>();
+    }
+    registerContainerArgs<Args...>();
+
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
-
-    using DecayedRetType = std::decay_t<RetType>;
-    if constexpr (SequentialContainer<DecayedRetType> ||
-                  AssociativeContainer<DecayedRetType>) {
-      ensureContainerRegistered<DecayedRetType>();
-    }
     methodInfo.setReturnType(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
-
     methodInfo.setConst(true);
     methodInfo.setStatic(false);
 
     if constexpr (sizeof...(Args) > 0) {
-      (
-          []() {
-            using DecayedArg = std::decay_t<Args>;
-            if constexpr (SequentialContainer<DecayedArg> ||
-                          AssociativeContainer<DecayedArg>) {
-              ensureContainerRegistered<DecayedArg>();
-            }
-          }(),
-          ...);
-
       methodInfo.setParameterTypes(
           {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
 
     methodInfo.setInvoke(
         [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
-          return invokeConstHelper<RetType, Args...>(
+          return invokeHelper<true, RetType, Args...>(
               obj, methodPtr, args, std::index_sequence_for<Args...>{});
         });
 
@@ -751,33 +562,23 @@ public:
     return *this;
   }
 
+  // static_method() — free function
   template <typename RetType, typename... Args>
   PhType &static_method(std::string_view name, RetType (*funcPtr)(Args...)) {
+    using D = std::decay_t<RetType>;
+    if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
+      ensureContainerRegistered<D>();
+    }
+    registerContainerArgs<Args...>();
+
     PhMethodInfo methodInfo;
     methodInfo.setName(std::string(name));
-
-    using DecayedRetType = std::decay_t<RetType>;
-    if constexpr (SequentialContainer<DecayedRetType> ||
-                  AssociativeContainer<DecayedRetType>) {
-      ensureContainerRegistered<DecayedRetType>();
-    }
     methodInfo.setReturnType(
         &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
-
     methodInfo.setConst(false);
     methodInfo.setStatic(true);
 
     if constexpr (sizeof...(Args) > 0) {
-      (
-          []() {
-            using DecayedArg = std::decay_t<Args>;
-            if constexpr (SequentialContainer<DecayedArg> ||
-                          AssociativeContainer<DecayedArg>) {
-              ensureContainerRegistered<DecayedArg>();
-            }
-          }(),
-          ...);
-
       methodInfo.setParameterTypes(
           {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
@@ -851,6 +652,7 @@ public:
     return *this;
   }
 
+  // Add metadata to the last registered property.
   PhType &meta(std::string_view key, PhVariant value) {
     if (_typeInfo->getPropertyCount() > 0) {
       auto *lastProp =
@@ -861,6 +663,7 @@ public:
     return *this;
   }
 
+  // Set default arguments on the last registered method or constructor.
   PhType &defaults(std::initializer_list<PhVariant> defaults) {
 #ifdef PH_PLATFORM_WINDOWS
     if (_typeInfo->getMethodCount() > 0) {
@@ -871,7 +674,6 @@ public:
         return *this;
       }
     }
-
     if (_typeInfo->getConstructorCount() > 0) {
       PhConstructorInfo *lastCtor =
           _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1);
@@ -887,7 +689,6 @@ public:
       lastMethod.setDefaultArguments(defaults);
       return *this;
     }
-
     auto constructors = _typeInfo->getConstructors();
     if (!constructors.empty()) {
       auto &lastCtor = const_cast<PhConstructorInfo &>(constructors.back());
@@ -895,7 +696,6 @@ public:
       return *this;
     }
 #endif
-
     return *this;
   }
 

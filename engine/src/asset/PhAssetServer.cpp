@@ -291,7 +291,7 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
     if (ti && base && PhTypeRegistry::isDerivedFrom(ti, base) &&
         !ti->isAbstract() && ti->getConstructorCount() > 0) {
       PhVariant created = ti->create();
-      auto voidPtr = created.toSharedPtr();
+      auto voidPtr = created.getObjectRef();
       if (voidPtr) {
         auto resourcePtr = std::static_pointer_cast<PhResource>(voidPtr);
         rs->createInternal(id, [resourcePtr]() -> std::shared_ptr<PhResource> {
