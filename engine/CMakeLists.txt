@@ -25,6 +25,7 @@ find_package(TinyGLTF REQUIRED CONFIG)
 find_package(tomlplusplus REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
 find_package(yaml-cpp REQUIRED CONFIG)
+find_package(spdlog REQUIRED CONFIG)
 
 # Find glslc for shader compilation
 # SPIR-V shaders work on all SDL GPU backends (Vulkan, D3D12, Metal)
@@ -147,6 +148,7 @@ target_link_libraries(PhEngine
         tomlplusplus::tomlplusplus
         nlohmann_json::nlohmann_json
         yaml-cpp::yaml-cpp
+        spdlog::spdlog
     PRIVATE
         SDL3::SDL3
         ${JPEG_TARGET}

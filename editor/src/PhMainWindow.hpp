@@ -12,6 +12,7 @@ class PhSceneHierarchyModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
 class PhAssetPropertyModel;
+class PhLogPanelModel;
 namespace ads {
 class CDockManager;
 class CDockWidget;
@@ -69,6 +70,7 @@ private:
   PhPropertyModel *_propertyModel = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
   PhAssetPropertyModel *_assetPropertyModel = nullptr;
+  PhLogPanelModel *_logModel = nullptr;
 
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;

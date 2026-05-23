@@ -1,5 +1,6 @@
 #include "PhEngine.hpp"
 #include "Ph3dCodecRegistry.hpp"
+#include "PhLogger.hpp"
 #include "PhAssetServer.hpp"
 #include "PhConfigBackend.hpp"
 #include "PhFile.hpp"
@@ -72,6 +73,9 @@ bool PhEngine::initialize() {
   if (_impl->initialized)
     return false;
 
+  PhLogger::initialize();
+  PH_LOG_INFO("PhEngine initializing");
+
   registerServer(std::make_unique<PhImageCodecRegistry>());
   registerServer(std::make_unique<Ph3dCodecRegistry>());
   registerServer(std::make_unique<PhGraphicsServer>());
@@ -96,12 +100,15 @@ bool PhEngine::initialize() {
   }
 
   _impl->initialized = true;
+  PH_LOG_INFO("PhEngine initialized");
   return true;
 }
 
 void PhEngine::finalize() {
   if (!_impl || !_impl->initialized)
     return;
+
+  PH_LOG_INFO("PhEngine finalizing");
 
   for (auto it = _impl->initializationOrder.rbegin();
        it != _impl->initializationOrder.rend(); ++it) {
@@ -113,6 +120,8 @@ void PhEngine::finalize() {
   _impl->servers.clear();
   _impl->initializationOrder.clear();
   _impl->initialized = false;
+
+  PhLogger::finalize();
 }
 
 void PhEngine::registerServerInternal(

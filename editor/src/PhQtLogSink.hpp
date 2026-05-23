@@ -1,0 +1,41 @@
+#pragma once
+
+#include "PhLogPanelModel.hpp"
+#include <QMetaObject>
+#include <QString>
+#include <chrono>
+#include <ctime>
+#include <mutex>
+#include <spdlog/sinks/base_sink.h>
+
+class PhQtLogSink : public spdlog::sinks::base_sink<std::mutex> {
+public:
+  explicit PhQtLogSink(PhLogPanelModel *model) : _model(model) {}
+
+protected:
+  void sink_it_(const spdlog::details::log_msg &msg) override {
+    const std::time_t t = std::chrono::system_clock::to_time_t(msg.time);
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
+    char timeBuf[9];
+    std::strftime(timeBuf, sizeof(timeBuf), "%H:%M:%S", &tm);
+
+    const QString time = QString::fromLatin1(timeBuf);
+    const QString text = QString::fromUtf8(msg.payload.data(),
+                                           static_cast<int>(msg.payload.size()));
+    const int level = static_cast<int>(msg.level);
+
+    QMetaObject::invokeMethod(_model, "appendEntry", Qt::QueuedConnection,
+                              Q_ARG(int, level), Q_ARG(QString, time),
+                              Q_ARG(QString, text));
+  }
+
+  void flush_() override {}
+
+private:
+  PhLogPanelModel *_model;
+};

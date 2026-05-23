@@ -2,13 +2,16 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhAssetPropertyModel.hpp"
 #include "PhEditorConfigBackend.hpp"
+#include "PhLogPanelModel.hpp"
 #include "PhPropertyModel.hpp"
+#include "PhQtLogSink.hpp"
 #include "PhScene3dView.hpp"
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
+#include <PhLogger.hpp>
 #include <PhGridRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhProjectConfig.hpp>
@@ -168,6 +171,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   _hierarchyModel = new PhSceneHierarchyModel(this);
   _propertyModel = new PhPropertyModel(this);
+  _logModel = new PhLogPanelModel(this);
+  PhLogger::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);
   _assetPropertyModel = new PhAssetPropertyModel(this);
@@ -218,6 +223,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (auto *qw = qobject_cast<QQuickWidget *>(assetDock->widget()))
     qw->setAcceptDrops(true);
 
+  auto *logDock = createPanelDock("Log", "qrc:/src/LogPanel.qml",
+                                  {{"logModel", _logModel}});
+
   _viewportArea =
       _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
   _hierarchyArea = _dockManager->addDockWidget(ads::LeftDockWidgetArea,
@@ -226,6 +234,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                               _viewportArea);
   _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea,
                                             assetDock, _viewportArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, logDock, _assetsArea);
 
   connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
           &PhMainWindow::onViewportAreaCurrentChanged);

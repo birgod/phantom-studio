@@ -1,0 +1,40 @@
+#include "PhLogger.hpp"
+#include <spdlog/sinks/rotating_file_sink.h>
+#include <spdlog/sinks/stdout_color_sinks.h>
+#include <spdlog/spdlog.h>
+#include <memory>
+#include <vector>
+
+namespace PhLogger {
+
+namespace {
+std::shared_ptr<spdlog::logger> s_logger;
+}
+
+void initialize(const std::string &logFile) {
+  std::vector<spdlog::sink_ptr> sinks;
+  sinks.push_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
+  sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
+      logFile, 1024 * 1024 * 8, 3));
+
+  s_logger = std::make_shared<spdlog::logger>("phantom", sinks.begin(), sinks.end());
+  s_logger->set_level(spdlog::level::trace);
+  s_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%s:%#] %v");
+  spdlog::register_logger(s_logger);
+}
+
+void finalize() {
+  spdlog::drop_all();
+  s_logger.reset();
+}
+
+spdlog::logger &get() {
+  return *s_logger;
+}
+
+void addSink(spdlog::sink_ptr sink) {
+  if (s_logger)
+    s_logger->sinks().push_back(std::move(sink));
+}
+
+} // namespace PhLogger
