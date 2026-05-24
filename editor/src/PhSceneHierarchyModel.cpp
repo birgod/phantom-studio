@@ -14,6 +14,8 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
+#include <QMetaObject>
+#include <QPointer>
 #include <QQmlEngine>
 #include <algorithm>
 
@@ -35,7 +37,22 @@ void PhSceneHierarchyModel::setAssetServer(PhAssetServer *as) { _as = as; }
 void PhSceneHierarchyModel::setResourceServer(PhResourceServer *rs) {
   _rs = rs;
 }
-void PhSceneHierarchyModel::setCommandServer(PhCommandServer *cs) { _cs = cs; }
+void PhSceneHierarchyModel::setCommandServer(PhCommandServer *cs) {
+  if (_cs && _historyCallbackId)
+    _cs->removeHistoryChangedCallback(_historyCallbackId);
+
+  _cs = cs;
+  _historyCallbackId = 0;
+
+  if (_cs) {
+    QPointer<PhSceneHierarchyModel> guard(this);
+    _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
+      if (guard)
+        QMetaObject::invokeMethod(guard, &PhSceneHierarchyModel::refresh,
+                                  Qt::QueuedConnection);
+    });
+  }
+}
 
 PhNode3d *PhSceneHierarchyModel::rootNode() const {
   return _scene ? _scene->getRootNode() : nullptr;

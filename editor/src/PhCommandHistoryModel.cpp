@@ -1,16 +1,24 @@
 #include "PhCommandHistoryModel.hpp"
 #include <PhCommandServer.hpp>
 #include <QMetaObject>
+#include <QPointer>
 
 PhCommandHistoryModel::PhCommandHistoryModel(QObject *parent)
     : QAbstractListModel(parent) {}
 
 void PhCommandHistoryModel::setCommandServer(PhCommandServer *cs) {
+  if (_cs && _callbackId)
+    _cs->removeHistoryChangedCallback(_callbackId);
+
   _cs = cs;
+  _callbackId = 0;
+
   if (_cs) {
-    _cs->setHistoryChangedCallback([this]() {
-      QMetaObject::invokeMethod(this, &PhCommandHistoryModel::refresh,
-                                Qt::QueuedConnection);
+    QPointer<PhCommandHistoryModel> guard(this);
+    _callbackId = _cs->addHistoryChangedCallback([guard]() {
+      if (guard)
+        QMetaObject::invokeMethod(guard, &PhCommandHistoryModel::refresh,
+                                  Qt::QueuedConnection);
     });
   }
   refresh();

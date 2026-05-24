@@ -84,4 +84,5 @@ private:
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;
+  size_t _historyCallbackId = 0;
 };

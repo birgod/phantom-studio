@@ -129,6 +129,7 @@ private:
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;
+  size_t _historyCallbackId = 0;
 
   // Cached Euler angles to prevent quaternion round-trip drift on repeated
   // edits

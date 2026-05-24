@@ -34,8 +34,9 @@ public:
   size_t getCursorPosition() const;
   std::vector<std::string> getHistoryNames() const;
 
-  // Called after any history change (execute/undo/redo/clear)
-  void setHistoryChangedCallback(std::function<void()> cb);
+  // Register a listener called after any history change. Returns an ID for removal.
+  size_t addHistoryChangedCallback(std::function<void()> cb);
+  void removeHistoryChangedCallback(size_t id);
 
 private:
   struct Impl;

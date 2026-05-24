@@ -6,6 +6,7 @@
 #include <functional>
 #include <stack>
 #include <string>
+#include <unordered_map>
 
 static constexpr size_t kMaxHistory = 200;
 
@@ -14,7 +15,15 @@ struct PhCommandServer::Impl {
   size_t cursor = 0; // points past the last executed command
 
   std::stack<std::unique_ptr<PhCommandGroup>> groupStack;
-  std::function<void()> historyChangedCb;
+
+  std::unordered_map<size_t, std::function<void()>> historyCallbacks;
+  size_t nextCallbackId = 1;
+
+  void notifyHistoryChanged() {
+    for (auto &[id, cb] : historyCallbacks)
+      if (cb)
+        cb();
+  }
 };
 
 PhCommandServer::PhCommandServer() : _impl(std::make_unique<Impl>()) {}
@@ -39,15 +48,15 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
     if (prev && prev->canMerge(cmd.get())) {
       prev->mergeWith(cmd.get());
       cmd->execute();
-      if (_impl->historyChangedCb)
-        _impl->historyChangedCb();
+      _impl->notifyHistoryChanged();
       return;
     }
   }
 
   // Discard redo history
-  _impl->history.erase(_impl->history.begin() + static_cast<std::ptrdiff_t>(_impl->cursor),
-                       _impl->history.end());
+  _impl->history.erase(
+      _impl->history.begin() + static_cast<std::ptrdiff_t>(_impl->cursor),
+      _impl->history.end());
 
   cmd->execute();
 
@@ -60,8 +69,7 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
     _impl->cursor = _impl->history.size();
   }
 
-  if (_impl->historyChangedCb)
-    _impl->historyChangedCb();
+  _impl->notifyHistoryChanged();
 }
 
 void PhCommandServer::undo() {
@@ -69,8 +77,7 @@ void PhCommandServer::undo() {
     return;
   --_impl->cursor;
   _impl->history[_impl->cursor]->undo();
-  if (_impl->historyChangedCb)
-    _impl->historyChangedCb();
+  _impl->notifyHistoryChanged();
 }
 
 void PhCommandServer::redo() {
@@ -78,8 +85,7 @@ void PhCommandServer::redo() {
     return;
   _impl->history[_impl->cursor]->execute();
   ++_impl->cursor;
-  if (_impl->historyChangedCb)
-    _impl->historyChangedCb();
+  _impl->notifyHistoryChanged();
 }
 
 bool PhCommandServer::canUndo() const { return _impl->cursor > 0; }
@@ -117,8 +123,7 @@ void PhCommandServer::endGroup() {
       _impl->cursor = _impl->history.size();
     }
 
-    if (_impl->historyChangedCb)
-      _impl->historyChangedCb();
+    _impl->notifyHistoryChanged();
   }
 }
 
@@ -127,8 +132,7 @@ void PhCommandServer::clear() {
     _impl->groupStack.pop();
   _impl->history.clear();
   _impl->cursor = 0;
-  if (_impl->historyChangedCb)
-    _impl->historyChangedCb();
+  _impl->notifyHistoryChanged();
 }
 
 size_t PhCommandServer::getCursorPosition() const { return _impl->cursor; }
@@ -141,6 +145,12 @@ std::vector<std::string> PhCommandServer::getHistoryNames() const {
   return names;
 }
 
-void PhCommandServer::setHistoryChangedCallback(std::function<void()> cb) {
-  _impl->historyChangedCb = std::move(cb);
+size_t PhCommandServer::addHistoryChangedCallback(std::function<void()> cb) {
+  const size_t id = _impl->nextCallbackId++;
+  _impl->historyCallbacks.emplace(id, std::move(cb));
+  return id;
+}
+
+void PhCommandServer::removeHistoryChangedCallback(size_t id) {
+  _impl->historyCallbacks.erase(id);
 }

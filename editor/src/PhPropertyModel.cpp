@@ -45,7 +45,21 @@ PhPropertyModel::~PhPropertyModel() { clearNodeListener(); }
 
 void PhPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
 void PhPropertyModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
-void PhPropertyModel::setCommandServer(PhCommandServer *cs) { _cs = cs; }
+void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
+  if (_cs && _historyCallbackId)
+    _cs->removeHistoryChangedCallback(_historyCallbackId);
+
+  _cs = cs;
+  _historyCallbackId = 0;
+
+  if (_cs) {
+    QPointer<PhPropertyModel> guard(this);
+    _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
+      if (guard)
+        guard->_rotCacheValid = false;
+    });
+  }
+}
 
 void PhPropertyModel::setNodePointer(const QVariant &ptr) {
   setNode(static_cast<PhNode3d *>(ptr.value<void *>()));
