@@ -174,6 +174,14 @@ void PhScene3d::setGizmoHighlightAxis(int axis) {
   _impl->gizmoHighlightAxis = axis;
 }
 
+void PhScene3d::setGizmoMode(GizmoMode mode) {
+  _impl->gizmoRenderer.setMode(mode);
+}
+
+GizmoMode PhScene3d::getGizmoMode() const {
+  return _impl->gizmoRenderer.getMode();
+}
+
 PhGizmoRenderer *PhScene3d::getGizmoRenderer() {
   return &_impl->gizmoRenderer;
 }

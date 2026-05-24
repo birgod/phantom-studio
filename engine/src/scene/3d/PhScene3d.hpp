@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhGizmoRenderer.hpp"
 #include "PhMatrix.hpp"
 #include "PhScene.hpp"
 #include "PhVector.hpp"
@@ -12,7 +13,6 @@ class PhNode3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhGpuCommandBuffer;
-class PhGizmoRenderer;
 
 class PH_API PhScene3d : public PhScene {
 private:
@@ -51,6 +51,8 @@ public:
   PhNode3d *getGizmoNode() const;
 
   void setGizmoHighlightAxis(int axis); // -1=none, 0=X, 1=Y, 2=Z
+  void setGizmoMode(GizmoMode mode);
+  GizmoMode getGizmoMode() const;
 
   PhGizmoRenderer *getGizmoRenderer();
 

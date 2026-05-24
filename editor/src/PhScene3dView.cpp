@@ -10,11 +10,20 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <PhSetPositionCommand.hpp>
+#include <PhSetRotationCommand.hpp>
+#include <PhSetScaleCommand.hpp>
 #include <QCoreApplication>
 #include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QWheelEvent>
+#include <cmath>
+
+static const PhVector3f AXIS_DIRS_WORLD[3] = {
+    {1.0f, 0.0f, 0.0f},
+    {0.0f, 1.0f, 0.0f},
+    {0.0f, 0.0f, 1.0f},
+};
 
 class PhScene3dView::PhScene3dViewNode : public QSGTextureProvider,
                                          public QSGSimpleTextureNode {
@@ -34,12 +43,10 @@ private:
   QQuickWindow *_window;
   qreal _dpr = 1.0;
 
-  // Owns render target + CPU image for readback
   PhScene3dRenderer _sceneRenderer;
 
   QSGTexture *_qsgTexture = nullptr;
 
-  // Non-owning pointer to the scene set from outside
   PhScene3d *_scene3d = nullptr;
 };
 
@@ -79,6 +86,24 @@ void PhScene3dView::setSelectedNode(PhNode3d *node) {
   update();
 }
 
+int PhScene3dView::gizmoMode() const {
+  if (!_scene)
+    return 0;
+  return static_cast<int>(_scene->getGizmoMode());
+}
+
+void PhScene3dView::setGizmoMode(int mode) {
+  if (!_scene)
+    return;
+  auto m = static_cast<GizmoMode>(mode);
+  if (_scene->getGizmoMode() == m)
+    return;
+  _scene->setGizmoMode(m);
+  _gizmoDragAxis = -1;
+  emit gizmoModeChanged();
+  update();
+}
+
 void PhScene3dView::setCameraNode(PhNode3d *node) {
   _cameraController->setCameraNode(node);
 }
@@ -111,7 +136,6 @@ void PhScene3dView::handleBeforeRendering() {
   _node->render();
   window()->endExternalCommands();
 
-  // Keep continuous rendering for live scene updates
   update();
   window()->update();
 }
@@ -136,12 +160,9 @@ QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode,
     _node = node;
   }
 
-  // Flush deferred node deletions before render thread resumes (safe sync
-  // point)
   if (_scene)
     _scene->flushPendingDeletions();
 
-  // Called with main thread blocked — safe to pass scene to render node
   node->setScene(_scene);
   node->sync();
   return node;
@@ -167,13 +188,30 @@ void PhScene3dView::mousePressEvent(QMouseEvent *e) {
     auto [rayOrigin, rayDir] = computeRay(e->position());
     PhVector3f gizmoPos = worldPosOf(_selectedNode);
     PhVector3f camPos = rayOrigin;
-    int axis = _scene->getGizmoRenderer()->hitTest(rayOrigin, rayDir, gizmoPos, camPos);
+    auto *gr = _scene->getGizmoRenderer();
+    int axis = gr->hitTest(rayOrigin, rayDir, gizmoPos, camPos);
     if (axis >= 0) {
       _gizmoDragAxis = axis;
-      _gizmoDragNodeStart = _selectedNode->transform().position(); // local pos for command
       _gizmoDragWorldStart = gizmoPos;
-      _gizmoDragParamStart =
-          _scene->getGizmoRenderer()->axisParam(rayOrigin, rayDir, gizmoPos, axis);
+
+      GizmoMode mode = _scene->getGizmoMode();
+      if (mode == GizmoMode::Translate) {
+        _gizmoDragNodeStart = _selectedNode->transform().position();
+        _gizmoDragParamStart = gr->axisParam(rayOrigin, rayDir, gizmoPos, axis);
+      } else if (mode == GizmoMode::Rotate) {
+        _gizmoDragRotStart = _selectedNode->transform().rotation();
+        float a = gr->angleParam(rayOrigin, rayDir, gizmoPos, axis);
+        _gizmoDragAngleLast = a;
+        _gizmoDragAngleAccum = 0.0f;
+      } else { // Scale
+        _gizmoDragScaleStart = _selectedNode->transform().scale();
+        _gizmoDragNodeStart = _selectedNode->transform().position(); // unused but safe
+        _gizmoDragParamStart = gr->axisParam(rayOrigin, rayDir, gizmoPos, axis);
+        _gizmoDragWorldScale = (camPos - gizmoPos).norm() * 0.10f;
+        if (_gizmoDragWorldScale < 1e-4f)
+          _gizmoDragWorldScale = 1e-4f;
+      }
+
       grabMouse();
       setKeepMouseGrab(true);
       e->accept();
@@ -192,15 +230,38 @@ void PhScene3dView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
-  if (_gizmoDragAxis >= 0 && _selectedNode) {
+  if (_gizmoDragAxis >= 0 && _selectedNode && _scene) {
     auto [rayOrigin, rayDir] = computeRay(e->position());
-    float t = _scene->getGizmoRenderer()->axisParam(rayOrigin, rayDir,
-                                                     _gizmoDragWorldStart,
-                                                     _gizmoDragAxis);
-    static const PhVector3f AXIS_DIRS[3] = {
-        {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
-    PhVector3f delta = AXIS_DIRS[_gizmoDragAxis] * (t - _gizmoDragParamStart);
-    _selectedNode->transform().setPosition(_gizmoDragNodeStart + delta);
+    auto *gr = _scene->getGizmoRenderer();
+    GizmoMode mode = _scene->getGizmoMode();
+
+    if (mode == GizmoMode::Translate) {
+      float t = gr->axisParam(rayOrigin, rayDir, _gizmoDragWorldStart, _gizmoDragAxis);
+      PhVector3f delta = AXIS_DIRS_WORLD[_gizmoDragAxis] * (t - _gizmoDragParamStart);
+      _selectedNode->transform().setPosition(_gizmoDragNodeStart + delta);
+
+    } else if (mode == GizmoMode::Rotate) {
+      float angleNow = gr->angleParam(rayOrigin, rayDir, _gizmoDragWorldStart, _gizmoDragAxis);
+      float delta = angleNow - _gizmoDragAngleLast;
+      // Wrap to [-π, π] to handle crossing the ±π boundary
+      if (delta >  static_cast<float>(M_PI)) delta -= 2.0f * static_cast<float>(M_PI);
+      if (delta < -static_cast<float>(M_PI)) delta += 2.0f * static_cast<float>(M_PI);
+      _gizmoDragAngleLast = angleNow;
+      _gizmoDragAngleAccum += delta;
+
+      PhQuaternionf axisRot(AXIS_DIRS_WORLD[_gizmoDragAxis], _gizmoDragAngleAccum);
+      _selectedNode->transform().setRotation((axisRot * _gizmoDragRotStart).normalized());
+
+    } else { // Scale
+      float t = gr->axisParam(rayOrigin, rayDir, _gizmoDragWorldStart, _gizmoDragAxis);
+      float scaleDelta = (t - _gizmoDragParamStart) / _gizmoDragWorldScale;
+      PhVector3f newScale = _gizmoDragScaleStart;
+      float *sc = &newScale.x();
+      const float *sc0 = &_gizmoDragScaleStart.x();
+      sc[_gizmoDragAxis] = std::max(0.001f, sc0[_gizmoDragAxis] + scaleDelta);
+      _selectedNode->transform().setScale(newScale);
+    }
+
     e->accept();
     update();
     return;
@@ -214,14 +275,29 @@ void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
-  if (_gizmoDragAxis >= 0 && _selectedNode) {
-    // Restore local start pos so SetPositionCommand captures correct oldPos
-    PhVector3f finalPos = _selectedNode->transform().position();
-    _selectedNode->transform().setPosition(_gizmoDragNodeStart);
-
+  if (_gizmoDragAxis >= 0 && _selectedNode && _scene) {
     auto &engine = PhEngine::getInstance();
-    if (auto *cs = engine.getServer<PhCommandServer>())
-      cs->execute(std::make_unique<PhSetPositionCommand>(_selectedNode, finalPos));
+    auto *cs = engine.getServer<PhCommandServer>();
+    GizmoMode mode = _scene->getGizmoMode();
+
+    if (mode == GizmoMode::Translate) {
+      PhVector3f finalPos = _selectedNode->transform().position();
+      _selectedNode->transform().setPosition(_gizmoDragNodeStart);
+      if (cs)
+        cs->execute(std::make_unique<PhSetPositionCommand>(_selectedNode, finalPos));
+
+    } else if (mode == GizmoMode::Rotate) {
+      PhQuaternionf finalRot = _selectedNode->transform().rotation();
+      _selectedNode->transform().setRotation(_gizmoDragRotStart);
+      if (cs)
+        cs->execute(std::make_unique<PhSetRotationCommand>(_selectedNode, finalRot));
+
+    } else { // Scale
+      PhVector3f finalScale = _selectedNode->transform().scale();
+      _selectedNode->transform().setScale(_gizmoDragScaleStart);
+      if (cs)
+        cs->execute(std::make_unique<PhSetScaleCommand>(_selectedNode, finalScale));
+    }
 
     _gizmoDragAxis = -1;
     setKeepMouseGrab(false);
@@ -258,11 +334,11 @@ void PhScene3dView::wheelEvent(QWheelEvent *e) {
 }
 
 void PhScene3dView::invalidateSceneGraph() {
-  _node = nullptr; // Node is deleted by scene graph
+  _node = nullptr;
 }
 
 void PhScene3dView::releaseResources() {
-  _node = nullptr; // Node is owned by scene graph
+  _node = nullptr;
 }
 
 std::pair<PhVector3f, PhVector3f>
