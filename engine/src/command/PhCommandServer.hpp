@@ -2,9 +2,11 @@
 
 #include "PhApi.hpp"
 #include "PhSubsystem.hpp"
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 class PhCommand;
 
@@ -27,6 +29,13 @@ public:
   void endGroup();
 
   void clear();
+
+  // History query
+  size_t getCursorPosition() const;
+  std::vector<std::string> getHistoryNames() const;
+
+  // Called after any history change (execute/undo/redo/clear)
+  void setHistoryChangedCallback(std::function<void()> cb);
 
 private:
   struct Impl;

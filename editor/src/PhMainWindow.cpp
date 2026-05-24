@@ -1,6 +1,7 @@
 #include "PhMainWindow.hpp"
 #include "PhAssetBrowserModel.hpp"
 #include "PhAssetPropertyModel.hpp"
+#include "PhCommandHistoryModel.hpp"
 #include "PhEditorConfigBackend.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhPropertyModel.hpp"
@@ -175,6 +176,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _hierarchyModel = new PhSceneHierarchyModel(this);
   _propertyModel = new PhPropertyModel(this);
   _logModel = new PhLogPanelModel(this);
+  _historyModel = new PhCommandHistoryModel(this);
   PhLogger::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);
@@ -190,6 +192,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _propertyModel->setResourceServer(engine.getServer<PhResourceServer>());
   _propertyModel->setCommandServer(engine.getServer<PhCommandServer>());
+  _historyModel->setCommandServer(engine.getServer<PhCommandServer>());
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
@@ -243,6 +246,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *logDock = createPanelDock("Log", "qrc:/src/LogPanel.qml",
                                   {{"logModel", _logModel}});
 
+  auto *historyDock =
+      createPanelDock("History", "qrc:/src/CommandHistoryPanel.qml",
+                      {{"historyModel", _historyModel}});
+
   _viewportArea =
       _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
   _hierarchyArea = _dockManager->addDockWidget(ads::LeftDockWidgetArea,
@@ -252,6 +259,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea,
                                             assetDock, _viewportArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, logDock, _assetsArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, historyDock,
+                              _assetsArea);
 
   connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
           &PhMainWindow::onViewportAreaCurrentChanged);
@@ -606,6 +615,7 @@ void PhMainWindow::applyProjectToUi() {
   _propertyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _propertyModel->setResourceServer(engine.getServer<PhResourceServer>());
   _propertyModel->setCommandServer(engine.getServer<PhCommandServer>());
+  _historyModel->setCommandServer(engine.getServer<PhCommandServer>());
 
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {

@@ -13,6 +13,7 @@ class PhPropertyModel;
 class PhAssetBrowserModel;
 class PhAssetPropertyModel;
 class PhLogPanelModel;
+class PhCommandHistoryModel;
 namespace ads {
 class CDockManager;
 class CDockWidget;
@@ -71,6 +72,7 @@ private:
   PhAssetBrowserModel *_assetModel = nullptr;
   PhAssetPropertyModel *_assetPropertyModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
+  PhCommandHistoryModel *_historyModel = nullptr;
 
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;

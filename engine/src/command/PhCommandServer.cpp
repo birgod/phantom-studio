@@ -3,6 +3,7 @@
 #include "PhCommandGroup.hpp"
 #include "PhLogger.hpp"
 #include <deque>
+#include <functional>
 #include <stack>
 #include <string>
 
@@ -12,8 +13,8 @@ struct PhCommandServer::Impl {
   std::deque<std::unique_ptr<PhCommand>> history;
   size_t cursor = 0; // points past the last executed command
 
-  // Nested group support
   std::stack<std::unique_ptr<PhCommandGroup>> groupStack;
+  std::function<void()> historyChangedCb;
 };
 
 PhCommandServer::PhCommandServer() : _impl(std::make_unique<Impl>()) {}
@@ -38,6 +39,8 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
     if (prev && prev->canMerge(cmd.get())) {
       prev->mergeWith(cmd.get());
       cmd->execute();
+      if (_impl->historyChangedCb)
+        _impl->historyChangedCb();
       return;
     }
   }
@@ -56,6 +59,9 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
     _impl->history.pop_front();
     _impl->cursor = _impl->history.size();
   }
+
+  if (_impl->historyChangedCb)
+    _impl->historyChangedCb();
 }
 
 void PhCommandServer::undo() {
@@ -63,6 +69,8 @@ void PhCommandServer::undo() {
     return;
   --_impl->cursor;
   _impl->history[_impl->cursor]->undo();
+  if (_impl->historyChangedCb)
+    _impl->historyChangedCb();
 }
 
 void PhCommandServer::redo() {
@@ -70,6 +78,8 @@ void PhCommandServer::redo() {
     return;
   _impl->history[_impl->cursor]->execute();
   ++_impl->cursor;
+  if (_impl->historyChangedCb)
+    _impl->historyChangedCb();
 }
 
 bool PhCommandServer::canUndo() const { return _impl->cursor > 0; }
@@ -106,6 +116,9 @@ void PhCommandServer::endGroup() {
       _impl->history.pop_front();
       _impl->cursor = _impl->history.size();
     }
+
+    if (_impl->historyChangedCb)
+      _impl->historyChangedCb();
   }
 }
 
@@ -114,4 +127,20 @@ void PhCommandServer::clear() {
     _impl->groupStack.pop();
   _impl->history.clear();
   _impl->cursor = 0;
+  if (_impl->historyChangedCb)
+    _impl->historyChangedCb();
+}
+
+size_t PhCommandServer::getCursorPosition() const { return _impl->cursor; }
+
+std::vector<std::string> PhCommandServer::getHistoryNames() const {
+  std::vector<std::string> names;
+  names.reserve(_impl->history.size());
+  for (const auto &cmd : _impl->history)
+    names.push_back(cmd->getName());
+  return names;
+}
+
+void PhCommandServer::setHistoryChangedCallback(std::function<void()> cb) {
+  _impl->historyChangedCb = std::move(cb);
 }
