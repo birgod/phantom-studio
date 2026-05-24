@@ -1,0 +1,117 @@
+#include "PhCommandServer.hpp"
+#include "PhCommand.hpp"
+#include "PhCommandGroup.hpp"
+#include "PhLogger.hpp"
+#include <deque>
+#include <stack>
+#include <string>
+
+static constexpr size_t kMaxHistory = 200;
+
+struct PhCommandServer::Impl {
+  std::deque<std::unique_ptr<PhCommand>> history;
+  size_t cursor = 0; // points past the last executed command
+
+  // Nested group support
+  std::stack<std::unique_ptr<PhCommandGroup>> groupStack;
+};
+
+PhCommandServer::PhCommandServer() : _impl(std::make_unique<Impl>()) {}
+PhCommandServer::~PhCommandServer() = default;
+
+bool PhCommandServer::initialize() { return true; }
+
+void PhCommandServer::finalize() { clear(); }
+
+void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
+  if (!cmd)
+    return;
+
+  if (!_impl->groupStack.empty()) {
+    _impl->groupStack.top()->add(std::move(cmd));
+    return;
+  }
+
+  // Check merge with last command
+  if (_impl->cursor > 0) {
+    auto *prev = _impl->history[_impl->cursor - 1].get();
+    if (prev && prev->canMerge(cmd.get())) {
+      prev->mergeWith(cmd.get());
+      cmd->execute();
+      return;
+    }
+  }
+
+  // Discard redo history
+  _impl->history.erase(_impl->history.begin() + static_cast<std::ptrdiff_t>(_impl->cursor),
+                       _impl->history.end());
+
+  cmd->execute();
+
+  _impl->history.push_back(std::move(cmd));
+  _impl->cursor = _impl->history.size();
+
+  // Trim oldest entries if over limit
+  if (_impl->history.size() > kMaxHistory) {
+    _impl->history.pop_front();
+    _impl->cursor = _impl->history.size();
+  }
+}
+
+void PhCommandServer::undo() {
+  if (!canUndo())
+    return;
+  --_impl->cursor;
+  _impl->history[_impl->cursor]->undo();
+}
+
+void PhCommandServer::redo() {
+  if (!canRedo())
+    return;
+  _impl->history[_impl->cursor]->execute();
+  ++_impl->cursor;
+}
+
+bool PhCommandServer::canUndo() const { return _impl->cursor > 0; }
+
+bool PhCommandServer::canRedo() const {
+  return _impl->cursor < _impl->history.size();
+}
+
+void PhCommandServer::beginGroup(std::string_view name) {
+  _impl->groupStack.push(std::make_unique<PhCommandGroup>(std::string(name)));
+}
+
+void PhCommandServer::endGroup() {
+  if (_impl->groupStack.empty())
+    return;
+
+  auto group = std::move(_impl->groupStack.top());
+  _impl->groupStack.pop();
+
+  if (group->isEmpty())
+    return;
+
+  if (!_impl->groupStack.empty()) {
+    _impl->groupStack.top()->add(std::move(group));
+  } else {
+    // Discard redo history
+    _impl->history.erase(
+        _impl->history.begin() + static_cast<std::ptrdiff_t>(_impl->cursor),
+        _impl->history.end());
+    _impl->history.push_back(std::move(group));
+    _impl->cursor = _impl->history.size();
+
+    if (_impl->history.size() > kMaxHistory) {
+      _impl->history.pop_front();
+      _impl->cursor = _impl->history.size();
+    }
+  }
+}
+
+void PhCommandServer::clear() {
+  while (!_impl->groupStack.empty())
+    _impl->groupStack.pop();
+  _impl->history.clear();
+  _impl->cursor = 0;
+}

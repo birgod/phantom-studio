@@ -11,6 +11,7 @@
 class PhNode3d;
 class PhAssetServer;
 class PhResourceServer;
+class PhCommandServer;
 
 class PhPropertyModel : public QObject {
   Q_OBJECT
@@ -48,6 +49,7 @@ public:
 
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
+  void setCommandServer(PhCommandServer *cs);
 
   void setNode(PhNode3d *node);
   PhNode3d *node() const { return _node; }
@@ -126,6 +128,7 @@ private:
   bool _refreshPending = false;
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
+  PhCommandServer *_cs = nullptr;
 
   // Cached Euler angles to prevent quaternion round-trip drift on repeated
   // edits

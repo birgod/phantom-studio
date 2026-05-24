@@ -9,6 +9,7 @@
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
+#include <PhCommandServer.hpp>
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
 #include <PhLogger.hpp>
@@ -21,6 +22,8 @@
 #include <PhVector.hpp>
 #include <QAction>
 #include <QDebug>
+#include <QKeySequence>
+#include <QShortcut>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -183,8 +186,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _assetPropertyModel->setResourceServer(engine.getServer<PhResourceServer>());
   _hierarchyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _hierarchyModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _hierarchyModel->setCommandServer(engine.getServer<PhCommandServer>());
   _propertyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _propertyModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _propertyModel->setCommandServer(engine.getServer<PhCommandServer>());
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
@@ -195,6 +200,18 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhMainWindow::openSceneAsset);
   connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
           [this](PhNode3d *node) { _propertyModel->setNode(node); });
+
+  // Undo/Redo shortcuts
+  auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
+  connect(undoShortcut, &QShortcut::activated, this, [&engine]() {
+    if (auto *cs = engine.getServer<PhCommandServer>())
+      cs->undo();
+  });
+  auto *redoShortcut = new QShortcut(QKeySequence::Redo, this);
+  connect(redoShortcut, &QShortcut::activated, this, [&engine]() {
+    if (auto *cs = engine.getServer<PhCommandServer>())
+      cs->redo();
+  });
 
   _dockManager = new ads::CDockManager(this);
 
@@ -585,8 +602,10 @@ void PhMainWindow::applyProjectToUi() {
   _assetPropertyModel->setResourceServer(engine.getServer<PhResourceServer>());
   _hierarchyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _hierarchyModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _hierarchyModel->setCommandServer(engine.getServer<PhCommandServer>());
   _propertyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _propertyModel->setResourceServer(engine.getServer<PhResourceServer>());
+  _propertyModel->setCommandServer(engine.getServer<PhCommandServer>());
 
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {

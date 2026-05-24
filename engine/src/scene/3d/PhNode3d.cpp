@@ -252,6 +252,58 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
   notifyChanged("components");
 }
 
+std::shared_ptr<PhComponent3d>
+PhNode3d::detachComponent(PhComponent3d *component) {
+  if (!component)
+    return nullptr;
+
+  std::shared_ptr<PhComponent3d> found;
+  for (auto &c : _impl->components) {
+    if (c.get() == component) {
+      found = c;
+      break;
+    }
+  }
+  if (!found)
+    return nullptr;
+
+  if (auto it = _impl->componentListeners.find(component);
+      it != _impl->componentListeners.end()) {
+    component->removeChangeListener(it->second);
+    _impl->componentListeners.erase(it);
+  }
+
+  if (_impl->started)
+    component->stop();
+
+  _impl->components.erase(
+      std::remove_if(_impl->components.begin(), _impl->components.end(),
+                     [component](const std::shared_ptr<PhComponent3d> &c) {
+                       return c.get() == component;
+                     }),
+      _impl->components.end());
+
+  std::type_index typeIdx(typeid(*component));
+  auto it = _impl->componentsByType.find(typeIdx);
+  if (it != _impl->componentsByType.end()) {
+    auto &vec = it->second;
+    vec.erase(std::remove(vec.begin(), vec.end(), component), vec.end());
+    if (vec.empty())
+      _impl->componentsByType.erase(it);
+  }
+
+  component->setNode(nullptr);
+  notifyChanged("components");
+  return found;
+}
+
+std::shared_ptr<PhComponent3d>
+PhNode3d::getComponentShared(size_t index) const {
+  if (index < _impl->components.size())
+    return _impl->components[index];
+  return nullptr;
+}
+
 std::vector<PhComponent3d *> PhNode3d::getAllComponents() const {
   std::vector<PhComponent3d *> result;
   result.reserve(_impl->components.size());

@@ -11,6 +11,7 @@ class PhScene3d;
 class PhComponent3d;
 class PhAssetServer;
 class PhResourceServer;
+class PhCommandServer;
 
 Q_DECLARE_OPAQUE_POINTER(PhScene3d *)
 
@@ -33,6 +34,7 @@ public:
 
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
+  void setCommandServer(PhCommandServer *cs);
 
   QModelIndex index(int row, int column,
                     const QModelIndex &parent = QModelIndex()) const override;
@@ -81,4 +83,5 @@ private:
   PhScene3d *_scene = nullptr;
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
+  PhCommandServer *_cs = nullptr;
 };

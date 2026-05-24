@@ -1,6 +1,15 @@
 #include "PhPropertyModel.hpp"
+#include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
+#include <PhCommandServer.hpp>
+#include <PhRemoveComponentCommand.hpp>
+#include <PhSetComponentPropertyCommand.hpp>
+#include <PhSetNodeActiveCommand.hpp>
+#include <PhSetNodeNameCommand.hpp>
+#include <PhSetPositionCommand.hpp>
+#include <PhSetRotationCommand.hpp>
+#include <PhSetScaleCommand.hpp>
 #include <PhColor.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
@@ -36,6 +45,7 @@ PhPropertyModel::~PhPropertyModel() { clearNodeListener(); }
 
 void PhPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
 void PhPropertyModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
+void PhPropertyModel::setCommandServer(PhCommandServer *cs) { _cs = cs; }
 
 void PhPropertyModel::setNodePointer(const QVariant &ptr) {
   setNode(static_cast<PhNode3d *>(ptr.value<void *>()));
@@ -126,10 +136,15 @@ QString PhPropertyModel::name() const {
 }
 
 void PhPropertyModel::setName(const QString &name) {
-  if (_node) {
+  if (!_node)
+    return;
+  if (_cs) {
+    _cs->execute(
+        std::make_unique<PhSetNodeNameCommand>(_node, name.toStdString()));
+  } else {
     _node->setName(name.toStdString());
-    refreshFromLocalEdit();
   }
+  refreshFromLocalEdit();
 }
 
 bool PhPropertyModel::active() const {
@@ -137,10 +152,14 @@ bool PhPropertyModel::active() const {
 }
 
 void PhPropertyModel::setActive(bool active) {
-  if (_node) {
+  if (!_node)
+    return;
+  if (_cs) {
+    _cs->execute(std::make_unique<PhSetNodeActiveCommand>(_node, active));
+  } else {
     _node->setActive(active);
-    refreshFromLocalEdit();
   }
+  refreshFromLocalEdit();
 }
 
 QString PhPropertyModel::tag() const {
@@ -158,62 +177,86 @@ float PhPropertyModel::posX() const {
   return _node ? _node->transform().position().x() : 0.0f;
 }
 void PhPropertyModel::setPosX(float v) {
-  if (_node) {
-    auto pos = _node->transform().position();
-    _node->transform().setPosition(PhVector3f(v, pos.y(), pos.z()));
-    refreshFromLocalEdit();
-  }
+  if (!_node)
+    return;
+  auto pos = _node->transform().position();
+  const PhVector3f newPos(v, pos.y(), pos.z());
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetPositionCommand>(_node, newPos));
+  else
+    _node->transform().setPosition(newPos);
+  refreshFromLocalEdit();
 }
 float PhPropertyModel::posY() const {
   return _node ? _node->transform().position().y() : 0.0f;
 }
 void PhPropertyModel::setPosY(float v) {
-  if (_node) {
-    auto pos = _node->transform().position();
-    _node->transform().setPosition(PhVector3f(pos.x(), v, pos.z()));
-    refreshFromLocalEdit();
-  }
+  if (!_node)
+    return;
+  auto pos = _node->transform().position();
+  const PhVector3f newPos(pos.x(), v, pos.z());
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetPositionCommand>(_node, newPos));
+  else
+    _node->transform().setPosition(newPos);
+  refreshFromLocalEdit();
 }
 float PhPropertyModel::posZ() const {
   return _node ? _node->transform().position().z() : 0.0f;
 }
 void PhPropertyModel::setPosZ(float v) {
-  if (_node) {
-    auto pos = _node->transform().position();
-    _node->transform().setPosition(PhVector3f(pos.x(), pos.y(), v));
-    refreshFromLocalEdit();
-  }
+  if (!_node)
+    return;
+  auto pos = _node->transform().position();
+  const PhVector3f newPos(pos.x(), pos.y(), v);
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetPositionCommand>(_node, newPos));
+  else
+    _node->transform().setPosition(newPos);
+  refreshFromLocalEdit();
 }
 
 float PhPropertyModel::scaleX() const {
   return _node ? _node->transform().scale().x() : 1.0f;
 }
 void PhPropertyModel::setScaleX(float v) {
-  if (_node) {
-    auto s = _node->transform().scale();
-    _node->transform().setScale(PhVector3f(v, s.y(), s.z()));
-    refreshFromLocalEdit();
-  }
+  if (!_node)
+    return;
+  auto s = _node->transform().scale();
+  const PhVector3f newScale(v, s.y(), s.z());
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetScaleCommand>(_node, newScale));
+  else
+    _node->transform().setScale(newScale);
+  refreshFromLocalEdit();
 }
 float PhPropertyModel::scaleY() const {
   return _node ? _node->transform().scale().y() : 1.0f;
 }
 void PhPropertyModel::setScaleY(float v) {
-  if (_node) {
-    auto s = _node->transform().scale();
-    _node->transform().setScale(PhVector3f(s.x(), v, s.z()));
-    refreshFromLocalEdit();
-  }
+  if (!_node)
+    return;
+  auto s = _node->transform().scale();
+  const PhVector3f newScale(s.x(), v, s.z());
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetScaleCommand>(_node, newScale));
+  else
+    _node->transform().setScale(newScale);
+  refreshFromLocalEdit();
 }
 float PhPropertyModel::scaleZ() const {
   return _node ? _node->transform().scale().z() : 1.0f;
 }
 void PhPropertyModel::setScaleZ(float v) {
-  if (_node) {
-    auto s = _node->transform().scale();
-    _node->transform().setScale(PhVector3f(s.x(), s.y(), v));
-    refreshFromLocalEdit();
-  }
+  if (!_node)
+    return;
+  auto s = _node->transform().scale();
+  const PhVector3f newScale(s.x(), s.y(), v);
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetScaleCommand>(_node, newScale));
+  else
+    _node->transform().setScale(newScale);
+  refreshFromLocalEdit();
 }
 
 namespace {
@@ -295,8 +338,12 @@ void PhPropertyModel::setRotX(float v) {
   if (!_rotCacheValid)
     refreshRotCache();
   _cachedRotX = v;
-  _node->transform().setRotation(PhQuaternionf::fromEuler(
-      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad));
+  const auto newRot = PhQuaternionf::fromEuler(
+      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetRotationCommand>(_node, newRot));
+  else
+    _node->transform().setRotation(newRot);
   refreshFromLocalEdit();
 }
 float PhPropertyModel::rotY() const {
@@ -312,8 +359,12 @@ void PhPropertyModel::setRotY(float v) {
   if (!_rotCacheValid)
     refreshRotCache();
   _cachedRotY = v;
-  _node->transform().setRotation(PhQuaternionf::fromEuler(
-      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad));
+  const auto newRot = PhQuaternionf::fromEuler(
+      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetRotationCommand>(_node, newRot));
+  else
+    _node->transform().setRotation(newRot);
   refreshFromLocalEdit();
 }
 float PhPropertyModel::rotZ() const {
@@ -329,8 +380,12 @@ void PhPropertyModel::setRotZ(float v) {
   if (!_rotCacheValid)
     refreshRotCache();
   _cachedRotZ = v;
-  _node->transform().setRotation(PhQuaternionf::fromEuler(
-      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad));
+  const auto newRot = PhQuaternionf::fromEuler(
+      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetRotationCommand>(_node, newRot));
+  else
+    _node->transform().setRotation(newRot);
   refreshFromLocalEdit();
 }
 
@@ -634,7 +689,12 @@ void PhPropertyModel::addComponent(const QString &typeName) {
   void *basePtrRaw = baseClassInfo->cast(sharedVoid.get());
   auto comp = std::shared_ptr<PhComponent3d>(
       sharedVoid, static_cast<PhComponent3d *>(basePtrRaw));
-  _node->addComponent(comp);
+
+  if (_cs) {
+    _cs->execute(std::make_unique<PhAddComponentCommand>(_node, comp));
+  } else {
+    _node->addComponent(comp);
+  }
   refreshFromLocalEdit();
 }
 
@@ -644,7 +704,13 @@ void PhPropertyModel::removeComponentAt(int idx) {
   auto comps = _node->getAllComponents();
   if (idx < 0 || idx >= static_cast<int>(comps.size()))
     return;
-  _node->removeComponent(comps[idx]);
+
+  if (_cs) {
+    _cs->execute(
+        std::make_unique<PhRemoveComponentCommand>(_node, static_cast<size_t>(idx)));
+  } else {
+    _node->removeComponent(comps[idx]);
+  }
   refreshFromLocalEdit();
 }
 
@@ -773,7 +839,13 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
   auto *propType = prop->getType();
   if (propType && propType->isEnum()) {
     phValue = static_cast<int64_t>(value.toLongLong());
-    prop->setValue(comp, phValue);
+    if (_cs) {
+      _cs->execute(std::make_unique<PhSetComponentPropertyCommand>(
+          _node, static_cast<size_t>(componentIndex), name.toStdString(),
+          phValue));
+    } else {
+      prop->setValue(comp, phValue);
+    }
     refreshFromLocalEdit();
     return;
   }
@@ -828,7 +900,13 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
     return;
   }
 
-  prop->setValue(comp, phValue);
+  if (_cs) {
+    _cs->execute(std::make_unique<PhSetComponentPropertyCommand>(
+        _node, static_cast<size_t>(componentIndex), name.toStdString(),
+        phValue));
+  } else {
+    prop->setValue(comp, phValue);
+  }
   refreshFromLocalEdit();
 }
 

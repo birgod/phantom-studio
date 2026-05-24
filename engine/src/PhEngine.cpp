@@ -1,5 +1,6 @@
 #include "PhEngine.hpp"
 #include "Ph3dCodecRegistry.hpp"
+#include "PhCommandServer.hpp"
 #include "PhLogger.hpp"
 #include "PhAssetServer.hpp"
 #include "PhConfigBackend.hpp"
@@ -42,6 +43,7 @@ struct PhEngine::Impl {
         initializationOrder.push_back(idx);
     };
 
+    addIfExists(std::type_index(typeid(PhCommandServer)));
     addIfExists(std::type_index(typeid(PhImageCodecRegistry)));
     addIfExists(std::type_index(typeid(Ph3dCodecRegistry)));
     addIfExists(std::type_index(typeid(PhGraphicsServer)));
@@ -76,6 +78,7 @@ bool PhEngine::initialize() {
   PhLogger::initialize();
   PH_LOG_INFO("PhEngine initializing");
 
+  registerServer(std::make_unique<PhCommandServer>());
   registerServer(std::make_unique<PhImageCodecRegistry>());
   registerServer(std::make_unique<Ph3dCodecRegistry>());
   registerServer(std::make_unique<PhGraphicsServer>());

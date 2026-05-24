@@ -1,11 +1,16 @@
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
+#include <PhCommandServer.hpp>
+#include <PhCreateNodeCommand.hpp>
+#include <PhDeleteNodeCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhMeshRendererComponent3d.hpp>
+#include <PhMoveNodeCommand.hpp>
 #include <PhNode3d.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneContainer3d.hpp>
+#include <PhSetNodeNameCommand.hpp>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
@@ -30,6 +35,7 @@ void PhSceneHierarchyModel::setAssetServer(PhAssetServer *as) { _as = as; }
 void PhSceneHierarchyModel::setResourceServer(PhResourceServer *rs) {
   _rs = rs;
 }
+void PhSceneHierarchyModel::setCommandServer(PhCommandServer *cs) { _cs = cs; }
 
 PhNode3d *PhSceneHierarchyModel::rootNode() const {
   return _scene ? _scene->getRootNode() : nullptr;
@@ -237,11 +243,18 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
 
   int row = visibleChildCount(parentNode);
   beginInsertRows(parentIndex, row, row);
-  auto *newNode = new PhNode3d(name.toStdString());
-  parentNode->addChild(newNode);
+
+  if (_cs) {
+    _cs->execute(
+        std::make_unique<PhCreateNodeCommand>(parentNode, name.toStdString()));
+  } else {
+    parentNode->addChild(new PhNode3d(name.toStdString()));
+  }
+
   endInsertRows();
 
-  return createIndex(row, 0, newNode);
+  auto *newNode = visibleChildAt(parentNode, row);
+  return newNode ? createIndex(row, 0, newNode) : QModelIndex{};
 }
 
 QModelIndex
@@ -304,10 +317,9 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
   if (!node || !node->getParent())
     return;
 
-  if (_scene) {
-    // removeNodeSafe blocks until render is not running, then detaches from
-    // parent. Actual delete is deferred to updatePaintNode sync point via
-    // flushPendingDeletions.
+  if (_cs) {
+    _cs->execute(std::make_unique<PhDeleteNodeCommand>(node));
+  } else if (_scene) {
     _scene->removeNodeSafe(node);
   } else {
     node->getParent()->removeChild(node);
@@ -320,7 +332,16 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
 
 void PhSceneHierarchyModel::renameNode(const QModelIndex &index,
                                        const QString &name) {
-  setData(index, name, NameRole);
+  auto *node = nodeFromIndex(index);
+  if (!node)
+    return;
+  if (_cs) {
+    _cs->execute(
+        std::make_unique<PhSetNodeNameCommand>(node, name.toStdString()));
+    emit dataChanged(index, index, {NameRole, Qt::DisplayRole});
+  } else {
+    setData(index, name, NameRole);
+  }
 }
 
 QModelIndex
@@ -353,18 +374,25 @@ QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
   const int destinationRow = std::clamp(row, 0, childCount);
   const size_t rawDestinationIndex =
       rawInsertIndexForVisibleRow(newParent, destinationRow);
-  const auto worldMatrix = node->transform().worldMatrix();
-  const auto localMatrix =
-      newParent == rootNode()
-          ? worldMatrix
-          : newParent->transform().worldMatrix().inverse() * worldMatrix;
 
   if (!beginMoveRows(oldParentIndex, oldRow, oldRow, newParentIndex,
                      destinationRow)) {
     return {};
   }
-  newParent->insertChild(node, rawDestinationIndex);
-  node->transform().decompose(localMatrix);
+
+  if (_cs) {
+    _cs->execute(std::make_unique<PhMoveNodeCommand>(node, newParent,
+                                                     rawDestinationIndex));
+  } else {
+    const auto worldMatrix = node->transform().worldMatrix();
+    const auto localMatrix =
+        newParent == rootNode()
+            ? worldMatrix
+            : newParent->transform().worldMatrix().inverse() * worldMatrix;
+    newParent->insertChild(node, rawDestinationIndex);
+    node->transform().decompose(localMatrix);
+  }
+
   endMoveRows();
 
   if (oldParentIndex.isValid())
