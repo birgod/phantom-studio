@@ -202,7 +202,14 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
   connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
-          [this](PhNode3d *node) { _propertyModel->setNode(node); });
+          [this](PhNode3d *node) {
+            _propertyModel->setNode(node);
+            if (_activeSceneView) {
+              _activeSceneView->setSelectedNode(node);
+            } else {
+              qWarning("PhMainWindow: nodeSelected but _activeSceneView is null");
+            }
+          });
 
   // Undo/Redo shortcuts
   auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
@@ -353,11 +360,21 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   PhScene3d *scenePtr = scene.get();
   PhNode3d *camNodePtr = scenePtr->getActiveCamera()->getNode();
 
-  auto applyScene = [qw, scenePtr, camNodePtr]() {
+  // Store entry first so applyScene can update it regardless of timing
+  SceneEntry entry;
+  entry.scene = std::move(scene);
+  entry.dock = dock;
+  _sceneEntries.emplace(assetPath, std::move(entry));
+
+  auto applyScene = [this, qw, scenePtr, camNodePtr, assetPath]() {
     if (auto *root = qw->rootObject())
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setScene(scenePtr);
         view->setCameraNode(camNodePtr);
+        auto it = _sceneEntries.find(assetPath);
+        if (it != _sceneEntries.end())
+          it->second.view = view;
+        _activeSceneView = view;
       }
   };
   if (qw->rootObject())
@@ -368,12 +385,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
               if (s == QQuickWidget::Ready)
                 applyScene();
             });
-
-  // Store entry before adding to dock (currentChanged fires on addDockWidget)
-  SceneEntry entry;
-  entry.scene = std::move(scene);
-  entry.dock = dock;
-  _sceneEntries.emplace(assetPath, std::move(entry));
 
   connect(dock, &ads::CDockWidget::closed, this,
           [this, assetPath]() { onSceneDockClosed(assetPath); });
@@ -402,6 +413,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   auto clearScene = [this]() {
     _hierarchyModel->setScene(nullptr);
     _propertyModel->setNode(nullptr);
+    _activeSceneView = nullptr;
   };
 
   if (!_viewportArea || index < 0) {
@@ -419,9 +431,16 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
       _hierarchyModel->setScene(entry.scene.get());
       _propertyModel->setNode(nullptr);
       _assetPropertyModel->loadAsset(path);
+      if (!entry.view) {
+        if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
+          if (auto *root = qw->rootObject())
+            entry.view = root->findChild<PhScene3dView *>();
+      }
+      _activeSceneView = entry.view;
       return;
     }
   }
+  _activeSceneView = nullptr;
   clearScene();
 }
 

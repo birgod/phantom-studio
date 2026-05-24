@@ -12,6 +12,7 @@ class PhNode3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhGpuCommandBuffer;
+class PhGizmoRenderer;
 
 class PH_API PhScene3d : public PhScene {
 private:
@@ -45,6 +46,13 @@ public:
   const PhNode3d *getRootNode() const;
 
   void renderScene(PhGpuCommandBuffer &commandBuffer);
+
+  void setGizmoNode(PhNode3d *node);
+  PhNode3d *getGizmoNode() const;
+
+  void setGizmoHighlightAxis(int axis); // -1=none, 0=X, 1=Y, 2=Z
+
+  PhGizmoRenderer *getGizmoRenderer();
 
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions();

@@ -1,5 +1,6 @@
 #include "PhScene3d.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhGizmoRenderer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGridRendererComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
@@ -17,6 +18,10 @@ struct PhScene3d::Impl {
 
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
+
+  PhNode3d *gizmoNode = nullptr;
+  PhGizmoRenderer gizmoRenderer;
+  int gizmoHighlightAxis = -1;
 
   // Protects scene graph traversal against concurrent modification
   std::mutex renderMutex;
@@ -94,10 +99,10 @@ void PhScene3d::onSceneStart() {
 }
 
 void PhScene3d::onSceneStop() {
-  // Stop root node and all children
   if (_impl->rootNode) {
     _impl->rootNode->stop();
   }
+  _impl->gizmoRenderer.invalidate();
 }
 
 void PhScene3d::onSceneUpdate(double deltaTime) {
@@ -125,6 +130,13 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
 
   renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos);
+
+  if (_impl->gizmoNode) {
+    PhMatrix4f worldMat = _impl->gizmoNode->getWorldMatrix();
+    PhVector3f gizmoPos(worldMat(0, 3), worldMat(1, 3), worldMat(2, 3));
+    _impl->gizmoRenderer.render(commandBuffer, viewProjection, gizmoPos,
+                                cameraPos, _impl->gizmoHighlightAxis);
+  }
 }
 
 void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
@@ -148,6 +160,22 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection,
                cameraPosition);
+}
+
+void PhScene3d::setGizmoNode(PhNode3d *node) {
+  _impl->gizmoNode = node;
+  if (node)
+    _impl->gizmoRenderer.buildGeometry();
+}
+
+PhNode3d *PhScene3d::getGizmoNode() const { return _impl->gizmoNode; }
+
+void PhScene3d::setGizmoHighlightAxis(int axis) {
+  _impl->gizmoHighlightAxis = axis;
+}
+
+PhGizmoRenderer *PhScene3d::getGizmoRenderer() {
+  return &_impl->gizmoRenderer;
 }
 
 void PhScene3d::removeNodeSafe(PhNode3d *node) {

@@ -1,10 +1,15 @@
 #include "PhScene3dView.hpp"
 #include "PhEditorCameraController.hpp"
+#include <PhCameraComponent3d.hpp>
+#include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
+#include <PhGizmoRenderer.hpp>
 #include <PhGraphicsServer.hpp>
 #include <PhImage.hpp>
+#include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <PhSetPositionCommand.hpp>
 #include <QCoreApplication>
 #include <QMouseEvent>
 #include <QQmlEngine>
@@ -48,7 +53,7 @@ bool hasGpuDevice() {
 PhScene3dView::PhScene3dView(QQuickItem *parent) : QQuickItem(parent) {
   setFlag(QQuickItem::ItemHasContents, true);
   setAcceptedMouseButtons(Qt::AllButtons);
-  setAcceptHoverEvents(false);
+  setAcceptHoverEvents(true);
   _cameraController = new PhEditorCameraController(this);
   connect(this, &QQuickItem::windowChanged, this,
           &PhScene3dView::handleWindowChanged);
@@ -58,6 +63,19 @@ PhScene3dView::~PhScene3dView() { releaseResources(); }
 
 void PhScene3dView::setScene(PhScene3d *scene) {
   _scene = scene;
+  if (_scene)
+    _scene->setGizmoNode(_selectedNode);
+  update();
+}
+
+void PhScene3dView::setSelectedNode(PhNode3d *node) {
+  _selectedNode = node;
+  _gizmoDragAxis = -1;
+  if (_scene) {
+    _scene->setGizmoNode(node);
+  } else {
+    qWarning("PhScene3dView::setSelectedNode: no scene set");
+  }
   update();
 }
 
@@ -139,7 +157,31 @@ void PhScene3dView::geometryChange(const QRectF &newGeometry,
   }
 }
 
+static PhVector3f worldPosOf(PhNode3d *node) {
+  PhMatrix4f m = node->getWorldMatrix();
+  return PhVector3f(m(0, 3), m(1, 3), m(2, 3));
+}
+
 void PhScene3dView::mousePressEvent(QMouseEvent *e) {
+  if (_selectedNode && _scene && e->button() == Qt::LeftButton) {
+    auto [rayOrigin, rayDir] = computeRay(e->position());
+    PhVector3f gizmoPos = worldPosOf(_selectedNode);
+    PhVector3f camPos = rayOrigin;
+    int axis = _scene->getGizmoRenderer()->hitTest(rayOrigin, rayDir, gizmoPos, camPos);
+    if (axis >= 0) {
+      _gizmoDragAxis = axis;
+      _gizmoDragNodeStart = _selectedNode->transform().position(); // local pos for command
+      _gizmoDragWorldStart = gizmoPos;
+      _gizmoDragParamStart =
+          _scene->getGizmoRenderer()->axisParam(rayOrigin, rayDir, gizmoPos, axis);
+      grabMouse();
+      setKeepMouseGrab(true);
+      e->accept();
+      update();
+      return;
+    }
+  }
+
   _cameraController->mousePressEvent(e);
   if (_cameraController->isDragging()) {
     grabMouse();
@@ -150,6 +192,20 @@ void PhScene3dView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
+  if (_gizmoDragAxis >= 0 && _selectedNode) {
+    auto [rayOrigin, rayDir] = computeRay(e->position());
+    float t = _scene->getGizmoRenderer()->axisParam(rayOrigin, rayDir,
+                                                     _gizmoDragWorldStart,
+                                                     _gizmoDragAxis);
+    static const PhVector3f AXIS_DIRS[3] = {
+        {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
+    PhVector3f delta = AXIS_DIRS[_gizmoDragAxis] * (t - _gizmoDragParamStart);
+    _selectedNode->transform().setPosition(_gizmoDragNodeStart + delta);
+    e->accept();
+    update();
+    return;
+  }
+
   _cameraController->mouseMoveEvent(e);
   if (_cameraController->isDragging()) {
     e->accept();
@@ -158,6 +214,23 @@ void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
+  if (_gizmoDragAxis >= 0 && _selectedNode) {
+    // Restore local start pos so SetPositionCommand captures correct oldPos
+    PhVector3f finalPos = _selectedNode->transform().position();
+    _selectedNode->transform().setPosition(_gizmoDragNodeStart);
+
+    auto &engine = PhEngine::getInstance();
+    if (auto *cs = engine.getServer<PhCommandServer>())
+      cs->execute(std::make_unique<PhSetPositionCommand>(_selectedNode, finalPos));
+
+    _gizmoDragAxis = -1;
+    setKeepMouseGrab(false);
+    ungrabMouse();
+    e->accept();
+    update();
+    return;
+  }
+
   _cameraController->mouseReleaseEvent(e);
   if (!_cameraController->isDragging()) {
     setKeepMouseGrab(false);
@@ -165,6 +238,17 @@ void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
   }
   if (e->isAccepted())
     update();
+}
+
+void PhScene3dView::hoverMoveEvent(QHoverEvent *e) {
+  if (!_selectedNode || !_scene || _gizmoDragAxis >= 0)
+    return;
+
+  auto [rayOrigin, rayDir] = computeRay(e->position());
+  PhVector3f gizmoPos = worldPosOf(_selectedNode);
+  int axis = _scene->getGizmoRenderer()->hitTest(rayOrigin, rayDir, gizmoPos, rayOrigin);
+  _scene->setGizmoHighlightAxis(axis);
+  update();
 }
 
 void PhScene3dView::wheelEvent(QWheelEvent *e) {
@@ -179,6 +263,27 @@ void PhScene3dView::invalidateSceneGraph() {
 
 void PhScene3dView::releaseResources() {
   _node = nullptr; // Node is owned by scene graph
+}
+
+std::pair<PhVector3f, PhVector3f>
+PhScene3dView::computeRay(const QPointF &screenPos) const {
+  if (!_scene || !_scene->getActiveCamera())
+    return {{}, {}};
+
+  float ndcX = static_cast<float>(2.0 * screenPos.x() / width()) - 1.0f;
+  float ndcY = 1.0f - static_cast<float>(2.0 * screenPos.y() / height());
+
+  PhMatrix4f invVP = _scene->getActiveCamera()->getViewProjectionMatrix().inverse();
+
+  auto unproject = [&](float z) -> PhVector3f {
+    auto h = invVP * PhVector4f(ndcX, ndcY, z, 1.0f);
+    float w = h(3);
+    return PhVector3f(h(0) / w, h(1) / w, h(2) / w);
+  };
+
+  PhVector3f near = unproject(0.0f);
+  PhVector3f far = unproject(1.0f);
+  return {near, (far - near).normalized()};
 }
 
 PhScene3dView::PhScene3dViewNode::PhScene3dViewNode(QQuickItem *item)

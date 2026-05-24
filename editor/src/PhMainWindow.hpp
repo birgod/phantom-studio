@@ -8,6 +8,7 @@
 #include <memory>
 
 class PhScene3d;
+class PhScene3dView;
 class PhSceneHierarchyModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
@@ -77,9 +78,12 @@ private:
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;
 
+  PhScene3dView *_activeSceneView = nullptr;
+
   struct SceneEntry {
     std::unique_ptr<PhScene3d> scene;
     ads::CDockWidget *dock = nullptr;
+    PhScene3dView *view = nullptr;
   };
   std::map<QString, SceneEntry> _sceneEntries;
 };

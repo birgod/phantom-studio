@@ -20,6 +20,7 @@ public:
   void setScene(PhScene3d *scene);
   void setCameraNode(PhNode3d *node);
   void setTargetPosition(const PhVector3f &pos);
+  void setSelectedNode(PhNode3d *node);
 
 signals:
 
@@ -31,6 +32,7 @@ protected:
   void mousePressEvent(QMouseEvent *e) override;
   void mouseMoveEvent(QMouseEvent *e) override;
   void mouseReleaseEvent(QMouseEvent *e) override;
+  void hoverMoveEvent(QHoverEvent *e) override;
   void wheelEvent(QWheelEvent *e) override;
 
 private slots:
@@ -42,8 +44,18 @@ private slots:
 private:
   void releaseResources() override;
 
+  std::pair<PhVector3f, PhVector3f> computeRay(const QPointF &screenPos) const;
+
   class PhScene3dViewNode;
   PhScene3dViewNode *_node = nullptr;
   PhScene3d *_scene = nullptr;
   PhEditorCameraController *_cameraController = nullptr;
+
+  PhNode3d *_selectedNode = nullptr;
+
+  // Gizmo drag state
+  int _gizmoDragAxis = -1;
+  PhVector3f _gizmoDragNodeStart;  // local position at drag start (for command)
+  PhVector3f _gizmoDragWorldStart; // world position at drag start (for math)
+  float _gizmoDragParamStart = 0.0f;
 };
