@@ -285,13 +285,13 @@ bool PhGpuPipeline::create() {
   createInfo.target_info.color_target_descriptions = colorTargetDescs.data();
   createInfo.target_info.num_color_targets = colorTargetDescs.size();
 
-  if (_impl->desc.depthTestEnable) {
+  if (_impl->desc.depthAttachmentFormat != PhGpuTextureFormat::Unknown) {
     createInfo.target_info.has_depth_stencil_target = true;
     createInfo.target_info.depth_stencil_format =
         convertTextureFormat(_impl->desc.depthAttachmentFormat);
 
     SDL_GPUDepthStencilState depthState{};
-    depthState.enable_depth_test = true;
+    depthState.enable_depth_test = _impl->desc.depthTestEnable;
     depthState.enable_depth_write = _impl->desc.depthWriteEnable;
     depthState.compare_op = SDL_GPU_COMPAREOP_LESS;
     createInfo.depth_stencil_state = depthState;
