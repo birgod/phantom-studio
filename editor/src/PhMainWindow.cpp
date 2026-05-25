@@ -6,6 +6,7 @@
 #include "PhLogPanelModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
+#include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
@@ -18,8 +19,11 @@
 #include <PhNode3d.hpp>
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
+#include <PhNode2d.hpp>
+#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneSerializer.hpp>
+#include <PhScene2dSerializer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QDebug>
@@ -319,8 +323,12 @@ void PhMainWindow::applyInitialPanelSizes() {
 
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // Already open → just activate
-  auto it = _sceneEntries.find(assetPath);
-  if (it != _sceneEntries.end()) {
+  if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
+    if (it->second.dock)
+      it->second.dock->setAsCurrentTab();
+    return;
+  }
+  if (auto it = _sceneEntries2d.find(assetPath); it != _sceneEntries2d.end()) {
     if (it->second.dock)
       it->second.dock->setAsCurrentTab();
     return;
@@ -334,6 +342,77 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   if (!asset)
     return;
 
+  const QString sceneName = QFileInfo(assetPath).completeBaseName();
+
+  // --- Scene2d path ---
+  if (asset->typeName == "PhScene2d") {
+    auto scene = std::make_unique<PhScene2d>();
+
+    const QString sourcePath2d =
+        QString::fromStdString(PhAssetServer::resolveSource(*asset));
+    if (sourcePath2d.endsWith(".scene") && QFileInfo::exists(sourcePath2d))
+      PhScene2dSerializer::loadFromFile(*scene, sourcePath2d.toStdString(), as);
+
+    scene->start();
+
+    auto *dock = _dockManager->createDockWidget(sceneName);
+    dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
+
+    auto *qw = new QQuickWidget();
+    qw->engine()->setOutputWarningsToStandardError(true);
+    qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    qw->setSource(QUrl("qrc:/src/ViewportPanel2d.qml"));
+    dock->setWidget(qw);
+
+    PhScene2d *scenePtr = scene.get();
+
+    SceneEntry2d entry;
+    entry.scene = std::move(scene);
+    entry.dock = dock;
+    _sceneEntries2d.emplace(assetPath, std::move(entry));
+
+    auto applyScene = [this, qw, scenePtr, assetPath]() {
+      if (auto *root = qw->rootObject())
+        if (auto *view = root->findChild<PhScene2dView *>()) {
+          view->setScene(scenePtr);
+          if (auto it = _sceneEntries2d.find(assetPath);
+              it != _sceneEntries2d.end())
+            it->second.view = view;
+          connect(view, &PhScene2dView::nodeSelected, this,
+                  [this](PhNode2d *node) { _propertyModel->setNode2d(node); });
+        }
+    };
+    if (qw->rootObject())
+      applyScene();
+    else
+      connect(qw, &QQuickWidget::statusChanged, this,
+              [applyScene](QQuickWidget::Status s) {
+                if (s == QQuickWidget::Ready)
+                  applyScene();
+              });
+
+    connect(dock, &ads::CDockWidget::closed, this,
+            [this, assetPath]() { onSceneDockClosed(assetPath); });
+
+    _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
+    dock->setAsCurrentTab();
+
+    _hierarchyModel->setScene2d(scenePtr);
+    _propertyModel->setNode(nullptr);
+
+    connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected2d,
+            [this, assetPath](PhNode2d *node) {
+              _propertyModel->setNode2d(node);
+              if (auto it = _sceneEntries2d.find(assetPath);
+                  it != _sceneEntries2d.end())
+                if (it->second.view)
+                  it->second.view->setSelectedNode(node);
+            });
+    return;
+  }
+
+  // --- Scene3d path ---
   auto scene = std::make_unique<PhScene3d>();
 
   const QString sourcePath =
@@ -346,7 +425,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   scene->start();
 
-  const QString sceneName = QFileInfo(assetPath).completeBaseName();
   auto *dock = _dockManager->createDockWidget(sceneName);
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
@@ -360,7 +438,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   PhScene3d *scenePtr = scene.get();
   PhNode3d *camNodePtr = scenePtr->getActiveCamera()->getNode();
 
-  // Store entry first so applyScene can update it regardless of timing
   SceneEntry entry;
   entry.scene = std::move(scene);
   entry.dock = dock;
@@ -371,8 +448,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setScene(scenePtr);
         view->setCameraNode(camNodePtr);
-        auto it = _sceneEntries.find(assetPath);
-        if (it != _sceneEntries.end())
+        if (auto it = _sceneEntries.find(assetPath);
+            it != _sceneEntries.end())
           it->second.view = view;
         _activeSceneView = view;
       }
@@ -397,13 +474,19 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 }
 
 void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
-  auto it = _sceneEntries.find(assetPath);
-  if (it != _sceneEntries.end()) {
+  if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget()))
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene3dView *>())
           view->setScene(nullptr);
     _sceneEntries.erase(it);
+  } else if (auto it2 = _sceneEntries2d.find(assetPath);
+             it2 != _sceneEntries2d.end()) {
+    if (auto *qw = qobject_cast<QQuickWidget *>(it2->second.dock->widget()))
+      if (auto *root = qw->rootObject())
+        if (auto *view = root->findChild<PhScene2dView *>())
+          view->setScene(nullptr);
+    _sceneEntries2d.erase(it2);
   }
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
                                              : -1);
@@ -413,6 +496,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   auto clearScene = [this]() {
     _hierarchyModel->setScene(nullptr);
     _propertyModel->setNode(nullptr);
+    _propertyModel->setNode2d(nullptr);
     _activeSceneView = nullptr;
   };
 
@@ -430,6 +514,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
     if (entry.dock == dock) {
       _hierarchyModel->setScene(entry.scene.get());
       _propertyModel->setNode(nullptr);
+      _propertyModel->setNode2d(nullptr);
       _assetPropertyModel->loadAsset(path);
       if (!entry.view) {
         if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
@@ -437,6 +522,21 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
             entry.view = root->findChild<PhScene3dView *>();
       }
       _activeSceneView = entry.view;
+      return;
+    }
+  }
+  for (auto &[path, entry] : _sceneEntries2d) {
+    if (entry.dock == dock) {
+      _hierarchyModel->setScene2d(entry.scene.get());
+      _propertyModel->setNode(nullptr);
+      _propertyModel->setNode2d(nullptr);
+      _assetPropertyModel->loadAsset(path);
+      if (!entry.view) {
+        if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
+          if (auto *root = qw->rootObject())
+            entry.view = root->findChild<PhScene2dView *>();
+      }
+      _activeSceneView = nullptr;
       return;
     }
   }
@@ -454,6 +554,15 @@ void PhMainWindow::clearAllScenes() {
       entry.dock->closeDockWidget();
   }
   _sceneEntries.clear();
+  for (auto &[path, entry] : _sceneEntries2d) {
+    if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
+      if (auto *root = qw->rootObject())
+        if (auto *view = root->findChild<PhScene2dView *>())
+          view->setScene(nullptr);
+    if (entry.dock)
+      entry.dock->closeDockWidget();
+  }
+  _sceneEntries2d.clear();
   _hierarchyModel->setScene(nullptr);
 }
 
@@ -550,6 +659,14 @@ void PhMainWindow::saveProject() {
       if (asset && !asset->source.empty())
         PhSceneSerializer::saveToFile(*entry.scene,
                                       PhAssetServer::resolveSource(*asset));
+    }
+    for (auto &[assetPath, entry] : _sceneEntries2d) {
+      if (!entry.scene)
+        continue;
+      const PhAsset *asset = as->getByPath(assetPath.toStdString());
+      if (asset && !asset->source.empty())
+        PhScene2dSerializer::saveToFile(*entry.scene,
+                                        PhAssetServer::resolveSource(*asset));
     }
   }
 

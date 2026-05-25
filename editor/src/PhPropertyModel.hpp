@@ -1,5 +1,6 @@
 #pragma once
 
+#include <PhNode2d.hpp>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -43,6 +44,28 @@ class PhPropertyModel : public QObject {
 
   Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
 
+  // ── 2D node properties ───────────────────────────────────────────────────
+  Q_PROPERTY(bool hasNode2d READ hasNode2d NOTIFY node2dChanged)
+  Q_PROPERTY(QString name2d READ name2d WRITE setName2d NOTIFY node2dChanged)
+  Q_PROPERTY(bool active2d READ active2d WRITE setActive2d NOTIFY node2dChanged)
+  Q_PROPERTY(QString tag2d READ tag2d WRITE setTag2d NOTIFY node2dChanged)
+  Q_PROPERTY(quintptr nodeKey2d READ nodeKey2d NOTIFY node2dChanged)
+
+  Q_PROPERTY(float posX2d READ posX2d WRITE setPosX2d NOTIFY node2dChanged)
+  Q_PROPERTY(float posY2d READ posY2d WRITE setPosY2d NOTIFY node2dChanged)
+  Q_PROPERTY(float rot2d READ rot2d WRITE setRot2d NOTIFY node2dChanged)
+  Q_PROPERTY(float scaleX2d READ scaleX2d WRITE setScaleX2d NOTIFY node2dChanged)
+  Q_PROPERTY(float scaleY2d READ scaleY2d WRITE setScaleY2d NOTIFY node2dChanged)
+  Q_PROPERTY(float sizeW READ sizeW WRITE setSizeW NOTIFY node2dChanged)
+  Q_PROPERTY(float sizeH READ sizeH WRITE setSizeH NOTIFY node2dChanged)
+  Q_PROPERTY(float pivotX READ pivotX WRITE setPivotX NOTIFY node2dChanged)
+  Q_PROPERTY(float pivotY READ pivotY WRITE setPivotY NOTIFY node2dChanged)
+  Q_PROPERTY(float opacity2d READ opacity2d WRITE setOpacity2d NOTIFY node2dChanged)
+  Q_PROPERTY(int zOrder2d READ zOrder2d WRITE setZOrder2d NOTIFY node2dChanged)
+
+  Q_PROPERTY(QVariantList components2d READ components2d NOTIFY node2dChanged)
+  Q_PROPERTY(QStringList componentTypes2d READ componentTypes2d CONSTANT)
+
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
   ~PhPropertyModel() override;
@@ -56,6 +79,49 @@ public:
   quintptr nodeKey() const;
   qulonglong revision() const { return _revision; }
   bool hasNode() const { return _node != nullptr; }
+
+  void setNode2d(PhNode2d *node);
+  PhNode2d *node2d() const { return _node2d; }
+  bool hasNode2d() const { return _node2d != nullptr; }
+  quintptr nodeKey2d() const;
+
+  QString name2d() const;
+  void setName2d(const QString &name);
+  bool active2d() const;
+  void setActive2d(bool active);
+  QString tag2d() const;
+  void setTag2d(const QString &tag);
+
+  float posX2d() const;
+  void setPosX2d(float v);
+  float posY2d() const;
+  void setPosY2d(float v);
+  float rot2d() const;
+  void setRot2d(float v);
+  float scaleX2d() const;
+  void setScaleX2d(float v);
+  float scaleY2d() const;
+  void setScaleY2d(float v);
+  float sizeW() const;
+  void setSizeW(float v);
+  float sizeH() const;
+  void setSizeH(float v);
+  float pivotX() const;
+  void setPivotX(float v);
+  float pivotY() const;
+  void setPivotY(float v);
+  float opacity2d() const;
+  void setOpacity2d(float v);
+  int zOrder2d() const;
+  void setZOrder2d(int v);
+
+  QVariantList components2d() const;
+  QStringList componentTypes2d() const;
+  Q_INVOKABLE void addComponent2d(const QString &typeName);
+  Q_INVOKABLE void removeComponent2dAt(int index);
+  Q_INVOKABLE void setComponent2dProperty(int componentIndex,
+                                          const QString &name,
+                                          const QVariant &value);
 
   QString name() const;
   void setName(const QString &name);
@@ -93,6 +159,7 @@ public:
   QStringList componentTypes() const;
 
   Q_INVOKABLE void setNodePointer(const QVariant &ptr);
+  Q_INVOKABLE void setNode2dPointer(const QVariant &ptr);
 
   Q_INVOKABLE void addComponent(const QString &typeName);
   Q_INVOKABLE void removeComponentAt(int index);
@@ -112,6 +179,7 @@ public:
 signals:
   void nodeChanged();
   void revisionChanged();
+  void node2dChanged();
 
 private:
   void clearNodeListener();
@@ -122,6 +190,7 @@ private:
   void refreshRotCache() const;
 
   PhNode3d *_node = nullptr;
+  PhNode2d *_node2d = nullptr;
   uint64_t _nodeListenerId = 0;
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;

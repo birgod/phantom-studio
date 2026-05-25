@@ -117,6 +117,8 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/3d>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/3d/components>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/2d>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/2d/components>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scripting>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/plugin>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/serialization>

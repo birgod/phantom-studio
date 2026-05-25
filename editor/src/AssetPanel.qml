@@ -224,7 +224,10 @@ Rectangle {
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
-                    Drag.mimeData: ({ "application/x-phantom-scene-container-path": model.filePath ?? "" })
+                    Drag.mimeData: ({
+                        "application/x-phantom-scene-container-path": model.filePath ?? "",
+                        "application/x-phantom-asset-path": model.filePath ?? ""
+                    })
                     Drag.hotSpot.x: width / 2
                     Drag.hotSpot.y: height / 2
 
@@ -298,7 +301,8 @@ Rectangle {
                         }
                         onPositionChanged: (mouse) => {
                             if (pressed && !isDragging &&
-                                    (model.assetType === "scene3d" || model.assetType === "mesh3d")) {
+                                    (model.assetType === "scene3d" || model.assetType === "mesh3d"
+                                     || model.assetType === "texture")) {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y
                                 if (dx * dx + dy * dy > 64)

@@ -1,0 +1,115 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhMatrix.hpp"
+#include "PhObject.hpp"
+#include "PhVector.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhScene;
+class PhComponent2d;
+
+enum class PhNode2dFlag : uint32_t {
+  EditorOnly = 1u << 0,
+  HiddenInHierarchy = 1u << 1,
+  NotSerializable = 1u << 2,
+  NotSelectable = 1u << 3,
+};
+
+class PH_API PhNode2d : public PhObject {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhNode2d();
+  explicit PhNode2d(const std::string &name);
+  ~PhNode2d() override;
+
+  PhNode2d(const PhNode2d &) = delete;
+  PhNode2d &operator=(const PhNode2d &) = delete;
+  PhNode2d(PhNode2d &&) = delete;
+  PhNode2d &operator=(PhNode2d &&) = delete;
+
+  // Transform
+  const PhVector2f &position() const;
+  void setPosition(const PhVector2f &pos);
+  float rotation() const; // degrees
+  void setRotation(float deg);
+  const PhVector2f &scale() const;
+  void setScale(const PhVector2f &scale);
+  const PhVector2f &size() const; // bounding box in canvas pixels
+  void setSize(const PhVector2f &size);
+  const PhVector2f &pivot() const; // normalized (0-1), default {0.5, 0.5}
+  void setPivot(const PhVector2f &pivot);
+  float opacity() const; // 0-1
+  void setOpacity(float opacity);
+  int zOrder() const;
+  void setZOrder(int z);
+
+  // World matrix for rendering (canvas-space transform)
+  PhMatrix4f getWorldMatrix() const;
+
+  // Hierarchy
+  void setParent(PhNode2d *parent);
+  PhNode2d *getParent() const;
+  void addChild(PhNode2d *child);
+  void removeChild(PhNode2d *child);
+  PhNode2d *getChild(size_t index) const;
+  size_t getChildCount() const;
+  std::vector<PhNode2d *> getChildren() const;
+
+  // Components
+  void addComponent(std::shared_ptr<PhComponent2d> component);
+  void removeComponent(PhComponent2d *component);
+  std::shared_ptr<PhComponent2d> getComponentShared(size_t index) const;
+  template <typename T> T *getComponent() const;
+  template <typename T> std::vector<T *> getComponents() const;
+  std::vector<PhComponent2d *> getAllComponents() const;
+
+  // Lifecycle
+  void start();
+  void stop();
+  void update(double deltaTime);
+
+  // State
+  void setActive(bool active);
+  bool isActive() const;
+  bool isActiveInHierarchy() const;
+
+  // Tags / flags
+  void setTag(const std::string &tag);
+  const std::string &getTag() const;
+  void setFlags(uint32_t flags);
+  uint32_t getFlags() const;
+  void setFlag(PhNode2dFlag flag, bool enabled = true);
+  bool hasFlag(PhNode2dFlag flag) const;
+
+  // Scene reference
+  PhScene *getScene() const;
+  void setScene(PhScene *scene);
+
+  // Deferred destruction
+  void destroyLater();
+  bool isDestroyPending() const;
+};
+
+template <typename T> T *PhNode2d::getComponent() const {
+  for (auto *c : getAllComponents()) {
+    if (auto *d = dynamic_cast<T *>(c))
+      return d;
+  }
+  return nullptr;
+}
+
+template <typename T> std::vector<T *> PhNode2d::getComponents() const {
+  std::vector<T *> result;
+  for (auto *c : getAllComponents()) {
+    if (auto *d = dynamic_cast<T *>(c))
+      result.push_back(d);
+  }
+  return result;
+}

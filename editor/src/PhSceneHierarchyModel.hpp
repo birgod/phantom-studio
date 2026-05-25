@@ -1,5 +1,6 @@
 #pragma once
 
+#include <PhNode2d.hpp>
 #include <QAbstractItemModel>
 #include <QObject>
 #include <QString>
@@ -8,6 +9,7 @@
 
 class PhNode3d;
 class PhScene3d;
+class PhScene2d;
 class PhComponent3d;
 class PhAssetServer;
 class PhResourceServer;
@@ -31,6 +33,7 @@ public:
 
   PhScene3d *scene() const;
   void setScene(PhScene3d *scene);
+  void setScene2d(PhScene2d *scene);
 
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
@@ -51,6 +54,7 @@ public:
   Q_INVOKABLE QModelIndex addNode(const QModelIndex &parentIndex,
                                   const QString &name = "Node");
   Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
+  Q_INVOKABLE QModelIndex addNodeWithTexture(const QString &filePath);
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
   Q_INVOKABLE QModelIndex reparentNode(const QModelIndex &index,
@@ -68,8 +72,10 @@ public:
 signals:
   void sceneChanged();
   void nodeSelected(PhNode3d *node);
+  void nodeSelected2d(PhNode2d *node);
 
 private:
+  // 3D helpers
   PhNode3d *nodeFromIndex(const QModelIndex &index) const;
   QModelIndex indexFromNode(PhNode3d *node) const;
   bool isDescendantOf(PhNode3d *node, PhNode3d *ancestor) const;
@@ -80,7 +86,19 @@ private:
   size_t rawInsertIndexForVisibleRow(PhNode3d *parent, int row) const;
   PhNode3d *rootNode() const;
 
+  // 2D helpers
+  PhNode2d *nodeFromIndex2d(const QModelIndex &index) const;
+  QModelIndex indexFromNode2d(PhNode2d *node) const;
+  bool isDescendantOf2d(PhNode2d *node, PhNode2d *ancestor) const;
+  bool isVisibleNode2d(PhNode2d *node) const;
+  int rowOfChild2d(PhNode2d *parent, PhNode2d *child) const;
+  int visibleChildCount2d(PhNode2d *parent) const;
+  PhNode2d *visibleChildAt2d(PhNode2d *parent, int row) const;
+  PhNode2d *rootNode2d() const;
+
   PhScene3d *_scene = nullptr;
+  PhScene2d *_scene2d = nullptr;
+  bool _is2d = false;
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;

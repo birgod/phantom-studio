@@ -9,6 +9,8 @@
 
 class PhScene3d;
 class PhScene3dView;
+class PhScene2d;
+class PhScene2dView;
 class PhSceneHierarchyModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
@@ -86,4 +88,11 @@ private:
     PhScene3dView *view = nullptr;
   };
   std::map<QString, SceneEntry> _sceneEntries;
+
+  struct SceneEntry2d {
+    std::unique_ptr<PhScene2d> scene;
+    ads::CDockWidget *dock = nullptr;
+    PhScene2dView *view = nullptr;
+  };
+  std::map<QString, SceneEntry2d> _sceneEntries2d;
 };

@@ -3,6 +3,7 @@
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhCommandServer.hpp>
+#include <PhComponent2d.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhSetComponentPropertyCommand.hpp>
 #include <PhSetNodeActiveCommand.hpp>
@@ -960,6 +961,252 @@ void PhPropertyModel::setMeshFromAsset(int componentIndex,
   mr->setMaterials(container->toMaterialList());
   mr->setSourceContainerId(container->getId());
   refreshFromLocalEdit();
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// 2D Node support
+// ──────────────────────────────────────────────────────────────────────────
+
+void PhPropertyModel::setNode2dPointer(const QVariant &ptr) {
+  setNode2d(static_cast<PhNode2d *>(ptr.value<void *>()));
+}
+
+void PhPropertyModel::setNode2d(PhNode2d *node) {
+  if (_node2d == node)
+    return;
+  _node2d = node;
+  emit node2dChanged();
+}
+
+quintptr PhPropertyModel::nodeKey2d() const {
+  return reinterpret_cast<quintptr>(_node2d);
+}
+
+QString PhPropertyModel::name2d() const {
+  return _node2d ? QString::fromStdString(_node2d->getName()) : QString();
+}
+void PhPropertyModel::setName2d(const QString &name) {
+  if (!_node2d) return;
+  _node2d->setName(name.toStdString());
+  emit node2dChanged();
+}
+
+bool PhPropertyModel::active2d() const {
+  return _node2d ? _node2d->isActive() : false;
+}
+void PhPropertyModel::setActive2d(bool active) {
+  if (!_node2d) return;
+  _node2d->setActive(active);
+  emit node2dChanged();
+}
+
+QString PhPropertyModel::tag2d() const {
+  return _node2d ? QString::fromStdString(_node2d->getTag()) : QString();
+}
+void PhPropertyModel::setTag2d(const QString &tag) {
+  if (!_node2d) return;
+  _node2d->setTag(tag.toStdString());
+  emit node2dChanged();
+}
+
+float PhPropertyModel::posX2d() const { return _node2d ? _node2d->position().x() : 0.0f; }
+void  PhPropertyModel::setPosX2d(float v) {
+  if (!_node2d) return;
+  _node2d->setPosition(PhVector2f(v, _node2d->position().y()));
+  emit node2dChanged();
+}
+float PhPropertyModel::posY2d() const { return _node2d ? _node2d->position().y() : 0.0f; }
+void  PhPropertyModel::setPosY2d(float v) {
+  if (!_node2d) return;
+  _node2d->setPosition(PhVector2f(_node2d->position().x(), v));
+  emit node2dChanged();
+}
+float PhPropertyModel::rot2d() const { return _node2d ? _node2d->rotation() : 0.0f; }
+void  PhPropertyModel::setRot2d(float v) {
+  if (!_node2d) return;
+  _node2d->setRotation(v);
+  emit node2dChanged();
+}
+float PhPropertyModel::scaleX2d() const { return _node2d ? _node2d->scale().x() : 1.0f; }
+void  PhPropertyModel::setScaleX2d(float v) {
+  if (!_node2d) return;
+  _node2d->setScale(PhVector2f(v, _node2d->scale().y()));
+  emit node2dChanged();
+}
+float PhPropertyModel::scaleY2d() const { return _node2d ? _node2d->scale().y() : 1.0f; }
+void  PhPropertyModel::setScaleY2d(float v) {
+  if (!_node2d) return;
+  _node2d->setScale(PhVector2f(_node2d->scale().x(), v));
+  emit node2dChanged();
+}
+float PhPropertyModel::sizeW() const { return _node2d ? _node2d->size().x() : 0.0f; }
+void  PhPropertyModel::setSizeW(float v) {
+  if (!_node2d) return;
+  _node2d->setSize(PhVector2f(v, _node2d->size().y()));
+  emit node2dChanged();
+}
+float PhPropertyModel::sizeH() const { return _node2d ? _node2d->size().y() : 0.0f; }
+void  PhPropertyModel::setSizeH(float v) {
+  if (!_node2d) return;
+  _node2d->setSize(PhVector2f(_node2d->size().x(), v));
+  emit node2dChanged();
+}
+float PhPropertyModel::pivotX() const { return _node2d ? _node2d->pivot().x() : 0.5f; }
+void  PhPropertyModel::setPivotX(float v) {
+  if (!_node2d) return;
+  _node2d->setPivot(PhVector2f(v, _node2d->pivot().y()));
+  emit node2dChanged();
+}
+float PhPropertyModel::pivotY() const { return _node2d ? _node2d->pivot().y() : 0.5f; }
+void  PhPropertyModel::setPivotY(float v) {
+  if (!_node2d) return;
+  _node2d->setPivot(PhVector2f(_node2d->pivot().x(), v));
+  emit node2dChanged();
+}
+float PhPropertyModel::opacity2d() const { return _node2d ? _node2d->opacity() : 1.0f; }
+void  PhPropertyModel::setOpacity2d(float v) {
+  if (!_node2d) return;
+  _node2d->setOpacity(v);
+  emit node2dChanged();
+}
+int  PhPropertyModel::zOrder2d() const { return _node2d ? _node2d->zOrder() : 0; }
+void PhPropertyModel::setZOrder2d(int v) {
+  if (!_node2d) return;
+  _node2d->setZOrder(v);
+  emit node2dChanged();
+}
+
+QVariantList PhPropertyModel::components2d() const {
+  if (!_node2d) return {};
+  QVariantList list;
+  auto comps = _node2d->getAllComponents();
+  for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
+    auto *comp = comps[i];
+    auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+    QVariantMap m;
+    m["index"] = i;
+    m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName()) : QString("Unknown");
+    QVariantList props;
+    if (typeInfo) {
+      for (size_t j = 0; j < typeInfo->getPropertyCount(); ++j) {
+        auto *prop = typeInfo->getPropertyAt(j);
+        auto val = prop->getValue(comp);
+        auto *propType = prop->getType();
+        auto *enumInfo = propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
+        QVariantMap pm;
+        pm["name"] = QString::fromStdString(prop->getName());
+        pm["readonly"] = prop->isReadOnly();
+        pm["meta"] = phPropertyMetadata(prop);
+        if (enumInfo) {
+          pm["typeName"] = QString("enum");
+          pm["value"] = phVariantToQVariant(val);
+          pm["enumValues"] = phEnumValues(enumInfo);
+        } else {
+          pm["typeName"] = phVariantTypeName(val);
+          pm["value"] = phVariantToQVariant(val);
+        }
+        props.append(pm);
+      }
+    }
+    m["properties"] = props;
+    list.append(m);
+  }
+  return list;
+}
+
+QStringList PhPropertyModel::componentTypes2d() const {
+  auto *baseType = PhTypeRegistry::getType<PhComponent2d>();
+  if (!baseType) return {};
+  QStringList result;
+  for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType))
+    if (t->getConstructorCount() > 0)
+      result << QString::fromStdString(t->getName());
+  return result;
+}
+
+void PhPropertyModel::addComponent2d(const QString &typeName) {
+  if (!_node2d) return;
+  auto *typeInfo = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  if (!typeInfo || typeInfo->getConstructorCount() == 0) return;
+  auto *baseType = PhTypeRegistry::getType<PhComponent2d>();
+  PhBaseClassInfo *baseClassInfo = nullptr;
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    if (typeInfo->getBaseClassAt(i)->getType() == baseType) {
+      baseClassInfo = typeInfo->getBaseClassAt(i);
+      break;
+    }
+  }
+  if (!baseClassInfo) return;
+  auto variant = typeInfo->create();
+  auto sharedVoid = variant.getObjectRef();
+  if (!sharedVoid) return;
+  void *basePtrRaw = baseClassInfo->cast(sharedVoid.get());
+  auto comp = std::shared_ptr<PhComponent2d>(
+      sharedVoid, static_cast<PhComponent2d *>(basePtrRaw));
+  _node2d->addComponent(comp);
+  emit node2dChanged();
+}
+
+void PhPropertyModel::removeComponent2dAt(int idx) {
+  if (!_node2d) return;
+  auto comps = _node2d->getAllComponents();
+  if (idx < 0 || idx >= static_cast<int>(comps.size())) return;
+  _node2d->removeComponent(comps[idx]);
+  emit node2dChanged();
+}
+
+void PhPropertyModel::setComponent2dProperty(int componentIndex,
+                                              const QString &name,
+                                              const QVariant &value) {
+  if (!_node2d) return;
+  auto comps = _node2d->getAllComponents();
+  if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size())) return;
+  auto *comp = comps[componentIndex];
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  if (!typeInfo) return;
+  auto *prop = typeInfo->getProperty(name.toStdString());
+  if (!prop || prop->isReadOnly()) return;
+
+  auto current = prop->getValue(comp);
+  PhVariant phValue;
+  auto *propType = prop->getType();
+  if (propType && propType->isEnum()) {
+    phValue = static_cast<int64_t>(value.toLongLong());
+    prop->setValue(comp, phValue);
+    emit node2dChanged();
+    return;
+  }
+
+  using VT = PhVariant::ValueType;
+  switch (current.getValueType()) {
+  case VT::BOOL:   phValue = value.toBool(); break;
+  case VT::FLOAT:  phValue = value.toFloat(); break;
+  case VT::DOUBLE: phValue = static_cast<double>(value.toDouble()); break;
+  case VT::INT8: case VT::INT16: case VT::INT32: case VT::INT64:
+  case VT::UINT8: case VT::UINT16: case VT::UINT32: case VT::UINT64:
+    phValue = static_cast<int32_t>(value.toInt()); break;
+  case VT::STRING: phValue = value.toString().toStdString(); break;
+  case VT::OBJECT_SHARED: {
+    const auto &ti = current.getTypeInfo();
+    auto map = value.toMap();
+    if (ti == typeid(PhColor))
+      phValue = std::make_shared<PhColor>(
+          map.value("r").toFloat(), map.value("g").toFloat(),
+          map.value("b").toFloat(),
+          map.contains("a") ? map.value("a").toFloat() : 1.0f);
+    else if (ti == typeid(PhVector2f))
+      phValue = std::make_shared<PhVector2f>(map.value("x").toFloat(),
+                                             map.value("y").toFloat());
+    else if (ti == typeid(PhVector3f))
+      phValue = std::make_shared<PhVector3f>(map.value("x").toFloat(),
+                                             map.value("y").toFloat(),
+                                             map.value("z").toFloat());
+    break;
+  }
+  default: return;
+  }
+  prop->setValue(comp, phValue);
+  emit node2dChanged();
 }
 
 static void registerQmlTypes_PhPropertyModel() {

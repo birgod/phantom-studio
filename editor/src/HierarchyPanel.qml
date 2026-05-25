@@ -288,6 +288,22 @@ Rectangle {
             }
         }
 
+        DropArea {
+            anchors.fill: parent
+            keys: ["application/x-phantom-asset-path"]
+            onDropped: (drop) => {
+                var filePath = drop.getDataAsString("application/x-phantom-asset-path")
+                if (filePath)
+                    hierarchyModel.addNodeWithTexture(filePath)
+                drop.accept()
+            }
+            Rectangle {
+                anchors.fill: parent; visible: parent.containsDrag
+                color: "#4ec9b0"; opacity: 0.08; radius: 4
+                border.color: "#4ec9b0"; border.width: 2
+            }
+        }
+
         } // Item
     }
 }

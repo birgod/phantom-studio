@@ -5,6 +5,80 @@ import QtQuick.Layouts
 Rectangle {
     color: "#252526"; clip: true
 
+    // Reusable XY row (2D)
+    component Vec2Row: RowLayout {
+        property string label: ""
+        property real vx: 0; property real vy: 0
+        property int decimals: 3
+        property real step: 0.01
+        property var syncKey: null
+        property var forceSyncKey: null
+        signal xCommit(real v)
+        signal yCommit(real v)
+
+        onVxChanged: if (!xField2.activeFocus) xField2.text = vx.toFixed(decimals)
+        onVyChanged: if (!yField2.activeFocus) yField2.text = vy.toFixed(decimals)
+        onDecimalsChanged: syncText()
+        onSyncKeyChanged: syncText()
+        onForceSyncKeyChanged: syncText(true)
+
+        function syncText(force) {
+            if (force || !xField2.activeFocus) xField2.text = formattedValue(vx)
+            if (force || !yField2.activeFocus) yField2.text = formattedValue(vy)
+        }
+        function formattedValue(value) {
+            var normalized = Math.abs(value) < Math.pow(10, -decimals) * 0.5 ? 0 : value
+            return normalized.toFixed(decimals)
+        }
+        function parsedValue(field, fallback) {
+            var value = parseFloat(field.text)
+            return Number.isFinite(value) ? value : fallback
+        }
+
+        Layout.fillWidth: true; spacing: 2
+        Text { text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+        Rectangle { width: 3; height: 20; color: "#f44747"; radius: 1 }
+        TextField {
+            id: xField2; Layout.fillWidth: true
+            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+            Component.onCompleted: text = formattedValue(vx)
+            onEditingFinished: {
+                var v = parseFloat(text); if (Number.isFinite(v)) { text = formattedValue(v); xCommit(v) }
+            }
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: wheel => {
+                    var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                    if (delta === 0) return
+                    var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
+                    var v = parsedValue(xField2, vx) + (delta / 120) * s
+                    xField2.text = formattedValue(v); xCommit(v); wheel.accepted = true
+                }
+            }
+        }
+        Rectangle { width: 3; height: 20; color: "#6a9955"; radius: 1 }
+        TextField {
+            id: yField2; Layout.fillWidth: true
+            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+            Component.onCompleted: text = formattedValue(vy)
+            onEditingFinished: {
+                var v = parseFloat(text); if (Number.isFinite(v)) { text = formattedValue(v); yCommit(v) }
+            }
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: wheel => {
+                    var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                    if (delta === 0) return
+                    var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
+                    var v = parsedValue(yField2, vy) + (delta / 120) * s
+                    yField2.text = formattedValue(v); yCommit(v); wheel.accepted = true
+                }
+            }
+        }
+    }
+
     // Reusable XYZ row
     component Vec3Row: RowLayout {
         property string label: ""
@@ -110,11 +184,258 @@ Rectangle {
         anchors.margins: 8
         spacing: 4
 
-        Text { text: propertyModel.hasNode ? propertyModel.name : "Properties"
+        Text { text: propertyModel.hasNode2d ? propertyModel.name2d
+                   : propertyModel.hasNode ? propertyModel.name : "Properties"
                color: "#cccccc"; font.pixelSize: 12; font.bold: true }
 
-        Text { visible: !propertyModel.hasNode
+        Text { visible: !propertyModel.hasNode && !propertyModel.hasNode2d
                text: "No node selected"; color: "#555555"; font.pixelSize: 11 }
+
+        // ── 2D Node ──────────────────────────────────────────────────────
+
+        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true
+            Text { text: "Active"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
+            CheckBox { checked: propertyModel.active2d; onToggled: propertyModel.active2d = checked; implicitHeight: 20 }
+        }
+        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 4
+            Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
+            TextField { Layout.fillWidth: true; text: propertyModel.tag2d
+                font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                onEditingFinished: propertyModel.tag2d = text }
+        }
+
+        Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: "Transform 2D"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
+
+        Vec2Row { visible: propertyModel.hasNode2d
+            label: "Position"; decimals: 1; step: 1.0
+            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+            vx: propertyModel.posX2d; vy: propertyModel.posY2d
+            onXCommit: v => propertyModel.posX2d = v
+            onYCommit: v => propertyModel.posY2d = v
+        }
+        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
+            Text { text: "Rotation"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+            TextField { Layout.fillWidth: true
+                text: propertyModel.rot2d.toFixed(2)
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                onEditingFinished: { var v = parseFloat(text); if (Number.isFinite(v)) propertyModel.rot2d = v }
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: wheel => {
+                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                        if (delta === 0) return
+                        var v = parseFloat(parent.text) + (delta / 120) * 1.0
+                        parent.text = v.toFixed(2); propertyModel.rot2d = v; wheel.accepted = true
+                    }
+                }
+            }
+        }
+        Vec2Row { visible: propertyModel.hasNode2d
+            label: "Scale"; decimals: 3; step: 0.01
+            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+            vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
+            onXCommit: v => propertyModel.scaleX2d = v
+            onYCommit: v => propertyModel.scaleY2d = v
+        }
+        Vec2Row { visible: propertyModel.hasNode2d
+            label: "Size"; decimals: 1; step: 1.0
+            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+            vx: propertyModel.sizeW; vy: propertyModel.sizeH
+            onXCommit: v => propertyModel.sizeW = v
+            onYCommit: v => propertyModel.sizeH = v
+        }
+        Vec2Row { visible: propertyModel.hasNode2d
+            label: "Pivot"; decimals: 3; step: 0.01
+            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+            vx: propertyModel.pivotX; vy: propertyModel.pivotY
+            onXCommit: v => propertyModel.pivotX = v
+            onYCommit: v => propertyModel.pivotY = v
+        }
+        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
+            Text { text: "Opacity"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+            Slider {
+                id: opacitySlider; Layout.fillWidth: true; implicitHeight: 24; padding: 0
+                from: 0; to: 1; stepSize: 0.01; value: propertyModel.opacity2d
+                onMoved: propertyModel.opacity2d = value
+                background: Rectangle {
+                    x: 0; y: (opacitySlider.availableHeight - height) / 2
+                    width: opacitySlider.availableWidth; height: 4; radius: 2; color: "#555555"
+                    Rectangle { width: opacitySlider.visualPosition * parent.width
+                                height: parent.height; color: "#569cd6"; radius: 2 }
+                }
+                handle: Rectangle {
+                    x: opacitySlider.visualPosition * opacitySlider.availableWidth - width / 2
+                    y: (opacitySlider.availableHeight - height) / 2
+                    width: 12; height: 12; radius: 6
+                    color: opacitySlider.pressed ? "#cccccc" : "#aaaaaa"
+                }
+            }
+            TextField { Layout.preferredWidth: 42
+                text: propertyModel.opacity2d.toFixed(2)
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                onEditingFinished: { var v = parseFloat(text); if (Number.isFinite(v)) propertyModel.opacity2d = Math.max(0, Math.min(1, v)) }
+            }
+        }
+        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
+            Text { text: "Z-Order"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+            TextField { Layout.fillWidth: true
+                text: propertyModel.zOrder2d.toString()
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                onEditingFinished: { var v = parseInt(text); if (Number.isFinite(v)) propertyModel.zOrder2d = v }
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: wheel => {
+                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                        if (delta === 0) return
+                        var v = parseInt(parent.text) + (delta > 0 ? 1 : -1)
+                        parent.text = v.toString(); propertyModel.zOrder2d = v; wheel.accepted = true
+                    }
+                }
+            }
+        }
+
+        Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: "Components"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
+
+        Repeater {
+            model: propertyModel.hasNode2d ? propertyModel.components2d : []
+            delegate: Rectangle {
+                id: comp2dDelegate
+                Layout.fillWidth: true; Layout.bottomMargin: 2
+                color: "#2d2d2d"; radius: 4
+                implicitHeight: c2dBody.implicitHeight + 16
+                readonly property int compIndex: modelData.index
+                ColumnLayout {
+                    id: c2dBody
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                    spacing: 4
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: modelData.type ?? ""; color: "#dcdcaa"; font.pixelSize: 11; font.bold: true }
+                        Item { Layout.fillWidth: true }
+                        ToolButton {
+                            id: rmComp2d
+                            text: ""; implicitWidth: 18; implicitHeight: 18
+                            contentItem: Text { text: "x"; color: "#cccccc"; font.pixelSize: 8
+                                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            onClicked: propertyModel.removeComponent2dAt(modelData.index)
+                        }
+                    }
+                    Repeater {
+                        model: modelData.properties ?? []
+                        delegate: RowLayout {
+                            Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
+                            readonly property string pName:    modelData.name
+                            readonly property string pType:    modelData.typeName
+                            readonly property bool pReadonly:  modelData.readonly
+                            readonly property var pMeta:       modelData.meta ?? {}
+                            readonly property var pEnumValues: modelData.enumValues ?? []
+                            readonly property int pDecimals:   pMeta.decimals !== undefined ? pMeta.decimals : 3
+                            readonly property real pStep:      pMeta.step !== undefined ? pMeta.step : 0.01
+                            readonly property real pMin:       pMeta.min !== undefined ? pMeta.min : -Infinity
+                            readonly property real pMax:       pMeta.max !== undefined ? pMeta.max : Infinity
+                            visible: pMeta.editorVisible !== false
+                            Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
+                            CheckBox {
+                                visible: pType === "bool" && !pReadonly
+                                checked: modelData.value === true; implicitHeight: 20
+                                onToggled: {
+                                    var n = pName; var v = checked; var ci = comp2dDelegate.compIndex
+                                    Qt.callLater(function() { propertyModel.setComponent2dProperty(ci, n, v) })
+                                }
+                            }
+                            ComboBox {
+                                visible: pType === "enum" && !pReadonly
+                                Layout.fillWidth: true; model: pEnumValues; textRole: "name"; valueRole: "value"
+                                currentIndex: { for (var i=0;i<pEnumValues.length;++i) if (pEnumValues[i].value===modelData.value) return i; return -1 }
+                                font.pixelSize: 9; implicitHeight: 22
+                                onActivated: { var n=pName; var ci=comp2dDelegate.compIndex; var v=currentValue
+                                    Qt.callLater(function() { propertyModel.setComponent2dProperty(ci, n, v) }) }
+                            }
+                            TextField {
+                                visible: (pType === "float" || pType === "double" || pType === "int") && !pReadonly
+                                Layout.fillWidth: true
+                                text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(pDecimals)
+                                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                onEditingFinished: {
+                                    var n=pName; var t=pType; var s=text; var ci=comp2dDelegate.compIndex; var mn=pMin; var mx=pMax
+                                    Qt.callLater(function() {
+                                        var raw = t==="int" ? parseInt(s) : parseFloat(s)
+                                        propertyModel.setComponent2dProperty(ci, n, Math.max(mn, Math.min(mx, raw)))
+                                    })
+                                }
+                                WheelHandler {
+                                    enabled: pType === "float" || pType === "double"
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: wheel => {
+                                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                                        if (delta === 0) return
+                                        var s = (wheel.modifiers & Qt.ShiftModifier) ? pStep*10 : pStep
+                                        var v = Math.max(pMin, Math.min(pMax, (parseFloat(parent.text)||modelData.value) + (delta/120)*s))
+                                        parent.text = v.toFixed(pDecimals)
+                                        var n=pName; var ci=comp2dDelegate.compIndex
+                                        Qt.callLater(function() { propertyModel.setComponent2dProperty(ci, n, v) })
+                                        wheel.accepted = true
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                visible: pType === "PhColor"; spacing: 2
+                                TextField { Layout.preferredWidth: 38; text: (modelData.value?.r??1).toFixed(2)
+                                    font.pixelSize: 10; color: "#f44747"; leftPadding: 3; implicitHeight: 24
+                                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                    onEditingFinished: { var n=pName; var ci=comp2dDelegate.compIndex; var v=modelData.value??{}; var nr=parseFloat(text)
+                                        Qt.callLater(function() { propertyModel.setComponent2dProperty(ci, n, ({r:nr,g:v.g??1,b:v.b??1,a:v.a??1})) }) }
+                                }
+                                TextField { Layout.preferredWidth: 38; text: (modelData.value?.g??1).toFixed(2)
+                                    font.pixelSize: 10; color: "#6a9955"; leftPadding: 3; implicitHeight: 24
+                                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                    onEditingFinished: { var n=pName; var ci=comp2dDelegate.compIndex; var v=modelData.value??{}; var ng=parseFloat(text)
+                                        Qt.callLater(function() { propertyModel.setComponent2dProperty(ci, n, ({r:v.r??1,g:ng,b:v.b??1,a:v.a??1})) }) }
+                                }
+                                TextField { Layout.preferredWidth: 38; text: (modelData.value?.b??1).toFixed(2)
+                                    font.pixelSize: 10; color: "#569cd6"; leftPadding: 3; implicitHeight: 24
+                                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                    onEditingFinished: { var n=pName; var ci=comp2dDelegate.compIndex; var v=modelData.value??{}; var nb=parseFloat(text)
+                                        Qt.callLater(function() { propertyModel.setComponent2dProperty(ci, n, ({r:v.r??1,g:v.g??1,b:nb,a:v.a??1})) }) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Button {
+            id: addComp2dButton
+            visible: propertyModel.hasNode2d; text: ""; Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
+            contentItem: Text { text: "Add Component"; color: "#cccccc"; font.pixelSize: 9
+                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            onClicked: addComp2dMenu.popup()
+            Menu {
+                id: addComp2dMenu
+                Repeater {
+                    model: propertyModel.componentTypes2d
+                    MenuItem {
+                        id: addComp2dItem; property string labelText: modelData
+                        text: ""; font.pixelSize: 9; implicitHeight: 22
+                        contentItem: Text { text: addComp2dItem.labelText; color: "#cccccc"; font.pixelSize: 9
+                            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                        onTriggered: propertyModel.addComponent2d(labelText)
+                    }
+                }
+            }
+        }
+
+        // ── 3D Node ──────────────────────────────────────────────────────
 
         // Active
         RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true
