@@ -70,8 +70,10 @@ PhScene3dView::~PhScene3dView() { releaseResources(); }
 
 void PhScene3dView::setScene(PhScene3d *scene) {
   _scene = scene;
-  if (_scene)
+  if (_scene) {
     _scene->setGizmoNode(_selectedNode);
+    _scene->setEditorOverlaysEnabled(true);
+  }
   update();
 }
 

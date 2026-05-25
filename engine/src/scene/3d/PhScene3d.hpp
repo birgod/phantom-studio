@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhEditorOverlayRenderer.hpp"
 #include "PhGizmoRenderer.hpp"
 #include "PhMatrix.hpp"
 #include "PhScene.hpp"
@@ -55,6 +56,9 @@ public:
   GizmoMode getGizmoMode() const;
 
   PhGizmoRenderer *getGizmoRenderer();
+
+  void setEditorOverlaysEnabled(bool enabled);
+  bool isEditorOverlaysEnabled() const;
 
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions();

@@ -1,5 +1,6 @@
 #include "PhScene3d.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhEditorOverlayRenderer.hpp"
 #include "PhGizmoRenderer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGridRendererComponent3d.hpp"
@@ -22,6 +23,9 @@ struct PhScene3d::Impl {
   PhNode3d *gizmoNode = nullptr;
   PhGizmoRenderer gizmoRenderer;
   int gizmoHighlightAxis = -1;
+
+  PhEditorOverlayRenderer overlayRenderer;
+  bool editorOverlaysEnabled = false;
 
   // Protects scene graph traversal against concurrent modification
   std::mutex renderMutex;
@@ -103,6 +107,7 @@ void PhScene3d::onSceneStop() {
     _impl->rootNode->stop();
   }
   _impl->gizmoRenderer.invalidate();
+  _impl->overlayRenderer.invalidate();
 }
 
 void PhScene3d::onSceneUpdate(double deltaTime) {
@@ -136,6 +141,11 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
     PhVector3f gizmoPos(worldMat(0, 3), worldMat(1, 3), worldMat(2, 3));
     _impl->gizmoRenderer.render(commandBuffer, viewProjection, gizmoPos,
                                 cameraPos, _impl->gizmoHighlightAxis);
+  }
+
+  if (_impl->editorOverlaysEnabled) {
+    _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPos,
+                                  getRootNode(), _impl->activeCamera);
   }
 }
 
@@ -184,6 +194,14 @@ GizmoMode PhScene3d::getGizmoMode() const {
 
 PhGizmoRenderer *PhScene3d::getGizmoRenderer() {
   return &_impl->gizmoRenderer;
+}
+
+void PhScene3d::setEditorOverlaysEnabled(bool enabled) {
+  _impl->editorOverlaysEnabled = enabled;
+}
+
+bool PhScene3d::isEditorOverlaysEnabled() const {
+  return _impl->editorOverlaysEnabled;
 }
 
 void PhScene3d::removeNodeSafe(PhNode3d *node) {
