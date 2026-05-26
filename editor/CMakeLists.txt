@@ -25,27 +25,48 @@ file(GLOB INCLUDES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 file(GLOB QML_FILES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} src/*.qml)
 
-source_group("" FILES ${SOURCES} ${INCLUDES} ${QML_FILES} ${SHADERS})
+source_group("" FILES ${SOURCES} ${INCLUDES} ${QML_FILES})
 
 qt6_standard_project_setup(REQUIRES 6.8)
 
-qt6_add_executable(PhantomStudio ${SOURCES} ${INCLUDES} ${SHADERS})
+qt6_add_library(PhEditor SHARED ${SOURCES} ${INCLUDES})
 
-qt_add_resources(PhantomStudio "qml"
+qt_add_resources(PhEditor "qml"
     PREFIX "/"
     FILES ${QML_FILES}
 )
 
-target_link_libraries(PhantomStudio PRIVATE Qt6::Widgets Qt6::Quick Qt6::QuickWidgets)
-target_link_libraries(PhantomStudio PRIVATE PhEngine)
-target_link_libraries(PhantomStudio PRIVATE qtadvanceddocking-qt6)
+target_compile_definitions(PhEditor
+    PRIVATE
+        PH_ENGINE_USE_DLL
+)
 
-target_compile_definitions(PhantomStudio PRIVATE PH_ENGINE_USE_DLL)
+target_include_directories(PhEditor
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+)
 
-set_target_properties(PhantomStudio PROPERTIES
+target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickWidgets)
+target_link_libraries(PhEditor PUBLIC PhEngine)
+target_link_libraries(PhEditor PRIVATE qtadvanceddocking-qt6)
+
+set_target_properties(PhEditor PROPERTIES
     AUTOMOC ON
     AUTOUIC ON
     AUTORCC ON
     OSX_DEPLOYMENT_TARGET "11.0"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+
+if(UNIX AND NOT APPLE)
+    set_target_properties(PhEditor PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+    )
+endif()
+
+if(WIN32)
+    set_target_properties(PhEditor PROPERTIES
+        PREFIX ""
+    )
+endif()
