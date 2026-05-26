@@ -1,12 +1,12 @@
 #include "PhEditorCameraController.hpp"
 #include <PhCameraComponent3d.hpp>
+#include <PhEngine.hpp>
+#include <PhEventServer.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhTransform.hpp>
 #include <QMetaObject>
-#include <QMouseEvent>
 #include <QPointer>
-#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 
@@ -26,9 +26,43 @@ private:
 } // namespace
 
 PhEditorCameraController::PhEditorCameraController(QObject *parent)
-    : QObject(parent) {}
+    : QObject(parent) {
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (!es)
+    return;
 
-PhEditorCameraController::~PhEditorCameraController() { clearCameraListener(); }
+  QPointer<PhEditorCameraController> guard(this);
+
+  _mouseButtonListenerId =
+      es->subscribe<PhMouseButtonEvent>([guard](const PhMouseButtonEvent &e) {
+        if (guard)
+          guard->onMouseButton(e);
+      });
+
+  _mouseMoveListenerId =
+      es->subscribe<PhMouseMoveEvent>([guard](const PhMouseMoveEvent &e) {
+        if (guard)
+          guard->onMouseMove(e);
+      });
+
+  _mouseScrollListenerId =
+      es->subscribe<PhMouseScrollEvent>([guard](const PhMouseScrollEvent &e) {
+        if (guard)
+          guard->onMouseScroll(e);
+      });
+}
+
+PhEditorCameraController::~PhEditorCameraController() {
+  clearCameraListener();
+
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (!es)
+    return;
+
+  es->unsubscribe(_mouseButtonListenerId);
+  es->unsubscribe(_mouseMoveListenerId);
+  es->unsubscribe(_mouseScrollListenerId);
+}
 
 void PhEditorCameraController::setCameraNode(PhNode3d *node) {
   resetDrag();
@@ -45,68 +79,47 @@ void PhEditorCameraController::setTargetPosition(const PhVector3f &pos) {
   _targetInitialized = true;
 }
 
-bool PhEditorCameraController::isControlButton(
-    Qt::MouseButton button, Qt::KeyboardModifiers mods) const {
-  (void)mods;
-  if (button == Qt::LeftButton || button == Qt::MiddleButton)
-    return true;
-  return false;
-}
-
-void PhEditorCameraController::mousePressEvent(QMouseEvent *e) {
-  if (!_cameraNode)
-    return;
-
-  bool isControlDrag = isControlButton(e->button(), e->modifiers());
-  if (!isControlDrag)
-    return;
-
-  beginDrag(e->button(), e->modifiers(), e->position());
-  e->accept();
-}
-
-void PhEditorCameraController::mouseMoveEvent(QMouseEvent *e) {
-  if (_dragMode == DragMode::None || !_cameraNode)
-    return;
-
-  applyDragDelta(e->position());
-  e->accept();
-}
-
-void PhEditorCameraController::mouseReleaseEvent(QMouseEvent *e) {
-  if (e->button() == _dragButton) {
-    resetDrag();
-    e->accept();
-  }
-}
-
-void PhEditorCameraController::wheelEvent(QWheelEvent *e) {
-  if (!_cameraNode)
-    return;
-
-  float delta = 0.0f;
-  if (!e->angleDelta().isNull())
-    delta = float(e->angleDelta().y()) * kScrollZoomSensitivity;
-  else if (!e->pixelDelta().isNull())
-    delta = float(e->pixelDelta().y()) * kScrollZoomSensitivity * 0.1f;
-
-  if (delta != 0.0f)
-    applyZoom(delta);
-
-  e->accept();
-}
-
 void PhEditorCameraController::resize(int w, int h) {
   _viewW = positiveDimension(w);
   _viewH = positiveDimension(h);
   updateCameraAspectRatio();
 }
 
-void PhEditorCameraController::beginDrag(Qt::MouseButton button,
-                                         Qt::KeyboardModifiers mods,
-                                         const QPointF &position) {
+void PhEditorCameraController::onMouseButton(const PhMouseButtonEvent &e) {
+  if (!_cameraNode)
+    return;
+
+  if (e.action == PhMouseButtonEvent::Action::Press) {
+    bool isControl = (e.button == PhMouseButtonEvent::Button::Left ||
+                      e.button == PhMouseButtonEvent::Button::Middle);
+    if (!isControl)
+      return;
+    beginDrag(e.button, e.modifiers, e.x, e.y);
+  } else {
+    if (e.button == _dragButton)
+      resetDrag();
+  }
+}
+
+void PhEditorCameraController::onMouseMove(const PhMouseMoveEvent &e) {
+  if (_dragMode == DragMode::None || !_cameraNode)
+    return;
+  applyDragDelta(e.x, e.y);
+}
+
+void PhEditorCameraController::onMouseScroll(const PhMouseScrollEvent &e) {
+  if (!_cameraNode)
+    return;
+  float delta = e.dy * kScrollZoomSensitivity;
+  if (delta != 0.0f)
+    applyZoom(delta);
+}
+
+void PhEditorCameraController::beginDrag(PhMouseButtonEvent::Button button,
+                                         uint32_t modifiers, float x, float y) {
   _dragButton = button;
-  _pressPoint = position;
+  _pressX = x;
+  _pressY = y;
 
   auto &t = _cameraNode->transform();
   _savedPos = t.position();
@@ -114,20 +127,20 @@ void PhEditorCameraController::beginDrag(Qt::MouseButton button,
   initializeTargetPosition();
   _savedTargetPosition = _targetPosition;
 
-  _dragMode = (button == Qt::MiddleButton ||
-               (button == Qt::LeftButton && mods.testFlag(Qt::ShiftModifier)))
-                  ? DragMode::Pan
-                  : DragMode::Orbit;
+  bool isPan = (button == PhMouseButtonEvent::Button::Middle) ||
+               (button == PhMouseButtonEvent::Button::Left &&
+                (modifiers & PhModShift));
+  _dragMode = isPan ? DragMode::Pan : DragMode::Orbit;
 }
 
 void PhEditorCameraController::resetDrag() {
   _dragMode = DragMode::None;
-  _dragButton = Qt::NoButton;
+  _dragButton = PhMouseButtonEvent::Button::Other;
 }
 
-void PhEditorCameraController::applyDragDelta(const QPointF &position) {
-  float dx = -float(position.x() - _pressPoint.x());
-  float dy = -float(position.y() - _pressPoint.y());
+void PhEditorCameraController::applyDragDelta(float x, float y) {
+  float dx = -( x - _pressX);
+  float dy = -(y - _pressY);
 
   auto &t = _cameraNode->transform();
   ScopedCameraChange applying(_applyingCameraChange);
@@ -170,7 +183,6 @@ void PhEditorCameraController::applyOrbit(float dx, float dy) {
   PhVector3f offset = _savedPos - _savedTargetPosition;
   float radius = std::clamp(offset.length(), kMinDistance, kMaxDistance);
 
-  // Convert offset to spherical angles (Y-up turntable)
   float yaw = std::atan2(offset.x(), offset.z());
   float pitch = std::asin(std::clamp(offset.y() / radius, -1.0f, 1.0f));
 
@@ -221,14 +233,12 @@ void PhEditorCameraController::applyZoom(float delta) {
 }
 
 void PhEditorCameraController::updateCameraAspectRatio() {
-  if (!_cameraNode) {
+  if (!_cameraNode)
     return;
-  }
 
   auto *camera = _cameraNode->getComponent<PhCameraComponent3d>();
-  if (!camera) {
+  if (!camera)
     return;
-  }
 
   camera->setAspectRatio(float(_viewW) / float(_viewH));
 }
@@ -241,16 +251,14 @@ void PhEditorCameraController::clearCameraListener() {
 }
 
 void PhEditorCameraController::attachCameraListener() {
-  if (!_cameraNode) {
+  if (!_cameraNode)
     return;
-  }
 
   QPointer<PhEditorCameraController> guard(this);
   _cameraListenerId = _cameraNode->addChangeListener(
       [guard](const PhObject::ChangeEvent &event) {
-        if (!guard || event.property != "transform") {
+        if (!guard || event.property != "transform")
           return;
-        }
 
         auto *changedObject = event.object;
         QMetaObject::invokeMethod(
@@ -258,9 +266,8 @@ void PhEditorCameraController::attachCameraListener() {
             [guard, changedObject]() {
               if (!guard || guard->_cameraNode != changedObject ||
                   guard->_applyingCameraChange ||
-                  guard->_dragMode != DragMode::None) {
+                  guard->_dragMode != DragMode::None)
                 return;
-              }
               guard->syncTargetToCameraTransform();
             },
             Qt::QueuedConnection);
@@ -268,9 +275,8 @@ void PhEditorCameraController::attachCameraListener() {
 }
 
 void PhEditorCameraController::syncTargetToCameraTransform() {
-  if (!_cameraNode) {
+  if (!_cameraNode)
     return;
-  }
 
   auto &t = _cameraNode->transform();
   const float distance = _targetInitialized ? distanceToTarget(t.position())

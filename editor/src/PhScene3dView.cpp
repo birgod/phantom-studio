@@ -1,8 +1,10 @@
 #include "PhScene3dView.hpp"
 #include "PhEditorCameraController.hpp"
+#include "PhInputTranslator.hpp"
 #include <PhCameraComponent3d.hpp>
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
+#include <PhEventServer.hpp>
 #include <PhGizmoRenderer.hpp>
 #include <PhGraphicsServer.hpp>
 #include <PhImage.hpp>
@@ -174,8 +176,14 @@ void PhScene3dView::geometryChange(const QRectF &newGeometry,
                                    const QRectF &oldGeometry) {
   QQuickItem::geometryChange(newGeometry, oldGeometry);
   if (newGeometry.size() != oldGeometry.size()) {
-    _cameraController->resize(int(newGeometry.width()),
-                              int(newGeometry.height()));
+    int w = int(newGeometry.width());
+    int h = int(newGeometry.height());
+    _cameraController->resize(w, h);
+
+    auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+    if (es)
+      es->pushEvent(PhViewportResizeEvent{.width = static_cast<uint32_t>(w),
+                                         .height = static_cast<uint32_t>(h)});
     update();
   }
 }
@@ -207,7 +215,7 @@ void PhScene3dView::mousePressEvent(QMouseEvent *e) {
         _gizmoDragAngleAccum = 0.0f;
       } else { // Scale
         _gizmoDragScaleStart = _selectedNode->transform().scale();
-        _gizmoDragNodeStart = _selectedNode->transform().position(); // unused but safe
+        _gizmoDragNodeStart = _selectedNode->transform().position();
         _gizmoDragParamStart = gr->axisParam(rayOrigin, rayDir, gizmoPos, axis);
         _gizmoDragWorldScale = (camPos - gizmoPos).norm() * 0.10f;
         if (_gizmoDragWorldScale < 1e-4f)
@@ -222,7 +230,12 @@ void PhScene3dView::mousePressEvent(QMouseEvent *e) {
     }
   }
 
-  _cameraController->mousePressEvent(e);
+  // Gizmo did not consume — forward to engine event system
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (es)
+    es->pushEvent(PhInputTranslator::toPhMouseButtonEvent(
+        e, PhMouseButtonEvent::Action::Press));
+
   if (_cameraController->isDragging()) {
     grabMouse();
     setKeepMouseGrab(true);
@@ -245,7 +258,6 @@ void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
     } else if (mode == GizmoMode::Rotate) {
       float angleNow = gr->angleParam(rayOrigin, rayDir, _gizmoDragWorldStart, _gizmoDragAxis);
       float delta = angleNow - _gizmoDragAngleLast;
-      // Wrap to [-π, π] to handle crossing the ±π boundary
       if (delta >  static_cast<float>(M_PI)) delta -= 2.0f * static_cast<float>(M_PI);
       if (delta < -static_cast<float>(M_PI)) delta += 2.0f * static_cast<float>(M_PI);
       _gizmoDragAngleLast = angleNow;
@@ -269,7 +281,16 @@ void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
     return;
   }
 
-  _cameraController->mouseMoveEvent(e);
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (es) {
+    es->pushEvent(PhMouseMoveEvent{
+        .x = static_cast<float>(e->position().x()),
+        .y = static_cast<float>(e->position().y()),
+        .dx = 0.0f,
+        .dy = 0.0f,
+    });
+  }
+
   if (_cameraController->isDragging()) {
     e->accept();
     update();
@@ -309,7 +330,11 @@ void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
     return;
   }
 
-  _cameraController->mouseReleaseEvent(e);
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (es)
+    es->pushEvent(PhInputTranslator::toPhMouseButtonEvent(
+        e, PhMouseButtonEvent::Action::Release));
+
   if (!_cameraController->isDragging()) {
     setKeepMouseGrab(false);
     ungrabMouse();
@@ -330,7 +355,11 @@ void PhScene3dView::hoverMoveEvent(QHoverEvent *e) {
 }
 
 void PhScene3dView::wheelEvent(QWheelEvent *e) {
-  _cameraController->wheelEvent(e);
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (es) {
+    es->pushEvent(PhInputTranslator::toPhMouseScrollEvent(e));
+    e->accept();
+  }
   if (e->isAccepted())
     update();
 }

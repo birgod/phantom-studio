@@ -3,6 +3,7 @@
 #include <PhGizmoRenderer.hpp>
 #include <PhVector.hpp>
 #include <PhQuaternion.hpp>
+#include <QPointF>
 #include <QQuickItem>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>

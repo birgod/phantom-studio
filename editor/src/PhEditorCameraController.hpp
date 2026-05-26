@@ -1,14 +1,12 @@
 #pragma once
 
+#include <PhEventServer.hpp>
 #include <PhQuaternion.hpp>
 #include <PhVector.hpp>
 #include <QObject>
-#include <QPointF>
 #include <cstdint>
 
 class PhNode3d;
-class QMouseEvent;
-class QWheelEvent;
 
 // Blender-style 3D viewport camera controller.
 // Attach to a PhNode3d that owns a PhCameraComponent3d component.
@@ -27,24 +25,21 @@ public:
 
   void setCameraNode(PhNode3d *node);
   void setTargetPosition(const PhVector3f &pos);
-
-  bool isControlButton(Qt::MouseButton button,
-                       Qt::KeyboardModifiers mods) const;
-  bool isDragging() const { return _dragMode != DragMode::None; }
-
-  void mousePressEvent(QMouseEvent *e);
-  void mouseMoveEvent(QMouseEvent *e);
-  void mouseReleaseEvent(QMouseEvent *e);
-  void wheelEvent(QWheelEvent *e);
   void resize(int w, int h);
 
+  bool isDragging() const { return _dragMode != DragMode::None; }
+
 private:
+  void onMouseButton(const PhMouseButtonEvent &e);
+  void onMouseMove(const PhMouseMoveEvent &e);
+  void onMouseScroll(const PhMouseScrollEvent &e);
+
   enum class DragMode { None, Orbit, Pan };
 
-  void beginDrag(Qt::MouseButton button, Qt::KeyboardModifiers mods,
-                 const QPointF &position);
+  void beginDrag(PhMouseButtonEvent::Button button, uint32_t modifiers,
+                 float x, float y);
   void resetDrag();
-  void applyDragDelta(const QPointF &position);
+  void applyDragDelta(float x, float y);
   void initializeTargetPosition();
   void lookAtTarget();
   float distanceToTarget(const PhVector3f &cameraPosition) const;
@@ -64,14 +59,19 @@ private:
   PhVector3f _targetPosition;
   bool _targetInitialized = false;
 
-  QPointF _pressPoint;
+  float _pressX = 0.0f;
+  float _pressY = 0.0f;
   PhVector3f _savedPos;
   PhQuaternionf _savedRot;
   PhVector3f _savedTargetPosition;
 
   DragMode _dragMode = DragMode::None;
-  Qt::MouseButton _dragButton = Qt::NoButton;
+  PhMouseButtonEvent::Button _dragButton = PhMouseButtonEvent::Button::Other;
   bool _applyingCameraChange = false;
+
+  PhEventServer::ListenerId _mouseButtonListenerId = 0;
+  PhEventServer::ListenerId _mouseMoveListenerId = 0;
+  PhEventServer::ListenerId _mouseScrollListenerId = 0;
 
   static constexpr float kOrbitSensitivity = 0.005f;
   static constexpr float kScrollZoomSensitivity = 0.001f;

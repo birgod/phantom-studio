@@ -1,6 +1,8 @@
 #include "PhScene2dView.hpp"
+#include "PhInputTranslator.hpp"
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
+#include <PhEventServer.hpp>
 #include <PhGraphicsServer.hpp>
 #include <PhImage.hpp>
 #include <PhNode2d.hpp>
@@ -202,6 +204,11 @@ PhNode2d *PhScene2dView::hitTest(const QPointF &canvasPos) const {
 }
 
 void PhScene2dView::mousePressEvent(QMouseEvent *e) {
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (es)
+    es->pushEvent(PhInputTranslator::toPhMouseButtonEvent(
+        e, PhMouseButtonEvent::Action::Press));
+
   // Middle mouse or Alt+Left = pan
   if (e->button() == Qt::MiddleButton ||
       (e->button() == Qt::LeftButton &&
@@ -238,6 +245,15 @@ void PhScene2dView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (es)
+    es->pushEvent(PhMouseMoveEvent{
+        .x = static_cast<float>(e->position().x()),
+        .y = static_cast<float>(e->position().y()),
+        .dx = 0.0f,
+        .dy = 0.0f,
+    });
+
   if (_panning) {
     QPointF delta = e->position() - _panStartMouse;
     _viewOffset = _panStartOffset + delta;
@@ -259,6 +275,11 @@ void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void PhScene2dView::mouseReleaseEvent(QMouseEvent *e) {
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (es)
+    es->pushEvent(PhInputTranslator::toPhMouseButtonEvent(
+        e, PhMouseButtonEvent::Action::Release));
+
   if (_panning) {
     _panning = false;
     setKeepMouseGrab(false);
@@ -276,6 +297,10 @@ void PhScene2dView::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void PhScene2dView::wheelEvent(QWheelEvent *e) {
+  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  if (es)
+    es->pushEvent(PhInputTranslator::toPhMouseScrollEvent(e));
+
   float delta = e->angleDelta().y() > 0 ? 1.1f : (1.0f / 1.1f);
   float newZoom = std::clamp(_viewZoom * delta, 0.05f, 32.0f);
   float ratio = newZoom / _viewZoom;

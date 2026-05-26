@@ -127,6 +127,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/os>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/command>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/operation>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/event>
         $<INSTALL_INTERFACE:include>
     PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image/impl>
