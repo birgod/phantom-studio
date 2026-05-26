@@ -1,6 +1,5 @@
 #include "PhMainWindow.hpp"
 #include "PhAssetBrowserModel.hpp"
-#include "PhAssetPropertyModel.hpp"
 #include "PhCommandHistoryModel.hpp"
 #include "PhEditorConfigBackend.hpp"
 #include "PhLogPanelModel.hpp"
@@ -184,12 +183,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   PhLogger::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);
-  _assetPropertyModel = new PhAssetPropertyModel(this);
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getServer<PhResourceServer>());
   _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _assetPropertyModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _assetPropertyModel->setResourceServer(engine.getServer<PhResourceServer>());
   _hierarchyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _hierarchyModel->setResourceServer(engine.getServer<PhResourceServer>());
   _hierarchyModel->setCommandServer(engine.getServer<PhCommandServer>());
@@ -201,8 +197,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
   }
-  connect(_assetModel, &PhAssetBrowserModel::assetSelected, _assetPropertyModel,
-          &PhAssetPropertyModel::loadAsset);
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
   connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
@@ -243,10 +237,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _placeholderDock->setFeatures(ads::CDockWidget::NoTab |
                                 ads::CDockWidget::NoDockWidgetFeatures);
 
-  auto *propertiesDock =
-      createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
-                      {{"propertyModel", _propertyModel},
-                       {"assetPropertyModel", _assetPropertyModel}});
+  auto *propertiesDock = createPanelDock(
+      "Properties", "qrc:/src/PropertiesPanel.qml",
+      {{"propertyModel", _propertyModel}});
 
   auto *assetDock = createPanelDock(
       "Assets", "qrc:/src/AssetPanel.qml",
@@ -515,7 +508,6 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
       _hierarchyModel->setScene(entry.scene.get());
       _propertyModel->setNode(nullptr);
       _propertyModel->setNode2d(nullptr);
-      _assetPropertyModel->loadAsset(path);
       if (!entry.view) {
         if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
           if (auto *root = qw->rootObject())
@@ -530,7 +522,6 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
       _hierarchyModel->setScene2d(entry.scene.get());
       _propertyModel->setNode(nullptr);
       _propertyModel->setNode2d(nullptr);
-      _assetPropertyModel->loadAsset(path);
       if (!entry.view) {
         if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
           if (auto *root = qw->rootObject())
@@ -743,8 +734,6 @@ void PhMainWindow::applyProjectToUi() {
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getServer<PhResourceServer>());
   _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _assetPropertyModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _assetPropertyModel->setResourceServer(engine.getServer<PhResourceServer>());
   _hierarchyModel->setAssetServer(engine.getServer<PhAssetServer>());
   _hierarchyModel->setResourceServer(engine.getServer<PhResourceServer>());
   _hierarchyModel->setCommandServer(engine.getServer<PhCommandServer>());

@@ -14,7 +14,6 @@ class PhScene2dView;
 class PhSceneHierarchyModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
-class PhAssetPropertyModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
 namespace ads {
@@ -73,7 +72,6 @@ private:
   PhSceneHierarchyModel *_hierarchyModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
-  PhAssetPropertyModel *_assetPropertyModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
   PhCommandHistoryModel *_historyModel = nullptr;
 
