@@ -19,7 +19,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("yaml-cpp/0.9.0")
         self.requires("spdlog/1.17.0")
         if not self.options.use_system_sdl:
-            self.requires("sdl/3.4.0")
+            self.requires("sdl/3.4.8")
 
     def configure(self):
         self.options["tinygltf"].stb_image = False
