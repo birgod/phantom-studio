@@ -212,6 +212,7 @@ Rectangle {
                 }
 
                 delegate: Rectangle {
+                    id: assetDelegate
                     width: 76; height: 64
                     color: (assetModel.selectedRow === index && !model.isDirectory) ? "#1a3a4a"
                          : rma.containsMouse ? "#2a2d2e" : "transparent"
@@ -221,6 +222,7 @@ Rectangle {
 
                     readonly property bool isRenaming: assetGrid.renamingRow === index
                                                        && model.assetType !== "parent"
+                    readonly property string displayName: model.fileName ?? ""
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
@@ -266,7 +268,7 @@ Rectangle {
                             Component {
                                 id: nameLabel
                                 Text {
-                                    width: 68; text: model.fileName
+                                    width: 68; text: assetDelegate.displayName
                                     color: model.isLoaded ? "#4ec9b0" : "#999999"
                                     font.pixelSize: 10; elide: Text.ElideMiddle
                                     horizontalAlignment: Text.AlignHCenter
@@ -277,7 +279,7 @@ Rectangle {
                                 id: renameField
                                 TextField {
                                     width: 68
-                                    text: model.fileName
+                                    text: assetDelegate.displayName
                                     font.pixelSize: 10
                                     color: "#cccccc"
                                     horizontalAlignment: Text.AlignHCenter

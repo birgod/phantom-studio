@@ -144,7 +144,9 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<std::string>()
       .property("id", &PhObject::getId, &PhObject::setId)
+      .property_meta("editorVisible", false)
       .readonly_property("runtimeId", &PhObject::getRuntimeId)
+      .property_meta("editorVisible", false)
       .property("name", &PhObject::getName, &PhObject::setName)
       .property("enabled", &PhObject::isEnabled, &PhObject::setEnabled);
 }
