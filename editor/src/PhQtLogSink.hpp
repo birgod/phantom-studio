@@ -2,6 +2,7 @@
 
 #include "PhLogPanelModel.hpp"
 #include <QMetaObject>
+#include <QPointer>
 #include <QString>
 #include <chrono>
 #include <ctime>
@@ -14,6 +15,9 @@ public:
 
 protected:
   void sink_it_(const spdlog::details::log_msg &msg) override {
+    if (!_model)
+      return;
+
     const std::time_t t = std::chrono::system_clock::to_time_t(msg.time);
     std::tm tm{};
 #ifdef _WIN32
@@ -37,5 +41,5 @@ protected:
   void flush_() override {}
 
 private:
-  PhLogPanelModel *_model;
+  QPointer<PhLogPanelModel> _model;
 };
