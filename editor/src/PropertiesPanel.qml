@@ -185,11 +185,142 @@ Rectangle {
         spacing: 4
 
         Text { text: propertyModel.hasNode2d ? propertyModel.name2d
-                   : propertyModel.hasNode ? propertyModel.name : "Properties"
+                   : propertyModel.hasNode ? propertyModel.name
+                   : propertyModel.hasResource ? propertyModel.resourceName : "Properties"
                color: "#cccccc"; font.pixelSize: 12; font.bold: true }
 
-        Text { visible: !propertyModel.hasNode && !propertyModel.hasNode2d
-               text: "No node selected"; color: "#555555"; font.pixelSize: 11 }
+        Text { visible: !propertyModel.hasNode && !propertyModel.hasNode2d && !propertyModel.hasResource
+               text: "No selection"; color: "#555555"; font.pixelSize: 11 }
+
+        // ── Resource ─────────────────────────────────────────────────────
+
+        Rectangle { visible: propertyModel.hasResource; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: propertyModel.resourceTypeName; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
+
+        Repeater {
+            model: propertyModel.hasResource ? propertyModel.resourceProperties : []
+            delegate: RowLayout {
+                Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
+                readonly property string pName: modelData.name
+                readonly property string pType: modelData.typeName
+                readonly property bool pReadonly: modelData.readonly
+                readonly property var pMeta: modelData.meta ?? {}
+                readonly property var pEnumValues: modelData.enumValues ?? []
+                readonly property int pDecimals: pMeta.decimals !== undefined ? pMeta.decimals : 3
+                readonly property real pStep: pMeta.step !== undefined ? pMeta.step : 0.01
+                readonly property real pMin: pMeta.min !== undefined ? pMeta.min : -Infinity
+                readonly property real pMax: pMeta.max !== undefined ? pMeta.max : Infinity
+                visible: pMeta.editorVisible !== false
+
+                function enumIndexFor(value) {
+                    for (var i = 0; i < pEnumValues.length; ++i)
+                        if (pEnumValues[i].value === value)
+                            return i
+                    return -1
+                }
+
+                function enumNameFor(value) {
+                    for (var i = 0; i < pEnumValues.length; ++i)
+                        if (pEnumValues[i].value === value)
+                            return pEnumValues[i].name
+                    return value !== undefined ? value.toString() : ""
+                }
+
+                Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
+                CheckBox {
+                    visible: pType === "bool" && !pReadonly
+                    checked: modelData.value === true; implicitHeight: 20
+                    onToggled: { var n=pName; var v=checked; Qt.callLater(function() { propertyModel.setResourceProperty(n, v) }) }
+                }
+                Text { visible: pType === "bool" && pReadonly
+                    text: modelData.value ? "true" : "false"; color: "#888888"; font.pixelSize: 10 }
+                ComboBox {
+                    visible: pType === "enum" && !pReadonly
+                    Layout.fillWidth: true; model: pEnumValues; textRole: "name"; valueRole: "value"
+                    currentIndex: enumIndexFor(modelData.value)
+                    font.pixelSize: 9; implicitHeight: 22
+                    onActivated: { var n=pName; var v=currentValue; Qt.callLater(function() { propertyModel.setResourceProperty(n, v) }) }
+                }
+                Text { visible: pType === "enum" && pReadonly
+                    text: enumNameFor(modelData.value); color: "#888888"; font.pixelSize: 10 }
+                TextField {
+                    visible: (pType === "float" || pType === "double" || pType === "int") && !pReadonly
+                    Layout.fillWidth: true
+                    text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(pDecimals)
+                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    onEditingFinished: {
+                        var n=pName; var t=pType; var s=text; var mn=pMin; var mx=pMax
+                        Qt.callLater(function() {
+                            var raw = t === "int" ? parseInt(s) : parseFloat(s)
+                            propertyModel.setResourceProperty(n, Math.max(mn, Math.min(mx, raw)))
+                        })
+                    }
+                    WheelHandler {
+                        enabled: pType === "float" || pType === "double"
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: wheel => {
+                            var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                            if (delta === 0) return
+                            var s = (wheel.modifiers & Qt.ShiftModifier) ? pStep * 10 : pStep
+                            var v = Math.max(pMin, Math.min(pMax, (parseFloat(parent.text) || modelData.value) + (delta / 120) * s))
+                            parent.text = v.toFixed(pDecimals)
+                            var n = pName
+                            Qt.callLater(function() { propertyModel.setResourceProperty(n, v) })
+                            wheel.accepted = true
+                        }
+                    }
+                }
+                Text { visible: (pType === "float" || pType === "double" || pType === "int") && pReadonly
+                    text: pType === "int" ? modelData.value.toString() : Number(modelData.value).toFixed(pDecimals)
+                    color: "#888888"; font.pixelSize: 10 }
+                TextField {
+                    visible: pType === "string" && !pReadonly
+                    Layout.fillWidth: true; text: modelData.value ?? ""
+                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    onEditingFinished: { var n=pName; var s=text; Qt.callLater(function() { propertyModel.setResourceProperty(n, s) }) }
+                }
+                Text { visible: pType === "string" && pReadonly
+                    text: modelData.value ?? ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
+                RowLayout {
+                    visible: pType === "PhColor"; spacing: 2
+                    TextField { Layout.preferredWidth: 38; text: (modelData.value?.r ?? 1).toFixed(2)
+                        font.pixelSize: 10; color: "#f44747"; leftPadding: 3; implicitHeight: 24
+                        background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                        onEditingFinished: { var n=pName; var v=modelData.value??{}; var nr=parseFloat(text)
+                            Qt.callLater(function() { propertyModel.setResourceProperty(n, ({r:nr,g:v.g??1,b:v.b??1,a:v.a??1})) }) } }
+                    TextField { Layout.preferredWidth: 38; text: (modelData.value?.g ?? 1).toFixed(2)
+                        font.pixelSize: 10; color: "#6a9955"; leftPadding: 3; implicitHeight: 24
+                        background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                        onEditingFinished: { var n=pName; var v=modelData.value??{}; var ng=parseFloat(text)
+                            Qt.callLater(function() { propertyModel.setResourceProperty(n, ({r:v.r??1,g:ng,b:v.b??1,a:v.a??1})) }) } }
+                    TextField { Layout.preferredWidth: 38; text: (modelData.value?.b ?? 1).toFixed(2)
+                        font.pixelSize: 10; color: "#569cd6"; leftPadding: 3; implicitHeight: 24
+                        background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                        onEditingFinished: { var n=pName; var v=modelData.value??{}; var nb=parseFloat(text)
+                            Qt.callLater(function() { propertyModel.setResourceProperty(n, ({r:v.r??1,g:v.g??1,b:nb,a:v.a??1})) }) } }
+                }
+                Vec2Row {
+                    visible: pType === "PhVector2f" && !pReadonly
+                    Layout.fillWidth: true; label: ""; decimals: 3
+                    syncKey: propertyModel.revision; forceSyncKey: propertyModel.resourceKey
+                    vx: modelData.value?.x ?? 0; vy: modelData.value?.y ?? 0
+                    onXCommit: nx => { var n=pName; var v=modelData.value??{}; Qt.callLater(function(){ propertyModel.setResourceProperty(n,({x:nx,y:v.y??0})) }) }
+                    onYCommit: ny => { var n=pName; var v=modelData.value??{}; Qt.callLater(function(){ propertyModel.setResourceProperty(n,({x:v.x??0,y:ny})) }) }
+                }
+                Vec3Row {
+                    visible: pType === "PhVector3f" && !pReadonly
+                    Layout.fillWidth: true; label: ""; decimals: 3
+                    syncKey: propertyModel.revision; forceSyncKey: propertyModel.resourceKey
+                    vx: modelData.value?.x ?? 0; vy: modelData.value?.y ?? 0; vz: modelData.value?.z ?? 0
+                    onXCommit: nx => { var n=pName; var v=modelData.value??{}; Qt.callLater(function(){ propertyModel.setResourceProperty(n,({x:nx,y:v.y??0,z:v.z??0})) }) }
+                    onYCommit: ny => { var n=pName; var v=modelData.value??{}; Qt.callLater(function(){ propertyModel.setResourceProperty(n,({x:v.x??0,y:ny,z:v.z??0})) }) }
+                    onZCommit: nz => { var n=pName; var v=modelData.value??{}; Qt.callLater(function(){ propertyModel.setResourceProperty(n,({x:v.x??0,y:v.y??0,z:nz})) }) }
+                }
+            }
+        }
 
         // ── 2D Node ──────────────────────────────────────────────────────
 

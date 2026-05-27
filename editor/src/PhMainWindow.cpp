@@ -199,6 +199,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
+  connect(_assetModel, &PhAssetBrowserModel::assetSelected, _propertyModel,
+          &PhPropertyModel::setResourceFromAssetPath);
   connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
           [this](PhNode3d *node) {
             _propertyModel->setNode(node);

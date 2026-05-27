@@ -22,6 +22,7 @@
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
+#include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTransform.hpp>
@@ -40,9 +41,18 @@
 #include <cmath>
 #include <numbers>
 
+namespace {
+QVariantList phReflectedProperties(PhObject *object);
+bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
+                           PhVariant &outValue);
+} // namespace
+
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
 
-PhPropertyModel::~PhPropertyModel() { clearNodeListener(); }
+PhPropertyModel::~PhPropertyModel() {
+  clearNodeListener();
+  clearResourceListener();
+}
 
 void PhPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
 void PhPropertyModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
@@ -67,15 +77,24 @@ void PhPropertyModel::setNodePointer(const QVariant &ptr) {
 }
 
 void PhPropertyModel::setNode(PhNode3d *node) {
-  if (_node == node)
+  if (_node == node && !_node2d && !_resource)
     return;
   clearNodeListener();
+  clearResourceListener();
+  const bool hadNode2d = _node2d != nullptr;
+  const bool hadResource = _resource != nullptr;
   _node = node;
+  _node2d = nullptr;
+  _resource.reset();
   _rotCacheValid = false;
   _revision = _node ? _node->getChangeRevision() : 0;
   _pendingRevision = _revision;
   _refreshPending = false;
   attachNodeListener();
+  if (hadNode2d)
+    emit node2dChanged();
+  if (hadResource)
+    emit resourceChanged();
   emit nodeChanged();
   emit revisionChanged();
 }
@@ -89,6 +108,13 @@ void PhPropertyModel::clearNodeListener() {
     _node->removeChangeListener(_nodeListenerId);
   }
   _nodeListenerId = 0;
+}
+
+void PhPropertyModel::clearResourceListener() {
+  if (_resource && _resourceListenerId != 0) {
+    _resource->removeChangeListener(_resourceListenerId);
+  }
+  _resourceListenerId = 0;
 }
 
 void PhPropertyModel::attachNodeListener() {
@@ -112,6 +138,33 @@ void PhPropertyModel::attachNodeListener() {
                 return;
               }
               guard->scheduleNodeRefresh(revision);
+            },
+            Qt::QueuedConnection);
+      });
+}
+
+void PhPropertyModel::attachResourceListener() {
+  if (!_resource) {
+    return;
+  }
+
+  QPointer<PhPropertyModel> guard(this);
+  PhResource *resource = _resource.get();
+  _resourceListenerId = resource->addChangeListener(
+      [guard](const PhObject::ChangeEvent &event) {
+        if (!guard) {
+          return;
+        }
+
+        auto *changedObject = event.object;
+        const auto revision = event.revision;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, changedObject, revision]() {
+              if (!guard || guard->_resource.get() != changedObject) {
+                return;
+              }
+              guard->scheduleResourceRefresh(revision);
             },
             Qt::QueuedConnection);
       });
@@ -144,6 +197,141 @@ void PhPropertyModel::scheduleNodeRefresh(uint64_t revision) {
   QMetaObject::invokeMethod(
       this, [this]() { refreshFromNodeChange(_pendingRevision); },
       Qt::QueuedConnection);
+}
+
+void PhPropertyModel::refreshFromResourceChange(uint64_t revision) {
+  _refreshPending = false;
+  _pendingRevision = revision;
+  if (revision <= _revision) {
+    return;
+  }
+  _revision = revision;
+  emit resourceChanged();
+  emit revisionChanged();
+}
+
+void PhPropertyModel::refreshFromResourceLocalEdit() {
+  const uint64_t objectRevision =
+      _resource ? _resource->getChangeRevision() : 0;
+  refreshFromResourceChange(std::max(_revision + 1, objectRevision));
+}
+
+void PhPropertyModel::scheduleResourceRefresh(uint64_t revision) {
+  _pendingRevision = std::max(_pendingRevision, revision);
+  if (_refreshPending) {
+    return;
+  }
+
+  _refreshPending = true;
+  QMetaObject::invokeMethod(
+      this, [this]() { refreshFromResourceChange(_pendingRevision); },
+      Qt::QueuedConnection);
+}
+
+void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
+  if (_resource == resource && !_node && !_node2d) {
+    return;
+  }
+
+  clearNodeListener();
+  clearResourceListener();
+  const bool hadNode = _node != nullptr;
+  const bool hadNode2d = _node2d != nullptr;
+
+  _node = nullptr;
+  _node2d = nullptr;
+  _resource = std::move(resource);
+  _rotCacheValid = false;
+  _revision = _resource ? _resource->getChangeRevision() : 0;
+  _pendingRevision = _revision;
+  _refreshPending = false;
+  attachResourceListener();
+
+  if (hadNode)
+    emit nodeChanged();
+  if (hadNode2d)
+    emit node2dChanged();
+  emit resourceChanged();
+  emit revisionChanged();
+}
+
+void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
+  auto *as = _as ? _as : PhEngine::getInstance().getServer<PhAssetServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  if (assetPath.isEmpty()) {
+    if (_resource)
+      setResource(nullptr);
+    return;
+  }
+  if (!as || !rs) {
+    setResource(nullptr);
+    return;
+  }
+
+  const PhAsset *asset = as->getByPath(assetPath.toStdString());
+  if (!asset || !asset->isValid()) {
+    setResource(nullptr);
+    return;
+  }
+
+  if (!rs->isCreated(asset->id))
+    as->openAsset(assetPath.toStdString(), rs);
+
+  setResource(rs->getById(asset->id));
+}
+
+QString PhPropertyModel::resourceName() const {
+  if (!_resource) {
+    return {};
+  }
+  const std::string &name = _resource->getName();
+  return QString::fromStdString(name.empty() ? _resource->getId() : name);
+}
+
+QString PhPropertyModel::resourceTypeName() const {
+  if (!_resource) {
+    return {};
+  }
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*_resource));
+  return typeInfo ? QString::fromStdString(typeInfo->getName())
+                  : QString("Unknown");
+}
+
+QVariantList PhPropertyModel::resourceProperties() const {
+  return phReflectedProperties(_resource.get());
+}
+
+quintptr PhPropertyModel::resourceKey() const {
+  return reinterpret_cast<quintptr>(_resource.get());
+}
+
+void PhPropertyModel::setResourceProperty(const QString &name,
+                                          const QVariant &value) {
+  if (!_resource) {
+    return;
+  }
+
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*_resource));
+  if (!typeInfo) {
+    return;
+  }
+
+  auto *prop = typeInfo->getProperty(name.toStdString());
+  if (!prop || prop->isReadOnly()) {
+    return;
+  }
+
+  auto *propType = prop->getType();
+  PhVariant phValue;
+  if (propType && propType->isEnum()) {
+    phValue = static_cast<int64_t>(value.toLongLong());
+  } else if (!phVariantFromQVariant(prop->getValue(_resource.get()), value,
+                                    phValue)) {
+    return;
+  }
+
+  prop->setValue(_resource.get(), phValue);
+  refreshFromResourceLocalEdit();
 }
 
 QString PhPropertyModel::name() const {
@@ -548,6 +736,103 @@ QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   if (!meta.contains("editorVisible"))
     meta["editorVisible"] = true;
   return meta;
+}
+
+QVariantList phReflectedProperties(PhObject *object) {
+  if (!object) {
+    return {};
+  }
+
+  QVariantList props;
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*object));
+  if (!typeInfo) {
+    return props;
+  }
+
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    auto *prop = typeInfo->getPropertyAt(i);
+    auto val = prop->getValue(object);
+    auto *propType = prop->getType();
+    auto *enumInfo =
+        propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
+
+    QVariantMap pm;
+    pm["name"] = QString::fromStdString(prop->getName());
+    pm["readonly"] = prop->isReadOnly();
+    pm["meta"] = phPropertyMetadata(prop);
+    if (enumInfo) {
+      pm["typeName"] = QString("enum");
+      pm["value"] = phVariantToQVariant(val);
+      pm["enumName"] = QString::fromStdString(enumInfo->getName());
+      pm["enumValues"] = phEnumValues(enumInfo);
+    } else {
+      pm["typeName"] = phVariantTypeName(val);
+      pm["value"] = phVariantToQVariant(val);
+    }
+    props.append(pm);
+  }
+
+  return props;
+}
+
+bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
+                           PhVariant &outValue) {
+  using VT = PhVariant::ValueType;
+  switch (current.getValueType()) {
+  case VT::BOOL:
+    outValue = value.toBool();
+    return true;
+  case VT::FLOAT:
+    outValue = value.toFloat();
+    return true;
+  case VT::DOUBLE:
+    outValue = static_cast<double>(value.toDouble());
+    return true;
+  case VT::INT8:
+  case VT::INT16:
+  case VT::INT32:
+  case VT::INT64:
+  case VT::UINT8:
+  case VT::UINT16:
+  case VT::UINT32:
+  case VT::UINT64:
+    outValue = static_cast<int32_t>(value.toInt());
+    return true;
+  case VT::STRING:
+    outValue = value.toString().toStdString();
+    return true;
+  case VT::OBJECT_SHARED: {
+    const auto &ti = current.getTypeInfo();
+    auto map = value.toMap();
+    if (ti == typeid(PhColor)) {
+      outValue = std::make_shared<PhColor>(
+          map.value("r").toFloat(), map.value("g").toFloat(),
+          map.value("b").toFloat(),
+          map.contains("a") ? map.value("a").toFloat() : 1.0f);
+      return true;
+    }
+    if (ti == typeid(PhVector2f)) {
+      outValue = std::make_shared<PhVector2f>(map.value("x").toFloat(),
+                                             map.value("y").toFloat());
+      return true;
+    }
+    if (ti == typeid(PhVector3f)) {
+      outValue = std::make_shared<PhVector3f>(map.value("x").toFloat(),
+                                             map.value("y").toFloat(),
+                                             map.value("z").toFloat());
+      return true;
+    }
+    if (ti == typeid(PhVector4f)) {
+      outValue = std::make_shared<PhVector4f>(
+          map.value("x").toFloat(), map.value("y").toFloat(),
+          map.value("z").toFloat(), map.value("w").toFloat());
+      return true;
+    }
+    return false;
+  }
+  default:
+    return false;
+  }
 }
 
 PhComponent3d *getComp(PhNode3d *node, int idx) {
@@ -972,10 +1257,25 @@ void PhPropertyModel::setNode2dPointer(const QVariant &ptr) {
 }
 
 void PhPropertyModel::setNode2d(PhNode2d *node) {
-  if (_node2d == node)
+  if (_node2d == node && !_node && !_resource)
     return;
+  clearNodeListener();
+  clearResourceListener();
+  const bool hadNode = _node != nullptr;
+  const bool hadResource = _resource != nullptr;
+  _node = nullptr;
   _node2d = node;
+  _resource.reset();
+  _rotCacheValid = false;
+  _revision = 0;
+  _pendingRevision = 0;
+  _refreshPending = false;
+  if (hadNode)
+    emit nodeChanged();
+  if (hadResource)
+    emit resourceChanged();
   emit node2dChanged();
+  emit revisionChanged();
 }
 
 quintptr PhPropertyModel::nodeKey2d() const {

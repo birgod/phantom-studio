@@ -325,7 +325,7 @@ Rectangle {
                                 contextMenu.targetName = model.fileName
                                 contextMenu.popup()
                             } else {
-                                if (!model.isDirectory)
+                                if (!model.isDirectory || model.assetType === "scene3d")
                                     assetModel.selectAsset(index)
                             }
                         }

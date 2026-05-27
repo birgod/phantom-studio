@@ -143,7 +143,8 @@ void PhAssetBrowserModel::selectAsset(int row) {
     return;
   }
   const AssetNode &n = *_currentNode->children[childRow];
-  if (n.isDirectory) {
+  const bool hasAsset = _as && _as->getByPath(n.absolutePath.toStdString());
+  if (n.isDirectory && !hasAsset) {
     _selectedRow = -1;
     emit selectedRowChanged();
     emit assetSelected({});

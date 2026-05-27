@@ -10,6 +10,7 @@
 #include <memory>
 
 class PhNode3d;
+class PhResource;
 class PhAssetServer;
 class PhResourceServer;
 class PhCommandServer;
@@ -66,6 +67,12 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QVariantList components2d READ components2d NOTIFY node2dChanged)
   Q_PROPERTY(QStringList componentTypes2d READ componentTypes2d CONSTANT)
 
+  Q_PROPERTY(bool hasResource READ hasResource NOTIFY resourceChanged)
+  Q_PROPERTY(QString resourceName READ resourceName NOTIFY resourceChanged)
+  Q_PROPERTY(QString resourceTypeName READ resourceTypeName NOTIFY resourceChanged)
+  Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY resourceChanged)
+  Q_PROPERTY(quintptr resourceKey READ resourceKey NOTIFY resourceChanged)
+
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
   ~PhPropertyModel() override;
@@ -84,6 +91,13 @@ public:
   PhNode2d *node2d() const { return _node2d; }
   bool hasNode2d() const { return _node2d != nullptr; }
   quintptr nodeKey2d() const;
+
+  void setResource(std::shared_ptr<PhResource> resource);
+  bool hasResource() const { return _resource != nullptr; }
+  QString resourceName() const;
+  QString resourceTypeName() const;
+  QVariantList resourceProperties() const;
+  quintptr resourceKey() const;
 
   QString name2d() const;
   void setName2d(const QString &name);
@@ -160,6 +174,7 @@ public:
 
   Q_INVOKABLE void setNodePointer(const QVariant &ptr);
   Q_INVOKABLE void setNode2dPointer(const QVariant &ptr);
+  Q_INVOKABLE void setResourceFromAssetPath(const QString &assetPath);
 
   Q_INVOKABLE void addComponent(const QString &typeName);
   Q_INVOKABLE void removeComponentAt(int index);
@@ -175,23 +190,33 @@ public:
 
   Q_INVOKABLE void setMeshFromAsset(int componentIndex,
                                     const QString &assetPath);
+  Q_INVOKABLE void setResourceProperty(const QString &name,
+                                       const QVariant &value);
 
 signals:
   void nodeChanged();
   void revisionChanged();
   void node2dChanged();
+  void resourceChanged();
 
 private:
   void clearNodeListener();
   void attachNodeListener();
+  void clearResourceListener();
+  void attachResourceListener();
   void refreshFromNodeChange(uint64_t revision);
   void refreshFromLocalEdit();
   void scheduleNodeRefresh(uint64_t revision);
+  void refreshFromResourceChange(uint64_t revision);
+  void refreshFromResourceLocalEdit();
+  void scheduleResourceRefresh(uint64_t revision);
   void refreshRotCache() const;
 
   PhNode3d *_node = nullptr;
   PhNode2d *_node2d = nullptr;
+  std::shared_ptr<PhResource> _resource;
   uint64_t _nodeListenerId = 0;
+  uint64_t _resourceListenerId = 0;
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;
   bool _refreshPending = false;
