@@ -183,6 +183,7 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
 
   desc.blendEnable = true;
   desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
@@ -213,7 +214,7 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   if (!vertBuf->create())
     return false;
   vertBuf->update(PhByteArray(reinterpret_cast<const uint8_t *>(vertices),
-                               sizeof(vertices)));
+                              sizeof(vertices)));
 
   uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
   auto idxBuf = device->newBuffer();
@@ -222,8 +223,8 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   idxBuf->setSize(sizeof(indices));
   if (!idxBuf->create())
     return false;
-  idxBuf->update(PhByteArray(reinterpret_cast<const uint8_t *>(indices),
-                              sizeof(indices)));
+  idxBuf->update(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices), sizeof(indices)));
 
   _impl->gpuShader = std::move(shader);
   _impl->vertexBuffer = std::move(vertBuf);
@@ -233,7 +234,7 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
 }
 
 void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
-                                          const PhMatrix4f &ortho) {
+                                         const PhMatrix4f &ortho) {
   if (!ensurePipeline())
     return;
 
@@ -256,8 +257,8 @@ void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
         {1.0f, 1.0f, u1, v1},
         {0.0f, 1.0f, u0, v1},
     };
-    _impl->vertexBuffer->update(
-        PhByteArray(reinterpret_cast<const uint8_t *>(flipped), sizeof(flipped)));
+    _impl->vertexBuffer->update(PhByteArray(
+        reinterpret_cast<const uint8_t *>(flipped), sizeof(flipped)));
   }
 
   PhMatrix4f mvp = ortho * node->getWorldMatrix();
