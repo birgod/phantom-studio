@@ -21,8 +21,8 @@ PhTypeRegistry::PhTypeRegistry() : _impl(std::make_unique<Impl>()) {}
 PhTypeRegistry::~PhTypeRegistry() = default;
 
 PhTypeRegistry &PhTypeRegistry::getInstance() {
-  static PhTypeRegistry instance;
-  return instance;
+  static auto *instance = new PhTypeRegistry();
+  return *instance;
 }
 
 PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
@@ -253,10 +253,10 @@ bool PhTypeRegistry::isEnumRegistered(std::string_view name) {
 void PhTypeRegistry::clear() {
   auto &registry = getInstance();
   std::unique_lock lock(registry._impl->mutex);
-  registry._impl->typesByName.clear();
   registry._impl->typesByIndex.clear();
   registry._impl->derivedTypes.clear();
   registry._impl->baseTypes.clear();
-  registry._impl->enumsByIndex.clear();
   registry._impl->enumsByName.clear();
+  registry._impl->typesByName.clear();
+  registry._impl->enumsByIndex.clear();
 }
