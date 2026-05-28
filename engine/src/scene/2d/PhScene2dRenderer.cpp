@@ -83,8 +83,8 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
   if (!commandBuffer->beginRenderPass(&colorTarget, 1, nullptr))
     return false;
 
-  commandBuffer->setViewport(0.0f, 0.0f, static_cast<float>(_impl->width),
-                              static_cast<float>(_impl->height));
+  commandBuffer->setViewport({0.0f, 0.0f, static_cast<float>(_impl->width),
+                              static_cast<float>(_impl->height)});
   scene.renderScene(*commandBuffer);
   commandBuffer->endRenderPass();
 

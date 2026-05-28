@@ -173,35 +173,32 @@ void PhGpuCommandBuffer::pushFragmentUniformData(uint32_t slot,
                                  static_cast<uint32_t>(data.size()));
 }
 
-void PhGpuCommandBuffer::setViewport(float x, float y, float width,
-                                     float height, float minDepth,
-                                     float maxDepth) {
+void PhGpuCommandBuffer::setViewport(const PhGpuViewport &viewport) {
   if (!_impl->renderPass)
     return;
 
-  SDL_GPUViewport viewport{};
-  viewport.x = x;
-  viewport.y = y;
-  viewport.w = width;
-  viewport.h = height;
-  viewport.min_depth = minDepth;
-  viewport.max_depth = maxDepth;
+  SDL_GPUViewport vp{};
+  vp.x = viewport.x;
+  vp.y = viewport.y;
+  vp.w = viewport.w;
+  vp.h = viewport.h;
+  vp.min_depth = viewport.minDepth;
+  vp.max_depth = viewport.maxDepth;
 
-  SDL_SetGPUViewport(_impl->renderPass, &viewport);
+  SDL_SetGPUViewport(_impl->renderPass, &vp);
 }
 
-void PhGpuCommandBuffer::setScissor(int32_t x, int32_t y, int32_t width,
-                                    int32_t height) {
+void PhGpuCommandBuffer::setScissor(const PhGpuScissor &scissor) {
   if (!_impl->renderPass)
     return;
 
-  SDL_Rect scissor{};
-  scissor.x = x;
-  scissor.y = y;
-  scissor.w = width;
-  scissor.h = height;
+  SDL_Rect sc{};
+  sc.x = scissor.x;
+  sc.y = scissor.y;
+  sc.w = scissor.w;
+  sc.h = scissor.h;
 
-  SDL_SetGPUScissor(_impl->renderPass, &scissor);
+  SDL_SetGPUScissor(_impl->renderPass, &sc);
 }
 
 void PhGpuCommandBuffer::draw(uint32_t vertexCount, uint32_t instanceCount,

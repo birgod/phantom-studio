@@ -12,6 +12,22 @@ class PhGpuPipeline;
 class PhGpuBuffer;
 class PhGpuSampler;
 
+struct PhGpuViewport {
+  float x = 0.0f;
+  float y = 0.0f;
+  float w = 0.0f;
+  float h = 0.0f;
+  float minDepth = 0.0f;
+  float maxDepth = 1.0f;
+};
+
+struct PhGpuScissor {
+  int32_t x = 0;
+  int32_t y = 0;
+  int32_t w = 0;
+  int32_t h = 0;
+};
+
 // Color target info for render pass
 struct PhGpuColorTargetInfo {
   PhGpuTexture *texture = nullptr;
@@ -69,9 +85,8 @@ public:
   void pushFragmentUniformData(uint32_t slot, const PhByteArray &data);
 
   // Viewport and scissor
-  void setViewport(float x, float y, float width, float height,
-                   float minDepth = 0.0f, float maxDepth = 1.0f);
-  void setScissor(int32_t x, int32_t y, int32_t width, int32_t height);
+  void setViewport(const PhGpuViewport &viewport);
+  void setScissor(const PhGpuScissor &scissor);
 
   // Draw commands
   void draw(uint32_t vertexCount, uint32_t instanceCount = 1,
