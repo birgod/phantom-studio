@@ -211,9 +211,10 @@ QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
                static_cast<float>(_viewOffset.x())) /
                  _viewZoom +
              (_scene ? _scene->getCanvasWidth() * 0.5f : 0.0f);
-  float cy = (static_cast<float>(vp.y()) - vpCy -
-               static_cast<float>(_viewOffset.y())) /
-                 _viewZoom +
+  // Canvas Y is Y-up (origin at bottom-left); viewport Y grows downward, so invert.
+  float cy = -((static_cast<float>(vp.y()) - vpCy -
+                static_cast<float>(_viewOffset.y())) /
+               _viewZoom) +
              (_scene ? _scene->getCanvasHeight() * 0.5f : 0.0f);
   return {static_cast<qreal>(cx), static_cast<qreal>(cy)};
 }
@@ -225,7 +226,8 @@ QPointF PhScene2dView::canvasToViewport(const QPointF &cp) const {
   float ch2 = _scene ? _scene->getCanvasHeight() * 0.5f : 0.0f;
   float vx = (static_cast<float>(cp.x()) - cw2) * _viewZoom + vpCx +
              static_cast<float>(_viewOffset.x());
-  float vy = (static_cast<float>(cp.y()) - ch2) * _viewZoom + vpCy +
+  // Canvas Y is Y-up; invert when converting to viewport Y-down.
+  float vy = -(static_cast<float>(cp.y()) - ch2) * _viewZoom + vpCy +
              static_cast<float>(_viewOffset.y());
   return {static_cast<qreal>(vx), static_cast<qreal>(vy)};
 }
@@ -318,9 +320,8 @@ PhScene2dView::GizmoHandlePositions PhScene2dView::computeGizmoHandles() const {
   h.bc = toVP(midX, bottom);
   h.br = toVP(right, bottom);
 
-  // Rotation handle: above top-center in local space (scaled by zoom for consistent viewport distance)
-  float rotOffsetCanvas = kRotHandleOffset;
-  h.rotHandle = toVP(midX, top - rotOffsetCanvas);
+  // Rotation handle: above top-center in Y-up canvas space (larger Y = visually up).
+  h.rotHandle = toVP(midX, bottom + kRotHandleOffset);
   h.valid = true;
   return h;
 }
@@ -883,7 +884,6 @@ void PhScene2dView::PhScene2dViewNode::sync(const QRectF &canvasRect,
     _qsgTexture =
         _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
     setTexture(_qsgTexture);
-    setTextureCoordinatesTransform(QSGSimpleTextureNode::MirrorVertically);
     setFiltering(QSGTexture::Linear);
   }
 
@@ -904,7 +904,6 @@ void PhScene2dView::PhScene2dViewNode::render() {
       _qsgTexture =
           _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
       setTexture(_qsgTexture);
-      setTextureCoordinatesTransform(QSGSimpleTextureNode::MirrorVertically);
       setRect(_canvasRect);
     }
   }
@@ -974,8 +973,8 @@ void PhScene2dView::PhGizmoSGNode::updateLines(const GizmoHandlePositions &h) {
   addLine(h.br, h.bl);
   addLine(h.bl, h.tl);
 
-  // Rotation handle stem line
-  addLine(h.tc, h.rotHandle);
+  // Rotation handle stem line (h.bc is the visually-top edge in Y-up canvas)
+  addLine(h.bc, h.rotHandle);
 
   // Rotation handle circle
   for (int i = 0; i < kCircleSegments; ++i) {
