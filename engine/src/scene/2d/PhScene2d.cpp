@@ -4,9 +4,13 @@
 #include "PhSpriteRendererComponent2d.hpp"
 #include <algorithm>
 #include <functional>
+#include <memory>
+#include <mutex>
 
 struct PhScene2d::Impl {
   std::unique_ptr<PhNode2d> root;
+  std::mutex renderMutex;
+  std::vector<std::unique_ptr<PhNode2d>> pendingDestroyNodes;
   int canvasWidth = 1920;
   int canvasHeight = 1080;
   PhColor clearColor{0.1f, 0.1f, 0.1f, 1.0f};
@@ -83,21 +87,16 @@ void PhScene2d::renderScene(PhGpuCommandBuffer &commandBuffer) {
 void PhScene2d::onSceneRender(PhGpuCommandBuffer &cb) { renderScene(cb); }
 
 void PhScene2d::removeNodeSafe(PhNode2d *node) {
-  if (node)
-    node->destroyLater();
+  if (!node)
+    return;
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+  if (node->getParent())
+    node->getParent()->removeChild(node);
+  _impl->pendingDestroyNodes.push_back(std::unique_ptr<PhNode2d>(node));
 }
 
 void PhScene2d::flushPendingDeletions() {
-  std::vector<PhNode2d *> toDelete;
-  std::function<void(PhNode2d *)> collect = [&](PhNode2d *n) {
-    for (size_t i = 0; i < n->getChildCount(); ++i)
-      collect(n->getChild(i));
-    if (n->isDestroyPending())
-      toDelete.push_back(n);
-  };
-  collect(_impl->root.get());
-  for (auto *n : toDelete)
-    delete n;
+  _impl->pendingDestroyNodes.clear();
 }
 
 PH_REGISTRATION {

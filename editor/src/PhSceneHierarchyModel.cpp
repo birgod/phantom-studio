@@ -552,6 +552,7 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
     auto *node = nodeFromIndex2d(index);
     if (!node || !node->getParent())
       return;
+    emit nodeSelected2d(nullptr);
     if (_scene2d)
       _scene2d->removeNodeSafe(node);
     else {

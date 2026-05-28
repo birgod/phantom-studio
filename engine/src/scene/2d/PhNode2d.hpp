@@ -92,9 +92,6 @@ public:
   PhScene *getScene() const;
   void setScene(PhScene *scene);
 
-  // Deferred destruction
-  void destroyLater();
-  bool isDestroyPending() const;
 };
 
 template <typename T> T *PhNode2d::getComponent() const {

@@ -22,7 +22,6 @@ struct PhNode2d::Impl {
   std::vector<std::shared_ptr<PhComponent2d>> components;
   bool active = true;
   bool started = false;
-  bool destroyPending = false;
   std::string tag;
   uint32_t flags = 0;
 };
@@ -209,9 +208,6 @@ void PhNode2d::setScene(PhScene *scene) {
   for (auto *child : _impl->children)
     child->setScene(scene);
 }
-
-void PhNode2d::destroyLater() { _impl->destroyPending = true; }
-bool PhNode2d::isDestroyPending() const { return _impl->destroyPending; }
 
 PH_REGISTRATION {
   PhType<PhNode2d>("PhNode2d").constructor<>().base_class<PhObject>();
