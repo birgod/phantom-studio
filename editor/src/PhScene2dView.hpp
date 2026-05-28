@@ -3,10 +3,21 @@
 #include <PhNode2d.hpp>
 #include <QPointF>
 #include <QQuickItem>
+#include <QSGFlatColorMaterial>
+#include <QSGGeometryNode>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 
 class PhScene2d;
+
+enum class GizmoHandle2d {
+  None,
+  Body,
+  TL, TC, TR,
+  ML, MR,
+  BL, BC, BR,
+  RotateHandle,
+};
 
 class PhScene2dView : public QQuickItem {
   Q_OBJECT
@@ -41,6 +52,7 @@ protected:
   void mousePressEvent(QMouseEvent *e) override;
   void mouseMoveEvent(QMouseEvent *e) override;
   void mouseReleaseEvent(QMouseEvent *e) override;
+  void hoverMoveEvent(QHoverEvent *e) override;
   void wheelEvent(QWheelEvent *e) override;
 
 private slots:
@@ -52,28 +64,58 @@ private slots:
 private:
   void releaseResources() override;
 
-  // Convert viewport pixel position to canvas space
   QPointF viewportToCanvas(const QPointF &viewportPos) const;
+  QPointF canvasToViewport(const QPointF &canvasPos) const;
 
-  // Hit test: returns topmost node at canvas pos, nullptr if none
   PhNode2d *hitTest(const QPointF &canvasPos) const;
 
+  struct GizmoHandlePositions {
+    QPointF tl, tc, tr;
+    QPointF ml, mr;
+    QPointF bl, bc, br;
+    QPointF rotHandle;
+    bool valid = false;
+  };
+
+  GizmoHandlePositions computeGizmoHandles() const;
+  GizmoHandle2d hitTestGizmo(const QPointF &viewportPos) const;
+  Qt::CursorShape cursorForHandle(GizmoHandle2d handle) const;
+
+  // Resize helpers: given canvas mouse pos, compute new size and position
+  void applyResize(const QPointF &canvasMouse);
+
   class PhScene2dViewNode;
-  PhScene2dViewNode *_node = nullptr;
+  class PhGizmoSGNode;
+
+  PhScene2dViewNode *_sceneNode = nullptr;
+  PhGizmoSGNode *_gizmoSGNode = nullptr;
 
   PhScene2d *_scene = nullptr;
   PhNode2d *_selectedNode = nullptr;
 
   float _viewZoom = 1.0f;
-  QPointF _viewOffset{0.0f, 0.0f}; // pan offset in viewport pixels
+  QPointF _viewOffset{0.0f, 0.0f};
 
   // Pan drag state
   bool _panning = false;
   QPointF _panStartMouse;
   QPointF _panStartOffset;
 
-  // Node drag state
-  bool _draggingNode = false;
-  QPointF _dragStartMouse;   // canvas space
-  QPointF _dragStartNodePos; // node position at drag start
+  // Move drag state
+  bool _movingNode = false;
+  QPointF _moveDragStartMouse;
+  QPointF _moveDragStartNodePos;
+
+  // Rotate drag state
+  bool _rotatingNode = false;
+  float _rotateDragStartAngle = 0.0f;
+  float _rotateDragStartNodeRot = 0.0f;
+  QPointF _rotatePivotCanvas;
+
+  // Resize drag state
+  GizmoHandle2d _resizeHandle = GizmoHandle2d::None;
+  QPointF _resizeFixedCanvas; // canvas pos of fixed opposite corner/edge
+  PhVector2f _resizeDragStartSize;
+  PhVector2f _resizeDragStartPos;
+  float _resizeDragStartRot = 0.0f;
 };

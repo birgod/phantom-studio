@@ -7,6 +7,11 @@ Rectangle {
     PhScene2dView {
         id: scene2dView
         anchors.fill: parent
+        focus: true
+
+        Keys.onDeletePressed: {
+            // Deletion handled via hierarchy panel; viewport just needs focus
+        }
 
         DropArea {
             anchors.fill: parent
@@ -70,5 +75,15 @@ Rectangle {
             hoverEnabled: true
             onClicked: scene2dView.resetView()
         }
+    }
+
+    // Interaction hint
+    Text {
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.margins: 6
+        text: "Move: drag  |  Resize: handles  |  Rotate: ○ handle  |  Pan: Mid/Alt+drag  |  Zoom: wheel"
+        color: "#55556677"
+        font.pixelSize: 10
     }
 }
