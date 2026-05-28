@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <limits>
 #include <numbers>
 
 template <std::floating_point T> constexpr T PH_PI = std::numbers::pi_v<T>;
@@ -39,7 +40,48 @@ template <std::floating_point T> inline constexpr T rad2deg(T radians) {
   return radians * T(180.0) / PH_PI<T>;
 }
 
+// Fuzzy comparisons
+
 template <std::floating_point T>
-inline bool isNearlyEqual(T a, T b, T tolerance = PH_EPSILON<T>) {
-  return std::abs(a - b) <= tolerance;
+inline constexpr bool fuzzyZero(T a, T eps = PH_EPSILON<T>) {
+  return std::abs(a) <= eps;
+}
+
+template <std::floating_point T>
+inline constexpr bool fuzzyEqual(T a, T b, T eps = PH_EPSILON<T>) {
+  return std::abs(a - b) <= eps;
+}
+
+template <std::floating_point T>
+inline constexpr bool fuzzyLess(T a, T b, T eps = PH_EPSILON<T>) {
+  return (b - a) > eps;
+}
+
+template <std::floating_point T>
+inline constexpr bool fuzzyLessOrEqual(T a, T b, T eps = PH_EPSILON<T>) {
+  return (a - b) <= eps;
+}
+
+template <std::floating_point T>
+inline constexpr bool fuzzyGreater(T a, T b, T eps = PH_EPSILON<T>) {
+  return (a - b) > eps;
+}
+
+template <std::floating_point T>
+inline constexpr bool fuzzyGreaterOrEqual(T a, T b, T eps = PH_EPSILON<T>) {
+  return (b - a) <= eps;
+}
+
+// Returns -1, 0, or 1
+template <std::floating_point T>
+inline constexpr int fuzzyCompare(T a, T b, T eps = PH_EPSILON<T>) {
+  if (fuzzyEqual(a, b, eps)) return 0;
+  return a < b ? -1 : 1;
+}
+
+template <std::totally_ordered T>
+inline constexpr int compare(T a, T b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
 }
