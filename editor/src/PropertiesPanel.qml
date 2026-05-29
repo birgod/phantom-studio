@@ -410,6 +410,16 @@ Rectangle {
                 font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                 onEditingFinished: { var v = parseFloat(text); if (Number.isFinite(v)) propertyModel.opacity2d = Math.max(0, Math.min(1, v)) }
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: wheel => {
+                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                        if (delta === 0) return
+                        var s = (wheel.modifiers & Qt.ShiftModifier) ? 0.1 : 0.01
+                        var v = Math.max(0, Math.min(1, (parseFloat(parent.text) || propertyModel.opacity2d) + (delta / 120) * s))
+                        parent.text = v.toFixed(2); propertyModel.opacity2d = v; wheel.accepted = true
+                    }
+                }
             }
         }
         RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
