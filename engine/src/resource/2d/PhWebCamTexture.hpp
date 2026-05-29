@@ -1,0 +1,68 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhTexture.hpp"
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+class PhImage;
+
+/**
+ * @brief Live webcam texture using SDL3 camera API
+ *
+ * Captures frames from a camera device in a background thread and uploads
+ * them to the GPU on each update() call.
+ *
+ * Device and format are selected via string properties:
+ *   tex->setDeviceName("Built-in Camera");
+ *   tex->setFormatKey("1280x720 SDL_PIXELFORMAT_NV12 30fps");
+ *
+ * Both properties expose an options list through the reflection system
+ * so the property editor can render them as dropdowns automatically.
+ */
+class PH_API PhWebCamTexture : public PhTexture {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhWebCamTexture();
+  ~PhWebCamTexture() override;
+
+  PhWebCamTexture(const PhWebCamTexture &) = delete;
+  PhWebCamTexture &operator=(const PhWebCamTexture &) = delete;
+  PhWebCamTexture(PhWebCamTexture &&) = delete;
+  PhWebCamTexture &operator=(PhWebCamTexture &&) = delete;
+
+  // Device selection — display name of the camera (e.g. "Logitech C920")
+  void setDeviceName(const std::string &name);
+  std::string getDeviceName() const;
+
+  // Format selection — key string produced by formatSpecToKey()
+  // e.g. "1280x720 SDL_PIXELFORMAT_NV12 30fps"
+  void setFormatKey(const std::string &key);
+  std::string getFormatKey() const;
+
+  // Options providers — return newline-separated lists used by the
+  // property editor to populate the dropdown for each property
+  std::string getDeviceListStr() const;
+  std::string getFormatListStr() const;
+
+  // State queries
+  bool isCapturing() const;
+  bool hasPermission() const;
+
+  // Upload latest captured frame to GPU.
+  // Called automatically each frame by PhSpriteRendererComponent2d.
+  void update() override;
+
+protected:
+  void enabled() override;
+  void disabled() override;
+
+private:
+  void captureLoop();
+};

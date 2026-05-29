@@ -823,6 +823,26 @@ QVariantList phReflectedProperties(PhObject *object) {
       pm["typeName"] = phVariantTypeName(val);
       pm["value"] = phVariantToQVariant(val);
     }
+
+    // If the property declares options_method, call it to get a dynamic
+    // string list and upgrade typeName to "stringOptions"
+    auto meta = pm["meta"].toMap();
+    if (meta.contains("options_method") && pm["typeName"] == "string") {
+      auto methodName = meta["options_method"].toString().toStdString();
+      auto listResult = typeInfo->invoke(methodName, object);
+      if (listResult.isString()) {
+        auto parts = QString::fromStdString(listResult.toString())
+                         .split('\n', Qt::SkipEmptyParts);
+        QVariantList options;
+        for (const auto &s : parts)
+          options.append(s);
+        if (!options.isEmpty()) {
+          pm["typeName"] = "stringOptions";
+          pm["options"] = options;
+        }
+      }
+    }
+
     props.append(pm);
   }
 

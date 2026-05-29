@@ -55,6 +55,7 @@ public:
                                   const QString &name = "Node");
   Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
   Q_INVOKABLE QModelIndex addNodeWithTexture(const QString &filePath);
+  Q_INVOKABLE QModelIndex addNodeWithWebCam();
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
   Q_INVOKABLE QModelIndex reparentNode(const QModelIndex &index,

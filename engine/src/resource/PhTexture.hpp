@@ -73,7 +73,10 @@ public:
   void setWrapV(WrapMode mode);
   void setWrapW(WrapMode mode);
 
-protected:
+  // Called once per frame by owners (e.g. PhSpriteRendererComponent2d).
+  // Override in streaming textures (e.g. PhWebCamTexture) to upload new data.
+  virtual void update();
+
   void enabled() override;
   void disabled() override;
 };

@@ -284,6 +284,15 @@ Rectangle {
                 }
                 Text { visible: pType === "string" && pReadonly
                     text: modelData.value ?? ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
+                ComboBox {
+                    visible: pType === "stringOptions" && !pReadonly
+                    Layout.fillWidth: true; model: modelData.options ?? []
+                    currentIndex: { var opts = modelData.options ?? []; var idx = opts.indexOf(modelData.value); return idx >= 0 ? idx : 0 }
+                    font.pixelSize: 9; implicitHeight: 22
+                    onActivated: { var n=pName; var v=currentText; Qt.callLater(function() { propertyModel.setResourceProperty(n, v) }) }
+                }
+                Text { visible: pType === "stringOptions" && pReadonly
+                    text: modelData.value ?? ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
                 RowLayout {
                     visible: pType === "PhColor"; spacing: 2
                     TextField { Layout.preferredWidth: 38; text: (modelData.value?.r ?? 1).toFixed(2)

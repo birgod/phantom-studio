@@ -164,6 +164,8 @@ void PhTexture::setWrapW(WrapMode mode) {
   markDirty();
 }
 
+void PhTexture::update() {}
+
 void PhTexture::enabled() {
   if (isDirty() && _impl->image)
     prepareGpuResources();

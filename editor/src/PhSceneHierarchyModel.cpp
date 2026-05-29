@@ -16,6 +16,7 @@
 #include <PhSetNodeNameCommand.hpp>
 #include <PhSpriteRendererComponent2d.hpp>
 #include <PhTexture.hpp>
+#include <PhWebCamTexture.hpp>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
@@ -539,6 +540,32 @@ QModelIndex PhSceneHierarchyModel::addNodeWithTexture(const QString &filePath) {
       }
     }
   }
+
+  if (_scene2d->getSceneState() == PhScene::SceneState::Running)
+    node->start();
+
+  endInsertRows();
+  return createIndex(row, 0, node);
+}
+
+QModelIndex PhSceneHierarchyModel::addNodeWithWebCam() {
+  if (!_scene2d)
+    return {};
+  PhNode2d *root = rootNode2d();
+  if (!root)
+    return {};
+
+  int row = visibleChildCount2d(root);
+  beginInsertRows(QModelIndex{}, row, row);
+
+  auto *node = new PhNode2d("WebCam");
+  root->addChild(node);
+  node->setSize(PhVector2f(640.0f, 480.0f));
+
+  auto webCamTex = std::make_shared<PhWebCamTexture>();
+  auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
+  sprite->setOwnedTexture(webCamTex);
+  node->addComponent(sprite);
 
   if (_scene2d->getSceneState() == PhScene::SceneState::Running)
     node->start();

@@ -272,6 +272,10 @@ void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
   cb.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&vert), sizeof(vert)));
 
+  // Let streaming textures (e.g. WebCamTexture) upload the latest frame
+  if (_impl->texture)
+    _impl->texture->update();
+
   // getGpuTexture/Sampler trigger lazy GPU upload if needed
   PhGpuTexture *bindTex = nullptr;
   PhGpuSampler *bindSampler = nullptr;
@@ -303,9 +307,14 @@ void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
   cb.drawIndexed(6, 1, 0, 0, 0);
 }
 
-void PhSpriteRendererComponent2d::onStart() {}
+void PhSpriteRendererComponent2d::onStart() {
+  if (_impl->ownedTexture)
+    _impl->ownedTexture->enabled();
+}
 
 void PhSpriteRendererComponent2d::onStop() {
+  if (_impl->ownedTexture)
+    _impl->ownedTexture->disabled();
   _impl->pipeline.reset();
   _impl->gpuShader.reset();
   _impl->vertexBuffer.reset();
