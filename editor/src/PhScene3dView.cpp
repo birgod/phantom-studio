@@ -343,6 +343,14 @@ void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
     update();
 }
 
+void PhScene3dView::hoverEnterEvent(QHoverEvent *) {
+  _cameraController->setEnabled(true);
+}
+
+void PhScene3dView::hoverLeaveEvent(QHoverEvent *) {
+  _cameraController->setEnabled(false);
+}
+
 void PhScene3dView::hoverMoveEvent(QHoverEvent *e) {
   if (!_selectedNode || !_scene || _gizmoDragAxis >= 0)
     return;

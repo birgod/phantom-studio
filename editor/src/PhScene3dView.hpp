@@ -40,7 +40,9 @@ protected:
   void mousePressEvent(QMouseEvent *e) override;
   void mouseMoveEvent(QMouseEvent *e) override;
   void mouseReleaseEvent(QMouseEvent *e) override;
+  void hoverEnterEvent(QHoverEvent *e) override;
   void hoverMoveEvent(QHoverEvent *e) override;
+  void hoverLeaveEvent(QHoverEvent *e) override;
   void wheelEvent(QWheelEvent *e) override;
 
 private slots:

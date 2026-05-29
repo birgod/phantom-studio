@@ -26,6 +26,7 @@ public:
   void setCameraNode(PhNode3d *node);
   void setTargetPosition(const PhVector3f &pos);
   void resize(int w, int h);
+  void setEnabled(bool enabled);
 
   bool isDragging() const { return _dragMode != DragMode::None; }
 
@@ -68,6 +69,7 @@ private:
   DragMode _dragMode = DragMode::None;
   PhMouseButtonEvent::Button _dragButton = PhMouseButtonEvent::Button::Other;
   bool _applyingCameraChange = false;
+  bool _enabled = false;
 
   PhEventServer::ListenerId _mouseButtonListenerId = 0;
   PhEventServer::ListenerId _mouseMoveListenerId = 0;

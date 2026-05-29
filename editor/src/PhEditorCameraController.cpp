@@ -85,8 +85,14 @@ void PhEditorCameraController::resize(int w, int h) {
   updateCameraAspectRatio();
 }
 
+void PhEditorCameraController::setEnabled(bool enabled) {
+  _enabled = enabled;
+  if (!_enabled)
+    resetDrag();
+}
+
 void PhEditorCameraController::onMouseButton(const PhMouseButtonEvent &e) {
-  if (!_cameraNode)
+  if (!_enabled || !_cameraNode)
     return;
 
   if (e.action == PhMouseButtonEvent::Action::Press) {
@@ -102,13 +108,13 @@ void PhEditorCameraController::onMouseButton(const PhMouseButtonEvent &e) {
 }
 
 void PhEditorCameraController::onMouseMove(const PhMouseMoveEvent &e) {
-  if (_dragMode == DragMode::None || !_cameraNode)
+  if (!_enabled || _dragMode == DragMode::None || !_cameraNode)
     return;
   applyDragDelta(e.x, e.y);
 }
 
 void PhEditorCameraController::onMouseScroll(const PhMouseScrollEvent &e) {
-  if (!_cameraNode)
+  if (!_enabled || !_cameraNode)
     return;
   float delta = e.dy * kScrollZoomSensitivity;
   if (delta != 0.0f)
