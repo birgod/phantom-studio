@@ -1,6 +1,7 @@
 #include "PhPropertyModel.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
+#include <PhMath.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
@@ -80,6 +81,7 @@ void PhPropertyModel::setNode(PhNode3d *node) {
   if (_node == node && !_node2d && !_resource)
     return;
   clearNodeListener();
+  clearNode2dListener();
   clearResourceListener();
   const bool hadNode2d = _node2d != nullptr;
   const bool hadResource = _resource != nullptr;
@@ -108,6 +110,57 @@ void PhPropertyModel::clearNodeListener() {
     _node->removeChangeListener(_nodeListenerId);
   }
   _nodeListenerId = 0;
+}
+
+void PhPropertyModel::clearNode2dListener() {
+  if (_node2d && _node2dListenerId != 0) {
+    _node2d->removeChangeListener(_node2dListenerId);
+  }
+  _node2dListenerId = 0;
+}
+
+void PhPropertyModel::attachNode2dListener() {
+  if (!_node2d)
+    return;
+
+  QPointer<PhPropertyModel> guard(this);
+  _node2dListenerId =
+      _node2d->addChangeListener([guard](const PhObject::ChangeEvent &event) {
+        if (!guard)
+          return;
+
+        auto *changedObject = event.object;
+        const auto revision = event.revision;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, changedObject, revision]() {
+              if (!guard || guard->_node2d != changedObject)
+                return;
+              guard->scheduleNode2dRefresh(revision);
+            },
+            Qt::QueuedConnection);
+      });
+}
+
+void PhPropertyModel::refreshFromNode2dChange(uint64_t revision) {
+  _refreshPending = false;
+  _pendingRevision = revision;
+  if (revision <= _revision)
+    return;
+  _revision = revision;
+  emit node2dChanged();
+  emit revisionChanged();
+}
+
+void PhPropertyModel::scheduleNode2dRefresh(uint64_t revision) {
+  _pendingRevision = std::max(_pendingRevision, revision);
+  if (_refreshPending)
+    return;
+
+  _refreshPending = true;
+  QMetaObject::invokeMethod(
+      this, [this]() { refreshFromNode2dChange(_pendingRevision); },
+      Qt::QueuedConnection);
 }
 
 void PhPropertyModel::clearResourceListener() {
@@ -234,6 +287,7 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   }
 
   clearNodeListener();
+  clearNode2dListener();
   clearResourceListener();
   const bool hadNode = _node != nullptr;
   const bool hadNode2d = _node2d != nullptr;
@@ -471,7 +525,7 @@ float nearestEulerAngle(float angle, float reference) {
 }
 
 float cleanDisplayZero(float value) {
-  return std::abs(value) < 0.00001f ? 0.0f : value;
+  return fuzzyZero(value) ? 0.0f : value;
 }
 
 float eulerDistanceSquared(const std::array<float, 3> &a,
@@ -1260,6 +1314,7 @@ void PhPropertyModel::setNode2d(PhNode2d *node) {
   if (_node2d == node && !_node && !_resource)
     return;
   clearNodeListener();
+  clearNode2dListener();
   clearResourceListener();
   const bool hadNode = _node != nullptr;
   const bool hadResource = _resource != nullptr;
@@ -1267,9 +1322,10 @@ void PhPropertyModel::setNode2d(PhNode2d *node) {
   _node2d = node;
   _resource.reset();
   _rotCacheValid = false;
-  _revision = 0;
-  _pendingRevision = 0;
+  _revision = _node2d ? _node2d->getChangeRevision() : 0;
+  _pendingRevision = _revision;
   _refreshPending = false;
+  attachNode2dListener();
   if (hadNode)
     emit nodeChanged();
   if (hadResource)

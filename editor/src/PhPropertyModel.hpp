@@ -202,11 +202,15 @@ signals:
 private:
   void clearNodeListener();
   void attachNodeListener();
+  void clearNode2dListener();
+  void attachNode2dListener();
   void clearResourceListener();
   void attachResourceListener();
   void refreshFromNodeChange(uint64_t revision);
   void refreshFromLocalEdit();
   void scheduleNodeRefresh(uint64_t revision);
+  void refreshFromNode2dChange(uint64_t revision);
+  void scheduleNode2dRefresh(uint64_t revision);
   void refreshFromResourceChange(uint64_t revision);
   void refreshFromResourceLocalEdit();
   void scheduleResourceRefresh(uint64_t revision);
@@ -216,6 +220,7 @@ private:
   PhNode2d *_node2d = nullptr;
   std::shared_ptr<PhResource> _resource;
   uint64_t _nodeListenerId = 0;
+  uint64_t _node2dListenerId = 0;
   uint64_t _resourceListenerId = 0;
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;
