@@ -228,5 +228,6 @@ $RECYCLE.BIN/
 # End of https://www.toptal.com/developers/gitignore/api/qt,c++,cmake,linux,macos,windows,qtcreator,visualstudiocode
 
 build/*
+.claude/*
 CLAUDE.md
 AGENTS.md
