@@ -1,10 +1,13 @@
 #include "PhPropertyModel.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
+#include <PhImage.hpp>
 #include <PhMath.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
+#include <PhSpriteRendererComponent2d.hpp>
+#include <PhTexture.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhSetComponentPropertyCommand.hpp>
 #include <PhSetNodeActiveCommand.hpp>
@@ -32,6 +35,7 @@
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -1453,7 +1457,8 @@ void PhPropertyModel::setZOrder2d(int v) {
 }
 
 QVariantList PhPropertyModel::components2d() const {
-  if (!_node2d) return {};
+  if (!_node2d)
+    return {};
   QVariantList list;
   auto comps = _node2d->getAllComponents();
   for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
@@ -1461,30 +1466,26 @@ QVariantList PhPropertyModel::components2d() const {
     auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
     QVariantMap m;
     m["index"] = i;
-    m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName()) : QString("Unknown");
-    QVariantList props;
-    if (typeInfo) {
-      for (size_t j = 0; j < typeInfo->getPropertyCount(); ++j) {
-        auto *prop = typeInfo->getPropertyAt(j);
-        auto val = prop->getValue(comp);
-        auto *propType = prop->getType();
-        auto *enumInfo = propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
-        QVariantMap pm;
-        pm["name"] = QString::fromStdString(prop->getName());
-        pm["readonly"] = prop->isReadOnly();
-        pm["meta"] = phPropertyMetadata(prop);
-        if (enumInfo) {
-          pm["typeName"] = QString("enum");
-          pm["value"] = phVariantToQVariant(val);
-          pm["enumValues"] = phEnumValues(enumInfo);
-        } else {
-          pm["typeName"] = phVariantTypeName(val);
-          pm["value"] = phVariantToQVariant(val);
-        }
-        props.append(pm);
+    m["type"] =
+        typeInfo ? QString::fromStdString(typeInfo->getName()) : QString("Unknown");
+    m["properties"] = QVariant::fromValue(phReflectedProperties(comp));
+
+    if (auto *sprite = dynamic_cast<PhSpriteRendererComponent2d *>(comp)) {
+      const std::string &ap = sprite->getTextureAssetPath();
+      QString texName = "None";
+      if (!ap.empty()) {
+        QFileInfo fi(QString::fromStdString(ap));
+        texName = fi.completeBaseName();
+        if (texName.isEmpty())
+          texName = QString::fromStdString(ap);
+      } else if (auto tex = sprite->getOwnedTextureShared()) {
+        auto *ti = PhTypeRegistry::getType(&typeid(*tex));
+        texName = ti ? QString::fromStdString(ti->getName()) : QString("(texture)");
       }
+      m["textureName"] = texName;
+      m["textureAssetPath"] = QString::fromStdString(ap);
     }
-    m["properties"] = props;
+
     list.append(m);
   }
   return list;
@@ -1582,6 +1583,120 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
   default: return;
   }
   prop->setValue(comp, phValue);
+  emit node2dChanged();
+}
+
+QStringList PhPropertyModel::getTextureTypeList2d() const {
+  auto *baseType = PhTypeRegistry::getType<PhTexture>();
+  if (!baseType)
+    return {};
+  QStringList result;
+  for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType))
+    if (t->getConstructorCount() > 0)
+      result << QString::fromStdString(t->getName());
+  return result;
+}
+
+void PhPropertyModel::setSpriteTextureByType2d(int componentIndex,
+                                               const QString &typeName) {
+  if (!_node2d)
+    return;
+  auto comps = _node2d->getAllComponents();
+  if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
+    return;
+  auto *sprite = dynamic_cast<PhSpriteRendererComponent2d *>(comps[componentIndex]);
+  if (!sprite)
+    return;
+
+  if (typeName.isEmpty()) {
+    sprite->setOwnedTexture(nullptr);
+    sprite->setTextureAssetPath({});
+    emit node2dChanged();
+    return;
+  }
+
+  auto *typeInfo = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  if (!typeInfo || typeInfo->getConstructorCount() == 0)
+    return;
+
+  auto *baseType = PhTypeRegistry::getType<PhTexture>();
+  if (!baseType || !typeInfo->isDerivedFrom(baseType))
+    return;
+
+  auto variant = typeInfo->create();
+  auto sharedVoid = variant.getObjectRef();
+  if (!sharedVoid)
+    return;
+
+  void *rawPtr = sharedVoid.get();
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    auto *bc = typeInfo->getBaseClassAt(i);
+    if (bc->getType() == baseType || bc->getType()->isDerivedFrom(baseType)) {
+      rawPtr = bc->cast(sharedVoid.get());
+      break;
+    }
+  }
+
+  auto newTex = std::shared_ptr<PhTexture>(sharedVoid, static_cast<PhTexture *>(rawPtr));
+  sprite->setOwnedTexture(newTex);
+  sprite->setTextureAssetPath({});
+  emit node2dChanged();
+}
+
+void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
+                                                   const QString &assetPath) {
+  if (!_node2d)
+    return;
+  auto comps = _node2d->getAllComponents();
+  if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
+    return;
+  auto *sprite = dynamic_cast<PhSpriteRendererComponent2d *>(comps[componentIndex]);
+  if (!sprite)
+    return;
+
+  auto *as = _as ? _as : PhEngine::getInstance().getServer<PhAssetServer>();
+  if (!as)
+    return;
+
+  const PhAsset *asset = as->getByPath(assetPath.toStdString());
+  if (!asset)
+    return;
+
+  auto *baseTexType = PhTypeRegistry::getType<PhTexture>();
+  auto *assetTypeInfo = PhTypeRegistry::getTypeByName(asset->typeName);
+
+  // PhTexture subclass asset (e.g. PhWebCamTexture) → instantiate by type
+  if (assetTypeInfo && baseTexType && assetTypeInfo->isDerivedFrom(baseTexType)
+      && assetTypeInfo->getConstructorCount() > 0) {
+    auto variant = assetTypeInfo->create();
+    auto sharedVoid = variant.getObjectRef();
+    if (!sharedVoid)
+      return;
+    void *rawPtr = sharedVoid.get();
+    for (size_t i = 0; i < assetTypeInfo->getBaseClassCount(); ++i) {
+      auto *bc = assetTypeInfo->getBaseClassAt(i);
+      if (bc->getType() == baseTexType || bc->getType()->isDerivedFrom(baseTexType)) {
+        rawPtr = bc->cast(sharedVoid.get());
+        break;
+      }
+    }
+    auto newTex = std::shared_ptr<PhTexture>(sharedVoid, static_cast<PhTexture *>(rawPtr));
+    sprite->setOwnedTexture(newTex);
+    sprite->setTextureAssetPath(assetPath.toStdString());
+    emit node2dChanged();
+    return;
+  }
+
+  // Image file asset → load image into PhTexture
+  std::string sourcePath = PhAssetServer::resolveSource(*asset);
+  auto image = std::make_shared<PhImage>();
+  if (!image->load(sourcePath.c_str()) || !image->isValid())
+    return;
+
+  auto texture = std::make_shared<PhTexture>();
+  texture->setImage(image);
+  sprite->setOwnedTexture(texture);
+  sprite->setTextureAssetPath(assetPath.toStdString());
   emit node2dChanged();
 }
 

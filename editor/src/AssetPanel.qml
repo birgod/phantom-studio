@@ -242,7 +242,7 @@ Rectangle {
                                  : model.isDirectory                             ? "#569cd6"
                                  : model.assetType === "scene3d"                  ? "#4ec9b0"
                                  : model.assetType === "mesh3d"                  ? "#7aa2f7"
-                                 : model.assetType === "texture"                ? "#ce9178"
+                                 : assetModel.isTextureType(model.assetType)    ? "#ce9178"
                                  : assetModel.isSceneType(model.assetType)      ? "#dcdcaa"
                                  : model.assetType === "material"               ? "#f0a070"
                                  : model.assetType === "shader"                 ? "#c586c0" : "#666666"
@@ -251,7 +251,7 @@ Rectangle {
                                        : model.isDirectory                          ? "DIR"
                                        : model.assetType === "scene3d"               ? "3D"
                                        : model.assetType === "mesh3d"               ? "MSH"
-                                       : model.assetType === "texture"             ? "TEX"
+                                       : assetModel.isTextureType(model.assetType) ? "TEX"
                                        : assetModel.isSceneType(model.assetType)   ? "SCN"
                                        : model.assetType === "material"            ? "MAT"
                                        : model.assetType === "shader"              ? "SHD" : "FILE"
@@ -304,7 +304,7 @@ Rectangle {
                         onPositionChanged: (mouse) => {
                             if (pressed && !isDragging &&
                                     (model.assetType === "scene3d" || model.assetType === "mesh3d"
-                                     || model.assetType === "texture")) {
+                                     || assetModel.isTextureType(model.assetType))) {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y
                                 if (dx * dx + dy * dy > 64)

@@ -34,14 +34,6 @@ Rectangle {
                         treeView.expand(treeView.rowAtIndex(idx))
                 }
             }
-            ToolButton { text: "Cam"; implicitWidth: 36; implicitHeight: 22
-                ToolTip.visible: hovered; ToolTip.text: "Add WebCam node"
-                onClicked: {
-                    var newIdx = hierarchyModel.addNodeWithWebCam()
-                    if (newIdx.valid)
-                        selModel.setCurrentIndex(newIdx, ItemSelectionModel.ClearAndSelect)
-                }
-            }
             ToolButton { text: "-"; implicitWidth: 22; implicitHeight: 22
                 onClicked: {
                     if (selModel.currentIndex.valid) {

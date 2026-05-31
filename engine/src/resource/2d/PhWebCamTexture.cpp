@@ -199,26 +199,26 @@ void PhWebCamTexture::disabled() {
 
 void PhWebCamTexture::captureLoop() {
   while (_impl->running.load()) {
+    // Check for explicit denial first (safe to call without event pump)
     auto state = SDL_GetCameraPermissionState(_impl->camera);
-
     if (state == SDL_CAMERA_PERMISSION_STATE_DENIED) {
       _impl->running = false;
       break;
     }
 
-    if (state != SDL_CAMERA_PERMISSION_STATE_APPROVED) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(50));
-      continue;
-    }
-
-    _impl->permissionGranted = true;
-
+    // Attempt to acquire a frame regardless of permission state.
+    // On Linux (V4L2) SDL auto-approves cameras but dispatches the approval
+    // event via SDL_PollEvent, which is not called in this Qt-based app.
+    // Trying to acquire frames directly works because V4L2 doesn't require
+    // OS-level permission dialogs.
     Uint64 timestampNS = 0;
     SDL_Surface *frame = SDL_AcquireCameraFrame(_impl->camera, &timestampNS);
     if (!frame) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
       continue;
     }
+
+    _impl->permissionGranted = true;
 
     SDL_Surface *rgba = SDL_ConvertSurface(frame, SDL_PIXELFORMAT_RGBA32);
     SDL_ReleaseCameraFrame(_impl->camera, frame);

@@ -61,6 +61,7 @@ public:
   Q_INVOKABLE bool openAsset(const QString &assetPath);
   Q_INVOKABLE void activateScene(int row);
   Q_INVOKABLE bool isSceneType(const QString &typeName) const;
+  Q_INVOKABLE bool isTextureType(const QString &typeName) const;
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
   Q_INVOKABLE bool createAsset(const QString &typeName,

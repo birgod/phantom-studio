@@ -55,6 +55,18 @@ void PhScene2d::collectNodes(PhNode2d *node,
     collectNodes(node->getChild(i), out);
 }
 
+void PhScene2d::updateTextures() {
+  std::vector<PhNode2d *> nodes;
+  for (size_t i = 0; i < _impl->root->getChildCount(); ++i)
+    collectNodes(_impl->root->getChild(i), nodes);
+
+  for (auto *node : nodes) {
+    auto *sprite = node->getComponent<PhSpriteRendererComponent2d>();
+    if (sprite)
+      sprite->updateTextures();
+  }
+}
+
 void PhScene2d::renderScene(PhGpuCommandBuffer &commandBuffer) {
   float w = static_cast<float>(_impl->canvasWidth);
   float h = static_cast<float>(_impl->canvasHeight);

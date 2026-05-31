@@ -56,17 +56,27 @@ PhSpriteRendererComponent2d::PhSpriteRendererComponent2d()
 PhSpriteRendererComponent2d::~PhSpriteRendererComponent2d() = default;
 
 void PhSpriteRendererComponent2d::setTexture(PhTexture *tex) {
+  if (_impl->ownedTexture)
+    _impl->ownedTexture->disabled();
   _impl->ownedTexture.reset();
   _impl->texture = tex;
 }
 
 void PhSpriteRendererComponent2d::setOwnedTexture(
     std::shared_ptr<PhTexture> tex) {
+  if (_impl->ownedTexture)
+    _impl->ownedTexture->disabled();
   _impl->ownedTexture = tex;
   _impl->texture = tex.get();
+  if (_impl->ownedTexture)
+    _impl->ownedTexture->enabled();
 }
 PhTexture *PhSpriteRendererComponent2d::getTexture() const {
   return _impl->texture;
+}
+
+std::shared_ptr<PhTexture> PhSpriteRendererComponent2d::getOwnedTextureShared() const {
+  return _impl->ownedTexture;
 }
 
 void PhSpriteRendererComponent2d::setTextureAssetPath(const std::string &path) {
@@ -233,6 +243,11 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   return true;
 }
 
+void PhSpriteRendererComponent2d::updateTextures() {
+  if (_impl->texture)
+    _impl->texture->update();
+}
+
 void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
                                          const PhMatrix4f &ortho) {
   if (!ensurePipeline())
@@ -271,10 +286,6 @@ void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
   std::memcpy(vert.mvp, mvp.data(), sizeof(float) * 16);
   cb.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&vert), sizeof(vert)));
-
-  // Let streaming textures (e.g. WebCamTexture) upload the latest frame
-  if (_impl->texture)
-    _impl->texture->update();
 
   // getGpuTexture/Sampler trigger lazy GPU upload if needed
   PhGpuTexture *bindTex = nullptr;
@@ -326,5 +337,9 @@ void PhSpriteRendererComponent2d::onStop() {
 PH_REGISTRATION {
   PhType<PhSpriteRendererComponent2d>("PhSpriteRendererComponent2d")
       .constructor<>()
-      .base_class<PhComponent2d>();
+      .base_class<PhComponent2d>()
+      .property("textureAssetPath",
+                &PhSpriteRendererComponent2d::getTextureAssetPath,
+                &PhSpriteRendererComponent2d::setTextureAssetPath)
+      .property_meta("editorVisible", false);
 }

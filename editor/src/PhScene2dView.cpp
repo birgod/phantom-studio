@@ -44,6 +44,7 @@ public:
   QSGTexture *texture() const override;
   void setScene(PhScene2d *scene);
   void sync(const QRectF &itemRect, float zoom, const QPointF &offset);
+  void updateTextures();
   void render();
 
 private:
@@ -147,6 +148,10 @@ void PhScene2dView::handleBeforeSynchronizing() {}
 void PhScene2dView::handleBeforeRendering() {
   if (!hasGpuDevice() || !_sceneNode)
     return;
+  // Update streaming textures BEFORE beginExternalCommands.
+  // SDL_WaitForGPUIdle (called inside texture upload submit) must not run
+  // while Qt's Vulkan resources are in external-command mode.
+  _sceneNode->updateTextures();
   window()->beginExternalCommands();
   _sceneNode->render();
   window()->endExternalCommands();
@@ -888,6 +893,11 @@ void PhScene2dView::PhScene2dViewNode::sync(const QRectF &canvasRect,
   }
 
   setRect(_canvasRect);
+}
+
+void PhScene2dView::PhScene2dViewNode::updateTextures() {
+  if (_scene2d)
+    _scene2d->updateTextures();
 }
 
 void PhScene2dView::PhScene2dViewNode::render() {

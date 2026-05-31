@@ -66,6 +66,7 @@ class PhPropertyModel : public QObject {
 
   Q_PROPERTY(QVariantList components2d READ components2d NOTIFY node2dChanged)
   Q_PROPERTY(QStringList componentTypes2d READ componentTypes2d CONSTANT)
+  Q_PROPERTY(QStringList textureTypeList2d READ getTextureTypeList2d CONSTANT)
 
   Q_PROPERTY(bool hasResource READ hasResource NOTIFY resourceChanged)
   Q_PROPERTY(QString resourceName READ resourceName NOTIFY resourceChanged)
@@ -131,11 +132,16 @@ public:
 
   QVariantList components2d() const;
   QStringList componentTypes2d() const;
+  QStringList getTextureTypeList2d() const;
   Q_INVOKABLE void addComponent2d(const QString &typeName);
   Q_INVOKABLE void removeComponent2dAt(int index);
   Q_INVOKABLE void setComponent2dProperty(int componentIndex,
                                           const QString &name,
                                           const QVariant &value);
+  Q_INVOKABLE void setSpriteTexture2dFromAsset(int componentIndex,
+                                               const QString &assetPath);
+  Q_INVOKABLE void setSpriteTextureByType2d(int componentIndex,
+                                            const QString &typeName);
 
   QString name() const;
   void setName(const QString &name);

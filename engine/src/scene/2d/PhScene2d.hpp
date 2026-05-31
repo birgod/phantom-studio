@@ -34,6 +34,7 @@ public:
   PhNode2d *getRootNode();
   const PhNode2d *getRootNode() const;
 
+  void updateTextures();
   void renderScene(PhGpuCommandBuffer &commandBuffer);
 
   void removeNodeSafe(PhNode2d *node);

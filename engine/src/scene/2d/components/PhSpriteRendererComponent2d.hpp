@@ -25,6 +25,7 @@ public:
   void setTexture(PhTexture *texture);
   void setOwnedTexture(std::shared_ptr<PhTexture> texture);
   PhTexture *getTexture() const;
+  std::shared_ptr<PhTexture> getOwnedTextureShared() const;
 
   void setTextureAssetPath(const std::string &path);
   const std::string &getTextureAssetPath() const;
@@ -38,6 +39,7 @@ public:
   void setFlipVertical(bool flip);
   bool isFlipVertical() const;
 
+  void updateTextures();
   void render(PhGpuCommandBuffer &commandBuffer,
               const PhMatrix4f &orthoProjection);
 

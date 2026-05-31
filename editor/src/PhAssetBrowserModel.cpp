@@ -3,6 +3,8 @@
 #include <PhFile.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
+#include <PhTexture.hpp>
+#include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <QCoreApplication>
 #include <QDir>
@@ -427,6 +429,14 @@ bool PhAssetBrowserModel::isSceneType(const QString &typeName) const {
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
+
+bool PhAssetBrowserModel::isTextureType(const QString &typeName) const {
+  if (typeName == "texture")
+    return true;
+  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  auto *base = PhTypeRegistry::getType<PhTexture>();
+  return ti && base && ti->isDerivedFrom(base);
 }
 
 void PhAssetBrowserModel::activateScene(int row) {

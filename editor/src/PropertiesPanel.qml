@@ -478,6 +478,61 @@ Rectangle {
                             onClicked: propertyModel.removeComponent2dAt(modelData.index)
                         }
                     }
+
+                    // SpriteRenderer: Texture drop slot
+                    RowLayout {
+                        visible: modelData.type === "PhSpriteRendererComponent2d"
+                        Layout.fillWidth: true; spacing: 4
+                        Text { text: "Texture"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
+                        Item {
+                            Layout.fillWidth: true; implicitHeight: 24
+                            Rectangle {
+                                anchors.fill: parent; radius: 2
+                                color: textureDrop.containsDrag ? "#1a3a4a" : "#3c3c3c"
+                                border.color: textureDrop.containsDrag ? "#4ec9b0" : "transparent"
+                                border.width: 1
+                                Text {
+                                    anchors { left: parent.left; right: parent.right
+                                              leftMargin: 4; verticalCenter: parent.verticalCenter }
+                                    text: modelData.textureName ?? "None"
+                                    color: (modelData.textureName && modelData.textureName !== "None") ? "#cccccc" : "#666666"
+                                    font.pixelSize: 10; elide: Text.ElideMiddle
+                                }
+                                DropArea {
+                                    id: textureDrop
+                                    anchors.fill: parent
+                                    keys: ["application/x-phantom-asset-path"]
+                                    onDropped: {
+                                        var path = drop.getDataAsString("application/x-phantom-asset-path")
+                                        if (path)
+                                            propertyModel.setSpriteTexture2dFromAsset(comp2dDelegate.compIndex, path)
+                                    }
+                                }
+                            }
+                        }
+                        ToolButton {
+                            id: texTypeBtn
+                            text: "▾"; implicitWidth: 22; implicitHeight: 24; font.pixelSize: 9
+                            contentItem: Text { text: "▾"; color: "#cccccc"; font.pixelSize: 9
+                                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            onClicked: texTypeMenu.popup()
+                            Menu {
+                                id: texTypeMenu
+                                Repeater {
+                                    model: propertyModel.textureTypeList2d
+                                    MenuItem {
+                                        id: texTypeItem
+                                        property string labelText: modelData
+                                        text: ""; font.pixelSize: 9; implicitHeight: 22
+                                        contentItem: Text { text: texTypeItem.labelText; color: "#cccccc"; font.pixelSize: 9
+                                            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                        onTriggered: propertyModel.setSpriteTextureByType2d(comp2dDelegate.compIndex, texTypeItem.labelText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: RowLayout {
@@ -509,6 +564,16 @@ Rectangle {
                                 onActivated: { var n=pName; var ci=comp2dDelegate.compIndex; var v=currentValue
                                     Qt.callLater(function() { propertyModel.setComponent2dProperty(ci, n, v) }) }
                             }
+                            ComboBox {
+                                visible: pType === "stringOptions" && !pReadonly
+                                Layout.fillWidth: true; model: modelData.options ?? []
+                                currentIndex: { var opts=modelData.options??[]; var idx=opts.indexOf(modelData.value); return idx>=0?idx:0 }
+                                font.pixelSize: 9; implicitHeight: 22
+                                onActivated: { var n=pName; var ci=comp2dDelegate.compIndex; var v=currentText
+                                    Qt.callLater(function() { propertyModel.setComponent2dProperty(ci, n, v) }) }
+                            }
+                            Text { visible: pType === "stringOptions" && pReadonly
+                                text: modelData.value ?? ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
                             TextField {
                                 visible: (pType === "float" || pType === "double" || pType === "int") && !pReadonly
                                 Layout.fillWidth: true
