@@ -510,27 +510,6 @@ Rectangle {
                                 }
                             }
                         }
-                        ToolButton {
-                            id: texTypeBtn
-                            text: "▾"; implicitWidth: 22; implicitHeight: 24; font.pixelSize: 9
-                            contentItem: Text { text: "▾"; color: "#cccccc"; font.pixelSize: 9
-                                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                            onClicked: texTypeMenu.popup()
-                            Menu {
-                                id: texTypeMenu
-                                Repeater {
-                                    model: propertyModel.textureTypeList2d
-                                    MenuItem {
-                                        id: texTypeItem
-                                        property string labelText: modelData
-                                        text: ""; font.pixelSize: 9; implicitHeight: 22
-                                        contentItem: Text { text: texTypeItem.labelText; color: "#cccccc"; font.pixelSize: 9
-                                            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                                        onTriggered: propertyModel.setSpriteTextureByType2d(comp2dDelegate.compIndex, texTypeItem.labelText)
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     Repeater {

@@ -5,6 +5,7 @@
 #include "PhGpuTexture.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
+#include "PhLogger.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_camera.h>
@@ -16,14 +17,25 @@
 #include <thread>
 #include <vector>
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
 static std::string formatSpecToKey(const SDL_CameraSpec &spec) {
   int fps = spec.framerate_denominator > 0
                 ? spec.framerate_numerator / spec.framerate_denominator
                 : 0;
   return std::format("{}x{} {} {}fps", spec.width, spec.height,
                      SDL_GetPixelFormatName(spec.format), fps);
+}
+
+static bool isPreferredCameraFormat(SDL_PixelFormat format) {
+  switch (format) {
+  case SDL_PIXELFORMAT_MJPG:
+  case SDL_PIXELFORMAT_YUY2:
+  case SDL_PIXELFORMAT_UYVY:
+  case SDL_PIXELFORMAT_YVYU:
+  case SDL_PIXELFORMAT_RGBA32:
+    return true;
+  default:
+    return false;
+  }
 }
 
 static SDL_CameraID findCameraByName(const std::string &name) {
@@ -53,6 +65,26 @@ static size_t surfaceDataSize(const SDL_Surface &surface) {
   return static_cast<size_t>(surface.pitch) * surface.h;
 }
 
+static void convertYvyuToYuy2(const uint8_t *src, int srcPitch, uint8_t *dst,
+                              int dstPitch, int width, int height) {
+  const int pairCount = width / 2;
+  for (int y = 0; y < height; ++y) {
+    const uint8_t *srcRow = src + static_cast<size_t>(y) * srcPitch;
+    uint8_t *dstRow = dst + static_cast<size_t>(y) * dstPitch;
+    for (int x = 0; x < pairCount; ++x) {
+      dstRow[x * 4 + 0] = srcRow[x * 4 + 0];
+      dstRow[x * 4 + 1] = srcRow[x * 4 + 3];
+      dstRow[x * 4 + 2] = srcRow[x * 4 + 2];
+      dstRow[x * 4 + 3] = srcRow[x * 4 + 1];
+    }
+  }
+}
+
+static void forceOpaqueAlpha(std::vector<uint8_t> &rgbaBuffer) {
+  for (size_t i = 3; i < rgbaBuffer.size(); i += 4)
+    rgbaBuffer[i] = 255;
+}
+
 static bool convertFrameToRgba(const SDL_Surface &frame,
                                std::vector<uint8_t> &rgbaBuffer) {
   const int w = frame.w;
@@ -69,12 +101,12 @@ static bool convertFrameToRgba(const SDL_Surface &frame,
     for (int y = 0; y < h; ++y)
       std::memcpy(rgbaBuffer.data() + y * rowBytes, src + y * frame.pitch,
                   rowBytes);
+    forceOpaqueAlpha(rgbaBuffer);
     return true;
   }
 
   std::vector<uint8_t> argbBuffer(static_cast<size_t>(rgbaStride) * h);
   int result = -1;
-  bool handledByLibyuv = true;
 
   switch (frame.format) {
   case SDL_PIXELFORMAT_MJPG:
@@ -89,17 +121,24 @@ static bool convertFrameToRgba(const SDL_Surface &frame,
     result = libyuv::UYVYToARGB(src, frame.pitch, argbBuffer.data(), rgbaStride,
                                 w, h);
     break;
+  case SDL_PIXELFORMAT_YVYU: {
+    std::vector<uint8_t> yuy2Buffer(static_cast<size_t>(w) * h * 2);
+    convertYvyuToYuy2(src, frame.pitch, yuy2Buffer.data(), w * 2, w, h);
+    result = libyuv::YUY2ToARGB(yuy2Buffer.data(), w * 2, argbBuffer.data(),
+                                rgbaStride, w, h);
+    break;
+  }
   default:
-    handledByLibyuv = false;
     break;
   }
 
   if (result == 0) {
-    return libyuv::ARGBToRGBA(argbBuffer.data(), rgbaStride, rgbaBuffer.data(),
-                              rgbaStride, w, h) == 0;
+    if (libyuv::ARGBToABGR(argbBuffer.data(), rgbaStride, rgbaBuffer.data(),
+                           rgbaStride, w, h) != 0)
+      return false;
+    forceOpaqueAlpha(rgbaBuffer);
+    return true;
   }
-  if (handledByLibyuv)
-    return false;
 
   SDL_Surface *rgba = SDL_ConvertSurface(const_cast<SDL_Surface *>(&frame),
                                          SDL_PIXELFORMAT_RGBA32);
@@ -112,10 +151,9 @@ static bool convertFrameToRgba(const SDL_Surface &frame,
     std::memcpy(rgbaBuffer.data() + y * rowBytes, rgbaSrc + y * rgba->pitch,
                 rowBytes);
   SDL_DestroySurface(rgba);
+  forceOpaqueAlpha(rgbaBuffer);
   return true;
 }
-
-// ── Impl ─────────────────────────────────────────────────────────────────────
 
 struct PhWebCamTexture::Impl {
   std::string deviceName;
@@ -136,29 +174,43 @@ struct PhWebCamTexture::Impl {
   std::vector<uint8_t> rgbaBuffer;
 
   std::mutex lifecycleMutex;
+  int enableRefCount = 0;
+  bool loggedFirstFrame{false};
+  bool loggedConversionFailure{false};
+  bool loggedFirstUpload{false};
 };
-
-// ── Constructor / destructor ──────────────────────────────────────────────────
 
 PhWebCamTexture::PhWebCamTexture() : _impl(std::make_unique<Impl>()) {}
 
 PhWebCamTexture::~PhWebCamTexture() { disabled(); }
 
-// ── Device / format selection ─────────────────────────────────────────────────
-
 void PhWebCamTexture::setDeviceName(const std::string &name) {
-  _impl->deviceName = name;
+  const bool restart = _impl->capturing.load();
+  if (restart)
+    disabled();
+  {
+    std::lock_guard lifecycleLock(_impl->lifecycleMutex);
+    _impl->deviceName = name;
+  }
+  if (restart)
+    enabled();
 }
 
 std::string PhWebCamTexture::getDeviceName() const { return _impl->deviceName; }
 
 void PhWebCamTexture::setFormatKey(const std::string &key) {
-  _impl->formatKey = key;
+  const bool restart = _impl->capturing.load();
+  if (restart)
+    disabled();
+  {
+    std::lock_guard lifecycleLock(_impl->lifecycleMutex);
+    _impl->formatKey = key;
+  }
+  if (restart)
+    enabled();
 }
 
 std::string PhWebCamTexture::getFormatKey() const { return _impl->formatKey; }
-
-// ── Options providers (called by property editor) ─────────────────────────────
 
 std::string PhWebCamTexture::getDeviceListStr() const {
   SDL_InitSubSystem(SDL_INIT_CAMERA);
@@ -203,56 +255,78 @@ std::string PhWebCamTexture::getFormatListStr() const {
   return result;
 }
 
-// ── State queries ─────────────────────────────────────────────────────────────
-
 bool PhWebCamTexture::isCapturing() const { return _impl->capturing.load(); }
 
 bool PhWebCamTexture::hasPermission() const {
   return _impl->permissionGranted.load();
 }
 
-// ── Lifecycle ─────────────────────────────────────────────────────────────────
+bool PhWebCamTexture::shouldAutoEnable() const { return false; }
 
 void PhWebCamTexture::enabled() {
   std::lock_guard lifecycleLock(_impl->lifecycleMutex);
-  if (_impl->capturing.load())
+  ++_impl->enableRefCount;
+  if (_impl->enableRefCount > 1)
     return;
 
   SDL_InitSubSystem(SDL_INIT_CAMERA);
 
   SDL_CameraID id = findCameraByName(_impl->deviceName);
-  if (!id)
+  if (!id) {
+    _impl->enableRefCount = 0;
     return;
+  }
 
-  // Resolve requested spec from format key
   SDL_CameraSpec requestedSpec{};
   bool specFound = false;
 
-  if (!_impl->formatKey.empty()) {
-    int count = 0;
-    SDL_CameraSpec **specs = SDL_GetCameraSupportedFormats(id, &count);
-    if (specs) {
-      for (int i = 0; i < count && !specFound; ++i) {
+  int count = 0;
+  SDL_CameraSpec **specs = SDL_GetCameraSupportedFormats(id, &count);
+  if (specs) {
+    for (int i = 0; i < count && !specFound; ++i) {
+      if (!_impl->formatKey.empty()) {
         if (formatSpecToKey(*specs[i]) == _impl->formatKey) {
           requestedSpec = *specs[i];
           specFound = true;
         }
+      } else if (isPreferredCameraFormat(specs[i]->format)) {
+        requestedSpec = *specs[i];
+        specFound = true;
       }
-      SDL_free(specs);
     }
+    SDL_free(specs);
   }
 
   _impl->camera = SDL_OpenCamera(id, specFound ? &requestedSpec : nullptr);
-  if (!_impl->camera)
+  if (!_impl->camera) {
+    PH_LOG_WARN("PhWebCamTexture: failed to open camera '{}': {}",
+                _impl->deviceName, SDL_GetError());
+    _impl->enableRefCount = 0;
     return;
+  }
+
+  SDL_CameraSpec actualSpec{};
+  if (SDL_GetCameraFormat(_impl->camera, &actualSpec)) {
+    PH_LOG_INFO("PhWebCamTexture: opened camera '{}' as {}", _impl->deviceName,
+                formatSpecToKey(actualSpec));
+  }
 
   _impl->capturing = true;
   _impl->running = true;
+  _impl->loggedFirstFrame = false;
+  _impl->loggedConversionFailure = false;
+  _impl->loggedFirstUpload = false;
   _impl->captureThread = std::thread(&PhWebCamTexture::captureLoop, this);
 }
 
 void PhWebCamTexture::disabled() {
   std::unique_lock lifecycleLock(_impl->lifecycleMutex);
+  if (_impl->enableRefCount <= 0)
+    return;
+  --_impl->enableRefCount;
+  if (_impl->enableRefCount > 0)
+    return;
+
   if (!_impl->capturing.load())
     return;
 
@@ -273,8 +347,6 @@ void PhWebCamTexture::disabled() {
   _impl->permissionGranted = false;
   _impl->frameReady = false;
 }
-
-// ── Capture thread ────────────────────────────────────────────────────────────
 
 void PhWebCamTexture::captureLoop() {
   while (_impl->running.load()) {
@@ -305,7 +377,17 @@ void PhWebCamTexture::captureLoop() {
 
     const int w = frame->w;
     const int h = frame->h;
+    if (!_impl->loggedFirstFrame) {
+      PH_LOG_INFO("PhWebCamTexture: first frame {}x{} {} pitch={}", w, h,
+                  SDL_GetPixelFormatName(frame->format), frame->pitch);
+      _impl->loggedFirstFrame = true;
+    }
     if (!convertFrameToRgba(*frame, _impl->rgbaBuffer)) {
+      if (!_impl->loggedConversionFailure) {
+        PH_LOG_WARN("PhWebCamTexture: failed to convert frame {}x{} {}",
+                    frame->w, frame->h, SDL_GetPixelFormatName(frame->format));
+        _impl->loggedConversionFailure = true;
+      }
       SDL_ReleaseCameraFrame(camera, frame);
       continue;
     }
@@ -326,8 +408,6 @@ void PhWebCamTexture::captureLoop() {
     }
   }
 }
-
-// ── GPU update (main thread) ──────────────────────────────────────────────────
 
 void PhWebCamTexture::update() {
   if (!_impl->frameReady.load())
@@ -350,6 +430,15 @@ void PhWebCamTexture::update() {
     std::memcpy(_impl->uploadBuffer->data(), _impl->pendingBuffer->data(),
                 _impl->uploadBuffer->totalBytes());
     _impl->frameReady = false;
+  }
+
+  if (!_impl->loggedFirstUpload && _impl->uploadBuffer &&
+      _impl->uploadBuffer->totalBytes() >= 4) {
+    const auto *p = _impl->uploadBuffer->data();
+    PH_LOG_INFO("PhWebCamTexture: first upload {}x{} rgba=({}, {}, {}, {})",
+                _impl->uploadBuffer->width(), _impl->uploadBuffer->height(),
+                p[0], p[1], p[2], p[3]);
+    _impl->loggedFirstUpload = true;
   }
 
   if (!isGpuReady()) {
@@ -384,7 +473,8 @@ void PhWebCamTexture::update() {
   incrementVersion();
 }
 
-// ── Reflection ────────────────────────────────────────────────────────────────
+// ── Reflection
+// ────────────────────────────────────────────────────────────────
 
 PH_REGISTRATION {
   PhType<PhWebCamTexture>("PhWebCamTexture")

@@ -55,23 +55,27 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(float posX2d READ posX2d WRITE setPosX2d NOTIFY node2dChanged)
   Q_PROPERTY(float posY2d READ posY2d WRITE setPosY2d NOTIFY node2dChanged)
   Q_PROPERTY(float rot2d READ rot2d WRITE setRot2d NOTIFY node2dChanged)
-  Q_PROPERTY(float scaleX2d READ scaleX2d WRITE setScaleX2d NOTIFY node2dChanged)
-  Q_PROPERTY(float scaleY2d READ scaleY2d WRITE setScaleY2d NOTIFY node2dChanged)
+  Q_PROPERTY(
+      float scaleX2d READ scaleX2d WRITE setScaleX2d NOTIFY node2dChanged)
+  Q_PROPERTY(
+      float scaleY2d READ scaleY2d WRITE setScaleY2d NOTIFY node2dChanged)
   Q_PROPERTY(float sizeW READ sizeW WRITE setSizeW NOTIFY node2dChanged)
   Q_PROPERTY(float sizeH READ sizeH WRITE setSizeH NOTIFY node2dChanged)
   Q_PROPERTY(float pivotX READ pivotX WRITE setPivotX NOTIFY node2dChanged)
   Q_PROPERTY(float pivotY READ pivotY WRITE setPivotY NOTIFY node2dChanged)
-  Q_PROPERTY(float opacity2d READ opacity2d WRITE setOpacity2d NOTIFY node2dChanged)
+  Q_PROPERTY(
+      float opacity2d READ opacity2d WRITE setOpacity2d NOTIFY node2dChanged)
   Q_PROPERTY(int zOrder2d READ zOrder2d WRITE setZOrder2d NOTIFY node2dChanged)
 
   Q_PROPERTY(QVariantList components2d READ components2d NOTIFY node2dChanged)
   Q_PROPERTY(QStringList componentTypes2d READ componentTypes2d CONSTANT)
-  Q_PROPERTY(QStringList textureTypeList2d READ getTextureTypeList2d CONSTANT)
 
   Q_PROPERTY(bool hasResource READ hasResource NOTIFY resourceChanged)
   Q_PROPERTY(QString resourceName READ resourceName NOTIFY resourceChanged)
-  Q_PROPERTY(QString resourceTypeName READ resourceTypeName NOTIFY resourceChanged)
-  Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY resourceChanged)
+  Q_PROPERTY(
+      QString resourceTypeName READ resourceTypeName NOTIFY resourceChanged)
+  Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY
+                 resourceChanged)
   Q_PROPERTY(quintptr resourceKey READ resourceKey NOTIFY resourceChanged)
 
 public:
@@ -132,7 +136,6 @@ public:
 
   QVariantList components2d() const;
   QStringList componentTypes2d() const;
-  QStringList getTextureTypeList2d() const;
   Q_INVOKABLE void addComponent2d(const QString &typeName);
   Q_INVOKABLE void removeComponent2dAt(int index);
   Q_INVOKABLE void setComponent2dProperty(int componentIndex,
@@ -140,8 +143,6 @@ public:
                                           const QVariant &value);
   Q_INVOKABLE void setSpriteTexture2dFromAsset(int componentIndex,
                                                const QString &assetPath);
-  Q_INVOKABLE void setSpriteTextureByType2d(int componentIndex,
-                                            const QString &typeName);
 
   QString name() const;
   void setName(const QString &name);

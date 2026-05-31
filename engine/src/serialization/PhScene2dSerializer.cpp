@@ -2,12 +2,16 @@
 #include "PhAssetServer.hpp"
 #include "PhColor.hpp"
 #include "PhComponent2d.hpp"
+#include "PhEngine.hpp"
 #include "PhFile.hpp"
 #include "PhImage.hpp"
 #include "PhNode2d.hpp"
+#include "PhResourceServer.hpp"
 #include "PhScene2d.hpp"
 #include "PhSpriteRendererComponent2d.hpp"
 #include "PhTexture.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
 #include "PhVector.hpp"
 #include <yaml-cpp/yaml.h>
 
@@ -75,18 +79,32 @@ std::shared_ptr<PhComponent2d> deserializeComponent2d(const YAML::Node &n,
     if (n["flip_v"])
       sprite->setFlipVertical(n["flip_v"].as<bool>());
 
-    std::string assetPath =
-        n["texture_asset_path"] ? n["texture_asset_path"].as<std::string>() : "";
+    std::string assetPath = n["texture_asset_path"]
+                                ? n["texture_asset_path"].as<std::string>()
+                                : "";
     if (!assetPath.empty() && as) {
       sprite->setTextureAssetPath(assetPath);
       const PhAsset *asset = as->getByPath(assetPath);
       if (asset) {
-        std::string sourcePath = PhAssetServer::resolveSource(*asset);
-        auto image = std::make_shared<PhImage>();
-        if (image->load(sourcePath.c_str()) && image->isValid()) {
-          auto texture = std::make_shared<PhTexture>();
-          texture->setImage(image);
-          sprite->setOwnedTexture(texture);
+        auto *baseTexType = PhTypeRegistry::getType<PhTexture>();
+        auto *assetTypeInfo = PhTypeRegistry::getTypeByName(asset->typeName);
+        if (assetTypeInfo && baseTexType &&
+            assetTypeInfo->isDerivedFrom(baseTexType)) {
+          auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
+          if (rs && as->openAsset(assetPath, rs)) {
+            auto texture =
+                std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id));
+            if (texture)
+              sprite->setOwnedTexture(texture);
+          }
+        } else {
+          std::string sourcePath = PhAssetServer::resolveSource(*asset);
+          auto image = std::make_shared<PhImage>();
+          if (image->load(sourcePath.c_str()) && image->isValid()) {
+            auto texture = std::make_shared<PhTexture>();
+            texture->setImage(image);
+            sprite->setOwnedTexture(texture);
+          }
         }
       }
     }
@@ -133,8 +151,7 @@ YAML::Node serializeNode2d(const PhNode2d *node) {
 }
 
 PhNode2d *deserializeNode2d(const YAML::Node &n, PhAssetServer *as) {
-  auto *node =
-      new PhNode2d(n["name"] ? n["name"].as<std::string>() : "Node2d");
+  auto *node = new PhNode2d(n["name"] ? n["name"].as<std::string>() : "Node2d");
   node->setActive(n["active"] ? n["active"].as<bool>() : true);
   node->setTag(n["tag"] ? n["tag"].as<std::string>() : "");
   node->setFlags(n["flags"] ? n["flags"].as<uint32_t>() : 0u);

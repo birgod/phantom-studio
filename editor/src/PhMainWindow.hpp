@@ -79,6 +79,7 @@ private:
   QString _phantomTomlPath;
 
   PhScene3dView *_activeSceneView = nullptr;
+  PhScene2dView *_activeScene2dView = nullptr;
 
   struct SceneEntry {
     std::unique_ptr<PhScene3d> scene;

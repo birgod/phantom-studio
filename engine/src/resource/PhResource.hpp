@@ -20,6 +20,7 @@ public:
   PhResource &operator=(const PhResource &) = delete;
 
   // Lifecycle hooks (override in derived classes)
+  virtual bool shouldAutoEnable() const;
   virtual void enabled();
   virtual void disabled();
 

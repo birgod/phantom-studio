@@ -13,24 +13,23 @@
 #include <PhCommandServer.hpp>
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
-#include <PhLogger.hpp>
 #include <PhGridRendererComponent3d.hpp>
+#include <PhLogger.hpp>
+#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
-#include <PhNode2d.hpp>
 #include <PhScene2d.hpp>
+#include <PhScene2dSerializer.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneSerializer.hpp>
-#include <PhScene2dSerializer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QDebug>
-#include <QKeySequence>
-#include <QShortcut>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QKeySequence>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -40,6 +39,7 @@
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QSettings>
+#include <QShortcut>
 #include <QShowEvent>
 #include <QSizePolicy>
 #include <QStandardPaths>
@@ -207,9 +207,14 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             if (_activeSceneView) {
               _activeSceneView->setSelectedNode(node);
             } else {
-              qWarning("PhMainWindow: nodeSelected but _activeSceneView is null");
+              qWarning(
+                  "PhMainWindow: nodeSelected but _activeSceneView is null");
             }
           });
+  connect(_propertyModel, &PhPropertyModel::node2dChanged, this, [this]() {
+    if (_activeScene2dView)
+      _activeScene2dView->update();
+  });
 
   // Undo/Redo shortcuts
   auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
@@ -239,9 +244,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _placeholderDock->setFeatures(ads::CDockWidget::NoTab |
                                 ads::CDockWidget::NoDockWidgetFeatures);
 
-  auto *propertiesDock = createPanelDock(
-      "Properties", "qrc:/src/PropertiesPanel.qml",
-      {{"propertyModel", _propertyModel}});
+  auto *propertiesDock =
+      createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
+                      {{"propertyModel", _propertyModel}});
 
   auto *assetDock = createPanelDock(
       "Assets", "qrc:/src/AssetPanel.qml",
@@ -372,8 +377,11 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         if (auto *view = root->findChild<PhScene2dView *>()) {
           view->setScene(scenePtr);
           if (auto it = _sceneEntries2d.find(assetPath);
-              it != _sceneEntries2d.end())
+              it != _sceneEntries2d.end()) {
             it->second.view = view;
+            if (!_activeScene2dView)
+              _activeScene2dView = view;
+          }
           connect(view, &PhScene2dView::nodeSelected, this,
                   [this](PhNode2d *node) { _propertyModel->setNode2d(node); });
         }
@@ -401,8 +409,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
               _propertyModel->setNode2d(node);
               if (auto it = _sceneEntries2d.find(assetPath);
                   it != _sceneEntries2d.end())
-                if (it->second.view)
+                if (it->second.view) {
                   it->second.view->setSelectedNode(node);
+                  it->second.view->update();
+                }
             });
     return;
   }
@@ -443,8 +453,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setScene(scenePtr);
         view->setCameraNode(camNodePtr);
-        if (auto it = _sceneEntries.find(assetPath);
-            it != _sceneEntries.end())
+        if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
           it->second.view = view;
         _activeSceneView = view;
       }
@@ -516,6 +525,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
             entry.view = root->findChild<PhScene3dView *>();
       }
       _activeSceneView = entry.view;
+      _activeScene2dView = nullptr;
       return;
     }
   }
@@ -530,6 +540,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
             entry.view = root->findChild<PhScene2dView *>();
       }
       _activeSceneView = nullptr;
+      _activeScene2dView = entry.view;
       return;
     }
   }

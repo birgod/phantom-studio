@@ -83,7 +83,8 @@ PhNode2d *PhSceneHierarchyModel::rootNode2d() const {
   return _scene2d ? _scene2d->getRootNode() : nullptr;
 }
 
-PhNode2d *PhSceneHierarchyModel::nodeFromIndex2d(const QModelIndex &index) const {
+PhNode2d *
+PhSceneHierarchyModel::nodeFromIndex2d(const QModelIndex &index) const {
   if (!index.isValid())
     return rootNode2d();
   if (index.model() != this)
@@ -106,7 +107,8 @@ bool PhSceneHierarchyModel::isVisibleNode2d(PhNode2d *node) const {
   return node && !node->hasFlag(PhNode2dFlag::HiddenInHierarchy);
 }
 
-bool PhSceneHierarchyModel::isDescendantOf2d(PhNode2d *node, PhNode2d *ancestor) const {
+bool PhSceneHierarchyModel::isDescendantOf2d(PhNode2d *node,
+                                             PhNode2d *ancestor) const {
   for (auto *current = node; current; current = current->getParent()) {
     if (current == ancestor)
       return true;
@@ -114,7 +116,8 @@ bool PhSceneHierarchyModel::isDescendantOf2d(PhNode2d *node, PhNode2d *ancestor)
   return false;
 }
 
-int PhSceneHierarchyModel::rowOfChild2d(PhNode2d *parent, PhNode2d *child) const {
+int PhSceneHierarchyModel::rowOfChild2d(PhNode2d *parent,
+                                        PhNode2d *child) const {
   if (!parent || !child)
     return -1;
   int row = 0;
@@ -139,7 +142,8 @@ int PhSceneHierarchyModel::visibleChildCount2d(PhNode2d *parent) const {
   return count;
 }
 
-PhNode2d *PhSceneHierarchyModel::visibleChildAt2d(PhNode2d *parent, int row) const {
+PhNode2d *PhSceneHierarchyModel::visibleChildAt2d(PhNode2d *parent,
+                                                  int row) const {
   if (!parent || row < 0)
     return nullptr;
   int visRow = 0;
@@ -420,7 +424,8 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
     if (!parentNode)
       return {};
     int row = visibleChildCount2d(parentNode);
-    const QModelIndex parentIdx = (parentNode == rootNode2d()) ? QModelIndex{} : parentIndex;
+    const QModelIndex parentIdx =
+        (parentNode == rootNode2d()) ? QModelIndex{} : parentIndex;
     beginInsertRows(parentIdx, row, row);
     auto *node = new PhNode2d(name.toStdString());
     parentNode->addChild(node);
@@ -545,7 +550,9 @@ QModelIndex PhSceneHierarchyModel::addNodeWithTexture(const QString &filePath) {
     node->start();
 
   endInsertRows();
-  return createIndex(row, 0, node);
+  auto index = createIndex(row, 0, node);
+  emit nodeSelected2d(node);
+  return index;
 }
 
 QModelIndex PhSceneHierarchyModel::addNodeWithWebCam() {
@@ -566,12 +573,13 @@ QModelIndex PhSceneHierarchyModel::addNodeWithWebCam() {
   auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
   sprite->setOwnedTexture(webCamTex);
   node->addComponent(sprite);
-
   if (_scene2d->getSceneState() == PhScene::SceneState::Running)
     node->start();
 
   endInsertRows();
-  return createIndex(row, 0, node);
+  auto index = createIndex(row, 0, node);
+  emit nodeSelected2d(node);
+  return index;
 }
 
 void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {

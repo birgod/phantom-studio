@@ -46,7 +46,7 @@ void PhScene2d::onSceneStop() { _impl->root->stop(); }
 void PhScene2d::onSceneUpdate(double dt) { _impl->root->update(dt); }
 
 void PhScene2d::collectNodes(PhNode2d *node,
-                              std::vector<PhNode2d *> &out) const {
+                             std::vector<PhNode2d *> &out) const {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (!node->hasFlag(PhNode2dFlag::HiddenInHierarchy))
@@ -107,9 +107,7 @@ void PhScene2d::removeNodeSafe(PhNode2d *node) {
   _impl->pendingDestroyNodes.push_back(std::unique_ptr<PhNode2d>(node));
 }
 
-void PhScene2d::flushPendingDeletions() {
-  _impl->pendingDestroyNodes.clear();
-}
+void PhScene2d::flushPendingDeletions() { _impl->pendingDestroyNodes.clear(); }
 
 PH_REGISTRATION {
   PhType<PhScene2d>("PhScene2d").constructor<>().base_class<PhScene>();

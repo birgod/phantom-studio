@@ -71,7 +71,8 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
 
   auto resource = factory();
   resource->setId(id);
-  resource->enabled();
+  if (resource->shouldAutoEnable())
+    resource->enabled();
 
   {
     std::unique_lock lock(_impl->cacheMutex);

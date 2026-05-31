@@ -75,7 +75,8 @@ PhTexture *PhSpriteRendererComponent2d::getTexture() const {
   return _impl->texture;
 }
 
-std::shared_ptr<PhTexture> PhSpriteRendererComponent2d::getOwnedTextureShared() const {
+std::shared_ptr<PhTexture>
+PhSpriteRendererComponent2d::getOwnedTextureShared() const {
   return _impl->ownedTexture;
 }
 
@@ -295,7 +296,8 @@ void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
   if (_impl->texture) {
     bindTex = _impl->texture->getGpuTexture();
     bindSampler = _impl->texture->getGpuSampler();
-    hasTexture = bindTex && bindSampler;
+    hasTexture =
+        bindTex && bindTex->isValid() && bindSampler && bindSampler->isValid();
   }
   if (!hasTexture && ensureDefaultTexture()) {
     bindTex = _impl->defaultTexture.get();

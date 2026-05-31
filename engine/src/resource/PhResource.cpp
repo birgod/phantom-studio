@@ -15,6 +15,7 @@ PhResource &PhResource::operator=(PhResource &&) noexcept = default;
 
 void PhResource::enabled() {}
 void PhResource::disabled() {}
+bool PhResource::shouldAutoEnable() const { return true; }
 
 size_t PhResource::getSize() const {
   return _impl->size.load(std::memory_order_acquire);

@@ -26,10 +26,13 @@
 #include <QWheelEvent>
 #include <cmath>
 
-static constexpr float kHandleSize = 5.0f;      // half-size of square handle in viewport px
-static constexpr float kRotHandleRadius = 6.0f; // rotation circle radius in viewport px
+static constexpr float kHandleSize =
+    5.0f; // half-size of square handle in viewport px
+static constexpr float kRotHandleRadius =
+    6.0f; // rotation circle radius in viewport px
 static constexpr float kRotHandleOffset = 30.0f; // canvas px above top edge
-static constexpr float kHitRadius = 8.0f;        // hit test radius for handles in viewport px
+static constexpr float kHitRadius =
+    8.0f; // hit test radius for handles in viewport px
 
 // ---- PhScene2dViewNode ----
 
@@ -159,7 +162,8 @@ void PhScene2dView::handleBeforeRendering() {
   window()->update();
 }
 
-QSGNode *PhScene2dView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
+QSGNode *PhScene2dView::updatePaintNode(QSGNode *oldNode,
+                                        UpdatePaintNodeData *) {
   if (!hasGpuDevice())
     return oldNode;
 
@@ -213,10 +217,11 @@ QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
   float vpCx = static_cast<float>(width()) * 0.5f;
   float vpCy = static_cast<float>(height()) * 0.5f;
   float cx = (static_cast<float>(vp.x()) - vpCx -
-               static_cast<float>(_viewOffset.x())) /
+              static_cast<float>(_viewOffset.x())) /
                  _viewZoom +
              (_scene ? _scene->getCanvasWidth() * 0.5f : 0.0f);
-  // Canvas Y is Y-up (origin at bottom-left); viewport Y grows downward, so invert.
+  // Canvas Y is Y-up (origin at bottom-left); viewport Y grows downward, so
+  // invert.
   float cy = -((static_cast<float>(vp.y()) - vpCy -
                 static_cast<float>(_viewOffset.y())) /
                _viewZoom) +
@@ -325,7 +330,8 @@ PhScene2dView::GizmoHandlePositions PhScene2dView::computeGizmoHandles() const {
   h.bc = toVP(midX, bottom);
   h.br = toVP(right, bottom);
 
-  // Rotation handle: above top-center in Y-up canvas space (larger Y = visually up).
+  // Rotation handle: above top-center in Y-up canvas space (larger Y = visually
+  // up).
   h.rotHandle = toVP(midX, bottom + kRotHandleOffset);
   h.valid = true;
   return h;
@@ -340,15 +346,24 @@ GizmoHandle2d PhScene2dView::hitTestGizmo(const QPointF &vp) const {
     return GizmoHandle2d::None;
 
   // Test handles in order of priority: rotation, corners, edges, body
-  if (hitHandle(vp, h.rotHandle)) return GizmoHandle2d::RotateHandle;
-  if (hitHandle(vp, h.tl)) return GizmoHandle2d::TL;
-  if (hitHandle(vp, h.tr)) return GizmoHandle2d::TR;
-  if (hitHandle(vp, h.bl)) return GizmoHandle2d::BL;
-  if (hitHandle(vp, h.br)) return GizmoHandle2d::BR;
-  if (hitHandle(vp, h.tc)) return GizmoHandle2d::TC;
-  if (hitHandle(vp, h.bc)) return GizmoHandle2d::BC;
-  if (hitHandle(vp, h.ml)) return GizmoHandle2d::ML;
-  if (hitHandle(vp, h.mr)) return GizmoHandle2d::MR;
+  if (hitHandle(vp, h.rotHandle))
+    return GizmoHandle2d::RotateHandle;
+  if (hitHandle(vp, h.tl))
+    return GizmoHandle2d::TL;
+  if (hitHandle(vp, h.tr))
+    return GizmoHandle2d::TR;
+  if (hitHandle(vp, h.bl))
+    return GizmoHandle2d::BL;
+  if (hitHandle(vp, h.br))
+    return GizmoHandle2d::BR;
+  if (hitHandle(vp, h.tc))
+    return GizmoHandle2d::TC;
+  if (hitHandle(vp, h.bc))
+    return GizmoHandle2d::BC;
+  if (hitHandle(vp, h.ml))
+    return GizmoHandle2d::ML;
+  if (hitHandle(vp, h.mr))
+    return GizmoHandle2d::MR;
 
   // Test body (rotated rect)
   QPointF canvasPos = viewportToCanvas(vp);
@@ -483,7 +498,7 @@ void PhScene2dView::applyResize(const QPointF &canvasMouse) {
     pivLocalY = -(1.0f - piv.y()) * newEy;
     break;
   case GizmoHandle2d::TR:
-    pivLocalX = piv.x() * newEx;    // wait wrong, BR means fixed=TL
+    pivLocalX = piv.x() * newEx; // wait wrong, BR means fixed=TL
     pivLocalY = -(1.0f - piv.y()) * newEy;
     break;
   case GizmoHandle2d::BL:
@@ -543,12 +558,12 @@ void PhScene2dView::mousePressEvent(QMouseEvent *e) {
     if (gizmoHit == GizmoHandle2d::RotateHandle && _selectedNode) {
       _rotatingNode = true;
       QPointF canvasPos = viewportToCanvas(vp);
-      _rotatePivotCanvas = QPointF(_selectedNode->position().x(),
-                                    _selectedNode->position().y());
+      _rotatePivotCanvas =
+          QPointF(_selectedNode->position().x(), _selectedNode->position().y());
       QPointF delta = canvasPos - _rotatePivotCanvas;
-      _rotateDragStartAngle =
-          std::atan2(static_cast<float>(delta.y()), static_cast<float>(delta.x())) *
-          180.0f / static_cast<float>(M_PI);
+      _rotateDragStartAngle = std::atan2(static_cast<float>(delta.y()),
+                                         static_cast<float>(delta.x())) *
+                              180.0f / static_cast<float>(M_PI);
       _rotateDragStartNodeRot = _selectedNode->rotation();
       grabMouse();
       setKeepMouseGrab(true);
@@ -612,9 +627,8 @@ void PhScene2dView::mousePressEvent(QMouseEvent *e) {
         break;
       }
 
-      QPointF fixedCanvas =
-          QPointF(pos.x(), pos.y()) +
-          rotatePoint({fixedLocalX, fixedLocalY}, rot);
+      QPointF fixedCanvas = QPointF(pos.x(), pos.y()) +
+                            rotatePoint({fixedLocalX, fixedLocalY}, rot);
       _resizeFixedCanvas = fixedCanvas;
 
       grabMouse();
@@ -628,8 +642,8 @@ void PhScene2dView::mousePressEvent(QMouseEvent *e) {
       QPointF canvasPos = viewportToCanvas(vp);
       _movingNode = true;
       _moveDragStartMouse = canvasPos;
-      _moveDragStartNodePos = QPointF(_selectedNode->position().x(),
-                                       _selectedNode->position().y());
+      _moveDragStartNodePos =
+          QPointF(_selectedNode->position().x(), _selectedNode->position().y());
       grabMouse();
       setKeepMouseGrab(true);
       e->accept();
@@ -649,8 +663,8 @@ void PhScene2dView::mousePressEvent(QMouseEvent *e) {
     if (_selectedNode) {
       _movingNode = true;
       _moveDragStartMouse = canvasPos;
-      _moveDragStartNodePos = QPointF(_selectedNode->position().x(),
-                                       _selectedNode->position().y());
+      _moveDragStartNodePos =
+          QPointF(_selectedNode->position().x(), _selectedNode->position().y());
       grabMouse();
       setKeepMouseGrab(true);
     }
@@ -681,7 +695,7 @@ void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
     QPointF canvasPos = viewportToCanvas(e->position());
     QPointF delta = canvasPos - _rotatePivotCanvas;
     float angle = std::atan2(static_cast<float>(delta.y()),
-                              static_cast<float>(delta.x())) *
+                             static_cast<float>(delta.x())) *
                   180.0f / static_cast<float>(M_PI);
     float newRot = _rotateDragStartNodeRot + (angle - _rotateDragStartAngle);
     _selectedNode->setRotation(newRot);
@@ -751,7 +765,7 @@ void PhScene2dView::mouseReleaseEvent(QMouseEvent *e) {
     _selectedNode->setPosition(_resizeDragStartPos);
     if (cs)
       cs->execute(std::make_unique<PhResizeNode2dCommand>(_selectedNode,
-                                                           finalSize, finalPos));
+                                                          finalSize, finalPos));
     e->accept();
     return;
   }
@@ -761,9 +775,9 @@ void PhScene2dView::mouseReleaseEvent(QMouseEvent *e) {
     setKeepMouseGrab(false);
     ungrabMouse();
     PhVector2f finalPos = _selectedNode->position();
-    _selectedNode->setPosition(PhVector2f(
-        static_cast<float>(_moveDragStartNodePos.x()),
-        static_cast<float>(_moveDragStartNodePos.y())));
+    _selectedNode->setPosition(
+        PhVector2f(static_cast<float>(_moveDragStartNodePos.x()),
+                   static_cast<float>(_moveDragStartNodePos.y())));
     if (cs)
       cs->execute(
           std::make_unique<PhSetPosition2dCommand>(_selectedNode, finalPos));
@@ -815,13 +829,12 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
 
   QPointF canvasPos = viewportToCanvas(QPointF(vpX, vpY));
 
-  std::string nodeName =
-      QFileInfo(assetPath).completeBaseName().toStdString();
+  std::string nodeName = QFileInfo(assetPath).completeBaseName().toStdString();
   auto *node = new PhNode2d(nodeName);
   node->setPosition(PhVector2f(static_cast<float>(canvasPos.x()),
                                static_cast<float>(canvasPos.y())));
   node->setSize(PhVector2f(static_cast<float>(image->width()),
-                            static_cast<float>(image->height())));
+                           static_cast<float>(image->height())));
 
   auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
   sprite->setOwnedTexture(texture);
@@ -869,8 +882,8 @@ void PhScene2dView::PhScene2dViewNode::setScene(PhScene2d *scene) {
 }
 
 void PhScene2dView::PhScene2dViewNode::sync(const QRectF &canvasRect,
-                                             float /*zoom*/,
-                                             const QPointF & /*offset*/) {
+                                            float /*zoom*/,
+                                            const QPointF & /*offset*/) {
   _canvasRect = canvasRect;
 
   if (!_scene2d)
@@ -922,11 +935,11 @@ void PhScene2dView::PhScene2dViewNode::render() {
 // ---- PhGizmoSGNode ----
 
 static QSGGeometryNode *makeGeometryNode(int vertexCount,
-                                          QSGGeometry::DrawingMode mode,
-                                          const QColor &color,
-                                          float lineWidth = 1.5f) {
-  auto *geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(),
-                                vertexCount);
+                                         QSGGeometry::DrawingMode mode,
+                                         const QColor &color,
+                                         float lineWidth = 1.5f) {
+  auto *geom =
+      new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), vertexCount);
   geom->setDrawingMode(mode);
   geom->setLineWidth(lineWidth);
   auto *mat = new QSGFlatColorMaterial;
@@ -940,12 +953,13 @@ static QSGGeometryNode *makeGeometryNode(int vertexCount,
 }
 
 PhScene2dView::PhGizmoSGNode::PhGizmoSGNode() {
-  // 4 border lines + 1 rot line + 16 rot handle segments = 21 lines = 42 vertices
+  // 4 border lines + 1 rot line + 16 rot handle segments = 21 lines = 42
+  // vertices
   _lineNode = makeGeometryNode(42, QSGGeometry::DrawLines,
-                                QColor(255, 255, 255, 210), 1.5f);
+                               QColor(255, 255, 255, 210), 1.5f);
   // 8 corner/edge handles = 8 * 6 = 48 fill vertices
   _fillNode = makeGeometryNode(48, QSGGeometry::DrawTriangles,
-                                QColor(255, 255, 255, 230));
+                               QColor(255, 255, 255, 230));
   appendChildNode(_lineNode);
   appendChildNode(_fillNode);
 }
