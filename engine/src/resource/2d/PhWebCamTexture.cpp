@@ -11,7 +11,10 @@
 #include <chrono>
 #include <cstring>
 #include <format>
+#include <libyuv/convert_argb.h>
+#include <libyuv/convert_from_argb.h>
 #include <thread>
+#include <vector>
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -44,6 +47,74 @@ static SDL_CameraID findCameraByName(const std::string &name) {
   return found;
 }
 
+static size_t surfaceDataSize(const SDL_Surface &surface) {
+  if (surface.format == SDL_PIXELFORMAT_MJPG)
+    return static_cast<size_t>(surface.pitch);
+  return static_cast<size_t>(surface.pitch) * surface.h;
+}
+
+static bool convertFrameToRgba(const SDL_Surface &frame,
+                               std::vector<uint8_t> &rgbaBuffer) {
+  const int w = frame.w;
+  const int h = frame.h;
+  if (w <= 0 || h <= 0 || !frame.pixels)
+    return false;
+
+  const auto *src = static_cast<const uint8_t *>(frame.pixels);
+  const int rgbaStride = w * 4;
+  rgbaBuffer.resize(static_cast<size_t>(rgbaStride) * h);
+
+  if (frame.format == SDL_PIXELFORMAT_RGBA32) {
+    const size_t rowBytes = static_cast<size_t>(rgbaStride);
+    for (int y = 0; y < h; ++y)
+      std::memcpy(rgbaBuffer.data() + y * rowBytes, src + y * frame.pitch,
+                  rowBytes);
+    return true;
+  }
+
+  std::vector<uint8_t> argbBuffer(static_cast<size_t>(rgbaStride) * h);
+  int result = -1;
+  bool handledByLibyuv = true;
+
+  switch (frame.format) {
+  case SDL_PIXELFORMAT_MJPG:
+    result = libyuv::MJPGToARGB(src, surfaceDataSize(frame), argbBuffer.data(),
+                                rgbaStride, w, h, w, h);
+    break;
+  case SDL_PIXELFORMAT_YUY2:
+    result = libyuv::YUY2ToARGB(src, frame.pitch, argbBuffer.data(), rgbaStride,
+                                w, h);
+    break;
+  case SDL_PIXELFORMAT_UYVY:
+    result = libyuv::UYVYToARGB(src, frame.pitch, argbBuffer.data(), rgbaStride,
+                                w, h);
+    break;
+  default:
+    handledByLibyuv = false;
+    break;
+  }
+
+  if (result == 0) {
+    return libyuv::ARGBToRGBA(argbBuffer.data(), rgbaStride, rgbaBuffer.data(),
+                              rgbaStride, w, h) == 0;
+  }
+  if (handledByLibyuv)
+    return false;
+
+  SDL_Surface *rgba = SDL_ConvertSurface(const_cast<SDL_Surface *>(&frame),
+                                         SDL_PIXELFORMAT_RGBA32);
+  if (!rgba)
+    return false;
+
+  const size_t rowBytes = static_cast<size_t>(rgbaStride);
+  auto *rgbaSrc = static_cast<const uint8_t *>(rgba->pixels);
+  for (int y = 0; y < h; ++y)
+    std::memcpy(rgbaBuffer.data() + y * rowBytes, rgbaSrc + y * rgba->pitch,
+                rowBytes);
+  SDL_DestroySurface(rgba);
+  return true;
+}
+
 // ── Impl ─────────────────────────────────────────────────────────────────────
 
 struct PhWebCamTexture::Impl {
@@ -62,6 +133,9 @@ struct PhWebCamTexture::Impl {
   std::atomic<bool> frameReady{false};
 
   std::shared_ptr<PhImage> uploadBuffer;
+  std::vector<uint8_t> rgbaBuffer;
+
+  std::mutex lifecycleMutex;
 };
 
 // ── Constructor / destructor ──────────────────────────────────────────────────
@@ -140,6 +214,7 @@ bool PhWebCamTexture::hasPermission() const {
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 void PhWebCamTexture::enabled() {
+  std::lock_guard lifecycleLock(_impl->lifecycleMutex);
   if (_impl->capturing.load())
     return;
 
@@ -177,13 +252,17 @@ void PhWebCamTexture::enabled() {
 }
 
 void PhWebCamTexture::disabled() {
+  std::unique_lock lifecycleLock(_impl->lifecycleMutex);
   if (!_impl->capturing.load())
     return;
 
   _impl->running = false;
 
-  if (_impl->captureThread.joinable())
+  if (_impl->captureThread.joinable()) {
+    lifecycleLock.unlock();
     _impl->captureThread.join();
+    lifecycleLock.lock();
+  }
 
   if (_impl->camera) {
     SDL_CloseCamera(_impl->camera);
@@ -199,8 +278,12 @@ void PhWebCamTexture::disabled() {
 
 void PhWebCamTexture::captureLoop() {
   while (_impl->running.load()) {
+    SDL_Camera *camera = _impl->camera;
+    if (!camera)
+      break;
+
     // Check for explicit denial first (safe to call without event pump)
-    auto state = SDL_GetCameraPermissionState(_impl->camera);
+    auto state = SDL_GetCameraPermissionState(camera);
     if (state == SDL_CAMERA_PERMISSION_STATE_DENIED) {
       _impl->running = false;
       break;
@@ -212,7 +295,7 @@ void PhWebCamTexture::captureLoop() {
     // Trying to acquire frames directly works because V4L2 doesn't require
     // OS-level permission dialogs.
     Uint64 timestampNS = 0;
-    SDL_Surface *frame = SDL_AcquireCameraFrame(_impl->camera, &timestampNS);
+    SDL_Surface *frame = SDL_AcquireCameraFrame(camera, &timestampNS);
     if (!frame) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
       continue;
@@ -220,14 +303,13 @@ void PhWebCamTexture::captureLoop() {
 
     _impl->permissionGranted = true;
 
-    SDL_Surface *rgba = SDL_ConvertSurface(frame, SDL_PIXELFORMAT_RGBA32);
-    SDL_ReleaseCameraFrame(_impl->camera, frame);
-
-    if (!rgba)
+    const int w = frame->w;
+    const int h = frame->h;
+    if (!convertFrameToRgba(*frame, _impl->rgbaBuffer)) {
+      SDL_ReleaseCameraFrame(camera, frame);
       continue;
-
-    const int w = rgba->w;
-    const int h = rgba->h;
+    }
+    SDL_ReleaseCameraFrame(camera, frame);
 
     {
       std::lock_guard lock(_impl->frameMutex);
@@ -238,12 +320,10 @@ void PhWebCamTexture::captureLoop() {
             std::make_shared<PhImage>(w, h, PhImage::Format::RGBA8);
       }
 
-      std::memcpy(_impl->pendingBuffer->data(), rgba->pixels,
-                  static_cast<size_t>(w) * h * 4);
+      std::memcpy(_impl->pendingBuffer->data(), _impl->rgbaBuffer.data(),
+                  _impl->rgbaBuffer.size());
       _impl->frameReady = true;
     }
-
-    SDL_DestroySurface(rgba);
   }
 }
 
