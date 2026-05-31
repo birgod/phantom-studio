@@ -18,6 +18,7 @@ endif()
 
 # Find required packages
 find_package(Eigen3 REQUIRED CONFIG)
+find_package(libyuv REQUIRED CONFIG)
 find_package(libjpeg-turbo REQUIRED CONFIG)
 find_package(PNG REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
@@ -156,6 +157,7 @@ target_link_libraries(PhEngine
         spdlog::spdlog
     PRIVATE
         SDL3::SDL3
+        libyuv::libyuv
         ${JPEG_TARGET}
         PNG::PNG
         TinyGLTF::TinyGLTF
