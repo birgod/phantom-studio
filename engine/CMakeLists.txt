@@ -18,9 +18,9 @@ endif()
 
 # Find required packages
 find_package(Eigen3 REQUIRED CONFIG)
-find_package(libyuv REQUIRED CONFIG)
 find_package(libjpeg-turbo REQUIRED CONFIG)
 find_package(PNG REQUIRED CONFIG)
+find_package(libyuv REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
 find_package(TinyGLTF REQUIRED CONFIG)
 find_package(tomlplusplus REQUIRED CONFIG)
