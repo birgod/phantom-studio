@@ -229,5 +229,6 @@ $RECYCLE.BIN/
 
 build/*
 .claude/*
+.codex/*
 CLAUDE.md
 AGENTS.md
