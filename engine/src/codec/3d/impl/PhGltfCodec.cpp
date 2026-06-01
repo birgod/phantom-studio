@@ -18,17 +18,11 @@ bool loadImageData(tinygltf::Image *image, const int /*image_idx*/,
                    std::string *err, std::string * /*warn*/, int /*req_width*/,
                    int /*req_height*/, const unsigned char *bytes, int size,
                    void * /*user_data*/) {
-  auto *codecRegistry = PhImageCodecRegistry::instance();
-  if (!codecRegistry) {
-    if (err) {
-      *err = "PhImageCodecRegistry not available";
-    }
-    return false;
-  }
+  auto &codecRegistry = PhImageCodecRegistry::getInstance();
 
   constexpr size_t headerBytes = 16;
   auto headerSize = std::min(static_cast<size_t>(size), headerBytes);
-  auto *codec = codecRegistry->findCodec(
+  auto *codec = codecRegistry.findCodec(
       reinterpret_cast<const uint8_t *>(bytes), headerSize, nullptr);
   if (!codec) {
     if (err) {

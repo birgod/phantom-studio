@@ -11,23 +11,16 @@ struct PhImageCodecRegistry::Impl {
   mutable std::shared_mutex mutex;
 };
 
-PhImageCodecRegistry *PhImageCodecRegistry::_instance = nullptr;
-
 PhImageCodecRegistry::PhImageCodecRegistry() : _impl(std::make_unique<Impl>()) {
-  _instance = this;
-}
-
-PhImageCodecRegistry::~PhImageCodecRegistry() { _instance = nullptr; }
-
-bool PhImageCodecRegistry::initialize() {
   registerCodec(std::make_shared<PhJpegCodec>());
   registerCodec(std::make_shared<PhPngCodec>());
-  return true;
 }
 
-void PhImageCodecRegistry::finalize() {
-  std::unique_lock lock(_impl->mutex);
-  _impl->codecs.clear();
+PhImageCodecRegistry::~PhImageCodecRegistry() = default;
+
+PhImageCodecRegistry &PhImageCodecRegistry::getInstance() {
+  static auto *instance = new PhImageCodecRegistry();
+  return *instance;
 }
 
 void PhImageCodecRegistry::registerCodec(

@@ -2,28 +2,22 @@
 
 #include "PhApi.hpp"
 #include "PhImageCodec.hpp"
-#include "PhSubsystem.hpp"
 #include <memory>
 
-class PH_API PhImageCodecRegistry : public PhSubsystem {
-  static PhImageCodecRegistry *_instance;
-
+class PH_API PhImageCodecRegistry {
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
-public:
   PhImageCodecRegistry();
-  ~PhImageCodecRegistry() override;
+  ~PhImageCodecRegistry();
 
-  static PhImageCodecRegistry *instance() { return _instance; }
+public:
+  static PhImageCodecRegistry &getInstance();
 
   PhImageCodecRegistry(const PhImageCodecRegistry &) = delete;
   PhImageCodecRegistry &operator=(const PhImageCodecRegistry &) = delete;
   PhImageCodecRegistry(PhImageCodecRegistry &&) = delete;
   PhImageCodecRegistry &operator=(PhImageCodecRegistry &&) = delete;
-
-  bool initialize() override;
-  void finalize() override;
 
   void registerCodec(std::shared_ptr<PhImageCodecInterface> codec);
   void unregisterCodec(const char *name);

@@ -1,14 +1,12 @@
 #include "PhEngine.hpp"
-#include "Ph3dCodecRegistry.hpp"
-#include "PhCommandServer.hpp"
-#include "event/PhEventServer.hpp"
-#include "PhLogger.hpp"
 #include "PhAssetServer.hpp"
+#include "PhCommandServer.hpp"
 #include "PhConfigBackend.hpp"
+#include "PhEventServer.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhGraphicsServer.hpp"
-#include "PhImageCodecRegistry.hpp"
+#include "PhLogger.hpp"
 #include "PhPluginServer.hpp"
 #include "PhProjectConfig.hpp"
 #include "PhReflection.hpp"
@@ -25,8 +23,7 @@
 namespace fs = std::filesystem;
 
 struct PhEngine::Impl {
-  std::unordered_map<std::type_index, std::unique_ptr<PhSubsystem>>
-      servers;
+  std::unordered_map<std::type_index, std::unique_ptr<PhSubsystem>> servers;
   bool initialized = false;
   bool running = false;
 
@@ -48,8 +45,6 @@ struct PhEngine::Impl {
 
     addIfExists(std::type_index(typeid(PhEventServer)));
     addIfExists(std::type_index(typeid(PhCommandServer)));
-    addIfExists(std::type_index(typeid(PhImageCodecRegistry)));
-    addIfExists(std::type_index(typeid(Ph3dCodecRegistry)));
     addIfExists(std::type_index(typeid(PhGraphicsServer)));
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhAssetServer)));
@@ -90,8 +85,6 @@ bool PhEngine::initialize() {
 
   registerSubsystem(std::make_unique<PhEventServer>());
   registerSubsystem(std::make_unique<PhCommandServer>());
-  registerSubsystem(std::make_unique<PhImageCodecRegistry>());
-  registerSubsystem(std::make_unique<Ph3dCodecRegistry>());
   registerSubsystem(std::make_unique<PhGraphicsServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
@@ -141,8 +134,8 @@ void PhEngine::finalize() {
   PhLogger::finalize();
 }
 
-void PhEngine::registerSubsystemInternal(
-    std::type_index typeIdx, std::unique_ptr<PhSubsystem> server) {
+void PhEngine::registerSubsystemInternal(std::type_index typeIdx,
+                                         std::unique_ptr<PhSubsystem> server) {
   if (!_impl || _impl->initialized)
     return;
   _impl->servers[typeIdx] = std::move(server);

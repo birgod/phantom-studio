@@ -198,25 +198,23 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       primitiveData.materialName = toString(mat->name);
       ufbx_texture *tex = mat->pbr.base_color.texture;
       if (tex && tex->content.size > 0) {
-        auto *codecServer = PhImageCodecRegistry::instance();
-        if (codecServer) {
-          constexpr size_t headerBytes = 16;
-          auto headerSize = std::min(tex->content.size, headerBytes);
-          auto *codec = codecServer->findCodec(
-              reinterpret_cast<const uint8_t *>(tex->content.data), headerSize,
-              nullptr);
-          if (codec) {
-            PhImageDecodeResult imgResult;
-            if (codec->decode(
-                    reinterpret_cast<const uint8_t *>(tex->content.data),
-                    tex->content.size, imgResult)) {
-              primitiveData.hasTexture = true;
-              primitiveData.texture.name = sourceTextureName(*tex);
-              primitiveData.texture.width = imgResult.width;
-              primitiveData.texture.height = imgResult.height;
-              primitiveData.texture.channels = imgResult.channels;
-              primitiveData.texture.data = std::move(imgResult.data);
-            }
+        auto &codecServer = PhImageCodecRegistry::getInstance();
+        constexpr size_t headerBytes = 16;
+        auto headerSize = std::min(tex->content.size, headerBytes);
+        auto *codec = codecServer.findCodec(
+            reinterpret_cast<const uint8_t *>(tex->content.data), headerSize,
+            nullptr);
+        if (codec) {
+          PhImageDecodeResult imgResult;
+          if (codec->decode(
+                  reinterpret_cast<const uint8_t *>(tex->content.data),
+                  tex->content.size, imgResult)) {
+            primitiveData.hasTexture = true;
+            primitiveData.texture.name = sourceTextureName(*tex);
+            primitiveData.texture.width = imgResult.width;
+            primitiveData.texture.height = imgResult.height;
+            primitiveData.texture.channels = imgResult.channels;
+            primitiveData.texture.data = std::move(imgResult.data);
           }
         }
       }

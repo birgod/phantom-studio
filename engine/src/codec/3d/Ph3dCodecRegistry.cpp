@@ -11,23 +11,16 @@ struct Ph3dCodecRegistry::Impl {
   mutable std::shared_mutex mutex;
 };
 
-Ph3dCodecRegistry *Ph3dCodecRegistry::_instance = nullptr;
-
 Ph3dCodecRegistry::Ph3dCodecRegistry() : _impl(std::make_unique<Impl>()) {
-  _instance = this;
-}
-
-Ph3dCodecRegistry::~Ph3dCodecRegistry() { _instance = nullptr; }
-
-bool Ph3dCodecRegistry::initialize() {
   registerCodec(std::make_shared<PhGltfCodec>());
   registerCodec(std::make_shared<PhFbxCodec>());
-  return true;
 }
 
-void Ph3dCodecRegistry::finalize() {
-  std::unique_lock lock(_impl->mutex);
-  _impl->codecs.clear();
+Ph3dCodecRegistry::~Ph3dCodecRegistry() = default;
+
+Ph3dCodecRegistry &Ph3dCodecRegistry::getInstance() {
+  static auto *instance = new Ph3dCodecRegistry();
+  return *instance;
 }
 
 void Ph3dCodecRegistry::registerCodec(

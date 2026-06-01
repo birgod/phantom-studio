@@ -102,9 +102,7 @@ bool PhSceneContainer3d::addNode(Node node) {
 }
 
 bool PhSceneContainer3d::loadFromFile(const std::string &filepath) {
-  auto *codecRegistry = Ph3dCodecRegistry::instance();
-  if (!codecRegistry)
-    return false;
+  auto &codecRegistry = Ph3dCodecRegistry::getInstance();
 
   std::string ext;
   auto dot = filepath.rfind('.');
@@ -115,7 +113,7 @@ bool PhSceneContainer3d::loadFromFile(const std::string &filepath) {
     }
   }
 
-  auto *codec = codecRegistry->findCodec(ext.empty() ? nullptr : ext.c_str());
+  auto *codec = codecRegistry.findCodec(ext.empty() ? nullptr : ext.c_str());
   if (!codec)
     return false;
 
@@ -279,8 +277,7 @@ std::shared_ptr<PhMesh3d> PhSceneContainer3d::toMesh3d() const {
 
     const auto &vdata = mesh->getVertexData();
     const uint32_t vCount = mesh->getVertexCount();
-    const auto *vptr =
-        reinterpret_cast<const PhMesh3d::Vertex *>(vdata.data());
+    const auto *vptr = reinterpret_cast<const PhMesh3d::Vertex *>(vdata.data());
     for (uint32_t v = 0; v < vCount; ++v) {
       allVertices.push_back(vptr[v]);
     }
@@ -312,9 +309,8 @@ std::shared_ptr<PhMesh3d> PhSceneContainer3d::toMesh3d() const {
   }
 
   if (!allVertices.empty()) {
-    PhByteArray vbytes(
-        reinterpret_cast<const uint8_t *>(allVertices.data()),
-        allVertices.size() * sizeof(PhMesh3d::Vertex));
+    PhByteArray vbytes(reinterpret_cast<const uint8_t *>(allVertices.data()),
+                       allVertices.size() * sizeof(PhMesh3d::Vertex));
     result->setVertexData(vbytes, static_cast<uint32_t>(allVertices.size()));
   }
 

@@ -95,15 +95,13 @@ bool PhImage::load(const char *filepath, const PhImageDecodeParams &params) {
   PhByteArray fileData(bytes.data(), bytes.size());
   const size_t fileSize = fileData.size();
 
-  auto *codecRegistry = PhImageCodecRegistry::instance();
-  if (!codecRegistry)
-    return false;
+  auto &codecRegistry = PhImageCodecRegistry::getInstance();
 
   std::string ext = extractExtension(filepath);
   constexpr size_t headerBytes = 16;
   auto *codec =
-      codecRegistry->findCodec(fileData.data(), std::min(fileSize, headerBytes),
-                               ext.empty() ? nullptr : ext.c_str());
+      codecRegistry.findCodec(fileData.data(), std::min(fileSize, headerBytes),
+                              ext.empty() ? nullptr : ext.c_str());
   if (!codec)
     return false;
 
@@ -121,13 +119,11 @@ bool PhImage::load(const uint8_t *data, size_t size,
     return false;
   }
 
-  auto *codecRegistry = PhImageCodecRegistry::instance();
-  if (!codecRegistry)
-    return false;
+  auto &codecRegistry = PhImageCodecRegistry::getInstance();
 
   constexpr size_t headerBytes = 16;
   auto *codec =
-      codecRegistry->findCodec(data, std::min(size, headerBytes), nullptr);
+      codecRegistry.findCodec(data, std::min(size, headerBytes), nullptr);
   if (!codec)
     return false;
 
