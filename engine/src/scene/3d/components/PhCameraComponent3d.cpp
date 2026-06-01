@@ -60,7 +60,7 @@ void PhCameraComponent3d::setPerspective(float fov, float aspectRatio,
   _impl->nearPlane = nearPlane;
   _impl->farPlane = farPlane;
   _impl->projectionDirty = true;
-  notifyChanged("projection");
+  notifyPropertyChanged("projection");
 }
 
 void PhCameraComponent3d::setOrthographic(float left, float right, float bottom,
@@ -80,7 +80,7 @@ void PhCameraComponent3d::setOrthographic(float left, float right, float bottom,
   _impl->nearPlane = nearPlane;
   _impl->farPlane = farPlane;
   _impl->projectionDirty = true;
-  notifyChanged("projection");
+  notifyPropertyChanged("projection");
 }
 
 PhCameraComponent3d::ProjectionType
@@ -94,7 +94,7 @@ void PhCameraComponent3d::setProjectionType(ProjectionType type) {
   }
   _impl->projectionType = type;
   _impl->projectionDirty = true;
-  notifyChanged("projectionType");
+  notifyPropertyChanged("projectionType");
 }
 
 PhMatrix4f PhCameraComponent3d::getProjectionMatrix() const {
@@ -127,7 +127,7 @@ void PhCameraComponent3d::setFieldOfView(float fov) {
   if (_impl->projectionType == ProjectionType::Perspective) {
     _impl->projectionDirty = true;
   }
-  notifyChanged("fieldOfView");
+  notifyPropertyChanged("fieldOfView");
 }
 
 float PhCameraComponent3d::getFieldOfView() const { return _impl->fov; }
@@ -140,7 +140,7 @@ void PhCameraComponent3d::setAspectRatio(float aspectRatio) {
   if (_impl->projectionType == ProjectionType::Perspective) {
     _impl->projectionDirty = true;
   }
-  notifyChanged("aspectRatio");
+  notifyPropertyChanged("aspectRatio");
 }
 
 float PhCameraComponent3d::getAspectRatio() const { return _impl->aspectRatio; }
@@ -151,7 +151,7 @@ void PhCameraComponent3d::setNearPlane(float nearPlane) {
   }
   _impl->nearPlane = nearPlane;
   _impl->projectionDirty = true;
-  notifyChanged("nearPlane");
+  notifyPropertyChanged("nearPlane");
 }
 
 float PhCameraComponent3d::getNearPlane() const { return _impl->nearPlane; }
@@ -162,7 +162,7 @@ void PhCameraComponent3d::setFarPlane(float farPlane) {
   }
   _impl->farPlane = farPlane;
   _impl->projectionDirty = true;
-  notifyChanged("farPlane");
+  notifyPropertyChanged("farPlane");
 }
 
 float PhCameraComponent3d::getFarPlane() const { return _impl->farPlane; }
@@ -174,7 +174,7 @@ void PhCameraComponent3d::setViewport(float x, float y, float width,
     return;
   }
   _impl->viewport = viewport;
-  notifyChanged("viewport");
+  notifyPropertyChanged("viewport");
 }
 
 PhVector4f PhCameraComponent3d::getViewport() const { return _impl->viewport; }
@@ -184,7 +184,7 @@ void PhCameraComponent3d::setCullingEnabled(bool enabled) {
     return;
   }
   _impl->cullingEnabled = enabled;
-  notifyChanged("cullingEnabled");
+  notifyPropertyChanged("cullingEnabled");
 }
 
 bool PhCameraComponent3d::isCullingEnabled() const {

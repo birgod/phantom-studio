@@ -56,14 +56,14 @@ void PhNode2d::setPosition(const PhVector2f &pos) {
       fuzzyEqual(_impl->position.y(), pos.y()))
     return;
   _impl->position = pos;
-  notifyChanged("position");
+  notifyPropertyChanged("position");
 }
 float PhNode2d::rotation() const { return _impl->rotation; }
 void PhNode2d::setRotation(float deg) {
   if (fuzzyEqual(_impl->rotation, deg))
     return;
   _impl->rotation = deg;
-  notifyChanged("rotation");
+  notifyPropertyChanged("rotation");
 }
 const PhVector2f &PhNode2d::scale() const { return _impl->scale; }
 void PhNode2d::setScale(const PhVector2f &s) {
@@ -71,7 +71,7 @@ void PhNode2d::setScale(const PhVector2f &s) {
       fuzzyEqual(_impl->scale.y(), s.y()))
     return;
   _impl->scale = s;
-  notifyChanged("scale");
+  notifyPropertyChanged("scale");
 }
 const PhVector2f &PhNode2d::size() const { return _impl->size; }
 void PhNode2d::setSize(const PhVector2f &sz) {
@@ -79,7 +79,7 @@ void PhNode2d::setSize(const PhVector2f &sz) {
       fuzzyEqual(_impl->size.y(), sz.y()))
     return;
   _impl->size = sz;
-  notifyChanged("size");
+  notifyPropertyChanged("size");
 }
 const PhVector2f &PhNode2d::pivot() const { return _impl->pivot; }
 void PhNode2d::setPivot(const PhVector2f &p) {
@@ -87,7 +87,7 @@ void PhNode2d::setPivot(const PhVector2f &p) {
       fuzzyEqual(_impl->pivot.y(), p.y()))
     return;
   _impl->pivot = p;
-  notifyChanged("pivot");
+  notifyPropertyChanged("pivot");
 }
 float PhNode2d::opacity() const { return _impl->opacity; }
 void PhNode2d::setOpacity(float v) {
@@ -95,14 +95,14 @@ void PhNode2d::setOpacity(float v) {
   if (fuzzyEqual(_impl->opacity, v))
     return;
   _impl->opacity = v;
-  notifyChanged("opacity");
+  notifyPropertyChanged("opacity");
 }
 int PhNode2d::zOrder() const { return _impl->zOrder; }
 void PhNode2d::setZOrder(int z) {
   if (_impl->zOrder == z)
     return;
   _impl->zOrder = z;
-  notifyChanged("zOrder");
+  notifyPropertyChanged("zOrder");
 }
 
 PhMatrix4f PhNode2d::getWorldMatrix() const {
@@ -222,7 +222,7 @@ void PhNode2d::setActive(bool active) {
   if (_impl->active == active)
     return;
   _impl->active = active;
-  notifyChanged("active");
+  notifyPropertyChanged("active");
 }
 bool PhNode2d::isActive() const { return _impl->active; }
 

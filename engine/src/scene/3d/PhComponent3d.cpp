@@ -21,7 +21,7 @@ void PhComponent3d::setNode(PhNode3d *node) {
     return;
   }
   _impl->node = node;
-  notifyChanged("node");
+  notifyPropertyChanged("node");
 }
 
 PhTransformf &PhComponent3d::transform() {

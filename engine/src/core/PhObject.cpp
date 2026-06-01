@@ -2,11 +2,8 @@
 #include "PhRandom.hpp"
 #include "PhReflection.hpp"
 #include <atomic>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 #include <utility>
-#include <vector>
 
 namespace {
 std::atomic<int64_t> nextRuntimeId{1};
@@ -17,9 +14,7 @@ struct PhObject::Impl {
   int64_t runtimeId = 0;
   std::string name;
   std::atomic<uint64_t> revision{0};
-  std::atomic<ChangeListenerId> nextListenerId{1};
-  std::mutex listenersMutex;
-  std::unordered_map<ChangeListenerId, ChangeListener> listeners;
+  PhSignal<PhPropertyChangeEvent> propertyChanged;
   std::shared_ptr<std::atomic<PhObject *>> selfPtr;
 };
 
@@ -67,7 +62,7 @@ void PhObject::setId(std::string id) {
     return;
   }
   _impl->id = std::move(id);
-  notifyChanged("id");
+  notifyPropertyChanged("id");
 }
 
 int64_t PhObject::getRuntimeId() const { return _impl->runtimeId; }
@@ -79,52 +74,28 @@ void PhObject::setName(const std::string &name) {
     return;
   }
   _impl->name = name;
-  notifyChanged("name");
+  notifyPropertyChanged("name");
 }
 
-uint64_t PhObject::getChangeRevision() const {
+uint64_t PhObject::getPropertyRevision() const {
   return _impl->revision.load(std::memory_order_acquire);
 }
 
-PhObject::ChangeListenerId
-PhObject::addChangeListener(ChangeListener listener) {
-  if (!listener) {
-    return 0;
-  }
-
-  const auto id = _impl->nextListenerId.fetch_add(1, std::memory_order_relaxed);
-  std::lock_guard lock(_impl->listenersMutex);
-  _impl->listeners.emplace(id, std::move(listener));
-  return id;
+PhObject::PropertyChangeConnectionId
+PhObject::onPropertyChanged(PropertyChangeCallback callback) {
+  return _impl->propertyChanged.connect(std::move(callback));
 }
 
-void PhObject::removeChangeListener(ChangeListenerId id) {
-  if (id == 0) {
-    return;
-  }
-
-  std::lock_guard lock(_impl->listenersMutex);
-  _impl->listeners.erase(id);
+void PhObject::disconnectPropertyChanged(PropertyChangeConnectionId id) {
+  _impl->propertyChanged.disconnect(id);
 }
 
-void PhObject::notifyChanged(std::string_view property) {
-  ChangeEvent event;
+void PhObject::notifyPropertyChanged(std::string_view property) {
+  PhPropertyChangeEvent event;
   event.object = this;
-  event.property = std::string(property);
+  event.propertyPath = std::string(property);
   event.revision = _impl->revision.fetch_add(1, std::memory_order_acq_rel) + 1;
-
-  std::vector<ChangeListener> listeners;
-  {
-    std::lock_guard lock(_impl->listenersMutex);
-    listeners.reserve(_impl->listeners.size());
-    for (const auto &[_, listener] : _impl->listeners) {
-      listeners.push_back(listener);
-    }
-  }
-
-  for (const auto &listener : listeners) {
-    listener(event);
-  }
+  _impl->propertyChanged.notify(event);
 }
 
 PH_REGISTRATION {

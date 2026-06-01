@@ -26,7 +26,7 @@ void PhMeshRendererComponent3d::setMesh(PhSharedRef<PhMesh3d> mesh) {
     return;
   }
   _impl->mesh = std::move(ptr);
-  notifyChanged("mesh");
+  notifyPropertyChanged("mesh");
 }
 
 PhSharedRef<PhMesh3d> PhMeshRendererComponent3d::getMesh() const {
@@ -36,7 +36,7 @@ PhSharedRef<PhMesh3d> PhMeshRendererComponent3d::getMesh() const {
 void PhMeshRendererComponent3d::setMaterials(
     std::vector<std::shared_ptr<PhMaterial3d>> materials) {
   _impl->materials = std::move(materials);
-  notifyChanged("materials");
+  notifyPropertyChanged("materials");
 }
 
 const std::vector<std::shared_ptr<PhMaterial3d>> &
@@ -50,7 +50,7 @@ void PhMeshRendererComponent3d::setMaterialAt(
     _impl->materials.resize(slotIndex + 1);
   }
   _impl->materials[slotIndex] = std::move(material);
-  notifyChanged("materials");
+  notifyPropertyChanged("materials");
 }
 
 std::shared_ptr<PhMaterial3d>
@@ -98,9 +98,8 @@ void PhMeshRendererComponent3d::render(PhGpuCommandBuffer &commandBuffer,
     commandBuffer.bindIndexBuffer(*ib, 0, false);
     for (const auto &sub : subMeshes) {
       uint32_t slotIdx = sub.materialSlotIndex;
-      auto mat = (slotIdx < _impl->materials.size())
-                     ? _impl->materials[slotIdx]
-                     : nullptr;
+      auto mat = (slotIdx < _impl->materials.size()) ? _impl->materials[slotIdx]
+                                                     : nullptr;
       if (!mat) {
         continue;
       }
@@ -124,7 +123,7 @@ void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {
     return;
   }
   _impl->castShadows = castShadows;
-  notifyChanged("castShadows");
+  notifyPropertyChanged("castShadows");
 }
 
 bool PhMeshRendererComponent3d::getCastShadows() const {
@@ -136,7 +135,7 @@ void PhMeshRendererComponent3d::setReceiveShadows(bool receiveShadows) {
     return;
   }
   _impl->receiveShadows = receiveShadows;
-  notifyChanged("receiveShadows");
+  notifyPropertyChanged("receiveShadows");
 }
 
 bool PhMeshRendererComponent3d::getReceiveShadows() const {

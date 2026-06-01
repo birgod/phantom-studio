@@ -1,5 +1,4 @@
 #include "PhPropertyModel.hpp"
-#include <PhScene.hpp>
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
@@ -21,6 +20,7 @@
 #include <PhRemoveComponentCommand.hpp>
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
+#include <PhScene.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhSetComponentPropertyCommand.hpp>
 #include <PhSetNodeActiveCommand.hpp>
@@ -56,8 +56,8 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
 
 PhPropertyModel::~PhPropertyModel() {
-  clearNodeListener();
-  clearResourceListener();
+  clearNodePropertyChangeConnection();
+  clearResourcePropertyChangeConnection();
 }
 
 void PhPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
@@ -85,9 +85,9 @@ void PhPropertyModel::setNodePointer(const QVariant &ptr) {
 void PhPropertyModel::setNode(PhNode3d *node) {
   if (_node == node && !_node2d && !_resource)
     return;
-  clearNodeListener();
-  clearNode2dListener();
-  clearResourceListener();
+  clearNodePropertyChangeConnection();
+  clearNode2dPropertyChangeConnection();
+  clearResourcePropertyChangeConnection();
   const bool hadNode2d = _node2d != nullptr;
   const bool hadResource = _resource != nullptr;
   const bool hadScene = _scene != nullptr;
@@ -96,10 +96,10 @@ void PhPropertyModel::setNode(PhNode3d *node) {
   _resource.reset();
   _scene = nullptr;
   _rotCacheValid = false;
-  _revision = _node ? _node->getChangeRevision() : 0;
+  _revision = _node ? _node->getPropertyRevision() : 0;
   _pendingRevision = _revision;
   _refreshPending = false;
-  attachNodeListener();
+  attachNodePropertyChangeConnection();
   if (hadNode2d)
     emit node2dChanged();
   if (hadResource)
@@ -114,27 +114,27 @@ quintptr PhPropertyModel::nodeKey() const {
   return reinterpret_cast<quintptr>(_node);
 }
 
-void PhPropertyModel::clearNodeListener() {
-  if (_node && _nodeListenerId != 0) {
-    _node->removeChangeListener(_nodeListenerId);
+void PhPropertyModel::clearNodePropertyChangeConnection() {
+  if (_node && _nodePropertyChangeConnectionId != 0) {
+    _node->disconnectPropertyChanged(_nodePropertyChangeConnectionId);
   }
-  _nodeListenerId = 0;
+  _nodePropertyChangeConnectionId = 0;
 }
 
-void PhPropertyModel::clearNode2dListener() {
-  if (_node2d && _node2dListenerId != 0) {
-    _node2d->removeChangeListener(_node2dListenerId);
+void PhPropertyModel::clearNode2dPropertyChangeConnection() {
+  if (_node2d && _node2dPropertyChangeConnectionId != 0) {
+    _node2d->disconnectPropertyChanged(_node2dPropertyChangeConnectionId);
   }
-  _node2dListenerId = 0;
+  _node2dPropertyChangeConnectionId = 0;
 }
 
-void PhPropertyModel::attachNode2dListener() {
+void PhPropertyModel::attachNode2dPropertyChangeConnection() {
   if (!_node2d)
     return;
 
   QPointer<PhPropertyModel> guard(this);
-  _node2dListenerId =
-      _node2d->addChangeListener([guard](const PhObject::ChangeEvent &event) {
+  _node2dPropertyChangeConnectionId =
+      _node2d->onPropertyChanged([guard](const PhPropertyChangeEvent &event) {
         if (!guard)
           return;
 
@@ -172,21 +172,21 @@ void PhPropertyModel::scheduleNode2dRefresh(uint64_t revision) {
       Qt::QueuedConnection);
 }
 
-void PhPropertyModel::clearResourceListener() {
-  if (_resource && _resourceListenerId != 0) {
-    _resource->removeChangeListener(_resourceListenerId);
+void PhPropertyModel::clearResourcePropertyChangeConnection() {
+  if (_resource && _resourcePropertyChangeConnectionId != 0) {
+    _resource->disconnectPropertyChanged(_resourcePropertyChangeConnectionId);
   }
-  _resourceListenerId = 0;
+  _resourcePropertyChangeConnectionId = 0;
 }
 
-void PhPropertyModel::attachNodeListener() {
+void PhPropertyModel::attachNodePropertyChangeConnection() {
   if (!_node) {
     return;
   }
 
   QPointer<PhPropertyModel> guard(this);
-  _nodeListenerId =
-      _node->addChangeListener([guard](const PhObject::ChangeEvent &event) {
+  _nodePropertyChangeConnectionId =
+      _node->onPropertyChanged([guard](const PhPropertyChangeEvent &event) {
         if (!guard) {
           return;
         }
@@ -205,15 +205,15 @@ void PhPropertyModel::attachNodeListener() {
       });
 }
 
-void PhPropertyModel::attachResourceListener() {
+void PhPropertyModel::attachResourcePropertyChangeConnection() {
   if (!_resource) {
     return;
   }
 
   QPointer<PhPropertyModel> guard(this);
   PhResource *resource = _resource.get();
-  _resourceListenerId =
-      resource->addChangeListener([guard](const PhObject::ChangeEvent &event) {
+  _resourcePropertyChangeConnectionId =
+      resource->onPropertyChanged([guard](const PhPropertyChangeEvent &event) {
         if (!guard) {
           return;
         }
@@ -245,7 +245,7 @@ void PhPropertyModel::refreshFromNodeChange(uint64_t revision) {
 }
 
 void PhPropertyModel::refreshFromLocalEdit() {
-  const uint64_t objectRevision = _node ? _node->getChangeRevision() : 0;
+  const uint64_t objectRevision = _node ? _node->getPropertyRevision() : 0;
   refreshFromNodeChange(std::max(_revision + 1, objectRevision));
 }
 
@@ -274,7 +274,7 @@ void PhPropertyModel::refreshFromResourceChange(uint64_t revision) {
 
 void PhPropertyModel::refreshFromResourceLocalEdit() {
   const uint64_t objectRevision =
-      _resource ? _resource->getChangeRevision() : 0;
+      _resource ? _resource->getPropertyRevision() : 0;
   refreshFromResourceChange(std::max(_revision + 1, objectRevision));
 }
 
@@ -295,9 +295,9 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
     return;
   }
 
-  clearNodeListener();
-  clearNode2dListener();
-  clearResourceListener();
+  clearNodePropertyChangeConnection();
+  clearNode2dPropertyChangeConnection();
+  clearResourcePropertyChangeConnection();
   const bool hadNode = _node != nullptr;
   const bool hadNode2d = _node2d != nullptr;
   const bool hadScene = _scene != nullptr;
@@ -307,10 +307,10 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   _scene = nullptr;
   _resource = std::move(resource);
   _rotCacheValid = false;
-  _revision = _resource ? _resource->getChangeRevision() : 0;
+  _revision = _resource ? _resource->getPropertyRevision() : 0;
   _pendingRevision = _revision;
   _refreshPending = false;
-  attachResourceListener();
+  attachResourcePropertyChangeConnection();
 
   if (hadNode)
     emit nodeChanged();
@@ -352,9 +352,9 @@ void PhPropertyModel::setScene(PhScene *scene) {
     emit sceneChanged();
     return;
   }
-  clearNodeListener();
-  clearNode2dListener();
-  clearResourceListener();
+  clearNodePropertyChangeConnection();
+  clearNode2dPropertyChangeConnection();
+  clearResourcePropertyChangeConnection();
   const bool hadNode = _node != nullptr;
   const bool hadNode2d = _node2d != nullptr;
   const bool hadResource = _resource != nullptr;
@@ -381,7 +381,8 @@ QString PhPropertyModel::sceneName() const {
 }
 
 // sceneProperties() and setSceneProperty() are defined below the anonymous
-// namespace so they can use phVariantTypeName / phVariantToQVariant / phVariantFromQVariant.
+// namespace so they can use phVariantTypeName / phVariantToQVariant /
+// phVariantFromQVariant.
 
 QString PhPropertyModel::resourceName() const {
   if (!_resource) {
@@ -1417,9 +1418,9 @@ void PhPropertyModel::setNode2dPointer(const QVariant &ptr) {
 void PhPropertyModel::setNode2d(PhNode2d *node) {
   if (_node2d == node && !_node && !_resource)
     return;
-  clearNodeListener();
-  clearNode2dListener();
-  clearResourceListener();
+  clearNodePropertyChangeConnection();
+  clearNode2dPropertyChangeConnection();
+  clearResourcePropertyChangeConnection();
   const bool hadNode = _node != nullptr;
   const bool hadResource = _resource != nullptr;
   const bool hadScene = _scene != nullptr;
@@ -1428,10 +1429,10 @@ void PhPropertyModel::setNode2d(PhNode2d *node) {
   _resource.reset();
   _scene = nullptr;
   _rotCacheValid = false;
-  _revision = _node2d ? _node2d->getChangeRevision() : 0;
+  _revision = _node2d ? _node2d->getPropertyRevision() : 0;
   _pendingRevision = _revision;
   _refreshPending = false;
-  attachNode2dListener();
+  attachNode2dPropertyChangeConnection();
   if (hadNode)
     emit nodeChanged();
   if (hadResource)

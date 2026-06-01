@@ -39,7 +39,7 @@ void PhGridRendererComponent3d::setNearFade(float d) {
     return;
   }
   _impl->nearFade = d;
-  notifyChanged("nearFade");
+  notifyPropertyChanged("nearFade");
 }
 float PhGridRendererComponent3d::getNearFade() const { return _impl->nearFade; }
 void PhGridRendererComponent3d::setFarFade(float d) {
@@ -47,7 +47,7 @@ void PhGridRendererComponent3d::setFarFade(float d) {
     return;
   }
   _impl->farFade = d;
-  notifyChanged("farFade");
+  notifyPropertyChanged("farFade");
 }
 float PhGridRendererComponent3d::getFarFade() const { return _impl->farFade; }
 

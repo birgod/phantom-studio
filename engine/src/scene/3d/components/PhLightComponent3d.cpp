@@ -26,7 +26,7 @@ void PhLightComponent3d::setLightType(LightType type) {
     return;
   }
   _impl->lightType = type;
-  notifyChanged("lightType");
+  notifyPropertyChanged("lightType");
 }
 
 PhLightComponent3d::LightType PhLightComponent3d::getLightType() const {
@@ -38,7 +38,7 @@ void PhLightComponent3d::setColor(const PhColor &color) {
     return;
   }
   _impl->color = color;
-  notifyChanged("color");
+  notifyPropertyChanged("color");
 }
 
 PhColor PhLightComponent3d::getColor() const { return _impl->color; }
@@ -48,7 +48,7 @@ void PhLightComponent3d::setIntensity(float intensity) {
     return;
   }
   _impl->intensity = intensity;
-  notifyChanged("intensity");
+  notifyPropertyChanged("intensity");
 }
 
 float PhLightComponent3d::getIntensity() const { return _impl->intensity; }
@@ -58,7 +58,7 @@ void PhLightComponent3d::setRange(float range) {
     return;
   }
   _impl->range = range;
-  notifyChanged("range");
+  notifyPropertyChanged("range");
 }
 
 float PhLightComponent3d::getRange() const { return _impl->range; }
@@ -68,7 +68,7 @@ void PhLightComponent3d::setSpotAngle(float angle) {
     return;
   }
   _impl->spotAngle = angle;
-  notifyChanged("spotAngle");
+  notifyPropertyChanged("spotAngle");
 }
 
 float PhLightComponent3d::getSpotAngle() const { return _impl->spotAngle; }
@@ -78,7 +78,7 @@ void PhLightComponent3d::setInnerSpotAngle(float angle) {
     return;
   }
   _impl->innerSpotAngle = angle;
-  notifyChanged("innerSpotAngle");
+  notifyPropertyChanged("innerSpotAngle");
 }
 
 float PhLightComponent3d::getInnerSpotAngle() const {
@@ -90,7 +90,7 @@ void PhLightComponent3d::setCastShadows(bool castShadows) {
     return;
   }
   _impl->castShadows = castShadows;
-  notifyChanged("castShadows");
+  notifyPropertyChanged("castShadows");
 }
 
 bool PhLightComponent3d::getCastShadows() const { return _impl->castShadows; }

@@ -221,12 +221,12 @@ signals:
   void sceneChanged();
 
 private:
-  void clearNodeListener();
-  void attachNodeListener();
-  void clearNode2dListener();
-  void attachNode2dListener();
-  void clearResourceListener();
-  void attachResourceListener();
+  void clearNodePropertyChangeConnection();
+  void attachNodePropertyChangeConnection();
+  void clearNode2dPropertyChangeConnection();
+  void attachNode2dPropertyChangeConnection();
+  void clearResourcePropertyChangeConnection();
+  void attachResourcePropertyChangeConnection();
   void refreshFromNodeChange(uint64_t revision);
   void refreshFromLocalEdit();
   void scheduleNodeRefresh(uint64_t revision);
@@ -241,9 +241,9 @@ private:
   PhNode2d *_node2d = nullptr;
   std::shared_ptr<PhResource> _resource;
   PhScene *_scene = nullptr;
-  uint64_t _nodeListenerId = 0;
-  uint64_t _node2dListenerId = 0;
-  uint64_t _resourceListenerId = 0;
+  uint64_t _nodePropertyChangeConnectionId = 0;
+  uint64_t _node2dPropertyChangeConnectionId = 0;
+  uint64_t _resourcePropertyChangeConnectionId = 0;
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;
   bool _refreshPending = false;

@@ -37,8 +37,8 @@ private:
 
   enum class DragMode { None, Orbit, Pan };
 
-  void beginDrag(PhMouseButtonEvent::Button button, uint32_t modifiers,
-                 float x, float y);
+  void beginDrag(PhMouseButtonEvent::Button button, uint32_t modifiers, float x,
+                 float y);
   void resetDrag();
   void applyDragDelta(float x, float y);
   void initializeTargetPosition();
@@ -48,12 +48,12 @@ private:
   void applyPan(float dx, float dy);
   void applyZoom(float delta);
   void updateCameraAspectRatio();
-  void clearCameraListener();
-  void attachCameraListener();
+  void clearCameraPropertyChangeConnection();
+  void attachCameraPropertyChangeConnection();
   void syncTargetToCameraTransform();
 
   PhNode3d *_cameraNode = nullptr;
-  uint64_t _cameraListenerId = 0;
+  uint64_t _cameraPropertyChangeConnectionId = 0;
   int _viewW = 1;
   int _viewH = 1;
 

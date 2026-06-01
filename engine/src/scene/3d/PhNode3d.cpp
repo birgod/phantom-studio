@@ -18,8 +18,8 @@ struct PhNode3d::Impl {
   std::vector<std::shared_ptr<PhComponent3d>> components;
   std::unordered_map<std::type_index, std::vector<PhComponent3d *>>
       componentsByType;
-  std::unordered_map<PhComponent3d *, PhObject::ChangeListenerId>
-      componentListeners;
+  std::unordered_map<PhComponent3d *, PhObject::PropertyChangeConnectionId>
+      componentPropertyChangeConnections;
 
   bool active = true;
   bool destroyPending = false;
@@ -38,7 +38,7 @@ PhNode3d::PhNode3d() : PhNode3d("Node") {}
 PhNode3d::PhNode3d(const std::string &name) : _impl(std::make_unique<Impl>()) {
   _impl->self = this;
   _impl->transform.setOnChangedCallback(
-      [this]() { notifyChanged("transform"); });
+      [this]() { notifyPropertyChanged("transform"); });
   setName(name);
 }
 
@@ -69,16 +69,16 @@ PhNode3d::~PhNode3d() {
   // otherwise occur when clear() drops the last shared_ptr reference.
   for (auto &c : _impl->components) {
     if (c) {
-      if (auto it = _impl->componentListeners.find(c.get());
-          it != _impl->componentListeners.end()) {
-        c->removeChangeListener(it->second);
+      if (auto it = _impl->componentPropertyChangeConnections.find(c.get());
+          it != _impl->componentPropertyChangeConnections.end()) {
+        c->disconnectPropertyChanged(it->second);
       }
       c->setNode(nullptr);
     }
   }
   _impl->components.clear();
   _impl->componentsByType.clear();
-  _impl->componentListeners.clear();
+  _impl->componentPropertyChangeConnections.clear();
 }
 
 PhTransformf &PhNode3d::transform() { return _impl->transform; }
@@ -108,12 +108,12 @@ void PhNode3d::setParent(PhNode3d *parent) {
   _impl->transform.setParent(parent ? &parent->_impl->transform : nullptr);
   setScene(parent ? parent->getScene() : nullptr);
 
-  notifyChanged("parent");
+  notifyPropertyChanged("parent");
   if (oldParent) {
-    oldParent->notifyChanged("children");
+    oldParent->notifyPropertyChanged("children");
   }
   if (parent) {
-    parent->notifyChanged("children");
+    parent->notifyPropertyChanged("children");
   }
 }
 
@@ -153,10 +153,10 @@ void PhNode3d::insertChild(PhNode3d *child, size_t index) {
   child->_impl->transform.setParent(&_impl->transform);
   child->setScene(getScene());
 
-  child->notifyChanged("parent");
+  child->notifyPropertyChanged("parent");
   if (oldParent)
-    oldParent->notifyChanged("children");
-  notifyChanged("children");
+    oldParent->notifyPropertyChanged("children");
+  notifyPropertyChanged("children");
 }
 
 void PhNode3d::removeChild(PhNode3d *child) {
@@ -189,9 +189,9 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
 
   component->setNode(this);
   _impl->components.push_back(component);
-  _impl->componentListeners[component.get()] =
-      component->addChangeListener([this](const PhObject::ChangeEvent &event) {
-        notifyChanged(std::string("component.") + event.property);
+  _impl->componentPropertyChangeConnections[component.get()] =
+      component->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
+        notifyPropertyChanged(std::string("component.") + event.propertyPath);
       });
 
   std::type_index typeIdx(typeid(*component));
@@ -201,7 +201,7 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
     component->start();
   }
 
-  notifyChanged("components");
+  notifyPropertyChanged("components");
 }
 
 void PhNode3d::removeComponent(PhComponent3d *component) {
@@ -219,10 +219,10 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
   if (!keepAlive)
     return;
 
-  if (auto it = _impl->componentListeners.find(component);
-      it != _impl->componentListeners.end()) {
-    component->removeChangeListener(it->second);
-    _impl->componentListeners.erase(it);
+  if (auto it = _impl->componentPropertyChangeConnections.find(component);
+      it != _impl->componentPropertyChangeConnections.end()) {
+    component->disconnectPropertyChanged(it->second);
+    _impl->componentPropertyChangeConnections.erase(it);
   }
 
   if (isStarted()) {
@@ -247,7 +247,7 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
   }
 
   component->setNode(nullptr);
-  notifyChanged("components");
+  notifyPropertyChanged("components");
 }
 
 std::shared_ptr<PhComponent3d>
@@ -265,10 +265,10 @@ PhNode3d::detachComponent(PhComponent3d *component) {
   if (!found)
     return nullptr;
 
-  if (auto it = _impl->componentListeners.find(component);
-      it != _impl->componentListeners.end()) {
-    component->removeChangeListener(it->second);
-    _impl->componentListeners.erase(it);
+  if (auto it = _impl->componentPropertyChangeConnections.find(component);
+      it != _impl->componentPropertyChangeConnections.end()) {
+    component->disconnectPropertyChanged(it->second);
+    _impl->componentPropertyChangeConnections.erase(it);
   }
 
   if (isStarted())
@@ -291,7 +291,7 @@ PhNode3d::detachComponent(PhComponent3d *component) {
   }
 
   component->setNode(nullptr);
-  notifyChanged("components");
+  notifyPropertyChanged("components");
   return found;
 }
 
@@ -374,7 +374,7 @@ void PhNode3d::setActive(bool active) {
     return;
   }
   _impl->active = active;
-  notifyChanged("active");
+  notifyPropertyChanged("active");
 }
 
 bool PhNode3d::isActive() const { return _impl->active; }
@@ -400,7 +400,7 @@ void PhNode3d::setTag(const std::string &tag) {
     return;
   }
   _impl->tag = tag;
-  notifyChanged("tag");
+  notifyPropertyChanged("tag");
 }
 
 const std::string &PhNode3d::getTag() const { return _impl->tag; }
@@ -410,7 +410,7 @@ void PhNode3d::setLayer(uint32_t layer) {
     return;
   }
   _impl->layer = layer;
-  notifyChanged("layer");
+  notifyPropertyChanged("layer");
 }
 
 uint32_t PhNode3d::getLayer() const { return _impl->layer; }
@@ -420,7 +420,7 @@ void PhNode3d::setFlags(uint32_t flags) {
     return;
   }
   _impl->flags = flags;
-  notifyChanged("flags");
+  notifyPropertyChanged("flags");
 }
 
 uint32_t PhNode3d::getFlags() const { return _impl->flags; }
@@ -473,7 +473,7 @@ void PhNode3d::destroyLater() {
     return;
   }
   _impl->destroyPending = true;
-  notifyChanged("destroyPending");
+  notifyPropertyChanged("destroyPending");
 }
 
 bool PhNode3d::isDestroyPending() const { return _impl->destroyPending; }

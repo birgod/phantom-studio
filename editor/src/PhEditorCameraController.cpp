@@ -53,7 +53,7 @@ PhEditorCameraController::PhEditorCameraController(QObject *parent)
 }
 
 PhEditorCameraController::~PhEditorCameraController() {
-  clearCameraListener();
+  clearCameraPropertyChangeConnection();
 
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (!es)
@@ -66,12 +66,12 @@ PhEditorCameraController::~PhEditorCameraController() {
 
 void PhEditorCameraController::setCameraNode(PhNode3d *node) {
   resetDrag();
-  clearCameraListener();
+  clearCameraPropertyChangeConnection();
   _cameraNode = node;
   _targetInitialized = false;
   initializeTargetPosition();
   updateCameraAspectRatio();
-  attachCameraListener();
+  attachCameraPropertyChangeConnection();
 }
 
 void PhEditorCameraController::setTargetPosition(const PhVector3f &pos) {
@@ -133,9 +133,9 @@ void PhEditorCameraController::beginDrag(PhMouseButtonEvent::Button button,
   initializeTargetPosition();
   _savedTargetPosition = _targetPosition;
 
-  bool isPan = (button == PhMouseButtonEvent::Button::Middle) ||
-               (button == PhMouseButtonEvent::Button::Left &&
-                (modifiers & PhModShift));
+  bool isPan =
+      (button == PhMouseButtonEvent::Button::Middle) ||
+      (button == PhMouseButtonEvent::Button::Left && (modifiers & PhModShift));
   _dragMode = isPan ? DragMode::Pan : DragMode::Orbit;
 }
 
@@ -145,7 +145,7 @@ void PhEditorCameraController::resetDrag() {
 }
 
 void PhEditorCameraController::applyDragDelta(float x, float y) {
-  float dx = -( x - _pressX);
+  float dx = -(x - _pressX);
   float dy = -(y - _pressY);
 
   auto &t = _cameraNode->transform();
@@ -249,21 +249,21 @@ void PhEditorCameraController::updateCameraAspectRatio() {
   camera->setAspectRatio(float(_viewW) / float(_viewH));
 }
 
-void PhEditorCameraController::clearCameraListener() {
-  if (_cameraNode && _cameraListenerId != 0) {
-    _cameraNode->removeChangeListener(_cameraListenerId);
+void PhEditorCameraController::clearCameraPropertyChangeConnection() {
+  if (_cameraNode && _cameraPropertyChangeConnectionId != 0) {
+    _cameraNode->disconnectPropertyChanged(_cameraPropertyChangeConnectionId);
   }
-  _cameraListenerId = 0;
+  _cameraPropertyChangeConnectionId = 0;
 }
 
-void PhEditorCameraController::attachCameraListener() {
+void PhEditorCameraController::attachCameraPropertyChangeConnection() {
   if (!_cameraNode)
     return;
 
   QPointer<PhEditorCameraController> guard(this);
-  _cameraListenerId = _cameraNode->addChangeListener(
-      [guard](const PhObject::ChangeEvent &event) {
-        if (!guard || event.property != "transform")
+  _cameraPropertyChangeConnectionId = _cameraNode->onPropertyChanged(
+      [guard](const PhPropertyChangeEvent &event) {
+        if (!guard || event.propertyPath != "transform")
           return;
 
         auto *changedObject = event.object;
