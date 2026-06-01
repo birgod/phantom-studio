@@ -30,9 +30,7 @@ public:
   std::string getProjectRoot() const;
   std::string resolvePath(const std::string &path) const;
 
-  // create<T>: instantiates T, registers it under the asset ID, calls
-  // enabled(). Calling create<T> again with the same ID returns the cached
-  // instance.
+  // Synchronous: blocks until enabled() completes, returns Ready resource
   template <typename T> std::shared_ptr<T> create(const std::string &id) {
     return std::static_pointer_cast<T>(
         createInternal(id, []() -> std::shared_ptr<PhResource> {
@@ -43,6 +41,21 @@ public:
   std::shared_ptr<PhResource>
   createInternal(const std::string &id,
                  std::function<std::shared_ptr<PhResource>()> factory);
+
+  // Asynchronous: returns immediately (Pending/Loading), poll isReady()
+  template <typename T> std::shared_ptr<T> createAsync(const std::string &id) {
+    return std::static_pointer_cast<T>(
+        createAsyncInternal(id, []() -> std::shared_ptr<PhResource> {
+          return std::make_shared<T>();
+        }));
+  }
+
+  std::shared_ptr<PhResource>
+  createAsyncInternal(const std::string &id,
+                      std::function<std::shared_ptr<PhResource>()> factory);
+
+  // Call once per frame on the main thread to finalize GPU/main-thread work
+  void processPendingLoads();
 
   void destroy(const std::string &id);
   void destroyAll();

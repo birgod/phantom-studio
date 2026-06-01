@@ -5,8 +5,11 @@
 #include <PhReflection.hpp>
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <thread>
 
 // ============================================================================
 // Concrete resource for testing (no GPU dependency)
@@ -21,6 +24,44 @@ public:
   void enabled() override { enabledCalled = true; }
   void disabled() override { disabledCalled = true; }
 };
+
+// ============================================================================
+// Async test helpers
+// ============================================================================
+
+class SlowResource : public PhResource {
+public:
+  std::atomic<bool> loadCalled{false};
+
+  void enabled() override {
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    loadCalled.store(true, std::memory_order_release);
+  }
+};
+
+class MainThreadResource : public PhResource {
+public:
+  std::atomic<bool> bgLoadCalled{false};
+  std::atomic<bool> mainFinalizeCalled{false};
+
+  void enabled() override {
+    bgLoadCalled.store(true, std::memory_order_release);
+  }
+
+  bool needsMainThreadFinalize() const override { return true; }
+
+  void finalizeOnMainThread() override {
+    mainFinalizeCalled.store(true, std::memory_order_release);
+  }
+};
+
+static void waitUntilReady(const std::shared_ptr<PhResource> &r,
+                           int timeoutMs = 2000) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+  while (!r->isReady() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+}
 
 // ============================================================================
 // PhResource: dirty tracking & versioning
@@ -147,6 +188,91 @@ TEST(PhResourceServerTest, GetCreatedIds) {
 
   auto ids = server.getCreatedIds();
   EXPECT_EQ(ids.size(), 2u);
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, SyncCreateSetsReadyState) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto r = server.create<TestResource>("sync-state-id");
+  ASSERT_NE(r, nullptr);
+  EXPECT_TRUE(r->isReady());
+  EXPECT_EQ(r->getState(), ResourceState::Ready);
+
+  server.finalize();
+}
+
+// ============================================================================
+// PhResourceServer: async loading
+// ============================================================================
+
+TEST(PhResourceServerTest, AsyncCreateEventuallyReady) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto r = server.createAsync<SlowResource>("async-id-1");
+  ASSERT_NE(r, nullptr);
+
+  waitUntilReady(r);
+
+  EXPECT_TRUE(r->isReady());
+  EXPECT_TRUE(r->loadCalled.load());
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, AsyncCreateSameIdReturnsSameInstance) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto r1 = server.createAsync<SlowResource>("async-id-2");
+  auto r2 = server.createAsync<SlowResource>("async-id-2");
+  EXPECT_EQ(r1.get(), r2.get());
+
+  waitUntilReady(r1);
+  EXPECT_TRUE(r1->isReady());
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, AsyncCreateWithMainThreadFinalize) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto r = server.createAsync<MainThreadResource>("async-id-3");
+  ASSERT_NE(r, nullptr);
+
+  // Wait for background load
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (!r->bgLoadCalled.load() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
+  EXPECT_TRUE(r->bgLoadCalled.load());
+  // Not Ready yet — needs main-thread finalization
+  EXPECT_FALSE(r->isReady());
+
+  server.processPendingLoads();
+
+  EXPECT_TRUE(r->mainFinalizeCalled.load());
+  EXPECT_TRUE(r->isReady());
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, AsyncThenSyncReturnsSameReadyInstance) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto r1 = server.createAsync<SlowResource>("async-sync-id");
+  waitUntilReady(r1);
+
+  // Sync create after async has finished should return the same cached instance
+  auto r2 = server.create<SlowResource>("async-sync-id");
+  EXPECT_EQ(r1.get(), r2.get());
+  EXPECT_TRUE(r2->isReady());
 
   server.finalize();
 }

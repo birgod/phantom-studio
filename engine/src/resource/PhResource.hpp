@@ -5,6 +5,8 @@
 #include <memory>
 #include <string>
 
+enum class ResourceState { Pending, Loading, Ready, Failed };
+
 class PH_API PhResource : public PhObject {
 private:
   struct Impl;
@@ -23,6 +25,16 @@ public:
   virtual bool shouldAutoEnable() const;
   virtual void enabled();
   virtual void disabled();
+
+  // Override to defer GPU/main-thread work after background load
+  virtual bool needsMainThreadFinalize() const;
+  virtual void finalizeOnMainThread();
+
+  // Load state
+  ResourceState getState() const;
+  void setState(ResourceState state);
+  bool isReady() const;
+  bool hasFailed() const;
 
   // Resource metadata
   size_t getSize() const;

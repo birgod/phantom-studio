@@ -183,6 +183,8 @@ void PhEngine::update() {
     return;
   if (auto *es = getSubsystem<PhEventServer>())
     es->pollEvents();
+  if (auto *rs = getSubsystem<PhResourceServer>())
+    rs->processPendingLoads();
   if (auto *ss = getSubsystem<PhSceneServer>())
     ss->tickAll();
 }
