@@ -3,7 +3,6 @@
 #include <PhAssetServer.hpp>
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
-#include <PhGraphicsServer.hpp>
 #include <PhImage.hpp>
 #include <PhImageTexture.hpp>
 #include <PhNode2d.hpp>
@@ -17,7 +16,6 @@
 #include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQuickWindow>
-#include <QWheelEvent>
 
 // ---------------------------------------------------------------------------
 // PhScene2dViewNode
@@ -47,51 +45,42 @@ private:
 // ---------------------------------------------------------------------------
 // PhScene2dView
 // ---------------------------------------------------------------------------
-namespace {
-bool hasGpuDevice() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  return gs && gs->getDevice();
-}
-} // namespace
+PhScene2dView::PhScene2dView(QQuickItem *parent) : PhSceneView(parent) {}
 
-PhScene2dView::PhScene2dView(QQuickItem *parent) : QQuickItem(parent) {
-  setFlag(QQuickItem::ItemHasContents, true);
-  setAcceptedMouseButtons(Qt::AllButtons);
-  setAcceptHoverEvents(true);
-  connect(this, &QQuickItem::windowChanged, this,
-          &PhScene2dView::handleWindowChanged);
-}
+PhScene2dView::~PhScene2dView() = default;
 
-PhScene2dView::~PhScene2dView() { releaseResources(); }
+void PhScene2dView::setScene(PhScene *scene) {
+  if (_scene2d && _canvasController)
+    _scene2d->getRootNode()->removeComponent(_canvasController.get());
 
-void PhScene2dView::setScene(PhScene2d *scene) {
-  // Detach canvas controller from old scene
-  if (_scene && _canvasController)
-    _scene->getRootNode()->removeComponent(_canvasController.get());
+  _scene2d = static_cast<PhScene2d *>(scene);
 
-  _scene = scene;
-
-  if (_scene) {
+  if (_scene2d) {
     if (!_canvasController)
       _canvasController = std::make_shared<PhCanvasControllerComponent2d>();
-    _scene->getRootNode()->addComponent(_canvasController);
+    _scene2d->getRootNode()->addComponent(_canvasController);
   }
-  update();
+
+  PhSceneView::setScene(scene);
+}
+
+void PhScene2dView::setScene(PhScene2d *scene) {
+  setScene(static_cast<PhScene *>(scene));
 }
 
 void PhScene2dView::setSelectedNode(PhNode2d *node) {
-  if (_gizmoComponent && _scene)
-    _scene->removePriorityEventHandler(_gizmoComponent.get());
+  if (_gizmoComponent && _scene2d)
+    _scene2d->removePriorityEventHandler(_gizmoComponent.get());
   if (_selectedNode && _gizmoComponent)
     _selectedNode->removeComponent(_gizmoComponent.get());
 
   _selectedNode = node;
 
-  if (_selectedNode && _scene) {
+  if (_selectedNode && _scene2d) {
     if (!_gizmoComponent)
       _gizmoComponent = std::make_shared<PhGizmoComponent2d>();
     _selectedNode->addComponent(_gizmoComponent);
-    _scene->addPriorityEventHandler(_gizmoComponent.get());
+    _scene2d->addPriorityEventHandler(_gizmoComponent.get());
   }
   update();
 }
@@ -99,39 +88,39 @@ void PhScene2dView::setSelectedNode(PhNode2d *node) {
 PhNode2d *PhScene2dView::selectedNode() const { return _selectedNode; }
 
 float PhScene2dView::viewZoom() const {
-  return _scene ? _scene->getViewZoom() : 1.0f;
+  return _scene2d ? _scene2d->getViewZoom() : 1.0f;
 }
 
 QPointF PhScene2dView::viewOffset() const {
-  return _scene
-      ? QPointF(_scene->getViewOffsetX(), _scene->getViewOffsetY())
+  return _scene2d
+      ? QPointF(_scene2d->getViewOffsetX(), _scene2d->getViewOffsetY())
       : QPointF(0, 0);
 }
 
 void PhScene2dView::resetView() {
-  if (_scene) {
-    _scene->setViewZoom(1.0f);
-    _scene->setViewOffset(0.0f, 0.0f);
+  if (_scene2d) {
+    _scene2d->setViewZoom(1.0f);
+    _scene2d->setViewOffset(0.0f, 0.0f);
     emit viewChanged();
     update();
   }
 }
 
 QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
-  if (!_scene) return {};
+  if (!_scene2d) return {};
   float vpCx = static_cast<float>(width()) * 0.5f;
   float vpCy = static_cast<float>(height()) * 0.5f;
-  float z = _scene->getViewZoom();
-  float ox = _scene->getViewOffsetX(), oy = _scene->getViewOffsetY();
+  float z = _scene2d->getViewZoom();
+  float ox = _scene2d->getViewOffsetX(), oy = _scene2d->getViewOffsetY();
   float cx = (static_cast<float>(vp.x()) - vpCx - ox) / z +
-             _scene->getCanvasWidth() * 0.5f;
+             _scene2d->getCanvasWidth() * 0.5f;
   float cy = -((static_cast<float>(vp.y()) - vpCy - oy) / z) +
-             _scene->getCanvasHeight() * 0.5f;
+             _scene2d->getCanvasHeight() * 0.5f;
   return {static_cast<qreal>(cx), static_cast<qreal>(cy)};
 }
 
 PhNode2d *PhScene2dView::hitTestNodes(const QPointF &canvasPos) const {
-  if (!_scene) return nullptr;
+  if (!_scene2d) return nullptr;
   float cx = static_cast<float>(canvasPos.x());
   float cy = static_cast<float>(canvasPos.y());
   PhNode2d *result = nullptr;
@@ -162,7 +151,7 @@ PhNode2d *PhScene2dView::hitTestNodes(const QPointF &canvasPos) const {
       test(node->getChild(i));
   };
 
-  test(_scene->getRootNode());
+  test(_scene2d->getRootNode());
   return result;
 }
 
@@ -179,38 +168,52 @@ Qt::CursorShape PhScene2dView::cursorForHandle(GizmoHandle2d h) const {
 }
 
 // ---------------------------------------------------------------------------
-// Window / rendering
+// PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
-void PhScene2dView::handleWindowChanged(QQuickWindow *window) {
-  if (!window) return;
-  connect(window, &QQuickWindow::beforeSynchronizing, this,
-          &PhScene2dView::handleBeforeSynchronizing, Qt::DirectConnection);
-  connect(window, &QQuickWindow::beforeRendering, this,
-          &PhScene2dView::handleBeforeRendering, Qt::DirectConnection);
-  connect(window, &QQuickWindow::sceneGraphInvalidated, this,
-          &PhScene2dView::invalidateSceneGraph, Qt::DirectConnection);
+void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
+  if (_scene2d) _scene2d->setViewportSize(static_cast<int>(w), static_cast<int>(h));
 }
 
-void PhScene2dView::handleBeforeSynchronizing() {}
-
-void PhScene2dView::handleBeforeRendering() {
-  if (!hasGpuDevice() || !_sceneNode) return;
-  _sceneNode->updateTextures();
-  window()->beginExternalCommands();
-  _sceneNode->render();
-  window()->endExternalCommands();
-  update();
-  window()->update();
+void PhScene2dView::onHoverEntered() {
+  if (_canvasController) _canvasController->setInputActive(true);
 }
 
-QSGNode *PhScene2dView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
-  if (!hasGpuDevice()) return oldNode;
+void PhScene2dView::onHoverLeft() {
+  if (_canvasController) _canvasController->setInputActive(false);
+}
 
-  const QSize size = boundingRect().size().toSize();
-  if (size.width() <= 0 || size.height() <= 0) {
-    delete oldNode; _sceneNode = nullptr; return nullptr;
+void PhScene2dView::onHoverMoved(float /*x*/, float /*y*/) {
+  if (_gizmoComponent)
+    setCursor(cursorForHandle(_gizmoComponent->getHighlightHandle()));
+  else
+    setCursor(Qt::ArrowCursor);
+}
+
+void PhScene2dView::onAfterMousePress(QMouseEvent *e, bool consumed) {
+  if (!consumed && e->button() == Qt::LeftButton) {
+    QPointF canvasPos = viewportToCanvas(e->position());
+    PhNode2d *hit = hitTestNodes(canvasPos);
+    if (hit != _selectedNode) {
+      setSelectedNode(hit);
+      emit nodeSelected(hit);
+    }
   }
+  emit viewChanged();
+}
 
+void PhScene2dView::onAfterMouseMove(QMouseEvent *) { emit viewChanged(); }
+void PhScene2dView::onAfterMouseRelease(QMouseEvent *) { emit viewChanged(); }
+void PhScene2dView::onAfterWheelScroll() { emit viewChanged(); }
+
+void PhScene2dView::onPreRender() {
+  if (_sceneNode) _sceneNode->updateTextures();
+}
+
+void PhScene2dView::doRender() {
+  if (_sceneNode) _sceneNode->render();
+}
+
+QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
   QSGNode *root = oldNode;
   if (!root) {
     root = new QSGNode();
@@ -219,114 +222,18 @@ QSGNode *PhScene2dView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     _sceneNode = sceneNode;
   }
 
-  if (_scene) _scene->flushPendingDeletions();
-
-  QRectF viewportRect(0, 0, width(), height());
-
-  _sceneNode->setScene(_scene);
-  _sceneNode->sync(viewportRect);
+  _sceneNode->setScene(_scene2d);
+  _sceneNode->sync(QRectF(0, 0, width(), height()));
   return root;
 }
 
-void PhScene2dView::geometryChange(const QRectF &newGeometry,
-                                   const QRectF &oldGeometry) {
-  QQuickItem::geometryChange(newGeometry, oldGeometry);
-  if (newGeometry.size() != oldGeometry.size()) {
-    if (_scene)
-      _scene->setViewportSize(static_cast<int>(newGeometry.width()),
-                              static_cast<int>(newGeometry.height()));
-    update();
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Mouse / hover events — all through dispatchEvent
-// ---------------------------------------------------------------------------
-void PhScene2dView::mousePressEvent(QMouseEvent *e) {
-  if (_scene) {
-    bool consumed = _scene->dispatchEvent(
-        PhInputTranslator::toPhMouseButtonEvent(e, PhMouseButtonEvent::Action::Press));
-
-    if (!consumed && e->button() == Qt::LeftButton) {
-      // No gizmo consumed: try node selection
-      QPointF canvasPos = viewportToCanvas(e->position());
-      PhNode2d *hit = hitTestNodes(canvasPos);
-      if (hit != _selectedNode) {
-        setSelectedNode(hit);
-        emit nodeSelected(hit);
-      }
-    }
-    emit viewChanged();
-  }
-  grabMouse();
-  setKeepMouseGrab(true);
-  e->accept();
-  update();
-}
-
-void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
-  if (_scene) {
-    _scene->dispatchEvent(PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f, .dy = 0.0f});
-    emit viewChanged();
-  }
-  e->accept();
-  update();
-}
-
-void PhScene2dView::mouseReleaseEvent(QMouseEvent *e) {
-  if (_scene) {
-    _scene->dispatchEvent(
-        PhInputTranslator::toPhMouseButtonEvent(e, PhMouseButtonEvent::Action::Release));
-    emit viewChanged();
-  }
-  if (e->buttons() == Qt::NoButton) {
-    setKeepMouseGrab(false);
-    ungrabMouse();
-  }
-  e->accept();
-  update();
-}
-
-void PhScene2dView::hoverEnterEvent(QHoverEvent *) {
-  if (_canvasController) _canvasController->setInputActive(true);
-}
-
-void PhScene2dView::hoverLeaveEvent(QHoverEvent *) {
-  if (_canvasController) _canvasController->setInputActive(false);
-}
-
-void PhScene2dView::hoverMoveEvent(QHoverEvent *e) {
-  if (_scene) {
-    _scene->dispatchEvent(PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f, .dy = 0.0f});
-  }
-  // Update cursor from gizmo highlight
-  if (_gizmoComponent)
-    setCursor(cursorForHandle(_gizmoComponent->getHighlightHandle()));
-  else
-    setCursor(Qt::ArrowCursor);
-  update();
-}
-
-void PhScene2dView::wheelEvent(QWheelEvent *e) {
-  if (_scene) {
-    _scene->dispatchEvent(PhInputTranslator::toPhMouseScrollEvent(e));
-    emit viewChanged();
-    e->accept();
-  }
-  if (e->isAccepted()) update();
-}
+void PhScene2dView::doInvalidateSceneGraph() { _sceneNode = nullptr; }
 
 // ---------------------------------------------------------------------------
 // Drop asset
 // ---------------------------------------------------------------------------
 void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
-  if (!_scene) return;
+  if (!_scene2d) return;
   auto &engine = PhEngine::getInstance();
   auto *as = engine.getSubsystem<PhAssetServer>();
   if (!as) return;
@@ -353,8 +260,8 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
   sprite->setTextureAssetPath(assetPath.toStdString());
   node->addComponent(sprite);
 
-  _scene->getRootNode()->addChild(node);
-  if (_scene->getSceneState() == PhScene::SceneState::Running)
+  _scene2d->getRootNode()->addChild(node);
+  if (_scene2d->getSceneState() == PhScene::SceneState::Running)
     node->start();
 
   setSelectedNode(node);
@@ -362,18 +269,13 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
   update();
 }
 
-void PhScene2dView::invalidateSceneGraph() { _sceneNode = nullptr; }
-void PhScene2dView::releaseResources() { _sceneNode = nullptr; }
-
 // ---------------------------------------------------------------------------
 // PhScene2dViewNode
 // ---------------------------------------------------------------------------
 PhScene2dView::PhScene2dViewNode::PhScene2dViewNode(QQuickItem *item)
     : _item(item), _window(item->window()) {}
 
-PhScene2dView::PhScene2dViewNode::~PhScene2dViewNode() {
-  delete _qsgTexture;
-}
+PhScene2dView::PhScene2dViewNode::~PhScene2dViewNode() { delete _qsgTexture; }
 
 QSGTexture *PhScene2dView::PhScene2dViewNode::texture() const {
   return QSGSimpleTextureNode::texture();
@@ -385,12 +287,9 @@ void PhScene2dView::PhScene2dViewNode::setScene(PhScene2d *scene) {
 
 void PhScene2dView::PhScene2dViewNode::sync(const QRectF &viewportRect) {
   if (!_scene2d) return;
-
-  // Render target is viewport-resolution; scene positions itself within it.
   int vpW = static_cast<int>(viewportRect.width());
   int vpH = static_cast<int>(viewportRect.height());
   _sceneRenderer.setSize(vpW, vpH);
-  // Keep scene viewport size in sync so renderScene ortho matches render target.
   _scene2d->setViewportSize(vpW, vpH);
   _sceneRenderer.setClearColor(_scene2d->getClearColor());
 

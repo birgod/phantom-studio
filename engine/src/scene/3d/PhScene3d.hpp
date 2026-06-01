@@ -53,7 +53,7 @@ public:
   // tried first in registration order. If one consumes the event (returns true)
   // dispatch stops and the result is true.
   // Phase 2: normal depth-first traversal of the root node tree.
-  bool dispatchEvent(const PhEvent &event);
+  bool dispatchEvent(const PhEvent &event) override;
 
   // Register a component to receive events before the normal tree traversal.
   // Useful for editor-only components (gizmo) that need guaranteed priority.
@@ -67,7 +67,7 @@ public:
   bool isEditorOverlaysEnabled() const;
 
   void removeNodeSafe(PhNode3d *node);
-  void flushPendingDeletions();
+  void flushPendingDeletions() override;
 
 protected:
   void onSceneLoad() override;

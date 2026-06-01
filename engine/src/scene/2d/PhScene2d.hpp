@@ -60,7 +60,7 @@ public:
   void renderScene(PhGpuCommandBuffer &commandBuffer);
 
   // Synchronous dispatch: priority handlers first, then tree traversal.
-  bool dispatchEvent(const PhEvent &event);
+  bool dispatchEvent(const PhEvent &event) override;
   void addPriorityEventHandler(PhComponent2d *handler);
   void removePriorityEventHandler(PhComponent2d *handler);
 
@@ -75,7 +75,7 @@ public:
   int getViewportHeight() const;
 
   void removeNodeSafe(PhNode2d *node);
-  void flushPendingDeletions();
+  void flushPendingDeletions() override;
 
 protected:
   void onSceneLoad() override;

@@ -1,15 +1,15 @@
 #pragma once
 
+#include "PhSceneView.hpp"
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhGizmoComponent2d.hpp>
-#include <QQuickItem>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 
 class PhScene2d;
 class PhNode2d;
 
-class PhScene2dView : public QQuickItem {
+class PhScene2dView : public PhSceneView {
   Q_OBJECT
   QML_NAMED_ELEMENT(PhScene2dView)
   Q_PROPERTY(float viewZoom READ viewZoom NOTIFY viewChanged)
@@ -20,6 +20,8 @@ public:
   ~PhScene2dView() override;
 
   void setScene(PhScene2d *scene);
+  using PhSceneView::setScene;
+
   void setSelectedNode(PhNode2d *node);
   PhNode2d *selectedNode() const;
 
@@ -35,27 +37,21 @@ signals:
   void nodeSelected(PhNode2d *node);
 
 protected:
-  bool isTextureProvider() const override { return true; }
-  QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
-  void geometryChange(const QRectF &newGeometry,
-                      const QRectF &oldGeometry) override;
-  void mousePressEvent(QMouseEvent *e) override;
-  void mouseMoveEvent(QMouseEvent *e) override;
-  void mouseReleaseEvent(QMouseEvent *e) override;
-  void hoverEnterEvent(QHoverEvent *e) override;
-  void hoverMoveEvent(QHoverEvent *e) override;
-  void hoverLeaveEvent(QHoverEvent *e) override;
-  void wheelEvent(QWheelEvent *e) override;
-
-private slots:
-  void handleWindowChanged(QQuickWindow *window);
-  void handleBeforeRendering();
-  void handleBeforeSynchronizing();
-  void invalidateSceneGraph();
+  void setScene(PhScene *scene) override;
+  void onViewportResized(uint32_t w, uint32_t h) override;
+  void onHoverEntered() override;
+  void onHoverLeft() override;
+  void onHoverMoved(float x, float y) override;
+  void onAfterMousePress(QMouseEvent *e, bool consumed) override;
+  void onAfterMouseMove(QMouseEvent *e) override;
+  void onAfterMouseRelease(QMouseEvent *e) override;
+  void onAfterWheelScroll() override;
+  void onPreRender() override;
+  void doRender() override;
+  QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
+  void doInvalidateSceneGraph() override;
 
 private:
-  void releaseResources() override;
-
   QPointF viewportToCanvas(const QPointF &vp) const;
   PhNode2d *hitTestNodes(const QPointF &canvasPos) const;
   Qt::CursorShape cursorForHandle(GizmoHandle2d h) const;
@@ -63,7 +59,7 @@ private:
   class PhScene2dViewNode;
   PhScene2dViewNode *_sceneNode = nullptr;
 
-  PhScene2d *_scene = nullptr;
+  PhScene2d *_scene2d = nullptr;
   PhNode2d *_selectedNode = nullptr;
 
   std::shared_ptr<PhGizmoComponent2d> _gizmoComponent;

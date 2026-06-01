@@ -7,10 +7,8 @@
 #include <map>
 #include <memory>
 
-class PhScene3d;
-class PhScene3dView;
-class PhScene2d;
-class PhScene2dView;
+class PhScene;
+class PhSceneView;
 class PhSceneHierarchyModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
@@ -78,20 +76,12 @@ private:
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;
 
-  PhScene3dView *_activeSceneView = nullptr;
-  PhScene2dView *_activeScene2dView = nullptr;
+  PhSceneView *_activeView = nullptr;
 
   struct SceneEntry {
-    std::shared_ptr<PhScene3d> scene;
+    std::shared_ptr<PhScene> scene;
     ads::CDockWidget *dock = nullptr;
-    PhScene3dView *view = nullptr;
+    PhSceneView *view = nullptr;
   };
   std::map<QString, SceneEntry> _sceneEntries;
-
-  struct SceneEntry2d {
-    std::shared_ptr<PhScene2d> scene;
-    ads::CDockWidget *dock = nullptr;
-    PhScene2dView *view = nullptr;
-  };
-  std::map<QString, SceneEntry2d> _sceneEntries2d;
 };

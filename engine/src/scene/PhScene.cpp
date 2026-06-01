@@ -113,6 +113,13 @@ void PhScene::onScenePause() {}
 void PhScene::onSceneResume() {}
 void PhScene::onSceneUpdate(double) {}
 
+bool PhScene::dispatchEvent(const PhEvent &event) {
+  onSceneEvent(event);
+  return false;
+}
+
+void PhScene::flushPendingDeletions() {}
+
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
 PH_REGISTRATION {

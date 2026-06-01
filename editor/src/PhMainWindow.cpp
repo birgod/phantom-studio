@@ -8,6 +8,7 @@
 #include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
 #include "PhSceneHierarchyModel.hpp"
+#include "PhSceneView.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhCommandServer.hpp>
@@ -206,26 +207,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               _propertyModel->setScene(it->second.scene.get());
               return;
             }
-            if (auto it = _sceneEntries2d.find(path);
-                it != _sceneEntries2d.end()) {
-              _propertyModel->setScene(it->second.scene.get());
-              return;
-            }
             _propertyModel->setResourceFromAssetPath(path);
           });
   connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
           [this](PhNode3d *node) {
             _propertyModel->setNode(node);
-            if (_activeSceneView) {
-              _activeSceneView->setSelectedNode(node);
-            } else {
-              qWarning(
-                  "PhMainWindow: nodeSelected but _activeSceneView is null");
-            }
+            if (auto *v = qobject_cast<PhScene3dView *>(_activeView))
+              v->setSelectedNode(node);
           });
   connect(_propertyModel, &PhPropertyModel::node2dChanged, this, [this]() {
-    if (_activeScene2dView)
-      _activeScene2dView->update();
+    if (_activeView) _activeView->update();
   });
 
   // Undo/Redo shortcuts
@@ -340,11 +331,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       it->second.dock->setAsCurrentTab();
     return;
   }
-  if (auto it = _sceneEntries2d.find(assetPath); it != _sceneEntries2d.end()) {
-    if (it->second.dock)
-      it->second.dock->setAsCurrentTab();
-    return;
-  }
 
   auto &engine = PhEngine::getInstance();
   auto *as = engine.getSubsystem<PhAssetServer>();
@@ -383,20 +369,19 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     PhScene2d *scenePtr = scene.get();
 
-    SceneEntry2d entry;
+    SceneEntry entry;
     entry.scene = std::move(scene);
     entry.dock = dock;
-    _sceneEntries2d.emplace(assetPath, std::move(entry));
+    _sceneEntries.emplace(assetPath, std::move(entry));
 
     auto applyScene = [this, qw, scenePtr, assetPath]() {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene2dView *>()) {
           view->setScene(scenePtr);
-          if (auto it = _sceneEntries2d.find(assetPath);
-              it != _sceneEntries2d.end()) {
+          if (auto it = _sceneEntries.find(assetPath);
+              it != _sceneEntries.end()) {
             it->second.view = view;
-            if (!_activeScene2dView)
-              _activeScene2dView = view;
+            if (!_activeView) _activeView = view;
           }
           connect(view, &PhScene2dView::nodeSelected, this,
                   [this](PhNode2d *node) { _propertyModel->setNode2d(node); });
@@ -423,11 +408,11 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected2d,
             [this, assetPath](PhNode2d *node) {
               _propertyModel->setNode2d(node);
-              if (auto it = _sceneEntries2d.find(assetPath);
-                  it != _sceneEntries2d.end())
-                if (it->second.view) {
-                  it->second.view->setSelectedNode(node);
-                  it->second.view->update();
+              if (auto it = _sceneEntries.find(assetPath);
+                  it != _sceneEntries.end())
+                if (auto *v = qobject_cast<PhScene2dView *>(it->second.view)) {
+                  v->setSelectedNode(node);
+                  v->update();
                 }
             });
     return;
@@ -475,7 +460,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         view->setCameraNode(camNodePtr);
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
           it->second.view = view;
-        _activeSceneView = view;
+        _activeView = view;
       }
   };
   if (qw->rootObject())
@@ -503,20 +488,10 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget()))
       if (auto *root = qw->rootObject())
-        if (auto *view = root->findChild<PhScene3dView *>())
+        if (auto *view = root->findChild<PhSceneView *>())
           view->setScene(nullptr);
-    if (ss)
-      ss->unregisterScene(assetPath.toStdString());
+    if (ss) ss->unregisterScene(assetPath.toStdString());
     _sceneEntries.erase(it);
-  } else if (auto it2 = _sceneEntries2d.find(assetPath);
-             it2 != _sceneEntries2d.end()) {
-    if (auto *qw = qobject_cast<QQuickWidget *>(it2->second.dock->widget()))
-      if (auto *root = qw->rootObject())
-        if (auto *view = root->findChild<PhScene2dView *>())
-          view->setScene(nullptr);
-    if (ss)
-      ss->unregisterScene(assetPath.toStdString());
-    _sceneEntries2d.erase(it2);
   }
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
                                              : -1);
@@ -528,7 +503,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
     _propertyModel->setScene(nullptr);
     _propertyModel->setNode(nullptr);
     _propertyModel->setNode2d(nullptr);
-    _activeSceneView = nullptr;
+    _activeView = nullptr;
   };
 
   if (!_viewportArea || index < 0) {
@@ -542,34 +517,24 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   }
 
   for (auto &[path, entry] : _sceneEntries) {
-    if (entry.dock == dock) {
-      _hierarchyModel->setScene(entry.scene.get());
-      _propertyModel->setScene(entry.scene.get());
-      if (!entry.view) {
-        if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
-          if (auto *root = qw->rootObject())
-            entry.view = root->findChild<PhScene3dView *>();
-      }
-      _activeSceneView = entry.view;
-      _activeScene2dView = nullptr;
-      return;
+    if (entry.dock != dock) continue;
+
+    auto *scene = entry.scene.get();
+    if (scene->getSceneType() == PhScene::SceneType::Scene2D)
+      _hierarchyModel->setScene2d(static_cast<PhScene2d *>(scene));
+    else
+      _hierarchyModel->setScene(static_cast<PhScene3d *>(scene));
+    _propertyModel->setScene(scene);
+
+    if (!entry.view) {
+      if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
+        if (auto *root = qw->rootObject())
+          entry.view = root->findChild<PhSceneView *>();
     }
+    _activeView = entry.view;
+    return;
   }
-  for (auto &[path, entry] : _sceneEntries2d) {
-    if (entry.dock == dock) {
-      _hierarchyModel->setScene2d(entry.scene.get());
-      _propertyModel->setScene(entry.scene.get());
-      if (!entry.view) {
-        if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
-          if (auto *root = qw->rootObject())
-            entry.view = root->findChild<PhScene2dView *>();
-      }
-      _activeSceneView = nullptr;
-      _activeScene2dView = entry.view;
-      return;
-    }
-  }
-  _activeSceneView = nullptr;
+
   clearScene();
 }
 
@@ -579,25 +544,12 @@ void PhMainWindow::clearAllScenes() {
   for (auto &[path, entry] : _sceneEntries) {
     if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
       if (auto *root = qw->rootObject())
-        if (auto *view = root->findChild<PhScene3dView *>())
+        if (auto *view = root->findChild<PhSceneView *>())
           view->setScene(nullptr);
-    if (ss)
-      ss->unregisterScene(path.toStdString());
-    if (entry.dock)
-      entry.dock->closeDockWidget();
+    if (ss) ss->unregisterScene(path.toStdString());
+    if (entry.dock) entry.dock->closeDockWidget();
   }
   _sceneEntries.clear();
-  for (auto &[path, entry] : _sceneEntries2d) {
-    if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
-      if (auto *root = qw->rootObject())
-        if (auto *view = root->findChild<PhScene2dView *>())
-          view->setScene(nullptr);
-    if (ss)
-      ss->unregisterScene(path.toStdString());
-    if (entry.dock)
-      entry.dock->closeDockWidget();
-  }
-  _sceneEntries2d.clear();
   _hierarchyModel->setScene(nullptr);
 }
 
@@ -688,20 +640,14 @@ void PhMainWindow::saveProject() {
   auto *as = engine.getSubsystem<PhAssetServer>();
   if (as) {
     for (auto &[assetPath, entry] : _sceneEntries) {
-      if (!entry.scene)
-        continue;
+      if (!entry.scene) continue;
       const PhAsset *asset = as->getByPath(assetPath.toStdString());
-      if (asset && !asset->source.empty())
-        PhSceneSerializer::saveToFile(*entry.scene,
-                                      PhAssetServer::resolveSource(*asset));
-    }
-    for (auto &[assetPath, entry] : _sceneEntries2d) {
-      if (!entry.scene)
-        continue;
-      const PhAsset *asset = as->getByPath(assetPath.toStdString());
-      if (asset && !asset->source.empty())
-        PhScene2dSerializer::saveToFile(*entry.scene,
-                                        PhAssetServer::resolveSource(*asset));
+      if (!asset || asset->source.empty()) continue;
+      const std::string dest = PhAssetServer::resolveSource(*asset);
+      if (entry.scene->getSceneType() == PhScene::SceneType::Scene2D)
+        PhScene2dSerializer::saveToFile(*static_cast<PhScene2d *>(entry.scene.get()), dest);
+      else
+        PhSceneSerializer::saveToFile(*static_cast<PhScene3d *>(entry.scene.get()), dest);
     }
   }
 

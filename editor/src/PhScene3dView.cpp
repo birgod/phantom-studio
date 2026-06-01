@@ -1,17 +1,12 @@
 #include "PhScene3dView.hpp"
-#include "PhInputTranslator.hpp"
 #include <PhCameraComponent3d.hpp>
-#include <PhEngine.hpp>
-#include <PhGraphicsServer.hpp>
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <QCoreApplication>
-#include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQuickWindow>
-#include <QWheelEvent>
 
 class PhScene3dView::PhScene3dViewNode : public QSGTextureProvider,
                                          public QSGSimpleTextureNode {
@@ -36,40 +31,29 @@ private:
   PhScene3d *_scene3d = nullptr;
 };
 
-namespace {
-bool hasGpuDevice() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  return gs && gs->getDevice();
-}
-} // namespace
-
 // ---------------------------------------------------------------------------
 // PhScene3dView
 // ---------------------------------------------------------------------------
-PhScene3dView::PhScene3dView(QQuickItem *parent) : QQuickItem(parent) {
-  setFlag(QQuickItem::ItemHasContents, true);
-  setAcceptedMouseButtons(Qt::AllButtons);
-  setAcceptHoverEvents(true);
-  connect(this, &QQuickItem::windowChanged, this,
-          &PhScene3dView::handleWindowChanged);
-}
+PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {}
 
-PhScene3dView::~PhScene3dView() { releaseResources(); }
+PhScene3dView::~PhScene3dView() = default;
 
 PhCameraControllerComponent3d *PhScene3dView::cameraController() const {
   if (!_cameraNode) return nullptr;
   return _cameraNode->getComponent<PhCameraControllerComponent3d>();
 }
 
+void PhScene3dView::setScene(PhScene *scene) {
+  _scene3d = static_cast<PhScene3d *>(scene);
+  if (_scene3d) _scene3d->setEditorOverlaysEnabled(true);
+  PhSceneView::setScene(scene);
+}
+
 void PhScene3dView::setScene(PhScene3d *scene) {
-  _scene = scene;
-  if (_scene)
-    _scene->setEditorOverlaysEnabled(true);
-  update();
+  setScene(static_cast<PhScene *>(scene));
 }
 
 void PhScene3dView::setCameraNode(PhNode3d *node) {
-  // Detach camera controller from old node
   if (_cameraNode && _cameraComponent)
     _cameraNode->detachComponent(_cameraComponent.get());
 
@@ -83,27 +67,22 @@ void PhScene3dView::setCameraNode(PhNode3d *node) {
 }
 
 void PhScene3dView::setTargetPosition(const PhVector3f &pos) {
-  if (_cameraComponent)
-    _cameraComponent->setTarget(pos);
+  if (_cameraComponent) _cameraComponent->setTarget(pos);
 }
 
 void PhScene3dView::setSelectedNode(PhNode3d *node) {
-  // Unregister from priority dispatch before detaching
-  if (_gizmoComponent && _scene)
-    _scene->removePriorityEventHandler(_gizmoComponent.get());
-
+  if (_gizmoComponent && _scene3d)
+    _scene3d->removePriorityEventHandler(_gizmoComponent.get());
   if (_selectedNode && _gizmoComponent)
     _selectedNode->detachComponent(_gizmoComponent.get());
 
   _selectedNode = node;
 
-  if (_selectedNode && _scene) {
+  if (_selectedNode && _scene3d) {
     if (!_gizmoComponent)
       _gizmoComponent = std::make_shared<PhGizmoComponent3d>();
     _selectedNode->addComponent(_gizmoComponent);
-    // Register as priority handler: gizmo runs before tree traversal,
-    // so it always gets first chance at mouse events regardless of node order.
-    _scene->addPriorityEventHandler(_gizmoComponent.get());
+    _scene3d->addPriorityEventHandler(_gizmoComponent.get());
   }
   update();
 }
@@ -121,119 +100,35 @@ void PhScene3dView::setGizmoMode(int mode) {
   update();
 }
 
-void PhScene3dView::handleWindowChanged(QQuickWindow *window) {
-  if (!window) return;
-  connect(window, &QQuickWindow::beforeSynchronizing, this,
-          &PhScene3dView::handleBeforeSynchronizing, Qt::DirectConnection);
-  connect(window, &QQuickWindow::beforeRendering, this,
-          &PhScene3dView::handleBeforeRendering, Qt::DirectConnection);
-  connect(window, &QQuickWindow::sceneGraphInvalidated, this,
-          &PhScene3dView::invalidateSceneGraph, Qt::DirectConnection);
+// ---------------------------------------------------------------------------
+// PhSceneView virtual hooks
+// ---------------------------------------------------------------------------
+void PhScene3dView::onViewportResized(uint32_t w, uint32_t h) {
+  if (_scene3d)
+    _scene3d->dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
 }
 
-void PhScene3dView::handleBeforeSynchronizing() {}
-
-void PhScene3dView::handleBeforeRendering() {
-  if (!hasGpuDevice() || !_node) return;
-  window()->beginExternalCommands();
-  _node->render();
-  window()->endExternalCommands();
-  update();
-  window()->update();
+void PhScene3dView::onHoverEntered() {
+  if (auto *cc = cameraController()) cc->setInputActive(true);
 }
 
-QSGNode *PhScene3dView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
-  if (!hasGpuDevice()) return oldNode;
+void PhScene3dView::onHoverLeft() {
+  if (auto *cc = cameraController()) cc->setInputActive(false);
+}
 
+void PhScene3dView::doRender() {
+  if (_node) _node->render();
+}
+
+QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
   PhScene3dViewNode *node = static_cast<PhScene3dViewNode *>(oldNode);
-  const QSize size = boundingRect().size().toSize();
-  if (size.width() <= 0 || size.height() <= 0) {
-    delete node; _node = nullptr; return nullptr;
-  }
   if (!node) { node = new PhScene3dViewNode(this); _node = node; }
-  if (_scene) _scene->flushPendingDeletions();
-  node->setScene(_scene);
+  node->setScene(_scene3d);
   node->sync();
   return node;
 }
 
-void PhScene3dView::geometryChange(const QRectF &newGeometry,
-                                   const QRectF &oldGeometry) {
-  QQuickItem::geometryChange(newGeometry, oldGeometry);
-  if (newGeometry.size() != oldGeometry.size()) {
-    auto w = static_cast<uint32_t>(newGeometry.width());
-    auto h = static_cast<uint32_t>(newGeometry.height());
-    // Dispatch viewport resize through scene (updates PhScene3d + CameraController)
-    if (_scene)
-      _scene->dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
-    update();
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Mouse / hover events — all dispatched through scene → onEvent() chain.
-// No direct event-server push for input: camera component listens via onEvent.
-// ---------------------------------------------------------------------------
-void PhScene3dView::mousePressEvent(QMouseEvent *e) {
-  if (_scene)
-    _scene->dispatchEvent(
-        PhInputTranslator::toPhMouseButtonEvent(e, PhMouseButtonEvent::Action::Press));
-  grabMouse();
-  setKeepMouseGrab(true);
-  e->accept();
-  update();
-}
-
-void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
-  if (_scene)
-    _scene->dispatchEvent(PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f, .dy = 0.0f});
-  e->accept();
-  update();
-}
-
-void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
-  if (_scene)
-    _scene->dispatchEvent(
-        PhInputTranslator::toPhMouseButtonEvent(e, PhMouseButtonEvent::Action::Release));
-  if (e->buttons() == Qt::NoButton) {
-    setKeepMouseGrab(false);
-    ungrabMouse();
-  }
-  e->accept();
-  update();
-}
-
-void PhScene3dView::hoverEnterEvent(QHoverEvent *) {
-  if (auto *cc = cameraController()) cc->setInputActive(true);
-}
-
-void PhScene3dView::hoverLeaveEvent(QHoverEvent *) {
-  if (auto *cc = cameraController()) cc->setInputActive(false);
-}
-
-void PhScene3dView::hoverMoveEvent(QHoverEvent *e) {
-  // Dispatch for gizmo highlight; camera doesn't react to hover-only moves.
-  if (_scene)
-    _scene->dispatchEvent(PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f, .dy = 0.0f});
-  update();
-}
-
-void PhScene3dView::wheelEvent(QWheelEvent *e) {
-  if (_scene) {
-    _scene->dispatchEvent(PhInputTranslator::toPhMouseScrollEvent(e));
-    e->accept();
-  }
-  if (e->isAccepted()) update();
-}
-
-void PhScene3dView::invalidateSceneGraph() { _node = nullptr; }
-void PhScene3dView::releaseResources() { _node = nullptr; }
+void PhScene3dView::doInvalidateSceneGraph() { _node = nullptr; }
 
 // ---------------------------------------------------------------------------
 // PhScene3dViewNode

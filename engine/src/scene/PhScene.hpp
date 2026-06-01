@@ -46,6 +46,9 @@ public:
   virtual void onSceneRender(PhGpuCommandBuffer &commandBuffer);
   virtual void onSceneEvent(const PhEvent &event);
 
+  virtual bool dispatchEvent(const PhEvent &event);
+  virtual void flushPendingDeletions();
+
   bool isRunning() const;
   void setRunning(bool running);
 
