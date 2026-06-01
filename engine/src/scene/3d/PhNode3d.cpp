@@ -480,6 +480,23 @@ void PhNode3d::destroyLater() {
 
 bool PhNode3d::isDestroyPending() const { return _impl->destroyPending; }
 
+bool PhNode3d::onEvent(const PhEvent &event) {
+  if (!isActiveInHierarchy())
+    return false;
+
+  for (auto &component : _impl->components) {
+    if (component->isEnabled() && component->onEvent(event))
+      return true;
+  }
+
+  for (auto *child : _impl->children) {
+    if (child->onEvent(event))
+      return true;
+  }
+
+  return false;
+}
+
 PH_REGISTRATION {
   PhType<PhNode3d>("PhNode3d")
       .constructor<>()

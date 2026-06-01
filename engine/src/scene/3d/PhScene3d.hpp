@@ -67,6 +67,7 @@ protected:
   void onSceneStart() override;
   void onSceneStop() override;
   void onSceneUpdate(double deltaTime) override;
+  void onSceneEvent(const PhEvent &event) override;
   void onSceneRender(PhGpuCommandBuffer &commandBuffer) override;
 
 private:

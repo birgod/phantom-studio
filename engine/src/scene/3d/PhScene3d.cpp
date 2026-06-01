@@ -111,10 +111,13 @@ void PhScene3d::onSceneStop() {
 }
 
 void PhScene3d::onSceneUpdate(double deltaTime) {
-  // Update root node (propagates to children and components)
-  if (_impl->rootNode) {
+  if (_impl->rootNode)
     _impl->rootNode->update(deltaTime);
-  }
+}
+
+void PhScene3d::onSceneEvent(const PhEvent &event) {
+  if (_impl->rootNode)
+    _impl->rootNode->onEvent(event);
 }
 
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer) {

@@ -139,6 +139,8 @@ void PhObject::notifyChanged(std::string_view property) {
   }
 }
 
+bool PhObject::onEvent(const PhEvent &) { return false; }
+
 PH_REGISTRATION {
   PhType<PhObject>("PhObject")
       .constructor<>()

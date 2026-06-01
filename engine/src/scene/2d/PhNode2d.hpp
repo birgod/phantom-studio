@@ -74,6 +74,7 @@ public:
   void start();
   void stop();
   void update(double deltaTime);
+  bool onEvent(const PhEvent &event) override;
 
   // State
   void setActive(bool active);

@@ -250,6 +250,23 @@ void PhNode2d::setScene(PhScene *scene) {
     child->setScene(scene);
 }
 
+bool PhNode2d::onEvent(const PhEvent &event) {
+  if (!isActiveInHierarchy())
+    return false;
+
+  for (auto &c : _impl->components) {
+    if (c->isEnabled() && c->onEvent(event))
+      return true;
+  }
+
+  for (auto *child : _impl->children) {
+    if (child->onEvent(event))
+      return true;
+  }
+
+  return false;
+}
+
 PH_REGISTRATION {
   PhType<PhNode2d>("PhNode2d").constructor<>().base_class<PhObject>();
 }

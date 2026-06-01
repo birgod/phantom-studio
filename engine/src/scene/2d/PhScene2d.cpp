@@ -44,6 +44,7 @@ const PhNode2d *PhScene2d::getRootNode() const { return _impl->root.get(); }
 void PhScene2d::onSceneStart() { _impl->root->start(); }
 void PhScene2d::onSceneStop() { _impl->root->stop(); }
 void PhScene2d::onSceneUpdate(double dt) { _impl->root->update(dt); }
+void PhScene2d::onSceneEvent(const PhEvent &event) { _impl->root->onEvent(event); }
 
 void PhScene2d::collectNodes(PhNode2d *node,
                              std::vector<PhNode2d *> &out) const {
