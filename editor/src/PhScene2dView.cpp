@@ -82,7 +82,7 @@ private:
 namespace {
 
 bool hasGpuDevice() {
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   return gs && gs->getDevice();
 }
 
@@ -534,7 +534,7 @@ void PhScene2dView::applyResize(const QPointF &canvasMouse) {
 }
 
 void PhScene2dView::mousePressEvent(QMouseEvent *e) {
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
     es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
         e, PhMouseButtonEvent::Action::Press));
@@ -674,7 +674,7 @@ void PhScene2dView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
     es->pushEvent(_scene,PhMouseMoveEvent{
         .x = static_cast<float>(e->position().x()),
@@ -725,13 +725,13 @@ void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void PhScene2dView::mouseReleaseEvent(QMouseEvent *e) {
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
     es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
         e, PhMouseButtonEvent::Action::Release));
 
   auto &engine = PhEngine::getInstance();
-  auto *cs = engine.getServer<PhCommandServer>();
+  auto *cs = engine.getSubsystem<PhCommandServer>();
 
   if (_panning) {
     _panning = false;
@@ -792,7 +792,7 @@ void PhScene2dView::hoverMoveEvent(QHoverEvent *e) {
 }
 
 void PhScene2dView::wheelEvent(QWheelEvent *e) {
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
     es->pushEvent(_scene,PhInputTranslator::toPhMouseScrollEvent(e));
 
@@ -811,7 +811,7 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
     return;
 
   auto &engine = PhEngine::getInstance();
-  auto *as = engine.getServer<PhAssetServer>();
+  auto *as = engine.getSubsystem<PhAssetServer>();
   if (!as)
     return;
 

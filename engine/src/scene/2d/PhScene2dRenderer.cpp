@@ -29,7 +29,7 @@ void PhScene2dRenderer::setSize(int width, int height) {
   if (width <= 0 || height <= 0)
     return;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice())
     return;
 
@@ -66,7 +66,7 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
   if (!isReady())
     return false;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice())
     return false;
 

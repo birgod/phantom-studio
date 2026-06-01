@@ -117,7 +117,7 @@ bool PhPbrMaterial3d::ensurePipeline() {
   if (_impl->pipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

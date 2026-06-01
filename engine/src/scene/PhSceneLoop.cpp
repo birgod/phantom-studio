@@ -59,7 +59,7 @@ void PhSceneLoop::start() {
   }
 
   auto *engine = &PhEngine::getInstance();
-  auto *gs = engine->getServer<PhGraphicsServer>();
+  auto *gs = engine->getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice()) {
     return;
   }
@@ -84,7 +84,7 @@ void PhSceneLoop::start() {
     return;
   }
 
-  if (auto *es = engine->getServer<PhEventServer>())
+  if (auto *es = engine->getSubsystem<PhEventServer>())
     es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
 
   _impl->scene->start();
@@ -103,7 +103,7 @@ void PhSceneLoop::stop() {
     _impl->thread.reset();
   }
 
-  if (auto *es = PhEngine::getInstance().getServer<PhEventServer>())
+  if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
     es->unregisterQueue(_impl->scene.get());
 
   if (_impl->scene) {
@@ -270,7 +270,7 @@ void PhSceneLoop::tick() {
 
 void PhSceneLoop::renderFrame() {
   auto *engine = &PhEngine::getInstance();
-  auto *gs = engine->getServer<PhGraphicsServer>();
+  auto *gs = engine->getSubsystem<PhGraphicsServer>();
   if (!gs) {
     return;
   }

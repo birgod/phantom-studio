@@ -110,7 +110,7 @@ bool PhSpriteRendererComponent2d::ensureDefaultTexture() {
   if (_impl->defaultTexture && _impl->defaultTexture->isValid())
     return true;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -151,7 +151,7 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   if (_impl->pipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

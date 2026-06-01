@@ -90,7 +90,7 @@ std::shared_ptr<PhComponent2d> deserializeComponent2d(const YAML::Node &n,
         auto *assetTypeInfo = PhTypeRegistry::getTypeByName(asset->typeName);
         if (assetTypeInfo && baseTexType &&
             assetTypeInfo->isDerivedFrom(baseTexType)) {
-          auto *rs = PhEngine::getInstance().getServer<PhResourceServer>();
+          auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
           if (rs && as->openAsset(assetPath, rs)) {
             auto texture =
                 std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id));

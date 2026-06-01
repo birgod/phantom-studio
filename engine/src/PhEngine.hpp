@@ -28,28 +28,28 @@ public:
   bool initialize();
   void finalize();
 
-  // Server management
-  void registerServerInternal(std::type_index typeIdx,
-                              std::unique_ptr<PhSubsystem> server);
-  PhSubsystem *getServerInternal(std::type_index typeIdx) const;
+  // Subsystem management
+  void registerSubsystemInternal(std::type_index typeIdx,
+                              std::unique_ptr<PhSubsystem> subsystem);
+  PhSubsystem *getSubsystemInternal(std::type_index typeIdx) const;
 
   // Template methods (must be in header)
-  template <typename T> void registerServer(std::unique_ptr<T> server) {
+  template <typename T> void registerSubsystem(std::unique_ptr<T> subsystem) {
     static_assert(std::is_base_of_v<PhSubsystem, T>,
                   "T must be derived from PhSubsystem");
-    registerServerInternal(std::type_index(typeid(T)), std::move(server));
+    registerSubsystemInternal(std::type_index(typeid(T)), std::move(subsystem));
   }
 
-  template <typename T> T *getServer() const {
+  template <typename T> T *getSubsystem() const {
     static_assert(std::is_base_of_v<PhSubsystem, T>,
                   "T must be derived from PhSubsystem");
-    return static_cast<T *>(getServerInternal(std::type_index(typeid(T))));
+    return static_cast<T *>(getSubsystemInternal(std::type_index(typeid(T))));
   }
 
   // Engine state
   bool isInitialized() const;
   bool isRunning() const;
-  size_t getServerCount() const;
+  size_t getSubsystemCount() const;
 
   // Runtime control
   bool start();

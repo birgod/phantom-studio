@@ -34,7 +34,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
     return;
   }
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice()) {
     return;
   }
@@ -94,7 +94,7 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
     return false;
   }
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice()) {
     return false;
   }

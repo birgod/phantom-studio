@@ -34,7 +34,7 @@ bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
                                     const std::string &fragSpvPath,
                                     uint32_t fragSamplerCount,
                                     uint32_t fragUniformCount) {
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

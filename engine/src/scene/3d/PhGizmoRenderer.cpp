@@ -369,7 +369,7 @@ bool PhGizmoRenderer::ensurePipeline() {
   if (_impl->pipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice()) {
     PH_LOG_ERROR("PhGizmoRenderer: no graphics server");
     return false;
@@ -422,7 +422,7 @@ bool PhGizmoRenderer::buildGeometry() {
   if (_impl->geometryReady)
     return true;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice()) {
     PH_LOG_ERROR("PhGizmoRenderer::buildGeometry: no graphics server");
     return false;

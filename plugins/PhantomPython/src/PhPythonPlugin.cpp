@@ -25,7 +25,7 @@ bool PhPythonPlugin::initialize() {
     _impl->language = std::make_shared<PhPythonLanguage>();
 
     auto &engine = PhEngine::getInstance();
-    auto scriptingServer = engine.getServer<PhScriptingServer>();
+    auto scriptingServer = engine.getSubsystem<PhScriptingServer>();
 
     if (!scriptingServer)
       return false;
@@ -46,7 +46,7 @@ void PhPythonPlugin::finalize() {
 
   if (_impl->language) {
     auto &engine = PhEngine::getInstance();
-    auto scriptingServer = engine.getServer<PhScriptingServer>();
+    auto scriptingServer = engine.getSubsystem<PhScriptingServer>();
 
     if (scriptingServer)
       scriptingServer->unregisterLanguage(_impl->language->getName());

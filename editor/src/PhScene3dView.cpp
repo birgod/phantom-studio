@@ -54,7 +54,7 @@ private:
 
 namespace {
 bool hasGpuDevice() {
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   return gs && gs->getDevice();
 }
 } // namespace
@@ -180,7 +180,7 @@ void PhScene3dView::geometryChange(const QRectF &newGeometry,
     int h = int(newGeometry.height());
     _cameraController->resize(w, h);
 
-    auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+    auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
     if (es)
       es->pushEvent(_scene,PhViewportResizeEvent{.width = static_cast<uint32_t>(w),
                                          .height = static_cast<uint32_t>(h)});
@@ -231,7 +231,7 @@ void PhScene3dView::mousePressEvent(QMouseEvent *e) {
   }
 
   // Gizmo did not consume — forward to engine event system
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
     es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
         e, PhMouseButtonEvent::Action::Press));
@@ -281,7 +281,7 @@ void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
     return;
   }
 
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es) {
     es->pushEvent(_scene,PhMouseMoveEvent{
         .x = static_cast<float>(e->position().x()),
@@ -300,7 +300,7 @@ void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
 void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
   if (_gizmoDragAxis >= 0 && _selectedNode && _scene) {
     auto &engine = PhEngine::getInstance();
-    auto *cs = engine.getServer<PhCommandServer>();
+    auto *cs = engine.getSubsystem<PhCommandServer>();
     GizmoMode mode = _scene->getGizmoMode();
 
     if (mode == GizmoMode::Translate) {
@@ -330,7 +330,7 @@ void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
     return;
   }
 
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
     es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
         e, PhMouseButtonEvent::Action::Release));
@@ -363,7 +363,7 @@ void PhScene3dView::hoverMoveEvent(QHoverEvent *e) {
 }
 
 void PhScene3dView::wheelEvent(QWheelEvent *e) {
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es) {
     es->pushEvent(_scene,PhInputTranslator::toPhMouseScrollEvent(e));
     e->accept();

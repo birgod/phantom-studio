@@ -88,18 +88,18 @@ bool PhEngine::initialize() {
     return false;
   }
 
-  registerServer(std::make_unique<PhEventServer>());
-  registerServer(std::make_unique<PhCommandServer>());
-  registerServer(std::make_unique<PhImageCodecRegistry>());
-  registerServer(std::make_unique<Ph3dCodecRegistry>());
-  registerServer(std::make_unique<PhGraphicsServer>());
-  registerServer(std::make_unique<PhResourceServer>());
-  registerServer(std::make_unique<PhAssetServer>());
-  registerServer(std::make_unique<PhSceneServer>());
-  registerServer(std::make_unique<PhScriptingServer>());
-  registerServer(std::make_unique<PhPluginServer>());
+  registerSubsystem(std::make_unique<PhEventServer>());
+  registerSubsystem(std::make_unique<PhCommandServer>());
+  registerSubsystem(std::make_unique<PhImageCodecRegistry>());
+  registerSubsystem(std::make_unique<Ph3dCodecRegistry>());
+  registerSubsystem(std::make_unique<PhGraphicsServer>());
+  registerSubsystem(std::make_unique<PhResourceServer>());
+  registerSubsystem(std::make_unique<PhAssetServer>());
+  registerSubsystem(std::make_unique<PhSceneServer>());
+  registerSubsystem(std::make_unique<PhScriptingServer>());
+  registerSubsystem(std::make_unique<PhPluginServer>());
 
-  auto pluginServer = getServer<PhPluginServer>();
+  auto pluginServer = getSubsystem<PhPluginServer>();
   if (!pluginServer)
     return false;
   pluginServer->loadPluginsFromDirectory("./plugins");
@@ -141,14 +141,14 @@ void PhEngine::finalize() {
   PhLogger::finalize();
 }
 
-void PhEngine::registerServerInternal(
+void PhEngine::registerSubsystemInternal(
     std::type_index typeIdx, std::unique_ptr<PhSubsystem> server) {
   if (!_impl || _impl->initialized)
     return;
   _impl->servers[typeIdx] = std::move(server);
 }
 
-PhSubsystem *PhEngine::getServerInternal(std::type_index typeIdx) const {
+PhSubsystem *PhEngine::getSubsystemInternal(std::type_index typeIdx) const {
   if (!_impl)
     return nullptr;
   auto it = _impl->servers.find(typeIdx);
@@ -163,7 +163,7 @@ bool PhEngine::start() {
   if (!_impl || !_impl->initialized)
     return false;
   _impl->running = true;
-  if (auto *ss = getServer<PhSceneServer>())
+  if (auto *ss = getSubsystem<PhSceneServer>())
     ss->startAllScenes();
   PH_LOG_INFO("PhEngine started");
   return true;
@@ -173,7 +173,7 @@ void PhEngine::stop() {
   if (!_impl || !_impl->running)
     return;
   _impl->running = false;
-  if (auto *ss = getServer<PhSceneServer>())
+  if (auto *ss = getSubsystem<PhSceneServer>())
     ss->stopAllScenes();
   PH_LOG_INFO("PhEngine stopped");
 }
@@ -181,13 +181,13 @@ void PhEngine::stop() {
 void PhEngine::update() {
   if (!_impl || !_impl->initialized)
     return;
-  if (auto *es = getServer<PhEventServer>())
+  if (auto *es = getSubsystem<PhEventServer>())
     es->pollEvents();
-  if (auto *ss = getServer<PhSceneServer>())
+  if (auto *ss = getSubsystem<PhSceneServer>())
     ss->tickAll();
 }
 
-size_t PhEngine::getServerCount() const {
+size_t PhEngine::getSubsystemCount() const {
   return _impl ? _impl->servers.size() : 0;
 }
 
@@ -208,7 +208,7 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   const std::string pluginPath = "project://" + projCfg.config.plugins;
   PhConfigBackend::loadPlugin(plugCfg, pluginPath);
 
-  if (auto *rs = getServer<PhResourceServer>()) {
+  if (auto *rs = getSubsystem<PhResourceServer>()) {
     const std::string resRoot = (projectDir / projCfg.paths.assets).string();
     rs->setProjectRoot(resRoot);
   }
@@ -253,7 +253,7 @@ PH_REGISTRATION {
       .method("update", &PhEngine::update)
       .method("isInitialized", &PhEngine::isInitialized)
       .method("isRunning", &PhEngine::isRunning)
-      .method("getServerCount", &PhEngine::getServerCount)
+      .method("getSubsystemCount", &PhEngine::getSubsystemCount)
       .type_meta("version", 1.0)
       .type_meta("description", "Core engine singleton");
 }

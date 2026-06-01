@@ -484,7 +484,7 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
   root->addChild(node);
 
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   std::shared_ptr<PhSceneContainer3d> container;
   if (rs && _as) {
     const PhAsset *asset = _as->getByPath(assetPath.toStdString());
@@ -518,7 +518,7 @@ QModelIndex PhSceneHierarchyModel::addNodeWithTexture(const QString &filePath) {
   if (!root)
     return {};
 
-  auto *as = _as ? _as : PhEngine::getInstance().getServer<PhAssetServer>();
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
   QFileInfo fi(filePath);
   std::string name = fi.completeBaseName().toStdString();
 

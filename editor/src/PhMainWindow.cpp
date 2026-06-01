@@ -185,15 +185,15 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   _assetModel = new PhAssetBrowserModel(this);
   auto &engine = PhEngine::getInstance();
-  _assetModel->setResourceServer(engine.getServer<PhResourceServer>());
-  _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _hierarchyModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _hierarchyModel->setResourceServer(engine.getServer<PhResourceServer>());
-  _hierarchyModel->setCommandServer(engine.getServer<PhCommandServer>());
-  _propertyModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _propertyModel->setResourceServer(engine.getServer<PhResourceServer>());
-  _propertyModel->setCommandServer(engine.getServer<PhCommandServer>());
-  _historyModel->setCommandServer(engine.getServer<PhCommandServer>());
+  _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
+  _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
+  _hierarchyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
+  _hierarchyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
+  _hierarchyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _propertyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
+  _propertyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
+  _propertyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _historyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
@@ -231,12 +231,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Undo/Redo shortcuts
   auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
   connect(undoShortcut, &QShortcut::activated, this, [&engine]() {
-    if (auto *cs = engine.getServer<PhCommandServer>())
+    if (auto *cs = engine.getSubsystem<PhCommandServer>())
       cs->undo();
   });
   auto *redoShortcut = new QShortcut(QKeySequence::Redo, this);
   connect(redoShortcut, &QShortcut::activated, this, [&engine]() {
-    if (auto *cs = engine.getServer<PhCommandServer>())
+    if (auto *cs = engine.getSubsystem<PhCommandServer>())
       cs->redo();
   });
 
@@ -347,8 +347,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   }
 
   auto &engine = PhEngine::getInstance();
-  auto *as = engine.getServer<PhAssetServer>();
-  auto *rs = engine.getServer<PhResourceServer>();
+  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto *rs = engine.getSubsystem<PhResourceServer>();
 
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
   if (!asset)
@@ -368,7 +368,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     scene->start();
 
-    if (auto *ss = engine.getServer<PhSceneServer>())
+    if (auto *ss = engine.getSubsystem<PhSceneServer>())
       ss->registerScene(assetPath.toStdString(), scene);
 
     auto *dock = _dockManager->createDockWidget(sceneName);
@@ -447,7 +447,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   scene->start();
 
-  if (auto *ss = engine.getServer<PhSceneServer>())
+  if (auto *ss = engine.getSubsystem<PhSceneServer>())
     ss->registerScene(assetPath.toStdString(), scene);
 
   auto *dock = _dockManager->createDockWidget(sceneName);
@@ -498,7 +498,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 }
 
 void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
-  auto *ss = PhEngine::getInstance().getServer<PhSceneServer>();
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
 
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget()))
@@ -574,7 +574,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
 }
 
 void PhMainWindow::clearAllScenes() {
-  auto *ss = PhEngine::getInstance().getServer<PhSceneServer>();
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
 
   for (auto &[path, entry] : _sceneEntries) {
     if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
@@ -685,7 +685,7 @@ void PhMainWindow::saveProject() {
   auto &engine = PhEngine::getInstance();
   const bool ok = engine.save(_phantomTomlPath.toStdString());
 
-  auto *as = engine.getServer<PhAssetServer>();
+  auto *as = engine.getSubsystem<PhAssetServer>();
   if (as) {
     for (auto &[assetPath, entry] : _sceneEntries) {
       if (!entry.scene)
@@ -776,15 +776,15 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
 
 void PhMainWindow::applyProjectToUi() {
   auto &engine = PhEngine::getInstance();
-  _assetModel->setResourceServer(engine.getServer<PhResourceServer>());
-  _assetModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _hierarchyModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _hierarchyModel->setResourceServer(engine.getServer<PhResourceServer>());
-  _hierarchyModel->setCommandServer(engine.getServer<PhCommandServer>());
-  _propertyModel->setAssetServer(engine.getServer<PhAssetServer>());
-  _propertyModel->setResourceServer(engine.getServer<PhResourceServer>());
-  _propertyModel->setCommandServer(engine.getServer<PhCommandServer>());
-  _historyModel->setCommandServer(engine.getServer<PhCommandServer>());
+  _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
+  _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
+  _hierarchyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
+  _hierarchyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
+  _hierarchyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _propertyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
+  _propertyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
+  _propertyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _historyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
 
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {

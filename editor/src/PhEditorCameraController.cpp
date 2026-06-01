@@ -27,7 +27,7 @@ private:
 
 PhEditorCameraController::PhEditorCameraController(QObject *parent)
     : QObject(parent) {
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (!es)
     return;
 
@@ -55,7 +55,7 @@ PhEditorCameraController::PhEditorCameraController(QObject *parent)
 PhEditorCameraController::~PhEditorCameraController() {
   clearCameraPropertyChangeConnection();
 
-  auto *es = PhEngine::getInstance().getServer<PhEventServer>();
+  auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (!es)
     return;
 

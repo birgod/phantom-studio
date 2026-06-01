@@ -300,7 +300,7 @@ bool PhEditorOverlayRenderer::ensurePipeline() {
   if (_impl->pipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -362,7 +362,7 @@ void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
   if (cameras.empty() && lights.empty())
     return;
 
-  auto *gs = PhEngine::getInstance().getServer<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
   if (!gs || !gs->getDevice())
     return;
   auto *device = gs->getDevice();

@@ -13,7 +13,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    scriptingServer = PhEngine::getInstance().getServer<PhScriptingServer>();
+    scriptingServer = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
     if (!scriptingServer || !scriptingServer->hasLanguage("python")) {
       FAIL() << "Python not available";
     }

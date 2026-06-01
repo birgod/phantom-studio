@@ -338,8 +338,8 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
 }
 
 void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
-  auto *as = _as ? _as : PhEngine::getInstance().getServer<PhAssetServer>();
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (assetPath.isEmpty()) {
     if (_resource)
       setResource(nullptr);
@@ -1189,7 +1189,7 @@ void PhPropertyModel::removeComponentAt(int idx) {
 }
 
 QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return {};
 
@@ -1231,7 +1231,7 @@ void PhPropertyModel::setRefProperty(int componentIndex,
   if (!prop || prop->isReadOnly())
     return;
 
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return;
 
@@ -1262,7 +1262,7 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
   if (!prop || prop->isReadOnly())
     return;
 
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return;
 
@@ -1394,7 +1394,7 @@ void PhPropertyModel::setMeshFromAsset(int componentIndex,
   if (!mr)
     return;
 
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return;
 
@@ -1763,7 +1763,7 @@ void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
       dynamic_cast<PhSpriteRendererComponent2d *>(comps[componentIndex]);
   if (!sprite)
     return;
-  auto *as = _as ? _as : PhEngine::getInstance().getServer<PhAssetServer>();
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (!as)
     return;
 
@@ -1779,7 +1779,7 @@ void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
       assetTypeInfo->isDerivedFrom(baseTexType) &&
       assetTypeInfo->getConstructorCount() > 0) {
     auto *rs =
-        _rs ? _rs : PhEngine::getInstance().getServer<PhResourceServer>();
+        _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
     if (!rs || !as->openAsset(assetPath.toStdString(), rs))
       return;
     auto texture = std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id));
