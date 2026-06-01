@@ -1,9 +1,4 @@
 #include "PhWebCamTexture.hpp"
-#include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhLogger.hpp"
 #include "PhReflection.hpp"
@@ -259,6 +254,11 @@ bool PhWebCamTexture::hasPermission() const {
 
 bool PhWebCamTexture::shouldAutoEnable() const { return false; }
 
+void PhWebCamTexture::prepareGpuResources() {
+  if (_impl->uploadBuffer)
+    uploadImageToGpu(*_impl->uploadBuffer);
+}
+
 void PhWebCamTexture::enabled() {
   std::lock_guard lifecycleLock(_impl->lifecycleMutex);
   ++_impl->enableRefCount;
@@ -435,36 +435,7 @@ void PhWebCamTexture::update() {
     _impl->loggedFirstUpload = true;
   }
 
-  if (!isGpuReady()) {
-    setImage(_impl->uploadBuffer);
-    prepareGpuResources();
-    return;
-  }
-
-  PhGpuTexture *gpuTex = getGpuTexture();
-  if (!gpuTex)
-    return;
-
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice())
-    return;
-
-  auto cmdBuffer = gs->getDevice()->acquireCommandBuffer();
-  if (!cmdBuffer)
-    return;
-
-  auto currentImage = getImage();
-  if (currentImage &&
-      currentImage->totalBytes() == _impl->uploadBuffer->totalBytes()) {
-    std::memcpy(currentImage->data(), _impl->uploadBuffer->data(),
-                currentImage->totalBytes());
-    gpuTex->uploadFromImage(*cmdBuffer, *currentImage);
-  } else {
-    gpuTex->uploadFromImage(*cmdBuffer, *_impl->uploadBuffer);
-  }
-
-  cmdBuffer->submit();
-  incrementVersion();
+  uploadImageToGpu(*_impl->uploadBuffer);
 }
 
 // ── Reflection

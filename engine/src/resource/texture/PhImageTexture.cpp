@@ -1,0 +1,54 @@
+#include "PhImageTexture.hpp"
+#include "PhImage.hpp"
+#include "PhReflection.hpp"
+
+struct PhImageTexture::Impl {
+  std::string sourcePath;
+  std::shared_ptr<PhImage> image;
+};
+
+PhImageTexture::PhImageTexture() : _impl(std::make_unique<Impl>()) {}
+
+PhImageTexture::~PhImageTexture() = default;
+
+void PhImageTexture::setSourcePath(const std::string &path) {
+  _impl->sourcePath = path;
+  _impl->image.reset();
+  markGpuDirty();
+}
+
+const std::string &PhImageTexture::getSourcePath() const {
+  return _impl->sourcePath;
+}
+
+void PhImageTexture::setImage(std::shared_ptr<PhImage> image) {
+  _impl->image = std::move(image);
+  markGpuDirty();
+}
+
+std::shared_ptr<PhImage> PhImageTexture::getImage() const {
+  return _impl->image;
+}
+
+void PhImageTexture::prepareGpuResources() {
+  if (!_impl->image && !_impl->sourcePath.empty()) {
+    auto image = std::make_shared<PhImage>();
+    if (image->load(_impl->sourcePath.c_str()) && image->isValid())
+      _impl->image = std::move(image);
+  }
+  if (_impl->image)
+    uploadImageToGpu(*_impl->image);
+}
+
+void PhImageTexture::enabled() { prepareGpuResources(); }
+
+PH_REGISTRATION {
+  PhType<PhImageTexture>("PhImageTexture")
+      .constructor<>()
+      .base_class<PhTexture>()
+      .property("sourcePath", &PhImageTexture::getSourcePath,
+                &PhImageTexture::setSourcePath)
+      .method("setImage", &PhImageTexture::setImage)
+      .method("getImage", &PhImageTexture::getImage)
+      .method("prepareGpuResources", &PhImageTexture::prepareGpuResources);
+}

@@ -1,11 +1,12 @@
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
-#include <PhFile.hpp>
 #include <PhCommandServer.hpp>
 #include <PhCreateNodeCommand.hpp>
 #include <PhDeleteNodeCommand.hpp>
 #include <PhEngine.hpp>
+#include <PhFile.hpp>
 #include <PhImage.hpp>
+#include <PhImageTexture.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode3d.hpp>
@@ -485,7 +486,8 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
   root->addChild(node);
 
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *rs =
+      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   std::shared_ptr<PhSceneContainer3d> container;
   if (rs && _as) {
     const PhAsset *asset = _as->getByPath(assetPath.toStdString());
@@ -537,7 +539,7 @@ QModelIndex PhSceneHierarchyModel::addNodeWithTexture(const QString &filePath) {
       if (image->load(sourcePath.c_str()) && image->isValid()) {
         node->setSize(PhVector2f(static_cast<float>(image->width()),
                                  static_cast<float>(image->height())));
-        auto texture = std::make_shared<PhTexture>();
+        auto texture = std::make_shared<PhImageTexture>();
         texture->setImage(image);
         auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
         sprite->setOwnedTexture(texture);

@@ -3,17 +3,16 @@
 #include "PhApi.hpp"
 #include "PhResource.hpp"
 #include <memory>
-#include <string>
 
 class PhImage;
 class PhGpuTexture;
 class PhGpuSampler;
 
 /**
- * @brief Texture resource that uploads PhImage data to GPU resources
+ * @brief Base resource for GPU-backed textures
  *
- * PhTexture owns resource lifecycle and GPU objects. PhImage stays a CPU-side
- * pixel buffer that can be shared with importers, renderers, and tools.
+ * PhTexture owns common sampler and GPU texture lifecycle. Subclasses provide
+ * image, camera, render target, or external GPU data.
  */
 class PH_API PhTexture : public PhResource {
 private:
@@ -30,16 +29,8 @@ public:
   PhTexture(PhTexture &&) = delete;
   PhTexture &operator=(PhTexture &&) = delete;
 
-  // Source path — set before enabled() to load image from file automatically
-  void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
-
-  // Image data
-  void setImage(std::shared_ptr<PhImage> image);
-  std::shared_ptr<PhImage> getImage() const;
-
   // GPU resources
-  void prepareGpuResources();
+  virtual void prepareGpuResources() = 0;
   PhGpuTexture *getGpuTexture() const;
   PhGpuSampler *getGpuSampler() const;
   bool isGpuReady() const;
@@ -60,4 +51,9 @@ public:
 
   void enabled() override;
   void disabled() override;
+
+protected:
+  bool uploadImageToGpu(const PhImage &image);
+  void markGpuDirty();
+  void destroyGpuResources();
 };

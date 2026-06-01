@@ -1,6 +1,5 @@
 #include "PhPropertyModel.hpp"
 #include <PhAddComponentCommand.hpp>
-#include <PhFile.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhColor.hpp>
@@ -9,7 +8,9 @@
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhFile.hpp>
 #include <PhImage.hpp>
+#include <PhImageTexture.hpp>
 #include <PhMaterial3d.hpp>
 #include <PhMath.hpp>
 #include <PhMesh3d.hpp>
@@ -340,7 +341,8 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
 
 void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
   auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *rs =
+      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (assetPath.isEmpty()) {
     if (_resource)
       setResource(nullptr);
@@ -1190,7 +1192,8 @@ void PhPropertyModel::removeComponentAt(int idx) {
 }
 
 QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *rs =
+      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return {};
 
@@ -1232,7 +1235,8 @@ void PhPropertyModel::setRefProperty(int componentIndex,
   if (!prop || prop->isReadOnly())
     return;
 
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *rs =
+      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return;
 
@@ -1263,7 +1267,8 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
   if (!prop || prop->isReadOnly())
     return;
 
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *rs =
+      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return;
 
@@ -1395,7 +1400,8 @@ void PhPropertyModel::setMeshFromAsset(int componentIndex,
   if (!mr)
     return;
 
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *rs =
+      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
     return;
 
@@ -1798,7 +1804,7 @@ void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
   if (!image->load(sourcePath.c_str()) || !image->isValid())
     return;
 
-  auto texture = std::make_shared<PhTexture>();
+  auto texture = std::make_shared<PhImageTexture>();
   texture->setImage(image);
   sprite->setOwnedTexture(texture);
   sprite->setTextureAssetPath(assetPath.toStdString());

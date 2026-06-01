@@ -13,8 +13,8 @@ class PhImage;
 /**
  * @brief Live webcam texture using SDL3 camera API
  *
- * Captures frames from a camera device in a background thread and uploads
- * them to the GPU on each update() call.
+ * Captures frames from a camera device in a background thread and uploads them
+ * to the GPU on each update() call.
  *
  * Device and format are selected via string properties:
  *   tex->setDeviceName("Built-in Camera");
@@ -58,6 +58,7 @@ public:
 
   // Upload latest captured frame to GPU.
   // Called automatically each frame by PhSpriteRendererComponent2d.
+  void prepareGpuResources() override;
   void update() override;
 
 protected:

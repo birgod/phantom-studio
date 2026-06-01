@@ -9,6 +9,7 @@
 #include "PhGpuTexture.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
+#include "PhImageTexture.hpp"
 #include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
 #include "PhTexture.hpp"
@@ -176,7 +177,7 @@ bool PhPbrMaterial3d::ensurePipeline() {
   auto fallbackImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
   uint8_t white[4] = {255, 255, 255, 255};
   std::memcpy(fallbackImg->data(), white, 4);
-  auto fallbackTex = std::make_shared<PhTexture>();
+  auto fallbackTex = std::make_shared<PhImageTexture>();
   fallbackTex->setImage(fallbackImg);
   fallbackTex->prepareGpuResources();
   _impl->fallbackTex = std::move(fallbackTex);

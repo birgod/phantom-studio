@@ -1,6 +1,7 @@
 #include "PhAssetServer.hpp"
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhImageTexture.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
@@ -271,7 +272,7 @@ void PhAssetServer::preloadAll(PhResourceServer *rs) {
     if (asset->typeName == "texture") {
       const std::string source = resolveSource(*asset);
       rs->createAsyncInternal(id, [source]() -> std::shared_ptr<PhResource> {
-        auto tex = std::make_shared<PhTexture>();
+        auto tex = std::make_shared<PhImageTexture>();
         tex->setSourcePath(source);
         return tex;
       });
@@ -286,9 +287,10 @@ void PhAssetServer::preloadAll(PhResourceServer *rs) {
       if (!voidPtr)
         continue;
       auto resourcePtr = std::static_pointer_cast<PhResource>(voidPtr);
-      rs->createAsyncInternal(id, [resourcePtr]() -> std::shared_ptr<PhResource> {
-        return resourcePtr;
-      });
+      rs->createAsyncInternal(id,
+                              [resourcePtr]() -> std::shared_ptr<PhResource> {
+                                return resourcePtr;
+                              });
     }
   }
 }
@@ -310,7 +312,7 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
   } else if (asset->typeName == "texture") {
     const std::string source = resolveSource(*asset);
     rs->createInternal(id, [source]() -> std::shared_ptr<PhResource> {
-      auto tex = std::make_shared<PhTexture>();
+      auto tex = std::make_shared<PhImageTexture>();
       tex->setSourcePath(source);
       return tex;
     });

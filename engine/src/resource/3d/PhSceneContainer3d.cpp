@@ -1,6 +1,7 @@
 #include "PhSceneContainer3d.hpp"
 #include "Ph3dCodecRegistry.hpp"
 #include "PhImage.hpp"
+#include "PhImageTexture.hpp"
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhPbrMaterial3d.hpp"
@@ -414,7 +415,7 @@ bool PhSceneContainer3d::applyDecodeResult(Ph3dDecodeResult &&result) {
             std::make_shared<PhImage>(texData.width, texData.height, format);
         std::memcpy(image->data(), texData.data.data(), texData.data.size());
 
-        auto texture = std::make_shared<PhTexture>();
+        auto texture = std::make_shared<PhImageTexture>();
         texture->setImage(image);
         const std::string textureId = "textures/" + index;
         const std::string textureName =

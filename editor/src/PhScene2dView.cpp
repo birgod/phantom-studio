@@ -6,6 +6,7 @@
 #include <PhEventServer.hpp>
 #include <PhGraphicsServer.hpp>
 #include <PhImage.hpp>
+#include <PhImageTexture.hpp>
 #include <PhNode2d.hpp>
 #include <PhResizeNode2dCommand.hpp>
 #include <PhResourceServer.hpp>
@@ -536,8 +537,8 @@ void PhScene2dView::applyResize(const QPointF &canvasMouse) {
 void PhScene2dView::mousePressEvent(QMouseEvent *e) {
   auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
-    es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
-        e, PhMouseButtonEvent::Action::Press));
+    es->pushEvent(_scene, PhInputTranslator::toPhMouseButtonEvent(
+                              e, PhMouseButtonEvent::Action::Press));
 
   if (e->button() == Qt::MiddleButton ||
       (e->button() == Qt::LeftButton && e->modifiers() & Qt::AltModifier)) {
@@ -676,12 +677,12 @@ void PhScene2dView::mousePressEvent(QMouseEvent *e) {
 void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
   auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
-    es->pushEvent(_scene,PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f,
-        .dy = 0.0f,
-    });
+    es->pushEvent(_scene, PhMouseMoveEvent{
+                              .x = static_cast<float>(e->position().x()),
+                              .y = static_cast<float>(e->position().y()),
+                              .dx = 0.0f,
+                              .dy = 0.0f,
+                          });
 
   if (_panning) {
     QPointF delta = e->position() - _panStartMouse;
@@ -727,8 +728,8 @@ void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
 void PhScene2dView::mouseReleaseEvent(QMouseEvent *e) {
   auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
-    es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
-        e, PhMouseButtonEvent::Action::Release));
+    es->pushEvent(_scene, PhInputTranslator::toPhMouseButtonEvent(
+                              e, PhMouseButtonEvent::Action::Release));
 
   auto &engine = PhEngine::getInstance();
   auto *cs = engine.getSubsystem<PhCommandServer>();
@@ -794,7 +795,7 @@ void PhScene2dView::hoverMoveEvent(QHoverEvent *e) {
 void PhScene2dView::wheelEvent(QWheelEvent *e) {
   auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>();
   if (es)
-    es->pushEvent(_scene,PhInputTranslator::toPhMouseScrollEvent(e));
+    es->pushEvent(_scene, PhInputTranslator::toPhMouseScrollEvent(e));
 
   float delta = e->angleDelta().y() > 0 ? 1.1f : (1.0f / 1.1f);
   float newZoom = std::clamp(_viewZoom * delta, 0.05f, 32.0f);
@@ -825,7 +826,7 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
   if (!image->load(sourcePath.c_str()) || !image->isValid())
     return;
 
-  auto texture = std::make_shared<PhTexture>();
+  auto texture = std::make_shared<PhImageTexture>();
   texture->setImage(image);
 
   QPointF canvasPos = viewportToCanvas(QPointF(vpX, vpY));

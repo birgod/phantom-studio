@@ -5,6 +5,7 @@
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
 #include "PhImage.hpp"
+#include "PhImageTexture.hpp"
 #include "PhNode2d.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene2d.hpp"
@@ -101,7 +102,7 @@ std::shared_ptr<PhComponent2d> deserializeComponent2d(const YAML::Node &n,
           std::string sourcePath = PhAssetServer::resolveSource(*asset);
           auto image = std::make_shared<PhImage>();
           if (image->load(sourcePath.c_str()) && image->isValid()) {
-            auto texture = std::make_shared<PhTexture>();
+            auto texture = std::make_shared<PhImageTexture>();
             texture->setImage(image);
             sprite->setOwnedTexture(texture);
           }
