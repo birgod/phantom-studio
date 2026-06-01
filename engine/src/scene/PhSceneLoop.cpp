@@ -85,7 +85,7 @@ void PhSceneLoop::start() {
   }
 
   if (auto *es = engine->getServer<PhEventServer>())
-    es->registerQueue(&_impl->eventQueue);
+    es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
 
   _impl->scene->start();
 
@@ -104,7 +104,7 @@ void PhSceneLoop::stop() {
   }
 
   if (auto *es = PhEngine::getInstance().getServer<PhEventServer>())
-    es->unregisterQueue(&_impl->eventQueue);
+    es->unregisterQueue(_impl->scene.get());
 
   if (_impl->scene) {
     _impl->scene->stop();

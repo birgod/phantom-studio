@@ -3,6 +3,7 @@
 #include "PhEvent.hpp"
 #include "PhEventQueue.hpp"
 #include "../reflection/PhApi.hpp"
+#include "../core/PhObject.hpp"
 #include "../core/PhSubsystem.hpp"
 #include <functional>
 #include <memory>
@@ -28,14 +29,16 @@ public:
 
   void unsubscribe(ListenerId id);
 
-  // Push event: dispatch to immediate subscribers and enqueue to registered queues.
+  // Broadcast: dispatch to immediate subscribers and all registered queues.
   void pushEvent(PhEvent event);
+  // Targeted: dispatch to immediate subscribers and only the target's queue.
+  void pushEvent(PhObject *target, PhEvent event);
 
   // Drain SDL's event queue and dispatch translated events. Call from main thread.
   void pollEvents();
 
-  void registerQueue(PhEventQueue *queue);
-  void unregisterQueue(PhEventQueue *queue);
+  void registerQueue(PhObject *owner, PhEventQueue *queue);
+  void unregisterQueue(PhObject *owner);
 
 private:
   ListenerId subscribeInternal(std::type_index type,

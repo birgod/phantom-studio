@@ -536,7 +536,7 @@ void PhScene2dView::applyResize(const QPointF &canvasMouse) {
 void PhScene2dView::mousePressEvent(QMouseEvent *e) {
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (es)
-    es->pushEvent(PhInputTranslator::toPhMouseButtonEvent(
+    es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
         e, PhMouseButtonEvent::Action::Press));
 
   if (e->button() == Qt::MiddleButton ||
@@ -676,7 +676,7 @@ void PhScene2dView::mousePressEvent(QMouseEvent *e) {
 void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (es)
-    es->pushEvent(PhMouseMoveEvent{
+    es->pushEvent(_scene,PhMouseMoveEvent{
         .x = static_cast<float>(e->position().x()),
         .y = static_cast<float>(e->position().y()),
         .dx = 0.0f,
@@ -727,7 +727,7 @@ void PhScene2dView::mouseMoveEvent(QMouseEvent *e) {
 void PhScene2dView::mouseReleaseEvent(QMouseEvent *e) {
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (es)
-    es->pushEvent(PhInputTranslator::toPhMouseButtonEvent(
+    es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
         e, PhMouseButtonEvent::Action::Release));
 
   auto &engine = PhEngine::getInstance();
@@ -794,7 +794,7 @@ void PhScene2dView::hoverMoveEvent(QHoverEvent *e) {
 void PhScene2dView::wheelEvent(QWheelEvent *e) {
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (es)
-    es->pushEvent(PhInputTranslator::toPhMouseScrollEvent(e));
+    es->pushEvent(_scene,PhInputTranslator::toPhMouseScrollEvent(e));
 
   float delta = e->angleDelta().y() > 0 ? 1.1f : (1.0f / 1.1f);
   float newZoom = std::clamp(_viewZoom * delta, 0.05f, 32.0f);

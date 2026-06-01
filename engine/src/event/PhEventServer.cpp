@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <mutex>
 #include <typeindex>
+#include <unordered_map>
 #include <vector>
 
 static uint32_t sdlModToPhMod(SDL_Keymod mod) {
@@ -28,6 +29,7 @@ struct PhEventServer::Impl {
 
   std::mutex queuesMutex;
   std::vector<PhEventQueue *> queues;
+  std::unordered_map<PhObject *, PhEventQueue *> ownerQueues;
 };
 
 PhEventServer::PhEventServer() : _impl(std::make_unique<Impl>()) {}
@@ -67,15 +69,35 @@ void PhEventServer::pushEvent(PhEvent event) {
     queue->enqueue(event);
 }
 
-void PhEventServer::registerQueue(PhEventQueue *queue) {
+void PhEventServer::pushEvent(PhObject *target, PhEvent event) {
+  std::type_index type = std::visit(
+      [](const auto &e) { return std::type_index(typeid(e)); }, event);
+
+  for (auto &sub : _impl->subscribers) {
+    if (sub.type == type)
+      sub.callback(event);
+  }
+
   std::lock_guard lock(_impl->queuesMutex);
-  _impl->queues.push_back(queue);
+  if (auto it = _impl->ownerQueues.find(target); it != _impl->ownerQueues.end())
+    it->second->enqueue(event);
 }
 
-void PhEventServer::unregisterQueue(PhEventQueue *queue) {
+void PhEventServer::registerQueue(PhObject *owner, PhEventQueue *queue) {
   std::lock_guard lock(_impl->queuesMutex);
+  _impl->queues.push_back(queue);
+  _impl->ownerQueues[owner] = queue;
+}
+
+void PhEventServer::unregisterQueue(PhObject *owner) {
+  std::lock_guard lock(_impl->queuesMutex);
+  auto it = _impl->ownerQueues.find(owner);
+  if (it == _impl->ownerQueues.end())
+    return;
+  auto *queue = it->second;
   auto &q = _impl->queues;
   q.erase(std::remove(q.begin(), q.end(), queue), q.end());
+  _impl->ownerQueues.erase(it);
 }
 
 void PhEventServer::pollEvents() {

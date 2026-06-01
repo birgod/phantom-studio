@@ -182,7 +182,7 @@ void PhScene3dView::geometryChange(const QRectF &newGeometry,
 
     auto *es = PhEngine::getInstance().getServer<PhEventServer>();
     if (es)
-      es->pushEvent(PhViewportResizeEvent{.width = static_cast<uint32_t>(w),
+      es->pushEvent(_scene,PhViewportResizeEvent{.width = static_cast<uint32_t>(w),
                                          .height = static_cast<uint32_t>(h)});
     update();
   }
@@ -233,7 +233,7 @@ void PhScene3dView::mousePressEvent(QMouseEvent *e) {
   // Gizmo did not consume — forward to engine event system
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (es)
-    es->pushEvent(PhInputTranslator::toPhMouseButtonEvent(
+    es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
         e, PhMouseButtonEvent::Action::Press));
 
   if (_cameraController->isDragging()) {
@@ -283,7 +283,7 @@ void PhScene3dView::mouseMoveEvent(QMouseEvent *e) {
 
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (es) {
-    es->pushEvent(PhMouseMoveEvent{
+    es->pushEvent(_scene,PhMouseMoveEvent{
         .x = static_cast<float>(e->position().x()),
         .y = static_cast<float>(e->position().y()),
         .dx = 0.0f,
@@ -332,7 +332,7 @@ void PhScene3dView::mouseReleaseEvent(QMouseEvent *e) {
 
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (es)
-    es->pushEvent(PhInputTranslator::toPhMouseButtonEvent(
+    es->pushEvent(_scene,PhInputTranslator::toPhMouseButtonEvent(
         e, PhMouseButtonEvent::Action::Release));
 
   if (!_cameraController->isDragging()) {
@@ -365,7 +365,7 @@ void PhScene3dView::hoverMoveEvent(QHoverEvent *e) {
 void PhScene3dView::wheelEvent(QWheelEvent *e) {
   auto *es = PhEngine::getInstance().getServer<PhEventServer>();
   if (es) {
-    es->pushEvent(PhInputTranslator::toPhMouseScrollEvent(e));
+    es->pushEvent(_scene,PhInputTranslator::toPhMouseScrollEvent(e));
     e->accept();
   }
   if (e->isAccepted())
