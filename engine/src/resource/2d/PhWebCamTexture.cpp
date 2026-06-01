@@ -213,8 +213,6 @@ void PhWebCamTexture::setFormatKey(const std::string &key) {
 std::string PhWebCamTexture::getFormatKey() const { return _impl->formatKey; }
 
 std::string PhWebCamTexture::getDeviceListStr() const {
-  SDL_InitSubSystem(SDL_INIT_CAMERA);
-
   int count = 0;
   SDL_CameraID *cameras = SDL_GetCameras(&count);
   if (!cameras)
@@ -234,8 +232,6 @@ std::string PhWebCamTexture::getDeviceListStr() const {
 }
 
 std::string PhWebCamTexture::getFormatListStr() const {
-  SDL_InitSubSystem(SDL_INIT_CAMERA);
-
   SDL_CameraID id = findCameraByName(_impl->deviceName);
   if (!id)
     return {};
@@ -268,8 +264,6 @@ void PhWebCamTexture::enabled() {
   ++_impl->enableRefCount;
   if (_impl->enableRefCount > 1)
     return;
-
-  SDL_InitSubSystem(SDL_INIT_CAMERA);
 
   SDL_CameraID id = findCameraByName(_impl->deviceName);
   if (!id) {

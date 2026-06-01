@@ -16,6 +16,7 @@
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhSubsystem.hpp"
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>
 #include <unordered_map>
@@ -80,6 +81,12 @@ bool PhEngine::initialize() {
   PhLogger::initialize();
   PH_LOG_INFO("PhEngine initializing");
 
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA)) {
+    PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
+    PhLogger::finalize();
+    return false;
+  }
+
   registerServer(std::make_unique<PhEventServer>());
   registerServer(std::make_unique<PhCommandServer>());
   registerServer(std::make_unique<PhImageCodecRegistry>());
@@ -127,6 +134,7 @@ void PhEngine::finalize() {
   _impl->initializationOrder.clear();
   _impl->initialized = false;
 
+  SDL_Quit();
   PhLogger::finalize();
 }
 
