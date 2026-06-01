@@ -10,10 +10,10 @@ class PhGpuTexture;
 class PhGpuSampler;
 
 /**
- * @brief Texture resource that wraps PhImage with GPU resources
+ * @brief Texture resource that uploads PhImage data to GPU resources
  *
- * PhTexture manages both CPU-side image data (PhImage) and GPU-side
- * texture resources (PhGpuTexture + PhGpuSampler).
+ * PhTexture owns resource lifecycle and GPU objects. PhImage stays a CPU-side
+ * pixel buffer that can be shared with importers, renderers, and tools.
  */
 class PH_API PhTexture : public PhResource {
 private:

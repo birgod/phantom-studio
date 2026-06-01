@@ -3,9 +3,8 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhImageCodec.hpp"
-#include "PhResource.hpp"
 
-class PH_API PhImage : public PhResource {
+class PH_API PhImage {
 public:
   enum class Format { Unknown = 0, R8 = 1, RGB8 = 3, RGBA8 = 4 };
 
@@ -18,7 +17,7 @@ public:
   PhImage(int width, int height, Format format);
   explicit PhImage(const char *filepath);
   PhImage(const uint8_t *data, size_t size);
-  ~PhImage() override;
+  ~PhImage();
 
   PhImage(PhImage &&) noexcept;
   PhImage &operator=(PhImage &&) noexcept;
