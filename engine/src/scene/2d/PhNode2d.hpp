@@ -71,6 +71,8 @@ public:
   std::vector<PhComponent2d *> getAllComponents() const;
 
   // Lifecycle
+  void load() override;
+  void unload() override;
   void start() override;
   void stop() override;
   void update(double deltaTime) override;

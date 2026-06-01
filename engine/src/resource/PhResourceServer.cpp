@@ -1,6 +1,7 @@
 #include "PhResourceServer.hpp"
 #include "PhFilePath.hpp"
 #include "PhReflection.hpp"
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
@@ -173,6 +174,26 @@ std::shared_ptr<PhResource> PhResourceServer::createAsyncInternal(
   return resource;
 }
 
+void PhResourceServer::waitAll() {
+  while (true) {
+    processPendingLoads();
+    {
+      std::shared_lock lock(_impl->cacheMutex);
+      bool anyLoading = false;
+      for (const auto &[id, resource] : _impl->cache) {
+        const auto state = resource->getState();
+        if (state == ResourceState::Pending || state == ResourceState::Loading) {
+          anyLoading = true;
+          break;
+        }
+      }
+      if (!anyLoading)
+        return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
 void PhResourceServer::processPendingLoads() {
   std::vector<std::shared_ptr<PhResource>> pending;
   {
@@ -288,6 +309,7 @@ PH_REGISTRATION {
       .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("processPendingLoads", &PhResourceServer::processPendingLoads)
+      .method("waitAll", &PhResourceServer::waitAll)
       .method("registerResource", &PhResourceServer::registerResource)
       .method("unregisterResource", &PhResourceServer::unregisterResource)
       .method("getResource", &PhResourceServer::getResource)

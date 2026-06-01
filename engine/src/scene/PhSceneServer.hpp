@@ -58,6 +58,8 @@ public:
   void pauseScene(const std::string &name);
   void resumeScene(const std::string &name);
 
+  void loadAllScenes();
+  void unloadAllScenes();
   void startAllScenes();
   void stopAllScenes();
   void pauseAllScenes();

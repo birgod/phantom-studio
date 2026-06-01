@@ -21,8 +21,11 @@ public:
   bool isEnabled() const;
   void setEnabled(bool enabled);
 
+  bool isLoaded() const;
   bool isStarted() const;
 
+  virtual void load();
+  virtual void unload();
   virtual void start();
   virtual void stop();
   virtual void update(double deltaTime);
@@ -30,6 +33,8 @@ public:
   virtual bool onEvent(const PhEvent &event);
 
 protected:
+  virtual void onLoad();
+  virtual void onUnload();
   virtual void onStart();
   virtual void onStop();
   virtual void onEnable();

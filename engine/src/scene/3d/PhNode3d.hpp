@@ -54,6 +54,8 @@ public:
   template <typename T> std::vector<T *> getComponents() const;
   std::vector<PhComponent3d *> getAllComponents() const;
 
+  void load() override;
+  void unload() override;
   void start() override;
   void stop() override;
   void update(double deltaTime) override;

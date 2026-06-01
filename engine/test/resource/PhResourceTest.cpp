@@ -262,6 +262,37 @@ TEST(PhResourceServerTest, AsyncCreateWithMainThreadFinalize) {
   server.finalize();
 }
 
+TEST(PhResourceServerTest, WaitAllBlocksUntilReady) {
+  PhResourceServer server;
+  server.initialize();
+
+  server.createAsync<SlowResource>("wait-id-1");
+  server.createAsync<SlowResource>("wait-id-2");
+  server.createAsync<SlowResource>("wait-id-3");
+
+  server.waitAll();
+
+  for (const auto &id : server.getCreatedIds())
+    EXPECT_TRUE(server.getById(id)->isReady()) << id << " not ready";
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, WaitAllWithMainThreadFinalize) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto r = server.createAsync<MainThreadResource>("wait-main-id");
+
+  // waitAll processes pending main-thread finalizations internally
+  server.waitAll();
+
+  EXPECT_TRUE(r->isReady());
+  EXPECT_TRUE(r->mainFinalizeCalled.load());
+
+  server.finalize();
+}
+
 TEST(PhResourceServerTest, AsyncThenSyncReturnsSameReadyInstance) {
   PhResourceServer server;
   server.initialize();

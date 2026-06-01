@@ -163,6 +163,10 @@ bool PhEngine::start() {
   if (!_impl || !_impl->initialized)
     return false;
   _impl->running = true;
+  if (auto *rs = getSubsystem<PhResourceServer>()) {
+    PH_LOG_INFO("PhEngine waiting for resources");
+    rs->waitAll();
+  }
   if (auto *ss = getSubsystem<PhSceneServer>())
     ss->startAllScenes();
   PH_LOG_INFO("PhEngine started");
@@ -173,8 +177,14 @@ void PhEngine::stop() {
   if (!_impl || !_impl->running)
     return;
   _impl->running = false;
-  if (auto *ss = getSubsystem<PhSceneServer>())
+  if (auto *ss = getSubsystem<PhSceneServer>()) {
     ss->stopAllScenes();
+    ss->unloadAllScenes();
+  }
+  if (auto *rs = getSubsystem<PhResourceServer>()) {
+    rs->waitAll();
+    rs->destroyAll();
+  }
   PH_LOG_INFO("PhEngine stopped");
 }
 

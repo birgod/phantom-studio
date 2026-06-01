@@ -5,6 +5,7 @@
 struct PhScene::Impl {
   SceneType sceneType;
   SceneState sceneState = SceneState::Stopped;
+  bool loaded = false;
   bool autoStart = true;
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
@@ -19,6 +20,22 @@ PhScene::~PhScene() {
     stop();
   }
 }
+
+void PhScene::load() {
+  if (_impl->loaded)
+    return;
+  _impl->loaded = true;
+  onSceneLoad();
+}
+
+void PhScene::unload() {
+  if (!_impl->loaded)
+    return;
+  onSceneUnload();
+  _impl->loaded = false;
+}
+
+bool PhScene::isLoaded() const { return _impl->loaded; }
 
 void PhScene::start() {
   if (_impl->sceneState != SceneState::Stopped) {
@@ -88,6 +105,8 @@ void PhScene::setRunning(bool running) {
 bool PhScene::autoStart() const { return _impl->autoStart; }
 
 void PhScene::setAutoStart(bool autoStart) { _impl->autoStart = autoStart; }
+void PhScene::onSceneLoad() {}
+void PhScene::onSceneUnload() {}
 void PhScene::onSceneStart() {}
 void PhScene::onSceneStop() {}
 void PhScene::onScenePause() {}

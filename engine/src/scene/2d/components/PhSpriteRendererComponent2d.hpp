@@ -43,6 +43,8 @@ public:
   void render(PhGpuCommandBuffer &commandBuffer,
               const PhMatrix4f &orthoProjection);
 
+  void onLoad() override;
+  void onUnload() override;
   void onStart() override;
   void onStop() override;
 

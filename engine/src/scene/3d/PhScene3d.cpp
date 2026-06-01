@@ -95,17 +95,24 @@ PhNode3d *PhScene3d::getRootNode() { return _impl->rootNode.get(); }
 
 const PhNode3d *PhScene3d::getRootNode() const { return _impl->rootNode.get(); }
 
+void PhScene3d::onSceneLoad() {
+  if (_impl->rootNode)
+    _impl->rootNode->load();
+}
+
+void PhScene3d::onSceneUnload() {
+  if (_impl->rootNode)
+    _impl->rootNode->unload();
+}
+
 void PhScene3d::onSceneStart() {
-  // Start root node and all children
-  if (_impl->rootNode) {
+  if (_impl->rootNode)
     _impl->rootNode->start();
-  }
 }
 
 void PhScene3d::onSceneStop() {
-  if (_impl->rootNode) {
+  if (_impl->rootNode)
     _impl->rootNode->stop();
-  }
   _impl->gizmoRenderer.invalidate();
   _impl->overlayRenderer.invalidate();
 }

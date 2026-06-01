@@ -41,6 +41,8 @@ PhColor PhScene2d::getClearColor() const { return _impl->clearColor; }
 PhNode2d *PhScene2d::getRootNode() { return _impl->root.get(); }
 const PhNode2d *PhScene2d::getRootNode() const { return _impl->root.get(); }
 
+void PhScene2d::onSceneLoad() { _impl->root->load(); }
+void PhScene2d::onSceneUnload() { _impl->root->unload(); }
 void PhScene2d::onSceneStart() { _impl->root->start(); }
 void PhScene2d::onSceneStop() { _impl->root->stop(); }
 void PhScene2d::onSceneUpdate(double dt) { _impl->root->update(dt); }

@@ -26,6 +26,10 @@ public:
   PhScene(PhScene &&) = delete;
   PhScene &operator=(PhScene &&) = delete;
 
+  void load();
+  void unload();
+  bool isLoaded() const;
+
   void start();
   void stop();
   void update(double deltaTime);
@@ -49,6 +53,8 @@ public:
   void setAutoStart(bool autoStart);
 
 protected:
+  virtual void onSceneLoad();
+  virtual void onSceneUnload();
   virtual void onSceneStart();
   virtual void onSceneStop();
   virtual void onScenePause();

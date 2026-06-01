@@ -197,9 +197,11 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
   std::type_index typeIdx(typeid(*component));
   _impl->componentsByType[typeIdx].push_back(component.get());
 
-  if (isStarted() && isEnabled() && isActiveInHierarchy()) {
+  if (isLoaded())
+    component->load();
+
+  if (isStarted() && isEnabled() && isActiveInHierarchy())
     component->start();
-  }
 
   notifyPropertyChanged("components");
 }
@@ -313,37 +315,45 @@ std::vector<PhComponent3d *> PhNode3d::getAllComponents() const {
   return result;
 }
 
-void PhNode3d::start() {
-  if (isStarted()) {
+void PhNode3d::load() {
+  if (isLoaded())
     return;
-  }
+  PhSceneObject::load();
+  for (auto &component : _impl->components)
+    component->load();
+  for (auto *child : _impl->children)
+    child->load();
+}
 
+void PhNode3d::unload() {
+  if (!isLoaded())
+    return;
+  for (auto *child : _impl->children)
+    child->unload();
+  for (auto &component : _impl->components)
+    component->unload();
+  PhSceneObject::unload();
+}
+
+void PhNode3d::start() {
+  if (isStarted())
+    return;
   PhSceneObject::start();
-
   if (isEnabled() && isActiveInHierarchy()) {
-    for (auto &component : _impl->components) {
+    for (auto &component : _impl->components)
       component->start();
-    }
   }
-
-  for (auto *child : _impl->children) {
+  for (auto *child : _impl->children)
     child->start();
-  }
 }
 
 void PhNode3d::stop() {
-  if (!isStarted()) {
+  if (!isStarted())
     return;
-  }
-
-  for (auto *child : _impl->children) {
+  for (auto *child : _impl->children)
     child->stop();
-  }
-
-  for (auto &component : _impl->components) {
+  for (auto &component : _impl->components)
     component->stop();
-  }
-
   PhSceneObject::stop();
 }
 

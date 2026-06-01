@@ -41,6 +41,8 @@ public:
   void flushPendingDeletions();
 
 protected:
+  void onSceneLoad() override;
+  void onSceneUnload() override;
   void onSceneStart() override;
   void onSceneStop() override;
   void onSceneUpdate(double deltaTime) override;

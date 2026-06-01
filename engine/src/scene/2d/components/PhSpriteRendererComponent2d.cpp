@@ -320,14 +320,19 @@ void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
   cb.drawIndexed(6, 1, 0, 0, 0);
 }
 
-void PhSpriteRendererComponent2d::onStart() {
+void PhSpriteRendererComponent2d::onLoad() {
   if (_impl->ownedTexture)
     _impl->ownedTexture->enabled();
 }
 
-void PhSpriteRendererComponent2d::onStop() {
+void PhSpriteRendererComponent2d::onUnload() {
   if (_impl->ownedTexture)
     _impl->ownedTexture->disabled();
+}
+
+void PhSpriteRendererComponent2d::onStart() {}
+
+void PhSpriteRendererComponent2d::onStop() {
   _impl->pipeline.reset();
   _impl->gpuShader.reset();
   _impl->vertexBuffer.reset();

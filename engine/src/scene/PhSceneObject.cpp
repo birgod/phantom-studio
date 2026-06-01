@@ -4,6 +4,7 @@
 
 struct PhSceneObject::Impl {
   std::atomic<bool> enabled{true};
+  bool loaded = false;
   bool started = false;
 };
 
@@ -37,7 +38,23 @@ void PhSceneObject::setEnabled(bool enabled) {
   }
 }
 
+bool PhSceneObject::isLoaded() const { return _impl->loaded; }
+
 bool PhSceneObject::isStarted() const { return _impl->started; }
+
+void PhSceneObject::load() {
+  if (_impl->loaded)
+    return;
+  _impl->loaded = true;
+  onLoad();
+}
+
+void PhSceneObject::unload() {
+  if (!_impl->loaded)
+    return;
+  onUnload();
+  _impl->loaded = false;
+}
 
 void PhSceneObject::start() {
   if (_impl->started) {
@@ -81,6 +98,8 @@ void PhSceneObject::lateUpdate(double deltaTime) {
 
 bool PhSceneObject::onEvent(const PhEvent &) { return false; }
 
+void PhSceneObject::onLoad() {}
+void PhSceneObject::onUnload() {}
 void PhSceneObject::onStart() {}
 void PhSceneObject::onStop() {}
 void PhSceneObject::onEnable() {}
@@ -96,6 +115,10 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .property("enabled", &PhSceneObject::isEnabled,
                 &PhSceneObject::setEnabled)
+      .readonly_property("loaded", &PhSceneObject::isLoaded)
+      .property_meta("editorVisible", false)
       .readonly_property("started", &PhSceneObject::isStarted)
-      .property_meta("editorVisible", false);
+      .property_meta("editorVisible", false)
+      .method("load", &PhSceneObject::load)
+      .method("unload", &PhSceneObject::unload);
 }

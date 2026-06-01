@@ -157,6 +157,8 @@ void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
   if (!component)
     return;
   component->setNode(this);
+  if (isLoaded())
+    component->load();
   if (isStarted() && isEnabled() && isActiveInHierarchy())
     component->start();
   _impl->components.push_back(std::move(component));
@@ -186,10 +188,29 @@ std::vector<PhComponent2d *> PhNode2d::getAllComponents() const {
   return result;
 }
 
+void PhNode2d::load() {
+  if (isLoaded())
+    return;
+  PhSceneObject::load();
+  for (auto &c : _impl->components)
+    c->load();
+  for (auto *child : _impl->children)
+    child->load();
+}
+
+void PhNode2d::unload() {
+  if (!isLoaded())
+    return;
+  for (auto *child : _impl->children)
+    child->unload();
+  for (auto &c : _impl->components)
+    c->unload();
+  PhSceneObject::unload();
+}
+
 void PhNode2d::start() {
   if (isStarted())
     return;
-
   PhSceneObject::start();
   if (isEnabled() && isActiveInHierarchy()) {
     for (auto &c : _impl->components)

@@ -57,6 +57,9 @@ public:
   // Call once per frame on the main thread to finalize GPU/main-thread work
   void processPendingLoads();
 
+  // Block until all cached resources reach Ready or Failed state
+  void waitAll();
+
   void destroy(const std::string &id);
   void destroyAll();
 

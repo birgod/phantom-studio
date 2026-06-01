@@ -35,6 +35,7 @@ void PhSceneServer::finalize() {
     return;
   }
   stopAllScenes();
+  unloadAllScenes();
   {
     std::unique_lock lock(_impl->mutex);
     _impl->entries.clear();
@@ -50,11 +51,13 @@ PhSceneServer::createFromFile(const std::string &name, const std::string &path,
     return nullptr;
   }
 
+  scene->load();
   auto loop = std::make_shared<PhSceneLoop>(scene);
 
   {
     std::unique_lock lock(_impl->mutex);
     if (_impl->entries.contains(name)) {
+      scene->unload();
       return nullptr;
     }
     _impl->entries[name] = {scene, loop};
@@ -188,9 +191,24 @@ void PhSceneServer::startAllScenes() {
 void PhSceneServer::stopAllScenes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.loop) {
+    if (entry.loop)
       entry.loop->stop();
-    }
+  }
+}
+
+void PhSceneServer::loadAllScenes() {
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (entry.scene)
+      entry.scene->load();
+  }
+}
+
+void PhSceneServer::unloadAllScenes() {
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (entry.scene)
+      entry.scene->unload();
   }
 }
 
