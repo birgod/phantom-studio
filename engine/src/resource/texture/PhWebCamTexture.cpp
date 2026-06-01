@@ -169,7 +169,6 @@ struct PhWebCamTexture::Impl {
   std::vector<uint8_t> rgbaBuffer;
 
   std::mutex lifecycleMutex;
-  int enableRefCount = 0;
   bool loggedFirstFrame{false};
   bool loggedConversionFailure{false};
   bool loggedFirstUpload{false};
@@ -180,29 +179,29 @@ PhWebCamTexture::PhWebCamTexture() : _impl(std::make_unique<Impl>()) {}
 PhWebCamTexture::~PhWebCamTexture() { disabled(); }
 
 void PhWebCamTexture::setDeviceName(const std::string &name) {
-  const bool restart = _impl->capturing.load();
+  const bool restart = isEnabled();
   if (restart)
-    disabled();
+    onDisable();
   {
     std::lock_guard lifecycleLock(_impl->lifecycleMutex);
     _impl->deviceName = name;
   }
   if (restart)
-    enabled();
+    onEnable();
 }
 
 std::string PhWebCamTexture::getDeviceName() const { return _impl->deviceName; }
 
 void PhWebCamTexture::setFormatKey(const std::string &key) {
-  const bool restart = _impl->capturing.load();
+  const bool restart = isEnabled();
   if (restart)
-    disabled();
+    onDisable();
   {
     std::lock_guard lifecycleLock(_impl->lifecycleMutex);
     _impl->formatKey = key;
   }
   if (restart)
-    enabled();
+    onEnable();
 }
 
 std::string PhWebCamTexture::getFormatKey() const { return _impl->formatKey; }
@@ -259,17 +258,12 @@ void PhWebCamTexture::prepareGpuResources() {
     uploadImageToGpu(*_impl->uploadBuffer);
 }
 
-void PhWebCamTexture::enabled() {
+void PhWebCamTexture::onEnable() {
   std::lock_guard lifecycleLock(_impl->lifecycleMutex);
-  ++_impl->enableRefCount;
-  if (_impl->enableRefCount > 1)
-    return;
 
   SDL_CameraID id = findCameraByName(_impl->deviceName);
-  if (!id) {
-    _impl->enableRefCount = 0;
+  if (!id)
     return;
-  }
 
   SDL_CameraSpec requestedSpec{};
   bool specFound = false;
@@ -295,7 +289,6 @@ void PhWebCamTexture::enabled() {
   if (!_impl->camera) {
     PH_LOG_WARN("PhWebCamTexture: failed to open camera '{}': {}",
                 _impl->deviceName, SDL_GetError());
-    _impl->enableRefCount = 0;
     return;
   }
 
@@ -313,14 +306,8 @@ void PhWebCamTexture::enabled() {
   _impl->captureThread = std::thread(&PhWebCamTexture::captureLoop, this);
 }
 
-void PhWebCamTexture::disabled() {
+void PhWebCamTexture::onDisable() {
   std::unique_lock lifecycleLock(_impl->lifecycleMutex);
-  if (_impl->enableRefCount <= 0)
-    return;
-  --_impl->enableRefCount;
-  if (_impl->enableRefCount > 0)
-    return;
-
   if (!_impl->capturing.load())
     return;
 

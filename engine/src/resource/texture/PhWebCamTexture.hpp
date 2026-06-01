@@ -62,8 +62,8 @@ public:
   void update() override;
 
 protected:
-  void enabled() override;
-  void disabled() override;
+  void onEnable() override;
+  void onDisable() override;
 
 private:
   void captureLoop();

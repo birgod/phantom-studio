@@ -30,17 +30,22 @@ std::shared_ptr<PhImage> PhImageTexture::getImage() const {
   return _impl->image;
 }
 
-void PhImageTexture::prepareGpuResources() {
+void PhImageTexture::onLoad() {
   if (!_impl->image && !_impl->sourcePath.empty()) {
     auto image = std::make_shared<PhImage>();
     if (image->load(_impl->sourcePath.c_str()) && image->isValid())
       _impl->image = std::move(image);
   }
+}
+
+void PhImageTexture::prepareGpuResources() {
+  if (!_impl->image)
+    onLoad();
   if (_impl->image)
     uploadImageToGpu(*_impl->image);
 }
 
-void PhImageTexture::enabled() { prepareGpuResources(); }
+void PhImageTexture::onEnable() { prepareGpuResources(); }
 
 PH_REGISTRATION {
   PhType<PhImageTexture>("PhImageTexture")

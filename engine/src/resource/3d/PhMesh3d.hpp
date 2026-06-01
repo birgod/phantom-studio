@@ -28,14 +28,14 @@ public:
   };
 
   struct PhMaterialSlot {
-    uint32_t    index = 0;
+    uint32_t index = 0;
     std::string name;
   };
 
   struct PhSubMesh3d {
-    uint32_t firstIndex        = 0;
-    uint32_t indexCount        = 0;
-    int32_t  vertexOffset      = 0;
+    uint32_t firstIndex = 0;
+    uint32_t indexCount = 0;
+    int32_t vertexOffset = 0;
     uint32_t materialSlotIndex = 0;
   };
 
@@ -120,6 +120,6 @@ public:
   void clearSubMeshes();
 
 protected:
-  void enabled() override;
-  void disabled() override;
+  void onEnable() override;
+  void onDisable() override;
 };

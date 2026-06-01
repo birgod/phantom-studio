@@ -169,9 +169,9 @@ void PhTexture::setWrapW(WrapMode mode) {
 
 void PhTexture::update() {}
 
-void PhTexture::enabled() { prepareGpuResources(); }
+void PhTexture::onEnable() { prepareGpuResources(); }
 
-void PhTexture::disabled() { destroyGpuResources(); }
+void PhTexture::onDisable() { destroyGpuResources(); }
 
 void PhTexture::markGpuDirty() {
   std::lock_guard lock(_impl->gpuMutex);

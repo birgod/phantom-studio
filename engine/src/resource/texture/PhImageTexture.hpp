@@ -27,5 +27,8 @@ public:
   std::shared_ptr<PhImage> getImage() const;
 
   void prepareGpuResources() override;
-  void enabled() override;
+
+protected:
+  void onLoad() override;
+  void onEnable() override;
 };

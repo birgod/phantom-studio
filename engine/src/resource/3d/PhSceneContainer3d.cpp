@@ -347,13 +347,13 @@ void PhSceneContainer3d::clearSceneContents() {
   clearResources();
 }
 
-void PhSceneContainer3d::enabled() {
+void PhSceneContainer3d::onEnable() {
   if (isDirty() && _impl->loaded) {
     prepareGpuResources();
   }
 }
 
-void PhSceneContainer3d::disabled() {}
+void PhSceneContainer3d::onDisable() {}
 
 bool PhSceneContainer3d::applyDecodeResult(Ph3dDecodeResult &&result) {
   clearSceneContents();

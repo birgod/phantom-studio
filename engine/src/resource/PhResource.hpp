@@ -21,10 +21,16 @@ public:
   PhResource(const PhResource &) = delete;
   PhResource &operator=(const PhResource &) = delete;
 
-  // Lifecycle hooks (override in derived classes)
+  // Lifecycle
+  void load();
+  void unload();
+  bool isLoaded() const;
+
   virtual bool shouldAutoEnable() const;
-  virtual void enabled();
-  virtual void disabled();
+  void enabled();
+  void disabled();
+  bool isEnabled() const;
+  int getEnableCount() const;
 
   // Override to defer GPU/main-thread work after background load
   virtual bool needsMainThreadFinalize() const;
@@ -47,4 +53,10 @@ public:
   void markDirty();
   bool isDirty() const;
   void clearDirty();
+
+protected:
+  virtual void onLoad();
+  virtual void onUnload();
+  virtual void onEnable();
+  virtual void onDisable();
 };

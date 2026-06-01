@@ -13,7 +13,7 @@ struct PhMesh3d::Impl {
   uint32_t indexCount = 0;
 
   std::vector<PhMesh3d::PhMaterialSlot> materialSlots;
-  std::vector<PhMesh3d::PhSubMesh3d>    subMeshes;
+  std::vector<PhMesh3d::PhSubMesh3d> subMeshes;
 
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
@@ -116,7 +116,8 @@ void PhMesh3d::addMaterialSlot(PhMaterialSlot slot) {
   _impl->materialSlots.push_back(std::move(slot));
 }
 
-const std::vector<PhMesh3d::PhMaterialSlot> &PhMesh3d::getMaterialSlots() const {
+const std::vector<PhMesh3d::PhMaterialSlot> &
+PhMesh3d::getMaterialSlots() const {
   return _impl->materialSlots;
 }
 
@@ -132,12 +133,12 @@ const std::vector<PhMesh3d::PhSubMesh3d> &PhMesh3d::getSubMeshes() const {
 
 void PhMesh3d::clearSubMeshes() { _impl->subMeshes.clear(); }
 
-void PhMesh3d::enabled() {
+void PhMesh3d::onEnable() {
   if (isDirty() && !_impl->vertexData.empty())
     prepareGpuResources();
 }
 
-void PhMesh3d::disabled() {}
+void PhMesh3d::onDisable() {}
 
 PH_REGISTRATION {
   PhType<PhMesh3d>("PhMesh3d")

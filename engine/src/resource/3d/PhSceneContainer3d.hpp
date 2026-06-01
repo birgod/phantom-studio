@@ -131,8 +131,8 @@ public:
   void clearSceneContents();
 
 protected:
-  void enabled() override;
-  void disabled() override;
+  void onEnable() override;
+  void onDisable() override;
 
 private:
   bool applyDecodeResult(Ph3dDecodeResult &&result);

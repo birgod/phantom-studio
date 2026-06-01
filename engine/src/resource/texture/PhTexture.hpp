@@ -49,10 +49,10 @@ public:
   // Override in streaming textures (e.g. PhWebCamTexture) to upload new data.
   virtual void update();
 
-  void enabled() override;
-  void disabled() override;
-
 protected:
+  void onEnable() override;
+  void onDisable() override;
+
   bool uploadImageToGpu(const PhImage &image);
   void markGpuDirty();
   void destroyGpuResources();

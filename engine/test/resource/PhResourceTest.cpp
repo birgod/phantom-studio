@@ -18,11 +18,16 @@
 class TestResource : public PhResource {
 public:
   int updateCallCount = 0;
-  bool enabledCalled = false;
-  bool disabledCalled = false;
+  int loadCallCount = 0;
+  int unloadCallCount = 0;
+  int enableCallCount = 0;
+  int disableCallCount = 0;
 
-  void enabled() override { enabledCalled = true; }
-  void disabled() override { disabledCalled = true; }
+protected:
+  void onLoad() override { ++loadCallCount; }
+  void onUnload() override { ++unloadCallCount; }
+  void onEnable() override { ++enableCallCount; }
+  void onDisable() override { ++disableCallCount; }
 };
 
 // ============================================================================
@@ -33,7 +38,8 @@ class SlowResource : public PhResource {
 public:
   std::atomic<bool> loadCalled{false};
 
-  void enabled() override {
+protected:
+  void onEnable() override {
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
     loadCalled.store(true, std::memory_order_release);
   }
@@ -44,10 +50,12 @@ public:
   std::atomic<bool> bgLoadCalled{false};
   std::atomic<bool> mainFinalizeCalled{false};
 
-  void enabled() override {
+protected:
+  void onEnable() override {
     bgLoadCalled.store(true, std::memory_order_release);
   }
 
+public:
   bool needsMainThreadFinalize() const override { return true; }
 
   void finalizeOnMainThread() override {
@@ -72,6 +80,8 @@ TEST(PhResourceTest, InitialState) {
   EXPECT_FALSE(r.isDirty());
   EXPECT_EQ(r.getVersion(), 0u);
   EXPECT_FALSE(r.getId().empty());
+  EXPECT_FALSE(r.isLoaded());
+  EXPECT_FALSE(r.isEnabled());
 }
 
 TEST(PhResourceTest, DirtyTracking) {
@@ -100,6 +110,75 @@ TEST(PhResourceTest, IdAndSize) {
   EXPECT_EQ(r.getSize(), 1024u);
 }
 
+TEST(PhResourceTest, LoadUnloadCallbacksRunOnce) {
+  TestResource r;
+
+  r.load();
+  EXPECT_TRUE(r.isLoaded());
+  EXPECT_EQ(r.loadCallCount, 1);
+
+  r.load();
+  EXPECT_TRUE(r.isLoaded());
+  EXPECT_EQ(r.loadCallCount, 1);
+
+  r.unload();
+  EXPECT_FALSE(r.isLoaded());
+  EXPECT_EQ(r.unloadCallCount, 1);
+
+  r.unload();
+  EXPECT_FALSE(r.isLoaded());
+  EXPECT_EQ(r.unloadCallCount, 1);
+}
+
+TEST(PhResourceTest, EnableDisableCallbacksUseReferenceCount) {
+  TestResource r;
+
+  EXPECT_FALSE(r.isEnabled());
+  EXPECT_EQ(r.getEnableCount(), 0);
+
+  r.enabled();
+  EXPECT_TRUE(r.isLoaded());
+  EXPECT_TRUE(r.isEnabled());
+  EXPECT_EQ(r.getEnableCount(), 1);
+  EXPECT_EQ(r.loadCallCount, 1);
+  EXPECT_EQ(r.enableCallCount, 1);
+
+  r.enabled();
+  EXPECT_TRUE(r.isEnabled());
+  EXPECT_EQ(r.getEnableCount(), 2);
+  EXPECT_EQ(r.enableCallCount, 1);
+
+  r.disabled();
+  EXPECT_TRUE(r.isEnabled());
+  EXPECT_EQ(r.getEnableCount(), 1);
+  EXPECT_EQ(r.disableCallCount, 0);
+
+  r.disabled();
+  EXPECT_FALSE(r.isEnabled());
+  EXPECT_TRUE(r.isLoaded());
+  EXPECT_EQ(r.getEnableCount(), 0);
+  EXPECT_EQ(r.disableCallCount, 1);
+
+  r.disabled();
+  EXPECT_FALSE(r.isEnabled());
+  EXPECT_EQ(r.getEnableCount(), 0);
+  EXPECT_EQ(r.disableCallCount, 1);
+}
+
+TEST(PhResourceTest, UnloadDisablesBeforeUnloadCallback) {
+  TestResource r;
+
+  r.enabled();
+  r.enabled();
+  EXPECT_EQ(r.getEnableCount(), 2);
+
+  r.unload();
+  EXPECT_FALSE(r.isLoaded());
+  EXPECT_FALSE(r.isEnabled());
+  EXPECT_EQ(r.disableCallCount, 1);
+  EXPECT_EQ(r.unloadCallCount, 1);
+}
+
 // ============================================================================
 // PhResourceServer: ID cache & lifecycle
 // ============================================================================
@@ -110,7 +189,8 @@ TEST(PhResourceServerTest, CreateAndCache) {
 
   auto r1 = server.create<TestResource>("id-foo");
   ASSERT_NE(r1, nullptr);
-  EXPECT_TRUE(r1->enabledCalled);
+  EXPECT_EQ(r1->loadCallCount, 1);
+  EXPECT_EQ(r1->enableCallCount, 1);
 
   // Same ID returns the same instance
   auto r2 = server.create<TestResource>("id-foo");
@@ -131,7 +211,8 @@ TEST(PhResourceServerTest, Destroy) {
 
   server.destroy("id-bar");
   EXPECT_FALSE(server.isCreated("id-bar"));
-  EXPECT_TRUE(r->disabledCalled);
+  EXPECT_EQ(r->disableCallCount, 1);
+  EXPECT_EQ(r->unloadCallCount, 1);
 
   server.finalize();
 }

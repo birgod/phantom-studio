@@ -1,12 +1,16 @@
 #include "PhResource.hpp"
 #include "PhReflection.hpp"
 #include <atomic>
+#include <mutex>
 
 struct PhResource::Impl {
   std::atomic<size_t> size{0};
   std::atomic<uint64_t> version{0};
   std::atomic<bool> dirty{false};
   std::atomic<ResourceState> state{ResourceState::Pending};
+  mutable std::mutex lifecycleMutex;
+  bool loaded = false;
+  int enableCount = 0;
 };
 
 PhResource::PhResource() : PhObject(), _impl(std::make_unique<Impl>()) {}
@@ -14,11 +18,105 @@ PhResource::~PhResource() = default;
 PhResource::PhResource(PhResource &&) noexcept = default;
 PhResource &PhResource::operator=(PhResource &&) noexcept = default;
 
-void PhResource::enabled() {}
-void PhResource::disabled() {}
 bool PhResource::shouldAutoEnable() const { return true; }
 bool PhResource::needsMainThreadFinalize() const { return false; }
 void PhResource::finalizeOnMainThread() {}
+
+void PhResource::load() {
+  bool callOnLoad = false;
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    if (_impl->loaded)
+      return;
+    _impl->loaded = true;
+    callOnLoad = true;
+  }
+
+  if (!callOnLoad)
+    return;
+
+  try {
+    onLoad();
+  } catch (...) {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    _impl->loaded = false;
+    throw;
+  }
+}
+
+void PhResource::unload() {
+  while (isEnabled())
+    disabled();
+
+  bool callOnUnload = false;
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    if (!_impl->loaded)
+      return;
+    _impl->loaded = false;
+    callOnUnload = true;
+  }
+
+  if (callOnUnload)
+    onUnload();
+}
+
+bool PhResource::isLoaded() const {
+  std::lock_guard lock(_impl->lifecycleMutex);
+  return _impl->loaded;
+}
+
+void PhResource::enabled() {
+  load();
+
+  bool callOnEnable = false;
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    ++_impl->enableCount;
+    callOnEnable = _impl->enableCount == 1;
+  }
+
+  if (!callOnEnable)
+    return;
+
+  try {
+    onEnable();
+  } catch (...) {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    if (_impl->enableCount > 0)
+      --_impl->enableCount;
+    throw;
+  }
+}
+
+void PhResource::disabled() {
+  bool callOnDisable = false;
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    if (_impl->enableCount <= 0)
+      return;
+    --_impl->enableCount;
+    callOnDisable = _impl->enableCount == 0;
+  }
+
+  if (callOnDisable)
+    onDisable();
+}
+
+bool PhResource::isEnabled() const { return getEnableCount() > 0; }
+
+int PhResource::getEnableCount() const {
+  std::lock_guard lock(_impl->lifecycleMutex);
+  return _impl->enableCount;
+}
+
+void PhResource::onLoad() {}
+
+void PhResource::onUnload() {}
+
+void PhResource::onEnable() {}
+
+void PhResource::onDisable() {}
 
 ResourceState PhResource::getState() const {
   return _impl->state.load(std::memory_order_acquire);
@@ -28,9 +126,7 @@ void PhResource::setState(ResourceState state) {
   _impl->state.store(state, std::memory_order_release);
 }
 
-bool PhResource::isReady() const {
-  return getState() == ResourceState::Ready;
-}
+bool PhResource::isReady() const { return getState() == ResourceState::Ready; }
 
 bool PhResource::hasFailed() const {
   return getState() == ResourceState::Failed;
@@ -78,6 +174,14 @@ PH_REGISTRATION {
       .property_meta("editorVisible", false)
       .readonly_property("failed", &PhResource::hasFailed)
       .property_meta("editorVisible", false)
+      .readonly_property("loaded", &PhResource::isLoaded)
+      .property_meta("editorVisible", false)
+      .readonly_property("enabled", &PhResource::isEnabled)
+      .property_meta("editorVisible", false)
+      .readonly_property("enableCount", &PhResource::getEnableCount)
+      .property_meta("editorVisible", false)
+      .method("load", &PhResource::load)
+      .method("unload", &PhResource::unload)
       .method("enabled", &PhResource::enabled)
       .method("disabled", &PhResource::disabled)
       .method("finalizeOnMainThread", &PhResource::finalizeOnMainThread)

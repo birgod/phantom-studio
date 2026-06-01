@@ -36,8 +36,7 @@ bool PhResourceServer::initialize() {
   if (_impl->initialized)
     return false;
 
-  const auto numWorkers =
-      std::max(1u, std::thread::hardware_concurrency() / 2);
+  const auto numWorkers = std::max(1u, std::thread::hardware_concurrency() / 2);
   _impl->workers.reserve(numWorkers);
   for (unsigned i = 0; i < numWorkers; ++i) {
     _impl->workers.emplace_back([this](std::stop_token st) {
@@ -158,7 +157,8 @@ void PhResourceServer::waitAll() {
       bool anyLoading = false;
       for (const auto &[id, resource] : _impl->cache) {
         const auto state = resource->getState();
-        if (state == ResourceState::Pending || state == ResourceState::Loading) {
+        if (state == ResourceState::Pending ||
+            state == ResourceState::Loading) {
           anyLoading = true;
           break;
         }
@@ -196,7 +196,7 @@ void PhResourceServer::destroy(const std::string &id) {
     resource = std::move(it->second);
     _impl->cache.erase(it);
   }
-  resource->disabled();
+  resource->unload();
 }
 
 void PhResourceServer::destroyAll() {
@@ -206,7 +206,7 @@ void PhResourceServer::destroyAll() {
     snapshot.swap(_impl->cache);
   }
   for (auto &[id, resource] : snapshot)
-    resource->disabled();
+    resource->unload();
 }
 
 std::shared_ptr<PhResource>
