@@ -151,15 +151,11 @@ TEST(PhResourceServerTest, DestroyAll) {
 }
 
 TEST(PhResourceServerTest, PathResolution) {
-  PhResourceServer server;
-  server.initialize();
-  server.setProjectRoot("/project");
+  PhFilePath::setAssetsRoot("/project");
 
-  EXPECT_EQ(server.resolvePath("assets://textures/t.png"),
+  EXPECT_EQ(PhFilePath::resolveString("assets://textures/t.png"),
             "/project/textures/t.png");
-  EXPECT_EQ(server.resolvePath("/abs/path.bin"), "/abs/path.bin");
-
-  server.finalize();
+  EXPECT_EQ(PhFilePath::resolveString("/abs/path.bin"), "/abs/path.bin");
 }
 
 TEST(PhResourceServerTest, NamedResources) {

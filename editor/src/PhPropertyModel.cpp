@@ -1,5 +1,6 @@
 #include "PhPropertyModel.hpp"
 #include <PhAddComponentCommand.hpp>
+#include <PhFile.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhColor.hpp>
@@ -1278,7 +1279,7 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
     std::string p = assetPath.toStdString();
     sceneContainer = rs->create<PhSceneContainer3d>(p);
     if (sceneContainer && !sceneContainer->isLoaded())
-      sceneContainer->loadFromFile(rs->resolvePath(p));
+      sceneContainer->loadFromFile(PhFile::resolvePath(p));
   }
 
   if (!sceneContainer)
@@ -1410,7 +1411,7 @@ void PhPropertyModel::setMeshFromAsset(int componentIndex,
     std::string p = assetPath.toStdString();
     container = rs->create<PhSceneContainer3d>(p);
     if (container && !container->isLoaded())
-      container->loadFromFile(rs->resolvePath(p));
+      container->loadFromFile(PhFile::resolvePath(p));
   }
 
   if (!container || !container->isLoaded())

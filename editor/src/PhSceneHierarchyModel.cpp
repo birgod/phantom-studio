@@ -1,5 +1,6 @@
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
+#include <PhFile.hpp>
 #include <PhCommandServer.hpp>
 #include <PhCreateNodeCommand.hpp>
 #include <PhDeleteNodeCommand.hpp>
@@ -497,7 +498,7 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
     std::string p = assetPath.toStdString();
     container = rs->create<PhSceneContainer3d>(p);
     if (container && !container->isLoaded())
-      container->loadFromFile(rs->resolvePath(p));
+      container->loadFromFile(PhFile::resolvePath(p));
   }
   if (container && container->isLoaded()) {
     mr->setMesh(container->toMesh3d());

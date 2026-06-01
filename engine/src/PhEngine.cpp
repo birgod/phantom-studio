@@ -220,9 +220,14 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   const std::string pluginPath = "project://" + projCfg.config.plugins;
   PhConfigBackend::loadPlugin(plugCfg, pluginPath);
 
-  if (auto *rs = getSubsystem<PhResourceServer>()) {
-    const std::string resRoot = (projectDir / projCfg.paths.assets).string();
-    rs->setProjectRoot(resRoot);
+  const std::string assetsRoot = (projectDir / projCfg.paths.assets).string();
+
+  PhFilePath::setAssetsRoot(assetsRoot);
+
+  if (auto *as = getSubsystem<PhAssetServer>()) {
+    as->scanDirectory(assetsRoot);
+    if (auto *rs = getSubsystem<PhResourceServer>())
+      as->preloadAll(rs);
   }
 
   _impl->projectRoot = projectDir.string();

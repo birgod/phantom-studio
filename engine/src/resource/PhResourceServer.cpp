@@ -1,5 +1,4 @@
 #include "PhResourceServer.hpp"
-#include "PhFilePath.hpp"
 #include "PhReflection.hpp"
 #include <chrono>
 #include <condition_variable>
@@ -14,8 +13,6 @@
 
 struct PhResourceServer::Impl {
   bool initialized = false;
-  std::string projectRoot;
-  mutable std::mutex projectRootMutex;
   mutable std::shared_mutex cacheMutex;
   std::unordered_map<std::string, std::shared_ptr<PhResource>> cache;
   mutable std::shared_mutex namedMutex;
@@ -76,27 +73,6 @@ void PhResourceServer::finalize() {
     _impl->named.clear();
   }
   _impl->initialized = false;
-}
-
-void PhResourceServer::setProjectRoot(std::string rootPath) {
-  std::lock_guard lock(_impl->projectRootMutex);
-  _impl->projectRoot = std::move(rootPath);
-  PhFilePath::setAssetsRoot(_impl->projectRoot);
-}
-
-std::string PhResourceServer::getProjectRoot() const {
-  std::lock_guard lock(_impl->projectRootMutex);
-  return _impl->projectRoot;
-}
-
-std::string PhResourceServer::resolvePath(const std::string &path) const {
-  constexpr std::string_view prefix = PhFilePath::AssetsPrefix;
-  if (path.starts_with(prefix)) {
-    std::lock_guard lock(_impl->projectRootMutex);
-    const std::string rel(path.substr(prefix.size()));
-    return _impl->projectRoot.empty() ? rel : (_impl->projectRoot + "/" + rel);
-  }
-  return PhFilePath::resolveString(path);
 }
 
 std::shared_ptr<PhResource> PhResourceServer::createInternal(
@@ -300,9 +276,6 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .method("initialize", &PhResourceServer::initialize)
       .method("finalize", &PhResourceServer::finalize)
-      .property("projectRoot", &PhResourceServer::getProjectRoot,
-                &PhResourceServer::setProjectRoot)
-      .method("resolvePath", &PhResourceServer::resolvePath)
       .method("isCreated", &PhResourceServer::isCreated)
       .method("destroy", &PhResourceServer::destroy)
       .method("destroyAll", &PhResourceServer::destroyAll)

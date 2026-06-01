@@ -10,6 +10,7 @@
 #include <mutex>
 
 struct PhTexture::Impl {
+  std::string sourcePath;
   std::shared_ptr<PhImage> image;
   std::unique_ptr<PhGpuTexture> gpuTexture;
   std::unique_ptr<PhGpuSampler> gpuSampler;
@@ -33,6 +34,14 @@ PhTexture::~PhTexture() {
   if (_impl->gpuSampler) {
     _impl->gpuSampler->destroy();
   }
+}
+
+void PhTexture::setSourcePath(const std::string &path) {
+  _impl->sourcePath = path;
+}
+
+const std::string &PhTexture::getSourcePath() const {
+  return _impl->sourcePath;
 }
 
 void PhTexture::setImage(std::shared_ptr<PhImage> image) {
@@ -167,16 +176,33 @@ void PhTexture::setWrapW(WrapMode mode) {
 void PhTexture::update() {}
 
 void PhTexture::enabled() {
-  if (isDirty() && _impl->image)
+  if (!_impl->image && !_impl->sourcePath.empty()) {
+    auto img = std::make_shared<PhImage>();
+    if (img->load(_impl->sourcePath.c_str()))
+      setImage(img);
+  }
+  if (_impl->image)
     prepareGpuResources();
 }
 
-void PhTexture::disabled() {}
+void PhTexture::disabled() {
+  std::lock_guard lock(_impl->gpuMutex);
+  if (_impl->gpuTexture) {
+    _impl->gpuTexture->destroy();
+    _impl->gpuTexture.reset();
+  }
+  if (_impl->gpuSampler) {
+    _impl->gpuSampler->destroy();
+    _impl->gpuSampler.reset();
+  }
+  _impl->gpuReady = false;
+}
 
 PH_REGISTRATION {
   PhType<PhTexture>("PhTexture")
       .constructor<>()
       .base_class<PhResource>()
+      .property("sourcePath", &PhTexture::getSourcePath, &PhTexture::setSourcePath)
       .method("setImage", &PhTexture::setImage)
       .method("getImage", &PhTexture::getImage)
       .method("prepareGpuResources", &PhTexture::prepareGpuResources)

@@ -26,10 +26,6 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  void setProjectRoot(std::string rootPath);
-  std::string getProjectRoot() const;
-  std::string resolvePath(const std::string &path) const;
-
   // Synchronous: blocks until enabled() completes, returns Ready resource
   template <typename T> std::shared_ptr<T> create(const std::string &id) {
     return std::static_pointer_cast<T>(

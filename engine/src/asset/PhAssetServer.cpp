@@ -253,6 +253,46 @@ std::string PhAssetServer::resolveSource(const PhAsset &asset) {
   return refPath;
 }
 
+void PhAssetServer::preloadAll(PhResourceServer *rs) {
+  if (!rs)
+    return;
+  for (const auto *asset : allAssets()) {
+    if (!asset || !asset->isValid())
+      continue;
+    if (isSceneType(asset->typeName))
+      continue;
+    // "scene3d" / "scene" are friendly names not found by isSceneType — skip
+    if (asset->typeName == "scene3d" || asset->typeName == "scene")
+      continue;
+    const std::string &id = asset->id;
+    if (rs->isCreated(id))
+      continue;
+
+    if (asset->typeName == "texture") {
+      const std::string source = resolveSource(*asset);
+      rs->createAsyncInternal(id, [source]() -> std::shared_ptr<PhResource> {
+        auto tex = std::make_shared<PhTexture>();
+        tex->setSourcePath(source);
+        return tex;
+      });
+    } else {
+      PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
+      PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
+      if (!ti || !base || !PhTypeRegistry::isDerivedFrom(ti, base) ||
+          ti->isAbstract() || ti->getConstructorCount() == 0)
+        continue;
+      PhVariant created = ti->create();
+      auto voidPtr = created.getObjectRef();
+      if (!voidPtr)
+        continue;
+      auto resourcePtr = std::static_pointer_cast<PhResource>(voidPtr);
+      rs->createAsyncInternal(id, [resourcePtr]() -> std::shared_ptr<PhResource> {
+        return resourcePtr;
+      });
+    }
+  }
+}
+
 bool PhAssetServer::openAsset(const std::string &assetPath,
                               PhResourceServer *rs) {
   if (!rs)
@@ -268,7 +308,12 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
     if (sceneContainer && !sceneContainer->isLoaded())
       sceneContainer->loadFromFile(source);
   } else if (asset->typeName == "texture") {
-    rs->create<PhTexture>(id);
+    const std::string source = resolveSource(*asset);
+    rs->createInternal(id, [source]() -> std::shared_ptr<PhResource> {
+      auto tex = std::make_shared<PhTexture>();
+      tex->setSourcePath(source);
+      return tex;
+    });
   } else {
     // Generic fallback: create any PhResource-derived type via reflection
     PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);

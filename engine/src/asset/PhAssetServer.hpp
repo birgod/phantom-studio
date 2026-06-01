@@ -42,6 +42,10 @@ public:
   // Load the asset's source file into the given ResourceServer.
   bool openAsset(const std::string &assetPath, PhResourceServer *rs);
 
+  // Async-create all non-scene assets in the ResourceServer cache.
+  // Resources become available via rs->getById(id); enabled() runs in background.
+  void preloadAll(PhResourceServer *rs);
+
   // Map a file extension (lower-case, no dot) to an asset type name.
   static std::string typeForExtension(const std::string &ext);
 

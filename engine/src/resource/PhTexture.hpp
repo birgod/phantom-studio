@@ -30,37 +30,18 @@ public:
   PhTexture(PhTexture &&) = delete;
   PhTexture &operator=(PhTexture &&) = delete;
 
-  // Image data
-  /**
-   * @brief Set image data from PhImage
-   * @param image Image data
-   */
-  void setImage(std::shared_ptr<PhImage> image);
+  // Source path — set before enabled() to load image from file automatically
+  void setSourcePath(const std::string &path);
+  const std::string &getSourcePath() const;
 
-  /**
-   * @brief Get image data
-   */
+  // Image data
+  void setImage(std::shared_ptr<PhImage> image);
   std::shared_ptr<PhImage> getImage() const;
 
   // GPU resources
-  /**
-   * @brief Prepare GPU texture and sampler from image data
-   */
   void prepareGpuResources();
-
-  /**
-   * @brief Get GPU texture
-   */
   PhGpuTexture *getGpuTexture() const;
-
-  /**
-   * @brief Get GPU sampler
-   */
   PhGpuSampler *getGpuSampler() const;
-
-  /**
-   * @brief Check if GPU resources are ready
-   */
   bool isGpuReady() const;
 
   // Sampler settings (applied when prepareGpuResources is called)
