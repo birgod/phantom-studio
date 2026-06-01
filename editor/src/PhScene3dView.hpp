@@ -1,16 +1,14 @@
 #pragma once
 
-#include <PhGizmoRenderer.hpp>
+#include <PhCameraControllerComponent3d.hpp>
+#include <PhGizmoComponent3d.hpp>
 #include <PhVector.hpp>
-#include <PhQuaternion.hpp>
-#include <QPointF>
 #include <QQuickItem>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 
 class PhScene3d;
 class PhNode3d;
-class PhEditorCameraController;
 
 class PhScene3dView : public QQuickItem {
   Q_OBJECT
@@ -53,30 +51,15 @@ private slots:
 
 private:
   void releaseResources() override;
-
-  std::pair<PhVector3f, PhVector3f> computeRay(const QPointF &screenPos) const;
+  PhCameraControllerComponent3d *cameraController() const;
 
   class PhScene3dViewNode;
   PhScene3dViewNode *_node = nullptr;
   PhScene3d *_scene = nullptr;
-  PhEditorCameraController *_cameraController = nullptr;
+
+  PhNode3d *_cameraNode = nullptr;
+  std::shared_ptr<PhCameraControllerComponent3d> _cameraComponent;
 
   PhNode3d *_selectedNode = nullptr;
-
-  // Gizmo drag state (shared across modes)
-  int _gizmoDragAxis = -1;
-
-  // Translate
-  PhVector3f _gizmoDragNodeStart;   // local position at drag start
-  PhVector3f _gizmoDragWorldStart;  // world position at drag start
-  float _gizmoDragParamStart = 0.0f;
-
-  // Rotate
-  PhQuaternionf _gizmoDragRotStart;
-  float _gizmoDragAngleLast = 0.0f;
-  float _gizmoDragAngleAccum = 0.0f;
-
-  // Scale
-  PhVector3f _gizmoDragScaleStart;
-  float _gizmoDragWorldScale = 1.0f;
+  std::shared_ptr<PhGizmoComponent3d> _gizmoComponent;
 };

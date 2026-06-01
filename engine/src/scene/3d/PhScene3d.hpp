@@ -3,7 +3,6 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhEditorOverlayRenderer.hpp"
-#include "PhGizmoRenderer.hpp"
 #include "PhMatrix.hpp"
 #include "PhScene.hpp"
 #include "PhVector.hpp"
@@ -14,6 +13,7 @@ class PhNode3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhGpuCommandBuffer;
+class PhComponent3d;
 
 class PH_API PhScene3d : public PhScene {
 private:
@@ -48,14 +48,20 @@ public:
 
   void renderScene(PhGpuCommandBuffer &commandBuffer);
 
-  void setGizmoNode(PhNode3d *node);
-  PhNode3d *getGizmoNode() const;
+  // Synchronously dispatch event through the scene node tree.
+  // Phase 1: priority handlers (registered via addPriorityEventHandler) are
+  // tried first in registration order. If one consumes the event (returns true)
+  // dispatch stops and the result is true.
+  // Phase 2: normal depth-first traversal of the root node tree.
+  bool dispatchEvent(const PhEvent &event);
 
-  void setGizmoHighlightAxis(int axis); // -1=none, 0=X, 1=Y, 2=Z
-  void setGizmoMode(GizmoMode mode);
-  GizmoMode getGizmoMode() const;
+  // Register a component to receive events before the normal tree traversal.
+  // Useful for editor-only components (gizmo) that need guaranteed priority.
+  void addPriorityEventHandler(PhComponent3d *handler);
+  void removePriorityEventHandler(PhComponent3d *handler);
 
-  PhGizmoRenderer *getGizmoRenderer();
+  uint32_t getViewportWidth() const;
+  uint32_t getViewportHeight() const;
 
   void setEditorOverlaysEnabled(bool enabled);
   bool isEditorOverlaysEnabled() const;
