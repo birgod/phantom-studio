@@ -231,6 +231,7 @@ private:
   void refreshFromLocalEdit();
   void scheduleNodeRefresh(uint64_t revision);
   void refreshFromNode2dChange(uint64_t revision);
+  void refreshFromLocalEdit2d();
   void scheduleNode2dRefresh(uint64_t revision);
   void refreshFromResourceChange(uint64_t revision);
   void refreshFromResourceLocalEdit();
@@ -246,7 +247,9 @@ private:
   uint64_t _resourcePropertyChangeConnectionId = 0;
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;
-  bool _refreshPending = false;
+  bool _nodeRefreshPending = false;
+  bool _node2dRefreshPending = false;
+  bool _resourceRefreshPending = false;
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;

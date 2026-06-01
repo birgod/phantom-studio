@@ -98,7 +98,9 @@ void PhPropertyModel::setNode(PhNode3d *node) {
   _rotCacheValid = false;
   _revision = _node ? _node->getPropertyRevision() : 0;
   _pendingRevision = _revision;
-  _refreshPending = false;
+  _nodeRefreshPending = false;
+  _node2dRefreshPending = false;
+  _resourceRefreshPending = false;
   attachNodePropertyChangeConnection();
   if (hadNode2d)
     emit node2dChanged();
@@ -152,7 +154,7 @@ void PhPropertyModel::attachNode2dPropertyChangeConnection() {
 }
 
 void PhPropertyModel::refreshFromNode2dChange(uint64_t revision) {
-  _refreshPending = false;
+  _node2dRefreshPending = false;
   _pendingRevision = revision;
   if (revision <= _revision)
     return;
@@ -161,12 +163,19 @@ void PhPropertyModel::refreshFromNode2dChange(uint64_t revision) {
   emit revisionChanged();
 }
 
+void PhPropertyModel::refreshFromLocalEdit2d() {
+  const uint64_t objectRevision = _node2d ? _node2d->getPropertyRevision() : 0;
+  refreshFromNode2dChange(std::max(_revision + 1, objectRevision));
+}
+
 void PhPropertyModel::scheduleNode2dRefresh(uint64_t revision) {
+  if (revision <= _revision)
+    return;
   _pendingRevision = std::max(_pendingRevision, revision);
-  if (_refreshPending)
+  if (_node2dRefreshPending)
     return;
 
-  _refreshPending = true;
+  _node2dRefreshPending = true;
   QMetaObject::invokeMethod(
       this, [this]() { refreshFromNode2dChange(_pendingRevision); },
       Qt::QueuedConnection);
@@ -233,7 +242,7 @@ void PhPropertyModel::attachResourcePropertyChangeConnection() {
 }
 
 void PhPropertyModel::refreshFromNodeChange(uint64_t revision) {
-  _refreshPending = false;
+  _nodeRefreshPending = false;
   _pendingRevision = revision;
   if (revision <= _revision) {
     return;
@@ -250,19 +259,21 @@ void PhPropertyModel::refreshFromLocalEdit() {
 }
 
 void PhPropertyModel::scheduleNodeRefresh(uint64_t revision) {
+  if (revision <= _revision)
+    return;
   _pendingRevision = std::max(_pendingRevision, revision);
-  if (_refreshPending) {
+  if (_nodeRefreshPending) {
     return;
   }
 
-  _refreshPending = true;
+  _nodeRefreshPending = true;
   QMetaObject::invokeMethod(
       this, [this]() { refreshFromNodeChange(_pendingRevision); },
       Qt::QueuedConnection);
 }
 
 void PhPropertyModel::refreshFromResourceChange(uint64_t revision) {
-  _refreshPending = false;
+  _resourceRefreshPending = false;
   _pendingRevision = revision;
   if (revision <= _revision) {
     return;
@@ -279,12 +290,14 @@ void PhPropertyModel::refreshFromResourceLocalEdit() {
 }
 
 void PhPropertyModel::scheduleResourceRefresh(uint64_t revision) {
+  if (revision <= _revision)
+    return;
   _pendingRevision = std::max(_pendingRevision, revision);
-  if (_refreshPending) {
+  if (_resourceRefreshPending) {
     return;
   }
 
-  _refreshPending = true;
+  _resourceRefreshPending = true;
   QMetaObject::invokeMethod(
       this, [this]() { refreshFromResourceChange(_pendingRevision); },
       Qt::QueuedConnection);
@@ -309,7 +322,9 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   _rotCacheValid = false;
   _revision = _resource ? _resource->getPropertyRevision() : 0;
   _pendingRevision = _revision;
-  _refreshPending = false;
+  _nodeRefreshPending = false;
+  _node2dRefreshPending = false;
+  _resourceRefreshPending = false;
   attachResourcePropertyChangeConnection();
 
   if (hadNode)
@@ -1431,7 +1446,9 @@ void PhPropertyModel::setNode2d(PhNode2d *node) {
   _rotCacheValid = false;
   _revision = _node2d ? _node2d->getPropertyRevision() : 0;
   _pendingRevision = _revision;
-  _refreshPending = false;
+  _nodeRefreshPending = false;
+  _node2dRefreshPending = false;
+  _resourceRefreshPending = false;
   attachNode2dPropertyChangeConnection();
   if (hadNode)
     emit nodeChanged();
@@ -1454,7 +1471,7 @@ void PhPropertyModel::setName2d(const QString &name) {
   if (!_node2d)
     return;
   _node2d->setName(name.toStdString());
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 
 bool PhPropertyModel::active2d() const {
@@ -1464,7 +1481,7 @@ void PhPropertyModel::setActive2d(bool active) {
   if (!_node2d)
     return;
   _node2d->setActive(active);
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 
 QString PhPropertyModel::tag2d() const {
@@ -1474,7 +1491,7 @@ void PhPropertyModel::setTag2d(const QString &tag) {
   if (!_node2d)
     return;
   _node2d->setTag(tag.toStdString());
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 
 float PhPropertyModel::posX2d() const {
@@ -1484,7 +1501,7 @@ void PhPropertyModel::setPosX2d(float v) {
   if (!_node2d)
     return;
   _node2d->setPosition(PhVector2f(v, _node2d->position().y()));
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::posY2d() const {
   return _node2d ? _node2d->position().y() : 0.0f;
@@ -1493,7 +1510,7 @@ void PhPropertyModel::setPosY2d(float v) {
   if (!_node2d)
     return;
   _node2d->setPosition(PhVector2f(_node2d->position().x(), v));
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::rot2d() const {
   return _node2d ? _node2d->rotation() : 0.0f;
@@ -1502,7 +1519,7 @@ void PhPropertyModel::setRot2d(float v) {
   if (!_node2d)
     return;
   _node2d->setRotation(v);
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::scaleX2d() const {
   return _node2d ? _node2d->scale().x() : 1.0f;
@@ -1511,7 +1528,7 @@ void PhPropertyModel::setScaleX2d(float v) {
   if (!_node2d)
     return;
   _node2d->setScale(PhVector2f(v, _node2d->scale().y()));
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::scaleY2d() const {
   return _node2d ? _node2d->scale().y() : 1.0f;
@@ -1520,7 +1537,7 @@ void PhPropertyModel::setScaleY2d(float v) {
   if (!_node2d)
     return;
   _node2d->setScale(PhVector2f(_node2d->scale().x(), v));
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::sizeW() const {
   return _node2d ? _node2d->size().x() : 0.0f;
@@ -1529,7 +1546,7 @@ void PhPropertyModel::setSizeW(float v) {
   if (!_node2d)
     return;
   _node2d->setSize(PhVector2f(v, _node2d->size().y()));
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::sizeH() const {
   return _node2d ? _node2d->size().y() : 0.0f;
@@ -1538,7 +1555,7 @@ void PhPropertyModel::setSizeH(float v) {
   if (!_node2d)
     return;
   _node2d->setSize(PhVector2f(_node2d->size().x(), v));
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::pivotX() const {
   return _node2d ? _node2d->pivot().x() : 0.5f;
@@ -1547,7 +1564,7 @@ void PhPropertyModel::setPivotX(float v) {
   if (!_node2d)
     return;
   _node2d->setPivot(PhVector2f(v, _node2d->pivot().y()));
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::pivotY() const {
   return _node2d ? _node2d->pivot().y() : 0.5f;
@@ -1556,7 +1573,7 @@ void PhPropertyModel::setPivotY(float v) {
   if (!_node2d)
     return;
   _node2d->setPivot(PhVector2f(_node2d->pivot().x(), v));
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 float PhPropertyModel::opacity2d() const {
   return _node2d ? _node2d->opacity() : 1.0f;
@@ -1565,7 +1582,7 @@ void PhPropertyModel::setOpacity2d(float v) {
   if (!_node2d)
     return;
   _node2d->setOpacity(v);
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 int PhPropertyModel::zOrder2d() const {
   return _node2d ? _node2d->zOrder() : 0;
@@ -1574,7 +1591,7 @@ void PhPropertyModel::setZOrder2d(int v) {
   if (!_node2d)
     return;
   _node2d->setZOrder(v);
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 
 QVariantList PhPropertyModel::components2d() const {
@@ -1648,7 +1665,7 @@ void PhPropertyModel::addComponent2d(const QString &typeName) {
   auto comp = std::shared_ptr<PhComponent2d>(
       sharedVoid, static_cast<PhComponent2d *>(basePtrRaw));
   _node2d->addComponent(comp);
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 
 void PhPropertyModel::removeComponent2dAt(int idx) {
@@ -1658,7 +1675,7 @@ void PhPropertyModel::removeComponent2dAt(int idx) {
   if (idx < 0 || idx >= static_cast<int>(comps.size()))
     return;
   _node2d->removeComponent(comps[idx]);
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 
 void PhPropertyModel::setComponent2dProperty(int componentIndex,
@@ -1683,7 +1700,7 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
   if (propType && propType->isEnum()) {
     phValue = static_cast<int64_t>(value.toLongLong());
     prop->setValue(comp, phValue);
-    emit node2dChanged();
+    refreshFromLocalEdit2d();
     return;
   }
 
@@ -1732,7 +1749,7 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
     return;
   }
   prop->setValue(comp, phValue);
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 
 void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
@@ -1770,7 +1787,7 @@ void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
       return;
     sprite->setOwnedTexture(texture);
     sprite->setTextureAssetPath(assetPath.toStdString());
-    emit node2dChanged();
+    refreshFromLocalEdit2d();
     return;
   }
 
@@ -1784,7 +1801,7 @@ void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
   texture->setImage(image);
   sprite->setOwnedTexture(texture);
   sprite->setTextureAssetPath(assetPath.toStdString());
-  emit node2dChanged();
+  refreshFromLocalEdit2d();
 }
 
 static void registerQmlTypes_PhPropertyModel() {
