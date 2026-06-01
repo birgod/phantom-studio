@@ -99,6 +99,17 @@ void PhObject::notifyPropertyChanged(std::string_view property) {
 }
 
 PH_REGISTRATION {
+  PhType<PhPropertyChangeEvent>("PhPropertyChangeEvent")
+      .property("propertyPath",
+                [](const PhPropertyChangeEvent &e) { return e.propertyPath; },
+                [](PhPropertyChangeEvent &e, const std::string &v) {
+                  e.propertyPath = v;
+                })
+      .readonly_property("revision",
+                         [](const PhPropertyChangeEvent &e) -> uint64_t {
+                           return e.revision;
+                         });
+
   PhType<PhObject>("PhObject")
       .constructor<>()
       .constructor<std::string>()
@@ -106,5 +117,8 @@ PH_REGISTRATION {
       .property_meta("editorVisible", false)
       .readonly_property("runtimeId", &PhObject::getRuntimeId)
       .property_meta("editorVisible", false)
-      .property("name", &PhObject::getName, &PhObject::setName);
+      .property("name", &PhObject::getName, &PhObject::setName)
+      .signal<PhPropertyChangeEvent>("propertyChanged",
+                                     &PhObject::onPropertyChanged,
+                                     &PhObject::disconnectPropertyChanged);
 }

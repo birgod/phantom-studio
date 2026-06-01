@@ -1,4 +1,6 @@
 #include <PhReflection.hpp>
+#include <PhSignal.hpp>
+#include <PhSignalInfo.hpp>
 #include <PhTypeTraits.hpp>
 #include <gtest/gtest.h>
 #include <string>
@@ -1567,4 +1569,145 @@ TEST(PhLambdaPropertyTest, LambdaReadonlyProperty) {
 
   bool result = prop->setValue(instance.get(), PhVariant(9.f));
   EXPECT_FALSE(result);
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Signal reflection tests
+// ──────────────────────────────────────────────────────────────────────────
+
+struct TestEvent {
+  int value = 0;
+  std::string message;
+};
+
+class TestEmitter {
+public:
+  using Callback = std::function<void(const TestEvent &)>;
+
+  uint64_t onEvent(Callback cb) { return _signal.connect(std::move(cb)); }
+  void disconnectEvent(uint64_t id) { _signal.disconnect(id); }
+  void emit(const TestEvent &e) { _signal.notify(e); }
+
+private:
+  PhSignal<TestEvent> _signal;
+};
+
+PH_REGISTRATION {
+  PhType<TestEmitter>("TestEmitter")
+      .constructor<>()
+      .signal<TestEvent>("event", &TestEmitter::onEvent,
+                         &TestEmitter::disconnectEvent);
+}
+
+TEST(PhSignalInfoTest, ConnectReceivesEvent) {
+  PhSignalInfo info;
+  info.setName("event");
+  info.setEventType(&typeid(TestEvent));
+
+  TestEmitter emitter;
+  info.setConnect([](void *obj, std::function<void(const void *)> cb) -> uint64_t {
+    return static_cast<TestEmitter *>(obj)->onEvent(
+        [cb](const TestEvent &e) { cb(&e); });
+  });
+  info.setDisconnect([](void *obj, uint64_t id) {
+    static_cast<TestEmitter *>(obj)->disconnectEvent(id);
+  });
+
+  int received = 0;
+  auto id = info.connect(&emitter, [&](const void *ptr) {
+    received = static_cast<const TestEvent *>(ptr)->value;
+  });
+
+  emitter.emit({42, "hello"});
+
+  EXPECT_NE(id, 0u);
+  EXPECT_EQ(received, 42);
+}
+
+TEST(PhSignalInfoTest, DisconnectStopsDelivery) {
+  PhSignalInfo info;
+  info.setName("event");
+  info.setEventType(&typeid(TestEvent));
+
+  TestEmitter emitter;
+  info.setConnect([](void *obj, std::function<void(const void *)> cb) -> uint64_t {
+    return static_cast<TestEmitter *>(obj)->onEvent(
+        [cb](const TestEvent &e) { cb(&e); });
+  });
+  info.setDisconnect([](void *obj, uint64_t id) {
+    static_cast<TestEmitter *>(obj)->disconnectEvent(id);
+  });
+
+  int callCount = 0;
+  auto id = info.connect(&emitter, [&](const void *) { ++callCount; });
+
+  emitter.emit({1, ""});
+  info.disconnect(&emitter, id);
+  emitter.emit({2, ""});
+
+  EXPECT_EQ(callCount, 1);
+}
+
+TEST(PhSignalInfoTest, ConnectWithNoFunctionReturnsZero) {
+  PhSignalInfo info;
+  TestEmitter emitter;
+  auto id = info.connect(&emitter, [](const void *) {});
+  EXPECT_EQ(id, 0u);
+}
+
+TEST(PhSignalInfoTest, DisconnectWithNoFunctionDoesNotCrash) {
+  PhSignalInfo info;
+  TestEmitter emitter;
+  EXPECT_NO_THROW(info.disconnect(&emitter, 1));
+}
+
+TEST(PhTypeInfoSignalTest, GetSignalByName) {
+  auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
+  ASSERT_NE(typeInfo, nullptr);
+
+  auto *sig = typeInfo->getSignal("event");
+  ASSERT_NE(sig, nullptr);
+  EXPECT_EQ(sig->getName(), "event");
+  EXPECT_EQ(sig->getEventType(), &typeid(TestEvent));
+}
+
+TEST(PhTypeInfoSignalTest, GetSignalByNameReturnsNullForUnknown) {
+  auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
+  ASSERT_NE(typeInfo, nullptr);
+  EXPECT_EQ(typeInfo->getSignal("nonexistent"), nullptr);
+}
+
+TEST(PhTypeInfoSignalTest, SignalCount) {
+  auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
+  ASSERT_NE(typeInfo, nullptr);
+  EXPECT_EQ(typeInfo->getSignalCount(), 1u);
+}
+
+TEST(PhTypeInfoSignalTest, GetSignalAt) {
+  auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
+  ASSERT_NE(typeInfo, nullptr);
+
+  auto *sig = typeInfo->getSignalAt(0);
+  ASSERT_NE(sig, nullptr);
+  EXPECT_EQ(sig->getName(), "event");
+
+  EXPECT_EQ(typeInfo->getSignalAt(1), nullptr);
+}
+
+TEST(PhTypeInfoSignalTest, ConnectViaTypeInfo) {
+  auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
+  ASSERT_NE(typeInfo, nullptr);
+  auto *sig = typeInfo->getSignal("event");
+  ASSERT_NE(sig, nullptr);
+
+  TestEmitter emitter;
+  std::string received;
+  auto id = sig->connect(&emitter, [&](const void *ptr) {
+    received = static_cast<const TestEvent *>(ptr)->message;
+  });
+
+  emitter.emit({0, "via-typeinfo"});
+  EXPECT_EQ(received, "via-typeinfo");
+
+  sig->disconnect(&emitter, id);
 }

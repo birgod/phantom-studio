@@ -4,6 +4,7 @@
 #include "PhConstructorInfo.hpp"
 #include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
+#include "PhSignalInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhTypeTraits.hpp"
@@ -658,6 +659,32 @@ public:
       if (last)
         last->addMetadata(key, value);
     }
+    return *this;
+  }
+
+  // signal() — register a signal with connect/disconnect member functions.
+  // Callbacks are delivered as const void* pointing to the event; cast to
+  // const EventType* in the receiving binding layer.
+  template <typename EventType>
+  PhType &signal(std::string_view name,
+                 uint64_t (T::*connectFn)(std::function<void(const EventType &)>),
+                 void (T::*disconnectFn)(uint64_t)) {
+    PhSignalInfo signalInfo;
+    signalInfo.setName(std::string(name));
+    signalInfo.setEventType(&typeid(EventType));
+
+    signalInfo.setConnect(
+        [connectFn](void *obj,
+                    std::function<void(const void *)> cb) -> uint64_t {
+          return (static_cast<T *>(obj)->*connectFn)(
+              [cb](const EventType &event) { cb(&event); });
+        });
+
+    signalInfo.setDisconnect([disconnectFn](void *obj, uint64_t id) {
+      (static_cast<T *>(obj)->*disconnectFn)(id);
+    });
+
+    _typeInfo->addSignal(std::move(signalInfo));
     return *this;
   }
 

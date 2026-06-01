@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhSignalInfo.hpp"
 #include "PhVariant.hpp"
 #include <concepts>
 #include <functional>
@@ -126,6 +127,17 @@ public:
   PhMethodInfo *getMethodAt(size_t index);
 #ifndef PH_PLATFORM_WINDOWS
   std::span<const PhMethodInfo> getMethods() const;
+#endif
+
+  void addSignal(PhSignalInfo &&signal);
+  PhSignalInfo *getSignal(std::string_view name);
+  const PhSignalInfo *getSignal(std::string_view name) const;
+
+  size_t getSignalCount() const;
+  const PhSignalInfo *getSignalAt(size_t index) const;
+  PhSignalInfo *getSignalAt(size_t index);
+#ifndef PH_PLATFORM_WINDOWS
+  std::span<const PhSignalInfo> getSignals() const;
 #endif
 
   template <PhVariantContainer Container>

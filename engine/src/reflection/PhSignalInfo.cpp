@@ -1,0 +1,54 @@
+#include "PhSignalInfo.hpp"
+
+struct PhSignalInfo::Impl {
+  std::string name;
+  const std::type_info *eventType = nullptr;
+  std::function<uint64_t(void *, std::function<void(const void *)>)> connectFn;
+  std::function<void(void *, uint64_t)> disconnectFn;
+};
+
+PhSignalInfo::PhSignalInfo() : _impl(std::make_unique<Impl>()) {}
+PhSignalInfo::~PhSignalInfo() = default;
+
+PhSignalInfo::PhSignalInfo(const PhSignalInfo &other)
+    : _impl(std::make_unique<Impl>(*other._impl)) {}
+
+PhSignalInfo &PhSignalInfo::operator=(const PhSignalInfo &other) {
+  if (this != &other)
+    *_impl = *other._impl;
+  return *this;
+}
+
+PhSignalInfo::PhSignalInfo(PhSignalInfo &&) noexcept = default;
+PhSignalInfo &PhSignalInfo::operator=(PhSignalInfo &&) noexcept = default;
+
+const std::string &PhSignalInfo::getName() const { return _impl->name; }
+void PhSignalInfo::setName(const std::string &name) { _impl->name = name; }
+
+const std::type_info *PhSignalInfo::getEventType() const {
+  return _impl->eventType;
+}
+void PhSignalInfo::setEventType(const std::type_info *type) {
+  _impl->eventType = type;
+}
+
+void PhSignalInfo::setConnect(
+    std::function<uint64_t(void *, std::function<void(const void *)>)> fn) {
+  _impl->connectFn = std::move(fn);
+}
+
+void PhSignalInfo::setDisconnect(std::function<void(void *, uint64_t)> fn) {
+  _impl->disconnectFn = std::move(fn);
+}
+
+uint64_t PhSignalInfo::connect(void *object,
+                               std::function<void(const void *)> callback) const {
+  if (!_impl->connectFn)
+    return 0;
+  return _impl->connectFn(object, std::move(callback));
+}
+
+void PhSignalInfo::disconnect(void *object, uint64_t connectionId) const {
+  if (_impl->disconnectFn)
+    _impl->disconnectFn(object, connectionId);
+}

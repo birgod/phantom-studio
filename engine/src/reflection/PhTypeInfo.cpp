@@ -5,6 +5,7 @@
 #include "PhEnumInfo.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhSignalInfo.hpp"
 #include "PhVariant.hpp"
 #include <functional>
 #include <memory>
@@ -21,11 +22,20 @@ struct PhTypeInfo::Impl {
   std::vector<PhConstructorInfo> constructors;
   std::vector<PhPropertyInfo> properties;
   std::vector<PhMethodInfo> methods;
+  std::vector<PhSignalInfo> signals;
   std::vector<PhBaseClassInfo> baseClasses;
   std::unordered_map<std::string, PhVariant> metadata;
 
   std::unordered_map<std::string, PhPropertyInfo *> propertyMap;
   std::unordered_map<std::string, PhMethodInfo *> methodMap;
+  std::unordered_map<std::string, PhSignalInfo *> signalMap;
+
+  void rebuildSignalMap() {
+    signalMap.clear();
+    for (auto &sig : signals) {
+      signalMap[sig.getName()] = &sig;
+    }
+  }
 
   std::function<PhVariant()> singletonInstanceGetter;
   std::unordered_map<std::string, PhEnumInfo *> innerEnums;
@@ -358,6 +368,47 @@ void *PhTypeInfo::castTo(void *obj, const PhTypeInfo *targetType) const {
   }
   return nullptr;
 }
+
+void PhTypeInfo::addSignal(PhSignalInfo &&signal) {
+  _impl->signals.push_back(std::move(signal));
+  _impl->rebuildSignalMap();
+}
+
+PhSignalInfo *PhTypeInfo::getSignal(std::string_view name) {
+  if (auto it = _impl->signalMap.find(std::string(name));
+      it != _impl->signalMap.end()) {
+    return it->second;
+  }
+  return nullptr;
+}
+
+const PhSignalInfo *PhTypeInfo::getSignal(std::string_view name) const {
+  if (auto it = _impl->signalMap.find(std::string(name));
+      it != _impl->signalMap.end()) {
+    return it->second;
+  }
+  return nullptr;
+}
+
+size_t PhTypeInfo::getSignalCount() const { return _impl->signals.size(); }
+
+const PhSignalInfo *PhTypeInfo::getSignalAt(size_t index) const {
+  if (index >= _impl->signals.size())
+    return nullptr;
+  return &_impl->signals[index];
+}
+
+PhSignalInfo *PhTypeInfo::getSignalAt(size_t index) {
+  if (index >= _impl->signals.size())
+    return nullptr;
+  return &_impl->signals[index];
+}
+
+#ifndef PH_PLATFORM_WINDOWS
+std::span<const PhSignalInfo> PhTypeInfo::getSignals() const {
+  return _impl->signals;
+}
+#endif
 
 void PhTypeInfo::addMetadata(std::string_view key, PhVariant value) {
   _impl->metadata[std::string(key)] = std::move(value);
