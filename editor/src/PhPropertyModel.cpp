@@ -1,4 +1,5 @@
 #include "PhPropertyModel.hpp"
+#include <PhScene.hpp>
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBaseClassInfo.hpp>
@@ -89,9 +90,11 @@ void PhPropertyModel::setNode(PhNode3d *node) {
   clearResourceListener();
   const bool hadNode2d = _node2d != nullptr;
   const bool hadResource = _resource != nullptr;
+  const bool hadScene = _scene != nullptr;
   _node = node;
   _node2d = nullptr;
   _resource.reset();
+  _scene = nullptr;
   _rotCacheValid = false;
   _revision = _node ? _node->getChangeRevision() : 0;
   _pendingRevision = _revision;
@@ -101,6 +104,8 @@ void PhPropertyModel::setNode(PhNode3d *node) {
     emit node2dChanged();
   if (hadResource)
     emit resourceChanged();
+  if (hadScene)
+    emit sceneChanged();
   emit nodeChanged();
   emit revisionChanged();
 }
@@ -295,9 +300,11 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   clearResourceListener();
   const bool hadNode = _node != nullptr;
   const bool hadNode2d = _node2d != nullptr;
+  const bool hadScene = _scene != nullptr;
 
   _node = nullptr;
   _node2d = nullptr;
+  _scene = nullptr;
   _resource = std::move(resource);
   _rotCacheValid = false;
   _revision = _resource ? _resource->getChangeRevision() : 0;
@@ -309,6 +316,8 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
     emit nodeChanged();
   if (hadNode2d)
     emit node2dChanged();
+  if (hadScene)
+    emit sceneChanged();
   emit resourceChanged();
   emit revisionChanged();
 }
@@ -337,6 +346,42 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
 
   setResource(rs->getById(asset->id));
 }
+
+void PhPropertyModel::setScene(PhScene *scene) {
+  if (_scene == scene && !_node && !_node2d && !_resource) {
+    emit sceneChanged();
+    return;
+  }
+  clearNodeListener();
+  clearNode2dListener();
+  clearResourceListener();
+  const bool hadNode = _node != nullptr;
+  const bool hadNode2d = _node2d != nullptr;
+  const bool hadResource = _resource != nullptr;
+  _node = nullptr;
+  _node2d = nullptr;
+  _resource.reset();
+  _scene = scene;
+  _rotCacheValid = false;
+  if (hadNode)
+    emit nodeChanged();
+  if (hadNode2d)
+    emit node2dChanged();
+  if (hadResource)
+    emit resourceChanged();
+  emit sceneChanged();
+}
+
+QString PhPropertyModel::sceneName() const {
+  if (!_scene)
+    return {};
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*_scene));
+  return typeInfo ? QString::fromStdString(typeInfo->getName())
+                  : QString("Scene");
+}
+
+// sceneProperties() and setSceneProperty() are defined below the anonymous
+// namespace so they can use phVariantTypeName / phVariantToQVariant / phVariantFromQVariant.
 
 QString PhPropertyModel::resourceName() const {
   if (!_resource) {
@@ -921,6 +966,44 @@ PhComponent3d *getComp(PhNode3d *node, int idx) {
 }
 } // namespace
 
+QVariantList PhPropertyModel::sceneProperties() const {
+  if (!_scene)
+    return {};
+  auto *typeInfo = PhTypeRegistry::getType<PhScene>();
+  if (!typeInfo)
+    return {};
+  QVariantList props;
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    auto *prop = typeInfo->getPropertyAt(i);
+    auto val = prop->getValue(_scene);
+    QVariantMap pm;
+    pm["name"] = QString::fromStdString(prop->getName());
+    pm["readonly"] = prop->isReadOnly();
+    pm["meta"] = QVariantMap{{"editorVisible", true}};
+    pm["typeName"] = phVariantTypeName(val);
+    pm["value"] = phVariantToQVariant(val);
+    props.append(pm);
+  }
+  return props;
+}
+
+void PhPropertyModel::setSceneProperty(const QString &name,
+                                       const QVariant &value) {
+  if (!_scene)
+    return;
+  auto *typeInfo = PhTypeRegistry::getType<PhScene>();
+  if (!typeInfo)
+    return;
+  auto *prop = typeInfo->getProperty(name.toStdString());
+  if (!prop || prop->isReadOnly())
+    return;
+  PhVariant phValue;
+  if (!phVariantFromQVariant(prop->getValue(_scene), value, phValue))
+    return;
+  prop->setValue(_scene, phValue);
+  emit sceneChanged();
+}
+
 QVariantMap PhPropertyModel::positionMeta() const {
   return phTransformPropMeta("position");
 }
@@ -1339,9 +1422,11 @@ void PhPropertyModel::setNode2d(PhNode2d *node) {
   clearResourceListener();
   const bool hadNode = _node != nullptr;
   const bool hadResource = _resource != nullptr;
+  const bool hadScene = _scene != nullptr;
   _node = nullptr;
   _node2d = node;
   _resource.reset();
+  _scene = nullptr;
   _rotCacheValid = false;
   _revision = _node2d ? _node2d->getChangeRevision() : 0;
   _pendingRevision = _revision;
@@ -1351,6 +1436,8 @@ void PhPropertyModel::setNode2d(PhNode2d *node) {
     emit nodeChanged();
   if (hadResource)
     emit resourceChanged();
+  if (hadScene)
+    emit sceneChanged();
   emit node2dChanged();
   emit revisionChanged();
 }

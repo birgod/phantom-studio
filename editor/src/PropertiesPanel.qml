@@ -186,11 +186,46 @@ Rectangle {
 
         Text { text: propertyModel.hasNode2d ? propertyModel.name2d
                    : propertyModel.hasNode ? propertyModel.name
-                   : propertyModel.hasResource ? propertyModel.resourceName : "Properties"
+                   : propertyModel.hasResource ? propertyModel.resourceName
+                   : propertyModel.hasScene ? propertyModel.sceneName : "Properties"
                color: "#cccccc"; font.pixelSize: 12; font.bold: true }
 
-        Text { visible: !propertyModel.hasNode && !propertyModel.hasNode2d && !propertyModel.hasResource
+        Text { visible: !propertyModel.hasNode && !propertyModel.hasNode2d && !propertyModel.hasResource && !propertyModel.hasScene
                text: "No selection"; color: "#555555"; font.pixelSize: 11 }
+
+        // ── Scene ─────────────────────────────────────────────────────────
+
+        Rectangle { visible: propertyModel.hasScene; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: "Scene"; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
+
+        Repeater {
+            model: propertyModel.hasScene ? propertyModel.sceneProperties : []
+            delegate: RowLayout {
+                Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
+                readonly property string pName: modelData.name
+                readonly property string pType: modelData.typeName
+                readonly property bool pReadonly: modelData.readonly
+                readonly property var pMeta: modelData.meta ?? {}
+                visible: pMeta.editorVisible !== false
+
+                Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
+                CheckBox {
+                    visible: pType === "bool" && !pReadonly
+                    checked: modelData.value === true; implicitHeight: 20
+                    onToggled: { var n=pName; var v=checked; Qt.callLater(function() { propertyModel.setSceneProperty(n, v) }) }
+                }
+                Text { visible: pType === "bool" && pReadonly
+                    text: modelData.value ? "true" : "false"; color: "#888888"; font.pixelSize: 10 }
+                TextField {
+                    visible: pType === "string" && !pReadonly
+                    Layout.fillWidth: true; text: modelData.value ?? ""
+                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    onEditingFinished: { var n=pName; var s=text; Qt.callLater(function() { propertyModel.setSceneProperty(n, s) }) }
+                }
+            }
+        }
 
         // ── Resource ─────────────────────────────────────────────────────
 

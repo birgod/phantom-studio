@@ -200,8 +200,19 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
-  connect(_assetModel, &PhAssetBrowserModel::assetSelected, _propertyModel,
-          &PhPropertyModel::setResourceFromAssetPath);
+  connect(_assetModel, &PhAssetBrowserModel::assetSelected, this,
+          [this](const QString &path) {
+            if (auto it = _sceneEntries.find(path); it != _sceneEntries.end()) {
+              _propertyModel->setScene(it->second.scene.get());
+              return;
+            }
+            if (auto it = _sceneEntries2d.find(path);
+                it != _sceneEntries2d.end()) {
+              _propertyModel->setScene(it->second.scene.get());
+              return;
+            }
+            _propertyModel->setResourceFromAssetPath(path);
+          });
   connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
           [this](PhNode3d *node) {
             _propertyModel->setNode(node);
@@ -407,7 +418,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     dock->setAsCurrentTab();
 
     _hierarchyModel->setScene2d(scenePtr);
-    _propertyModel->setNode(nullptr);
+    _propertyModel->setScene(scenePtr);
 
     connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected2d,
             [this, assetPath](PhNode2d *node) {
@@ -483,7 +494,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   dock->setAsCurrentTab();
 
   _hierarchyModel->setScene(scenePtr);
-  _propertyModel->setNode(nullptr);
+  _propertyModel->setScene(scenePtr);
 }
 
 void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
@@ -514,6 +525,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
 void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   auto clearScene = [this]() {
     _hierarchyModel->setScene(nullptr);
+    _propertyModel->setScene(nullptr);
     _propertyModel->setNode(nullptr);
     _propertyModel->setNode2d(nullptr);
     _activeSceneView = nullptr;
@@ -532,8 +544,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   for (auto &[path, entry] : _sceneEntries) {
     if (entry.dock == dock) {
       _hierarchyModel->setScene(entry.scene.get());
-      _propertyModel->setNode(nullptr);
-      _propertyModel->setNode2d(nullptr);
+      _propertyModel->setScene(entry.scene.get());
       if (!entry.view) {
         if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
           if (auto *root = qw->rootObject())
@@ -547,8 +558,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   for (auto &[path, entry] : _sceneEntries2d) {
     if (entry.dock == dock) {
       _hierarchyModel->setScene2d(entry.scene.get());
-      _propertyModel->setNode(nullptr);
-      _propertyModel->setNode2d(nullptr);
+      _propertyModel->setScene(entry.scene.get());
       if (!entry.view) {
         if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
           if (auto *root = qw->rootObject())

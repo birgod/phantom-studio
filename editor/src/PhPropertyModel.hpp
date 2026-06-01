@@ -11,6 +11,7 @@
 
 class PhNode3d;
 class PhResource;
+class PhScene;
 class PhAssetServer;
 class PhResourceServer;
 class PhCommandServer;
@@ -78,6 +79,11 @@ class PhPropertyModel : public QObject {
                  resourceChanged)
   Q_PROPERTY(quintptr resourceKey READ resourceKey NOTIFY resourceChanged)
 
+  Q_PROPERTY(bool hasScene READ hasScene NOTIFY sceneChanged)
+  Q_PROPERTY(QString sceneName READ sceneName NOTIFY sceneChanged)
+  Q_PROPERTY(
+      QVariantList sceneProperties READ sceneProperties NOTIFY sceneChanged)
+
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
   ~PhPropertyModel() override;
@@ -103,6 +109,13 @@ public:
   QString resourceTypeName() const;
   QVariantList resourceProperties() const;
   quintptr resourceKey() const;
+
+  void setScene(PhScene *scene);
+  PhScene *scene() const { return _scene; }
+  bool hasScene() const { return _scene != nullptr; }
+  QString sceneName() const;
+  QVariantList sceneProperties() const;
+  Q_INVOKABLE void setSceneProperty(const QString &name, const QVariant &value);
 
   QString name2d() const;
   void setName2d(const QString &name);
@@ -205,6 +218,7 @@ signals:
   void revisionChanged();
   void node2dChanged();
   void resourceChanged();
+  void sceneChanged();
 
 private:
   void clearNodeListener();
@@ -226,6 +240,7 @@ private:
   PhNode3d *_node = nullptr;
   PhNode2d *_node2d = nullptr;
   std::shared_ptr<PhResource> _resource;
+  PhScene *_scene = nullptr;
   uint64_t _nodeListenerId = 0;
   uint64_t _node2dListenerId = 0;
   uint64_t _resourceListenerId = 0;
