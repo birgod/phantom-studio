@@ -1,6 +1,7 @@
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhByteArray.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhDebugDraw.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -17,8 +18,6 @@
 #include <numbers>
 #include <vector>
 
-static constexpr int TUBE_SEGS = 4;
-static constexpr int CIRCLE_SEGS = 16;
 static constexpr float SCALE_FACTOR = 0.10f;
 static constexpr float TUBE_RADIUS_RATIO = 0.025f;
 static constexpr float FRUSTUM_DISPLAY_FAR = 5.0f;
@@ -27,10 +26,7 @@ static const float CAM_COLOR[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static const float LIGHT_COLOR[4] = {1.0f, 0.85f, 0.2f, 1.0f};
 static const float SPOT_COLOR[4] = {1.0f, 0.55f, 0.1f, 1.0f};
 
-struct OverlayVertex {
-  float x, y, z;
-};
-static_assert(sizeof(OverlayVertex) == 12);
+using OverlayVertex = PhDebugDraw::Vertex;
 
 struct VertUniform {
   float mvp[16];
@@ -41,59 +37,6 @@ struct FragUniform {
   float color[4];
 };
 static_assert(sizeof(FragUniform) == 16);
-
-// ---------- geometry helpers ----------
-
-static void buildPerpBasis(const PhVector3f &d, PhVector3f &u, PhVector3f &v) {
-  PhVector3f ref(0.0f, 1.0f, 0.0f);
-  if (std::abs(d.dot(ref)) > 0.9f)
-    ref = PhVector3f(1.0f, 0.0f, 0.0f);
-  u = d.cross(ref).normalized();
-  v = d.cross(u).normalized();
-}
-
-static void appendTube(const PhVector3f &p0, const PhVector3f &p1,
-                       float radius, std::vector<OverlayVertex> &verts,
-                       std::vector<uint16_t> &indices) {
-  PhVector3f d = p1 - p0;
-  if (d.norm() < 1e-6f)
-    return;
-  d.normalize();
-  PhVector3f u, v;
-  buildPerpBasis(d, u, v);
-
-  const auto base = static_cast<uint16_t>(verts.size());
-  for (int i = 0; i < TUBE_SEGS; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / TUBE_SEGS;
-    PhVector3f off = u * (std::cos(a) * radius) + v * (std::sin(a) * radius);
-    PhVector3f q0 = p0 + off, q1 = p1 + off;
-    verts.push_back({q0.x(), q0.y(), q0.z()});
-    verts.push_back({q1.x(), q1.y(), q1.z()});
-  }
-  for (int i = 0; i < TUBE_SEGS; i++) {
-    int next = (i + 1) % TUBE_SEGS;
-    uint16_t a0 = base + static_cast<uint16_t>(i * 2);
-    uint16_t a1 = base + static_cast<uint16_t>(i * 2 + 1);
-    uint16_t b0 = base + static_cast<uint16_t>(next * 2);
-    uint16_t b1 = base + static_cast<uint16_t>(next * 2 + 1);
-    indices.insert(indices.end(), {a0, a1, b0, a1, b1, b0});
-  }
-}
-
-static void appendCircle(const PhVector3f &center, const PhVector3f &ax0,
-                         const PhVector3f &ax1, float radius, float tubeRadius,
-                         std::vector<OverlayVertex> &verts,
-                         std::vector<uint16_t> &indices) {
-  PhVector3f prev;
-  for (int i = 0; i <= CIRCLE_SEGS; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / CIRCLE_SEGS;
-    PhVector3f pt =
-        center + ax0 * (std::cos(a) * radius) + ax1 * (std::sin(a) * radius);
-    if (i > 0)
-      appendTube(prev, pt, tubeRadius, verts, indices);
-    prev = pt;
-  }
-}
 
 static PhVector3f xformPt(const PhMatrix4f &m, const PhVector3f &p) {
   PhVector4f h(p.x(), p.y(), p.z(), 1.0f);
@@ -132,10 +75,7 @@ static void buildCameraOverlay(PhCameraComponent3d *cam, float tubeRadius,
   p[2] = xformPt(world, { hw, -hh, dFar}); // BR
   p[3] = xformPt(world, {-hw, -hh, dFar}); // BL
 
-  for (int i = 0; i < 4; i++)
-    appendTube(origin, p[i], tubeRadius, verts, indices);
-  for (int i = 0; i < 4; i++)
-    appendTube(p[i], p[(i + 1) % 4], tubeRadius, verts, indices);
+  PhDebugDraw::appendFrustum(verts, indices, origin, p, tubeRadius);
 
   // Small triangle pointer at top-center of far rect (camera up indicator)
   PhVector3f tc = (p[0] + p[1]) * 0.5f;
@@ -176,15 +116,16 @@ static void buildDirectionalLightOverlay(const PhMatrix4f &world, float scale,
       -right * spread - up * spread,
   };
   for (const auto &off : offsets)
-    appendTube(origin + off, origin + off + fwd * arrowLen, tubeRadius, verts,
-               indices);
+    PhDebugDraw::appendTube(verts, indices, origin + off,
+                            origin + off + fwd * arrowLen, tubeRadius);
 
   // Small cross at center arrowhead
   PhVector3f tip = origin + fwd * arrowLen;
   float cs = tubeRadius * 5.0f;
-  appendTube(tip - right * cs, tip + right * cs, tubeRadius * 0.8f, verts,
-             indices);
-  appendTube(tip - up * cs, tip + up * cs, tubeRadius * 0.8f, verts, indices);
+  PhDebugDraw::appendTube(verts, indices, tip - right * cs, tip + right * cs,
+                          tubeRadius * 0.8f);
+  PhDebugDraw::appendTube(verts, indices, tip - up * cs, tip + up * cs,
+                          tubeRadius * 0.8f);
 }
 
 static void buildPointLightOverlay(const PhMatrix4f &world, float range,
@@ -196,9 +137,9 @@ static void buildPointLightOverlay(const PhMatrix4f &world, float range,
   PhVector3f ax1 = worldAxis(world, 1);
   PhVector3f ax2 = worldAxis(world, 2);
 
-  appendCircle(center, ax0, ax1, range, tubeRadius, verts, indices);
-  appendCircle(center, ax0, ax2, range, tubeRadius, verts, indices);
-  appendCircle(center, ax1, ax2, range, tubeRadius, verts, indices);
+  PhDebugDraw::appendCircle(verts, indices, center, ax0, ax1, range, tubeRadius);
+  PhDebugDraw::appendCircle(verts, indices, center, ax0, ax2, range, tubeRadius);
+  PhDebugDraw::appendCircle(verts, indices, center, ax1, ax2, range, tubeRadius);
 }
 
 static void buildSpotLightOverlay(const PhMatrix4f &world, float range,
@@ -214,14 +155,15 @@ static void buildSpotLightOverlay(const PhMatrix4f &world, float range,
   float coneRadius = range * std::tan(halfRad);
   PhVector3f coneCenter = origin + fwd * range;
 
-  appendTube(origin, coneCenter, tubeRadius, verts, indices);
+  PhDebugDraw::appendTube(verts, indices, origin, coneCenter, tubeRadius);
   for (int i = 0; i < 8; i++) {
     float a = i * 2.0f * std::numbers::pi_v<float> / 8;
     PhVector3f rim = coneCenter + right * (std::cos(a) * coneRadius) +
                      up * (std::sin(a) * coneRadius);
-    appendTube(origin, rim, tubeRadius, verts, indices);
+    PhDebugDraw::appendTube(verts, indices, origin, rim, tubeRadius);
   }
-  appendCircle(coneCenter, right, up, coneRadius, tubeRadius, verts, indices);
+  PhDebugDraw::appendCircle(verts, indices, coneCenter, right, up, coneRadius,
+                            tubeRadius);
 }
 
 // ---------- scene traversal ----------

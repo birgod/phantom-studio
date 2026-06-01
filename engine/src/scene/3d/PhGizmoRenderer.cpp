@@ -1,5 +1,6 @@
 #include "PhGizmoRenderer.hpp"
 #include "PhByteArray.hpp"
+#include "PhDebugDraw.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -60,10 +61,7 @@ static const PhVector3f RING_TANGENT2[3] = {
     {0.0f, 1.0f, 0.0f}, // Z ring: XY plane
 };
 
-struct GizmoVertex {
-  float x, y, z;
-};
-static_assert(sizeof(GizmoVertex) == 12);
+using GizmoVertex = PhDebugDraw::Vertex;
 
 struct VertUniform {
   float mvp[16];
@@ -235,26 +233,11 @@ static void buildScaleHandleGeometry(int axis, std::vector<GizmoVertex> &verts,
   });
 }
 
-// Small cube at origin for scale center
 static void buildScaleCenterGeometry(std::vector<GizmoVertex> &verts,
                                      std::vector<uint16_t> &indices) {
-  const uint16_t base = static_cast<uint16_t>(verts.size());
   const float r = CENTER_RADIUS * 1.5f;
-
-  verts.push_back({-r,-r,-r}); verts.push_back({ r,-r,-r});
-  verts.push_back({ r, r,-r}); verts.push_back({-r, r,-r});
-  verts.push_back({-r,-r, r}); verts.push_back({ r,-r, r});
-  verts.push_back({ r, r, r}); verts.push_back({-r, r, r});
-
-  auto b = [&](int i) -> uint16_t { return static_cast<uint16_t>(base + i); };
-  indices.insert(indices.end(), {
-    b(0),b(1),b(2), b(0),b(2),b(3),
-    b(4),b(6),b(5), b(4),b(7),b(6),
-    b(0),b(4),b(5), b(0),b(5),b(1),
-    b(2),b(6),b(7), b(2),b(7),b(3),
-    b(0),b(3),b(7), b(0),b(7),b(4),
-    b(1),b(5),b(6), b(1),b(6),b(2),
-  });
+  PhDebugDraw::appendBox(verts, indices, {0, 0, 0}, {r, r, r},
+                         SHAFT_RADIUS * 0.5f);
 }
 
 // Returns parameter t along axisDir from axisOrigin at closest point to ray.
