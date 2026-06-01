@@ -1,5 +1,7 @@
 #include "PhSceneLoop.hpp"
 #include "PhEngine.hpp"
+#include "PhEventQueue.hpp"
+#include "PhEventServer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuTexture.hpp"
@@ -13,6 +15,7 @@
 
 struct PhSceneLoop::Impl {
   std::shared_ptr<PhScene> scene;
+  PhEventQueue eventQueue;
 
   std::unique_ptr<std::thread> thread;
   std::atomic<bool> shouldStop{false};
@@ -21,6 +24,9 @@ struct PhSceneLoop::Impl {
   std::atomic<float> targetFPS{60.0f};
   std::atomic<float> currentFPS{0.0f};
   std::atomic<bool> vsyncEnabled{false};
+
+  uint64_t tickLastTime = 0;
+  double tickAccumulator = 0.0;
 
   std::unique_ptr<PhGpuTexture> renderTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
@@ -78,6 +84,9 @@ void PhSceneLoop::start() {
     return;
   }
 
+  if (auto *es = engine->getServer<PhEventServer>())
+    es->registerQueue(&_impl->eventQueue);
+
   _impl->scene->start();
 
   if (_impl->threaded.load(std::memory_order_acquire)) {
@@ -93,6 +102,9 @@ void PhSceneLoop::stop() {
     _impl->thread->join();
     _impl->thread.reset();
   }
+
+  if (auto *es = PhEngine::getInstance().getServer<PhEventServer>())
+    es->unregisterQueue(&_impl->eventQueue);
 
   if (_impl->scene) {
     _impl->scene->stop();
@@ -210,15 +222,50 @@ void PhSceneLoop::loopThread() {
       frameTime = 0.25;
     }
 
-    accumulator += frameTime;
-    while (accumulator >= fixedDt) {
-      _impl->scene->update(fixedDt);
-      accumulator -= fixedDt;
-    }
+    stepUpdate(frameTime);
 
     renderFrame();
     limitFrameRate(now, frequency);
   }
+}
+
+void PhSceneLoop::stepUpdate(double frameTime) {
+  constexpr double fixedDt = 1.0 / 60.0;
+
+  _impl->eventQueue.drain([this](const PhEvent &e) {
+    _impl->scene->onSceneEvent(e);
+  });
+
+  _impl->tickAccumulator += frameTime;
+  while (_impl->tickAccumulator >= fixedDt) {
+    _impl->scene->update(fixedDt);
+    _impl->tickAccumulator -= fixedDt;
+  }
+}
+
+void PhSceneLoop::tick() {
+  if (_impl->threaded.load(std::memory_order_acquire))
+    return;
+  if (!_impl->scene ||
+      _impl->scene->getSceneState() != PhScene::SceneState::Running)
+    return;
+
+  uint64_t frequency = SDL_GetPerformanceFrequency();
+  uint64_t now = SDL_GetPerformanceCounter();
+
+  if (_impl->tickLastTime == 0) {
+    _impl->tickLastTime = now;
+    return;
+  }
+
+  double frameTime =
+      static_cast<double>(now - _impl->tickLastTime) / static_cast<double>(frequency);
+  _impl->tickLastTime = now;
+
+  if (frameTime > 0.25)
+    frameTime = 0.25;
+
+  stepUpdate(frameTime);
 }
 
 void PhSceneLoop::renderFrame() {

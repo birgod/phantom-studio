@@ -1,7 +1,20 @@
 #include "PhEventServer.hpp"
+#include <SDL3/SDL.h>
 #include <algorithm>
+#include <mutex>
 #include <typeindex>
 #include <vector>
+
+static uint32_t sdlModToPhMod(SDL_Keymod mod) {
+  uint32_t result = PhModNone;
+  if (mod & SDL_KMOD_SHIFT)
+    result |= PhModShift;
+  if (mod & SDL_KMOD_CTRL)
+    result |= PhModCtrl;
+  if (mod & SDL_KMOD_ALT)
+    result |= PhModAlt;
+  return result;
+}
 
 struct PhEventServer::Impl {
   struct Subscriber {
@@ -12,6 +25,9 @@ struct PhEventServer::Impl {
 
   std::vector<Subscriber> subscribers;
   ListenerId nextId = 1;
+
+  std::mutex queuesMutex;
+  std::vector<PhEventQueue *> queues;
 };
 
 PhEventServer::PhEventServer() : _impl(std::make_unique<Impl>()) {}
@@ -44,5 +60,85 @@ void PhEventServer::pushEvent(PhEvent event) {
   for (auto &sub : _impl->subscribers) {
     if (sub.type == type)
       sub.callback(event);
+  }
+
+  std::lock_guard lock(_impl->queuesMutex);
+  for (auto *queue : _impl->queues)
+    queue->enqueue(event);
+}
+
+void PhEventServer::registerQueue(PhEventQueue *queue) {
+  std::lock_guard lock(_impl->queuesMutex);
+  _impl->queues.push_back(queue);
+}
+
+void PhEventServer::unregisterQueue(PhEventQueue *queue) {
+  std::lock_guard lock(_impl->queuesMutex);
+  auto &q = _impl->queues;
+  q.erase(std::remove(q.begin(), q.end(), queue), q.end());
+}
+
+void PhEventServer::pollEvents() {
+  SDL_Event e;
+  while (SDL_PollEvent(&e)) {
+    switch (e.type) {
+    case SDL_EVENT_QUIT:
+      pushEvent(PhQuitEvent{});
+      break;
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+      pushEvent(PhKeyEvent{
+          .keycode = static_cast<uint32_t>(e.key.key),
+          .scancode = static_cast<uint32_t>(e.key.scancode),
+          .action = e.type == SDL_EVENT_KEY_UP
+                        ? PhKeyEvent::Action::Release
+                        : (e.key.repeat ? PhKeyEvent::Action::Repeat
+                                        : PhKeyEvent::Action::Press),
+          .modifiers = sdlModToPhMod(e.key.mod),
+      });
+      break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+      auto btn = PhMouseButtonEvent::Button::Other;
+      if (e.button.button == SDL_BUTTON_LEFT)
+        btn = PhMouseButtonEvent::Button::Left;
+      else if (e.button.button == SDL_BUTTON_RIGHT)
+        btn = PhMouseButtonEvent::Button::Right;
+      else if (e.button.button == SDL_BUTTON_MIDDLE)
+        btn = PhMouseButtonEvent::Button::Middle;
+      pushEvent(PhMouseButtonEvent{
+          .button = btn,
+          .action = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN
+                        ? PhMouseButtonEvent::Action::Press
+                        : PhMouseButtonEvent::Action::Release,
+          .x = e.button.x,
+          .y = e.button.y,
+          .modifiers = 0,
+      });
+      break;
+    }
+    case SDL_EVENT_MOUSE_MOTION:
+      pushEvent(PhMouseMoveEvent{
+          .x = e.motion.x,
+          .y = e.motion.y,
+          .dx = e.motion.xrel,
+          .dy = e.motion.yrel,
+      });
+      break;
+    case SDL_EVENT_MOUSE_WHEEL:
+      pushEvent(PhMouseScrollEvent{
+          .dx = e.wheel.x,
+          .dy = e.wheel.y,
+      });
+      break;
+    case SDL_EVENT_WINDOW_RESIZED:
+      pushEvent(PhViewportResizeEvent{
+          .width = static_cast<uint32_t>(e.window.data1),
+          .height = static_cast<uint32_t>(e.window.data2),
+      });
+      break;
+    default:
+      break;
+    }
   }
 }

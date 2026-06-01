@@ -48,7 +48,13 @@ public:
 
   // Engine state
   bool isInitialized() const;
+  bool isRunning() const;
   size_t getServerCount() const;
+
+  // Runtime control
+  bool start();
+  void stop();
+  void update();
 
   // Project load / save (reads/writes phantom.toml and referenced sub-configs)
   bool load(const std::string &phantomTomlPath);

@@ -5,6 +5,7 @@
 struct PhScene::Impl {
   SceneType sceneType;
   SceneState sceneState = SceneState::Stopped;
+  bool autoStart = true;
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
 };
@@ -71,6 +72,22 @@ uint32_t PhScene::getRenderTargetWidth() const { return _impl->renderWidth; }
 uint32_t PhScene::getRenderTargetHeight() const { return _impl->renderHeight; }
 
 void PhScene::onSceneRender(PhGpuCommandBuffer &) {}
+void PhScene::onSceneEvent(const PhEvent &) {}
+
+bool PhScene::isRunning() const {
+  return _impl->sceneState == SceneState::Running;
+}
+
+void PhScene::setRunning(bool running) {
+  if (running)
+    start();
+  else
+    stop();
+}
+
+bool PhScene::autoStart() const { return _impl->autoStart; }
+
+void PhScene::setAutoStart(bool autoStart) { _impl->autoStart = autoStart; }
 void PhScene::onSceneStart() {}
 void PhScene::onSceneStop() {}
 void PhScene::onScenePause() {}
@@ -79,4 +96,9 @@ void PhScene::onSceneUpdate(double) {}
 
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
-PH_REGISTRATION { PhType<PhScene>("PhScene").base_class<PhObject>(); }
+PH_REGISTRATION {
+  PhType<PhScene>("PhScene")
+      .base_class<PhObject>()
+      .property("autoStart", &PhScene::autoStart, &PhScene::setAutoStart)
+      .property("running", &PhScene::isRunning, &PhScene::setRunning);
+}

@@ -62,4 +62,6 @@ public:
   void stopAllScenes();
   void pauseAllScenes();
   void resumeAllScenes();
+
+  void tickAll();
 };

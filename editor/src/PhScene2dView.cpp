@@ -151,6 +151,7 @@ void PhScene2dView::handleBeforeSynchronizing() {}
 void PhScene2dView::handleBeforeRendering() {
   if (!hasGpuDevice() || !_sceneNode)
     return;
+
   // Update streaming textures BEFORE beginExternalCommands.
   // SDL_WaitForGPUIdle (called inside texture upload submit) must not run
   // while Qt's Vulkan resources are in external-command mode.

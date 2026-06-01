@@ -28,6 +28,7 @@ struct PhEngine::Impl {
   std::unordered_map<std::type_index, std::unique_ptr<PhSubsystem>>
       servers;
   bool initialized = false;
+  bool running = false;
 
   std::string projectRoot;
   PhProjectConfig projectConfig;
@@ -123,6 +124,8 @@ void PhEngine::finalize() {
 
   PH_LOG_INFO("PhEngine finalizing");
 
+  stop();
+
   for (auto it = _impl->initializationOrder.rbegin();
        it != _impl->initializationOrder.rend(); ++it) {
     auto serverIt = _impl->servers.find(*it);
@@ -153,6 +156,36 @@ PhSubsystem *PhEngine::getServerInternal(std::type_index typeIdx) const {
 }
 
 bool PhEngine::isInitialized() const { return _impl && _impl->initialized; }
+
+bool PhEngine::isRunning() const { return _impl && _impl->running; }
+
+bool PhEngine::start() {
+  if (!_impl || !_impl->initialized)
+    return false;
+  _impl->running = true;
+  if (auto *ss = getServer<PhSceneServer>())
+    ss->startAllScenes();
+  PH_LOG_INFO("PhEngine started");
+  return true;
+}
+
+void PhEngine::stop() {
+  if (!_impl || !_impl->running)
+    return;
+  _impl->running = false;
+  if (auto *ss = getServer<PhSceneServer>())
+    ss->stopAllScenes();
+  PH_LOG_INFO("PhEngine stopped");
+}
+
+void PhEngine::update() {
+  if (!_impl || !_impl->initialized)
+    return;
+  if (auto *es = getServer<PhEventServer>())
+    es->pollEvents();
+  if (auto *ss = getServer<PhSceneServer>())
+    ss->tickAll();
+}
 
 size_t PhEngine::getServerCount() const {
   return _impl ? _impl->servers.size() : 0;
@@ -215,7 +248,11 @@ PH_REGISTRATION {
       .singleton_instance(&PhEngine::getInstance)
       .method("initialize", &PhEngine::initialize)
       .method("finalize", &PhEngine::finalize)
+      .method("start", &PhEngine::start)
+      .method("stop", &PhEngine::stop)
+      .method("update", &PhEngine::update)
       .method("isInitialized", &PhEngine::isInitialized)
+      .method("isRunning", &PhEngine::isRunning)
       .method("getServerCount", &PhEngine::getServerCount)
       .type_meta("version", 1.0)
       .type_meta("description", "Core engine singleton");

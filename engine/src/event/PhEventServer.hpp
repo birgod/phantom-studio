@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhEvent.hpp"
+#include "PhEventQueue.hpp"
 #include "../reflection/PhApi.hpp"
 #include "../core/PhSubsystem.hpp"
 #include <functional>
@@ -27,8 +28,14 @@ public:
 
   void unsubscribe(ListenerId id);
 
-  // Push event and immediately dispatch to subscribers.
+  // Push event: dispatch to immediate subscribers and enqueue to registered queues.
   void pushEvent(PhEvent event);
+
+  // Drain SDL's event queue and dispatch translated events. Call from main thread.
+  void pollEvents();
+
+  void registerQueue(PhEventQueue *queue);
+  void unregisterQueue(PhEventQueue *queue);
 
 private:
   ListenerId subscribeInternal(std::type_index type,

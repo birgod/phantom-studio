@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhEvent.hpp"
 #include "PhObject.hpp"
 #include <cstdint>
 #include <memory>
@@ -39,6 +40,13 @@ public:
   uint32_t getRenderTargetHeight() const;
 
   virtual void onSceneRender(PhGpuCommandBuffer &commandBuffer);
+  virtual void onSceneEvent(const PhEvent &event);
+
+  bool isRunning() const;
+  void setRunning(bool running);
+
+  bool autoStart() const;
+  void setAutoStart(bool autoStart);
 
 protected:
   virtual void onSceneStart();

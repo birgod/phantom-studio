@@ -41,6 +41,9 @@ public:
   void pause();
   void resume();
 
+  // Advance one frame for non-threaded use. No-op when threaded.
+  void tick();
+
   PhScene *getScene() const;
 
   void setThreaded(bool threaded);
@@ -63,6 +66,7 @@ public:
 
 private:
   void loopThread();
+  void stepUpdate(double frameTime);
   void renderFrame();
   void limitFrameRate(uint64_t frameStart, uint64_t frequency);
 };

@@ -82,14 +82,14 @@ private:
   PhScene2dView *_activeScene2dView = nullptr;
 
   struct SceneEntry {
-    std::unique_ptr<PhScene3d> scene;
+    std::shared_ptr<PhScene3d> scene;
     ads::CDockWidget *dock = nullptr;
     PhScene3dView *view = nullptr;
   };
   std::map<QString, SceneEntry> _sceneEntries;
 
   struct SceneEntry2d {
-    std::unique_ptr<PhScene2d> scene;
+    std::shared_ptr<PhScene2d> scene;
     ads::CDockWidget *dock = nullptr;
     PhScene2dView *view = nullptr;
   };

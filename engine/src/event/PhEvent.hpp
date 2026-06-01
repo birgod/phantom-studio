@@ -37,6 +37,16 @@ struct PhViewportResizeEvent {
   uint32_t height;
 };
 
+struct PhKeyEvent {
+  enum class Action { Press, Release, Repeat };
+  uint32_t keycode;
+  uint32_t scancode;
+  Action action;
+  uint32_t modifiers;
+};
+
+struct PhQuitEvent {};
+
 using PhEvent =
     std::variant<PhMouseButtonEvent, PhMouseMoveEvent, PhMouseScrollEvent,
-                 PhViewportResizeEvent>;
+                 PhViewportResizeEvent, PhKeyEvent, PhQuitEvent>;

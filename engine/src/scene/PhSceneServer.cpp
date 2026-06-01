@@ -179,7 +179,7 @@ void PhSceneServer::resumeScene(const std::string &name) {
 void PhSceneServer::startAllScenes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.loop) {
+    if (entry.loop && entry.scene && entry.scene->autoStart()) {
       entry.loop->start();
     }
   }
@@ -209,5 +209,13 @@ void PhSceneServer::resumeAllScenes() {
     if (entry.loop) {
       entry.loop->resume();
     }
+  }
+}
+
+void PhSceneServer::tickAll() {
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (entry.loop)
+      entry.loop->tick();
   }
 }

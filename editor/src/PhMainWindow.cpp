@@ -20,6 +20,7 @@
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
+#include <PhSceneServer.hpp>
 #include <PhScene2dSerializer.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneSerializer.hpp>
@@ -346,7 +347,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   // --- Scene2d path ---
   if (asset->typeName == "PhScene2d") {
-    auto scene = std::make_unique<PhScene2d>();
+    auto scene = std::make_shared<PhScene2d>();
+    scene->setAutoStart(false);
 
     const QString sourcePath2d =
         QString::fromStdString(PhAssetServer::resolveSource(*asset));
@@ -354,6 +356,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       PhScene2dSerializer::loadFromFile(*scene, sourcePath2d.toStdString(), as);
 
     scene->start();
+
+    if (auto *ss = engine.getServer<PhSceneServer>())
+      ss->registerScene(assetPath.toStdString(), scene);
 
     auto *dock = _dockManager->createDockWidget(sceneName);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
@@ -418,7 +423,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   }
 
   // --- Scene3d path ---
-  auto scene = std::make_unique<PhScene3d>();
+  auto scene = std::make_shared<PhScene3d>();
+  scene->setAutoStart(false);
 
   const QString sourcePath =
       QString::fromStdString(PhAssetServer::resolveSource(*asset));
@@ -429,6 +435,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   ensureSingleEditorGrid(*scene);
 
   scene->start();
+
+  if (auto *ss = engine.getServer<PhSceneServer>())
+    ss->registerScene(assetPath.toStdString(), scene);
 
   auto *dock = _dockManager->createDockWidget(sceneName);
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
@@ -478,11 +487,15 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 }
 
 void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
+  auto *ss = PhEngine::getInstance().getServer<PhSceneServer>();
+
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget()))
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene3dView *>())
           view->setScene(nullptr);
+    if (ss)
+      ss->unregisterScene(assetPath.toStdString());
     _sceneEntries.erase(it);
   } else if (auto it2 = _sceneEntries2d.find(assetPath);
              it2 != _sceneEntries2d.end()) {
@@ -490,6 +503,8 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene2dView *>())
           view->setScene(nullptr);
+    if (ss)
+      ss->unregisterScene(assetPath.toStdString());
     _sceneEntries2d.erase(it2);
   }
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
@@ -549,11 +564,15 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
 }
 
 void PhMainWindow::clearAllScenes() {
+  auto *ss = PhEngine::getInstance().getServer<PhSceneServer>();
+
   for (auto &[path, entry] : _sceneEntries) {
     if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene3dView *>())
           view->setScene(nullptr);
+    if (ss)
+      ss->unregisterScene(path.toStdString());
     if (entry.dock)
       entry.dock->closeDockWidget();
   }
@@ -563,6 +582,8 @@ void PhMainWindow::clearAllScenes() {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene2dView *>())
           view->setScene(nullptr);
+    if (ss)
+      ss->unregisterScene(path.toStdString());
     if (entry.dock)
       entry.dock->closeDockWidget();
   }
