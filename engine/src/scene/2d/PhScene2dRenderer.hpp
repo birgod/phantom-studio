@@ -15,6 +15,7 @@ public:
   PhScene2dRenderer(const PhScene2dRenderer &) = delete;
   PhScene2dRenderer &operator=(const PhScene2dRenderer &) = delete;
 
+  // Render target is viewport-resolution (not canvas-resolution).
   void setSize(int width, int height);
   int width() const;
   int height() const;

@@ -8,7 +8,10 @@
 #include <vector>
 
 class PhNode2d;
+class PhComponent2d;
 class PhGpuCommandBuffer;
+class PhGpuTexture;
+class PhGpuSampler;
 
 class PH_API PhScene2d : public PhScene {
 private:
@@ -35,7 +38,41 @@ public:
   const PhNode2d *getRootNode() const;
 
   void updateTextures();
+
+  // Canvas GPU texture (Sampler | ColorTarget). Created lazily, recreated on resize.
+  bool ensureCanvasGpu();
+  PhGpuTexture *getCanvasGpuTexture() const;
+  PhGpuSampler *getCanvasGpuSampler() const;
+
+  // Viewport-space ortho: maps canvas coords → NDC accounting for zoom/pan.
+  PhMatrix4f computeOrtho() const;
+
+  // Render sprites into the owned canvas GPU texture (transparent clear).
+  bool renderToCanvas(PhGpuCommandBuffer &cb);
+
+  // Render gizmo/tool overlays into the current render pass (no canvas clip).
+  void renderOverlays(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho);
+
+  // Render sprites into the current render pass with the given ortho.
+  void renderSprites(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho);
+
+  // Legacy: sprites + overlays in one pass (used by onSceneRender).
   void renderScene(PhGpuCommandBuffer &commandBuffer);
+
+  // Synchronous dispatch: priority handlers first, then tree traversal.
+  bool dispatchEvent(const PhEvent &event);
+  void addPriorityEventHandler(PhComponent2d *handler);
+  void removePriorityEventHandler(PhComponent2d *handler);
+
+  // Viewport transform state (maintained by PhCanvasControllerComponent2d).
+  void setViewZoom(float zoom);
+  float getViewZoom() const;
+  void setViewOffset(float x, float y);
+  float getViewOffsetX() const;
+  float getViewOffsetY() const;
+  void setViewportSize(int w, int h);
+  int getViewportWidth() const;
+  int getViewportHeight() const;
 
   void removeNodeSafe(PhNode2d *node);
   void flushPendingDeletions();

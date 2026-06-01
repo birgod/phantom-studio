@@ -127,6 +127,7 @@ void PhNode2d::setParent(PhNode2d *parent) {
   _impl->parent = parent;
   if (parent)
     parent->_impl->children.push_back(this);
+  setScene(parent ? parent->getScene() : nullptr);
 }
 
 PhNode2d *PhNode2d::getParent() const { return _impl->parent; }

@@ -1,17 +1,211 @@
 #include "PhScene2dRenderer.hpp"
+#include "PhByteArray.hpp"
 #include "PhEngine.hpp"
+#include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhGpuPipeline.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhGraphicsServer.hpp"
+#include "PhImage.hpp"
 #include "PhScene2d.hpp"
+#include <algorithm>
+#include <cstring>
 
+// Uniform layouts matching sprite.vert / sprite.frag
+struct CompositorVertUniform { float mvp[16]; };
+struct CompositorFragUniform { float tint[4]; int flags[4]; };
+static_assert(sizeof(CompositorVertUniform) == 64);
+static_assert(sizeof(CompositorFragUniform) == 32);
+
+struct CompositorVertex { float x, y, u, v; };
+static_assert(sizeof(CompositorVertex) == 16);
+
+// ---------------------------------------------------------------------------
+// CanvasCompositor
+// Draws a unit quad (0,0)-(1,1) using the sprite shader.
+// Used for: black background rect, canvas texture blit.
+// ---------------------------------------------------------------------------
+struct CanvasCompositor {
+  std::unique_ptr<PhGpuShader> shader;
+  std::unique_ptr<PhGpuBuffer> vb;
+  std::unique_ptr<PhGpuBuffer> ib;
+  std::shared_ptr<PhGpuPipeline> pipeline;
+  std::unique_ptr<PhGpuTexture> whiteTex;
+  std::unique_ptr<PhGpuSampler> whiteSampler;
+
+  bool ensurePipeline() {
+    if (pipeline) return true;
+
+    auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+    if (!gs || !gs->getDevice()) return false;
+    auto *device = gs->getDevice();
+
+    auto sh = device->newShader();
+    if (!sh->loadVertexSpirvFromFile("exe://shader/sprite.vert.spv") ||
+        !sh->loadFragmentSpirvFromFile("exe://shader/sprite.frag.spv"))
+      return false;
+    sh->setVertexUniformBufferCount(1);
+    sh->setFragmentSamplerCount(1);
+    sh->setFragmentUniformBufferCount(1);
+    if (!sh->create() || !sh->isValid()) return false;
+
+    PhGpuGraphicsPipelineDesc desc;
+    desc.shader   = sh.get();
+    desc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+    PhGpuVertexAttribute posAttr;
+    posAttr.location = 0; posAttr.binding = 0;
+    posAttr.format = PhGpuVertexFormat::Float2; posAttr.offset = 0;
+    desc.vertexAttributes.push_back(posAttr);
+
+    PhGpuVertexAttribute uvAttr;
+    uvAttr.location = 1; uvAttr.binding = 0;
+    uvAttr.format = PhGpuVertexFormat::Float2;
+    uvAttr.offset = sizeof(float) * 2;
+    desc.vertexAttributes.push_back(uvAttr);
+
+    PhGpuVertexBinding vbind;
+    vbind.binding = 0; vbind.stride = sizeof(CompositorVertex);
+    vbind.inputRate = PhGpuVertexInputRate::Vertex;
+    desc.vertexBindings.push_back(vbind);
+
+    desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+    desc.depthTestEnable  = false;
+    desc.depthWriteEnable = false;
+    desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
+
+    desc.blendEnable             = true;
+    desc.srcColorBlendFactor     = PhGpuBlendFactor::SrcAlpha;
+    desc.dstColorBlendFactor     = PhGpuBlendFactor::OneMinusSrcAlpha;
+    desc.colorBlendOp            = PhGpuBlendOp::Add;
+    desc.srcAlphaBlendFactor     = PhGpuBlendFactor::One;
+    desc.dstAlphaBlendFactor     = PhGpuBlendFactor::OneMinusSrcAlpha;
+    desc.alphaBlendOp            = PhGpuBlendOp::Add;
+
+    auto pipe = device->newPipeline();
+    pipe->setDescriptor(desc);
+    if (!pipe->create()) return false;
+
+    // Unit quad: same UV convention as sprite renderer
+    // (0,0)=top-left, (0,1)=bottom-left in model space (Y-down model, Y-up canvas)
+    CompositorVertex verts[4] = {
+        {0.0f, 0.0f, 0.0f, 1.0f}, // top-left
+        {1.0f, 0.0f, 1.0f, 1.0f}, // top-right
+        {1.0f, 1.0f, 1.0f, 0.0f}, // bottom-right
+        {0.0f, 1.0f, 0.0f, 0.0f}, // bottom-left
+    };
+    auto vertBuf = device->newBuffer();
+    vertBuf->setType(PhGpuBufferType::Vertex);
+    vertBuf->setUsage(PhGpuBufferUsage::Static);
+    vertBuf->setSize(sizeof(verts));
+    if (!vertBuf->create()) return false;
+    vertBuf->update(PhByteArray(reinterpret_cast<const uint8_t *>(verts), sizeof(verts)));
+
+    uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
+    auto idxBuf = device->newBuffer();
+    idxBuf->setType(PhGpuBufferType::Index);
+    idxBuf->setUsage(PhGpuBufferUsage::Static);
+    idxBuf->setSize(sizeof(indices));
+    if (!idxBuf->create()) return false;
+    idxBuf->update(PhByteArray(reinterpret_cast<const uint8_t *>(indices), sizeof(indices)));
+
+    // 1x1 white fallback texture for solid-color draws
+    auto wt = device->newTexture();
+    wt->setType(PhGpuTextureType::Texture2D);
+    wt->setFormat(PhGpuTextureFormat::RGBA8);
+    wt->setUsage(PhGpuTextureUsage::Sampler);
+    wt->setSize(1, 1);
+    wt->setMipLevels(1);
+    if (!wt->create()) return false;
+
+    PhImage whiteImg(1, 1, PhImage::Format::RGBA8);
+    whiteImg.fill(255, 255, 255, 255);
+    auto uploadCmd = device->acquireCommandBuffer();
+    if (!uploadCmd) return false;
+    wt->uploadFromImage(*uploadCmd, whiteImg);
+    uploadCmd->submit();
+
+    auto ws = device->newSampler();
+    ws->setMinFilter(PhGpuSamplerFilter::Nearest);
+    ws->setMagFilter(PhGpuSamplerFilter::Nearest);
+    ws->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+    ws->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+    ws->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+    if (!ws->create()) return false;
+
+    shader     = std::move(sh);
+    vb         = std::move(vertBuf);
+    ib         = std::move(idxBuf);
+    pipeline   = std::move(pipe);
+    whiteTex   = std::move(wt);
+    whiteSampler = std::move(ws);
+    return true;
+  }
+
+  // Draw a solid-colored rect using the given MVP (unit quad in model space).
+  void drawSolid(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp, const PhColor &color) {
+    if (!ensurePipeline() || !whiteTex || !whiteSampler) return;
+
+    cb.bindGraphicsPipeline(*pipeline);
+    cb.bindVertexBuffer(0, *vb, 0);
+    cb.bindIndexBuffer(*ib, 0, true);
+
+    CompositorVertUniform vu{};
+    std::memcpy(vu.mvp, mvp.data(), sizeof(float) * 16);
+    cb.pushVertexUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&vu), sizeof(vu)));
+
+    cb.bindFragmentSampler(0, *whiteTex, *whiteSampler);
+
+    CompositorFragUniform fu{};
+    fu.tint[0] = color.r; fu.tint[1] = color.g;
+    fu.tint[2] = color.b; fu.tint[3] = color.a;
+    fu.flags[0] = 0; // tint only
+    cb.pushFragmentUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
+
+    cb.drawIndexed(6, 1, 0, 0, 0);
+  }
+
+  // Draw a textured rect using the given MVP.
+  void drawTextured(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
+                    PhGpuTexture &tex, PhGpuSampler &sampler) {
+    if (!ensurePipeline()) return;
+
+    cb.bindGraphicsPipeline(*pipeline);
+    cb.bindVertexBuffer(0, *vb, 0);
+    cb.bindIndexBuffer(*ib, 0, true);
+
+    CompositorVertUniform vu{};
+    std::memcpy(vu.mvp, mvp.data(), sizeof(float) * 16);
+    cb.pushVertexUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&vu), sizeof(vu)));
+
+    cb.bindFragmentSampler(0, tex, sampler);
+
+    CompositorFragUniform fu{};
+    fu.tint[0] = 1.0f; fu.tint[1] = 1.0f; fu.tint[2] = 1.0f; fu.tint[3] = 1.0f;
+    fu.flags[0] = 1; // sample texture
+    cb.pushFragmentUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
+
+    cb.drawIndexed(6, 1, 0, 0, 0);
+  }
+};
+
+// ---------------------------------------------------------------------------
+// PhScene2dRenderer
+// ---------------------------------------------------------------------------
 struct PhScene2dRenderer::Impl {
   std::unique_ptr<PhGpuTexture> renderTarget;
   PhImage cpuImage;
-  int width = 0;
+  int width  = 0;
   int height = 0;
-  PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
+  PhColor clearColor{0.15f, 0.15f, 0.15f, 1.0f};
+  CanvasCompositor compositor;
 };
 
 PhScene2dRenderer::PhScene2dRenderer() : _impl(std::make_unique<Impl>()) {}
@@ -23,69 +217,88 @@ void PhScene2dRenderer::setSize(int width, int height) {
 
   _impl->renderTarget.reset();
   _impl->cpuImage.clear();
-  _impl->width = 0;
+  _impl->width  = 0;
   _impl->height = 0;
 
-  if (width <= 0 || height <= 0)
-    return;
+  if (width <= 0 || height <= 0) return;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice())
-    return;
+  if (!gs || !gs->getDevice()) return;
 
   auto rt = gs->getDevice()->newTexture();
-  if (!rt)
-    return;
+  if (!rt) return;
   rt->setType(PhGpuTextureType::Texture2D);
   rt->setFormat(PhGpuTextureFormat::RGBA8);
   rt->setUsage(PhGpuTextureUsage::ColorTarget);
   rt->setSize(width, height);
   rt->setMipLevels(1);
-  if (!rt->create())
-    return;
+  if (!rt->create()) return;
 
   _impl->renderTarget = std::move(rt);
   _impl->cpuImage.resize(width, height, PhImage::Format::RGBA8);
-  _impl->width = width;
+  _impl->width  = width;
   _impl->height = height;
 }
 
-int PhScene2dRenderer::width() const { return _impl->width; }
-int PhScene2dRenderer::height() const { return _impl->height; }
+int  PhScene2dRenderer::width()   const { return _impl->width; }
+int  PhScene2dRenderer::height()  const { return _impl->height; }
 
 bool PhScene2dRenderer::isReady() const {
   return _impl->renderTarget && _impl->renderTarget->isValid() &&
          _impl->cpuImage.isValid();
 }
 
-void PhScene2dRenderer::setClearColor(const PhColor &c) {
-  _impl->clearColor = c;
-}
+void PhScene2dRenderer::setClearColor(const PhColor &c) { _impl->clearColor = c; }
 
 bool PhScene2dRenderer::render(PhScene2d &scene) {
-  if (!isReady())
-    return false;
+  if (!isReady()) return false;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice())
-    return false;
+  if (!gs || !gs->getDevice()) return false;
 
   auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
-  if (!commandBuffer || !commandBuffer->isValid())
-    return false;
+  if (!commandBuffer || !commandBuffer->isValid()) return false;
 
+  // Pass 1: render all sprites into the canvas GPU texture (transparent clear)
+  if (!scene.renderToCanvas(*commandBuffer)) return false;
+
+  // Pass 2: composite into viewport render target
   PhGpuColorTargetInfo colorTarget;
-  colorTarget.texture = _impl->renderTarget.get();
+  colorTarget.texture    = _impl->renderTarget.get();
   colorTarget.clearColor = _impl->clearColor;
-  colorTarget.clear = true;
-  colorTarget.store = true;
+  colorTarget.clear      = true;
+  colorTarget.store      = true;
 
-  if (!commandBuffer->beginRenderPass(&colorTarget, 1, nullptr))
-    return false;
+  if (!commandBuffer->beginRenderPass(&colorTarget, 1, nullptr)) return false;
 
-  commandBuffer->setViewport({0.0f, 0.0f, static_cast<float>(_impl->width),
+  commandBuffer->setViewport({0.0f, 0.0f,
+                              static_cast<float>(_impl->width),
                               static_cast<float>(_impl->height)});
-  scene.renderScene(*commandBuffer);
+
+  // Viewport ortho: maps canvas coords → NDC with current zoom/pan
+  PhMatrix4f ortho = scene.computeOrtho();
+
+  // Model matrix: Scale(cw, ch) — unit quad spans the entire canvas area
+  float cw = static_cast<float>(scene.getCanvasWidth());
+  float ch = static_cast<float>(scene.getCanvasHeight());
+  PhMatrix4f canvasModel = PhMatrix4f::Identity();
+  canvasModel(0, 0) = cw;
+  canvasModel(1, 1) = ch;
+  PhMatrix4f mvp = ortho * canvasModel;
+
+  // Step 1: solid black background at canvas bounds
+  commandBuffer->setScissor({0, 0, _impl->width, _impl->height});
+  _impl->compositor.drawSolid(*commandBuffer, mvp, PhColor{0.0f, 0.0f, 0.0f, 1.0f});
+
+  // Step 2: canvas texture (RGBA, alpha-blended over the black base)
+  auto *canvasTex     = scene.getCanvasGpuTexture();
+  auto *canvasSampler = scene.getCanvasGpuSampler();
+  if (canvasTex && canvasTex->isValid() && canvasSampler && canvasSampler->isValid())
+    _impl->compositor.drawTextured(*commandBuffer, mvp, *canvasTex, *canvasSampler);
+
+  // Step 3: gizmo overlays — same viewport ortho, no canvas scissor
+  scene.renderOverlays(*commandBuffer, ortho);
+
   commandBuffer->endRenderPass();
 
   if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data()))

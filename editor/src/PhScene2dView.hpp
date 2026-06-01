@@ -1,23 +1,13 @@
 #pragma once
 
-#include <PhNode2d.hpp>
-#include <QPointF>
+#include <PhCanvasControllerComponent2d.hpp>
+#include <PhGizmoComponent2d.hpp>
 #include <QQuickItem>
-#include <QSGFlatColorMaterial>
-#include <QSGGeometryNode>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 
 class PhScene2d;
-
-enum class GizmoHandle2d {
-  None,
-  Body,
-  TL, TC, TR,
-  ML, MR,
-  BL, BC, BR,
-  RotateHandle,
-};
+class PhNode2d;
 
 class PhScene2dView : public QQuickItem {
   Q_OBJECT
@@ -52,7 +42,9 @@ protected:
   void mousePressEvent(QMouseEvent *e) override;
   void mouseMoveEvent(QMouseEvent *e) override;
   void mouseReleaseEvent(QMouseEvent *e) override;
+  void hoverEnterEvent(QHoverEvent *e) override;
   void hoverMoveEvent(QHoverEvent *e) override;
+  void hoverLeaveEvent(QHoverEvent *e) override;
   void wheelEvent(QWheelEvent *e) override;
 
 private slots:
@@ -64,58 +56,16 @@ private slots:
 private:
   void releaseResources() override;
 
-  QPointF viewportToCanvas(const QPointF &viewportPos) const;
-  QPointF canvasToViewport(const QPointF &canvasPos) const;
-
-  PhNode2d *hitTest(const QPointF &canvasPos) const;
-
-  struct GizmoHandlePositions {
-    QPointF tl, tc, tr;
-    QPointF ml, mr;
-    QPointF bl, bc, br;
-    QPointF rotHandle;
-    bool valid = false;
-  };
-
-  GizmoHandlePositions computeGizmoHandles() const;
-  GizmoHandle2d hitTestGizmo(const QPointF &viewportPos) const;
-  Qt::CursorShape cursorForHandle(GizmoHandle2d handle) const;
-
-  // Resize helpers: given canvas mouse pos, compute new size and position
-  void applyResize(const QPointF &canvasMouse);
+  QPointF viewportToCanvas(const QPointF &vp) const;
+  PhNode2d *hitTestNodes(const QPointF &canvasPos) const;
+  Qt::CursorShape cursorForHandle(GizmoHandle2d h) const;
 
   class PhScene2dViewNode;
-  class PhGizmoSGNode;
-
   PhScene2dViewNode *_sceneNode = nullptr;
-  PhGizmoSGNode *_gizmoSGNode = nullptr;
 
   PhScene2d *_scene = nullptr;
   PhNode2d *_selectedNode = nullptr;
 
-  float _viewZoom = 1.0f;
-  QPointF _viewOffset{0.0f, 0.0f};
-
-  // Pan drag state
-  bool _panning = false;
-  QPointF _panStartMouse;
-  QPointF _panStartOffset;
-
-  // Move drag state
-  bool _movingNode = false;
-  QPointF _moveDragStartMouse;
-  QPointF _moveDragStartNodePos;
-
-  // Rotate drag state
-  bool _rotatingNode = false;
-  float _rotateDragStartAngle = 0.0f;
-  float _rotateDragStartNodeRot = 0.0f;
-  QPointF _rotatePivotCanvas;
-
-  // Resize drag state
-  GizmoHandle2d _resizeHandle = GizmoHandle2d::None;
-  QPointF _resizeFixedCanvas; // canvas pos of fixed opposite corner/edge
-  PhVector2f _resizeDragStartSize;
-  PhVector2f _resizeDragStartPos;
-  float _resizeDragStartRot = 0.0f;
+  std::shared_ptr<PhGizmoComponent2d> _gizmoComponent;
+  std::shared_ptr<PhCanvasControllerComponent2d> _canvasController;
 };
