@@ -22,7 +22,6 @@ struct PhNode2d::Impl {
 
   std::vector<std::shared_ptr<PhComponent2d>> components;
   bool active = true;
-  bool started = false;
   std::string tag;
   uint32_t flags = 0;
 };
@@ -68,21 +67,24 @@ void PhNode2d::setRotation(float deg) {
 }
 const PhVector2f &PhNode2d::scale() const { return _impl->scale; }
 void PhNode2d::setScale(const PhVector2f &s) {
-  if (fuzzyEqual(_impl->scale.x(), s.x()) && fuzzyEqual(_impl->scale.y(), s.y()))
+  if (fuzzyEqual(_impl->scale.x(), s.x()) &&
+      fuzzyEqual(_impl->scale.y(), s.y()))
     return;
   _impl->scale = s;
   notifyChanged("scale");
 }
 const PhVector2f &PhNode2d::size() const { return _impl->size; }
 void PhNode2d::setSize(const PhVector2f &sz) {
-  if (fuzzyEqual(_impl->size.x(), sz.x()) && fuzzyEqual(_impl->size.y(), sz.y()))
+  if (fuzzyEqual(_impl->size.x(), sz.x()) &&
+      fuzzyEqual(_impl->size.y(), sz.y()))
     return;
   _impl->size = sz;
   notifyChanged("size");
 }
 const PhVector2f &PhNode2d::pivot() const { return _impl->pivot; }
 void PhNode2d::setPivot(const PhVector2f &p) {
-  if (fuzzyEqual(_impl->pivot.x(), p.x()) && fuzzyEqual(_impl->pivot.y(), p.y()))
+  if (fuzzyEqual(_impl->pivot.x(), p.x()) &&
+      fuzzyEqual(_impl->pivot.y(), p.y()))
     return;
   _impl->pivot = p;
   notifyChanged("pivot");
@@ -155,19 +157,22 @@ void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
   if (!component)
     return;
   component->setNode(this);
-  if (_impl->started)
+  if (isStarted() && isEnabled() && isActiveInHierarchy())
     component->start();
   _impl->components.push_back(std::move(component));
 }
 
 void PhNode2d::removeComponent(PhComponent2d *component) {
-  _impl->components.erase(
-      std::remove_if(_impl->components.begin(), _impl->components.end(),
-                     [component](const auto &c) { return c.get() == component; }),
-      _impl->components.end());
+  _impl->components.erase(std::remove_if(_impl->components.begin(),
+                                         _impl->components.end(),
+                                         [component](const auto &c) {
+                                           return c.get() == component;
+                                         }),
+                          _impl->components.end());
 }
 
-std::shared_ptr<PhComponent2d> PhNode2d::getComponentShared(size_t index) const {
+std::shared_ptr<PhComponent2d>
+PhNode2d::getComponentShared(size_t index) const {
   if (index >= _impl->components.size())
     return nullptr;
   return _impl->components[index];
@@ -182,27 +187,30 @@ std::vector<PhComponent2d *> PhNode2d::getAllComponents() const {
 }
 
 void PhNode2d::start() {
-  if (_impl->started)
+  if (isStarted())
     return;
-  _impl->started = true;
-  for (auto &c : _impl->components)
-    c->start();
+
+  PhSceneObject::start();
+  if (isEnabled() && isActiveInHierarchy()) {
+    for (auto &c : _impl->components)
+      c->start();
+  }
   for (auto *child : _impl->children)
     child->start();
 }
 
 void PhNode2d::stop() {
-  if (!_impl->started)
+  if (!isStarted())
     return;
-  _impl->started = false;
   for (auto &c : _impl->components)
     c->stop();
   for (auto *child : _impl->children)
     child->stop();
+  PhSceneObject::stop();
 }
 
 void PhNode2d::update(double deltaTime) {
-  if (!isActiveInHierarchy())
+  if (!isStarted() || !isEnabled() || !isActiveInHierarchy())
     return;
   for (auto &c : _impl->components)
     c->update(deltaTime);
@@ -251,7 +259,7 @@ void PhNode2d::setScene(PhScene *scene) {
 }
 
 bool PhNode2d::onEvent(const PhEvent &event) {
-  if (!isActiveInHierarchy())
+  if (!isEnabled() || !isActiveInHierarchy())
     return false;
 
   for (auto &c : _impl->components) {
@@ -268,5 +276,5 @@ bool PhNode2d::onEvent(const PhEvent &event) {
 }
 
 PH_REGISTRATION {
-  PhType<PhNode2d>("PhNode2d").constructor<>().base_class<PhObject>();
+  PhType<PhNode2d>("PhNode2d").constructor<>().base_class<PhSceneObject>();
 }

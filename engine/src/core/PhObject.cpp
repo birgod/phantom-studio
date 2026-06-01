@@ -16,7 +16,6 @@ struct PhObject::Impl {
   std::string id;
   int64_t runtimeId = 0;
   std::string name;
-  std::atomic<bool> enabled{true};
   std::atomic<uint64_t> revision{0};
   std::atomic<ChangeListenerId> nextListenerId{1};
   std::mutex listenersMutex;
@@ -83,17 +82,6 @@ void PhObject::setName(const std::string &name) {
   notifyChanged("name");
 }
 
-bool PhObject::isEnabled() const {
-  return _impl->enabled.load(std::memory_order_acquire);
-}
-
-void PhObject::setEnabled(bool enabled) {
-  const bool old = _impl->enabled.exchange(enabled, std::memory_order_acq_rel);
-  if (old != enabled) {
-    notifyChanged("enabled");
-  }
-}
-
 uint64_t PhObject::getChangeRevision() const {
   return _impl->revision.load(std::memory_order_acquire);
 }
@@ -139,8 +127,6 @@ void PhObject::notifyChanged(std::string_view property) {
   }
 }
 
-bool PhObject::onEvent(const PhEvent &) { return false; }
-
 PH_REGISTRATION {
   PhType<PhObject>("PhObject")
       .constructor<>()
@@ -149,6 +135,5 @@ PH_REGISTRATION {
       .property_meta("editorVisible", false)
       .readonly_property("runtimeId", &PhObject::getRuntimeId)
       .property_meta("editorVisible", false)
-      .property("name", &PhObject::getName, &PhObject::setName)
-      .property("enabled", &PhObject::isEnabled, &PhObject::setEnabled);
+      .property("name", &PhObject::getName, &PhObject::setName);
 }

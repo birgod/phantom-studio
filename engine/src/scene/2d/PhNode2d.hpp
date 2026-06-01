@@ -2,7 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhMatrix.hpp"
-#include "PhObject.hpp"
+#include "PhSceneObject.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
@@ -19,7 +19,7 @@ enum class PhNode2dFlag : uint32_t {
   NotSelectable = 1u << 3,
 };
 
-class PH_API PhNode2d : public PhObject {
+class PH_API PhNode2d : public PhSceneObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -71,9 +71,9 @@ public:
   std::vector<PhComponent2d *> getAllComponents() const;
 
   // Lifecycle
-  void start();
-  void stop();
-  void update(double deltaTime);
+  void start() override;
+  void stop() override;
+  void update(double deltaTime) override;
   bool onEvent(const PhEvent &event) override;
 
   // State
@@ -92,7 +92,6 @@ public:
   // Scene reference
   PhScene *getScene() const;
   void setScene(PhScene *scene);
-
 };
 
 template <typename T> T *PhNode2d::getComponent() const {

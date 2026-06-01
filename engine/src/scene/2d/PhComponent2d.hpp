@@ -1,12 +1,12 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhObject.hpp"
+#include "PhSceneObject.hpp"
 #include <memory>
 
 class PhNode2d;
 
-class PH_API PhComponent2d : public PhObject {
+class PH_API PhComponent2d : public PhSceneObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -22,20 +22,4 @@ public:
 
   PhNode2d *getNode() const;
   void setNode(PhNode2d *node);
-
-  virtual void onStart();
-  virtual void onStop();
-  virtual void onEnable();
-  virtual void onDisable();
-  virtual void onUpdate(double deltaTime);
-  virtual void onLateUpdate(double deltaTime);
-
-  void start();
-  void stop();
-  void update(double deltaTime);
-  void lateUpdate(double deltaTime);
-  bool isStarted() const;
-
-protected:
-  void setStarted(bool started);
 };

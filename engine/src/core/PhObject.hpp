@@ -1,7 +1,6 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhEvent.hpp"
 #include "PhRef.hpp"
 #include <cstdint>
 #include <functional>
@@ -40,14 +39,9 @@ public:
   const std::string &getName() const;
   void setName(const std::string &name);
 
-  bool isEnabled() const;
-  void setEnabled(bool enabled);
-
   uint64_t getChangeRevision() const;
   ChangeListenerId addChangeListener(ChangeListener listener);
   void removeChangeListener(ChangeListenerId id);
-
-  virtual bool onEvent(const PhEvent &event);
 
   template <typename T = PhObject> PhWeakRef<T> makeWeakRef() const {
     return PhWeakRef<T>(_weakCtrl());

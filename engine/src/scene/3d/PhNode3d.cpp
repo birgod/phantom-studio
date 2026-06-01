@@ -1,6 +1,5 @@
 #include "PhNode3d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhObject.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include <algorithm>
@@ -23,7 +22,6 @@ struct PhNode3d::Impl {
       componentListeners;
 
   bool active = true;
-  bool started = false;
   bool destroyPending = false;
 
   std::string tag;
@@ -199,7 +197,7 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
   std::type_index typeIdx(typeid(*component));
   _impl->componentsByType[typeIdx].push_back(component.get());
 
-  if (_impl->started && isActiveInHierarchy()) {
+  if (isStarted() && isEnabled() && isActiveInHierarchy()) {
     component->start();
   }
 
@@ -227,7 +225,7 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
     _impl->componentListeners.erase(it);
   }
 
-  if (_impl->started) {
+  if (isStarted()) {
     component->stop();
   }
 
@@ -273,7 +271,7 @@ PhNode3d::detachComponent(PhComponent3d *component) {
     _impl->componentListeners.erase(it);
   }
 
-  if (_impl->started)
+  if (isStarted())
     component->stop();
 
   _impl->components.erase(
@@ -316,13 +314,13 @@ std::vector<PhComponent3d *> PhNode3d::getAllComponents() const {
 }
 
 void PhNode3d::start() {
-  if (_impl->started) {
+  if (isStarted()) {
     return;
   }
 
-  _impl->started = true;
+  PhSceneObject::start();
 
-  if (isActiveInHierarchy()) {
+  if (isEnabled() && isActiveInHierarchy()) {
     for (auto &component : _impl->components) {
       component->start();
     }
@@ -334,7 +332,7 @@ void PhNode3d::start() {
 }
 
 void PhNode3d::stop() {
-  if (!_impl->started) {
+  if (!isStarted()) {
     return;
   }
 
@@ -346,11 +344,11 @@ void PhNode3d::stop() {
     component->stop();
   }
 
-  _impl->started = false;
+  PhSceneObject::stop();
 }
 
 void PhNode3d::update(double deltaTime) {
-  if (!isActiveInHierarchy()) {
+  if (!isStarted() || !isEnabled() || !isActiveInHierarchy()) {
     return;
   }
 
@@ -481,7 +479,7 @@ void PhNode3d::destroyLater() {
 bool PhNode3d::isDestroyPending() const { return _impl->destroyPending; }
 
 bool PhNode3d::onEvent(const PhEvent &event) {
-  if (!isActiveInHierarchy())
+  if (!isEnabled() || !isActiveInHierarchy())
     return false;
 
   for (auto &component : _impl->components) {
@@ -501,7 +499,7 @@ PH_REGISTRATION {
   PhType<PhNode3d>("PhNode3d")
       .constructor<>()
       .constructor<const std::string &>()
-      .base_class<PhObject>()
+      .base_class<PhSceneObject>()
       .property(
           "active", [](const PhNode3d &n) { return n.isActive(); },
           [](PhNode3d &n, bool v) { n.setActive(v); })

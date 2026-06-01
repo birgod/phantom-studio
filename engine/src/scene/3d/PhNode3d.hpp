@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhObject.hpp"
+#include "PhSceneObject.hpp"
 #include "PhTransform.hpp"
 #include <cstdint>
 #include <memory>
@@ -19,7 +19,7 @@ enum class PhNodeFlag : uint32_t {
   NotSelectable = 1u << 3,
 };
 
-class PH_API PhNode3d : public PhObject {
+class PH_API PhNode3d : public PhSceneObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -54,9 +54,9 @@ public:
   template <typename T> std::vector<T *> getComponents() const;
   std::vector<PhComponent3d *> getAllComponents() const;
 
-  void start();
-  void stop();
-  void update(double deltaTime);
+  void start() override;
+  void stop() override;
+  void update(double deltaTime) override;
   bool onEvent(const PhEvent &event) override;
 
   void setActive(bool active);
