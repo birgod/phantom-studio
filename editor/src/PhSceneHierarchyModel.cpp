@@ -26,6 +26,7 @@
 #include <QPointer>
 #include <QQmlEngine>
 #include <algorithm>
+#include <functional>
 
 PhSceneHierarchyModel::PhSceneHierarchyModel(QObject *parent)
     : QAbstractItemModel(parent) {}
@@ -40,6 +41,8 @@ void PhSceneHierarchyModel::setScene(PhScene3d *scene) {
   _scene2d = nullptr;
   _is2d = false;
   endResetModel();
+  _lastSignature.clear();
+  buildVisibleSignature(_lastSignature);
   emit sceneChanged();
 }
 
@@ -51,6 +54,8 @@ void PhSceneHierarchyModel::setScene2d(PhScene2d *scene) {
   _scene2d = scene;
   _is2d = true;
   endResetModel();
+  _lastSignature.clear();
+  buildVisibleSignature(_lastSignature);
   emit sceneChanged();
 }
 
@@ -68,7 +73,10 @@ void PhSceneHierarchyModel::setCommandServer(PhCommandServer *cs) {
   if (_cs) {
     QPointer<PhSceneHierarchyModel> guard(this);
     _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
-      if (guard)
+      // 2D structural edits go through direct model signals, never the command
+      // server; its history only holds transform commands that don't affect the
+      // tree. Resetting on those would needlessly collapse the TreeView.
+      if (guard && !guard->_is2d)
         QMetaObject::invokeMethod(guard, &PhSceneHierarchyModel::refresh,
                                   Qt::QueuedConnection);
     });
@@ -811,7 +819,43 @@ void PhSceneHierarchyModel::selectNode(const QModelIndex &index) {
   emit nodeSelected(node);
 }
 
+void PhSceneHierarchyModel::buildVisibleSignature(
+    std::vector<const void *> &out) const {
+  std::function<void(const QModelIndex &)> walk = [&](const QModelIndex &parent) {
+    const int n = rowCount(parent);
+    for (int r = 0; r < n; ++r) {
+      const QModelIndex c = index(r, 0, parent);
+      out.push_back(c.internalPointer());
+      walk(c);
+    }
+  };
+  walk(QModelIndex());
+}
+
+void PhSceneHierarchyModel::emitDataChangedForVisible() {
+  std::function<void(const QModelIndex &)> walk = [&](const QModelIndex &parent) {
+    const int n = rowCount(parent);
+    if (n > 0)
+      emit dataChanged(index(0, 0, parent), index(n - 1, 0, parent),
+                       {Qt::DisplayRole, NameRole, ActiveRole, TagRole,
+                        TypeRole});
+    for (int r = 0; r < n; ++r)
+      walk(index(r, 0, parent));
+  };
+  walk(QModelIndex());
+}
+
 void PhSceneHierarchyModel::refresh() {
+  // If the visible tree shape is unchanged (e.g. a transform command), update
+  // row data in place so the view keeps its expansion and selection. Only fall
+  // back to a full reset when the structure actually changed.
+  std::vector<const void *> sig;
+  buildVisibleSignature(sig);
+  if (sig == _lastSignature) {
+    emitDataChangedForVisible();
+    return;
+  }
+  _lastSignature = std::move(sig);
   beginResetModel();
   endResetModel();
 }

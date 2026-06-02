@@ -157,13 +157,27 @@ Rectangle {
                     onClicked: (mouse) => {
                         selModel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
                         hierarchyModel.selectNode(nodeIndex)
-                        if (mouse.button === Qt.LeftButton)
-                            treeView.toggleExpanded(row)
                         if (mouse.button === Qt.RightButton) {
                             nodeContextMenu.targetIndex = nodeIndex
                             nodeContextMenu.popup()
                         }
                     }
+                    onDoubleClicked: (mouse) => {
+                        if (mouse.button === Qt.LeftButton && hasChildren)
+                            treeView.toggleExpanded(row)
+                    }
+                }
+
+                // Expand/collapse only via the triangle indicator (above the row
+                // MouseArea so a row click selects without toggling).
+                MouseArea {
+                    z: 6
+                    x: indicator.x
+                    width: indicator.width + 8
+                    height: parent.height
+                    visible: hasChildren
+                    enabled: hasChildren
+                    onClicked: treeView.toggleExpanded(row)
                 }
 
                 DropArea {

@@ -6,6 +6,7 @@
 #include <QString>
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 class PhNode3d;
 class PhScene3d;
@@ -97,6 +98,12 @@ private:
   PhNode2d *visibleChildAt2d(PhNode2d *parent, int row) const;
   size_t rawInsertIndexForVisibleRow2d(PhNode2d *parent, int row) const;
   PhNode2d *rootNode2d() const;
+
+  // Snapshot of the visible tree (node pointers in DFS order) from the last
+  // refresh; used to detect whether a refresh needs a structural reset.
+  void buildVisibleSignature(std::vector<const void *> &out) const;
+  void emitDataChangedForVisible();
+  std::vector<const void *> _lastSignature;
 
   PhScene3d *_scene = nullptr;
   PhScene2d *_scene2d = nullptr;
