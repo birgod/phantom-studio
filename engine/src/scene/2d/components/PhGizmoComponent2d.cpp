@@ -101,16 +101,16 @@ struct PhGizmoComponent2d::Impl {
   GizmoHandle2d highlightHandle = GizmoHandle2d::None;
 
   // Move
-  PhVector2f moveDragStartMouse;
+  PhVector2f moveDragStartLocal;
   PhVector2f moveDragStartPos;
 
   // Rotate
   float rotateDragStartAngle = 0.0f;
   float rotateDragStartNodeRot = 0.0f;
-  PhVector2f rotatePivotCanvas;
+  PhVector2f rotatePivotLocal;
 
   // Resize
-  PhVector2f resizeDragFixedCanvas;
+  PhVector2f resizeDragFixedLocal;
   PhVector2f resizeDragStartSize;
   PhVector2f resizeDragStartPos;
   float resizeDragStartRot = 0.0f;
@@ -165,10 +165,43 @@ PhVector2f PhGizmoComponent2d::rotateLocal(float lx, float ly, float deg) const 
 }
 
 // ---------------------------------------------------------------------------
+// Parent-local conversions
+// The gizmo operates in the node's parent frame: a node with no parent (or
+// parented to the scene root) keeps the identity frame == canvas space.
+// ---------------------------------------------------------------------------
+static PhVector2f transformPoint2d(const PhMatrix4f &m, const PhVector2f &p) {
+  return {m(0, 0) * p.x() + m(0, 1) * p.y() + m(0, 3),
+          m(1, 0) * p.x() + m(1, 1) * p.y() + m(1, 3)};
+}
+
+PhMatrix4f PhGizmoComponent2d::parentWorldMatrix() const {
+  auto *node = getNode();
+  auto *parent = node ? node->getParent() : nullptr;
+  return parent ? parent->getWorldMatrix() : PhMatrix4f::Identity();
+}
+
+PhVector2f PhGizmoComponent2d::localToCanvas(const PhVector2f &p) const {
+  return transformPoint2d(parentWorldMatrix(), p);
+}
+
+PhVector2f PhGizmoComponent2d::canvasToLocal(const PhVector2f &p) const {
+  return transformPoint2d(parentWorldMatrix().inverse(), p);
+}
+
+PhVector2f PhGizmoComponent2d::viewportToLocal(float vpX, float vpY) const {
+  return canvasToLocal(viewportToCanvas(vpX, vpY));
+}
+
+PhVector2f PhGizmoComponent2d::localToViewport(const PhVector2f &p) const {
+  auto c = localToCanvas(p);
+  return canvasToViewport(c.x(), c.y());
+}
+
+// ---------------------------------------------------------------------------
 // Handle positions
 // ---------------------------------------------------------------------------
 PhGizmoComponent2d::HandlePositions
-PhGizmoComponent2d::computeHandlesCanvas() const {
+PhGizmoComponent2d::computeHandlesLocal() const {
   HandlePositions h;
   auto *node = getNode();
   if (!node) return h;
@@ -182,27 +215,25 @@ PhGizmoComponent2d::computeHandlesCanvas() const {
   float t = -piv.y() * ey, b = (1 - piv.y()) * ey;
   float mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
 
-  auto toCanvas = [&](float lx, float ly) -> PhVector2f {
+  auto toLocal = [&](float lx, float ly) -> PhVector2f {
     auto rv = rotateLocal(lx, ly, rot);
     return {pos.x() + rv.x(), pos.y() + rv.y()};
   };
 
-  h.tl = toCanvas(l, t); h.tc = toCanvas(mx, t); h.tr = toCanvas(r, t);
-  h.ml = toCanvas(l, my); h.mr = toCanvas(r, my);
-  h.bl = toCanvas(l, b); h.bc = toCanvas(mx, b); h.br = toCanvas(r, b);
-  h.rot = toCanvas(mx, b + kRotHandleOffset);
+  h.tl = toLocal(l, t); h.tc = toLocal(mx, t); h.tr = toLocal(r, t);
+  h.ml = toLocal(l, my); h.mr = toLocal(r, my);
+  h.bl = toLocal(l, b); h.bc = toLocal(mx, b); h.br = toLocal(r, b);
+  h.rot = toLocal(mx, b + kRotHandleOffset);
   h.valid = true;
   return h;
 }
 
 PhGizmoComponent2d::HandlePositions
 PhGizmoComponent2d::computeHandlesViewport() const {
-  auto hc = computeHandlesCanvas();
+  auto hc = computeHandlesLocal();
   if (!hc.valid) return {};
   HandlePositions hv;
-  auto cvt = [&](const PhVector2f &c) {
-    return canvasToViewport(c.x(), c.y());
-  };
+  auto cvt = [&](const PhVector2f &c) { return localToViewport(c); };
   hv.tl = cvt(hc.tl); hv.tc = cvt(hc.tc); hv.tr = cvt(hc.tr);
   hv.ml = cvt(hc.ml); hv.mr = cvt(hc.mr);
   hv.bl = cvt(hc.bl); hv.bc = cvt(hc.bc); hv.br = cvt(hc.br);
@@ -234,15 +265,15 @@ GizmoHandle2d PhGizmoComponent2d::hitTestGizmo(const PhVector2f &vpMouse) const 
   if (hitHandle(vpMouse, hv.ml)) return GizmoHandle2d::ML;
   if (hitHandle(vpMouse, hv.mr)) return GizmoHandle2d::MR;
 
-  // Body hit test (canvas space, rotated AABB)
-  auto canvas = viewportToCanvas(vpMouse.x(), vpMouse.y());
+  // Body hit test (parent-local space, rotated AABB)
+  auto local = viewportToLocal(vpMouse.x(), vpMouse.y());
   const auto &pos = node->position();
   const auto &sz = node->size();
   const auto &sc = node->scale();
   const auto &piv = node->pivot();
   float rot = node->rotation();
   float ex = sz.x() * sc.x(), ey = sz.y() * sc.y();
-  float dx = canvas.x() - pos.x(), dy = canvas.y() - pos.y();
+  float dx = local.x() - pos.x(), dy = local.y() - pos.y();
   float rad = -rot * std::numbers::pi_v<float> / 180.0f;
   float lx = dx * std::cos(rad) - dy * std::sin(rad);
   float ly = dx * std::sin(rad) + dy * std::cos(rad);
@@ -274,13 +305,13 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
     GizmoHandle2d hit = hitTestGizmo(vp);
     if (hit == GizmoHandle2d::None) return false;
 
-    auto canvas = viewportToCanvas(e.x, e.y);
+    auto local = viewportToLocal(e.x, e.y);
 
     if (hit == GizmoHandle2d::RotateHandle) {
       _impl->dragMode = DragMode2d::Rotate;
-      _impl->rotatePivotCanvas = {node->position().x(), node->position().y()};
-      float dx = canvas.x() - _impl->rotatePivotCanvas.x();
-      float dy = canvas.y() - _impl->rotatePivotCanvas.y();
+      _impl->rotatePivotLocal = {node->position().x(), node->position().y()};
+      float dx = local.x() - _impl->rotatePivotLocal.x();
+      float dy = local.y() - _impl->rotatePivotLocal.y();
       _impl->rotateDragStartAngle = std::atan2(dy, dx) * 180.0f / std::numbers::pi_v<float>;
       _impl->rotateDragStartNodeRot = node->rotation();
       return true;
@@ -288,7 +319,7 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
 
     if (hit == GizmoHandle2d::Body) {
       _impl->dragMode = DragMode2d::Move;
-      _impl->moveDragStartMouse = canvas;
+      _impl->moveDragStartLocal = local;
       _impl->moveDragStartPos = node->position();
       return true;
     }
@@ -319,7 +350,7 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
     default: break;
     }
     auto rv = rotateLocal(fixLx, fixLy, node->rotation());
-    _impl->resizeDragFixedCanvas = {pos.x() + rv.x(), pos.y() + rv.y()};
+    _impl->resizeDragFixedLocal = {pos.x() + rv.x(), pos.y() + rv.y()};
     return true;
   }
 
@@ -363,23 +394,23 @@ bool PhGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   auto *node = getNode();
   if (!node) return false;
 
-  auto canvas = viewportToCanvas(e.x, e.y);
+  auto local = viewportToLocal(e.x, e.y);
 
   switch (_impl->dragMode) {
   case DragMode2d::Move: {
-    PhVector2f delta = canvas - _impl->moveDragStartMouse;
+    PhVector2f delta = local - _impl->moveDragStartLocal;
     node->setPosition(_impl->moveDragStartPos + delta);
     break;
   }
   case DragMode2d::Rotate: {
-    float dx = canvas.x() - _impl->rotatePivotCanvas.x();
-    float dy = canvas.y() - _impl->rotatePivotCanvas.y();
+    float dx = local.x() - _impl->rotatePivotLocal.x();
+    float dy = local.y() - _impl->rotatePivotLocal.y();
     float angle = std::atan2(dy, dx) * 180.0f / std::numbers::pi_v<float>;
     node->setRotation(_impl->rotateDragStartNodeRot + (angle - _impl->rotateDragStartAngle));
     break;
   }
   case DragMode2d::Resize:
-    applyResize(canvas.x(), canvas.y());
+    applyResize(local.x(), local.y());
     break;
   default: break;
   }
@@ -392,7 +423,7 @@ void PhGizmoComponent2d::applyResize(float mx, float my) {
   float rot = _impl->resizeDragStartRot;
   float rad = -rot * std::numbers::pi_v<float> / 180.0f;
   float cosR = std::cos(rad), sinR = std::sin(rad);
-  float fx = _impl->resizeDragFixedCanvas.x(), fy = _impl->resizeDragFixedCanvas.y();
+  float fx = _impl->resizeDragFixedLocal.x(), fy = _impl->resizeDragFixedLocal.y();
   float dcx = mx - fx, dcy = my - fy;
   float localW = dcx * cosR - dcy * sinR;
   float localH = dcx * sinR + dcy * cosR;
@@ -502,7 +533,7 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho)
   float rr = kRotHandleRadius / z;
   float ot = kOutlineThickness / z;
 
-  auto hc = computeHandlesCanvas();
+  auto hc = computeHandlesLocal();
   if (!hc.valid) return;
 
   // ---- Outline (bounding box) ----
@@ -534,8 +565,10 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho)
 
   if (!hasOut && !hasHnd && !hasRot) return;
 
+  // Handle geometry is in parent-local space; fold the parent frame into MVP.
+  PhMatrix4f mvp = ortho * parentWorldMatrix();
   VertUniform vu{};
-  std::memcpy(vu.mvp, ortho.data(), sizeof(float) * 16);
+  std::memcpy(vu.mvp, mvp.data(), sizeof(float) * 16);
 
   cb.bindGraphicsPipeline(*_impl->pipeline);
   cb.pushVertexUniformData(

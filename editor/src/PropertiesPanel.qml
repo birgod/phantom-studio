@@ -79,6 +79,58 @@ Rectangle {
         }
     }
 
+    // Reusable single-float row (same sync model as Vec2Row to avoid stale text
+    // when switching nodes: text is updated imperatively, never via a binding
+    // that breaks on edit).
+    component FloatRow: RowLayout {
+        property string label: ""
+        property real value: 0
+        property int decimals: 2
+        property real step: 1.0
+        property var syncKey: null
+        property var forceSyncKey: null
+        signal commit(real v)
+
+        onValueChanged: if (!field.activeFocus) field.text = formattedValue(value)
+        onDecimalsChanged: syncText()
+        onSyncKeyChanged: syncText()
+        onForceSyncKeyChanged: syncText(true)
+
+        function syncText(force) {
+            if (force || !field.activeFocus) field.text = formattedValue(value)
+        }
+        function formattedValue(v) {
+            var n = Math.abs(v) < Math.pow(10, -decimals) * 0.5 ? 0 : v
+            return n.toFixed(decimals)
+        }
+        function parsedValue(fallback) {
+            var v = parseFloat(field.text)
+            return Number.isFinite(v) ? v : fallback
+        }
+
+        Layout.fillWidth: true; spacing: 2
+        Text { text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+        TextField {
+            id: field; Layout.fillWidth: true
+            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+            Component.onCompleted: text = formattedValue(value)
+            onEditingFinished: {
+                var v = parseFloat(text); if (Number.isFinite(v)) { text = formattedValue(v); commit(v) }
+            }
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: wheel => {
+                    var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                    if (delta === 0) return
+                    var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
+                    var v = parsedValue(value) + (delta / 120) * s
+                    field.text = formattedValue(v); commit(v); wheel.accepted = true
+                }
+            }
+        }
+    }
+
     // Reusable XYZ row
     component Vec3Row: RowLayout {
         property string label: ""
@@ -391,23 +443,11 @@ Rectangle {
             onXCommit: v => propertyModel.posX2d = v
             onYCommit: v => propertyModel.posY2d = v
         }
-        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
-            Text { text: "Rotation"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
-            TextField { Layout.fillWidth: true
-                text: propertyModel.rot2d.toFixed(2)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: { var v = parseFloat(text); if (Number.isFinite(v)) propertyModel.rot2d = v }
-                WheelHandler {
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onWheel: wheel => {
-                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
-                        if (delta === 0) return
-                        var v = parseFloat(parent.text) + (delta / 120) * 1.0
-                        parent.text = v.toFixed(2); propertyModel.rot2d = v; wheel.accepted = true
-                    }
-                }
-            }
+        FloatRow { visible: propertyModel.hasNode2d
+            label: "Rotation"; decimals: 2; step: 1.0
+            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+            value: propertyModel.rot2d
+            onCommit: v => propertyModel.rot2d = v
         }
         Vec2Row { visible: propertyModel.hasNode2d
             label: "Scale"; decimals: 3; step: 0.01

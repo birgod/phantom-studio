@@ -107,13 +107,21 @@ void PhNode2d::setZOrder(int z) {
 
 PhMatrix4f PhNode2d::getWorldMatrix() const {
   float rad = _impl->rotation * static_cast<float>(M_PI) / 180.0f;
-  Eigen::Affine3f t =
+  Eigen::Affine3f local =
       Eigen::Translation3f(_impl->position.x(), _impl->position.y(), 0.0f) *
       Eigen::AngleAxisf(rad, Eigen::Vector3f::UnitZ()) *
-      Eigen::Scaling(_impl->scale.x() * _impl->size.x(),
-                     _impl->scale.y() * _impl->size.y(), 1.0f) *
+      Eigen::Scaling(_impl->scale.x(), _impl->scale.y(), 1.0f);
+  PhMatrix4f localMat(local.matrix());
+  if (_impl->parent)
+    return _impl->parent->getWorldMatrix() * localMat;
+  return localMat;
+}
+
+PhMatrix4f PhNode2d::getRenderMatrix() const {
+  Eigen::Affine3f geom =
+      Eigen::Scaling(_impl->size.x(), _impl->size.y(), 1.0f) *
       Eigen::Translation3f(-_impl->pivot.x(), -_impl->pivot.y(), 0.0f);
-  return PhMatrix4f(t.matrix());
+  return getWorldMatrix() * PhMatrix4f(geom.matrix());
 }
 
 void PhNode2d::setParent(PhNode2d *parent) {
@@ -135,6 +143,31 @@ PhNode2d *PhNode2d::getParent() const { return _impl->parent; }
 void PhNode2d::addChild(PhNode2d *child) {
   if (child)
     child->setParent(this);
+}
+
+void PhNode2d::insertChild(PhNode2d *child, size_t index) {
+  if (!child || child == this)
+    return;
+
+  auto *oldParent = child->_impl->parent;
+  if (oldParent) {
+    auto &siblings = oldParent->_impl->children;
+    auto it = std::find(siblings.begin(), siblings.end(), child);
+    if (it != siblings.end()) {
+      if (oldParent == this) {
+        const auto oldIndex = static_cast<size_t>(it - siblings.begin());
+        if (oldIndex < index)
+          --index;
+      }
+      siblings.erase(it);
+    }
+  }
+
+  index = std::min(index, _impl->children.size());
+  _impl->children.insert(
+      _impl->children.begin() + static_cast<std::ptrdiff_t>(index), child);
+  child->_impl->parent = this;
+  child->setScene(getScene());
 }
 
 void PhNode2d::removeChild(PhNode2d *child) {

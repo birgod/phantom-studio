@@ -160,6 +160,21 @@ PhNode2d *PhSceneHierarchyModel::visibleChildAt2d(PhNode2d *parent,
   return nullptr;
 }
 
+size_t PhSceneHierarchyModel::rawInsertIndexForVisibleRow2d(PhNode2d *parent,
+                                                            int row) const {
+  if (!parent || row < 0)
+    return 0;
+  int visRow = 0;
+  for (size_t i = 0; i < parent->getChildCount(); ++i) {
+    if (!isVisibleNode2d(parent->getChild(i)))
+      continue;
+    if (visRow == row)
+      return i;
+    ++visRow;
+  }
+  return parent->getChildCount();
+}
+
 PhNode3d *PhSceneHierarchyModel::nodeFromIndex(const QModelIndex &index) const {
   if (!index.isValid())
     return rootNode();
@@ -679,12 +694,14 @@ QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
     const QModelIndex oldParentIndex = indexFromNode2d(oldParent);
     const int childCount = visibleChildCount2d(newParent);
     const int destinationRow = std::clamp(row, 0, childCount);
+    const size_t rawDestinationIndex =
+        rawInsertIndexForVisibleRow2d(newParent, destinationRow);
 
     if (!beginMoveRows(oldParentIndex, oldRow, oldRow, newParentIndex,
                        destinationRow))
       return {};
 
-    newParent->addChild(node); // addChild re-parents automatically
+    newParent->insertChild(node, rawDestinationIndex);
 
     endMoveRows();
 

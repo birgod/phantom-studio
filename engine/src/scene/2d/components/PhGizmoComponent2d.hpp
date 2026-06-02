@@ -49,7 +49,9 @@ private:
     bool valid = false;
   };
 
-  HandlePositions computeHandlesCanvas() const;
+  // Handles are computed in the node's parent-local frame; all editing math is
+  // expressed in that frame so nested nodes inherit the parent transform.
+  HandlePositions computeHandlesLocal() const;
   HandlePositions computeHandlesViewport() const;
 
   bool hitHandle(const PhVector2f &vpMouse, const PhVector2f &handleVp) const;
@@ -58,6 +60,13 @@ private:
   PhVector2f viewportToCanvas(float vpX, float vpY) const;
   PhVector2f canvasToViewport(float cx, float cy) const;
   PhVector2f rotateLocal(float lx, float ly, float deg) const;
+
+  // Parent world frame and conversions between canvas and parent-local space.
+  PhMatrix4f parentWorldMatrix() const;
+  PhVector2f localToCanvas(const PhVector2f &p) const;
+  PhVector2f canvasToLocal(const PhVector2f &p) const;
+  PhVector2f viewportToLocal(float vpX, float vpY) const;
+  PhVector2f localToViewport(const PhVector2f &p) const;
 
   bool onMouseButton(const PhMouseButtonEvent &e);
   bool onMouseMove(const PhMouseMoveEvent &e);

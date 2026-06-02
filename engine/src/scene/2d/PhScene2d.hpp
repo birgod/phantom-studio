@@ -87,5 +87,9 @@ protected:
   void onSceneRender(PhGpuCommandBuffer &commandBuffer) override;
 
 private:
-  void collectNodes(PhNode2d *node, std::vector<PhNode2d *> &out) const;
+  // Flatten the subtree into back-to-front draw order: each node is emitted
+  // before its children (children render on top), and siblings are ordered by
+  // hierarchy position with zOrder as a local override.
+  void collectRenderNodes(PhNode2d *parent,
+                          std::vector<PhNode2d *> &out) const;
 };

@@ -50,13 +50,17 @@ public:
   int zOrder() const;
   void setZOrder(int z);
 
-  // World matrix for rendering (canvas-space transform)
+  // World frame (parent chain * local TRS), excluding this node's size/pivot.
+  // This is the coordinate frame children attach to.
   PhMatrix4f getWorldMatrix() const;
+  // Full matrix for drawing this node's quad: world frame * size * -pivot.
+  PhMatrix4f getRenderMatrix() const;
 
   // Hierarchy
   void setParent(PhNode2d *parent);
   PhNode2d *getParent() const;
   void addChild(PhNode2d *child);
+  void insertChild(PhNode2d *child, size_t index);
   void removeChild(PhNode2d *child);
   PhNode2d *getChild(size_t index) const;
   size_t getChildCount() const;

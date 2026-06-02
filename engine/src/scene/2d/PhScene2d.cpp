@@ -107,18 +107,34 @@ void PhScene2d::onSceneStop() { _impl->root->stop(); }
 void PhScene2d::onSceneUpdate(double dt) { _impl->root->update(dt); }
 void PhScene2d::onSceneEvent(const PhEvent &event) { dispatchEvent(event); }
 
-void PhScene2d::collectNodes(PhNode2d *node, std::vector<PhNode2d *> &out) const {
-  if (!node || !node->isActiveInHierarchy()) return;
-  if (!node->hasFlag(PhNode2dFlag::HiddenInHierarchy))
-    out.push_back(node);
-  for (size_t i = 0; i < node->getChildCount(); ++i)
-    collectNodes(node->getChild(i), out);
+void PhScene2d::collectRenderNodes(PhNode2d *parent,
+                                   std::vector<PhNode2d *> &out) const {
+  if (!parent) return;
+
+  std::vector<PhNode2d *> children;
+  for (size_t i = 0; i < parent->getChildCount(); ++i) {
+    auto *c = parent->getChild(i);
+    if (c && c->isActive())
+      children.push_back(c);
+  }
+  // Topmost hierarchy item draws in front: emit later siblings first (behind).
+  // zOrder is a local override (higher = front); stable_sort over the reversed
+  // list keeps the top-in-front order for ties.
+  std::reverse(children.begin(), children.end());
+  std::stable_sort(children.begin(), children.end(),
+                   [](const PhNode2d *a, const PhNode2d *b) {
+                     return a->zOrder() < b->zOrder();
+                   });
+  for (auto *c : children) {
+    if (!c->hasFlag(PhNode2dFlag::HiddenInHierarchy))
+      out.push_back(c);
+    collectRenderNodes(c, out);
+  }
 }
 
 void PhScene2d::updateTextures() {
   std::vector<PhNode2d *> nodes;
-  for (size_t i = 0; i < _impl->root->getChildCount(); ++i)
-    collectNodes(_impl->root->getChild(i), nodes);
+  collectRenderNodes(_impl->root.get(), nodes);
   for (auto *node : nodes) {
     auto *sprite = node->getComponent<PhSpriteRendererComponent2d>();
     if (sprite) sprite->updateTextures();
@@ -197,13 +213,7 @@ PhMatrix4f PhScene2d::computeOrtho() const {
 
 void PhScene2d::renderSprites(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {
   std::vector<PhNode2d *> nodes;
-  for (size_t i = 0; i < _impl->root->getChildCount(); ++i)
-    collectNodes(_impl->root->getChild(i), nodes);
-
-  std::stable_sort(nodes.begin(), nodes.end(),
-                   [](const PhNode2d *a, const PhNode2d *b) {
-                     return a->zOrder() < b->zOrder();
-                   });
+  collectRenderNodes(_impl->root.get(), nodes);
 
   for (auto *node : nodes) {
     auto *sprite = node->getComponent<PhSpriteRendererComponent2d>();

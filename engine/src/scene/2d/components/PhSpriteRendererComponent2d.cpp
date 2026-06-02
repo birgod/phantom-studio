@@ -277,7 +277,7 @@ void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
         reinterpret_cast<const uint8_t *>(flipped), sizeof(flipped)));
   }
 
-  PhMatrix4f mvp = ortho * node->getWorldMatrix();
+  PhMatrix4f mvp = ortho * node->getRenderMatrix();
 
   cb.bindGraphicsPipeline(*_impl->pipeline);
   cb.bindVertexBuffer(0, *_impl->vertexBuffer, 0);

@@ -95,6 +95,7 @@ private:
   int rowOfChild2d(PhNode2d *parent, PhNode2d *child) const;
   int visibleChildCount2d(PhNode2d *parent) const;
   PhNode2d *visibleChildAt2d(PhNode2d *parent, int row) const;
+  size_t rawInsertIndexForVisibleRow2d(PhNode2d *parent, int row) const;
   PhNode2d *rootNode2d() const;
 
   PhScene3d *_scene = nullptr;
