@@ -82,32 +82,7 @@ bool PhTexture::uploadImageToGpu(const PhImage &image) {
     if (!_impl->gpuTexture->create())
       return false;
 
-    _impl->gpuSampler = device->newSampler();
-
-    auto mapFilter = [](FilterMode mode) {
-      return mode == FilterMode::Linear ? PhGpuSamplerFilter::Linear
-                                        : PhGpuSamplerFilter::Nearest;
-    };
-
-    auto mapWrap = [](WrapMode mode) {
-      switch (mode) {
-      case WrapMode::ClampToEdge:
-        return PhGpuSamplerAddressMode::ClampToEdge;
-      case WrapMode::MirroredRepeat:
-        return PhGpuSamplerAddressMode::MirrorRepeat;
-      case WrapMode::Repeat:
-      default:
-        return PhGpuSamplerAddressMode::Repeat;
-      }
-    };
-
-    _impl->gpuSampler->setMinFilter(mapFilter(_impl->minFilter));
-    _impl->gpuSampler->setMagFilter(mapFilter(_impl->magFilter));
-    _impl->gpuSampler->setAddressModeU(mapWrap(_impl->wrapU));
-    _impl->gpuSampler->setAddressModeV(mapWrap(_impl->wrapV));
-    _impl->gpuSampler->setAddressModeW(mapWrap(_impl->wrapW));
-
-    if (!_impl->gpuSampler->create())
+    if (!createSampler())
       return false;
 
     _impl->gpuWidth = image.width();
@@ -122,6 +97,85 @@ bool PhTexture::uploadImageToGpu(const PhImage &image) {
   _impl->gpuTexture->uploadFromImage(*cmdBuffer, image);
   cmdBuffer->submit();
 
+  _impl->gpuReady = true;
+  clearDirty();
+  incrementVersion();
+  return true;
+}
+
+bool PhTexture::createSampler() {
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+
+  if (_impl->gpuSampler) {
+    _impl->gpuSampler->destroy();
+    _impl->gpuSampler.reset();
+  }
+
+  _impl->gpuSampler = gs->getDevice()->newSampler();
+
+  auto mapFilter = [](FilterMode mode) {
+    return mode == FilterMode::Linear ? PhGpuSamplerFilter::Linear
+                                      : PhGpuSamplerFilter::Nearest;
+  };
+
+  auto mapWrap = [](WrapMode mode) {
+    switch (mode) {
+    case WrapMode::ClampToEdge:
+      return PhGpuSamplerAddressMode::ClampToEdge;
+    case WrapMode::MirroredRepeat:
+      return PhGpuSamplerAddressMode::MirrorRepeat;
+    case WrapMode::Repeat:
+    default:
+      return PhGpuSamplerAddressMode::Repeat;
+    }
+  };
+
+  _impl->gpuSampler->setMinFilter(mapFilter(_impl->minFilter));
+  _impl->gpuSampler->setMagFilter(mapFilter(_impl->magFilter));
+  _impl->gpuSampler->setAddressModeU(mapWrap(_impl->wrapU));
+  _impl->gpuSampler->setAddressModeV(mapWrap(_impl->wrapV));
+  _impl->gpuSampler->setAddressModeW(mapWrap(_impl->wrapW));
+
+  return _impl->gpuSampler->create();
+}
+
+bool PhTexture::createColorTarget(int width, int height,
+                                  PhGpuTextureFormat format) {
+  if (width <= 0 || height <= 0)
+    return false;
+
+  std::lock_guard lock(_impl->gpuMutex);
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+
+  auto *device = gs->getDevice();
+
+  if (_impl->gpuTexture) {
+    _impl->gpuTexture->destroy();
+    _impl->gpuTexture.reset();
+  }
+
+  _impl->gpuTexture = device->newTexture();
+  _impl->gpuTexture->setType(PhGpuTextureType::Texture2D);
+  _impl->gpuTexture->setFormat(format);
+  _impl->gpuTexture->setSize(width, height);
+  _impl->gpuTexture->setUsage(PhGpuTextureUsage::ColorTarget |
+                              PhGpuTextureUsage::Sampler);
+  _impl->gpuTexture->setMipLevels(1);
+
+  if (!_impl->gpuTexture->create())
+    return false;
+
+  if (!createSampler())
+    return false;
+
+  _impl->gpuWidth = width;
+  _impl->gpuHeight = height;
+  _impl->imageFormat = PhImage::Format::Unknown;
   _impl->gpuReady = true;
   clearDirty();
   incrementVersion();

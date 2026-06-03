@@ -5,11 +5,13 @@
 #include "PhEvent.hpp"
 #include "PhGizmoComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhGridRendererComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
+#include "PhRenderTexture.hpp"
 #include <algorithm>
 #include <mutex>
 #include <vector>
@@ -149,6 +151,65 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
   if (_impl->editorOverlaysEnabled) {
     _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPos,
                                   getRootNode(), _impl->activeCamera);
+  }
+}
+
+void PhScene3d::renderFromCamera(PhGpuCommandBuffer &commandBuffer,
+                                 PhCameraComponent3d &camera) {
+  PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
+  PhMatrix4f viewInv = camera.getViewMatrix().inverse();
+  PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos);
+}
+
+void PhScene3d::collectTargetCameras(PhNode3d *node,
+                                     std::vector<PhCameraComponent3d *> &out) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  for (auto *cam : node->getComponents<PhCameraComponent3d>())
+    if (cam && cam->isEnabled() && cam->getTargetTexture())
+      out.push_back(cam);
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    collectTargetCameras(node->getChild(i), out);
+}
+
+void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+
+  std::vector<PhCameraComponent3d *> cameras;
+  collectTargetCameras(getRootNode(), cameras);
+
+  for (auto *cam : cameras) {
+    auto texRef = cam->getTargetTexture();
+    auto *rt = texRef.get();
+    if (!rt)
+      continue;
+
+    PhGpuTexture *color = rt->getColorTarget();
+    PhGpuTexture *depth = rt->getDepthTarget();
+    if (!color || !color->isValid() || !depth || !depth->isValid())
+      continue;
+
+    if (rt->getHeight() > 0)
+      cam->setAspectRatio(static_cast<float>(rt->getWidth()) /
+                          static_cast<float>(rt->getHeight()));
+
+    PhGpuColorTargetInfo colorInfo;
+    colorInfo.texture = color;
+    colorInfo.clearColor = rt->getClearColor();
+    colorInfo.clear = true;
+    colorInfo.store = true;
+
+    PhGpuDepthStencilTargetInfo depthInfo;
+    depthInfo.texture = depth;
+    depthInfo.clearDepth = 1.0f;
+    depthInfo.clearDepthEnabled = true;
+    depthInfo.storeDepth = false;
+
+    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
+      continue;
+    renderFromCamera(commandBuffer, *cam);
+    commandBuffer.endRenderPass();
   }
 }
 

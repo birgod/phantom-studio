@@ -2,6 +2,7 @@
 #include "PhComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
+#include "PhRenderTexture.hpp"
 #include <cmath>
 #include <numbers>
 
@@ -35,6 +36,9 @@ struct PhCameraComponent3d::Impl {
 
   // Culling
   bool cullingEnabled = true;
+
+  // Render target (null = main viewport)
+  PhSharedRef<PhRenderTexture> targetTexture;
 
   // Matrices
   PhMatrix4f projectionMatrix;
@@ -191,6 +195,16 @@ bool PhCameraComponent3d::isCullingEnabled() const {
   return _impl->cullingEnabled;
 }
 
+void PhCameraComponent3d::setTargetTexture(
+    PhSharedRef<PhRenderTexture> texture) {
+  _impl->targetTexture = std::move(texture);
+  notifyPropertyChanged("targetTexture");
+}
+
+PhSharedRef<PhRenderTexture> PhCameraComponent3d::getTargetTexture() const {
+  return _impl->targetTexture;
+}
+
 void PhCameraComponent3d::onUpdate(double deltaTime) {
   // Update projection if needed
   if (_impl->projectionDirty) {
@@ -234,7 +248,9 @@ PH_REGISTRATION {
       .property(
           "cullingEnabled",
           [](const PhCameraComponent3d &c) { return c.isCullingEnabled(); },
-          [](PhCameraComponent3d &c, bool v) { c.setCullingEnabled(v); });
+          [](PhCameraComponent3d &c, bool v) { c.setCullingEnabled(v); })
+      .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
+                &PhCameraComponent3d::setTargetTexture);
 }
 
 void PhCameraComponent3d::updateProjectionMatrix() {

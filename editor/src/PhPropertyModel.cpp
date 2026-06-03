@@ -37,6 +37,7 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
+#include <unordered_set>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QMetaObject>
@@ -1200,6 +1201,9 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
   auto *targetType = PhTypeRegistry::getTypeByName(typeName.toStdString());
 
   QVariantList result;
+  std::unordered_set<std::string> seen;
+
+  // Resources already created in the ResourceServer
   for (const auto &id : rs->getCreatedIds()) {
     auto resource = rs->getById(id);
     if (!resource)
@@ -1215,6 +1219,26 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
       entry["name"] =
           QString::fromStdString(name.empty() ? resource->getId() : name);
       result.append(entry);
+      seen.insert(resource->getId());
+    }
+  }
+
+  // Project assets of a matching type, not yet opened (loaded on assignment)
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (as && targetType) {
+    for (const auto *asset : as->allAssets()) {
+      if (!asset || !asset->isValid() || seen.count(asset->id))
+        continue;
+      auto *assetType = PhTypeRegistry::getTypeByName(asset->typeName);
+      if (!assetType ||
+          (assetType != targetType && !assetType->isDerivedFrom(targetType)))
+        continue;
+      QVariantMap entry;
+      entry["id"] = QString::fromStdString(asset->id);
+      entry["name"] = QString::fromStdString(
+          asset->originalName.empty() ? asset->id : asset->originalName);
+      result.append(entry);
+      seen.insert(asset->id);
     }
   }
   return result;
@@ -1241,6 +1265,14 @@ void PhPropertyModel::setRefProperty(int componentIndex,
     return;
 
   auto resource = rs->getById(objectId.toStdString());
+  if (!resource) {
+    // Candidate may be a project asset not yet opened — load it on demand.
+    auto *as =
+        _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    if (as)
+      as->openAssetById(objectId.toStdString(), rs);
+    resource = rs->getById(objectId.toStdString());
+  }
   if (!resource)
     return;
 
@@ -1269,31 +1301,24 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
 
   auto *rs =
       _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  if (!rs)
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!rs || !as)
     return;
 
-  std::shared_ptr<PhSceneContainer3d> sceneContainer;
-  if (_as) {
-    const PhAsset *asset = _as->getByPath(assetPath.toStdString());
-    if (asset) {
-      sceneContainer = rs->create<PhSceneContainer3d>(asset->id);
-      if (sceneContainer && !sceneContainer->isLoaded())
-        sceneContainer->loadFromFile(PhAssetServer::resolveSource(*asset));
-    }
-  } else {
-    std::string p = assetPath.toStdString();
-    sceneContainer = rs->create<PhSceneContainer3d>(p);
-    if (sceneContainer && !sceneContainer->isLoaded())
-      sceneContainer->loadFromFile(PhFile::resolvePath(p));
-  }
+  const PhAsset *asset = as->getByPath(assetPath.toStdString());
+  if (!asset)
+    return;
 
-  if (!sceneContainer)
+  // Open the asset into the ResourceServer by its declared type, then assign.
+  as->openAsset(assetPath.toStdString(), rs);
+  auto resource = rs->getById(asset->id);
+  if (!resource)
     return;
 
   auto *propType = prop->getType();
   auto variant = PhVariant::fromSharedPtr(
-      std::static_pointer_cast<void>(sceneContainer),
-      propType ? &propType->getTypeInfo() : &typeid(*sceneContainer));
+      std::static_pointer_cast<void>(resource),
+      propType ? &propType->getTypeInfo() : &typeid(*resource));
   prop->setValue(comp, variant);
   refreshFromLocalEdit();
 }

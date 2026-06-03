@@ -3,8 +3,11 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhMatrix.hpp"
+#include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <memory>
+
+class PhRenderTexture;
 
 class PH_API PhCameraComponent3d : public PhComponent3d {
 public:
@@ -52,6 +55,11 @@ public:
 
   void setCullingEnabled(bool enabled);
   bool isCullingEnabled() const;
+
+  // Render target. When set, this camera renders into the texture each frame
+  // (like Unity's Camera.targetTexture). Null = renders to the main viewport.
+  void setTargetTexture(PhSharedRef<PhRenderTexture> texture);
+  PhSharedRef<PhRenderTexture> getTargetTexture() const;
 
 protected:
   void onUpdate(double deltaTime) override;

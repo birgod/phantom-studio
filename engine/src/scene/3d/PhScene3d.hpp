@@ -48,6 +48,10 @@ public:
 
   void renderScene(PhGpuCommandBuffer &commandBuffer);
 
+  // Render all cameras that have a target texture into their textures.
+  // Must be called outside any active render pass (it opens its own passes).
+  void renderTargetTextures(PhGpuCommandBuffer &commandBuffer);
+
   // Synchronously dispatch event through the scene node tree.
   // Phase 1: priority handlers (registered via addPriorityEventHandler) are
   // tried first in registration order. If one consumes the event (returns true)
@@ -82,4 +86,12 @@ private:
   void renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                   const PhMatrix4f &viewProjection,
                   const PhVector3f &cameraPosition);
+
+  // Render scene geometry from a camera's point of view (no gizmo/overlays).
+  void renderFromCamera(PhGpuCommandBuffer &commandBuffer,
+                        PhCameraComponent3d &camera);
+
+  // Collect all cameras with a target texture from the node tree.
+  void collectTargetCameras(PhNode3d *node,
+                            std::vector<PhCameraComponent3d *> &out);
 };

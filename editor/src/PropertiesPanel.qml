@@ -1120,33 +1120,48 @@ Rectangle {
                                             (modelData.value?.z??0).toFixed(3) + ")"
                                 color: "#888888"; font.pixelSize: 10 }
 
-                            // ref — drag & drop from asset browser
+                            // ref — resource reference (candidate dropdown + asset drop)
                             Item {
+                                id: refField
                                 visible: pType === "ref"
                                 Layout.fillWidth: true; implicitHeight: 24
-                                readonly property string refValue: modelData.valueName ?? ""
-                                Rectangle {
-                                    anchors.fill: parent; radius: 2
-                                    color: refDrop.containsDrag ? "#1a3a4a" : "#3c3c3c"
-                                    border.color: refDrop.containsDrag ? "#4ec9b0" : "transparent"
-                                    border.width: 1
-                                    Text {
-                                        anchors { left: parent.left; right: parent.right
-                                                  leftMargin: 4; verticalCenter: parent.verticalCenter }
-                                        text: parent.parent.refValue || "None"
-                                        color: parent.parent.refValue ? "#cccccc" : "#666666"
-                                        font.pixelSize: 10; elide: Text.ElideMiddle
-                                    }
-                                    DropArea {
-                                        id: refDrop
-                                        anchors.fill: parent
-                                        keys: ["application/x-phantom-scene-container-path"]
-                                        onDropped: {
-                                            var path = drop.getDataAsString("application/x-phantom-scene-container-path")
-                                            if (path)
-                                                propertyModel.setRefPropertyFromAsset(compIndex, pName, path)
+                                readonly property string refTypeName: modelData.refTypeName ?? ""
+                                readonly property string curId: modelData.value ?? ""
+
+                                DropArea {
+                                    anchors.fill: parent
+                                    keys: ["application/x-phantom-asset-path"]
+                                    onDropped: {
+                                        var path = drop.getDataAsString("application/x-phantom-asset-path")
+                                        if (path) {
+                                            propertyModel.setRefPropertyFromAsset(compIndex, pName, path)
+                                            refCombo.rebuild()
                                         }
                                     }
+                                }
+
+                                ComboBox {
+                                    id: refCombo
+                                    anchors.fill: parent
+                                    implicitHeight: 22; font.pixelSize: 10
+                                    textRole: "name"
+                                    property var candidates: []
+                                    function rebuild() {
+                                        var list = [{ id: "", name: "None" }]
+                                        var cands = propertyModel.getRefCandidates(refField.refTypeName)
+                                        for (var i = 0; i < cands.length; ++i)
+                                            list.push(cands[i])
+                                        candidates = list
+                                        model = list
+                                        var idx = 0
+                                        for (var j = 0; j < list.length; ++j)
+                                            if (list[j].id === refField.curId) { idx = j; break }
+                                        currentIndex = idx
+                                    }
+                                    Component.onCompleted: rebuild()
+                                    onPressedChanged: if (pressed) rebuild()
+                                    onActivated: propertyModel.setRefProperty(
+                                        compIndex, pName, candidates[currentIndex].id)
                                 }
                             }
                         }

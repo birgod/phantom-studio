@@ -1,11 +1,11 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhResource.hpp"
 #include <memory>
 
 class PhImage;
-class PhGpuTexture;
 class PhGpuSampler;
 
 /**
@@ -54,6 +54,14 @@ protected:
   void onDisable() override;
 
   bool uploadImageToGpu(const PhImage &image);
+
+  // Create a GPU color target (ColorTarget|Sampler) + sampler owned by the base.
+  // Used by render targets (e.g. PhRenderTexture). No image upload.
+  bool createColorTarget(int width, int height, PhGpuTextureFormat format);
+
   void markGpuDirty();
   void destroyGpuResources();
+
+private:
+  bool createSampler();
 };

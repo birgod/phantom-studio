@@ -104,6 +104,9 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
     return false;
   }
 
+  // Render cameras with a target texture before the viewport pass.
+  scene.renderTargetTextures(*commandBuffer);
+
   PhGpuColorTargetInfo colorTarget;
   colorTarget.texture = _impl->renderTarget.get();
   colorTarget.clearColor = _impl->clearColor;

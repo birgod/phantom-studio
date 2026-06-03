@@ -335,6 +335,13 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
   return true;
 }
 
+bool PhAssetServer::openAssetById(const std::string &id, PhResourceServer *rs) {
+  auto it = _idToPath.find(id);
+  if (it == _idToPath.end())
+    return false;
+  return openAsset(it->second, rs);
+}
+
 std::string PhAssetServer::typeForExtension(const std::string &ext) {
   auto it = kExtensionTypes.find(ext);
   return it != kExtensionTypes.end() ? it->second : "file";
