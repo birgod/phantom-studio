@@ -7,6 +7,7 @@
 
 class PhResourceServer;
 class PhAssetServer;
+class PhAsset;
 
 class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
@@ -22,6 +23,7 @@ public:
     IsDirectoryRole,
     IsLoadedRole,
     AssetTypeRole,
+    ThumbnailUrlRole,
   };
 
   struct AssetNode {
@@ -30,6 +32,7 @@ public:
     bool isDirectory = false;
     bool isVirtual = false;
     QString assetType;
+    QString thumbnailUrl;
     bool isLoaded = false;
     AssetNode *parent = nullptr;
     std::vector<std::unique_ptr<AssetNode>> children;
@@ -83,6 +86,7 @@ private:
   void buildTree(AssetNode *node);
   void buildSceneContainerChildren(AssetNode *assetNode,
                                    const std::string &assetId);
+  QString ensureThumbnail(const PhAsset &asset) const;
   AssetNode *findNode(const QString &absolutePath) const;
 
   PhResourceServer *_rs = nullptr;

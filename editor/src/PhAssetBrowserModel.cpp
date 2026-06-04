@@ -1,15 +1,19 @@
 #include "PhAssetBrowserModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
+#include <PhFilePath.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
+#include <QImageReader>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QQmlEngine>
@@ -49,6 +53,8 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
       return false;
     case AssetTypeRole:
       return QString("parent");
+    case ThumbnailUrlRole:
+      return QString{};
     default:
       return {};
     }
@@ -70,6 +76,8 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
     return n.isLoaded;
   case AssetTypeRole:
     return n.assetType;
+  case ThumbnailUrlRole:
+    return n.thumbnailUrl;
   default:
     return {};
   }
@@ -79,7 +87,7 @@ QHash<int, QByteArray> PhAssetBrowserModel::roleNames() const {
   return {
       {NameRole, "fileName"},           {PathRole, "filePath"},
       {IsDirectoryRole, "isDirectory"}, {IsLoadedRole, "isLoaded"},
-      {AssetTypeRole, "assetType"},
+      {AssetTypeRole, "assetType"},     {ThumbnailUrlRole, "thumbnailUrl"},
   };
 }
 
@@ -223,6 +231,8 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         child->name = QFileInfo(rawName).completeBaseName();
         child->assetType = QString::fromStdString(asset->typeName);
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
+        if (isTextureType(child->assetType))
+          child->thumbnailUrl = ensureThumbnail(*asset);
         if (asset->typeName == "scene3d") {
           child->isDirectory = true;
           if (_as && _rs) {
@@ -320,6 +330,44 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     item->parent = textures;
     textures->children.push_back(std::move(item));
   }
+}
+
+QString PhAssetBrowserModel::ensureThumbnail(const PhAsset &asset) const {
+  const QString source =
+      QString::fromStdString(PhAssetServer::resolveSource(asset));
+  const QFileInfo sourceInfo(source);
+  if (!sourceInfo.isFile())
+    return {};
+
+  const QByteArray cacheKey = QCryptographicHash::hash(
+      QByteArray::fromStdString(asset.id), QCryptographicHash::Sha256);
+  const QString cacheDirectory =
+      QString::fromStdString(PhFilePath::resolveString("cache://thumbnails"));
+  const QString cachePath =
+      QDir(cacheDirectory)
+          .filePath(QString::fromLatin1(cacheKey.toHex()) +
+                    QStringLiteral(".png"));
+  const QFileInfo cacheInfo(cachePath);
+  if (cacheInfo.isFile() &&
+      cacheInfo.lastModified() >= sourceInfo.lastModified())
+    return QUrl::fromLocalFile(cachePath).toString();
+
+  QImageReader reader(source);
+  reader.setAutoTransform(true);
+  const QSize sourceSize = reader.size();
+  if (sourceSize.isValid())
+    reader.setScaledSize(sourceSize.scaled(128, 128, Qt::KeepAspectRatio));
+
+  QImage image = reader.read();
+  if (image.isNull())
+    return {};
+  if (image.width() > 128 || image.height() > 128)
+    image =
+        image.scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+  if (!QDir().mkpath(cacheDirectory) || !image.save(cachePath, "PNG"))
+    return {};
+  return QUrl::fromLocalFile(cachePath).toString();
 }
 
 PhAssetBrowserModel::AssetNode *

@@ -237,7 +237,7 @@ Rectangle {
                         anchors.centerIn: parent; spacing: 3
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: 30; height: 20; radius: 3
+                            width: 44; height: 36; radius: 3
                             color: model.assetType === "parent"                  ? "#3a3a3a"
                                  : model.isDirectory                             ? "#569cd6"
                                  : model.assetType === "scene3d"                  ? "#4ec9b0"
@@ -246,7 +246,17 @@ Rectangle {
                                  : assetModel.isSceneType(model.assetType)      ? "#dcdcaa"
                                  : model.assetType === "material"               ? "#f0a070"
                                  : model.assetType === "shader"                 ? "#c586c0" : "#666666"
+                            clip: true
+                            Image {
+                                anchors.fill: parent
+                                source: model.thumbnailUrl ?? ""
+                                visible: source.toString().length > 0
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+                                cache: true
+                            }
                             Text { anchors.centerIn: parent
+                                   visible: (model.thumbnailUrl ?? "").length === 0
                                    text: model.assetType === "parent"               ? "↑"
                                        : model.isDirectory                          ? "DIR"
                                        : model.assetType === "scene3d"               ? "3D"
