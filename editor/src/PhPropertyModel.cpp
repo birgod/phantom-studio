@@ -1,7 +1,6 @@
 #include "PhPropertyModel.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
-#include <PhBaseClassInfo.hpp>
 #include <PhColor.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
@@ -16,6 +15,7 @@
 #include <PhMesh3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhNodePreset.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
@@ -1145,29 +1145,9 @@ void PhPropertyModel::addComponent(const QString &typeName) {
   if (!_node)
     return;
 
-  auto *typeInfo = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  if (!typeInfo || typeInfo->getConstructorCount() == 0)
+  auto comp = phCreateComponentInstance<PhComponent3d>(typeName.toStdString());
+  if (!comp)
     return;
-
-  auto *baseType = PhTypeRegistry::getType<PhComponent3d>();
-  PhBaseClassInfo *baseClassInfo = nullptr;
-  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
-    if (typeInfo->getBaseClassAt(i)->getType() == baseType) {
-      baseClassInfo = typeInfo->getBaseClassAt(i);
-      break;
-    }
-  }
-  if (!baseClassInfo)
-    return;
-
-  auto variant = typeInfo->create();
-  auto sharedVoid = variant.getObjectRef();
-  if (!sharedVoid)
-    return;
-
-  void *basePtrRaw = baseClassInfo->cast(sharedVoid.get());
-  auto comp = std::shared_ptr<PhComponent3d>(
-      sharedVoid, static_cast<PhComponent3d *>(basePtrRaw));
 
   if (_cs) {
     _cs->execute(std::make_unique<PhAddComponentCommand>(_node, comp));
@@ -1675,26 +1655,9 @@ QStringList PhPropertyModel::componentTypes2d() const {
 void PhPropertyModel::addComponent2d(const QString &typeName) {
   if (!_node2d)
     return;
-  auto *typeInfo = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  if (!typeInfo || typeInfo->getConstructorCount() == 0)
+  auto comp = phCreateComponentInstance<PhComponent2d>(typeName.toStdString());
+  if (!comp)
     return;
-  auto *baseType = PhTypeRegistry::getType<PhComponent2d>();
-  PhBaseClassInfo *baseClassInfo = nullptr;
-  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
-    if (typeInfo->getBaseClassAt(i)->getType() == baseType) {
-      baseClassInfo = typeInfo->getBaseClassAt(i);
-      break;
-    }
-  }
-  if (!baseClassInfo)
-    return;
-  auto variant = typeInfo->create();
-  auto sharedVoid = variant.getObjectRef();
-  if (!sharedVoid)
-    return;
-  void *basePtrRaw = baseClassInfo->cast(sharedVoid.get());
-  auto comp = std::shared_ptr<PhComponent2d>(
-      sharedVoid, static_cast<PhComponent2d *>(basePtrRaw));
   _node2d->addComponent(comp);
   refreshFromLocalEdit2d();
 }

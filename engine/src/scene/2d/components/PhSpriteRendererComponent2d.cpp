@@ -378,6 +378,8 @@ PH_REGISTRATION {
   PhType<PhSpriteRendererComponent2d>("PhSpriteRendererComponent2d")
       .constructor<>()
       .base_class<PhComponent2d>()
+      .type_meta("nodePreset", "Sprite")
+      .type_meta("presetCategory", "2D")
       .property("textureAssetPath",
                 &PhSpriteRendererComponent2d::getTextureAssetPath,
                 &PhSpriteRendererComponent2d::setTextureAssetPath)

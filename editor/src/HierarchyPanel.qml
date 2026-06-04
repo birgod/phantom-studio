@@ -17,6 +17,22 @@ Rectangle {
         }
     }
 
+    function creationParentIndex() {
+        return selModel.currentIndex.valid
+            ? selModel.currentIndex
+            : hierarchyModel.index(-1, -1)
+    }
+
+    function selectCreated(newIdx, parentIdx) {
+        if (!newIdx || !newIdx.valid)
+            return
+        var parentRow = treeView.rowAtIndex(parentIdx)
+        if (parentRow >= 0)
+            treeView.expand(parentRow)
+        selModel.setCurrentIndex(newIdx, ItemSelectionModel.ClearAndSelect)
+        hierarchyModel.selectNode(newIdx)
+    }
+
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 4; spacing: 4
 
@@ -26,12 +42,8 @@ Rectangle {
             Item { Layout.fillWidth: true }
             ToolButton { text: "+"; implicitWidth: 22; implicitHeight: 22
                 onClicked: {
-                    var idx = selModel.currentIndex.valid
-                        ? selModel.currentIndex
-                        : hierarchyModel.index(-1, -1)
-                    var newIdx = hierarchyModel.addNode(idx, "Node")
-                    if (newIdx.valid)
-                        treeView.expand(treeView.rowAtIndex(idx))
+                    createMenu.targetIndex = hierarchyPanel.creationParentIndex()
+                    createMenu.popup()
                 }
             }
             ToolButton { text: "-"; implicitWidth: 22; implicitHeight: 22
@@ -258,9 +270,52 @@ Rectangle {
             }
 
             Menu {
+                id: createMenu
+                property var targetIndex
+
+                MenuItem {
+                    text: "Empty Node"
+                    onTriggered: {
+                        var parentIdx = createMenu.targetIndex
+                        var newIdx = hierarchyModel.addNode(parentIdx, "Node")
+                        hierarchyPanel.selectCreated(newIdx, parentIdx)
+                    }
+                }
+                MenuSeparator {}
+                Instantiator {
+                    id: presetItems
+                    model: hierarchyModel.presetCatalog()
+                    delegate: MenuItem {
+                        text: modelData.name
+                        onTriggered: {
+                            var parentIdx = createMenu.targetIndex
+                            var newIdx = hierarchyModel.instantiatePreset(
+                                        modelData.id, parentIdx)
+                            hierarchyPanel.selectCreated(newIdx, parentIdx)
+                        }
+                    }
+                    // Items follow "Empty Node" + separator (indices 0 and 1).
+                    onObjectAdded: (index, object) => createMenu.insertItem(index + 2, object)
+                    onObjectRemoved: (index, object) => createMenu.removeItem(object)
+                }
+                // Presets depend on the active scene type (2D/3D); refresh on open.
+                onAboutToShow: presetItems.model = hierarchyModel.presetCatalog()
+            }
+
+            Menu {
                 id: nodeContextMenu
                 property var targetIndex
 
+                MenuItem {
+                    text: "Create Child"
+                    onTriggered: {
+                        if (nodeContextMenu.targetIndex) {
+                            createMenu.targetIndex = nodeContextMenu.targetIndex
+                            createMenu.popup()
+                        }
+                    }
+                }
+                MenuSeparator {}
                 MenuItem {
                     text: "Delete Node"
                     onTriggered: {

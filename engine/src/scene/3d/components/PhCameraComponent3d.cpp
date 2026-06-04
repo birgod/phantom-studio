@@ -216,6 +216,8 @@ PH_REGISTRATION {
   PhType<PhCameraComponent3d>("PhCameraComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
+      .type_meta("nodePreset", "Camera")
+      .type_meta("presetCategory", "Rendering")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)

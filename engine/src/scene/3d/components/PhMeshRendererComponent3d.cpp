@@ -137,6 +137,8 @@ PH_REGISTRATION {
   PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
+      .type_meta("nodePreset", "Mesh")
+      .type_meta("presetCategory", "Geometry")
       .property(
           "castShadows",
           [](const PhMeshRendererComponent3d &m) { return m.getCastShadows(); },

@@ -54,6 +54,12 @@ public:
 
   Q_INVOKABLE QModelIndex addNode(const QModelIndex &parentIndex,
                                   const QString &name = "Node");
+  // Reflection-driven node presets (component types tagged nodePreset). Each
+  // entry is a map {id, name, category}; instantiatePreset creates a node
+  // carrying that component under parentIndex.
+  Q_INVOKABLE QVariantList presetCatalog() const;
+  Q_INVOKABLE QModelIndex instantiatePreset(const QString &componentTypeName,
+                                            const QModelIndex &parentIndex);
   Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
   Q_INVOKABLE QModelIndex instantiatePrefab(const QString &filePath);
   // Save a node subtree as <destFolder>/<nodeName>.prefab; returns the written

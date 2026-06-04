@@ -1,15 +1,21 @@
 #include "PhSceneHierarchyModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCommandServer.hpp>
+#include <PhComponent2d.hpp>
+#include <PhComponent3d.hpp>
 #include <PhCreateNodeCommand.hpp>
 #include <PhDeleteNodeCommand.hpp>
 #include <PhEngine.hpp>
+#include <PhInstantiateNodePresetCommand.hpp>
 #include <PhFile.hpp>
 #include <PhImage.hpp>
 #include <PhImageTexture.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode3d.hpp>
+#include <PhNodePreset.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
 #include <PhScene2d.hpp>
@@ -27,6 +33,8 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QVariantList>
+#include <QVariantMap>
 #include <algorithm>
 #include <functional>
 
@@ -477,6 +485,84 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
     parentNode->addChild(new PhNode3d(name.toStdString()));
   }
 
+  endInsertRows();
+
+  auto *newNode = visibleChildAt(parentNode, row);
+  return newNode ? createIndex(row, 0, newNode) : QModelIndex{};
+}
+
+QVariantList PhSceneHierarchyModel::presetCatalog() const {
+  auto *base = _is2d ? PhTypeRegistry::getType<PhComponent2d>()
+                     : PhTypeRegistry::getType<PhComponent3d>();
+  QVariantList list;
+  for (const auto &preset : PhNodePresetRegistry::presets(base)) {
+    QVariantMap m;
+    m["id"] = QString::fromStdString(preset.componentTypeName);
+    m["name"] = QString::fromStdString(preset.displayName);
+    m["category"] = QString::fromStdString(preset.category);
+    list.append(m);
+  }
+  return list;
+}
+
+QModelIndex
+PhSceneHierarchyModel::instantiatePreset(const QString &componentTypeName,
+                                         const QModelIndex &parentIndex) {
+  auto *typeInfo =
+      PhTypeRegistry::getTypeByName(componentTypeName.toStdString());
+  if (!typeInfo)
+    return {};
+  const std::string nodeName =
+      typeInfo->hasMetadata("nodePreset")
+          ? typeInfo->getMetadata("nodePreset").toString()
+          : std::string("Node");
+
+  if (_is2d) {
+    PhNode2d *parentNode = nodeFromIndex2d(parentIndex);
+    if (!parentNode)
+      parentNode = rootNode2d();
+    if (!parentNode)
+      return {};
+    auto component = phCreateComponentInstance<PhComponent2d>(
+        componentTypeName.toStdString());
+    if (!component)
+      return {};
+
+    int row = visibleChildCount2d(parentNode);
+    const QModelIndex parentIdx =
+        (parentNode == rootNode2d()) ? QModelIndex{} : parentIndex;
+    beginInsertRows(parentIdx, row, row);
+    auto *node = new PhNode2d(nodeName);
+    parentNode->addChild(node);
+    node->addComponent(component);
+    if (_scene2d && _scene2d->getSceneState() == PhScene::SceneState::Running)
+      node->start();
+    endInsertRows();
+
+    auto *newNode = visibleChildAt2d(parentNode, row);
+    auto index = newNode ? createIndex(row, 0, newNode) : QModelIndex{};
+    emit nodeSelected2d(node);
+    return index;
+  }
+
+  PhNode3d *parentNode = nodeFromIndex(parentIndex);
+  if (!parentNode)
+    return {};
+  auto component =
+      phCreateComponentInstance<PhComponent3d>(componentTypeName.toStdString());
+  if (!component)
+    return {};
+
+  int row = visibleChildCount(parentNode);
+  beginInsertRows(parentIndex, row, row);
+  if (_cs) {
+    _cs->execute(std::make_unique<PhInstantiateNodePresetCommand>(
+        parentNode, nodeName, component, "Create " + nodeName));
+  } else {
+    auto *node = new PhNode3d(nodeName);
+    parentNode->addChild(node);
+    node->addComponent(component);
+  }
   endInsertRows();
 
   auto *newNode = visibleChildAt(parentNode, row);

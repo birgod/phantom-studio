@@ -1,8 +1,10 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhNodePreset.hpp>
 #include <PhReflection.hpp>
 #include <PhTransform.hpp>
+#include <PhTypeRegistry.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -365,4 +367,40 @@ TEST(PhCameraComponent3dTest,
 
   EXPECT_NEAR(nearClip.z(), 0.0f, 1e-5f);
   EXPECT_NEAR(farClip.z(), 1.0f, 1e-5f);
+}
+
+// ============================================================================
+// PhNodePresetRegistry: reflection-driven node presets
+// ============================================================================
+
+TEST(PhNodePresetRegistryTest, EnumeratesTaggedComponentTypes) {
+  auto *base = PhTypeRegistry::getType<PhComponent3d>();
+  auto presets = PhNodePresetRegistry::presets(base);
+
+  const PhNodePreset *camera = nullptr;
+  for (const auto &preset : presets) {
+    if (preset.componentTypeName == "PhCameraComponent3d")
+      camera = &preset;
+  }
+
+  ASSERT_NE(camera, nullptr);
+  EXPECT_EQ(camera->displayName, "Camera");
+  EXPECT_EQ(camera->category, "Rendering");
+}
+
+TEST(PhNodePresetRegistryTest, UntaggedComponentsAreExcluded) {
+  auto *base = PhTypeRegistry::getType<PhComponent3d>();
+  for (const auto &preset : PhNodePresetRegistry::presets(base))
+    EXPECT_FALSE(preset.displayName.empty());
+}
+
+TEST(PhNodePresetRegistryTest, CreatesComponentInstanceByTypeName) {
+  auto component =
+      phCreateComponentInstance<PhComponent3d>("PhCameraComponent3d");
+  ASSERT_NE(component, nullptr);
+  EXPECT_NE(dynamic_cast<PhCameraComponent3d *>(component.get()), nullptr);
+}
+
+TEST(PhNodePresetRegistryTest, CreateRejectsUnknownType) {
+  EXPECT_EQ(phCreateComponentInstance<PhComponent3d>("NotARealType"), nullptr);
 }

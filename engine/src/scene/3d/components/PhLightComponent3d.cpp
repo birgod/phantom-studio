@@ -103,6 +103,8 @@ PH_REGISTRATION {
   PhType<PhLightComponent3d>("PhLightComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
+      .type_meta("nodePreset", "Light")
+      .type_meta("presetCategory", "Rendering")
       .property(
           "lightType",
           [](const PhLightComponent3d &l) {
