@@ -36,10 +36,6 @@ public:
   void setMaterialAt(uint32_t slotIndex, std::shared_ptr<PhMaterial3d> material);
   std::shared_ptr<PhMaterial3d> getMaterialAt(uint32_t slotIndex) const;
 
-  // Serialization hint: the asset that generated this mesh (not used in rendering)
-  void setSourceContainerId(const std::string &id);
-  const std::string &getSourceContainerId() const;
-
   void render(PhGpuCommandBuffer &commandBuffer,
               const PhMatrix4f &viewProjection,
               const PhVector3f &cameraPosition);
@@ -51,7 +47,6 @@ public:
   bool getReceiveShadows() const;
 
 protected:
-  void onLoad() override;
   void onStart() override;
   void onStop() override;
 };

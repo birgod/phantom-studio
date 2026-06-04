@@ -229,11 +229,13 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
                 ? fi.completeBaseName()
                 : QString::fromStdString(asset->originalName);
         child->name = QFileInfo(rawName).completeBaseName();
-        child->assetType = QString::fromStdString(asset->typeName);
+        // Map the reflected type name to a coarse display category for the UI.
+        child->assetType = displayCategory(
+            QString::fromStdString(asset->typeName));
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
         if (isTextureType(child->assetType))
           child->thumbnailUrl = ensureThumbnail(*asset);
-        if (asset->typeName == "scene3d") {
+        if (child->assetType == "scene3d") {
           child->isDirectory = true;
           if (_as && _rs) {
             _as->openAsset(fi.absoluteFilePath().toStdString(), _rs);
@@ -485,6 +487,25 @@ bool PhAssetBrowserModel::isTextureType(const QString &typeName) const {
   auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
   auto *base = PhTypeRegistry::getType<PhTexture>();
   return ti && base && ti->isDerivedFrom(base);
+}
+
+bool PhAssetBrowserModel::isSceneContainerType(const QString &typeName) const {
+  if (typeName == "scene3d")
+    return true;
+  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  auto *base = PhTypeRegistry::getType<PhSceneContainer3d>();
+  return ti && base && ti->isDerivedFrom(base);
+}
+
+// Coarse UI category from a reflected (or legacy friendly) asset type name.
+QString PhAssetBrowserModel::displayCategory(const QString &typeName) const {
+  if (isSceneContainerType(typeName))
+    return "scene3d";
+  if (isTextureType(typeName))
+    return "texture";
+  if (isSceneType(typeName))
+    return "scene";
+  return typeName;
 }
 
 void PhAssetBrowserModel::activateScene(int row) {

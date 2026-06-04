@@ -23,6 +23,7 @@
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
+#include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhSetComponentPropertyCommand.hpp>
 #include <PhSetNodeActiveCommand.hpp>
@@ -1448,9 +1449,7 @@ void PhPropertyModel::setMeshFromAsset(int componentIndex,
   if (!container || !container->isLoaded())
     return;
 
-  mr->setMesh(container->toMesh3d());
-  mr->setMaterials(container->toMaterialList());
-  mr->setSourceContainerId(container->getId());
+  PhScene3dArchive::applyContainer(*mr, *container, container->getId());
   refreshFromLocalEdit();
 }
 

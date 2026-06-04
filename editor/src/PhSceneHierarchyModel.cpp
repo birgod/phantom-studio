@@ -14,6 +14,7 @@
 #include <PhScene.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
+#include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhSetNodeNameCommand.hpp>
 #include <PhSpriteRendererComponent2d.hpp>
@@ -490,6 +491,9 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
   const int fragmentPos = filePath.indexOf('#');
   const QString assetPath =
       fragmentPos >= 0 ? filePath.left(fragmentPos) : filePath;
+
+  if (assetPath.endsWith(".prefab"))
+    return instantiatePrefab(assetPath);
   const QString fragment =
       fragmentPos >= 0 ? filePath.mid(fragmentPos + 1) : QString{};
   QString primitiveId;
@@ -525,16 +529,36 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
     if (container && !container->isLoaded())
       container->loadFromFile(PhFile::resolvePath(p));
   }
-  if (container && container->isLoaded()) {
-    mr->setMesh(container->toMesh3d());
-    mr->setMaterials(container->toMaterialList());
-    mr->setSourceContainerId(container->getId());
-  }
+  if (container && container->isLoaded())
+    PhScene3dArchive::applyContainer(*mr, *container, container->getId());
 
   node->addComponent(mr);
   endInsertRows();
 
   return createIndex(row, 0, node);
+}
+
+QModelIndex PhSceneHierarchyModel::instantiatePrefab(const QString &filePath) {
+  PhNode3d *root = rootNode();
+  if (!root)
+    return {};
+  PhNode3d *node = PhScene3dArchive::loadPrefab(filePath.toStdString());
+  if (!node)
+    return {};
+
+  const int row = visibleChildCount(root);
+  beginInsertRows(QModelIndex{}, row, row);
+  root->addChild(node);
+  endInsertRows();
+  return createIndex(row, 0, node);
+}
+
+bool PhSceneHierarchyModel::saveNodeAsPrefab(const QModelIndex &index,
+                                             const QString &destPath) {
+  PhNode3d *node = nodeFromIndex(index);
+  if (!node || node == rootNode())
+    return false;
+  return PhScene3dArchive::savePrefab(*node, destPath.toStdString());
 }
 
 QModelIndex PhSceneHierarchyModel::addNodeWithTexture(const QString &filePath) {

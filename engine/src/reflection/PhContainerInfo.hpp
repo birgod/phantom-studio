@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhTypeTraits.hpp"
 #include "PhVariant.hpp"
 #include <concepts>
 #include <functional>
@@ -153,9 +154,16 @@ PhContainerInfo PhContainerInfo::createSequential() {
     if (index >= container.size())
       return;
 
-    if constexpr (requires {
-                    container[index] = value.getValue<ValueType>();
-                  }) {
+    if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
+      using E = PhTypeTraits::pointer_element_type_t<ValueType>;
+      auto element = value.getAs<E>();
+      if (auto it = container.begin(); index < container.size()) {
+        std::ranges::advance(it, index);
+        *it = std::move(element);
+      }
+    } else if constexpr (requires {
+                           container[index] = value.getValue<ValueType>();
+                         }) {
       container[index] = value.getValue<ValueType>();
     } else {
       auto it = container.begin();
@@ -166,9 +174,12 @@ PhContainerInfo PhContainerInfo::createSequential() {
 
   info.setPushBack([](void *ptr, const PhVariant &value) {
     auto &container = *static_cast<Container *>(ptr);
-    if constexpr (requires {
-                    container.push_back(value.getValue<ValueType>());
-                  }) {
+    if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
+      using E = PhTypeTraits::pointer_element_type_t<ValueType>;
+      container.push_back(value.getAs<E>());
+    } else if constexpr (requires {
+                           container.push_back(value.getValue<ValueType>());
+                         }) {
       container.push_back(value.getValue<ValueType>());
     }
   });

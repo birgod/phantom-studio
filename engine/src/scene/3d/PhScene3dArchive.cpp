@@ -4,11 +4,17 @@
 #include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
+#include "PhMaterial3d.hpp"
+#include "PhMesh3d.hpp"
+#include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
+#include "PhPbrMaterial3d.hpp"
+#include "PhRef.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
+#include "PhSceneContainer3d.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -33,6 +39,39 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as) {
         as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
     if (!res)
       return {};
+    const std::type_info *ti = type ? &type->getTypeInfo() : &typeid(void);
+
+    // Sub-asset reference: "<ownerAssetId>#mesh" / "#mat:<localId>" — extracted
+    // from the imported container (Unity-style sub-assets of the model file).
+    if (auto hash = id.find('#'); hash != std::string::npos) {
+      const std::string owner = id.substr(0, hash);
+      const std::string sub = id.substr(hash + 1);
+      auto container =
+          std::dynamic_pointer_cast<PhSceneContainer3d>(res->getById(owner));
+      if (!container && assets) {
+        assets->openAssetById(owner, res);
+        container =
+            std::dynamic_pointer_cast<PhSceneContainer3d>(res->getById(owner));
+      }
+      if (!container)
+        return {};
+      std::shared_ptr<void> obj;
+      if (sub == "mesh") {
+        auto mesh = container->toMesh3d();
+        if (mesh)
+          mesh->setId(id);
+        obj = std::static_pointer_cast<void>(mesh);
+      } else if (sub.starts_with("mat:")) {
+        auto mat = container->getMaterial(sub.substr(4));
+        if (mat)
+          mat->setId(id);
+        obj = std::static_pointer_cast<void>(mat);
+      }
+      if (!obj)
+        return {};
+      return PhVariant::fromSharedPtr(std::move(obj), ti);
+    }
+
     auto obj = res->getById(id);
     if (!obj && assets) {
       assets->openAssetById(id, res);
@@ -40,9 +79,7 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as) {
     }
     if (!obj)
       return {};
-    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
-                                    type ? &type->getTypeInfo()
-                                         : &typeid(void));
+    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj), ti);
   };
   return r;
 }
@@ -102,6 +139,45 @@ PhNode3d *createNodeImpl(const PhArchive &node,
 
 } // namespace
 
+void PhScene3dArchive::applyContainer(PhMeshRendererComponent3d &renderer,
+                                      const PhSceneContainer3d &container,
+                                      const std::string &ownerId) {
+  auto mesh = container.toMesh3d();
+  if (mesh)
+    mesh->setId(ownerId + "#mesh");
+  renderer.setMesh(PhSharedRef<PhMesh3d>(mesh));
+
+  std::vector<std::shared_ptr<PhMaterial3d>> materials;
+  for (const auto &prim : container.getPrimitives()) {
+    auto mat = container.getMaterial(prim.materialId);
+    if (mat)
+      mat->setId(ownerId + "#mat:" + prim.materialId);
+    materials.push_back(std::move(mat));
+  }
+  renderer.setMaterials(std::move(materials));
+}
+
+PhArchive PhScene3dArchive::bakeContainer(const PhSceneContainer3d &container,
+                                          const std::string &ownerId) {
+  PhArchive node = PhArchive::object();
+  node["__type"] = "PhNode3d";
+  node["name"] = std::string("Model");
+
+  PhArchive mr = PhArchive::object();
+  mr["__type"] = "PhMeshRendererComponent3d";
+  mr["mesh"] = ownerId + "#mesh";
+  PhArchive mats = PhArchive::array();
+  for (const auto &prim : container.getPrimitives())
+    mats.push(PhArchive(ownerId + "#mat:" + prim.materialId));
+  mr["materials"] = std::move(mats);
+
+  PhArchive comps = PhArchive::array();
+  comps.push(std::move(mr));
+  node["components"] = std::move(comps);
+  node["children"] = PhArchive::array();
+  return node;
+}
+
 PhArchive PhScene3dArchive::saveNode(const PhNode3d &node) {
   return saveNodeImpl(node, makeResolver(nullptr, nullptr));
 }
@@ -150,11 +226,30 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
 
 namespace {
 PhArchive::Format formatForScene(const std::string &path) {
-  if (path.ends_with(".scene"))
+  if (path.ends_with(".scene") || path.ends_with(".prefab"))
     return PhArchive::Format::YAML;
   return PhArchive::inferFormat(path);
 }
 } // namespace
+
+bool PhScene3dArchive::savePrefab(const PhNode3d &node,
+                                  const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(saveNode(node).dump(formatForScene(path)));
+}
+
+PhNode3d *PhScene3dArchive::loadPrefab(const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return nullptr;
+  bool ok = false;
+  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
+  if (!ok)
+    return nullptr;
+  return createNode(node);
+}
 
 bool PhScene3dArchive::saveToFile(const PhScene3d &scene,
                                   const std::string &path) {

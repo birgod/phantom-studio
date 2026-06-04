@@ -1,19 +1,14 @@
 #include "PhMeshRendererComponent3d.hpp"
-#include "PhAssetServer.hpp"
 #include "PhComponent3d.hpp"
-#include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceServer.hpp"
-#include "PhSceneContainer3d.hpp"
 
 struct PhMeshRendererComponent3d::Impl {
   std::shared_ptr<PhMesh3d> mesh;
   std::vector<std::shared_ptr<PhMaterial3d>> materials;
-  std::string sourceContainerId;
 
   bool castShadows = true;
   bool receiveShadows = true;
@@ -114,14 +109,6 @@ void PhMeshRendererComponent3d::render(PhGpuCommandBuffer &commandBuffer,
   }
 }
 
-void PhMeshRendererComponent3d::setSourceContainerId(const std::string &id) {
-  _impl->sourceContainerId = id;
-}
-
-const std::string &PhMeshRendererComponent3d::getSourceContainerId() const {
-  return _impl->sourceContainerId;
-}
-
 void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {
   if (_impl->castShadows == castShadows) {
     return;
@@ -160,30 +147,13 @@ PH_REGISTRATION {
             return m.getReceiveShadows();
           },
           [](PhMeshRendererComponent3d &m, bool v) { m.setReceiveShadows(v); })
-      .property("sourceContainerId",
-                &PhMeshRendererComponent3d::getSourceContainerId,
-                &PhMeshRendererComponent3d::setSourceContainerId)
-      .property_meta("editorVisible", false);
-}
-
-// Resolve mesh + materials from the referenced scene-container asset. Driven by
-// the serialized sourceContainerId so the scene archive stays type-agnostic.
-void PhMeshRendererComponent3d::onLoad() {
-  if (_impl->mesh || _impl->sourceContainerId.empty())
-    return;
-  auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  if (!rs)
-    return;
-  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto container = rs->create<PhSceneContainer3d>(_impl->sourceContainerId);
-  if (container && !container->isLoaded() && as) {
-    if (const PhAsset *asset = as->getById(_impl->sourceContainerId))
-      container->loadFromFile(PhAssetServer::resolveSource(*asset));
-  }
-  if (container && container->isLoaded()) {
-    setMesh(container->toMesh3d());
-    setMaterials(container->toMaterialList());
-  }
+      // Mesh + materials are stored as resource references (ids), resolved on
+      // load. Imported models reference sub-assets like "<assetId>#mesh".
+      .property("mesh", &PhMeshRendererComponent3d::getMesh,
+                &PhMeshRendererComponent3d::setMesh)
+      .property("materials", &PhMeshRendererComponent3d::getMaterials,
+                &PhMeshRendererComponent3d::setMaterials)
+      .property_meta("refElement", "PhMaterial3d");
 }
 
 void PhMeshRendererComponent3d::onStart() {}

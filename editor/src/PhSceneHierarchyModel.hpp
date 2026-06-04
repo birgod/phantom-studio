@@ -55,6 +55,9 @@ public:
   Q_INVOKABLE QModelIndex addNode(const QModelIndex &parentIndex,
                                   const QString &name = "Node");
   Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
+  Q_INVOKABLE QModelIndex instantiatePrefab(const QString &filePath);
+  Q_INVOKABLE bool saveNodeAsPrefab(const QModelIndex &index,
+                                    const QString &destPath);
   Q_INVOKABLE QModelIndex addNodeWithTexture(const QString &filePath);
   Q_INVOKABLE QModelIndex addNodeWithWebCam();
   Q_INVOKABLE void removeNode(const QModelIndex &index);

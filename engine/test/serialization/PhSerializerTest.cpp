@@ -2,6 +2,9 @@
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhMesh3d.hpp"
+#include "PhPbrMaterial3d.hpp"
+#include "PhSceneContainer3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
@@ -53,6 +56,22 @@ PH_REGISTRATION {
       .property("values", &WithContainers::values)
       .property("params", &WithContainers::params);
 };
+
+// Referenceable target + a holder with a container-of-references property.
+struct RefTarget {
+  std::string id;
+};
+
+struct RefHolder {
+  std::vector<std::shared_ptr<RefTarget>> many;
+};
+
+PH_REGISTRATION {
+  PhType<RefTarget>("RefTarget").constructor<>().property("id", &RefTarget::id);
+  PhType<RefHolder>("RefHolder")
+      .property("many", &RefHolder::many)
+      .property_meta("refElement", "RefTarget");
+}
 
 enum class Color : int32_t { Red = 0, Green = 1, Blue = 2 };
 
@@ -264,6 +283,45 @@ TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
   delete restored;
 }
 
+// Container-of-references serializes as an array of id strings and reconnects
+// through the resolver — the primitive behind MeshRenderer.materials etc.
+TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {
+  auto a = std::make_shared<RefTarget>();
+  a->id = "matA";
+  auto b = std::make_shared<RefTarget>();
+  b->id = "matB";
+
+  std::map<std::string, std::shared_ptr<RefTarget>> registry = {{"matA", a},
+                                                                {"matB", b}};
+  PhArchiveRefResolver refs;
+  refs.idOf = [](const PhVariant &v) -> std::string {
+    auto sp = std::static_pointer_cast<RefTarget>(v.getObjectRef());
+    return sp ? sp->id : std::string{};
+  };
+  refs.resolve = [&registry](const std::string &id,
+                             PhTypeInfo *) -> PhVariant {
+    auto it = registry.find(id);
+    return it != registry.end() ? PhVariant(it->second) : PhVariant();
+  };
+
+  RefHolder src;
+  src.many = {a, b};
+
+  auto *ti = PhTypeRegistry::getType<RefHolder>();
+  PhArchive node = PhReflectionArchive::save(&src, ti, &refs);
+
+  // Stored as ids, not inlined objects.
+  const std::string json = node.dump(PhArchive::Format::JSON);
+  EXPECT_NE(json.find("matA"), std::string::npos);
+  EXPECT_EQ(json.find("\"id\""), std::string::npos);
+
+  RefHolder dst;
+  ASSERT_TRUE(PhReflectionArchive::load(&dst, ti, node, &refs));
+  ASSERT_EQ(dst.many.size(), 2u);
+  EXPECT_EQ(dst.many[0]->id, "matA");
+  EXPECT_EQ(dst.many[1]->id, "matB");
+}
+
 // PhAsset metadata now flows through the unified serializer (reflection-based).
 TEST(PhAssetTest, ReflectionRoundtrip) {
   PhAsset src;
@@ -296,6 +354,48 @@ TEST(PhAssetTest, ExtensionTypeFromReflectionMeta) {
   EXPECT_EQ(PhAssetServer::typeForExtension("glb"), "PhSceneContainer3d");
   EXPECT_EQ(PhAssetServer::typeForExtension("obj"), "PhSceneContainer3d");
   EXPECT_EQ(PhAssetServer::typeForExtension("xyz"), "file");
+}
+
+// An imported container bakes into a prefab node whose MeshRenderer references
+// the container's sub-assets by id (Unity-style imported model = prefab).
+TEST(PhSceneArchiveTest, BakeContainerToPrefab) {
+  PhSceneContainer3d container;
+  container.addMesh("m0", "mesh0", std::make_shared<PhMesh3d>());
+  container.addMaterial("mat0", "material0",
+                        std::make_shared<PhPbrMaterial3d>());
+  container.addPrimitive({"p0", "m0", "mat0"});
+
+  const PhArchive prefab =
+      PhScene3dArchive::bakeContainer(container, "owner123");
+  const std::string json = prefab.dump(PhArchive::Format::JSON);
+
+  EXPECT_NE(json.find("PhMeshRendererComponent3d"), std::string::npos);
+  EXPECT_NE(json.find("owner123#mesh"), std::string::npos);
+  EXPECT_NE(json.find("owner123#mat:mat0"), std::string::npos);
+}
+
+// A node subtree round-trips through a .prefab file on disk.
+TEST(PhSceneArchiveTest, PrefabFileRoundtrip) {
+  auto *root = new PhNode3d("Prefab");
+  root->transform().setPosition(PhVector3f(3.f, 0.f, 0.f));
+  root->addComponent(std::make_shared<PhCameraComponent3d>());
+  auto *child = new PhNode3d("Child");
+  child->setTag("leaf");
+  root->addChild(child);
+
+  const std::string path = "/tmp/ph_test_prefab.prefab";
+  ASSERT_TRUE(PhScene3dArchive::savePrefab(*root, path));
+
+  PhNode3d *loaded = PhScene3dArchive::loadPrefab(path);
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ(loaded->getName(), "Prefab");
+  EXPECT_FLOAT_EQ(loaded->transform().position().x(), 3.f);
+  ASSERT_NE(loaded->getComponent<PhCameraComponent3d>(), nullptr);
+  ASSERT_EQ(loaded->getChildCount(), 1u);
+  EXPECT_EQ(loaded->getChild(0)->getTag(), "leaf");
+
+  delete root;
+  delete loaded;
 }
 
 // The same archive serializes identically through any backend format.

@@ -226,10 +226,11 @@ Rectangle {
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
-                    Drag.mimeData: ({
-                        "application/x-phantom-scene-container-path": model.filePath ?? "",
-                        "application/x-phantom-asset-path": model.filePath ?? ""
-                    })
+                    // One key per type so stacked DropAreas dispatch correctly:
+                    // textures -> asset-path, models/meshes -> scene-container.
+                    Drag.mimeData: assetModel.isTextureType(model.assetType)
+                        ? ({ "application/x-phantom-asset-path": model.filePath ?? "" })
+                        : ({ "application/x-phantom-scene-container-path": model.filePath ?? "" })
                     Drag.hotSpot.x: width / 2
                     Drag.hotSpot.y: height / 2
 

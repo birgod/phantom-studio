@@ -48,6 +48,21 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
       std::string id = (refs && *refs) ? refs->idOf(v) : std::string{};
       return PhArchive(id);
     }
+    // A container of references -> array of id strings.
+    if (prop->hasMetadata("refElement")) {
+      PhArchive arr = PhArchive::array();
+      void *ptr = v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
+      PhTypeInfo *subType =
+          ptr ? PhTypeRegistry::getType(&v.getTypeInfo()) : nullptr;
+      if (subType && subType->isContainer()) {
+        auto *ci = subType->getContainerInfo();
+        const size_t n = ci->getSize(ptr);
+        for (size_t i = 0; i < n; ++i)
+          arr.push(PhArchive((refs && *refs) ? refs->idOf(ci->getAt(ptr, i))
+                                             : std::string{}));
+      }
+      return arr;
+    }
   }
 
   switch (v.getValueType()) {
@@ -149,6 +164,36 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       if (resolved.isValid())
         prop->setValue(obj, resolved);
     }
+    return true;
+  }
+
+  // Container of references: resolve each id and refill the container.
+  if (prop->hasMetadata("refElement")) {
+    if (!value.isArray())
+      return true;
+    PhVariant cur = prop->getValue(obj);
+    void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
+                   : cur.isObjectRef() ? cur.getObjectRef().get()
+                                       : nullptr;
+    PhTypeInfo *subType =
+        subPtr ? PhTypeRegistry::getType(&cur.getTypeInfo()) : nullptr;
+    if (!subType || !subType->isContainer())
+      return true;
+    auto *ci = subType->getContainerInfo();
+    ci->clear(subPtr);
+    PhVariant elemMeta = prop->getMetadata("refElement");
+    PhTypeInfo *elemType =
+        elemMeta.isValid() ? PhTypeRegistry::getTypeByName(elemMeta.toString())
+                           : nullptr;
+    for (const auto &elem : value.elements()) {
+      if (!elem.isString() || elem.asString().empty() || !(refs && *refs))
+        continue;
+      PhVariant resolved = refs->resolve(elem.asString(), elemType);
+      if (resolved.isValid())
+        ci->pushBack(subPtr, resolved);
+    }
+    if (cur.isObjectRef())
+      prop->setValue(obj, cur);
     return true;
   }
 
