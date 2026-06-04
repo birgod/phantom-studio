@@ -26,6 +26,11 @@ public:
   void unload();
   bool isLoaded() const;
 
+  // Associate this resource with an on-disk source. Types that back an asset
+  // override this; the AssetServer calls it generically (no per-type code).
+  // Default: not source-backed.
+  virtual bool loadSource(const std::string &path);
+
   virtual bool shouldAutoEnable() const;
   void enabled();
   void disabled();

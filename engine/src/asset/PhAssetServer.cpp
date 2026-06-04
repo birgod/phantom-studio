@@ -2,6 +2,7 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImageTexture.hpp>
+#include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <ranges>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -43,14 +45,45 @@ bool isSceneType(const std::string &typeName) {
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
 }
 
-const std::unordered_map<std::string, std::string> kExtensionTypes = {
-    {"glb", "scene3d"},    {"gltf", "scene3d"}, {"fbx", "scene3d"},
-    {"obj", "scene3d"},    {"png", "texture"},  {"jpg", "texture"},
-    {"jpeg", "texture"},   {"bmp", "texture"},  {"tga", "texture"},
-    {"wav", "audio"},      {"mp3", "audio"},    {"ogg", "audio"},
-    {"scene", "scene"},    {"yml", "scene"},    {"spv", "shader"},
-    {"phmat", "material"},
-};
+// Extension -> reflected resource type name, derived once from each resource
+// type's type_meta("extensions"). Adding a format = adding meta to its type;
+// the AssetServer needs no edits.
+const std::unordered_map<std::string, std::string> &extensionTypeMap() {
+  static const std::unordered_map<std::string, std::string> map = [] {
+    std::unordered_map<std::string, std::string> m;
+    if (PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource"))
+      for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
+        PhVariant ext = ti->getMetadata("extensions");
+        if (!ext.isValid())
+          continue;
+        std::istringstream iss(ext.toString());
+        for (std::string token; iss >> token;)
+          m[token] = ti->getName();
+      }
+    // Scene files are PhScene assets (loaded by the scene server), not resources.
+    m.emplace("scene", "PhScene3d");
+    m.emplace("yml", "PhScene3d");
+    return m;
+  }();
+  return map;
+}
+
+// Generic source-backed resource factory: instantiate the reflected type and
+// hand it its source path. Shared by openAsset / preloadAll — no per-type code.
+bool isSourceBackedResource(PhTypeInfo *ti) {
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
+  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base) &&
+         !ti->isAbstract() && ti->getConstructorCount() > 0;
+}
+
+std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
+                                         const std::string &source) {
+  PhVariant created = ti->create();
+  auto res = std::static_pointer_cast<PhResource>(created.getObjectRef());
+  if (res)
+    res->loadSource(source);
+  return res;
+}
 
 } // namespace
 
@@ -260,38 +293,20 @@ void PhAssetServer::preloadAll(PhResourceServer *rs) {
   for (const auto *asset : allAssets()) {
     if (!asset || !asset->isValid())
       continue;
-    if (isSceneType(asset->typeName))
-      continue;
-    // "scene3d" / "scene" are friendly names not found by isSceneType — skip
-    if (asset->typeName == "scene3d" || asset->typeName == "scene")
+    PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
+    if (!isSourceBackedResource(ti))
+      continue; // scenes / unknown types are not preloaded as resources
+    // Heavy or on-demand resources opt out via type_meta("preload", false).
+    PhVariant preload = ti->getMetadata("preload");
+    if (preload.isValid() && !preload.toBool())
       continue;
     const std::string &id = asset->id;
     if (rs->isCreated(id))
       continue;
-
-    if (asset->typeName == "texture") {
-      const std::string source = resolveSource(*asset);
-      rs->createAsyncInternal(id, [source]() -> std::shared_ptr<PhResource> {
-        auto tex = std::make_shared<PhImageTexture>();
-        tex->setSourcePath(source);
-        return tex;
-      });
-    } else {
-      PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
-      PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
-      if (!ti || !base || !PhTypeRegistry::isDerivedFrom(ti, base) ||
-          ti->isAbstract() || ti->getConstructorCount() == 0)
-        continue;
-      PhVariant created = ti->create();
-      auto voidPtr = created.getObjectRef();
-      if (!voidPtr)
-        continue;
-      auto resourcePtr = std::static_pointer_cast<PhResource>(voidPtr);
-      rs->createAsyncInternal(id,
-                              [resourcePtr]() -> std::shared_ptr<PhResource> {
-                                return resourcePtr;
-                              });
-    }
+    const std::string source = resolveSource(*asset);
+    rs->createAsyncInternal(id, [ti, source]() {
+      return makeResource(ti, source);
+    });
   }
 }
 
@@ -303,35 +318,13 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
   if (!asset || !asset->isValid())
     return false;
 
-  const std::string &id = asset->id;
+  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
+  if (!isSourceBackedResource(ti))
+    return true; // not a source-backed resource (e.g. a scene) — nothing to open
+
   const std::string source = resolveSource(*asset);
-  if (asset->typeName == "scene3d") {
-    auto sceneContainer = rs->create<PhSceneContainer3d>(id);
-    if (sceneContainer && !sceneContainer->isLoaded())
-      sceneContainer->loadFromFile(source);
-  } else if (asset->typeName == "texture") {
-    const std::string source = resolveSource(*asset);
-    rs->createInternal(id, [source]() -> std::shared_ptr<PhResource> {
-      auto tex = std::make_shared<PhImageTexture>();
-      tex->setSourcePath(source);
-      return tex;
-    });
-  } else {
-    // Generic fallback: create any PhResource-derived type via reflection
-    PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
-    PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhResource");
-    if (ti && base && PhTypeRegistry::isDerivedFrom(ti, base) &&
-        !ti->isAbstract() && ti->getConstructorCount() > 0) {
-      PhVariant created = ti->create();
-      auto voidPtr = created.getObjectRef();
-      if (voidPtr) {
-        auto resourcePtr = std::static_pointer_cast<PhResource>(voidPtr);
-        rs->createInternal(id, [resourcePtr]() -> std::shared_ptr<PhResource> {
-          return resourcePtr;
-        });
-      }
-    }
-  }
+  rs->createInternal(asset->id,
+                     [ti, source]() { return makeResource(ti, source); });
   return true;
 }
 
@@ -343,8 +336,9 @@ bool PhAssetServer::openAssetById(const std::string &id, PhResourceServer *rs) {
 }
 
 std::string PhAssetServer::typeForExtension(const std::string &ext) {
-  auto it = kExtensionTypes.find(ext);
-  return it != kExtensionTypes.end() ? it->second : "file";
+  const auto &map = extensionTypeMap();
+  auto it = map.find(ext);
+  return it != map.end() ? it->second : "file";
 }
 
 std::string PhAssetServer::makeAssetSourcePath(const std::string &path) {

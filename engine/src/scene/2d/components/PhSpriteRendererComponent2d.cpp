@@ -1,4 +1,5 @@
 #include "PhSpriteRendererComponent2d.hpp"
+#include "PhAssetServer.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
@@ -10,9 +11,13 @@
 #include "PhGpuTexture.hpp"
 #include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
+#include "PhImageTexture.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceServer.hpp"
 #include "PhTexture.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
 #include <cstring>
 
 struct SpriteVertex {
@@ -320,7 +325,35 @@ void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
   cb.drawIndexed(6, 1, 0, 0, 0);
 }
 
+// Resolve the texture from the serialized asset path. Driven by reflection-set
+// state so the scene archive needs no sprite-specific code.
 void PhSpriteRendererComponent2d::onLoad() {
+  if (!_impl->ownedTexture && !_impl->textureAssetPath.empty()) {
+    auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    if (as) {
+      if (const PhAsset *asset = as->getByPath(_impl->textureAssetPath)) {
+        auto *baseTexType = PhTypeRegistry::getType<PhTexture>();
+        auto *assetTypeInfo = PhTypeRegistry::getTypeByName(asset->typeName);
+        auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+        if (assetTypeInfo && baseTexType &&
+            assetTypeInfo->isDerivedFrom(baseTexType)) {
+          if (rs && as->openAsset(_impl->textureAssetPath, rs)) {
+            if (auto texture =
+                    std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id)))
+              _impl->ownedTexture = texture;
+          }
+        } else {
+          auto image = std::make_shared<PhImage>();
+          if (image->load(PhAssetServer::resolveSource(*asset).c_str()) &&
+              image->isValid()) {
+            auto texture = std::make_shared<PhImageTexture>();
+            texture->setImage(image);
+            _impl->ownedTexture = texture;
+          }
+        }
+      }
+    }
+  }
   if (_impl->ownedTexture)
     _impl->ownedTexture->enabled();
 }
@@ -348,5 +381,22 @@ PH_REGISTRATION {
       .property("textureAssetPath",
                 &PhSpriteRendererComponent2d::getTextureAssetPath,
                 &PhSpriteRendererComponent2d::setTextureAssetPath)
-      .property_meta("editorVisible", false);
+      .property_meta("editorVisible", false)
+      .property(
+          "tint", [](const PhSpriteRendererComponent2d &s) { return s.getTint(); },
+          [](PhSpriteRendererComponent2d &s, const PhColor &v) { s.setTint(v); })
+      .property(
+          "flipHorizontal",
+          [](const PhSpriteRendererComponent2d &s) {
+            return s.isFlipHorizontal();
+          },
+          [](PhSpriteRendererComponent2d &s, bool v) {
+            s.setFlipHorizontal(v);
+          })
+      .property(
+          "flipVertical",
+          [](const PhSpriteRendererComponent2d &s) {
+            return s.isFlipVertical();
+          },
+          [](PhSpriteRendererComponent2d &s, bool v) { s.setFlipVertical(v); });
 }

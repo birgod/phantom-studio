@@ -444,10 +444,16 @@ bool PhSceneContainer3d::applyDecodeResult(Ph3dDecodeResult &&result) {
   return true;
 }
 
+bool PhSceneContainer3d::loadSource(const std::string &path) {
+  return loadFromFile(path);
+}
+
 PH_REGISTRATION {
   PhType<PhSceneContainer3d>("PhSceneContainer3d")
       .constructor<>()
       .base_class<PhResourceContainer>()
+      .type_meta("extensions", "glb gltf fbx obj")
+      .type_meta("preload", false)
       .method("loadFromFile", &PhSceneContainer3d::loadFromFile)
       .method("prepareGpuResources", &PhSceneContainer3d::prepareGpuResources)
       .method("getMeshCount", &PhSceneContainer3d::getMeshCount)

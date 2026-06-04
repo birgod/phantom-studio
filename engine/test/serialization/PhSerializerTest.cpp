@@ -1,9 +1,16 @@
-#include "PhSerializer.hpp"
+#include "PhArchive.hpp"
+#include "PhAsset.hpp"
+#include "PhAssetServer.hpp"
+#include "PhCameraComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
+#include "PhReflectionArchive.hpp"
 #include "PhScene3d.hpp"
-#include "PhSceneSerializer.hpp"
+#include "PhScene3dArchive.hpp"
+#include "PhSerializer.hpp"
+#include "PhTransform.hpp"
 #include "PhTypeRegistry.hpp"
+#include "PhVariant.hpp"
 #include <gtest/gtest.h>
 #include <map>
 #include <vector>
@@ -204,7 +211,7 @@ TEST(PhSerializerTest, TypeFieldPresent) {
   EXPECT_NE(toml.find("Vec3"), std::string::npos);
 }
 
-TEST(PhSceneSerializerTest, SkipsNotSerializableNodes) {
+TEST(PhSceneArchiveTest, SkipsNotSerializableNodes) {
   PhScene3d scene;
 
   auto *grid = new PhNode3d("EditorGrid");
@@ -217,8 +224,96 @@ TEST(PhSceneSerializerTest, SkipsNotSerializableNodes) {
   parent->addChild(nestedGrid);
   scene.getRootNode()->addChild(parent);
 
-  const std::string yaml = PhSceneSerializer::serializeToYaml(scene);
+  const std::string yaml =
+      PhScene3dArchive::saveScene(scene).dump(PhArchive::Format::YAML);
 
   EXPECT_EQ(yaml.find("EditorGrid"), std::string::npos);
   EXPECT_NE(yaml.find("Parent"), std::string::npos);
+}
+
+// Reflection-driven node subtree round-trip: transform, polymorphic component
+// reconstruction (via __type), and nested children — no per-type code.
+TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
+  auto *root = new PhNode3d("Root");
+  root->transform().setPosition(PhVector3f(1.f, 2.f, 3.f));
+
+  auto cam = std::make_shared<PhCameraComponent3d>();
+  cam->setPerspective(50.f, 1.5f, 0.5f, 200.f);
+  root->addComponent(cam);
+
+  auto *child = new PhNode3d("Child");
+  child->setTag("player");
+  root->addChild(child);
+
+  const PhArchive archive = PhScene3dArchive::saveNode(*root);
+
+  PhNode3d *restored = PhScene3dArchive::createNode(archive);
+  ASSERT_NE(restored, nullptr);
+  EXPECT_EQ(restored->getName(), "Root");
+  EXPECT_FLOAT_EQ(restored->transform().position().x(), 1.f);
+  EXPECT_FLOAT_EQ(restored->transform().position().z(), 3.f);
+
+  auto *restoredCam = restored->getComponent<PhCameraComponent3d>();
+  ASSERT_NE(restoredCam, nullptr);
+  EXPECT_FLOAT_EQ(restoredCam->getFieldOfView(), 50.f);
+
+  ASSERT_EQ(restored->getChildCount(), 1u);
+  EXPECT_EQ(restored->getChild(0)->getTag(), "player");
+
+  delete root;
+  delete restored;
+}
+
+// PhAsset metadata now flows through the unified serializer (reflection-based).
+TEST(PhAssetTest, ReflectionRoundtrip) {
+  PhAsset src;
+  src.id = "abc123";
+  src.typeName = "PhImageTexture";
+  src.mode = "reference";
+  src.source = "assets://tex.png";
+  src.originalName = "tex.png";
+
+  auto *ti = PhTypeRegistry::getType<PhAsset>();
+  ASSERT_NE(ti, nullptr);
+  const std::string toml =
+      PhSerializer::serializeToString(&src, ti, PhSerializer::Format::TOML);
+
+  PhAsset dst;
+  ASSERT_TRUE(PhSerializer::deserializeFromString(
+      &dst, ti, toml, PhSerializer::Format::TOML));
+  EXPECT_EQ(dst.id, "abc123");
+  EXPECT_EQ(dst.typeName, "PhImageTexture");
+  EXPECT_EQ(dst.mode, "reference");
+  EXPECT_EQ(dst.source, "assets://tex.png");
+  EXPECT_EQ(dst.originalName, "tex.png");
+}
+
+// Extension -> resource type is derived from type_meta("extensions"), not a
+// hardcoded table.
+TEST(PhAssetTest, ExtensionTypeFromReflectionMeta) {
+  EXPECT_EQ(PhAssetServer::typeForExtension("png"), "PhImageTexture");
+  EXPECT_EQ(PhAssetServer::typeForExtension("jpg"), "PhImageTexture");
+  EXPECT_EQ(PhAssetServer::typeForExtension("glb"), "PhSceneContainer3d");
+  EXPECT_EQ(PhAssetServer::typeForExtension("obj"), "PhSceneContainer3d");
+  EXPECT_EQ(PhAssetServer::typeForExtension("xyz"), "file");
+}
+
+// The same archive serializes identically through any backend format.
+TEST(PhSceneArchiveTest, FormatNeutralRoundtrip) {
+  auto *node = new PhNode3d("Fmt");
+  node->transform().setPosition(PhVector3f(7.f, 0.f, 0.f));
+  const PhArchive archive = PhScene3dArchive::saveNode(*node);
+
+  for (auto fmt : {PhArchive::Format::TOML, PhArchive::Format::JSON,
+                   PhArchive::Format::YAML}) {
+    bool ok = false;
+    PhArchive reparsed = PhArchive::parse(archive.dump(fmt), fmt, &ok);
+    ASSERT_TRUE(ok);
+    PhNode3d *restored = PhScene3dArchive::createNode(reparsed);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->getName(), "Fmt");
+    EXPECT_FLOAT_EQ(restored->transform().position().x(), 7.f);
+    delete restored;
+  }
+  delete node;
 }

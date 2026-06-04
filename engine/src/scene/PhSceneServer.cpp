@@ -3,7 +3,7 @@
 #include "PhScene.hpp"
 #include "PhScene3d.hpp"
 #include "PhSceneLoop.hpp"
-#include "PhSceneSerializer.hpp"
+#include "PhScene3dArchive.hpp"
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
@@ -47,7 +47,7 @@ std::shared_ptr<PhSceneLoop>
 PhSceneServer::createFromFile(const std::string &name, const std::string &path,
                               PhResourceServer *rs, PhAssetServer *as) {
   auto scene = std::make_shared<PhScene3d>();
-  if (!PhSceneSerializer::loadFromFile(*scene, path, rs, as)) {
+  if (!PhScene3dArchive::loadFromFile(*scene, path, rs, as)) {
     return nullptr;
   }
 
@@ -79,7 +79,7 @@ bool PhSceneServer::saveToFile(const std::string &name,
     return false;
   }
 
-  return PhSceneSerializer::saveToFile(*scene3d, path);
+  return PhScene3dArchive::saveToFile(*scene3d, path);
 }
 
 std::shared_ptr<PhSceneLoop>

@@ -1,0 +1,278 @@
+#include "PhReflectionArchive.hpp"
+#include "PhBaseClassInfo.hpp"
+#include "PhContainerInfo.hpp"
+#include "PhEnumInfo.hpp"
+#include "PhPropertyInfo.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include "PhVariant.hpp"
+
+namespace {
+
+bool isReference(PhPropertyInfo *prop) {
+  return prop && prop->hasMetadata("refType");
+}
+
+PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
+                         const PhArchiveRefResolver *refs);
+
+PhArchive containerToArchive(void *ptr, PhTypeInfo *containerType,
+                             const PhArchiveRefResolver *refs) {
+  auto *ci = containerType->getContainerInfo();
+  if (ci->getType() == PhContainerType::Associative) {
+    PhArchive out = PhArchive::object();
+    for (const auto &k : ci->getKeys(ptr))
+      out[k.toString()] = valueToArchive(ci->getValue(ptr, k), nullptr, refs);
+    return out;
+  }
+  PhArchive out = PhArchive::array();
+  const size_t n = ci->getSize(ptr);
+  for (size_t i = 0; i < n; ++i)
+    out.push(valueToArchive(ci->getAt(ptr, i), nullptr, refs));
+  return out;
+}
+
+PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
+                         const PhArchiveRefResolver *refs) {
+  if (!v.isValid() || v.isNull())
+    return PhArchive{};
+
+  if (prop) {
+    PhTypeInfo *pt = prop->getType();
+    if (pt && pt->isEnum()) {
+      if (auto *ei = pt->getEnumInfo())
+        return PhArchive(ei->toString(v.toInteger()));
+    }
+    // References serialize as an id string, never inlined.
+    if (isReference(prop)) {
+      std::string id = (refs && *refs) ? refs->idOf(v) : std::string{};
+      return PhArchive(id);
+    }
+  }
+
+  switch (v.getValueType()) {
+  case PhVariant::ValueType::BOOL:
+    return PhArchive(v.toBool());
+  case PhVariant::ValueType::INT8:
+  case PhVariant::ValueType::INT16:
+  case PhVariant::ValueType::INT32:
+  case PhVariant::ValueType::INT64:
+    return PhArchive(v.toInteger());
+  case PhVariant::ValueType::UINT8:
+  case PhVariant::ValueType::UINT16:
+  case PhVariant::ValueType::UINT32:
+  case PhVariant::ValueType::UINT64:
+    return PhArchive(static_cast<int64_t>(v.toUInt64()));
+  case PhVariant::ValueType::FLOAT:
+  case PhVariant::ValueType::DOUBLE:
+    return PhArchive(v.toReal());
+  case PhVariant::ValueType::STRING:
+    return PhArchive(v.toString());
+  case PhVariant::ValueType::OBJECT_SHARED:
+  case PhVariant::ValueType::OBJECT_WEAK:
+  case PhVariant::ValueType::OBJECT_RAW: {
+    void *ptr = v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
+    if (!ptr)
+      return PhArchive{};
+    PhTypeInfo *subType = PhTypeRegistry::getType(&v.getTypeInfo());
+    if (!subType)
+      return PhArchive{};
+    if (subType->isContainer())
+      return containerToArchive(ptr, subType, refs);
+    if (subType->getPropertyCount() > 0)
+      return PhReflectionArchive::save(ptr, subType, refs);
+    return PhArchive{};
+  }
+  default:
+    return PhArchive{};
+  }
+}
+
+void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
+                    const PhArchiveRefResolver *refs) {
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    PhPropertyInfo *prop = typeInfo->getPropertyAt(i);
+    if (!prop || prop->getName().empty() || prop->isReadOnly())
+      continue; // read-only / computed state is not persisted
+    PhArchive value = valueToArchive(prop->getValue(obj), prop, refs);
+    if (!value.isNull())
+      node[prop->getName()] = std::move(value);
+  }
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *base = typeInfo->getBaseClassAt(i);
+    if (!base)
+      continue;
+    PhTypeInfo *baseType = base->getType();
+    void *basePtr = baseType ? base->cast(obj) : nullptr;
+    if (basePtr)
+      saveProperties(node, basePtr, baseType, refs);
+  }
+}
+
+PhVariant scalarToVariant(const PhArchive &node) {
+  switch (node.type()) {
+  case PhArchive::Type::Bool:
+    return PhVariant(node.asBool());
+  case PhArchive::Type::Int:
+    return PhVariant(node.asInt());
+  case PhArchive::Type::Double:
+    return PhVariant(node.asDouble());
+  case PhArchive::Type::String:
+    return PhVariant(node.asString());
+  default:
+    return PhVariant();
+  }
+}
+
+bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
+                    const PhArchive &value, const PhArchiveRefResolver *refs) {
+  PhPropertyInfo *prop = typeInfo->getProperty(key);
+  if (!prop || prop->isReadOnly())
+    return false;
+
+  // Enum from string.
+  PhTypeInfo *pt = prop->getType();
+  if (pt && pt->isEnum() && value.isString()) {
+    if (auto *ei = pt->getEnumInfo()) {
+      prop->setValue(obj, PhVariant(ei->fromString(value.asString())));
+      return true;
+    }
+  }
+
+  // Reference: resolve id back to an object.
+  if (isReference(prop)) {
+    if (!value.isString())
+      return true;
+    const std::string id = value.asString();
+    if (!id.empty() && refs && *refs) {
+      PhVariant resolved = refs->resolve(id, prop->getType());
+      if (resolved.isValid())
+        prop->setValue(obj, resolved);
+    }
+    return true;
+  }
+
+  if (value.isObject()) {
+    PhVariant cur = prop->getValue(obj);
+    void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
+                   : cur.isObjectRef() ? cur.getObjectRef().get()
+                                       : nullptr;
+    if (!subPtr)
+      return false;
+    PhTypeInfo *subType = PhTypeRegistry::getType(&cur.getTypeInfo());
+    if (!subType)
+      return false;
+    if (subType->isContainer()) {
+      auto *ci = subType->getContainerInfo();
+      if (ci && ci->getType() == PhContainerType::Associative) {
+        ci->clear(subPtr);
+        for (const auto &[k, v] : value.members()) {
+          PhVariant vv = scalarToVariant(v);
+          if (vv.isValid())
+            ci->setValue(subPtr, PhVariant(k), vv);
+        }
+        if (cur.isObjectRef())
+          prop->setValue(obj, cur);
+      }
+      return true;
+    }
+    PhReflectionArchive::load(subPtr, subType, value, refs);
+    if (cur.isObjectRef())
+      prop->setValue(obj, cur);
+    return true;
+  }
+
+  if (value.isArray()) {
+    PhVariant cur = prop->getValue(obj);
+    void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
+                   : cur.isObjectRef() ? cur.getObjectRef().get()
+                                       : nullptr;
+    if (!subPtr)
+      return false;
+    PhTypeInfo *subType = PhTypeRegistry::getType(&cur.getTypeInfo());
+    if (subType && subType->isContainer()) {
+      auto *ci = subType->getContainerInfo();
+      if (ci && ci->getType() == PhContainerType::Sequential) {
+        ci->clear(subPtr);
+        for (const auto &elem : value.elements()) {
+          PhVariant ev = elem.isObject()
+                             ? PhReflectionArchive::create(elem, refs)
+                             : scalarToVariant(elem);
+          if (ev.isValid())
+            ci->pushBack(subPtr, ev);
+        }
+        if (cur.isObjectRef())
+          prop->setValue(obj, cur);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  PhVariant pv = scalarToVariant(value);
+  if (pv.isValid()) {
+    prop->setValue(obj, pv);
+    return true;
+  }
+  return false;
+}
+
+// Try to set a property anywhere in the inheritance chain (properties may be
+// declared on a distant base, e.g. "name" on PhObject).
+bool setPropertyRecursive(void *obj, PhTypeInfo *typeInfo,
+                          const std::string &key, const PhArchive &value,
+                          const PhArchiveRefResolver *refs) {
+  if (trySetProperty(obj, typeInfo, key, value, refs))
+    return true;
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *base = typeInfo->getBaseClassAt(i);
+    if (!base)
+      continue;
+    PhTypeInfo *baseType = base->getType();
+    void *basePtr = baseType ? base->cast(obj) : nullptr;
+    if (basePtr && setPropertyRecursive(basePtr, baseType, key, value, refs))
+      return true;
+  }
+  return false;
+}
+
+} // namespace
+
+PhArchive PhReflectionArchive::save(void *obj, PhTypeInfo *typeInfo,
+                                    const PhArchiveRefResolver *refs) {
+  PhArchive node = PhArchive::object();
+  if (typeInfo) {
+    node["__type"] = typeInfo->getName();
+    saveProperties(node, obj, typeInfo, refs);
+  }
+  return node;
+}
+
+bool PhReflectionArchive::load(void *obj, PhTypeInfo *typeInfo,
+                               const PhArchive &node,
+                               const PhArchiveRefResolver *refs) {
+  if (!obj || !typeInfo || !node.isObject())
+    return false;
+  for (const auto &[key, value] : node.members()) {
+    if (key == "__type")
+      continue;
+    setPropertyRecursive(obj, typeInfo, key, value, refs);
+  }
+  return true;
+}
+
+PhVariant PhReflectionArchive::create(const PhArchive &node,
+                                      const PhArchiveRefResolver *refs) {
+  if (!node.isObject())
+    return PhVariant();
+  const PhArchive *typeNode = node.find("__type");
+  if (!typeNode || !typeNode->isString())
+    return PhVariant();
+  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeNode->asString());
+  if (!ti || ti->isAbstract() || ti->getConstructorCount() == 0)
+    return PhVariant();
+  PhVariant inst = ti->create();
+  if (auto sp = inst.getObjectRef())
+    load(sp.get(), ti, node, refs);
+  return inst;
+}

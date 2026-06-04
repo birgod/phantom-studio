@@ -1,0 +1,160 @@
+#include "PhScene2dArchive.hpp"
+#include "PhAssetServer.hpp"
+#include "PhComponent2d.hpp"
+#include "PhEngine.hpp"
+#include "PhFile.hpp"
+#include "PhNode2d.hpp"
+#include "PhObject.hpp"
+#include "PhReflectionArchive.hpp"
+#include "PhResourceServer.hpp"
+#include "PhScene2d.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include "PhVariant.hpp"
+
+namespace {
+
+PhArchiveRefResolver makeResolver(PhAssetServer *as) {
+  PhArchiveRefResolver r;
+  r.idOf = [](const PhVariant &v) -> std::string {
+    if (auto sp = v.getObjectRef())
+      return std::static_pointer_cast<PhObject>(sp)->getId();
+    return {};
+  };
+  r.resolve = [as](const std::string &id, PhTypeInfo *type) -> PhVariant {
+    if (id.empty())
+      return {};
+    auto *res = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    PhAssetServer *assets =
+        as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    if (!res)
+      return {};
+    auto obj = res->getById(id);
+    if (!obj && assets) {
+      assets->openAssetById(id, res);
+      obj = res->getById(id);
+    }
+    if (!obj)
+      return {};
+    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
+                                    type ? &type->getTypeInfo()
+                                         : &typeid(void));
+  };
+  return r;
+}
+
+PhArchive saveNodeImpl(const PhNode2d &node, const PhArchiveRefResolver &refs) {
+  PhTypeInfo *nodeType = PhTypeRegistry::getType(&typeid(node));
+  if (!nodeType)
+    nodeType = PhTypeRegistry::getType<PhNode2d>();
+
+  PhArchive n =
+      PhReflectionArchive::save(const_cast<PhNode2d *>(&node), nodeType, &refs);
+
+  PhArchive comps = PhArchive::array();
+  for (auto *c : node.getAllComponents()) {
+    if (PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*c)))
+      comps.push(PhReflectionArchive::save(c, ct, &refs));
+  }
+  n["components"] = std::move(comps);
+
+  PhArchive children = PhArchive::array();
+  for (auto *child : node.getChildren())
+    if (child && !child->hasFlag(PhNode2dFlag::NotSerializable))
+      children.push(saveNodeImpl(*child, refs));
+  n["children"] = std::move(children);
+
+  return n;
+}
+
+PhNode2d *createNodeImpl(const PhArchive &node,
+                         const PhArchiveRefResolver &refs) {
+  auto *n = new PhNode2d();
+  PhReflectionArchive::load(n, PhTypeRegistry::getType<PhNode2d>(), node, &refs);
+
+  if (const PhArchive *comps = node.find("components"); comps && comps->isArray())
+    for (const auto &elem : comps->elements()) {
+      PhVariant cv = PhReflectionArchive::create(elem, &refs);
+      if (auto sp = cv.getObjectRef())
+        n->addComponent(std::static_pointer_cast<PhComponent2d>(sp));
+    }
+
+  if (const PhArchive *ch = node.find("children"); ch && ch->isArray())
+    for (const auto &elem : ch->elements())
+      if (auto *child = createNodeImpl(elem, refs))
+        n->addChild(child);
+
+  return n;
+}
+
+} // namespace
+
+PhArchive PhScene2dArchive::saveNode(const PhNode2d &node) {
+  return saveNodeImpl(node, makeResolver(nullptr));
+}
+
+PhNode2d *PhScene2dArchive::createNode(const PhArchive &node) {
+  return createNodeImpl(node, makeResolver(nullptr));
+}
+
+PhArchive PhScene2dArchive::saveScene(const PhScene2d &scene) {
+  PhArchiveRefResolver refs = makeResolver(nullptr);
+  PhArchive root = PhReflectionArchive::save(
+      const_cast<PhScene2d *>(&scene), PhTypeRegistry::getType<PhScene2d>(),
+      &refs);
+
+  PhArchive nodes = PhArchive::array();
+  for (auto *child : scene.getRootNode()->getChildren())
+    if (child && !child->hasFlag(PhNode2dFlag::NotSerializable))
+      nodes.push(saveNodeImpl(*child, refs));
+  root["nodes"] = std::move(nodes);
+  return root;
+}
+
+bool PhScene2dArchive::loadScene(PhScene2d &scene, const PhArchive &node,
+                                 PhAssetServer *as) {
+  if (!node.isObject())
+    return false;
+  PhArchiveRefResolver refs = makeResolver(as);
+  PhReflectionArchive::load(&scene, PhTypeRegistry::getType<PhScene2d>(), node,
+                            &refs);
+
+  auto *root = scene.getRootNode();
+  while (root->getChildCount() > 0)
+    root->removeChild(root->getChild(0));
+
+  if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
+    for (const auto &elem : nodes->elements())
+      if (auto *child = createNodeImpl(elem, refs))
+        root->addChild(child);
+
+  return true;
+}
+
+namespace {
+PhArchive::Format formatForScene(const std::string &path) {
+  if (path.ends_with(".scene"))
+    return PhArchive::Format::YAML;
+  return PhArchive::inferFormat(path);
+}
+} // namespace
+
+bool PhScene2dArchive::saveToFile(const PhScene2d &scene,
+                                  const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(saveScene(scene).dump(formatForScene(path)));
+}
+
+bool PhScene2dArchive::loadFromFile(PhScene2d &scene, const std::string &path,
+                                    PhAssetServer *as) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return false;
+  bool ok = false;
+  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
+  if (!ok)
+    return false;
+  return loadScene(scene, node, as);
+}

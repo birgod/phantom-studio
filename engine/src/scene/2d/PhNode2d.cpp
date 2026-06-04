@@ -331,5 +331,39 @@ bool PhNode2d::onEvent(const PhEvent &event) {
 }
 
 PH_REGISTRATION {
-  PhType<PhNode2d>("PhNode2d").constructor<>().base_class<PhSceneObject>();
+  PhType<PhNode2d>("PhNode2d")
+      .constructor<>()
+      .constructor<const std::string &>()
+      .base_class<PhSceneObject>()
+      .property(
+          "active", [](const PhNode2d &n) { return n.isActive(); },
+          [](PhNode2d &n, bool v) { n.setActive(v); })
+      .property(
+          "tag", [](const PhNode2d &n) { return n.getTag(); },
+          [](PhNode2d &n, const std::string &v) { n.setTag(v); })
+      .property(
+          "flags",
+          [](const PhNode2d &n) { return static_cast<int32_t>(n.getFlags()); },
+          [](PhNode2d &n, int32_t v) { n.setFlags(static_cast<uint32_t>(v)); })
+      .property(
+          "position", [](const PhNode2d &n) { return n.position(); },
+          [](PhNode2d &n, const PhVector2f &v) { n.setPosition(v); })
+      .property(
+          "rotation", [](const PhNode2d &n) { return n.rotation(); },
+          [](PhNode2d &n, float v) { n.setRotation(v); })
+      .property(
+          "scale", [](const PhNode2d &n) { return n.scale(); },
+          [](PhNode2d &n, const PhVector2f &v) { n.setScale(v); })
+      .property(
+          "size", [](const PhNode2d &n) { return n.size(); },
+          [](PhNode2d &n, const PhVector2f &v) { n.setSize(v); })
+      .property(
+          "pivot", [](const PhNode2d &n) { return n.pivot(); },
+          [](PhNode2d &n, const PhVector2f &v) { n.setPivot(v); })
+      .property(
+          "opacity", [](const PhNode2d &n) { return n.opacity(); },
+          [](PhNode2d &n, float v) { n.setOpacity(v); })
+      .property(
+          "zOrder", [](const PhNode2d &n) { return n.zOrder(); },
+          [](PhNode2d &n, int v) { n.setZOrder(v); });
 }

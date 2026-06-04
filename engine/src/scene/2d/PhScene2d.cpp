@@ -278,5 +278,19 @@ void PhScene2d::removeNodeSafe(PhNode2d *node) {
 void PhScene2d::flushPendingDeletions() { _impl->pendingDestroyNodes.clear(); }
 
 PH_REGISTRATION {
-  PhType<PhScene2d>("PhScene2d").constructor<>().base_class<PhScene>();
+  PhType<PhScene2d>("PhScene2d")
+      .constructor<>()
+      .base_class<PhScene>()
+      .property(
+          "clearColor",
+          [](const PhScene2d &s) { return s.getClearColor(); },
+          [](PhScene2d &s, const PhColor &v) { s.setClearColor(v); })
+      .property(
+          "canvasWidth",
+          [](const PhScene2d &s) { return s.getCanvasWidth(); },
+          [](PhScene2d &s, int w) { s.setCanvasSize(w, s.getCanvasHeight()); })
+      .property(
+          "canvasHeight",
+          [](const PhScene2d &s) { return s.getCanvasHeight(); },
+          [](PhScene2d &s, int h) { s.setCanvasSize(s.getCanvasWidth(), h); });
 }

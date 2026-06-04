@@ -244,5 +244,15 @@ void PhScene3d::flushPendingDeletions() {
 }
 
 PH_REGISTRATION {
-  PhType<PhScene3d>("PhScene3d").constructor<>().base_class<PhScene>();
+  PhType<PhScene3d>("PhScene3d")
+      .constructor<>()
+      .base_class<PhScene>()
+      .property(
+          "clearColor",
+          [](const PhScene3d &s) { return s.getClearColor(); },
+          [](PhScene3d &s, const PhColor &v) { s.setClearColor(v); })
+      .property(
+          "ambientLight",
+          [](const PhScene3d &s) { return s.getAmbientLight(); },
+          [](PhScene3d &s, const PhColor &v) { s.setAmbientLight(v); });
 }

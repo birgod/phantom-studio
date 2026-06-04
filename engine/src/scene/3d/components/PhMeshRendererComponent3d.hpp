@@ -51,6 +51,7 @@ public:
   bool getReceiveShadows() const;
 
 protected:
+  void onLoad() override;
   void onStart() override;
   void onStop() override;
 };

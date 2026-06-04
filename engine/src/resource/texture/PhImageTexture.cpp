@@ -47,10 +47,16 @@ void PhImageTexture::prepareGpuResources() {
 
 void PhImageTexture::onEnable() { prepareGpuResources(); }
 
+bool PhImageTexture::loadSource(const std::string &path) {
+  setSourcePath(path);
+  return true;
+}
+
 PH_REGISTRATION {
   PhType<PhImageTexture>("PhImageTexture")
       .constructor<>()
       .base_class<PhTexture>()
+      .type_meta("extensions", "png jpg jpeg bmp tga")
       .property("sourcePath", &PhImageTexture::getSourcePath,
                 &PhImageTexture::setSourcePath)
       .method("setImage", &PhImageTexture::setImage)

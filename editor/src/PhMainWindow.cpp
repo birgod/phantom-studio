@@ -21,10 +21,10 @@
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
-#include <PhSceneServer.hpp>
-#include <PhScene2dSerializer.hpp>
+#include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
-#include <PhSceneSerializer.hpp>
+#include <PhScene3dArchive.hpp>
+#include <PhSceneServer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QDebug>
@@ -350,7 +350,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     const QString sourcePath2d =
         QString::fromStdString(PhAssetServer::resolveSource(*asset));
     if (sourcePath2d.endsWith(".scene") && QFileInfo::exists(sourcePath2d))
-      PhScene2dSerializer::loadFromFile(*scene, sourcePath2d.toStdString(), as);
+      PhScene2dArchive::loadFromFile(*scene, sourcePath2d.toStdString(), as);
 
     scene->start();
 
@@ -425,7 +425,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   const QString sourcePath =
       QString::fromStdString(PhAssetServer::resolveSource(*asset));
   if (sourcePath.endsWith(".scene") && QFileInfo::exists(sourcePath))
-    PhSceneSerializer::loadFromFile(*scene, sourcePath.toStdString(), rs, as);
+    PhScene3dArchive::loadFromFile(*scene, sourcePath.toStdString(), rs, as);
 
   ensureSingleEditorCamera(*scene);
   ensureSingleEditorGrid(*scene);
@@ -645,9 +645,9 @@ void PhMainWindow::saveProject() {
       if (!asset || asset->source.empty()) continue;
       const std::string dest = PhAssetServer::resolveSource(*asset);
       if (entry.scene->getSceneType() == PhScene::SceneType::Scene2D)
-        PhScene2dSerializer::saveToFile(*static_cast<PhScene2d *>(entry.scene.get()), dest);
+        PhScene2dArchive::saveToFile(*static_cast<PhScene2d *>(entry.scene.get()), dest);
       else
-        PhSceneSerializer::saveToFile(*static_cast<PhScene3d *>(entry.scene.get()), dest);
+        PhScene3dArchive::saveToFile(*static_cast<PhScene3d *>(entry.scene.get()), dest);
     }
   }
 

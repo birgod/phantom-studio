@@ -96,6 +96,7 @@ public:
   bool addNode(Node node);
 
   bool loadFromFile(const std::string &filepath);
+  bool loadSource(const std::string &path) override;
   void prepareGpuResources();
 
   std::shared_ptr<PhMesh3d> getMesh(const std::string &id) const;
