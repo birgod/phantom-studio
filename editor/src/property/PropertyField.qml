@@ -147,13 +147,15 @@ RowLayout {
     // string
     TextField {
         visible: pType === "string" && !pReadonly
-        Layout.fillWidth: true; text: prop.value ?? ""
+        // Guarded: every child binding evaluates regardless of type, so coerce
+        // to a string to avoid assigning a Map/number when the prop isn't one.
+        Layout.fillWidth: true; text: pType === "string" ? (prop.value ?? "") : ""
         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
         background: Rectangle { color: "#3c3c3c"; radius: 2 }
         onEditingFinished: field.doCommit(text)
     }
     Text { visible: pType === "string" && pReadonly
-        text: prop.value ?? ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
+        text: pType === "string" ? (prop.value ?? "") : ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
 
     // stringOptions
     ComboBox {
@@ -164,7 +166,7 @@ RowLayout {
         onActivated: field.doCommit(currentText)
     }
     Text { visible: pType === "stringOptions" && pReadonly
-        text: prop.value ?? ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
+        text: pType === "stringOptions" ? (prop.value ?? "") : ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
 
     // PhColor
     RowLayout {
@@ -219,7 +221,7 @@ RowLayout {
         visible: pType === "ref"
         Layout.fillWidth: true; implicitHeight: 24
         readonly property string refTypeName: prop.refTypeName ?? ""
-        readonly property string curId: prop.value ?? ""
+        readonly property string curId: pType === "ref" ? (prop.value ?? "") : ""
         readonly property bool editable: field.commitRef !== null && field.refCandidatesFor !== null
 
         DropArea {
