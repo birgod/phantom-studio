@@ -208,7 +208,8 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
                         QDir::DirsFirst | QDir::Name);
 
   for (const QFileInfo &fi : entries) {
-    if (!fi.isDir() && fi.suffix().toLower() != "asset")
+    const QString suffix = fi.suffix().toLower();
+    if (!fi.isDir() && suffix != "asset" && suffix != "prefab")
       continue;
 
     auto child = std::make_unique<AssetNode>();
@@ -245,7 +246,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         }
       } else {
         child->name = fi.completeBaseName();
-        child->assetType = "file";
+        child->assetType = suffix == "prefab" ? "prefab" : "file";
       }
     }
 

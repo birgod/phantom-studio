@@ -283,6 +283,18 @@ Rectangle {
                         }
                     }
                 }
+                MenuItem {
+                    text: "Save as Prefab"
+                    onTriggered: {
+                        if (nodeContextMenu.targetIndex) {
+                            var path = hierarchyModel.saveNodeAsPrefab(
+                                        nodeContextMenu.targetIndex,
+                                        assetModel.currentPath)
+                            if (path)
+                                assetModel.refresh()
+                        }
+                    }
+                }
             }
         }
 

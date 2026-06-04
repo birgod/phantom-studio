@@ -56,8 +56,10 @@ public:
                                   const QString &name = "Node");
   Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
   Q_INVOKABLE QModelIndex instantiatePrefab(const QString &filePath);
-  Q_INVOKABLE bool saveNodeAsPrefab(const QModelIndex &index,
-                                    const QString &destPath);
+  // Save a node subtree as <destFolder>/<nodeName>.prefab; returns the written
+  // path (empty on failure).
+  Q_INVOKABLE QString saveNodeAsPrefab(const QModelIndex &index,
+                                       const QString &destFolder);
   Q_INVOKABLE QModelIndex addNodeWithTexture(const QString &filePath);
   Q_INVOKABLE QModelIndex addNodeWithWebCam();
   Q_INVOKABLE void removeNode(const QModelIndex &index);

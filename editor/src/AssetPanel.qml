@@ -243,6 +243,7 @@ Rectangle {
                                  : model.isDirectory                             ? "#569cd6"
                                  : model.assetType === "scene3d"                  ? "#4ec9b0"
                                  : model.assetType === "mesh3d"                  ? "#7aa2f7"
+                                 : model.assetType === "prefab"                  ? "#b5cea8"
                                  : assetModel.isTextureType(model.assetType)    ? "#ce9178"
                                  : assetModel.isSceneType(model.assetType)      ? "#dcdcaa"
                                  : model.assetType === "material"               ? "#f0a070"
@@ -262,6 +263,7 @@ Rectangle {
                                        : model.isDirectory                          ? "DIR"
                                        : model.assetType === "scene3d"               ? "3D"
                                        : model.assetType === "mesh3d"               ? "MSH"
+                                       : model.assetType === "prefab"               ? "PRE"
                                        : assetModel.isTextureType(model.assetType) ? "TEX"
                                        : assetModel.isSceneType(model.assetType)   ? "SCN"
                                        : model.assetType === "material"            ? "MAT"
@@ -315,6 +317,7 @@ Rectangle {
                         onPositionChanged: (mouse) => {
                             if (pressed && !isDragging &&
                                     (model.assetType === "scene3d" || model.assetType === "mesh3d"
+                                     || model.assetType === "prefab"
                                      || assetModel.isTextureType(model.assetType))) {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y

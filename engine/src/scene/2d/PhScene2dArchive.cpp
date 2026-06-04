@@ -133,11 +133,30 @@ bool PhScene2dArchive::loadScene(PhScene2d &scene, const PhArchive &node,
 
 namespace {
 PhArchive::Format formatForScene(const std::string &path) {
-  if (path.ends_with(".scene"))
+  if (path.ends_with(".scene") || path.ends_with(".prefab"))
     return PhArchive::Format::YAML;
   return PhArchive::inferFormat(path);
 }
 } // namespace
+
+bool PhScene2dArchive::savePrefab(const PhNode2d &node,
+                                  const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(saveNode(node).dump(formatForScene(path)));
+}
+
+PhNode2d *PhScene2dArchive::loadPrefab(const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return nullptr;
+  bool ok = false;
+  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
+  if (!ok)
+    return nullptr;
+  return createNode(node);
+}
 
 bool PhScene2dArchive::saveToFile(const PhScene2d &scene,
                                   const std::string &path) {

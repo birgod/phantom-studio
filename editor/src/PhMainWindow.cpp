@@ -235,7 +235,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   auto *hierarchyDock = createPanelDock(
       "Hierarchy", "qrc:/src/HierarchyPanel.qml",
-      {{"hierarchyModel", _hierarchyModel}, {"propertyModel", _propertyModel}});
+      {{"hierarchyModel", _hierarchyModel},
+       {"propertyModel", _propertyModel},
+       {"assetModel", _assetModel}});
   if (auto *qw = qobject_cast<QQuickWidget *>(hierarchyDock->widget()))
     qw->setAcceptDrops(true);
 

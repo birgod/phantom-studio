@@ -13,6 +13,7 @@
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
 #include <PhScene2d.hpp>
+#include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3d.hpp>
@@ -484,16 +485,16 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
 
 QModelIndex
 PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
-  PhNode3d *root = rootNode();
-  if (!root)
-    return {};
-
   const int fragmentPos = filePath.indexOf('#');
   const QString assetPath =
       fragmentPos >= 0 ? filePath.left(fragmentPos) : filePath;
 
   if (assetPath.endsWith(".prefab"))
     return instantiatePrefab(assetPath);
+
+  PhNode3d *root = rootNode();
+  if (!root)
+    return {};
   const QString fragment =
       fragmentPos >= 0 ? filePath.mid(fragmentPos + 1) : QString{};
   QString primitiveId;
@@ -539,13 +540,30 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
 }
 
 QModelIndex PhSceneHierarchyModel::instantiatePrefab(const QString &filePath) {
+  if (_is2d) {
+    PhNode2d *root = rootNode2d();
+    if (!root)
+      return {};
+    PhNode2d *node = PhScene2dArchive::loadPrefab(filePath.toStdString());
+    if (!node)
+      return {};
+    const int row = visibleChildCount2d(root);
+    beginInsertRows(QModelIndex{}, row, row);
+    root->addChild(node);
+    if (_scene2d && _scene2d->getSceneState() == PhScene::SceneState::Running)
+      node->start();
+    endInsertRows();
+    auto index = createIndex(row, 0, node);
+    emit nodeSelected2d(node);
+    return index;
+  }
+
   PhNode3d *root = rootNode();
   if (!root)
     return {};
   PhNode3d *node = PhScene3dArchive::loadPrefab(filePath.toStdString());
   if (!node)
     return {};
-
   const int row = visibleChildCount(root);
   beginInsertRows(QModelIndex{}, row, row);
   root->addChild(node);
@@ -553,12 +571,36 @@ QModelIndex PhSceneHierarchyModel::instantiatePrefab(const QString &filePath) {
   return createIndex(row, 0, node);
 }
 
-bool PhSceneHierarchyModel::saveNodeAsPrefab(const QModelIndex &index,
-                                             const QString &destPath) {
+QString PhSceneHierarchyModel::saveNodeAsPrefab(const QModelIndex &index,
+                                                const QString &destFolder) {
+  if (destFolder.isEmpty())
+    return {};
+
+  QString name;
+  QString path;
+  if (_is2d) {
+    PhNode2d *node = nodeFromIndex2d(index);
+    if (!node || node == rootNode2d())
+      return {};
+    name = QString::fromStdString(node->getName());
+    if (name.isEmpty())
+      name = "Prefab";
+    path = destFolder + "/" + name + ".prefab";
+    if (!PhScene2dArchive::savePrefab(*node, path.toStdString()))
+      return {};
+    return path;
+  }
+
   PhNode3d *node = nodeFromIndex(index);
   if (!node || node == rootNode())
-    return false;
-  return PhScene3dArchive::savePrefab(*node, destPath.toStdString());
+    return {};
+  name = QString::fromStdString(node->getName());
+  if (name.isEmpty())
+    name = "Prefab";
+  path = destFolder + "/" + name + ".prefab";
+  if (!PhScene3dArchive::savePrefab(*node, path.toStdString()))
+    return {};
+  return path;
 }
 
 QModelIndex PhSceneHierarchyModel::addNodeWithTexture(const QString &filePath) {
