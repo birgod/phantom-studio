@@ -3,11 +3,11 @@
 #include "PhSceneView.hpp"
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhGizmoComponent2d.hpp>
+#include <PhNode2d.hpp> // complete type: used by value in the nodeSelected signal
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 
 class PhScene2d;
-class PhNode2d;
 
 class PhScene2dView : public PhSceneView {
   Q_OBJECT

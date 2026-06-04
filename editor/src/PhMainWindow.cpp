@@ -250,7 +250,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                                 ads::CDockWidget::NoDockWidgetFeatures);
 
   auto *propertiesDock =
-      createPanelDock("Properties", "qrc:/src/PropertiesPanel.qml",
+      createPanelDock("Properties", "qrc:/src/property/PropertiesPanel.qml",
                       {{"propertyModel", _propertyModel}});
 
   auto *assetDock = createPanelDock(

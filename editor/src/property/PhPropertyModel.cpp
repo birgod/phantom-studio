@@ -52,9 +52,12 @@
 #include <numbers>
 
 namespace {
+QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo);
 QVariantList phReflectedProperties(PhObject *object);
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
                            PhVariant &outValue);
+PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
+                                    const QVariant &value, PhVariant &out);
 } // namespace
 
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
@@ -431,29 +434,14 @@ quintptr PhPropertyModel::resourceKey() const {
 
 void PhPropertyModel::setResourceProperty(const QString &name,
                                           const QVariant &value) {
-  if (!_resource) {
+  if (!_resource)
     return;
-  }
 
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*_resource));
-  if (!typeInfo) {
-    return;
-  }
-
-  auto *prop = typeInfo->getProperty(name.toStdString());
-  if (!prop || prop->isReadOnly()) {
-    return;
-  }
-
-  auto *propType = prop->getType();
   PhVariant phValue;
-  if (propType && propType->isEnum()) {
-    phValue = static_cast<int64_t>(value.toLongLong());
-  } else if (!phVariantFromQVariant(prop->getValue(_resource.get()), value,
-                                    phValue)) {
+  auto *prop =
+      phResolveAndConvert(_resource.get(), name.toStdString(), value, phValue);
+  if (!prop)
     return;
-  }
-
   prop->setValue(_resource.get(), phValue);
   refreshFromResourceLocalEdit();
 }
@@ -860,14 +848,12 @@ QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   return meta;
 }
 
-QVariantList phReflectedProperties(PhObject *object) {
-  if (!object) {
-    return {};
-  }
-
+// Single reflection-driven property builder shared by every inspectable object
+// (scene, resource, 2D/3D component). Produces a uniform descriptor list:
+// {name, readonly, meta, typeName, value, (enum*/ref*/options)}.
+QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
   QVariantList props;
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*object));
-  if (!typeInfo) {
+  if (!object || !typeInfo) {
     return props;
   }
 
@@ -882,15 +868,38 @@ QVariantList phReflectedProperties(PhObject *object) {
     pm["name"] = QString::fromStdString(prop->getName());
     pm["readonly"] = prop->isReadOnly();
     pm["meta"] = phPropertyMetadata(prop);
+
+    // Resource reference: serialized as an object id with a friendly name.
+    if (prop->hasMetadata("refType")) {
+      pm["typeName"] = QString("ref");
+      pm["refTypeName"] =
+          QString::fromStdString(prop->getMetadata("refType").toString());
+      auto sharedPtr = val.getObjectRef();
+      if (sharedPtr) {
+        auto *obj = static_cast<PhObject *>(sharedPtr.get());
+        const std::string &id = obj->getId();
+        const std::string &name = obj->getName();
+        pm["value"] = QString::fromStdString(id);
+        pm["valueName"] = QString::fromStdString(name.empty() ? id : name);
+      } else {
+        pm["value"] = QString();
+        pm["valueName"] = QString("None");
+      }
+      props.append(pm);
+      continue;
+    }
+
     if (enumInfo) {
       pm["typeName"] = QString("enum");
       pm["value"] = phVariantToQVariant(val);
       pm["enumName"] = QString::fromStdString(enumInfo->getName());
       pm["enumValues"] = phEnumValues(enumInfo);
-    } else {
-      pm["typeName"] = phVariantTypeName(val);
-      pm["value"] = phVariantToQVariant(val);
+      props.append(pm);
+      continue;
     }
+
+    pm["typeName"] = phVariantTypeName(val);
+    pm["value"] = phVariantToQVariant(val);
 
     // If the property declares options_method, call it to get a dynamic
     // string list and upgrade typeName to "stringOptions"
@@ -915,6 +924,12 @@ QVariantList phReflectedProperties(PhObject *object) {
   }
 
   return props;
+}
+
+QVariantList phReflectedProperties(PhObject *object) {
+  return object ? phReflectedPropertiesFor(
+                      object, PhTypeRegistry::getType(&typeid(*object)))
+                : QVariantList{};
 }
 
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
@@ -985,41 +1000,45 @@ PhComponent3d *getComp(PhNode3d *node, int idx) {
     return nullptr;
   return comps[idx];
 }
+
+// Resolve a property by name on `target` and convert the incoming QVariant to a
+// PhVariant honoring the property's declared type (enum vs scalar/object).
+// Returns the property, or nullptr if missing, read-only, or unconvertible.
+PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
+                                    const QVariant &value, PhVariant &out) {
+  if (!target)
+    return nullptr;
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*target));
+  if (!typeInfo)
+    return nullptr;
+  auto *prop = typeInfo->getProperty(name);
+  if (!prop || prop->isReadOnly())
+    return nullptr;
+  auto *propType = prop->getType();
+  if (propType && propType->isEnum()) {
+    out = static_cast<int64_t>(value.toLongLong());
+    return prop;
+  }
+  if (!phVariantFromQVariant(prop->getValue(target), value, out))
+    return nullptr;
+  return prop;
+}
 } // namespace
 
 QVariantList PhPropertyModel::sceneProperties() const {
-  if (!_scene)
-    return {};
-  auto *typeInfo = PhTypeRegistry::getType<PhScene>();
-  if (!typeInfo)
-    return {};
-  QVariantList props;
-  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
-    auto *prop = typeInfo->getPropertyAt(i);
-    auto val = prop->getValue(_scene);
-    QVariantMap pm;
-    pm["name"] = QString::fromStdString(prop->getName());
-    pm["readonly"] = prop->isReadOnly();
-    pm["meta"] = QVariantMap{{"editorVisible", true}};
-    pm["typeName"] = phVariantTypeName(val);
-    pm["value"] = phVariantToQVariant(val);
-    props.append(pm);
-  }
-  return props;
+  // Scene shows its base PhScene properties only (not subclass internals).
+  return _scene ? phReflectedPropertiesFor(_scene,
+                                           PhTypeRegistry::getType<PhScene>())
+                : QVariantList{};
 }
 
 void PhPropertyModel::setSceneProperty(const QString &name,
                                        const QVariant &value) {
   if (!_scene)
     return;
-  auto *typeInfo = PhTypeRegistry::getType<PhScene>();
-  if (!typeInfo)
-    return;
-  auto *prop = typeInfo->getProperty(name.toStdString());
-  if (!prop || prop->isReadOnly())
-    return;
   PhVariant phValue;
-  if (!phVariantFromQVariant(prop->getValue(_scene), value, phValue))
+  auto *prop = phResolveAndConvert(_scene, name.toStdString(), value, phValue);
+  if (!prop)
     return;
   prop->setValue(_scene, phValue);
   emit sceneChanged();
@@ -1049,48 +1068,7 @@ QVariantList PhPropertyModel::components() const {
     m["enabled"] = comp->isEnabled();
     m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName())
                          : QString("Unknown");
-
-    QVariantList props;
-    if (typeInfo) {
-      for (size_t j = 0; j < typeInfo->getPropertyCount(); ++j) {
-        auto *prop = typeInfo->getPropertyAt(j);
-        auto val = prop->getValue(comp);
-        auto *propType = prop->getType();
-        auto *enumInfo =
-            propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
-        QVariantMap pm;
-        pm["name"] = QString::fromStdString(prop->getName());
-        pm["readonly"] = prop->isReadOnly();
-        pm["meta"] = phPropertyMetadata(prop);
-
-        if (prop->hasMetadata("refType")) {
-          pm["typeName"] = QString("ref");
-          pm["refTypeName"] =
-              QString::fromStdString(prop->getMetadata("refType").toString());
-          auto sharedPtr = val.getObjectRef();
-          if (sharedPtr) {
-            auto *obj = static_cast<PhObject *>(sharedPtr.get());
-            const std::string &id = obj->getId();
-            const std::string &name = obj->getName();
-            pm["value"] = QString::fromStdString(id);
-            pm["valueName"] = QString::fromStdString(name.empty() ? id : name);
-          } else {
-            pm["value"] = QString();
-            pm["valueName"] = QString("None");
-          }
-        } else if (enumInfo) {
-          pm["typeName"] = QString("enum");
-          pm["value"] = phVariantToQVariant(val);
-          pm["enumName"] = QString::fromStdString(enumInfo->getName());
-          pm["enumValues"] = phEnumValues(enumInfo);
-        } else {
-          pm["typeName"] = phVariantTypeName(val);
-          pm["value"] = phVariantToQVariant(val);
-        }
-        props.append(pm);
-      }
-    }
-    m["properties"] = props;
+    m["properties"] = phReflectedProperties(comp);
 
     // MeshRenderer special data: mesh name + material slots
     if (auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comp)) {
@@ -1311,80 +1289,10 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
   if (!comp)
     return;
 
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
-  if (!typeInfo)
-    return;
-
-  auto *prop = typeInfo->getProperty(name.toStdString());
-  if (!prop || prop->isReadOnly())
-    return;
-
-  auto current = prop->getValue(comp);
   PhVariant phValue;
-
-  auto *propType = prop->getType();
-  if (propType && propType->isEnum()) {
-    phValue = static_cast<int64_t>(value.toLongLong());
-    if (_cs) {
-      _cs->execute(std::make_unique<PhSetComponentPropertyCommand>(
-          _node, static_cast<size_t>(componentIndex), name.toStdString(),
-          phValue));
-    } else {
-      prop->setValue(comp, phValue);
-    }
-    refreshFromLocalEdit();
+  auto *prop = phResolveAndConvert(comp, name.toStdString(), value, phValue);
+  if (!prop)
     return;
-  }
-
-  using VT = PhVariant::ValueType;
-  switch (current.getValueType()) {
-  case VT::BOOL:
-    phValue = value.toBool();
-    break;
-  case VT::FLOAT:
-    phValue = value.toFloat();
-    break;
-  case VT::DOUBLE:
-    phValue = static_cast<double>(value.toDouble());
-    break;
-  case VT::INT8:
-  case VT::INT16:
-  case VT::INT32:
-  case VT::INT64:
-  case VT::UINT8:
-  case VT::UINT16:
-  case VT::UINT32:
-  case VT::UINT64:
-    phValue = static_cast<int32_t>(value.toInt());
-    break;
-  case VT::STRING:
-    phValue = value.toString().toStdString();
-    break;
-  case VT::OBJECT_SHARED: {
-    const auto &ti = current.getTypeInfo();
-    auto map = value.toMap();
-    if (ti == typeid(PhColor)) {
-      phValue = std::make_shared<PhColor>(
-          map.value("r").toFloat(), map.value("g").toFloat(),
-          map.value("b").toFloat(),
-          map.contains("a") ? map.value("a").toFloat() : 1.0f);
-    } else if (ti == typeid(PhVector2f)) {
-      phValue = std::make_shared<PhVector2f>(map.value("x").toFloat(),
-                                             map.value("y").toFloat());
-    } else if (ti == typeid(PhVector3f)) {
-      phValue = std::make_shared<PhVector3f>(map.value("x").toFloat(),
-                                             map.value("y").toFloat(),
-                                             map.value("z").toFloat());
-    } else if (ti == typeid(PhVector4f)) {
-      phValue = std::make_shared<PhVector4f>(
-          map.value("x").toFloat(), map.value("y").toFloat(),
-          map.value("z").toFloat(), map.value("w").toFloat());
-    }
-    break;
-  }
-  default:
-    return;
-  }
 
   if (_cs) {
     _cs->execute(std::make_unique<PhSetComponentPropertyCommand>(
@@ -1681,67 +1589,11 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
   if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
     return;
   auto *comp = comps[componentIndex];
-  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
-  if (!typeInfo)
-    return;
-  auto *prop = typeInfo->getProperty(name.toStdString());
-  if (!prop || prop->isReadOnly())
-    return;
 
-  auto current = prop->getValue(comp);
   PhVariant phValue;
-  auto *propType = prop->getType();
-  if (propType && propType->isEnum()) {
-    phValue = static_cast<int64_t>(value.toLongLong());
-    prop->setValue(comp, phValue);
-    refreshFromLocalEdit2d();
+  auto *prop = phResolveAndConvert(comp, name.toStdString(), value, phValue);
+  if (!prop)
     return;
-  }
-
-  using VT = PhVariant::ValueType;
-  switch (current.getValueType()) {
-  case VT::BOOL:
-    phValue = value.toBool();
-    break;
-  case VT::FLOAT:
-    phValue = value.toFloat();
-    break;
-  case VT::DOUBLE:
-    phValue = static_cast<double>(value.toDouble());
-    break;
-  case VT::INT8:
-  case VT::INT16:
-  case VT::INT32:
-  case VT::INT64:
-  case VT::UINT8:
-  case VT::UINT16:
-  case VT::UINT32:
-  case VT::UINT64:
-    phValue = static_cast<int32_t>(value.toInt());
-    break;
-  case VT::STRING:
-    phValue = value.toString().toStdString();
-    break;
-  case VT::OBJECT_SHARED: {
-    const auto &ti = current.getTypeInfo();
-    auto map = value.toMap();
-    if (ti == typeid(PhColor))
-      phValue = std::make_shared<PhColor>(
-          map.value("r").toFloat(), map.value("g").toFloat(),
-          map.value("b").toFloat(),
-          map.contains("a") ? map.value("a").toFloat() : 1.0f);
-    else if (ti == typeid(PhVector2f))
-      phValue = std::make_shared<PhVector2f>(map.value("x").toFloat(),
-                                             map.value("y").toFloat());
-    else if (ti == typeid(PhVector3f))
-      phValue = std::make_shared<PhVector3f>(map.value("x").toFloat(),
-                                             map.value("y").toFloat(),
-                                             map.value("z").toFloat());
-    break;
-  }
-  default:
-    return;
-  }
   prop->setValue(comp, phValue);
   refreshFromLocalEdit2d();
 }
