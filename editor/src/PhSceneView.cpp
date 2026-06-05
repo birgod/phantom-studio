@@ -19,7 +19,11 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
           &PhSceneView::handleWindowChanged);
 }
 
-PhSceneView::~PhSceneView() { releaseResources(); }
+// Do not invalidate the scene graph here: releaseResources() dispatches to the
+// pure-virtual doInvalidateSceneGraph(), whose derived override is already gone
+// by the time the base destructor runs (pure virtual call). The QSG node tree
+// is owned by Qt and torn down on the render thread, so no cleanup is needed.
+PhSceneView::~PhSceneView() = default;
 
 void PhSceneView::setScene(PhScene *scene) {
   _scene = scene;
