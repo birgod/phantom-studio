@@ -17,6 +17,20 @@ RowLayout {
     property var objectKey: 0
     // commit(name, value): apply an edited value. Required for editing.
     property var commit: function(name, value) {}
+    // Edit-gesture boundaries (live apply between begin/end, one undo on end).
+    property var editBegin: function() {}
+    property var editEnd: function() {}
+
+    // Wheel coalescing for the numeric field.
+    property bool _wheelActive: false
+    Timer {
+        id: wheelTimer; interval: 350
+        onTriggered: { field.editEnd(); field._wheelActive = false }
+    }
+    function wheelStep(value) {
+        if (!_wheelActive) { _wheelActive = true; field.editBegin() }
+        field.doCommit(value); wheelTimer.restart()
+    }
     // Optional resource-reference hooks; when null, refs render read-only.
     property var refCandidatesFor: null  // function(refTypeName) -> [{id,name}]
     property var commitRef: null         // function(name, objectId)
@@ -86,8 +100,11 @@ RowLayout {
             target: slider; property: "value"; value: prop.value
             when: !slider.pressed; restoreMode: Binding.RestoreNone
         }
-        onMoved: _lastValue = value
-        onPressedChanged: if (!pressed) field.doCommit(_lastValue)
+        onMoved: { _lastValue = value; field.doCommit(value) }
+        onPressedChanged: {
+            if (pressed) field.editBegin()
+            else { field.doCommit(_lastValue); field.editEnd() }
+        }
         background: Rectangle {
             x: 0; y: (slider.availableHeight - height) / 2
             width: slider.availableWidth; height: 4; radius: 2; color: "#555555"
@@ -122,9 +139,14 @@ RowLayout {
         text: pType === "int" ? (prop.value ?? 0).toString() : Number(prop.value ?? 0).toFixed(pDecimals)
         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
         background: Rectangle { color: "#3c3c3c"; radius: 2 }
+        onActiveFocusChanged: activeFocus ? field.editBegin() : field.editEnd()
+        onTextEdited: {
+            var raw = pType === "int" ? parseInt(text) : parseFloat(text)
+            if (Number.isFinite(raw)) field.doCommit(Math.max(pMin, Math.min(pMax, raw)))
+        }
         onEditingFinished: {
             var raw = pType === "int" ? parseInt(text) : parseFloat(text)
-            field.doCommit(Math.max(pMin, Math.min(pMax, raw)))
+            if (Number.isFinite(raw)) field.doCommit(Math.max(pMin, Math.min(pMax, raw)))
         }
         WheelHandler {
             enabled: pType === "float" || pType === "double"
@@ -134,7 +156,7 @@ RowLayout {
                 if (delta === 0) return
                 var s = (wheel.modifiers & Qt.ShiftModifier) ? pStep * 10 : pStep
                 var v = Math.max(pMin, Math.min(pMax, (parseFloat(parent.text) || prop.value) + (delta / 120) * s))
-                parent.text = v.toFixed(pDecimals); field.doCommit(v); wheel.accepted = true
+                parent.text = v.toFixed(pDecimals); field.wheelStep(v); wheel.accepted = true
             }
         }
     }
@@ -196,6 +218,8 @@ RowLayout {
         vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
         onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0}) }
         onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny}) }
+        onEditBegin: field.editBegin()
+        onEditEnd: field.editEnd()
     }
 
     // PhVector3f
@@ -207,6 +231,8 @@ RowLayout {
         onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0, z: v.z ?? 0}) }
         onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny, z: v.z ?? 0}) }
         onZCommit: nz => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: nz}) }
+        onEditBegin: field.editBegin()
+        onEditEnd: field.editEnd()
     }
     Text { visible: pType === "PhVector3f" && pReadonly
         text: "(" + (prop.value?.x ?? 0).toFixed(3) + ", " +

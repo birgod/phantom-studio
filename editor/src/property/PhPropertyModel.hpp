@@ -1,6 +1,8 @@
 #pragma once
 
 #include <PhNode2d.hpp>
+#include <PhRef.hpp>
+#include <PhVariant.hpp>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -8,6 +10,7 @@
 #include <QVariantMap>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 class PhNode3d;
 class PhResource;
@@ -213,6 +216,13 @@ public:
   Q_INVOKABLE void setResourceProperty(const QString &name,
                                        const QVariant &value);
 
+  // Edit gesture: between beginEdit() and endEdit() property setters apply
+  // live without emitting commands; endEdit() emits a single command for the
+  // whole gesture (old value captured at the first edit). Setters called
+  // outside a gesture emit one command immediately.
+  Q_INVOKABLE void beginEdit();
+  Q_INVOKABLE void endEdit();
+
 signals:
   void nodeChanged();
   void revisionChanged();
@@ -237,6 +247,20 @@ private:
   void refreshFromResourceLocalEdit();
   void scheduleResourceRefresh(uint64_t revision);
   void refreshRotCache() const;
+
+  // Route a property write through the active edit gesture (live apply) or
+  // emit a single command when no gesture is active.
+  void applyProperty(PhObject *target, std::string name, PhVariant value);
+  void flushEdit();
+
+  // Edit-gesture state.
+  int _editDepth = 0;
+  bool _editActive = false;
+  bool _editCaptured = false;
+  PhRef<PhObject> _editTarget;
+  std::string _editProperty;
+  PhVariant _editOldValue;
+  PhVariant _editNewValue;
 
   PhNode3d *_node = nullptr;
   PhNode2d *_node2d = nullptr;

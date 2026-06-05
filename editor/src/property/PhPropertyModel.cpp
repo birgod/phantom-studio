@@ -74,17 +74,15 @@ void phApplyProperty(PhObject *target, const std::string &name,
   }
 }
 
-// Set a reflected property through the command system (undoable) when a
-// command server is available, otherwise apply it directly.
-void phSetProperty(PhCommandServer *cs, PhObject *target, std::string name,
-                   PhVariant value) {
+PhVariant phReadProperty(PhObject *target, const std::string &name) {
   if (!target)
-    return;
-  if (cs)
-    cs->execute(std::make_unique<PhSetPropertyCommand>(target, std::move(name),
-                                                       std::move(value)));
-  else
-    phApplyProperty(target, name, value);
+    return {};
+  if (auto *t = PhTypeRegistry::getType(&typeid(*target))) {
+    void *o = target;
+    if (auto *p = t->findProperty(name, o, &o))
+      return p->getValue(o);
+  }
+  return {};
 }
 } // namespace
 
@@ -93,6 +91,62 @@ PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
 PhPropertyModel::~PhPropertyModel() {
   clearNodePropertyChangeConnection();
   clearResourcePropertyChangeConnection();
+}
+
+void PhPropertyModel::beginEdit() {
+  // Reference-counted so overlapping gestures (focus + wheel) coalesce into a
+  // single command rather than tearing each other down.
+  if (_editDepth++ == 0)
+    _editCaptured = false;
+  _editActive = true;
+}
+
+void PhPropertyModel::endEdit() {
+  if (_editDepth == 0)
+    return;
+  if (--_editDepth == 0) {
+    flushEdit();
+    _editActive = false;
+  }
+}
+
+void PhPropertyModel::flushEdit() {
+  if (!_editCaptured)
+    return;
+  _editCaptured = false;
+  auto *target = _editTarget.get();
+  if (target && _cs)
+    _cs->execute(std::make_unique<PhSetPropertyCommand>(
+        target, _editProperty, _editOldValue, _editNewValue));
+}
+
+void PhPropertyModel::applyProperty(PhObject *target, std::string name,
+                                    PhVariant value) {
+  if (!target)
+    return;
+
+  if (_editActive) {
+    // Switching property/target mid-gesture flushes the previous one.
+    if (_editCaptured &&
+        (_editTarget.get() != target || _editProperty != name))
+      flushEdit();
+    if (!_editCaptured) {
+      _editTarget = target;
+      _editProperty = name;
+      _editOldValue = phReadProperty(target, name);
+      _editCaptured = true;
+    }
+    _editNewValue = value;
+    phApplyProperty(target, name, value); // live preview, no command yet
+    return;
+  }
+
+  // No active gesture: a single discrete edit -> one command.
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetPropertyCommand>(target, std::move(name),
+                                                        std::move(value)));
+  else
+    phApplyProperty(target, name, value);
 }
 
 void PhPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
@@ -470,7 +524,7 @@ void PhPropertyModel::setResourceProperty(const QString &name,
       phResolveAndConvert(_resource.get(), name.toStdString(), value, phValue);
   if (!prop)
     return;
-  phSetProperty(_cs, _resource.get(), name.toStdString(), phValue);
+  applyProperty(_resource.get(), name.toStdString(), phValue);
   refreshFromResourceLocalEdit();
 }
 
@@ -481,7 +535,7 @@ QString PhPropertyModel::name() const {
 void PhPropertyModel::setName(const QString &name) {
   if (!_node)
     return;
-  phSetProperty(_cs, _node, "name", PhVariant(name.toStdString()));
+  applyProperty(_node, "name", PhVariant(name.toStdString()));
   refreshFromLocalEdit();
 }
 
@@ -492,7 +546,7 @@ bool PhPropertyModel::active() const {
 void PhPropertyModel::setActive(bool active) {
   if (!_node)
     return;
-  phSetProperty(_cs, _node, "active", PhVariant(active));
+  applyProperty(_node, "active", PhVariant(active));
   refreshFromLocalEdit();
 }
 
@@ -502,7 +556,7 @@ QString PhPropertyModel::tag() const {
 
 void PhPropertyModel::setTag(const QString &tag) {
   if (_node) {
-    phSetProperty(_cs, _node, "tag", PhVariant(tag.toStdString()));
+    applyProperty(_node, "tag", PhVariant(tag.toStdString()));
     refreshFromLocalEdit();
   }
 }
@@ -515,7 +569,7 @@ void PhPropertyModel::setPosX(float v) {
     return;
   auto pos = _node->transform().position();
   const PhVector3f newPos(v, pos.y(), pos.z());
-  phSetProperty(_cs, _node, "position", phWrap(newPos));
+  applyProperty(_node, "position", phWrap(newPos));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::posY() const {
@@ -526,7 +580,7 @@ void PhPropertyModel::setPosY(float v) {
     return;
   auto pos = _node->transform().position();
   const PhVector3f newPos(pos.x(), v, pos.z());
-  phSetProperty(_cs, _node, "position", phWrap(newPos));
+  applyProperty(_node, "position", phWrap(newPos));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::posZ() const {
@@ -537,7 +591,7 @@ void PhPropertyModel::setPosZ(float v) {
     return;
   auto pos = _node->transform().position();
   const PhVector3f newPos(pos.x(), pos.y(), v);
-  phSetProperty(_cs, _node, "position", phWrap(newPos));
+  applyProperty(_node, "position", phWrap(newPos));
   refreshFromLocalEdit();
 }
 
@@ -549,7 +603,7 @@ void PhPropertyModel::setScaleX(float v) {
     return;
   auto s = _node->transform().scale();
   const PhVector3f newScale(v, s.y(), s.z());
-  phSetProperty(_cs, _node, "scale", phWrap(newScale));
+  applyProperty(_node, "scale", phWrap(newScale));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::scaleY() const {
@@ -560,7 +614,7 @@ void PhPropertyModel::setScaleY(float v) {
     return;
   auto s = _node->transform().scale();
   const PhVector3f newScale(s.x(), v, s.z());
-  phSetProperty(_cs, _node, "scale", phWrap(newScale));
+  applyProperty(_node, "scale", phWrap(newScale));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::scaleZ() const {
@@ -571,7 +625,7 @@ void PhPropertyModel::setScaleZ(float v) {
     return;
   auto s = _node->transform().scale();
   const PhVector3f newScale(s.x(), s.y(), v);
-  phSetProperty(_cs, _node, "scale", phWrap(newScale));
+  applyProperty(_node, "scale", phWrap(newScale));
   refreshFromLocalEdit();
 }
 
@@ -654,7 +708,7 @@ void PhPropertyModel::setRotX(float v) {
   _cachedRotX = v;
   const auto newRot = PhQuaternionf::fromEuler(
       _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
-  phSetProperty(_cs, _node, "rotation", phWrap(newRot));
+  applyProperty(_node, "rotation", phWrap(newRot));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::rotY() const {
@@ -672,7 +726,7 @@ void PhPropertyModel::setRotY(float v) {
   _cachedRotY = v;
   const auto newRot = PhQuaternionf::fromEuler(
       _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
-  phSetProperty(_cs, _node, "rotation", phWrap(newRot));
+  applyProperty(_node, "rotation", phWrap(newRot));
   refreshFromLocalEdit();
 }
 float PhPropertyModel::rotZ() const {
@@ -690,7 +744,7 @@ void PhPropertyModel::setRotZ(float v) {
   _cachedRotZ = v;
   const auto newRot = PhQuaternionf::fromEuler(
       _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
-  phSetProperty(_cs, _node, "rotation", phWrap(newRot));
+  applyProperty(_node, "rotation", phWrap(newRot));
   refreshFromLocalEdit();
 }
 
@@ -1032,7 +1086,7 @@ void PhPropertyModel::setSceneProperty(const QString &name,
   auto *prop = phResolveAndConvert(_scene, name.toStdString(), value, phValue);
   if (!prop)
     return;
-  phSetProperty(_cs, _scene, name.toStdString(), phValue);
+  applyProperty(_scene, name.toStdString(), phValue);
   emit sceneChanged();
 }
 
@@ -1231,7 +1285,7 @@ void PhPropertyModel::setRefProperty(int componentIndex,
   auto variant = PhVariant::fromSharedPtr(
       std::static_pointer_cast<void>(resource),
       propType ? &propType->getTypeInfo() : &typeid(*resource));
-  phSetProperty(_cs, comp, propName.toStdString(), variant);
+  applyProperty(comp, propName.toStdString(), variant);
   refreshFromLocalEdit();
 }
 
@@ -1270,7 +1324,7 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
   auto variant = PhVariant::fromSharedPtr(
       std::static_pointer_cast<void>(resource),
       propType ? &propType->getTypeInfo() : &typeid(*resource));
-  phSetProperty(_cs, comp, propName.toStdString(), variant);
+  applyProperty(comp, propName.toStdString(), variant);
   refreshFromLocalEdit();
 }
 
@@ -1286,7 +1340,7 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
   if (!prop)
     return;
 
-  phSetProperty(_cs, comp, name.toStdString(), phValue);
+  applyProperty(comp, name.toStdString(), phValue);
   refreshFromLocalEdit();
 }
 
@@ -1375,7 +1429,7 @@ QString PhPropertyModel::name2d() const {
 void PhPropertyModel::setName2d(const QString &name) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "name", PhVariant(name.toStdString()));
+  applyProperty(_node2d, "name", PhVariant(name.toStdString()));
   refreshFromLocalEdit2d();
 }
 
@@ -1385,7 +1439,7 @@ bool PhPropertyModel::active2d() const {
 void PhPropertyModel::setActive2d(bool active) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "active", PhVariant(active));
+  applyProperty(_node2d, "active", PhVariant(active));
   refreshFromLocalEdit2d();
 }
 
@@ -1395,7 +1449,7 @@ QString PhPropertyModel::tag2d() const {
 void PhPropertyModel::setTag2d(const QString &tag) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "tag", PhVariant(tag.toStdString()));
+  applyProperty(_node2d, "tag", PhVariant(tag.toStdString()));
   refreshFromLocalEdit2d();
 }
 
@@ -1405,7 +1459,7 @@ float PhPropertyModel::posX2d() const {
 void PhPropertyModel::setPosX2d(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "position",
+  applyProperty(_node2d, "position",
                 phWrap(PhVector2f(v, _node2d->position().y())));
   refreshFromLocalEdit2d();
 }
@@ -1415,7 +1469,7 @@ float PhPropertyModel::posY2d() const {
 void PhPropertyModel::setPosY2d(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "position",
+  applyProperty(_node2d, "position",
                 phWrap(PhVector2f(_node2d->position().x(), v)));
   refreshFromLocalEdit2d();
 }
@@ -1425,7 +1479,7 @@ float PhPropertyModel::rot2d() const {
 void PhPropertyModel::setRot2d(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "rotation", PhVariant(v));
+  applyProperty(_node2d, "rotation", PhVariant(v));
   refreshFromLocalEdit2d();
 }
 float PhPropertyModel::scaleX2d() const {
@@ -1434,7 +1488,7 @@ float PhPropertyModel::scaleX2d() const {
 void PhPropertyModel::setScaleX2d(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "scale",
+  applyProperty(_node2d, "scale",
                 phWrap(PhVector2f(v, _node2d->scale().y())));
   refreshFromLocalEdit2d();
 }
@@ -1444,7 +1498,7 @@ float PhPropertyModel::scaleY2d() const {
 void PhPropertyModel::setScaleY2d(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "scale",
+  applyProperty(_node2d, "scale",
                 phWrap(PhVector2f(_node2d->scale().x(), v)));
   refreshFromLocalEdit2d();
 }
@@ -1454,7 +1508,7 @@ float PhPropertyModel::sizeW() const {
 void PhPropertyModel::setSizeW(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "size",
+  applyProperty(_node2d, "size",
                 phWrap(PhVector2f(v, _node2d->size().y())));
   refreshFromLocalEdit2d();
 }
@@ -1464,7 +1518,7 @@ float PhPropertyModel::sizeH() const {
 void PhPropertyModel::setSizeH(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "size",
+  applyProperty(_node2d, "size",
                 phWrap(PhVector2f(_node2d->size().x(), v)));
   refreshFromLocalEdit2d();
 }
@@ -1474,7 +1528,7 @@ float PhPropertyModel::pivotX() const {
 void PhPropertyModel::setPivotX(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "pivot",
+  applyProperty(_node2d, "pivot",
                 phWrap(PhVector2f(v, _node2d->pivot().y())));
   refreshFromLocalEdit2d();
 }
@@ -1484,7 +1538,7 @@ float PhPropertyModel::pivotY() const {
 void PhPropertyModel::setPivotY(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "pivot",
+  applyProperty(_node2d, "pivot",
                 phWrap(PhVector2f(_node2d->pivot().x(), v)));
   refreshFromLocalEdit2d();
 }
@@ -1494,7 +1548,7 @@ float PhPropertyModel::opacity2d() const {
 void PhPropertyModel::setOpacity2d(float v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "opacity", PhVariant(v));
+  applyProperty(_node2d, "opacity", PhVariant(v));
   refreshFromLocalEdit2d();
 }
 int PhPropertyModel::zOrder2d() const {
@@ -1503,7 +1557,7 @@ int PhPropertyModel::zOrder2d() const {
 void PhPropertyModel::setZOrder2d(int v) {
   if (!_node2d)
     return;
-  phSetProperty(_cs, _node2d, "zOrder", PhVariant(static_cast<int32_t>(v)));
+  applyProperty(_node2d, "zOrder", PhVariant(static_cast<int32_t>(v)));
   refreshFromLocalEdit2d();
 }
 
@@ -1595,7 +1649,7 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
   auto *prop = phResolveAndConvert(comp, name.toStdString(), value, phValue);
   if (!prop)
     return;
-  phSetProperty(_cs, comp, name.toStdString(), phValue);
+  applyProperty(comp, name.toStdString(), phValue);
   refreshFromLocalEdit2d();
 }
 

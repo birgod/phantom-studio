@@ -32,6 +32,8 @@ Rectangle {
                 prop: modelData
                 revisionKey: propertyModel.revision
                 commit: (n, v) => propertyModel.setSceneProperty(n, v)
+                editBegin: () => propertyModel.beginEdit()
+                editEnd: () => propertyModel.endEdit()
             }
         }
 
@@ -48,6 +50,8 @@ Rectangle {
                 revisionKey: propertyModel.revision
                 objectKey: propertyModel.resourceKey
                 commit: (n, v) => propertyModel.setResourceProperty(n, v)
+                editBegin: () => propertyModel.beginEdit()
+                editEnd: () => propertyModel.endEdit()
             }
         }
 
@@ -75,12 +79,14 @@ Rectangle {
             vx: propertyModel.posX2d; vy: propertyModel.posY2d
             onXCommit: v => propertyModel.posX2d = v
             onYCommit: v => propertyModel.posY2d = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         FloatField { visible: propertyModel.hasNode2d
             label: "Rotation"; decimals: 2; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             value: propertyModel.rot2d
             onCommit: v => propertyModel.rot2d = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         Vec2Field { visible: propertyModel.hasNode2d
             label: "Scale"; decimals: 3; step: 0.01
@@ -88,6 +94,7 @@ Rectangle {
             vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
             onXCommit: v => propertyModel.scaleX2d = v
             onYCommit: v => propertyModel.scaleY2d = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         Vec2Field { visible: propertyModel.hasNode2d
             label: "Size"; decimals: 1; step: 1.0
@@ -95,6 +102,7 @@ Rectangle {
             vx: propertyModel.sizeW; vy: propertyModel.sizeH
             onXCommit: v => propertyModel.sizeW = v
             onYCommit: v => propertyModel.sizeH = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         Vec2Field { visible: propertyModel.hasNode2d
             label: "Pivot"; decimals: 3; step: 0.01
@@ -102,13 +110,18 @@ Rectangle {
             vx: propertyModel.pivotX; vy: propertyModel.pivotY
             onXCommit: v => propertyModel.pivotX = v
             onYCommit: v => propertyModel.pivotY = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
+            property bool _wheelActive: false
+            Timer { id: opacityWheelTimer; interval: 350
+                onTriggered: { propertyModel.endEdit(); parent._wheelActive = false } }
             Text { text: "Opacity"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
             Slider {
                 id: opacitySlider; Layout.fillWidth: true; implicitHeight: 24; padding: 0
                 from: 0; to: 1; stepSize: 0.01; value: propertyModel.opacity2d
                 onMoved: propertyModel.opacity2d = value
+                onPressedChanged: pressed ? propertyModel.beginEdit() : propertyModel.endEdit()
                 background: Rectangle {
                     x: 0; y: (opacitySlider.availableHeight - height) / 2
                     width: opacitySlider.availableWidth; height: 4; radius: 2; color: "#555555"
@@ -134,12 +147,17 @@ Rectangle {
                         if (delta === 0) return
                         var s = (wheel.modifiers & Qt.ShiftModifier) ? 0.1 : 0.01
                         var v = Math.max(0, Math.min(1, (parseFloat(parent.text) || propertyModel.opacity2d) + (delta / 120) * s))
-                        parent.text = v.toFixed(2); propertyModel.opacity2d = v; wheel.accepted = true
+                        parent.text = v.toFixed(2)
+                        if (!parent.parent._wheelActive) { parent.parent._wheelActive = true; propertyModel.beginEdit() }
+                        propertyModel.opacity2d = v; opacityWheelTimer.restart(); wheel.accepted = true
                     }
                 }
             }
         }
         RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
+            property bool _wheelActive: false
+            Timer { id: zOrderWheelTimer; interval: 350
+                onTriggered: { propertyModel.endEdit(); parent._wheelActive = false } }
             Text { text: "Z-Order"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
             TextField { Layout.fillWidth: true
                 text: propertyModel.zOrder2d.toString()
@@ -152,7 +170,9 @@ Rectangle {
                         var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                         if (delta === 0) return
                         var v = parseInt(parent.text) + (delta > 0 ? 1 : -1)
-                        parent.text = v.toString(); propertyModel.zOrder2d = v; wheel.accepted = true
+                        parent.text = v.toString()
+                        if (!parent.parent._wheelActive) { parent.parent._wheelActive = true; propertyModel.beginEdit() }
+                        propertyModel.zOrder2d = v; zOrderWheelTimer.restart(); wheel.accepted = true
                     }
                 }
             }
@@ -227,6 +247,8 @@ Rectangle {
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey2d
                             commit: (n, v) => propertyModel.setComponent2dProperty(comp2dDelegate.compIndex, n, v)
+                            editBegin: () => propertyModel.beginEdit()
+                            editEnd: () => propertyModel.endEdit()
                         }
                     }
                 }
@@ -286,7 +308,8 @@ Rectangle {
             vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
             onXCommit: v => propertyModel.posX = v
             onYCommit: v => propertyModel.posY = v
-            onZCommit: v => propertyModel.posZ = v }
+            onZCommit: v => propertyModel.posZ = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
         // Rotation
         Vec3Field { visible: propertyModel.hasNode
@@ -298,7 +321,8 @@ Rectangle {
             vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
             onXCommit: v => propertyModel.rotX = v
             onYCommit: v => propertyModel.rotY = v
-            onZCommit: v => propertyModel.rotZ = v }
+            onZCommit: v => propertyModel.rotZ = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
         // Scale
         Vec3Field { visible: propertyModel.hasNode
@@ -310,7 +334,8 @@ Rectangle {
             vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
             onXCommit: v => propertyModel.scaleX = v
             onYCommit: v => propertyModel.scaleY = v
-            onZCommit: v => propertyModel.scaleZ = v }
+            onZCommit: v => propertyModel.scaleZ = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
         // Components header
         Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
@@ -431,6 +456,8 @@ Rectangle {
                             refCandidatesFor: t => propertyModel.getRefCandidates(t)
                             commitRef: (n, id) => propertyModel.setRefProperty(compDelegate.compIndex, n, id)
                             commitRefAsset: (n, p) => propertyModel.setRefPropertyFromAsset(compDelegate.compIndex, n, p)
+                            editBegin: () => propertyModel.beginEdit()
+                            editEnd: () => propertyModel.endEdit()
                         }
                     }
                 }

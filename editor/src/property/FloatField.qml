@@ -5,6 +5,7 @@ import QtQuick.Layouts
 // Reusable single-float row (same imperative sync model as Vec2Field to avoid
 // stale text when switching nodes).
 RowLayout {
+    id: root
     property string label: ""
     property real value: 0
     property int decimals: 2
@@ -12,6 +13,8 @@ RowLayout {
     property var syncKey: null
     property var forceSyncKey: null
     signal commit(real v)
+    signal editBegin()
+    signal editEnd()
 
     onValueChanged: if (!field.activeFocus) field.text = formattedValue(value)
     onDecimalsChanged: syncText()
@@ -30,6 +33,16 @@ RowLayout {
         return Number.isFinite(v) ? v : fallback
     }
 
+    property bool _wheelActive: false
+    Timer {
+        id: wheelTimer; interval: 350
+        onTriggered: { root.editEnd(); root._wheelActive = false }
+    }
+    function wheelStep(v) {
+        if (!_wheelActive) { _wheelActive = true; root.editBegin() }
+        root.commit(v); wheelTimer.restart()
+    }
+
     Layout.fillWidth: true; spacing: 2
     Text { text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
     TextField {
@@ -37,8 +50,10 @@ RowLayout {
         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
         background: Rectangle { color: "#3c3c3c"; radius: 2 }
         Component.onCompleted: text = formattedValue(value)
+        onActiveFocusChanged: activeFocus ? root.editBegin() : root.editEnd()
+        onTextEdited: { var v = parseFloat(text); if (Number.isFinite(v)) root.commit(v) }
         onEditingFinished: {
-            var v = parseFloat(text); if (Number.isFinite(v)) { text = formattedValue(v); commit(v) }
+            var v = parseFloat(text); if (Number.isFinite(v)) { text = formattedValue(v); root.commit(v) }
         }
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -47,7 +62,7 @@ RowLayout {
                 if (delta === 0) return
                 var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
                 var v = parsedValue(value) + (delta / 120) * s
-                field.text = formattedValue(v); commit(v); wheel.accepted = true
+                field.text = formattedValue(v); root.wheelStep(v); wheel.accepted = true
             }
         }
     }
