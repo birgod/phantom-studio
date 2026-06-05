@@ -23,6 +23,7 @@
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhSetPropertyCommand.hpp>
@@ -115,9 +116,13 @@ void PhPropertyModel::flushEdit() {
     return;
   _editCaptured = false;
   auto *target = _editTarget.get();
-  if (target && _cs)
-    _cs->execute(std::make_unique<PhSetPropertyCommand>(
-        target, _editProperty, _editOldValue, _editNewValue));
+  if (!target || !_cs)
+    return;
+  // No command for a gesture that ended on the same value it started with.
+  if (PhReflectionArchive::valueEquals(_editOldValue, _editNewValue))
+    return;
+  _cs->execute(std::make_unique<PhSetPropertyCommand>(
+      target, _editProperty, _editOldValue, _editNewValue));
 }
 
 void PhPropertyModel::applyProperty(PhObject *target, std::string name,
@@ -141,7 +146,9 @@ void PhPropertyModel::applyProperty(PhObject *target, std::string name,
     return;
   }
 
-  // No active gesture: a single discrete edit -> one command.
+  // No active gesture: a single discrete edit. Skip unchanged values.
+  if (PhReflectionArchive::valueEquals(phReadProperty(target, name), value))
+    return;
   if (_cs)
     _cs->execute(std::make_unique<PhSetPropertyCommand>(target, std::move(name),
                                                         std::move(value)));

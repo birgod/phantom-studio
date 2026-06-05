@@ -36,4 +36,9 @@ public:
   // Returns an object (shared) PhVariant, or an invalid variant on failure.
   static PhVariant create(const PhArchive &node,
                           const PhArchiveRefResolver *refs = nullptr);
+
+  // Value-equality for property values: scalars compare directly, reflected
+  // class types (vectors, colors, ...) compare via their serialization. Used to
+  // suppress commands for no-op edits.
+  static bool valueEquals(const PhVariant &a, const PhVariant &b);
 };

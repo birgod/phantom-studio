@@ -8,6 +8,7 @@
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhVariant.hpp>
@@ -259,6 +260,21 @@ TEST(PhStructuralCommandTest, AddComponent2dTemplateInstantiates) {
   EXPECT_EQ(node.getAllComponents().size(), 1u);
   add.undo();
   EXPECT_EQ(node.getAllComponents().size(), 0u);
+}
+
+TEST(PhValueEqualsTest, ScalarsAndVectors) {
+  // Scalars
+  EXPECT_TRUE(PhReflectionArchive::valueEquals(PhVariant(3.0f), PhVariant(3.0f)));
+  EXPECT_FALSE(PhReflectionArchive::valueEquals(PhVariant(3.0f), PhVariant(4.0f)));
+  EXPECT_TRUE(PhReflectionArchive::valueEquals(PhVariant(std::string("a")),
+                                               PhVariant(std::string("a"))));
+  // Class types (shared_ptr-held) compared by value, not pointer identity.
+  EXPECT_TRUE(PhReflectionArchive::valueEquals(
+      PhVariant(std::make_shared<PhVector3f>(1, 2, 3)),
+      PhVariant(std::make_shared<PhVector3f>(1, 2, 3))));
+  EXPECT_FALSE(PhReflectionArchive::valueEquals(
+      PhVariant(std::make_shared<PhVector3f>(1, 2, 3)),
+      PhVariant(std::make_shared<PhVector3f>(1, 2, 4))));
 }
 
 TEST(PhSetPropertyCommandTest, Works2dNode) {

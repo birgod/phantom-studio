@@ -15,6 +15,7 @@
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhScene3d.hpp"
+#include "PhReflectionArchive.hpp"
 #include "PhSetPropertyCommand.hpp"
 #include <cmath>
 #include <cstring>
@@ -576,26 +577,29 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     int axis = _impl->dragAxis;
     _impl->dragAxis = -1;
 
+    // Record one command per drag, but only if the value actually changed
+    // (a click without movement leaves the value untouched).
+    auto commit = [&](const char *prop, PhVariant oldV, PhVariant newV) {
+      if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
+        cs->execute(std::make_unique<PhSetPropertyCommand>(node, prop, oldV,
+                                                           newV));
+    };
+
     if (_impl->mode == GizmoMode::Translate) {
       PhVector3f finalPos = node->transform().position();
       node->transform().setPosition(_impl->dragNodeStart);
-      if (cs)
-        cs->execute(std::make_unique<PhSetPropertyCommand>(
-            node, "position", PhVariant(std::make_shared<PhVector3f>(finalPos))));
+      commit("position", PhVariant(std::make_shared<PhVector3f>(_impl->dragNodeStart)),
+             PhVariant(std::make_shared<PhVector3f>(finalPos)));
     } else if (_impl->mode == GizmoMode::Rotate) {
       PhQuaternionf finalRot = node->transform().rotation();
       node->transform().setRotation(_impl->dragRotStart);
-      if (cs)
-        cs->execute(std::make_unique<PhSetPropertyCommand>(
-            node, "rotation",
-            PhVariant(std::make_shared<PhQuaternionf>(finalRot))));
+      commit("rotation", PhVariant(std::make_shared<PhQuaternionf>(_impl->dragRotStart)),
+             PhVariant(std::make_shared<PhQuaternionf>(finalRot)));
     } else {
       PhVector3f finalScale = node->transform().scale();
       node->transform().setScale(_impl->dragScaleStart);
-      if (cs)
-        cs->execute(std::make_unique<PhSetPropertyCommand>(
-            node, "scale",
-            PhVariant(std::make_shared<PhVector3f>(finalScale))));
+      commit("scale", PhVariant(std::make_shared<PhVector3f>(_impl->dragScaleStart)),
+             PhVariant(std::make_shared<PhVector3f>(finalScale)));
     }
     (void)axis;
     return true;

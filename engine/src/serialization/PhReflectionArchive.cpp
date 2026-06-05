@@ -293,6 +293,29 @@ PhArchive PhReflectionArchive::save(void *obj, PhTypeInfo *typeInfo,
   return node;
 }
 
+bool PhReflectionArchive::valueEquals(const PhVariant &a, const PhVariant &b) {
+  const bool aObj = a.isObjectRef() || a.isRawRef();
+  const bool bObj = b.isObjectRef() || b.isRawRef();
+  if (aObj || bObj) {
+    if (!aObj || !bObj || a.getTypeInfo() != b.getTypeInfo())
+      return false;
+    PhTypeInfo *ti = PhTypeRegistry::getType(&a.getTypeInfo());
+    if (!ti)
+      return false;
+    // Keep shared owners alive while we read through the raw pointers.
+    std::shared_ptr<void> sa = a.getObjectRef();
+    std::shared_ptr<void> sb = b.getObjectRef();
+    void *pa = sa ? sa.get() : a.getRawPtr();
+    void *pb = sb ? sb.get() : b.getRawPtr();
+    if (!pa || !pb)
+      return pa == pb;
+    return save(pa, ti).dump(PhArchive::Format::JSON) ==
+           save(pb, ti).dump(PhArchive::Format::JSON);
+  }
+  // Scalars / strings: PhVariant compares arithmetic numerically.
+  return a == b;
+}
+
 bool PhReflectionArchive::load(void *obj, PhTypeInfo *typeInfo,
                                const PhArchive &node,
                                const PhArchiveRefResolver *refs) {

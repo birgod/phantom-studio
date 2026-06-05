@@ -12,6 +12,7 @@
 #include "PhLogger.hpp"
 #include "PhNode2d.hpp"
 #include "PhScene2d.hpp"
+#include "PhReflectionArchive.hpp"
 #include "PhSetPropertyCommand.hpp"
 #include <cmath>
 #include <cstring>
@@ -354,21 +355,29 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
 
   if (e.action == PhMouseButtonEvent::Action::Release && _impl->dragMode != DragMode2d::None) {
     auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+    // Only record a command when the value actually changed (a click without a
+    // drag leaves it untouched).
+    auto vec2 = [](const PhVector2f &v) {
+      return PhVariant(std::make_shared<PhVector2f>(v));
+    };
+    auto commit = [&](const char *prop, PhVariant oldV, PhVariant newV) {
+      if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
+        cs->execute(
+            std::make_unique<PhSetPropertyCommand>(node, prop, oldV, newV));
+    };
+
     switch (_impl->dragMode) {
     case DragMode2d::Move: {
       PhVector2f finalPos = node->position();
       node->setPosition(_impl->moveDragStartPos);
-      if (cs)
-        cs->execute(std::make_unique<PhSetPropertyCommand>(
-            node, "position", PhVariant(std::make_shared<PhVector2f>(finalPos))));
+      commit("position", vec2(_impl->moveDragStartPos), vec2(finalPos));
       break;
     }
     case DragMode2d::Rotate: {
       float finalRot = node->rotation();
       node->setRotation(_impl->rotateDragStartNodeRot);
-      if (cs)
-        cs->execute(
-            std::make_unique<PhSetPropertyCommand>(node, "rotation", finalRot));
+      commit("rotation", PhVariant(_impl->rotateDragStartNodeRot),
+             PhVariant(finalRot));
       break;
     }
     case DragMode2d::Resize: {
@@ -376,13 +385,15 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
       PhVector2f finalPos = node->position();
       node->setSize(_impl->resizeDragStartSize);
       node->setPosition(_impl->resizeDragStartPos);
-      // Resize moves the size and position together; group them into one step.
-      if (cs) {
+      // Resize moves size and position together; group them into one step.
+      const bool sizeChanged = !PhReflectionArchive::valueEquals(
+          vec2(_impl->resizeDragStartSize), vec2(finalSize));
+      const bool posChanged = !PhReflectionArchive::valueEquals(
+          vec2(_impl->resizeDragStartPos), vec2(finalPos));
+      if (cs && (sizeChanged || posChanged)) {
         cs->beginGroup("Resize");
-        cs->execute(std::make_unique<PhSetPropertyCommand>(
-            node, "size", PhVariant(std::make_shared<PhVector2f>(finalSize))));
-        cs->execute(std::make_unique<PhSetPropertyCommand>(
-            node, "position", PhVariant(std::make_shared<PhVector2f>(finalPos))));
+        commit("size", vec2(_impl->resizeDragStartSize), vec2(finalSize));
+        commit("position", vec2(_impl->resizeDragStartPos), vec2(finalPos));
         cs->endGroup();
       }
       break;
