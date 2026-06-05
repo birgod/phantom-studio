@@ -38,6 +38,9 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
     return;
 
   if (!_impl->groupStack.empty()) {
+    // Apply eagerly so live state updates; the group replays on redo and
+    // reverses on undo as a single step.
+    cmd->execute();
     _impl->groupStack.top()->add(std::move(cmd));
     return;
   }

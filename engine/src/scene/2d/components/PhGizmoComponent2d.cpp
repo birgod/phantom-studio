@@ -11,10 +11,8 @@
 #include "PhGraphicsServer.hpp"
 #include "PhLogger.hpp"
 #include "PhNode2d.hpp"
-#include "PhResizeNode2dCommand.hpp"
 #include "PhScene2d.hpp"
-#include "PhSetPosition2dCommand.hpp"
-#include "PhSetRotation2dCommand.hpp"
+#include "PhSetPropertyCommand.hpp"
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -360,13 +358,17 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
     case DragMode2d::Move: {
       PhVector2f finalPos = node->position();
       node->setPosition(_impl->moveDragStartPos);
-      if (cs) cs->execute(std::make_unique<PhSetPosition2dCommand>(node, finalPos));
+      if (cs)
+        cs->execute(std::make_unique<PhSetPropertyCommand>(
+            node, "position", PhVariant(std::make_shared<PhVector2f>(finalPos))));
       break;
     }
     case DragMode2d::Rotate: {
       float finalRot = node->rotation();
       node->setRotation(_impl->rotateDragStartNodeRot);
-      if (cs) cs->execute(std::make_unique<PhSetRotation2dCommand>(node, finalRot));
+      if (cs)
+        cs->execute(
+            std::make_unique<PhSetPropertyCommand>(node, "rotation", finalRot));
       break;
     }
     case DragMode2d::Resize: {
@@ -374,7 +376,15 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
       PhVector2f finalPos = node->position();
       node->setSize(_impl->resizeDragStartSize);
       node->setPosition(_impl->resizeDragStartPos);
-      if (cs) cs->execute(std::make_unique<PhResizeNode2dCommand>(node, finalSize, finalPos));
+      // Resize moves the size and position together; group them into one step.
+      if (cs) {
+        cs->beginGroup("Resize");
+        cs->execute(std::make_unique<PhSetPropertyCommand>(
+            node, "size", PhVariant(std::make_shared<PhVector2f>(finalSize))));
+        cs->execute(std::make_unique<PhSetPropertyCommand>(
+            node, "position", PhVariant(std::make_shared<PhVector2f>(finalPos))));
+        cs->endGroup();
+      }
       break;
     }
     default: break;

@@ -15,9 +15,7 @@
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhScene3d.hpp"
-#include "PhSetPositionCommand.hpp"
-#include "PhSetRotationCommand.hpp"
-#include "PhSetScaleCommand.hpp"
+#include "PhSetPropertyCommand.hpp"
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -581,15 +579,23 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     if (_impl->mode == GizmoMode::Translate) {
       PhVector3f finalPos = node->transform().position();
       node->transform().setPosition(_impl->dragNodeStart);
-      if (cs) cs->execute(std::make_unique<PhSetPositionCommand>(node, finalPos));
+      if (cs)
+        cs->execute(std::make_unique<PhSetPropertyCommand>(
+            node, "position", PhVariant(std::make_shared<PhVector3f>(finalPos))));
     } else if (_impl->mode == GizmoMode::Rotate) {
       PhQuaternionf finalRot = node->transform().rotation();
       node->transform().setRotation(_impl->dragRotStart);
-      if (cs) cs->execute(std::make_unique<PhSetRotationCommand>(node, finalRot));
+      if (cs)
+        cs->execute(std::make_unique<PhSetPropertyCommand>(
+            node, "rotation",
+            PhVariant(std::make_shared<PhQuaternionf>(finalRot))));
     } else {
       PhVector3f finalScale = node->transform().scale();
       node->transform().setScale(_impl->dragScaleStart);
-      if (cs) cs->execute(std::make_unique<PhSetScaleCommand>(node, finalScale));
+      if (cs)
+        cs->execute(std::make_unique<PhSetPropertyCommand>(
+            node, "scale",
+            PhVariant(std::make_shared<PhVector3f>(finalScale))));
     }
     (void)axis;
     return true;

@@ -25,6 +25,8 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
+  using ComponentType = PhComponent3d;
+
   PhNode3d();
   explicit PhNode3d(const std::string &name);
   ~PhNode3d() override;

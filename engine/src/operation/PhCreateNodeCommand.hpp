@@ -1,29 +1,49 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include "PhCommand.hpp"
 #include "PhRef.hpp"
 #include <cstddef>
 #include <memory>
 #include <string>
 
-class PhNode3d;
-
-class PH_API PhCreateNodeCommand : public PhCommand {
-  PhRef<PhNode3d> _parentRef;
-  std::string _name;
+// Creates a new node under a parent as one undoable step. Templated on the
+// node type so 2D and 3D share a single implementation.
+template <typename NodeT> class PhCreateNodeCommand : public PhCommand {
+  PhRef<NodeT> _parentRef;
+  std::string _nodeName;
   size_t _insertIndex;
-  std::unique_ptr<PhNode3d> _node; // non-null when command owns the node
-  PhRef<PhNode3d> _nodeRef;    // always valid while node is alive
+  std::unique_ptr<NodeT> _node; // non-null when the command owns the node
+  PhRef<NodeT> _nodeRef;        // valid while the node is alive
 
 public:
-  PhCreateNodeCommand(PhNode3d *parent, std::string name,
-                      size_t insertIndex = SIZE_MAX);
-  ~PhCreateNodeCommand() override;
+  PhCreateNodeCommand(NodeT *parent, std::string name,
+                      size_t insertIndex = SIZE_MAX)
+      : _parentRef(parent), _nodeName(std::move(name)),
+        _insertIndex(insertIndex) {}
 
-  void execute() override;
-  void undo() override;
+  void execute() override {
+    auto *parent = _parentRef.get();
+    if (!parent)
+      return;
+    if (!_node) {
+      _node = std::make_unique<NodeT>(_nodeName);
+      _nodeRef = _node.get();
+    }
+    const size_t idx =
+        _insertIndex == SIZE_MAX ? parent->getChildCount() : _insertIndex;
+    parent->insertChild(_node.release(), idx);
+  }
+
+  void undo() override {
+    auto *node = _nodeRef.get();
+    auto *parent = node ? node->getParent() : nullptr;
+    if (!node || !parent)
+      return;
+    parent->removeChild(node);
+    _node.reset(node); // command takes ownership back
+  }
+
   std::string getName() const override { return "Create Node"; }
 
-  PhNode3d *createdNode() const { return _nodeRef.get(); }
+  NodeT *createdNode() const { return _nodeRef.get(); }
 };

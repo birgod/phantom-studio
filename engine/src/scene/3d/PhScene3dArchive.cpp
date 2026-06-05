@@ -92,10 +92,6 @@ PhArchive saveNodeImpl(const PhNode3d &node, const PhArchiveRefResolver &refs) {
   PhArchive n =
       PhReflectionArchive::save(const_cast<PhNode3d *>(&node), nodeType, &refs);
 
-  n["transform"] = PhReflectionArchive::save(
-      const_cast<PhTransformf *>(&node.transform()),
-      PhTypeRegistry::getType<PhTransformf>(), &refs);
-
   PhArchive comps = PhArchive::array();
   for (auto *c : node.getAllComponents()) {
     if (PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*c)))
@@ -116,11 +112,6 @@ PhNode3d *createNodeImpl(const PhArchive &node,
                          const PhArchiveRefResolver &refs) {
   auto *n = new PhNode3d();
   PhReflectionArchive::load(n, PhTypeRegistry::getType<PhNode3d>(), node, &refs);
-
-  if (const PhArchive *t = node.find("transform"))
-    PhReflectionArchive::load(&n->transform(),
-                              PhTypeRegistry::getType<PhTransformf>(), *t,
-                              &refs);
 
   if (const PhArchive *comps = node.find("components"); comps && comps->isArray())
     for (const auto &elem : comps->elements()) {

@@ -100,6 +100,11 @@ public:
   void addProperty(PhPropertyInfo &&prop);
   PhPropertyInfo *getProperty(std::string_view name);
 
+  // Find a property by name in this type or any base class. On success the
+  // object pointer is adjusted to the property's declaring type via base casts.
+  PhPropertyInfo *findProperty(std::string_view name, void *obj,
+                               void **adjustedObj);
+
   size_t getPropertyCount() const;
   const PhPropertyInfo *getPropertyAt(size_t index) const;
   PhPropertyInfo *getPropertyAt(size_t index);

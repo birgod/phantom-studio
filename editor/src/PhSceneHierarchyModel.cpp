@@ -6,6 +6,7 @@
 #include <PhCreateNodeCommand.hpp>
 #include <PhDeleteNodeCommand.hpp>
 #include <PhEngine.hpp>
+#include <PhInsertNodeCommand.hpp>
 #include <PhInstantiateNodePresetCommand.hpp>
 #include <PhFile.hpp>
 #include <PhImage.hpp>
@@ -23,7 +24,7 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3d.hpp>
-#include <PhSetNodeNameCommand.hpp>
+#include <PhSetPropertyCommand.hpp>
 #include <PhSpriteRendererComponent2d.hpp>
 #include <PhTexture.hpp>
 #include <PhWebCamTexture.hpp>
@@ -37,6 +38,25 @@
 #include <QVariantMap>
 #include <algorithm>
 #include <functional>
+
+namespace {
+// Set a reflected node property through the command system when available.
+void phSetNodeProperty(PhCommandServer *cs, PhObject *target, std::string name,
+                       PhVariant value) {
+  if (!target)
+    return;
+  if (cs) {
+    cs->execute(std::make_unique<PhSetPropertyCommand>(target, std::move(name),
+                                                       std::move(value)));
+    return;
+  }
+  if (auto *t = PhTypeRegistry::getType(&typeid(*target))) {
+    void *o = target;
+    if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
+      p->setValue(o, value);
+  }
+}
+} // namespace
 
 PhSceneHierarchyModel::PhSceneHierarchyModel(QObject *parent)
     : QAbstractItemModel(parent) {}
@@ -404,32 +424,20 @@ QVariant PhSceneHierarchyModel::data(const QModelIndex &index, int role) const {
 
 bool PhSceneHierarchyModel::setData(const QModelIndex &index,
                                     const QVariant &value, int role) {
-  if (_is2d) {
-    auto *node = nodeFromIndex2d(index);
-    if (!node)
-      return false;
-    if (role == Qt::EditRole || role == NameRole) {
-      node->setName(value.toString().toStdString());
-      emit dataChanged(index, index, {role, Qt::DisplayRole});
-      return true;
-    }
-    if (role == ActiveRole) {
-      node->setActive(value.toBool());
-      emit dataChanged(index, index, {role});
-      return true;
-    }
-    return false;
-  }
-  auto *node = nodeFromIndex(index);
+  PhObject *node =
+      _is2d ? static_cast<PhObject *>(nodeFromIndex2d(index))
+            : static_cast<PhObject *>(nodeFromIndex(index));
   if (!node)
     return false;
+
   if (role == Qt::EditRole || role == NameRole) {
-    node->setName(value.toString().toStdString());
+    phSetNodeProperty(_cs, node, "name",
+                      PhVariant(value.toString().toStdString()));
     emit dataChanged(index, index, {role, Qt::DisplayRole});
     return true;
   }
   if (role == ActiveRole) {
-    node->setActive(value.toBool());
+    phSetNodeProperty(_cs, node, "active", PhVariant(value.toBool()));
     emit dataChanged(index, index, {role});
     return true;
   }
@@ -462,12 +470,17 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
     const QModelIndex parentIdx =
         (parentNode == rootNode2d()) ? QModelIndex{} : parentIndex;
     beginInsertRows(parentIdx, row, row);
-    auto *node = new PhNode2d(name.toStdString());
-    parentNode->addChild(node);
-    if (_scene2d && _scene2d->getSceneState() == PhScene::SceneState::Running)
-      node->start();
+    if (_cs) {
+      _cs->execute(std::make_unique<PhCreateNodeCommand<PhNode2d>>(
+          parentNode, name.toStdString()));
+    } else {
+      parentNode->addChild(new PhNode2d(name.toStdString()));
+    }
     endInsertRows();
     auto *newNode = visibleChildAt2d(parentNode, row);
+    if (newNode && _scene2d &&
+        _scene2d->getSceneState() == PhScene::SceneState::Running)
+      newNode->start();
     return newNode ? createIndex(row, 0, newNode) : QModelIndex{};
   }
 
@@ -479,8 +492,8 @@ QModelIndex PhSceneHierarchyModel::addNode(const QModelIndex &parentIndex,
   beginInsertRows(parentIndex, row, row);
 
   if (_cs) {
-    _cs->execute(
-        std::make_unique<PhCreateNodeCommand>(parentNode, name.toStdString()));
+    _cs->execute(std::make_unique<PhCreateNodeCommand<PhNode3d>>(
+        parentNode, name.toStdString()));
   } else {
     parentNode->addChild(new PhNode3d(name.toStdString()));
   }
@@ -532,16 +545,22 @@ PhSceneHierarchyModel::instantiatePreset(const QString &componentTypeName,
     const QModelIndex parentIdx =
         (parentNode == rootNode2d()) ? QModelIndex{} : parentIndex;
     beginInsertRows(parentIdx, row, row);
-    auto *node = new PhNode2d(nodeName);
-    parentNode->addChild(node);
-    node->addComponent(component);
-    if (_scene2d && _scene2d->getSceneState() == PhScene::SceneState::Running)
-      node->start();
+    if (_cs) {
+      _cs->execute(std::make_unique<PhInstantiateNodePresetCommand<PhNode2d>>(
+          parentNode, nodeName, component, "Create " + nodeName));
+    } else {
+      auto *node = new PhNode2d(nodeName);
+      parentNode->addChild(node);
+      node->addComponent(component);
+    }
     endInsertRows();
 
     auto *newNode = visibleChildAt2d(parentNode, row);
     auto index = newNode ? createIndex(row, 0, newNode) : QModelIndex{};
-    emit nodeSelected2d(node);
+    if (newNode && _scene2d &&
+        _scene2d->getSceneState() == PhScene::SceneState::Running)
+      newNode->start();
+    emit nodeSelected2d(static_cast<PhNode2d *>(newNode));
     return index;
   }
 
@@ -556,7 +575,7 @@ PhSceneHierarchyModel::instantiatePreset(const QString &componentTypeName,
   int row = visibleChildCount(parentNode);
   beginInsertRows(parentIndex, row, row);
   if (_cs) {
-    _cs->execute(std::make_unique<PhInstantiateNodePresetCommand>(
+    _cs->execute(std::make_unique<PhInstantiateNodePresetCommand<PhNode3d>>(
         parentNode, nodeName, component, "Create " + nodeName));
   } else {
     auto *node = new PhNode3d(nodeName);
@@ -596,8 +615,10 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
   int row = visibleChildCount(root);
   QModelIndex rootIdx; // invalid = root
   beginInsertRows(rootIdx, row, row);
-  auto *node = new PhNode3d(name);
-  root->addChild(node);
+
+  // Build the node and its mesh renderer fully before inserting, so the whole
+  // drop is one undoable step.
+  auto node = std::make_unique<PhNode3d>(name);
 
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
   auto *rs =
@@ -620,9 +641,16 @@ PhSceneHierarchyModel::addNodeWithSceneContainer(const QString &filePath) {
     PhScene3dArchive::applyContainer(*mr, *container, container->getId());
 
   node->addComponent(mr);
+  PhNode3d *nodePtr = node.get();
+  if (_cs) {
+    _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
+        root, std::move(node), "Add " + name));
+  } else {
+    root->addChild(node.release());
+  }
   endInsertRows();
 
-  return createIndex(row, 0, node);
+  return createIndex(row, 0, nodePtr);
 }
 
 QModelIndex PhSceneHierarchyModel::instantiatePrefab(const QString &filePath) {
@@ -635,10 +663,15 @@ QModelIndex PhSceneHierarchyModel::instantiatePrefab(const QString &filePath) {
       return {};
     const int row = visibleChildCount2d(root);
     beginInsertRows(QModelIndex{}, row, row);
-    root->addChild(node);
+    if (_cs) {
+      _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
+          root, std::unique_ptr<PhNode2d>(node), "Add Prefab"));
+    } else {
+      root->addChild(node);
+    }
+    endInsertRows();
     if (_scene2d && _scene2d->getSceneState() == PhScene::SceneState::Running)
       node->start();
-    endInsertRows();
     auto index = createIndex(row, 0, node);
     emit nodeSelected2d(node);
     return index;
@@ -652,7 +685,12 @@ QModelIndex PhSceneHierarchyModel::instantiatePrefab(const QString &filePath) {
     return {};
   const int row = visibleChildCount(root);
   beginInsertRows(QModelIndex{}, row, row);
-  root->addChild(node);
+  if (_cs) {
+    _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
+        root, std::unique_ptr<PhNode3d>(node), "Add Prefab"));
+  } else {
+    root->addChild(node);
+  }
   endInsertRows();
   return createIndex(row, 0, node);
 }
@@ -703,8 +741,7 @@ QModelIndex PhSceneHierarchyModel::addNodeWithTexture(const QString &filePath) {
   int row = visibleChildCount2d(root);
   beginInsertRows(QModelIndex{}, row, row);
 
-  auto *node = new PhNode2d(name.empty() ? "Node2d" : name);
-  root->addChild(node);
+  auto node = std::make_unique<PhNode2d>(name.empty() ? "Node2d" : name);
 
   if (as) {
     const PhAsset *asset = as->getByPath(filePath.toStdString());
@@ -724,12 +761,20 @@ QModelIndex PhSceneHierarchyModel::addNodeWithTexture(const QString &filePath) {
     }
   }
 
+  PhNode2d *nodePtr = node.get();
+  if (_cs) {
+    _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
+        root, std::move(node), "Add Sprite"));
+  } else {
+    root->addChild(node.release());
+  }
+
   if (_scene2d->getSceneState() == PhScene::SceneState::Running)
-    node->start();
+    nodePtr->start();
 
   endInsertRows();
-  auto index = createIndex(row, 0, node);
-  emit nodeSelected2d(node);
+  auto index = createIndex(row, 0, nodePtr);
+  emit nodeSelected2d(nodePtr);
   return index;
 }
 
@@ -743,20 +788,27 @@ QModelIndex PhSceneHierarchyModel::addNodeWithWebCam() {
   int row = visibleChildCount2d(root);
   beginInsertRows(QModelIndex{}, row, row);
 
-  auto *node = new PhNode2d("WebCam");
-  root->addChild(node);
+  auto node = std::make_unique<PhNode2d>("WebCam");
   node->setSize(PhVector2f(640.0f, 480.0f));
 
   auto webCamTex = std::make_shared<PhWebCamTexture>();
   auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
   sprite->setOwnedTexture(webCamTex);
   node->addComponent(sprite);
+
+  PhNode2d *nodePtr = node.get();
+  if (_cs) {
+    _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
+        root, std::move(node), "Add WebCam"));
+  } else {
+    root->addChild(node.release());
+  }
   if (_scene2d->getSceneState() == PhScene::SceneState::Running)
-    node->start();
+    nodePtr->start();
 
   endInsertRows();
-  auto index = createIndex(row, 0, node);
-  emit nodeSelected2d(node);
+  auto index = createIndex(row, 0, nodePtr);
+  emit nodeSelected2d(nodePtr);
   return index;
 }
 
@@ -766,9 +818,11 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
     if (!node || !node->getParent())
       return;
     emit nodeSelected2d(nullptr);
-    if (_scene2d)
+    if (_cs) {
+      _cs->execute(std::make_unique<PhDeleteNodeCommand<PhNode2d>>(node));
+    } else if (_scene2d) {
       _scene2d->removeNodeSafe(node);
-    else {
+    } else {
       node->getParent()->removeChild(node);
       delete node;
     }
@@ -782,7 +836,7 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
     return;
 
   if (_cs) {
-    _cs->execute(std::make_unique<PhDeleteNodeCommand>(node));
+    _cs->execute(std::make_unique<PhDeleteNodeCommand<PhNode3d>>(node));
   } else if (_scene) {
     _scene->removeNodeSafe(node);
   } else {
@@ -796,24 +850,13 @@ void PhSceneHierarchyModel::removeNode(const QModelIndex &index) {
 
 void PhSceneHierarchyModel::renameNode(const QModelIndex &index,
                                        const QString &name) {
-  if (_is2d) {
-    auto *node = nodeFromIndex2d(index);
-    if (!node)
-      return;
-    node->setName(name.toStdString());
-    emit dataChanged(index, index, {NameRole, Qt::DisplayRole});
-    return;
-  }
-  auto *node = nodeFromIndex(index);
+  PhObject *node =
+      _is2d ? static_cast<PhObject *>(nodeFromIndex2d(index))
+            : static_cast<PhObject *>(nodeFromIndex(index));
   if (!node)
     return;
-  if (_cs) {
-    _cs->execute(
-        std::make_unique<PhSetNodeNameCommand>(node, name.toStdString()));
-    emit dataChanged(index, index, {NameRole, Qt::DisplayRole});
-  } else {
-    setData(index, name, NameRole);
-  }
+  phSetNodeProperty(_cs, node, "name", PhVariant(name.toStdString()));
+  emit dataChanged(index, index, {NameRole, Qt::DisplayRole});
 }
 
 QModelIndex
@@ -861,7 +904,12 @@ QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
                        destinationRow))
       return {};
 
-    newParent->insertChild(node, rawDestinationIndex);
+    if (_cs) {
+      _cs->execute(std::make_unique<PhMoveNodeCommand<PhNode2d>>(
+          node, newParent, rawDestinationIndex));
+    } else {
+      newParent->insertChild(node, rawDestinationIndex);
+    }
 
     endMoveRows();
 
@@ -899,8 +947,8 @@ QModelIndex PhSceneHierarchyModel::moveNode(const QModelIndex &index,
   }
 
   if (_cs) {
-    _cs->execute(std::make_unique<PhMoveNodeCommand>(node, newParent,
-                                                     rawDestinationIndex));
+    _cs->execute(std::make_unique<PhMoveNodeCommand<PhNode3d>>(
+        node, newParent, rawDestinationIndex));
   } else {
     const auto worldMatrix = node->transform().worldMatrix();
     const auto localMatrix =

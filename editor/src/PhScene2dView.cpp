@@ -2,6 +2,7 @@
 #include "PhInputTranslator.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCommandServer.hpp>
+#include <PhInsertNodeCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhImageTexture.hpp>
@@ -249,7 +250,7 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
 
   QPointF canvasPos = viewportToCanvas(QPointF(vpX, vpY));
   std::string nodeName = QFileInfo(assetPath).completeBaseName().toStdString();
-  auto *node = new PhNode2d(nodeName);
+  auto node = std::make_unique<PhNode2d>(nodeName);
   node->setPosition(PhVector2f(static_cast<float>(canvasPos.x()),
                                static_cast<float>(canvasPos.y())));
   node->setSize(PhVector2f(static_cast<float>(image->width()),
@@ -260,12 +261,18 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
   sprite->setTextureAssetPath(assetPath.toStdString());
   node->addComponent(sprite);
 
-  _scene2d->getRootNode()->addChild(node);
+  PhNode2d *nodePtr = node.get();
+  if (auto *cs = engine.getSubsystem<PhCommandServer>()) {
+    cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
+        _scene2d->getRootNode(), std::move(node), "Add Sprite"));
+  } else {
+    _scene2d->getRootNode()->addChild(node.release());
+  }
   if (_scene2d->getSceneState() == PhScene::SceneState::Running)
-    node->start();
+    nodePtr->start();
 
-  setSelectedNode(node);
-  emit nodeSelected(node);
+  setSelectedNode(nodePtr);
+  emit nodeSelected(nodePtr);
   update();
 }
 

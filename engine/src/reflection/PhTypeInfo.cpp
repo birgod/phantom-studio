@@ -244,6 +244,24 @@ PhPropertyInfo *PhTypeInfo::getProperty(std::string_view name) {
   return nullptr;
 }
 
+PhPropertyInfo *PhTypeInfo::findProperty(std::string_view name, void *obj,
+                                         void **adjustedObj) {
+  if (auto *prop = getProperty(name)) {
+    if (adjustedObj)
+      *adjustedObj = obj;
+    return prop;
+  }
+  for (auto &base : _impl->baseClasses) {
+    PhTypeInfo *baseType = base.getType();
+    if (!baseType)
+      continue;
+    void *basePtr = obj ? base.cast(obj) : nullptr;
+    if (auto *prop = baseType->findProperty(name, basePtr, adjustedObj))
+      return prop;
+  }
+  return nullptr;
+}
+
 size_t PhTypeInfo::getPropertyCount() const { return _impl->properties.size(); }
 
 const PhPropertyInfo *PhTypeInfo::getPropertyAt(size_t index) const {

@@ -25,6 +25,8 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
+  using ComponentType = PhComponent2d;
+
   PhNode2d();
   explicit PhNode2d(const std::string &name);
   ~PhNode2d() override;

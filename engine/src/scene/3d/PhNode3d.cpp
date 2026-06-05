@@ -511,6 +511,19 @@ PH_REGISTRATION {
       .constructor<const std::string &>()
       .base_class<PhSceneObject>()
       .property(
+          "position",
+          [](const PhNode3d &n) { return n.transform().position(); },
+          [](PhNode3d &n, const PhVector3f &v) { n.transform().setPosition(v); })
+      .property(
+          "rotation",
+          [](const PhNode3d &n) { return n.transform().rotation(); },
+          [](PhNode3d &n, const PhQuaternionf &v) {
+            n.transform().setRotation(v);
+          })
+      .property(
+          "scale", [](const PhNode3d &n) { return n.transform().scale(); },
+          [](PhNode3d &n, const PhVector3f &v) { n.transform().setScale(v); })
+      .property(
           "active", [](const PhNode3d &n) { return n.isActive(); },
           [](PhNode3d &n, bool v) { n.setActive(v); })
       .readonly_property(

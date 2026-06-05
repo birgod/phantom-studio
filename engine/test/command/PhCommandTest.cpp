@@ -1,0 +1,272 @@
+#include <PhAddComponentCommand.hpp>
+#include <PhCommandServer.hpp>
+#include <PhComponent2d.hpp>
+#include <PhComponent3d.hpp>
+#include <PhCreateNodeCommand.hpp>
+#include <PhDeleteNodeCommand.hpp>
+#include <PhInsertNodeCommand.hpp>
+#include <PhMoveNodeCommand.hpp>
+#include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
+#include <PhRemoveComponentCommand.hpp>
+#include <PhSetPropertyCommand.hpp>
+#include <PhVariant.hpp>
+#include <PhVector.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+
+namespace {
+
+struct CounterCommand : public PhCommand {
+  int *value;
+  int delta;
+  CounterCommand(int *v, int d) : value(v), delta(d) {}
+  void execute() override { *value += delta; }
+  void undo() override { *value -= delta; }
+  std::string getName() const override { return "Counter"; }
+};
+
+PhVariant vec3(float x, float y, float z) {
+  return PhVariant(std::make_shared<PhVector3f>(x, y, z));
+}
+
+} // namespace
+
+// ============================================================================
+// PhCommandServer core
+// ============================================================================
+
+TEST(PhCommandServerTest, ExecuteUndoRedo) {
+  PhCommandServer cs;
+  int v = 0;
+  cs.execute(std::make_unique<CounterCommand>(&v, 5));
+  EXPECT_EQ(v, 5);
+  EXPECT_TRUE(cs.canUndo());
+  EXPECT_FALSE(cs.canRedo());
+
+  cs.undo();
+  EXPECT_EQ(v, 0);
+  EXPECT_FALSE(cs.canUndo());
+  EXPECT_TRUE(cs.canRedo());
+
+  cs.redo();
+  EXPECT_EQ(v, 5);
+}
+
+TEST(PhCommandServerTest, RedoHistoryDiscardedOnNewCommand) {
+  PhCommandServer cs;
+  int v = 0;
+  cs.execute(std::make_unique<CounterCommand>(&v, 1));
+  cs.execute(std::make_unique<CounterCommand>(&v, 1));
+  cs.undo(); // v == 1, one redo available
+  EXPECT_TRUE(cs.canRedo());
+
+  cs.execute(std::make_unique<CounterCommand>(&v, 10)); // discards redo
+  EXPECT_FALSE(cs.canRedo());
+  EXPECT_EQ(v, 11);
+  EXPECT_EQ(cs.getHistoryNames().size(), 2u);
+}
+
+TEST(PhCommandServerTest, GroupIsOneUndoStep) {
+  PhCommandServer cs;
+  int v = 0;
+  cs.beginGroup("Batch");
+  cs.execute(std::make_unique<CounterCommand>(&v, 2));
+  cs.execute(std::make_unique<CounterCommand>(&v, 3));
+  cs.endGroup();
+  EXPECT_EQ(v, 5);
+  EXPECT_EQ(cs.getHistoryNames().size(), 1u);
+
+  cs.undo();
+  EXPECT_EQ(v, 0);
+  cs.redo();
+  EXPECT_EQ(v, 5);
+}
+
+TEST(PhCommandServerTest, HistoryTrimmedToLimit) {
+  PhCommandServer cs;
+  int v = 0;
+  for (int i = 0; i < 250; ++i)
+    cs.execute(std::make_unique<CounterCommand>(&v, 1));
+  EXPECT_EQ(cs.getHistoryNames().size(), 200u);
+  EXPECT_EQ(cs.getCursorPosition(), 200u);
+}
+
+// ============================================================================
+// PhSetPropertyCommand
+// ============================================================================
+
+TEST(PhSetPropertyCommandTest, SetsAndUndoesReflectedProperty) {
+  PhNode3d node("N");
+  node.transform().setPosition(PhVector3f(1, 2, 3));
+
+  PhSetPropertyCommand cmd(&node, "position", vec3(10, 20, 30));
+  cmd.execute();
+  EXPECT_FLOAT_EQ(node.transform().position().x(), 10);
+  EXPECT_FLOAT_EQ(node.transform().position().z(), 30);
+
+  cmd.undo();
+  EXPECT_FLOAT_EQ(node.transform().position().x(), 1);
+  EXPECT_FLOAT_EQ(node.transform().position().z(), 3);
+}
+
+TEST(PhSetPropertyCommandTest, SetsInheritedBaseProperty) {
+  PhNode3d node("Old");
+  PhSetPropertyCommand cmd(&node, "name", PhVariant(std::string("New")));
+  cmd.execute();
+  EXPECT_EQ(node.getName(), "New");
+  cmd.undo();
+  EXPECT_EQ(node.getName(), "Old");
+}
+
+TEST(PhSetPropertyCommandTest, ExplicitOldNewConstructor) {
+  PhNode3d node("N");
+  node.transform().setPosition(PhVector3f(5, 5, 5)); // already "applied" value
+  // Built after a live edit: old=origin, new=current.
+  PhSetPropertyCommand cmd(&node, "position", vec3(0, 0, 0), vec3(5, 5, 5));
+  cmd.undo();
+  EXPECT_FLOAT_EQ(node.transform().position().x(), 0);
+  cmd.execute();
+  EXPECT_FLOAT_EQ(node.transform().position().x(), 5);
+}
+
+TEST(PhSetPropertyCommandTest, MergeBoundary) {
+  PhCommandServer cs;
+  PhNode3d node("N");
+
+  // mergeKey 0 -> distinct steps
+  cs.execute(std::make_unique<PhSetPropertyCommand>(&node, "position",
+                                                    vec3(1, 0, 0)));
+  cs.execute(std::make_unique<PhSetPropertyCommand>(&node, "position",
+                                                    vec3(2, 0, 0)));
+  EXPECT_EQ(cs.getHistoryNames().size(), 2u);
+
+  PhCommandServer cs2;
+  PhNode3d node2("N2");
+  // same nonzero mergeKey -> merged into one step
+  cs2.execute(std::make_unique<PhSetPropertyCommand>(&node2, "position",
+                                                     vec3(1, 0, 0), 7));
+  cs2.execute(std::make_unique<PhSetPropertyCommand>(&node2, "position",
+                                                     vec3(9, 0, 0), 7));
+  EXPECT_EQ(cs2.getHistoryNames().size(), 1u);
+  EXPECT_FLOAT_EQ(node2.transform().position().x(), 9);
+  cs2.undo();
+  EXPECT_FLOAT_EQ(node2.transform().position().x(), 0);
+}
+
+TEST(PhSetPropertyCommandTest, SafeWhenTargetDestroyed) {
+  auto node = std::make_unique<PhNode3d>("N");
+  PhSetPropertyCommand cmd(node.get(), "position", vec3(1, 1, 1));
+  node.reset(); // destroy target
+  // Must not crash; commands become no-ops.
+  cmd.execute();
+  cmd.undo();
+  SUCCEED();
+}
+
+// ============================================================================
+// Structural commands (templated on node type)
+// ============================================================================
+
+TEST(PhStructuralCommandTest, CreateNodeUndoRedo) {
+  PhNode3d root("Root");
+  PhCreateNodeCommand<PhNode3d> cmd(&root, "Child");
+  cmd.execute();
+  EXPECT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(cmd.createdNode()->getName(), "Child");
+
+  cmd.undo();
+  EXPECT_EQ(root.getChildCount(), 0u);
+  cmd.execute();
+  EXPECT_EQ(root.getChildCount(), 1u);
+}
+
+TEST(PhStructuralCommandTest, DeleteNodeRestoresAtIndex) {
+  PhNode3d root("Root");
+  auto *a = new PhNode3d("A");
+  auto *b = new PhNode3d("B");
+  auto *c = new PhNode3d("C");
+  root.addChild(a);
+  root.addChild(b);
+  root.addChild(c);
+
+  PhDeleteNodeCommand<PhNode3d> cmd(b);
+  cmd.execute();
+  EXPECT_EQ(root.getChildCount(), 2u);
+
+  cmd.undo();
+  ASSERT_EQ(root.getChildCount(), 3u);
+  EXPECT_EQ(root.getChild(1)->getName(), "B"); // restored at original index
+}
+
+TEST(PhStructuralCommandTest, MoveNodeReparentsAndUndoes) {
+  PhNode3d root("Root");
+  auto *parentA = new PhNode3d("A");
+  auto *parentB = new PhNode3d("B");
+  auto *child = new PhNode3d("Child");
+  root.addChild(parentA);
+  root.addChild(parentB);
+  parentA->addChild(child);
+
+  PhMoveNodeCommand<PhNode3d> cmd(child, parentB, 0);
+  cmd.execute();
+  EXPECT_EQ(child->getParent(), parentB);
+  cmd.undo();
+  EXPECT_EQ(child->getParent(), parentA);
+}
+
+TEST(PhStructuralCommandTest, InsertPrebuiltNode) {
+  PhNode3d root("Root");
+  auto node = std::make_unique<PhNode3d>("Pre");
+  PhInsertNodeCommand<PhNode3d> cmd(&root, std::move(node), "Add");
+  cmd.execute();
+  EXPECT_EQ(root.getChildCount(), 1u);
+  cmd.undo();
+  EXPECT_EQ(root.getChildCount(), 0u);
+  cmd.execute();
+  EXPECT_EQ(root.getChildCount(), 1u);
+}
+
+namespace {
+class DummyComponent3d : public PhComponent3d {};
+class DummyComponent2d : public PhComponent2d {};
+} // namespace
+
+TEST(PhStructuralCommandTest, AddRemoveComponent3d) {
+  PhNode3d node("N");
+  auto comp = std::make_shared<DummyComponent3d>();
+
+  PhAddComponentCommand<PhNode3d> add(&node, comp);
+  add.execute();
+  EXPECT_EQ(node.getAllComponents().size(), 1u);
+  add.undo();
+  EXPECT_EQ(node.getAllComponents().size(), 0u);
+  add.execute();
+  EXPECT_EQ(node.getAllComponents().size(), 1u);
+
+  PhRemoveComponentCommand<PhNode3d> rem(&node, 0);
+  rem.execute();
+  EXPECT_EQ(node.getAllComponents().size(), 0u);
+  rem.undo();
+  EXPECT_EQ(node.getAllComponents().size(), 1u);
+}
+
+TEST(PhStructuralCommandTest, AddComponent2dTemplateInstantiates) {
+  PhNode2d node("N");
+  auto comp = std::make_shared<DummyComponent2d>();
+  PhAddComponentCommand<PhNode2d> add(&node, comp);
+  add.execute();
+  EXPECT_EQ(node.getAllComponents().size(), 1u);
+  add.undo();
+  EXPECT_EQ(node.getAllComponents().size(), 0u);
+}
+
+TEST(PhSetPropertyCommandTest, Works2dNode) {
+  PhNode2d node("N");
+  PhSetPropertyCommand cmd(&node, "position",
+                           PhVariant(std::make_shared<PhVector2f>(3.0f, 4.0f)));
+  cmd.execute();
+  EXPECT_FLOAT_EQ(node.position().x(), 3.0f);
+  cmd.undo();
+  EXPECT_FLOAT_EQ(node.position().x(), 0.0f);
+}

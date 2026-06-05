@@ -1,0 +1,57 @@
+#include "PhSetPropertyCommand.hpp"
+#include "PhObject.hpp"
+#include "PhPropertyInfo.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+
+PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
+                                           std::string propertyName,
+                                           PhVariant newValue, uint64_t mergeKey)
+    : _targetRef(target), _propertyName(std::move(propertyName)),
+      _newValue(std::move(newValue)), _mergeKey(mergeKey) {
+  if (!target)
+    return;
+  if (auto *type = PhTypeRegistry::getType(&typeid(*target))) {
+    void *obj = target;
+    if (auto *prop = type->findProperty(_propertyName, obj, &obj))
+      _oldValue = prop->getValue(obj);
+  }
+}
+
+PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
+                                           std::string propertyName,
+                                           PhVariant oldValue,
+                                           PhVariant newValue, uint64_t mergeKey)
+    : _targetRef(target), _propertyName(std::move(propertyName)),
+      _oldValue(std::move(oldValue)), _newValue(std::move(newValue)),
+      _mergeKey(mergeKey) {}
+
+void PhSetPropertyCommand::applyValue(const PhVariant &value) {
+  auto *target = _targetRef.get();
+  if (!target)
+    return;
+  auto *type = PhTypeRegistry::getType(&typeid(*target));
+  if (!type)
+    return;
+  void *obj = target;
+  if (auto *prop = type->findProperty(_propertyName, obj, &obj))
+    if (!prop->isReadOnly())
+      prop->setValue(obj, value);
+}
+
+void PhSetPropertyCommand::execute() { applyValue(_newValue); }
+
+void PhSetPropertyCommand::undo() { applyValue(_oldValue); }
+
+bool PhSetPropertyCommand::canMerge(const PhCommand *other) const {
+  if (_mergeKey == 0)
+    return false;
+  auto *o = dynamic_cast<const PhSetPropertyCommand *>(other);
+  return o && o->_mergeKey == _mergeKey && o->_propertyName == _propertyName &&
+         o->_targetRef.getId() == _targetRef.getId();
+}
+
+void PhSetPropertyCommand::mergeWith(PhCommand *other) {
+  if (auto *o = dynamic_cast<PhSetPropertyCommand *>(other))
+    _newValue = o->_newValue;
+}
