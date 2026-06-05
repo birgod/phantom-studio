@@ -547,12 +547,12 @@ bool PhAssetBrowserModel::createAsset(const QString &typeName,
 }
 
 bool PhAssetBrowserModel::createFolder(const QString &folderName) {
-  if (!_currentNode || _currentNode->absolutePath.isEmpty()) {
+  if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
-  const QString path = QDir(_currentNode->absolutePath).filePath(folderName);
-  if (!QDir().mkpath(path)) {
+  if (!_as->createFolder(_currentNode->absolutePath.toStdString(),
+                         folderName.toStdString())) {
     emit importFailed("Failed to create folder: " + folderName);
     return false;
   }
@@ -568,26 +568,17 @@ bool PhAssetBrowserModel::deleteItem(int row) {
 
   const AssetNode &n = *_currentNode->children[childRow];
 
-  if (n.isDirectory) {
-    if (!QDir(n.absolutePath).removeRecursively()) {
-      emit importFailed("Failed to delete folder: " + n.name);
-      return false;
-    }
-  } else {
-    if (_as) {
-      const PhAsset *asset = _as->getByPath(n.absolutePath.toStdString());
-      if (asset && !asset->source.empty()) {
-        const QString src =
-            QString::fromStdString(PhFile::resolvePath(asset->source));
-        if (QFileInfo::exists(src))
-          QFile::remove(src);
-      }
-      _as->unloadAsset(n.absolutePath.toStdString());
-    }
-    if (!QFile::remove(n.absolutePath)) {
-      emit importFailed(QString("Failed to delete: %1").arg(n.absolutePath));
-      return false;
-    }
+  if (!_as) {
+    emit importFailed("No project open.");
+    return false;
+  }
+
+  const bool ok = n.isDirectory
+                      ? _as->deleteFolder(n.absolutePath.toStdString())
+                      : _as->deleteAsset(n.absolutePath.toStdString());
+  if (!ok) {
+    emit importFailed(QString("Failed to delete: %1").arg(n.name));
+    return false;
   }
 
   if (_selectedRow == row) {
@@ -610,44 +601,20 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
     return false;
 
   const AssetNode &n = *_currentNode->children[childRow];
-  const QFileInfo fi(n.absolutePath);
-  const QString dir = fi.absolutePath();
 
-  if (n.isDirectory) {
-    const QString newPath = dir + "/" + trimmed;
-    if (!QDir().rename(n.absolutePath, newPath)) {
-      emit importFailed("Failed to rename folder: " + n.name);
-      return false;
-    }
-  } else {
-    if (_as) {
-      const PhAsset *asset = _as->getByPath(n.absolutePath.toStdString());
-      if (asset && !asset->source.empty()) {
-        const QFileInfo srcFi(
-            QString::fromStdString(PhFile::resolvePath(asset->source)));
-        if (srcFi.exists()) {
-          const QString newSrcPath =
-              srcFi.absolutePath() + "/" + trimmed + "." + srcFi.suffix();
-          QFile::rename(srcFi.absoluteFilePath(), newSrcPath);
-          PhAsset updated = *asset;
-          updated.source =
-              PhAssetServer::makeAssetSourcePath(newSrcPath.toStdString());
-          updated.originalName = (trimmed + "." + srcFi.suffix()).toStdString();
-          updated.save(n.absolutePath.toStdString());
-        }
-      }
-      _as->unloadAsset(n.absolutePath.toStdString());
-    }
+  if (!_as) {
+    emit importFailed("No project open.");
+    return false;
+  }
 
-    const QString newAssetPath = dir + "/" + trimmed + ".asset";
-    if (!QFile::rename(n.absolutePath, newAssetPath)) {
-      emit importFailed("Failed to rename: " + n.name);
-      refresh();
-      return false;
-    }
-
-    if (_as)
-      _as->loadAsset(newAssetPath.toStdString());
+  const bool ok =
+      n.isDirectory
+          ? _as->renameFolder(n.absolutePath.toStdString(), trimmed.toStdString())
+          : _as->renameAsset(n.absolutePath.toStdString(), trimmed.toStdString());
+  if (!ok) {
+    emit importFailed("Failed to rename: " + n.name);
+    refresh();
+    return false;
   }
 
   refresh();

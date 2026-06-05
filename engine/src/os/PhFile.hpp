@@ -60,6 +60,10 @@ public:
   static bool isDirectory(const std::string &path);
   static uint64_t size(const std::string &path);
   static bool remove(const std::string &path);
+  // Recursively delete a file or directory (permanent).
+  static bool removeAll(const std::string &path);
+  // Move a file or directory to the OS trash/recycle bin (recoverable).
+  static bool moveToTrash(const std::string &path);
   static bool rename(const std::string &from, const std::string &to);
   static bool copy(const std::string &from, const std::string &to,
                    bool overwrite = true);

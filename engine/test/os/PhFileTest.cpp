@@ -1,6 +1,8 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
@@ -72,3 +74,24 @@ TEST(PhFileTest, CopiesAndRenamesFiles) {
   EXPECT_FALSE(PhFile::exists("cache://nested/copy.bin"));
   EXPECT_TRUE(PhFile::remove("cache://renamed.bin"));
 }
+
+#if defined(__linux__)
+TEST(PhFileTest, MoveToTrashRemovesSourceAndRecords) {
+  const auto root = tempRoot("phantom-file-trash-test");
+  // Redirect the XDG trash into a temp dir so the user's trash is untouched.
+  const auto xdg = root / "data";
+  fs::create_directories(xdg);
+  setenv("XDG_DATA_HOME", xdg.string().c_str(), 1);
+
+  const auto file = root / "victim.txt";
+  { std::ofstream(file) << "bye"; }
+  ASSERT_TRUE(fs::exists(file));
+
+  EXPECT_TRUE(PhFile::moveToTrash(file.string()));
+  EXPECT_FALSE(fs::exists(file)); // moved out of the source location
+  EXPECT_TRUE(fs::exists(xdg / "Trash" / "files" / "victim.txt"));
+  EXPECT_TRUE(fs::exists(xdg / "Trash" / "info" / "victim.txt.trashinfo"));
+
+  unsetenv("XDG_DATA_HOME");
+}
+#endif

@@ -39,6 +39,22 @@ public:
   // Create a blank .asset of the given type at assetPath.
   bool createAsset(const std::string &typeName, const std::string &assetPath);
 
+  // Move an asset (its .asset file and owned source) to the OS trash and
+  // unregister it. Recoverable from the trash.
+  bool deleteAsset(const std::string &assetPath);
+
+  // Rename an asset's .asset file and owned source to newBaseName (no ext).
+  bool renameAsset(const std::string &assetPath, const std::string &newBaseName);
+
+  // Create a new folder named `name` under parentDir.
+  bool createFolder(const std::string &parentDir, const std::string &name);
+
+  // Move a folder (and unregister assets under it) to the OS trash.
+  bool deleteFolder(const std::string &dirPath);
+
+  // Rename a folder and rescan the assets under its new path.
+  bool renameFolder(const std::string &dirPath, const std::string &newName);
+
   // Load the asset's source file into the given ResourceServer.
   bool openAsset(const std::string &assetPath, PhResourceServer *rs);
 

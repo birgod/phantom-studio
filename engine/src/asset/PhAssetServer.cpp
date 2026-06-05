@@ -2,6 +2,7 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImageTexture.hpp>
+#include <PhReflection.hpp>
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
@@ -372,4 +373,94 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
   std::ranges::sort(result);
   result.erase(std::ranges::unique(result).begin(), result.end());
   return result;
+}
+
+bool PhAssetServer::deleteAsset(const std::string &assetPath) {
+  if (const PhAsset *asset = getByPath(assetPath); asset && !asset->source.empty()) {
+    const std::string src = PhFile::resolvePath(asset->source);
+    if (PhFile::exists(src))
+      PhFile::moveToTrash(src);
+  }
+  unloadAsset(assetPath);
+  return PhFile::moveToTrash(assetPath);
+}
+
+bool PhAssetServer::renameAsset(const std::string &assetPath,
+                                const std::string &newBaseName) {
+  const fs::path resolved = PhFile::resolvePath(assetPath);
+  const fs::path dir = resolved.parent_path();
+
+  if (const PhAsset *asset = getByPath(assetPath); asset && !asset->source.empty()) {
+    const std::string srcResolved = PhFile::resolvePath(asset->source);
+    if (PhFile::exists(srcResolved)) {
+      const fs::path srcPath(srcResolved);
+      const std::string newName = newBaseName + srcPath.extension().string();
+      const fs::path newSrc = srcPath.parent_path() / newName;
+      if (PhFile::rename(srcResolved, newSrc.string())) {
+        PhAsset updated = *asset;
+        updated.source = makeAssetSourcePath(newSrc.string());
+        updated.originalName = newName;
+        updated.save(assetPath);
+      }
+    }
+  }
+
+  unloadAsset(assetPath);
+  const fs::path newAssetPath = dir / (newBaseName + ".asset");
+  if (!PhFile::rename(assetPath, newAssetPath.string()))
+    return false;
+  return loadAsset(newAssetPath.string());
+}
+
+bool PhAssetServer::createFolder(const std::string &parentDir,
+                                 const std::string &name) {
+  const fs::path target = fs::path(parentDir) / name;
+  return PhFile::makeDir(target.string());
+}
+
+bool PhAssetServer::deleteFolder(const std::string &dirPath) {
+  const fs::path root = canonicalPath(dirPath);
+  std::vector<std::string> contained;
+  for (const auto &[path, asset] : _byPath) {
+    fs::path rel;
+    if (isPathInside(fs::path(path), root, rel))
+      contained.push_back(path);
+  }
+  for (const std::string &p : contained)
+    unloadAsset(p);
+  return PhFile::moveToTrash(dirPath);
+}
+
+bool PhAssetServer::renameFolder(const std::string &dirPath,
+                                 const std::string &newName) {
+  const fs::path resolved = PhFile::resolvePath(dirPath);
+  const fs::path root = canonicalPath(dirPath);
+
+  std::vector<std::string> contained;
+  for (const auto &[path, asset] : _byPath) {
+    fs::path rel;
+    if (isPathInside(fs::path(path), root, rel))
+      contained.push_back(path);
+  }
+  for (const std::string &p : contained)
+    unloadAsset(p);
+
+  const fs::path newDir = resolved.parent_path() / newName;
+  if (!PhFile::rename(dirPath, newDir.string()))
+    return false;
+  scanDirectory(newDir.string());
+  return true;
+}
+
+PH_REGISTRATION {
+  PhType<PhAssetServer>("PhAssetServer")
+      .method("importAsReference", &PhAssetServer::importAsReference)
+      .method("importAsCopy", &PhAssetServer::importAsCopy)
+      .method("createAsset", &PhAssetServer::createAsset)
+      .method("deleteAsset", &PhAssetServer::deleteAsset)
+      .method("renameAsset", &PhAssetServer::renameAsset)
+      .method("createFolder", &PhAssetServer::createFolder)
+      .method("deleteFolder", &PhAssetServer::deleteFolder)
+      .method("renameFolder", &PhAssetServer::renameFolder)
+      .type_meta("description", "Asset import and file management operations");
 }

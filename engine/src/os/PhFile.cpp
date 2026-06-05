@@ -2,11 +2,140 @@
 #include "PhFilePath.hpp"
 #include <system_error>
 
+#if defined(PH_PLATFORM_WINDOWS)
+#include <shellapi.h>
+#include <windows.h>
+#elif defined(PH_PLATFORM_LINUX) || defined(PH_PLATFORM_MACOS)
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <fstream>
+#endif
+
 namespace {
 
 bool hasFlag(PhFile::OpenMode value, PhFile::OpenMode flag) {
   return (static_cast<uint32_t>(value) & static_cast<uint32_t>(flag)) != 0;
 }
+
+#if defined(PH_PLATFORM_LINUX) || defined(PH_PLATFORM_MACOS)
+// Pick a unique destination name in dir for base, appending .N on collision.
+std::filesystem::path uniqueIn(const std::filesystem::path &dir,
+                               const std::string &base) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::path dest = dir / base;
+  for (int n = 1; fs::exists(dest, ec); ++n)
+    dest = dir / (base + "." + std::to_string(n));
+  return dest;
+}
+#endif
+
+#if defined(PH_PLATFORM_LINUX)
+// Percent-encode a path for a .trashinfo Path field (keep '/' and unreserved).
+std::string urlEncodePath(const std::string &p) {
+  static const char *hex = "0123456789ABCDEF";
+  std::string out;
+  for (unsigned char c : p) {
+    if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' ||
+        c == '~')
+      out += static_cast<char>(c);
+    else {
+      out += '%';
+      out += hex[c >> 4];
+      out += hex[c & 0xF];
+    }
+  }
+  return out;
+}
+
+// Move to trash following the freedesktop.org Trash specification.
+bool trashLinux(const std::filesystem::path &src) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const char *xdg = std::getenv("XDG_DATA_HOME");
+  const char *home = std::getenv("HOME");
+  fs::path dataHome = (xdg && *xdg) ? fs::path(xdg)
+                      : home        ? fs::path(home) / ".local" / "share"
+                                    : fs::path{};
+  if (dataHome.empty())
+    return false;
+
+  const fs::path filesDir = dataHome / "Trash" / "files";
+  const fs::path infoDir = dataHome / "Trash" / "info";
+  fs::create_directories(filesDir, ec);
+  fs::create_directories(infoDir, ec);
+  if (ec)
+    return false;
+
+  const fs::path abs = fs::absolute(src, ec);
+  const std::string base = abs.filename().string();
+  if (base.empty())
+    return false;
+
+  const fs::path dest = uniqueIn(filesDir, base);
+  const fs::path info = infoDir / (dest.filename().string() + ".trashinfo");
+
+  {
+    std::ofstream os(info);
+    if (!os)
+      return false;
+    const std::time_t t = std::chrono::system_clock::to_time_t(
+        std::chrono::system_clock::now());
+    char when[32] = {};
+    std::strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%S", std::localtime(&t));
+    os << "[Trash Info]\nPath=" << urlEncodePath(abs.string())
+       << "\nDeletionDate=" << when << "\n";
+  }
+
+  fs::rename(abs, dest, ec);
+  if (ec) { // cross-device: copy then remove
+    ec.clear();
+    fs::copy(abs, dest, fs::copy_options::recursive, ec);
+    if (ec) {
+      fs::remove(info);
+      return false;
+    }
+    fs::remove_all(abs, ec);
+  }
+  return true;
+}
+#endif
+
+#if defined(PH_PLATFORM_MACOS)
+bool trashMacOS(const std::filesystem::path &src) {
+  namespace fs = std::filesystem;
+  const char *home = std::getenv("HOME");
+  if (!home)
+    return false;
+  const fs::path trashDir = fs::path(home) / ".Trash";
+  std::error_code ec;
+  fs::create_directories(trashDir, ec);
+  const fs::path abs = fs::absolute(src, ec);
+  const fs::path dest = uniqueIn(trashDir, abs.filename().string());
+  fs::rename(abs, dest, ec);
+  if (ec) {
+    ec.clear();
+    fs::copy(abs, dest, fs::copy_options::recursive, ec);
+    if (ec)
+      return false;
+    fs::remove_all(abs, ec);
+  }
+  return true;
+}
+#endif
+
+#if defined(PH_PLATFORM_WINDOWS)
+bool trashWindows(const std::filesystem::path &src) {
+  std::wstring from = src.wstring();
+  from.push_back(L'\0'); // SHFileOperation needs a double-null terminator
+  SHFILEOPSTRUCTW op = {};
+  op.wFunc = FO_DELETE;
+  op.pFrom = from.c_str();
+  op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+  return SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted;
+}
+#endif
 
 std::string errorMessage(const std::error_code &ec) {
   return ec ? ec.message() : std::string{};
@@ -257,6 +386,28 @@ uint64_t PhFile::size(const std::string &path) {
 bool PhFile::remove(const std::string &path) {
   std::error_code ec;
   return std::filesystem::remove(PhFilePath::resolve(path), ec) && !ec;
+}
+
+bool PhFile::removeAll(const std::string &path) {
+  std::error_code ec;
+  std::filesystem::remove_all(PhFilePath::resolve(path), ec);
+  return !ec;
+}
+
+bool PhFile::moveToTrash(const std::string &path) {
+  const auto resolved = PhFilePath::resolve(path);
+  std::error_code ec;
+  if (!std::filesystem::exists(resolved, ec))
+    return false;
+#if defined(PH_PLATFORM_WINDOWS)
+  return trashWindows(resolved);
+#elif defined(PH_PLATFORM_MACOS)
+  return trashMacOS(resolved);
+#elif defined(PH_PLATFORM_LINUX)
+  return trashLinux(resolved);
+#else
+  return false;
+#endif
 }
 
 bool PhFile::rename(const std::string &from, const std::string &to) {
