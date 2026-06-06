@@ -1,0 +1,40 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhObject.hpp"
+#include <memory>
+#include <string>
+
+class PhGraphNode;
+
+enum class PhGraphPortDirection { Input, Output };
+
+// A typed connection point on a node. Identity (PhObject id) is stable across
+// save/load so connections can reference ports by id.
+class PH_API PhGraphPort : public PhObject {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhGraphPort();
+  PhGraphPort(const std::string &name, PhGraphPortDirection direction,
+              std::string dataType = "any");
+  ~PhGraphPort() override;
+
+  PhGraphPort(const PhGraphPort &) = delete;
+  PhGraphPort &operator=(const PhGraphPort &) = delete;
+  PhGraphPort(PhGraphPort &&) = delete;
+  PhGraphPort &operator=(PhGraphPort &&) = delete;
+
+  PhGraphPortDirection direction() const;
+  void setDirection(PhGraphPortDirection direction);
+  bool isInput() const;
+  bool isOutput() const;
+
+  const std::string &dataType() const;
+  void setDataType(const std::string &dataType);
+
+  PhGraphNode *getNode() const;
+  void setNode(PhGraphNode *node);
+};

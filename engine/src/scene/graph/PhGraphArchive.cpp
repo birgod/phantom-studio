@@ -1,0 +1,190 @@
+#include "PhGraphArchive.hpp"
+#include "PhAssetServer.hpp"
+#include "PhEngine.hpp"
+#include "PhFile.hpp"
+#include "PhGraphConnection.hpp"
+#include "PhGraphNode.hpp"
+#include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
+#include "PhObject.hpp"
+#include "PhReflectionArchive.hpp"
+#include "PhResourceServer.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include "PhVariant.hpp"
+
+namespace {
+
+PhArchiveRefResolver makeResolver(PhAssetServer *as) {
+  PhArchiveRefResolver r;
+  r.idOf = [](const PhVariant &v) -> std::string {
+    if (auto sp = v.getObjectRef())
+      return std::static_pointer_cast<PhObject>(sp)->getId();
+    return {};
+  };
+  r.resolve = [as](const std::string &id, PhTypeInfo *type) -> PhVariant {
+    if (id.empty())
+      return {};
+    auto *res = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    PhAssetServer *assets =
+        as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    if (!res)
+      return {};
+    auto obj = res->getById(id);
+    if (!obj && assets) {
+      assets->openAssetById(id, res);
+      obj = res->getById(id);
+    }
+    if (!obj)
+      return {};
+    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
+                                    type ? &type->getTypeInfo()
+                                         : &typeid(void));
+  };
+  return r;
+}
+
+PhArchive saveNodeImpl(const PhGraphNode &node,
+                       const PhArchiveRefResolver &refs) {
+  PhTypeInfo *nodeType = PhTypeRegistry::getType(&typeid(node));
+  if (!nodeType)
+    nodeType = PhTypeRegistry::getType<PhGraphNode>();
+
+  PhArchive n = PhReflectionArchive::save(const_cast<PhGraphNode *>(&node),
+                                          nodeType, &refs);
+
+  PhArchive ports = PhArchive::array();
+  for (auto *p : node.getAllPorts()) {
+    if (PhTypeInfo *pt = PhTypeRegistry::getType(&typeid(*p)))
+      ports.push(PhReflectionArchive::save(p, pt, &refs));
+  }
+  n["ports"] = std::move(ports);
+  return n;
+}
+
+std::shared_ptr<PhGraphNode>
+createNodeImpl(const PhArchive &node, const PhArchiveRefResolver &refs) {
+  PhVariant nv = PhReflectionArchive::create(node, &refs);
+  auto sp = nv.getObjectRef();
+  if (!sp)
+    return nullptr;
+  auto graphNode = std::static_pointer_cast<PhGraphNode>(sp);
+
+  // Rebuild ports from the archive so port ids match exactly (connections
+  // reference them); any constructor-created defaults are replaced.
+  for (auto *p : graphNode->getAllPorts())
+    graphNode->removePort(p);
+
+  if (const PhArchive *ports = node.find("ports"); ports && ports->isArray())
+    for (const auto &elem : ports->elements()) {
+      PhVariant pv = PhReflectionArchive::create(elem, &refs);
+      if (auto psp = pv.getObjectRef())
+        graphNode->addPort(std::static_pointer_cast<PhGraphPort>(psp));
+    }
+
+  return graphNode;
+}
+
+PhArchive::Format formatForGraph(const std::string &path) {
+  if (path.ends_with(".graph") || path.ends_with(".prefab"))
+    return PhArchive::Format::YAML;
+  return PhArchive::inferFormat(path);
+}
+
+} // namespace
+
+PhArchive PhGraphArchive::saveNode(const PhGraphNode &node) {
+  return saveNodeImpl(node, makeResolver(nullptr));
+}
+
+std::shared_ptr<PhGraphNode> PhGraphArchive::createNode(const PhArchive &node) {
+  return createNodeImpl(node, makeResolver(nullptr));
+}
+
+PhArchive PhGraphArchive::saveScene(const PhGraphScene &scene) {
+  PhArchiveRefResolver refs = makeResolver(nullptr);
+  PhArchive root = PhReflectionArchive::save(
+      const_cast<PhGraphScene *>(&scene),
+      PhTypeRegistry::getType<PhGraphScene>(), &refs);
+
+  PhArchive nodes = PhArchive::array();
+  for (auto *node : scene.getNodes())
+    nodes.push(saveNodeImpl(*node, refs));
+  root["nodes"] = std::move(nodes);
+
+  PhArchive conns = PhArchive::array();
+  for (auto *c : scene.getConnections()) {
+    if (PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*c)))
+      conns.push(PhReflectionArchive::save(c, ct, &refs));
+  }
+  root["connections"] = std::move(conns);
+  return root;
+}
+
+bool PhGraphArchive::loadScene(PhGraphScene &scene, const PhArchive &node,
+                               PhAssetServer *as) {
+  if (!node.isObject())
+    return false;
+  PhArchiveRefResolver refs = makeResolver(as);
+  PhReflectionArchive::load(&scene, PhTypeRegistry::getType<PhGraphScene>(),
+                            node, &refs);
+
+  while (scene.getNodeCount() > 0)
+    scene.removeNode(scene.getNodes().front());
+
+  if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
+    for (const auto &elem : nodes->elements())
+      if (auto n = createNodeImpl(elem, refs))
+        scene.addNode(std::move(n));
+
+  if (const PhArchive *conns = node.find("connections");
+      conns && conns->isArray())
+    for (const auto &elem : conns->elements()) {
+      PhVariant cv = PhReflectionArchive::create(elem, &refs);
+      if (auto sp = cv.getObjectRef())
+        scene.addConnection(std::static_pointer_cast<PhGraphConnection>(sp));
+    }
+
+  scene.rebindConnections();
+  return true;
+}
+
+bool PhGraphArchive::savePrefab(const PhGraphNode &node,
+                                const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(saveNode(node).dump(formatForGraph(path)));
+}
+
+std::shared_ptr<PhGraphNode>
+PhGraphArchive::loadPrefab(const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return nullptr;
+  bool ok = false;
+  PhArchive node = PhArchive::parse(file.readAll(), formatForGraph(path), &ok);
+  if (!ok)
+    return nullptr;
+  return createNode(node);
+}
+
+bool PhGraphArchive::saveToFile(const PhGraphScene &scene,
+                                const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  return file.write(saveScene(scene).dump(formatForGraph(path)));
+}
+
+bool PhGraphArchive::loadFromFile(PhGraphScene &scene, const std::string &path,
+                                  PhAssetServer *as) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return false;
+  bool ok = false;
+  PhArchive node = PhArchive::parse(file.readAll(), formatForGraph(path), &ok);
+  if (!ok)
+    return false;
+  return loadScene(scene, node, as);
+}
