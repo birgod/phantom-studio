@@ -49,10 +49,17 @@ Rectangle {
             clip: true
             spacing: 1
 
-            onCountChanged: {
-                if (atYEnd || count <= 1)
-                    positionViewAtEnd()
-            }
+            // Tail-follow: keep showing the newest entry while pinned to the
+            // bottom; once the user scrolls up, stay there until they scroll
+            // back down. followTail is only re-evaluated on user-driven motion
+            // so appending new rows never breaks the user's chosen position.
+            property bool followTail: true
+            function syncFollow() { followTail = atYEnd }
+
+            onMovementEnded: syncFollow()
+            onContentYChanged: if (moving || vScroll.pressed) syncFollow()
+            onCountChanged: if (followTail) Qt.callLater(positionViewAtEnd)
+            Component.onCompleted: positionViewAtEnd()
 
             delegate: Rectangle {
                 width: logList.width
@@ -87,7 +94,10 @@ Rectangle {
                 }
             }
 
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: ScrollBar {
+                id: vScroll
+                onPressedChanged: if (!pressed) logList.syncFollow()
+            }
         }
     }
 }
