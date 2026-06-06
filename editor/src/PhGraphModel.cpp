@@ -18,10 +18,25 @@
 #include <PhVector.hpp>
 
 #include <QPointer>
+#include <QTimer>
 #include <QVariantMap>
 #include <memory>
 
-PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {}
+PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
+  // Always-on repaint: while the scene runs (started from the Inspector), emit
+  // graphChanged so QML re-reads live port values. Evaluation itself is driven
+  // by the engine tick on the scene loop.
+  _refreshTimer = new QTimer(this);
+  _refreshTimer->setInterval(33);
+  connect(_refreshTimer, &QTimer::timeout, this, [this]() {
+    // Repaint while active (running or paused) so live values — including the
+    // result of a single Step while paused — are reflected. Skipped while
+    // stopped to avoid clobbering edits/drags.
+    if (_scene && _scene->getSceneState() != PhScene::SceneState::Stopped)
+      emit graphChanged();
+  });
+  _refreshTimer->start();
+}
 
 PhGraphModel::~PhGraphModel() {
   if (_cs && _historyCallbackId)

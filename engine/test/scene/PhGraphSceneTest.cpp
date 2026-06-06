@@ -8,7 +8,10 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhLogNode.hpp>
+#include <PhMathNode.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhValueNode.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -225,4 +228,175 @@ TEST(PhGraphCommandTest, ConnectDisconnectUndo) {
   EXPECT_EQ(scene.getConnections().size(), 0u);
   commands.undo();
   EXPECT_EQ(scene.getConnections().size(), 1u);
+}
+
+// ============================================================================
+// Dataflow execution with built-in nodes
+// ============================================================================
+
+TEST(PhGraphDataflowTest, ValueMathLogChain) {
+  PhGraphScene scene;
+
+  auto a = std::make_shared<PhValueNode>();
+  auto b = std::make_shared<PhValueNode>();
+  auto math = std::make_shared<PhMathNode>();
+  auto log = std::make_shared<PhLogNode>();
+  a->setValue(2.0);
+  b->setValue(3.0);
+  math->setOperation(PhMathNode::Operation::Add);
+
+  auto *ap = scene.addNode(a);
+  auto *bp = scene.addNode(b);
+  auto *mp = scene.addNode(math);
+  auto *lp = scene.addNode(log);
+
+  ASSERT_NE(scene.connect(ap->getOutputs()[0], mp->getInputs()[0]), nullptr);
+  ASSERT_NE(scene.connect(bp->getOutputs()[0], mp->getInputs()[1]), nullptr);
+  ASSERT_NE(scene.connect(mp->getOutputs()[0], lp->getInputs()[0]), nullptr);
+
+  scene.process();
+
+  EXPECT_DOUBLE_EQ(math->getOutputs()[0]->value().toReal(), 5.0);
+  EXPECT_DOUBLE_EQ(log->lastValue().toReal(), 5.0);
+}
+
+TEST(PhGraphDataflowTest, MathOperations) {
+  PhGraphScene scene;
+  auto a = std::make_shared<PhValueNode>();
+  auto b = std::make_shared<PhValueNode>();
+  auto math = std::make_shared<PhMathNode>();
+  a->setValue(10.0);
+  b->setValue(4.0);
+  auto *ap = scene.addNode(a);
+  auto *bp = scene.addNode(b);
+  auto *mp = scene.addNode(math);
+  scene.connect(ap->getOutputs()[0], mp->getInputs()[0]);
+  scene.connect(bp->getOutputs()[0], mp->getInputs()[1]);
+
+  math->setOperation(PhMathNode::Operation::Subtract);
+  scene.process();
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 6.0);
+
+  math->setOperation(PhMathNode::Operation::Multiply);
+  scene.process();
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 40.0);
+
+  math->setOperation(PhMathNode::Operation::Divide);
+  scene.process();
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 2.5);
+}
+
+TEST(PhGraphDataflowTest, RunsOnSceneUpdateWhileRunning) {
+  PhGraphScene scene;
+  auto a = std::make_shared<PhValueNode>();
+  auto b = std::make_shared<PhValueNode>();
+  auto math = std::make_shared<PhMathNode>();
+  a->setValue(2.0);
+  b->setValue(3.0);
+  auto *ap = scene.addNode(a);
+  auto *bp = scene.addNode(b);
+  auto *mp = scene.addNode(math);
+  scene.connect(ap->getOutputs()[0], mp->getInputs()[0]);
+  scene.connect(bp->getOutputs()[0], mp->getInputs()[1]);
+
+  // Stopped: update() is a no-op, so no evaluation happens.
+  scene.update(0.016);
+  EXPECT_FALSE(math->getOutputs()[0]->value().isValid());
+
+  // Running: the loop tick drives dataflow without an explicit process().
+  scene.start();
+  scene.update(0.016);
+  EXPECT_DOUBLE_EQ(math->getOutputs()[0]->value().toReal(), 5.0);
+
+  // Live edits flow on the next tick.
+  a->setValue(10.0);
+  scene.update(0.016);
+  EXPECT_DOUBLE_EQ(math->getOutputs()[0]->value().toReal(), 13.0);
+
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, RestartAfterStop) {
+  PhGraphScene scene;
+  auto a = std::make_shared<PhValueNode>();
+  auto b = std::make_shared<PhValueNode>();
+  auto math = std::make_shared<PhMathNode>();
+  a->setValue(2.0);
+  b->setValue(3.0);
+  auto *ap = scene.addNode(a);
+  auto *bp = scene.addNode(b);
+  auto *mp = scene.addNode(math);
+  scene.connect(ap->getOutputs()[0], mp->getInputs()[0]);
+  scene.connect(bp->getOutputs()[0], mp->getInputs()[1]);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 5.0);
+
+  scene.stop();
+  EXPECT_FALSE(scene.isRunning());
+
+  // Re-start must work and evaluate again with fresh values.
+  a->setValue(20.0);
+  scene.start();
+  EXPECT_TRUE(scene.isRunning());
+  scene.update(0.016);
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 23.0);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, PauseStepResume) {
+  PhGraphScene scene;
+  auto a = std::make_shared<PhValueNode>();
+  auto math = std::make_shared<PhMathNode>();
+  a->setValue(1.0);
+  auto *ap = scene.addNode(a);
+  auto *mp = scene.addNode(math);
+  scene.connect(ap->getOutputs()[0], mp->getInputs()[0]);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 1.0);
+
+  scene.pause();
+  EXPECT_FALSE(scene.isRunning());
+  // While paused, the loop update is a no-op...
+  a->setValue(2.0);
+  scene.update(0.016);
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 1.0);
+  // ...but an explicit Step advances one frame.
+  scene.step();
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 2.0);
+
+  // Resume returns to Running and the loop drives evaluation again.
+  scene.resume();
+  EXPECT_TRUE(scene.isRunning());
+  a->setValue(5.0);
+  scene.update(0.016);
+  EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 5.0);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, TypedNodeRoundTrip) {
+  PhGraphScene scene;
+  auto v = std::make_shared<PhValueNode>();
+  v->setValue(42.0);
+  auto m = std::make_shared<PhMathNode>();
+  m->setOperation(PhMathNode::Operation::Multiply);
+  auto *vp = scene.addNode(v);
+  auto *mp = scene.addNode(m);
+  scene.connect(vp->getOutputs()[0], mp->getInputs()[0]);
+
+  PhArchive archive = PhGraphArchive::saveScene(scene);
+  PhGraphScene loaded;
+  ASSERT_TRUE(PhGraphArchive::loadScene(loaded, archive));
+
+  auto *lv = dynamic_cast<PhValueNode *>(loaded.findNode(v->getId()));
+  auto *lm = dynamic_cast<PhMathNode *>(loaded.findNode(m->getId()));
+  ASSERT_NE(lv, nullptr);
+  ASSERT_NE(lm, nullptr);
+  EXPECT_DOUBLE_EQ(lv->value(), 42.0);
+  EXPECT_EQ(lm->operation(), PhMathNode::Operation::Multiply);
+  EXPECT_EQ(loaded.getConnections().size(), 1u);
+  EXPECT_TRUE(loaded.getConnections().front()->isValid());
 }

@@ -492,6 +492,51 @@ QString PhPropertyModel::sceneName() const {
                   : QString("Scene");
 }
 
+bool PhPropertyModel::sceneRunning() const {
+  return _scene && _scene->isRunning();
+}
+
+bool PhPropertyModel::scenePaused() const {
+  return _scene &&
+         _scene->getSceneState() == PhScene::SceneState::Paused;
+}
+
+void PhPropertyModel::startScene() {
+  if (!_scene)
+    return;
+  if (_scene->getSceneState() == PhScene::SceneState::Paused) {
+    _scene->resume(); // Play from a paused state means resume.
+  } else {
+    if (!_scene->isLoaded())
+      _scene->load();
+    _scene->start(); // driven by the engine loop (PhSceneServer::tickAll)
+  }
+  emit sceneChanged();
+}
+
+void PhPropertyModel::stopScene() {
+  if (!_scene)
+    return;
+  _scene->stop();
+  emit sceneChanged();
+}
+
+void PhPropertyModel::pauseScene() {
+  if (!_scene)
+    return;
+  if (_scene->getSceneState() == PhScene::SceneState::Running)
+    _scene->pause();
+  else if (_scene->getSceneState() == PhScene::SceneState::Paused)
+    _scene->resume();
+  emit sceneChanged();
+}
+
+void PhPropertyModel::stepScene() {
+  if (_scene)
+    _scene->step();
+  emit sceneChanged();
+}
+
 // sceneProperties() and setSceneProperty() are defined below the anonymous
 // namespace so they can use phVariantTypeName / phVariantToQVariant /
 // phVariantFromQVariant.

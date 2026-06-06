@@ -86,6 +86,8 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QString sceneName READ sceneName NOTIFY sceneChanged)
   Q_PROPERTY(
       QVariantList sceneProperties READ sceneProperties NOTIFY sceneChanged)
+  Q_PROPERTY(bool sceneRunning READ sceneRunning NOTIFY sceneChanged)
+  Q_PROPERTY(bool scenePaused READ scenePaused NOTIFY sceneChanged)
 
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
@@ -119,6 +121,14 @@ public:
   QString sceneName() const;
   QVariantList sceneProperties() const;
   Q_INVOKABLE void setSceneProperty(const QString &name, const QVariant &value);
+
+  // Unified scene playback (acts on the active scene shown in the inspector).
+  bool sceneRunning() const;
+  bool scenePaused() const;
+  Q_INVOKABLE void startScene();
+  Q_INVOKABLE void stopScene();
+  Q_INVOKABLE void pauseScene(); // toggles pause/resume while running
+  Q_INVOKABLE void stepScene();
 
   QString name2d() const;
   void setName2d(const QString &name);

@@ -445,9 +445,11 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
+    PhGraphScene *scenePtr = scene.get();
+
     auto *graphModel = new PhGraphModel(qw);
     graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
-    graphModel->setScene(scene.get());
+    graphModel->setScene(scenePtr);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
     dock->setWidget(qw);
@@ -462,6 +464,16 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
     dock->setAsCurrentTab();
+
+    // Restore the saved running state (persisted via autoStart on save).
+    if (scenePtr->autoStart()) {
+      if (!scenePtr->isLoaded())
+        scenePtr->load();
+      scenePtr->start();
+    }
+
+    // Show the graph scene (incl. unified playback controls) in the Inspector.
+    _propertyModel->setScene(scenePtr);
     return;
   }
 
@@ -695,6 +707,8 @@ void PhMainWindow::saveProject() {
       const PhAsset *asset = as->getByPath(assetPath.toStdString());
       if (!asset || asset->source.empty()) continue;
       const std::string dest = PhAssetServer::resolveSource(*asset);
+      // Persist the live running state so reopening restores it.
+      entry.scene->setAutoStart(entry.scene->isRunning());
       const auto sceneType = entry.scene->getSceneType();
       if (sceneType == PhScene::SceneType::Scene2D)
         PhScene2dArchive::saveToFile(*static_cast<PhScene2d *>(entry.scene.get()), dest);

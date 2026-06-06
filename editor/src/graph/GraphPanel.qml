@@ -480,16 +480,6 @@ Rectangle {
         }
     }
 
-    // Run (evaluate dataflow).
-    Button {
-        text: "▶ Run"
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.margins: 8
-        padding: 6
-        onClicked: graphModel.process()
-    }
-
     // Hint when empty.
     Text {
         anchors.centerIn: parent

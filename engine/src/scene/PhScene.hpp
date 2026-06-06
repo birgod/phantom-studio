@@ -33,6 +33,8 @@ public:
   void start();
   void stop();
   void update(double deltaTime);
+  // Advance a single update independent of run state (editor stepping).
+  void step(double deltaTime = 1.0 / 60.0);
   void pause();
   void resume();
 

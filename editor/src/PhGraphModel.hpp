@@ -7,6 +7,7 @@
 
 class PhGraphScene;
 class PhCommandServer;
+class QTimer;
 
 Q_DECLARE_OPAQUE_POINTER(PhGraphScene *)
 
@@ -42,7 +43,9 @@ public:
                                 const QString &toPortId);
   Q_INVOKABLE void removeConnection(const QString &id);
 
-  // Evaluate the graph (dataflow), then refresh so QML can read port values.
+  // Evaluate the graph once (dataflow), then refresh so QML can read values.
+  // Run/stop is unified in the Inspector (PhPropertyModel scene controls); this
+  // model only repaints live values while the scene is running on the loop.
   Q_INVOKABLE void process();
 
   Q_INVOKABLE void refresh();
@@ -54,4 +57,7 @@ private:
   PhGraphScene *_scene = nullptr;
   PhCommandServer *_cs = nullptr;
   std::size_t _historyCallbackId = 0;
+  // Repaints the canvas each tick while the scene is running so live port
+  // values are visible (evaluation itself is driven by the engine loop).
+  QTimer *_refreshTimer = nullptr;
 };

@@ -1,26 +1,24 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include <cstdint>
 #include <memory>
-#include <vector>
 
 class PhScene;
-class PhGpuTexture;
 
 /**
- * @brief Per-scene execution loop
+ * @brief Per-scene update/lifecycle driver (headless, GPU-free)
  *
- * PhSceneLoop owns the render targets, thread, and FPS management for a single
- * PhScene instance. This separates "what the scene does" (PhScene) from "how
- * and when it runs" (PhSceneLoop), enabling independent loop configs per scene
- * in a multi-scene setup.
+ * PhSceneLoop owns "how and when a scene runs" — lifecycle (start/stop/pause/
+ * resume), the event-queue pump, and the fixed-timestep update — independent of
+ * rendering. It never touches the GPU, so it works in headless contexts (CLI
+ * runners, non-rendering scenes such as PhGraphScene).
  *
- * Usage:
- *   auto loop = std::make_shared<PhSceneLoop>(scene);
- *   loop->setTargetFPS(60.0f);
- *   loop->setThreaded(true);
- *   loop->start();
+ * Rendering is a separate concern: editor viewports render scenes via their own
+ * Qt Scene Graph items; offscreen rendering, when needed, belongs to a
+ * dedicated render loop rather than here.
+ *
+ * Advance the scene either by calling tick() from an external loop
+ * (non-threaded) or by enabling a background update thread via setThreaded().
  */
 class PH_API PhSceneLoop {
 private:
@@ -53,20 +51,7 @@ public:
   float getTargetFPS() const;
   float getCurrentFPS() const;
 
-  void setVSyncEnabled(bool enabled);
-  bool isVSyncEnabled() const;
-
-  PhGpuTexture *getRenderTarget() const;
-  void setRenderTargetSize(uint32_t width, uint32_t height);
-  uint32_t getRenderTargetWidth() const;
-  uint32_t getRenderTargetHeight() const;
-
-  bool readFrameData(std::vector<uint8_t> &outPixels, uint32_t &outWidth,
-                     uint32_t &outHeight);
-
 private:
   void loopThread();
   void stepUpdate(double frameTime);
-  void renderFrame();
-  void limitFrameRate(uint64_t frameStart, uint64_t frequency);
 };

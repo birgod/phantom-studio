@@ -60,6 +60,8 @@ void PhScene::update(double deltaTime) {
   onSceneUpdate(deltaTime);
 }
 
+void PhScene::step(double deltaTime) { onSceneUpdate(deltaTime); }
+
 void PhScene::pause() {
   if (_impl->sceneState != SceneState::Running) {
     return;
@@ -123,8 +125,11 @@ void PhScene::flushPendingDeletions() {}
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
 PH_REGISTRATION {
+  // "running" is transient live state, intentionally not reflected: it must not
+  // be serialized nor applied mid-load. Persistence of the running state is
+  // carried by "autoStart" (set to isRunning() on save, honored on open).
   PhType<PhScene>("PhScene")
       .base_class<PhObject>()
       .property("autoStart", &PhScene::autoStart, &PhScene::setAutoStart)
-      .property("running", &PhScene::isRunning, &PhScene::setRunning);
+      .property_meta("editorVisible", false);
 }

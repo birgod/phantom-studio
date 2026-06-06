@@ -26,6 +26,38 @@ Rectangle {
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    leftPadding: 8; text: "Scene"; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
 
+        // Unified scene playback controls (Stopped / Running / Paused).
+        RowLayout {
+            id: sceneBar
+            visible: propertyModel.hasScene
+            Layout.fillWidth: true
+            spacing: 6
+            readonly property bool active: propertyModel.sceneRunning || propertyModel.scenePaused
+            Button {
+                // Play (stopped) / Pause (running) / Resume (paused).
+                text: propertyModel.sceneRunning ? "⏸ Pause"
+                    : propertyModel.scenePaused ? "▶ Resume" : "▶ Play"
+                padding: 5
+                onClicked: propertyModel.sceneRunning ? propertyModel.pauseScene()
+                                                      : propertyModel.startScene()
+            }
+            Button {
+                text: "■ Stop"
+                padding: 5
+                enabled: sceneBar.active
+                onClicked: propertyModel.stopScene()
+            }
+            Button {
+                // Stepping only makes sense while paused (running already
+                // advances every frame).
+                text: "Step"
+                padding: 5
+                enabled: propertyModel.scenePaused
+                onClicked: propertyModel.stepScene()
+            }
+            Item { Layout.fillWidth: true }
+        }
+
         Repeater {
             model: propertyModel.hasScene ? propertyModel.sceneProperties : []
             delegate: PropertyField {
