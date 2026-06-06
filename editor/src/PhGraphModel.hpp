@@ -1,0 +1,51 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+#include <cstddef>
+
+class PhGraphScene;
+class PhCommandServer;
+
+Q_DECLARE_OPAQUE_POINTER(PhGraphScene *)
+
+// Bridges a PhGraphScene to QML. Read access is exposed as plain QVariantList
+// snapshots (nodes/connections); every edit routes through engine operation
+// commands so undo/redo stays unified. Refreshes itself on command history
+// changes (undo/redo).
+class PhGraphModel : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(PhGraphScene *scene READ scene WRITE setScene NOTIFY graphChanged)
+
+public:
+  explicit PhGraphModel(QObject *parent = nullptr);
+  ~PhGraphModel() override;
+
+  PhGraphScene *scene() const { return _scene; }
+  void setScene(PhGraphScene *scene);
+  void setCommandServer(PhCommandServer *cs);
+
+  // Snapshots for QML. Node: {id,name,type,x,y,inputs:[{id,name,dataType}],
+  // outputs:[...]}; Connection: {id,from,to}.
+  Q_INVOKABLE QVariantList nodes() const;
+  Q_INVOKABLE QVariantList connections() const;
+  Q_INVOKABLE QStringList nodeCatalog() const;
+
+  Q_INVOKABLE QString addNode(const QString &typeName, qreal x, qreal y);
+  Q_INVOKABLE void removeNode(const QString &id);
+  Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
+  Q_INVOKABLE bool connectPorts(const QString &fromPortId,
+                                const QString &toPortId);
+  Q_INVOKABLE void removeConnection(const QString &id);
+
+  Q_INVOKABLE void refresh();
+
+signals:
+  void graphChanged();
+
+private:
+  PhGraphScene *_scene = nullptr;
+  PhCommandServer *_cs = nullptr;
+  std::size_t _historyCallbackId = 0;
+};

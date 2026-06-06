@@ -2,6 +2,7 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhCommandHistoryModel.hpp"
 #include "PhEditorConfigBackend.hpp"
+#include "PhGraphModel.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
@@ -14,6 +15,8 @@
 #include <PhCommandServer.hpp>
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
+#include <PhGraphArchive.hpp>
+#include <PhGraphScene.hpp>
 #include <PhGridRendererComponent3d.hpp>
 #include <PhLogger.hpp>
 #include <PhNode2d.hpp>
@@ -420,6 +423,48 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     return;
   }
 
+  // --- Graph scene path ---
+  if (asset->typeName == "PhGraphScene") {
+    auto scene = std::make_shared<PhGraphScene>();
+    scene->setAutoStart(false);
+
+    const QString sourcePathGraph =
+        QString::fromStdString(PhAssetServer::resolveSource(*asset));
+    if (sourcePathGraph.endsWith(".scene") &&
+        QFileInfo::exists(sourcePathGraph))
+      PhGraphArchive::loadFromFile(*scene, sourcePathGraph.toStdString(), as);
+
+    if (auto *ss = engine.getSubsystem<PhSceneServer>())
+      ss->registerScene(assetPath.toStdString(), scene);
+
+    auto *dock = _dockManager->createDockWidget(sceneName);
+    dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
+
+    auto *qw = new QQuickWidget();
+    qw->engine()->setOutputWarningsToStandardError(true);
+    qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    auto *graphModel = new PhGraphModel(qw);
+    graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+    graphModel->setScene(scene.get());
+    qw->rootContext()->setContextProperty("graphModel", graphModel);
+    qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
+    dock->setWidget(qw);
+
+    SceneEntry entry;
+    entry.scene = std::move(scene);
+    entry.dock = dock;
+    _sceneEntries.emplace(assetPath, std::move(entry));
+
+    connect(dock, &ads::CDockWidget::closed, this,
+            [this, assetPath]() { onSceneDockClosed(assetPath); });
+
+    _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
+    dock->setAsCurrentTab();
+    return;
+  }
+
   // --- Scene3d path ---
   auto scene = std::make_shared<PhScene3d>();
   scene->setAutoStart(false);
@@ -524,6 +569,10 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
     auto *scene = entry.scene.get();
     if (scene->getSceneType() == PhScene::SceneType::Scene2D)
       _hierarchyModel->setScene2d(static_cast<PhScene2d *>(scene));
+    else if (scene->getSceneType() == PhScene::SceneType::SceneGraph)
+      // Graph scenes are edited entirely in their own panel; the shared
+      // hierarchy/property panels do not represent them.
+      _hierarchyModel->setScene(nullptr);
     else
       _hierarchyModel->setScene(static_cast<PhScene3d *>(scene));
     _propertyModel->setScene(scene);
@@ -646,8 +695,11 @@ void PhMainWindow::saveProject() {
       const PhAsset *asset = as->getByPath(assetPath.toStdString());
       if (!asset || asset->source.empty()) continue;
       const std::string dest = PhAssetServer::resolveSource(*asset);
-      if (entry.scene->getSceneType() == PhScene::SceneType::Scene2D)
+      const auto sceneType = entry.scene->getSceneType();
+      if (sceneType == PhScene::SceneType::Scene2D)
         PhScene2dArchive::saveToFile(*static_cast<PhScene2d *>(entry.scene.get()), dest);
+      else if (sceneType == PhScene::SceneType::SceneGraph)
+        PhGraphArchive::saveToFile(*static_cast<PhGraphScene *>(entry.scene.get()), dest);
       else
         PhScene3dArchive::saveToFile(*static_cast<PhScene3d *>(entry.scene.get()), dest);
     }
