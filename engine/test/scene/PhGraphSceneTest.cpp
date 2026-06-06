@@ -11,7 +11,10 @@
 #include <PhLogNode.hpp>
 #include <PhMathNode.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhSineNode.hpp>
+#include <PhTimeNode.hpp>
 #include <PhValueNode.hpp>
+#include <cmath>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -342,6 +345,27 @@ TEST(PhGraphDataflowTest, RestartAfterStop) {
   EXPECT_TRUE(scene.isRunning());
   scene.update(0.016);
   EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 23.0);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, TimeSineChain) {
+  PhGraphScene scene;
+  auto t = std::make_shared<PhTimeNode>();
+  auto s = std::make_shared<PhSineNode>();
+  s->setAmplitude(2.0);
+  s->setFrequency(1.0);
+  auto *tp = scene.addNode(t);
+  auto *sp = scene.addNode(s);
+  scene.connect(tp->getOutputs()[0], sp->getInputs()[0]);
+
+  scene.start(); // onStart resets time to 0
+  scene.update(0.5);
+  EXPECT_DOUBLE_EQ(t->time(), 0.5);
+  EXPECT_NEAR(sp->getOutputs()[0]->value().toReal(), 2.0 * std::sin(0.5), 1e-9);
+
+  scene.update(0.5);
+  EXPECT_DOUBLE_EQ(t->time(), 1.0);
+  EXPECT_NEAR(sp->getOutputs()[0]->value().toReal(), 2.0 * std::sin(1.0), 1e-9);
   scene.stop();
 }
 
