@@ -9,6 +9,9 @@
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhLogNode.hpp>
+#include <PhClampNode.hpp>
+#include <PhCompareNode.hpp>
+#include <PhLerpNode.hpp>
 #include <PhMathNode.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhSineNode.hpp>
@@ -346,6 +349,46 @@ TEST(PhGraphDataflowTest, RestartAfterStop) {
   scene.update(0.016);
   EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 23.0);
   scene.stop();
+}
+
+TEST(PhGraphDataflowTest, ClampLerpCompareNodes) {
+  PhGraphScene scene;
+  auto src = std::make_shared<PhValueNode>();
+  auto clamp = std::make_shared<PhClampNode>();
+  auto lerp = std::make_shared<PhLerpNode>();
+  auto cmp = std::make_shared<PhCompareNode>();
+  auto a = std::make_shared<PhValueNode>();
+  auto b = std::make_shared<PhValueNode>();
+  auto t = std::make_shared<PhValueNode>();
+
+  src->setValue(5.0);
+  clamp->setMinValue(0.0);
+  clamp->setMaxValue(1.0);
+  a->setValue(10.0);
+  b->setValue(20.0);
+  t->setValue(0.25);
+  cmp->setOperation(PhCompareNode::Operation::Greater);
+
+  auto *srcp = scene.addNode(src);
+  auto *clampp = scene.addNode(clamp);
+  auto *lerpp = scene.addNode(lerp);
+  auto *cmpp = scene.addNode(cmp);
+  auto *ap = scene.addNode(a);
+  auto *bp = scene.addNode(b);
+  auto *tp = scene.addNode(t);
+
+  scene.connect(srcp->getOutputs()[0], clampp->getInputs()[0]);
+  scene.connect(ap->getOutputs()[0], lerpp->getInputs()[0]);
+  scene.connect(bp->getOutputs()[0], lerpp->getInputs()[1]);
+  scene.connect(tp->getOutputs()[0], lerpp->getInputs()[2]);
+  scene.connect(ap->getOutputs()[0], cmpp->getInputs()[0]); // 10
+  scene.connect(tp->getOutputs()[0], cmpp->getInputs()[1]); // 0.25
+
+  scene.process();
+
+  EXPECT_DOUBLE_EQ(clampp->getOutputs()[0]->value().toReal(), 1.0); // clamp(5,0,1)
+  EXPECT_DOUBLE_EQ(lerpp->getOutputs()[0]->value().toReal(), 12.5); // 10+(20-10)*0.25
+  EXPECT_TRUE(cmpp->getOutputs()[0]->value().toBool());             // 10 > 0.25
 }
 
 TEST(PhGraphDataflowTest, TimeSineChain) {
