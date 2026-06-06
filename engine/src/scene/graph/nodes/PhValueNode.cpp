@@ -1,0 +1,38 @@
+#include "PhValueNode.hpp"
+#include "PhGraphPort.hpp"
+#include "PhMath.hpp"
+#include "PhReflection.hpp"
+
+struct PhValueNode::Impl {
+  double value = 0.0;
+};
+
+PhValueNode::PhValueNode() : _impl(std::make_unique<Impl>()) {
+  setName("Value");
+  addOutput("out", "number");
+}
+
+PhValueNode::~PhValueNode() = default;
+
+double PhValueNode::value() const { return _impl->value; }
+void PhValueNode::setValue(double value) {
+  if (fuzzyEqual(_impl->value, value))
+    return;
+  _impl->value = value;
+  notifyPropertyChanged("value");
+}
+
+void PhValueNode::process() {
+  auto outs = getOutputs();
+  if (!outs.empty())
+    outs.front()->setValue(_impl->value);
+}
+
+PH_REGISTRATION {
+  PhType<PhValueNode>("PhValueNode")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .property(
+          "value", [](const PhValueNode &n) { return n.value(); },
+          [](PhValueNode &n, double v) { n.setValue(v); });
+}

@@ -5,6 +5,7 @@ struct PhGraphPort::Impl {
   PhGraphNode *node = nullptr;
   PhGraphPortDirection direction = PhGraphPortDirection::Input;
   std::string dataType = "any";
+  PhVariant value;
 };
 
 PhGraphPort::PhGraphPort() : _impl(std::make_unique<Impl>()) {
@@ -45,6 +46,9 @@ void PhGraphPort::setDataType(const std::string &dataType) {
 
 PhGraphNode *PhGraphPort::getNode() const { return _impl->node; }
 void PhGraphPort::setNode(PhGraphNode *node) { _impl->node = node; }
+
+const PhVariant &PhGraphPort::value() const { return _impl->value; }
+void PhGraphPort::setValue(PhVariant value) { _impl->value = std::move(value); }
 
 PH_REGISTRATION {
   PhType<PhGraphPort>("PhGraphPort")

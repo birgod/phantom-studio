@@ -8,6 +8,8 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhEnumInfo.hpp>
+#include <PhPropertyInfo.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhTypeInfo.hpp>
@@ -58,7 +60,57 @@ QVariantList portList(const std::vector<PhGraphPort *> &ports) {
     m["id"] = QString::fromStdString(p->getId());
     m["name"] = QString::fromStdString(p->getName());
     m["dataType"] = QString::fromStdString(p->dataType());
+    m["value"] = p->value().isValid()
+                     ? QString::fromStdString(p->value().toString())
+                     : QString();
     out.append(m);
+  }
+  return out;
+}
+
+// Editable reflected scalar/enum properties of a node's own type, minus the
+// ones the canvas handles directly (position) or that are identity (id/name).
+QVariantList nodeParams(PhGraphNode *node) {
+  QVariantList out;
+  auto *ti = PhTypeRegistry::getType(&typeid(*node));
+  if (!ti)
+    return out;
+  for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
+    auto *prop = ti->getPropertyAt(i);
+    const std::string name = prop->getName();
+    if (prop->isReadOnly() || name == "position" || name == "id" ||
+        name == "name")
+      continue;
+    // Enums are registered separately and linked via "enum" metadata (the
+    // property itself is stored as an int, matching the codebase convention).
+    PhEnumInfo *enumInfo = nullptr;
+    if (prop->hasMetadata("enum"))
+      enumInfo = PhTypeRegistry::getEnumInfoByName(
+          prop->getMetadata("enum").toString());
+    PhVariant v = prop->getValue(node);
+
+    QVariantMap pm;
+    pm["name"] = QString::fromStdString(name);
+    if (enumInfo) {
+      pm["kind"] = "enum";
+      pm["value"] = static_cast<int>(v.toInteger());
+      QVariantList options;
+      for (const auto &[label, _] : enumInfo->getValues())
+        options.append(QString::fromStdString(label));
+      pm["options"] = options;
+    } else if (v.isReal() || v.isInteger()) {
+      pm["kind"] = "number";
+      pm["value"] = v.toReal();
+    } else if (v.isBool()) {
+      pm["kind"] = "bool";
+      pm["value"] = v.toBool();
+    } else if (v.isString()) {
+      pm["kind"] = "string";
+      pm["value"] = QString::fromStdString(v.toString());
+    } else {
+      continue;
+    }
+    out.append(pm);
   }
   return out;
 }
@@ -78,6 +130,7 @@ QVariantList PhGraphModel::nodes() const {
     m["y"] = n->position().y();
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
+    m["params"] = nodeParams(n);
     out.append(m);
   }
   return out;
@@ -168,6 +221,52 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
         std::make_unique<PhSetPropertyCommand>(node, "position", value));
   else
     node->setPosition({static_cast<float>(x), static_cast<float>(y)});
+  emit graphChanged();
+}
+
+void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
+                                   const QVariant &value) {
+  if (!_scene)
+    return;
+  auto *node = _scene->findNode(id.toStdString());
+  if (!node)
+    return;
+  auto *ti = PhTypeRegistry::getType(&typeid(*node));
+  if (!ti)
+    return;
+  auto *prop = ti->getProperty(name.toStdString());
+  if (!prop || prop->isReadOnly())
+    return;
+
+  PhVariant pv;
+  if (prop->hasMetadata("enum")) {
+    pv = static_cast<int64_t>(value.toInt());
+  } else {
+    switch (value.typeId()) {
+    case QMetaType::Bool:
+      pv = value.toBool();
+      break;
+    case QMetaType::QString:
+      pv = value.toString().toStdString();
+      break;
+    default:
+      pv = value.toDouble();
+      break;
+    }
+  }
+
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetPropertyCommand>(
+        node, name.toStdString(), pv));
+  else
+    prop->setValue(node, pv);
+  emit graphChanged();
+}
+
+void PhGraphModel::process() {
+  if (!_scene)
+    return;
+  _scene->process();
   emit graphChanged();
 }
 

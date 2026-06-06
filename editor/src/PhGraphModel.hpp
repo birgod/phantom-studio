@@ -26,8 +26,9 @@ public:
   void setScene(PhGraphScene *scene);
   void setCommandServer(PhCommandServer *cs);
 
-  // Snapshots for QML. Node: {id,name,type,x,y,inputs:[{id,name,dataType}],
-  // outputs:[...]}; Connection: {id,from,to}.
+  // Snapshots for QML. Node: {id,name,type,x,y,
+  //   inputs:[{id,name,dataType,value}], outputs:[...],
+  //   params:[{name,kind,value,(options)}]}; Connection: {id,from,to}.
   Q_INVOKABLE QVariantList nodes() const;
   Q_INVOKABLE QVariantList connections() const;
   Q_INVOKABLE QStringList nodeCatalog() const;
@@ -35,9 +36,14 @@ public:
   Q_INVOKABLE QString addNode(const QString &typeName, qreal x, qreal y);
   Q_INVOKABLE void removeNode(const QString &id);
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
+  Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
+                                   const QVariant &value);
   Q_INVOKABLE bool connectPorts(const QString &fromPortId,
                                 const QString &toPortId);
   Q_INVOKABLE void removeConnection(const QString &id);
+
+  // Evaluate the graph (dataflow), then refresh so QML can read port values.
+  Q_INVOKABLE void process();
 
   Q_INVOKABLE void refresh();
 

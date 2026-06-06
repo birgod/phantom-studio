@@ -150,6 +150,8 @@ void PhGraphScene::process() {
   // output->input connections. Cyclic remainders are skipped.
   std::unordered_map<PhGraphNode *, int> indegree;
   std::unordered_map<PhGraphNode *, std::vector<PhGraphNode *>> downstream;
+  // Each input port is fed by the output port of the connection targeting it.
+  std::unordered_map<PhGraphPort *, PhGraphPort *> feeders;
   for (const auto &n : _impl->nodes)
     indegree[n.get()] = 0;
 
@@ -158,6 +160,7 @@ void PhGraphScene::process() {
     auto *to = c->toPort();
     if (!from || !to)
       continue;
+    feeders[to] = from;
     auto *src = from->getNode();
     auto *dst = to->getNode();
     if (!src || !dst || src == dst)
@@ -177,6 +180,10 @@ void PhGraphScene::process() {
     ready.pop_back();
     if (!processed.insert(node).second)
       continue;
+    // Pull upstream outputs into this node's inputs before evaluating.
+    for (auto *in : node->getInputs())
+      if (auto it = feeders.find(in); it != feeders.end() && it->second)
+        in->setValue(it->second->value());
     node->process();
     for (auto *next : downstream[node])
       if (--indegree[next] == 0)
@@ -203,6 +210,10 @@ void PhGraphScene::onSceneStop() {
 void PhGraphScene::onSceneUpdate(double deltaTime) {
   for (const auto &n : _impl->nodes)
     n->update(deltaTime);
+  // While the scene is running, the loop drives dataflow evaluation each tick
+  // (PhScene::update only reaches here in the Running state). Editing happens
+  // in the Stopped state, where process() is instead invoked explicitly.
+  process();
 }
 
 PH_REGISTRATION {

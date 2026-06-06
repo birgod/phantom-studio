@@ -1,0 +1,24 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhGraphNode.hpp"
+#include <memory>
+
+// Combines two numeric inputs (a, b) into one output via the selected op.
+class PH_API PhMathNode : public PhGraphNode {
+public:
+  enum class Operation { Add, Subtract, Multiply, Divide };
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMathNode();
+  ~PhMathNode() override;
+
+  Operation operation() const;
+  void setOperation(Operation operation);
+
+  void process() override;
+};

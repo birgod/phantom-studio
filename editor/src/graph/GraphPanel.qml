@@ -14,6 +14,7 @@ Rectangle {
     readonly property int headerH: 28
     readonly property int portRowH: 24
     readonly property int portRadius: 6
+    readonly property int paramRowH: 26
 
     // Snapshots + derived lookup tables, rebuilt on graphChanged.
     property var nodeData: []
@@ -56,9 +57,13 @@ Rectangle {
     function nodeX(id, fallback) { return (id in live) ? live[id].x : fallback }
     function nodeY(id, fallback) { return (id in live) ? live[id].y : fallback }
 
+    function paramsHeight(n) {
+        return (n.params ? n.params.length : 0) * paramRowH
+    }
+
     function nodeHeight(n) {
         var rows = Math.max(n.inputs.length, n.outputs.length, 1)
-        return headerH + rows * portRowH + 8
+        return headerH + paramsHeight(n) + rows * portRowH + 8
     }
 
     function portCenter(portId) {
@@ -69,7 +74,8 @@ Rectangle {
         var bx = nodeX(n.id, n.x)
         var by = nodeY(n.id, n.y)
         var px = pm.side === "in" ? bx : bx + nodeWidth
-        var py = by + headerH + pm.index * portRowH + portRowH / 2
+        var py = by + headerH + paramsHeight(n)
+                 + pm.index * portRowH + portRowH / 2
         return { x: px, y: py }
     }
 
@@ -237,6 +243,8 @@ Rectangle {
                 // drag) else the committed model value. rev forces re-eval.
                 x: { root.rev; root.nodeX(nodeId, modelData.x) }
                 y: { root.rev; root.nodeY(nodeId, modelData.y) }
+                // Ports begin below the header and the parameter editors.
+                property real bodyTop: root.headerH + root.paramsHeight(modelData)
                 width: root.nodeWidth
                 height: root.nodeHeight(modelData)
                 radius: 6
@@ -309,6 +317,64 @@ Rectangle {
                     }
                 }
 
+                // Parameter editors (reflection-driven: number/enum/bool).
+                Column {
+                    id: paramCol
+                    x: 8
+                    y: root.headerH
+                    width: parent.width - 16
+                    spacing: 0
+                    Repeater {
+                        model: nodeRect.modelData.params || []
+                        delegate: Row {
+                            required property var modelData
+                            width: paramCol.width
+                            height: root.paramRowH
+                            spacing: 4
+                            Text {
+                                text: modelData.name
+                                color: "#bdbdbd"; font.pixelSize: 10
+                                width: 46; elide: Text.ElideRight
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            TextField {
+                                visible: modelData.kind === "number"
+                                width: parent.width - 50
+                                height: root.paramRowH - 6
+                                text: modelData.value
+                                color: "#dcdcdc"; font.pixelSize: 11
+                                selectByMouse: true
+                                anchors.verticalCenter: parent.verticalCenter
+                                background: Rectangle {
+                                    color: "#1e1e1e"; radius: 3
+                                    border.color: "#3f3f46"
+                                }
+                                onEditingFinished: graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name,
+                                    parseFloat(text))
+                            }
+                            ComboBox {
+                                visible: modelData.kind === "enum"
+                                width: parent.width - 50
+                                height: root.paramRowH - 4
+                                model: modelData.options
+                                currentIndex: modelData.value
+                                font.pixelSize: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                                onActivated: (idx) => graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, idx)
+                            }
+                            CheckBox {
+                                visible: modelData.kind === "bool"
+                                checked: modelData.value
+                                anchors.verticalCenter: parent.verticalCenter
+                                onToggled: graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, checked)
+                            }
+                        }
+                    }
+                }
+
                 // Input ports (left edge).
                 Repeater {
                     model: modelData.inputs
@@ -317,7 +383,7 @@ Rectangle {
                         required property int index
                         width: 1; height: 1
                         x: 0
-                        y: root.headerH + index * root.portRowH + root.portRowH / 2
+                        y: nodeRect.bodyTop + index * root.portRowH + root.portRowH / 2
                         Rectangle {
                             anchors.centerIn: parent
                             width: root.portRadius * 2; height: root.portRadius * 2
@@ -359,7 +425,7 @@ Rectangle {
                         required property int index
                         width: 1; height: 1
                         x: root.nodeWidth
-                        y: root.headerH + index * root.portRowH + root.portRowH / 2
+                        y: nodeRect.bodyTop + index * root.portRowH + root.portRowH / 2
                         Rectangle {
                             anchors.centerIn: parent
                             width: root.portRadius * 2; height: root.portRadius * 2
@@ -387,7 +453,9 @@ Rectangle {
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            text: parent.modelData.name
+                            text: parent.modelData.value
+                                  ? parent.modelData.name + " = " + parent.modelData.value
+                                  : parent.modelData.name
                             color: "#bdbdbd"; font.pixelSize: 11
                         }
                     }
@@ -410,6 +478,16 @@ Rectangle {
             onObjectAdded: (i, obj) => addMenu.insertItem(i, obj)
             onObjectRemoved: (i, obj) => addMenu.removeItem(obj)
         }
+    }
+
+    // Run (evaluate dataflow).
+    Button {
+        text: "▶ Run"
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.margins: 8
+        padding: 6
+        onClicked: graphModel.process()
     }
 
     // Hint when empty.

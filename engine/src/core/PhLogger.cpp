@@ -29,6 +29,12 @@ void finalize() {
 }
 
 spdlog::logger &get() {
+  // Fall back to a minimal stdout logger so headless/test usage (no explicit
+  // initialize()) never dereferences a null logger.
+  if (!s_logger) {
+    s_logger = spdlog::stdout_color_mt("phantom");
+    s_logger->set_level(spdlog::level::trace);
+  }
   return *s_logger;
 }
 

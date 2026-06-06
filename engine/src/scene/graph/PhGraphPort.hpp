@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
+#include "PhVariant.hpp"
 #include <memory>
 #include <string>
 
@@ -37,4 +38,8 @@ public:
 
   PhGraphNode *getNode() const;
   void setNode(PhGraphNode *node);
+
+  // Transient dataflow value (carried during process(); not serialized).
+  const PhVariant &value() const;
+  void setValue(PhVariant value);
 };
