@@ -13,6 +13,7 @@
 #include "PhReflection.hpp"
 #include "PhRenderTexture.hpp"
 #include <algorithm>
+#include <functional>
 #include <mutex>
 #include <vector>
 
@@ -241,6 +242,22 @@ void PhScene3d::removeNodeSafe(PhNode3d *node) {
 
 void PhScene3d::flushPendingDeletions() {
   _impl->pendingDestroyNodes.clear();
+}
+
+std::vector<PhObject *> PhScene3d::collectObjects() const {
+  std::vector<PhObject *> out;
+  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+    if (!node)
+      return;
+    out.push_back(node);
+    for (auto *c : node->getAllComponents())
+      out.push_back(c);
+    for (auto *child : node->getChildren())
+      walk(child);
+  };
+  for (auto *child : getRootNode()->getChildren())
+    walk(child);
+  return out;
 }
 
 PH_REGISTRATION {

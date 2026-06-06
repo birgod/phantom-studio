@@ -4,19 +4,25 @@
 #include <PhCommandServer.hpp>
 #include <PhConnectGraphCommand.hpp>
 #include <PhDisconnectGraphCommand.hpp>
+#include <PhEngine.hpp>
+#include <PhEnumInfo.hpp>
 #include <PhGraphConnection.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
-#include <PhEnumInfo.hpp>
+#include <PhObject.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhScene.hpp>
+#include <PhSceneServer.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 
+#include <QFileInfo>
 #include <QPointer>
 #include <QTimer>
 #include <QVariantMap>
@@ -68,6 +74,23 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
 void PhGraphModel::refresh() { emit graphChanged(); }
 
 namespace {
+// Human-readable port value. Vector object-refs would otherwise stringify as
+// "[object @ 0x..]"; format them as (x, y[, z]).
+QString formatPortValue(const PhVariant &v) {
+  if (!v.isValid())
+    return {};
+  if (auto vec3 = v.getAs<PhVector3f>())
+    return QStringLiteral("(%1, %2, %3)")
+        .arg(QString::number(vec3->x(), 'g', 4),
+             QString::number(vec3->y(), 'g', 4),
+             QString::number(vec3->z(), 'g', 4));
+  if (auto vec2 = v.getAs<PhVector2f>())
+    return QStringLiteral("(%1, %2)")
+        .arg(QString::number(vec2->x(), 'g', 4),
+             QString::number(vec2->y(), 'g', 4));
+  return QString::fromStdString(v.toString());
+}
+
 QVariantList portList(const std::vector<PhGraphPort *> &ports) {
   QVariantList out;
   for (auto *p : ports) {
@@ -75,10 +98,60 @@ QVariantList portList(const std::vector<PhGraphPort *> &ports) {
     m["id"] = QString::fromStdString(p->getId());
     m["name"] = QString::fromStdString(p->getName());
     m["dataType"] = QString::fromStdString(p->dataType());
-    m["value"] = p->value().isValid()
-                     ? QString::fromStdString(p->value().toString())
-                     : QString();
+    m["value"] = formatPortValue(p->value());
     out.append(m);
+  }
+  return out;
+}
+
+// Addressable objects across all registered scenes, as {id, label} for a
+// target picker. label = "Scene / Name (Type)".
+QVariantList targetCandidates() {
+  QVariantList out;
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!ss)
+    return out;
+  for (const auto &sceneName : ss->getSceneNames()) {
+    PhScene *scene = ss->getScene(sceneName);
+    if (!scene)
+      continue;
+    // Scene is registered by asset path; show a friendly file name instead.
+    const QString rawName = QString::fromStdString(sceneName);
+    const QString base = QFileInfo(rawName).completeBaseName();
+    const QString prefix = base.isEmpty() ? rawName : base;
+    for (auto *obj : scene->collectObjects()) {
+      if (!obj)
+        continue;
+      auto *ti = PhTypeRegistry::getType(&typeid(*obj));
+      const QString type =
+          ti ? QString::fromStdString(ti->getName()) : QStringLiteral("Object");
+      const QString name = obj->getName().empty()
+                               ? type
+                               : QString::fromStdString(obj->getName());
+      QVariantMap m;
+      m["id"] = QString::fromStdString(obj->getId());
+      m["label"] = prefix + " / " + name + " (" + type + ")";
+      out.append(m);
+    }
+  }
+  return out;
+}
+
+// Settable, editable property names of the object resolved by id.
+QVariantList targetPropertyNames(const std::string &id) {
+  QVariantList out;
+  PhObject *obj = PhObjectRegistry::resolve(id);
+  if (!obj)
+    return out;
+  auto *ti = PhTypeRegistry::getType(&typeid(*obj));
+  if (!ti)
+    return out;
+  for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
+    auto *prop = ti->getPropertyAt(i);
+    const std::string name = prop->getName();
+    if (prop->isReadOnly() || name == "id" || name == "runtimeId")
+      continue;
+    out.append(QString::fromStdString(name));
   }
   return out;
 }
@@ -90,12 +163,42 @@ QVariantList nodeParams(PhGraphNode *node) {
   auto *ti = PhTypeRegistry::getType(&typeid(*node));
   if (!ti)
     return out;
+
+  // Pre-scan the object-ref value (if any) so a "property" ref can list the
+  // settable properties of the currently chosen target.
+  std::string objectRefId;
+  for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
+    auto *prop = ti->getPropertyAt(i);
+    if (prop->hasMetadata("ref") &&
+        prop->getMetadata("ref").toString() == "object")
+      objectRefId = prop->getValue(node).toString();
+  }
+
   for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
     auto *prop = ti->getPropertyAt(i);
     const std::string name = prop->getName();
     if (prop->isReadOnly() || name == "position" || name == "id" ||
         name == "name")
       continue;
+
+    // Cross-object references: a target object picker, and a picker for that
+    // target's settable property.
+    if (prop->hasMetadata("ref")) {
+      const std::string ref = prop->getMetadata("ref").toString();
+      QVariantMap pm;
+      pm["name"] = QString::fromStdString(name);
+      pm["value"] = QString::fromStdString(prop->getValue(node).toString());
+      if (ref == "object") {
+        pm["kind"] = "objectRef";
+        pm["options"] = targetCandidates();
+      } else {
+        pm["kind"] = "propertyRef";
+        pm["options"] = targetPropertyNames(objectRefId);
+      }
+      out.append(pm);
+      continue;
+    }
+
     // Enums are registered separately and linked via "enum" metadata (the
     // property itself is stored as an int, matching the codebase convention).
     PhEnumInfo *enumInfo = nullptr;

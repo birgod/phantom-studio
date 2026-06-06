@@ -13,10 +13,16 @@
 #include <PhCompareNode.hpp>
 #include <PhLerpNode.hpp>
 #include <PhMathNode.hpp>
+#include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhSetPropertyNode.hpp>
 #include <PhSineNode.hpp>
 #include <PhTimeNode.hpp>
 #include <PhValueNode.hpp>
+#include <PhVec3Node.hpp>
+#include <PhVector.hpp>
 #include <cmath>
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -349,6 +355,72 @@ TEST(PhGraphDataflowTest, RestartAfterStop) {
   scene.update(0.016);
   EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 23.0);
   scene.stop();
+}
+
+TEST(PhObjectRegistryTest, ResolveById) {
+  auto obj = std::make_shared<PhNode2d>("Target");
+  EXPECT_EQ(PhObjectRegistry::resolve(obj->getId()), obj.get());
+
+  const std::string oldId = obj->getId();
+  obj->setId("custom-id");
+  EXPECT_EQ(PhObjectRegistry::resolve("custom-id"), obj.get());
+  EXPECT_EQ(PhObjectRegistry::resolve(oldId), nullptr); // re-keyed
+
+  const std::string id = obj->getId();
+  obj.reset();
+  EXPECT_EQ(PhObjectRegistry::resolve(id), nullptr); // unregistered on destroy
+}
+
+TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
+  // An object that lives outside the graph (e.g., another scene's node).
+  auto target = std::make_shared<PhNode2d>("Player");
+  EXPECT_FLOAT_EQ(target->rotation(), 0.0f);
+
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto setter = std::make_shared<PhSetPropertyNode>();
+  value->setValue(45.0);
+  setter->setTargetId(target->getId());
+  setter->setProperty("rotation");
+
+  auto *vp = scene.addNode(value);
+  auto *sp = scene.addNode(setter);
+  scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
+
+  scene.process();
+  EXPECT_FLOAT_EQ(target->rotation(), 45.0f); // graph drove the external object
+}
+
+TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
+  auto target = std::make_shared<PhNode3d>("Obj");
+
+  PhGraphScene scene;
+  auto x = std::make_shared<PhValueNode>();
+  auto y = std::make_shared<PhValueNode>();
+  auto z = std::make_shared<PhValueNode>();
+  auto vec = std::make_shared<PhVec3Node>();
+  auto setter = std::make_shared<PhSetPropertyNode>();
+  x->setValue(2.0);
+  y->setValue(3.0);
+  z->setValue(4.0);
+  setter->setTargetId(target->getId());
+  setter->setProperty("scale");
+
+  auto *xp = scene.addNode(x);
+  auto *yp = scene.addNode(y);
+  auto *zp = scene.addNode(z);
+  auto *vp = scene.addNode(vec);
+  auto *sp = scene.addNode(setter);
+  scene.connect(xp->getOutputs()[0], vp->getInputs()[0]);
+  scene.connect(yp->getOutputs()[0], vp->getInputs()[1]);
+  scene.connect(zp->getOutputs()[0], vp->getInputs()[2]);
+  scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
+
+  scene.process();
+
+  EXPECT_FLOAT_EQ(target->transform().scale().x(), 2.0f);
+  EXPECT_FLOAT_EQ(target->transform().scale().y(), 3.0f);
+  EXPECT_FLOAT_EQ(target->transform().scale().z(), 4.0f);
 }
 
 TEST(PhGraphDataflowTest, ClampLerpCompareNodes) {

@@ -191,6 +191,14 @@ void PhGraphScene::process() {
   }
 }
 
+std::vector<PhObject *> PhGraphScene::collectObjects() const {
+  std::vector<PhObject *> out;
+  out.reserve(_impl->nodes.size());
+  for (const auto &n : _impl->nodes)
+    out.push_back(n.get());
+  return out;
+}
+
 void PhGraphScene::onSceneLoad() {
   for (const auto &n : _impl->nodes)
     n->load();

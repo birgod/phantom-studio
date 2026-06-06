@@ -277,6 +277,22 @@ void PhScene2d::removeNodeSafe(PhNode2d *node) {
 
 void PhScene2d::flushPendingDeletions() { _impl->pendingDestroyNodes.clear(); }
 
+std::vector<PhObject *> PhScene2d::collectObjects() const {
+  std::vector<PhObject *> out;
+  std::function<void(PhNode2d *)> walk = [&](PhNode2d *node) {
+    if (!node)
+      return;
+    out.push_back(node);
+    for (auto *c : node->getAllComponents())
+      out.push_back(c);
+    for (auto *child : node->getChildren())
+      walk(child);
+  };
+  for (auto *child : _impl->root->getChildren())
+    walk(child);
+  return out;
+}
+
 PH_REGISTRATION {
   PhType<PhScene2d>("PhScene2d")
       .constructor<>()

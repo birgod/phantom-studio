@@ -1,4 +1,5 @@
 #include "PhObject.hpp"
+#include "PhObjectRegistry.hpp"
 #include "PhRandom.hpp"
 #include "PhReflection.hpp"
 #include <atomic>
@@ -24,28 +25,41 @@ PhObject::PhObject(std::string id) : _impl(std::make_unique<Impl>()) {
   _impl->id = std::move(id);
   _impl->runtimeId = nextRuntimeId.fetch_add(1, std::memory_order_relaxed);
   _impl->selfPtr = std::make_shared<std::atomic<PhObject *>>(this);
+  PhObjectRegistry::registerObject(_impl->id, this);
 }
 
 PhObject::~PhObject() {
-  if (_impl && _impl->selfPtr) {
-    _impl->selfPtr->store(nullptr, std::memory_order_release);
+  if (_impl) {
+    PhObjectRegistry::unregisterObject(_impl->id, this);
+    if (_impl->selfPtr) {
+      _impl->selfPtr->store(nullptr, std::memory_order_release);
+    }
   }
 }
 
 PhObject::PhObject(PhObject &&other) noexcept : _impl(std::move(other._impl)) {
-  if (_impl && _impl->selfPtr) {
-    _impl->selfPtr->store(this, std::memory_order_release);
+  if (_impl) {
+    if (_impl->selfPtr) {
+      _impl->selfPtr->store(this, std::memory_order_release);
+    }
+    PhObjectRegistry::registerObject(_impl->id, this); // re-point id -> this
   }
 }
 
 PhObject &PhObject::operator=(PhObject &&other) noexcept {
   if (this != &other) {
-    if (_impl && _impl->selfPtr) {
-      _impl->selfPtr->store(nullptr, std::memory_order_release);
+    if (_impl) {
+      PhObjectRegistry::unregisterObject(_impl->id, this);
+      if (_impl->selfPtr) {
+        _impl->selfPtr->store(nullptr, std::memory_order_release);
+      }
     }
     _impl = std::move(other._impl);
-    if (_impl && _impl->selfPtr) {
-      _impl->selfPtr->store(this, std::memory_order_release);
+    if (_impl) {
+      if (_impl->selfPtr) {
+        _impl->selfPtr->store(this, std::memory_order_release);
+      }
+      PhObjectRegistry::registerObject(_impl->id, this);
     }
   }
   return *this;
@@ -61,7 +75,9 @@ void PhObject::setId(std::string id) {
   if (_impl->id == id) {
     return;
   }
+  PhObjectRegistry::unregisterObject(_impl->id, this);
   _impl->id = std::move(id);
+  PhObjectRegistry::registerObject(_impl->id, this);
   notifyPropertyChanged("id");
 }
 

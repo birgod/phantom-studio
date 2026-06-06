@@ -51,6 +51,8 @@ public:
   // Evaluate nodes in dependency (topological) order.
   void process();
 
+  std::vector<PhObject *> collectObjects() const override;
+
 protected:
   void onSceneLoad() override;
   void onSceneUnload() override;

@@ -122,6 +122,8 @@ bool PhScene::dispatchEvent(const PhEvent &event) {
 
 void PhScene::flushPendingDeletions() {}
 
+std::vector<PhObject *> PhScene::collectObjects() const { return {}; }
+
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
 PH_REGISTRATION {

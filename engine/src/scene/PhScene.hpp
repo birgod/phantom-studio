@@ -5,6 +5,7 @@
 #include "PhObject.hpp"
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 class PhGpuCommandBuffer;
 
@@ -50,6 +51,10 @@ public:
 
   virtual bool dispatchEvent(const PhEvent &event);
   virtual void flushPendingDeletions();
+
+  // Flat list of addressable objects in the scene (nodes, components, ...),
+  // used by editors to offer targets for cross-scene references. Default empty.
+  virtual std::vector<PhObject *> collectObjects() const;
 
   bool isRunning() const;
   void setRunning(bool running);

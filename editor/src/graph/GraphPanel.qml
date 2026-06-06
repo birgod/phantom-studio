@@ -358,7 +358,10 @@ Rectangle {
                                 width: parent.width - 50
                                 height: root.paramRowH - 4
                                 model: modelData.options
-                                currentIndex: modelData.value
+                                // Bindings evaluate for every kind (the control
+                                // is created regardless of visibility), so guard
+                                // against non-enum params whose value is a string.
+                                currentIndex: modelData.kind === "enum" ? modelData.value : 0
                                 font.pixelSize: 11
                                 anchors.verticalCenter: parent.verticalCenter
                                 onActivated: (idx) => graphModel.setNodeProperty(
@@ -370,6 +373,37 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 onToggled: graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, checked)
+                            }
+                            // Target object picker (id stored, label shown).
+                            ComboBox {
+                                visible: modelData.kind === "objectRef"
+                                width: parent.width - 50
+                                height: root.paramRowH - 4
+                                model: modelData.options
+                                textRole: "label"
+                                valueRole: "id"
+                                // Reference `count` so the binding re-evaluates
+                                // once the model is populated (indexOfValue does
+                                // not itself establish a model dependency).
+                                currentIndex: modelData.kind === "objectRef" && count >= 0
+                                    ? indexOfValue(modelData.value) : -1
+                                font.pixelSize: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                onActivated: graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, currentValue)
+                            }
+                            // Property-of-target picker.
+                            ComboBox {
+                                visible: modelData.kind === "propertyRef"
+                                width: parent.width - 50
+                                height: root.paramRowH - 4
+                                model: modelData.options
+                                currentIndex: modelData.options
+                                    ? modelData.options.indexOf(modelData.value) : -1
+                                font.pixelSize: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                onActivated: graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, currentText)
                             }
                         }
                     }

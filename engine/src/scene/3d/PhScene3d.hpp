@@ -72,6 +72,7 @@ public:
 
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions() override;
+  std::vector<PhObject *> collectObjects() const override;
 
 protected:
   void onSceneLoad() override;
