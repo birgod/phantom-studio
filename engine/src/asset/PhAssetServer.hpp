@@ -19,6 +19,9 @@ public:
   std::vector<const PhAsset *>
   getAssetsInDirectory(const std::string &dirPath) const;
   std::vector<const PhAsset *> allAssets() const;
+  // Asset paths (the keys used by getByPath) of assets whose reflected type is
+  // typeName or derives from it. Used to populate asset pickers.
+  std::vector<std::string> assetPathsOfType(const std::string &typeName) const;
 
   // Load a single .asset file and register it.
   bool loadAsset(const std::string &assetPath);

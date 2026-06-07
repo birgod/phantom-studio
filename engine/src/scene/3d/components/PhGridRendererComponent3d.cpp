@@ -104,8 +104,8 @@ bool PhGridRendererComponent3d::ensurePipeline() {
   return true;
 }
 
-void PhGridRendererComponent3d::render(PhGpuCommandBuffer &cb,
-                                       const PhMatrix4f &viewProjection,
+void PhGridRendererComponent3d::render3d(PhGpuCommandBuffer &cb,
+                                         const PhMatrix4f &viewProjection,
                                        const PhVector3f &cameraPosition) {
   if (!ensurePipeline())
     return;

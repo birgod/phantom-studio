@@ -36,9 +36,9 @@ public:
   void setMaterialAt(uint32_t slotIndex, std::shared_ptr<PhMaterial3d> material);
   std::shared_ptr<PhMaterial3d> getMaterialAt(uint32_t slotIndex) const;
 
-  void render(PhGpuCommandBuffer &commandBuffer,
-              const PhMatrix4f &viewProjection,
-              const PhVector3f &cameraPosition);
+  void render3d(PhGpuCommandBuffer &commandBuffer,
+                const PhMatrix4f &viewProjection,
+                const PhVector3f &cameraPosition) override;
 
   void setCastShadows(bool castShadows);
   bool getCastShadows() const;

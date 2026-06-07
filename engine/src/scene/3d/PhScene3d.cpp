@@ -219,13 +219,9 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                            const PhVector3f &cameraPosition) {
   if (!node || !node->isActiveInHierarchy()) return;
 
-  for (auto *r : node->getComponents<PhMeshRendererComponent3d>())
-    if (r && r->isEnabled())
-      r->render(commandBuffer, viewProjection, cameraPosition);
-
-  for (auto *r : node->getComponents<PhGridRendererComponent3d>())
-    if (r && r->isEnabled())
-      r->render(commandBuffer, viewProjection, cameraPosition);
+  for (auto *c : node->getAllComponents())
+    if (c && c->isEnabled())
+      c->render3d(commandBuffer, viewProjection, cameraPosition);
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition);

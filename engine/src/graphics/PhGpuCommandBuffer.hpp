@@ -34,6 +34,9 @@ struct PhGpuColorTargetInfo {
   PhColor clearColor;
   bool clear = true;
   bool store = true;
+  // When set, `texture` is an MSAA target that is resolved into this
+  // single-sample texture at the end of the pass (store_op = RESOLVE).
+  PhGpuTexture *resolveTexture = nullptr;
 };
 
 // Depth stencil target info for render pass

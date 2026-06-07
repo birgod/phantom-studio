@@ -1,11 +1,10 @@
 #include "PhFont.hpp"
-#include "PhFontLibrary.hpp" // FreeType — must precede msdfgen-ext
+#include "PhFontLibrary.hpp" // FreeType
 #include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 
-#include <msdfgen/msdfgen.h>
-#include <msdfgen/msdfgen-ext.h>
+#include FT_OUTLINE_H
 
 #include <tesselator.h>
 
@@ -14,27 +13,87 @@
 #include <fstream>
 #include <map>
 #include <mutex>
-#include <tuple>
 #include <unordered_map>
+#include <utility>
 
 namespace {
 
-// Flatten one msdfgen contour into an em-normalized, Y-up polyline. Linear
-// edges contribute a single point; curves are subdivided. msdfgen's shape
-// coordinates are in font-units/64 (F26Dot6), so the em size is unitsPerEm/64.
-void flattenContour(const msdfgen::Contour &contour, double emSize,
-                    std::vector<PhVector2f> &out) {
-  constexpr int kCurveSteps = 10;
-  for (const msdfgen::EdgeHolder &edge : contour.edges) {
-    const msdfgen::EdgeSegment *seg = edge;
-    int steps = dynamic_cast<const msdfgen::LinearSegment *>(seg) ? 1
-                                                                  : kCurveSteps;
-    for (int i = 0; i < steps; ++i) {
-      msdfgen::Point2 p = seg->point(static_cast<double>(i) / steps);
-      out.emplace_back(static_cast<float>(p.x / emSize),
-                       static_cast<float>(p.y / emSize));
-    }
+// Extract glyph contours straight from a FreeType outline (FT_LOAD_NO_SCALE, so
+// coordinates are in font units) into em-normalized, Y-up polylines. Béziers are
+// flattened; the previous on-curve point seeds each segment.
+struct OutlineSink {
+  PhGlyphContours *contours;
+  std::vector<PhVector2f> current;
+  double em;
+  FT_Vector last{0, 0};
+
+  void flush() {
+    if (current.size() >= 3)
+      contours->push_back(std::move(current));
+    current.clear();
   }
+  PhVector2f n(const FT_Vector *v) const {
+    return PhVector2f(static_cast<float>(v->x / em),
+                      static_cast<float>(v->y / em));
+  }
+};
+
+int outlineMoveTo(const FT_Vector *to, void *user) {
+  auto *s = static_cast<OutlineSink *>(user);
+  s->flush();
+  s->current.push_back(s->n(to));
+  s->last = *to;
+  return 0;
+}
+int outlineLineTo(const FT_Vector *to, void *user) {
+  auto *s = static_cast<OutlineSink *>(user);
+  s->current.push_back(s->n(to));
+  s->last = *to;
+  return 0;
+}
+int outlineConicTo(const FT_Vector *ctrl, const FT_Vector *to, void *user) {
+  auto *s = static_cast<OutlineSink *>(user);
+  constexpr int kSteps = 10;
+  double x0 = s->last.x, y0 = s->last.y;
+  for (int i = 1; i <= kSteps; ++i) {
+    double t = static_cast<double>(i) / kSteps, u = 1.0 - t;
+    double x = u * u * x0 + 2 * u * t * ctrl->x + t * t * to->x;
+    double y = u * u * y0 + 2 * u * t * ctrl->y + t * t * to->y;
+    s->current.emplace_back(static_cast<float>(x / s->em),
+                            static_cast<float>(y / s->em));
+  }
+  s->last = *to;
+  return 0;
+}
+int outlineCubicTo(const FT_Vector *c1, const FT_Vector *c2, const FT_Vector *to,
+                   void *user) {
+  auto *s = static_cast<OutlineSink *>(user);
+  constexpr int kSteps = 12;
+  double x0 = s->last.x, y0 = s->last.y;
+  for (int i = 1; i <= kSteps; ++i) {
+    double t = static_cast<double>(i) / kSteps, u = 1.0 - t;
+    double x = u * u * u * x0 + 3 * u * u * t * c1->x + 3 * u * t * t * c2->x +
+               t * t * t * to->x;
+    double y = u * u * u * y0 + 3 * u * u * t * c1->y + 3 * u * t * t * c2->y +
+               t * t * t * to->y;
+    s->current.emplace_back(static_cast<float>(x / s->em),
+                            static_cast<float>(y / s->em));
+  }
+  s->last = *to;
+  return 0;
+}
+
+// Decompose the current glyph slot's outline (already FT_Load_Glyph'd with
+// FT_LOAD_NO_SCALE) into em-normalized contours.
+void extractContours(FT_Face face, double em, PhGlyphContours &out) {
+  FT_Outline_Funcs funcs{};
+  funcs.move_to = outlineMoveTo;
+  funcs.line_to = outlineLineTo;
+  funcs.conic_to = outlineConicTo;
+  funcs.cubic_to = outlineCubicTo;
+  OutlineSink sink{&out, {}, em, {0, 0}};
+  if (FT_Outline_Decompose(&face->glyph->outline, &funcs, &sink) == 0)
+    sink.flush();
 }
 
 // Triangulate glyph contours with libtess2 under the non-zero winding rule that
@@ -96,14 +155,13 @@ struct PhFont::Impl {
   std::string sourcePath;
   std::vector<unsigned char> fileData; // backs FT_New_Memory_Face
   FT_Face face = nullptr;
-  msdfgen::FontHandle *msdfFont = nullptr;
   PhFontMetrics metrics;
   bool ready = false;
 
   mutable std::mutex mutex; // guards face glyph slot + caches
   mutable std::unordered_map<char32_t, PhGlyphContours> contourCache;
   mutable std::unordered_map<char32_t, PhGlyphMesh> meshCache;
-  mutable std::map<std::tuple<char32_t, int, int>, PhGlyphBitmap> bitmapCache;
+  mutable std::map<std::pair<char32_t, int>, PhGlyphBitmap> bitmapCache;
 
   // Assumes mutex held.
   const PhGlyphContours &contoursLocked(char32_t cp) const {
@@ -114,18 +172,8 @@ struct PhFont::Impl {
     PhGlyphContours contours;
     if (ready) {
       FT_UInt gi = FT_Get_Char_Index(face, cp);
-      if (FT_Load_Glyph(face, gi, FT_LOAD_NO_SCALE) == 0) {
-        msdfgen::Shape shape;
-        if (readFreetypeOutline(shape, &face->glyph->outline) == 0) {
-          double emSize = static_cast<double>(metrics.unitsPerEm) / 64.0;
-          for (const msdfgen::Contour &c : shape.contours) {
-            std::vector<PhVector2f> ring;
-            flattenContour(c, emSize, ring);
-            if (ring.size() >= 3)
-              contours.push_back(std::move(ring));
-          }
-        }
-      }
+      if (FT_Load_Glyph(face, gi, FT_LOAD_NO_SCALE) == 0)
+        extractContours(face, static_cast<double>(metrics.unitsPerEm), contours);
     }
     return contourCache.emplace(cp, std::move(contours)).first->second;
   }
@@ -134,8 +182,6 @@ struct PhFont::Impl {
 PhFont::PhFont() : _impl(std::make_unique<Impl>()) {}
 
 PhFont::~PhFont() {
-  if (_impl->msdfFont)
-    msdfgen::destroyFont(_impl->msdfFont);
   if (_impl->face) {
     std::lock_guard<std::mutex> lk(PhFontLibrary::instance().mutex());
     FT_Done_Face(_impl->face);
@@ -186,8 +232,6 @@ void PhFont::onLoad() {
   _impl->metrics.ascent = _impl->face->ascender / upem;
   _impl->metrics.descent = _impl->face->descender / upem;
   _impl->metrics.lineHeight = _impl->face->height / upem;
-
-  _impl->msdfFont = msdfgen::adoptFreetypeFont(_impl->face);
   _impl->ready = true;
 }
 
@@ -196,10 +240,6 @@ void PhFont::onUnload() {
   _impl->contourCache.clear();
   _impl->meshCache.clear();
   _impl->bitmapCache.clear();
-  if (_impl->msdfFont) {
-    msdfgen::destroyFont(_impl->msdfFont);
-    _impl->msdfFont = nullptr;
-  }
   if (_impl->face) {
     std::lock_guard<std::mutex> ll(PhFontLibrary::instance().mutex());
     FT_Done_Face(_impl->face);
@@ -261,95 +301,33 @@ const PhGlyphMesh &PhFont::glyphMesh(char32_t codepoint) const {
   return _impl->meshCache.emplace(codepoint, std::move(mesh)).first->second;
 }
 
-PhGlyphBitmap PhFont::glyphBitmap(char32_t codepoint, int pixelSize,
-                                  PhFontRenderMode mode, float pxRange) const {
-  if (!_impl->ready || pixelSize <= 0 || mode == PhFontRenderMode::Polygon)
+PhGlyphBitmap PhFont::glyphBitmap(char32_t codepoint, int pixelSize) const {
+  if (!_impl->ready || pixelSize <= 0)
     return {};
 
   std::lock_guard<std::mutex> lk(_impl->mutex);
-  auto key = std::make_tuple(codepoint, pixelSize, static_cast<int>(mode));
+  auto key = std::make_pair(codepoint, pixelSize);
   auto cached = _impl->bitmapCache.find(key);
   if (cached != _impl->bitmapCache.end())
     return cached->second;
 
   PhGlyphBitmap result;
   FT_UInt gi = FT_Get_Char_Index(_impl->face, codepoint);
-
-  if (mode == PhFontRenderMode::Raster) {
-    FT_Set_Pixel_Sizes(_impl->face, 0, static_cast<FT_UInt>(pixelSize));
-    if (FT_Load_Glyph(_impl->face, gi, FT_LOAD_RENDER) == 0) {
-      const FT_Bitmap &bmp = _impl->face->glyph->bitmap;
-      if (bmp.width > 0 && bmp.rows > 0 &&
-          bmp.pixel_mode == FT_PIXEL_MODE_GRAY) {
-        auto img = std::make_shared<PhImage>(
-            static_cast<int>(bmp.width), static_cast<int>(bmp.rows),
-            PhImage::Format::R8);
-        for (unsigned y = 0; y < bmp.rows; ++y)
-          std::memcpy(img->data() + y * bmp.width,
-                      bmp.buffer + y * bmp.pitch, bmp.width);
-        result.image = std::move(img);
-        result.offsetX = _impl->face->glyph->bitmap_left;
-        result.offsetY = _impl->face->glyph->bitmap_top;
-      }
+  FT_Set_Pixel_Sizes(_impl->face, 0, static_cast<FT_UInt>(pixelSize));
+  if (FT_Load_Glyph(_impl->face, gi, FT_LOAD_RENDER) == 0) {
+    const FT_Bitmap &bmp = _impl->face->glyph->bitmap;
+    if (bmp.width > 0 && bmp.rows > 0 && bmp.pixel_mode == FT_PIXEL_MODE_GRAY) {
+      auto img = std::make_shared<PhImage>(static_cast<int>(bmp.width),
+                                           static_cast<int>(bmp.rows),
+                                           PhImage::Format::R8);
+      for (unsigned y = 0; y < bmp.rows; ++y)
+        std::memcpy(img->data() + y * bmp.width, bmp.buffer + y * bmp.pitch,
+                    bmp.width);
+      result.image = std::move(img);
+      result.offsetX = _impl->face->glyph->bitmap_left;
+      result.offsetY = _impl->face->glyph->bitmap_top;
     }
-    return _impl->bitmapCache.emplace(key, std::move(result)).first->second;
   }
-
-  // SDF / MSDF via msdfgen from the outline.
-  if (FT_Load_Glyph(_impl->face, gi, FT_LOAD_NO_SCALE) != 0)
-    return _impl->bitmapCache.emplace(key, std::move(result)).first->second;
-
-  msdfgen::Shape shape;
-  if (readFreetypeOutline(shape, &_impl->face->glyph->outline) != 0 ||
-      shape.contours.empty())
-    return _impl->bitmapCache.emplace(key, std::move(result)).first->second;
-  shape.normalize();
-
-  // Shape coords are in font-units/64 (F26Dot6), so the em size is upem/64.
-  double emSize = static_cast<double>(_impl->metrics.unitsPerEm) / 64.0;
-  double scale = static_cast<double>(pixelSize) / emSize;
-  double range = pxRange / scale;
-  int pad = static_cast<int>(std::ceil(pxRange));
-
-  msdfgen::Shape::Bounds b = shape.getBounds();
-  int w = static_cast<int>(std::ceil((b.r - b.l) * scale)) + 2 * pad;
-  int h = static_cast<int>(std::ceil((b.t - b.b) * scale)) + 2 * pad;
-  if (w <= 0 || h <= 0)
-    return _impl->bitmapCache.emplace(key, std::move(result)).first->second;
-
-  msdfgen::Vector2 sc(scale, scale);
-  msdfgen::Vector2 tr(pad / scale - b.l, pad / scale - b.b);
-
-  if (mode == PhFontRenderMode::MSDF) {
-    msdfgen::edgeColoringSimple(shape, 3.0);
-    msdfgen::Bitmap<float, 3> field(w, h);
-    msdfgen::generateMSDF(field, shape, range, sc, tr);
-    auto img = std::make_shared<PhImage>(w, h, PhImage::Format::RGB8);
-    uint8_t *dst = img->data();
-    for (int y = 0; y < h; ++y)
-      for (int x = 0; x < w; ++x) {
-        const float *px = field(x, h - 1 - y);
-        uint8_t *o = dst + (static_cast<size_t>(y) * w + x) * 3;
-        o[0] = msdfgen::pixelFloatToByte(px[0]);
-        o[1] = msdfgen::pixelFloatToByte(px[1]);
-        o[2] = msdfgen::pixelFloatToByte(px[2]);
-      }
-    result.image = std::move(img);
-  } else { // SDF
-    msdfgen::Bitmap<float, 1> field(w, h);
-    msdfgen::generateSDF(field, shape, range, sc, tr);
-    auto img = std::make_shared<PhImage>(w, h, PhImage::Format::R8);
-    uint8_t *dst = img->data();
-    for (int y = 0; y < h; ++y)
-      for (int x = 0; x < w; ++x)
-        dst[static_cast<size_t>(y) * w + x] =
-            msdfgen::pixelFloatToByte(*field(x, h - 1 - y));
-    result.image = std::move(img);
-  }
-
-  result.offsetX = static_cast<int>(std::round(b.l * scale)) - pad;
-  result.offsetY = static_cast<int>(std::round(b.t * scale)) + pad;
-  result.pxRange = pxRange;
   return _impl->bitmapCache.emplace(key, std::move(result)).first->second;
 }
 

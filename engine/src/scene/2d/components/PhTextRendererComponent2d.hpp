@@ -45,14 +45,14 @@ public:
   void setAlign(PhTextAlign align);
   PhTextAlign getAlign() const;
 
-  void setPxRange(float pxRange);
-  float getPxRange() const;
-
   void setLineSpacing(float spacing);
   float getLineSpacing() const;
 
   void setFont(std::shared_ptr<PhFont> font);
   std::shared_ptr<PhFont> getFont() const;
+
+  // Newline-separated list of font asset paths, for the inspector picker.
+  std::string availableFonts() const;
 
   void updateTextures() override;
   void render2d(PhGpuCommandBuffer &commandBuffer,

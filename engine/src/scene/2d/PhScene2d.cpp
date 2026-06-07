@@ -35,7 +35,8 @@ struct PhScene2d::Impl {
   std::vector<PhComponent2d *> priorityHandlers;
 
   // Canvas GPU render target (Sampler | ColorTarget, canvas-sized)
-  std::unique_ptr<PhGpuTexture> canvasTexture;
+  std::unique_ptr<PhGpuTexture> canvasTexture;     // resolved, sampled
+  std::unique_ptr<PhGpuTexture> canvasMsaaTexture; // MSAA render target
   std::unique_ptr<PhGpuSampler> canvasSampler;
 };
 
@@ -155,6 +156,7 @@ bool PhScene2d::ensureCanvasGpu() {
     return true;
 
   _impl->canvasTexture.reset();
+  _impl->canvasMsaaTexture.reset();
   _impl->canvasSampler.reset();
 
   auto *dev = gs->getDevice();
@@ -167,6 +169,16 @@ bool PhScene2d::ensureCanvasGpu() {
   tex->setMipLevels(1);
   if (!tex->create()) return false;
 
+  // MSAA target rendered into, then resolved to canvasTexture.
+  auto msaa = dev->newTexture();
+  msaa->setType(PhGpuTextureType::Texture2D);
+  msaa->setFormat(PhGpuTextureFormat::RGBA8);
+  msaa->setUsage(PhGpuTextureUsage::ColorTarget);
+  msaa->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
+  msaa->setMipLevels(1);
+  msaa->setSampleCount(kScene2dSampleCount);
+  if (!msaa->create()) return false;
+
   auto sampler = dev->newSampler();
   sampler->setMinFilter(PhGpuSamplerFilter::Linear);
   sampler->setMagFilter(PhGpuSamplerFilter::Linear);
@@ -176,6 +188,7 @@ bool PhScene2d::ensureCanvasGpu() {
   if (!sampler->create()) return false;
 
   _impl->canvasTexture = std::move(tex);
+  _impl->canvasMsaaTexture = std::move(msaa);
   _impl->canvasSampler = std::move(sampler);
   return true;
 }
@@ -233,7 +246,8 @@ bool PhScene2d::renderToCanvas(PhGpuCommandBuffer &cb) {
   float ch = static_cast<float>(_impl->canvasHeight);
 
   PhGpuColorTargetInfo colorTarget;
-  colorTarget.texture  = _impl->canvasTexture.get();
+  colorTarget.texture        = _impl->canvasMsaaTexture.get();
+  colorTarget.resolveTexture = _impl->canvasTexture.get();
   colorTarget.clearColor = PhColor{0.0f, 0.0f, 0.0f, 0.0f};
   colorTarget.clear    = true;
   colorTarget.store    = true;

@@ -10,9 +10,9 @@
 
 class PhImage;
 
-// How text is rendered. Raster/SDF/MSDF produce glyph bitmaps (glyphBitmap);
-// Polygon produces triangle geometry instead (glyphMesh) and yields no bitmap.
-enum class PhFontRenderMode { Raster, SDF, MSDF, Polygon };
+// How text is rendered. Raster produces a glyph bitmap (glyphBitmap); Polygon
+// produces triangle geometry instead (glyphMesh) and yields no bitmap.
+enum class PhFontRenderMode { Raster, Polygon };
 
 // All metrics are em-normalized (divided by unitsPerEm) so they are independent
 // of pixel size. Baseline is at y = 0, +Y is up.
@@ -42,18 +42,17 @@ struct PhGlyphMesh {
   std::vector<uint32_t> indices;
 };
 
-// A rasterized glyph plus its placement relative to the pen position.
+// A rasterized glyph (8-bit coverage) plus its placement relative to the pen.
 struct PhGlyphBitmap {
-  std::shared_ptr<PhImage> image; // R8 (Raster/SDF) or RGB8 (MSDF)
+  std::shared_ptr<PhImage> image; // R8 coverage
   int offsetX = 0;                // left offset from pen, pixels
   int offsetY = 0;                // top offset from baseline (+up), pixels
-  float pxRange = 0.0f;           // SDF/MSDF range in pixels (0 for Raster)
 };
 
 // A TrueType/OpenType font resource. Loaded via the AssetServer meta pipeline
 // (extensions ttf/otf). Exposes metrics, outlines, triangulated meshes and
-// rasterized bitmaps (raster/SDF/MSDF) — the shared source from which 2D/3D
-// text rendering derives. Per-glyph results are cached on the instance.
+// rasterized bitmaps — the shared source from which 2D/3D text rendering
+// derives. Per-glyph results are cached on the instance.
 //
 // Not thread-safe for concurrent glyph queries (assumed single-threaded on the
 // render thread); only face creation is globally serialized via PhFontLibrary.
@@ -78,8 +77,7 @@ public:
   const PhGlyphContours &glyphContours(char32_t codepoint) const;
   const PhGlyphMesh &glyphMesh(char32_t codepoint) const;
 
-  PhGlyphBitmap glyphBitmap(char32_t codepoint, int pixelSize,
-                            PhFontRenderMode mode, float pxRange = 4.0f) const;
+  PhGlyphBitmap glyphBitmap(char32_t codepoint, int pixelSize) const;
 
 protected:
   void onLoad() override;

@@ -12,15 +12,35 @@
 #include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhImageTexture.hpp"
+#include "PhFont.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
 namespace {
+
+// Load a font by asset path, reading its source file directly. Returns a ready
+// font or nullptr.
+std::shared_ptr<PhFont> resolveFontAsset(const std::string &path) {
+  if (path.empty())
+    return nullptr;
+  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!as)
+    return nullptr;
+  const PhAsset *asset = as->getByPath(path);
+  if (!asset)
+    return nullptr;
+  auto f = std::make_shared<PhFont>();
+  f->setSourcePath(PhAssetServer::resolveSource(*asset));
+  f->load();
+  return f->isFaceReady() ? f : nullptr;
+}
+
 
 struct TextVertex {
   float x, y, u, v;
@@ -34,10 +54,8 @@ static_assert(sizeof(TextVertUniform) == 64);
 
 struct TextFragUniform {
   float tint[4];
-  int flags[4];   // flags[0]: 0 raster / 1 sdf / 2 msdf
-  float params[4]; // params[0]: distance-field range in texels
 };
-static_assert(sizeof(TextFragUniform) == 48);
+static_assert(sizeof(TextFragUniform) == 16);
 
 // A glyph rendered to an RGBA8 tile plus its placement and atlas rect.
 struct PackedGlyph {
@@ -47,29 +65,19 @@ struct PackedGlyph {
   int atlasX = 0, atlasY = 0;
 };
 
-// Convert a glyph bitmap to an RGBA8 tile in the convention text.frag expects:
-// raster -> coverage in alpha; SDF -> distance in rgb; MSDF -> msdf in rgb.
-std::shared_ptr<PhImage> toRgbaTile(const PhImage &src, PhFontRenderMode mode) {
+// Convert an R8 coverage glyph to an RGBA8 tile (white with coverage in alpha),
+// the convention text.frag expects.
+std::shared_ptr<PhImage> toRgbaTile(const PhImage &src) {
   int w = src.width(), h = src.height();
   auto out = std::make_shared<PhImage>(w, h, PhImage::Format::RGBA8);
   const uint8_t *s = src.data();
   uint8_t *d = out->data();
   for (int i = 0; i < w * h; ++i) {
     uint8_t *o = d + i * 4;
-    if (mode == PhFontRenderMode::Raster) {
-      o[0] = 255;
-      o[1] = 255;
-      o[2] = 255;
-      o[3] = s[i];
-    } else if (mode == PhFontRenderMode::MSDF) {
-      o[0] = s[i * 3 + 0];
-      o[1] = s[i * 3 + 1];
-      o[2] = s[i * 3 + 2];
-      o[3] = 255;
-    } else { // SDF
-      o[0] = o[1] = o[2] = s[i];
-      o[3] = 255;
-    }
+    o[0] = 255;
+    o[1] = 255;
+    o[2] = 255;
+    o[3] = s[i];
   }
   return out;
 }
@@ -81,9 +89,8 @@ struct PhTextRendererComponent2d::Impl {
   std::string fontAssetPath;
   int fontSize = 32;
   PhColor color{1.0f, 1.0f, 1.0f, 1.0f};
-  PhFontRenderMode mode = PhFontRenderMode::MSDF;
+  PhFontRenderMode mode = PhFontRenderMode::Polygon;
   PhTextAlign align = PhTextAlign::Left;
-  float pxRange = 4.0f;
   float lineSpacing = 1.0f;
 
   std::shared_ptr<PhFont> font;
@@ -115,6 +122,8 @@ const std::string &PhTextRendererComponent2d::getText() const {
 
 void PhTextRendererComponent2d::setFontAssetPath(const std::string &path) {
   _impl->fontAssetPath = path;
+  _impl->font = resolveFontAsset(path);
+  _impl->dirty = true;
 }
 const std::string &PhTextRendererComponent2d::getFontAssetPath() const {
   return _impl->fontAssetPath;
@@ -145,12 +154,6 @@ void PhTextRendererComponent2d::setAlign(PhTextAlign align) {
 }
 PhTextAlign PhTextRendererComponent2d::getAlign() const { return _impl->align; }
 
-void PhTextRendererComponent2d::setPxRange(float pxRange) {
-  _impl->pxRange = std::max(1.0f, pxRange);
-  _impl->dirty = true;
-}
-float PhTextRendererComponent2d::getPxRange() const { return _impl->pxRange; }
-
 void PhTextRendererComponent2d::setLineSpacing(float spacing) {
   _impl->lineSpacing = spacing;
   _impl->dirty = true;
@@ -169,6 +172,19 @@ void PhTextRendererComponent2d::setFont(std::shared_ptr<PhFont> font) {
 }
 std::shared_ptr<PhFont> PhTextRendererComponent2d::getFont() const {
   return _impl->font;
+}
+
+std::string PhTextRendererComponent2d::availableFonts() const {
+  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!as)
+    return {};
+  std::string out;
+  for (const std::string &p : as->assetPathsOfType("PhFont")) {
+    if (!out.empty())
+      out += '\n';
+    out += p;
+  }
+  return out;
 }
 
 void PhTextRendererComponent2d::updateTextures() {}
@@ -217,6 +233,7 @@ bool PhTextRendererComponent2d::ensurePipeline() {
   desc.vertexBindings.push_back(vbind);
 
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.sampleCount = kScene2dSampleCount;
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
@@ -275,6 +292,7 @@ bool PhTextRendererComponent2d::ensurePolyPipeline() {
   desc.vertexBindings.push_back(vbind);
 
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.sampleCount = kScene2dSampleCount;
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
@@ -372,13 +390,11 @@ void PhTextRendererComponent2d::rebuild() {
   for (const PhPositionedGlyph &pg : layout.glyphs) {
     if (glyphs.count(pg.codepoint))
       continue;
-    PhGlyphBitmap bmp =
-        font.glyphBitmap(pg.codepoint, _impl->fontSize, _impl->mode,
-                         _impl->pxRange);
+    PhGlyphBitmap bmp = font.glyphBitmap(pg.codepoint, _impl->fontSize);
     if (!bmp.image)
       continue; // whitespace / empty
     PackedGlyph g;
-    g.tile = toRgbaTile(*bmp.image, _impl->mode);
+    g.tile = toRgbaTile(*bmp.image);
     g.w = bmp.image->width();
     g.h = bmp.image->height();
     g.offsetX = bmp.offsetX;
@@ -551,8 +567,6 @@ void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   frag.tint[1] = _impl->color.g;
   frag.tint[2] = _impl->color.b;
   frag.tint[3] = _impl->color.a * opacity;
-  frag.flags[0] = static_cast<int>(_impl->mode);
-  frag.params[0] = _impl->pxRange;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&frag), sizeof(frag)));
 
@@ -560,23 +574,9 @@ void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
 }
 
 void PhTextRendererComponent2d::onLoad() {
-  if (!_impl->font && !_impl->fontAssetPath.empty()) {
-    auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
-    if (as && rs) {
-      if (const PhAsset *asset = as->getByPath(_impl->fontAssetPath)) {
-        if (as->openAsset(_impl->fontAssetPath, rs)) {
-          if (auto font =
-                  std::dynamic_pointer_cast<PhFont>(rs->getById(asset->id)))
-            _impl->font = font;
-        }
-      }
-    }
-  }
-  if (_impl->font) {
-    _impl->font->enabled();
-    _impl->dirty = true;
-  }
+  if (!_impl->font && !_impl->fontAssetPath.empty())
+    _impl->font = resolveFontAsset(_impl->fontAssetPath);
+  _impl->dirty = true;
 }
 
 void PhTextRendererComponent2d::onUnload() {
@@ -604,8 +604,7 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "2D")
       .begin_enum<PhFontRenderMode>("FontRenderMode")
       .value("Raster", PhFontRenderMode::Raster)
-      .value("SDF", PhFontRenderMode::SDF)
-      .value("MSDF", PhFontRenderMode::MSDF)
+      .value("Polygon", PhFontRenderMode::Polygon)
       .end_enum()
       .begin_enum<PhTextAlign>("TextAlign")
       .value("Left", PhTextAlign::Left)
@@ -614,9 +613,10 @@ PH_REGISTRATION {
       .end_enum()
       .property("text", &PhTextRendererComponent2d::getText,
                 &PhTextRendererComponent2d::setText)
+      .method("availableFonts", &PhTextRendererComponent2d::availableFonts)
       .property("fontAssetPath", &PhTextRendererComponent2d::getFontAssetPath,
                 &PhTextRendererComponent2d::setFontAssetPath)
-      .property_meta("editorVisible", false)
+      .property_meta("options_method", "availableFonts")
       .property("fontSize", &PhTextRendererComponent2d::getFontSize,
                 &PhTextRendererComponent2d::setFontSize)
       .property(
@@ -643,8 +643,6 @@ PH_REGISTRATION {
             t.setAlign(static_cast<PhTextAlign>(v));
           })
       .property_meta("enum", "TextAlign")
-      .property("pxRange", &PhTextRendererComponent2d::getPxRange,
-                &PhTextRendererComponent2d::setPxRange)
       .property("lineSpacing", &PhTextRendererComponent2d::getLineSpacing,
                 &PhTextRendererComponent2d::setLineSpacing);
 }

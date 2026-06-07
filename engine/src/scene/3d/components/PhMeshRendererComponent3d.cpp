@@ -60,9 +60,9 @@ PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
   return _impl->materials[slotIndex];
 }
 
-void PhMeshRendererComponent3d::render(PhGpuCommandBuffer &commandBuffer,
-                                       const PhMatrix4f &viewProjection,
-                                       const PhVector3f &cameraPosition) {
+void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
+                                         const PhMatrix4f &viewProjection,
+                                         const PhVector3f &cameraPosition) {
   if (!_impl->mesh) {
     return;
   }

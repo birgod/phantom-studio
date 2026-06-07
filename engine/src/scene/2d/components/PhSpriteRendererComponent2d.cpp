@@ -197,6 +197,7 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   desc.vertexBindings.push_back(vb);
 
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.sampleCount = kScene2dSampleCount;
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;

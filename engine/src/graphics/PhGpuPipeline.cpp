@@ -240,6 +240,9 @@ bool PhGpuPipeline::create() {
 
   createInfo.primitive_type = convertPrimitiveTopology(_impl->desc.topology);
 
+  createInfo.multisample_state.sample_count = static_cast<SDL_GPUSampleCount>(
+      static_cast<uint8_t>(_impl->desc.sampleCount));
+
   SDL_GPURasterizerState rasterizerState{};
   rasterizerState.fill_mode = SDL_GPU_FILLMODE_FILL;
   rasterizerState.cull_mode =

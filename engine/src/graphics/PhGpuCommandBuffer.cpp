@@ -46,8 +46,14 @@ bool PhGpuCommandBuffer::beginRenderPass(
     dst.clear_color = {src.clearColor.r, src.clearColor.g, src.clearColor.b,
                        src.clearColor.a};
     dst.load_op = src.clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
-    dst.store_op =
-        src.store ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+    if (src.resolveTexture) {
+      dst.resolve_texture =
+          static_cast<SDL_GPUTexture *>(src.resolveTexture->nativeTexture());
+      dst.store_op = SDL_GPU_STOREOP_RESOLVE;
+    } else {
+      dst.store_op =
+          src.store ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+    }
   }
 
   SDL_GPUDepthStencilTargetInfo sdlDepthStencil{};

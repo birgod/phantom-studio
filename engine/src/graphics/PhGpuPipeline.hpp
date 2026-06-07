@@ -120,6 +120,9 @@ struct PhGpuGraphicsPipelineDesc {
   // Render target
   uint32_t colorAttachmentCount = 1;
   std::vector<PhGpuTextureFormat> colorAttachmentFormats;
+
+  // MSAA: must match the render target's sample count.
+  PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
 };
 
 class PH_API PhGpuPipeline {

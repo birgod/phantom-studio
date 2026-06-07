@@ -91,38 +91,11 @@ TEST_F(PhFontTest, ContourCacheIsStable) {
 }
 
 TEST_F(PhFontTest, RasterBitmap) {
-  PhGlyphBitmap bmp =
-      _font.glyphBitmap(U'A', 64, PhFontRenderMode::Raster);
+  PhGlyphBitmap bmp = _font.glyphBitmap(U'A', 64);
   ASSERT_TRUE(bmp.image);
   EXPECT_EQ(bmp.image->format(), PhImage::Format::R8);
   EXPECT_GT(bmp.image->width(), 0);
   EXPECT_GT(bmp.image->height(), 0);
-  EXPECT_FLOAT_EQ(bmp.pxRange, 0.0f);
-}
-
-TEST_F(PhFontTest, SdfBitmap) {
-  PhGlyphBitmap bmp = _font.glyphBitmap(U'A', 48, PhFontRenderMode::SDF, 4.0f);
-  ASSERT_TRUE(bmp.image);
-  EXPECT_EQ(bmp.image->format(), PhImage::Format::R8);
-  EXPECT_GT(bmp.image->width(), 0);
-  EXPECT_GT(bmp.image->height(), 0);
-  EXPECT_FLOAT_EQ(bmp.pxRange, 4.0f);
-}
-
-TEST_F(PhFontTest, MsdfBitmap) {
-  PhGlyphBitmap bmp = _font.glyphBitmap(U'A', 48, PhFontRenderMode::MSDF, 4.0f);
-  ASSERT_TRUE(bmp.image);
-  EXPECT_EQ(bmp.image->format(), PhImage::Format::RGB8);
-  EXPECT_GT(bmp.image->width(), 0);
-  EXPECT_GT(bmp.image->height(), 0);
-}
-
-TEST_F(PhFontTest, PolygonModeHasNoBitmap) {
-  // Polygon mode is geometry-only: no bitmap, mesh instead.
-  PhGlyphBitmap bmp =
-      _font.glyphBitmap(U'A', 48, PhFontRenderMode::Polygon);
-  EXPECT_FALSE(bmp.image);
-  EXPECT_FALSE(_font.glyphMesh(U'A').indices.empty());
 }
 
 TEST(PhTextLayoutTest, Utf8Decode) {

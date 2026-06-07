@@ -169,6 +169,22 @@ std::vector<const PhAsset *> PhAssetServer::allAssets() const {
   return result;
 }
 
+std::vector<std::string>
+PhAssetServer::assetPathsOfType(const std::string &typeName) const {
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName(typeName);
+  std::vector<std::string> result;
+  for (const auto &[path, asset] : _byPath) {
+    if (asset.typeName == typeName) {
+      result.push_back(path);
+    } else if (base) {
+      PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
+      if (ti && ti->isDerivedFrom(base))
+        result.push_back(path);
+    }
+  }
+  return result;
+}
+
 bool PhAssetServer::importAsReference(const std::string &sourcePath,
                                       const std::string &assetDir) {
   fs::path src(PhFile::resolvePath(sourcePath));

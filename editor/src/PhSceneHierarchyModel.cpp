@@ -556,6 +556,12 @@ PhSceneHierarchyModel::instantiatePreset(const QString &componentTypeName,
     endInsertRows();
 
     auto *newNode = visibleChildAt2d(parentNode, row);
+    // Place new top-level nodes at the canvas center so they are visible
+    // instead of sitting in the bottom-left corner at the origin.
+    if (newNode && parentNode == rootNode2d() && _scene2d)
+      newNode->setPosition(
+          PhVector2f(_scene2d->getCanvasWidth() * 0.5f,
+                     _scene2d->getCanvasHeight() * 0.5f));
     auto index = newNode ? createIndex(row, 0, newNode) : QModelIndex{};
     if (newNode && _scene2d &&
         _scene2d->getSceneState() == PhScene::SceneState::Running)

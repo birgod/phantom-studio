@@ -26,8 +26,8 @@ public:
   void setFarFade(float dist);
   float getFarFade() const;
 
-  void render(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
-              const PhVector3f &cameraPosition);
+  void render3d(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
+                const PhVector3f &cameraPosition) override;
 
 protected:
   void onStart() override;
