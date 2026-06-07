@@ -137,6 +137,42 @@ Rectangle {
         }
     }
 
+    // ── System font picker dialog ─────────────────────────────────────────────
+    Dialog {
+        id: systemFontDialog
+        title: "Import System Font"
+        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
+        anchors.centerIn: parent; width: 360
+
+        onOpened: {
+            familyCombo.model = assetModel.systemFontFamilies()
+            if (familyCombo.count > 0) familyCombo.currentIndex = 0
+        }
+        onAccepted: {
+            if (familyCombo.currentText.length > 0)
+                assetModel.importSystemFont(familyCombo.currentText,
+                                            styleCombo.currentText,
+                                            copyRadio.checked)
+        }
+
+        ColumnLayout {
+            width: parent.width; spacing: 8
+            Text { text: "Family"; color: "#aaaaaa"; font.pixelSize: 11 }
+            ComboBox {
+                id: familyCombo; Layout.fillWidth: true; editable: true
+                onCurrentTextChanged: styleCombo.model =
+                    assetModel.systemFontStyles(currentText)
+            }
+            Text { text: "Style"; color: "#aaaaaa"; font.pixelSize: 11 }
+            ComboBox { id: styleCombo; Layout.fillWidth: true }
+            RowLayout {
+                spacing: 12
+                RadioButton { id: copyRadio; text: "Copy into project"; checked: true }
+                RadioButton { id: refRadio; text: "Reference" }
+            }
+        }
+    }
+
     // ── Right-click context menu ──────────────────────────────────────────────
     Menu {
         id: contextMenu
@@ -147,6 +183,10 @@ Rectangle {
         MenuItem {
             text: "Import File..."
             onTriggered: filePickerDialog.open()
+        }
+        MenuItem {
+            text: "System Font..."
+            onTriggered: systemFontDialog.open()
         }
         MenuSeparator {}
         MenuItem {

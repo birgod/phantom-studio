@@ -2,6 +2,7 @@
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhFontSystem.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
@@ -416,6 +417,34 @@ bool PhAssetBrowserModel::importAsReference(const QString &sourceUrl) {
                  _rs);
   refresh();
   return true;
+}
+
+QStringList PhAssetBrowserModel::systemFontFamilies() const {
+  QStringList out;
+  for (const std::string &f : PhFontSystem::listFamilies())
+    out << QString::fromStdString(f);
+  return out;
+}
+
+QStringList PhAssetBrowserModel::systemFontStyles(const QString &family) const {
+  QStringList out;
+  const std::string fam = family.toStdString();
+  for (const PhSystemFont &f : PhFontSystem::listFonts())
+    if (f.family == fam)
+      out << QString::fromStdString(f.style);
+  return out;
+}
+
+bool PhAssetBrowserModel::importSystemFont(const QString &family,
+                                           const QString &style, bool asCopy) {
+  const std::string file =
+      PhFontSystem::resolve(family.toStdString(), style.toStdString());
+  if (file.empty()) {
+    emit importFailed(QString("Font not found: %1").arg(family));
+    return false;
+  }
+  const QString path = QString::fromStdString(file);
+  return asCopy ? importAsCopy(path) : importAsReference(path);
 }
 
 bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {

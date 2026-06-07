@@ -28,6 +28,7 @@ find_package(nlohmann_json REQUIRED CONFIG)
 find_package(yaml-cpp REQUIRED CONFIG)
 find_package(pugixml REQUIRED CONFIG)
 find_package(freetype REQUIRED CONFIG)
+find_package(Fontconfig REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
 
 # Find glslc for shader compilation
@@ -170,6 +171,7 @@ target_link_libraries(PhEngine
         ufbx
         libtess2
         Freetype::Freetype
+        Fontconfig::Fontconfig
         $<$<BOOL:${LIBDECOR_LIBRARY}>:${LIBDECOR_LIBRARY}>
 )
 
