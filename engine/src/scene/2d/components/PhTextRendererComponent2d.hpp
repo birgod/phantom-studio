@@ -64,5 +64,6 @@ public:
 
 private:
   bool ensurePipeline();
+  bool ensurePolyPipeline();
   void rebuild();
 };

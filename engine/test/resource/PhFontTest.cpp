@@ -117,6 +117,14 @@ TEST_F(PhFontTest, MsdfBitmap) {
   EXPECT_GT(bmp.image->height(), 0);
 }
 
+TEST_F(PhFontTest, PolygonModeHasNoBitmap) {
+  // Polygon mode is geometry-only: no bitmap, mesh instead.
+  PhGlyphBitmap bmp =
+      _font.glyphBitmap(U'A', 48, PhFontRenderMode::Polygon);
+  EXPECT_FALSE(bmp.image);
+  EXPECT_FALSE(_font.glyphMesh(U'A').indices.empty());
+}
+
 TEST(PhTextLayoutTest, Utf8Decode) {
   std::vector<char32_t> cps = phDecodeUtf8("Aあ");
   ASSERT_EQ(cps.size(), 2u);

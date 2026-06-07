@@ -92,7 +92,9 @@ struct PhTextRendererComponent2d::Impl {
   std::unique_ptr<PhGpuShader> shader;
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
-  std::shared_ptr<PhGpuPipeline> pipeline;
+  std::shared_ptr<PhGpuPipeline> pipeline;     // textured (raster/SDF/MSDF)
+  std::unique_ptr<PhGpuShader> polyShader;
+  std::shared_ptr<PhGpuPipeline> polyPipeline; // solid triangles (polygon)
 
   uint32_t indexCount = 0;
   bool dirty = true;
@@ -237,6 +239,64 @@ bool PhTextRendererComponent2d::ensurePipeline() {
   return true;
 }
 
+bool PhTextRendererComponent2d::ensurePolyPipeline() {
+  if (_impl->polyPipeline)
+    return true;
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+  auto *device = gs->getDevice();
+
+  auto shader = device->newShader();
+  if (!shader->loadVertexSpirvFromFile("exe://shader/text_poly.vert.spv") ||
+      !shader->loadFragmentSpirvFromFile("exe://shader/text_poly.frag.spv"))
+    return false;
+  shader->setVertexUniformBufferCount(1);
+  shader->setFragmentUniformBufferCount(1);
+  if (!shader->create() || !shader->isValid())
+    return false;
+
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+  PhGpuVertexAttribute posAttr;
+  posAttr.location = 0;
+  posAttr.binding = 0;
+  posAttr.format = PhGpuVertexFormat::Float2;
+  posAttr.offset = 0;
+  desc.vertexAttributes.push_back(posAttr);
+
+  PhGpuVertexBinding vbind;
+  vbind.binding = 0;
+  vbind.stride = sizeof(float) * 2;
+  vbind.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vbind);
+
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.depthTestEnable = false;
+  desc.depthWriteEnable = false;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
+
+  desc.blendEnable = true;
+  desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+  desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  desc.colorBlendOp = PhGpuBlendOp::Add;
+  desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+  desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  desc.alphaBlendOp = PhGpuBlendOp::Add;
+
+  auto pipeline = device->newPipeline();
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create())
+    return false;
+
+  _impl->polyShader = std::move(shader);
+  _impl->polyPipeline = std::move(pipeline);
+  return true;
+}
+
 void PhTextRendererComponent2d::rebuild() {
   _impl->indexCount = 0;
 
@@ -251,6 +311,58 @@ void PhTextRendererComponent2d::rebuild() {
   PhTextLayout layout =
       phLayoutText(font, _impl->text, _impl->align, _impl->lineSpacing);
   if (layout.glyphs.empty()) {
+    _impl->dirty = false;
+    return;
+  }
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *device = gs ? gs->getDevice() : nullptr;
+  if (!device)
+    return;
+
+  // Polygon mode: solid triangle geometry from each glyph's triangulated mesh.
+  if (_impl->mode == PhFontRenderMode::Polygon) {
+    std::vector<float> verts; // x, y pairs in local pixels
+    std::vector<uint32_t> indices;
+    float fs = static_cast<float>(_impl->fontSize);
+    for (const PhPositionedGlyph &pg : layout.glyphs) {
+      const PhGlyphMesh &mesh = font.glyphMesh(pg.codepoint);
+      if (mesh.vertices.empty())
+        continue;
+      uint32_t base = static_cast<uint32_t>(verts.size() / 2);
+      for (const PhVector2f &v : mesh.vertices) {
+        verts.push_back((pg.x + v.x()) * fs);
+        verts.push_back((pg.y + v.y()) * fs);
+      }
+      for (uint32_t idx : mesh.indices)
+        indices.push_back(base + idx);
+    }
+    if (indices.empty()) {
+      _impl->dirty = false;
+      return;
+    }
+
+    auto vb = device->newBuffer();
+    vb->setType(PhGpuBufferType::Vertex);
+    vb->setUsage(PhGpuBufferUsage::Static);
+    vb->setSize(verts.size() * sizeof(float));
+    if (!vb->create())
+      return;
+    vb->update(PhByteArray(reinterpret_cast<const uint8_t *>(verts.data()),
+                           verts.size() * sizeof(float)));
+
+    auto ib = device->newBuffer();
+    ib->setType(PhGpuBufferType::Index);
+    ib->setUsage(PhGpuBufferUsage::Static);
+    ib->setSize(indices.size() * sizeof(uint32_t));
+    if (!ib->create())
+      return;
+    ib->update(PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                           indices.size() * sizeof(uint32_t)));
+
+    _impl->vertexBuffer = std::move(vb);
+    _impl->indexBuffer = std::move(ib);
+    _impl->indexCount = static_cast<uint32_t>(indices.size());
     _impl->dirty = false;
     return;
   }
@@ -352,11 +464,6 @@ void PhTextRendererComponent2d::rebuild() {
     return;
   }
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  auto *device = gs ? gs->getDevice() : nullptr;
-  if (!device)
-    return;
-
   auto vb = device->newBuffer();
   vb->setType(PhGpuBufferType::Vertex);
   vb->setUsage(PhGpuBufferUsage::Static);
@@ -383,23 +490,48 @@ void PhTextRendererComponent2d::rebuild() {
 
 void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
                                          const PhMatrix4f &ortho) {
-  if (!ensurePipeline())
-    return;
   auto *node = getNode();
   if (!node)
     return;
 
+  bool polygon = _impl->mode == PhFontRenderMode::Polygon;
+  if (polygon ? !ensurePolyPipeline() : !ensurePipeline())
+    return;
+
   if (_impl->dirty)
     rebuild();
-  if (_impl->indexCount == 0 || !_impl->atlas)
+  if (_impl->indexCount == 0)
+    return;
+
+  PhMatrix4f mvp = ortho * node->getRenderMatrix();
+  float opacity = node->opacity();
+
+  if (polygon) {
+    cb.bindGraphicsPipeline(*_impl->polyPipeline);
+    cb.bindVertexBuffer(0, *_impl->vertexBuffer, 0);
+    cb.bindIndexBuffer(*_impl->indexBuffer, 0, false); // 32-bit indices
+
+    TextVertUniform vert{};
+    std::memcpy(vert.mvp, mvp.data(), sizeof(float) * 16);
+    cb.pushVertexUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&vert), sizeof(vert)));
+
+    float tint[4] = {_impl->color.r, _impl->color.g, _impl->color.b,
+                     _impl->color.a * opacity};
+    cb.pushFragmentUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(tint), sizeof(tint)));
+
+    cb.drawIndexed(_impl->indexCount, 1, 0, 0, 0);
+    return;
+  }
+
+  if (!_impl->atlas)
     return;
 
   PhGpuTexture *tex = _impl->atlas->getGpuTexture();
   PhGpuSampler *sampler = _impl->atlas->getGpuSampler();
   if (!tex || !tex->isValid() || !sampler || !sampler->isValid())
     return;
-
-  PhMatrix4f mvp = ortho * node->getRenderMatrix();
 
   cb.bindGraphicsPipeline(*_impl->pipeline);
   cb.bindVertexBuffer(0, *_impl->vertexBuffer, 0);
@@ -412,7 +544,6 @@ void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
 
   cb.bindFragmentSampler(0, *tex, *sampler);
 
-  float opacity = node->opacity();
   TextFragUniform frag{};
   frag.tint[0] = _impl->color.r;
   frag.tint[1] = _impl->color.g;
@@ -454,6 +585,8 @@ void PhTextRendererComponent2d::onUnload() {
 void PhTextRendererComponent2d::onStop() {
   _impl->pipeline.reset();
   _impl->shader.reset();
+  _impl->polyPipeline.reset();
+  _impl->polyShader.reset();
   _impl->vertexBuffer.reset();
   _impl->indexBuffer.reset();
   _impl->atlas.reset();

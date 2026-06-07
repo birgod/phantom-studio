@@ -278,7 +278,7 @@ const PhGlyphMesh &PhFont::glyphMesh(char32_t codepoint) const {
 
 PhGlyphBitmap PhFont::glyphBitmap(char32_t codepoint, int pixelSize,
                                   PhFontRenderMode mode, float pxRange) const {
-  if (!_impl->ready || pixelSize <= 0)
+  if (!_impl->ready || pixelSize <= 0 || mode == PhFontRenderMode::Polygon)
     return {};
 
   std::lock_guard<std::mutex> lk(_impl->mutex);

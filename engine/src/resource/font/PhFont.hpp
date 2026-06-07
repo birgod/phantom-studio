@@ -10,9 +10,9 @@
 
 class PhImage;
 
-// How a glyph is rasterized into a bitmap. Polygon output is separate
-// (glyphMesh), since it produces geometry rather than a bitmap.
-enum class PhFontRenderMode { Raster, SDF, MSDF };
+// How text is rendered. Raster/SDF/MSDF produce glyph bitmaps (glyphBitmap);
+// Polygon produces triangle geometry instead (glyphMesh) and yields no bitmap.
+enum class PhFontRenderMode { Raster, SDF, MSDF, Polygon };
 
 // All metrics are em-normalized (divided by unitsPerEm) so they are independent
 // of pixel size. Baseline is at y = 0, +Y is up.
