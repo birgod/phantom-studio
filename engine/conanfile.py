@@ -28,6 +28,7 @@ class PhantomEngineConan(ConanFile):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"
         self.options["tinygltf"].stb_image = False
         self.options["tinygltf"].stb_image_write = False
+        self.options["spdlog"].use_std_fmt = True
         if not self.options.use_system_sdl:
             self.options["sdl"].x11 = False
             self.options["sdl"].pulseaudio = False
