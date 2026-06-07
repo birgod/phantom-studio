@@ -119,6 +119,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/texture>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/3d>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/font>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/3d>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/scene/3d/components>
