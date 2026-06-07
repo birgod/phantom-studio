@@ -73,6 +73,10 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
 
 void PhGraphModel::refresh() { emit graphChanged(); }
 
+void PhGraphModel::selectNode(const QString &id) {
+  emit nodeSelected(_scene ? _scene->findNode(id.toStdString()) : nullptr);
+}
+
 namespace {
 // Human-readable port value. Vector object-refs would otherwise stringify as
 // "[object @ 0x..]"; format them as (x, y[, z]).

@@ -131,6 +131,7 @@ Rectangle {
                 return
             }
             root.selectedNodeId = ""
+            graphModel.selectNode("")
             lastX = m.x; lastY = m.y; panning = true
         }
         onPositionChanged: (m) => {
@@ -277,6 +278,7 @@ Rectangle {
                         property bool moving: false
                         onPressed: (m) => {
                             root.selectedNodeId = nodeRect.nodeId
+                            graphModel.selectNode(nodeRect.nodeId)
                             root.forceActiveFocus()
                             if (m.button === Qt.RightButton) {
                                 nodeMenu.popup()

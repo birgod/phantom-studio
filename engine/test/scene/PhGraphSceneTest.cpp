@@ -7,16 +7,19 @@
 #include <PhGraphConnection.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
+#include <PhGetPropertyNode.hpp>
 #include <PhGraphScene.hpp>
 #include <PhLogNode.hpp>
 #include <PhClampNode.hpp>
 #include <PhCompareNode.hpp>
 #include <PhLerpNode.hpp>
+#include <PhMapNode.hpp>
 #include <PhMathNode.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhSelectNode.hpp>
 #include <PhSetPropertyNode.hpp>
 #include <PhSineNode.hpp>
 #include <PhTimeNode.hpp>
@@ -391,6 +394,33 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   EXPECT_FLOAT_EQ(target->rotation(), 45.0f); // graph drove the external object
 }
 
+TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
+  // Read a property off one object and write it onto another, through the graph.
+  auto source = std::make_shared<PhNode2d>("Source");
+  auto dest = std::make_shared<PhNode2d>("Dest");
+  source->setRotation(30.0f);
+
+  PhGraphScene scene;
+  auto getter = std::make_shared<PhGetPropertyNode>();
+  auto setter = std::make_shared<PhSetPropertyNode>();
+  getter->setTargetId(source->getId());
+  getter->setProperty("rotation");
+  setter->setTargetId(dest->getId());
+  setter->setProperty("rotation");
+
+  auto *gp = scene.addNode(getter);
+  auto *sp = scene.addNode(setter);
+  scene.connect(gp->getOutputs()[0], sp->getInputs()[0]);
+
+  scene.process();
+  EXPECT_FLOAT_EQ(dest->rotation(), 30.0f);
+
+  // Live: changing the source propagates on the next evaluation.
+  source->setRotation(75.0f);
+  scene.process();
+  EXPECT_FLOAT_EQ(dest->rotation(), 75.0f);
+}
+
 TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   auto target = std::make_shared<PhNode3d>("Obj");
 
@@ -421,6 +451,50 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   EXPECT_FLOAT_EQ(target->transform().scale().x(), 2.0f);
   EXPECT_FLOAT_EQ(target->transform().scale().y(), 3.0f);
   EXPECT_FLOAT_EQ(target->transform().scale().z(), 4.0f);
+}
+
+TEST(PhGraphDataflowTest, SelectAndMapNodes) {
+  PhGraphScene scene;
+  // Compare(10 > 3) -> Select(cond, a=100, b=200) ; Map(0.5 in [0,1]->[0,10])
+  auto a = std::make_shared<PhValueNode>();
+  auto b = std::make_shared<PhValueNode>();
+  auto cmp = std::make_shared<PhCompareNode>();
+  auto selA = std::make_shared<PhValueNode>();
+  auto selB = std::make_shared<PhValueNode>();
+  auto sel = std::make_shared<PhSelectNode>();
+  auto src = std::make_shared<PhValueNode>();
+  auto map = std::make_shared<PhMapNode>();
+
+  a->setValue(10.0);
+  b->setValue(3.0);
+  cmp->setOperation(PhCompareNode::Operation::Greater);
+  selA->setValue(100.0);
+  selB->setValue(200.0);
+  src->setValue(0.5);
+  map->setInMin(0.0);
+  map->setInMax(1.0);
+  map->setOutMin(0.0);
+  map->setOutMax(10.0);
+
+  auto *ap = scene.addNode(a);
+  auto *bp = scene.addNode(b);
+  auto *cp = scene.addNode(cmp);
+  auto *sap = scene.addNode(selA);
+  auto *sbp = scene.addNode(selB);
+  auto *selp = scene.addNode(sel);
+  auto *srcp = scene.addNode(src);
+  auto *mapp = scene.addNode(map);
+
+  scene.connect(ap->getOutputs()[0], cp->getInputs()[0]);
+  scene.connect(bp->getOutputs()[0], cp->getInputs()[1]);
+  scene.connect(cp->getOutputs()[0], selp->getInputs()[0]);
+  scene.connect(sap->getOutputs()[0], selp->getInputs()[1]);
+  scene.connect(sbp->getOutputs()[0], selp->getInputs()[2]);
+  scene.connect(srcp->getOutputs()[0], mapp->getInputs()[0]);
+
+  scene.process();
+  EXPECT_DOUBLE_EQ(selp->getOutputs()[0]->value().toReal(), 100.0); // 10>3 -> a
+  EXPECT_DOUBLE_EQ(mapp->getOutputs()[0]->value().toReal(), 5.0);   // 0.5 -> 5
 }
 
 TEST(PhGraphDataflowTest, ClampLerpCompareNodes) {

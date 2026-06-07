@@ -6,10 +6,12 @@
 #include <cstddef>
 
 class PhGraphScene;
+class PhGraphNode;
 class PhCommandServer;
 class QTimer;
 
 Q_DECLARE_OPAQUE_POINTER(PhGraphScene *)
+Q_DECLARE_OPAQUE_POINTER(PhGraphNode *)
 
 // Bridges a PhGraphScene to QML. Read access is exposed as plain QVariantList
 // snapshots (nodes/connections); every edit routes through engine operation
@@ -50,8 +52,13 @@ public:
 
   Q_INVOKABLE void refresh();
 
+  // Selection: notifies listeners (e.g. the shared Inspector) of the picked
+  // node. Pass an empty id to clear.
+  Q_INVOKABLE void selectNode(const QString &id);
+
 signals:
   void graphChanged();
+  void nodeSelected(PhGraphNode *node);
 
 private:
   PhGraphScene *_scene = nullptr;

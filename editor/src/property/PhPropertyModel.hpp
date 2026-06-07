@@ -82,6 +82,13 @@ class PhPropertyModel : public QObject {
                  resourceChanged)
   Q_PROPERTY(quintptr resourceKey READ resourceKey NOTIFY resourceChanged)
 
+  // ── Generic object (e.g. a selected graph node) ──────────────────────────
+  Q_PROPERTY(bool hasObject READ hasObject NOTIFY objectChanged)
+  Q_PROPERTY(QString objectName READ objectName NOTIFY objectChanged)
+  Q_PROPERTY(QString objectTypeName READ objectTypeName NOTIFY objectChanged)
+  Q_PROPERTY(
+      QVariantList objectProperties READ objectProperties NOTIFY objectChanged)
+
   Q_PROPERTY(bool hasScene READ hasScene NOTIFY sceneChanged)
   Q_PROPERTY(QString sceneName READ sceneName NOTIFY sceneChanged)
   Q_PROPERTY(
@@ -114,6 +121,18 @@ public:
   QString resourceTypeName() const;
   QVariantList resourceProperties() const;
   quintptr resourceKey() const;
+
+  // Generic object inspector: shows a reflected object's own properties (used
+  // for graph node selection). Coexists with the scene section.
+  void setObject(PhObject *object);
+  PhObject *object() const { return _object; }
+  bool hasObject() const { return _object != nullptr; }
+  QString objectName() const;
+  QString objectTypeName() const;
+  QVariantList objectProperties() const;
+  Q_INVOKABLE void setObjectProperty(const QString &name,
+                                     const QVariant &value);
+  Q_INVOKABLE void setObjectPointer(const QVariant &ptr);
 
   void setScene(PhScene *scene);
   PhScene *scene() const { return _scene; }
@@ -239,6 +258,7 @@ signals:
   void node2dChanged();
   void resourceChanged();
   void sceneChanged();
+  void objectChanged();
 
 private:
   void clearNodePropertyChangeConnection();
@@ -276,6 +296,7 @@ private:
   PhNode2d *_node2d = nullptr;
   std::shared_ptr<PhResource> _resource;
   PhScene *_scene = nullptr;
+  PhObject *_object = nullptr;
   uint64_t _nodePropertyChangeConnectionId = 0;
   uint64_t _node2dPropertyChangeConnectionId = 0;
   uint64_t _resourcePropertyChangeConnectionId = 0;

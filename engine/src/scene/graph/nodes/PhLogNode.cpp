@@ -2,6 +2,21 @@
 #include "PhGraphPort.hpp"
 #include "PhLogger.hpp"
 #include "PhReflection.hpp"
+#include "PhVector.hpp"
+#include <format>
+
+namespace {
+// Vector values would otherwise stringify as "[object @ 0x..]".
+std::string valueToString(const PhVariant &v) {
+  if (!v.isValid())
+    return {};
+  if (auto vec3 = v.getAs<PhVector3f>())
+    return std::format("({}, {}, {})", vec3->x(), vec3->y(), vec3->z());
+  if (auto vec2 = v.getAs<PhVector2f>())
+    return std::format("({}, {})", vec2->x(), vec2->y());
+  return v.toString();
+}
+} // namespace
 
 struct PhLogNode::Impl {
   PhVariant lastValue;
@@ -16,8 +31,7 @@ PhLogNode::~PhLogNode() = default;
 
 const PhVariant &PhLogNode::lastValue() const { return _impl->lastValue; }
 std::string PhLogNode::lastValueString() const {
-  return _impl->lastValue.isValid() ? _impl->lastValue.toString()
-                                    : std::string{};
+  return valueToString(_impl->lastValue);
 }
 
 void PhLogNode::process() {
@@ -25,7 +39,7 @@ void PhLogNode::process() {
   if (ins.empty())
     return;
   _impl->lastValue = ins.front()->value();
-  PH_LOG_INFO("[Graph] {} = {}", getName(), _impl->lastValue.toString());
+  PH_LOG_INFO("[Graph] {} = {}", getName(), valueToString(_impl->lastValue));
   notifyPropertyChanged("lastValue");
 }
 

@@ -17,7 +17,7 @@ Rectangle {
                    : propertyModel.hasScene ? propertyModel.sceneName : "Properties"
                color: "#cccccc"; font.pixelSize: 12; font.bold: true }
 
-        Text { visible: !propertyModel.hasNode && !propertyModel.hasNode2d && !propertyModel.hasResource && !propertyModel.hasScene
+        Text { visible: !propertyModel.hasNode && !propertyModel.hasNode2d && !propertyModel.hasResource && !propertyModel.hasScene && !propertyModel.hasObject
                text: "No selection"; color: "#555555"; font.pixelSize: 11 }
 
         // ── Scene ─────────────────────────────────────────────────────────
@@ -64,6 +64,24 @@ Rectangle {
                 prop: modelData
                 revisionKey: propertyModel.revision
                 commit: (n, v) => propertyModel.setSceneProperty(n, v)
+                editBegin: () => propertyModel.beginEdit()
+                editEnd: () => propertyModel.endEdit()
+            }
+        }
+
+        // ── Selected object (e.g. graph node) ──────────────────────────────
+
+        Rectangle { visible: propertyModel.hasObject; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: propertyModel.objectName + " (" + propertyModel.objectTypeName + ")"
+                   color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
+
+        Repeater {
+            model: propertyModel.hasObject ? propertyModel.objectProperties : []
+            delegate: PropertyField {
+                prop: modelData
+                revisionKey: propertyModel.revision
+                commit: (n, v) => propertyModel.setObjectProperty(n, v)
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
             }

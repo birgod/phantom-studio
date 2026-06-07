@@ -16,6 +16,7 @@
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphArchive.hpp>
+#include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
 #include <PhGridRendererComponent3d.hpp>
 #include <PhLogger.hpp>
@@ -450,6 +451,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     auto *graphModel = new PhGraphModel(qw);
     graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
     graphModel->setScene(scenePtr);
+    // Graph node selection drives the shared Inspector's object section.
+    connect(graphModel, &PhGraphModel::nodeSelected, this,
+            [this](PhGraphNode *node) { _propertyModel->setObject(node); });
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
     dock->setWidget(qw);

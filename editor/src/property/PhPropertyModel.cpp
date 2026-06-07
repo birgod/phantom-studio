@@ -460,7 +460,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
 }
 
 void PhPropertyModel::setScene(PhScene *scene) {
-  if (_scene == scene && !_node && !_node2d && !_resource) {
+  if (_scene == scene && !_node && !_node2d && !_resource && !_object) {
     emit sceneChanged();
     return;
   }
@@ -470,9 +470,11 @@ void PhPropertyModel::setScene(PhScene *scene) {
   const bool hadNode = _node != nullptr;
   const bool hadNode2d = _node2d != nullptr;
   const bool hadResource = _resource != nullptr;
+  const bool hadObject = _object != nullptr;
   _node = nullptr;
   _node2d = nullptr;
   _resource.reset();
+  _object = nullptr;
   _scene = scene;
   _rotCacheValid = false;
   if (hadNode)
@@ -481,6 +483,8 @@ void PhPropertyModel::setScene(PhScene *scene) {
     emit node2dChanged();
   if (hadResource)
     emit resourceChanged();
+  if (hadObject)
+    emit objectChanged();
   emit sceneChanged();
 }
 
@@ -490,6 +494,69 @@ QString PhPropertyModel::sceneName() const {
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*_scene));
   return typeInfo ? QString::fromStdString(typeInfo->getName())
                   : QString("Scene");
+}
+
+void PhPropertyModel::setObject(PhObject *object) {
+  if (_object == object)
+    return;
+  // Generic object selection is exclusive with the node/resource inspectors,
+  // but coexists with the scene section (which carries playback controls).
+  const bool hadNode = _node != nullptr;
+  const bool hadNode2d = _node2d != nullptr;
+  const bool hadResource = _resource != nullptr;
+  if (hadNode)
+    clearNodePropertyChangeConnection();
+  if (hadNode2d)
+    clearNode2dPropertyChangeConnection();
+  if (hadResource)
+    clearResourcePropertyChangeConnection();
+  _node = nullptr;
+  _node2d = nullptr;
+  _resource.reset();
+  _object = object;
+  if (hadNode)
+    emit nodeChanged();
+  if (hadNode2d)
+    emit node2dChanged();
+  if (hadResource)
+    emit resourceChanged();
+  emit objectChanged();
+}
+
+void PhPropertyModel::setObjectPointer(const QVariant &ptr) {
+  setObject(reinterpret_cast<PhObject *>(ptr.value<quintptr>()));
+}
+
+QString PhPropertyModel::objectName() const {
+  if (!_object)
+    return {};
+  return _object->getName().empty() ? objectTypeName()
+                                    : QString::fromStdString(_object->getName());
+}
+
+QString PhPropertyModel::objectTypeName() const {
+  if (!_object)
+    return {};
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*_object));
+  return typeInfo ? QString::fromStdString(typeInfo->getName())
+                  : QString("Object");
+}
+
+QVariantList PhPropertyModel::objectProperties() const {
+  return _object ? phReflectedProperties(_object) : QVariantList{};
+}
+
+void PhPropertyModel::setObjectProperty(const QString &name,
+                                        const QVariant &value) {
+  if (!_object)
+    return;
+  PhVariant phValue;
+  auto *prop =
+      phResolveAndConvert(_object, name.toStdString(), value, phValue);
+  if (!prop)
+    return;
+  applyProperty(_object, name.toStdString(), phValue);
+  emit objectChanged();
 }
 
 bool PhPropertyModel::sceneRunning() const {
