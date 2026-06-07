@@ -39,9 +39,9 @@ public:
   void setFlipVertical(bool flip);
   bool isFlipVertical() const;
 
-  void updateTextures();
-  void render(PhGpuCommandBuffer &commandBuffer,
-              const PhMatrix4f &orthoProjection);
+  void updateTextures() override;
+  void render2d(PhGpuCommandBuffer &commandBuffer,
+                const PhMatrix4f &orthoProjection) override;
 
   void onLoad() override;
   void onUnload() override;

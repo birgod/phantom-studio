@@ -135,10 +135,9 @@ void PhScene2d::collectRenderNodes(PhNode2d *parent,
 void PhScene2d::updateTextures() {
   std::vector<PhNode2d *> nodes;
   collectRenderNodes(_impl->root.get(), nodes);
-  for (auto *node : nodes) {
-    auto *sprite = node->getComponent<PhSpriteRendererComponent2d>();
-    if (sprite) sprite->updateTextures();
-  }
+  for (auto *node : nodes)
+    for (auto *comp : node->getAllComponents())
+      comp->updateTextures();
 }
 
 // ---------------------------------------------------------------------------
@@ -215,10 +214,9 @@ void PhScene2d::renderSprites(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {
   std::vector<PhNode2d *> nodes;
   collectRenderNodes(_impl->root.get(), nodes);
 
-  for (auto *node : nodes) {
-    auto *sprite = node->getComponent<PhSpriteRendererComponent2d>();
-    if (sprite) sprite->render(cb, ortho);
-  }
+  for (auto *node : nodes)
+    for (auto *comp : node->getAllComponents())
+      comp->render2d(cb, ortho);
 }
 
 void PhScene2d::renderOverlays(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {

@@ -1,5 +1,6 @@
 #include <PhFont.hpp>
 #include <PhImage.hpp>
+#include <PhTextLayout.hpp>
 #include <filesystem>
 #include <gtest/gtest.h>
 
@@ -114,6 +115,37 @@ TEST_F(PhFontTest, MsdfBitmap) {
   EXPECT_EQ(bmp.image->format(), PhImage::Format::RGB8);
   EXPECT_GT(bmp.image->width(), 0);
   EXPECT_GT(bmp.image->height(), 0);
+}
+
+TEST(PhTextLayoutTest, Utf8Decode) {
+  std::vector<char32_t> cps = phDecodeUtf8("Aあ");
+  ASSERT_EQ(cps.size(), 2u);
+  EXPECT_EQ(cps[0], U'A');
+  EXPECT_EQ(cps[1], U'あ');
+}
+
+TEST_F(PhFontTest, LayoutAdvancesPen) {
+  PhTextLayout l = phLayoutText(_font, "AB");
+  ASSERT_EQ(l.glyphs.size(), 2u);
+  EXPECT_FLOAT_EQ(l.glyphs[0].x, 0.0f);
+  EXPECT_GT(l.glyphs[1].x, l.glyphs[0].x); // pen advanced
+  EXPECT_EQ(l.lineCount, 1);
+  EXPECT_GT(l.width, 0.0f);
+  EXPECT_GT(l.height, 0.0f);
+}
+
+TEST_F(PhFontTest, LayoutMultilineAndAlign) {
+  PhTextLayout l = phLayoutText(_font, "A\nBB");
+  EXPECT_EQ(l.lineCount, 2);
+  // Second line baseline is below the first (more negative y).
+  float line0Y = l.glyphs.front().y;
+  float line1Y = l.glyphs.back().y;
+  EXPECT_LT(line1Y, line0Y);
+
+  // Right alignment shifts the shorter line rightward.
+  PhTextLayout left = phLayoutText(_font, "A\nBB", PhTextAlign::Left);
+  PhTextLayout right = phLayoutText(_font, "A\nBB", PhTextAlign::Right);
+  EXPECT_GT(right.glyphs.front().x, left.glyphs.front().x);
 }
 
 } // namespace

@@ -254,8 +254,8 @@ void PhSpriteRendererComponent2d::updateTextures() {
     _impl->texture->update();
 }
 
-void PhSpriteRendererComponent2d::render(PhGpuCommandBuffer &cb,
-                                         const PhMatrix4f &ortho) {
+void PhSpriteRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
+                                           const PhMatrix4f &ortho) {
   if (!ensurePipeline())
     return;
 

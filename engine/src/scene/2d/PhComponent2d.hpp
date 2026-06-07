@@ -1,10 +1,12 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMatrix.hpp"
 #include "PhSceneObject.hpp"
 #include <memory>
 
 class PhNode2d;
+class PhGpuCommandBuffer;
 
 class PH_API PhComponent2d : public PhSceneObject {
 private:
@@ -22,4 +24,9 @@ public:
 
   PhNode2d *getNode() const;
   void setNode(PhNode2d *node);
+
+  // Drawable components (sprite, text, ...) override these. The scene drives
+  // every component through this interface, so it needs no per-type knowledge.
+  virtual void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {}
+  virtual void updateTextures() {}
 };
