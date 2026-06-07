@@ -12,6 +12,8 @@ PhArchive::Format toArchiveFormat(PhSerializer::Format format) {
     return PhArchive::Format::JSON;
   case PhSerializer::Format::YAML:
     return PhArchive::Format::YAML;
+  case PhSerializer::Format::XML:
+    return PhArchive::Format::XML;
   default:
     return PhArchive::Format::TOML;
   }
@@ -25,6 +27,8 @@ PhSerializer::Format PhSerializer::inferFormat(const std::string &path) {
     return Format::JSON;
   case PhArchive::Format::YAML:
     return Format::YAML;
+  case PhArchive::Format::XML:
+    return Format::XML;
   default:
     return Format::TOML;
   }

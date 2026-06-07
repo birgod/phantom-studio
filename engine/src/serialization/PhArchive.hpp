@@ -8,13 +8,13 @@
 #include <vector>
 
 // Format-neutral document tree. Reflection and scene graphs serialize into a
-// PhArchive; the concrete on-disk format (TOML/JSON/YAML) is selected only at
+// PhArchive; the concrete on-disk format (TOML/JSON/YAML/XML) is selected only at
 // dump()/parse() time. This is the single intermediate representation: each
 // format implements one read and one write conversion, nothing more.
 class PH_API PhArchive {
 public:
   enum class Type { Null, Bool, Int, Double, String, Array, Object };
-  enum class Format { TOML, JSON, YAML };
+  enum class Format { TOML, JSON, YAML, XML };
 
   using Member = std::pair<std::string, PhArchive>;
 

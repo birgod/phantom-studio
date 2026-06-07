@@ -1,5 +1,6 @@
 #include "PhArchive.hpp"
 #include <nlohmann/json.hpp>
+#include <pugixml.hpp>
 #include <sstream>
 #include <toml++/toml.hpp>
 #include <yaml-cpp/yaml.h>
@@ -345,6 +346,125 @@ PhArchive fromToml(const toml::node &n) {
   return PhArchive{};
 }
 
+// ---- XML ----
+// XML has no native type or array/object distinction, so each element carries a
+// "t" attribute recording the PhArchive type. Objects map member -> child
+// element named by key; arrays map element -> repeated <item> children. Foreign
+// XML without "t" attributes is still readable via structural inference.
+const char *xmlTypeCode(PhArchive::Type t) {
+  switch (t) {
+  case PhArchive::Type::Bool:
+    return "bool";
+  case PhArchive::Type::Int:
+    return "int";
+  case PhArchive::Type::Double:
+    return "double";
+  case PhArchive::Type::String:
+    return "str";
+  case PhArchive::Type::Array:
+    return "arr";
+  case PhArchive::Type::Object:
+    return "obj";
+  default:
+    return "null";
+  }
+}
+
+void toXml(pugi::xml_node elem, const PhArchive &a) {
+  elem.append_attribute("t").set_value(xmlTypeCode(a.type()));
+  switch (a.type()) {
+  case PhArchive::Type::Bool:
+    elem.text().set(a.asBool());
+    break;
+  case PhArchive::Type::Int:
+    elem.text().set(static_cast<long long>(a.asInt()));
+    break;
+  case PhArchive::Type::Double:
+    elem.text().set(a.asDouble());
+    break;
+  case PhArchive::Type::String:
+    elem.text().set(a.asString().c_str());
+    break;
+  case PhArchive::Type::Array:
+    for (const auto &e : a.elements())
+      toXml(elem.append_child("item"), e);
+    break;
+  case PhArchive::Type::Object:
+    for (const auto &[k, v] : a.members())
+      toXml(elem.append_child(k.c_str()), v);
+    break;
+  default:
+    break;
+  }
+}
+
+// Best-effort scalar typing for foreign XML text (no "t" hint).
+PhArchive xmlScalar(const std::string &text) {
+  if (text == "true")
+    return PhArchive(true);
+  if (text == "false")
+    return PhArchive(false);
+  try {
+    size_t pos = 0;
+    int64_t i = std::stoll(text, &pos);
+    if (pos == text.size())
+      return PhArchive(i);
+  } catch (...) {
+  }
+  try {
+    size_t pos = 0;
+    double d = std::stod(text, &pos);
+    if (pos == text.size())
+      return PhArchive(d);
+  } catch (...) {
+  }
+  return PhArchive(text);
+}
+
+PhArchive fromXml(const pugi::xml_node &elem) {
+  std::string t = elem.attribute("t").as_string();
+  if (t == "bool")
+    return PhArchive(elem.text().as_bool());
+  if (t == "int")
+    return PhArchive(static_cast<int64_t>(elem.text().as_llong()));
+  if (t == "double")
+    return PhArchive(elem.text().as_double());
+  if (t == "str")
+    return PhArchive(std::string(elem.text().as_string()));
+  if (t == "arr") {
+    PhArchive a = PhArchive::array();
+    for (pugi::xml_node c = elem.first_child(); c; c = c.next_sibling())
+      if (c.type() == pugi::node_element)
+        a.push(fromXml(c));
+    return a;
+  }
+  if (t == "obj") {
+    PhArchive a = PhArchive::object();
+    for (pugi::xml_node c = elem.first_child(); c; c = c.next_sibling())
+      if (c.type() == pugi::node_element)
+        a[c.name()] = fromXml(c);
+    return a;
+  }
+  if (t == "null")
+    return PhArchive{};
+
+  // Foreign XML: infer object from element children, else scalar text.
+  bool hasElementChild = false;
+  for (pugi::xml_node c = elem.first_child(); c; c = c.next_sibling())
+    if (c.type() == pugi::node_element) {
+      hasElementChild = true;
+      break;
+    }
+  if (hasElementChild) {
+    PhArchive a = PhArchive::object();
+    for (pugi::xml_node c = elem.first_child(); c; c = c.next_sibling())
+      if (c.type() == pugi::node_element)
+        a[c.name()] = fromXml(c);
+    return a;
+  }
+  return xmlScalar(elem.text().as_string());
+}
+
 } // namespace
 
 std::string PhArchive::dump(Format format) const {
@@ -353,6 +473,13 @@ std::string PhArchive::dump(Format format) const {
     return toJson(*this).dump(2);
   case Format::YAML:
     return YAML::Dump(toYaml(*this));
+  case Format::XML: {
+    pugi::xml_document doc;
+    toXml(doc.append_child("archive"), *this);
+    std::ostringstream oss;
+    doc.save(oss, "  ");
+    return oss.str();
+  }
   case Format::TOML:
   default: {
     std::ostringstream oss;
@@ -374,6 +501,13 @@ PhArchive PhArchive::parse(const std::string &text, Format format, bool *ok) {
     case Format::YAML:
       result = fromYaml(YAML::Load(text));
       break;
+    case Format::XML: {
+      pugi::xml_document doc;
+      if (!doc.load_string(text.c_str()))
+        return PhArchive{};
+      result = fromXml(doc.document_element());
+      break;
+    }
     case Format::TOML:
     default:
       result = fromToml(toml::parse(text));
@@ -392,5 +526,7 @@ PhArchive::Format PhArchive::inferFormat(const std::string &path) {
     return Format::JSON;
   if (path.ends_with(".yaml") || path.ends_with(".yml"))
     return Format::YAML;
+  if (path.ends_with(".xml"))
+    return Format::XML;
   return Format::TOML;
 }

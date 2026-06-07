@@ -26,6 +26,7 @@ find_package(TinyGLTF REQUIRED CONFIG)
 find_package(tomlplusplus REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
 find_package(yaml-cpp REQUIRED CONFIG)
+find_package(pugixml REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
 
 # Find glslc for shader compilation
@@ -156,6 +157,7 @@ target_link_libraries(PhEngine
         tomlplusplus::tomlplusplus
         nlohmann_json::nlohmann_json
         yaml-cpp::yaml-cpp
+        pugixml::pugixml
         spdlog::spdlog
     PRIVATE
         SDL3::SDL3
