@@ -36,7 +36,7 @@ struct PhGlyphMetrics {
 // is a closed polyline (Bézier curves flattened).
 using PhGlyphContours = std::vector<std::vector<PhVector2f>>;
 
-// Triangulated fill mesh of a glyph (earcut), em-normalized, Y-up.
+// Triangulated fill mesh of a glyph (libtess2), em-normalized, Y-up.
 struct PhGlyphMesh {
   std::vector<PhVector2f> vertices;
   std::vector<uint32_t> indices;

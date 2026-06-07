@@ -503,7 +503,9 @@ void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   if (_impl->indexCount == 0)
     return;
 
-  PhMatrix4f mvp = ortho * node->getRenderMatrix();
+  // Text uses fontSize for sizing; node size (sprite quad scale) does not
+  // apply, so use the world matrix (position/rotation/scale) directly.
+  PhMatrix4f mvp = ortho * node->getWorldMatrix();
   float opacity = node->opacity();
 
   if (polygon) {

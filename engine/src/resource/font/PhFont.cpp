@@ -7,9 +7,8 @@
 #include <msdfgen/msdfgen.h>
 #include <msdfgen/msdfgen-ext.h>
 
-#include <mapbox/earcut.hpp>
+#include <tesselator.h>
 
-#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -21,8 +20,9 @@
 namespace {
 
 // Flatten one msdfgen contour into an em-normalized, Y-up polyline. Linear
-// edges contribute a single point; curves are subdivided.
-void flattenContour(const msdfgen::Contour &contour, double upem,
+// edges contribute a single point; curves are subdivided. msdfgen's shape
+// coordinates are in font-units/64 (F26Dot6), so the em size is unitsPerEm/64.
+void flattenContour(const msdfgen::Contour &contour, double emSize,
                     std::vector<PhVector2f> &out) {
   constexpr int kCurveSteps = 10;
   for (const msdfgen::EdgeHolder &edge : contour.edges) {
@@ -31,78 +31,63 @@ void flattenContour(const msdfgen::Contour &contour, double upem,
                                                                   : kCurveSteps;
     for (int i = 0; i < steps; ++i) {
       msdfgen::Point2 p = seg->point(static_cast<double>(i) / steps);
-      out.emplace_back(static_cast<float>(p.x / upem),
-                       static_cast<float>(p.y / upem));
+      out.emplace_back(static_cast<float>(p.x / emSize),
+                       static_cast<float>(p.y / emSize));
     }
   }
 }
 
-double signedArea(const std::vector<PhVector2f> &r) {
-  double a = 0.0;
-  for (size_t i = 0, n = r.size(); i < n; ++i) {
-    const PhVector2f &p = r[i];
-    const PhVector2f &q = r[(i + 1) % n];
-    a += static_cast<double>(p.x()) * q.y() - static_cast<double>(q.x()) * p.y();
-  }
-  return 0.5 * a;
-}
-
-bool pointInRing(const PhVector2f &pt, const std::vector<PhVector2f> &r) {
-  bool inside = false;
-  for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++) {
-    float xi = r[i].x(), yi = r[i].y(), xj = r[j].x(), yj = r[j].y();
-    if (((yi > pt.y()) != (yj > pt.y())) &&
-        (pt.x() < (xj - xi) * (pt.y() - yi) / (yj - yi) + xi))
-      inside = !inside;
-  }
-  return inside;
-}
-
-std::vector<std::array<float, 2>> toRing(const std::vector<PhVector2f> &src,
-                                         bool reverse) {
-  std::vector<std::array<float, 2>> out(src.size());
-  for (size_t i = 0; i < src.size(); ++i) {
-    const PhVector2f &p = reverse ? src[src.size() - 1 - i] : src[i];
-    out[i] = {p.x(), p.y()};
-  }
-  return out;
-}
-
-// Triangulate glyph contours using even-odd nesting: a contour at even
-// containment depth is a filled outer, odd depth is a hole of the smallest
-// enclosing outer. Each (outer + its holes) group is triangulated with earcut.
+// Triangulate glyph contours with libtess2 under the non-zero winding rule that
+// fonts use. Feeding all contours lets the tessellator resolve counters, cross
+// bars and nested/self-winding outlines (e.g. the 'A' counter) correctly —
+// cases a simple polygon-with-holes triangulator cannot handle.
 void buildMesh(const PhGlyphContours &contours, PhGlyphMesh &mesh) {
-  const int n = static_cast<int>(contours.size());
-  if (n == 0)
+  if (contours.empty())
     return;
 
-  std::vector<int> depth(n, 0);
-  std::vector<PhVector2f> rep(n);
-  for (int i = 0; i < n; ++i)
-    rep[i] = contours[i].empty() ? PhVector2f(0.0f, 0.0f) : contours[i][0];
-  for (int i = 0; i < n; ++i)
-    for (int j = 0; j < n; ++j)
-      if (i != j && pointInRing(rep[i], contours[j]))
-        depth[i]++;
+  TESStesselator *tess = tessNewTess(nullptr);
+  if (!tess)
+    return;
 
-  for (int i = 0; i < n; ++i) {
-    if (depth[i] % 2 != 0)
-      continue; // hole, handled by its outer
-
-    std::vector<std::vector<std::array<float, 2>>> poly;
-    poly.push_back(toRing(contours[i], signedArea(contours[i]) < 0.0));
-    for (int h = 0; h < n; ++h)
-      if (depth[h] == depth[i] + 1 && pointInRing(rep[h], contours[i]))
-        poly.push_back(toRing(contours[h], signedArea(contours[h]) > 0.0));
-
-    std::vector<uint32_t> idx = mapbox::earcut<uint32_t>(poly);
-    uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
-    for (const auto &ring : poly)
-      for (const auto &p : ring)
-        mesh.vertices.emplace_back(p[0], p[1]);
-    for (uint32_t v : idx)
-      mesh.indices.push_back(base + v);
+  std::vector<std::vector<float>> rings;
+  rings.reserve(contours.size());
+  for (const std::vector<PhVector2f> &c : contours) {
+    if (c.size() < 3)
+      continue;
+    std::vector<float> pts;
+    pts.reserve(c.size() * 2);
+    for (const PhVector2f &p : c) {
+      pts.push_back(p.x());
+      pts.push_back(p.y());
+    }
+    rings.push_back(std::move(pts));
+    tessAddContour(tess, 2, rings.back().data(), sizeof(float) * 2,
+                   static_cast<int>(c.size()));
   }
+
+  if (tessTesselate(tess, TESS_WINDING_NONZERO, TESS_POLYGONS, 3, 2, nullptr)) {
+    const TESSreal *verts = tessGetVertices(tess);
+    const int vcount = tessGetVertexCount(tess);
+    const TESSindex *elems = tessGetElements(tess);
+    const int ecount = tessGetElementCount(tess);
+
+    mesh.vertices.reserve(vcount);
+    for (int i = 0; i < vcount; ++i)
+      mesh.vertices.emplace_back(verts[i * 2], verts[i * 2 + 1]);
+
+    mesh.indices.reserve(ecount * 3);
+    for (int i = 0; i < ecount; ++i) {
+      const TESSindex *poly = &elems[i * 3];
+      if (poly[0] == TESS_UNDEF || poly[1] == TESS_UNDEF ||
+          poly[2] == TESS_UNDEF)
+        continue;
+      mesh.indices.push_back(static_cast<uint32_t>(poly[0]));
+      mesh.indices.push_back(static_cast<uint32_t>(poly[1]));
+      mesh.indices.push_back(static_cast<uint32_t>(poly[2]));
+    }
+  }
+
+  tessDeleteTess(tess);
 }
 
 } // namespace
@@ -132,10 +117,10 @@ struct PhFont::Impl {
       if (FT_Load_Glyph(face, gi, FT_LOAD_NO_SCALE) == 0) {
         msdfgen::Shape shape;
         if (readFreetypeOutline(shape, &face->glyph->outline) == 0) {
-          double upem = static_cast<double>(metrics.unitsPerEm);
+          double emSize = static_cast<double>(metrics.unitsPerEm) / 64.0;
           for (const msdfgen::Contour &c : shape.contours) {
             std::vector<PhVector2f> ring;
-            flattenContour(c, upem, ring);
+            flattenContour(c, emSize, ring);
             if (ring.size() >= 3)
               contours.push_back(std::move(ring));
           }
@@ -320,8 +305,9 @@ PhGlyphBitmap PhFont::glyphBitmap(char32_t codepoint, int pixelSize,
     return _impl->bitmapCache.emplace(key, std::move(result)).first->second;
   shape.normalize();
 
-  double upem = static_cast<double>(_impl->metrics.unitsPerEm);
-  double scale = static_cast<double>(pixelSize) / upem;
+  // Shape coords are in font-units/64 (F26Dot6), so the em size is upem/64.
+  double emSize = static_cast<double>(_impl->metrics.unitsPerEm) / 64.0;
+  double scale = static_cast<double>(pixelSize) / emSize;
   double range = pxRange / scale;
   int pad = static_cast<int>(std::ceil(pxRange));
 

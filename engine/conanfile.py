@@ -21,7 +21,6 @@ class PhantomEngineConan(ConanFile):
         self.requires("pugixml/1.14")
         self.requires("freetype/2.13.2")
         self.requires("msdfgen/1.11")
-        self.requires("earcut/2.2.4")
         self.requires("spdlog/1.17.0")
         if not self.options.use_system_sdl:
             self.requires("sdl/3.4.8")
