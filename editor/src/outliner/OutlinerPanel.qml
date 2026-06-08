@@ -136,6 +136,14 @@ Rectangle {
         return "#858585"
     }
 
+    function sceneStateIcon(sceneState) {
+        if (sceneState === "Running")
+            return "player-play"
+        if (sceneState === "Paused")
+            return "player-pause"
+        return "player-stop"
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 4
@@ -152,21 +160,61 @@ Rectangle {
                 placeholderTextColor: "#777777"
                 font.pixelSize: 12
                 selectByMouse: true
+                rightPadding: 24
                 background: Rectangle {
                     color: "#1e1e1e"
                     border.color: "#3c3c3c"
                     radius: 3
                 }
                 onTextChanged: outlinerModel.searchText = text
+
+                Image {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 14
+                    height: 14
+                    smooth: true
+                    sourceSize.width: 14
+                    sourceSize.height: 14
+                    source: "image://phicon/search?color=%23777777"
+                }
             }
-            ComboBox {
+            ToolButton {
                 id: sceneFilter
                 implicitHeight: 24
-                Layout.preferredWidth: 142
-                model: ["All Scenes", "Object Scenes", "Graph Scenes", "Active Scene", "Bound to Selection"]
-                font.pixelSize: 11
-                currentIndex: outlinerModel.sceneFilter
-                onActivated: outlinerModel.sceneFilter = currentIndex
+                implicitWidth: 28
+                padding: 0
+                onClicked: filterMenu.popup(0, height)
+                background: Rectangle {
+                    color: sceneFilter.hovered ? "#2a2d2e" : "transparent"
+                    border.color: "#3c3c3c"
+                    radius: 3
+                }
+                contentItem: Image {
+                    fillMode: Image.Pad
+                    horizontalAlignment: Image.AlignHCenter
+                    verticalAlignment: Image.AlignVCenter
+                    smooth: true
+                    sourceSize.width: 16
+                    sourceSize.height: 16
+                    source: "image://phicon/filter?color=%23cccccc"
+                }
+                Menu {
+                    id: filterMenu
+                    Instantiator {
+                        id: filterItems
+                        model: ["All Scenes", "Object Scenes", "Graph Scenes", "Active Scene", "Bound to Selection"]
+                        delegate: MenuItem {
+                            text: modelData
+                            checkable: true
+                            checked: outlinerModel.sceneFilter === index
+                            onTriggered: outlinerModel.sceneFilter = index
+                        }
+                        onObjectAdded: (index, object) => filterMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => filterMenu.removeItem(object)
+                    }
+                }
             }
         }
 
@@ -288,23 +336,20 @@ Rectangle {
                         elide: Text.ElideRight
                     }
 
-                    Rectangle {
+                    Image {
                         id: stateBadge
                         anchors.right: parent.right
-                        anchors.rightMargin: 6
+                        anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        width: isScene ? 58 : 0
-                        height: 16
-                        radius: 3
+                        width: isScene ? 14 : 0
+                        height: 14
                         visible: isScene
-                        color: outlinerPanel.stateColor(model.sceneState)
-                        opacity: 0.85
-                        Text {
-                            anchors.centerIn: parent
-                            text: model.sceneState
-                            color: "#ffffff"
-                            font.pixelSize: 9
-                        }
+                        smooth: true
+                        sourceSize.width: 14
+                        sourceSize.height: 14
+                        source: "image://phicon/"
+                                + outlinerPanel.sceneStateIcon(model.sceneState)
+                                + "?color=" + encodeURIComponent(outlinerPanel.stateColor(model.sceneState))
                     }
 
                     MouseArea {
