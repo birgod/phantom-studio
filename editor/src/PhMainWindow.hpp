@@ -9,7 +9,7 @@
 
 class PhScene;
 class PhSceneView;
-class PhSceneHierarchyModel;
+class PhOutlinerModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
 class PhLogPanelModel;
@@ -67,7 +67,7 @@ private:
       nullptr; // center area holding scene docks
   ads::CDockWidget *_placeholderDock = nullptr;
 
-  PhSceneHierarchyModel *_hierarchyModel = nullptr;
+  PhOutlinerModel *_outlinerModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;

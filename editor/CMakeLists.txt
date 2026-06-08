@@ -45,6 +45,7 @@ target_include_directories(PhEditor
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/property>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/outliner>
 )
 
 target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickWidgets)

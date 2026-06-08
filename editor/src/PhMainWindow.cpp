@@ -4,11 +4,11 @@
 #include "PhEditorConfigBackend.hpp"
 #include "PhGraphModel.hpp"
 #include "PhLogPanelModel.hpp"
+#include "PhOutlinerModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
 #include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
-#include "PhSceneHierarchyModel.hpp"
 #include "PhSceneView.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
@@ -182,7 +182,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   setCentralWidget(new QWidget());
 
-  _hierarchyModel = new PhSceneHierarchyModel(this);
+  _outlinerModel = new PhOutlinerModel(this);
   _propertyModel = new PhPropertyModel(this);
   _logModel = new PhLogPanelModel(this);
   _historyModel = new PhCommandHistoryModel(this);
@@ -192,9 +192,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
   _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _hierarchyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _hierarchyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
-  _hierarchyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _outlinerModel->setSceneServer(engine.getSubsystem<PhSceneServer>());
+  _outlinerModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
+  _outlinerModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
+  _outlinerModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
   _propertyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
   _propertyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
   _propertyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
@@ -213,15 +214,37 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             }
             _propertyModel->setResourceFromAssetPath(path);
           });
-  connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected,
+  connect(_outlinerModel, &PhOutlinerModel::sceneSelected, this,
+          [this](PhScene *scene) {
+            _propertyModel->setScene(scene);
+            _propertyModel->setNode(nullptr);
+            _propertyModel->setNode2d(nullptr);
+          });
+  connect(_outlinerModel, &PhOutlinerModel::nodeSelected, this,
           [this](PhNode3d *node) {
             _propertyModel->setNode(node);
             if (auto *v = qobject_cast<PhScene3dView *>(_activeView))
               v->setSelectedNode(node);
           });
+  connect(_outlinerModel, &PhOutlinerModel::nodeSelected2d, this,
+          [this](PhNode2d *node) {
+            _propertyModel->setNode2d(node);
+            for (auto &[_, entry] : _sceneEntries)
+              if (node && entry.scene.get() != node->getScene())
+                continue;
+              else if (auto *v = qobject_cast<PhScene2dView *>(entry.view)) {
+                v->setSelectedNode(node);
+                v->update();
+              }
+          });
+  connect(_outlinerModel, &PhOutlinerModel::graphNodeSelected, this,
+          [this](PhGraphNode *node) { _propertyModel->setObject(node); });
   connect(_propertyModel, &PhPropertyModel::node2dChanged, this, [this]() {
-    if (_activeView) _activeView->update();
+    if (_activeView)
+      _activeView->update();
   });
+  connect(_propertyModel, &PhPropertyModel::sceneChanged, this,
+          [this]() { _outlinerModel->refreshData(); });
 
   // Undo/Redo shortcuts
   auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
@@ -237,11 +260,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   _dockManager = new ads::CDockManager(this);
 
-  auto *hierarchyDock = createPanelDock(
-      "Hierarchy", "qrc:/src/HierarchyPanel.qml",
-      {{"hierarchyModel", _hierarchyModel},
-       {"propertyModel", _propertyModel},
-       {"assetModel", _assetModel}});
+  auto *hierarchyDock =
+      createPanelDock("Outliner", "qrc:/src/outliner/OutlinerPanel.qml",
+                      {{"outlinerModel", _outlinerModel},
+                       {"propertyModel", _propertyModel},
+                       {"assetModel", _assetModel}});
   if (auto *qw = qobject_cast<QQuickWidget *>(hierarchyDock->widget()))
     qw->setAcceptDrops(true);
 
@@ -257,9 +280,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       createPanelDock("Properties", "qrc:/src/property/PropertiesPanel.qml",
                       {{"propertyModel", _propertyModel}});
 
-  auto *assetDock = createPanelDock(
-      "Assets", "qrc:/src/AssetPanel.qml",
-      {{"assetModel", _assetModel}, {"hierarchyModel", _hierarchyModel}});
+  auto *assetDock = createPanelDock("Assets", "qrc:/src/AssetPanel.qml",
+                                    {{"assetModel", _assetModel}});
   if (auto *qw = qobject_cast<QQuickWidget *>(assetDock->widget()))
     qw->setAcceptDrops(true);
 
@@ -387,7 +409,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
           if (auto it = _sceneEntries.find(assetPath);
               it != _sceneEntries.end()) {
             it->second.view = view;
-            if (!_activeView) _activeView = view;
+            if (!_activeView)
+              _activeView = view;
           }
           connect(view, &PhScene2dView::nodeSelected, this,
                   [this](PhNode2d *node) { _propertyModel->setNode2d(node); });
@@ -408,19 +431,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
     dock->setAsCurrentTab();
 
-    _hierarchyModel->setScene2d(scenePtr);
+    _outlinerModel->setActiveSceneName(assetPath);
+    _outlinerModel->refresh();
     _propertyModel->setScene(scenePtr);
-
-    connect(_hierarchyModel, &PhSceneHierarchyModel::nodeSelected2d,
-            [this, assetPath](PhNode2d *node) {
-              _propertyModel->setNode2d(node);
-              if (auto it = _sceneEntries.find(assetPath);
-                  it != _sceneEntries.end())
-                if (auto *v = qobject_cast<PhScene2dView *>(it->second.view)) {
-                  v->setSelectedNode(node);
-                  v->update();
-                }
-            });
     return;
   }
 
@@ -477,6 +490,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     }
 
     // Show the graph scene (incl. unified playback controls) in the Inspector.
+    _outlinerModel->setActiveSceneName(assetPath);
+    _outlinerModel->refresh();
     _propertyModel->setScene(scenePtr);
     return;
   }
@@ -541,7 +556,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, dock, _viewportArea);
   dock->setAsCurrentTab();
 
-  _hierarchyModel->setScene(scenePtr);
+  _outlinerModel->setActiveSceneName(assetPath);
+  _outlinerModel->refresh();
   _propertyModel->setScene(scenePtr);
 }
 
@@ -553,7 +569,8 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhSceneView *>())
           view->setScene(nullptr);
-    if (ss) ss->unregisterScene(assetPath.toStdString());
+    if (ss)
+      ss->unregisterScene(assetPath.toStdString());
     _sceneEntries.erase(it);
   }
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
@@ -562,7 +579,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
 
 void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   auto clearScene = [this]() {
-    _hierarchyModel->setScene(nullptr);
+    _outlinerModel->setActiveSceneName({});
     _propertyModel->setScene(nullptr);
     _propertyModel->setNode(nullptr);
     _propertyModel->setNode2d(nullptr);
@@ -580,17 +597,12 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   }
 
   for (auto &[path, entry] : _sceneEntries) {
-    if (entry.dock != dock) continue;
+    if (entry.dock != dock)
+      continue;
 
     auto *scene = entry.scene.get();
-    if (scene->getSceneType() == PhScene::SceneType::Scene2D)
-      _hierarchyModel->setScene2d(static_cast<PhScene2d *>(scene));
-    else if (scene->getSceneType() == PhScene::SceneType::SceneGraph)
-      // Graph scenes are edited entirely in their own panel; the shared
-      // hierarchy/property panels do not represent them.
-      _hierarchyModel->setScene(nullptr);
-    else
-      _hierarchyModel->setScene(static_cast<PhScene3d *>(scene));
+    _outlinerModel->setActiveSceneName(path);
+    _outlinerModel->refresh();
     _propertyModel->setScene(scene);
 
     if (!entry.view) {
@@ -613,11 +625,14 @@ void PhMainWindow::clearAllScenes() {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhSceneView *>())
           view->setScene(nullptr);
-    if (ss) ss->unregisterScene(path.toStdString());
-    if (entry.dock) entry.dock->closeDockWidget();
+    if (ss)
+      ss->unregisterScene(path.toStdString());
+    if (entry.dock)
+      entry.dock->closeDockWidget();
   }
   _sceneEntries.clear();
-  _hierarchyModel->setScene(nullptr);
+  _outlinerModel->setActiveSceneName({});
+  _outlinerModel->refresh();
 }
 
 void PhMainWindow::setupMenuBar() {
@@ -707,19 +722,24 @@ void PhMainWindow::saveProject() {
   auto *as = engine.getSubsystem<PhAssetServer>();
   if (as) {
     for (auto &[assetPath, entry] : _sceneEntries) {
-      if (!entry.scene) continue;
+      if (!entry.scene)
+        continue;
       const PhAsset *asset = as->getByPath(assetPath.toStdString());
-      if (!asset || asset->source.empty()) continue;
+      if (!asset || asset->source.empty())
+        continue;
       const std::string dest = PhAssetServer::resolveSource(*asset);
       // Persist the live running state so reopening restores it.
       entry.scene->setAutoStart(entry.scene->isRunning());
       const auto sceneType = entry.scene->getSceneType();
       if (sceneType == PhScene::SceneType::Scene2D)
-        PhScene2dArchive::saveToFile(*static_cast<PhScene2d *>(entry.scene.get()), dest);
+        PhScene2dArchive::saveToFile(
+            *static_cast<PhScene2d *>(entry.scene.get()), dest);
       else if (sceneType == PhScene::SceneType::SceneGraph)
-        PhGraphArchive::saveToFile(*static_cast<PhGraphScene *>(entry.scene.get()), dest);
+        PhGraphArchive::saveToFile(
+            *static_cast<PhGraphScene *>(entry.scene.get()), dest);
       else
-        PhScene3dArchive::saveToFile(*static_cast<PhScene3d *>(entry.scene.get()), dest);
+        PhScene3dArchive::saveToFile(
+            *static_cast<PhScene3d *>(entry.scene.get()), dest);
     }
   }
 
@@ -796,9 +816,11 @@ void PhMainWindow::applyProjectToUi() {
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
   _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _hierarchyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _hierarchyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
-  _hierarchyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _outlinerModel->setSceneServer(engine.getSubsystem<PhSceneServer>());
+  _outlinerModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
+  _outlinerModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
+  _outlinerModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _outlinerModel->refresh();
   _propertyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
   _propertyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
   _propertyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());

@@ -1,0 +1,204 @@
+#pragma once
+
+#include <QAbstractItemModel>
+#include <QObject>
+#include <QString>
+#include <cstddef>
+#include <memory>
+#include <vector>
+
+class PhAssetServer;
+class PhCommandServer;
+class PhGraphNode;
+class PhGraphScene;
+class PhNode2d;
+class PhNode3d;
+class PhObject;
+class PhResourceServer;
+class PhScene;
+class PhSceneServer;
+
+class PhOutlinerModel : public QAbstractItemModel {
+  Q_OBJECT
+  Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY
+                 searchTextChanged)
+  Q_PROPERTY(int sceneFilter READ sceneFilter WRITE setSceneFilter NOTIFY
+                 sceneFilterChanged)
+  Q_PROPERTY(QString activeSceneName READ activeSceneName WRITE
+                 setActiveSceneName NOTIFY activeSceneNameChanged)
+
+public:
+  enum Roles {
+    NameRole = Qt::UserRole + 1,
+    ActiveRole,
+    TagRole,
+    ItemKindRole,
+    ObjectTypeRole,
+    SceneTypeRole,
+    SceneStateRole,
+    ActiveSceneRole,
+    MovableRole,
+    EditableRole,
+    StableKeyRole,
+  };
+  Q_ENUM(Roles)
+
+  enum class SceneFilter {
+    AllScenes = 0,
+    ObjectScenes,
+    GraphScenes,
+    ActiveScene,
+    BoundToSelection,
+  };
+  Q_ENUM(SceneFilter)
+
+  enum class ItemKind { Scene, Node3d, Node2d, GraphNode };
+
+  explicit PhOutlinerModel(QObject *parent = nullptr);
+
+  void setSceneServer(PhSceneServer *ss);
+  void setAssetServer(PhAssetServer *as);
+  void setResourceServer(PhResourceServer *rs);
+  void setCommandServer(PhCommandServer *cs);
+
+  QString searchText() const;
+  void setSearchText(const QString &text);
+
+  int sceneFilter() const;
+  void setSceneFilter(int filter);
+
+  QString activeSceneName() const;
+  void setActiveSceneName(const QString &name);
+
+  QModelIndex index(int row, int column,
+                    const QModelIndex &parent = QModelIndex()) const override;
+  QModelIndex parent(const QModelIndex &child) const override;
+  int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+  int columnCount(const QModelIndex &parent = QModelIndex()) const override;
+  QVariant data(const QModelIndex &index,
+                int role = Qt::DisplayRole) const override;
+  bool setData(const QModelIndex &index, const QVariant &value,
+               int role = Qt::EditRole) override;
+  Qt::ItemFlags flags(const QModelIndex &index) const override;
+  QHash<int, QByteArray> roleNames() const override;
+
+  Q_INVOKABLE QModelIndex addNode(const QModelIndex &parentIndex,
+                                  const QString &name = "Node");
+  Q_INVOKABLE QVariantList presetCatalog(const QModelIndex &parentIndex) const;
+  Q_INVOKABLE QModelIndex instantiatePreset(const QString &componentTypeName,
+                                            const QModelIndex &parentIndex);
+  Q_INVOKABLE QModelIndex addGraphNode(const QModelIndex &parentIndex,
+                                       const QString &typeName);
+  Q_INVOKABLE QStringList
+  graphNodeCatalog(const QModelIndex &parentIndex) const;
+  Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
+  Q_INVOKABLE QModelIndex instantiatePrefab(const QString &filePath);
+  Q_INVOKABLE QString saveNodeAsPrefab(const QModelIndex &index,
+                                       const QString &destFolder);
+  Q_INVOKABLE QModelIndex addNodeWithTexture(const QString &filePath);
+  Q_INVOKABLE QModelIndex addNodeWithWebCam();
+  Q_INVOKABLE void removeNode(const QModelIndex &index);
+  Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
+  Q_INVOKABLE QModelIndex reparentNode(const QModelIndex &index,
+                                       const QModelIndex &newParentIndex);
+  Q_INVOKABLE QModelIndex moveNode(const QModelIndex &index,
+                                   const QModelIndex &newParentIndex, int row);
+  Q_INVOKABLE QModelIndex parentIndex(const QModelIndex &index) const;
+  Q_INVOKABLE QModelIndex sceneIndex(const QModelIndex &index) const;
+  Q_INVOKABLE int rowInParent(const QModelIndex &index) const;
+  Q_INVOKABLE int childCount(const QModelIndex &index) const;
+  Q_INVOKABLE QVariant objectPointer(const QModelIndex &index) const;
+  Q_INVOKABLE bool canCreateChild(const QModelIndex &index) const;
+  Q_INVOKABLE bool canDelete(const QModelIndex &index) const;
+  Q_INVOKABLE bool canSavePrefab(const QModelIndex &index) const;
+  Q_INVOKABLE bool isGraphSceneItem(const QModelIndex &index) const;
+  Q_INVOKABLE QString stableKey(const QModelIndex &index) const;
+  Q_INVOKABLE void selectItem(const QModelIndex &index);
+  Q_INVOKABLE void refresh();
+  Q_INVOKABLE void refreshData();
+  Q_INVOKABLE void rebuild();
+
+signals:
+  void searchTextChanged();
+  void sceneFilterChanged();
+  void activeSceneNameChanged();
+  void sceneSelected(PhScene *scene);
+  void nodeSelected(PhNode3d *node);
+  void nodeSelected2d(PhNode2d *node);
+  void graphNodeSelected(PhGraphNode *node);
+
+private:
+  struct Item {
+    ItemKind kind = ItemKind::Scene;
+    QString sceneName;
+    PhScene *scene = nullptr;
+    PhObject *object = nullptr;
+    Item *parent = nullptr;
+    std::vector<Item *> children;
+  };
+
+  Item *itemFromIndex(const QModelIndex &index) const;
+  QModelIndex indexFromItem(const Item *item) const;
+  QModelIndex indexFromObject(const PhObject *object) const;
+  QModelIndex indexFromScene(PhScene *scene) const;
+  PhScene *sceneForItem(const Item *item) const;
+  PhScene *targetScene(const QModelIndex &index) const;
+  Item *targetItemForNodeParent(const QModelIndex &index) const;
+
+  bool acceptsScene(const QString &name, PhScene *scene) const;
+  bool itemMatchesSearch(const Item *item) const;
+  bool isVisibleNode(PhNode3d *node) const;
+  bool isVisibleNode2d(PhNode2d *node) const;
+  QString stableKeyForItem(const Item *item) const;
+  void build();
+  std::vector<const void *> buildSignature() const;
+  std::vector<const void *> buildLiveSignature() const;
+  void emitDataChangedForVisible();
+  Item *appendItem(std::unique_ptr<Item> item);
+  std::vector<Item *> detachItemTree(Item *item);
+  void eraseDetachedItems(const std::vector<Item *> &items);
+  Item *appendScene(const QString &name, PhScene *scene);
+  void appendNode3dChildren(Item *parent, PhNode3d *node);
+  void appendNode2dChildren(Item *parent, PhNode2d *node);
+  void appendGraphNodes(Item *parent, PhGraphScene *scene);
+
+  PhNode3d *node3d(const QModelIndex &index) const;
+  PhNode2d *node2d(const QModelIndex &index) const;
+  PhGraphNode *graphNode(const QModelIndex &index) const;
+  PhNode3d *rootNode3d(PhScene *scene) const;
+  PhNode2d *rootNode2d(PhScene *scene) const;
+  PhGraphScene *graphScene(PhScene *scene) const;
+  PhScene *activeScene() const;
+
+  int visibleChildCount(PhNode3d *parent) const;
+  int visibleChildCount2d(PhNode2d *parent) const;
+  int rowOfChild(PhNode3d *parent, PhNode3d *child) const;
+  int rowOfChild2d(PhNode2d *parent, PhNode2d *child) const;
+  bool isDescendantOf(PhNode3d *node, PhNode3d *ancestor) const;
+  bool isDescendantOf2d(PhNode2d *node, PhNode2d *ancestor) const;
+  size_t rawInsertIndexForVisibleRow(PhNode3d *parent, int row) const;
+  size_t rawInsertIndexForVisibleRow2d(PhNode2d *parent, int row) const;
+
+  QModelIndex addNode3d(PhScene *scene, PhNode3d *parentNode,
+                        const QString &name);
+  QModelIndex addNode2d(PhScene *scene, PhNode2d *parentNode,
+                        const QString &name);
+  QModelIndex insertNode3dItem(PhScene *scene, PhNode3d *parentNode,
+                               PhNode3d *node, int row);
+  QModelIndex insertNode2dItem(PhScene *scene, PhNode2d *parentNode,
+                               PhNode2d *node, int row);
+  QModelIndex insertGraphNodeItem(PhGraphScene *scene, PhGraphNode *node,
+                                  int row);
+
+  PhSceneServer *_ss = nullptr;
+  PhAssetServer *_as = nullptr;
+  PhResourceServer *_rs = nullptr;
+  PhCommandServer *_cs = nullptr;
+  size_t _historyCallbackId = 0;
+  QString _searchText;
+  SceneFilter _sceneFilter = SceneFilter::AllScenes;
+  QString _activeSceneName;
+  std::vector<const void *> _lastSignature;
+  std::vector<std::unique_ptr<Item>> _items;
+  std::vector<Item *> _roots;
+};
