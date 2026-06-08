@@ -118,6 +118,16 @@ Rectangle {
         return "#858585"
     }
 
+    function sceneTypeIcon(sceneType) {
+        if (sceneType === "3D")
+            return "cube"
+        if (sceneType === "2D")
+            return "square"
+        if (sceneType === "Graph")
+            return "binary-tree"
+        return ""
+    }
+
     function stateColor(sceneState) {
         if (sceneState === "Running")
             return "#6a9955"
@@ -237,14 +247,27 @@ Rectangle {
                         id: typeBadge
                         x: 20 + depth * 14
                         anchors.verticalCenter: parent.verticalCenter
-                        width: isScene ? 34 : 18
+                        width: isScene ? 20 : 18
                         height: 16
                         radius: 3
                         color: outlinerPanel.typeBadgeColor(model.sceneType)
                         opacity: isScene ? 0.95 : 0.35
+                        Image {
+                            anchors.centerIn: parent
+                            visible: isScene
+                            width: 12
+                            height: 12
+                            smooth: true
+                            sourceSize.width: 12
+                            sourceSize.height: 12
+                            source: "image://phicon/"
+                                    + outlinerPanel.sceneTypeIcon(model.sceneType)
+                                    + "?color=%23ffffff"
+                        }
                         Text {
                             anchors.centerIn: parent
-                            text: isScene ? model.sceneType : (model.itemKind === "graphNode" ? "G" : "O")
+                            visible: !isScene
+                            text: model.itemKind === "graphNode" ? "G" : "O"
                             color: "#ffffff"
                             font.pixelSize: 9
                             font.bold: true
@@ -427,7 +450,8 @@ Rectangle {
                     MenuSeparator {}
                     Instantiator {
                         id: presetItems
-                        model: outlinerModel.presetCatalog(createMenu.targetIndex)
+                        model: createMenu.targetIndex !== undefined
+                               ? outlinerModel.presetCatalog(createMenu.targetIndex) : []
                         delegate: MenuItem {
                             text: modelData.name
                             onTriggered: {
@@ -443,7 +467,8 @@ Rectangle {
                     MenuSeparator {}
                     Instantiator {
                         id: graphItems
-                        model: outlinerModel.graphNodeCatalog(createMenu.targetIndex)
+                        model: createMenu.targetIndex !== undefined
+                               ? outlinerModel.graphNodeCatalog(createMenu.targetIndex) : []
                         delegate: MenuItem {
                             text: modelData
                             onTriggered: {
