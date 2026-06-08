@@ -3,6 +3,7 @@
 #include "PhCommandHistoryModel.hpp"
 #include "PhEditorConfigBackend.hpp"
 #include "PhGraphModel.hpp"
+#include "PhIconProvider.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhOutlinerModel.hpp"
 #include "PhPropertyModel.hpp"
@@ -388,7 +389,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     auto *dock = _dockManager->createDockWidget(sceneName);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-    auto *qw = new QQuickWidget();
+    auto *qw = new QQuickWidget(); PhIconProvider::install(qw->engine());
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -454,7 +455,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     auto *dock = _dockManager->createDockWidget(sceneName);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-    auto *qw = new QQuickWidget();
+    auto *qw = new QQuickWidget(); PhIconProvider::install(qw->engine());
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -516,7 +517,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   auto *dock = _dockManager->createDockWidget(sceneName);
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-  auto *qw = new QQuickWidget();
+  auto *qw = new QQuickWidget(); PhIconProvider::install(qw->engine());
   qw->engine()->setOutputWarningsToStandardError(true);
   qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
   qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -858,7 +859,7 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
                               const QList<QPair<QString, QObject *>> &props) {
   auto *dock = _dockManager->createDockWidget(title);
 
-  auto *qw = new QQuickWidget();
+  auto *qw = new QQuickWidget(); PhIconProvider::install(qw->engine());
   qw->engine()->setOutputWarningsToStandardError(true);
   connect(qw->engine(), &QQmlEngine::warnings,
           [title](const QList<QQmlError> &warns) {

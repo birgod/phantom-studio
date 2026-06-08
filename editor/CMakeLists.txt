@@ -19,7 +19,7 @@ if(USE_CONAN)
 endif()
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets REQUIRED)
+find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets Svg REQUIRED)
 
 file(GLOB_RECURSE INCLUDES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
@@ -36,6 +36,15 @@ qt_add_resources(PhEditor "qml"
     FILES ${QML_FILES}
 )
 
+# Tree-shaken Tabler icon set (added via tools/icon/add.py).
+file(GLOB ICON_FILES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/icons/*.svg)
+qt_add_resources(PhEditor "icons"
+    PREFIX "/icons"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/icons"
+    FILES ${ICON_FILES}
+)
+
 target_compile_definitions(PhEditor
     PRIVATE
         PH_ENGINE_USE_DLL
@@ -48,7 +57,7 @@ target_include_directories(PhEditor
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/outliner>
 )
 
-target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickWidgets)
+target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Svg)
 target_link_libraries(PhEditor PUBLIC PhEngine)
 target_link_libraries(PhEditor PRIVATE qtadvanceddocking-qt6)
 

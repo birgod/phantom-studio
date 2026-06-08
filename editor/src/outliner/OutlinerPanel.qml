@@ -218,17 +218,19 @@ Rectangle {
                              : nodeMouse.containsMouse ? "#2a2d2e" : "transparent"
                     }
 
-                    Text {
+                    Image {
                         id: indicator
                         x: 4 + depth * 14
+                        y: (parent.height - height) / 2
                         width: 12
-                        height: parent.height
+                        height: 12
                         visible: hasChildren
-                        text: expanded ? "v" : ">"
-                        color: "#999999"
-                        font.pixelSize: 10
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                        smooth: true
+                        sourceSize.width: 12
+                        sourceSize.height: 12
+                        source: "image://phicon/"
+                                + (expanded ? "chevron-down" : "chevron-right")
+                                + "?color=%23999999"
                     }
 
                     Rectangle {
