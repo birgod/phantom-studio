@@ -37,6 +37,7 @@ protected:
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onHoverEntered() override;
   void onHoverLeft() override;
+  void onHoverMoved(float x, float y) override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;

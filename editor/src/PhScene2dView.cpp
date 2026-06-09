@@ -156,18 +156,6 @@ PhNode2d *PhScene2dView::hitTestNodes(const QPointF &canvasPos) const {
   return result;
 }
 
-Qt::CursorShape PhScene2dView::cursorForHandle(GizmoHandle2d h) const {
-  switch (h) {
-  case GizmoHandle2d::RotateHandle: return Qt::CrossCursor;
-  case GizmoHandle2d::TL: case GizmoHandle2d::BR: return Qt::SizeFDiagCursor;
-  case GizmoHandle2d::TR: case GizmoHandle2d::BL: return Qt::SizeBDiagCursor;
-  case GizmoHandle2d::TC: case GizmoHandle2d::BC: return Qt::SizeVerCursor;
-  case GizmoHandle2d::ML: case GizmoHandle2d::MR: return Qt::SizeHorCursor;
-  case GizmoHandle2d::Body: return Qt::SizeAllCursor;
-  default: return Qt::ArrowCursor;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
@@ -184,10 +172,8 @@ void PhScene2dView::onHoverLeft() {
 }
 
 void PhScene2dView::onHoverMoved(float /*x*/, float /*y*/) {
-  if (_gizmoComponent)
-    setCursor(cursorForHandle(_gizmoComponent->getHighlightHandle()));
-  else
-    setCursor(Qt::ArrowCursor);
+  setCursor(toQtCursor(_gizmoComponent ? _gizmoComponent->desiredCursor()
+                                       : PhCursorShape::Default));
 }
 
 void PhScene2dView::onAfterMousePress(QMouseEvent *e, bool consumed) {

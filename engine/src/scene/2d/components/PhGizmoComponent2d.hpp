@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
+#include "PhCursor.hpp"
 #include "PhEvent.hpp"
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
@@ -32,6 +33,7 @@ public:
 
   bool isDragging() const;
   GizmoHandle2d getHighlightHandle() const;
+  PhCursorShape desiredCursor() const;
 
   void render(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho);
   bool onEvent(const PhEvent &event) override;

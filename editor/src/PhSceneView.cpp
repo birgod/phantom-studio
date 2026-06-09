@@ -11,6 +11,19 @@ bool PhSceneView::hasGpuDevice() {
   return gs && gs->getDevice();
 }
 
+Qt::CursorShape PhSceneView::toQtCursor(PhCursorShape shape) {
+  switch (shape) {
+  case PhCursorShape::Move: return Qt::SizeAllCursor;
+  case PhCursorShape::Rotate: return Qt::CrossCursor;
+  case PhCursorShape::ResizeNWSE: return Qt::SizeFDiagCursor;
+  case PhCursorShape::ResizeNESW: return Qt::SizeBDiagCursor;
+  case PhCursorShape::ResizeH: return Qt::SizeHorCursor;
+  case PhCursorShape::ResizeV: return Qt::SizeVerCursor;
+  case PhCursorShape::Default:
+  default: return Qt::ArrowCursor;
+  }
+}
+
 PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
   setFlag(QQuickItem::ItemHasContents, true);
   setAcceptedMouseButtons(Qt::AllButtons);

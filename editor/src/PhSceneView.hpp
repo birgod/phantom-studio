@@ -1,5 +1,6 @@
 #pragma once
 
+#include <PhCursor.hpp>
 #include <PhScene.hpp>
 #include <QQuickItem>
 #include <QSGSimpleTextureNode>
@@ -42,6 +43,9 @@ protected:
   virtual void doInvalidateSceneGraph() = 0;
 
   static bool hasGpuDevice();
+
+  // Maps an engine cursor intent to the equivalent Qt cursor.
+  static Qt::CursorShape toQtCursor(PhCursorShape shape);
 
 private slots:
   void handleWindowChanged(QQuickWindow *window);

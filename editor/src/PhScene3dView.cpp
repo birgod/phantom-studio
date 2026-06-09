@@ -116,6 +116,11 @@ void PhScene3dView::onHoverLeft() {
   if (auto *cc = cameraController()) cc->setInputActive(false);
 }
 
+void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
+  setCursor(toQtCursor(_gizmoComponent ? _gizmoComponent->desiredCursor()
+                                       : PhCursorShape::Default));
+}
+
 void PhScene3dView::doRender() {
   if (_node) _node->render();
 }

@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhCursor.hpp"
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
 #include <memory>
@@ -27,6 +28,7 @@ public:
   void setMode(GizmoMode mode);
   GizmoMode getMode() const;
   bool isDragging() const;
+  PhCursorShape desiredCursor() const;
 
   void render(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
               const PhVector3f &cameraPosition);

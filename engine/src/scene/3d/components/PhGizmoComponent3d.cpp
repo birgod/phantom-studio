@@ -265,6 +265,17 @@ void PhGizmoComponent3d::setMode(GizmoMode mode) {
 GizmoMode PhGizmoComponent3d::getMode() const { return _impl->mode; }
 bool PhGizmoComponent3d::isDragging() const { return _impl->dragAxis >= 0; }
 
+PhCursorShape PhGizmoComponent3d::desiredCursor() const {
+  int axis = _impl->dragAxis >= 0 ? _impl->dragAxis : _impl->highlightAxis;
+  if (axis < 0) return PhCursorShape::Default;
+  switch (_impl->mode) {
+  case GizmoMode::Rotate: return PhCursorShape::Rotate;
+  case GizmoMode::Scale: return PhCursorShape::ResizeH;
+  case GizmoMode::Translate:
+  default: return PhCursorShape::Move;
+  }
+}
+
 void PhGizmoComponent3d::onStart() { buildGeometry(); }
 
 void PhGizmoComponent3d::onStop() { invalidateGpu(); }

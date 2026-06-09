@@ -125,6 +125,18 @@ GizmoHandle2d PhGizmoComponent2d::getHighlightHandle() const {
   return _impl->highlightHandle;
 }
 
+PhCursorShape PhGizmoComponent2d::desiredCursor() const {
+  switch (_impl->highlightHandle) {
+  case GizmoHandle2d::RotateHandle: return PhCursorShape::Rotate;
+  case GizmoHandle2d::TL: case GizmoHandle2d::BR: return PhCursorShape::ResizeNWSE;
+  case GizmoHandle2d::TR: case GizmoHandle2d::BL: return PhCursorShape::ResizeNESW;
+  case GizmoHandle2d::TC: case GizmoHandle2d::BC: return PhCursorShape::ResizeV;
+  case GizmoHandle2d::ML: case GizmoHandle2d::MR: return PhCursorShape::ResizeH;
+  case GizmoHandle2d::Body: return PhCursorShape::Move;
+  default: return PhCursorShape::Default;
+  }
+}
+
 void PhGizmoComponent2d::onStart() {}
 void PhGizmoComponent2d::onStop() { invalidateGpu(); }
 

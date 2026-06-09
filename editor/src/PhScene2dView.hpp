@@ -54,7 +54,6 @@ protected:
 private:
   QPointF viewportToCanvas(const QPointF &vp) const;
   PhNode2d *hitTestNodes(const QPointF &canvasPos) const;
-  Qt::CursorShape cursorForHandle(GizmoHandle2d h) const;
 
   class PhScene2dViewNode;
   PhScene2dViewNode *_sceneNode = nullptr;
