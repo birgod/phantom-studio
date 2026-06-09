@@ -55,6 +55,12 @@ target_include_directories(PhEditor
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/property>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/outliner>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graph>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/asset>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/log>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/history>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/viewport>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/common>
 )
 
 target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Svg)

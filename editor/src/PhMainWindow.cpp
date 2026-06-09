@@ -281,16 +281,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       createPanelDock("Properties", "qrc:/src/property/PropertiesPanel.qml",
                       {{"propertyModel", _propertyModel}});
 
-  auto *assetDock = createPanelDock("Assets", "qrc:/src/AssetPanel.qml",
+  auto *assetDock = createPanelDock("Assets", "qrc:/src/asset/AssetPanel.qml",
                                     {{"assetModel", _assetModel}});
   if (auto *qw = qobject_cast<QQuickWidget *>(assetDock->widget()))
     qw->setAcceptDrops(true);
 
-  auto *logDock = createPanelDock("Log", "qrc:/src/LogPanel.qml",
+  auto *logDock = createPanelDock("Log", "qrc:/src/log/LogPanel.qml",
                                   {{"logModel", _logModel}});
 
   auto *historyDock =
-      createPanelDock("History", "qrc:/src/CommandHistoryPanel.qml",
+      createPanelDock("History", "qrc:/src/history/CommandHistoryPanel.qml",
                       {{"historyModel", _historyModel}});
 
   _viewportArea =
@@ -393,7 +393,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    qw->setSource(QUrl("qrc:/src/ViewportPanel2d.qml"));
+    qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
     dock->setWidget(qw);
 
     PhScene2d *scenePtr = scene.get();
@@ -521,7 +521,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   qw->engine()->setOutputWarningsToStandardError(true);
   qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
   qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-  qw->setSource(QUrl("qrc:/src/ViewportPanel.qml"));
+  qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel.qml"));
   dock->setWidget(qw);
 
   PhScene3d *scenePtr = scene.get();
