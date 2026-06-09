@@ -103,6 +103,10 @@ public:
   PhVariant(std::string &&value);
   PhVariant(const char *value);
 
+  template <typename T>
+    requires(std::is_integral_v<T> && !PhVariantBasicType<T>)
+  PhVariant(T value);
+
   template <PhObjectType T> PhVariant(const std::shared_ptr<T> &value);
   template <PhObjectType T> PhVariant(std::shared_ptr<T> &&value);
   template <PhObjectType T> PhVariant(const std::weak_ptr<T> &value);
@@ -126,6 +130,10 @@ public:
   PhVariant &operator=(const char *value);
   PhVariant &operator=(std::nullptr_t);
 
+  template <typename T>
+    requires(std::is_integral_v<T> && !PhVariantBasicType<T>)
+  PhVariant &operator=(T value);
+
   template <PhObjectType T>
   PhVariant &operator=(const std::shared_ptr<T> &value);
   template <PhObjectType T> PhVariant &operator=(std::shared_ptr<T> &&value);
@@ -146,6 +154,10 @@ public:
   void setValue(const std::string &value);
   void setValue(std::string &&value);
   void setValue(const char *value);
+
+  template <typename T>
+    requires(std::is_integral_v<T> && !PhVariantBasicType<T>)
+  void setValue(T value);
 
   template <PhObjectType T> void setValue(const std::shared_ptr<T> &value);
   template <PhObjectType T> void setValue(std::shared_ptr<T> &&value);
@@ -255,6 +267,16 @@ inline PhVariant::PhVariant(double value) : _value(value) {}
 inline PhVariant::PhVariant(const std::string &value) : _value(value) {}
 inline PhVariant::PhVariant(std::string &&value) : _value(std::move(value)) {}
 inline PhVariant::PhVariant(const char *value) : _value(std::string(value)) {}
+
+template <typename T>
+  requires(std::is_integral_v<T> && !PhVariantBasicType<T>)
+inline PhVariant::PhVariant(T value) {
+  if constexpr (std::is_signed_v<T>) {
+    _value = static_cast<int64_t>(value);
+  } else {
+    _value = static_cast<uint64_t>(value);
+  }
+}
 
 template <PhObjectType T>
 inline PhVariant::PhVariant(const std::shared_ptr<T> &value)
@@ -367,6 +389,18 @@ inline PhVariant &PhVariant::operator=(std::nullptr_t) {
   return *this;
 }
 
+template <typename T>
+  requires(std::is_integral_v<T> && !PhVariantBasicType<T>)
+inline PhVariant &PhVariant::operator=(T value) {
+  if constexpr (std::is_signed_v<T>) {
+    _value = static_cast<int64_t>(value);
+  } else {
+    _value = static_cast<uint64_t>(value);
+  }
+  markDirty();
+  return *this;
+}
+
 template <PhObjectType T>
 inline PhVariant &PhVariant::operator=(const std::shared_ptr<T> &value) {
   _value = PhSharedPtrHolder{std::static_pointer_cast<void>(value),
@@ -413,6 +447,12 @@ inline void PhVariant::setValue(std::string &&value) {
   *this = std::move(value);
 }
 inline void PhVariant::setValue(const char *value) { *this = value; }
+
+template <typename T>
+  requires(std::is_integral_v<T> && !PhVariantBasicType<T>)
+inline void PhVariant::setValue(T value) {
+  *this = value;
+}
 
 template <PhObjectType T>
 inline void PhVariant::setValue(const std::shared_ptr<T> &value) {

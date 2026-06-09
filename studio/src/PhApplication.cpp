@@ -5,9 +5,14 @@
 #include <QSGRendererInterface>
 #include <QTimer>
 
-PhApplication::PhApplication(int &argc, char **argv) : QApplication(argc, argv) {
+PhApplication::PhApplication(int &argc, char **argv)
+    : QApplication(argc, argv) {
   setApplicationName("Phantom Studio");
+#if defined(Q_OS_MACOS)
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::MetalRhi);
+#else
   QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
+#endif
   PhEngine::getInstance().initialize();
 }
 

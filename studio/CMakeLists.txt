@@ -1,4 +1,4 @@
-find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets REQUIRED)
+find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets Svg REQUIRED)
 
 file(GLOB INCLUDES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)

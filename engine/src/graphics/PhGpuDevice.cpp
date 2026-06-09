@@ -21,8 +21,16 @@ bool PhGpuDevice::initialize(bool enableValidation) {
   if (_impl->initialized)
     return false;
 
-  _impl->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,
-                                      enableValidation, nullptr);
+#if defined(__APPLE__)
+  constexpr SDL_GPUShaderFormat shaderFormats = SDL_GPU_SHADERFORMAT_MSL;
+  constexpr const char *driverName = "metal";
+#else
+  constexpr SDL_GPUShaderFormat shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV;
+  constexpr const char *driverName = nullptr;
+#endif
+
+  _impl->device =
+      SDL_CreateGPUDevice(shaderFormats, enableValidation, driverName);
 
   if (!_impl->device)
     return false;

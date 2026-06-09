@@ -31,8 +31,7 @@ find_package(freetype REQUIRED CONFIG)
 find_package(Fontconfig REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
 
-# Find glslc for shader compilation
-# SPIR-V shaders work on all SDL GPU backends (Vulkan, D3D12, Metal)
+# Find glslc for shader compilation.
 find_package(Vulkan COMPONENTS glslc)
 if(Vulkan_glslc_FOUND)
     set(GLSLC_EXECUTABLE ${Vulkan_GLSLC_EXECUTABLE})
@@ -40,8 +39,30 @@ else()
     find_program(GLSLC_EXECUTABLE glslc)
 endif()
 
+if(APPLE)
+    find_program(SHADERCROSS_EXECUTABLE
+        NAMES shadercross SDL_shadercross sdl-shadercross
+    )
+    if(NOT SHADERCROSS_EXECUTABLE)
+        find_program(SPIRV_CROSS_EXECUTABLE spirv-cross)
+    endif()
+endif()
+
+if(APPLE AND NOT GLSLC_EXECUTABLE)
+    message(FATAL_ERROR "glslc is required to compile Phantom shaders for the Metal backend on macOS. Install the Vulkan SDK or a package that provides glslc.")
+endif()
+
+if(APPLE AND NOT SHADERCROSS_EXECUTABLE AND NOT SPIRV_CROSS_EXECUTABLE)
+    message(FATAL_ERROR "shadercross or spirv-cross is required to convert Phantom shaders to MSL for the Metal backend on macOS.")
+endif()
+
 if(GLSLC_EXECUTABLE)
     message(STATUS "glslc found: ${GLSLC_EXECUTABLE}")
+    if(APPLE AND SHADERCROSS_EXECUTABLE)
+        message(STATUS "shadercross found: ${SHADERCROSS_EXECUTABLE}")
+    elseif(APPLE)
+        message(STATUS "spirv-cross found: ${SPIRV_CROSS_EXECUTABLE}")
+    endif()
 
     # Shader source directory
     set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shader)
@@ -59,14 +80,58 @@ if(GLSLC_EXECUTABLE)
     set(SHADER_BINARIES)
     foreach(SHADER_SOURCE ${SHADER_SOURCES})
         get_filename_component(SHADER_NAME ${SHADER_SOURCE} NAME)
-        set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
+        if(APPLE)
+            if(SHADER_NAME MATCHES "\\.vert$")
+                set(SHADER_STAGE vertex)
+                set(SPIRV_CROSS_STAGE vert)
+            elseif(SHADER_NAME MATCHES "\\.frag$")
+                set(SHADER_STAGE fragment)
+                set(SPIRV_CROSS_STAGE frag)
+            else()
+                message(FATAL_ERROR "Unsupported shader extension for ${SHADER_NAME}")
+            endif()
 
-        add_custom_command(
-            OUTPUT ${SHADER_BINARY}
-            COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_BINARY}
-            DEPENDS ${SHADER_SOURCE}
-            COMMENT "Compiling shader: ${SHADER_NAME}"
-        )
+            set(SHADER_SPIRV ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
+            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
+
+            if(SHADERCROSS_EXECUTABLE)
+                add_custom_command(
+                    OUTPUT ${SHADER_BINARY}
+                    COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
+                    COMMAND ${SHADERCROSS_EXECUTABLE}
+                        ${SHADER_SPIRV}
+                        --source SPIRV
+                        --dest MSL
+                        --stage ${SHADER_STAGE}
+                        --entrypoint main
+                        --output ${SHADER_BINARY}
+                    DEPENDS ${SHADER_SOURCE}
+                    COMMENT "Compiling Metal shader: ${SHADER_NAME}"
+                )
+            else()
+                add_custom_command(
+                    OUTPUT ${SHADER_BINARY}
+                    COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
+                    COMMAND ${SPIRV_CROSS_EXECUTABLE}
+                        ${SHADER_SPIRV}
+                        --msl
+                        --stage ${SPIRV_CROSS_STAGE}
+                        --entry main
+                        --output ${SHADER_BINARY}
+                    DEPENDS ${SHADER_SOURCE}
+                    COMMENT "Compiling Metal shader: ${SHADER_NAME}"
+                )
+            endif()
+        else()
+            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
+
+            add_custom_command(
+                OUTPUT ${SHADER_BINARY}
+                COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_BINARY}
+                DEPENDS ${SHADER_SOURCE}
+                COMMENT "Compiling shader: ${SHADER_NAME}"
+            )
+        endif()
 
         list(APPEND SHADER_BINARIES ${SHADER_BINARY})
     endforeach()
@@ -75,6 +140,7 @@ if(GLSLC_EXECUTABLE)
     add_custom_target(PhEngineShaders ALL DEPENDS ${SHADER_BINARIES})
 else()
     message(WARNING "glslc not found - shaders will not be compiled.")
+    message(WARNING "  macOS:   install Vulkan SDK or a package that provides glslc")
     message(WARNING "  Windows: scoop install vulkan")
     message(WARNING "  Ubuntu:  sudo apt install vulkan-tools")
     message(WARNING "  Arch:    sudo pacman -S vulkan-tools")

@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include <cstdint>
 #include <memory>
+#include <string>
 
 class PhGpuDevice;
 class PhByteArray;
@@ -21,13 +22,13 @@ public:
   PhGpuShader(PhGpuShader &&) noexcept;
   PhGpuShader &operator=(PhGpuShader &&) noexcept;
 
-  // Load SPIR-V (call before create())
+  // Load SPIR-V on non-Apple platforms, or MSL on Apple platforms.
   bool loadVertexSpirv(const PhByteArray &spirv,
                        const std::string &entryPoint = "main");
   bool loadFragmentSpirv(const PhByteArray &spirv,
                          const std::string &entryPoint = "main");
 
-  // Load SPIR-V from files
+  // Load shader source from files. On Apple, .spv paths are resolved as .msl.
   bool loadVertexSpirvFromFile(const std::string &path,
                                const std::string &entryPoint = "main");
   bool loadFragmentSpirvFromFile(const std::string &path,

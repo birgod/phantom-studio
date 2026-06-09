@@ -4,14 +4,15 @@
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <string>
+#include <string_view>
 
 struct PhGpuShader::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUShader *vertexShader = nullptr;
   SDL_GPUShader *fragmentShader = nullptr;
 
-  PhByteArray vertexSpirv;
-  PhByteArray fragmentSpirv;
+  PhByteArray vertexCode;
+  PhByteArray fragmentCode;
   std::string vertexEntryPoint = "main";
   std::string fragmentEntryPoint = "main";
 
@@ -62,7 +63,7 @@ bool PhGpuShader::loadVertexSpirv(const PhByteArray &spirv,
                                   const std::string &entryPoint) {
   if (spirv.empty())
     return false;
-  _impl->vertexSpirv = spirv;
+  _impl->vertexCode = spirv;
   _impl->vertexEntryPoint = entryPoint;
   return true;
 }
@@ -71,33 +72,55 @@ bool PhGpuShader::loadFragmentSpirv(const PhByteArray &spirv,
                                     const std::string &entryPoint) {
   if (spirv.empty())
     return false;
-  _impl->fragmentSpirv = spirv;
+  _impl->fragmentCode = spirv;
   _impl->fragmentEntryPoint = entryPoint;
   return true;
 }
 
+static std::string resolveShaderPathForBackend(const std::string &path) {
+#if defined(__APPLE__)
+  constexpr std::string_view spirvExtension = ".spv";
+  if (path.size() >= spirvExtension.size() &&
+      path.compare(path.size() - spirvExtension.size(), spirvExtension.size(),
+                   spirvExtension) == 0) {
+    return path.substr(0, path.size() - spirvExtension.size()) + ".msl";
+  }
+#endif
+  return path;
+}
+
+static std::string
+resolveShaderEntryPointForBackend(const std::string &entryPoint) {
+#if defined(__APPLE__)
+  if (entryPoint == "main")
+    return "main0";
+#endif
+  return entryPoint;
+}
+
 bool PhGpuShader::loadVertexSpirvFromFile(const std::string &path,
                                           const std::string &entryPoint) {
-  PhFile file(path);
+  PhFile file(resolveShaderPathForBackend(path));
   if (!file.open(PhFile::ReadOnly))
     return false;
 
   const auto bytes = file.readAllBytes();
   PhByteArray spirv(bytes.data(), bytes.size());
 
-  return loadVertexSpirv(spirv, entryPoint);
+  return loadVertexSpirv(spirv, resolveShaderEntryPointForBackend(entryPoint));
 }
 
 bool PhGpuShader::loadFragmentSpirvFromFile(const std::string &path,
                                             const std::string &entryPoint) {
-  PhFile file(path);
+  PhFile file(resolveShaderPathForBackend(path));
   if (!file.open(PhFile::ReadOnly))
     return false;
 
   const auto bytes = file.readAllBytes();
   PhByteArray spirv(bytes.data(), bytes.size());
 
-  return loadFragmentSpirv(spirv, entryPoint);
+  return loadFragmentSpirv(spirv,
+                           resolveShaderEntryPointForBackend(entryPoint));
 }
 
 void PhGpuShader::setVertexUniformBufferCount(uint32_t count) {
@@ -119,17 +142,23 @@ bool PhGpuShader::create() {
   if (_impl->vertexShader || _impl->fragmentShader)
     return false;
 
-  if (_impl->vertexSpirv.empty())
+  if (_impl->vertexCode.empty())
     return false;
 
-  if (_impl->fragmentSpirv.empty())
+  if (_impl->fragmentCode.empty())
     return false;
+
+#if defined(__APPLE__)
+  constexpr SDL_GPUShaderFormat shaderFormat = SDL_GPU_SHADERFORMAT_MSL;
+#else
+  constexpr SDL_GPUShaderFormat shaderFormat = SDL_GPU_SHADERFORMAT_SPIRV;
+#endif
 
   SDL_GPUShaderCreateInfo vertexCreateInfo{};
-  vertexCreateInfo.code = _impl->vertexSpirv.data();
-  vertexCreateInfo.code_size = _impl->vertexSpirv.size();
+  vertexCreateInfo.code = _impl->vertexCode.data();
+  vertexCreateInfo.code_size = _impl->vertexCode.size();
   vertexCreateInfo.entrypoint = _impl->vertexEntryPoint.c_str();
-  vertexCreateInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
+  vertexCreateInfo.format = shaderFormat;
   vertexCreateInfo.stage = SDL_GPU_SHADERSTAGE_VERTEX;
   vertexCreateInfo.num_samplers = 0;
   vertexCreateInfo.num_storage_textures = 0;
@@ -142,10 +171,10 @@ bool PhGpuShader::create() {
     return false;
 
   SDL_GPUShaderCreateInfo fragmentCreateInfo{};
-  fragmentCreateInfo.code = _impl->fragmentSpirv.data();
-  fragmentCreateInfo.code_size = _impl->fragmentSpirv.size();
+  fragmentCreateInfo.code = _impl->fragmentCode.data();
+  fragmentCreateInfo.code_size = _impl->fragmentCode.size();
   fragmentCreateInfo.entrypoint = _impl->fragmentEntryPoint.c_str();
-  fragmentCreateInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
+  fragmentCreateInfo.format = shaderFormat;
   fragmentCreateInfo.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
   fragmentCreateInfo.num_samplers = _impl->numFragmentSamplers;
   fragmentCreateInfo.num_storage_textures = 0;
