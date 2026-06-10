@@ -1405,6 +1405,17 @@ void PhPropertyModel::setRefProperty(int componentIndex,
   if (!prop || prop->isReadOnly())
     return;
 
+  // Empty id clears the reference.
+  if (objectId.isEmpty()) {
+    auto *propType = prop->getType();
+    applyProperty(comp, propName.toStdString(),
+                  PhVariant::fromSharedPtr(
+                      std::shared_ptr<void>(),
+                      propType ? &propType->getTypeInfo() : nullptr));
+    refreshFromLocalEdit();
+    return;
+  }
+
   auto *rs =
       _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
@@ -1454,6 +1465,16 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
   if (!asset)
     return;
+
+  // Reject drops whose asset type doesn't match the declared reference type.
+  if (prop->hasMetadata("refType")) {
+    auto *targetType = PhTypeRegistry::getTypeByName(
+        prop->getMetadata("refType").toString());
+    auto *assetType = PhTypeRegistry::getTypeByName(asset->typeName);
+    if (!targetType || !assetType ||
+        (assetType != targetType && !assetType->isDerivedFrom(targetType)))
+      return;
+  }
 
   // Open the asset into the ResourceServer by its declared type, then assign.
   as->openAsset(assetPath.toStdString(), rs);
@@ -1805,6 +1826,15 @@ void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
       dynamic_cast<PhSpriteRendererComponent2d *>(comps[componentIndex]);
   if (!sprite)
     return;
+
+  // Empty path clears the texture.
+  if (assetPath.isEmpty()) {
+    sprite->setOwnedTexture(nullptr);
+    sprite->setTextureAssetPath("");
+    refreshFromLocalEdit2d();
+    return;
+  }
+
   auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (!as)
     return;
@@ -1844,6 +1874,30 @@ void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
   sprite->setOwnedTexture(texture);
   sprite->setTextureAssetPath(assetPath.toStdString());
   refreshFromLocalEdit2d();
+}
+
+QVariantList PhPropertyModel::textureAssetCandidates() const {
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!as)
+    return {};
+
+  QVariantList result;
+  auto append = [&](const std::string &path) {
+    const PhAsset *asset = as->getByPath(path);
+    if (!asset)
+      return;
+    QVariantMap entry;
+    entry["id"] = QString::fromStdString(path); // committed back as asset path
+    entry["name"] = QString::fromStdString(
+        asset->originalName.empty() ? asset->id : asset->originalName);
+    result.append(entry);
+  };
+  // Raw image assets ("texture") plus reflected PhTexture subclasses.
+  for (const auto &path : as->assetPathsOfType("texture"))
+    append(path);
+  for (const auto &path : as->assetPathsOfType("PhTexture"))
+    append(path);
+  return result;
 }
 
 static void registerQmlTypes_PhPropertyModel() {

@@ -230,49 +230,25 @@ RowLayout {
                     (prop.value?.w ?? 0).toFixed(3) + ")"
         color: "#888888"; font.pixelSize: 10 }
 
-    // ref — resource reference (candidate dropdown + asset drop). Editable only
-    // when the host supplies the ref hooks; otherwise shown read-only.
-    Item {
-        id: refField
-        visible: pType === "ref"
-        Layout.fillWidth: true; implicitHeight: 24
-        readonly property string refTypeName: prop.refTypeName ?? ""
-        readonly property string curId: pType === "ref" ? (prop.value ?? "") : ""
-        readonly property bool editable: field.commitRef !== null && field.refCandidatesFor !== null
-
-        DropArea {
-            anchors.fill: parent
-            enabled: field.commitRefAsset !== null
-            keys: ["application/x-phantom-asset-path"]
-            onDropped: drop => {
-                var path = drop.getDataAsString("application/x-phantom-asset-path")
-                if (path) { field.commitRefAsset(pName, path); refCombo.rebuild() }
-            }
-        }
-        ComboBox {
-            id: refCombo
-            anchors.fill: parent; visible: refField.editable
-            implicitHeight: 22; font.pixelSize: 10; textRole: "name"
-            property var candidates: []
-            function rebuild() {
-                var list = [{ id: "", name: "None" }]
-                var cands = field.refCandidatesFor(refField.refTypeName)
-                for (var i = 0; i < cands.length; ++i) list.push(cands[i])
-                candidates = list; model = list
-                var idx = 0
-                for (var j = 0; j < list.length; ++j)
-                    if (list[j].id === refField.curId) { idx = j; break }
-                currentIndex = idx
-            }
-            Component.onCompleted: if (refField.editable) rebuild()
-            onPressedChanged: if (pressed) rebuild()
-            onActivated: field.commitRef(pName, candidates[currentIndex].id)
-        }
-        Text {
-            anchors.fill: parent; visible: !refField.editable
-            verticalAlignment: Text.AlignVCenter; leftPadding: 4
-            text: prop.valueName ?? "None"; color: "#888888"; font.pixelSize: 10
-            elide: Text.ElideMiddle
-        }
+    // ref — resource reference (search dialog + asset drop). Editable only when
+    // the host supplies the ref hooks; otherwise shown read-only.
+    readonly property bool pRefEditable: field.commitRef !== null && field.refCandidatesFor !== null
+    PhObjectField {
+        visible: pType === "ref" && pRefEditable
+        Layout.fillWidth: true
+        valueName: prop.valueName ?? "None"
+        currentId: pType === "ref" ? (prop.value ?? "") : ""
+        refTypeName: prop.refTypeName ?? ""
+        acceptDrops: field.commitRefAsset !== null
+        candidatesProvider: field.refCandidatesFor !== null
+            ? (() => field.refCandidatesFor(prop.refTypeName ?? "")) : null
+        onCommitId: id => field.commitRef(pName, id)
+        onCommitAsset: path => field.commitRefAsset(pName, path)
+    }
+    Text {
+        visible: pType === "ref" && !pRefEditable
+        Layout.fillWidth: true
+        text: prop.valueName ?? "None"; color: "#888888"; font.pixelSize: 10
+        elide: Text.ElideMiddle
     }
 }

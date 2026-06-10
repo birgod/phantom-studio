@@ -215,6 +215,12 @@ QVariantList nodeParams(PhGraphNode *node) {
       const std::string ref = prop->getMetadata("ref").toString();
       QVariantMap pm;
       pm["name"] = QString::fromStdString(name);
+      // Display label: the stored id is an implementation detail of the
+      // reference UI, so drop a trailing "Id" (targetId -> target).
+      QString label = QString::fromStdString(name);
+      if (label.endsWith("Id"))
+        label.chop(2);
+      pm["label"] = label;
       pm["value"] = QString::fromStdString(prop->getValue(node).toString());
       if (ref == "object") {
         pm["kind"] = "objectRef";

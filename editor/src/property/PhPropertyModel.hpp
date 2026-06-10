@@ -190,6 +190,8 @@ public:
                                           const QVariant &value);
   Q_INVOKABLE void setSpriteTexture2dFromAsset(int componentIndex,
                                                const QString &assetPath);
+  // Texture asset picker candidates: {id: asset path, name}.
+  Q_INVOKABLE QVariantList textureAssetCandidates() const;
 
   QString name() const;
   void setName(const QString &name);

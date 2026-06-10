@@ -323,7 +323,7 @@ Rectangle {
                             height: root.paramRowH
                             spacing: 4
                             Text {
-                                text: modelData.name
+                                text: modelData.label ?? modelData.name
                                 color: "#bdbdbd"; font.pixelSize: 10
                                 width: 46; elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
@@ -367,22 +367,24 @@ Rectangle {
                                     nodeRect.nodeId, modelData.name, checked)
                             }
                             // Target object picker (id stored, label shown).
-                            ComboBox {
+                            PhObjectField {
                                 visible: modelData.kind === "objectRef"
                                 width: parent.width - 50
-                                height: root.paramRowH - 4
-                                model: modelData.options
-                                textRole: "label"
-                                valueRole: "id"
-                                // Reference `count` so the binding re-evaluates
-                                // once the model is populated (indexOfValue does
-                                // not itself establish a model dependency).
-                                currentIndex: modelData.kind === "objectRef" && count >= 0
-                                    ? indexOfValue(modelData.value) : -1
-                                font.pixelSize: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                onActivated: graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, currentValue)
+                                acceptDrops: false
+                                refTypeName: "Object"
+                                currentId: modelData.kind === "objectRef" ? (modelData.value ?? "") : ""
+                                valueName: {
+                                    if (modelData.kind !== "objectRef") return "None"
+                                    var opts = modelData.options ?? []
+                                    for (var i = 0; i < opts.length; ++i)
+                                        if (opts[i].id === modelData.value) return opts[i].label
+                                    return "None"
+                                }
+                                candidatesProvider: () => (modelData.options ?? [])
+                                    .map(o => ({ id: o.id, name: o.label }))
+                                onCommitId: id => graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, id)
                             }
                             // Property-of-target picker.
                             ComboBox {

@@ -252,36 +252,19 @@ Rectangle {
                         }
                     }
 
-                    // SpriteRenderer: Texture drop slot
+                    // SpriteRenderer: Texture slot (search + drop; id = asset path)
                     RowLayout {
                         visible: modelData.type === "PhSpriteRendererComponent2d"
                         Layout.fillWidth: true; spacing: 4
                         Text { text: "Texture"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
-                        Item {
-                            Layout.fillWidth: true; implicitHeight: 24
-                            Rectangle {
-                                anchors.fill: parent; radius: 2
-                                color: textureDrop.containsDrag ? "#1a3a4a" : "#3c3c3c"
-                                border.color: textureDrop.containsDrag ? "#4ec9b0" : "transparent"
-                                border.width: 1
-                                Text {
-                                    anchors { left: parent.left; right: parent.right
-                                              leftMargin: 4; verticalCenter: parent.verticalCenter }
-                                    text: modelData.textureName ?? "None"
-                                    color: (modelData.textureName && modelData.textureName !== "None") ? "#cccccc" : "#666666"
-                                    font.pixelSize: 10; elide: Text.ElideMiddle
-                                }
-                                DropArea {
-                                    id: textureDrop
-                                    anchors.fill: parent
-                                    keys: ["application/x-phantom-asset-path"]
-                                    onDropped: {
-                                        var path = drop.getDataAsString("application/x-phantom-asset-path")
-                                        if (path)
-                                            propertyModel.setSpriteTexture2dFromAsset(comp2dDelegate.compIndex, path)
-                                    }
-                                }
-                            }
+                        PhObjectField {
+                            Layout.fillWidth: true
+                            refTypeName: "Texture"
+                            valueName: modelData.textureName ?? "None"
+                            currentId: modelData.textureAssetPath ?? ""
+                            candidatesProvider: () => propertyModel.textureAssetCandidates()
+                            onCommitId: id => propertyModel.setSpriteTexture2dFromAsset(comp2dDelegate.compIndex, id)
+                            onCommitAsset: path => propertyModel.setSpriteTexture2dFromAsset(comp2dDelegate.compIndex, path)
                         }
                     }
 
@@ -412,35 +395,15 @@ Rectangle {
                         visible: modelData.type === "PhMeshRendererComponent3d"
                         Layout.fillWidth: true; spacing: 4
 
-                        // Mesh slot
+                        // Mesh slot (drop-only: no id-based candidate source yet)
                         RowLayout {
                             Layout.fillWidth: true; spacing: 4
                             Text { text: "Mesh"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
-                            Item {
-                                Layout.fillWidth: true; implicitHeight: 24
-                                Rectangle {
-                                    anchors.fill: parent; radius: 2
-                                    color: meshDrop.containsDrag ? "#1a3a4a" : "#3c3c3c"
-                                    border.color: meshDrop.containsDrag ? "#4ec9b0" : "transparent"
-                                    border.width: 1
-                                    Text {
-                                        anchors { left: parent.left; right: parent.right
-                                                  leftMargin: 4; verticalCenter: parent.verticalCenter }
-                                        text: modelData.meshName ?? "None"
-                                        color: (modelData.meshName && modelData.meshName !== "None") ? "#cccccc" : "#666666"
-                                        font.pixelSize: 10; elide: Text.ElideMiddle
-                                    }
-                                    DropArea {
-                                        id: meshDrop
-                                        anchors.fill: parent
-                                        keys: ["application/x-phantom-scene-container-path"]
-                                        onDropped: {
-                                            var path = drop.getDataAsString("application/x-phantom-scene-container-path")
-                                            if (path)
-                                                propertyModel.setMeshFromAsset(compIndex, path)
-                                        }
-                                    }
-                                }
+                            PhObjectField {
+                                Layout.fillWidth: true
+                                valueName: modelData.meshName ?? "None"
+                                dropKeys: ["application/x-phantom-scene-container-path"]
+                                onCommitAsset: path => propertyModel.setMeshFromAsset(compIndex, path)
                             }
                         }
 
