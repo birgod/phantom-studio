@@ -1,0 +1,55 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// Editor dropdown building block: QML field + native QMenu list (QML combo
+// popups clip and misposition inside QQuickWidget). `model` is a list of
+// display strings, or of objects when `textRole` names the display key.
+RowLayout {
+    id: root
+    property string label: ""
+    property var model: []
+    property string textRole: ""
+    property int currentIndex: -1
+    signal activated(int index)
+
+    readonly property int count: model ? model.length : 0
+    readonly property string currentText: textAt(currentIndex)
+
+    function textAt(i) {
+        if (i < 0 || i >= count) return ""
+        var item = model[i]
+        return textRole.length > 0 ? (item[textRole] ?? "") : String(item)
+    }
+    function open() {
+        var options = []
+        for (var i = 0; i < count; ++i) options.push(textAt(i))
+        var idx = editor.showChoiceMenu(options, currentIndex)
+        if (idx >= 0) { currentIndex = idx; root.activated(idx) }
+    }
+
+    Layout.fillWidth: true; spacing: 2
+    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Rectangle {
+        Layout.fillWidth: true; implicitHeight: 24; radius: 2
+        color: clickArea.containsMouse ? "#454545" : "#3c3c3c"
+        Text {
+            anchors { left: parent.left; right: chevron.left
+                      verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 2 }
+            text: root.currentText
+            color: root.currentIndex >= 0 ? "#cccccc" : "#666666"
+            font.pixelSize: 10; elide: Text.ElideMiddle
+        }
+        Image {
+            id: chevron
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 5 }
+            source: "image://phicon/chevron-down?color=%23999999"
+            sourceSize: Qt.size(10, 10)
+        }
+        MouseArea {
+            id: clickArea
+            anchors.fill: parent; hoverEnabled: true
+            onClicked: root.open()
+        }
+    }
+}

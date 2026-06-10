@@ -344,18 +344,16 @@ Rectangle {
                                     nodeRect.nodeId, modelData.name,
                                     parseFloat(text))
                             }
-                            ComboBox {
+                            PhComboField {
                                 visible: modelData.kind === "enum"
                                 width: parent.width - 50
-                                height: root.paramRowH - 4
-                                model: modelData.options
+                                anchors.verticalCenter: parent.verticalCenter
                                 // Bindings evaluate for every kind (the control
                                 // is created regardless of visibility), so guard
                                 // against non-enum params whose value is a string.
+                                model: modelData.kind === "enum" ? modelData.options : []
                                 currentIndex: modelData.kind === "enum" ? modelData.value : 0
-                                font.pixelSize: 11
-                                anchors.verticalCenter: parent.verticalCenter
-                                onActivated: (idx) => graphModel.setNodeProperty(
+                                onActivated: idx => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, idx)
                             }
                             PhBoolField {
@@ -387,17 +385,15 @@ Rectangle {
                                     nodeRect.nodeId, modelData.name, id)
                             }
                             // Property-of-target picker.
-                            ComboBox {
+                            PhComboField {
                                 visible: modelData.kind === "propertyRef"
                                 width: parent.width - 50
-                                height: root.paramRowH - 4
-                                model: modelData.options
-                                currentIndex: modelData.options
-                                    ? modelData.options.indexOf(modelData.value) : -1
-                                font.pixelSize: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                onActivated: graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, currentText)
+                                model: modelData.kind === "propertyRef" ? (modelData.options ?? []) : []
+                                currentIndex: modelData.kind === "propertyRef" && modelData.options
+                                    ? modelData.options.indexOf(modelData.value) : -1
+                                onActivated: idx => graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, modelData.options[idx])
                             }
                         }
                     }

@@ -97,6 +97,22 @@ QVariant PhEditor::pickColor(const QColor &initial, const QString &title) {
   return color.isValid() ? QVariant(color) : QVariant();
 }
 
+int PhEditor::showChoiceMenu(const QStringList &options, int currentIndex) {
+  QMenu menu(hostWidget());
+  for (int i = 0; i < options.size(); ++i) {
+    QAction *act = menu.addAction(options.at(i));
+    act->setData(i);
+    // Mark the current item in bold (a checkbox reads as a toggle, not a pick).
+    if (i == currentIndex) {
+      QFont font = act->font();
+      font.setBold(true);
+      act->setFont(font);
+    }
+  }
+  QAction *chosen = menu.exec(QCursor::pos());
+  return chosen ? chosen->data().toInt() : -1;
+}
+
 void PhEditor::showEditMenu(QObject *field) {
   if (!field)
     return;

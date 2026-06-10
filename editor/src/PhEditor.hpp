@@ -86,6 +86,11 @@ public:
   // (TextField/TextArea). Used by PhTextField to replace the built-in QML menu.
   Q_INVOKABLE void showEditMenu(QObject *field);
 
+  // Native choice menu at the cursor (used by PhComboField — QML popups clip
+  // and misposition inside QQuickWidget). Returns the chosen index, or -1.
+  Q_INVOKABLE int showChoiceMenu(const QStringList &options,
+                                 int currentIndex = -1);
+
 private:
   PhEditor() = default;
 

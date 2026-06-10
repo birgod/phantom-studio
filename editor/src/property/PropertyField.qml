@@ -69,12 +69,11 @@ RowLayout {
         text: prop.value ? "true" : "false"; color: "#888888"; font.pixelSize: 10 }
 
     // enum
-    ComboBox {
+    PhComboField {
         visible: pType === "enum" && !pReadonly
-        Layout.fillWidth: true; model: pEnumValues; textRole: "name"; valueRole: "value"
+        Layout.fillWidth: true; model: pEnumValues; textRole: "name"
         currentIndex: enumIndexFor(prop.value)
-        font.pixelSize: 9; implicitHeight: 22
-        onActivated: field.doCommit(currentValue)
+        onActivated: i => field.doCommit(pEnumValues[i].value)
     }
     Text { visible: pType === "enum" && pReadonly
         text: enumNameFor(prop.value); color: "#888888"; font.pixelSize: 10 }
@@ -169,12 +168,11 @@ RowLayout {
         text: pType === "string" ? (prop.value ?? "") : ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
 
     // stringOptions
-    ComboBox {
+    PhComboField {
         visible: pType === "stringOptions" && !pReadonly
         Layout.fillWidth: true; model: prop.options ?? []
         currentIndex: { var opts = prop.options ?? []; var idx = opts.indexOf(prop.value); return idx >= 0 ? idx : 0 }
-        font.pixelSize: 9; implicitHeight: 22
-        onActivated: field.doCommit(currentText)
+        onActivated: i => field.doCommit((prop.options ?? [])[i])
     }
     Text { visible: pType === "stringOptions" && pReadonly
         text: pType === "stringOptions" ? (prop.value ?? "") : ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
