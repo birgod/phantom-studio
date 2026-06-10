@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
@@ -33,42 +34,18 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            ToolButton {
+            PhToolButton {
                 text: "Undo"
                 enabled: historyModel.canUndo
-                implicitWidth: 44
-                implicitHeight: 22
+                implicitWidth: 44; implicitHeight: 22
                 onClicked: historyModel.undo()
-                contentItem: Text {
-                    text: parent.text
-                    color: parent.enabled ? "#aaaaaa" : "#555555"
-                    font.pixelSize: 10
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: parent.hovered && parent.enabled ? "#3a3a3a" : "transparent"
-                    radius: 3
-                }
             }
 
-            ToolButton {
+            PhToolButton {
                 text: "Redo"
                 enabled: historyModel.canRedo
-                implicitWidth: 44
-                implicitHeight: 22
+                implicitWidth: 44; implicitHeight: 22
                 onClicked: historyModel.redo()
-                contentItem: Text {
-                    text: parent.text
-                    color: parent.enabled ? "#aaaaaa" : "#555555"
-                    font.pixelSize: 10
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: parent.hovered && parent.enabled ? "#3a3a3a" : "transparent"
-                    radius: 3
-                }
             }
         }
 

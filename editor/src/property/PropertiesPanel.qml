@@ -44,25 +44,22 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 6
             readonly property bool active: propertyModel.sceneRunning || propertyModel.scenePaused
-            Button {
+            PhButton {
                 // Play (stopped) / Pause (running) / Resume (paused).
                 text: propertyModel.sceneRunning ? "⏸ Pause"
                     : propertyModel.scenePaused ? "▶ Resume" : "▶ Play"
-                padding: 5
                 onClicked: propertyModel.sceneRunning ? propertyModel.pauseScene()
                                                       : propertyModel.startScene()
             }
-            Button {
+            PhButton {
                 text: "■ Stop"
-                padding: 5
                 enabled: sceneBar.active
                 onClicked: propertyModel.stopScene()
             }
-            Button {
+            PhButton {
                 // Stepping only makes sense while paused (running already
                 // advances every frame).
                 text: "Step"
-                padding: 5
                 enabled: propertyModel.scenePaused
                 onClicked: propertyModel.stepScene()
             }
@@ -209,11 +206,9 @@ Rectangle {
                         Layout.fillWidth: true
                         Text { text: modelData.type ?? ""; color: "#dcdcaa"; font.pixelSize: 11; font.bold: true }
                         Item { Layout.fillWidth: true }
-                        ToolButton {
-                            id: rmComp2d
-                            text: ""; implicitWidth: 18; implicitHeight: 18
-                            contentItem: Text { text: "x"; color: "#cccccc"; font.pixelSize: 8
-                                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        PhToolButton {
+                            text: "x"; font.pixelSize: 8
+                            implicitWidth: 18; implicitHeight: 18
                             onClicked: propertyModel.removeComponent2dAt(modelData.index)
                         }
                     }
@@ -249,11 +244,9 @@ Rectangle {
             }
         }
 
-        Button {
-            id: addComp2dButton
-            visible: propertyModel.hasNode2d; text: ""; Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
-            contentItem: Text { text: "Add Component"; color: "#cccccc"; font.pixelSize: 9
-                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+        PhButton {
+            visible: propertyModel.hasNode2d; text: "Add Component"
+            Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
             onClicked: propertyModel.showAddComponentMenu2d()
         }
 
@@ -342,17 +335,9 @@ Rectangle {
                         Layout.fillWidth: true
                         Text { text: modelData.type ?? ""; color: "#dcdcaa"; font.pixelSize: 11; font.bold: true }
                         Item { Layout.fillWidth: true }
-                        ToolButton {
-                            id: removeComponentButton
-                            property string labelText: "x"
-                            text: ""; implicitWidth: 18; implicitHeight: 18; font.pixelSize: 8
-                            contentItem: Text {
-                                text: removeComponentButton.labelText
-                                color: "#cccccc"
-                                font.pixelSize: 8
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
+                        PhToolButton {
+                            text: "x"; font.pixelSize: 8
+                            implicitWidth: 18; implicitHeight: 18
                             onClicked: propertyModel.removeComponentAt(modelData.index)
                         }
                     }
@@ -426,20 +411,9 @@ Rectangle {
         }
 
         // Add Component button
-        Button {
-            id: addComponentButton
-            property string labelText: "Add Component"
-            visible: propertyModel.hasNode
-            text: ""
+        PhButton {
+            visible: propertyModel.hasNode; text: "Add Component"
             Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
-            contentItem: Text {
-                text: addComponentButton.labelText
-                color: "#cccccc"
-                font.pixelSize: 9
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
-
             onClicked: propertyModel.showAddComponentMenu()
         }
 

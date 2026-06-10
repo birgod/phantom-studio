@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
@@ -22,22 +23,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            ToolButton {
+            PhToolButton {
                 text: "Clear"
-                implicitWidth: 44
-                implicitHeight: 22
+                implicitWidth: 44; implicitHeight: 22
                 onClicked: logModel.clear()
-                contentItem: Text {
-                    text: parent.text
-                    color: "#aaaaaa"
-                    font.pixelSize: 10
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: parent.hovered ? "#3a3a3a" : "transparent"
-                    radius: 3
-                }
             }
         }
 

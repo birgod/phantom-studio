@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../controls"
 import QtQuick.Layouts
 
 // System font picker. Context object: `assetModel` (provides family/style lists).
@@ -34,8 +35,8 @@ Item {
 
         RowLayout {
             spacing: 12
-            RadioButton { id: copyRadio; text: "Copy into project"; checked: true }
-            RadioButton { text: "Reference" }
+            PhRadioButton { id: copyRadio; text: "Copy into project"; checked: true }
+            PhRadioButton { text: "Reference" }
         }
     }
 }

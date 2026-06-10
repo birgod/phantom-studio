@@ -53,15 +53,15 @@ Rectangle {
             Text { text: "Assets"; color: "#cccccc"; font.pixelSize: 12; font.bold: true }
             Text { text: assetModel.currentPath; color: "#555555"; font.pixelSize: 10
                    elide: Text.ElideLeft; Layout.fillWidth: true }
-            ToolButton { text: "+"; implicitWidth: 22; implicitHeight: 22
+            PhToolButton { text: "+"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
                 onClicked: assetModel.showCreateAssetMenu()
             }
-            ToolButton { text: "↓"; implicitWidth: 22; implicitHeight: 22
+            PhToolButton { text: "↓"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
                 ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500
                 onClicked: assetModel.importFileInteractive()
             }
-            ToolButton { text: "^"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.navigateUp() }
-            ToolButton { text: "R"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.refresh() }
+            PhToolButton { text: "^"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.navigateUp() }
+            PhToolButton { text: "R"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.refresh() }
         }
 
         Item {
