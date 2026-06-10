@@ -1,6 +1,7 @@
 #include "PhGpuShader.hpp"
 #include "PhByteArray.hpp"
 #include "PhFile.hpp"
+#include "PhLogger.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <string>
@@ -78,14 +79,16 @@ bool PhGpuShader::loadFragmentSpirv(const PhByteArray &spirv,
 }
 
 static std::string resolveShaderPathForBackend(const std::string &path) {
-#if defined(__APPLE__)
   constexpr std::string_view spirvExtension = ".spv";
   if (path.size() >= spirvExtension.size() &&
       path.compare(path.size() - spirvExtension.size(), spirvExtension.size(),
                    spirvExtension) == 0) {
+#if defined(_WIN32)
+    return path.substr(0, path.size() - spirvExtension.size()) + ".dxil";
+#elif defined(__APPLE__)
     return path.substr(0, path.size() - spirvExtension.size()) + ".msl";
-  }
 #endif
+  }
   return path;
 }
 
@@ -100,9 +103,12 @@ resolveShaderEntryPointForBackend(const std::string &entryPoint) {
 
 bool PhGpuShader::loadVertexSpirvFromFile(const std::string &path,
                                           const std::string &entryPoint) {
-  PhFile file(resolveShaderPathForBackend(path));
-  if (!file.open(PhFile::ReadOnly))
+  const std::string resolvedPath = resolveShaderPathForBackend(path);
+  PhFile file(resolvedPath);
+  if (!file.open(PhFile::ReadOnly)) {
+    PH_LOG_ERROR("Failed to open vertex shader '{}'", resolvedPath);
     return false;
+  }
 
   const auto bytes = file.readAllBytes();
   PhByteArray spirv(bytes.data(), bytes.size());
@@ -112,9 +118,12 @@ bool PhGpuShader::loadVertexSpirvFromFile(const std::string &path,
 
 bool PhGpuShader::loadFragmentSpirvFromFile(const std::string &path,
                                             const std::string &entryPoint) {
-  PhFile file(resolveShaderPathForBackend(path));
-  if (!file.open(PhFile::ReadOnly))
+  const std::string resolvedPath = resolveShaderPathForBackend(path);
+  PhFile file(resolvedPath);
+  if (!file.open(PhFile::ReadOnly)) {
+    PH_LOG_ERROR("Failed to open fragment shader '{}'", resolvedPath);
     return false;
+  }
 
   const auto bytes = file.readAllBytes();
   PhByteArray spirv(bytes.data(), bytes.size());
@@ -150,6 +159,8 @@ bool PhGpuShader::create() {
 
 #if defined(__APPLE__)
   constexpr SDL_GPUShaderFormat shaderFormat = SDL_GPU_SHADERFORMAT_MSL;
+#elif defined(_WIN32)
+  constexpr SDL_GPUShaderFormat shaderFormat = SDL_GPU_SHADERFORMAT_DXIL;
 #else
   constexpr SDL_GPUShaderFormat shaderFormat = SDL_GPU_SHADERFORMAT_SPIRV;
 #endif
@@ -167,8 +178,10 @@ bool PhGpuShader::create() {
   vertexCreateInfo.props = 0;
 
   _impl->vertexShader = SDL_CreateGPUShader(_impl->device, &vertexCreateInfo);
-  if (!_impl->vertexShader)
+  if (!_impl->vertexShader) {
+    PH_LOG_ERROR("Failed to create vertex shader: {}", SDL_GetError());
     return false;
+  }
 
   SDL_GPUShaderCreateInfo fragmentCreateInfo{};
   fragmentCreateInfo.code = _impl->fragmentCode.data();
@@ -185,6 +198,7 @@ bool PhGpuShader::create() {
   _impl->fragmentShader =
       SDL_CreateGPUShader(_impl->device, &fragmentCreateInfo);
   if (!_impl->fragmentShader) {
+    PH_LOG_ERROR("Failed to create fragment shader: {}", SDL_GetError());
     SDL_ReleaseGPUShader(_impl->device, _impl->vertexShader);
     _impl->vertexShader = nullptr;
     return false;

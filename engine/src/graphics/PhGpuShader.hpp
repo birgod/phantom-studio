@@ -22,13 +22,15 @@ public:
   PhGpuShader(PhGpuShader &&) noexcept;
   PhGpuShader &operator=(PhGpuShader &&) noexcept;
 
-  // Load SPIR-V on non-Apple platforms, or MSL on Apple platforms.
+  // Load backend-native shader bytecode. Source-style SPIR-V names are mapped
+  // to the platform shader artifact in the file-loading helpers below.
   bool loadVertexSpirv(const PhByteArray &spirv,
                        const std::string &entryPoint = "main");
   bool loadFragmentSpirv(const PhByteArray &spirv,
                          const std::string &entryPoint = "main");
 
-  // Load shader source from files. On Apple, .spv paths are resolved as .msl.
+  // Load shader bytecode from files. On Windows, .spv paths resolve as .dxil;
+  // on Apple, .spv paths resolve as .msl.
   bool loadVertexSpirvFromFile(const std::string &path,
                                const std::string &entryPoint = "main");
   bool loadFragmentSpirvFromFile(const std::string &path,

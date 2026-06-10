@@ -39,26 +39,33 @@ else()
     find_program(GLSLC_EXECUTABLE glslc)
 endif()
 
-if(APPLE)
+if(WIN32 OR APPLE)
     find_program(SHADERCROSS_EXECUTABLE
         NAMES shadercross SDL_shadercross sdl-shadercross
     )
+endif()
+
+if(APPLE)
     if(NOT SHADERCROSS_EXECUTABLE)
         find_program(SPIRV_CROSS_EXECUTABLE spirv-cross)
     endif()
 endif()
 
-if(APPLE AND NOT GLSLC_EXECUTABLE)
-    message(FATAL_ERROR "glslc is required to compile Phantom shaders for the Metal backend on macOS. Install the Vulkan SDK or a package that provides glslc.")
+if((WIN32 OR APPLE) AND NOT GLSLC_EXECUTABLE)
+    message(FATAL_ERROR "glslc is required to compile Phantom shaders for the platform graphics backend. Install the Vulkan SDK or a package that provides glslc.")
 endif()
 
 if(APPLE AND NOT SHADERCROSS_EXECUTABLE AND NOT SPIRV_CROSS_EXECUTABLE)
     message(FATAL_ERROR "shadercross or spirv-cross is required to convert Phantom shaders to MSL for the Metal backend on macOS.")
 endif()
 
+if(WIN32 AND NOT SHADERCROSS_EXECUTABLE)
+    message(FATAL_ERROR "shadercross is required to convert Phantom shaders to DXIL for the Direct3D 12 backend on Windows. Install SDL_shadercross and make shadercross.exe available on PATH.")
+endif()
+
 if(GLSLC_EXECUTABLE)
     message(STATUS "glslc found: ${GLSLC_EXECUTABLE}")
-    if(APPLE AND SHADERCROSS_EXECUTABLE)
+    if(SHADERCROSS_EXECUTABLE)
         message(STATUS "shadercross found: ${SHADERCROSS_EXECUTABLE}")
     elseif(APPLE)
         message(STATUS "spirv-cross found: ${SPIRV_CROSS_EXECUTABLE}")
@@ -78,7 +85,7 @@ if(GLSLC_EXECUTABLE)
     set(SHADER_BINARIES)
     foreach(SHADER_SOURCE ${SHADER_SOURCES})
         get_filename_component(SHADER_NAME ${SHADER_SOURCE} NAME)
-        if(APPLE)
+        if(WIN32 OR APPLE)
             if(SHADER_NAME MATCHES "\\.vert$")
                 set(SHADER_STAGE vertex)
                 set(SPIRV_CROSS_STAGE vert)
@@ -90,9 +97,25 @@ if(GLSLC_EXECUTABLE)
             endif()
 
             set(SHADER_SPIRV ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
-            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
 
-            if(SHADERCROSS_EXECUTABLE)
+            if(WIN32)
+                set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.dxil)
+                add_custom_command(
+                    OUTPUT ${SHADER_BINARY}
+                    COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
+                    COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
+                    COMMAND ${SHADERCROSS_EXECUTABLE}
+                        ${SHADER_SPIRV}
+                        --source SPIRV
+                        --dest DXIL
+                        --stage ${SHADER_STAGE}
+                        --entrypoint main
+                        --output ${SHADER_BINARY}
+                    DEPENDS ${SHADER_SOURCE}
+                    COMMENT "Compiling Direct3D 12 shader: ${SHADER_NAME}"
+                )
+            elseif(SHADERCROSS_EXECUTABLE)
+                set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
                 add_custom_command(
                     OUTPUT ${SHADER_BINARY}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
@@ -108,6 +131,7 @@ if(GLSLC_EXECUTABLE)
                     COMMENT "Compiling Metal shader: ${SHADER_NAME}"
                 )
             else()
+                set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
                 add_custom_command(
                     OUTPUT ${SHADER_BINARY}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
@@ -142,7 +166,7 @@ if(GLSLC_EXECUTABLE)
 else()
     message(WARNING "glslc not found - shaders will not be compiled.")
     message(WARNING "  macOS:   install Vulkan SDK or a package that provides glslc")
-    message(WARNING "  Windows: scoop install vulkan")
+    message(WARNING "  Windows: install Vulkan SDK or a package that provides glslc")
     message(WARNING "  Ubuntu:  sudo apt install vulkan-tools")
     message(WARNING "  Arch:    sudo pacman -S vulkan-tools")
 endif()

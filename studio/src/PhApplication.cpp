@@ -10,6 +10,8 @@ PhApplication::PhApplication(int &argc, char **argv)
   setApplicationName("Phantom Studio");
 #if defined(Q_OS_MACOS)
   QQuickWindow::setGraphicsApi(QSGRendererInterface::MetalRhi);
+#elif defined(Q_OS_WIN)
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D12);
 #else
   QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
 #endif

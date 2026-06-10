@@ -4,6 +4,7 @@
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuShader.hpp"
+#include "PhLogger.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
@@ -24,6 +25,9 @@ bool PhGpuDevice::initialize(bool enableValidation) {
 #if defined(__APPLE__)
   constexpr SDL_GPUShaderFormat shaderFormats = SDL_GPU_SHADERFORMAT_MSL;
   constexpr const char *driverName = "metal";
+#elif defined(_WIN32)
+  constexpr SDL_GPUShaderFormat shaderFormats = SDL_GPU_SHADERFORMAT_DXIL;
+  constexpr const char *driverName = "direct3d12";
 #else
   constexpr SDL_GPUShaderFormat shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV;
   constexpr const char *driverName = nullptr;
@@ -32,10 +36,14 @@ bool PhGpuDevice::initialize(bool enableValidation) {
   _impl->device =
       SDL_CreateGPUDevice(shaderFormats, enableValidation, driverName);
 
-  if (!_impl->device)
+  if (!_impl->device) {
+    PH_LOG_ERROR("SDL_CreateGPUDevice failed for '{}': {}",
+                 driverName ? driverName : "default", SDL_GetError());
     return false;
+  }
 
   _impl->initialized = true;
+  PH_LOG_INFO("GPU backend initialized: {}", getDriverName());
   return true;
 }
 
