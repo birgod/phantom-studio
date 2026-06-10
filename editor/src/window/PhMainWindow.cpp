@@ -235,18 +235,23 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           });
   connect(_outlinerModel, &PhOutlinerModel::sceneSelected, this,
           [this](PhScene *scene) {
+            activateSceneFor(scene);
             _propertyModel->setScene(scene);
             _propertyModel->setNode(nullptr);
             _propertyModel->setNode2d(nullptr);
           });
   connect(_outlinerModel, &PhOutlinerModel::nodeSelected, this,
           [this](PhNode3d *node) {
+            if (node)
+              activateSceneFor(node->getScene());
             _propertyModel->setNode(node);
             if (auto *v = qobject_cast<PhScene3dView *>(_activeView))
               v->setSelectedNode(node);
           });
   connect(_outlinerModel, &PhOutlinerModel::nodeSelected2d, this,
           [this](PhNode2d *node) {
+            if (node)
+              activateSceneFor(node->getScene());
             _propertyModel->setNode2d(node);
             for (auto &[_, entry] : _sceneEntries)
               if (node && entry.scene.get() != node->getScene())
@@ -257,7 +262,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               }
           });
   connect(_outlinerModel, &PhOutlinerModel::graphNodeSelected, this,
-          [this](PhGraphNode *node) { _propertyModel->setObject(node); });
+          [this](PhGraphNode *node) {
+            if (node)
+              activateSceneFor(node->getGraph());
+            _propertyModel->setObject(node);
+          });
   connect(_propertyModel, &PhPropertyModel::node2dChanged, this, [this]() {
     if (_activeView)
       _activeView->update();
@@ -414,6 +423,16 @@ void PhMainWindow::applyInitialPanelSizes() {
         s->setSizes({total - bottom, bottom});
     }
   }
+}
+
+void PhMainWindow::activateSceneFor(PhScene *scene) {
+  if (!scene)
+    return;
+  for (auto &[path, entry] : _sceneEntries)
+    if (entry.scene.get() == scene) {
+      openSceneAsset(path); // raises the existing tab (or reopens the dock)
+      return;
+    }
 }
 
 void PhMainWindow::openSceneAsset(const QString &assetPath) {

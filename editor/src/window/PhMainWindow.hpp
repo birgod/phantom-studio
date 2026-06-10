@@ -57,6 +57,9 @@ private slots:
 private:
   void setupMenuBar();
   void setupWindowMenu();
+  // Raise the viewport dock of the scene owning an outliner selection (which
+  // also makes it the active scene via onViewportAreaCurrentChanged).
+  void activateSceneFor(PhScene *scene);
   void rebuildWindowMenu();
   void loadProject(const QString &phantomTomlPath);
   void applyProjectToUi();
