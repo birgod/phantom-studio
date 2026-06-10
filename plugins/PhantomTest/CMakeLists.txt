@@ -15,6 +15,6 @@ target_include_directories(PhantomTest PRIVATE
 target_link_libraries(PhantomTest PRIVATE PhEngine)
 
 set_target_properties(PhantomTest PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/plugins"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/plugins"
+    LIBRARY_OUTPUT_DIRECTORY "${PH_PLUGIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_PLUGIN_DIR}"
 )

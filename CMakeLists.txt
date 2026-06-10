@@ -17,6 +17,9 @@ list(APPEND CMAKE_MODULE_PATH
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Modules"
 )
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
+set(PH_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<0:>")
+set(PH_PLUGIN_DIR "${CMAKE_BINARY_DIR}/bin/plugins/$<0:>")
+set(PH_SHADER_DIR "${CMAKE_BINARY_DIR}/bin/shader")
 
 include(ConanInstall)
 
@@ -30,7 +33,14 @@ endif()
 
 if(${ENABLE_TESTING})
     find_package(GTest REQUIRED CONFIG)
+    include(GoogleTest)
     enable_testing()
+
+    function(ph_gtest_discover_tests target)
+        gtest_discover_tests(${target}
+            WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>"
+        )
+    endfunction()
 endif()
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/engine)

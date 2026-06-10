@@ -3,9 +3,9 @@ set(QT_NO_PRIVATE_MODULE_WARNING ON CACHE BOOL "Disable Qt private module warnin
 set(BUILD_EXAMPLES OFF CACHE BOOL "Disable QtADS option" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/Qt-Advanced-Docking-System)
 set_target_properties(qtadvanceddocking-qt6 PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
 # Add ufbx library

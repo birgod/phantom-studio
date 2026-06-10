@@ -28,8 +28,8 @@ target_link_libraries(PhantomPython PRIVATE
 )
 
 set_target_properties(PhantomPython PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/plugins"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/plugins"
+    LIBRARY_OUTPUT_DIRECTORY "${PH_PLUGIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_PLUGIN_DIR}"
 )
 
 if(ENABLE_TESTING)

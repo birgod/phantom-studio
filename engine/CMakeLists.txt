@@ -66,11 +66,9 @@ if(GLSLC_EXECUTABLE)
 
     # Shader source directory
     set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shader)
-    set(SHADER_BINARY_DIR ${CMAKE_BINARY_DIR}/bin/shader)
+    set(SHADER_BINARY_DIR ${PH_SHADER_DIR})
 
     # Create shader binary directory
-    file(MAKE_DIRECTORY ${SHADER_BINARY_DIR})
-
     # Compile shaders
     file(GLOB SHADER_SOURCES
         ${SHADER_SOURCE_DIR}/*.vert
@@ -97,6 +95,7 @@ if(GLSLC_EXECUTABLE)
             if(SHADERCROSS_EXECUTABLE)
                 add_custom_command(
                     OUTPUT ${SHADER_BINARY}
+                    COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
                     COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
                     COMMAND ${SHADERCROSS_EXECUTABLE}
                         ${SHADER_SPIRV}
@@ -111,6 +110,7 @@ if(GLSLC_EXECUTABLE)
             else()
                 add_custom_command(
                     OUTPUT ${SHADER_BINARY}
+                    COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
                     COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
                     COMMAND ${SPIRV_CROSS_EXECUTABLE}
                         ${SHADER_SPIRV}
@@ -127,6 +127,7 @@ if(GLSLC_EXECUTABLE)
 
             add_custom_command(
                 OUTPUT ${SHADER_BINARY}
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
                 COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_BINARY}
                 DEPENDS ${SHADER_SOURCE}
                 COMMENT "Compiling shader: ${SHADER_NAME}"
@@ -264,9 +265,9 @@ endif()
 
 # Output directories
 set_target_properties(PhEngine PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
 # Export compile commands for IDE support
