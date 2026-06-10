@@ -173,47 +173,13 @@ Rectangle {
             onYCommit: v => propertyModel.pivotY = v
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
-        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
-            property bool _wheelActive: false
-            Timer { id: opacityWheelTimer; interval: 350
-                onTriggered: { propertyModel.endEdit(); parent._wheelActive = false } }
-            Text { text: "Opacity"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
-            Slider {
-                id: opacitySlider; Layout.fillWidth: true; implicitHeight: 24; padding: 0
-                from: 0; to: 1; stepSize: 0.01; value: propertyModel.opacity2d
-                onMoved: propertyModel.opacity2d = value
-                onPressedChanged: pressed ? propertyModel.beginEdit() : propertyModel.endEdit()
-                background: Rectangle {
-                    x: 0; y: (opacitySlider.availableHeight - height) / 2
-                    width: opacitySlider.availableWidth; height: 4; radius: 2; color: "#555555"
-                    Rectangle { width: opacitySlider.visualPosition * parent.width
-                                height: parent.height; color: "#569cd6"; radius: 2 }
-                }
-                handle: Rectangle {
-                    x: opacitySlider.visualPosition * opacitySlider.availableWidth - width / 2
-                    y: (opacitySlider.availableHeight - height) / 2
-                    width: 12; height: 12; radius: 6
-                    color: opacitySlider.pressed ? "#cccccc" : "#aaaaaa"
-                }
-            }
-            PhTextField { Layout.preferredWidth: 42
-                text: propertyModel.opacity2d.toFixed(2)
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: { var v = parseFloat(text); if (Number.isFinite(v)) propertyModel.opacity2d = Math.max(0, Math.min(1, v)) }
-                WheelHandler {
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onWheel: wheel => {
-                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
-                        if (delta === 0) return
-                        var s = (wheel.modifiers & Qt.ShiftModifier) ? 0.1 : 0.01
-                        var v = Math.max(0, Math.min(1, (parseFloat(parent.text) || propertyModel.opacity2d) + (delta / 120) * s))
-                        parent.text = v.toFixed(2)
-                        if (!parent.parent._wheelActive) { parent.parent._wheelActive = true; propertyModel.beginEdit() }
-                        propertyModel.opacity2d = v; opacityWheelTimer.restart(); wheel.accepted = true
-                    }
-                }
-            }
+        PhFloatField { visible: propertyModel.hasNode2d
+            label: "Opacity"
+            slider: true; min: 0; max: 1; step: 0.01
+            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+            value: propertyModel.opacity2d
+            onCommit: v => propertyModel.opacity2d = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         PhIntField { visible: propertyModel.hasNode2d
             label: "Z-Order"

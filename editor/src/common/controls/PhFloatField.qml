@@ -12,6 +12,9 @@ RowLayout {
     property real step: 1.0
     // Whole-value mode (see PhIntField): rounds parsed and committed values.
     property bool integer: false
+    // Slider mode: groove + handle next to the field. Requires a finite
+    // min/max range.
+    property bool slider: false
     property real min: -Infinity
     property real max: Infinity
     property var syncKey: null
@@ -54,8 +57,38 @@ RowLayout {
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Slider {
+        id: sliderItem
+        visible: root.slider
+        Layout.fillWidth: true; implicitHeight: 24; padding: 0
+        from: root.min; to: root.max; stepSize: root.step
+        property real _lastValue: root.value
+        Binding {
+            target: sliderItem; property: "value"; value: root.value
+            when: !sliderItem.pressed; restoreMode: Binding.RestoreNone
+        }
+        onMoved: { _lastValue = value; root.commit(integer ? Math.round(value) : value) }
+        onPressedChanged: {
+            if (pressed) root.editBegin()
+            else { root.commit(integer ? Math.round(_lastValue) : _lastValue); root.editEnd() }
+        }
+        background: Rectangle {
+            x: 0; y: (sliderItem.availableHeight - height) / 2
+            width: sliderItem.availableWidth; height: 4; radius: 2; color: "#555555"
+            Rectangle { width: sliderItem.visualPosition * parent.width
+                        height: parent.height; color: "#569cd6"; radius: 2 }
+        }
+        handle: Rectangle {
+            x: sliderItem.visualPosition * sliderItem.availableWidth - width / 2
+            y: (sliderItem.availableHeight - height) / 2
+            width: 12; height: 12; radius: 6
+            color: sliderItem.pressed ? "#cccccc" : "#aaaaaa"
+        }
+    }
     PhTextField {
-        id: field; Layout.fillWidth: true
+        id: field
+        Layout.fillWidth: !root.slider
+        Layout.preferredWidth: root.slider ? 50 : -1
         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
         background: Rectangle { color: "#3c3c3c"; radius: 2 }
         Component.onCompleted: text = formattedValue(value)

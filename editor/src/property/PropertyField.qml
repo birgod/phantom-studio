@@ -78,56 +78,14 @@ RowLayout {
     Text { visible: pType === "enum" && pReadonly
         text: enumNameFor(prop.value); color: "#888888"; font.pixelSize: 10 }
 
-    // float / double — slider variant (opt-in via widget meta + finite range)
-    Slider {
-        id: slider
-        readonly property bool isSlider: (pType === "float" || pType === "double")
-            && !pReadonly && pMeta.widget === "slider" && isFinite(pMin) && isFinite(pMax)
-        visible: isSlider
-        Layout.fillWidth: true; implicitHeight: 24; padding: 0
-        from: pMin; to: pMax; stepSize: pStep
-        property real _lastValue: prop.value ?? 0
-        Binding {
-            target: slider; property: "value"; value: prop.value
-            when: !slider.pressed; restoreMode: Binding.RestoreNone
-        }
-        onMoved: { _lastValue = value; field.doCommit(value) }
-        onPressedChanged: {
-            if (pressed) field.editBegin()
-            else { field.doCommit(_lastValue); field.editEnd() }
-        }
-        background: Rectangle {
-            x: 0; y: (slider.availableHeight - height) / 2
-            width: slider.availableWidth; height: 4; radius: 2; color: "#555555"
-            Rectangle { width: slider.visualPosition * parent.width
-                        height: parent.height; color: "#569cd6"; radius: 2 }
-        }
-        handle: Rectangle {
-            x: slider.visualPosition * slider.availableWidth - width / 2
-            y: (slider.availableHeight - height) / 2
-            width: 12; height: 12; radius: 6
-            color: slider.pressed ? "#cccccc" : "#aaaaaa"
-        }
-    }
-    PhTextField {
-        id: sliderField
-        visible: slider.isSlider
-        Layout.preferredWidth: 50
-        font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-        background: Rectangle { color: "#3c3c3c"; radius: 2 }
-        Binding {
-            target: sliderField; property: "text"
-            value: Number(slider.value).toFixed(pDecimals); when: !sliderField.activeFocus
-        }
-        onEditingFinished: field.doCommit(Math.max(pMin, Math.min(pMax, parseFloat(text))))
-    }
-
-    // float / double / int — plain numeric field
+    // float / double / int — numeric field (slider opt-in via widget meta +
+    // finite range)
     readonly property bool pNumeric: pType === "float" || pType === "double" || pType === "int"
     PhFloatField {
-        visible: pNumeric && !pReadonly && pMeta.widget !== "slider"
+        visible: pNumeric && !pReadonly
         Layout.fillWidth: true
         integer: pType === "int"
+        slider: pMeta.widget === "slider" && isFinite(pMin) && isFinite(pMax)
         decimals: pDecimals
         step: pMeta.step !== undefined ? pStep : (pType === "int" ? 1 : 0.01)
         min: pMin; max: pMax
