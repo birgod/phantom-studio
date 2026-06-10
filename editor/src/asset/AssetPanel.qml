@@ -5,6 +5,17 @@ import QtQuick.Dialogs
 
 Rectangle {
     color: "#1e1e1e"
+    enabled: editorState.projectOpen
+
+    // Opaque cover while no project is open.
+    Rectangle {
+        anchors.fill: parent
+        z: 100
+        visible: !editorState.projectOpen
+        color: "#1e1e1e"
+        Text { anchors.centerIn: parent; text: "No project open"
+               color: "#555555"; font.pixelSize: 11 }
+    }
 
     Connections {
         target: assetModel

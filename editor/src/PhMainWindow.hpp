@@ -14,6 +14,7 @@ class PhPropertyModel;
 class PhAssetBrowserModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
+class PhEditorState;
 namespace ads {
 class CDockManager;
 class CDockWidget;
@@ -53,6 +54,8 @@ private:
   void clearAllScenes();
 
   void saveLastProjectPath(const QString &tomlPath);
+  void pushRecentProject(const QString &tomlPath);
+  void refreshEditorState();
   QString lastBrowseDir() const;
 
   ads::CDockWidget *
@@ -72,6 +75,7 @@ private:
   PhAssetBrowserModel *_assetModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
   PhCommandHistoryModel *_historyModel = nullptr;
+  PhEditorState *_editorState = nullptr;
 
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;

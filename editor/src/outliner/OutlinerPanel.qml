@@ -5,11 +5,23 @@ import QtQuick.Layouts
 Rectangle {
     id: outlinerPanel
     color: "#252526"
+    enabled: editorState.projectOpen
     property var draggedIndex
     property bool draggingNode: false
     property var expandedKeys: ({})
     property bool preservingExpandedKeys: false
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
+
+    // Opaque cover while no project is open: a flat empty panel matching the
+    // theme rather than dimmed/stale content.
+    Rectangle {
+        anchors.fill: parent
+        z: 100
+        visible: !editorState.projectOpen
+        color: outlinerPanel.color
+        Text { anchors.centerIn: parent; text: "No project open"
+               color: "#555555"; font.pixelSize: 11 }
+    }
 
     Connections {
         target: outlinerModel

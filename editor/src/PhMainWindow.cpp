@@ -2,6 +2,7 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhCommandHistoryModel.hpp"
 #include "PhEditorConfigBackend.hpp"
+#include "PhEditorState.hpp"
 #include "PhGraphModel.hpp"
 #include "PhIconProvider.hpp"
 #include "PhLogPanelModel.hpp"
@@ -50,7 +51,9 @@
 #include <QShowEvent>
 #include <QSizePolicy>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QUrl>
+#include <QVariant>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <cstdint>
@@ -187,6 +190,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel = new PhPropertyModel(this);
   _logModel = new PhLogPanelModel(this);
   _historyModel = new PhCommandHistoryModel(this);
+  _editorState = new PhEditorState(this);
+  connect(_editorState, &PhEditorState::newProjectRequested, this,
+          &PhMainWindow::newProject);
+  connect(_editorState, &PhEditorState::openProjectRequested, this,
+          &PhMainWindow::openProject);
+  connect(_editorState, &PhEditorState::openRecentRequested, this,
+          [this](const QString &path) {
+            if (QFileInfo::exists(path))
+              loadProject(path);
+          });
   PhLogger::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);
@@ -269,11 +282,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (auto *qw = qobject_cast<QQuickWidget *>(hierarchyDock->widget()))
     qw->setAcceptDrops(true);
 
-  // Placeholder dock: hidden tab, empty background — visually an empty area
+  // Placeholder dock: hidden tab, hosts the welcome page while no project is
+  // open and otherwise serves as an empty viewport background.
   _placeholderDock = _dockManager->createDockWidget("Viewport");
-  auto *emptyWidget = new QWidget();
-  emptyWidget->setStyleSheet("background-color: #1a1a2e;");
-  _placeholderDock->setWidget(emptyWidget);
+  auto *welcomeWidget = new QQuickWidget();
+  PhIconProvider::install(welcomeWidget->engine());
+  welcomeWidget->engine()->setOutputWarningsToStandardError(true);
+  welcomeWidget->rootContext()->setContextProperty("editorState", _editorState);
+  welcomeWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
+  welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
+  _placeholderDock->setWidget(welcomeWidget);
   _placeholderDock->setFeatures(ads::CDockWidget::NoTab |
                                 ads::CDockWidget::NoDockWidgetFeatures);
 
@@ -313,6 +331,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                                   .toString();
   if (!lastProject.isEmpty() && QFileInfo::exists(lastProject))
     loadProject(lastProject);
+
+  refreshEditorState();
 }
 
 PhMainWindow::~PhMainWindow() {
@@ -808,6 +828,7 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
   loadEditorConfig(QStringLiteral("project://editor.toml"));
 
   applyProjectToUi();
+  refreshEditorState();
 
   setWindowTitle(QString("Phantom Studio — %1")
                      .arg(QFileInfo(phantomTomlPath).absoluteDir().dirName()));
@@ -837,6 +858,47 @@ void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
   auto s = appSettings();
   s.setValue("lastProjectPath", tomlPath);
   s.setValue("lastBrowseDir", QFileInfo(tomlPath).absolutePath());
+  pushRecentProject(tomlPath);
+}
+
+void PhMainWindow::pushRecentProject(const QString &tomlPath) {
+  auto s = appSettings();
+  QStringList recent = s.value("recentProjects").toStringList();
+  recent.removeAll(tomlPath);
+  recent.prepend(tomlPath);
+  while (recent.size() > 8)
+    recent.removeLast();
+  s.setValue("recentProjects", recent);
+}
+
+void PhMainWindow::refreshEditorState() {
+  auto s = appSettings();
+
+  QVariantList recent;
+  QStringList stored = s.value("recentProjects").toStringList();
+  bool pruned = false;
+  for (const QString &path : stored) {
+    if (!QFileInfo::exists(path)) {
+      pruned = true;
+      continue;
+    }
+    QVariantMap entry;
+    entry["name"] = QFileInfo(path).absoluteDir().dirName();
+    entry["path"] = path;
+    recent.push_back(entry);
+  }
+  if (pruned) {
+    QStringList valid;
+    for (const QVariant &v : recent)
+      valid << v.toMap().value("path").toString();
+    s.setValue("recentProjects", valid);
+  }
+  _editorState->setRecentProjects(recent);
+
+  const bool open = !_phantomTomlPath.isEmpty();
+  const QString name =
+      open ? QFileInfo(_phantomTomlPath).absoluteDir().dirName() : QString();
+  _editorState->setProject(open, name);
 }
 
 QString PhMainWindow::lastBrowseDir() const {
@@ -868,6 +930,7 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
           });
 
   auto *ctx = qw->rootContext();
+  ctx->setContextProperty("editorState", _editorState);
   for (const auto &[name, obj] : props)
     ctx->setContextProperty(name, obj);
 
