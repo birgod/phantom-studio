@@ -7,3 +7,6 @@
 [submodule "3rdparty/libtess2"]
 	path = 3rdparty/libtess2
 	url = https://github.com/memononen/libtess2.git
+[submodule "3rdparty/SDL_shadercross"]
+	path = 3rdparty/SDL_shadercross
+	url = https://github.com/libsdl-org/SDL_shadercross.git

@@ -31,6 +31,37 @@ find_package(freetype REQUIRED CONFIG)
 find_package(Fontconfig REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
 
+if((WIN32 OR APPLE) AND EXISTS "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross/CMakeLists.txt" AND NOT TARGET shadercross)
+    if(WIN32 AND NOT D3D12_INCLUDE_DIR)
+        file(GLOB PH_WINDOWS_KIT_INCLUDE_DIRS
+            LIST_DIRECTORIES true
+            "C:/Program Files (x86)/Windows Kits/10/Include/10.*"
+        )
+        if(PH_WINDOWS_KIT_INCLUDE_DIRS)
+            list(SORT PH_WINDOWS_KIT_INCLUDE_DIRS)
+            list(POP_BACK PH_WINDOWS_KIT_INCLUDE_DIRS PH_WINDOWS_KIT_INCLUDE_DIR)
+            set(D3D12_INCLUDE_DIR "${PH_WINDOWS_KIT_INCLUDE_DIR}/um" CACHE PATH "path to WIN10 SDK d3d12 headers" FORCE)
+            set(DXGI_INCLUDE_DIR "${PH_WINDOWS_KIT_INCLUDE_DIR}/shared" CACHE PATH "path to WIN10 SDK dxgi headers" FORCE)
+        endif()
+    endif()
+
+    set(SDLSHADERCROSS_DXC ON CACHE BOOL "Enable HLSL compilation via DXC" FORCE)
+    set(SDLSHADERCROSS_SHARED OFF CACHE BOOL "Build shared SDL_shadercross library" FORCE)
+    set(SDLSHADERCROSS_STATIC ON CACHE BOOL "Build static SDL_shadercross library" FORCE)
+    set(SDLSHADERCROSS_SPIRVCROSS_SHARED OFF CACHE BOOL "Link to shared library variants of dependencies" FORCE)
+    set(SDLSHADERCROSS_VENDORED ON CACHE BOOL "Use vendored SDL_shadercross dependencies" FORCE)
+    set(SDLSHADERCROSS_CLI ON CACHE BOOL "Build shadercross command line executable" FORCE)
+    set(SDLSHADERCROSS_CLI_STATIC OFF CACHE BOOL "Link shadercross CLI with static SDL3" FORCE)
+    set(SDLSHADERCROSS_INSTALL OFF CACHE BOOL "Install SDL_shadercross" FORCE)
+    set(SDLSHADERCROSS_TESTS OFF CACHE BOOL "Build SDL_shadercross tests" FORCE)
+    set(SPIRV_SKIP_TESTS ON CACHE BOOL "Skip vendored SPIRV-Tools tests" FORCE)
+    add_subdirectory(
+        "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross"
+        "${CMAKE_BINARY_DIR}/3rdparty/SDL_shadercross"
+        EXCLUDE_FROM_ALL
+    )
+endif()
+
 # Find glslc for shader compilation.
 find_package(Vulkan COMPONENTS glslc)
 if(Vulkan_glslc_FOUND)
@@ -39,14 +70,22 @@ else()
     find_program(GLSLC_EXECUTABLE glslc)
 endif()
 
-if(WIN32 OR APPLE)
+set(PH_SHADERCROSS_COMMAND)
+set(PH_SHADERCROSS_DEPENDS)
+if(TARGET shadercross)
+    set(PH_SHADERCROSS_COMMAND "$<TARGET_FILE:shadercross>")
+    set(PH_SHADERCROSS_DEPENDS shadercross)
+elseif(WIN32 OR APPLE)
     find_program(SHADERCROSS_EXECUTABLE
         NAMES shadercross SDL_shadercross sdl-shadercross
     )
+    if(SHADERCROSS_EXECUTABLE)
+        set(PH_SHADERCROSS_COMMAND "${SHADERCROSS_EXECUTABLE}")
+    endif()
 endif()
 
 if(APPLE)
-    if(NOT SHADERCROSS_EXECUTABLE)
+    if(NOT PH_SHADERCROSS_COMMAND)
         find_program(SPIRV_CROSS_EXECUTABLE spirv-cross)
     endif()
 endif()
@@ -55,17 +94,19 @@ if((WIN32 OR APPLE) AND NOT GLSLC_EXECUTABLE)
     message(FATAL_ERROR "glslc is required to compile Phantom shaders for the platform graphics backend. Install the Vulkan SDK or a package that provides glslc.")
 endif()
 
-if(APPLE AND NOT SHADERCROSS_EXECUTABLE AND NOT SPIRV_CROSS_EXECUTABLE)
+if(APPLE AND NOT PH_SHADERCROSS_COMMAND AND NOT SPIRV_CROSS_EXECUTABLE)
     message(FATAL_ERROR "shadercross or spirv-cross is required to convert Phantom shaders to MSL for the Metal backend on macOS.")
 endif()
 
-if(WIN32 AND NOT SHADERCROSS_EXECUTABLE)
-    message(FATAL_ERROR "shadercross is required to convert Phantom shaders to DXIL for the Direct3D 12 backend on Windows. Install SDL_shadercross and make shadercross.exe available on PATH.")
+if(WIN32 AND NOT PH_SHADERCROSS_COMMAND)
+    message(FATAL_ERROR "shadercross is required to convert Phantom shaders to DXIL for the Direct3D 12 backend on Windows. Initialize 3rdparty/SDL_shadercross or make shadercross.exe available on PATH.")
 endif()
 
 if(GLSLC_EXECUTABLE)
     message(STATUS "glslc found: ${GLSLC_EXECUTABLE}")
-    if(SHADERCROSS_EXECUTABLE)
+    if(TARGET shadercross)
+        message(STATUS "shadercross target found: 3rdparty/SDL_shadercross")
+    elseif(PH_SHADERCROSS_COMMAND)
         message(STATUS "shadercross found: ${SHADERCROSS_EXECUTABLE}")
     elseif(APPLE)
         message(STATUS "spirv-cross found: ${SPIRV_CROSS_EXECUTABLE}")
@@ -104,30 +145,30 @@ if(GLSLC_EXECUTABLE)
                     OUTPUT ${SHADER_BINARY}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
                     COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
-                    COMMAND ${SHADERCROSS_EXECUTABLE}
+                    COMMAND ${PH_SHADERCROSS_COMMAND}
                         ${SHADER_SPIRV}
                         --source SPIRV
                         --dest DXIL
                         --stage ${SHADER_STAGE}
                         --entrypoint main
                         --output ${SHADER_BINARY}
-                    DEPENDS ${SHADER_SOURCE}
+                    DEPENDS ${SHADER_SOURCE} ${PH_SHADERCROSS_DEPENDS}
                     COMMENT "Compiling Direct3D 12 shader: ${SHADER_NAME}"
                 )
-            elseif(SHADERCROSS_EXECUTABLE)
+            elseif(PH_SHADERCROSS_COMMAND)
                 set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
                 add_custom_command(
                     OUTPUT ${SHADER_BINARY}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
                     COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
-                    COMMAND ${SHADERCROSS_EXECUTABLE}
+                    COMMAND ${PH_SHADERCROSS_COMMAND}
                         ${SHADER_SPIRV}
                         --source SPIRV
                         --dest MSL
                         --stage ${SHADER_STAGE}
                         --entrypoint main
                         --output ${SHADER_BINARY}
-                    DEPENDS ${SHADER_SOURCE}
+                    DEPENDS ${SHADER_SOURCE} ${PH_SHADERCROSS_DEPENDS}
                     COMMENT "Compiling Metal shader: ${SHADER_NAME}"
                 )
             else()
