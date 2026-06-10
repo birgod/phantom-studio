@@ -120,7 +120,7 @@ Rectangle {
 
         RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true
             Text { text: "Active"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            CheckBox { checked: propertyModel.active2d; onToggled: propertyModel.active2d = checked; implicitHeight: 20 }
+            PhBoolField { Layout.fillWidth: true; checked: propertyModel.active2d; onToggled: propertyModel.active2d = checked }
         }
         RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 4
             Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
@@ -134,7 +134,7 @@ Rectangle {
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    leftPadding: 8; text: "Transform 2D"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
 
-        Vec2Field { visible: propertyModel.hasNode2d
+        PhVec2Field { visible: propertyModel.hasNode2d
             label: "Position"; decimals: 1; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.posX2d; vy: propertyModel.posY2d
@@ -142,14 +142,14 @@ Rectangle {
             onYCommit: v => propertyModel.posY2d = v
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
-        FloatField { visible: propertyModel.hasNode2d
+        PhFloatField { visible: propertyModel.hasNode2d
             label: "Rotation"; decimals: 2; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             value: propertyModel.rot2d
             onCommit: v => propertyModel.rot2d = v
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
-        Vec2Field { visible: propertyModel.hasNode2d
+        PhVec2Field { visible: propertyModel.hasNode2d
             label: "Scale"; decimals: 3; step: 0.01
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
@@ -157,7 +157,7 @@ Rectangle {
             onYCommit: v => propertyModel.scaleY2d = v
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
-        Vec2Field { visible: propertyModel.hasNode2d
+        PhVec2Field { visible: propertyModel.hasNode2d
             label: "Size"; decimals: 1; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.sizeW; vy: propertyModel.sizeH
@@ -165,7 +165,7 @@ Rectangle {
             onYCommit: v => propertyModel.sizeH = v
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
-        Vec2Field { visible: propertyModel.hasNode2d
+        PhVec2Field { visible: propertyModel.hasNode2d
             label: "Pivot"; decimals: 3; step: 0.01
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.pivotX; vy: propertyModel.pivotY
@@ -329,7 +329,7 @@ Rectangle {
         // Active
         RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true
             Text { text: "Active"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            CheckBox { checked: propertyModel.active; onToggled: propertyModel.active = checked; implicitHeight: 20 }
+            PhBoolField { Layout.fillWidth: true; checked: propertyModel.active; onToggled: propertyModel.active = checked }
         }
 
         // Tag
@@ -347,7 +347,7 @@ Rectangle {
                    leftPadding: 8; text: "Transform"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
 
         // Position
-        Vec3Field { visible: propertyModel.hasNode
+        PhVec3Field { visible: propertyModel.hasNode
             label: "Position"
             decimals: propertyModel.positionMeta.decimals ?? 3
             step:     propertyModel.positionMeta.step     ?? 0.1
@@ -360,7 +360,7 @@ Rectangle {
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
         // Rotation
-        Vec3Field { visible: propertyModel.hasNode
+        PhVec3Field { visible: propertyModel.hasNode
             label: "Rotation"
             decimals: propertyModel.rotationMeta.decimals ?? 2
             step:     propertyModel.rotationMeta.step     ?? 1.0
@@ -373,7 +373,7 @@ Rectangle {
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
         // Scale
-        Vec3Field { visible: propertyModel.hasNode
+        PhVec3Field { visible: propertyModel.hasNode
             label: "Scale"
             decimals: propertyModel.scaleMeta.decimals ?? 3
             step:     propertyModel.scaleMeta.step     ?? 0.01

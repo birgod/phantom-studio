@@ -69,9 +69,10 @@ RowLayout {
     Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
 
     // bool
-    CheckBox {
+    PhBoolField {
         visible: pType === "bool" && !pReadonly
-        checked: prop.value === true; implicitHeight: 20
+        Layout.fillWidth: true
+        checked: prop.value === true
         onToggled: field.doCommit(checked)
     }
     Text { visible: pType === "bool" && pReadonly
@@ -204,7 +205,7 @@ RowLayout {
     }
 
     // PhVector2f
-    Vec2Field {
+    PhVec2Field {
         visible: pType === "PhVector2f" && !pReadonly
         Layout.fillWidth: true; label: ""; decimals: 3
         syncKey: field.revisionKey; forceSyncKey: field.objectKey
@@ -216,7 +217,7 @@ RowLayout {
     }
 
     // PhVector3f
-    Vec3Field {
+    PhVec3Field {
         visible: pType === "PhVector3f" && !pReadonly
         Layout.fillWidth: true; label: ""; decimals: 3
         syncKey: field.revisionKey; forceSyncKey: field.objectKey
@@ -231,6 +232,26 @@ RowLayout {
         text: "(" + (prop.value?.x ?? 0).toFixed(3) + ", " +
                     (prop.value?.y ?? 0).toFixed(3) + ", " +
                     (prop.value?.z ?? 0).toFixed(3) + ")"
+        color: "#888888"; font.pixelSize: 10 }
+
+    // PhVector4f
+    PhVec4Field {
+        visible: pType === "PhVector4f" && !pReadonly
+        Layout.fillWidth: true; label: ""; decimals: 3
+        syncKey: field.revisionKey; forceSyncKey: field.objectKey
+        vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 0
+        onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0, z: v.z ?? 0, w: v.w ?? 0}) }
+        onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny, z: v.z ?? 0, w: v.w ?? 0}) }
+        onZCommit: nz => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: nz, w: v.w ?? 0}) }
+        onWCommit: nw => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: v.z ?? 0, w: nw}) }
+        onEditBegin: field.editBegin()
+        onEditEnd: field.editEnd()
+    }
+    Text { visible: pType === "PhVector4f" && pReadonly
+        text: "(" + (prop.value?.x ?? 0).toFixed(3) + ", " +
+                    (prop.value?.y ?? 0).toFixed(3) + ", " +
+                    (prop.value?.z ?? 0).toFixed(3) + ", " +
+                    (prop.value?.w ?? 0).toFixed(3) + ")"
         color: "#888888"; font.pixelSize: 10 }
 
     // ref — resource reference (candidate dropdown + asset drop). Editable only

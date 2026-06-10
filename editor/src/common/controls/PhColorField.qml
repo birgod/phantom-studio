@@ -62,7 +62,8 @@ RowLayout {
             onChannelValueChanged: sync(false)
             onRowSyncKeyChanged: sync(false)
             onRowForceSyncKeyChanged: sync(true)
-            Layout.fillWidth: true; spacing: 2
+            // preferredWidth 1 + fillWidth: equal share regardless of content.
+            Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 2
             Rectangle { width: 3; height: 20; color: channel.modelData.tint; radius: 1 }
             PhTextField {
                 id: channelField

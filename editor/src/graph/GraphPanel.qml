@@ -358,8 +358,9 @@ Rectangle {
                                 onActivated: (idx) => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, idx)
                             }
-                            CheckBox {
+                            PhBoolField {
                                 visible: modelData.kind === "bool"
+                                width: parent.width - 50
                                 checked: modelData.value
                                 anchors.verticalCenter: parent.verticalCenter
                                 onToggled: graphModel.setNodeProperty(
