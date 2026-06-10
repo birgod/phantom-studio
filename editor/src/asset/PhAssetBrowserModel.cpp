@@ -640,10 +640,15 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
     return false;
   }
 
+  const bool isDirectory = n.isDirectory;
+  const QString oldPath = n.absolutePath;
+  const QString newPath =
+      QFileInfo(oldPath).dir().filePath(trimmed + ".asset");
+
   const bool ok =
-      n.isDirectory
-          ? _as->renameFolder(n.absolutePath.toStdString(), trimmed.toStdString())
-          : _as->renameAsset(n.absolutePath.toStdString(), trimmed.toStdString());
+      isDirectory
+          ? _as->renameFolder(oldPath.toStdString(), trimmed.toStdString())
+          : _as->renameAsset(oldPath.toStdString(), trimmed.toStdString());
   if (!ok) {
     emit importFailed("Failed to rename: " + n.name);
     refresh();
@@ -651,6 +656,8 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
   }
 
   refresh();
+  if (!isDirectory)
+    emit assetRenamed(oldPath, newPath);
   return true;
 }
 

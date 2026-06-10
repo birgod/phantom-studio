@@ -50,6 +50,7 @@ private slots:
   void saveProject();
   void saveProjectAs();
   void openSceneAsset(const QString &assetPath);
+  void onAssetRenamed(const QString &oldPath, const QString &newPath);
   void onSceneDockClosed(const QString &assetPath);
   void onViewportAreaCurrentChanged(int index);
 

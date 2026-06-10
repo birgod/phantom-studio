@@ -103,6 +103,7 @@ signals:
   void importFailed(const QString &message);
   void sceneAssetActivated(const QString &assetPath);
   void renameRequested(int row);
+  void assetRenamed(const QString &oldPath, const QString &newPath);
 
 private:
   int parentOffset() const;

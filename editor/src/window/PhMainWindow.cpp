@@ -223,6 +223,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
+  connect(_assetModel, &PhAssetBrowserModel::assetRenamed, this,
+          &PhMainWindow::onAssetRenamed);
   connect(_assetModel, &PhAssetBrowserModel::assetSelected, this,
           [this](const QString &path) {
             if (auto it = _sceneEntries.find(path); it != _sceneEntries.end()) {
@@ -622,6 +624,44 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   _outlinerModel->setActiveSceneName(assetPath);
   _outlinerModel->refresh();
   _propertyModel->setScene(scenePtr);
+}
+
+void PhMainWindow::onAssetRenamed(const QString &oldPath,
+                                  const QString &newPath) {
+  auto it = _sceneEntries.find(oldPath);
+  if (it == _sceneEntries.end())
+    return;
+
+  const QString newSceneName = QFileInfo(newPath).completeBaseName();
+
+  // Re-key the scene server registration so the outliner picks up the new name.
+  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
+    ss->unregisterScene(oldPath.toStdString());
+    ss->registerScene(newPath.toStdString(), it->second.scene);
+  }
+
+  // Update the viewport tab title.
+  if (it->second.dock) {
+    it->second.dock->setWindowTitle(newSceneName);
+    // The dock's `closed` lambda captured the old path; rebind it to the new
+    // key so closing the tab still cleans up the right entry.
+    disconnect(it->second.dock, &ads::CDockWidget::closed, this, nullptr);
+    connect(it->second.dock, &ads::CDockWidget::closed, this,
+            [this, newPath]() { onSceneDockClosed(newPath); });
+  }
+
+  // Re-key the entry map.
+  SceneEntry entry = std::move(it->second);
+  _sceneEntries.erase(it);
+  _sceneEntries.emplace(newPath, std::move(entry));
+
+  // Follow the rename in the outliner's active scene and rebuild the tree.
+  // A plain refresh() is a no-op here: its dirty check keys on scene/object
+  // pointers (unchanged by a rename), so force a full rebuild to pick up the
+  // new scene name stored per item.
+  if (_outlinerModel->activeSceneName() == oldPath)
+    _outlinerModel->setActiveSceneName(newPath);
+  _outlinerModel->rebuild();
 }
 
 void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
