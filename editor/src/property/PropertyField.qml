@@ -5,15 +5,17 @@ import QtQuick.Layouts
 
 // Single reflection-driven property editor row, shared by every inspectable
 // object (scene / resource / 2D & 3D component). The host supplies the property
-// descriptor and a `commit(name, value)` callback; widget selection is driven
-// entirely by `prop.typeName`.
+// descriptor and a `commit(name, value)` callback. The editor is resolved from
+// the descriptor (typeName + meta + readonly) by `editorFor()` and only that
+// one component is instantiated; the inline components capture this scope, so
+// they read `prop` and call `doCommit` directly.
 RowLayout {
     id: field
 
     // Property descriptor: {name, typeName, value, readonly, meta, enumValues,
     // options, refTypeName, valueName}.
     property var prop: ({})
-    // Keys driving imperative re-sync of Vec rows (revision + object identity).
+    // Keys driving imperative re-sync of value rows (revision + object identity).
     property var revisionKey: 0
     property var objectKey: 0
     // commit(name, value): apply an edited value. Required for editing.
@@ -36,6 +38,7 @@ RowLayout {
     readonly property real pStep: pMeta.step !== undefined ? pMeta.step : 0.01
     readonly property real pMin: pMeta.min !== undefined ? pMeta.min : -Infinity
     readonly property real pMax: pMeta.max !== undefined ? pMeta.max : Infinity
+    readonly property bool pRefEditable: commitRef !== null && refCandidatesFor !== null
 
     Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
     visible: pMeta.editorVisible !== false
@@ -56,166 +59,159 @@ RowLayout {
         return value !== undefined ? value.toString() : ""
     }
 
+    function editorFor() {
+        if (pType === "ref")
+            return pRefEditable ? refEditor : readonlyEditor
+        if (pReadonly)
+            return readonlyEditor
+        switch (pType) {
+        case "bool": return boolEditor
+        case "enum": return enumEditor
+        case "float": case "double": case "int": return numberEditor
+        case "string": return pMeta.widget === "path" ? pathEditor : stringEditor
+        case "stringOptions": return optionsEditor
+        case "PhColor": return colorEditor
+        case "PhVector2f": return vec2Editor
+        case "PhVector3f": return vec3Editor
+        case "PhVector4f": return vec4Editor
+        }
+        return null
+    }
+
+    function readonlyText() {
+        var v = prop.value
+        switch (pType) {
+        case "bool": return v ? "true" : "false"
+        case "enum": return enumNameFor(v)
+        case "int": return (v ?? 0).toString()
+        case "float": case "double": return Number(v ?? 0).toFixed(pDecimals)
+        case "PhVector2f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ")"
+        case "PhVector3f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ", "
+                                      + (v?.z ?? 0).toFixed(3) + ")"
+        case "PhVector4f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ", "
+                                      + (v?.z ?? 0).toFixed(3) + ", " + (v?.w ?? 0).toFixed(3) + ")"
+        case "PhColor": return "(" + (v?.r ?? 1).toFixed(2) + ", " + (v?.g ?? 1).toFixed(2) + ", "
+                                   + (v?.b ?? 1).toFixed(2) + ", " + (v?.a ?? 1).toFixed(2) + ")"
+        case "ref": return prop.valueName ?? "None"
+        }
+        return v !== undefined && v !== null ? String(v) : ""
+    }
+
     Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
-
-    // bool
-    PhBoolField {
-        visible: pType === "bool" && !pReadonly
+    Loader {
         Layout.fillWidth: true
-        checked: prop.value === true
-        onToggled: field.doCommit(checked)
-    }
-    Text { visible: pType === "bool" && pReadonly
-        text: prop.value ? "true" : "false"; color: "#888888"; font.pixelSize: 10 }
-
-    // enum
-    PhComboField {
-        visible: pType === "enum" && !pReadonly
-        Layout.fillWidth: true; model: pEnumValues; textRole: "name"
-        currentIndex: enumIndexFor(prop.value)
-        onActivated: i => field.doCommit(pEnumValues[i].value)
-    }
-    Text { visible: pType === "enum" && pReadonly
-        text: enumNameFor(prop.value); color: "#888888"; font.pixelSize: 10 }
-
-    // float / double / int — numeric field (slider opt-in via widget meta +
-    // finite range)
-    readonly property bool pNumeric: pType === "float" || pType === "double" || pType === "int"
-    PhFloatField {
-        visible: pNumeric && !pReadonly
-        Layout.fillWidth: true
-        integer: pType === "int"
-        slider: pMeta.widget === "slider" && isFinite(pMin) && isFinite(pMax)
-        decimals: pDecimals
-        step: pMeta.step !== undefined ? pStep : (pType === "int" ? 1 : 0.01)
-        min: pMin; max: pMax
-        syncKey: field.revisionKey; forceSyncKey: field.objectKey
-        value: pNumeric ? Number(prop.value ?? 0) : 0
-        onCommit: v => field.doCommit(v)
-        onEditBegin: field.editBegin()
-        onEditEnd: field.editEnd()
-    }
-    Text {
-        visible: pNumeric && pReadonly
-        text: pType === "int" ? (prop.value ?? 0).toString() : Number(prop.value ?? 0).toFixed(pDecimals)
-        color: "#888888"; font.pixelSize: 10
+        sourceComponent: field.editorFor()
     }
 
-    // string — path variant (opt-in via widget meta + optional pathMode/pathFilter)
-    PhPathField {
-        visible: pType === "string" && !pReadonly && pMeta.widget === "path"
-        Layout.fillWidth: true
-        mode: pMeta.pathMode ?? "open"
-        filter: pMeta.pathFilter ?? ""
-        syncKey: field.revisionKey; forceSyncKey: field.objectKey
-        value: pType === "string" ? (prop.value ?? "") : ""
-        onCommit: p => field.doCommit(p)
-    }
+    Component { id: readonlyEditor
+        Text { text: field.readonlyText(); color: "#888888"; font.pixelSize: 10
+               verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle } }
 
-    // string
-    PhTextField {
-        visible: pType === "string" && !pReadonly && pMeta.widget !== "path"
-        // Guarded: every child binding evaluates regardless of type, so coerce
-        // to a string to avoid assigning a Map/number when the prop isn't one.
-        Layout.fillWidth: true; text: pType === "string" ? (prop.value ?? "") : ""
-        font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-        background: Rectangle { color: "#3c3c3c"; radius: 2 }
-        onEditingFinished: field.doCommit(text)
-    }
-    Text { visible: pType === "string" && pReadonly
-        text: pType === "string" ? (prop.value ?? "") : ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
+    Component { id: boolEditor
+        PhBoolField {
+            checked: prop.value === true
+            onToggled: field.doCommit(checked)
+        } }
 
-    // stringOptions
-    PhComboField {
-        visible: pType === "stringOptions" && !pReadonly
-        Layout.fillWidth: true; model: prop.options ?? []
-        currentIndex: { var opts = prop.options ?? []; var idx = opts.indexOf(prop.value); return idx >= 0 ? idx : 0 }
-        onActivated: i => field.doCommit((prop.options ?? [])[i])
-    }
-    Text { visible: pType === "stringOptions" && pReadonly
-        text: pType === "stringOptions" ? (prop.value ?? "") : ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
+    Component { id: enumEditor
+        PhComboField {
+            model: pEnumValues; textRole: "name"
+            currentIndex: enumIndexFor(prop.value)
+            onActivated: i => field.doCommit(pEnumValues[i].value)
+        } }
 
-    // PhColor
-    PhColorField {
-        visible: pType === "PhColor"
-        Layout.fillWidth: true; label: ""
-        syncKey: field.revisionKey; forceSyncKey: field.objectKey
-        cr: prop.value?.r ?? 1; cg: prop.value?.g ?? 1
-        cb: prop.value?.b ?? 1; ca: prop.value?.a ?? 1
-        onCommit: (r, g, b, a) => field.doCommit({r: r, g: g, b: b, a: a})
-        onEditBegin: field.editBegin()
-        onEditEnd: field.editEnd()
-    }
+    // Slider opt-in via widget meta + finite range.
+    Component { id: numberEditor
+        PhFloatField {
+            integer: pType === "int"
+            slider: pMeta.widget === "slider" && isFinite(pMin) && isFinite(pMax)
+            decimals: pDecimals
+            step: pMeta.step !== undefined ? pStep : (pType === "int" ? 1 : 0.01)
+            min: pMin; max: pMax
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: Number(prop.value ?? 0)
+            onCommit: v => field.doCommit(v)
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
 
-    // PhVector2f
-    PhVec2Field {
-        visible: pType === "PhVector2f" && !pReadonly
-        Layout.fillWidth: true; label: ""; decimals: 3
-        syncKey: field.revisionKey; forceSyncKey: field.objectKey
-        vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
-        onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0}) }
-        onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny}) }
-        onEditBegin: field.editBegin()
-        onEditEnd: field.editEnd()
-    }
+    Component { id: stringEditor
+        PhTextField {
+            text: prop.value ?? ""
+            font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+            background: Rectangle { color: "#3c3c3c"; radius: 2 }
+            onEditingFinished: field.doCommit(text)
+        } }
 
-    // PhVector3f
-    PhVec3Field {
-        visible: pType === "PhVector3f" && !pReadonly
-        Layout.fillWidth: true; label: ""; decimals: 3
-        syncKey: field.revisionKey; forceSyncKey: field.objectKey
-        vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0
-        onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0, z: v.z ?? 0}) }
-        onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny, z: v.z ?? 0}) }
-        onZCommit: nz => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: nz}) }
-        onEditBegin: field.editBegin()
-        onEditEnd: field.editEnd()
-    }
-    Text { visible: pType === "PhVector3f" && pReadonly
-        text: "(" + (prop.value?.x ?? 0).toFixed(3) + ", " +
-                    (prop.value?.y ?? 0).toFixed(3) + ", " +
-                    (prop.value?.z ?? 0).toFixed(3) + ")"
-        color: "#888888"; font.pixelSize: 10 }
+    // Path opt-in via widget meta (+ optional pathMode/pathFilter).
+    Component { id: pathEditor
+        PhPathField {
+            mode: pMeta.pathMode ?? "open"
+            filter: pMeta.pathFilter ?? ""
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: prop.value ?? ""
+            onCommit: p => field.doCommit(p)
+        } }
 
-    // PhVector4f
-    PhVec4Field {
-        visible: pType === "PhVector4f" && !pReadonly
-        Layout.fillWidth: true; label: ""; decimals: 3
-        syncKey: field.revisionKey; forceSyncKey: field.objectKey
-        vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 0
-        onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0, z: v.z ?? 0, w: v.w ?? 0}) }
-        onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny, z: v.z ?? 0, w: v.w ?? 0}) }
-        onZCommit: nz => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: nz, w: v.w ?? 0}) }
-        onWCommit: nw => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: v.z ?? 0, w: nw}) }
-        onEditBegin: field.editBegin()
-        onEditEnd: field.editEnd()
-    }
-    Text { visible: pType === "PhVector4f" && pReadonly
-        text: "(" + (prop.value?.x ?? 0).toFixed(3) + ", " +
-                    (prop.value?.y ?? 0).toFixed(3) + ", " +
-                    (prop.value?.z ?? 0).toFixed(3) + ", " +
-                    (prop.value?.w ?? 0).toFixed(3) + ")"
-        color: "#888888"; font.pixelSize: 10 }
+    Component { id: optionsEditor
+        PhComboField {
+            model: prop.options ?? []
+            currentIndex: { var opts = prop.options ?? []; var idx = opts.indexOf(prop.value); return idx >= 0 ? idx : 0 }
+            onActivated: i => field.doCommit((prop.options ?? [])[i])
+        } }
 
-    // ref — resource reference (search dialog + asset drop). Editable only when
-    // the host supplies the ref hooks; otherwise shown read-only.
-    readonly property bool pRefEditable: field.commitRef !== null && field.refCandidatesFor !== null
-    PhObjectField {
-        visible: pType === "ref" && pRefEditable
-        Layout.fillWidth: true
-        valueName: prop.valueName ?? "None"
-        currentId: pType === "ref" ? (prop.value ?? "") : ""
-        refTypeName: prop.refTypeName ?? ""
-        acceptDrops: field.commitRefAsset !== null
-        candidatesProvider: field.refCandidatesFor !== null
-            ? (() => field.refCandidatesFor(prop.refTypeName ?? "")) : null
-        onCommitId: id => field.commitRef(pName, id)
-        onCommitAsset: path => field.commitRefAsset(pName, path)
-    }
-    Text {
-        visible: pType === "ref" && !pRefEditable
-        Layout.fillWidth: true
-        text: prop.valueName ?? "None"; color: "#888888"; font.pixelSize: 10
-        elide: Text.ElideMiddle
-    }
+    Component { id: colorEditor
+        PhColorField {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            cr: prop.value?.r ?? 1; cg: prop.value?.g ?? 1
+            cb: prop.value?.b ?? 1; ca: prop.value?.a ?? 1
+            onCommit: (r, g, b, a) => field.doCommit({r: r, g: g, b: b, a: a})
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
+
+    Component { id: vec2Editor
+        PhVec2Field {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
+            onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0}) }
+            onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny}) }
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
+
+    Component { id: vec3Editor
+        PhVec3Field {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0
+            onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0, z: v.z ?? 0}) }
+            onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny, z: v.z ?? 0}) }
+            onZCommit: nz => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: nz}) }
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
+
+    Component { id: vec4Editor
+        PhVec4Field {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 0
+            onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0, z: v.z ?? 0, w: v.w ?? 0}) }
+            onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny, z: v.z ?? 0, w: v.w ?? 0}) }
+            onZCommit: nz => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: nz, w: v.w ?? 0}) }
+            onWCommit: nw => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: v.z ?? 0, w: nw}) }
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
+
+    // Resource reference: search dialog + asset drop (see PhObjectField).
+    Component { id: refEditor
+        PhObjectField {
+            valueName: prop.valueName ?? "None"
+            currentId: prop.value ?? ""
+            refTypeName: prop.refTypeName ?? ""
+            acceptDrops: field.commitRefAsset !== null
+            candidatesProvider: () => field.refCandidatesFor(prop.refTypeName ?? "")
+            onCommitId: id => field.commitRef(pName, id)
+            onCommitAsset: path => field.commitRefAsset(pName, path)
+        } }
 }
