@@ -162,8 +162,8 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   auto *device = gs->getDevice();
 
   auto shader = device->newShader();
-  if (!shader->loadVertexSpirvFromFile("exe://shader/sprite.vert.spv") ||
-      !shader->loadFragmentSpirvFromFile("exe://shader/sprite.frag.spv")) {
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/sprite.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile("exe://shader/sprite.frag.spv")) {
     return false;
   }
   shader->setVertexUniformBufferCount(1);   // set=1: mvp

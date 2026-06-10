@@ -508,8 +508,8 @@ bool PhGizmoComponent2d::ensurePipeline() {
   auto *dev = gs->getDevice();
 
   auto shader = dev->newShader();
-  if (!shader->loadVertexSpirvFromFile("exe://shader/gizmo.vert.spv") ||
-      !shader->loadFragmentSpirvFromFile("exe://shader/gizmo.frag.spv")) {
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/gizmo.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile("exe://shader/gizmo.frag.spv")) {
     PH_LOG_ERROR("PhGizmoComponent2d: shader load failed");
     return false;
   }

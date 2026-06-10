@@ -60,20 +60,20 @@ bool PhGpuShader::hasStage(PhGpuShaderStage stage) const {
   }
 }
 
-bool PhGpuShader::loadVertexSpirv(const PhByteArray &spirv,
-                                  const std::string &entryPoint) {
-  if (spirv.empty())
+bool PhGpuShader::loadVertexBytecode(const PhByteArray &bytecode,
+                                     const std::string &entryPoint) {
+  if (bytecode.empty())
     return false;
-  _impl->vertexCode = spirv;
+  _impl->vertexCode = bytecode;
   _impl->vertexEntryPoint = entryPoint;
   return true;
 }
 
-bool PhGpuShader::loadFragmentSpirv(const PhByteArray &spirv,
-                                    const std::string &entryPoint) {
-  if (spirv.empty())
+bool PhGpuShader::loadFragmentBytecode(const PhByteArray &bytecode,
+                                       const std::string &entryPoint) {
+  if (bytecode.empty())
     return false;
-  _impl->fragmentCode = spirv;
+  _impl->fragmentCode = bytecode;
   _impl->fragmentEntryPoint = entryPoint;
   return true;
 }
@@ -101,35 +101,32 @@ resolveShaderEntryPointForBackend(const std::string &entryPoint) {
   return entryPoint;
 }
 
-bool PhGpuShader::loadVertexSpirvFromFile(const std::string &path,
-                                          const std::string &entryPoint) {
+static bool readShaderBytes(const std::string &path, PhByteArray &out) {
   const std::string resolvedPath = resolveShaderPathForBackend(path);
   PhFile file(resolvedPath);
   if (!file.open(PhFile::ReadOnly)) {
-    PH_LOG_ERROR("Failed to open vertex shader '{}'", resolvedPath);
+    PH_LOG_ERROR("Failed to open shader '{}'", resolvedPath);
     return false;
   }
-
   const auto bytes = file.readAllBytes();
-  PhByteArray spirv(bytes.data(), bytes.size());
-
-  return loadVertexSpirv(spirv, resolveShaderEntryPointForBackend(entryPoint));
+  out = PhByteArray(bytes.data(), bytes.size());
+  return true;
 }
 
-bool PhGpuShader::loadFragmentSpirvFromFile(const std::string &path,
-                                            const std::string &entryPoint) {
-  const std::string resolvedPath = resolveShaderPathForBackend(path);
-  PhFile file(resolvedPath);
-  if (!file.open(PhFile::ReadOnly)) {
-    PH_LOG_ERROR("Failed to open fragment shader '{}'", resolvedPath);
-    return false;
-  }
+bool PhGpuShader::loadVertexBytecodeFromFile(const std::string &path,
+                                             const std::string &entryPoint) {
+  PhByteArray bytecode;
+  return readShaderBytes(path, bytecode) &&
+         loadVertexBytecode(bytecode,
+                            resolveShaderEntryPointForBackend(entryPoint));
+}
 
-  const auto bytes = file.readAllBytes();
-  PhByteArray spirv(bytes.data(), bytes.size());
-
-  return loadFragmentSpirv(spirv,
-                           resolveShaderEntryPointForBackend(entryPoint));
+bool PhGpuShader::loadFragmentBytecodeFromFile(const std::string &path,
+                                               const std::string &entryPoint) {
+  PhByteArray bytecode;
+  return readShaderBytes(path, bytecode) &&
+         loadFragmentBytecode(bytecode,
+                              resolveShaderEntryPointForBackend(entryPoint));
 }
 
 void PhGpuShader::setVertexUniformBufferCount(uint32_t count) {

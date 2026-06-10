@@ -55,6 +55,9 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross/CMakeLists.txt" AND NO
     set(SDLSHADERCROSS_INSTALL OFF CACHE BOOL "Install SDL_shadercross" FORCE)
     set(SDLSHADERCROSS_TESTS OFF CACHE BOOL "Build SDL_shadercross tests" FORCE)
     set(SPIRV_SKIP_TESTS ON CACHE BOOL "Skip vendored SPIRV-Tools tests" FORCE)
+    # SPIRV-Tools enables -Werror; newer GCC's spurious -Warray-bounds in
+    # timer.h then breaks the build. Disable -Werror for the vendored copy.
+    set(SPIRV_WERROR OFF CACHE BOOL "Disable -Werror in vendored SPIRV-Tools" FORCE)
     add_subdirectory(
         "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross"
         "${CMAKE_BINARY_DIR}/3rdparty/SDL_shadercross"
@@ -62,98 +65,80 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross/CMakeLists.txt" AND NO
     )
 endif()
 
-# Find glslc for shader compilation.
-find_package(Vulkan COMPONENTS glslc)
-if(Vulkan_glslc_FOUND)
-    set(GLSLC_EXECUTABLE ${Vulkan_GLSLC_EXECUTABLE})
-else()
-    find_program(GLSLC_EXECUTABLE glslc)
-endif()
-
 set(PH_SHADERCROSS_COMMAND)
 set(PH_SHADERCROSS_DEPENDS)
 if(TARGET shadercross)
     set(PH_SHADERCROSS_COMMAND "$<TARGET_FILE:shadercross>")
     set(PH_SHADERCROSS_DEPENDS shadercross)
-endif()
-
-if(NOT GLSLC_EXECUTABLE)
-    message(FATAL_ERROR "glslc is required to compile Phantom shaders. Install the Vulkan SDK or a package that provides glslc.")
+    # The CLI links the static SDL3; on Linux/Wayland that also needs libdecor
+    # (same as PhEngine below), otherwise the link fails on libdecor_* symbols.
+    if(UNIX AND NOT APPLE)
+        find_library(LIBDECOR_LIBRARY NAMES decor-0)
+        if(LIBDECOR_LIBRARY)
+            target_link_libraries(shadercross PRIVATE ${LIBDECOR_LIBRARY})
+        endif()
+    endif()
 endif()
 
 if(NOT PH_SHADERCROSS_COMMAND)
     message(FATAL_ERROR "shadercross is required to compile Phantom shaders. Initialize 3rdparty/SDL_shadercross with submodules.")
 endif()
 
-if(GLSLC_EXECUTABLE)
-    message(STATUS "glslc found: ${GLSLC_EXECUTABLE}")
-    message(STATUS "shadercross target found: 3rdparty/SDL_shadercross")
+message(STATUS "shadercross target found: 3rdparty/SDL_shadercross")
 
-    # Shader source directory
-    set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shader)
-    set(SHADER_BINARY_DIR ${PH_SHADER_DIR})
+# Shaders are authored in HLSL (the SDL GPU canonical form); shadercross
+# translates each to the platform backend: SPIR-V (Vulkan), DXIL (D3D12), MSL.
+set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shader)
+set(SHADER_BINARY_DIR ${PH_SHADER_DIR})
 
-    # Create shader binary directory
-    # Compile shaders
-    file(GLOB SHADER_SOURCES
-        ${SHADER_SOURCE_DIR}/*.vert
-        ${SHADER_SOURCE_DIR}/*.frag
+file(GLOB SHADER_SOURCES ${SHADER_SOURCE_DIR}/*.hlsl)
+
+set(SHADER_BINARIES)
+foreach(SHADER_SOURCE ${SHADER_SOURCES})
+    get_filename_component(SHADER_FILE ${SHADER_SOURCE} NAME)
+    # gizmo.vert.hlsl -> gizmo.vert -> gizmo.vert.spv
+    string(REGEX REPLACE "\\.hlsl$" "" SHADER_NAME ${SHADER_FILE})
+
+    if(SHADER_NAME MATCHES "\\.vert$")
+        set(SHADER_STAGE vertex)
+    elseif(SHADER_NAME MATCHES "\\.frag$")
+        set(SHADER_STAGE fragment)
+    else()
+        message(FATAL_ERROR "Unsupported shader name for ${SHADER_FILE}")
+    endif()
+
+    if(WIN32)
+        set(SHADER_DEST DXIL)
+        set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.dxil)
+        set(SHADER_COMMENT_BACKEND "Direct3D 12")
+    elseif(APPLE)
+        set(SHADER_DEST MSL)
+        set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
+        set(SHADER_COMMENT_BACKEND "Metal")
+    else()
+        set(SHADER_DEST SPIRV)
+        set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
+        set(SHADER_COMMENT_BACKEND "SPIR-V")
+    endif()
+
+    add_custom_command(
+        OUTPUT ${SHADER_BINARY}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
+        COMMAND ${PH_SHADERCROSS_COMMAND}
+            ${SHADER_SOURCE}
+            --source HLSL
+            --dest ${SHADER_DEST}
+            --stage ${SHADER_STAGE}
+            --entrypoint main
+            --output ${SHADER_BINARY}
+        DEPENDS ${SHADER_SOURCE} ${PH_SHADERCROSS_DEPENDS}
+        COMMENT "Compiling ${SHADER_COMMENT_BACKEND} shader: ${SHADER_NAME}"
     )
 
-    set(SHADER_BINARIES)
-    foreach(SHADER_SOURCE ${SHADER_SOURCES})
-        get_filename_component(SHADER_NAME ${SHADER_SOURCE} NAME)
-        if(SHADER_NAME MATCHES "\\.vert$")
-            set(SHADER_STAGE vertex)
-        elseif(SHADER_NAME MATCHES "\\.frag$")
-            set(SHADER_STAGE fragment)
-        else()
-            message(FATAL_ERROR "Unsupported shader extension for ${SHADER_NAME}")
-        endif()
+    list(APPEND SHADER_BINARIES ${SHADER_BINARY})
+endforeach()
 
-        set(SHADER_SPIRV ${SHADER_BINARY_DIR}/intermediate/${SHADER_NAME}.spv)
-        if(WIN32)
-            set(SHADER_DEST DXIL)
-            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.dxil)
-            set(SHADER_COMMENT_BACKEND "Direct3D 12")
-        elseif(APPLE)
-            set(SHADER_DEST MSL)
-            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
-            set(SHADER_COMMENT_BACKEND "Metal")
-        else()
-            set(SHADER_DEST SPIRV)
-            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
-            set(SHADER_COMMENT_BACKEND "SPIR-V")
-        endif()
-
-        add_custom_command(
-            OUTPUT ${SHADER_BINARY}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}/intermediate
-            COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
-            COMMAND ${PH_SHADERCROSS_COMMAND}
-                ${SHADER_SPIRV}
-                --source SPIRV
-                --dest ${SHADER_DEST}
-                --stage ${SHADER_STAGE}
-                --entrypoint main
-                --output ${SHADER_BINARY}
-            DEPENDS ${SHADER_SOURCE} ${PH_SHADERCROSS_DEPENDS}
-            COMMENT "Compiling ${SHADER_COMMENT_BACKEND} shader: ${SHADER_NAME}"
-        )
-
-        list(APPEND SHADER_BINARIES ${SHADER_BINARY})
-    endforeach()
-
-    # Add custom target for shaders
-    add_custom_target(PhEngineShaders ALL DEPENDS ${SHADER_BINARIES})
-else()
-    message(WARNING "glslc not found - shaders will not be compiled.")
-    message(WARNING "  macOS:   install Vulkan SDK or a package that provides glslc")
-    message(WARNING "  Windows: install Vulkan SDK or a package that provides glslc")
-    message(WARNING "  Ubuntu:  sudo apt install vulkan-tools")
-    message(WARNING "  Arch:    sudo pacman -S vulkan-tools")
-endif()
+add_custom_target(PhEngineShaders ALL DEPENDS ${SHADER_BINARIES})
 
 # Collect all source files recursively
 file(GLOB_RECURSE ENGINE_SOURCES

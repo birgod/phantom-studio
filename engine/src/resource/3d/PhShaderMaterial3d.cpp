@@ -40,8 +40,8 @@ bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
   auto *device = gs->getDevice();
 
   auto gpuShader = device->newShader();
-  if (!gpuShader->loadVertexSpirvFromFile(vertSpvPath) ||
-      !gpuShader->loadFragmentSpirvFromFile(fragSpvPath)) {
+  if (!gpuShader->loadVertexBytecodeFromFile(vertSpvPath) ||
+      !gpuShader->loadFragmentBytecodeFromFile(fragSpvPath)) {
     return false;
   }
   gpuShader->setVertexUniformBufferCount(1);

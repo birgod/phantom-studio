@@ -22,19 +22,13 @@ public:
   PhGpuShader(PhGpuShader &&) noexcept;
   PhGpuShader &operator=(PhGpuShader &&) noexcept;
 
-  // Load backend-native shader bytecode. Source-style SPIR-V names are mapped
-  // to the platform shader artifact in the file-loading helpers below.
-  bool loadVertexSpirv(const PhByteArray &spirv,
-                       const std::string &entryPoint = "main");
-  bool loadFragmentSpirv(const PhByteArray &spirv,
-                         const std::string &entryPoint = "main");
-
-  // Load shader bytecode from files. On Windows, .spv paths resolve as .dxil;
-  // on Apple, .spv paths resolve as .msl.
-  bool loadVertexSpirvFromFile(const std::string &path,
-                               const std::string &entryPoint = "main");
-  bool loadFragmentSpirvFromFile(const std::string &path,
-                                 const std::string &entryPoint = "main");
+  // Load shader bytecode from files. Shaders are authored in HLSL and compiled
+  // by shadercross to the platform artifact: .spv paths resolve as .dxil on
+  // Windows and .msl on Apple.
+  bool loadVertexBytecodeFromFile(const std::string &path,
+                                  const std::string &entryPoint = "main");
+  bool loadFragmentBytecodeFromFile(const std::string &path,
+                                    const std::string &entryPoint = "main");
 
   // Resource counts (must be set before create())
   void setVertexUniformBufferCount(uint32_t count);
@@ -52,6 +46,11 @@ public:
   bool hasStage(PhGpuShaderStage stage) const;
 
 private:
+  bool loadVertexBytecode(const PhByteArray &bytecode,
+                          const std::string &entryPoint);
+  bool loadFragmentBytecode(const PhByteArray &bytecode,
+                            const std::string &entryPoint);
+
   // Internal initialization (called by PhGpuDevice)
   void initInternal(void *device, void *vertexShader, void *fragmentShader);
 

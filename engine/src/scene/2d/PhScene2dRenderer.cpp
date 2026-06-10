@@ -44,8 +44,8 @@ struct CanvasCompositor {
     auto *device = gs->getDevice();
 
     auto sh = device->newShader();
-    if (!sh->loadVertexSpirvFromFile("exe://shader/sprite.vert.spv") ||
-        !sh->loadFragmentSpirvFromFile("exe://shader/sprite.frag.spv"))
+    if (!sh->loadVertexBytecodeFromFile("exe://shader/sprite.vert.spv") ||
+        !sh->loadFragmentBytecodeFromFile("exe://shader/sprite.frag.spv"))
       return false;
     sh->setVertexUniformBufferCount(1);
     sh->setFragmentSamplerCount(1);

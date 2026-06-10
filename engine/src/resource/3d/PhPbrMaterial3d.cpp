@@ -127,8 +127,8 @@ bool PhPbrMaterial3d::ensurePipeline() {
   const std::string fragPath = "exe://shader/pbr.frag.spv";
 
   auto gpuShader = device->newShader();
-  if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
-      !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
+  if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
+      !gpuShader->loadFragmentBytecodeFromFile(fragPath)) {
     return false;
   }
   gpuShader->setVertexUniformBufferCount(1);

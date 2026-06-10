@@ -199,8 +199,8 @@ bool PhTextRendererComponent2d::ensurePipeline() {
   auto *device = gs->getDevice();
 
   auto shader = device->newShader();
-  if (!shader->loadVertexSpirvFromFile("exe://shader/sprite.vert.spv") ||
-      !shader->loadFragmentSpirvFromFile("exe://shader/text.frag.spv"))
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/sprite.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile("exe://shader/text.frag.spv"))
     return false;
   shader->setVertexUniformBufferCount(1);
   shader->setFragmentSamplerCount(1);
@@ -266,8 +266,8 @@ bool PhTextRendererComponent2d::ensurePolyPipeline() {
   auto *device = gs->getDevice();
 
   auto shader = device->newShader();
-  if (!shader->loadVertexSpirvFromFile("exe://shader/text_poly.vert.spv") ||
-      !shader->loadFragmentSpirvFromFile("exe://shader/text_poly.frag.spv"))
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/text_poly.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile("exe://shader/text_poly.frag.spv"))
     return false;
   shader->setVertexUniformBufferCount(1);
   shader->setFragmentUniformBufferCount(1);

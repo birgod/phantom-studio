@@ -248,8 +248,8 @@ bool PhEditorOverlayRenderer::ensurePipeline() {
   auto *device = gs->getDevice();
 
   auto shader = device->newShader();
-  if (!shader->loadVertexSpirvFromFile("exe://shader/gizmo.vert.spv") ||
-      !shader->loadFragmentSpirvFromFile("exe://shader/gizmo.frag.spv")) {
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/gizmo.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile("exe://shader/gizmo.frag.spv")) {
     PH_LOG_ERROR("PhEditorOverlayRenderer: failed to load shaders");
     return false;
   }

@@ -64,8 +64,8 @@ bool PhGridRendererComponent3d::ensurePipeline() {
   const std::string fragPath = "exe://shader/grid.frag.spv";
 
   auto gpuShader = device->newShader();
-  if (!gpuShader->loadVertexSpirvFromFile(vertPath) ||
-      !gpuShader->loadFragmentSpirvFromFile(fragPath)) {
+  if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
+      !gpuShader->loadFragmentBytecodeFromFile(fragPath)) {
     return false;
   }
   gpuShader->setVertexUniformBufferCount(1); // set=1 binding=0: VertGridBlock
