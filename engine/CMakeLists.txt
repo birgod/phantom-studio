@@ -31,7 +31,7 @@ find_package(freetype REQUIRED CONFIG)
 find_package(Fontconfig REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
 
-if((WIN32 OR APPLE) AND EXISTS "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross/CMakeLists.txt" AND NOT TARGET shadercross)
+if(EXISTS "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross/CMakeLists.txt" AND NOT TARGET shadercross)
     if(WIN32 AND NOT D3D12_INCLUDE_DIR)
         file(GLOB PH_WINDOWS_KIT_INCLUDE_DIRS
             LIST_DIRECTORIES true
@@ -75,42 +75,19 @@ set(PH_SHADERCROSS_DEPENDS)
 if(TARGET shadercross)
     set(PH_SHADERCROSS_COMMAND "$<TARGET_FILE:shadercross>")
     set(PH_SHADERCROSS_DEPENDS shadercross)
-elseif(WIN32 OR APPLE)
-    find_program(SHADERCROSS_EXECUTABLE
-        NAMES shadercross SDL_shadercross sdl-shadercross
-    )
-    if(SHADERCROSS_EXECUTABLE)
-        set(PH_SHADERCROSS_COMMAND "${SHADERCROSS_EXECUTABLE}")
-    endif()
 endif()
 
-if(APPLE)
-    if(NOT PH_SHADERCROSS_COMMAND)
-        find_program(SPIRV_CROSS_EXECUTABLE spirv-cross)
-    endif()
+if(NOT GLSLC_EXECUTABLE)
+    message(FATAL_ERROR "glslc is required to compile Phantom shaders. Install the Vulkan SDK or a package that provides glslc.")
 endif()
 
-if((WIN32 OR APPLE) AND NOT GLSLC_EXECUTABLE)
-    message(FATAL_ERROR "glslc is required to compile Phantom shaders for the platform graphics backend. Install the Vulkan SDK or a package that provides glslc.")
-endif()
-
-if(APPLE AND NOT PH_SHADERCROSS_COMMAND AND NOT SPIRV_CROSS_EXECUTABLE)
-    message(FATAL_ERROR "shadercross or spirv-cross is required to convert Phantom shaders to MSL for the Metal backend on macOS.")
-endif()
-
-if(WIN32 AND NOT PH_SHADERCROSS_COMMAND)
-    message(FATAL_ERROR "shadercross is required to convert Phantom shaders to DXIL for the Direct3D 12 backend on Windows. Initialize 3rdparty/SDL_shadercross or make shadercross.exe available on PATH.")
+if(NOT PH_SHADERCROSS_COMMAND)
+    message(FATAL_ERROR "shadercross is required to compile Phantom shaders. Initialize 3rdparty/SDL_shadercross with submodules.")
 endif()
 
 if(GLSLC_EXECUTABLE)
     message(STATUS "glslc found: ${GLSLC_EXECUTABLE}")
-    if(TARGET shadercross)
-        message(STATUS "shadercross target found: 3rdparty/SDL_shadercross")
-    elseif(PH_SHADERCROSS_COMMAND)
-        message(STATUS "shadercross found: ${SHADERCROSS_EXECUTABLE}")
-    elseif(APPLE)
-        message(STATUS "spirv-cross found: ${SPIRV_CROSS_EXECUTABLE}")
-    endif()
+    message(STATUS "shadercross target found: 3rdparty/SDL_shadercross")
 
     # Shader source directory
     set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shader)
@@ -126,78 +103,44 @@ if(GLSLC_EXECUTABLE)
     set(SHADER_BINARIES)
     foreach(SHADER_SOURCE ${SHADER_SOURCES})
         get_filename_component(SHADER_NAME ${SHADER_SOURCE} NAME)
-        if(WIN32 OR APPLE)
-            if(SHADER_NAME MATCHES "\\.vert$")
-                set(SHADER_STAGE vertex)
-                set(SPIRV_CROSS_STAGE vert)
-            elseif(SHADER_NAME MATCHES "\\.frag$")
-                set(SHADER_STAGE fragment)
-                set(SPIRV_CROSS_STAGE frag)
-            else()
-                message(FATAL_ERROR "Unsupported shader extension for ${SHADER_NAME}")
-            endif()
-
-            set(SHADER_SPIRV ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
-
-            if(WIN32)
-                set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.dxil)
-                add_custom_command(
-                    OUTPUT ${SHADER_BINARY}
-                    COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
-                    COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
-                    COMMAND ${PH_SHADERCROSS_COMMAND}
-                        ${SHADER_SPIRV}
-                        --source SPIRV
-                        --dest DXIL
-                        --stage ${SHADER_STAGE}
-                        --entrypoint main
-                        --output ${SHADER_BINARY}
-                    DEPENDS ${SHADER_SOURCE} ${PH_SHADERCROSS_DEPENDS}
-                    COMMENT "Compiling Direct3D 12 shader: ${SHADER_NAME}"
-                )
-            elseif(PH_SHADERCROSS_COMMAND)
-                set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
-                add_custom_command(
-                    OUTPUT ${SHADER_BINARY}
-                    COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
-                    COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
-                    COMMAND ${PH_SHADERCROSS_COMMAND}
-                        ${SHADER_SPIRV}
-                        --source SPIRV
-                        --dest MSL
-                        --stage ${SHADER_STAGE}
-                        --entrypoint main
-                        --output ${SHADER_BINARY}
-                    DEPENDS ${SHADER_SOURCE} ${PH_SHADERCROSS_DEPENDS}
-                    COMMENT "Compiling Metal shader: ${SHADER_NAME}"
-                )
-            else()
-                set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
-                add_custom_command(
-                    OUTPUT ${SHADER_BINARY}
-                    COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
-                    COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
-                    COMMAND ${SPIRV_CROSS_EXECUTABLE}
-                        ${SHADER_SPIRV}
-                        --msl
-                        --stage ${SPIRV_CROSS_STAGE}
-                        --entry main
-                        --output ${SHADER_BINARY}
-                    DEPENDS ${SHADER_SOURCE}
-                    COMMENT "Compiling Metal shader: ${SHADER_NAME}"
-                )
-            endif()
+        if(SHADER_NAME MATCHES "\\.vert$")
+            set(SHADER_STAGE vertex)
+        elseif(SHADER_NAME MATCHES "\\.frag$")
+            set(SHADER_STAGE fragment)
         else()
-            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
-
-            add_custom_command(
-                OUTPUT ${SHADER_BINARY}
-                COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
-                COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_BINARY}
-                DEPENDS ${SHADER_SOURCE}
-                COMMENT "Compiling shader: ${SHADER_NAME}"
-            )
+            message(FATAL_ERROR "Unsupported shader extension for ${SHADER_NAME}")
         endif()
+
+        set(SHADER_SPIRV ${SHADER_BINARY_DIR}/intermediate/${SHADER_NAME}.spv)
+        if(WIN32)
+            set(SHADER_DEST DXIL)
+            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.dxil)
+            set(SHADER_COMMENT_BACKEND "Direct3D 12")
+        elseif(APPLE)
+            set(SHADER_DEST MSL)
+            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
+            set(SHADER_COMMENT_BACKEND "Metal")
+        else()
+            set(SHADER_DEST SPIRV)
+            set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
+            set(SHADER_COMMENT_BACKEND "SPIR-V")
+        endif()
+
+        add_custom_command(
+            OUTPUT ${SHADER_BINARY}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}/intermediate
+            COMMAND ${GLSLC_EXECUTABLE} ${SHADER_SOURCE} -o ${SHADER_SPIRV}
+            COMMAND ${PH_SHADERCROSS_COMMAND}
+                ${SHADER_SPIRV}
+                --source SPIRV
+                --dest ${SHADER_DEST}
+                --stage ${SHADER_STAGE}
+                --entrypoint main
+                --output ${SHADER_BINARY}
+            DEPENDS ${SHADER_SOURCE} ${PH_SHADERCROSS_DEPENDS}
+            COMMENT "Compiling ${SHADER_COMMENT_BACKEND} shader: ${SHADER_NAME}"
+        )
 
         list(APPEND SHADER_BINARIES ${SHADER_BINARY})
     endforeach()
