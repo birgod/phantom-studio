@@ -726,6 +726,8 @@ void PhAssetBrowserModel::showContextMenu(int row) {
 
   if (row >= parentOffset()) {
     menu.addSeparator();
+    menu.addAction(tr("Rename"), this,
+                   [this, row] { emit renameRequested(row); });
     menu.addAction(tr("Delete"), this,
                    [this, row] { deleteItemInteractive(row); });
   }

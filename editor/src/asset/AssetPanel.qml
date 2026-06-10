@@ -20,6 +20,7 @@ Rectangle {
     Connections {
         target: assetModel
         function onImportFailed(message) { errorToast.show(message) }
+        function onRenameRequested(row) { assetGrid.renamingRow = row }
     }
 
     // ── Error toast ───────────────────────────────────────────────────────────
@@ -209,11 +210,6 @@ Rectangle {
                             }
                         }
                         onDoubleClicked: (mouse) => {
-                            // Double-click on the label area (lower half) → rename
-                            if (mouse.y > 32 && model.assetType !== "parent") {
-                                assetGrid.renamingRow = index
-                                return
-                            }
                             if (model.isDirectory)
                                 assetModel.navigateInto(index)
                             else if (assetModel.isSceneType(model.assetType))
