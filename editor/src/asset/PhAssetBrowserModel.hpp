@@ -23,6 +23,7 @@ public:
     IsDirectoryRole,
     IsLoadedRole,
     AssetTypeRole,
+    TypeNameRole,
     ThumbnailUrlRole,
   };
 
@@ -32,6 +33,7 @@ public:
     bool isDirectory = false;
     bool isVirtual = false;
     QString assetType;
+    QString typeName; // raw reflected type name (empty for non-assets)
     QString thumbnailUrl;
     bool isLoaded = false;
     AssetNode *parent = nullptr;
@@ -71,6 +73,8 @@ public:
   Q_INVOKABLE bool openAsset(const QString &assetPath);
   Q_INVOKABLE void activateScene(int row);
   Q_INVOKABLE bool isSceneType(const QString &typeName) const;
+  // Coarse scene kind for browser icons: "3D" | "2D" | "Graph" | "".
+  Q_INVOKABLE QString sceneKind(const QString &typeName) const;
   Q_INVOKABLE bool isTextureType(const QString &typeName) const;
   Q_INVOKABLE bool isSceneContainerType(const QString &typeName) const;
   QString displayCategory(const QString &typeName) const;

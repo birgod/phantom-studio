@@ -58,6 +58,8 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
       return false;
     case AssetTypeRole:
       return QString("parent");
+    case TypeNameRole:
+      return QString{};
     case ThumbnailUrlRole:
       return QString{};
     default:
@@ -81,6 +83,8 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
     return n.isLoaded;
   case AssetTypeRole:
     return n.assetType;
+  case TypeNameRole:
+    return n.typeName;
   case ThumbnailUrlRole:
     return n.thumbnailUrl;
   default:
@@ -92,7 +96,8 @@ QHash<int, QByteArray> PhAssetBrowserModel::roleNames() const {
   return {
       {NameRole, "fileName"},           {PathRole, "filePath"},
       {IsDirectoryRole, "isDirectory"}, {IsLoadedRole, "isLoaded"},
-      {AssetTypeRole, "assetType"},     {ThumbnailUrlRole, "thumbnailUrl"},
+      {AssetTypeRole, "assetType"},     {TypeNameRole, "typeName"},
+      {ThumbnailUrlRole, "thumbnailUrl"},
   };
 }
 
@@ -236,8 +241,8 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
                 : QString::fromStdString(asset->originalName);
         child->name = QFileInfo(rawName).completeBaseName();
         // Map the reflected type name to a coarse display category for the UI.
-        child->assetType = displayCategory(
-            QString::fromStdString(asset->typeName));
+        child->typeName = QString::fromStdString(asset->typeName);
+        child->assetType = displayCategory(child->typeName);
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
         if (isTextureType(child->assetType))
           child->thumbnailUrl = ensureThumbnail(*asset);
@@ -513,6 +518,23 @@ bool PhAssetBrowserModel::isSceneType(const QString &typeName) const {
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
+
+QString PhAssetBrowserModel::sceneKind(const QString &typeName) const {
+  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  if (!ti)
+    return {};
+  auto derives = [ti](const char *baseName) {
+    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
+    return base && (ti == base || PhTypeRegistry::isDerivedFrom(ti, base));
+  };
+  if (derives("PhScene3d"))
+    return "3D";
+  if (derives("PhScene2d"))
+    return "2D";
+  if (derives("PhGraphScene"))
+    return "Graph";
+  return {};
 }
 
 bool PhAssetBrowserModel::isTextureType(const QString &typeName) const {

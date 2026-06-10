@@ -92,6 +92,11 @@ Rectangle {
                     readonly property bool isRenaming: assetGrid.renamingRow === index
                                                        && model.assetType !== "parent"
                     readonly property string displayName: model.fileName ?? ""
+                    // "3D" | "2D" | "Graph" | "" — drives the scene icons,
+                    // shared with the outliner badges. Uses the raw reflected
+                    // type name (assetType is the coarse display category).
+                    readonly property string sceneKind:
+                        assetModel.sceneKind(model.typeName ?? "")
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
@@ -114,6 +119,9 @@ Rectangle {
                                  : model.assetType === "mesh3d"                  ? "#7aa2f7"
                                  : model.assetType === "prefab"                  ? "#b5cea8"
                                  : assetModel.isTextureType(model.assetType)    ? "#ce9178"
+                                 : sceneKind === "3D"                           ? "#569cd6"
+                                 : sceneKind === "2D"                           ? "#4ec9b0"
+                                 : sceneKind === "Graph"                        ? "#c586c0"
                                  : assetModel.isSceneType(model.assetType)      ? "#dcdcaa"
                                  : model.assetType === "material"               ? "#f0a070"
                                  : model.assetType === "shader"                 ? "#c586c0" : "#666666"
@@ -126,8 +134,19 @@ Rectangle {
                                 asynchronous: true
                                 cache: true
                             }
+                            // Scene assets: type icon (shared with the outliner).
+                            Image {
+                                anchors.centerIn: parent
+                                visible: sceneKind !== "" && (model.thumbnailUrl ?? "").length === 0
+                                smooth: true
+                                sourceSize: Qt.size(20, 20)
+                                source: sceneKind === "" ? ""
+                                      : "image://phicon/" + (sceneKind === "3D" ? "cube"
+                                                           : sceneKind === "2D" ? "square"
+                                                           : "binary-tree") + "?color=%23ffffff"
+                            }
                             Text { anchors.centerIn: parent
-                                   visible: (model.thumbnailUrl ?? "").length === 0
+                                   visible: (model.thumbnailUrl ?? "").length === 0 && sceneKind === ""
                                    text: model.assetType === "parent"               ? "↑"
                                        : model.isDirectory                          ? "DIR"
                                        : model.assetType === "scene3d"               ? "3D"
