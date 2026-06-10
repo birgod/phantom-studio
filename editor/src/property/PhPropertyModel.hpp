@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhNode2d.hpp>
+#include <PhPropertyEditSession.hpp>
 #include <PhRef.hpp>
 #include <PhVariant.hpp>
 #include <QObject>
@@ -285,16 +286,8 @@ private:
   // Route a property write through the active edit gesture (live apply) or
   // emit a single command when no gesture is active.
   void applyProperty(PhObject *target, std::string name, PhVariant value);
-  void flushEdit();
 
-  // Edit-gesture state.
-  int _editDepth = 0;
-  bool _editActive = false;
-  bool _editCaptured = false;
-  PhRef<PhObject> _editTarget;
-  std::string _editProperty;
-  PhVariant _editOldValue;
-  PhVariant _editNewValue;
+  PhPropertyEditSession _editSession;
 
   PhNode3d *_node = nullptr;
   PhNode2d *_node2d = nullptr;

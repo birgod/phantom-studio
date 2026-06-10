@@ -1,5 +1,6 @@
 #pragma once
 
+#include <PhPropertyEditSession.hpp>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -41,6 +42,11 @@ public:
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
   Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value);
+  // Edit gesture: between beginEdit() and endEdit() setNodeProperty applies
+  // live without emitting commands (or graphChanged); endEdit() emits a single
+  // command for the whole gesture and one graphChanged.
+  Q_INVOKABLE void beginEdit();
+  Q_INVOKABLE void endEdit();
   Q_INVOKABLE bool connectPorts(const QString &fromPortId,
                                 const QString &toPortId);
   Q_INVOKABLE void removeConnection(const QString &id);
@@ -68,6 +74,7 @@ signals:
 private:
   PhGraphScene *_scene = nullptr;
   PhCommandServer *_cs = nullptr;
+  PhPropertyEditSession _editSession;
   std::size_t _historyCallbackId = 0;
   // Repaints the canvas each tick while the scene is running so live port
   // values are visible (evaluation itself is driven by the engine loop).

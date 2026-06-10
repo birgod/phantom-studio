@@ -407,12 +407,21 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
     }
   }
 
-  if (_cs)
-    _cs->execute(std::make_unique<PhSetPropertyCommand>(
-        node, name.toStdString(), pv));
-  else
-    prop->setValue(node, pv);
-  emit graphChanged();
+  _editSession.apply(_cs, node, name.toStdString(), std::move(pv));
+  // Live gesture edits stay silent: a graphChanged rebuild would recreate the
+  // delegates and steal focus from the field being edited.
+  if (!_editSession.active())
+    emit graphChanged();
+}
+
+void PhGraphModel::beginEdit() { _editSession.begin(); }
+
+void PhGraphModel::endEdit() {
+  if (!_editSession.active())
+    return;
+  _editSession.end(_cs);
+  if (!_editSession.active())
+    emit graphChanged();
 }
 
 void PhGraphModel::process() {

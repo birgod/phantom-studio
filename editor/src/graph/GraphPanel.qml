@@ -328,21 +328,27 @@ Rectangle {
                                 width: 46; elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
                             }
-                            PhTextField {
+                            PhFloatField {
                                 visible: modelData.kind === "number"
                                 width: parent.width - 50
-                                height: root.paramRowH - 6
-                                text: modelData.value
-                                color: "#dcdcdc"; font.pixelSize: 11
-                                selectByMouse: true
                                 anchors.verticalCenter: parent.verticalCenter
-                                background: Rectangle {
-                                    color: "#1e1e1e"; radius: 3
-                                    border.color: "#3f3f46"
-                                }
+                                step: 0.1
+                                value: modelData.kind === "number" ? Number(modelData.value) : 0
+                                onCommit: v => graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, v)
+                                onEditBegin: graphModel.beginEdit()
+                                onEditEnd: graphModel.endEdit()
+                            }
+                            PhTextField {
+                                visible: modelData.kind === "string"
+                                width: parent.width - 50
+                                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3
+                                implicitHeight: 24
+                                anchors.verticalCenter: parent.verticalCenter
+                                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                text: modelData.kind === "string" ? (modelData.value ?? "") : ""
                                 onEditingFinished: graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name,
-                                    parseFloat(text))
+                                    nodeRect.nodeId, modelData.name, text)
                             }
                             PhComboField {
                                 visible: modelData.kind === "enum"
