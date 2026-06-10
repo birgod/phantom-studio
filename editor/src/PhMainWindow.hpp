@@ -1,12 +1,14 @@
 #pragma once
 
 #include "PhEditorConfig.hpp"
+#include <QList>
 #include <QMainWindow>
 #include <QString>
 #include <QWidget>
 #include <map>
 #include <memory>
 
+class QMenu;
 class PhScene;
 class PhSceneView;
 class PhOutlinerModel;
@@ -48,6 +50,8 @@ private slots:
 
 private:
   void setupMenuBar();
+  void setupWindowMenu();
+  void rebuildWindowMenu();
   void loadProject(const QString &phantomTomlPath);
   void applyProjectToUi();
   void applyInitialPanelSizes();
@@ -69,6 +73,9 @@ private:
   ads::CDockAreaWidget *_viewportArea =
       nullptr; // center area holding scene docks
   ads::CDockWidget *_placeholderDock = nullptr;
+
+  QMenu *_windowMenu = nullptr;
+  QList<ads::CDockWidget *> _panelDocks; // fixed side panels, toggled by menu
 
   PhOutlinerModel *_outlinerModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;

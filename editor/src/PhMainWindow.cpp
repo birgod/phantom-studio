@@ -39,6 +39,7 @@
 #include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QQmlContext>
@@ -52,6 +53,7 @@
 #include <QSizePolicy>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QTimer>
 #include <QUrl>
 #include <QVariant>
 #include <QVBoxLayout>
@@ -323,6 +325,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, historyDock,
                               _assetsArea);
 
+  _panelDocks = {hierarchyDock, propertiesDock, assetDock, logDock,
+                 historyDock};
+  setupWindowMenu();
+
   connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
           &PhMainWindow::onViewportAreaCurrentChanged);
 
@@ -586,14 +592,37 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
 
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
-    if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget()))
+    PhScene *closing = it->second.scene.get();
+
+    if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget())) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhSceneView *>())
           view->setScene(nullptr);
+      // Graph docks keep a PhGraphModel holding the scene; clear it too, else a
+      // bound QML expression re-reads getNodes() on the freed scene.
+      if (auto *graphModel = qw->findChild<PhGraphModel *>())
+        graphModel->setScene(nullptr);
+    }
+
+    // Drop model references to the scene while it is still alive; otherwise the
+    // models keep dangling pointers and crash on the next dataChanged.
+    if (_propertyModel->scene() == closing) {
+      _propertyModel->setNode(nullptr);
+      _propertyModel->setNode2d(nullptr);
+      _propertyModel->setScene(nullptr);
+    }
+    if (_activeView == it->second.view)
+      _activeView = nullptr;
+
     if (ss)
       ss->unregisterScene(assetPath.toStdString());
     _sceneEntries.erase(it);
   }
+
+  // The outliner caches raw scene/node pointers; rebuild now that the scene is
+  // gone so no stale entry survives into the next data() query.
+  _outlinerModel->rebuild();
+
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
                                              : -1);
 }
@@ -641,19 +670,32 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
 void PhMainWindow::clearAllScenes() {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
 
-  for (auto &[path, entry] : _sceneEntries) {
-    if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
+  // Move entries out first: closing a dock emits `closed`, which re-enters
+  // onSceneDockClosed and erases from _sceneEntries — iterating it directly
+  // would invalidate the iterator.
+  auto entries = std::move(_sceneEntries);
+  _sceneEntries.clear();
+
+  _propertyModel->setNode(nullptr);
+  _propertyModel->setNode2d(nullptr);
+  _propertyModel->setScene(nullptr);
+  _activeView = nullptr;
+
+  for (auto &[path, entry] : entries) {
+    if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget())) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhSceneView *>())
           view->setScene(nullptr);
+      if (auto *graphModel = qw->findChild<PhGraphModel *>())
+        graphModel->setScene(nullptr);
+    }
     if (ss)
       ss->unregisterScene(path.toStdString());
     if (entry.dock)
       entry.dock->closeDockWidget();
   }
-  _sceneEntries.clear();
   _outlinerModel->setActiveSceneName({});
-  _outlinerModel->refresh();
+  _outlinerModel->rebuild();
 }
 
 void PhMainWindow::setupMenuBar() {
@@ -687,6 +729,56 @@ void PhMainWindow::setupMenuBar() {
   actQuit->setShortcut(QKeySequence::Quit);
   connect(actQuit, &QAction::triggered, this, &QWidget::close);
   fileMenu->addAction(actQuit);
+}
+
+void PhMainWindow::setupWindowMenu() {
+  _windowMenu = menuBar()->addMenu(tr("&Window"));
+  connect(_windowMenu, &QMenu::aboutToShow, this,
+          &PhMainWindow::rebuildWindowMenu);
+  rebuildWindowMenu();
+}
+
+void PhMainWindow::rebuildWindowMenu() {
+  if (!_windowMenu)
+    return;
+  _windowMenu->clear();
+
+  // Fixed panels: ADS toggle actions handle show/hide + checkmark.
+  for (auto *dock : _panelDocks)
+    if (dock)
+      _windowMenu->addAction(dock->toggleViewAction());
+
+  // Currently open scene docks: a submenu per scene to activate or close it.
+  if (!_sceneEntries.empty()) {
+    _windowMenu->addSeparator();
+    auto *header = _windowMenu->addAction(tr("Open Scenes"));
+    header->setEnabled(false);
+
+    for (auto &[path, entry] : _sceneEntries) {
+      if (!entry.dock)
+        continue;
+      ads::CDockWidget *dock = entry.dock;
+      const bool current =
+          _viewportArea && _viewportArea->currentDockWidget() == dock;
+
+      auto *sub = _windowMenu->addMenu(QFileInfo(path).completeBaseName());
+
+      auto *actActivate = sub->addAction(tr("Activate"));
+      actActivate->setCheckable(true);
+      actActivate->setChecked(current);
+      connect(actActivate, &QAction::triggered, this, [dock]() {
+        dock->setAsCurrentTab();
+        dock->raise();
+      });
+
+      auto *actClose = sub->addAction(tr("Close"));
+      connect(actClose, &QAction::triggered, this, [dock]() {
+        // Defer: closing re-lays out ADS widgets, which is unsafe to do
+        // synchronously from within the menu's triggered handler.
+        QTimer::singleShot(0, dock, [dock]() { dock->closeDockWidget(); });
+      });
+    }
+  }
 }
 
 void PhMainWindow::newProject() {
