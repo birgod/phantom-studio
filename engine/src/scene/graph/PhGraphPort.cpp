@@ -5,6 +5,7 @@ struct PhGraphPort::Impl {
   PhGraphNode *node = nullptr;
   PhGraphPortDirection direction = PhGraphPortDirection::Input;
   std::string dataType = "any";
+  bool allowsMultiple = false;
   PhVariant value;
 };
 
@@ -44,6 +45,16 @@ void PhGraphPort::setDataType(const std::string &dataType) {
   notifyPropertyChanged("dataType");
 }
 
+bool PhGraphPort::allowsMultipleConnections() const {
+  return _impl->allowsMultiple;
+}
+void PhGraphPort::setAllowsMultipleConnections(bool allows) {
+  if (_impl->allowsMultiple == allows)
+    return;
+  _impl->allowsMultiple = allows;
+  notifyPropertyChanged("allowsMultiple");
+}
+
 PhGraphNode *PhGraphPort::getNode() const { return _impl->node; }
 void PhGraphPort::setNode(PhGraphNode *node) { _impl->node = node; }
 
@@ -62,5 +73,9 @@ PH_REGISTRATION {
           })
       .property(
           "dataType", [](const PhGraphPort &p) { return p.dataType(); },
-          [](PhGraphPort &p, const std::string &v) { p.setDataType(v); });
+          [](PhGraphPort &p, const std::string &v) { p.setDataType(v); })
+      .property(
+          "allowsMultiple",
+          [](const PhGraphPort &p) { return p.allowsMultipleConnections(); },
+          [](PhGraphPort &p, bool v) { p.setAllowsMultipleConnections(v); });
 }

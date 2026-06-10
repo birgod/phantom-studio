@@ -245,6 +245,39 @@ TEST(PhGraphCommandTest, ConnectDisconnectUndo) {
   EXPECT_EQ(scene.getConnections().size(), 1u);
 }
 
+TEST(PhGraphCommandTest, SingleInputReplacedByLatestConnection) {
+  PhCommandServer commands;
+  PhGraphScene scene;
+  auto *a = scene.addNode(std::make_shared<PhGraphNode>("A"));
+  auto *b = scene.addNode(std::make_shared<PhGraphNode>("B"));
+  auto *c = scene.addNode(std::make_shared<PhGraphNode>("C"));
+  auto *aout = a->addOutput("out");
+  auto *bout = b->addOutput("out");
+  auto *cin = c->addInput("in");
+
+  commands.execute(std::make_unique<PhConnectGraphCommand>(&scene, aout, cin));
+  ASSERT_EQ(scene.getConnections().size(), 1u);
+
+  // The second connection displaces the first (single-value input).
+  commands.execute(std::make_unique<PhConnectGraphCommand>(&scene, bout, cin));
+  ASSERT_EQ(scene.getConnections().size(), 1u);
+  EXPECT_EQ(scene.getConnections().front()->fromPort(), bout);
+
+  // Undo removes the new connection and restores the displaced one.
+  commands.undo();
+  ASSERT_EQ(scene.getConnections().size(), 1u);
+  EXPECT_EQ(scene.getConnections().front()->fromPort(), aout);
+
+  commands.redo();
+  ASSERT_EQ(scene.getConnections().size(), 1u);
+  EXPECT_EQ(scene.getConnections().front()->fromPort(), bout);
+
+  // Multi-connection inputs keep the existing connections.
+  cin->setAllowsMultipleConnections(true);
+  commands.execute(std::make_unique<PhConnectGraphCommand>(&scene, aout, cin));
+  EXPECT_EQ(scene.getConnections().size(), 2u);
+}
+
 // ============================================================================
 // Dataflow execution with built-in nodes
 // ============================================================================

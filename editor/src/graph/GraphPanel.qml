@@ -16,6 +16,7 @@ Rectangle {
     readonly property int portRowH: 24
     readonly property int portRadius: 6
     readonly property int paramRowH: 26
+    readonly property int paramTopPad: 6
 
     // Snapshots + derived lookup tables, rebuilt on graphChanged.
     property var nodeData: []
@@ -59,7 +60,8 @@ Rectangle {
     function nodeY(id, fallback) { return (id in live) ? live[id].y : fallback }
 
     function paramsHeight(n) {
-        return (n.params ? n.params.length : 0) * paramRowH
+        var count = n.params ? n.params.length : 0
+        return count > 0 ? paramTopPad + count * paramRowH : 0
     }
 
     function nodeHeight(n) {
@@ -196,6 +198,22 @@ Rectangle {
                     }
                 }
 
+                // Invisible hover strip along the segment so the delete handle
+                // only shows while the pointer is near the line.
+                Item {
+                    id: hoverStrip
+                    visible: conn.visible
+                    readonly property real ax: conn.a ? conn.a.x : 0
+                    readonly property real ay: conn.a ? conn.a.y : 0
+                    readonly property real dx: (conn.b ? conn.b.x : 0) - ax
+                    readonly property real dy: (conn.b ? conn.b.y : 0) - ay
+                    x: ax; y: ay - height / 2
+                    width: Math.hypot(dx, dy); height: 14
+                    transformOrigin: Item.Left
+                    rotation: Math.atan2(dy, dx) * 180 / Math.PI
+                    HoverHandler { id: lineHover }
+                }
+
                 // Delete handle at the curve midpoint.
                 Rectangle {
                     width: 12; height: 12; radius: 6
@@ -203,7 +221,7 @@ Rectangle {
                     border.color: "#f44747"; border.width: 1
                     x: (conn.a && conn.b ? (conn.a.x + conn.b.x) / 2 : 0) - 6
                     y: (conn.a && conn.b ? (conn.a.y + conn.b.y) / 2 : 0) - 6
-                    visible: conn.visible
+                    visible: conn.visible && (lineHover.hovered || del.containsMouse)
                     MouseArea {
                         id: del
                         anchors.fill: parent; hoverEnabled: true
@@ -312,7 +330,7 @@ Rectangle {
                 Column {
                     id: paramCol
                     x: 8
-                    y: root.headerH
+                    y: root.headerH + root.paramTopPad
                     width: parent.width - 16
                     spacing: 0
                     Repeater {

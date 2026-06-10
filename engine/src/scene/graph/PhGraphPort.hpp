@@ -36,6 +36,11 @@ public:
   const std::string &dataType() const;
   void setDataType(const std::string &dataType);
 
+  // Whether an input accepts multiple incoming connections. Single-value
+  // inputs (the default) keep only the most recent connection.
+  bool allowsMultipleConnections() const;
+  void setAllowsMultipleConnections(bool allows);
+
   PhGraphNode *getNode() const;
   void setNode(PhGraphNode *node);
 
