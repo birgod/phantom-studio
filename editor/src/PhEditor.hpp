@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QList>
 #include <QObject>
 #include <QPair>
@@ -68,6 +69,11 @@ public:
   Q_INVOKABLE bool confirm(const QString &title, const QString &message);
   Q_INVOKABLE QStringList openFiles(const QString &title,
                                     const QString &filter = QString());
+
+  // Native color picker (with alpha). Returns the chosen color, or undefined
+  // (invalid QVariant) on cancel.
+  Q_INVOKABLE QVariant pickColor(const QColor &initial,
+                                 const QString &title = QString());
 
   // Native edit context menu (Cut/Copy/Paste/Select All) for a QML text field
   // (TextField/TextArea). Used by PhTextField to replace the built-in QML menu.

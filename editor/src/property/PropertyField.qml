@@ -192,23 +192,15 @@ RowLayout {
         text: pType === "stringOptions" ? (prop.value ?? "") : ""; color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle }
 
     // PhColor
-    RowLayout {
-        visible: pType === "PhColor"; spacing: 2
-        PhTextField { Layout.preferredWidth: 38; text: (prop.value?.r ?? 1).toFixed(2)
-            font.pixelSize: 10; color: "#f44747"; leftPadding: 3; implicitHeight: 24
-            background: Rectangle { color: "#3c3c3c"; radius: 2 }
-            onEditingFinished: { var v = prop.value ?? {}
-                field.doCommit({r: parseFloat(text), g: v.g ?? 1, b: v.b ?? 1, a: v.a ?? 1}) } }
-        PhTextField { Layout.preferredWidth: 38; text: (prop.value?.g ?? 1).toFixed(2)
-            font.pixelSize: 10; color: "#6a9955"; leftPadding: 3; implicitHeight: 24
-            background: Rectangle { color: "#3c3c3c"; radius: 2 }
-            onEditingFinished: { var v = prop.value ?? {}
-                field.doCommit({r: v.r ?? 1, g: parseFloat(text), b: v.b ?? 1, a: v.a ?? 1}) } }
-        PhTextField { Layout.preferredWidth: 38; text: (prop.value?.b ?? 1).toFixed(2)
-            font.pixelSize: 10; color: "#569cd6"; leftPadding: 3; implicitHeight: 24
-            background: Rectangle { color: "#3c3c3c"; radius: 2 }
-            onEditingFinished: { var v = prop.value ?? {}
-                field.doCommit({r: v.r ?? 1, g: v.g ?? 1, b: parseFloat(text), a: v.a ?? 1}) } }
+    PhColorField {
+        visible: pType === "PhColor"
+        Layout.fillWidth: true; label: ""
+        syncKey: field.revisionKey; forceSyncKey: field.objectKey
+        cr: prop.value?.r ?? 1; cg: prop.value?.g ?? 1
+        cb: prop.value?.b ?? 1; ca: prop.value?.a ?? 1
+        onCommit: (r, g, b, a) => field.doCommit({r: r, g: g, b: b, a: a})
+        onEditBegin: field.editBegin()
+        onEditEnd: field.editEnd()
     }
 
     // PhVector2f

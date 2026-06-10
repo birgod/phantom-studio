@@ -2,6 +2,7 @@
 #include "PhUserDialog.hpp"
 
 #include <QAction>
+#include <QColorDialog>
 #include <QCursor>
 #include <QFileDialog>
 #include <QMenu>
@@ -60,6 +61,13 @@ bool PhEditor::confirm(const QString &title, const QString &message) {
 
 QStringList PhEditor::openFiles(const QString &title, const QString &filter) {
   return QFileDialog::getOpenFileNames(hostWidget(), title, QString(), filter);
+}
+
+QVariant PhEditor::pickColor(const QColor &initial, const QString &title) {
+  const QColor color = QColorDialog::getColor(
+      initial, hostWidget(), title.isEmpty() ? tr("Select Color") : title,
+      QColorDialog::ShowAlphaChannel);
+  return color.isValid() ? QVariant(color) : QVariant();
 }
 
 void PhEditor::showEditMenu(QObject *field) {

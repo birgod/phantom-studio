@@ -1,0 +1,113 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// Reusable RGBA color row: one 0-1 text field per channel plus a swatch button
+// that opens the native color picker. Text is updated imperatively (same sync
+// model as Vec3Field) so it never goes stale via a binding that breaks on edit.
+RowLayout {
+    id: root
+    property string label: ""
+    property real cr: 1; property real cg: 1; property real cb: 1; property real ca: 1
+    property int decimals: 2
+    property real step: 0.01
+    property var syncKey: null
+    property var forceSyncKey: null
+    signal commit(real r, real g, real b, real a)
+    signal editBegin()
+    signal editEnd()
+
+    readonly property color value: Qt.rgba(cr, cg, cb, ca)
+
+    function formattedValue(v) {
+        var n = Math.abs(v) < Math.pow(10, -decimals) * 0.5 ? 0 : v
+        return n.toFixed(decimals)
+    }
+    function commitChannel(key, v) {
+        var c = { r: cr, g: cg, b: cb, a: ca }
+        c[key] = Math.max(0, Math.min(1, v))
+        root.commit(c.r, c.g, c.b, c.a)
+    }
+
+    // Wheel coalescing: one gesture per burst of wheel ticks.
+    property bool _wheelActive: false
+    Timer {
+        id: wheelTimer; interval: 350
+        onTriggered: { root.editEnd(); root._wheelActive = false }
+    }
+    function wheelStep(key, v) {
+        if (!_wheelActive) { _wheelActive = true; root.editBegin() }
+        root.commitChannel(key, v); wheelTimer.restart()
+    }
+
+    Layout.fillWidth: true; spacing: 2
+    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    Repeater {
+        model: [
+            { key: "r", tint: "#f44747" },
+            { key: "g", tint: "#6a9955" },
+            { key: "b", tint: "#569cd6" },
+            { key: "a", tint: "#cccccc" }
+        ]
+        RowLayout {
+            id: channel
+            required property var modelData
+            readonly property real channelValue: root["c" + modelData.key]
+            readonly property var rowSyncKey: root.syncKey
+            readonly property var rowForceSyncKey: root.forceSyncKey
+            function sync(force) {
+                if (force || !channelField.activeFocus)
+                    channelField.text = root.formattedValue(channelValue)
+            }
+            onChannelValueChanged: sync(false)
+            onRowSyncKeyChanged: sync(false)
+            onRowForceSyncKeyChanged: sync(true)
+            Layout.fillWidth: true; spacing: 2
+            Rectangle { width: 3; height: 20; color: channel.modelData.tint; radius: 1 }
+            PhTextField {
+                id: channelField
+                Layout.fillWidth: true
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                Component.onCompleted: channel.sync(true)
+                onActiveFocusChanged: activeFocus ? root.editBegin() : root.editEnd()
+                onTextEdited: { var v = parseFloat(text); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
+                onEditingFinished: {
+                    var v = parseFloat(text)
+                    if (Number.isFinite(v)) {
+                        v = Math.max(0, Math.min(1, v))
+                        text = root.formattedValue(v); root.commitChannel(channel.modelData.key, v)
+                    }
+                }
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: wheel => {
+                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
+                        if (delta === 0) return
+                        var s = (wheel.modifiers & Qt.ShiftModifier) ? root.step * 10 : root.step
+                        var v = parseFloat(channelField.text)
+                        if (!Number.isFinite(v)) v = channel.channelValue
+                        v = Math.max(0, Math.min(1, v + (delta / 120) * s))
+                        channelField.text = root.formattedValue(v)
+                        root.wheelStep(channel.modelData.key, v); wheel.accepted = true
+                    }
+                }
+            }
+        }
+    }
+    // Swatch button: white backing makes alpha visible; click opens the picker.
+    Rectangle {
+        Layout.preferredWidth: 32; Layout.preferredHeight: 24
+        radius: 2; color: "#ffffff"
+        border.color: swatchArea.containsMouse ? "#4ec9b0" : "#3c3c3c"
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 2; color: root.value }
+        MouseArea {
+            id: swatchArea
+            anchors.fill: parent; hoverEnabled: true
+            onClicked: {
+                var c = editor.pickColor(root.value)
+                if (c !== undefined) root.commit(c.r, c.g, c.b, c.a)
+            }
+        }
+    }
+}
