@@ -53,6 +53,8 @@ PhArchive saveNodeImpl(const PhNode2d &node, const PhArchiveRefResolver &refs) {
 
   PhArchive comps = PhArchive::array();
   for (auto *c : node.getAllComponents()) {
+    if (c->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
     if (PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*c)))
       comps.push(PhReflectionArchive::save(c, ct, &refs));
   }

@@ -27,6 +27,9 @@ public:
   PhNode3d *getNode() const;
   void setNode(PhNode3d *node);
 
+  void setFlag(PhComponentFlag flag, bool enabled = true);
+  bool hasFlag(PhComponentFlag flag) const;
+
   PhTransformf &transform();
   const PhTransformf &transform() const;
 

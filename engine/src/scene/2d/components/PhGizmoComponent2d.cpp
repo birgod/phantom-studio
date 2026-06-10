@@ -115,7 +115,9 @@ struct PhGizmoComponent2d::Impl {
   float resizeDragStartRot = 0.0f;
 };
 
-PhGizmoComponent2d::PhGizmoComponent2d() : _impl(std::make_unique<Impl>()) {}
+PhGizmoComponent2d::PhGizmoComponent2d() : _impl(std::make_unique<Impl>()) {
+  setFlag(PhComponentFlag::EditorOnly);
+}
 PhGizmoComponent2d::~PhGizmoComponent2d() = default;
 
 bool PhGizmoComponent2d::isDragging() const {

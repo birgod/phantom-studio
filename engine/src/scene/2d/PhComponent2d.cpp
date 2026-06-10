@@ -3,6 +3,7 @@
 
 struct PhComponent2d::Impl {
   PhNode2d *node = nullptr;
+  uint32_t flags = 0;
 };
 
 PhComponent2d::PhComponent2d() : _impl(std::make_unique<Impl>()) {}
@@ -10,6 +11,17 @@ PhComponent2d::~PhComponent2d() = default;
 
 PhNode2d *PhComponent2d::getNode() const { return _impl->node; }
 void PhComponent2d::setNode(PhNode2d *node) { _impl->node = node; }
+
+void PhComponent2d::setFlag(PhComponentFlag flag, bool enabled) {
+  if (enabled)
+    _impl->flags |= static_cast<uint32_t>(flag);
+  else
+    _impl->flags &= ~static_cast<uint32_t>(flag);
+}
+
+bool PhComponent2d::hasFlag(PhComponentFlag flag) const {
+  return _impl->flags & static_cast<uint32_t>(flag);
+}
 
 PH_REGISTRATION {
   PhType<PhComponent2d>("PhComponent2d").base_class<PhSceneObject>();

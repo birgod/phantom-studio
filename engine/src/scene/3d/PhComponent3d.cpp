@@ -4,6 +4,7 @@
 
 struct PhComponent3d::Impl {
   PhNode3d *node = nullptr;
+  uint32_t flags = 0;
 };
 
 PhComponent3d::PhComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -22,6 +23,17 @@ void PhComponent3d::setNode(PhNode3d *node) {
   }
   _impl->node = node;
   notifyPropertyChanged("node");
+}
+
+void PhComponent3d::setFlag(PhComponentFlag flag, bool enabled) {
+  if (enabled)
+    _impl->flags |= static_cast<uint32_t>(flag);
+  else
+    _impl->flags &= ~static_cast<uint32_t>(flag);
+}
+
+bool PhComponent3d::hasFlag(PhComponentFlag flag) const {
+  return _impl->flags & static_cast<uint32_t>(flag);
 }
 
 PhTransformf &PhComponent3d::transform() {

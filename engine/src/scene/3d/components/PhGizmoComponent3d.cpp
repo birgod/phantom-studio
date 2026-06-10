@@ -255,7 +255,9 @@ struct PhGizmoComponent3d::Impl {
 // ---------------------------------------------------------------------------
 // PhGizmoComponent3d
 // ---------------------------------------------------------------------------
-PhGizmoComponent3d::PhGizmoComponent3d() : _impl(std::make_unique<Impl>()) {}
+PhGizmoComponent3d::PhGizmoComponent3d() : _impl(std::make_unique<Impl>()) {
+  setFlag(PhComponentFlag::EditorOnly);
+}
 PhGizmoComponent3d::~PhGizmoComponent3d() = default;
 
 void PhGizmoComponent3d::setMode(GizmoMode mode) {

@@ -2,7 +2,15 @@
 
 #include "PhEvent.hpp"
 #include "PhObject.hpp"
+#include <cstdint>
 #include <memory>
+
+// Flags shared by 2D/3D components (mirrors PhNodeFlag for nodes).
+// EditorOnly components (e.g. gizmos) are skipped by serialization and hidden
+// from the inspector.
+enum class PhComponentFlag : uint32_t {
+  EditorOnly = 1u << 0,
+};
 
 class PH_API PhSceneObject : public PhObject {
 private:

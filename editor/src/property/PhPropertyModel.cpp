@@ -1230,6 +1230,8 @@ QVariantList PhPropertyModel::components() const {
   auto comps = _node->getAllComponents();
   for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
     auto *comp = comps[i];
+    if (comp->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
     auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
 
     QVariantMap m;
@@ -1730,6 +1732,8 @@ QVariantList PhPropertyModel::components2d() const {
   auto comps = _node2d->getAllComponents();
   for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
     auto *comp = comps[i];
+    if (comp->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
     auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
     QVariantMap m;
     m["index"] = i;

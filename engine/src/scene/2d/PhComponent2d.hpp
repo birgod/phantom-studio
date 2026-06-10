@@ -30,6 +30,9 @@ public:
   PhNode2d *getNode() const;
   void setNode(PhNode2d *node);
 
+  void setFlag(PhComponentFlag flag, bool enabled = true);
+  bool hasFlag(PhComponentFlag flag) const;
+
   // Drawable components (sprite, text, ...) override these. The scene drives
   // every component through this interface, so it needs no per-type knowledge.
   virtual void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {}
