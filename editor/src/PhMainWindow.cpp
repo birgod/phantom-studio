@@ -748,7 +748,7 @@ void PhMainWindow::rebuildWindowMenu() {
     if (dock)
       _windowMenu->addAction(dock->toggleViewAction());
 
-  // Currently open scene docks: a submenu per scene to activate or close it.
+  // Currently open scene docks: a checkbox per scene; unchecking closes it.
   if (!_sceneEntries.empty()) {
     _windowMenu->addSeparator();
     auto *header = _windowMenu->addAction(tr("Open Scenes"));
@@ -758,21 +758,12 @@ void PhMainWindow::rebuildWindowMenu() {
       if (!entry.dock)
         continue;
       ads::CDockWidget *dock = entry.dock;
-      const bool current =
-          _viewportArea && _viewportArea->currentDockWidget() == dock;
-
-      auto *sub = _windowMenu->addMenu(QFileInfo(path).completeBaseName());
-
-      auto *actActivate = sub->addAction(tr("Activate"));
-      actActivate->setCheckable(true);
-      actActivate->setChecked(current);
-      connect(actActivate, &QAction::triggered, this, [dock]() {
-        dock->setAsCurrentTab();
-        dock->raise();
-      });
-
-      auto *actClose = sub->addAction(tr("Close"));
-      connect(actClose, &QAction::triggered, this, [dock]() {
+      auto *act = _windowMenu->addAction(QFileInfo(path).completeBaseName());
+      act->setCheckable(true);
+      act->setChecked(true);
+      connect(act, &QAction::triggered, this, [dock](bool checked) {
+        if (checked)
+          return;
         // Defer: closing re-lays out ADS widgets, which is unsafe to do
         // synchronously from within the menu's triggered handler.
         QTimer::singleShot(0, dock, [dock]() { dock->closeDockWidget(); });
