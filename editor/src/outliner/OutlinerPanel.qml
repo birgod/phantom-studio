@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../common/controls"
 
 Rectangle {
     id: outlinerPanel
@@ -195,20 +196,11 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
-            TextField {
+            PhTextField {
                 Layout.fillWidth: true
                 implicitHeight: 24
                 placeholderText: "Search"
-                color: "#dddddd"
-                placeholderTextColor: "#777777"
-                font.pixelSize: 12
-                selectByMouse: true
                 rightPadding: 24
-                background: Rectangle {
-                    color: "#1e1e1e"
-                    border.color: "#3c3c3c"
-                    radius: 3
-                }
                 onTextChanged: outlinerModel.searchText = text
 
                 Image {

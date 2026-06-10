@@ -1,0 +1,27 @@
+import QtQuick
+import QtQuick.Controls
+
+// Editor text field building block: consistent dark styling plus a native edit
+// context menu (Cut/Copy/Paste/Select All) that replaces Qt Quick Controls'
+// built-in QML popup. Style defaults can be overridden per instance.
+TextField {
+    id: control
+    color: "#dddddd"
+    placeholderTextColor: "#777777"
+    selectByMouse: true
+    font.pixelSize: 12
+
+    background: Rectangle {
+        color: "#1e1e1e"
+        border.color: control.activeFocus ? "#4ec9b0" : "#3c3c3c"
+        radius: 3
+    }
+
+    // Right-click → native edit menu. Only RightButton is grabbed so left
+    // clicks still reach the field for cursor placement / selection.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.RightButton
+        onClicked: editor.showEditMenu(control)
+    }
+}

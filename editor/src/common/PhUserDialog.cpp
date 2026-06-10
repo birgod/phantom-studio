@@ -1,4 +1,5 @@
 #include "PhUserDialog.hpp"
+#include "PhEditor.hpp"
 
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -26,6 +27,7 @@ QVariantMap open(QWidget *parent, const QString &qmlUrl, const QString &title,
 
   auto *ctx = qw->rootContext();
   ctx->setContextProperty("dialog", &dialog);
+  ctx->setContextProperty("editor", &PhEditor::getInstance());
   for (auto it = props.begin(); it != props.end(); ++it)
     ctx->setContextProperty(it.key(), it.value());
   for (const auto &[key, obj] : objectProps)

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
@@ -123,7 +124,7 @@ Rectangle {
         }
         RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 4
             Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            TextField { Layout.fillWidth: true; text: propertyModel.tag2d
+            PhTextField { Layout.fillWidth: true; text: propertyModel.tag2d
                 font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                 onEditingFinished: propertyModel.tag2d = text }
@@ -195,7 +196,7 @@ Rectangle {
                     color: opacitySlider.pressed ? "#cccccc" : "#aaaaaa"
                 }
             }
-            TextField { Layout.preferredWidth: 42
+            PhTextField { Layout.preferredWidth: 42
                 text: propertyModel.opacity2d.toFixed(2)
                 font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
@@ -219,7 +220,7 @@ Rectangle {
             Timer { id: zOrderWheelTimer; interval: 350
                 onTriggered: { propertyModel.endEdit(); parent._wheelActive = false } }
             Text { text: "Z-Order"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
-            TextField { Layout.fillWidth: true
+            PhTextField { Layout.fillWidth: true
                 text: propertyModel.zOrder2d.toString()
                 font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
@@ -334,7 +335,7 @@ Rectangle {
         // Tag
         RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 4
             Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            TextField { Layout.fillWidth: true; text: propertyModel.tag
+            PhTextField { Layout.fillWidth: true; text: propertyModel.tag
                 font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                 onEditingFinished: propertyModel.tag = text }

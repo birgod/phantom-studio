@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import QtQuick.Layouts
 
 // Reusable single-float row (same imperative sync model as Vec2Field to avoid
@@ -45,7 +46,7 @@ RowLayout {
 
     Layout.fillWidth: true; spacing: 2
     Text { text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
-    TextField {
+    PhTextField {
         id: field; Layout.fillWidth: true
         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
         background: Rectangle { color: "#3c3c3c"; radius: 2 }

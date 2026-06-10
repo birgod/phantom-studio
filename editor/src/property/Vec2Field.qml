@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import QtQuick.Layouts
 
 // Reusable XY editor row. Text is updated imperatively (never via a binding that
@@ -49,7 +50,7 @@ RowLayout {
     Layout.fillWidth: true; spacing: 2
     Text { text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
     Rectangle { width: 3; height: 20; color: "#f44747"; radius: 1 }
-    TextField {
+    PhTextField {
         id: xField2; Layout.fillWidth: true
         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
         background: Rectangle { color: "#3c3c3c"; radius: 2 }
@@ -71,7 +72,7 @@ RowLayout {
         }
     }
     Rectangle { width: 3; height: 20; color: "#6a9955"; radius: 1 }
-    TextField {
+    PhTextField {
         id: yField2; Layout.fillWidth: true
         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
         background: Rectangle { color: "#3c3c3c"; radius: 2 }

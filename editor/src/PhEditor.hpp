@@ -69,6 +69,10 @@ public:
   Q_INVOKABLE QStringList openFiles(const QString &title,
                                     const QString &filter = QString());
 
+  // Native edit context menu (Cut/Copy/Paste/Select All) for a QML text field
+  // (TextField/TextArea). Used by PhTextField to replace the built-in QML menu.
+  Q_INVOKABLE void showEditMenu(QObject *field);
+
 private:
   PhEditor() = default;
 

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import QtQuick.Shapes
 
 // Node graph editor canvas. Reads snapshots from graphModel (context property)
@@ -327,7 +328,7 @@ Rectangle {
                                 width: 46; elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
                             }
-                            TextField {
+                            PhTextField {
                                 visible: modelData.kind === "number"
                                 width: parent.width - 50
                                 height: root.paramRowH - 6

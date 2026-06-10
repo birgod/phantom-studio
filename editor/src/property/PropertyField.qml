@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import QtQuick.Layouts
 
 // Single reflection-driven property editor row, shared by every inspectable
@@ -118,7 +119,7 @@ RowLayout {
             color: slider.pressed ? "#cccccc" : "#aaaaaa"
         }
     }
-    TextField {
+    PhTextField {
         id: sliderField
         visible: slider.isSlider
         Layout.preferredWidth: 50
@@ -132,7 +133,7 @@ RowLayout {
     }
 
     // float / double / int — plain text field
-    TextField {
+    PhTextField {
         visible: (pType === "float" || pType === "double" || pType === "int")
                  && !pReadonly && pMeta.widget !== "slider"
         Layout.fillWidth: true
@@ -167,7 +168,7 @@ RowLayout {
     }
 
     // string
-    TextField {
+    PhTextField {
         visible: pType === "string" && !pReadonly
         // Guarded: every child binding evaluates regardless of type, so coerce
         // to a string to avoid assigning a Map/number when the prop isn't one.
@@ -193,17 +194,17 @@ RowLayout {
     // PhColor
     RowLayout {
         visible: pType === "PhColor"; spacing: 2
-        TextField { Layout.preferredWidth: 38; text: (prop.value?.r ?? 1).toFixed(2)
+        PhTextField { Layout.preferredWidth: 38; text: (prop.value?.r ?? 1).toFixed(2)
             font.pixelSize: 10; color: "#f44747"; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: "#3c3c3c"; radius: 2 }
             onEditingFinished: { var v = prop.value ?? {}
                 field.doCommit({r: parseFloat(text), g: v.g ?? 1, b: v.b ?? 1, a: v.a ?? 1}) } }
-        TextField { Layout.preferredWidth: 38; text: (prop.value?.g ?? 1).toFixed(2)
+        PhTextField { Layout.preferredWidth: 38; text: (prop.value?.g ?? 1).toFixed(2)
             font.pixelSize: 10; color: "#6a9955"; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: "#3c3c3c"; radius: 2 }
             onEditingFinished: { var v = prop.value ?? {}
                 field.doCommit({r: v.r ?? 1, g: parseFloat(text), b: v.b ?? 1, a: v.a ?? 1}) } }
-        TextField { Layout.preferredWidth: 38; text: (prop.value?.b ?? 1).toFixed(2)
+        PhTextField { Layout.preferredWidth: 38; text: (prop.value?.b ?? 1).toFixed(2)
             font.pixelSize: 10; color: "#569cd6"; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: "#3c3c3c"; radius: 2 }
             onEditingFinished: { var v = prop.value ?? {}

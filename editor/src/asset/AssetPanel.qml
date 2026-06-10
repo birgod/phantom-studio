@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
@@ -157,7 +158,7 @@ Rectangle {
 
                             Component {
                                 id: renameField
-                                TextField {
+                                PhTextField {
                                     width: 68
                                     text: assetDelegate.displayName
                                     font.pixelSize: 10

@@ -1,8 +1,12 @@
 #include "PhEditor.hpp"
 #include "PhUserDialog.hpp"
 
+#include <QAction>
+#include <QCursor>
 #include <QFileDialog>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QWidget>
 
 PhEditor &PhEditor::getInstance() {
@@ -56,4 +60,38 @@ bool PhEditor::confirm(const QString &title, const QString &message) {
 
 QStringList PhEditor::openFiles(const QString &title, const QString &filter) {
   return QFileDialog::getOpenFileNames(hostWidget(), title, QString(), filter);
+}
+
+void PhEditor::showEditMenu(QObject *field) {
+  if (!field)
+    return;
+
+  const bool hasSelection =
+      !field->property("selectedText").toString().isEmpty();
+  const bool readOnly = field->property("readOnly").toBool();
+  const bool canPaste = field->property("canPaste").toBool();
+
+  QMenu menu(hostWidget());
+
+  QAction *cut = menu.addAction(tr("Cut"));
+  cut->setEnabled(hasSelection && !readOnly);
+  connect(cut, &QAction::triggered, field,
+          [field] { QMetaObject::invokeMethod(field, "cut"); });
+
+  QAction *copy = menu.addAction(tr("Copy"));
+  copy->setEnabled(hasSelection);
+  connect(copy, &QAction::triggered, field,
+          [field] { QMetaObject::invokeMethod(field, "copy"); });
+
+  QAction *paste = menu.addAction(tr("Paste"));
+  paste->setEnabled(canPaste && !readOnly);
+  connect(paste, &QAction::triggered, field,
+          [field] { QMetaObject::invokeMethod(field, "paste"); });
+
+  menu.addSeparator();
+  QAction *selectAll = menu.addAction(tr("Select All"));
+  connect(selectAll, &QAction::triggered, field,
+          [field] { QMetaObject::invokeMethod(field, "selectAll"); });
+
+  menu.exec(QCursor::pos());
 }

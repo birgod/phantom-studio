@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../controls"
 import QtQuick.Layouts
 
 // Single text-field form. Context props: `label`, `initialText`.
@@ -16,7 +17,7 @@ Item {
         spacing: 8
 
         Label { text: label }
-        TextField {
+        PhTextField {
             id: field
             Layout.fillWidth: true
             text: initialText

@@ -530,6 +530,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     connect(graphModel, &PhGraphModel::nodeSelected, this,
             [this](PhGraphNode *node) { _propertyModel->setObject(node); });
     qw->rootContext()->setContextProperty("graphModel", graphModel);
+    qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
     dock->setWidget(qw);
 
