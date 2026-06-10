@@ -75,6 +75,13 @@ public:
   Q_INVOKABLE QVariant pickColor(const QColor &initial,
                                  const QString &title = QString());
 
+  // Native path picker. `mode` is "open" | "save" | "directory". Starts at
+  // `initial` (virtual prefixes like assets:// are resolved; falls back to the
+  // home directory). Returns the chosen path, or an empty string on cancel.
+  Q_INVOKABLE QString pickPath(const QString &mode, const QString &title,
+                               const QString &filter = QString(),
+                               const QString &initial = QString());
+
   // Native edit context menu (Cut/Copy/Paste/Select All) for a QML text field
   // (TextField/TextArea). Used by PhTextField to replace the built-in QML menu.
   Q_INVOKABLE void showEditMenu(QObject *field);

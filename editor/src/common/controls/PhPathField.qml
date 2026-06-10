@@ -1,0 +1,72 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// Reusable file/directory path row: editable text plus a right-edge browse
+// button opening the native picker (`mode` is "open" | "save" | "directory").
+// Accepts OS file drops. Same imperative sync model as the other fields.
+RowLayout {
+    id: root
+    property string label: ""
+    property string value: ""
+    property string mode: "open"
+    property string filter: ""
+    property string title: ""
+    property var syncKey: null
+    property var forceSyncKey: null
+    signal commit(string path)
+
+    onValueChanged: if (!field.activeFocus) field.text = value
+    onSyncKeyChanged: if (!field.activeFocus) field.text = value
+    onForceSyncKeyChanged: field.text = value
+
+    function browse() {
+        var p = editor.pickPath(mode, title.length > 0 ? title
+                                : mode === "directory" ? "Select Directory"
+                                : mode === "save" ? "Save File" : "Select File",
+                                filter, field.text)
+        if (p.length > 0) { field.text = p; root.commit(p) }
+    }
+
+    Layout.fillWidth: true; spacing: 2
+    Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+    PhTextField {
+        id: field
+        Layout.fillWidth: true
+        font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; rightPadding: 26
+        implicitHeight: 24
+        background: Rectangle {
+            color: drop.containsDrag ? "#1a3a4a" : "#3c3c3c"
+            border.color: drop.containsDrag ? "#4ec9b0" : "transparent"
+            radius: 2
+        }
+        Component.onCompleted: text = root.value
+        onEditingFinished: if (text !== root.value) root.commit(text)
+
+        DropArea {
+            id: drop
+            anchors.fill: parent
+            onDropped: event => {
+                if (!event.hasUrls || event.urls.length === 0)
+                    return
+                var p = decodeURIComponent(String(event.urls[0]).replace(/^file:\/\//, ""))
+                field.text = p; root.commit(p)
+            }
+        }
+        Rectangle {
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
+            width: 22; radius: 2
+            color: browseArea.containsMouse ? "#4a4a4a" : "transparent"
+            Image {
+                anchors.centerIn: parent
+                source: "image://phicon/folder?color=%23999999"
+                sourceSize: Qt.size(12, 12)
+            }
+            MouseArea {
+                id: browseArea
+                anchors.fill: parent; hoverEnabled: true
+                onClicked: root.browse()
+            }
+        }
+    }
+}

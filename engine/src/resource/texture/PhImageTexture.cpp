@@ -59,6 +59,8 @@ PH_REGISTRATION {
       .type_meta("extensions", "png jpg jpeg bmp tga")
       .property("sourcePath", &PhImageTexture::getSourcePath,
                 &PhImageTexture::setSourcePath)
+      .property_meta("widget", "path")
+      .property_meta("pathFilter", "Images (*.png *.jpg *.jpeg *.bmp *.tga)")
       .method("setImage", &PhImageTexture::setImage)
       .method("getImage", &PhImageTexture::getImage)
       .method("prepareGpuResources", &PhImageTexture::prepareGpuResources);

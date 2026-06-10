@@ -1,10 +1,14 @@
 #include "PhEditor.hpp"
 #include "PhUserDialog.hpp"
 
+#include <PhFilePath.hpp>
+
 #include <QAction>
 #include <QColorDialog>
 #include <QCursor>
+#include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMetaObject>
@@ -61,6 +65,29 @@ bool PhEditor::confirm(const QString &title, const QString &message) {
 
 QStringList PhEditor::openFiles(const QString &title, const QString &filter) {
   return QFileDialog::getOpenFileNames(hostWidget(), title, QString(), filter);
+}
+
+// Existing path (file pre-selected) or its directory, falling back to home.
+static QString phPickPathStart(const QString &initial) {
+  if (!initial.isEmpty()) {
+    const QFileInfo info(QString::fromStdString(
+        PhFilePath::resolveString(initial.toStdString())));
+    if (info.exists())
+      return info.filePath();
+    if (info.dir().exists())
+      return info.dir().path();
+  }
+  return QDir::homePath();
+}
+
+QString PhEditor::pickPath(const QString &mode, const QString &title,
+                           const QString &filter, const QString &initial) {
+  const QString start = phPickPathStart(initial);
+  if (mode == "directory")
+    return QFileDialog::getExistingDirectory(hostWidget(), title, start);
+  if (mode == "save")
+    return QFileDialog::getSaveFileName(hostWidget(), title, start, filter);
+  return QFileDialog::getOpenFileName(hostWidget(), title, start, filter);
 }
 
 QVariant PhEditor::pickColor(const QColor &initial, const QString &title) {

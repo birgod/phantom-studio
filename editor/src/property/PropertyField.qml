@@ -144,9 +144,20 @@ RowLayout {
         color: "#888888"; font.pixelSize: 10
     }
 
+    // string — path variant (opt-in via widget meta + optional pathMode/pathFilter)
+    PhPathField {
+        visible: pType === "string" && !pReadonly && pMeta.widget === "path"
+        Layout.fillWidth: true
+        mode: pMeta.pathMode ?? "open"
+        filter: pMeta.pathFilter ?? ""
+        syncKey: field.revisionKey; forceSyncKey: field.objectKey
+        value: pType === "string" ? (prop.value ?? "") : ""
+        onCommit: p => field.doCommit(p)
+    }
+
     // string
     PhTextField {
-        visible: pType === "string" && !pReadonly
+        visible: pType === "string" && !pReadonly && pMeta.widget !== "path"
         // Guarded: every child binding evaluates regardless of type, so coerce
         // to a string to avoid assigning a Map/number when the prop isn't one.
         Layout.fillWidth: true; text: pType === "string" ? (prop.value ?? "") : ""

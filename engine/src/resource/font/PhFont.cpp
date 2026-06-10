@@ -337,5 +337,7 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta("extensions", "ttf otf")
       .type_meta("preload", false)
-      .property("sourcePath", &PhFont::getSourcePath, &PhFont::setSourcePath);
+      .property("sourcePath", &PhFont::getSourcePath, &PhFont::setSourcePath)
+      .property_meta("widget", "path")
+      .property_meta("pathFilter", "Fonts (*.ttf *.otf)");
 }
