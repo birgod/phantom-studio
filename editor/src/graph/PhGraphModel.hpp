@@ -35,6 +35,9 @@ public:
   //   params:[{name,kind,value,(options)}]}; Connection: {id,from,to}.
   Q_INVOKABLE QVariantList nodes() const;
   Q_INVOKABLE QVariantList connections() const;
+  // Live dataflow values: {portId: formatted value}. Refreshed each tick via
+  // portValuesChanged while the scene runs (no canvas rebuild).
+  Q_INVOKABLE QVariantMap portValues() const;
   Q_INVOKABLE QStringList nodeCatalog() const;
 
   Q_INVOKABLE QString addNode(const QString &typeName, qreal x, qreal y);
@@ -69,6 +72,7 @@ public:
 
 signals:
   void graphChanged();
+  void portValuesChanged();
   void nodeSelected(PhGraphNode *node);
 
 private:

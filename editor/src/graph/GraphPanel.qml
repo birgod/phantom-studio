@@ -23,6 +23,9 @@ Rectangle {
     property var connData: []
     property var nodeById: ({})
     property var portMap: ({})
+    // Live port values ({portId: text}), refreshed per tick while the scene
+    // runs — overrides the snapshot value without rebuilding delegates.
+    property var portVals: ({})
 
     // Live drag overrides (id -> {x,y}) and a revision counter that geometry
     // bindings depend on so they re-evaluate without rebuilding delegates.
@@ -53,6 +56,7 @@ Rectangle {
         nodeById = byId
         portMap = pm
         live = ({})
+        portVals = ({})
         rev++
     }
 
@@ -105,6 +109,7 @@ Rectangle {
     Connections {
         target: graphModel
         function onGraphChanged() { root.rebuild() }
+        function onPortValuesChanged() { root.portVals = graphModel.portValues() }
     }
     Component.onCompleted: rebuild()
 
@@ -543,9 +548,12 @@ Rectangle {
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            text: parent.modelData.value
-                                  ? parent.modelData.name + " = " + parent.modelData.value
-                                  : parent.modelData.name
+                            text: {
+                                var v = root.portVals[parent.modelData.id]
+                                if (v === undefined) v = parent.modelData.value
+                                return v ? parent.modelData.name + " = " + v
+                                         : parent.modelData.name
+                            }
                             color: "#bdbdbd"; font.pixelSize: 11
                         }
                     }

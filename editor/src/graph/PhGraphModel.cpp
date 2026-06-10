@@ -32,17 +32,16 @@
 #include <memory>
 
 PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
-  // Always-on repaint: while the scene runs (started from the Inspector), emit
-  // graphChanged so QML re-reads live port values. Evaluation itself is driven
-  // by the engine tick on the scene loop.
+  // Always-on value repaint: while the scene runs (started from the
+  // Inspector), emit the lightweight portValuesChanged so QML refreshes live
+  // port values without rebuilding the canvas — a full graphChanged rebuild
+  // every tick would destroy in-progress edits and drags. Evaluation itself is
+  // driven by the engine tick on the scene loop.
   _refreshTimer = new QTimer(this);
   _refreshTimer->setInterval(33);
   connect(_refreshTimer, &QTimer::timeout, this, [this]() {
-    // Repaint while active (running or paused) so live values — including the
-    // result of a single Step while paused — are reflected. Skipped while
-    // stopped to avoid clobbering edits/drags.
     if (_scene && _scene->getSceneState() != PhScene::SceneState::Stopped)
-      emit graphChanged();
+      emit portValuesChanged();
   });
   _refreshTimer->start();
 }
@@ -286,6 +285,19 @@ QVariantList PhGraphModel::nodes() const {
     m["params"] = nodeParams(n);
     out.append(m);
   }
+  return out;
+}
+
+QVariantMap PhGraphModel::portValues() const {
+  QVariantMap out;
+  if (!_scene)
+    return out;
+  for (auto *n : _scene->getNodes())
+    for (auto *p : n->getAllPorts()) {
+      const QString v = formatPortValue(p->value());
+      if (!v.isEmpty())
+        out[QString::fromStdString(p->getId())] = v;
+    }
   return out;
 }
 
