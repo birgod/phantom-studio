@@ -108,7 +108,32 @@ Rectangle {
     }
     Component.onCompleted: rebuild()
 
+    // Zoom about the view point (vx,vy), clamping the scale.
+    function zoomAt(vx, vy, factor) {
+        var ns = Math.max(0.2, Math.min(3.0, world.scale * factor))
+        var p = world.mapFromItem(root, vx, vy)
+        world.scale = ns
+        var p2 = world.mapToItem(root, p.x, p.y)
+        world.x += vx - p2.x
+        world.y += vy - p2.y
+    }
+
     Keys.onPressed: (e) => {
+        // Keyboard zoom about the view center (Ctrl +/-, Ctrl+0 resets).
+        if (e.modifiers & Qt.ControlModifier) {
+            if (e.key === Qt.Key_Plus || e.key === Qt.Key_Equal) {
+                zoomAt(width / 2, height / 2, 1.2)
+                e.accepted = true; return
+            }
+            if (e.key === Qt.Key_Minus) {
+                zoomAt(width / 2, height / 2, 1 / 1.2)
+                e.accepted = true; return
+            }
+            if (e.key === Qt.Key_0) {
+                zoomAt(width / 2, height / 2, 1 / world.scale)
+                e.accepted = true; return
+            }
+        }
         if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace)
                 && selectedNodeId !== "") {
             graphModel.removeNode(selectedNodeId)
@@ -160,15 +185,14 @@ Rectangle {
 
     WheelHandler {
         target: null
+        // Default acceptedDevices is mouse-only; touchpads scroll via
+        // pixelDelta, so accept both and fall back accordingly.
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        // Zoom about the view center.
         onWheel: (e) => {
-            var factor = e.angleDelta.y > 0 ? 1.1 : 1 / 1.1
-            var ns = Math.max(0.2, Math.min(3.0, world.scale * factor))
-            // Zoom about the cursor.
-            var p = world.mapFromItem(root, e.x, e.y)
-            world.scale = ns
-            var p2 = world.mapToItem(root, p.x, p.y)
-            world.x += e.x - p2.x
-            world.y += e.y - p2.y
+            var delta = e.angleDelta.y !== 0 ? e.angleDelta.y : e.pixelDelta.y
+            if (delta !== 0)
+                root.zoomAt(root.width / 2, root.height / 2, delta > 0 ? 1.1 : 1 / 1.1)
         }
     }
 

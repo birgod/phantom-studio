@@ -522,6 +522,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    // Keyboard shortcuts (zoom, delete) need the widget to take focus.
+    qw->setFocusPolicy(Qt::StrongFocus);
 
     PhGraphScene *scenePtr = scene.get();
 
