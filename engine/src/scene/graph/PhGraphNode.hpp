@@ -32,6 +32,10 @@ public:
   const PhVector2f &position() const;
   void setPosition(const PhVector2f &position);
 
+  // Editor layout width; 0 means "use the editor default".
+  float width() const;
+  void setWidth(float width);
+
   // Ports
   PhGraphPort *addInput(const std::string &name, std::string dataType = "any");
   PhGraphPort *addOutput(const std::string &name, std::string dataType = "any");

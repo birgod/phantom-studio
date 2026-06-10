@@ -205,8 +205,8 @@ QVariantList nodeParams(PhGraphNode *node) {
   for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
     auto *prop = ti->getPropertyAt(i);
     const std::string name = prop->getName();
-    if (prop->isReadOnly() || name == "position" || name == "id" ||
-        name == "name")
+    if (prop->isReadOnly() || name == "position" || name == "width" ||
+        name == "id" || name == "name")
       continue;
 
     // Cross-object references: a target object picker, and a picker for that
@@ -280,6 +280,7 @@ QVariantList PhGraphModel::nodes() const {
       m["type"] = QString::fromStdString(ti->getName());
     m["x"] = n->position().x();
     m["y"] = n->position().y();
+    m["width"] = n->width();
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
     m["params"] = nodeParams(n);
@@ -303,12 +304,11 @@ QVariantList PhGraphModel::connections() const {
 }
 
 QStringList PhGraphModel::nodeCatalog() const {
+  // The PhGraphNode base itself is excluded: a port-less node is useless.
   QStringList out;
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
   if (!base)
     return out;
-  if (!base->isAbstract() && base->getConstructorCount() > 0)
-    out << "PhGraphNode";
   for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base))
     if (!ti->isAbstract() && ti->getConstructorCount() > 0)
       out << QString::fromStdString(ti->getName());

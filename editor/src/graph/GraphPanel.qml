@@ -56,8 +56,10 @@ Rectangle {
         rev++
     }
 
-    function nodeX(id, fallback) { return (id in live) ? live[id].x : fallback }
-    function nodeY(id, fallback) { return (id in live) ? live[id].y : fallback }
+    function nodeX(id, fallback) { return (id in live && live[id].x !== undefined) ? live[id].x : fallback }
+    function nodeY(id, fallback) { return (id in live && live[id].y !== undefined) ? live[id].y : fallback }
+    function nodeW(id, fallback) { return (id in live && live[id].w !== undefined) ? live[id].w : fallback }
+    function nodeWidthOf(n) { return nodeW(n.id, n.width > 0 ? n.width : nodeWidth) }
 
     function paramsHeight(n) {
         var count = n.params ? n.params.length : 0
@@ -76,7 +78,7 @@ Rectangle {
         if (!n) return null
         var bx = nodeX(n.id, n.x)
         var by = nodeY(n.id, n.y)
-        var px = pm.side === "in" ? bx : bx + nodeWidth
+        var px = pm.side === "in" ? bx : bx + nodeWidthOf(n)
         var py = by + headerH + paramsHeight(n)
                  + pm.index * portRowH + portRowH / 2
         return { x: px, y: py }
@@ -227,9 +229,10 @@ Rectangle {
                         anchors.fill: parent; hoverEnabled: true
                         onClicked: graphModel.removeConnection(conn.modelData.id)
                     }
-                    Text {
-                        anchors.centerIn: parent; text: "×"
-                        color: "#cccccc"; font.pixelSize: 11
+                    Image {
+                        anchors.centerIn: parent
+                        source: "image://phicon/x?color=%23cccccc"
+                        sourceSize: Qt.size(8, 8)
                     }
                 }
             }
@@ -263,19 +266,23 @@ Rectangle {
                 y: { root.rev; root.nodeY(nodeId, modelData.y) }
                 // Ports begin below the header and the parameter editors.
                 property real bodyTop: root.headerH + root.paramsHeight(modelData)
-                width: root.nodeWidth
+                width: { root.rev; root.nodeWidthOf(modelData) }
                 height: root.nodeHeight(modelData)
                 radius: 6
                 color: "#2d2d30"
-                border.color: root.selectedNodeId === nodeId ? "#007acc" : "#3f3f46"
-                border.width: root.selectedNodeId === nodeId ? 2 : 1
 
                 // Header (drag to move, right-click to delete).
                 Rectangle {
                     id: header
                     width: parent.width; height: root.headerH
-                    radius: 6
+                    radius: nodeRect.radius
                     color: "#3c3c40"
+                    // Square off the bottom corners (only the top follows the
+                    // node radius).
+                    Rectangle {
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        height: parent.radius; color: parent.color
+                    }
                     Text {
                         anchors.left: parent.left; anchors.leftMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
@@ -423,6 +430,17 @@ Rectangle {
                     }
                 }
 
+                // Outline drawn above the header/params (so they can't cover
+                // it) but below the ports, which straddle the node edges. It
+                // carries no MouseArea, so input passes through.
+                Rectangle {
+                    anchors.fill: parent
+                    radius: nodeRect.radius
+                    color: "transparent"
+                    border.color: root.selectedNodeId === nodeRect.nodeId ? "#007acc" : "#3f3f46"
+                    border.width: root.selectedNodeId === nodeRect.nodeId ? 2 : 1
+                }
+
                 // Input ports (left edge).
                 Repeater {
                     model: modelData.inputs
@@ -472,7 +490,7 @@ Rectangle {
                         required property var modelData
                         required property int index
                         width: 1; height: 1
-                        x: root.nodeWidth
+                        x: nodeRect.width
                         y: nodeRect.bodyTop + index * root.portRowH + root.portRowH / 2
                         Rectangle {
                             anchors.centerIn: parent
@@ -508,6 +526,42 @@ Rectangle {
                         }
                     }
                 }
+
+                // Resize handle (bottom-right): live width override while
+                // dragging, one undoable command on release.
+                MouseArea {
+                    id: resizeHandle
+                    anchors { right: parent.right; bottom: parent.bottom }
+                    width: 14; height: 14
+                    cursorShape: Qt.SizeHorCursor
+                    preventStealing: true
+                    property real grabDX: 0
+                    onPressed: (m) => {
+                        var w = world.mapFromItem(resizeHandle, m.x, m.y)
+                        grabDX = (nodeRect.x + nodeRect.width) - w.x
+                    }
+                    onPositionChanged: (m) => {
+                        if (!pressed) return
+                        var w = world.mapFromItem(resizeHandle, m.x, m.y)
+                        root.live[nodeRect.nodeId] =
+                            { w: Math.max(120, w.x + grabDX - nodeRect.x) }
+                        root.rev++
+                    }
+                    onReleased: {
+                        var l = root.live[nodeRect.nodeId]
+                        if (l && l.w !== undefined)
+                            graphModel.setNodeProperty(nodeRect.nodeId, "width", l.w)
+                    }
+                    Rectangle {
+                        width: 8; height: 1; color: "#666666"; rotation: -45
+                        x: 4; y: 9
+                    }
+                    Rectangle {
+                        width: 4; height: 1; color: "#666666"; rotation: -45
+                        x: 8; y: 11
+                    }
+                }
+
             }
         }
     }

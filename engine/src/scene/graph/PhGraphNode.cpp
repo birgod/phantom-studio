@@ -6,6 +6,7 @@
 struct PhGraphNode::Impl {
   PhGraphScene *graph = nullptr;
   PhVector2f position{0.0f, 0.0f};
+  float width = 0.0f;
   std::vector<std::shared_ptr<PhGraphPort>> ports;
 };
 
@@ -30,6 +31,14 @@ void PhGraphNode::setPosition(const PhVector2f &position) {
     return;
   _impl->position = position;
   notifyPropertyChanged("position");
+}
+
+float PhGraphNode::width() const { return _impl->width; }
+void PhGraphNode::setWidth(float width) {
+  if (fuzzyEqual(_impl->width, width))
+    return;
+  _impl->width = width;
+  notifyPropertyChanged("width");
 }
 
 PhGraphPort *PhGraphNode::addInput(const std::string &name,
@@ -113,5 +122,8 @@ PH_REGISTRATION {
       .base_class<PhSceneObject>()
       .property(
           "position", [](const PhGraphNode &n) { return n.position(); },
-          [](PhGraphNode &n, const PhVector2f &v) { n.setPosition(v); });
+          [](PhGraphNode &n, const PhVector2f &v) { n.setPosition(v); })
+      .property(
+          "width", [](const PhGraphNode &n) { return n.width(); },
+          [](PhGraphNode &n, float v) { n.setWidth(v); });
 }
