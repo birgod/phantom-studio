@@ -182,6 +182,8 @@ public:
   QVariantList components2d() const;
   QStringList componentTypes2d() const;
   Q_INVOKABLE void addComponent2d(const QString &typeName);
+  Q_INVOKABLE void showAddComponentMenu();
+  Q_INVOKABLE void showAddComponentMenu2d();
   Q_INVOKABLE void removeComponent2dAt(int index);
   Q_INVOKABLE void setComponent2dProperty(int componentIndex,
                                           const QString &name,

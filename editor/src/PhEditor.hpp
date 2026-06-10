@@ -1,0 +1,79 @@
+#pragma once
+
+#include <QList>
+#include <QObject>
+#include <QPair>
+#include <QString>
+#include <QStringList>
+#include <QVariantMap>
+#include <vector>
+
+class QWidget;
+
+// A dockable view contributed to the editor (e.g. by a plugin). Mirrors the
+// "Qt Native + Qt Model + QML" panel convention: a QML file plus the C++
+// QObjects (typically a model) exposed to it.
+struct PhPanelDescriptor {
+  enum class Area { Left, Right, Bottom, Center };
+
+  QString id;
+  QString title;
+  QString qmlUrl;
+  QList<QPair<QString, QObject *>> contextObjects;
+  Area area = Area::Right;
+};
+
+// Implemented by the concrete editor window (PhMainWindow). Keeps PhEditor
+// decoupled from the dock system and Qt widgets through this seam.
+class PhEditorHost {
+public:
+  virtual ~PhEditorHost() = default;
+  virtual QWidget *hostWindow() = 0;
+  virtual void realizePanel(const PhPanelDescriptor &desc) = 0;
+};
+
+// Editor-side counterpart of PhEngine: the GUI hub, extension registry, and
+// native window/dialog service. Always available; the engine never touches it.
+// Exposed to QML as `editor`. Plugins contribute views through registerPanel(),
+// realized once a host window attaches.
+//
+// Things intrinsically tied to the host window (native dialogs, file pickers,
+// window creation) live here directly. Orthogonal future services (theme,
+// shortcuts, ...) should instead be owned as member services.
+class PhEditor : public QObject {
+  Q_OBJECT
+
+public:
+  static PhEditor &getInstance();
+
+  void setHost(PhEditorHost *host);
+  PhEditorHost *host() const { return _host; }
+
+  // Extension point: contribute a dockable view. Realized immediately if a
+  // host is attached, otherwise queued until one is (e.g. a plugin loaded by
+  // the engine before the main window exists).
+  void registerPanel(const PhPanelDescriptor &desc);
+
+  // Native QDialog hosting a QML form (see PhUserDialog), centered on the host.
+  // Returns the form's `result` map, or an empty map on cancel.
+  Q_INVOKABLE QVariantMap openDialog(const QString &qmlUrl, const QString &title,
+                                     const QVariantMap &props = {});
+  QVariantMap openDialog(const QString &qmlUrl, const QString &title,
+                         const QVariantMap &props,
+                         const QList<QPair<QString, QObject *>> &objectProps);
+
+  // Common shorthands built on the above / native dialogs.
+  Q_INVOKABLE QString promptText(const QString &title, const QString &label,
+                                 const QString &initial = QString());
+  Q_INVOKABLE bool confirm(const QString &title, const QString &message);
+  Q_INVOKABLE QStringList openFiles(const QString &title,
+                                    const QString &filter = QString());
+
+private:
+  PhEditor() = default;
+
+  QWidget *hostWidget() const;
+
+  PhEditorHost *_host = nullptr;
+  std::vector<PhPanelDescriptor> _pendingPanels;
+};

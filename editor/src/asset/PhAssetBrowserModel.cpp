@@ -1,4 +1,5 @@
 #include "PhAssetBrowserModel.hpp"
+#include "PhEditor.hpp"
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
@@ -10,15 +11,18 @@
 #include <PhTypeRegistry.hpp>
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QCursor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QQmlEngine>
 #include <QUrl>
+#include <QWidget>
 
 PhAssetBrowserModel::PhAssetBrowserModel(QObject *parent)
     : QAbstractListModel(parent) {}
@@ -648,6 +652,93 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
 
   refresh();
   return true;
+}
+
+void PhAssetBrowserModel::createAssetInteractive(const QString &typeName) {
+  const QString base = (typeName == "scene" || typeName == "PhScene3d")
+                           ? QStringLiteral("NewScene")
+                           : typeName.toLower();
+  const QString name = PhEditor::getInstance().promptText(
+      tr("Create Asset"), tr("Name (type: %1)").arg(typeName),
+      base + ".asset");
+  if (!name.isEmpty())
+    createAsset(typeName, name);
+}
+
+void PhAssetBrowserModel::createFolderInteractive() {
+  const QString name = PhEditor::getInstance().promptText(
+      tr("New Folder"), tr("Folder name"), tr("NewFolder"));
+  if (!name.isEmpty())
+    createFolder(name);
+}
+
+void PhAssetBrowserModel::deleteItemInteractive(int row) {
+  const int childRow = row - parentOffset();
+  if (!_currentNode || childRow < 0 ||
+      childRow >= static_cast<int>(_currentNode->children.size()))
+    return;
+  const QString name = _currentNode->children[childRow]->name;
+
+  if (PhEditor::getInstance().confirm(tr("Delete"),
+                                         tr("Delete \"%1\"?").arg(name)))
+    deleteItem(row);
+}
+
+void PhAssetBrowserModel::importSystemFontInteractive() {
+  const QVariantMap r = PhEditor::getInstance().openDialog(
+      "qrc:/src/common/dialogs/FontImportForm.qml", tr("Import System Font"),
+      {}, {{"assetModel", this}});
+  const QString family = r.value("family").toString();
+  if (!family.isEmpty())
+    importSystemFont(family, r.value("style").toString(),
+                     r.value("copy").toBool());
+}
+
+void PhAssetBrowserModel::importFileInteractive() {
+  const QStringList files = PhEditor::getInstance().openFiles(
+      tr("Import Asset"),
+      tr("All supported (*.png *.jpg *.jpeg *.bmp *.tga *.glb *.gltf *.fbx "
+         "*.obj);;Images (*.png *.jpg *.jpeg *.bmp *.tga);;3D Models (*.glb "
+         "*.gltf *.fbx *.obj)"));
+  if (files.isEmpty())
+    return;
+  QStringList urls;
+  for (const QString &f : files)
+    urls << QUrl::fromLocalFile(f).toString();
+  importWithDialog(urls);
+}
+
+void PhAssetBrowserModel::showContextMenu(int row) {
+  auto *parent = qobject_cast<QWidget *>(this->parent());
+  QMenu menu(parent);
+
+  menu.addAction(tr("Import File..."), this,
+                 [this] { importFileInteractive(); });
+  menu.addAction(tr("System Font..."), this,
+                 [this] { importSystemFontInteractive(); });
+  menu.addSeparator();
+  QMenu *create = menu.addMenu(tr("New Asset"));
+  for (const QString &type : availableAssetTypes())
+    create->addAction(type, this,
+                      [this, type] { createAssetInteractive(type); });
+  menu.addAction(tr("New Folder..."), this,
+                 [this] { createFolderInteractive(); });
+
+  if (row >= parentOffset()) {
+    menu.addSeparator();
+    menu.addAction(tr("Delete"), this,
+                   [this, row] { deleteItemInteractive(row); });
+  }
+  menu.exec(QCursor::pos());
+}
+
+void PhAssetBrowserModel::showCreateAssetMenu() {
+  auto *parent = qobject_cast<QWidget *>(this->parent());
+  QMenu menu(parent);
+  for (const QString &type : availableAssetTypes())
+    menu.addAction(type, this,
+                   [this, type] { createAssetInteractive(type); });
+  menu.exec(QCursor::pos());
 }
 
 static void registerQmlTypes_PhAssetBrowserModel() {

@@ -22,10 +22,13 @@
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 
+#include <QCursor>
 #include <QFileInfo>
+#include <QMenu>
 #include <QPointer>
 #include <QTimer>
 #include <QVariantMap>
+#include <QWidget>
 #include <memory>
 
 PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
@@ -75,6 +78,27 @@ void PhGraphModel::refresh() { emit graphChanged(); }
 
 void PhGraphModel::selectNode(const QString &id) {
   emit nodeSelected(_scene ? _scene->findNode(id.toStdString()) : nullptr);
+}
+
+void PhGraphModel::showNodeMenu(const QString &id) {
+  auto *parent = qobject_cast<QWidget *>(this->parent());
+  QMenu menu(parent);
+  menu.addAction(tr("Delete Node"), this, [this, id] {
+    removeNode(id);
+    selectNode("");
+  });
+  menu.exec(QCursor::pos());
+}
+
+void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
+  auto *parent = qobject_cast<QWidget *>(this->parent());
+  QMenu menu(parent);
+  for (const QString &type : nodeCatalog())
+    menu.addAction(tr("Add %1").arg(type), this,
+                   [this, type, worldX, worldY] {
+                     addNode(type, worldX, worldY);
+                   });
+  menu.exec(QCursor::pos());
 }
 
 namespace {

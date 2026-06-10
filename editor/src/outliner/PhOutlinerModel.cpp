@@ -34,12 +34,16 @@
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhWebCamTexture.hpp>
+#include <QAction>
 #include <QCoreApplication>
+#include <QCursor>
 #include <QFileInfo>
+#include <QMenu>
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
 #include <QVariantMap>
+#include <QWidget>
 #include <algorithm>
 #include <unordered_set>
 
@@ -835,6 +839,66 @@ void PhOutlinerModel::rebuild() {
   build();
   endResetModel();
   _lastSignature = buildSignature();
+}
+
+void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
+  auto *parentWidget = qobject_cast<QWidget *>(QObject::parent());
+  QMenu menu(parentWidget);
+
+  if (canCreateChild(index)) {
+    QMenu *add = menu.addMenu(isGraphSceneItem(index) ? tr("Add Graph Node")
+                                                      : tr("Add Object"));
+    add->addAction(tr("Empty Node"), this,
+                   [this, index] { emit requestCreateEmpty(index); });
+
+    const QVariantList presets = presetCatalog(index);
+    if (!presets.isEmpty()) {
+      add->addSeparator();
+      for (const QVariant &v : presets) {
+        const QVariantMap m = v.toMap();
+        const QString id = m.value("id").toString();
+        add->addAction(m.value("name").toString(), this,
+                       [this, id, index] { emit requestCreatePreset(id, index); });
+      }
+    }
+
+    const QStringList graphNodes = graphNodeCatalog(index);
+    if (!graphNodes.isEmpty()) {
+      add->addSeparator();
+      for (const QString &type : graphNodes)
+        add->addAction(type, this, [this, type, index] {
+          emit requestCreateGraphNode(type, index);
+        });
+    }
+  }
+
+  if (canDelete(index)) {
+    if (!menu.isEmpty())
+      menu.addSeparator();
+    menu.addAction(tr("Delete"), this,
+                   [this, index] { emit requestDelete(index); });
+  }
+  if (canSavePrefab(index))
+    menu.addAction(tr("Save as Prefab"), this,
+                   [this, index] { emit requestSavePrefab(index); });
+
+  if (!menu.isEmpty())
+    menu.exec(QCursor::pos());
+}
+
+void PhOutlinerModel::showFilterMenu() {
+  auto *parentWidget = qobject_cast<QWidget *>(QObject::parent());
+  QMenu menu(parentWidget);
+  const QStringList labels = {tr("All Scenes"), tr("Object Scenes"),
+                              tr("Graph Scenes"), tr("Active Scene"),
+                              tr("Bound to Selection")};
+  for (int i = 0; i < labels.size(); ++i) {
+    QAction *action = menu.addAction(labels[i]);
+    action->setCheckable(true);
+    action->setChecked(sceneFilter() == i);
+    connect(action, &QAction::triggered, this, [this, i] { setSceneFilter(i); });
+  }
+  menu.exec(QCursor::pos());
 }
 
 PhOutlinerModel::Item *

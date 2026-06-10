@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 
 Rectangle {
     color: "#1e1e1e"
@@ -43,186 +42,6 @@ Rectangle {
                width: parent.width - 20; horizontalAlignment: Text.AlignHCenter }
     }
 
-    // ── Native file picker ────────────────────────────────────────────────────
-    FileDialog {
-        id: filePickerDialog
-        title: "Import Asset"
-        fileMode: FileDialog.OpenFiles
-        nameFilters: [
-            "All supported (*.png *.jpg *.jpeg *.bmp *.tga *.glb *.gltf *.fbx *.obj)",
-            "Images (*.png *.jpg *.jpeg *.bmp *.tga)",
-            "3D Models (*.glb *.gltf *.fbx *.obj)"
-        ]
-        onAccepted: {
-            var urls = []
-            for (var i = 0; i < selectedFiles.length; i++)
-                urls.push(selectedFiles[i].toString())
-            assetModel.importWithDialog(urls)
-        }
-    }
-
-    // ── Create asset type picker ──────────────────────────────────────────────
-    Menu {
-        id: typePickerMenu
-        property var types: []
-        Instantiator {
-            model: typePickerMenu.types
-            delegate: MenuItem {
-                text: modelData
-                onTriggered: {
-                    nameDialog.selectedType = modelData
-                    const defaultNames = { "scene": "NewScene", "PhScene3d": "NewScene" }
-                    const base = defaultNames[modelData] || modelData.toLowerCase()
-                    nameDialog.nameField.text = base + ".asset"
-                    nameDialog.open()
-                }
-            }
-            onObjectAdded: (index, object) => typePickerMenu.insertItem(index, object)
-            onObjectRemoved: (index, object) => typePickerMenu.removeItem(object)
-        }
-    }
-
-    Dialog {
-        id: nameDialog
-        title: "Create Asset"
-        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
-        anchors.centerIn: parent; width: 320
-
-        property string selectedType: ""
-        property alias nameField: nameInput
-
-        onAccepted: {
-            const fname = nameInput.text.trim()
-            if (fname.length > 0) assetModel.createAsset(selectedType, fname)
-        }
-
-        ColumnLayout {
-            width: parent.width; spacing: 8
-            Text { text: "Type: " + nameDialog.selectedType; color: "#aaaaaa"; font.pixelSize: 11 }
-            TextField {
-                id: nameInput; Layout.fillWidth: true
-                placeholderText: "filename.asset"; color: "#cccccc"
-                background: Rectangle { color: "#3c3c3c"; radius: 3 }
-            }
-        }
-    }
-
-    // ── New folder dialog ─────────────────────────────────────────────────────
-    Dialog {
-        id: folderDialog
-        title: "New Folder"
-        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
-        anchors.centerIn: parent; width: 280
-
-        onAccepted: {
-            const name = folderInput.text.trim()
-            if (name.length > 0) assetModel.createFolder(name)
-        }
-        onOpened: { folderInput.text = "NewFolder"; folderInput.selectAll() }
-
-        TextField {
-            id: folderInput; width: parent.width
-            placeholderText: "FolderName"; color: "#cccccc"
-            background: Rectangle { color: "#3c3c3c"; radius: 3 }
-        }
-    }
-
-    // ── Delete confirmation dialog ────────────────────────────────────────────
-    Dialog {
-        id: deleteDialog
-        title: "Delete"
-        modal: true; standardButtons: Dialog.Yes | Dialog.No
-        anchors.centerIn: parent; width: 300
-
-        property int targetRow: -1
-        property string targetName: ""
-
-        onAccepted: {
-            if (targetRow >= 0) assetModel.deleteItem(targetRow)
-        }
-
-        Text {
-            width: parent.width; wrapMode: Text.WordWrap
-            text: "Delete \"" + deleteDialog.targetName + "\"?"
-            color: "#cccccc"; font.pixelSize: 12
-        }
-    }
-
-    // ── System font picker dialog ─────────────────────────────────────────────
-    Dialog {
-        id: systemFontDialog
-        title: "Import System Font"
-        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
-        anchors.centerIn: parent; width: 360
-
-        onOpened: {
-            familyCombo.model = assetModel.systemFontFamilies()
-            if (familyCombo.count > 0) familyCombo.currentIndex = 0
-        }
-        onAccepted: {
-            if (familyCombo.currentText.length > 0)
-                assetModel.importSystemFont(familyCombo.currentText,
-                                            styleCombo.currentText,
-                                            copyRadio.checked)
-        }
-
-        ColumnLayout {
-            width: parent.width; spacing: 8
-            Text { text: "Family"; color: "#aaaaaa"; font.pixelSize: 11 }
-            ComboBox {
-                id: familyCombo; Layout.fillWidth: true; editable: true
-                onCurrentTextChanged: styleCombo.model =
-                    assetModel.systemFontStyles(currentText)
-            }
-            Text { text: "Style"; color: "#aaaaaa"; font.pixelSize: 11 }
-            ComboBox { id: styleCombo; Layout.fillWidth: true }
-            RowLayout {
-                spacing: 12
-                RadioButton { id: copyRadio; text: "Copy into project"; checked: true }
-                RadioButton { id: refRadio; text: "Reference" }
-            }
-        }
-    }
-
-    // ── Right-click context menu ──────────────────────────────────────────────
-    Menu {
-        id: contextMenu
-        property int targetRow: -1
-        property bool targetIsDirectory: false
-        property string targetName: ""
-
-        MenuItem {
-            text: "Import File..."
-            onTriggered: filePickerDialog.open()
-        }
-        MenuItem {
-            text: "System Font..."
-            onTriggered: systemFontDialog.open()
-        }
-        MenuSeparator {}
-        MenuItem {
-            text: "New Asset..."
-            onTriggered: {
-                typePickerMenu.types = assetModel.availableAssetTypes()
-                typePickerMenu.popup()
-            }
-        }
-        MenuItem {
-            text: "New Folder..."
-            onTriggered: folderDialog.open()
-        }
-        MenuSeparator { visible: contextMenu.targetRow >= 0 }
-        MenuItem {
-            visible: contextMenu.targetRow >= 0
-            text: "Delete"
-            onTriggered: {
-                deleteDialog.targetRow  = contextMenu.targetRow
-                deleteDialog.targetName = contextMenu.targetName
-                deleteDialog.open()
-            }
-        }
-    }
-
     // ── Main layout ───────────────────────────────────────────────────────────
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 4; spacing: 4
@@ -233,14 +52,11 @@ Rectangle {
             Text { text: assetModel.currentPath; color: "#555555"; font.pixelSize: 10
                    elide: Text.ElideLeft; Layout.fillWidth: true }
             ToolButton { text: "+"; implicitWidth: 22; implicitHeight: 22
-                onClicked: {
-                    typePickerMenu.types = assetModel.availableAssetTypes()
-                    typePickerMenu.popup()
-                }
+                onClicked: assetModel.showCreateAssetMenu()
             }
             ToolButton { text: "↓"; implicitWidth: 22; implicitHeight: 22
                 ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500
-                onClicked: filePickerDialog.open()
+                onClicked: assetModel.importFileInteractive()
             }
             ToolButton { text: "^"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.navigateUp() }
             ToolButton { text: "R"; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.refresh() }
@@ -385,10 +201,7 @@ Rectangle {
                             }
                             if (mouse.button === Qt.RightButton) {
                                 const isParent = model.assetType === "parent"
-                                contextMenu.targetRow = isParent ? -1 : index
-                                contextMenu.targetIsDirectory = model.isDirectory
-                                contextMenu.targetName = model.fileName
-                                contextMenu.popup()
+                                assetModel.showContextMenu(isParent ? -1 : index)
                             } else {
                                 if (!model.isDirectory || model.assetType === "scene3d")
                                     assetModel.selectAsset(index)
@@ -416,12 +229,7 @@ Rectangle {
                 anchors.fill: parent
                 acceptedButtons: Qt.RightButton
                 z: -1
-                onClicked: (mouse) => {
-                    contextMenu.targetRow = -1
-                    contextMenu.targetIsDirectory = false
-                    contextMenu.targetName = ""
-                    contextMenu.popup()
-                }
+                onClicked: (mouse) => assetModel.showContextMenu(-1)
             }
 
             // Drop zone

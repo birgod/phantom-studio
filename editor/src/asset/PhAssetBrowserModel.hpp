@@ -82,6 +82,19 @@ public:
   Q_INVOKABLE bool deleteItem(int row);
   Q_INVOKABLE bool renameItem(int row, const QString &newName);
 
+  // Interactive variants: prompt with a native dialog centered on the main
+  // window, then perform the action. Used by the asset browser context menu.
+  Q_INVOKABLE void createAssetInteractive(const QString &typeName);
+  Q_INVOKABLE void createFolderInteractive();
+  Q_INVOKABLE void deleteItemInteractive(int row);
+  Q_INVOKABLE void importSystemFontInteractive();
+  Q_INVOKABLE void importFileInteractive();
+
+  // Native context menus, shown at the global cursor position so they are not
+  // clipped by the QQuickWidget panel. `row` is -1 for the empty area.
+  Q_INVOKABLE void showContextMenu(int row);
+  Q_INVOKABLE void showCreateAssetMenu();
+
 signals:
   void rootPathChanged();
   void currentPathChanged();

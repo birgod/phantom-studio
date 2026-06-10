@@ -1,6 +1,7 @@
 #include "PhMainWindow.hpp"
 #include "PhAssetBrowserModel.hpp"
 #include "PhCommandHistoryModel.hpp"
+#include "PhEditor.hpp"
 #include "PhEditorConfigBackend.hpp"
 #include "PhEditorState.hpp"
 #include "PhGraphModel.hpp"
@@ -291,6 +292,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   PhIconProvider::install(welcomeWidget->engine());
   welcomeWidget->engine()->setOutputWarningsToStandardError(true);
   welcomeWidget->rootContext()->setContextProperty("editorState", _editorState);
+  welcomeWidget->rootContext()->setContextProperty(
+      "editor", &PhEditor::getInstance());
   welcomeWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
   welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
   _placeholderDock->setWidget(welcomeWidget);
@@ -339,9 +342,41 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     loadProject(lastProject);
 
   refreshEditorState();
+
+  // Attach as the editor host now that the dock manager exists: this sets the
+  // window-server parent and flushes any panels plugins registered earlier.
+  PhEditor::getInstance().setHost(this);
+}
+
+void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
+  if (!_dockManager)
+    return;
+
+  auto *dock = createPanelDock(desc.title, desc.qmlUrl, desc.contextObjects);
+
+  ads::DockWidgetArea area;
+  switch (desc.area) {
+  case PhPanelDescriptor::Area::Left:
+    area = ads::LeftDockWidgetArea;
+    break;
+  case PhPanelDescriptor::Area::Bottom:
+    area = ads::BottomDockWidgetArea;
+    break;
+  case PhPanelDescriptor::Area::Center:
+    area = ads::CenterDockWidgetArea;
+    break;
+  case PhPanelDescriptor::Area::Right:
+  default:
+    area = ads::RightDockWidgetArea;
+    break;
+  }
+  _dockManager->addDockWidget(area, dock, _viewportArea);
+  _panelDocks.append(dock); // toggleable from the Window menu
 }
 
 PhMainWindow::~PhMainWindow() {
+  PhEditor::getInstance().setHost(nullptr);
+
   // Explicitly destroy the dock manager (and its QQuickWidget/QML engines)
   // before the model objects are destroyed.  Without this, Qt's LIFO
   // child-deletion order can leave QML bindings alive when the models are
@@ -1014,6 +1049,7 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
 
   auto *ctx = qw->rootContext();
   ctx->setContextProperty("editorState", _editorState);
+  ctx->setContextProperty("editor", &PhEditor::getInstance());
   for (const auto &[name, obj] : props)
     ctx->setContextProperty(name, obj);
 

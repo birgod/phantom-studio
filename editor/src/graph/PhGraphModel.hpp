@@ -56,6 +56,11 @@ public:
   // node. Pass an empty id to clear.
   Q_INVOKABLE void selectNode(const QString &id);
 
+  // Native context menus, shown at the global cursor position so they escape
+  // the QQuickWidget panel (and its zoom/pan transform) without clipping.
+  Q_INVOKABLE void showNodeMenu(const QString &id);
+  Q_INVOKABLE void showAddMenu(qreal worldX, qreal worldY);
+
 signals:
   void graphChanged();
   void nodeSelected(PhGraphNode *node);

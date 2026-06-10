@@ -38,6 +38,37 @@ Rectangle {
         function onRowsInserted() {
             Qt.callLater(outlinerPanel.syncTreeView)
         }
+
+        // Native context-menu actions delegate back here so the TreeView keeps
+        // ownership of expansion/selection state.
+        function onRequestCreateEmpty(parent) {
+            outlinerPanel.prepareCreation(parent)
+            var newIdx = outlinerModel.addNode(parent, "Node")
+            outlinerPanel.rebuildAfterCreation(newIdx, parent)
+        }
+        function onRequestCreatePreset(presetId, parent) {
+            outlinerPanel.prepareCreation(parent)
+            var newIdx = outlinerModel.instantiatePreset(presetId, parent)
+            outlinerPanel.rebuildAfterCreation(newIdx, parent)
+        }
+        function onRequestCreateGraphNode(typeName, parent) {
+            outlinerPanel.prepareCreation(parent)
+            var newIdx = outlinerModel.addGraphNode(parent, typeName)
+            outlinerPanel.rebuildAfterCreation(newIdx, parent)
+        }
+        function onRequestDelete(index) {
+            outlinerPanel.rememberExpandedRows()
+            outlinerPanel.preservingExpandedKeys = true
+            outlinerModel.removeNode(index)
+            outlinerPanel.preservingExpandedKeys = false
+            selModel.clearCurrentIndex()
+            outlinerPanel.syncTreeView()
+        }
+        function onRequestSavePrefab(index) {
+            var path = outlinerModel.saveNodeAsPrefab(index, assetModel.currentPath)
+            if (path)
+                assetModel.refresh()
+        }
     }
 
     function creationParentIndex() {
@@ -197,7 +228,7 @@ Rectangle {
                 implicitHeight: 24
                 implicitWidth: 28
                 padding: 0
-                onClicked: filterMenu.popup(0, height)
+                onClicked: outlinerModel.showFilterMenu()
                 background: Rectangle {
                     color: sceneFilter.hovered ? "#2a2d2e" : "transparent"
                     border.color: "#3c3c3c"
@@ -211,21 +242,6 @@ Rectangle {
                     sourceSize.width: 16
                     sourceSize.height: 16
                     source: "image://phicon/filter?color=%23cccccc"
-                }
-                Menu {
-                    id: filterMenu
-                    Instantiator {
-                        id: filterItems
-                        model: ["All Scenes", "Object Scenes", "Graph Scenes", "Active Scene", "Bound to Selection"]
-                        delegate: MenuItem {
-                            text: modelData
-                            checkable: true
-                            checked: outlinerModel.sceneFilter === index
-                            onTriggered: outlinerModel.sceneFilter = index
-                        }
-                        onObjectAdded: (index, object) => filterMenu.insertItem(index, object)
-                        onObjectRemoved: (index, object) => filterMenu.removeItem(object)
-                    }
                 }
             }
         }
@@ -399,14 +415,8 @@ Rectangle {
                         onClicked: (mouse) => {
                             selModel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
                             outlinerModel.selectItem(nodeIndex)
-                            if (mouse.button === Qt.RightButton) {
-                                nodeContextMenu.targetIndex = nodeIndex
-                                nodeContextMenu.canCreate = outlinerModel.canCreateChild(nodeIndex)
-                                nodeContextMenu.canDelete = outlinerModel.canDelete(nodeIndex)
-                                nodeContextMenu.canSavePrefab = outlinerModel.canSavePrefab(nodeIndex)
-                                nodeContextMenu.isGraphScene = outlinerModel.isGraphSceneItem(nodeIndex)
-                                nodeContextMenu.popup()
-                            }
+                            if (mouse.button === Qt.RightButton)
+                                outlinerModel.showContextMenu(nodeIndex)
                         }
                         onDoubleClicked: (mouse) => {
                             if (mouse.button === Qt.LeftButton && hasChildren)
@@ -491,109 +501,6 @@ Rectangle {
                     }
                 }
 
-                Menu {
-                    id: createMenu
-                    property var targetIndex
-
-                    MenuItem {
-                        text: "Empty Node"
-                        onTriggered: {
-                            var parentIdx = createMenu.targetIndex
-                            outlinerPanel.prepareCreation(parentIdx)
-                            var newIdx = outlinerModel.addNode(parentIdx, "Node")
-                            outlinerPanel.rebuildAfterCreation(newIdx, parentIdx)
-                        }
-                    }
-                    MenuSeparator {}
-                    Instantiator {
-                        id: presetItems
-                        model: createMenu.targetIndex !== undefined
-                               ? outlinerModel.presetCatalog(createMenu.targetIndex) : []
-                        delegate: MenuItem {
-                            text: modelData.name
-                            onTriggered: {
-                                var parentIdx = createMenu.targetIndex
-                                outlinerPanel.prepareCreation(parentIdx)
-                                var newIdx = outlinerModel.instantiatePreset(modelData.id, parentIdx)
-                                outlinerPanel.rebuildAfterCreation(newIdx, parentIdx)
-                            }
-                        }
-                        onObjectAdded: (index, object) => createMenu.insertItem(index + 2, object)
-                        onObjectRemoved: (index, object) => createMenu.removeItem(object)
-                    }
-                    MenuSeparator {}
-                    Instantiator {
-                        id: graphItems
-                        model: createMenu.targetIndex !== undefined
-                               ? outlinerModel.graphNodeCatalog(createMenu.targetIndex) : []
-                        delegate: MenuItem {
-                            text: modelData
-                            onTriggered: {
-                                var parentIdx = createMenu.targetIndex
-                                outlinerPanel.prepareCreation(parentIdx)
-                                var newIdx = outlinerModel.addGraphNode(parentIdx, modelData)
-                                outlinerPanel.rebuildAfterCreation(newIdx, parentIdx)
-                            }
-                        }
-                        onObjectAdded: (index, object) => createMenu.insertItem(index + 3 + presetItems.count, object)
-                        onObjectRemoved: (index, object) => createMenu.removeItem(object)
-                    }
-                    onAboutToShow: {
-                        presetItems.model = outlinerModel.presetCatalog(createMenu.targetIndex)
-                        graphItems.model = outlinerModel.graphNodeCatalog(createMenu.targetIndex)
-                    }
-                }
-
-                Menu {
-                    id: nodeContextMenu
-                    property var targetIndex
-                    property bool canCreate: false
-                    property bool canDelete: false
-                    property bool canSavePrefab: false
-                    property bool isGraphScene: false
-
-                    MenuItem {
-                        visible: nodeContextMenu.canCreate
-                        text: nodeContextMenu.isGraphScene ? "Add Graph Node" : "Add Object"
-                        onTriggered: {
-                            if (nodeContextMenu.targetIndex) {
-                                createMenu.targetIndex = nodeContextMenu.targetIndex
-                                createMenu.popup()
-                            }
-                        }
-                    }
-                    MenuSeparator {
-                        visible: nodeContextMenu.canCreate
-                                 && (nodeContextMenu.canDelete || nodeContextMenu.canSavePrefab)
-                    }
-                    MenuItem {
-                        visible: nodeContextMenu.canDelete
-                        text: "Delete"
-                        onTriggered: {
-                            if (nodeContextMenu.targetIndex) {
-                                outlinerPanel.rememberExpandedRows()
-                                outlinerPanel.preservingExpandedKeys = true
-                                outlinerModel.removeNode(nodeContextMenu.targetIndex)
-                                outlinerPanel.preservingExpandedKeys = false
-                                selModel.clearCurrentIndex()
-                                outlinerPanel.syncTreeView()
-                            }
-                        }
-                    }
-                    MenuItem {
-                        visible: nodeContextMenu.canSavePrefab
-                        text: "Save as Prefab"
-                        onTriggered: {
-                            if (nodeContextMenu.targetIndex) {
-                                var path = outlinerModel.saveNodeAsPrefab(
-                                            nodeContextMenu.targetIndex,
-                                            assetModel.currentPath)
-                                if (path)
-                                    assetModel.refresh()
-                            }
-                        }
-                    }
-                }
             }
 
             DropArea {

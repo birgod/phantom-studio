@@ -118,6 +118,12 @@ public:
   Q_INVOKABLE void refreshData();
   Q_INVOKABLE void rebuild();
 
+  // Native context menu shown at the global cursor (escapes the panel without
+  // clipping). The actions emit the request* signals below so the panel keeps
+  // ownership of the TreeView expansion/selection bookkeeping.
+  Q_INVOKABLE void showContextMenu(const QModelIndex &index);
+  Q_INVOKABLE void showFilterMenu();
+
 signals:
   void searchTextChanged();
   void sceneFilterChanged();
@@ -126,6 +132,13 @@ signals:
   void nodeSelected(PhNode3d *node);
   void nodeSelected2d(PhNode2d *node);
   void graphNodeSelected(PhGraphNode *node);
+
+  void requestCreateEmpty(const QModelIndex &parent);
+  void requestCreatePreset(const QString &presetId, const QModelIndex &parent);
+  void requestCreateGraphNode(const QString &typeName,
+                              const QModelIndex &parent);
+  void requestDelete(const QModelIndex &index);
+  void requestSavePrefab(const QModelIndex &index);
 
 private:
   struct Item {

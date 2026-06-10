@@ -53,6 +53,7 @@ target_compile_definitions(PhEditor
 target_include_directories(PhEditor
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/window>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/property>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/outliner>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graph>

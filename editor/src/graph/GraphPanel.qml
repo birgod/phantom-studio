@@ -125,9 +125,7 @@ Rectangle {
             root.forceActiveFocus()
             if (m.button === Qt.RightButton) {
                 var w = world.mapFromItem(bg, m.x, m.y)
-                addMenu.worldX = w.x
-                addMenu.worldY = w.y
-                addMenu.popup()
+                graphModel.showAddMenu(w.x, w.y)
                 return
             }
             root.selectedNodeId = ""
@@ -281,7 +279,7 @@ Rectangle {
                             graphModel.selectNode(nodeRect.nodeId)
                             root.forceActiveFocus()
                             if (m.button === Qt.RightButton) {
-                                nodeMenu.popup()
+                                graphModel.showNodeMenu(nodeRect.nodeId)
                                 return
                             }
                             var w = world.mapFromItem(headerDrag, m.x, m.y)
@@ -305,16 +303,6 @@ Rectangle {
                             if (p)
                                 graphModel.setNodePosition(
                                     nodeRect.nodeId, p.x, p.y)
-                        }
-                    }
-                    Menu {
-                        id: nodeMenu
-                        MenuItem {
-                            text: "Delete Node"
-                            onTriggered: {
-                                graphModel.removeNode(nodeRect.nodeId)
-                                root.selectedNodeId = ""
-                            }
                         }
                     }
                 }
@@ -497,22 +485,6 @@ Rectangle {
                     }
                 }
             }
-        }
-    }
-
-    // ── Add-node context menu ─────────────────────────────────────────────────
-    Menu {
-        id: addMenu
-        property real worldX: 0
-        property real worldY: 0
-        Instantiator {
-            model: graphModel ? graphModel.nodeCatalog() : []
-            delegate: MenuItem {
-                text: "Add " + modelData
-                onTriggered: graphModel.addNode(modelData, addMenu.worldX, addMenu.worldY)
-            }
-            onObjectAdded: (i, obj) => addMenu.insertItem(i, obj)
-            onObjectRemoved: (i, obj) => addMenu.removeItem(obj)
         }
     }
 

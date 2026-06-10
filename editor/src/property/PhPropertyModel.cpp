@@ -35,12 +35,16 @@
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 #include <unordered_set>
+#include <QAction>
 #include <QCoreApplication>
+#include <QCursor>
 #include <QFileInfo>
+#include <QMenu>
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
 #include <QVariantMap>
+#include <QWidget>
 #include <QtGlobal>
 #include <algorithm>
 #include <array>
@@ -1282,6 +1286,24 @@ QStringList PhPropertyModel::componentTypes() const {
       result << QString::fromStdString(t->getName());
   }
   return result;
+}
+
+void PhPropertyModel::showAddComponentMenu() {
+  auto *parentWidget = qobject_cast<QWidget *>(parent());
+  QMenu menu(parentWidget);
+  for (const QString &type : componentTypes())
+    menu.addAction(type, this, [this, type] { addComponent(type); });
+  if (!menu.isEmpty())
+    menu.exec(QCursor::pos());
+}
+
+void PhPropertyModel::showAddComponentMenu2d() {
+  auto *parentWidget = qobject_cast<QWidget *>(parent());
+  QMenu menu(parentWidget);
+  for (const QString &type : componentTypes2d())
+    menu.addAction(type, this, [this, type] { addComponent2d(type); });
+  if (!menu.isEmpty())
+    menu.exec(QCursor::pos());
 }
 
 void PhPropertyModel::addComponent(const QString &typeName) {

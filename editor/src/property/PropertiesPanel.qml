@@ -320,20 +320,7 @@ Rectangle {
             visible: propertyModel.hasNode2d; text: ""; Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
             contentItem: Text { text: "Add Component"; color: "#cccccc"; font.pixelSize: 9
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-            onClicked: addComp2dMenu.popup()
-            Menu {
-                id: addComp2dMenu
-                Repeater {
-                    model: propertyModel.componentTypes2d
-                    MenuItem {
-                        id: addComp2dItem; property string labelText: modelData
-                        text: ""; font.pixelSize: 9; implicitHeight: 22
-                        contentItem: Text { text: addComp2dItem.labelText; color: "#cccccc"; font.pixelSize: 9
-                            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                        onTriggered: propertyModel.addComponent2d(labelText)
-                    }
-                }
-            }
+            onClicked: propertyModel.showAddComponentMenu2d()
         }
 
         // ── 3D Node ──────────────────────────────────────────────────────
@@ -539,29 +526,7 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
             }
 
-            onClicked: addComponentMenu.popup()
-
-            Menu {
-                id: addComponentMenu
-                Repeater {
-                    model: propertyModel.componentTypes
-                    MenuItem {
-                        id: addComponentMenuItem
-                        property string labelText: modelData
-                        text: ""
-                        font.pixelSize: 9
-                        implicitHeight: 22
-                        contentItem: Text {
-                            text: addComponentMenuItem.labelText
-                            color: "#cccccc"
-                            font.pixelSize: 9
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                        }
-                        onTriggered: propertyModel.addComponent(labelText)
-                    }
-                }
-            }
+            onClicked: propertyModel.showAddComponentMenu()
         }
 
         Item { Layout.fillHeight: true }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhEditor.hpp"
 #include "PhEditorConfig.hpp"
 #include <QList>
 #include <QMainWindow>
@@ -23,7 +24,7 @@ class CDockWidget;
 class CDockAreaWidget;
 } // namespace ads
 
-class PhMainWindow : public QMainWindow {
+class PhMainWindow : public QMainWindow, public PhEditorHost {
   Q_OBJECT
 
 public:
@@ -35,6 +36,10 @@ public:
 
   const PhEditorConfig &editorConfig() const { return _editorConfig; }
   QString phantomTomlPath() const { return _phantomTomlPath; }
+
+  // PhEditorHost: lets PhEditor realize plugin-contributed views.
+  QWidget *hostWindow() override { return this; }
+  void realizePanel(const PhPanelDescriptor &desc) override;
 
 protected:
   void showEvent(QShowEvent *event) override;
