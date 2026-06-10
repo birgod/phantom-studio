@@ -99,10 +99,10 @@ TEST_F(PhFontTest, RasterBitmap) {
 }
 
 TEST(PhTextLayoutTest, Utf8Decode) {
-  std::vector<char32_t> cps = phDecodeUtf8("Aあ");
+  std::vector<char32_t> cps = phDecodeUtf8("A\xE3\x81\x82");
   ASSERT_EQ(cps.size(), 2u);
   EXPECT_EQ(cps[0], U'A');
-  EXPECT_EQ(cps[1], U'あ');
+  EXPECT_EQ(cps[1], U'\u3042');
 }
 
 TEST_F(PhFontTest, LayoutAdvancesPen) {

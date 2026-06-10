@@ -24,7 +24,7 @@ if(USE_CONAN)
     conan_bool(CONAN_ENABLE_TESTING ${ENABLE_TESTING})
     conan_install(
         OPTIONS
-            build_tests=${CONAN_ENABLE_TESTING}
+            &:build_tests=${CONAN_ENABLE_TESTING}
     )
 endif()
 

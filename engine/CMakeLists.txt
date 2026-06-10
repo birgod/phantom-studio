@@ -6,12 +6,12 @@ if(USE_CONAN)
                 tools.system.package_manager:mode=install
                 tools.system.package_manager:sudo=True
             OPTIONS
-                use_system_sdl=${CONAN_USE_SYSTEM_SDL}
+                &:use_system_sdl=${CONAN_USE_SYSTEM_SDL}
         )
     else()
         conan_install(
             OPTIONS
-                use_system_sdl=${CONAN_USE_SYSTEM_SDL}
+                &:use_system_sdl=${CONAN_USE_SYSTEM_SDL}
         )
     endif()
 endif()

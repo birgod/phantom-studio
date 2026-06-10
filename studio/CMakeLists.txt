@@ -16,3 +16,23 @@ set_target_properties(PhantomStudio PROPERTIES
     OSX_DEPLOYMENT_TARGET "11.0"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+
+if(WIN32)
+    add_custom_command(TARGET PhantomStudio POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:PhantomStudio>
+            $<TARGET_FILE_DIR:PhantomStudio>
+        COMMAND_EXPAND_LISTS
+        COMMENT "Copying PhantomStudio runtime DLLs"
+    )
+
+    if(TARGET Qt6::windeployqt)
+        add_custom_command(TARGET PhantomStudio POST_BUILD
+            COMMAND $<TARGET_FILE:Qt6::windeployqt>
+                --no-translations
+                --qmldir "${CMAKE_SOURCE_DIR}/editor/src"
+                "$<TARGET_FILE:PhantomStudio>"
+            COMMENT "Deploying Qt runtime for PhantomStudio"
+        )
+    endif()
+endif()

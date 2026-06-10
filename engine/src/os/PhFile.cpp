@@ -3,8 +3,8 @@
 #include <system_error>
 
 #if defined(PH_PLATFORM_WINDOWS)
-#include <shellapi.h>
 #include <windows.h>
+#include <shellapi.h>
 #elif defined(PH_PLATFORM_LINUX) || defined(PH_PLATFORM_MACOS)
 #include <chrono>
 #include <cstdlib>

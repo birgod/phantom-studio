@@ -106,7 +106,7 @@ void PhNode2d::setZOrder(int z) {
 }
 
 PhMatrix4f PhNode2d::getWorldMatrix() const {
-  float rad = _impl->rotation * static_cast<float>(M_PI) / 180.0f;
+  float rad = deg2rad(_impl->rotation);
   Eigen::Affine3f local =
       Eigen::Translation3f(_impl->position.x(), _impl->position.y(), 0.0f) *
       Eigen::AngleAxisf(rad, Eigen::Vector3f::UnitZ()) *

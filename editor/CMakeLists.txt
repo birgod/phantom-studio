@@ -8,12 +8,12 @@ if(USE_CONAN)
                 tools.system.package_manager:mode=install
                 tools.system.package_manager:sudo=True
             OPTIONS
-                use_system_qt=${CONAN_USE_SYSTEM_QT}
+                &:use_system_qt=${CONAN_USE_SYSTEM_QT}
         )
     else()
         conan_install(
             OPTIONS
-                use_system_qt=${CONAN_USE_SYSTEM_QT}
+                &:use_system_qt=${CONAN_USE_SYSTEM_QT}
         )
     endif()
 endif()
@@ -84,6 +84,7 @@ endif()
 
 if(WIN32)
     set_target_properties(PhEditor PROPERTIES
+        WINDOWS_EXPORT_ALL_SYMBOLS ON
         PREFIX ""
     )
 endif()
