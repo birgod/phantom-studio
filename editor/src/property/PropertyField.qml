@@ -22,16 +22,6 @@ RowLayout {
     property var editBegin: function() {}
     property var editEnd: function() {}
 
-    // Wheel coalescing for the numeric field.
-    property bool _wheelActive: false
-    Timer {
-        id: wheelTimer; interval: 350
-        onTriggered: { field.editEnd(); field._wheelActive = false }
-    }
-    function wheelStep(value) {
-        if (!_wheelActive) { _wheelActive = true; field.editBegin() }
-        field.doCommit(value); wheelTimer.restart()
-    }
     // Optional resource-reference hooks; when null, refs render read-only.
     property var refCandidatesFor: null  // function(refTypeName) -> [{id,name}]
     property var commitRef: null         // function(name, objectId)
@@ -133,37 +123,23 @@ RowLayout {
         onEditingFinished: field.doCommit(Math.max(pMin, Math.min(pMax, parseFloat(text))))
     }
 
-    // float / double / int — plain text field
-    PhTextField {
-        visible: (pType === "float" || pType === "double" || pType === "int")
-                 && !pReadonly && pMeta.widget !== "slider"
+    // float / double / int — plain numeric field
+    readonly property bool pNumeric: pType === "float" || pType === "double" || pType === "int"
+    PhFloatField {
+        visible: pNumeric && !pReadonly && pMeta.widget !== "slider"
         Layout.fillWidth: true
-        text: pType === "int" ? (prop.value ?? 0).toString() : Number(prop.value ?? 0).toFixed(pDecimals)
-        font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-        background: Rectangle { color: "#3c3c3c"; radius: 2 }
-        onActiveFocusChanged: activeFocus ? field.editBegin() : field.editEnd()
-        onTextEdited: {
-            var raw = pType === "int" ? parseInt(text) : parseFloat(text)
-            if (Number.isFinite(raw)) field.doCommit(Math.max(pMin, Math.min(pMax, raw)))
-        }
-        onEditingFinished: {
-            var raw = pType === "int" ? parseInt(text) : parseFloat(text)
-            if (Number.isFinite(raw)) field.doCommit(Math.max(pMin, Math.min(pMax, raw)))
-        }
-        WheelHandler {
-            enabled: pType === "float" || pType === "double"
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: wheel => {
-                var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
-                if (delta === 0) return
-                var s = (wheel.modifiers & Qt.ShiftModifier) ? pStep * 10 : pStep
-                var v = Math.max(pMin, Math.min(pMax, (parseFloat(parent.text) || prop.value) + (delta / 120) * s))
-                parent.text = v.toFixed(pDecimals); field.wheelStep(v); wheel.accepted = true
-            }
-        }
+        integer: pType === "int"
+        decimals: pDecimals
+        step: pMeta.step !== undefined ? pStep : (pType === "int" ? 1 : 0.01)
+        min: pMin; max: pMax
+        syncKey: field.revisionKey; forceSyncKey: field.objectKey
+        value: pNumeric ? Number(prop.value ?? 0) : 0
+        onCommit: v => field.doCommit(v)
+        onEditBegin: field.editBegin()
+        onEditEnd: field.editEnd()
     }
     Text {
-        visible: (pType === "float" || pType === "double" || pType === "int") && pReadonly
+        visible: pNumeric && pReadonly
         text: pType === "int" ? (prop.value ?? 0).toString() : Number(prop.value ?? 0).toFixed(pDecimals)
         color: "#888888"; font.pixelSize: 10
     }

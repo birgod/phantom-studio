@@ -215,28 +215,12 @@ Rectangle {
                 }
             }
         }
-        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 2
-            property bool _wheelActive: false
-            Timer { id: zOrderWheelTimer; interval: 350
-                onTriggered: { propertyModel.endEdit(); parent._wheelActive = false } }
-            Text { text: "Z-Order"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
-            PhTextField { Layout.fillWidth: true
-                text: propertyModel.zOrder2d.toString()
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: { var v = parseInt(text); if (Number.isFinite(v)) propertyModel.zOrder2d = v }
-                WheelHandler {
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onWheel: wheel => {
-                        var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
-                        if (delta === 0) return
-                        var v = parseInt(parent.text) + (delta > 0 ? 1 : -1)
-                        parent.text = v.toString()
-                        if (!parent.parent._wheelActive) { parent.parent._wheelActive = true; propertyModel.beginEdit() }
-                        propertyModel.zOrder2d = v; zOrderWheelTimer.restart(); wheel.accepted = true
-                    }
-                }
-            }
+        PhIntField { visible: propertyModel.hasNode2d
+            label: "Z-Order"
+            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
+            value: propertyModel.zOrder2d
+            onCommit: v => propertyModel.zOrder2d = v
+            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
 
         Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"

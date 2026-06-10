@@ -10,6 +10,10 @@ RowLayout {
     property real value: 0
     property int decimals: 2
     property real step: 1.0
+    // Whole-value mode (see PhIntField): rounds parsed and committed values.
+    property bool integer: false
+    property real min: -Infinity
+    property real max: Infinity
     property var syncKey: null
     property var forceSyncKey: null
     signal commit(real v)
@@ -25,12 +29,17 @@ RowLayout {
         if (force || !field.activeFocus) field.text = formattedValue(value)
     }
     function formattedValue(v) {
+        if (integer) return Math.round(v).toString()
         var n = Math.abs(v) < Math.pow(10, -decimals) * 0.5 ? 0 : v
         return n.toFixed(decimals)
     }
     function parsedValue(fallback) {
         var v = parseFloat(field.text)
-        return Number.isFinite(v) ? v : fallback
+        if (!Number.isFinite(v)) return fallback
+        return clamped(integer ? Math.round(v) : v)
+    }
+    function clamped(v) {
+        return Math.max(min, Math.min(max, v))
     }
 
     property bool _wheelActive: false
@@ -51,9 +60,9 @@ RowLayout {
         background: Rectangle { color: "#3c3c3c"; radius: 2 }
         Component.onCompleted: text = formattedValue(value)
         onActiveFocusChanged: activeFocus ? root.editBegin() : root.editEnd()
-        onTextEdited: { var v = parseFloat(text); if (Number.isFinite(v)) root.commit(v) }
+        onTextEdited: { var v = parsedValue(NaN); if (Number.isFinite(v)) root.commit(v) }
         onEditingFinished: {
-            var v = parseFloat(text); if (Number.isFinite(v)) { text = formattedValue(v); root.commit(v) }
+            var v = parsedValue(NaN); if (Number.isFinite(v)) { text = formattedValue(v); root.commit(v) }
         }
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -62,6 +71,7 @@ RowLayout {
                 if (delta === 0) return
                 var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
                 var v = parsedValue(value) + (delta / 120) * s
+                v = clamped(integer ? Math.round(v) : v)
                 field.text = formattedValue(v); root.wheelStep(v); wheel.accepted = true
             }
         }
