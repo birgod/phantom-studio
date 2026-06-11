@@ -16,9 +16,7 @@ static constexpr float kRotHandleOffset = 30.0f; // viewport px above top
 static constexpr float kHitRadius = 8.0f;        // viewport pixels
 static constexpr float kOutlineThickness = 1.5f; // viewport pixels
 
-static const PhColor kOutlineColor{0.2f, 0.6f, 1.0f, 1.0f};
-static const PhColor kHandleColor{1.0f, 1.0f, 1.0f, 1.0f};
-static const PhColor kRotColor{0.3f, 1.0f, 0.5f, 1.0f};
+static const PhColor kGizmoColor{1.0f, 0.0f, 0.0f, 1.0f};
 
 // ---------------------------------------------------------------------------
 // Impl
@@ -592,7 +590,6 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
   // Handle half-size in canvas units (constant viewport px); line widths
   // are viewport px natively.
   float hs = kHandleHalfSize / z;
-  float rr = kRotHandleRadius / z;
 
   auto hc = computeHandlesLocal();
   if (!hc.valid)
@@ -609,11 +606,11 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
                                  {hc.tr.x(), hc.tr.y(), 0},
                                  {hc.br.x(), hc.br.y(), 0},
                                  {hc.bl.x(), hc.bl.y(), 0}};
-  outline.addPolyline(corners, 4, kOutlineThickness, kOutlineColor, true);
+  outline.addPolyline(corners, 4, kOutlineThickness, kGizmoColor, true);
   outline.addLine({hc.bc.x(), hc.bc.y(), 0}, {hc.rot.x(), hc.rot.y(), 0},
-                  kOutlineThickness, kOutlineColor);
+                  kOutlineThickness, kGizmoColor);
 
-  // ---- Handles (8 squares) + rotate handle circle ----
+  // ---- Handles (8 squares) + rotate knob (filled circle) ----
   auto &handles = _impl->handleBatch;
   handles.clear();
   for (auto &pt : {hc.tl, hc.tc, hc.tr, hc.ml, hc.mr, hc.bl, hc.bc, hc.br}) {
@@ -622,9 +619,10 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
                                 {pt.x() + hs, pt.y() + hs, 0},
                                 {pt.x() - hs, pt.y() + hs, 0}};
     const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
-    handles.addTriangles(quad, 4, indices, 6, kHandleColor);
+    handles.addTriangles(quad, 4, indices, 6, kGizmoColor);
   }
-  handles.addCircle2d(hc.rot.x(), hc.rot.y(), rr, kOutlineThickness, kRotColor);
+  handles.addPoint({hc.rot.x(), hc.rot.y(), 0}, kRotHandleRadius * 2.0f,
+                   kGizmoColor);
 
   // Handle geometry is in parent-local space; fold the parent frame into
   // the view projection.
