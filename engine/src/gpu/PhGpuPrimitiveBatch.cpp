@@ -20,8 +20,9 @@ struct LineInstance {
   float p1[3];
   float width;
   float color[4];
+  float cap; // 0 = round, 1 = butt
 };
-static_assert(sizeof(LineInstance) == 44);
+static_assert(sizeof(LineInstance) == 48);
 
 struct FillVertex {
   float position[3];
@@ -115,7 +116,8 @@ void PhGpuPrimitiveBatch::addPoint(const PhVector3f &position, float sizePx,
 }
 
 void PhGpuPrimitiveBatch::addLine(const PhVector3f &p0, const PhVector3f &p1,
-                                  float widthPx, const PhColor &color) {
+                                  float widthPx, const PhColor &color,
+                                  PhGpuLineCap cap) {
   LineInstance line;
   line.p0[0] = p0.x();
   line.p0[1] = p0.y();
@@ -128,6 +130,7 @@ void PhGpuPrimitiveBatch::addLine(const PhVector3f &p0, const PhVector3f &p1,
   line.color[1] = color.g;
   line.color[2] = color.b;
   line.color[3] = color.a;
+  line.cap = cap == PhGpuLineCap::Butt ? 1.0f : 0.0f;
   _impl->lines.push_back(line);
 }
 
@@ -358,6 +361,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
         {1, 0, PhGpuVertexFormat::Float3, offsetof(LineInstance, p1)},
         {2, 0, PhGpuVertexFormat::Float, offsetof(LineInstance, width)},
         {3, 0, PhGpuVertexFormat::Float4, offsetof(LineInstance, color)},
+        {4, 0, PhGpuVertexFormat::Float, offsetof(LineInstance, cap)},
     };
     setBlendAndTarget(desc);
 
@@ -412,7 +416,9 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
 
 bool PhGpuPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
                                 const PhMatrix4f &viewProjection,
-                                float viewportWidth, float viewportHeight) {
+                                float viewportWidth, float viewportHeight,
+                                const PhGpuScissor *scissors,
+                                size_t scissorCount) {
   if (isEmpty())
     return true;
   if (!ensurePipelines())
@@ -423,7 +429,10 @@ bool PhGpuPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
     return false;
   auto *device = gs->getDevice();
 
-  if (!_impl->fillIndices.empty()) {
+  const bool hasFills = !_impl->fillIndices.empty();
+  const bool hasLines = !_impl->lines.empty();
+
+  if (hasFills) {
     if (!uploadStream(_impl->fillVertexBuffer, device, PhGpuBufferType::Vertex,
                       _impl->fillVertices.data(),
                       static_cast<uint32_t>(_impl->fillVertices.size() *
@@ -433,39 +442,56 @@ bool PhGpuPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
                       static_cast<uint32_t>(_impl->fillIndices.size() *
                                             sizeof(uint32_t))))
       return false;
-
-    FillFrameUniform uniform{};
-    std::memcpy(uniform.viewProjection, viewProjection.data(),
-                sizeof(float) * 16);
-
-    cb.bindGraphicsPipeline(*_impl->fillPipeline);
-    cb.pushVertexUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
-                       sizeof(uniform)));
-    cb.bindVertexBuffer(0, *_impl->fillVertexBuffer);
-    cb.bindIndexBuffer(*_impl->fillIndexBuffer, 0, false);
-    cb.drawIndexed(static_cast<uint32_t>(_impl->fillIndices.size()));
   }
-
-  if (!_impl->lines.empty()) {
+  if (hasLines) {
     if (!uploadStream(
             _impl->lineBuffer, device, PhGpuBufferType::Vertex,
             _impl->lines.data(),
             static_cast<uint32_t>(_impl->lines.size() * sizeof(LineInstance))))
       return false;
+  }
 
-    LineFrameUniform uniform{};
-    std::memcpy(uniform.viewProjection, viewProjection.data(),
-                sizeof(float) * 16);
-    uniform.viewportSize[0] = viewportWidth;
-    uniform.viewportSize[1] = viewportHeight;
+  auto drawAll = [&]() {
+    if (hasFills) {
+      FillFrameUniform uniform{};
+      std::memcpy(uniform.viewProjection, viewProjection.data(),
+                  sizeof(float) * 16);
 
-    cb.bindGraphicsPipeline(*_impl->linePipeline);
-    cb.pushVertexUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
-                       sizeof(uniform)));
-    cb.bindVertexBuffer(0, *_impl->lineBuffer);
-    cb.draw(4, static_cast<uint32_t>(_impl->lines.size()));
+      cb.bindGraphicsPipeline(*_impl->fillPipeline);
+      cb.pushVertexUniformData(
+          0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
+                         sizeof(uniform)));
+      cb.bindVertexBuffer(0, *_impl->fillVertexBuffer);
+      cb.bindIndexBuffer(*_impl->fillIndexBuffer, 0, false);
+      cb.drawIndexed(static_cast<uint32_t>(_impl->fillIndices.size()));
+    }
+    if (hasLines) {
+      LineFrameUniform uniform{};
+      std::memcpy(uniform.viewProjection, viewProjection.data(),
+                  sizeof(float) * 16);
+      uniform.viewportSize[0] = viewportWidth;
+      uniform.viewportSize[1] = viewportHeight;
+
+      cb.bindGraphicsPipeline(*_impl->linePipeline);
+      cb.pushVertexUniformData(
+          0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
+                         sizeof(uniform)));
+      cb.bindVertexBuffer(0, *_impl->lineBuffer);
+      cb.draw(4, static_cast<uint32_t>(_impl->lines.size()));
+    }
+  };
+
+  if (!scissors || scissorCount == 0) {
+    drawAll();
+  } else {
+    for (size_t i = 0; i < scissorCount; ++i) {
+      if (scissors[i].w <= 0 || scissors[i].h <= 0)
+        continue;
+      cb.setScissor(scissors[i]);
+      drawAll();
+    }
+    cb.setScissor({0, 0, static_cast<int32_t>(viewportWidth),
+                   static_cast<int32_t>(viewportHeight)});
   }
 
   return true;

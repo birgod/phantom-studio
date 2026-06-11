@@ -7,8 +7,10 @@
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
 #include "PhSetPropertyCommand.hpp"
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <vector>
 
 static constexpr float kHandleHalfSize = 5.0f;   // viewport pixels
 static constexpr float kRotHandleRadius = 6.0f;  // viewport pixels
@@ -18,13 +20,20 @@ static constexpr float kOutlineThickness = 1.5f; // viewport pixels
 
 static const PhColor kGizmoColor{1.0f, 0.0f, 0.0f, 1.0f};
 
+// Out-of-canvas indicator: diagonal stripes over the parts of the selected
+// node that fall outside the canvas (cut off in the output), OBS-style.
+static constexpr float kStripeSpacingPx = 28.0f; // viewport px
+static constexpr float kStripeWidthPx = 12.0f;   // viewport px
+static const PhColor kStripeColor{0.85f, 0.85f, 0.85f, 0.35f};
+
 // ---------------------------------------------------------------------------
 // Impl
 // ---------------------------------------------------------------------------
 enum class DragMode2d { None, Move, Rotate, Resize };
 
 struct PhGizmoComponent2d::Impl {
-  // Outline draws first so the handle squares sit on top of it.
+  // Draw order: stripes (out-of-canvas) → outline → handles on top.
+  PhGpuPrimitiveBatch stripeBatch;
   PhGpuPrimitiveBatch outlineBatch;
   PhGpuPrimitiveBatch handleBatch;
 
@@ -556,8 +565,29 @@ void PhGizmoComponent2d::applyResize(float mx, float my) {
 // Render
 // ---------------------------------------------------------------------------
 void PhGizmoComponent2d::invalidateGpu() {
+  _impl->stripeBatch.invalidate();
   _impl->outlineBatch.invalidate();
   _impl->handleBatch.invalidate();
+}
+
+// Clip the polygon against the half-plane sign*(x - y - c) <= 0
+// (Sutherland–Hodgman, used to cut diagonal stripe bands out of a rect).
+static void clipStripePoly(std::vector<PhVector2f> &poly, float c, float sign) {
+  std::vector<PhVector2f> out;
+  const size_t n = poly.size();
+  for (size_t i = 0; i < n; ++i) {
+    const PhVector2f &a = poly[i];
+    const PhVector2f &b = poly[(i + 1) % n];
+    float fa = sign * (a.x() - a.y() - c);
+    float fb = sign * (b.x() - b.y() - c);
+    if (fa <= 0.0f)
+      out.push_back(a);
+    if ((fa <= 0.0f) != (fb <= 0.0f)) {
+      float t = fa / (fa - fb);
+      out.push_back({a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t});
+    }
+  }
+  poly = std::move(out);
 }
 
 void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
@@ -584,8 +614,82 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
     return;
 
   // The viewport pass has no depth attachment.
+  _impl->stripeBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
   _impl->outlineBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
   _impl->handleBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
+
+  // ---- Out-of-canvas indicator (diagonal stripes) ----
+  // Stripes are fill polygons clipped exactly to the node rect in local
+  // space; the outside-canvas restriction is applied with scissor rects at
+  // flush, so both clip edges are pixel-exact.
+  auto &stripes = _impl->stripeBatch;
+  stripes.clear();
+  PhGpuScissor stripeScissors[4];
+  size_t stripeScissorCount = 0;
+  {
+    const auto &pos = node->position();
+    const auto &sz = node->size();
+    const auto &sc = node->scale();
+    const auto &piv = node->pivot();
+    float rot = node->rotation();
+    float ex = sz.x() * sc.x(), ey = sz.y() * sc.y();
+    float l = -piv.x() * ex, r = (1 - piv.x()) * ex;
+    float t = -piv.y() * ey, b = (1 - piv.y()) * ey;
+
+    float cw = static_cast<float>(s->getCanvasWidth());
+    float ch = static_cast<float>(s->getCanvasHeight());
+    PhMatrix4f parentWorld = parentWorldMatrix();
+    auto toCanvas = [&](const PhVector2f &lp) -> PhVector3f {
+      auto rv = rotateLocal(lp.x(), lp.y(), rot);
+      auto cp =
+          transformPoint2d(parentWorld, {pos.x() + rv.x(), pos.y() + rv.y()});
+      return {cp.x(), cp.y(), 0.0f};
+    };
+
+    // Diagonal stripe bands: |(x − y) − c| ≤ halfWidth across the local
+    // rect, spaced a constant number of viewport px apart. The (x − y)
+    // measure is √2 × the perpendicular distance to a 45° line, so scale
+    // the px values up to keep true on-screen thickness and spacing.
+    constexpr float sqrt2 = std::numbers::sqrt2_v<float>;
+    float spacing = kStripeSpacingPx / z * sqrt2;
+    float halfWidth = kStripeWidthPx * 0.5f / z * sqrt2;
+    float cMin = l - b, cMax = r - t;
+    for (float c = std::floor(cMin / spacing) * spacing; c <= cMax;
+         c += spacing) {
+      std::vector<PhVector2f> poly = {{l, t}, {r, t}, {r, b}, {l, b}};
+      clipStripePoly(poly, c + halfWidth, 1.0f);  // x - y <= c + hw
+      clipStripePoly(poly, c - halfWidth, -1.0f); // x - y >= c - hw
+      if (poly.size() < 3)
+        continue;
+      std::vector<PhVector3f> verts;
+      std::vector<uint16_t> indices;
+      verts.reserve(poly.size());
+      for (const auto &lp : poly)
+        verts.push_back(toCanvas(lp));
+      for (uint16_t i = 1; i + 1 < poly.size(); ++i)
+        indices.insert(indices.end(), {0, i, static_cast<uint16_t>(i + 1)});
+      stripes.addTriangles(verts.data(), verts.size(), indices.data(),
+                           indices.size(), kStripeColor);
+    }
+
+    // Scissor bands covering the outside-canvas region (the canvas rect is
+    // axis-aligned in viewport space, so the cut is exact).
+    auto tl = canvasToViewport(0.0f, ch);
+    auto br = canvasToViewport(cw, 0.0f);
+    int w = static_cast<int>(vpW), h = static_cast<int>(vpH);
+    int x0 = std::clamp(static_cast<int>(std::lround(tl.x())), 0, w);
+    int x1 = std::clamp(static_cast<int>(std::lround(br.x())), 0, w);
+    int y0 = std::clamp(static_cast<int>(std::lround(tl.y())), 0, h);
+    int y1 = std::clamp(static_cast<int>(std::lround(br.y())), 0, h);
+    if (x0 > 0)
+      stripeScissors[stripeScissorCount++] = {0, 0, x0, h};
+    if (x1 < w)
+      stripeScissors[stripeScissorCount++] = {x1, 0, w - x1, h};
+    if (y0 > 0)
+      stripeScissors[stripeScissorCount++] = {x0, 0, x1 - x0, y0};
+    if (y1 < h)
+      stripeScissors[stripeScissorCount++] = {x0, y1, x1 - x0, h - y1};
+  }
 
   // ---- Outline (bounding box) + stem to the rotate handle ----
   auto &outline = _impl->outlineBatch;
@@ -612,9 +716,11 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
   handles.addPoint({hc.rot.x(), hc.rot.y(), 0}, kRotHandleRadius * 2.0f,
                    kGizmoColor);
 
-  // Handle geometry is in parent-local space; fold the parent frame into
-  // the view projection.
+  // Stripes are pre-transformed to canvas space; handle geometry is in
+  // parent-local space, so its parent frame folds into the projection.
   PhMatrix4f viewProjection = ortho * parentWorldMatrix();
+  if (stripeScissorCount > 0)
+    stripes.flush(cb, ortho, vpW, vpH, stripeScissors, stripeScissorCount);
   outline.flush(cb, viewProjection, vpW, vpH);
   handles.flush(cb, viewProjection, vpW, vpH);
 }

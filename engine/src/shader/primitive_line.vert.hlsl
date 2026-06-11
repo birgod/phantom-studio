@@ -13,6 +13,7 @@ struct Input
     float3 p1 : TEXCOORD1;
     float width : TEXCOORD2;
     float4 color : TEXCOORD3;
+    float cap : TEXCOORD4; // 0 = round, 1 = butt
     uint vertexId : SV_VertexID;
 };
 
@@ -22,7 +23,7 @@ struct Output
     float4 color : TEXCOORD0;
     float2 pixelPos : TEXCOORD1;
     float4 segment : TEXCOORD2; // xy = p0, zw = p1 (pixels)
-    float halfWidth : TEXCOORD3;
+    float2 params : TEXCOORD3;  // x = half width, y = cap
 };
 
 static const float kMinW = 1e-3;
@@ -53,13 +54,14 @@ Output main(Input input)
     dir = len > 1e-6 ? dir / len : float2(1.0, 0.0);
     float2 normal = float2(-dir.y, dir.x);
 
-    // Half quad size: half width plus a 1px margin for the SDF feather,
-    // extended past the endpoints for the round caps.
+    // Half quad size: half width plus a 1px margin for the SDF feather.
+    // Round caps extend past the endpoints; butt caps only need the margin.
     float halfSize = input.width * 0.5 + 1.0;
+    float capExt = input.cap > 0.5 ? 1.0 : halfSize;
 
     bool isEnd = input.vertexId >= 2;
     float side = (input.vertexId & 1) ? 1.0 : -1.0;
-    float2 s = (isEnd ? s1 : s0) + dir * (isEnd ? halfSize : -halfSize) +
+    float2 s = (isEnd ? s1 : s0) + dir * (isEnd ? capExt : -capExt) +
                normal * (side * halfSize);
 
     float4 cref = isEnd ? c1 : c0;
@@ -69,6 +71,6 @@ Output main(Input input)
     output.color = input.color;
     output.pixelPos = s;
     output.segment = float4(s0, s1);
-    output.halfWidth = input.width * 0.5;
+    output.params = float2(input.width * 0.5, input.cap);
     return output;
 }

@@ -2,13 +2,16 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
 
-class PhGpuCommandBuffer;
+// Line end style. Round caps double as joins for polylines and curves;
+// butt caps cut the line off exactly at the endpoints (e.g. clipped lines).
+enum class PhGpuLineCap : uint8_t { Round, Butt };
 
 // Batched renderer for editor/debug primitives.
 //
@@ -41,7 +44,7 @@ public:
   // Lines and points (antialiased, constant pixel width)
   void addPoint(const PhVector3f &position, float sizePx, const PhColor &color);
   void addLine(const PhVector3f &p0, const PhVector3f &p1, float widthPx,
-               const PhColor &color);
+               const PhColor &color, PhGpuLineCap cap = PhGpuLineCap::Round);
   void addPolyline(const PhVector3f *points, size_t count, float widthPx,
                    const PhColor &color, bool closed = false);
   void addCircle(const PhVector3f &center, const PhVector3f &ax0,
@@ -74,8 +77,11 @@ public:
   // Upload and draw everything added since clear(). Must be called inside
   // a render pass whose attachments match setDepthFormat() and the engine
   // MSAA setting. Fills draw first, lines and points on top.
+  // When scissors are given, the same content is drawn once per scissor
+  // rect (clip regions); the scissor is restored to the full viewport after.
   bool flush(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
-             float viewportWidth, float viewportHeight);
+             float viewportWidth, float viewportHeight,
+             const PhGpuScissor *scissors = nullptr, size_t scissorCount = 0);
 
   // Release GPU resources (pipelines, buffers)
   void invalidate();
