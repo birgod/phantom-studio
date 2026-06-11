@@ -42,6 +42,8 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QSet>
+#include <QTimer>
 #include <QVariantMap>
 #include <QWidget>
 #include <algorithm>
@@ -797,7 +799,8 @@ bool PhOutlinerModel::isGraphSceneItem(const QModelIndex &index) const {
 }
 
 QString PhOutlinerModel::stableKey(const QModelIndex &index) const {
-  return stableKeyForItem(itemFromIndex(index));
+  auto *item = itemFromIndex(index);
+  return item ? item->key : QString{};
 }
 
 void PhOutlinerModel::selectItem(const QModelIndex &index) {
@@ -826,19 +829,119 @@ void PhOutlinerModel::refresh() {
     emitDataChangedForVisible();
     return;
   }
-  beginResetModel();
-  build();
-  endResetModel();
-  _lastSignature = buildSignature();
+  syncTree();
 }
 
 void PhOutlinerModel::refreshData() { emitDataChangedForVisible(); }
 
-void PhOutlinerModel::rebuild() {
-  beginResetModel();
+void PhOutlinerModel::rebuild() { syncTree(); }
+
+void PhOutlinerModel::syncTree() {
+  // Build the wanted tree into scratch storage, then put the live tree back.
+  auto liveItems = std::move(_items);
+  auto liveRoots = std::move(_roots);
   build();
-  endResetModel();
+  auto scratchItems = std::move(_items);
+  auto wantedRoots = std::move(_roots);
+  _items = std::move(liveItems);
+  _roots = std::move(liveRoots);
+
+  reconcileChildren(nullptr, wantedRoots, scratchItems);
+  // dataChanged emitted while a structural rebuild is pending gets swallowed
+  // by it, and the rebuild does not rebind reused delegates — so let the view
+  // apply the rebuild first (the QML side reacts to syncCompleted with
+  // forceLayout), then refresh the rows with the explicit role list (an
+  // empty-roles dataChanged invalidates every role and flickers the icons).
+  // The deferred nudge is a backstop for view-timing edge cases.
+  emit syncCompleted();
+  emitDataChangedForVisible();
+  QTimer::singleShot(0, this, [this] { emitDataChangedForVisible(); });
   _lastSignature = buildSignature();
+}
+
+void PhOutlinerModel::reconcileChildren(
+    Item *liveParent, const std::vector<Item *> &wanted,
+    std::vector<std::unique_ptr<Item>> &scratch) {
+  auto &live = liveParent ? liveParent->children : _roots;
+  const QModelIndex parentIdx =
+      liveParent ? indexFromItem(liveParent) : QModelIndex();
+
+  QSet<QString> wantedKeys;
+  for (const Item *child : wanted)
+    wantedKeys.insert(child->key);
+
+  // Drop rows whose key disappeared.
+  for (int i = static_cast<int>(live.size()) - 1; i >= 0; --i) {
+    if (wantedKeys.contains(live[static_cast<size_t>(i)]->key))
+      continue;
+    beginRemoveRows(parentIdx, i, i);
+    Item *gone = live[static_cast<size_t>(i)];
+    live.erase(live.begin() + i);
+    removeSubtree(gone);
+    endRemoveRows();
+  }
+
+  // Insert / move / update toward the wanted order.
+  for (int j = 0; j < static_cast<int>(wanted.size()); ++j) {
+    Item *want = wanted[static_cast<size_t>(j)];
+
+    int k = -1;
+    for (int i = j; i < static_cast<int>(live.size()); ++i)
+      if (live[static_cast<size_t>(i)]->key == want->key) {
+        k = i;
+        break;
+      }
+
+    if (k < 0) {
+      beginInsertRows(parentIdx, j, j);
+      adoptSubtree(want, scratch);
+      want->parent = liveParent;
+      live.insert(live.begin() + j, want);
+      endInsertRows();
+      continue; // the freshly adopted subtree is already final
+    }
+    if (k != j) {
+      beginMoveRows(parentIdx, k, k, parentIdx, j);
+      Item *moved = live[static_cast<size_t>(k)];
+      live.erase(live.begin() + k);
+      live.insert(live.begin() + j, moved);
+      endMoveRows();
+    }
+
+    // Same identity: refresh the payload and recurse.
+    Item *kept = live[static_cast<size_t>(j)];
+    kept->sceneName = want->sceneName;
+    kept->scene = want->scene;
+    kept->object = want->object;
+    reconcileChildren(kept, want->children, scratch);
+  }
+}
+
+void PhOutlinerModel::adoptSubtree(Item *root,
+                                   std::vector<std::unique_ptr<Item>> &from) {
+  std::unordered_set<const Item *> subtree;
+  auto collect = [&subtree](const auto &self, const Item *item) -> void {
+    subtree.insert(item);
+    for (const Item *child : item->children)
+      self(self, child);
+  };
+  collect(collect, root);
+  for (auto &owned : from)
+    if (owned && subtree.count(owned.get()))
+      _items.push_back(std::move(owned));
+}
+
+void PhOutlinerModel::removeSubtree(Item *root) {
+  std::unordered_set<const Item *> subtree;
+  auto collect = [&subtree](const auto &self, const Item *item) -> void {
+    subtree.insert(item);
+    for (const Item *child : item->children)
+      self(self, child);
+  };
+  collect(collect, root);
+  std::erase_if(_items, [&subtree](const std::unique_ptr<Item> &owned) {
+    return subtree.count(owned.get()) > 0;
+  });
 }
 
 void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
@@ -1146,6 +1249,9 @@ void PhOutlinerModel::emitDataChangedForVisible() {
 }
 
 PhOutlinerModel::Item *PhOutlinerModel::appendItem(std::unique_ptr<Item> item) {
+  // Cache the stable key while the engine object is certainly alive (see
+  // Item::key).
+  item->key = stableKeyForItem(item.get());
   Item *raw = item.get();
   _items.push_back(std::move(item));
   return raw;

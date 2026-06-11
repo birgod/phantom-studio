@@ -125,6 +125,10 @@ public:
   Q_INVOKABLE void showFilterMenu();
 
 signals:
+  // Emitted after a granular tree sync so the view can apply the pending
+  // structural rebuild (forceLayout) and re-query data in the same event,
+  // before the next frame is painted.
+  void syncCompleted();
   void searchTextChanged();
   void sceneFilterChanged();
   void activeSceneNameChanged();
@@ -148,6 +152,9 @@ private:
     PhObject *object = nullptr;
     Item *parent = nullptr;
     std::vector<Item *> children;
+    // Stable key cached at build time: reconciliation must never dereference
+    // engine pointers on stale items (a closed scene's objects are gone).
+    QString key;
   };
 
   Item *itemFromIndex(const QModelIndex &index) const;
@@ -164,6 +171,15 @@ private:
   bool isVisibleNode2d(PhNode2d *node) const;
   QString stableKeyForItem(const Item *item) const;
   void build();
+  // Granular tree sync: builds the wanted tree into scratch storage and
+  // reconciles the live tree toward it by stable key, emitting row
+  // insert/remove/move instead of a full reset (a reset collapses the QML
+  // TreeView and flashes a collapsed frame).
+  void syncTree();
+  void reconcileChildren(Item *liveParent, const std::vector<Item *> &wanted,
+                         std::vector<std::unique_ptr<Item>> &scratch);
+  void adoptSubtree(Item *root, std::vector<std::unique_ptr<Item>> &from);
+  void removeSubtree(Item *root);
   std::vector<const void *> buildSignature() const;
   std::vector<const void *> buildLiveSignature() const;
   void emitDataChangedForVisible();

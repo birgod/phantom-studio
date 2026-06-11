@@ -9,8 +9,9 @@ Rectangle {
     enabled: editorState.projectOpen
     property var draggedIndex
     property bool draggingNode: false
+    // Expansion state by stable key, maintained live from the TreeView's
+    // expanded/collapsed signals and re-applied after every model reset.
     property var expandedKeys: ({})
-    property bool preservingExpandedKeys: false
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
 
     // Opaque cover while no project is open: a flat empty panel matching the
@@ -24,20 +25,23 @@ Rectangle {
                color: "#555555"; font.pixelSize: 11 }
     }
 
+    // Restore synchronously while the reset is delivered, before the first
+    // frame after it gets painted (rowsChanged alone can land in the view's
+    // polish phase, flashing one collapsed frame). Connected here — after all
+    // bindings evaluated — so it runs AFTER the TreeView's internal proxy has
+    // processed the reset; a Connections declared above the TreeView would be
+    // invoked first and restore against the stale pre-reset rows.
+    Component.onCompleted: outlinerModel.modelReset.connect(() => outlinerPanel.syncTreeView())
+
     Connections {
         target: outlinerModel
-        function onModelAboutToBeReset() {
-            if (!outlinerPanel.preservingExpandedKeys)
-                outlinerPanel.rememberExpandedRows()
-        }
-        function onModelReset() {
-            Qt.callLater(outlinerPanel.syncTreeView)
-        }
-        function onRowsRemoved() {
-            Qt.callLater(outlinerPanel.syncTreeView)
-        }
-        function onRowsInserted() {
-            Qt.callLater(outlinerPanel.syncTreeView)
+
+        // Apply the pending structural rebuild now, inside the same event as
+        // the model sync: the dataChanged that follows then rebinds reused
+        // delegates before the next frame (otherwise the row after a removal
+        // paints one stale frame).
+        function onSyncCompleted() {
+            treeView.forceLayout()
         }
 
         // Native context-menu actions delegate back here so the TreeView keeps
@@ -58,10 +62,7 @@ Rectangle {
             outlinerPanel.rebuildAfterCreation(newIdx, parent)
         }
         function onRequestDelete(index) {
-            outlinerPanel.rememberExpandedRows()
-            outlinerPanel.preservingExpandedKeys = true
             outlinerModel.removeNode(index)
-            outlinerPanel.preservingExpandedKeys = false
             selModel.clearCurrentIndex()
             outlinerPanel.syncTreeView()
         }
@@ -94,39 +95,22 @@ Rectangle {
     }
 
     function prepareCreation(parentIdx) {
-        rememberExpandedRows()
         var parentKey = outlinerModel.stableKey(parentIdx)
         if (parentKey)
             expandedKeys[parentKey] = true
-        preservingExpandedKeys = true
     }
 
     function rebuildAfterCreation(newIdx, parentIdx) {
-        if (!newIdx || !newIdx.valid) {
-            preservingExpandedKeys = false
+        if (!newIdx || !newIdx.valid)
             return
-        }
         var newKey = outlinerModel.stableKey(newIdx)
         var currentParentIdx = outlinerModel.parentIndex(newIdx)
         var parentKey = outlinerModel.stableKey(currentParentIdx)
         if (parentKey)
             expandedKeys[parentKey] = true
         outlinerModel.rebuild()
-        preservingExpandedKeys = false
         if (!selectByStableKey(newKey))
             syncTreeView()
-    }
-
-    function rememberExpandedRows() {
-        var next = ({})
-        for (var row = 0; row < treeView.rows; ++row) {
-            if (!treeView.isExpanded(row))
-                continue
-            var key = outlinerModel.stableKey(treeView.index(row, 0))
-            if (key)
-                next[key] = true
-        }
-        expandedKeys = next
     }
 
     function restoreExpandedRows() {
@@ -146,10 +130,15 @@ Rectangle {
         }
     }
 
+    property bool _restoring: false
     function syncTreeView() {
+        if (_restoring)
+            return
+        _restoring = true
         if (treeView.forceLayout)
             treeView.forceLayout()
         restoreExpandedRows()
+        _restoring = false
     }
 
     function typeBadgeColor(sceneType) {
@@ -169,6 +158,18 @@ Rectangle {
             return "square"
         if (sceneType === "Graph")
             return "binary-tree"
+        return ""
+    }
+
+    function itemIcon(itemKind, sceneType) {
+        if (itemKind === "scene")
+            return sceneTypeIcon(sceneType)
+        if (itemKind === "node3d")
+            return "box"
+        if (itemKind === "node2d")
+            return "rectangle"
+        if (itemKind === "graphNode")
+            return "point"
         return ""
     }
 
@@ -248,7 +249,27 @@ Rectangle {
                 model: outlinerModel
                 clip: true
                 interactive: !outlinerPanel.draggingNode
-                reuseItems: false
+                // Pool and rebind delegates instead of destroying them on
+                // structural changes: recreated Images reload provider icons
+                // asynchronously (one blank frame), reused ones don't.
+                reuseItems: true
+
+                // Track expansion continuously by stable key (user clicks and
+                // programmatic restores alike). Granular model updates keep
+                // expansion by themselves; the keys are re-applied only after
+                // the full resets (search/filter changes) via the modelReset
+                // connection below — forcing a re-sync from rowsChanged would
+                // run mid-insert/remove and paint a half-updated layout.
+                onExpanded: (row, depth) => {
+                    var key = outlinerModel.stableKey(treeView.index(row, 0))
+                    if (key)
+                        outlinerPanel.expandedKeys[key] = true
+                }
+                onCollapsed: (row, recursive) => {
+                    var key = outlinerModel.stableKey(treeView.index(row, 0))
+                    if (key)
+                        delete outlinerPanel.expandedKeys[key]
+                }
 
                 selectionModel: ItemSelectionModel {
                     id: selModel
@@ -322,23 +343,14 @@ Rectangle {
                         opacity: isScene ? 0.95 : 0.35
                         Image {
                             anchors.centerIn: parent
-                            visible: isScene
                             width: 12
                             height: 12
                             smooth: true
                             sourceSize.width: 12
                             sourceSize.height: 12
                             source: "image://phicon/"
-                                    + outlinerPanel.sceneTypeIcon(model.sceneType)
+                                    + outlinerPanel.itemIcon(model.itemKind, model.sceneType)
                                     + "?color=%23ffffff"
-                        }
-                        Text {
-                            anchors.centerIn: parent
-                            visible: !isScene
-                            text: model.itemKind === "graphNode" ? "G" : "O"
-                            color: "#ffffff"
-                            font.pixelSize: 9
-                            font.bold: true
                         }
                     }
 
