@@ -109,6 +109,8 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
     PhPropertyInfo *prop = typeInfo->getPropertyAt(i);
     if (!prop || prop->getName().empty() || prop->isReadOnly())
       continue; // read-only / computed state is not persisted
+    if (prop->hasMetadata("transient"))
+      continue; // writable runtime state explicitly excluded from persistence
     PhArchive value = valueToArchive(prop->getValue(obj), prop, refs);
     if (!value.isNull())
       node[prop->getName()] = std::move(value);

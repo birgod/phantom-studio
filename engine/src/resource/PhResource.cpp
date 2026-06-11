@@ -167,6 +167,7 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .property("size", &PhResource::getSize, &PhResource::setSize)
       .property_meta("editorVisible", false)
+      .property_meta("transient", true)
       .readonly_property("version", &PhResource::getVersion)
       .property_meta("editorVisible", false)
       .readonly_property("dirty", &PhResource::isDirty)

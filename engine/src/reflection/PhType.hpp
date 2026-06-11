@@ -176,6 +176,16 @@ private:
           rawSet(obj, *sharedPtr);
         }
       };
+    } else if constexpr (std::is_arithmetic_v<D> && !std::is_same_v<D, bool>) {
+      // Coerce numerics: archived values round-trip through TOML/JSON as
+      // int64/double and must convert back into narrower or unsigned
+      // properties instead of demanding an exact variant match.
+      return [rawSet](void *obj, const PhVariant &v) {
+        if constexpr (std::is_floating_point_v<D>)
+          rawSet(obj, static_cast<D>(v.toReal()));
+        else
+          rawSet(obj, static_cast<D>(v.toInteger()));
+      };
     } else {
       return [rawSet](void *obj, const PhVariant &v) {
         rawSet(obj, v.getValue<D>());

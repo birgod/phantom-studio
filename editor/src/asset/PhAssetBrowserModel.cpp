@@ -3,6 +3,7 @@
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhFont.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
@@ -527,12 +528,22 @@ bool PhAssetBrowserModel::isSceneContainerType(const QString &typeName) const {
   return ti && base && ti->isDerivedFrom(base);
 }
 
+bool PhAssetBrowserModel::isFontType(const QString &typeName) const {
+  if (typeName == "font")
+    return true;
+  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  auto *base = PhTypeRegistry::getType<PhFont>();
+  return ti && base && ti->isDerivedFrom(base);
+}
+
 // Coarse UI category from a reflected (or legacy friendly) asset type name.
 QString PhAssetBrowserModel::displayCategory(const QString &typeName) const {
   if (isSceneContainerType(typeName))
     return "scene3d";
   if (isTextureType(typeName))
     return "texture";
+  if (isFontType(typeName))
+    return "font";
   if (isSceneType(typeName))
     return "scene";
   return typeName;

@@ -97,6 +97,7 @@ Rectangle {
                     // type name (assetType is the coarse display category).
                     readonly property string sceneKind:
                         assetModel.sceneKind(model.typeName ?? "")
+                    readonly property bool isFont: model.assetType === "font"
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
@@ -119,6 +120,7 @@ Rectangle {
                                  : model.assetType === "mesh3d"                  ? "#7aa2f7"
                                  : model.assetType === "prefab"                  ? "#b5cea8"
                                  : assetModel.isTextureType(model.assetType)    ? "#ce9178"
+                                 : isFont                                       ? "#d7ba7d"
                                  : sceneKind === "3D"                           ? "#569cd6"
                                  : sceneKind === "2D"                           ? "#4ec9b0"
                                  : sceneKind === "Graph"                        ? "#c586c0"
@@ -134,19 +136,20 @@ Rectangle {
                                 asynchronous: true
                                 cache: true
                             }
-                            // Scene assets: type icon (shared with the outliner).
+                            // Scene/font assets: type icon (shared with the outliner).
                             Image {
                                 anchors.centerIn: parent
-                                visible: sceneKind !== "" && (model.thumbnailUrl ?? "").length === 0
+                                visible: (sceneKind !== "" || isFont) && (model.thumbnailUrl ?? "").length === 0
                                 smooth: true
                                 sourceSize: Qt.size(20, 20)
-                                source: sceneKind === "" ? ""
+                                source: isFont ? "image://phicon/typography?color=%23ffffff"
+                                      : sceneKind === "" ? ""
                                       : "image://phicon/" + (sceneKind === "3D" ? "cube"
                                                            : sceneKind === "2D" ? "square"
                                                            : "binary-tree") + "?color=%23ffffff"
                             }
                             Text { anchors.centerIn: parent
-                                   visible: (model.thumbnailUrl ?? "").length === 0 && sceneKind === ""
+                                   visible: (model.thumbnailUrl ?? "").length === 0 && sceneKind === "" && !isFont
                                    text: model.assetType === "parent"               ? "↑"
                                        : model.isDirectory                          ? "DIR"
                                        : model.assetType === "scene3d"               ? "3D"
