@@ -44,6 +44,7 @@ struct PhSpriteRendererComponent2d::Impl {
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
   bool flipH = false;
   bool flipV = false;
+  bool uvDirty = false;
 
   std::unique_ptr<PhGpuShader> gpuShader;
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
@@ -98,14 +99,20 @@ void PhSpriteRendererComponent2d::setTint(const PhColor &tint) {
 PhColor PhSpriteRendererComponent2d::getTint() const { return _impl->tint; }
 
 void PhSpriteRendererComponent2d::setFlipHorizontal(bool flip) {
+  if (_impl->flipH == flip)
+    return;
   _impl->flipH = flip;
+  _impl->uvDirty = true;
 }
 bool PhSpriteRendererComponent2d::isFlipHorizontal() const {
   return _impl->flipH;
 }
 
 void PhSpriteRendererComponent2d::setFlipVertical(bool flip) {
+  if (_impl->flipV == flip)
+    return;
   _impl->flipV = flip;
+  _impl->uvDirty = true;
 }
 bool PhSpriteRendererComponent2d::isFlipVertical() const {
   return _impl->flipV;
@@ -247,6 +254,9 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   _impl->vertexBuffer = std::move(vertBuf);
   _impl->indexBuffer = std::move(idxBuf);
   _impl->pipeline = std::move(pipeline);
+  // The buffer above holds unflipped UVs; sync it when flips are already set
+  // (pipeline recreation after onStop).
+  _impl->uvDirty = _impl->flipH || _impl->flipV;
   return true;
 }
 
@@ -264,23 +274,25 @@ void PhSpriteRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   if (!node)
     return;
 
-  // Rebuild vertex data when flip flags are set.
+  // Rebuild vertex data only when a flip flag changed: the buffer upload is a
+  // synchronous GPU round-trip, far too heavy for every frame, and skipping
+  // the rebuild on flips returning to false left the quad stuck flipped.
   // Base V is already inverted (1 at top, 0 at bottom); flipV restores the
   // natural V=0-at-top convention, effectively flipping the image.
-  float u0 = _impl->flipH ? 1.0f : 0.0f;
-  float u1 = _impl->flipH ? 0.0f : 1.0f;
-  float v0 = _impl->flipV ? 0.0f : 1.0f; // top of quad
-  float v1 = _impl->flipV ? 1.0f : 0.0f; // bottom of quad
-
-  if (_impl->flipH || _impl->flipV) {
-    SpriteVertex flipped[4] = {
+  if (_impl->uvDirty) {
+    const float u0 = _impl->flipH ? 1.0f : 0.0f;
+    const float u1 = _impl->flipH ? 0.0f : 1.0f;
+    const float v0 = _impl->flipV ? 0.0f : 1.0f; // top of quad
+    const float v1 = _impl->flipV ? 1.0f : 0.0f; // bottom of quad
+    SpriteVertex vertices[4] = {
         {0.0f, 0.0f, u0, v0},
         {1.0f, 0.0f, u1, v0},
         {1.0f, 1.0f, u1, v1},
         {0.0f, 1.0f, u0, v1},
     };
-    _impl->vertexBuffer->update(PhByteArray(
-        reinterpret_cast<const uint8_t *>(flipped), sizeof(flipped)));
+    if (_impl->vertexBuffer->update(PhByteArray(
+            reinterpret_cast<const uint8_t *>(vertices), sizeof(vertices))))
+      _impl->uvDirty = false;
   }
 
   PhMatrix4f mvp = ortho * node->getRenderMatrix();
@@ -339,8 +351,8 @@ void PhSpriteRendererComponent2d::onLoad() {
         if (assetTypeInfo && baseTexType &&
             assetTypeInfo->isDerivedFrom(baseTexType)) {
           if (rs && as->openAsset(_impl->textureAssetPath, rs)) {
-            if (auto texture =
-                    std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id)))
+            if (auto texture = std::dynamic_pointer_cast<PhTexture>(
+                    rs->getById(asset->id)))
               _impl->ownedTexture = texture;
           }
         } else {
@@ -386,8 +398,11 @@ PH_REGISTRATION {
                 &PhSpriteRendererComponent2d::setTextureAssetPath)
       .property_meta("editorVisible", false)
       .property(
-          "tint", [](const PhSpriteRendererComponent2d &s) { return s.getTint(); },
-          [](PhSpriteRendererComponent2d &s, const PhColor &v) { s.setTint(v); })
+          "tint",
+          [](const PhSpriteRendererComponent2d &s) { return s.getTint(); },
+          [](PhSpriteRendererComponent2d &s, const PhColor &v) {
+            s.setTint(v);
+          })
       .property(
           "flipHorizontal",
           [](const PhSpriteRendererComponent2d &s) {
