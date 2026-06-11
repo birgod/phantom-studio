@@ -32,6 +32,23 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
         cfg.panels.node_graph = *v;
     }
 
+    if (auto *scenes = tbl["scenes"].as_table()) {
+      if (auto *arr = (*scenes)["open"].as_array()) {
+        cfg.scenes.open.clear();
+        for (auto &el : *arr)
+          if (auto v = el.value<std::string>())
+            cfg.scenes.open.push_back(*v);
+      }
+      if (auto v = (*scenes)["active"].value<std::string>())
+        cfg.scenes.active = *v;
+      if (auto *arr = (*scenes)["expanded"].as_array()) {
+        cfg.scenes.expanded.clear();
+        for (auto &el : *arr)
+          if (auto v = el.value<std::string>())
+            cfg.scenes.expanded.push_back(*v);
+      }
+    }
+
     return true;
   } catch (...) {
     return false;
@@ -52,6 +69,17 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
       "panels", toml::table{{"scene_tree", cfg.panels.scene_tree},
                             {"resource_browser", cfg.panels.resource_browser},
                             {"node_graph", cfg.panels.node_graph}});
+
+  toml::array openScenes;
+  for (const auto &s : cfg.scenes.open)
+    openScenes.push_back(s);
+  toml::array expandedKeys;
+  for (const auto &s : cfg.scenes.expanded)
+    expandedKeys.push_back(s);
+  tbl.insert_or_assign("scenes",
+                       toml::table{{"open", std::move(openScenes)},
+                                   {"active", cfg.scenes.active},
+                                   {"expanded", std::move(expandedKeys)}});
 
   std::ostringstream ss;
   ss << tbl;

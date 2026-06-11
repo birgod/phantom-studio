@@ -66,6 +66,11 @@ private:
   void applyInitialPanelSizes();
   void clearAllScenes();
 
+  // Session restore: open scenes are persisted to editor.toml as they are
+  // opened/closed (independent of Save Project) and reopened on project load.
+  void persistOpenScenes();
+  void restoreOpenScenes();
+
   void saveLastProjectPath(const QString &tomlPath);
   void pushRecentProject(const QString &tomlPath);
   void refreshEditorState();
@@ -95,6 +100,7 @@ private:
 
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;
+  bool _suspendScenePersist = false;
 
   PhSceneView *_activeView = nullptr;
 

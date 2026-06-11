@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 struct PhViewportConfig {
   std::string sync_mode = "latest_frame";
@@ -13,8 +14,15 @@ struct PhPanelsConfig {
   bool node_graph = true;
 };
 
+struct PhScenesConfig {
+  std::vector<std::string> open; // asset paths, in viewport tab order
+  std::string active;
+  std::vector<std::string> expanded; // outliner stable keys
+};
+
 struct PhEditorConfig {
   std::string theme = "dark";
   PhViewportConfig viewport;
   PhPanelsConfig panels;
+  PhScenesConfig scenes;
 };

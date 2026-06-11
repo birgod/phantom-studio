@@ -9,9 +9,6 @@ Rectangle {
     enabled: editorState.projectOpen
     property var draggedIndex
     property bool draggingNode: false
-    // Expansion state by stable key, maintained live from the TreeView's
-    // expanded/collapsed signals and re-applied after every model reset.
-    property var expandedKeys: ({})
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
 
     // Opaque cover while no project is open: a flat empty panel matching the
@@ -42,6 +39,12 @@ Rectangle {
         // paints one stale frame).
         function onSyncCompleted() {
             treeView.forceLayout()
+        }
+
+        // The model's expansion keys were replaced (project session restore):
+        // re-apply them to the freshly populated rows.
+        function onExpandedKeysRestored() {
+            outlinerPanel.syncTreeView()
         }
 
         // Native context-menu actions delegate back here so the TreeView keeps
@@ -95,9 +98,7 @@ Rectangle {
     }
 
     function prepareCreation(parentIdx) {
-        var parentKey = outlinerModel.stableKey(parentIdx)
-        if (parentKey)
-            expandedKeys[parentKey] = true
+        outlinerModel.setKeyExpanded(outlinerModel.stableKey(parentIdx), true)
     }
 
     function rebuildAfterCreation(newIdx, parentIdx) {
@@ -105,9 +106,7 @@ Rectangle {
             return
         var newKey = outlinerModel.stableKey(newIdx)
         var currentParentIdx = outlinerModel.parentIndex(newIdx)
-        var parentKey = outlinerModel.stableKey(currentParentIdx)
-        if (parentKey)
-            expandedKeys[parentKey] = true
+        outlinerModel.setKeyExpanded(outlinerModel.stableKey(currentParentIdx), true)
         outlinerModel.rebuild()
         if (!selectByStableKey(newKey))
             syncTreeView()
@@ -122,8 +121,11 @@ Rectangle {
             for (var row = 0; row < treeView.rows; ++row) {
                 var idx = treeView.index(row, 0)
                 var key = outlinerModel.stableKey(idx)
-                if (key && expandedKeys[key] && !treeView.isExpanded(row)) {
+                if (key && outlinerModel.isKeyExpanded(key) && !treeView.isExpanded(row)) {
                     treeView.expand(row)
+                    // Expanding shifts later rows but treeView.rows lags until
+                    // the next layout; sync it so this loop reaches them.
+                    treeView.forceLayout()
                     changed = true
                 }
             }
@@ -262,13 +264,11 @@ Rectangle {
                 // run mid-insert/remove and paint a half-updated layout.
                 onExpanded: (row, depth) => {
                     var key = outlinerModel.stableKey(treeView.index(row, 0))
-                    if (key)
-                        outlinerPanel.expandedKeys[key] = true
+                    outlinerModel.setKeyExpanded(key, true)
                 }
                 onCollapsed: (row, recursive) => {
                     var key = outlinerModel.stableKey(treeView.index(row, 0))
-                    if (key)
-                        delete outlinerPanel.expandedKeys[key]
+                    outlinerModel.setKeyExpanded(key, false)
                 }
 
                 selectionModel: ItemSelectionModel {

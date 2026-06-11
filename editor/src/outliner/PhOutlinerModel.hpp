@@ -2,7 +2,9 @@
 
 #include <QAbstractItemModel>
 #include <QObject>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -113,6 +115,12 @@ public:
   Q_INVOKABLE bool canSavePrefab(const QModelIndex &index) const;
   Q_INVOKABLE bool isGraphSceneItem(const QModelIndex &index) const;
   Q_INVOKABLE QString stableKey(const QModelIndex &index) const;
+  // Expansion state by stable key. Owned here (not in QML) so the main window
+  // can persist it per project and restore it on load.
+  Q_INVOKABLE void setKeyExpanded(const QString &key, bool expanded);
+  Q_INVOKABLE bool isKeyExpanded(const QString &key) const;
+  QStringList expandedKeys() const;
+  void setExpandedKeys(const QStringList &keys);
   Q_INVOKABLE void selectItem(const QModelIndex &index);
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void refreshData();
@@ -129,6 +137,10 @@ signals:
   // structural rebuild (forceLayout) and re-query data in the same event,
   // before the next frame is painted.
   void syncCompleted();
+  // User toggled a row: the session should be re-persisted.
+  void expandedKeysChanged();
+  // Keys were replaced wholesale (project load): the view should re-apply.
+  void expandedKeysRestored();
   void searchTextChanged();
   void sceneFilterChanged();
   void activeSceneNameChanged();
@@ -227,6 +239,7 @@ private:
   QString _searchText;
   SceneFilter _sceneFilter = SceneFilter::AllScenes;
   QString _activeSceneName;
+  QSet<QString> _expandedKeys;
   std::vector<const void *> _lastSignature;
   std::vector<std::unique_ptr<Item>> _items;
   std::vector<Item *> _roots;

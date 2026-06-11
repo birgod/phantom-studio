@@ -803,6 +803,31 @@ QString PhOutlinerModel::stableKey(const QModelIndex &index) const {
   return item ? item->key : QString{};
 }
 
+void PhOutlinerModel::setKeyExpanded(const QString &key, bool expanded) {
+  if (key.isEmpty() || expanded == _expandedKeys.contains(key))
+    return;
+  if (expanded)
+    _expandedKeys.insert(key);
+  else
+    _expandedKeys.remove(key);
+  emit expandedKeysChanged();
+}
+
+bool PhOutlinerModel::isKeyExpanded(const QString &key) const {
+  return _expandedKeys.contains(key);
+}
+
+QStringList PhOutlinerModel::expandedKeys() const {
+  QStringList keys(_expandedKeys.begin(), _expandedKeys.end());
+  keys.sort();
+  return keys;
+}
+
+void PhOutlinerModel::setExpandedKeys(const QStringList &keys) {
+  _expandedKeys = QSet<QString>(keys.begin(), keys.end());
+  emit expandedKeysRestored();
+}
+
 void PhOutlinerModel::selectItem(const QModelIndex &index) {
   auto *item = itemFromIndex(index);
   if (!item) {
@@ -960,8 +985,9 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
       for (const QVariant &v : presets) {
         const QVariantMap m = v.toMap();
         const QString id = m.value("id").toString();
-        add->addAction(m.value("name").toString(), this,
-                       [this, id, index] { emit requestCreatePreset(id, index); });
+        add->addAction(m.value("name").toString(), this, [this, id, index] {
+          emit requestCreatePreset(id, index);
+        });
       }
     }
 
@@ -999,7 +1025,8 @@ void PhOutlinerModel::showFilterMenu() {
     QAction *action = menu.addAction(labels[i]);
     action->setCheckable(true);
     action->setChecked(sceneFilter() == i);
-    connect(action, &QAction::triggered, this, [this, i] { setSceneFilter(i); });
+    connect(action, &QAction::triggered, this,
+            [this, i] { setSceneFilter(i); });
   }
   menu.exec(QCursor::pos());
 }

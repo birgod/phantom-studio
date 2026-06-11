@@ -56,9 +56,10 @@
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
-#include <QVariant>
 #include <QVBoxLayout>
+#include <QVariant>
 #include <QWidget>
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -267,6 +268,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               activateSceneFor(node->getGraph());
             _propertyModel->setObject(node);
           });
+  connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
+          &PhMainWindow::persistOpenScenes);
   connect(_propertyModel, &PhPropertyModel::node2dChanged, this, [this]() {
     if (_activeView)
       _activeView->update();
@@ -303,8 +306,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   PhIconProvider::install(welcomeWidget->engine());
   welcomeWidget->engine()->setOutputWarningsToStandardError(true);
   welcomeWidget->rootContext()->setContextProperty("editorState", _editorState);
-  welcomeWidget->rootContext()->setContextProperty(
-      "editor", &PhEditor::getInstance());
+  welcomeWidget->rootContext()->setContextProperty("editor",
+                                                   &PhEditor::getInstance());
   welcomeWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
   welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
   _placeholderDock->setWidget(welcomeWidget);
@@ -386,6 +389,10 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
 }
 
 PhMainWindow::~PhMainWindow() {
+  // Dock teardown emits `closed` per scene; don't let that clobber the
+  // persisted session.
+  _suspendScenePersist = true;
+
   PhEditor::getInstance().setHost(nullptr);
 
   // Explicitly destroy the dock manager (and its QQuickWidget/QML engines)
@@ -471,7 +478,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     auto *dock = _dockManager->createDockWidget(sceneName);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-    auto *qw = new QQuickWidget(); PhIconProvider::install(qw->engine());
+    auto *qw = new QQuickWidget();
+    PhIconProvider::install(qw->engine());
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -517,6 +525,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     _outlinerModel->setActiveSceneName(assetPath);
     _outlinerModel->refresh();
     _propertyModel->setScene(scenePtr);
+    persistOpenScenes();
     return;
   }
 
@@ -537,7 +546,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     auto *dock = _dockManager->createDockWidget(sceneName);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-    auto *qw = new QQuickWidget(); PhIconProvider::install(qw->engine());
+    auto *qw = new QQuickWidget();
+    PhIconProvider::install(qw->engine());
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -579,6 +589,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     _outlinerModel->setActiveSceneName(assetPath);
     _outlinerModel->refresh();
     _propertyModel->setScene(scenePtr);
+    persistOpenScenes();
     return;
   }
 
@@ -602,7 +613,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   auto *dock = _dockManager->createDockWidget(sceneName);
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
-  auto *qw = new QQuickWidget(); PhIconProvider::install(qw->engine());
+  auto *qw = new QQuickWidget();
+  PhIconProvider::install(qw->engine());
   qw->engine()->setOutputWarningsToStandardError(true);
   qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
   qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -645,6 +657,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   _outlinerModel->setActiveSceneName(assetPath);
   _outlinerModel->refresh();
   _propertyModel->setScene(scenePtr);
+  persistOpenScenes();
 }
 
 void PhMainWindow::onAssetRenamed(const QString &oldPath,
@@ -683,6 +696,8 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   if (_outlinerModel->activeSceneName() == oldPath)
     _outlinerModel->setActiveSceneName(newPath);
   _outlinerModel->rebuild();
+
+  persistOpenScenes();
 }
 
 void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
@@ -722,6 +737,8 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
 
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
                                              : -1);
+
+  persistOpenScenes();
 }
 
 void PhMainWindow::onViewportAreaCurrentChanged(int index) {
@@ -758,6 +775,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
           entry.view = root->findChild<PhSceneView *>();
     }
     _activeView = entry.view;
+    persistOpenScenes(); // track the active tab for session restore
     return;
   }
 
@@ -765,6 +783,10 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
 }
 
 void PhMainWindow::clearAllScenes() {
+  // Closing docks below re-enters onSceneDockClosed; suppress persistence so
+  // switching projects doesn't overwrite the outgoing project's session.
+  _suspendScenePersist = true;
+
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
 
   // Move entries out first: closing a dock emits `closed`, which re-enters
@@ -793,6 +815,8 @@ void PhMainWindow::clearAllScenes() {
   }
   _outlinerModel->setActiveSceneName({});
   _outlinerModel->rebuild();
+
+  _suspendScenePersist = false;
 }
 
 void PhMainWindow::setupMenuBar() {
@@ -1005,9 +1029,13 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
   _phantomTomlPath = phantomTomlPath;
   saveLastProjectPath(phantomTomlPath);
 
+  // Reset before loading: the backend merges into the existing config, which
+  // would otherwise leak the previous project's session into this one.
+  _editorConfig = PhEditorConfig{};
   loadEditorConfig(QStringLiteral("project://editor.toml"));
 
   applyProjectToUi();
+  restoreOpenScenes();
   refreshEditorState();
 
   setWindowTitle(QString("Phantom Studio — %1")
@@ -1032,6 +1060,62 @@ void PhMainWindow::applyProjectToUi() {
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
   }
+}
+
+void PhMainWindow::persistOpenScenes() {
+  if (_suspendScenePersist || _phantomTomlPath.isEmpty())
+    return;
+
+  auto &open = _editorConfig.scenes.open;
+  open.clear();
+
+  // Capture viewport tab order first, then any docks living elsewhere
+  // (floating or re-docked outside the center area).
+  if (_viewportArea)
+    for (auto *dock : _viewportArea->dockWidgets())
+      for (const auto &[path, entry] : _sceneEntries)
+        if (entry.dock == dock)
+          open.push_back(path.toStdString());
+  for (const auto &[path, entry] : _sceneEntries)
+    if (std::find(open.begin(), open.end(), path.toStdString()) == open.end())
+      open.push_back(path.toStdString());
+
+  _editorConfig.scenes.active = _outlinerModel->activeSceneName().toStdString();
+
+  _editorConfig.scenes.expanded.clear();
+  for (const QString &key : _outlinerModel->expandedKeys())
+    _editorConfig.scenes.expanded.push_back(key.toStdString());
+
+  saveEditorConfig(QStringLiteral("project://editor.toml"));
+}
+
+void PhMainWindow::restoreOpenScenes() {
+  // Copy: openSceneAsset() mutates _editorConfig.scenes via persistence.
+  const std::vector<std::string> open = _editorConfig.scenes.open;
+  const QString active = QString::fromStdString(_editorConfig.scenes.active);
+
+  _suspendScenePersist = true;
+  for (const auto &path : open)
+    openSceneAsset(QString::fromStdString(path));
+  if (!active.isEmpty())
+    openSceneAsset(active); // raises the tab when already open
+
+  // Restore outliner expansion, dropping keys of scenes that didn't reopen.
+  // Keys are "scene:<name>" or "<name>:<kind>:<id>" with name = asset path.
+  QStringList expandedKeys;
+  for (const auto &raw : _editorConfig.scenes.expanded) {
+    const QString key = QString::fromStdString(raw);
+    for (const auto &[path, entry] : _sceneEntries)
+      if (key == "scene:" + path || key.startsWith(path + ":")) {
+        expandedKeys.push_back(key);
+        break;
+      }
+  }
+  _outlinerModel->setExpandedKeys(expandedKeys);
+  _suspendScenePersist = false;
+
+  // Re-persist once: prunes scenes whose assets no longer exist.
+  persistOpenScenes();
 }
 
 void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
@@ -1101,7 +1185,8 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
                               const QList<QPair<QString, QObject *>> &props) {
   auto *dock = _dockManager->createDockWidget(title);
 
-  auto *qw = new QQuickWidget(); PhIconProvider::install(qw->engine());
+  auto *qw = new QQuickWidget();
+  PhIconProvider::install(qw->engine());
   qw->engine()->setOutputWarningsToStandardError(true);
   connect(qw->engine(), &QQmlEngine::warnings,
           [title](const QList<QQmlError> &warns) {
