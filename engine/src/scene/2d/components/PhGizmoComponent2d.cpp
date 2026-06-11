@@ -12,7 +12,7 @@
 
 static constexpr float kHandleHalfSize = 5.0f;   // viewport pixels
 static constexpr float kRotHandleRadius = 6.0f;  // viewport pixels
-static constexpr float kRotHandleOffset = 30.0f; // canvas units above top
+static constexpr float kRotHandleOffset = 30.0f; // viewport px above top
 static constexpr float kHitRadius = 8.0f;        // viewport pixels
 static constexpr float kOutlineThickness = 1.5f; // viewport pixels
 
@@ -191,7 +191,14 @@ PhGizmoComponent2d::computeHandlesLocal() const {
   h.bl = toLocal(l, b);
   h.bc = toLocal(mx, b);
   h.br = toLocal(r, b);
-  h.rot = toLocal(mx, b + kRotHandleOffset);
+
+  // Stem length to the rotate knob is constant in viewport px (OBS-style)
+  auto *scene = static_cast<PhScene2d *>(node->getScene());
+  float zoom = scene ? scene->getViewZoom() : 1.0f;
+  if (zoom <= 0.0f)
+    zoom = 1.0f;
+  h.rot = toLocal(mx, b + kRotHandleOffset / zoom);
+
   h.valid = true;
   return h;
 }
