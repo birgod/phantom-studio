@@ -42,6 +42,10 @@ public:
   PhGpuTexture *getColorTarget() const;
   PhGpuTexture *getDepthTarget() const;
 
+  // MSAA target rendered into, then resolved to the color target.
+  // Null when MSAA is unsupported; render directly to the color target.
+  PhGpuTexture *getMsaaColorTarget() const;
+
   bool shouldAutoEnable() const override;
   void prepareGpuResources() override;
 

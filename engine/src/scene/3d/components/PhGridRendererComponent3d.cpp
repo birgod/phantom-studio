@@ -81,6 +81,7 @@ bool PhGridRendererComponent3d::ensurePipeline() {
   // No vertex bindings: positions are generated from gl_VertexIndex
 
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.sampleCount = gs->getMsaaSampleCount();
   desc.depthTestEnable = true;
   desc.depthWriteEnable = false; // transparent — don't occlude scene objects
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
@@ -106,7 +107,7 @@ bool PhGridRendererComponent3d::ensurePipeline() {
 
 void PhGridRendererComponent3d::render3d(PhGpuCommandBuffer &cb,
                                          const PhMatrix4f &viewProjection,
-                                       const PhVector3f &cameraPosition) {
+                                         const PhVector3f &cameraPosition) {
   if (!ensurePipeline())
     return;
 

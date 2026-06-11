@@ -14,8 +14,8 @@
 #include "PhLogger.hpp"
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
-#include "PhScene3d.hpp"
 #include "PhReflectionArchive.hpp"
+#include "PhScene3d.hpp"
 #include "PhSetPropertyCommand.hpp"
 #include <cmath>
 #include <cstring>
@@ -46,8 +46,7 @@ static constexpr float HIT_RADIUS_LOCAL = 0.18f;
 //   10    = scale center cube
 static constexpr int NUM_DRAWABLES = 11;
 
-static const PhVector3f AXIS_DIRS[3] = {
-    {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+static const PhVector3f AXIS_DIRS[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 
 static const float AXIS_COLORS[3][4] = {
     {1.0f, 0.20f, 0.20f, 1.0f},
@@ -70,9 +69,13 @@ static const PhVector3f RING_TANGENT2[3] = {
 
 using GizmoVertex = PhDebugDraw::Vertex;
 
-struct VertUniform { float mvp[16]; };
+struct VertUniform {
+  float mvp[16];
+};
 static_assert(sizeof(VertUniform) == 64);
-struct FragUniform { float color[4]; };
+struct FragUniform {
+  float color[4];
+};
 static_assert(sizeof(FragUniform) == 16);
 
 // ---------------------------------------------------------------------------
@@ -80,10 +83,14 @@ static_assert(sizeof(FragUniform) == 16);
 // ---------------------------------------------------------------------------
 static PhVector3f rotateForAxis(const PhVector3f &v, int axis) {
   switch (axis) {
-  case 0: return v;
-  case 1: return PhVector3f(-v.y(), v.x(), v.z());
-  case 2: return PhVector3f(-v.z(), v.y(), v.x());
-  default: return v;
+  case 0:
+    return v;
+  case 1:
+    return PhVector3f(-v.y(), v.x(), v.z());
+  case 2:
+    return PhVector3f(-v.z(), v.y(), v.x());
+  default:
+    return v;
   }
 }
 
@@ -97,7 +104,8 @@ static void buildArrowGeometry(int axis, std::vector<GizmoVertex> &verts,
 
   for (int i = 0; i < SEGMENTS; i++) {
     float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
-    addVert(SHAFT_START, std::cos(a) * SHAFT_RADIUS, std::sin(a) * SHAFT_RADIUS);
+    addVert(SHAFT_START, std::cos(a) * SHAFT_RADIUS,
+            std::sin(a) * SHAFT_RADIUS);
   }
   for (int i = 0; i < SEGMENTS; i++) {
     float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
@@ -105,7 +113,8 @@ static void buildArrowGeometry(int axis, std::vector<GizmoVertex> &verts,
   }
   for (int i = 0; i < SEGMENTS; i++) {
     uint16_t i0 = base + i, i1 = base + (i + 1) % SEGMENTS;
-    uint16_t i2 = base + SEGMENTS + i, i3 = base + SEGMENTS + (i + 1) % SEGMENTS;
+    uint16_t i2 = base + SEGMENTS + i,
+             i3 = base + SEGMENTS + (i + 1) % SEGMENTS;
     indices.insert(indices.end(), {i0, i2, i1, i1, i2, i3});
   }
 
@@ -134,12 +143,16 @@ static void buildCenterGeometry(std::vector<GizmoVertex> &verts,
                                 std::vector<uint16_t> &indices) {
   const uint16_t base = static_cast<uint16_t>(verts.size());
   const float r = CENTER_RADIUS;
-  verts.insert(verts.end(), {{r,0,0},{-r,0,0},{0,r,0},{0,-r,0},{0,0,r},{0,0,-r}});
-  uint16_t px=base,nx=base+1,py=base+2,ny=base+3,pz=base+4,nz=base+5;
-  indices.insert(indices.end(), {
-    px,py,pz, px,pz,ny, px,ny,nz, px,nz,py,
-    nx,pz,py, nx,py,nz, nx,nz,ny, nx,ny,pz,
-  });
+  verts.insert(
+      verts.end(),
+      {{r, 0, 0}, {-r, 0, 0}, {0, r, 0}, {0, -r, 0}, {0, 0, r}, {0, 0, -r}});
+  uint16_t px = base, nx = base + 1, py = base + 2, ny = base + 3,
+           pz = base + 4, nz = base + 5;
+  indices.insert(indices.end(),
+                 {
+                     px, py, pz, px, pz, ny, px, ny, nz, px, nz, py,
+                     nx, pz, py, nx, py, nz, nx, nz, ny, nx, ny, pz,
+                 });
 }
 
 static void buildRingGeometry(int axis, std::vector<GizmoVertex> &verts,
@@ -157,8 +170,9 @@ static void buildRingGeometry(int axis, std::vector<GizmoVertex> &verts,
   }
   for (int i = 0; i < RING_SEGMENTS; i++) {
     int next = (i + 1) % RING_SEGMENTS;
-    uint16_t o0=base+i*2, i0=base+i*2+1, o1=base+next*2, i1=base+next*2+1;
-    indices.insert(indices.end(), {o0,i0,o1, i0,i1,o1});
+    uint16_t o0 = base + i * 2, i0 = base + i * 2 + 1, o1 = base + next * 2,
+             i1 = base + next * 2 + 1;
+    indices.insert(indices.end(), {o0, i0, o1, i0, i1, o1});
   }
 }
 
@@ -171,34 +185,39 @@ static void buildScaleHandleGeometry(int axis, std::vector<GizmoVertex> &verts,
   };
   for (int i = 0; i < SEGMENTS; i++) {
     float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
-    addVert(SHAFT_START, std::cos(a) * SHAFT_RADIUS, std::sin(a) * SHAFT_RADIUS);
+    addVert(SHAFT_START, std::cos(a) * SHAFT_RADIUS,
+            std::sin(a) * SHAFT_RADIUS);
   }
   for (int i = 0; i < SEGMENTS; i++) {
     float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
     addVert(SHAFT_END, std::cos(a) * SHAFT_RADIUS, std::sin(a) * SHAFT_RADIUS);
   }
   for (int i = 0; i < SEGMENTS; i++) {
-    uint16_t i0=base+i, i1=base+(i+1)%SEGMENTS;
-    uint16_t i2=base+SEGMENTS+i, i3=base+SEGMENTS+(i+1)%SEGMENTS;
-    indices.insert(indices.end(), {i0,i2,i1, i1,i2,i3});
+    uint16_t i0 = base + i, i1 = base + (i + 1) % SEGMENTS;
+    uint16_t i2 = base + SEGMENTS + i,
+             i3 = base + SEGMENTS + (i + 1) % SEGMENTS;
+    indices.insert(indices.end(), {i0, i2, i1, i1, i2, i3});
   }
   const uint16_t cb = static_cast<uint16_t>(verts.size());
   const float ch = HEAD_RADIUS;
   const float cx = (SHAFT_END + TOTAL_LENGTH) * 0.5f;
   const float cs = (TOTAL_LENGTH - SHAFT_END) * 0.5f;
-  addVert(cx-cs,-ch,-ch); addVert(cx+cs,-ch,-ch);
-  addVert(cx+cs, ch,-ch); addVert(cx-cs, ch,-ch);
-  addVert(cx-cs,-ch, ch); addVert(cx+cs,-ch, ch);
-  addVert(cx+cs, ch, ch); addVert(cx-cs, ch, ch);
-  auto c = [&](int i) -> uint16_t { return static_cast<uint16_t>(cb+i); };
-  indices.insert(indices.end(), {
-    c(0),c(1),c(2), c(0),c(2),c(3),
-    c(4),c(6),c(5), c(4),c(7),c(6),
-    c(0),c(4),c(5), c(0),c(5),c(1),
-    c(2),c(6),c(7), c(2),c(7),c(3),
-    c(0),c(3),c(7), c(0),c(7),c(4),
-    c(1),c(5),c(6), c(1),c(6),c(2),
-  });
+  addVert(cx - cs, -ch, -ch);
+  addVert(cx + cs, -ch, -ch);
+  addVert(cx + cs, ch, -ch);
+  addVert(cx - cs, ch, -ch);
+  addVert(cx - cs, -ch, ch);
+  addVert(cx + cs, -ch, ch);
+  addVert(cx + cs, ch, ch);
+  addVert(cx - cs, ch, ch);
+  auto c = [&](int i) -> uint16_t { return static_cast<uint16_t>(cb + i); };
+  indices.insert(indices.end(),
+                 {
+                     c(0), c(1), c(2), c(0), c(2), c(3), c(4), c(6), c(5),
+                     c(4), c(7), c(6), c(0), c(4), c(5), c(0), c(5), c(1),
+                     c(2), c(6), c(7), c(2), c(7), c(3), c(0), c(3), c(7),
+                     c(0), c(7), c(4), c(1), c(5), c(6), c(1), c(6), c(2),
+                 });
 }
 
 static void buildScaleCenterGeometry(std::vector<GizmoVertex> &verts,
@@ -269,12 +288,16 @@ bool PhGizmoComponent3d::isDragging() const { return _impl->dragAxis >= 0; }
 
 PhCursorShape PhGizmoComponent3d::desiredCursor() const {
   int axis = _impl->dragAxis >= 0 ? _impl->dragAxis : _impl->highlightAxis;
-  if (axis < 0) return PhCursorShape::Default;
+  if (axis < 0)
+    return PhCursorShape::Default;
   switch (_impl->mode) {
-  case GizmoMode::Rotate: return PhCursorShape::Rotate;
-  case GizmoMode::Scale: return PhCursorShape::ResizeH;
+  case GizmoMode::Rotate:
+    return PhCursorShape::Rotate;
+  case GizmoMode::Scale:
+    return PhCursorShape::ResizeH;
   case GizmoMode::Translate:
-  default: return PhCursorShape::Move;
+  default:
+    return PhCursorShape::Move;
   }
 }
 
@@ -315,6 +338,7 @@ bool PhGizmoComponent3d::ensurePipeline() {
   desc.vertexBindings = {{0, 12, PhGpuVertexInputRate::Vertex}};
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
   desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
+  desc.sampleCount = gs->getMsaaSampleCount();
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
@@ -367,26 +391,40 @@ bool PhGizmoComponent3d::buildGeometry() {
   };
 
   for (int a = 0; a < 3; a++) {
-    std::vector<GizmoVertex> v; std::vector<uint16_t> ix;
+    std::vector<GizmoVertex> v;
+    std::vector<uint16_t> ix;
     buildArrowGeometry(a, v, ix);
-    if (!upload(a, v, ix)) return false;
+    if (!upload(a, v, ix))
+      return false;
   }
-  { std::vector<GizmoVertex> v; std::vector<uint16_t> ix;
+  {
+    std::vector<GizmoVertex> v;
+    std::vector<uint16_t> ix;
     buildCenterGeometry(v, ix);
-    if (!upload(3, v, ix)) return false; }
+    if (!upload(3, v, ix))
+      return false;
+  }
   for (int a = 0; a < 3; a++) {
-    std::vector<GizmoVertex> v; std::vector<uint16_t> ix;
+    std::vector<GizmoVertex> v;
+    std::vector<uint16_t> ix;
     buildRingGeometry(a, v, ix);
-    if (!upload(4 + a, v, ix)) return false;
+    if (!upload(4 + a, v, ix))
+      return false;
   }
   for (int a = 0; a < 3; a++) {
-    std::vector<GizmoVertex> v; std::vector<uint16_t> ix;
+    std::vector<GizmoVertex> v;
+    std::vector<uint16_t> ix;
     buildScaleHandleGeometry(a, v, ix);
-    if (!upload(7 + a, v, ix)) return false;
+    if (!upload(7 + a, v, ix))
+      return false;
   }
-  { std::vector<GizmoVertex> v; std::vector<uint16_t> ix;
+  {
+    std::vector<GizmoVertex> v;
+    std::vector<uint16_t> ix;
     buildScaleCenterGeometry(v, ix);
-    if (!upload(10, v, ix)) return false; }
+    if (!upload(10, v, ix))
+      return false;
+  }
 
   _impl->geometryReady = true;
   return true;
@@ -406,8 +444,7 @@ void PhGizmoComponent3d::invalidateGpu() {
 // ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
-void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb,
-                                const PhMatrix4f &vp,
+void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &vp,
                                 const PhVector3f &cameraPos) {
   if (!ensurePipeline() || !buildGeometry())
     return;
@@ -419,8 +456,12 @@ void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb,
   float scale = (cameraPos - gizmoPos).norm() * SCALE_FACTOR;
 
   PhMatrix4f model = PhMatrix4f::Identity();
-  model(0, 0) = scale; model(1, 1) = scale; model(2, 2) = scale;
-  model(0, 3) = gizmoPos.x(); model(1, 3) = gizmoPos.y(); model(2, 3) = gizmoPos.z();
+  model(0, 0) = scale;
+  model(1, 1) = scale;
+  model(2, 2) = scale;
+  model(0, 3) = gizmoPos.x();
+  model(1, 3) = gizmoPos.y();
+  model(2, 3) = gizmoPos.z();
   PhMatrix4f mvp = vp * model;
 
   VertUniform vu{};
@@ -434,7 +475,8 @@ void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb,
 
   auto drawIdx = [&](int drawableIdx, int axisIdx) {
     FragUniform fu{};
-    std::memcpy(fu.color, axisIdx == hi ? HIGHLIGHT_COLOR : AXIS_COLORS[axisIdx],
+    std::memcpy(fu.color,
+                axisIdx == hi ? HIGHLIGHT_COLOR : AXIS_COLORS[axisIdx],
                 sizeof(float) * 4);
     cb.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
@@ -454,14 +496,17 @@ void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb,
 
   switch (_impl->mode) {
   case GizmoMode::Translate:
-    for (int a = 0; a < 3; a++) drawIdx(a, a);
+    for (int a = 0; a < 3; a++)
+      drawIdx(a, a);
     drawCenter(3, CENTER_COLOR);
     break;
   case GizmoMode::Rotate:
-    for (int a = 0; a < 3; a++) drawIdx(4 + a, a);
+    for (int a = 0; a < 3; a++)
+      drawIdx(4 + a, a);
     break;
   case GizmoMode::Scale:
-    for (int a = 0; a < 3; a++) drawIdx(7 + a, a);
+    for (int a = 0; a < 3; a++)
+      drawIdx(7 + a, a);
     drawCenter(10, CENTER_COLOR);
     break;
   }
@@ -473,15 +518,19 @@ void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb,
 std::pair<PhVector3f, PhVector3f>
 PhGizmoComponent3d::computeRay(float screenX, float screenY) const {
   auto *node = getNode();
-  if (!node) return {{}, {}};
+  if (!node)
+    return {{}, {}};
   auto *scene3d = static_cast<PhScene3d *>(node->getScene());
-  if (!scene3d) return {{}, {}};
+  if (!scene3d)
+    return {{}, {}};
   auto *cam = scene3d->getActiveCamera();
-  if (!cam) return {{}, {}};
+  if (!cam)
+    return {{}, {}};
 
   float w = static_cast<float>(scene3d->getViewportWidth());
   float h = static_cast<float>(scene3d->getViewportHeight());
-  if (w <= 0 || h <= 0) return {{}, {}};
+  if (w <= 0 || h <= 0)
+    return {{}, {}};
 
   float ndcX = 2.0f * screenX / w - 1.0f;
   float ndcY = 1.0f - 2.0f * screenY / h;
@@ -514,11 +563,13 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     return false;
 
   auto *node = getNode();
-  if (!node) return false;
+  if (!node)
+    return false;
 
   if (e.action == PhMouseButtonEvent::Action::Press) {
     auto [rayOrigin, rayDir] = computeRay(e.x, e.y);
-    if (rayDir.norm() < 0.5f) return false;
+    if (rayDir.norm() < 0.5f)
+      return false;
 
     PhMatrix4f world = node->getWorldMatrix();
     PhVector3f gizmoPos(world(0, 3), world(1, 3), world(2, 3));
@@ -530,13 +581,18 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
       float bestT = 0.0f;
       for (int a = 0; a < 3; a++) {
         float denom = AXIS_DIRS[a].dot(rayDir);
-        if (std::abs(denom) < 1e-6f) continue;
+        if (std::abs(denom) < 1e-6f)
+          continue;
         float t = AXIS_DIRS[a].dot(gizmoPos - rayOrigin) / denom;
-        if (t <= 0.0f) continue;
+        if (t <= 0.0f)
+          continue;
         PhVector3f P = rayOrigin + rayDir * t;
         float dist = (P - gizmoPos).norm() / scale;
         if (dist >= RING_INNER_RADIUS && dist <= RING_OUTER_RADIUS) {
-          if (hitAxis < 0 || t < bestT) { hitAxis = a; bestT = t; }
+          if (hitAxis < 0 || t < bestT) {
+            hitAxis = a;
+            bestT = t;
+          }
         }
       }
     } else {
@@ -544,16 +600,22 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
       float bestDist = hitRadius;
       for (int a = 0; a < 3; a++) {
         float t = closestAxisParam(rayOrigin, rayDir, gizmoPos, AXIS_DIRS[a]);
-        if (t < scale * 0.05f || t > scale * TOTAL_LENGTH * 1.1f) continue;
+        if (t < scale * 0.05f || t > scale * TOTAL_LENGTH * 1.1f)
+          continue;
         PhVector3f axPt = gizmoPos + AXIS_DIRS[a] * t;
         float s = (axPt - rayOrigin).dot(rayDir);
-        if (s < 0.0f) continue;
+        if (s < 0.0f)
+          continue;
         float dist = (axPt - (rayOrigin + rayDir * s)).norm();
-        if (dist < bestDist) { bestDist = dist; hitAxis = a; }
+        if (dist < bestDist) {
+          bestDist = dist;
+          hitAxis = a;
+        }
       }
     }
 
-    if (hitAxis < 0) return false;
+    if (hitAxis < 0)
+      return false;
 
     _impl->dragAxis = hitAxis;
     _impl->dragWorldStart = gizmoPos;
@@ -570,9 +632,8 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
                     : 0.0f;
       PhVector3f P = rayOrigin + rayDir * t;
       PhVector3f local = P - gizmoPos;
-      _impl->dragAngleLast =
-          std::atan2(RING_TANGENT2[hitAxis].dot(local),
-                     RING_TANGENT1[hitAxis].dot(local));
+      _impl->dragAngleLast = std::atan2(RING_TANGENT2[hitAxis].dot(local),
+                                        RING_TANGENT1[hitAxis].dot(local));
       _impl->dragAngleAccum = 0.0f;
     } else { // Scale
       _impl->dragScaleStart = node->transform().scale();
@@ -580,7 +641,8 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
       _impl->dragParamStart =
           closestAxisParam(rayOrigin, rayDir, gizmoPos, AXIS_DIRS[hitAxis]);
       _impl->dragWorldScale = scale;
-      if (_impl->dragWorldScale < 1e-4f) _impl->dragWorldScale = 1e-4f;
+      if (_impl->dragWorldScale < 1e-4f)
+        _impl->dragWorldScale = 1e-4f;
     }
     return true;
   }
@@ -594,24 +656,27 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     // (a click without movement leaves the value untouched).
     auto commit = [&](const char *prop, PhVariant oldV, PhVariant newV) {
       if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
-        cs->execute(std::make_unique<PhSetPropertyCommand>(node, prop, oldV,
-                                                           newV));
+        cs->execute(
+            std::make_unique<PhSetPropertyCommand>(node, prop, oldV, newV));
     };
 
     if (_impl->mode == GizmoMode::Translate) {
       PhVector3f finalPos = node->transform().position();
       node->transform().setPosition(_impl->dragNodeStart);
-      commit("position", PhVariant(std::make_shared<PhVector3f>(_impl->dragNodeStart)),
+      commit("position",
+             PhVariant(std::make_shared<PhVector3f>(_impl->dragNodeStart)),
              PhVariant(std::make_shared<PhVector3f>(finalPos)));
     } else if (_impl->mode == GizmoMode::Rotate) {
       PhQuaternionf finalRot = node->transform().rotation();
       node->transform().setRotation(_impl->dragRotStart);
-      commit("rotation", PhVariant(std::make_shared<PhQuaternionf>(_impl->dragRotStart)),
+      commit("rotation",
+             PhVariant(std::make_shared<PhQuaternionf>(_impl->dragRotStart)),
              PhVariant(std::make_shared<PhQuaternionf>(finalRot)));
     } else {
       PhVector3f finalScale = node->transform().scale();
       node->transform().setScale(_impl->dragScaleStart);
-      commit("scale", PhVariant(std::make_shared<PhVector3f>(_impl->dragScaleStart)),
+      commit("scale",
+             PhVariant(std::make_shared<PhVector3f>(_impl->dragScaleStart)),
              PhVariant(std::make_shared<PhVector3f>(finalScale)));
     }
     (void)axis;
@@ -622,12 +687,16 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 
 bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
   auto *node = getNode();
-  if (!node) return false;
+  if (!node)
+    return false;
 
   if (_impl->dragAxis < 0) {
     // Hover: update highlight axis
     auto [rayOrigin, rayDir] = computeRay(e.x, e.y);
-    if (rayDir.norm() < 0.5f) { _impl->highlightAxis = -1; return false; }
+    if (rayDir.norm() < 0.5f) {
+      _impl->highlightAxis = -1;
+      return false;
+    }
 
     PhMatrix4f world = node->getWorldMatrix();
     PhVector3f gizmoPos(world(0, 3), world(1, 3), world(2, 3));
@@ -637,13 +706,16 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
     if (_impl->mode == GizmoMode::Rotate) {
       for (int a = 0; a < 3; a++) {
         float denom = AXIS_DIRS[a].dot(rayDir);
-        if (std::abs(denom) < 1e-6f) continue;
+        if (std::abs(denom) < 1e-6f)
+          continue;
         float t = AXIS_DIRS[a].dot(gizmoPos - rayOrigin) / denom;
-        if (t <= 0.0f) continue;
+        if (t <= 0.0f)
+          continue;
         PhVector3f P = rayOrigin + rayDir * t;
         float dist = (P - gizmoPos).norm() / scale;
         if (dist >= RING_INNER_RADIUS && dist <= RING_OUTER_RADIUS) {
-          hitAxis = a; break;
+          hitAxis = a;
+          break;
         }
       }
     } else {
@@ -651,12 +723,17 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
       float bestDist = hitRadius;
       for (int a = 0; a < 3; a++) {
         float t = closestAxisParam(rayOrigin, rayDir, gizmoPos, AXIS_DIRS[a]);
-        if (t < scale * 0.05f || t > scale * TOTAL_LENGTH * 1.1f) continue;
+        if (t < scale * 0.05f || t > scale * TOTAL_LENGTH * 1.1f)
+          continue;
         PhVector3f axPt = gizmoPos + AXIS_DIRS[a] * t;
         float s = (axPt - rayOrigin).dot(rayDir);
-        if (s < 0.0f) continue;
+        if (s < 0.0f)
+          continue;
         float dist = (axPt - (rayOrigin + rayDir * s)).norm();
-        if (dist < bestDist) { bestDist = dist; hitAxis = a; }
+        if (dist < bestDist) {
+          bestDist = dist;
+          hitAxis = a;
+        }
       }
     }
     _impl->highlightAxis = hitAxis;
@@ -665,7 +742,8 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
 
   // Active drag
   auto [rayOrigin, rayDir] = computeRay(e.x, e.y);
-  if (rayDir.norm() < 0.5f) return true;
+  if (rayDir.norm() < 0.5f)
+    return true;
 
   int axis = _impl->dragAxis;
   if (_impl->mode == GizmoMode::Translate) {
@@ -683,8 +761,10 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
       float angleNow = std::atan2(RING_TANGENT2[axis].dot(local),
                                   RING_TANGENT1[axis].dot(local));
       float delta = angleNow - _impl->dragAngleLast;
-      if (delta >  std::numbers::pi_v<float>) delta -= 2.0f * std::numbers::pi_v<float>;
-      if (delta < -std::numbers::pi_v<float>) delta += 2.0f * std::numbers::pi_v<float>;
+      if (delta > std::numbers::pi_v<float>)
+        delta -= 2.0f * std::numbers::pi_v<float>;
+      if (delta < -std::numbers::pi_v<float>)
+        delta += 2.0f * std::numbers::pi_v<float>;
       _impl->dragAngleLast = angleNow;
       _impl->dragAngleAccum += delta;
       PhQuaternionf axRot(AXIS_DIRS[axis], _impl->dragAngleAccum);

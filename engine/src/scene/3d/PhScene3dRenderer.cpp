@@ -8,6 +8,7 @@
 
 struct PhScene3dRenderer::Impl {
   std::unique_ptr<PhGpuTexture> renderTarget;
+  std::unique_ptr<PhGpuTexture> msaaTarget; // null when MSAA is unsupported
   std::unique_ptr<PhGpuTexture> depthTarget;
   PhImage cpuImage;
   int width = 0;
@@ -25,6 +26,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
   }
 
   _impl->renderTarget.reset();
+  _impl->msaaTarget.reset();
   _impl->depthTarget.reset();
   _impl->cpuImage.clear();
   _impl->width = 0;
@@ -54,6 +56,26 @@ void PhScene3dRenderer::setSize(int width, int height) {
     return;
   }
 
+  // MSAA target rendered into, then resolved to renderTarget.
+  const PhGpuSampleCount sampleCount = gs->getMsaaSampleCount();
+  std::unique_ptr<PhGpuTexture> msaaTarget;
+  if (sampleCount != PhGpuSampleCount::Count1) {
+    msaaTarget = gs->getDevice()->newTexture();
+    if (!msaaTarget) {
+      return;
+    }
+    msaaTarget->setType(PhGpuTextureType::Texture2D);
+    msaaTarget->setFormat(PhGpuTextureFormat::RGBA8);
+    msaaTarget->setUsage(PhGpuTextureUsage::ColorTarget);
+    msaaTarget->setSize(width, height);
+    msaaTarget->setMipLevels(1);
+    msaaTarget->setSampleCount(sampleCount);
+
+    if (!msaaTarget->create()) {
+      return;
+    }
+  }
+
   auto depthTarget = gs->getDevice()->newTexture();
   if (!depthTarget) {
     return;
@@ -63,12 +85,14 @@ void PhScene3dRenderer::setSize(int width, int height) {
   depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
   depthTarget->setSize(width, height);
   depthTarget->setMipLevels(1);
+  depthTarget->setSampleCount(sampleCount);
 
   if (!depthTarget->create()) {
     return;
   }
 
   _impl->renderTarget = std::move(renderTarget);
+  _impl->msaaTarget = std::move(msaaTarget);
   _impl->depthTarget = std::move(depthTarget);
   _impl->cpuImage.resize(width, height, PhImage::Format::RGBA8);
   _impl->width = width;
@@ -108,7 +132,12 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
   scene.renderTargetTextures(*commandBuffer);
 
   PhGpuColorTargetInfo colorTarget;
-  colorTarget.texture = _impl->renderTarget.get();
+  if (_impl->msaaTarget) {
+    colorTarget.texture = _impl->msaaTarget.get();
+    colorTarget.resolveTexture = _impl->renderTarget.get();
+  } else {
+    colorTarget.texture = _impl->renderTarget.get();
+  }
   colorTarget.clearColor = _impl->clearColor;
   colorTarget.clear = true;
   colorTarget.store = true;

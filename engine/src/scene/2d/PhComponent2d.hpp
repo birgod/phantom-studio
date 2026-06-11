@@ -1,17 +1,12 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhGpuTexture.hpp" // PhGpuSampleCount
 #include "PhMatrix.hpp"
 #include "PhSceneObject.hpp"
 #include <memory>
 
 class PhNode2d;
 class PhGpuCommandBuffer;
-
-// MSAA sample count for the 2D canvas render pass. The canvas render target and
-// every drawable component pipeline must use this value so they match.
-inline constexpr PhGpuSampleCount kScene2dSampleCount = PhGpuSampleCount::Count4;
 
 class PH_API PhComponent2d : public PhSceneObject {
 private:

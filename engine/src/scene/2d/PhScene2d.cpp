@@ -69,17 +69,25 @@ const PhNode2d *PhScene2d::getRootNode() const { return _impl->root.get(); }
 
 void PhScene2d::setViewZoom(float z) { _impl->viewZoom = z; }
 float PhScene2d::getViewZoom() const { return _impl->viewZoom; }
-void PhScene2d::setViewOffset(float x, float y) { _impl->viewOffsetX = x; _impl->viewOffsetY = y; }
+void PhScene2d::setViewOffset(float x, float y) {
+  _impl->viewOffsetX = x;
+  _impl->viewOffsetY = y;
+}
 float PhScene2d::getViewOffsetX() const { return _impl->viewOffsetX; }
 float PhScene2d::getViewOffsetY() const { return _impl->viewOffsetY; }
-void PhScene2d::setViewportSize(int w, int h) { _impl->viewportWidth = w; _impl->viewportHeight = h; }
+void PhScene2d::setViewportSize(int w, int h) {
+  _impl->viewportWidth = w;
+  _impl->viewportHeight = h;
+}
 int PhScene2d::getViewportWidth() const { return _impl->viewportWidth; }
 int PhScene2d::getViewportHeight() const { return _impl->viewportHeight; }
 
 bool PhScene2d::dispatchEvent(const PhEvent &event) {
   if (auto *e = std::get_if<PhViewportResizeEvent>(&event)) {
-    if (e->width > 0) _impl->viewportWidth = static_cast<int>(e->width);
-    if (e->height > 0) _impl->viewportHeight = static_cast<int>(e->height);
+    if (e->width > 0)
+      _impl->viewportWidth = static_cast<int>(e->width);
+    if (e->height > 0)
+      _impl->viewportHeight = static_cast<int>(e->height);
   }
   for (auto *h : _impl->priorityHandlers)
     if (h && h->isEnabled() && h->onEvent(event))
@@ -90,7 +98,8 @@ bool PhScene2d::dispatchEvent(const PhEvent &event) {
 }
 
 void PhScene2d::addPriorityEventHandler(PhComponent2d *h) {
-  if (!h) return;
+  if (!h)
+    return;
   auto &v = _impl->priorityHandlers;
   if (std::find(v.begin(), v.end(), h) == v.end())
     v.push_back(h);
@@ -110,7 +119,8 @@ void PhScene2d::onSceneEvent(const PhEvent &event) { dispatchEvent(event); }
 
 void PhScene2d::collectRenderNodes(PhNode2d *parent,
                                    std::vector<PhNode2d *> &out) const {
-  if (!parent) return;
+  if (!parent)
+    return;
 
   std::vector<PhNode2d *> children;
   for (size_t i = 0; i < parent->getChildCount(); ++i) {
@@ -147,7 +157,8 @@ void PhScene2d::updateTextures() {
 
 bool PhScene2d::ensureCanvasGpu() {
   auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice()) return false;
+  if (!gs || !gs->getDevice())
+    return false;
 
   int w = _impl->canvasWidth, h = _impl->canvasHeight;
   if (_impl->canvasTexture && _impl->canvasTexture->isValid() &&
@@ -167,17 +178,23 @@ bool PhScene2d::ensureCanvasGpu() {
   tex->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
   tex->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
   tex->setMipLevels(1);
-  if (!tex->create()) return false;
+  if (!tex->create())
+    return false;
 
   // MSAA target rendered into, then resolved to canvasTexture.
-  auto msaa = dev->newTexture();
-  msaa->setType(PhGpuTextureType::Texture2D);
-  msaa->setFormat(PhGpuTextureFormat::RGBA8);
-  msaa->setUsage(PhGpuTextureUsage::ColorTarget);
-  msaa->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
-  msaa->setMipLevels(1);
-  msaa->setSampleCount(kScene2dSampleCount);
-  if (!msaa->create()) return false;
+  const PhGpuSampleCount sampleCount = gs->getMsaaSampleCount();
+  std::unique_ptr<PhGpuTexture> msaa;
+  if (sampleCount != PhGpuSampleCount::Count1) {
+    msaa = dev->newTexture();
+    msaa->setType(PhGpuTextureType::Texture2D);
+    msaa->setFormat(PhGpuTextureFormat::RGBA8);
+    msaa->setUsage(PhGpuTextureUsage::ColorTarget);
+    msaa->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
+    msaa->setMipLevels(1);
+    msaa->setSampleCount(sampleCount);
+    if (!msaa->create())
+      return false;
+  }
 
   auto sampler = dev->newSampler();
   sampler->setMinFilter(PhGpuSamplerFilter::Linear);
@@ -185,7 +202,8 @@ bool PhScene2d::ensureCanvasGpu() {
   sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
   sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
   sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
-  if (!sampler->create()) return false;
+  if (!sampler->create())
+    return false;
 
   _impl->canvasTexture = std::move(tex);
   _impl->canvasMsaaTexture = std::move(msaa);
@@ -206,7 +224,7 @@ PhGpuSampler *PhScene2d::getCanvasGpuSampler() const {
 // ---------------------------------------------------------------------------
 
 PhMatrix4f PhScene2d::computeOrtho() const {
-  float z  = _impl->viewZoom;
+  float z = _impl->viewZoom;
   float ox = _impl->viewOffsetX, oy = _impl->viewOffsetY;
   float cw = static_cast<float>(_impl->canvasWidth);
   float ch = static_cast<float>(_impl->canvasHeight);
@@ -232,7 +250,8 @@ void PhScene2d::renderSprites(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {
       comp->render2d(cb, ortho);
 }
 
-void PhScene2d::renderOverlays(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {
+void PhScene2d::renderOverlays(PhGpuCommandBuffer &cb,
+                               const PhMatrix4f &ortho) {
   for (auto *h : _impl->priorityHandlers) {
     if (auto *gizmo = dynamic_cast<PhGizmoComponent2d *>(h))
       gizmo->render(cb, ortho);
@@ -240,19 +259,25 @@ void PhScene2d::renderOverlays(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) 
 }
 
 bool PhScene2d::renderToCanvas(PhGpuCommandBuffer &cb) {
-  if (!ensureCanvasGpu()) return false;
+  if (!ensureCanvasGpu())
+    return false;
 
   float cw = static_cast<float>(_impl->canvasWidth);
   float ch = static_cast<float>(_impl->canvasHeight);
 
   PhGpuColorTargetInfo colorTarget;
-  colorTarget.texture        = _impl->canvasMsaaTexture.get();
-  colorTarget.resolveTexture = _impl->canvasTexture.get();
+  if (_impl->canvasMsaaTexture) {
+    colorTarget.texture = _impl->canvasMsaaTexture.get();
+    colorTarget.resolveTexture = _impl->canvasTexture.get();
+  } else {
+    colorTarget.texture = _impl->canvasTexture.get();
+  }
   colorTarget.clearColor = PhColor{0.0f, 0.0f, 0.0f, 0.0f};
-  colorTarget.clear    = true;
-  colorTarget.store    = true;
+  colorTarget.clear = true;
+  colorTarget.store = true;
 
-  if (!cb.beginRenderPass(&colorTarget, 1, nullptr)) return false;
+  if (!cb.beginRenderPass(&colorTarget, 1, nullptr))
+    return false;
 
   cb.setViewport({0.0f, 0.0f, cw, ch});
   cb.setScissor({0, 0, _impl->canvasWidth, _impl->canvasHeight});
@@ -281,9 +306,11 @@ void PhScene2d::renderScene(PhGpuCommandBuffer &cb) {
 void PhScene2d::onSceneRender(PhGpuCommandBuffer &cb) { renderScene(cb); }
 
 void PhScene2d::removeNodeSafe(PhNode2d *node) {
-  if (!node) return;
+  if (!node)
+    return;
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
-  if (node->getParent()) node->getParent()->removeChild(node);
+  if (node->getParent())
+    node->getParent()->removeChild(node);
   _impl->pendingDestroyNodes.push_back(std::unique_ptr<PhNode2d>(node));
 }
 
@@ -310,12 +337,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhScene>()
       .property(
-          "clearColor",
-          [](const PhScene2d &s) { return s.getClearColor(); },
+          "clearColor", [](const PhScene2d &s) { return s.getClearColor(); },
           [](PhScene2d &s, const PhColor &v) { s.setClearColor(v); })
       .property(
-          "canvasWidth",
-          [](const PhScene2d &s) { return s.getCanvasWidth(); },
+          "canvasWidth", [](const PhScene2d &s) { return s.getCanvasWidth(); },
           [](PhScene2d &s, int w) { s.setCanvasSize(w, s.getCanvasHeight()); })
       .property(
           "canvasHeight",

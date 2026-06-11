@@ -76,6 +76,7 @@ bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
   addAttr(3, PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
 
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.sampleCount = gs->getMsaaSampleCount();
   desc.depthTestEnable = true;
   desc.depthWriteEnable = true;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;

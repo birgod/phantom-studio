@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhObject.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
@@ -29,4 +30,8 @@ public:
   // Get PhGpuDevice
   PhGpuDevice *getDevice();
   const PhGpuDevice *getDevice() const;
+
+  // MSAA sample count shared by all scene render passes
+  // (highest device-supported count up to 4x, clamped at initialization)
+  PhGpuSampleCount getMsaaSampleCount() const;
 };
