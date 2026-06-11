@@ -236,6 +236,9 @@ Rectangle {
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey2d
                             commit: (n, v) => propertyModel.setComponent2dProperty(comp2dDelegate.compIndex, n, v)
+                            refCandidatesFor: t => propertyModel.getRefCandidates(t)
+                            commitRef: (n, id) => propertyModel.setRefProperty2d(comp2dDelegate.compIndex, n, id)
+                            commitRefAsset: (n, p) => propertyModel.setRefPropertyFromAsset2d(comp2dDelegate.compIndex, n, p)
                             editBegin: () => propertyModel.beginEdit()
                             editEnd: () => propertyModel.endEdit()
                         }

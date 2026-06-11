@@ -3,7 +3,8 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhComponent2d.hpp"
-#include "PhFont.hpp"       // PhFontRenderMode
+#include "PhFont.hpp" // PhFontRenderMode
+#include "PhRef.hpp"
 #include "PhTextLayout.hpp" // PhTextAlign
 #include <memory>
 #include <string>
@@ -30,9 +31,6 @@ public:
   void setText(const std::string &text);
   const std::string &getText() const;
 
-  void setFontAssetPath(const std::string &path);
-  const std::string &getFontAssetPath() const;
-
   void setFontSize(int pixelSize);
   int getFontSize() const;
 
@@ -48,11 +46,10 @@ public:
   void setLineSpacing(float spacing);
   float getLineSpacing() const;
 
-  void setFont(std::shared_ptr<PhFont> font);
-  std::shared_ptr<PhFont> getFont() const;
-
-  // Newline-separated list of font asset paths, for the inspector picker.
-  std::string availableFonts() const;
+  // PhSharedRef (not a bare shared_ptr) so reflection tags the property as a
+  // resource reference (refType) for serialization and the inspector.
+  void setFont(PhSharedRef<PhFont> font);
+  PhSharedRef<PhFont> getFont() const;
 
   void updateTextures() override;
   void render2d(PhGpuCommandBuffer &commandBuffer,

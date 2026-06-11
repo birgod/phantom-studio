@@ -32,7 +32,6 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
-#include <unordered_set>
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
@@ -48,6 +47,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <unordered_set>
 
 namespace {
 QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo);
@@ -458,8 +458,9 @@ void PhPropertyModel::setObjectPointer(const QVariant &ptr) {
 QString PhPropertyModel::objectName() const {
   if (!_object)
     return {};
-  return _object->getName().empty() ? objectTypeName()
-                                    : QString::fromStdString(_object->getName());
+  return _object->getName().empty()
+             ? objectTypeName()
+             : QString::fromStdString(_object->getName());
 }
 
 QString PhPropertyModel::objectTypeName() const {
@@ -479,8 +480,7 @@ void PhPropertyModel::setObjectProperty(const QString &name,
   if (!_object)
     return;
   PhVariant phValue;
-  auto *prop =
-      phResolveAndConvert(_object, name.toStdString(), value, phValue);
+  auto *prop = phResolveAndConvert(_object, name.toStdString(), value, phValue);
   if (!prop)
     return;
   applyProperty(_object, name.toStdString(), phValue);
@@ -492,8 +492,7 @@ bool PhPropertyModel::sceneRunning() const {
 }
 
 bool PhPropertyModel::scenePaused() const {
-  return _scene &&
-         _scene->getSceneState() == PhScene::SceneState::Paused;
+  return _scene && _scene->getSceneState() == PhScene::SceneState::Paused;
 }
 
 void PhPropertyModel::startScene() {
@@ -1241,7 +1240,8 @@ void PhPropertyModel::addComponent(const QString &typeName) {
     return;
 
   if (_cs) {
-    _cs->execute(std::make_unique<PhAddComponentCommand<PhNode3d>>(_node, comp));
+    _cs->execute(
+        std::make_unique<PhAddComponentCommand<PhNode3d>>(_node, comp));
   } else {
     _node->addComponent(comp);
   }
@@ -1316,36 +1316,33 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
   return result;
 }
 
-void PhPropertyModel::setRefProperty(int componentIndex,
-                                     const QString &propName,
-                                     const QString &objectId) {
-  auto *comp = getComp(_node, componentIndex);
+bool PhPropertyModel::assignRefProperty(PhObject *comp, const QString &propName,
+                                        const QString &objectId) {
   if (!comp)
-    return;
+    return false;
 
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
   if (!typeInfo)
-    return;
+    return false;
 
   auto *prop = typeInfo->getProperty(propName.toStdString());
   if (!prop || prop->isReadOnly())
-    return;
+    return false;
 
   // Empty id clears the reference.
   if (objectId.isEmpty()) {
     auto *propType = prop->getType();
     applyProperty(comp, propName.toStdString(),
-                  PhVariant::fromSharedPtr(
-                      std::shared_ptr<void>(),
-                      propType ? &propType->getTypeInfo() : nullptr));
-    refreshFromLocalEdit();
-    return;
+                  PhVariant::fromSharedPtr(std::shared_ptr<void>(),
+                                           propType ? &propType->getTypeInfo()
+                                                    : nullptr));
+    return true;
   }
 
   auto *rs =
       _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)
-    return;
+    return false;
 
   auto resource = rs->getById(objectId.toStdString());
   if (!resource) {
@@ -1357,63 +1354,101 @@ void PhPropertyModel::setRefProperty(int componentIndex,
     resource = rs->getById(objectId.toStdString());
   }
   if (!resource)
-    return;
+    return false;
 
   auto *propType = prop->getType();
-  auto variant = PhVariant::fromSharedPtr(
-      std::static_pointer_cast<void>(resource),
-      propType ? &propType->getTypeInfo() : &typeid(*resource));
-  applyProperty(comp, propName.toStdString(), variant);
-  refreshFromLocalEdit();
+  applyProperty(comp, propName.toStdString(),
+                PhVariant::fromSharedPtr(
+                    std::static_pointer_cast<void>(resource),
+                    propType ? &propType->getTypeInfo() : &typeid(*resource)));
+  return true;
 }
 
-void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
-                                              const QString &propName,
-                                              const QString &assetPath) {
-  auto *comp = getComp(_node, componentIndex);
+bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
+                                                 const QString &propName,
+                                                 const QString &assetPath) {
   if (!comp)
-    return;
+    return false;
 
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
   if (!typeInfo)
-    return;
+    return false;
 
   auto *prop = typeInfo->getProperty(propName.toStdString());
   if (!prop || prop->isReadOnly())
-    return;
+    return false;
 
   auto *rs =
       _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (!rs || !as)
-    return;
+    return false;
 
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
   if (!asset)
-    return;
+    return false;
 
   // Reject drops whose asset type doesn't match the declared reference type.
   if (prop->hasMetadata("refType")) {
-    auto *targetType = PhTypeRegistry::getTypeByName(
-        prop->getMetadata("refType").toString());
+    auto *targetType =
+        PhTypeRegistry::getTypeByName(prop->getMetadata("refType").toString());
     auto *assetType = PhTypeRegistry::getTypeByName(asset->typeName);
     if (!targetType || !assetType ||
         (assetType != targetType && !assetType->isDerivedFrom(targetType)))
-      return;
+      return false;
   }
 
   // Open the asset into the ResourceServer by its declared type, then assign.
   as->openAsset(assetPath.toStdString(), rs);
   auto resource = rs->getById(asset->id);
   if (!resource)
-    return;
+    return false;
 
   auto *propType = prop->getType();
-  auto variant = PhVariant::fromSharedPtr(
-      std::static_pointer_cast<void>(resource),
-      propType ? &propType->getTypeInfo() : &typeid(*resource));
-  applyProperty(comp, propName.toStdString(), variant);
-  refreshFromLocalEdit();
+  applyProperty(comp, propName.toStdString(),
+                PhVariant::fromSharedPtr(
+                    std::static_pointer_cast<void>(resource),
+                    propType ? &propType->getTypeInfo() : &typeid(*resource)));
+  return true;
+}
+
+void PhPropertyModel::setRefProperty(int componentIndex,
+                                     const QString &propName,
+                                     const QString &objectId) {
+  if (assignRefProperty(getComp(_node, componentIndex), propName, objectId))
+    refreshFromLocalEdit();
+}
+
+void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
+                                              const QString &propName,
+                                              const QString &assetPath) {
+  if (assignRefPropertyFromAsset(getComp(_node, componentIndex), propName,
+                                 assetPath))
+    refreshFromLocalEdit();
+}
+
+static PhComponent2d *getComp2d(PhNode2d *node, int idx) {
+  if (!node)
+    return nullptr;
+  auto comps = node->getAllComponents();
+  if (idx < 0 || idx >= static_cast<int>(comps.size()))
+    return nullptr;
+  return comps[idx];
+}
+
+void PhPropertyModel::setRefProperty2d(int componentIndex,
+                                       const QString &propName,
+                                       const QString &objectId) {
+  if (assignRefProperty(getComp2d(_node2d, componentIndex), propName, objectId))
+    refreshFromLocalEdit2d();
+}
+
+void PhPropertyModel::setRefPropertyFromAsset2d(int componentIndex,
+                                                const QString &propName,
+                                                const QString &assetPath) {
+  if (assignRefPropertyFromAsset(getComp2d(_node2d, componentIndex), propName,
+                                 assetPath))
+    refreshFromLocalEdit2d();
 }
 
 void PhPropertyModel::setComponentProperty(int componentIndex,
@@ -1576,8 +1611,7 @@ float PhPropertyModel::scaleX2d() const {
 void PhPropertyModel::setScaleX2d(float v) {
   if (!_node2d)
     return;
-  applyProperty(_node2d, "scale",
-                phWrap(PhVector2f(v, _node2d->scale().y())));
+  applyProperty(_node2d, "scale", phWrap(PhVector2f(v, _node2d->scale().y())));
   refreshFromLocalEdit2d();
 }
 float PhPropertyModel::scaleY2d() const {
@@ -1586,8 +1620,7 @@ float PhPropertyModel::scaleY2d() const {
 void PhPropertyModel::setScaleY2d(float v) {
   if (!_node2d)
     return;
-  applyProperty(_node2d, "scale",
-                phWrap(PhVector2f(_node2d->scale().x(), v)));
+  applyProperty(_node2d, "scale", phWrap(PhVector2f(_node2d->scale().x(), v)));
   refreshFromLocalEdit2d();
 }
 float PhPropertyModel::sizeW() const {
@@ -1596,8 +1629,7 @@ float PhPropertyModel::sizeW() const {
 void PhPropertyModel::setSizeW(float v) {
   if (!_node2d)
     return;
-  applyProperty(_node2d, "size",
-                phWrap(PhVector2f(v, _node2d->size().y())));
+  applyProperty(_node2d, "size", phWrap(PhVector2f(v, _node2d->size().y())));
   refreshFromLocalEdit2d();
 }
 float PhPropertyModel::sizeH() const {
@@ -1606,8 +1638,7 @@ float PhPropertyModel::sizeH() const {
 void PhPropertyModel::setSizeH(float v) {
   if (!_node2d)
     return;
-  applyProperty(_node2d, "size",
-                phWrap(PhVector2f(_node2d->size().x(), v)));
+  applyProperty(_node2d, "size", phWrap(PhVector2f(_node2d->size().x(), v)));
   refreshFromLocalEdit2d();
 }
 float PhPropertyModel::pivotX() const {
@@ -1616,8 +1647,7 @@ float PhPropertyModel::pivotX() const {
 void PhPropertyModel::setPivotX(float v) {
   if (!_node2d)
     return;
-  applyProperty(_node2d, "pivot",
-                phWrap(PhVector2f(v, _node2d->pivot().y())));
+  applyProperty(_node2d, "pivot", phWrap(PhVector2f(v, _node2d->pivot().y())));
   refreshFromLocalEdit2d();
 }
 float PhPropertyModel::pivotY() const {
@@ -1626,8 +1656,7 @@ float PhPropertyModel::pivotY() const {
 void PhPropertyModel::setPivotY(float v) {
   if (!_node2d)
     return;
-  applyProperty(_node2d, "pivot",
-                phWrap(PhVector2f(_node2d->pivot().x(), v)));
+  applyProperty(_node2d, "pivot", phWrap(PhVector2f(_node2d->pivot().x(), v)));
   refreshFromLocalEdit2d();
 }
 float PhPropertyModel::opacity2d() const {
@@ -1705,7 +1734,8 @@ void PhPropertyModel::addComponent2d(const QString &typeName) {
   if (!comp)
     return;
   if (_cs)
-    _cs->execute(std::make_unique<PhAddComponentCommand<PhNode2d>>(_node2d, comp));
+    _cs->execute(
+        std::make_unique<PhAddComponentCommand<PhNode2d>>(_node2d, comp));
   else
     _node2d->addComponent(comp);
   refreshFromLocalEdit2d();

@@ -242,6 +242,11 @@ public:
   Q_INVOKABLE void setRefPropertyFromAsset(int componentIndex,
                                            const QString &propName,
                                            const QString &assetPath);
+  Q_INVOKABLE void setRefProperty2d(int componentIndex, const QString &propName,
+                                    const QString &objectId);
+  Q_INVOKABLE void setRefPropertyFromAsset2d(int componentIndex,
+                                             const QString &propName,
+                                             const QString &assetPath);
   Q_INVOKABLE void setComponentProperty(int componentIndex, const QString &name,
                                         const QVariant &value);
 
@@ -286,6 +291,13 @@ private:
   // Route a property write through the active edit gesture (live apply) or
   // emit a single command when no gesture is active.
   void applyProperty(PhObject *target, std::string name, PhVariant value);
+
+  // Shared ref-assignment cores for the 3D/2D component wrappers. Return
+  // whether a write was applied (the wrapper then refreshes its node).
+  bool assignRefProperty(PhObject *comp, const QString &propName,
+                         const QString &objectId);
+  bool assignRefPropertyFromAsset(PhObject *comp, const QString &propName,
+                                  const QString &assetPath);
 
   PhPropertyEditSession _editSession;
 

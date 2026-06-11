@@ -1,7 +1,7 @@
 #include "PhTextRendererComponent2d.hpp"
-#include "PhAssetServer.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
+#include "PhFont.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
@@ -12,10 +12,8 @@
 #include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhImageTexture.hpp"
-#include "PhFont.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceServer.hpp"
 #include <algorithm>
 #include <cstring>
 #include <memory>
@@ -23,24 +21,6 @@
 #include <vector>
 
 namespace {
-
-// Load a font by asset path, reading its source file directly. Returns a ready
-// font or nullptr.
-std::shared_ptr<PhFont> resolveFontAsset(const std::string &path) {
-  if (path.empty())
-    return nullptr;
-  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  if (!as)
-    return nullptr;
-  const PhAsset *asset = as->getByPath(path);
-  if (!asset)
-    return nullptr;
-  auto f = std::make_shared<PhFont>();
-  f->setSourcePath(PhAssetServer::resolveSource(*asset));
-  f->load();
-  return f->isFaceReady() ? f : nullptr;
-}
-
 
 struct TextVertex {
   float x, y, u, v;
@@ -86,7 +66,6 @@ std::shared_ptr<PhImage> toRgbaTile(const PhImage &src) {
 
 struct PhTextRendererComponent2d::Impl {
   std::string text;
-  std::string fontAssetPath;
   int fontSize = 32;
   PhColor color{1.0f, 1.0f, 1.0f, 1.0f};
   PhFontRenderMode mode = PhFontRenderMode::Polygon;
@@ -99,7 +78,7 @@ struct PhTextRendererComponent2d::Impl {
   std::unique_ptr<PhGpuShader> shader;
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
-  std::shared_ptr<PhGpuPipeline> pipeline;     // textured (raster/SDF/MSDF)
+  std::shared_ptr<PhGpuPipeline> pipeline; // textured (raster/SDF/MSDF)
   std::unique_ptr<PhGpuShader> polyShader;
   std::shared_ptr<PhGpuPipeline> polyPipeline; // solid triangles (polygon)
 
@@ -118,15 +97,6 @@ void PhTextRendererComponent2d::setText(const std::string &text) {
 }
 const std::string &PhTextRendererComponent2d::getText() const {
   return _impl->text;
-}
-
-void PhTextRendererComponent2d::setFontAssetPath(const std::string &path) {
-  _impl->fontAssetPath = path;
-  _impl->font = resolveFontAsset(path);
-  _impl->dirty = true;
-}
-const std::string &PhTextRendererComponent2d::getFontAssetPath() const {
-  return _impl->fontAssetPath;
 }
 
 void PhTextRendererComponent2d::setFontSize(int pixelSize) {
@@ -162,29 +132,16 @@ float PhTextRendererComponent2d::getLineSpacing() const {
   return _impl->lineSpacing;
 }
 
-void PhTextRendererComponent2d::setFont(std::shared_ptr<PhFont> font) {
+void PhTextRendererComponent2d::setFont(PhSharedRef<PhFont> font) {
   if (_impl->font)
     _impl->font->disabled();
-  _impl->font = std::move(font);
+  _impl->font = font.shared();
   if (_impl->font)
     _impl->font->enabled();
   _impl->dirty = true;
 }
-std::shared_ptr<PhFont> PhTextRendererComponent2d::getFont() const {
+PhSharedRef<PhFont> PhTextRendererComponent2d::getFont() const {
   return _impl->font;
-}
-
-std::string PhTextRendererComponent2d::availableFonts() const {
-  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  if (!as)
-    return {};
-  std::string out;
-  for (const std::string &p : as->assetPathsOfType("PhFont")) {
-    if (!out.empty())
-      out += '\n';
-    out += p;
-  }
-  return out;
 }
 
 void PhTextRendererComponent2d::updateTextures() {}
@@ -431,22 +388,21 @@ void PhTextRendererComponent2d::rebuild() {
   for (auto &[cp, g] : glyphs) {
     const uint8_t *src = g.tile->data();
     for (int y = 0; y < g.h; ++y)
-      std::memcpy(dst + ((static_cast<size_t>(g.atlasY + y) * atlasW) +
-                         g.atlasX) * 4,
-                  src + static_cast<size_t>(y) * g.w * 4,
-                  static_cast<size_t>(g.w) * 4);
+      std::memcpy(
+          dst + ((static_cast<size_t>(g.atlasY + y) * atlasW) + g.atlasX) * 4,
+          src + static_cast<size_t>(y) * g.w * 4, static_cast<size_t>(g.w) * 4);
   }
 
   if (!_impl->atlas)
     _impl->atlas = std::make_shared<PhImageTexture>();
-  _impl->atlas->setImage(
-      std::make_shared<PhImage>(std::move(atlasImage)));
+  _impl->atlas->setImage(std::make_shared<PhImage>(std::move(atlasImage)));
 
   // Build glyph quads in local pixel space (Y up, line-0 baseline at y = 0).
   std::vector<TextVertex> verts;
   std::vector<uint16_t> indices;
   float fs = static_cast<float>(_impl->fontSize);
-  float fAtlasW = static_cast<float>(atlasW), fAtlasH = static_cast<float>(atlasH);
+  float fAtlasW = static_cast<float>(atlasW),
+        fAtlasH = static_cast<float>(atlasH);
   for (const PhPositionedGlyph &pg : layout.glyphs) {
     auto it = glyphs.find(pg.codepoint);
     if (it == glyphs.end())
@@ -573,9 +529,11 @@ void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   cb.drawIndexed(_impl->indexCount, 1, 0, 0, 0);
 }
 
+// The font reference itself is restored by the archive (resource id resolved
+// through the resource server); only the enable refcount needs balancing.
 void PhTextRendererComponent2d::onLoad() {
-  if (!_impl->font && !_impl->fontAssetPath.empty())
-    _impl->font = resolveFontAsset(_impl->fontAssetPath);
+  if (_impl->font)
+    _impl->font->enabled();
   _impl->dirty = true;
 }
 
@@ -613,18 +571,15 @@ PH_REGISTRATION {
       .end_enum()
       .property("text", &PhTextRendererComponent2d::getText,
                 &PhTextRendererComponent2d::setText)
-      .method("availableFonts", &PhTextRendererComponent2d::availableFonts)
-      .property("fontAssetPath", &PhTextRendererComponent2d::getFontAssetPath,
-                &PhTextRendererComponent2d::setFontAssetPath)
-      .property_meta("options_method", "availableFonts")
+      // Stored as a resource reference (id), resolved on load.
+      .property("font", &PhTextRendererComponent2d::getFont,
+                &PhTextRendererComponent2d::setFont)
       .property("fontSize", &PhTextRendererComponent2d::getFontSize,
                 &PhTextRendererComponent2d::setFontSize)
       .property(
           "color",
           [](const PhTextRendererComponent2d &t) { return t.getColor(); },
-          [](PhTextRendererComponent2d &t, const PhColor &v) {
-            t.setColor(v);
-          })
+          [](PhTextRendererComponent2d &t, const PhColor &v) { t.setColor(v); })
       .property(
           "renderMode",
           [](const PhTextRendererComponent2d &t) {
