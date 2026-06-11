@@ -89,6 +89,16 @@ bool PhGpuCommandBuffer::beginRenderPass(
   return true;
 }
 
+void PhGpuCommandBuffer::generateMipmaps(PhGpuTexture &texture) {
+  if (!_impl->commandBuffer || _impl->renderPass)
+    return;
+  if (!texture.isValid() || texture.mipLevels() <= 1)
+    return;
+  SDL_GenerateMipmapsForGPUTexture(
+      _impl->commandBuffer,
+      static_cast<SDL_GPUTexture *>(texture.nativeTexture()));
+}
+
 void PhGpuCommandBuffer::endRenderPass() {
   if (_impl->renderPass) {
     SDL_EndGPURenderPass(_impl->renderPass);

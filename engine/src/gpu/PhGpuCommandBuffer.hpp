@@ -87,6 +87,10 @@ public:
   void pushVertexUniformData(uint32_t slot, const PhByteArray &data);
   void pushFragmentUniformData(uint32_t slot, const PhByteArray &data);
 
+  // Regenerate the mip chain from level 0. Must be called outside a render
+  // pass; the texture needs Sampler|ColorTarget usage and mipLevels > 1.
+  void generateMipmaps(PhGpuTexture &texture);
+
   // Viewport and scissor
   void setViewport(const PhGpuViewport &viewport);
   void setScissor(const PhGpuScissor &scissor);

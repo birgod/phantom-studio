@@ -12,6 +12,7 @@
 #include "PhReflection.hpp"
 #include "PhSpriteRendererComponent2d.hpp"
 #include <algorithm>
+#include <bit>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -179,7 +180,10 @@ bool PhScene2d::ensureCanvasGpu() {
   tex->setFormat(PhGpuTextureFormat::RGBA8);
   tex->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
   tex->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
-  tex->setMipLevels(1);
+  // Full mip chain: regenerated after each canvas pass so minified
+  // (zoomed-out) viewport sampling stays clean.
+  tex->setMipLevels(static_cast<uint32_t>(
+      std::bit_width(static_cast<uint32_t>(std::max(w, h)))));
   if (!tex->create())
     return false;
 
@@ -198,9 +202,11 @@ bool PhScene2d::ensureCanvasGpu() {
       return false;
   }
 
+  // Minification: trilinear via the mip chain. Magnification: nearest, so
+  // individual canvas pixels stay visible when zoomed in.
   auto sampler = dev->newSampler();
   sampler->setMinFilter(PhGpuSamplerFilter::Linear);
-  sampler->setMagFilter(PhGpuSamplerFilter::Linear);
+  sampler->setMagFilter(PhGpuSamplerFilter::Nearest);
   sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
   sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
   sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);

@@ -353,6 +353,10 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
   if (!scene.renderToCanvas(*commandBuffer))
     return false;
 
+  // Rebuild the canvas mip chain for clean minification when zoomed out
+  if (auto *canvas = scene.getCanvasGpuTexture())
+    commandBuffer->generateMipmaps(*canvas);
+
   // Pass 2: composite into viewport render target
   PhGpuColorTargetInfo colorTarget;
   if (_impl->msaaTarget) {
