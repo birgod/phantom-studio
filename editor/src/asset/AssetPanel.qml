@@ -101,6 +101,11 @@ Rectangle {
                     readonly property bool isTexture: assetModel.isTextureType(model.assetType)
                     readonly property bool isModel: model.assetType === "scene3d"
                     readonly property bool isMesh: model.assetType === "mesh3d"
+                    readonly property bool isParent: model.assetType === "parent"
+                    // Model containers are navigable (isDirectory) but should
+                    // not present as plain folders.
+                    readonly property bool isFolder: model.isDirectory === true
+                                                     && !isModel && !isParent
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
@@ -117,9 +122,9 @@ Rectangle {
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 44; height: 36; radius: 3
-                            color: model.assetType === "parent"                  ? "#3a3a3a"
+                            color: isParent                                      ? "#3a3a3a"
+                                 : isModel                                       ? "#4ec9b0"
                                  : model.isDirectory                             ? "#569cd6"
-                                 : model.assetType === "scene3d"                  ? "#4ec9b0"
                                  : model.assetType === "mesh3d"                  ? "#7aa2f7"
                                  : model.assetType === "prefab"                  ? "#b5cea8"
                                  : assetModel.isTextureType(model.assetType)    ? "#ce9178"
@@ -143,14 +148,17 @@ Rectangle {
                             // (shared with the outliner's scene icons).
                             Image {
                                 anchors.centerIn: parent
-                                visible: (sceneKind !== "" || isFont || isTexture || isModel || isMesh)
+                                visible: (sceneKind !== "" || isFont || isTexture || isModel
+                                          || isMesh || isFolder || isParent)
                                          && (model.thumbnailUrl ?? "").length === 0
                                 smooth: true
                                 sourceSize: Qt.size(20, 20)
-                                source: isFont    ? "image://phicon/typography?color=%23ffffff"
+                                source: isParent  ? "image://phicon/folder-up?color=%23888888"
+                                      : isFont    ? "image://phicon/typography?color=%23ffffff"
                                       : isTexture ? "image://phicon/photo?color=%23ffffff"
                                       : isModel   ? "image://phicon/package?color=%23ffffff"
                                       : isMesh    ? "image://phicon/vector-triangle?color=%23ffffff"
+                                      : isFolder  ? "image://phicon/folder?color=%23ffffff"
                                       : sceneKind === "" ? ""
                                       : "image://phicon/" + (sceneKind === "3D" ? "cube"
                                                            : sceneKind === "2D" ? "square"
@@ -159,16 +167,12 @@ Rectangle {
                             Text { anchors.centerIn: parent
                                    visible: (model.thumbnailUrl ?? "").length === 0 && sceneKind === ""
                                             && !isFont && !isTexture && !isModel && !isMesh
-                                   text: model.assetType === "parent"               ? "↑"
-                                       : model.isDirectory                          ? "DIR"
-                                       : model.assetType === "scene3d"               ? "3D"
-                                       : model.assetType === "mesh3d"               ? "MSH"
-                                       : model.assetType === "prefab"               ? "PRE"
-                                       : assetModel.isTextureType(model.assetType) ? "TEX"
+                                            && !isFolder && !isParent
+                                   text: model.assetType === "prefab"               ? "PRE"
                                        : assetModel.isSceneType(model.assetType)   ? "SCN"
                                        : model.assetType === "material"            ? "MAT"
                                        : model.assetType === "shader"              ? "SHD" : "FILE"
-                                   color: model.assetType === "parent" ? "#888888" : "#1e1e1e"
+                                   color: "#1e1e1e"
                                    font.pixelSize: 8; font.bold: true }
                         }
 
