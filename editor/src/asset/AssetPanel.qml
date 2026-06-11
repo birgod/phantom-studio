@@ -99,6 +99,8 @@ Rectangle {
                         assetModel.sceneKind(model.typeName ?? "")
                     readonly property bool isFont: model.assetType === "font"
                     readonly property bool isTexture: assetModel.isTextureType(model.assetType)
+                    readonly property bool isModel: model.assetType === "scene3d"
+                    readonly property bool isMesh: model.assetType === "mesh3d"
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
@@ -141,12 +143,14 @@ Rectangle {
                             // (shared with the outliner's scene icons).
                             Image {
                                 anchors.centerIn: parent
-                                visible: (sceneKind !== "" || isFont || isTexture)
+                                visible: (sceneKind !== "" || isFont || isTexture || isModel || isMesh)
                                          && (model.thumbnailUrl ?? "").length === 0
                                 smooth: true
                                 sourceSize: Qt.size(20, 20)
                                 source: isFont    ? "image://phicon/typography?color=%23ffffff"
                                       : isTexture ? "image://phicon/photo?color=%23ffffff"
+                                      : isModel   ? "image://phicon/package?color=%23ffffff"
+                                      : isMesh    ? "image://phicon/vector-triangle?color=%23ffffff"
                                       : sceneKind === "" ? ""
                                       : "image://phicon/" + (sceneKind === "3D" ? "cube"
                                                            : sceneKind === "2D" ? "square"
@@ -154,7 +158,7 @@ Rectangle {
                             }
                             Text { anchors.centerIn: parent
                                    visible: (model.thumbnailUrl ?? "").length === 0 && sceneKind === ""
-                                            && !isFont && !isTexture
+                                            && !isFont && !isTexture && !isModel && !isMesh
                                    text: model.assetType === "parent"               ? "↑"
                                        : model.isDirectory                          ? "DIR"
                                        : model.assetType === "scene3d"               ? "3D"
