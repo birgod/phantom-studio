@@ -88,7 +88,7 @@ message(STATUS "shadercross target found: 3rdparty/SDL_shadercross")
 
 # Shaders are authored in HLSL (the SDL GPU canonical form); shadercross
 # translates each to the platform backend: SPIR-V (Vulkan), DXIL (D3D12), MSL.
-set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shader)
+set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/shader)
 set(SHADER_BINARY_DIR ${PH_SHADER_DIR})
 
 file(GLOB SHADER_SOURCES ${SHADER_SOURCE_DIR}/*.hlsl)
