@@ -98,6 +98,7 @@ Rectangle {
                     readonly property string sceneKind:
                         assetModel.sceneKind(model.typeName ?? "")
                     readonly property bool isFont: model.assetType === "font"
+                    readonly property bool isTexture: assetModel.isTextureType(model.assetType)
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
@@ -136,20 +137,24 @@ Rectangle {
                                 asynchronous: true
                                 cache: true
                             }
-                            // Scene/font assets: type icon (shared with the outliner).
+                            // Typed assets: icon when no thumbnail is available
+                            // (shared with the outliner's scene icons).
                             Image {
                                 anchors.centerIn: parent
-                                visible: (sceneKind !== "" || isFont) && (model.thumbnailUrl ?? "").length === 0
+                                visible: (sceneKind !== "" || isFont || isTexture)
+                                         && (model.thumbnailUrl ?? "").length === 0
                                 smooth: true
                                 sourceSize: Qt.size(20, 20)
-                                source: isFont ? "image://phicon/typography?color=%23ffffff"
+                                source: isFont    ? "image://phicon/typography?color=%23ffffff"
+                                      : isTexture ? "image://phicon/photo?color=%23ffffff"
                                       : sceneKind === "" ? ""
                                       : "image://phicon/" + (sceneKind === "3D" ? "cube"
                                                            : sceneKind === "2D" ? "square"
                                                            : "binary-tree") + "?color=%23ffffff"
                             }
                             Text { anchors.centerIn: parent
-                                   visible: (model.thumbnailUrl ?? "").length === 0 && sceneKind === "" && !isFont
+                                   visible: (model.thumbnailUrl ?? "").length === 0 && sceneKind === ""
+                                            && !isFont && !isTexture
                                    text: model.assetType === "parent"               ? "↑"
                                        : model.isDirectory                          ? "DIR"
                                        : model.assetType === "scene3d"               ? "3D"
