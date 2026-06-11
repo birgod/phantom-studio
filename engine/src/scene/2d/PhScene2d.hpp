@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhMatrix.hpp"
 #include "PhScene.hpp"
+#include "PhVector.hpp"
 #include <memory>
 #include <vector>
 
@@ -39,7 +40,8 @@ public:
 
   void updateTextures();
 
-  // Canvas GPU texture (Sampler | ColorTarget). Created lazily, recreated on resize.
+  // Canvas GPU texture (Sampler | ColorTarget). Created lazily, recreated on
+  // resize.
   bool ensureCanvasGpu();
   PhGpuTexture *getCanvasGpuTexture() const;
   PhGpuSampler *getCanvasGpuSampler() const;
@@ -63,6 +65,19 @@ public:
   bool dispatchEvent(const PhEvent &event) override;
   void addPriorityEventHandler(PhComponent2d *handler);
   void removePriorityEventHandler(PhComponent2d *handler);
+
+  // Picking: nodes whose bounds contain the canvas-space point, topmost
+  // (draw stacking order) first. Nodes carrying any excludeFlags bit are
+  // skipped; hidden/inactive nodes never hit.
+  PhNode2d *pickNode(const PhVector2f &canvasPos,
+                     uint32_t excludeFlags = 0) const;
+  std::vector<PhNode2d *> pickAllNodes(const PhVector2f &canvasPos,
+                                       uint32_t excludeFlags = 0) const;
+
+  // Hover-highlighted node (maintained by the editor view; rendered as a
+  // viewport overlay outline). Cleared automatically when the node goes away.
+  void setHoverNode(PhNode2d *node);
+  PhNode2d *getHoverNode() const;
 
   // Viewport transform state (maintained by PhCanvasControllerComponent2d).
   void setViewZoom(float zoom);
@@ -91,6 +106,5 @@ private:
   // Flatten the subtree into back-to-front draw order: each node is emitted
   // before its children (children render on top), and siblings are ordered by
   // hierarchy position with zOrder as a local override.
-  void collectRenderNodes(PhNode2d *parent,
-                          std::vector<PhNode2d *> &out) const;
+  void collectRenderNodes(PhNode2d *parent, std::vector<PhNode2d *> &out) const;
 };

@@ -53,7 +53,7 @@ protected:
 
 private:
   QPointF viewportToCanvas(const QPointF &vp) const;
-  PhNode2d *hitTestNodes(const QPointF &canvasPos) const;
+  PhNode2d *pickNode(const QPointF &viewportPos) const;
 
   class PhScene2dViewNode;
   PhScene2dViewNode *_sceneNode = nullptr;

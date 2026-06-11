@@ -5,14 +5,20 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuPipeline.hpp"
+#include "PhGpuPrimitiveBatch.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhImage.hpp"
+#include "PhNode2d.hpp"
 #include "PhScene2d.hpp"
 #include <algorithm>
 #include <cstring>
+
+// Hover highlight: outline of the topmost layer under the mouse
+static const PhColor kHoverColor{0.45f, 0.7f, 1.0f, 1.0f};
+static constexpr float kHoverOutlineWidth = 1.5f; // viewport px
 
 // Uniform layouts matching sprite.vert / sprite.frag
 struct CompositorVertUniform {
@@ -239,7 +245,30 @@ struct PhScene2dRenderer::Impl {
   int height = 0;
   PhColor clearColor{0.15f, 0.15f, 0.15f, 1.0f};
   CanvasCompositor compositor;
+  PhGpuPrimitiveBatch hoverBatch;
 };
+
+// Outline of the hover node's bounds (canvas space, world transform applied)
+static void drawHoverOutline(PhGpuPrimitiveBatch &batch, PhGpuCommandBuffer &cb,
+                             PhNode2d &node, const PhMatrix4f &ortho,
+                             float viewportW, float viewportH) {
+  const auto &sz = node.size();
+  const auto &piv = node.pivot();
+  float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
+  float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
+
+  PhMatrix4f world = node.getWorldMatrix();
+  auto xf = [&](float x, float y) -> PhVector3f {
+    return {world(0, 0) * x + world(0, 1) * y + world(0, 3),
+            world(1, 0) * x + world(1, 1) * y + world(1, 3), 0.0f};
+  };
+  const PhVector3f corners[4] = {xf(l, t), xf(r, t), xf(r, b), xf(l, b)};
+
+  batch.setDepthFormat(PhGpuTextureFormat::Unknown);
+  batch.clear();
+  batch.addPolyline(corners, 4, kHoverOutlineWidth, kHoverColor, true);
+  batch.flush(cb, ortho, viewportW, viewportH);
+}
 
 PhScene2dRenderer::PhScene2dRenderer() : _impl(std::make_unique<Impl>()) {}
 PhScene2dRenderer::~PhScene2dRenderer() = default;
@@ -366,7 +395,14 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
     _impl->compositor.drawTextured(*commandBuffer, mvp, *canvasTex,
                                    *canvasSampler);
 
-  // Step 3: gizmo overlays — same viewport ortho, no canvas scissor
+  // Step 3: hover highlight outline (under the selection gizmo)
+  if (PhNode2d *hover = scene.getHoverNode();
+      hover && hover->isActiveInHierarchy())
+    drawHoverOutline(_impl->hoverBatch, *commandBuffer, *hover, ortho,
+                     static_cast<float>(_impl->width),
+                     static_cast<float>(_impl->height));
+
+  // Step 4: gizmo overlays — same viewport ortho, no canvas scissor
   scene.renderOverlays(*commandBuffer, ortho);
 
   commandBuffer->endRenderPass();

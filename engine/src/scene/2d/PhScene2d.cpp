@@ -34,6 +34,8 @@ struct PhScene2d::Impl {
 
   std::vector<PhComponent2d *> priorityHandlers;
 
+  PhNode2d *hoverNode = nullptr;
+
   // Canvas GPU render target (Sampler | ColorTarget, canvas-sized)
   std::unique_ptr<PhGpuTexture> canvasTexture;     // resolved, sampled
   std::unique_ptr<PhGpuTexture> canvasMsaaTexture; // MSAA render target
@@ -305,9 +307,45 @@ void PhScene2d::renderScene(PhGpuCommandBuffer &cb) {
 
 void PhScene2d::onSceneRender(PhGpuCommandBuffer &cb) { renderScene(cb); }
 
+PhNode2d *PhScene2d::pickNode(const PhVector2f &canvasPos,
+                              uint32_t excludeFlags) const {
+  std::vector<PhNode2d *> nodes;
+  collectRenderNodes(_impl->root.get(), nodes);
+  for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
+    if (((*it)->getFlags() & excludeFlags) == 0 &&
+        (*it)->containsPoint(canvasPos))
+      return *it;
+  }
+  return nullptr;
+}
+
+std::vector<PhNode2d *> PhScene2d::pickAllNodes(const PhVector2f &canvasPos,
+                                                uint32_t excludeFlags) const {
+  std::vector<PhNode2d *> nodes;
+  collectRenderNodes(_impl->root.get(), nodes);
+  std::vector<PhNode2d *> hits;
+  for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
+    if (((*it)->getFlags() & excludeFlags) == 0 &&
+        (*it)->containsPoint(canvasPos))
+      hits.push_back(*it);
+  }
+  return hits;
+}
+
+void PhScene2d::setHoverNode(PhNode2d *node) { _impl->hoverNode = node; }
+
+PhNode2d *PhScene2d::getHoverNode() const { return _impl->hoverNode; }
+
 void PhScene2d::removeNodeSafe(PhNode2d *node) {
   if (!node)
     return;
+  // Drop the hover highlight if the removed subtree contains it
+  for (auto *n = _impl->hoverNode; n; n = n->getParent()) {
+    if (n == node) {
+      _impl->hoverNode = nullptr;
+      break;
+    }
+  }
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
   if (node->getParent())
     node->getParent()->removeChild(node);

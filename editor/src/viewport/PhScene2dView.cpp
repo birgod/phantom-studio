@@ -2,10 +2,10 @@
 #include "PhInputTranslator.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCommandServer.hpp>
-#include <PhInsertNodeCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhImageTexture.hpp>
+#include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
@@ -83,6 +83,9 @@ void PhScene2dView::setSelectedNode(PhNode2d *node) {
     _selectedNode->addComponent(_gizmoComponent);
     _scene2d->addPriorityEventHandler(_gizmoComponent.get());
   }
+  // The selected node shows the gizmo instead of the hover highlight
+  if (_scene2d && _scene2d->getHoverNode() == node)
+    _scene2d->setHoverNode(nullptr);
   update();
 }
 
@@ -94,8 +97,8 @@ float PhScene2dView::viewZoom() const {
 
 QPointF PhScene2dView::viewOffset() const {
   return _scene2d
-      ? QPointF(_scene2d->getViewOffsetX(), _scene2d->getViewOffsetY())
-      : QPointF(0, 0);
+             ? QPointF(_scene2d->getViewOffsetX(), _scene2d->getViewOffsetY())
+             : QPointF(0, 0);
 }
 
 void PhScene2dView::resetView() {
@@ -108,7 +111,8 @@ void PhScene2dView::resetView() {
 }
 
 QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
-  if (!_scene2d) return {};
+  if (!_scene2d)
+    return {};
   float vpCx = static_cast<float>(width()) * 0.5f;
   float vpCy = static_cast<float>(height()) * 0.5f;
   float z = _scene2d->getViewZoom();
@@ -120,66 +124,65 @@ QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
   return {static_cast<qreal>(cx), static_cast<qreal>(cy)};
 }
 
-PhNode2d *PhScene2dView::hitTestNodes(const QPointF &canvasPos) const {
-  if (!_scene2d) return nullptr;
-  float cx = static_cast<float>(canvasPos.x());
-  float cy = static_cast<float>(canvasPos.y());
-  PhNode2d *result = nullptr;
-  int topZ = std::numeric_limits<int>::min();
-
-  std::function<void(PhNode2d *)> test = [&](PhNode2d *node) {
-    if (!node || !node->isActiveInHierarchy()) return;
-    if (node->hasFlag(PhNode2dFlag::NotSelectable) ||
-        node->hasFlag(PhNode2dFlag::HiddenInHierarchy)) return;
-    const auto &pos = node->position();
-    const auto &sz = node->size();
-    const auto &sc = node->scale();
-    const auto &piv = node->pivot();
-    float rot = node->rotation();
-    float ex = sz.x() * sc.x(), ey = sz.y() * sc.y();
-    float dx = cx - pos.x(), dy = cy - pos.y();
-    float rad = -rot * static_cast<float>(M_PI) / 180.0f;
-    float lx = dx * std::cos(rad) - dy * std::sin(rad);
-    float ly = dx * std::sin(rad) + dy * std::cos(rad);
-    if (lx >= -piv.x() * ex && lx <= (1 - piv.x()) * ex &&
-        ly >= -piv.y() * ey && ly <= (1 - piv.y()) * ey) {
-      if (node->zOrder() > topZ || !result) {
-        topZ = node->zOrder();
-        result = node;
-      }
-    }
-    for (size_t i = 0; i < node->getChildCount(); ++i)
-      test(node->getChild(i));
-  };
-
-  test(_scene2d->getRootNode());
-  return result;
+PhNode2d *PhScene2dView::pickNode(const QPointF &viewportPos) const {
+  if (!_scene2d)
+    return nullptr;
+  QPointF c = viewportToCanvas(viewportPos);
+  return _scene2d->pickNode(
+      {static_cast<float>(c.x()), static_cast<float>(c.y())},
+      static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
 }
 
 // ---------------------------------------------------------------------------
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
 void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
-  if (_scene2d) _scene2d->setViewportSize(static_cast<int>(w), static_cast<int>(h));
+  if (_scene2d)
+    _scene2d->setViewportSize(static_cast<int>(w), static_cast<int>(h));
 }
 
 void PhScene2dView::onHoverEntered() {
-  if (_canvasController) _canvasController->setInputActive(true);
+  if (_canvasController)
+    _canvasController->setInputActive(true);
 }
 
 void PhScene2dView::onHoverLeft() {
-  if (_canvasController) _canvasController->setInputActive(false);
+  if (_canvasController)
+    _canvasController->setInputActive(false);
+  if (_scene2d && _scene2d->getHoverNode()) {
+    _scene2d->setHoverNode(nullptr);
+    update();
+  }
 }
 
-void PhScene2dView::onHoverMoved(float /*x*/, float /*y*/) {
+void PhScene2dView::onHoverMoved(float x, float y) {
   setCursor(toQtCursor(_gizmoComponent ? _gizmoComponent->desiredCursor()
                                        : PhCursorShape::Default));
+
+  if (!_scene2d)
+    return;
+
+  // Highlight the topmost layer under the mouse. Suppressed while the
+  // gizmo is engaged and for the selected node (it shows the gizmo).
+  PhNode2d *hit = nullptr;
+  const bool gizmoBusy =
+      _gizmoComponent &&
+      (_gizmoComponent->isDragging() ||
+       _gizmoComponent->getHighlightHandle() != GizmoHandle2d::None);
+  if (!gizmoBusy)
+    hit = pickNode(QPointF(x, y));
+  if (hit == _selectedNode)
+    hit = nullptr;
+
+  if (hit != _scene2d->getHoverNode()) {
+    _scene2d->setHoverNode(hit);
+    update();
+  }
 }
 
 void PhScene2dView::onAfterMousePress(QMouseEvent *e, bool consumed) {
   if (!consumed && e->button() == Qt::LeftButton) {
-    QPointF canvasPos = viewportToCanvas(e->position());
-    PhNode2d *hit = hitTestNodes(canvasPos);
+    PhNode2d *hit = pickNode(e->position());
     if (hit != _selectedNode) {
       setSelectedNode(hit);
       emit nodeSelected(hit);
@@ -193,11 +196,13 @@ void PhScene2dView::onAfterMouseRelease(QMouseEvent *) { emit viewChanged(); }
 void PhScene2dView::onAfterWheelScroll() { emit viewChanged(); }
 
 void PhScene2dView::onPreRender() {
-  if (_sceneNode) _sceneNode->updateTextures();
+  if (_sceneNode)
+    _sceneNode->updateTextures();
 }
 
 void PhScene2dView::doRender() {
-  if (_sceneNode) _sceneNode->render();
+  if (_sceneNode)
+    _sceneNode->render();
 }
 
 QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
@@ -220,16 +225,20 @@ void PhScene2dView::doInvalidateSceneGraph() { _sceneNode = nullptr; }
 // Drop asset
 // ---------------------------------------------------------------------------
 void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
-  if (!_scene2d) return;
+  if (!_scene2d)
+    return;
   auto &engine = PhEngine::getInstance();
   auto *as = engine.getSubsystem<PhAssetServer>();
-  if (!as) return;
+  if (!as)
+    return;
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
-  if (!asset) return;
+  if (!asset)
+    return;
 
   std::string sourcePath = PhAssetServer::resolveSource(*asset);
   auto image = std::make_shared<PhImage>();
-  if (!image->load(sourcePath.c_str()) || !image->isValid()) return;
+  if (!image->load(sourcePath.c_str()) || !image->isValid())
+    return;
 
   auto texture = std::make_shared<PhImageTexture>();
   texture->setImage(image);
@@ -279,7 +288,8 @@ void PhScene2dView::PhScene2dViewNode::setScene(PhScene2d *scene) {
 }
 
 void PhScene2dView::PhScene2dViewNode::sync(const QRectF &viewportRect) {
-  if (!_scene2d) return;
+  if (!_scene2d)
+    return;
   int vpW = static_cast<int>(viewportRect.width());
   int vpH = static_cast<int>(viewportRect.height());
   _sceneRenderer.setSize(vpW, vpH);
@@ -300,11 +310,13 @@ void PhScene2dView::PhScene2dViewNode::sync(const QRectF &viewportRect) {
 }
 
 void PhScene2dView::PhScene2dViewNode::updateTextures() {
-  if (_scene2d) _scene2d->updateTextures();
+  if (_scene2d)
+    _scene2d->updateTextures();
 }
 
 void PhScene2dView::PhScene2dViewNode::render() {
-  if (!_sceneRenderer.isReady() || !_scene2d) return;
+  if (!_sceneRenderer.isReady() || !_scene2d)
+    return;
   if (_sceneRenderer.render(*_scene2d)) {
     const PhImage *img = _sceneRenderer.image();
     if (img) {

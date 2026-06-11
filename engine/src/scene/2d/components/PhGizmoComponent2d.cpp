@@ -256,20 +256,8 @@ PhGizmoComponent2d::hitTestGizmo(const PhVector2f &vpMouse) const {
   if (hitHandle(vpMouse, hv.mr))
     return GizmoHandle2d::MR;
 
-  // Body hit test (parent-local space, rotated AABB)
-  auto local = viewportToLocal(vpMouse.x(), vpMouse.y());
-  const auto &pos = node->position();
-  const auto &sz = node->size();
-  const auto &sc = node->scale();
-  const auto &piv = node->pivot();
-  float rot = node->rotation();
-  float ex = sz.x() * sc.x(), ey = sz.y() * sc.y();
-  float dx = local.x() - pos.x(), dy = local.y() - pos.y();
-  float rad = -rot * std::numbers::pi_v<float> / 180.0f;
-  float lx = dx * std::cos(rad) - dy * std::sin(rad);
-  float ly = dx * std::sin(rad) + dy * std::cos(rad);
-  if (lx >= -piv.x() * ex && lx <= (1 - piv.x()) * ex && ly >= -piv.y() * ey &&
-      ly <= (1 - piv.y()) * ey)
+  // Body hit test
+  if (node->containsPoint(viewportToCanvas(vpMouse.x(), vpMouse.y())))
     return GizmoHandle2d::Body;
 
   return GizmoHandle2d::None;

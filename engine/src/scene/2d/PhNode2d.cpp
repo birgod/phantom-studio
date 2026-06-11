@@ -124,6 +124,16 @@ PhMatrix4f PhNode2d::getRenderMatrix() const {
   return getWorldMatrix() * PhMatrix4f(geom.matrix());
 }
 
+bool PhNode2d::containsPoint(const PhVector2f &canvasPos) const {
+  PhMatrix4f inv = getWorldMatrix().inverse();
+  float lx = inv(0, 0) * canvasPos.x() + inv(0, 1) * canvasPos.y() + inv(0, 3);
+  float ly = inv(1, 0) * canvasPos.x() + inv(1, 1) * canvasPos.y() + inv(1, 3);
+  const auto &sz = _impl->size;
+  const auto &piv = _impl->pivot;
+  return lx >= -piv.x() * sz.x() && lx <= (1 - piv.x()) * sz.x() &&
+         ly >= -piv.y() * sz.y() && ly <= (1 - piv.y()) * sz.y();
+}
+
 void PhNode2d::setParent(PhNode2d *parent) {
   if (_impl->parent == parent)
     return;

@@ -57,6 +57,9 @@ public:
   PhMatrix4f getWorldMatrix() const;
   // Full matrix for drawing this node's quad: world frame * size * -pivot.
   PhMatrix4f getRenderMatrix() const;
+  // True when the canvas-space point lies inside this node's bounds
+  // (the size/pivot rect placed by the world frame).
+  bool containsPoint(const PhVector2f &canvasPos) const;
 
   // Hierarchy
   void setParent(PhNode2d *parent);
