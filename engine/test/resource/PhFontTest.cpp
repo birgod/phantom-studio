@@ -1,4 +1,4 @@
-#include <PhFont.hpp>
+#include <PhFileFont.hpp>
 #include <PhImage.hpp>
 #include <PhTextLayout.hpp>
 #include <filesystem>
@@ -42,7 +42,7 @@ protected:
     ASSERT_TRUE(_font.isFaceReady());
   }
   std::string _path;
-  PhFont _font;
+  PhFileFont _font;
 };
 
 TEST_F(PhFontTest, LoadsFaceAndMetrics) {

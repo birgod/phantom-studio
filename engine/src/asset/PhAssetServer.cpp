@@ -1,8 +1,10 @@
 #include "PhAssetServer.hpp"
+#include <PhArchive.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImageTexture.hpp>
 #include <PhReflection.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
@@ -61,7 +63,8 @@ const std::unordered_map<std::string, std::string> &extensionTypeMap() {
         for (std::string token; iss >> token;)
           m[token] = ti->getName();
       }
-    // Scene files are PhScene assets (loaded by the scene server), not resources.
+    // Scene files are PhScene assets (loaded by the scene server), not
+    // resources.
     m.emplace("scene", "PhScene3d");
     m.emplace("yml", "PhScene3d");
     return m;
@@ -266,7 +269,15 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     if (!file.write("{}"))
       return false;
   } else {
-    asset.source = makeAssetSourcePath(assetPath);
+    // Instance-backed resource: its data is a sibling .res TOML, rewritten
+    // from the live resource by saveInstanceAssets() on project save.
+    const auto dataPath = fs::path(resolvedAssetPath).replace_extension(".res");
+    asset.source = makeAssetSourcePath(dataPath.string());
+    PhFile file(dataPath.string());
+    if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+      return false;
+    if (!file.write("# PhantomStudio resource instance\n"))
+      return false;
   }
 
   if (!asset.save(assetPath))
@@ -321,9 +332,8 @@ void PhAssetServer::preloadAll(PhResourceServer *rs) {
     if (rs->isCreated(id))
       continue;
     const std::string source = resolveSource(*asset);
-    rs->createAsyncInternal(id, [ti, source]() {
-      return makeResource(ti, source);
-    });
+    rs->createAsyncInternal(
+        id, [ti, source]() { return makeResource(ti, source); });
   }
 }
 
@@ -337,7 +347,8 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
 
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
   if (!isSourceBackedResource(ti))
-    return true; // not a source-backed resource (e.g. a scene) — nothing to open
+    return true; // not a source-backed resource (e.g. a scene) — nothing to
+                 // open
 
   const std::string source = resolveSource(*asset);
   rs->createInternal(asset->id,
@@ -382,8 +393,13 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
     if (!base)
       continue;
     for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
-      if (!ti->isAbstract() && ti->getConstructorCount() > 0)
-        result.push_back(ti->getName());
+      if (ti->isAbstract() || ti->getConstructorCount() == 0)
+        continue;
+      // File-backed types (extensions meta) come in through import, not
+      // creation.
+      if (ti->getMetadata("extensions").isValid())
+        continue;
+      result.push_back(ti->getName());
     }
   }
   std::ranges::sort(result);
@@ -391,8 +407,31 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
   return result;
 }
 
+void PhAssetServer::saveInstanceAssets(PhResourceServer *rs) const {
+  if (!rs)
+    return;
+  for (const auto &[path, asset] : _byPath) {
+    if (asset.mode != "internal")
+      continue;
+    const std::string src = resolveSource(asset);
+    if (!src.ends_with(".res"))
+      continue;
+    auto res = rs->getById(asset.id);
+    if (!res)
+      continue;
+    auto *ti = PhTypeRegistry::getType(&typeid(*res));
+    if (!ti)
+      continue;
+    PhArchive node = PhReflectionArchive::save(res.get(), ti);
+    PhFile file(src);
+    if (file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+      file.write(node.dump(PhArchive::Format::TOML));
+  }
+}
+
 bool PhAssetServer::deleteAsset(const std::string &assetPath) {
-  if (const PhAsset *asset = getByPath(assetPath); asset && !asset->source.empty()) {
+  if (const PhAsset *asset = getByPath(assetPath);
+      asset && !asset->source.empty()) {
     const std::string src = PhFile::resolvePath(asset->source);
     if (PhFile::exists(src))
       PhFile::moveToTrash(src);
@@ -406,7 +445,8 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
   const fs::path resolved = PhFile::resolvePath(assetPath);
   const fs::path dir = resolved.parent_path();
 
-  if (const PhAsset *asset = getByPath(assetPath); asset && !asset->source.empty()) {
+  if (const PhAsset *asset = getByPath(assetPath);
+      asset && !asset->source.empty()) {
     const std::string srcResolved = PhFile::resolvePath(asset->source);
     if (PhFile::exists(srcResolved)) {
       const fs::path srcPath(srcResolved);

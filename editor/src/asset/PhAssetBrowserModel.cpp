@@ -3,7 +3,6 @@
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
-#include <PhFontSystem.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
@@ -94,9 +93,12 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
 
 QHash<int, QByteArray> PhAssetBrowserModel::roleNames() const {
   return {
-      {NameRole, "fileName"},           {PathRole, "filePath"},
-      {IsDirectoryRole, "isDirectory"}, {IsLoadedRole, "isLoaded"},
-      {AssetTypeRole, "assetType"},     {TypeNameRole, "typeName"},
+      {NameRole, "fileName"},
+      {PathRole, "filePath"},
+      {IsDirectoryRole, "isDirectory"},
+      {IsLoadedRole, "isLoaded"},
+      {AssetTypeRole, "assetType"},
+      {TypeNameRole, "typeName"},
       {ThumbnailUrlRole, "thumbnailUrl"},
   };
 }
@@ -428,34 +430,6 @@ bool PhAssetBrowserModel::importAsReference(const QString &sourceUrl) {
   return true;
 }
 
-QStringList PhAssetBrowserModel::systemFontFamilies() const {
-  QStringList out;
-  for (const std::string &f : PhFontSystem::listFamilies())
-    out << QString::fromStdString(f);
-  return out;
-}
-
-QStringList PhAssetBrowserModel::systemFontStyles(const QString &family) const {
-  QStringList out;
-  const std::string fam = family.toStdString();
-  for (const PhSystemFont &f : PhFontSystem::listFonts())
-    if (f.family == fam)
-      out << QString::fromStdString(f.style);
-  return out;
-}
-
-bool PhAssetBrowserModel::importSystemFont(const QString &family,
-                                           const QString &style, bool asCopy) {
-  const std::string file =
-      PhFontSystem::resolve(family.toStdString(), style.toStdString());
-  if (file.empty()) {
-    emit importFailed(QString("Font not found: %1").arg(family));
-    return false;
-  }
-  const QString path = QString::fromStdString(file);
-  return asCopy ? importAsCopy(path) : importAsReference(path);
-}
-
 bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
@@ -664,8 +638,7 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
 
   const bool isDirectory = n.isDirectory;
   const QString oldPath = n.absolutePath;
-  const QString newPath =
-      QFileInfo(oldPath).dir().filePath(trimmed + ".asset");
+  const QString newPath = QFileInfo(oldPath).dir().filePath(trimmed + ".asset");
 
   const bool ok =
       isDirectory
@@ -688,8 +661,7 @@ void PhAssetBrowserModel::createAssetInteractive(const QString &typeName) {
                            ? QStringLiteral("NewScene")
                            : typeName.toLower();
   const QString name = PhEditor::getInstance().promptText(
-      tr("Create Asset"), tr("Name (type: %1)").arg(typeName),
-      base + ".asset");
+      tr("Create Asset"), tr("Name (type: %1)").arg(typeName), base + ".asset");
   if (!name.isEmpty())
     createAsset(typeName, name);
 }
@@ -709,18 +681,8 @@ void PhAssetBrowserModel::deleteItemInteractive(int row) {
   const QString name = _currentNode->children[childRow]->name;
 
   if (PhEditor::getInstance().confirm(tr("Delete"),
-                                         tr("Delete \"%1\"?").arg(name)))
+                                      tr("Delete \"%1\"?").arg(name)))
     deleteItem(row);
-}
-
-void PhAssetBrowserModel::importSystemFontInteractive() {
-  const QVariantMap r = PhEditor::getInstance().openDialog(
-      "qrc:/src/common/dialogs/FontImportForm.qml", tr("Import System Font"),
-      {}, {{"assetModel", this}});
-  const QString family = r.value("family").toString();
-  if (!family.isEmpty())
-    importSystemFont(family, r.value("style").toString(),
-                     r.value("copy").toBool());
 }
 
 void PhAssetBrowserModel::importFileInteractive() {
@@ -743,8 +705,6 @@ void PhAssetBrowserModel::showContextMenu(int row) {
 
   menu.addAction(tr("Import File..."), this,
                  [this] { importFileInteractive(); });
-  menu.addAction(tr("System Font..."), this,
-                 [this] { importSystemFontInteractive(); });
   menu.addSeparator();
   QMenu *create = menu.addMenu(tr("New Asset"));
   for (const QString &type : availableAssetTypes())
@@ -767,8 +727,7 @@ void PhAssetBrowserModel::showCreateAssetMenu() {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   QMenu menu(parent);
   for (const QString &type : availableAssetTypes())
-    menu.addAction(type, this,
-                   [this, type] { createAssetInteractive(type); });
+    menu.addAction(type, this, [this, type] { createAssetInteractive(type); });
   menu.exec(QCursor::pos());
 }
 

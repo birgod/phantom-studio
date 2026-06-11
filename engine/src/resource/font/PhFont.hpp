@@ -49,10 +49,11 @@ struct PhGlyphBitmap {
   int offsetY = 0;                // top offset from baseline (+up), pixels
 };
 
-// A TrueType/OpenType font resource. Loaded via the AssetServer meta pipeline
-// (extensions ttf/otf). Exposes metrics, outlines, triangulated meshes and
-// rasterized bitmaps — the shared source from which 2D/3D text rendering
-// derives. Per-glyph results are cached on the instance.
+// Abstract TrueType/OpenType font resource. Subclasses provide the face file
+// (PhFileFont: a project file; PhSystemFont: an OS-installed face resolved via
+// PhFontSystem). Exposes metrics, outlines, triangulated meshes and rasterized
+// bitmaps — the shared source from which 2D/3D text rendering derives.
+// Per-glyph results are cached on the instance.
 //
 // Not thread-safe for concurrent glyph queries (assumed single-threaded on the
 // render thread); only face creation is globally serialized via PhFontLibrary.
@@ -61,10 +62,6 @@ public:
   PhFont();
   ~PhFont() override;
 
-  void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
-
-  bool loadSource(const std::string &path) override;
   bool needsMainThreadFinalize() const override { return false; }
 
   bool isFaceReady() const;
@@ -82,6 +79,13 @@ public:
 protected:
   void onLoad() override;
   void onUnload() override;
+
+  // Path (engine-virtual or absolute) of the face to load; empty = no face.
+  virtual std::string faceFile() const = 0;
+
+  // Drop the current face and re-resolve via faceFile(); for subclasses whose
+  // face selection changed (e.g. a system font's family).
+  void reloadFace();
 
 private:
   struct Impl;

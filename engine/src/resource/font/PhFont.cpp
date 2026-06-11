@@ -1,6 +1,6 @@
 #include "PhFont.hpp"
-#include "PhFontLibrary.hpp" // FreeType
 #include "PhFilePath.hpp"
+#include "PhFontLibrary.hpp" // FreeType
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 
@@ -19,8 +19,8 @@
 namespace {
 
 // Extract glyph contours straight from a FreeType outline (FT_LOAD_NO_SCALE, so
-// coordinates are in font units) into em-normalized, Y-up polylines. Béziers are
-// flattened; the previous on-curve point seeds each segment.
+// coordinates are in font units) into em-normalized, Y-up polylines. Béziers
+// are flattened; the previous on-curve point seeds each segment.
 struct OutlineSink {
   PhGlyphContours *contours;
   std::vector<PhVector2f> current;
@@ -65,8 +65,8 @@ int outlineConicTo(const FT_Vector *ctrl, const FT_Vector *to, void *user) {
   s->last = *to;
   return 0;
 }
-int outlineCubicTo(const FT_Vector *c1, const FT_Vector *c2, const FT_Vector *to,
-                   void *user) {
+int outlineCubicTo(const FT_Vector *c1, const FT_Vector *c2,
+                   const FT_Vector *to, void *user) {
   auto *s = static_cast<OutlineSink *>(user);
   constexpr int kSteps = 12;
   double x0 = s->last.x, y0 = s->last.y;
@@ -152,7 +152,6 @@ void buildMesh(const PhGlyphContours &contours, PhGlyphMesh &mesh) {
 } // namespace
 
 struct PhFont::Impl {
-  std::string sourcePath;
   std::vector<unsigned char> fileData; // backs FT_New_Memory_Face
   FT_Face face = nullptr;
   PhFontMetrics metrics;
@@ -173,7 +172,8 @@ struct PhFont::Impl {
     if (ready) {
       FT_UInt gi = FT_Get_Char_Index(face, cp);
       if (FT_Load_Glyph(face, gi, FT_LOAD_NO_SCALE) == 0)
-        extractContours(face, static_cast<double>(metrics.unitsPerEm), contours);
+        extractContours(face, static_cast<double>(metrics.unitsPerEm),
+                        contours);
     }
     return contourCache.emplace(cp, std::move(contours)).first->second;
   }
@@ -188,26 +188,18 @@ PhFont::~PhFont() {
   }
 }
 
-void PhFont::setSourcePath(const std::string &path) {
-  _impl->sourcePath = path;
-}
-
-const std::string &PhFont::getSourcePath() const { return _impl->sourcePath; }
-
-bool PhFont::loadSource(const std::string &path) {
-  setSourcePath(path);
-  return true;
-}
-
 bool PhFont::isFaceReady() const { return _impl->ready; }
 
 const PhFontMetrics &PhFont::metrics() const { return _impl->metrics; }
 
 void PhFont::onLoad() {
-  if (_impl->ready || _impl->sourcePath.empty())
+  if (_impl->ready)
+    return;
+  const std::string file = faceFile();
+  if (file.empty())
     return;
 
-  std::filesystem::path fsPath = PhFilePath::resolve(_impl->sourcePath);
+  std::filesystem::path fsPath = PhFilePath::resolve(file);
   std::ifstream in(fsPath, std::ios::binary);
   if (!in)
     return;
@@ -246,6 +238,11 @@ void PhFont::onUnload() {
     _impl->face = nullptr;
   }
   _impl->ready = false;
+}
+
+void PhFont::reloadFace() {
+  onUnload();
+  onLoad();
 }
 
 bool PhFont::hasGlyph(char32_t codepoint) const {
@@ -331,13 +328,6 @@ PhGlyphBitmap PhFont::glyphBitmap(char32_t codepoint, int pixelSize) const {
   return _impl->bitmapCache.emplace(key, std::move(result)).first->second;
 }
 
-PH_REGISTRATION {
-  PhType<PhFont>("PhFont")
-      .constructor<>()
-      .base_class<PhResource>()
-      .type_meta("extensions", "ttf otf")
-      .type_meta("preload", false)
-      .property("sourcePath", &PhFont::getSourcePath, &PhFont::setSourcePath)
-      .property_meta("widget", "path")
-      .property_meta("pathFilter", "Fonts (*.ttf *.otf)");
-}
+// Abstract: no constructor — never offered in asset menus; concrete faces come
+// from PhFileFont / PhSystemFont.
+PH_REGISTRATION { PhType<PhFont>("PhFont").base_class<PhResource>(); }

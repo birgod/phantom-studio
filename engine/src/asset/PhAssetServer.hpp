@@ -47,7 +47,8 @@ public:
   bool deleteAsset(const std::string &assetPath);
 
   // Rename an asset's .asset file and owned source to newBaseName (no ext).
-  bool renameAsset(const std::string &assetPath, const std::string &newBaseName);
+  bool renameAsset(const std::string &assetPath,
+                   const std::string &newBaseName);
 
   // Create a new folder named `name` under parentDir.
   bool createFolder(const std::string &parentDir, const std::string &name);
@@ -61,11 +62,17 @@ public:
   // Load the asset's source file into the given ResourceServer.
   bool openAsset(const std::string &assetPath, PhResourceServer *rs);
 
+  // Write every opened instance-backed resource (internal assets whose source
+  // is a .res TOML) back to its data file. Called on project save, mirroring
+  // how scenes persist.
+  void saveInstanceAssets(PhResourceServer *rs) const;
+
   // Open an asset by its id (resolves the path internally).
   bool openAssetById(const std::string &id, PhResourceServer *rs);
 
   // Async-create all non-scene assets in the ResourceServer cache.
-  // Resources become available via rs->getById(id); enabled() runs in background.
+  // Resources become available via rs->getById(id); enabled() runs in
+  // background.
   void preloadAll(PhResourceServer *rs);
 
   // Map a file extension (lower-case, no dot) to an asset type name.

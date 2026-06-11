@@ -56,9 +56,9 @@ bool isFontFile(const std::string &path) {
   return ext == "ttf" || ext == "otf" || ext == "ttc" || ext == "otc";
 }
 
-const std::vector<PhSystemFont> &fonts() {
+const std::vector<PhFontFaceInfo> &fonts() {
   static std::once_flag once;
-  static std::vector<PhSystemFont> cache;
+  static std::vector<PhFontFaceInfo> cache;
   std::call_once(once, [] {
     StderrSilencer silence; // fontconfig version-skew chatter
     if (!FcInit())
@@ -86,7 +86,7 @@ const std::vector<PhSystemFont> &fonts() {
       FcPatternDestroy(pat);
 
     std::sort(cache.begin(), cache.end(),
-              [](const PhSystemFont &a, const PhSystemFont &b) {
+              [](const PhFontFaceInfo &a, const PhFontFaceInfo &b) {
                 return a.family != b.family ? a.family < b.family
                                             : a.style < b.style;
               });
@@ -98,11 +98,11 @@ const std::vector<PhSystemFont> &fonts() {
 
 namespace PhFontSystem {
 
-const std::vector<PhSystemFont> &listFonts() { return fonts(); }
+const std::vector<PhFontFaceInfo> &listFonts() { return fonts(); }
 
 std::vector<std::string> listFamilies() {
   std::vector<std::string> out;
-  for (const PhSystemFont &f : fonts())
+  for (const PhFontFaceInfo &f : fonts())
     if (out.empty() || out.back() != f.family)
       out.push_back(f.family);
   return out;
@@ -111,8 +111,8 @@ std::vector<std::string> listFamilies() {
 std::string resolve(const std::string &family, const std::string &style) {
   // Exact (family, style) wins; otherwise prefer the Regular/Book face of the
   // family, else any face of it.
-  const PhSystemFont *best = nullptr;
-  for (const PhSystemFont &f : fonts()) {
+  const PhFontFaceInfo *best = nullptr;
+  for (const PhFontFaceInfo &f : fonts()) {
     if (f.family != family)
       continue;
     if (!style.empty() && f.style == style)

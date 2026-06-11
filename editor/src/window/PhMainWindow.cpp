@@ -1015,6 +1015,8 @@ void PhMainWindow::saveProject() {
   const bool ok = engine.save(_phantomTomlPath.toStdString());
 
   auto *as = engine.getSubsystem<PhAssetServer>();
+  if (as)
+    as->saveInstanceAssets(engine.getSubsystem<PhResourceServer>());
   if (as) {
     for (auto &[assetPath, entry] : _sceneEntries) {
       if (!entry.scene)

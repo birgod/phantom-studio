@@ -64,12 +64,6 @@ public:
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
   Q_INVOKABLE void importWithDialog(const QStringList &sourceUrls);
 
-  // System (OS-installed) fonts: list families/styles and import the resolved
-  // font file as a project asset (copy or reference).
-  Q_INVOKABLE QStringList systemFontFamilies() const;
-  Q_INVOKABLE QStringList systemFontStyles(const QString &family) const;
-  Q_INVOKABLE bool importSystemFont(const QString &family, const QString &style,
-                                    bool asCopy);
   Q_INVOKABLE bool openAsset(const QString &assetPath);
   Q_INVOKABLE void activateScene(int row);
   Q_INVOKABLE bool isSceneType(const QString &typeName) const;
@@ -91,7 +85,6 @@ public:
   Q_INVOKABLE void createAssetInteractive(const QString &typeName);
   Q_INVOKABLE void createFolderInteractive();
   Q_INVOKABLE void deleteItemInteractive(int row);
-  Q_INVOKABLE void importSystemFontInteractive();
   Q_INVOKABLE void importFileInteractive();
 
   // Native context menus, shown at the global cursor position so they are not
