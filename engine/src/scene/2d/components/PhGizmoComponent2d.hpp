@@ -13,9 +13,14 @@ class PhGpuCommandBuffer;
 enum class GizmoHandle2d {
   None,
   Body,
-  TL, TC, TR,
-  ML, MR,
-  BL, BC, BR,
+  TL,
+  TC,
+  TR,
+  ML,
+  MR,
+  BL,
+  BC,
+  BR,
   RotateHandle,
 };
 
@@ -43,7 +48,6 @@ protected:
   void onStop() override;
 
 private:
-  bool ensurePipeline();
   void invalidateGpu();
 
   struct HandlePositions {

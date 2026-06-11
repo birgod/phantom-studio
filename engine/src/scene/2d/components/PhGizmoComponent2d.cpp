@@ -1,23 +1,14 @@
 #include "PhGizmoComponent2d.hpp"
-#include "PhByteArray.hpp"
 #include "PhCommandServer.hpp"
-#include "PhDebugDraw.hpp"
 #include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGraphicsServer.hpp"
-#include "PhLogger.hpp"
 #include "PhNode2d.hpp"
+#include "PhPrimitiveBatch3d.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
 #include "PhSetPropertyCommand.hpp"
 #include <cmath>
-#include <cstring>
 #include <numbers>
-#include <vector>
 
 static constexpr float kHandleHalfSize = 5.0f;   // viewport pixels
 static constexpr float kRotHandleRadius = 6.0f;  // viewport pixels
@@ -25,78 +16,9 @@ static constexpr float kRotHandleOffset = 30.0f; // canvas units above top
 static constexpr float kHitRadius = 8.0f;        // viewport pixels
 static constexpr float kOutlineThickness = 1.5f; // viewport pixels
 
-static const float kOutlineColor[4] = {0.2f, 0.6f, 1.0f, 1.0f};
-static const float kHandleColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-static const float kRotColor[4] = {0.3f, 1.0f, 0.5f, 1.0f};
-
-struct VertUniform {
-  float mvp[16];
-};
-struct FragUniform {
-  float color[4];
-};
-
-using GizmoVert = PhDebugDraw::Vertex;
-
-// ---------------------------------------------------------------------------
-// Filled quad helper (two triangles)
-// ---------------------------------------------------------------------------
-static void appendFilledRect(std::vector<GizmoVert> &verts,
-                             std::vector<uint16_t> &idx, float cx, float cy,
-                             float hw, float hh) {
-  auto b = static_cast<uint16_t>(verts.size());
-  verts.push_back({cx - hw, cy - hh, 0});
-  verts.push_back({cx + hw, cy - hh, 0});
-  verts.push_back({cx + hw, cy + hh, 0});
-  verts.push_back({cx - hw, cy + hh, 0});
-  idx.insert(idx.end(), {b, uint16_t(b + 1), uint16_t(b + 2), b,
-                         uint16_t(b + 2), uint16_t(b + 3)});
-}
-
-// ---------------------------------------------------------------------------
-// GPU batch helper
-// ---------------------------------------------------------------------------
-struct GpuBatch2d {
-  std::unique_ptr<PhGpuBuffer> vb;
-  std::unique_ptr<PhGpuBuffer> ib;
-  uint32_t indexCount = 0;
-
-  bool upload(PhGpuDevice *dev, const std::vector<GizmoVert> &v,
-              const std::vector<uint16_t> &ix) {
-    if (v.empty() || ix.empty()) {
-      indexCount = 0;
-      return false;
-    }
-    uint32_t vbBytes = static_cast<uint32_t>(v.size() * sizeof(GizmoVert));
-    uint32_t ibBytes = static_cast<uint32_t>(ix.size() * sizeof(uint16_t));
-    if (!vb || vb->size() < vbBytes) {
-      vb = dev->newBuffer();
-      vb->setType(PhGpuBufferType::Vertex);
-      vb->setUsage(PhGpuBufferUsage::Stream);
-      vb->setSize(vbBytes * 2);
-      if (!vb->create()) {
-        vb.reset();
-        return false;
-      }
-    }
-    if (!ib || ib->size() < ibBytes) {
-      ib = dev->newBuffer();
-      ib->setType(PhGpuBufferType::Index);
-      ib->setUsage(PhGpuBufferUsage::Stream);
-      ib->setSize(ibBytes * 2);
-      if (!ib->create()) {
-        ib.reset();
-        return false;
-      }
-    }
-    vb->update(
-        PhByteArray(reinterpret_cast<const uint8_t *>(v.data()), vbBytes));
-    ib->update(
-        PhByteArray(reinterpret_cast<const uint8_t *>(ix.data()), ibBytes));
-    indexCount = static_cast<uint32_t>(ix.size());
-    return true;
-  }
-};
+static const PhColor kOutlineColor{0.2f, 0.6f, 1.0f, 1.0f};
+static const PhColor kHandleColor{1.0f, 1.0f, 1.0f, 1.0f};
+static const PhColor kRotColor{0.3f, 1.0f, 0.5f, 1.0f};
 
 // ---------------------------------------------------------------------------
 // Impl
@@ -104,11 +26,9 @@ struct GpuBatch2d {
 enum class DragMode2d { None, Move, Rotate, Resize };
 
 struct PhGizmoComponent2d::Impl {
-  std::unique_ptr<PhGpuShader> shader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
-  GpuBatch2d outlineBatch;
-  GpuBatch2d handleBatch;
-  GpuBatch2d rotBatch;
+  // Outline draws first so the handle squares sit on top of it.
+  PhPrimitiveBatch3d outlineBatch;
+  PhPrimitiveBatch3d handleBatch;
 
   DragMode2d dragMode = DragMode2d::None;
   GizmoHandle2d resizeHandle = GizmoHandle2d::None;
@@ -640,65 +560,15 @@ void PhGizmoComponent2d::applyResize(float mx, float my) {
 }
 
 // ---------------------------------------------------------------------------
-// GPU pipeline
-// ---------------------------------------------------------------------------
-bool PhGizmoComponent2d::ensurePipeline() {
-  if (_impl->pipeline)
-    return true;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice())
-    return false;
-  auto *dev = gs->getDevice();
-
-  auto shader = dev->newShader();
-  if (!shader->loadVertexBytecodeFromFile("exe://shader/gizmo.vert.spv") ||
-      !shader->loadFragmentBytecodeFromFile("exe://shader/gizmo.frag.spv")) {
-    PH_LOG_ERROR("PhGizmoComponent2d: shader load failed");
-    return false;
-  }
-  shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(0);
-  shader->setFragmentUniformBufferCount(1);
-  if (!shader->create() || !shader->isValid())
-    return false;
-
-  PhGpuGraphicsPipelineDesc desc;
-  desc.shader = shader.get();
-  desc.vertexAttributes = {{0, 0, PhGpuVertexFormat::Float3, 0}};
-  desc.vertexBindings = {{0, 12, PhGpuVertexInputRate::Vertex}};
-  desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
-  desc.sampleCount = gs->getMsaaSampleCount();
-  desc.depthTestEnable = false;
-  desc.depthWriteEnable = false;
-  desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
-  desc.cullMode = false;
-
-  auto pipeline = dev->newPipeline();
-  pipeline->setDescriptor(desc);
-  if (!pipeline->create())
-    return false;
-
-  _impl->shader = std::move(shader);
-  _impl->pipeline = std::move(pipeline);
-  return true;
-}
-
-void PhGizmoComponent2d::invalidateGpu() {
-  _impl->pipeline.reset();
-  _impl->shader.reset();
-  _impl->outlineBatch = {};
-  _impl->handleBatch = {};
-  _impl->rotBatch = {};
-}
-
-// ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
+void PhGizmoComponent2d::invalidateGpu() {
+  _impl->outlineBatch.invalidate();
+  _impl->handleBatch.invalidate();
+}
+
 void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
                                 const PhMatrix4f &ortho) {
-  if (!ensurePipeline())
-    return;
   auto *node = getNode();
   if (!node)
     return;
@@ -706,82 +576,52 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
   auto *s = static_cast<PhScene2d *>(node->getScene());
   if (!s)
     return;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice())
+  float vpW = static_cast<float>(s->getViewportWidth());
+  float vpH = static_cast<float>(s->getViewportHeight());
+  if (vpW <= 0 || vpH <= 0)
     return;
-  auto *dev = gs->getDevice();
 
   float z = s->getViewZoom();
-  // Handle half-size and outline thickness in canvas units (constant viewport
-  // px)
+  // Handle half-size in canvas units (constant viewport px); line widths
+  // are viewport px natively.
   float hs = kHandleHalfSize / z;
   float rr = kRotHandleRadius / z;
-  float ot = kOutlineThickness / z;
 
   auto hc = computeHandlesLocal();
   if (!hc.valid)
     return;
 
-  // ---- Outline (bounding box) ----
-  std::vector<GizmoVert> outV;
-  std::vector<uint16_t> outI;
-  PhDebugDraw::appendTube(outV, outI, {hc.tl.x(), hc.tl.y(), 0},
-                          {hc.tr.x(), hc.tr.y(), 0}, ot);
-  PhDebugDraw::appendTube(outV, outI, {hc.tr.x(), hc.tr.y(), 0},
-                          {hc.br.x(), hc.br.y(), 0}, ot);
-  PhDebugDraw::appendTube(outV, outI, {hc.br.x(), hc.br.y(), 0},
-                          {hc.bl.x(), hc.bl.y(), 0}, ot);
-  PhDebugDraw::appendTube(outV, outI, {hc.bl.x(), hc.bl.y(), 0},
-                          {hc.tl.x(), hc.tl.y(), 0}, ot);
-  // Stem from visual top-center (bc in Y-up canvas) to rotate handle
-  PhDebugDraw::appendTube(outV, outI, {hc.bc.x(), hc.bc.y(), 0},
-                          {hc.rot.x(), hc.rot.y(), 0}, ot);
+  // The viewport pass has no depth attachment.
+  _impl->outlineBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
+  _impl->handleBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
 
-  // ---- Handles (8 squares) ----
-  std::vector<GizmoVert> hndV;
-  std::vector<uint16_t> hndI;
-  for (auto &pt : {hc.tl, hc.tc, hc.tr, hc.ml, hc.mr, hc.bl, hc.bc, hc.br})
-    appendFilledRect(hndV, hndI, pt.x(), pt.y(), hs, hs);
+  // ---- Outline (bounding box) + stem to the rotate handle ----
+  auto &outline = _impl->outlineBatch;
+  outline.clear();
+  const PhVector3f corners[4] = {{hc.tl.x(), hc.tl.y(), 0},
+                                 {hc.tr.x(), hc.tr.y(), 0},
+                                 {hc.br.x(), hc.br.y(), 0},
+                                 {hc.bl.x(), hc.bl.y(), 0}};
+  outline.addPolyline(corners, 4, kOutlineThickness, kOutlineColor, true);
+  outline.addLine({hc.bc.x(), hc.bc.y(), 0}, {hc.rot.x(), hc.rot.y(), 0},
+                  kOutlineThickness, kOutlineColor);
 
-  // ---- Rotate handle (circle) ----
-  std::vector<GizmoVert> rotV;
-  std::vector<uint16_t> rotI;
-  PhDebugDraw::appendCircle2d(rotV, rotI, hc.rot.x(), hc.rot.y(), rr, ot, 16);
+  // ---- Handles (8 squares) + rotate handle circle ----
+  auto &handles = _impl->handleBatch;
+  handles.clear();
+  for (auto &pt : {hc.tl, hc.tc, hc.tr, hc.ml, hc.mr, hc.bl, hc.bc, hc.br}) {
+    const PhVector3f quad[4] = {{pt.x() - hs, pt.y() - hs, 0},
+                                {pt.x() + hs, pt.y() - hs, 0},
+                                {pt.x() + hs, pt.y() + hs, 0},
+                                {pt.x() - hs, pt.y() + hs, 0}};
+    const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
+    handles.addTriangles(quad, 4, indices, 6, kHandleColor);
+  }
+  handles.addCircle2d(hc.rot.x(), hc.rot.y(), rr, kOutlineThickness, kRotColor);
 
-  auto uploadBatch = [&](GpuBatch2d &batch, std::vector<GizmoVert> &v,
-                         std::vector<uint16_t> &ix) {
-    return batch.upload(dev, v, ix);
-  };
-
-  bool hasOut = uploadBatch(_impl->outlineBatch, outV, outI);
-  bool hasHnd = uploadBatch(_impl->handleBatch, hndV, hndI);
-  bool hasRot = uploadBatch(_impl->rotBatch, rotV, rotI);
-
-  if (!hasOut && !hasHnd && !hasRot)
-    return;
-
-  // Handle geometry is in parent-local space; fold the parent frame into MVP.
-  PhMatrix4f mvp = ortho * parentWorldMatrix();
-  VertUniform vu{};
-  std::memcpy(vu.mvp, mvp.data(), sizeof(float) * 16);
-
-  cb.bindGraphicsPipeline(*_impl->pipeline);
-  cb.pushVertexUniformData(
-      0, PhByteArray(reinterpret_cast<const uint8_t *>(&vu), sizeof(vu)));
-
-  auto draw = [&](GpuBatch2d &batch, const float *color) {
-    if (!batch.indexCount)
-      return;
-    FragUniform fu{};
-    std::memcpy(fu.color, color, sizeof(float) * 4);
-    cb.pushFragmentUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
-    cb.bindVertexBuffer(0, *batch.vb);
-    cb.bindIndexBuffer(*batch.ib, 0, true);
-    cb.drawIndexed(batch.indexCount);
-  };
-
-  draw(_impl->outlineBatch, kOutlineColor);
-  draw(_impl->handleBatch, kHandleColor);
-  draw(_impl->rotBatch, kRotColor);
+  // Handle geometry is in parent-local space; fold the parent frame into
+  // the view projection.
+  PhMatrix4f viewProjection = ortho * parentWorldMatrix();
+  outline.flush(cb, viewProjection, vpW, vpH);
+  handles.flush(cb, viewProjection, vpW, vpH);
 }

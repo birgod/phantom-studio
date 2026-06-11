@@ -40,12 +40,10 @@ protected:
   void onStop() override;
 
 private:
-  bool ensurePipeline();
-  bool buildGeometry();
   void invalidateGpu();
 
   std::pair<PhVector3f, PhVector3f> computeRay(float screenX,
-                                                float screenY) const;
+                                               float screenY) const;
   bool onMouseButton(const struct PhMouseButtonEvent &e);
   bool onMouseMove(const struct PhMouseMoveEvent &e);
 };

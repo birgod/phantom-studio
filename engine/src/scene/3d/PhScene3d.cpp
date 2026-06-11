@@ -176,6 +176,8 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
 
   if (_impl->editorOverlaysEnabled) {
     _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPos,
+                                  static_cast<float>(_impl->viewportWidth),
+                                  static_cast<float>(_impl->viewportHeight),
                                   getRootNode(), _impl->activeCamera);
   }
 }

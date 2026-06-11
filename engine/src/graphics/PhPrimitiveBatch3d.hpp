@@ -1,0 +1,88 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhGpuTexture.hpp"
+#include "PhMatrix.hpp"
+#include "PhVector.hpp"
+#include <cstdint>
+#include <memory>
+
+class PhGpuCommandBuffer;
+
+// Batched renderer for editor/debug primitives.
+//
+// Modern GPU APIs rasterize lines and points at a fixed 1px, so lines and
+// points are expanded to screen-space quads in the vertex shader (constant
+// pixel width) and antialiased with a capsule SDF in the fragment shader.
+// Round caps double as round joins, so polylines and tessellated curves
+// look continuous. Fill primitives are plain per-vertex colored triangles.
+//
+// Positions are world space (or any space consistent with the
+// viewProjection passed to flush); widths and sizes are viewport pixels.
+// Usage: clear(), add*() calls, then flush() inside an active render pass.
+class PH_API PhPrimitiveBatch3d {
+public:
+  PhPrimitiveBatch3d();
+  ~PhPrimitiveBatch3d();
+
+  PhPrimitiveBatch3d(const PhPrimitiveBatch3d &) = delete;
+  PhPrimitiveBatch3d &operator=(const PhPrimitiveBatch3d &) = delete;
+  PhPrimitiveBatch3d(PhPrimitiveBatch3d &&) = delete;
+  PhPrimitiveBatch3d &operator=(PhPrimitiveBatch3d &&) = delete;
+
+  // Depth attachment format of the render pass flush() runs in
+  // (Unknown when the pass has no depth attachment). Default: D32F.
+  void setDepthFormat(PhGpuTextureFormat format);
+
+  void clear();
+  bool isEmpty() const;
+
+  // Lines and points (antialiased, constant pixel width)
+  void addPoint(const PhVector3f &position, float sizePx, const PhColor &color);
+  void addLine(const PhVector3f &p0, const PhVector3f &p1, float widthPx,
+               const PhColor &color);
+  void addPolyline(const PhVector3f *points, size_t count, float widthPx,
+                   const PhColor &color, bool closed = false);
+  void addCircle(const PhVector3f &center, const PhVector3f &ax0,
+                 const PhVector3f &ax1, float radius, float widthPx,
+                 const PhColor &color, int segments = 48);
+  void addWireBox(const PhVector3f &center, const PhVector3f &halfExtents,
+                  float widthPx, const PhColor &color);
+  void addWireSphere(const PhVector3f &center, float radius, float widthPx,
+                     const PhColor &color, int segments = 48);
+  void addFrustum(const PhVector3f &origin, const PhVector3f corners[4],
+                  float widthPx, const PhColor &color);
+
+  // 2D conveniences (z = 0)
+  void addRect2d(float x, float y, float w, float h, float widthPx,
+                 const PhColor &color);
+  void addCircle2d(float cx, float cy, float radius, float widthPx,
+                   const PhColor &color, int segments = 48);
+
+  // Filled triangles (MSAA-antialiased)
+  void addTriangles(const PhVector3f *vertices, size_t vertexCount,
+                    const uint16_t *indices, size_t indexCount,
+                    const PhColor &color);
+  void addBox(const PhVector3f &center, const PhVector3f &halfExtents,
+              const PhColor &color);
+  void addCone(const PhVector3f &base, const PhVector3f &dir, float length,
+               float radius, const PhColor &color, int segments = 16);
+  void addSphere(const PhVector3f &center, float radius, const PhColor &color,
+                 int segments = 16);
+
+  // Upload and draw everything added since clear(). Must be called inside
+  // a render pass whose attachments match setDepthFormat() and the engine
+  // MSAA setting. Fills draw first, lines and points on top.
+  bool flush(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
+             float viewportWidth, float viewportHeight);
+
+  // Release GPU resources (pipelines, buffers)
+  void invalidate();
+
+private:
+  bool ensurePipelines();
+
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

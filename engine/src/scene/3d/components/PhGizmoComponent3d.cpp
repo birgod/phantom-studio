@@ -1,34 +1,22 @@
 #include "PhGizmoComponent3d.hpp"
-#include "PhByteArray.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCommandServer.hpp"
-#include "PhDebugDraw.hpp"
 #include "PhEngine.hpp"
 #include "PhEvent.hpp"
-#include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGraphicsServer.hpp"
-#include "PhLogger.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveBatch3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene3d.hpp"
 #include "PhSetPropertyCommand.hpp"
 #include <cmath>
-#include <cstring>
 #include <numbers>
-#include <vector>
 
 // ---------------------------------------------------------------------------
 // Constants (same proportions as the original PhGizmoRenderer)
 // ---------------------------------------------------------------------------
-static constexpr int SEGMENTS = 8;
-static constexpr int RING_SEGMENTS = 32;
 static constexpr float SHAFT_START = 0.10f;
-static constexpr float SHAFT_RADIUS = 0.025f;
 static constexpr float SHAFT_END = 0.75f;
 static constexpr float HEAD_RADIUS = 0.08f;
 static constexpr float TOTAL_LENGTH = 1.00f;
@@ -38,23 +26,19 @@ static constexpr float RING_OUTER_RADIUS = 0.78f;
 static constexpr float SCALE_FACTOR = 0.10f;
 static constexpr float HIT_RADIUS_LOCAL = 0.18f;
 
-// drawable index layout:
-//   0,1,2 = translate arrows (X,Y,Z)
-//   3     = translate center sphere
-//   4,5,6 = rotate rings (X,Y,Z)
-//   7,8,9 = scale handles (X,Y,Z)
-//   10    = scale center cube
-static constexpr int NUM_DRAWABLES = 11;
+static constexpr float SHAFT_WIDTH_PX = 3.0f;
+static constexpr float RING_WIDTH_PX = 6.0f;
+static constexpr float WIRE_WIDTH_PX = 2.0f;
 
 static const PhVector3f AXIS_DIRS[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 
-static const float AXIS_COLORS[3][4] = {
+static const PhColor AXIS_COLORS[3] = {
     {1.0f, 0.20f, 0.20f, 1.0f},
     {0.20f, 1.0f, 0.20f, 1.0f},
     {0.20f, 0.20f, 1.0f, 1.0f},
 };
-static const float HIGHLIGHT_COLOR[4] = {1.0f, 0.85f, 0.0f, 1.0f};
-static const float CENTER_COLOR[4] = {0.9f, 0.9f, 0.9f, 1.0f};
+static const PhColor HIGHLIGHT_COLOR{1.0f, 0.85f, 0.0f, 1.0f};
+static const PhColor CENTER_COLOR{0.9f, 0.9f, 0.9f, 1.0f};
 
 static const PhVector3f RING_TANGENT1[3] = {
     {0.0f, 1.0f, 0.0f},
@@ -66,166 +50,6 @@ static const PhVector3f RING_TANGENT2[3] = {
     {0.0f, 0.0f, 1.0f},
     {0.0f, 1.0f, 0.0f},
 };
-
-using GizmoVertex = PhDebugDraw::Vertex;
-
-struct VertUniform {
-  float mvp[16];
-};
-static_assert(sizeof(VertUniform) == 64);
-struct FragUniform {
-  float color[4];
-};
-static_assert(sizeof(FragUniform) == 16);
-
-// ---------------------------------------------------------------------------
-// Geometry helpers
-// ---------------------------------------------------------------------------
-static PhVector3f rotateForAxis(const PhVector3f &v, int axis) {
-  switch (axis) {
-  case 0:
-    return v;
-  case 1:
-    return PhVector3f(-v.y(), v.x(), v.z());
-  case 2:
-    return PhVector3f(-v.z(), v.y(), v.x());
-  default:
-    return v;
-  }
-}
-
-static void buildArrowGeometry(int axis, std::vector<GizmoVertex> &verts,
-                               std::vector<uint16_t> &indices) {
-  const uint16_t base = static_cast<uint16_t>(verts.size());
-  auto addVert = [&](float x, float y, float z) {
-    PhVector3f p = rotateForAxis({x, y, z}, axis);
-    verts.push_back({p.x(), p.y(), p.z()});
-  };
-
-  for (int i = 0; i < SEGMENTS; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
-    addVert(SHAFT_START, std::cos(a) * SHAFT_RADIUS,
-            std::sin(a) * SHAFT_RADIUS);
-  }
-  for (int i = 0; i < SEGMENTS; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
-    addVert(SHAFT_END, std::cos(a) * SHAFT_RADIUS, std::sin(a) * SHAFT_RADIUS);
-  }
-  for (int i = 0; i < SEGMENTS; i++) {
-    uint16_t i0 = base + i, i1 = base + (i + 1) % SEGMENTS;
-    uint16_t i2 = base + SEGMENTS + i,
-             i3 = base + SEGMENTS + (i + 1) % SEGMENTS;
-    indices.insert(indices.end(), {i0, i2, i1, i1, i2, i3});
-  }
-
-  uint16_t coneBase = base + 2 * SEGMENTS;
-  for (int i = 0; i < SEGMENTS; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
-    addVert(SHAFT_END, std::cos(a) * HEAD_RADIUS, std::sin(a) * HEAD_RADIUS);
-  }
-  uint16_t tipIdx = coneBase + SEGMENTS;
-  addVert(TOTAL_LENGTH, 0, 0);
-  for (int i = 0; i < SEGMENTS; i++) {
-    auto i0 = static_cast<uint16_t>(coneBase + i);
-    auto i1 = static_cast<uint16_t>(coneBase + (i + 1) % SEGMENTS);
-    indices.insert(indices.end(), {i0, tipIdx, i1});
-  }
-  uint16_t coneCenterIdx = tipIdx + 1;
-  addVert(SHAFT_END, 0, 0);
-  for (int i = 0; i < SEGMENTS; i++) {
-    auto i0 = static_cast<uint16_t>(coneBase + i);
-    auto i1 = static_cast<uint16_t>(coneBase + (i + 1) % SEGMENTS);
-    indices.insert(indices.end(), {coneCenterIdx, i1, i0});
-  }
-}
-
-static void buildCenterGeometry(std::vector<GizmoVertex> &verts,
-                                std::vector<uint16_t> &indices) {
-  const uint16_t base = static_cast<uint16_t>(verts.size());
-  const float r = CENTER_RADIUS;
-  verts.insert(
-      verts.end(),
-      {{r, 0, 0}, {-r, 0, 0}, {0, r, 0}, {0, -r, 0}, {0, 0, r}, {0, 0, -r}});
-  uint16_t px = base, nx = base + 1, py = base + 2, ny = base + 3,
-           pz = base + 4, nz = base + 5;
-  indices.insert(indices.end(),
-                 {
-                     px, py, pz, px, pz, ny, px, ny, nz, px, nz, py,
-                     nx, pz, py, nx, py, nz, nx, nz, ny, nx, ny, pz,
-                 });
-}
-
-static void buildRingGeometry(int axis, std::vector<GizmoVertex> &verts,
-                              std::vector<uint16_t> &indices) {
-  const uint16_t base = static_cast<uint16_t>(verts.size());
-  auto addVert = [&](float x, float y, float z) {
-    PhVector3f p = rotateForAxis({x, y, z}, axis);
-    verts.push_back({p.x(), p.y(), p.z()});
-  };
-  for (int i = 0; i < RING_SEGMENTS; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / RING_SEGMENTS;
-    float c = std::cos(a), s = std::sin(a);
-    addVert(0, c * RING_OUTER_RADIUS, s * RING_OUTER_RADIUS);
-    addVert(0, c * RING_INNER_RADIUS, s * RING_INNER_RADIUS);
-  }
-  for (int i = 0; i < RING_SEGMENTS; i++) {
-    int next = (i + 1) % RING_SEGMENTS;
-    uint16_t o0 = base + i * 2, i0 = base + i * 2 + 1, o1 = base + next * 2,
-             i1 = base + next * 2 + 1;
-    indices.insert(indices.end(), {o0, i0, o1, i0, i1, o1});
-  }
-}
-
-static void buildScaleHandleGeometry(int axis, std::vector<GizmoVertex> &verts,
-                                     std::vector<uint16_t> &indices) {
-  const uint16_t base = static_cast<uint16_t>(verts.size());
-  auto addVert = [&](float x, float y, float z) {
-    PhVector3f p = rotateForAxis({x, y, z}, axis);
-    verts.push_back({p.x(), p.y(), p.z()});
-  };
-  for (int i = 0; i < SEGMENTS; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
-    addVert(SHAFT_START, std::cos(a) * SHAFT_RADIUS,
-            std::sin(a) * SHAFT_RADIUS);
-  }
-  for (int i = 0; i < SEGMENTS; i++) {
-    float a = i * 2.0f * std::numbers::pi_v<float> / SEGMENTS;
-    addVert(SHAFT_END, std::cos(a) * SHAFT_RADIUS, std::sin(a) * SHAFT_RADIUS);
-  }
-  for (int i = 0; i < SEGMENTS; i++) {
-    uint16_t i0 = base + i, i1 = base + (i + 1) % SEGMENTS;
-    uint16_t i2 = base + SEGMENTS + i,
-             i3 = base + SEGMENTS + (i + 1) % SEGMENTS;
-    indices.insert(indices.end(), {i0, i2, i1, i1, i2, i3});
-  }
-  const uint16_t cb = static_cast<uint16_t>(verts.size());
-  const float ch = HEAD_RADIUS;
-  const float cx = (SHAFT_END + TOTAL_LENGTH) * 0.5f;
-  const float cs = (TOTAL_LENGTH - SHAFT_END) * 0.5f;
-  addVert(cx - cs, -ch, -ch);
-  addVert(cx + cs, -ch, -ch);
-  addVert(cx + cs, ch, -ch);
-  addVert(cx - cs, ch, -ch);
-  addVert(cx - cs, -ch, ch);
-  addVert(cx + cs, -ch, ch);
-  addVert(cx + cs, ch, ch);
-  addVert(cx - cs, ch, ch);
-  auto c = [&](int i) -> uint16_t { return static_cast<uint16_t>(cb + i); };
-  indices.insert(indices.end(),
-                 {
-                     c(0), c(1), c(2), c(0), c(2), c(3), c(4), c(6), c(5),
-                     c(4), c(7), c(6), c(0), c(4), c(5), c(0), c(5), c(1),
-                     c(2), c(6), c(7), c(2), c(7), c(3), c(0), c(3), c(7),
-                     c(0), c(7), c(4), c(1), c(5), c(6), c(1), c(6), c(2),
-                 });
-}
-
-static void buildScaleCenterGeometry(std::vector<GizmoVertex> &verts,
-                                     std::vector<uint16_t> &indices) {
-  const float r = CENTER_RADIUS * 1.5f;
-  PhDebugDraw::appendBox(verts, indices, {0, 0, 0}, {r, r, r},
-                         SHAFT_RADIUS * 0.5f);
-}
 
 // ---------------------------------------------------------------------------
 // Hit testing helpers
@@ -251,13 +75,7 @@ struct PhGizmoComponent3d::Impl {
   GizmoMode mode = GizmoMode::Translate;
   int highlightAxis = -1;
 
-  std::unique_ptr<PhGpuShader> gpuShader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
-
-  std::unique_ptr<PhGpuBuffer> vertexBuffers[NUM_DRAWABLES];
-  std::unique_ptr<PhGpuBuffer> indexBuffers[NUM_DRAWABLES];
-  uint32_t indexCounts[NUM_DRAWABLES] = {};
-  bool geometryReady = false;
+  PhPrimitiveBatch3d batch;
 
   // drag state
   int dragAxis = -1;
@@ -301,215 +119,82 @@ PhCursorShape PhGizmoComponent3d::desiredCursor() const {
   }
 }
 
-void PhGizmoComponent3d::onStart() { buildGeometry(); }
+void PhGizmoComponent3d::onStart() {}
 
 void PhGizmoComponent3d::onStop() { invalidateGpu(); }
 
-// ---------------------------------------------------------------------------
-// GPU resource management
-// ---------------------------------------------------------------------------
-bool PhGizmoComponent3d::ensurePipeline() {
-  if (_impl->pipeline)
-    return true;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice()) {
-    PH_LOG_ERROR("PhGizmoComponent3d: no graphics server");
-    return false;
-  }
-  auto *device = gs->getDevice();
-
-  auto shader = device->newShader();
-  if (!shader->loadVertexBytecodeFromFile("exe://shader/gizmo.vert.spv") ||
-      !shader->loadFragmentBytecodeFromFile("exe://shader/gizmo.frag.spv")) {
-    PH_LOG_ERROR("PhGizmoComponent3d: failed to load gizmo shaders");
-    return false;
-  }
-  shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(0);
-  shader->setFragmentUniformBufferCount(1);
-  if (!shader->create() || !shader->isValid()) {
-    PH_LOG_ERROR("PhGizmoComponent3d: shader create failed");
-    return false;
-  }
-
-  PhGpuGraphicsPipelineDesc desc;
-  desc.shader = shader.get();
-  desc.vertexAttributes = {{0, 0, PhGpuVertexFormat::Float3, 0}};
-  desc.vertexBindings = {{0, 12, PhGpuVertexInputRate::Vertex}};
-  desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
-  desc.sampleCount = gs->getMsaaSampleCount();
-  desc.depthTestEnable = false;
-  desc.depthWriteEnable = false;
-  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
-  desc.cullMode = false;
-
-  auto pipeline = device->newPipeline();
-  pipeline->setDescriptor(desc);
-  if (!pipeline->create()) {
-    PH_LOG_ERROR("PhGizmoComponent3d: pipeline create failed");
-    return false;
-  }
-
-  _impl->gpuShader = std::move(shader);
-  _impl->pipeline = std::move(pipeline);
-  return true;
-}
-
-bool PhGizmoComponent3d::buildGeometry() {
-  if (_impl->geometryReady)
-    return true;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice())
-    return false;
-  auto *device = gs->getDevice();
-
-  auto upload = [&](int idx, std::vector<GizmoVertex> &v,
-                    std::vector<uint16_t> &ix) -> bool {
-    auto vb = device->newBuffer();
-    vb->setType(PhGpuBufferType::Vertex);
-    vb->setUsage(PhGpuBufferUsage::Static);
-    vb->setSize(static_cast<uint32_t>(v.size() * sizeof(GizmoVertex)));
-    if (!vb->create() ||
-        !vb->update(PhByteArray(reinterpret_cast<const uint8_t *>(v.data()),
-                                v.size() * sizeof(GizmoVertex))))
-      return false;
-
-    auto ib = device->newBuffer();
-    ib->setType(PhGpuBufferType::Index);
-    ib->setUsage(PhGpuBufferUsage::Static);
-    ib->setSize(static_cast<uint32_t>(ix.size() * sizeof(uint16_t)));
-    if (!ib->create() ||
-        !ib->update(PhByteArray(reinterpret_cast<const uint8_t *>(ix.data()),
-                                ix.size() * sizeof(uint16_t))))
-      return false;
-
-    _impl->vertexBuffers[idx] = std::move(vb);
-    _impl->indexBuffers[idx] = std::move(ib);
-    _impl->indexCounts[idx] = static_cast<uint32_t>(ix.size());
-    return true;
-  };
-
-  for (int a = 0; a < 3; a++) {
-    std::vector<GizmoVertex> v;
-    std::vector<uint16_t> ix;
-    buildArrowGeometry(a, v, ix);
-    if (!upload(a, v, ix))
-      return false;
-  }
-  {
-    std::vector<GizmoVertex> v;
-    std::vector<uint16_t> ix;
-    buildCenterGeometry(v, ix);
-    if (!upload(3, v, ix))
-      return false;
-  }
-  for (int a = 0; a < 3; a++) {
-    std::vector<GizmoVertex> v;
-    std::vector<uint16_t> ix;
-    buildRingGeometry(a, v, ix);
-    if (!upload(4 + a, v, ix))
-      return false;
-  }
-  for (int a = 0; a < 3; a++) {
-    std::vector<GizmoVertex> v;
-    std::vector<uint16_t> ix;
-    buildScaleHandleGeometry(a, v, ix);
-    if (!upload(7 + a, v, ix))
-      return false;
-  }
-  {
-    std::vector<GizmoVertex> v;
-    std::vector<uint16_t> ix;
-    buildScaleCenterGeometry(v, ix);
-    if (!upload(10, v, ix))
-      return false;
-  }
-
-  _impl->geometryReady = true;
-  return true;
-}
-
-void PhGizmoComponent3d::invalidateGpu() {
-  _impl->pipeline.reset();
-  _impl->gpuShader.reset();
-  for (int i = 0; i < NUM_DRAWABLES; i++) {
-    _impl->vertexBuffers[i].reset();
-    _impl->indexBuffers[i].reset();
-    _impl->indexCounts[i] = 0;
-  }
-  _impl->geometryReady = false;
-}
+void PhGizmoComponent3d::invalidateGpu() { _impl->batch.invalidate(); }
 
 // ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
 void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &vp,
                                 const PhVector3f &cameraPos) {
-  if (!ensurePipeline() || !buildGeometry())
+  auto *node = getNode();
+  if (!node)
     return;
-  if (!getNode())
+  auto *scene3d = static_cast<PhScene3d *>(node->getScene());
+  if (!scene3d)
+    return;
+  float vpW = static_cast<float>(scene3d->getViewportWidth());
+  float vpH = static_cast<float>(scene3d->getViewportHeight());
+  if (vpW <= 0 || vpH <= 0)
     return;
 
-  PhMatrix4f world = getNode()->getWorldMatrix();
-  PhVector3f gizmoPos(world(0, 3), world(1, 3), world(2, 3));
-  float scale = (cameraPos - gizmoPos).norm() * SCALE_FACTOR;
-
-  PhMatrix4f model = PhMatrix4f::Identity();
-  model(0, 0) = scale;
-  model(1, 1) = scale;
-  model(2, 2) = scale;
-  model(0, 3) = gizmoPos.x();
-  model(1, 3) = gizmoPos.y();
-  model(2, 3) = gizmoPos.z();
-  PhMatrix4f mvp = vp * model;
-
-  VertUniform vu{};
-  std::memcpy(vu.mvp, mvp.data(), sizeof(float) * 16);
-
-  cb.bindGraphicsPipeline(*_impl->pipeline);
-  cb.pushVertexUniformData(
-      0, PhByteArray(reinterpret_cast<const uint8_t *>(&vu), sizeof(vu)));
+  PhMatrix4f world = node->getWorldMatrix();
+  PhVector3f pos(world(0, 3), world(1, 3), world(2, 3));
+  float scale = (cameraPos - pos).norm() * SCALE_FACTOR;
 
   const int hi = _impl->highlightAxis;
+  auto axisColor = [&](int a) {
+    return a == hi ? HIGHLIGHT_COLOR : AXIS_COLORS[a];
+  };
 
-  auto drawIdx = [&](int drawableIdx, int axisIdx) {
-    FragUniform fu{};
-    std::memcpy(fu.color,
-                axisIdx == hi ? HIGHLIGHT_COLOR : AXIS_COLORS[axisIdx],
-                sizeof(float) * 4);
-    cb.pushFragmentUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
-    cb.bindVertexBuffer(0, *_impl->vertexBuffers[drawableIdx]);
-    cb.bindIndexBuffer(*_impl->indexBuffers[drawableIdx], 0, true);
-    cb.drawIndexed(_impl->indexCounts[drawableIdx]);
-  };
-  auto drawCenter = [&](int drawableIdx, const float *color) {
-    FragUniform fu{};
-    std::memcpy(fu.color, color, sizeof(float) * 4);
-    cb.pushFragmentUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
-    cb.bindVertexBuffer(0, *_impl->vertexBuffers[drawableIdx]);
-    cb.bindIndexBuffer(*_impl->indexBuffers[drawableIdx], 0, true);
-    cb.drawIndexed(_impl->indexCounts[drawableIdx]);
-  };
+  auto &batch = _impl->batch;
+  batch.clear();
 
   switch (_impl->mode) {
   case GizmoMode::Translate:
-    for (int a = 0; a < 3; a++)
-      drawIdx(a, a);
-    drawCenter(3, CENTER_COLOR);
+    for (int a = 0; a < 3; a++) {
+      const PhVector3f &dir = AXIS_DIRS[a];
+      batch.addLine(pos + dir * (SHAFT_START * scale),
+                    pos + dir * (SHAFT_END * scale), SHAFT_WIDTH_PX,
+                    axisColor(a));
+      batch.addCone(pos + dir * (SHAFT_END * scale), dir,
+                    (TOTAL_LENGTH - SHAFT_END) * scale, HEAD_RADIUS * scale,
+                    axisColor(a));
+    }
+    batch.addSphere(pos, CENTER_RADIUS * scale, CENTER_COLOR);
     break;
   case GizmoMode::Rotate:
     for (int a = 0; a < 3; a++)
-      drawIdx(4 + a, a);
+      batch.addCircle(pos, RING_TANGENT1[a], RING_TANGENT2[a],
+                      (RING_INNER_RADIUS + RING_OUTER_RADIUS) * 0.5f * scale,
+                      RING_WIDTH_PX, axisColor(a), 64);
     break;
   case GizmoMode::Scale:
-    for (int a = 0; a < 3; a++)
-      drawIdx(7 + a, a);
-    drawCenter(10, CENTER_COLOR);
+    for (int a = 0; a < 3; a++) {
+      const PhVector3f &dir = AXIS_DIRS[a];
+      batch.addLine(pos + dir * (SHAFT_START * scale),
+                    pos + dir * (SHAFT_END * scale), SHAFT_WIDTH_PX,
+                    axisColor(a));
+      // Cube handle covering the [SHAFT_END, TOTAL_LENGTH] span of the axis
+      float center = (SHAFT_END + TOTAL_LENGTH) * 0.5f;
+      float half = (TOTAL_LENGTH - SHAFT_END) * 0.5f;
+      float extents[3] = {HEAD_RADIUS, HEAD_RADIUS, HEAD_RADIUS};
+      extents[a] = half;
+      batch.addBox(pos + dir * (center * scale),
+                   PhVector3f(extents[0], extents[1], extents[2]) * scale,
+                   axisColor(a));
+    }
+    {
+      float r = CENTER_RADIUS * 1.5f * scale;
+      batch.addWireBox(pos, {r, r, r}, WIRE_WIDTH_PX, CENTER_COLOR);
+    }
     break;
   }
+
+  batch.flush(cb, vp, vpW, vpH);
 }
 
 // ---------------------------------------------------------------------------

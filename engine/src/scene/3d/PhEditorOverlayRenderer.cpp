@@ -1,42 +1,20 @@
 #include "PhEditorOverlayRenderer.hpp"
-#include "PhByteArray.hpp"
 #include "PhCameraComponent3d.hpp"
-#include "PhDebugDraw.hpp"
-#include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhLightComponent3d.hpp"
-#include "PhLogger.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveBatch3d.hpp"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <numbers>
 #include <vector>
 
 static constexpr float SCALE_FACTOR = 0.10f;
-static constexpr float TUBE_RADIUS_RATIO = 0.025f;
 static constexpr float FRUSTUM_DISPLAY_FAR = 5.0f;
+static constexpr float LINE_WIDTH_PX = 2.0f;
 
-static const float CAM_COLOR[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-static const float LIGHT_COLOR[4] = {1.0f, 0.85f, 0.2f, 1.0f};
-static const float SPOT_COLOR[4] = {1.0f, 0.55f, 0.1f, 1.0f};
-
-using OverlayVertex = PhDebugDraw::Vertex;
-
-struct VertUniform {
-  float mvp[16];
-};
-static_assert(sizeof(VertUniform) == 64);
-
-struct FragUniform {
-  float color[4];
-};
-static_assert(sizeof(FragUniform) == 16);
+static const PhColor CAM_COLOR{1.0f, 1.0f, 1.0f, 1.0f};
+static const PhColor LIGHT_COLOR{1.0f, 0.85f, 0.2f, 1.0f};
+static const PhColor SPOT_COLOR{1.0f, 0.55f, 0.1f, 1.0f};
 
 static PhVector3f xformPt(const PhMatrix4f &m, const PhVector3f &p) {
   PhVector4f h(p.x(), p.y(), p.z(), 1.0f);
@@ -52,9 +30,8 @@ static PhVector3f worldAxis(const PhMatrix4f &m, int col) {
 
 // ---------- component overlay builders ----------
 
-static void buildCameraOverlay(PhCameraComponent3d *cam, float tubeRadius,
-                               std::vector<OverlayVertex> &verts,
-                               std::vector<uint16_t> &indices) {
+static void buildCameraOverlay(PhCameraComponent3d *cam,
+                               PhPrimitiveBatch3d &batch) {
   if (!cam->getNode())
     return;
   const PhMatrix4f &world = cam->getNode()->getWorldMatrix();
@@ -75,7 +52,7 @@ static void buildCameraOverlay(PhCameraComponent3d *cam, float tubeRadius,
   p[2] = xformPt(world, {hw, -hh, dFar});  // BR
   p[3] = xformPt(world, {-hw, -hh, dFar}); // BL
 
-  PhDebugDraw::appendFrustum(verts, indices, origin, p, tubeRadius);
+  batch.addFrustum(origin, p, LINE_WIDTH_PX, CAM_COLOR);
 
   // Small triangle pointer at top-center of far rect (camera up indicator)
   PhVector3f tc = (p[0] + p[1]) * 0.5f;
@@ -83,21 +60,14 @@ static void buildCameraOverlay(PhCameraComponent3d *cam, float tubeRadius,
   PhVector3f up = worldAxis(world, 1);
   float ts = hh * 0.12f; // Small fixed proportion of frustum height
 
-  auto tb = static_cast<uint16_t>(verts.size());
-  PhVector3f tA = tc + right * ts;
-  PhVector3f tB = tc + up * (ts * 1.2f);
-  PhVector3f tC = tc - right * ts;
-  verts.push_back({tA.x(), tA.y(), tA.z()});
-  verts.push_back({tB.x(), tB.y(), tB.z()});
-  verts.push_back({tC.x(), tC.y(), tC.z()});
-  indices.insert(indices.end(), {tb, static_cast<uint16_t>(tb + 1),
-                                 static_cast<uint16_t>(tb + 2)});
+  const PhVector3f tri[3] = {tc + right * ts, tc + up * (ts * 1.2f),
+                             tc - right * ts};
+  const uint16_t indices[3] = {0, 1, 2};
+  batch.addTriangles(tri, 3, indices, 3, CAM_COLOR);
 }
 
 static void buildDirectionalLightOverlay(const PhMatrix4f &world, float scale,
-                                         float tubeRadius,
-                                         std::vector<OverlayVertex> &verts,
-                                         std::vector<uint16_t> &indices) {
+                                         PhPrimitiveBatch3d &batch) {
   PhVector3f origin = worldPos(world);
   PhVector3f fwd = worldAxis(world, 2);
   PhVector3f right = worldAxis(world, 0);
@@ -115,39 +85,30 @@ static void buildDirectionalLightOverlay(const PhMatrix4f &world, float scale,
       -right * spread - up * spread,
   };
   for (const auto &off : offsets)
-    PhDebugDraw::appendTube(verts, indices, origin + off,
-                            origin + off + fwd * arrowLen, tubeRadius);
+    batch.addLine(origin + off, origin + off + fwd * arrowLen, LINE_WIDTH_PX,
+                  LIGHT_COLOR);
 
   // Small cross at center arrowhead
   PhVector3f tip = origin + fwd * arrowLen;
-  float cs = tubeRadius * 5.0f;
-  PhDebugDraw::appendTube(verts, indices, tip - right * cs, tip + right * cs,
-                          tubeRadius * 0.8f);
-  PhDebugDraw::appendTube(verts, indices, tip - up * cs, tip + up * cs,
-                          tubeRadius * 0.8f);
+  float cs = scale * 0.125f;
+  batch.addLine(tip - right * cs, tip + right * cs, LINE_WIDTH_PX, LIGHT_COLOR);
+  batch.addLine(tip - up * cs, tip + up * cs, LINE_WIDTH_PX, LIGHT_COLOR);
 }
 
 static void buildPointLightOverlay(const PhMatrix4f &world, float range,
-                                   float tubeRadius,
-                                   std::vector<OverlayVertex> &verts,
-                                   std::vector<uint16_t> &indices) {
+                                   PhPrimitiveBatch3d &batch) {
   PhVector3f center = worldPos(world);
   PhVector3f ax0 = worldAxis(world, 0);
   PhVector3f ax1 = worldAxis(world, 1);
   PhVector3f ax2 = worldAxis(world, 2);
 
-  PhDebugDraw::appendCircle(verts, indices, center, ax0, ax1, range,
-                            tubeRadius);
-  PhDebugDraw::appendCircle(verts, indices, center, ax0, ax2, range,
-                            tubeRadius);
-  PhDebugDraw::appendCircle(verts, indices, center, ax1, ax2, range,
-                            tubeRadius);
+  batch.addCircle(center, ax0, ax1, range, LINE_WIDTH_PX, LIGHT_COLOR);
+  batch.addCircle(center, ax0, ax2, range, LINE_WIDTH_PX, LIGHT_COLOR);
+  batch.addCircle(center, ax1, ax2, range, LINE_WIDTH_PX, LIGHT_COLOR);
 }
 
 static void buildSpotLightOverlay(const PhMatrix4f &world, float range,
-                                  float spotAngle, float tubeRadius,
-                                  std::vector<OverlayVertex> &verts,
-                                  std::vector<uint16_t> &indices) {
+                                  float spotAngle, PhPrimitiveBatch3d &batch) {
   PhVector3f origin = worldPos(world);
   PhVector3f fwd = worldAxis(world, 2);
   PhVector3f right = worldAxis(world, 0);
@@ -157,15 +118,14 @@ static void buildSpotLightOverlay(const PhMatrix4f &world, float range,
   float coneRadius = range * std::tan(halfRad);
   PhVector3f coneCenter = origin + fwd * range;
 
-  PhDebugDraw::appendTube(verts, indices, origin, coneCenter, tubeRadius);
+  batch.addLine(origin, coneCenter, LINE_WIDTH_PX, SPOT_COLOR);
   for (int i = 0; i < 8; i++) {
     float a = i * 2.0f * std::numbers::pi_v<float> / 8;
     PhVector3f rim = coneCenter + right * (std::cos(a) * coneRadius) +
                      up * (std::sin(a) * coneRadius);
-    PhDebugDraw::appendTube(verts, indices, origin, rim, tubeRadius);
+    batch.addLine(origin, rim, LINE_WIDTH_PX, SPOT_COLOR);
   }
-  PhDebugDraw::appendCircle(verts, indices, coneCenter, right, up, coneRadius,
-                            tubeRadius);
+  batch.addCircle(coneCenter, right, up, coneRadius, LINE_WIDTH_PX, SPOT_COLOR);
 }
 
 // ---------- scene traversal ----------
@@ -187,113 +147,21 @@ static void collectComponents(PhNode3d *node,
 
 // ---------- Impl ----------
 
-struct GpuBatch {
-  std::unique_ptr<PhGpuBuffer> vb;
-  std::unique_ptr<PhGpuBuffer> ib;
-};
-
-static bool uploadBatch(GpuBatch &batch, PhGpuDevice *device,
-                        const std::vector<OverlayVertex> &verts,
-                        const std::vector<uint16_t> &indices) {
-  if (verts.empty() || indices.empty())
-    return false;
-
-  uint32_t vbBytes =
-      static_cast<uint32_t>(verts.size() * sizeof(OverlayVertex));
-  uint32_t ibBytes = static_cast<uint32_t>(indices.size() * sizeof(uint16_t));
-
-  if (!batch.vb || batch.vb->size() < vbBytes) {
-    batch.vb = device->newBuffer();
-    batch.vb->setType(PhGpuBufferType::Vertex);
-    batch.vb->setUsage(PhGpuBufferUsage::Stream);
-    batch.vb->setSize(vbBytes * 2);
-    if (!batch.vb->create()) {
-      batch.vb.reset();
-      return false;
-    }
-  }
-  if (!batch.ib || batch.ib->size() < ibBytes) {
-    batch.ib = device->newBuffer();
-    batch.ib->setType(PhGpuBufferType::Index);
-    batch.ib->setUsage(PhGpuBufferUsage::Stream);
-    batch.ib->setSize(ibBytes * 2);
-    if (!batch.ib->create()) {
-      batch.ib.reset();
-      return false;
-    }
-  }
-  batch.vb->update(
-      PhByteArray(reinterpret_cast<const uint8_t *>(verts.data()), vbBytes));
-  batch.ib->update(
-      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()), ibBytes));
-  return true;
-}
-
 struct PhEditorOverlayRenderer::Impl {
-  std::unique_ptr<PhGpuShader> gpuShader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
-
-  GpuBatch camBatch;
-  GpuBatch lightBatch; // non-spot verts first, then spot verts; separate index
-                       // ranges
+  PhPrimitiveBatch3d batch;
 };
 
 PhEditorOverlayRenderer::PhEditorOverlayRenderer()
     : _impl(std::make_unique<Impl>()) {}
 PhEditorOverlayRenderer::~PhEditorOverlayRenderer() = default;
 
-bool PhEditorOverlayRenderer::ensurePipeline() {
-  if (_impl->pipeline)
-    return true;
-
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice())
-    return false;
-  auto *device = gs->getDevice();
-
-  auto shader = device->newShader();
-  if (!shader->loadVertexBytecodeFromFile("exe://shader/gizmo.vert.spv") ||
-      !shader->loadFragmentBytecodeFromFile("exe://shader/gizmo.frag.spv")) {
-    PH_LOG_ERROR("PhEditorOverlayRenderer: failed to load shaders");
-    return false;
-  }
-  shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(0);
-  shader->setFragmentUniformBufferCount(1);
-  if (!shader->create() || !shader->isValid()) {
-    PH_LOG_ERROR("PhEditorOverlayRenderer: shader create failed");
-    return false;
-  }
-
-  PhGpuGraphicsPipelineDesc desc;
-  desc.shader = shader.get();
-  desc.vertexAttributes = {{0, 0, PhGpuVertexFormat::Float3, 0}};
-  desc.vertexBindings = {{0, 12, PhGpuVertexInputRate::Vertex}};
-  desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
-  desc.sampleCount = gs->getMsaaSampleCount();
-  desc.depthTestEnable = false;
-  desc.depthWriteEnable = false;
-  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
-  desc.cullMode = false;
-
-  auto pipeline = device->newPipeline();
-  pipeline->setDescriptor(desc);
-  if (!pipeline->create()) {
-    PH_LOG_ERROR("PhEditorOverlayRenderer: pipeline create failed");
-    return false;
-  }
-
-  _impl->gpuShader = std::move(shader);
-  _impl->pipeline = std::move(pipeline);
-  return true;
-}
-
 void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
                                      const PhMatrix4f &viewProjection,
-                                     const PhVector3f &camPos, PhNode3d *root,
+                                     const PhVector3f &camPos,
+                                     float viewportWidth, float viewportHeight,
+                                     PhNode3d *root,
                                      const PhCameraComponent3d *activeCamera) {
-  if (!root || !ensurePipeline())
+  if (!root || viewportWidth <= 0 || viewportHeight <= 0)
     return;
 
   std::vector<PhCameraComponent3d *> cameras;
@@ -307,107 +175,30 @@ void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
   if (cameras.empty() && lights.empty())
     return;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
-  if (!gs || !gs->getDevice())
-    return;
-  auto *device = gs->getDevice();
+  auto &batch = _impl->batch;
+  batch.clear();
 
-  // ---- Camera batch ----
-  std::vector<OverlayVertex> camV;
-  std::vector<uint16_t> camI;
-  for (auto *cam : cameras) {
-    if (!cam->getNode())
-      continue;
-    PhVector3f np = worldPos(cam->getNode()->getWorldMatrix());
-    float scale = std::max((camPos - np).norm() * SCALE_FACTOR, 0.1f);
-    buildCameraOverlay(cam, scale * TUBE_RADIUS_RATIO, camV, camI);
-  }
+  for (auto *cam : cameras)
+    buildCameraOverlay(cam, batch);
 
-  // ---- Light batch (non-spot and spot merged, using vertexOffset) ----
-  // Layout: verts = [nonSpotVerts..., spotVerts...]
-  //         indices = [nonSpotIndices(base-0)..., spotIndices(base-0)...]
-  std::vector<OverlayVertex> nonSpotV, spotV;
-  std::vector<uint16_t> nonSpotI, spotI;
   using LT = PhLightComponent3d::LightType;
   for (auto *light : lights) {
     if (!light->getNode())
       continue;
     const PhMatrix4f &world = light->getNode()->getWorldMatrix();
-    PhVector3f np = worldPos(world);
-    float scale = std::max((camPos - np).norm() * SCALE_FACTOR, 0.1f);
-    float tr = scale * TUBE_RADIUS_RATIO;
+    float scale =
+        std::max((camPos - worldPos(world)).norm() * SCALE_FACTOR, 0.1f);
     if (light->getLightType() == LT::Spot) {
-      buildSpotLightOverlay(world, light->getRange(), light->getSpotAngle(), tr,
-                            spotV, spotI);
+      buildSpotLightOverlay(world, light->getRange(), light->getSpotAngle(),
+                            batch);
     } else if (light->getLightType() == LT::Directional) {
-      buildDirectionalLightOverlay(world, scale, tr, nonSpotV, nonSpotI);
+      buildDirectionalLightOverlay(world, scale, batch);
     } else {
-      buildPointLightOverlay(world, light->getRange(), tr, nonSpotV, nonSpotI);
+      buildPointLightOverlay(world, light->getRange(), batch);
     }
   }
 
-  // Merge non-spot + spot into one light batch buffer
-  std::vector<OverlayVertex> lightV;
-  std::vector<uint16_t> lightI;
-  lightV.insert(lightV.end(), nonSpotV.begin(), nonSpotV.end());
-  lightV.insert(lightV.end(), spotV.begin(), spotV.end());
-  lightI.insert(lightI.end(), nonSpotI.begin(), nonSpotI.end());
-  lightI.insert(lightI.end(), spotI.begin(), spotI.end());
-
-  // ---- Upload ----
-  const bool hasCam = uploadBatch(_impl->camBatch, device, camV, camI);
-  const bool hasLight = uploadBatch(_impl->lightBatch, device, lightV, lightI);
-
-  if (!hasCam && !hasLight)
-    return;
-
-  // ---- Draw ----
-  cb.bindGraphicsPipeline(*_impl->pipeline);
-
-  VertUniform vu{};
-  std::memcpy(vu.mvp, viewProjection.data(), sizeof(float) * 16);
-  cb.pushVertexUniformData(
-      0, PhByteArray(reinterpret_cast<const uint8_t *>(&vu), sizeof(vu)));
-
-  FragUniform fu{};
-
-  if (hasCam) {
-    cb.bindVertexBuffer(0, *_impl->camBatch.vb);
-    cb.bindIndexBuffer(*_impl->camBatch.ib, 0, true);
-    std::memcpy(fu.color, CAM_COLOR, sizeof(float) * 4);
-    cb.pushFragmentUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
-    cb.drawIndexed(static_cast<uint32_t>(camI.size()));
-  }
-
-  if (hasLight) {
-    cb.bindVertexBuffer(0, *_impl->lightBatch.vb);
-    cb.bindIndexBuffer(*_impl->lightBatch.ib, 0, true);
-
-    uint32_t nsICount = static_cast<uint32_t>(nonSpotI.size());
-    uint32_t nsVCount = static_cast<uint32_t>(nonSpotV.size());
-    uint32_t spICount = static_cast<uint32_t>(spotI.size());
-
-    if (nsICount > 0) {
-      std::memcpy(fu.color, LIGHT_COLOR, sizeof(float) * 4);
-      cb.pushFragmentUniformData(
-          0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
-      cb.drawIndexed(nsICount, 1, 0, 0);
-    }
-    if (spICount > 0) {
-      std::memcpy(fu.color, SPOT_COLOR, sizeof(float) * 4);
-      cb.pushFragmentUniformData(
-          0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
-      cb.drawIndexed(spICount, 1, nsICount, static_cast<int32_t>(nsVCount));
-    }
-  }
+  batch.flush(cb, viewProjection, viewportWidth, viewportHeight);
 }
 
-void PhEditorOverlayRenderer::invalidate() {
-  _impl->pipeline.reset();
-  _impl->gpuShader.reset();
-  _impl->camBatch.vb.reset();
-  _impl->camBatch.ib.reset();
-  _impl->lightBatch.vb.reset();
-  _impl->lightBatch.ib.reset();
-}
+void PhEditorOverlayRenderer::invalidate() { _impl->batch.invalidate(); }

@@ -20,14 +20,13 @@ public:
   // Traverse root, build and render camera/light overlays.
   // activeCamera is excluded from the frustum visualization.
   void render(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
-              const PhVector3f &camPos, PhNode3d *root,
+              const PhVector3f &camPos, float viewportWidth,
+              float viewportHeight, PhNode3d *root,
               const PhCameraComponent3d *activeCamera = nullptr);
 
   void invalidate();
 
 private:
-  bool ensurePipeline();
-
   struct Impl;
   std::unique_ptr<Impl> _impl;
 };
