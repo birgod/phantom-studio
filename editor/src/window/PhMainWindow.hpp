@@ -43,6 +43,7 @@ public:
 
 protected:
   void showEvent(QShowEvent *event) override;
+  void closeEvent(QCloseEvent *event) override;
 
 private slots:
   void newProject();
@@ -71,6 +72,15 @@ private:
   void persistOpenScenes();
   void restoreOpenScenes();
 
+  // Dock layout: auto-saved per project alongside the open scenes, plus named
+  // templates managed from the menu-bar corner button.
+  void setupLayoutButton();
+  void populateLayoutMenu(QMenu *menu);
+  void applyLayoutState(const QByteArray &state);
+  void saveLayoutTemplate();
+  // Re-resolve _viewportArea after restoreState recreates the dock areas.
+  void rebindViewportArea();
+
   void saveLastProjectPath(const QString &tomlPath);
   void pushRecentProject(const QString &tomlPath);
   void refreshEditorState();
@@ -82,11 +92,13 @@ private:
 
 private:
   ads::CDockManager *_dockManager = nullptr;
-  ads::CDockAreaWidget *_hierarchyArea = nullptr;
-  ads::CDockAreaWidget *_assetsArea = nullptr;
   ads::CDockAreaWidget *_viewportArea =
       nullptr; // center area holding scene docks
   ads::CDockWidget *_placeholderDock = nullptr;
+  // Anchors for applyInitialPanelSizes (docks survive restoreState, areas
+  // don't).
+  ads::CDockWidget *_outlinerDock = nullptr;
+  ads::CDockWidget *_assetsDock = nullptr;
 
   QMenu *_windowMenu = nullptr;
   QList<ads::CDockWidget *> _panelDocks; // fixed side panels, toggled by menu
@@ -101,6 +113,9 @@ private:
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;
   bool _suspendScenePersist = false;
+  bool _restoringLayout = false;
+  bool _layoutRestored = false;
+  QByteArray _defaultLayoutState;
 
   PhSceneView *_activeView = nullptr;
 

@@ -20,9 +20,20 @@ struct PhScenesConfig {
   std::vector<std::string> expanded; // outliner stable keys
 };
 
+struct PhLayoutTemplateConfig {
+  std::string name;
+  std::string state; // base64 ADS dock state
+};
+
+struct PhLayoutConfig {
+  std::string current; // base64 ADS dock state, auto-saved
+  std::vector<PhLayoutTemplateConfig> templates;
+};
+
 struct PhEditorConfig {
   std::string theme = "dark";
   PhViewportConfig viewport;
   PhPanelsConfig panels;
   PhScenesConfig scenes;
+  PhLayoutConfig layout;
 };

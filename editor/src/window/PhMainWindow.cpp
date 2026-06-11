@@ -34,15 +34,18 @@
 #include <PhSceneServer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
+#include <QCloseEvent>
 #include <QDebug>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPainter>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -54,7 +57,9 @@
 #include <QSizePolicy>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QSvgRenderer>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QVariant>
@@ -180,6 +185,22 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
 }
 
 QSettings appSettings() { return QSettings("PhantomStudio", "PhantomStudio"); }
+
+// Render a bundled Tabler icon for native widgets (the QML side uses the
+// phicon image provider; the menu bar is native and needs a QIcon).
+QIcon menuBarIcon(const QString &name, const QColor &color) {
+  QImage img(32, 32, QImage::Format_ARGB32_Premultiplied);
+  img.fill(Qt::transparent);
+  QSvgRenderer renderer(QStringLiteral(":/icons/%1.svg").arg(name));
+  if (renderer.isValid()) {
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    renderer.render(&p);
+    p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    p.fillRect(img.rect(), color);
+  }
+  return QIcon(QPixmap::fromImage(img));
+}
 
 } // namespace
 
@@ -332,22 +353,43 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   _viewportArea =
       _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
-  _hierarchyArea = _dockManager->addDockWidget(ads::LeftDockWidgetArea,
-                                               hierarchyDock, _viewportArea);
+  _dockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock,
+                              _viewportArea);
   _dockManager->addDockWidget(ads::RightDockWidgetArea, propertiesDock,
                               _viewportArea);
-  _assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea,
-                                            assetDock, _viewportArea);
-  _dockManager->addDockWidget(ads::CenterDockWidgetArea, logDock, _assetsArea);
+  auto *assetsArea = _dockManager->addDockWidget(ads::BottomDockWidgetArea,
+                                                 assetDock, _viewportArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, logDock, assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, historyDock,
-                              _assetsArea);
+                              assetsArea);
+  // Tabbing raises the last added dock; the browser is the everyday tab.
+  assetDock->setAsCurrentTab();
 
   _panelDocks = {hierarchyDock, propertiesDock, assetDock, logDock,
                  historyDock};
+  _outlinerDock = hierarchyDock;
+  _assetsDock = assetDock;
   setupWindowMenu();
 
   connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
           &PhMainWindow::onViewportAreaCurrentChanged);
+
+  // Baseline for "Reset Layout": the freshly assembled default arrangement.
+  _defaultLayoutState = _dockManager->saveState();
+  setupLayoutButton();
+
+  // Structural layout changes (dock/undock/float) auto-save the session.
+  // Splitter resizes have no signal; they are captured on app close instead.
+  connect(_dockManager, &ads::CDockManager::dockAreaCreated, this,
+          [this](ads::CDockAreaWidget *) { persistOpenScenes(); });
+  connect(_dockManager, &ads::CDockManager::dockWidgetRemoved, this,
+          [this](ads::CDockWidget *) { persistOpenScenes(); });
+  connect(_dockManager, &ads::CDockManager::floatingWidgetCreated, this,
+          [this](ads::CFloatingDockContainer *) { persistOpenScenes(); });
+
+  // Dock layouts are saved relative to the window, so restore its geometry
+  // before any layout state gets applied.
+  restoreGeometry(appSettings().value("windowGeometry").toByteArray());
 
   const QString lastProject = QSettings("PhantomStudio", "PhantomStudio")
                                   .value("lastProjectPath")
@@ -406,12 +448,23 @@ PhMainWindow::~PhMainWindow() {
 
 void PhMainWindow::showEvent(QShowEvent *event) {
   QMainWindow::showEvent(event);
-  applyInitialPanelSizes();
+  // Heuristic default sizes only apply while no saved layout took over.
+  if (!_layoutRestored)
+    applyInitialPanelSizes();
+}
+
+void PhMainWindow::closeEvent(QCloseEvent *event) {
+  // Final capture: splitter resizes don't pass through persistOpenScenes.
+  persistOpenScenes();
+  appSettings().setValue("windowGeometry", saveGeometry());
+  QMainWindow::closeEvent(event);
 }
 
 void PhMainWindow::applyInitialPanelSizes() {
-  if (_hierarchyArea) {
-    auto *s = ads::internal::findParent<ads::CDockSplitter *>(_hierarchyArea);
+  // Resolve areas through the docks: restoreState (Reset Layout) recreates
+  // the dock areas, so cached area pointers would dangle.
+  if (auto *area = _outlinerDock ? _outlinerDock->dockAreaWidget() : nullptr) {
+    auto *s = ads::internal::findParent<ads::CDockSplitter *>(area);
     if (s && s->orientation() == Qt::Horizontal) {
       const int total = s->width();
       const int side = total / 5;
@@ -420,8 +473,8 @@ void PhMainWindow::applyInitialPanelSizes() {
         s->setSizes({side, total - 2 * side, side});
     }
   }
-  if (_assetsArea) {
-    auto *s = ads::internal::findParent<ads::CDockSplitter *>(_assetsArea);
+  if (auto *area = _assetsDock ? _assetsDock->dockAreaWidget() : nullptr) {
+    auto *s = ads::internal::findParent<ads::CDockSplitter *>(area);
     if (s && s->orientation() == Qt::Vertical) {
       const int total = s->height();
       const int bottom = total / 4;
@@ -476,6 +529,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       ss->registerScene(assetPath.toStdString(), scene);
 
     auto *dock = _dockManager->createDockWidget(sceneName);
+    // Layout save/restore matches docks by objectName; the title (basename)
+    // is not unique across folders, the asset path is.
+    dock->setObjectName(assetPath);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
     auto *qw = new QQuickWidget();
@@ -544,6 +600,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       ss->registerScene(assetPath.toStdString(), scene);
 
     auto *dock = _dockManager->createDockWidget(sceneName);
+    // Layout save/restore matches docks by objectName; the title (basename)
+    // is not unique across folders, the asset path is.
+    dock->setObjectName(assetPath);
     dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
     auto *qw = new QQuickWidget();
@@ -611,6 +670,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     ss->registerScene(assetPath.toStdString(), scene);
 
   auto *dock = _dockManager->createDockWidget(sceneName);
+  dock->setObjectName(assetPath);
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
   auto *qw = new QQuickWidget();
@@ -701,6 +761,11 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
 }
 
 void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
+  // restoreState closes docks missing from the target layout;
+  // applyLayoutState re-docks them afterwards, so keep their scenes alive.
+  if (_restoringLayout)
+    return;
+
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
 
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
@@ -891,6 +956,11 @@ void PhMainWindow::rebuildWindowMenu() {
       });
     }
   }
+
+  // Same entries as the corner button; the only access on platforms with a
+  // native menu bar (macOS), where corner widgets don't exist.
+  _windowMenu->addSeparator();
+  populateLayoutMenu(_windowMenu->addMenu(tr("Layouts")));
 }
 
 void PhMainWindow::newProject() {
@@ -1016,6 +1086,10 @@ void PhMainWindow::saveProjectAs() {
 }
 
 void PhMainWindow::loadProject(const QString &phantomTomlPath) {
+  // Capture the outgoing project's session (incl. final layout) before the
+  // engine switches roots — project:// would already resolve into the new one.
+  persistOpenScenes();
+
   auto &engine = PhEngine::getInstance();
   if (!engine.load(phantomTomlPath.toStdString())) {
     QMessageBox::critical(
@@ -1036,6 +1110,8 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
 
   applyProjectToUi();
   restoreOpenScenes();
+  applyLayoutState(QByteArray::fromBase64(
+      QByteArray::fromStdString(_editorConfig.layout.current)));
   refreshEditorState();
 
   setWindowTitle(QString("Phantom Studio — %1")
@@ -1063,7 +1139,7 @@ void PhMainWindow::applyProjectToUi() {
 }
 
 void PhMainWindow::persistOpenScenes() {
-  if (_suspendScenePersist || _phantomTomlPath.isEmpty())
+  if (_suspendScenePersist || _restoringLayout || _phantomTomlPath.isEmpty())
     return;
 
   auto &open = _editorConfig.scenes.open;
@@ -1085,6 +1161,13 @@ void PhMainWindow::persistOpenScenes() {
   _editorConfig.scenes.expanded.clear();
   for (const QString &key : _outlinerModel->expandedKeys())
     _editorConfig.scenes.expanded.push_back(key.toStdString());
+
+  // Capture the layout only once the window is on screen: before the first
+  // show the splitters still sit at sizeHint defaults, and persisting that
+  // would bake a degenerate layout into the session.
+  if (_dockManager && isVisible())
+    _editorConfig.layout.current =
+        _dockManager->saveState().toBase64().toStdString();
 
   saveEditorConfig(QStringLiteral("project://editor.toml"));
 }
@@ -1116,6 +1199,124 @@ void PhMainWindow::restoreOpenScenes() {
 
   // Re-persist once: prunes scenes whose assets no longer exist.
   persistOpenScenes();
+}
+
+void PhMainWindow::setupLayoutButton() {
+  auto *btn = new QToolButton(menuBar());
+  btn->setIcon(menuBarIcon("layout-board-split", QColor("#cccccc")));
+  btn->setToolTip(tr("Layouts"));
+  btn->setAutoRaise(true);
+  btn->setPopupMode(QToolButton::InstantPopup);
+  btn->setStyleSheet("QToolButton::menu-indicator { image: none; }");
+
+  auto *menu = new QMenu(btn);
+  connect(menu, &QMenu::aboutToShow, this,
+          [this, menu]() { populateLayoutMenu(menu); });
+  btn->setMenu(menu);
+
+  menuBar()->setCornerWidget(btn, Qt::TopRightCorner);
+}
+
+void PhMainWindow::populateLayoutMenu(QMenu *menu) {
+  menu->clear();
+  const bool hasProject = !_phantomTomlPath.isEmpty();
+  const auto &templates = _editorConfig.layout.templates;
+
+  if (templates.empty()) {
+    auto *none = menu->addAction(tr("No Saved Layouts"));
+    none->setEnabled(false);
+  } else {
+    for (const auto &tpl : templates) {
+      const std::string state = tpl.state;
+      menu->addAction(QString::fromStdString(tpl.name), this, [this, state]() {
+        applyLayoutState(
+            QByteArray::fromBase64(QByteArray::fromStdString(state)));
+        persistOpenScenes();
+      });
+    }
+  }
+
+  menu->addSeparator();
+
+  auto *save = menu->addAction(tr("Save Layout As..."), this,
+                               &PhMainWindow::saveLayoutTemplate);
+  save->setEnabled(hasProject);
+
+  if (!templates.empty()) {
+    auto *del = menu->addMenu(tr("Delete Layout"));
+    for (const auto &tpl : templates) {
+      const std::string name = tpl.name;
+      del->addAction(QString::fromStdString(name), this, [this, name]() {
+        std::erase_if(_editorConfig.layout.templates,
+                      [&name](const auto &t) { return t.name == name; });
+        saveEditorConfig(QStringLiteral("project://editor.toml"));
+      });
+    }
+  }
+
+  menu->addSeparator();
+
+  menu->addAction(tr("Reset Layout"), this, [this]() {
+    applyLayoutState(_defaultLayoutState);
+    // The default state was captured pre-show with sizeHint splitter sizes;
+    // re-apply the proportional defaults at the current window size.
+    applyInitialPanelSizes();
+    persistOpenScenes();
+  });
+}
+
+void PhMainWindow::saveLayoutTemplate() {
+  bool ok = false;
+  const QString name =
+      QInputDialog::getText(this, tr("Save Layout"), tr("Layout name:"),
+                            QLineEdit::Normal, {}, &ok)
+          .trimmed();
+  if (!ok || name.isEmpty())
+    return;
+
+  PhLayoutTemplateConfig tpl{
+      name.toStdString(), _dockManager->saveState().toBase64().toStdString()};
+  auto &templates = _editorConfig.layout.templates;
+  auto it = std::find_if(templates.begin(), templates.end(),
+                         [&tpl](const auto &t) { return t.name == tpl.name; });
+  if (it != templates.end())
+    *it = std::move(tpl);
+  else
+    templates.push_back(std::move(tpl));
+
+  saveEditorConfig(QStringLiteral("project://editor.toml"));
+}
+
+void PhMainWindow::applyLayoutState(const QByteArray &state) {
+  if (state.isEmpty() || !_dockManager)
+    return;
+
+  _restoringLayout = true;
+  _dockManager->restoreState(state);
+  rebindViewportArea();
+
+  // Scene docks unknown to the captured layout were closed by restoreState;
+  // dock them back into the viewport area instead of dropping their scenes.
+  for (auto &[path, entry] : _sceneEntries)
+    if (entry.dock && entry.dock->isClosed() && _viewportArea)
+      _dockManager->addDockWidgetTabToArea(entry.dock, _viewportArea);
+
+  _restoringLayout = false;
+  _layoutRestored = true;
+
+  onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
+                                             : -1);
+}
+
+void PhMainWindow::rebindViewportArea() {
+  if (!_placeholderDock)
+    return;
+  auto *area = _placeholderDock->dockAreaWidget();
+  if (!area || area == _viewportArea)
+    return;
+  _viewportArea = area;
+  connect(_viewportArea, &ads::CDockAreaWidget::currentChanged, this,
+          &PhMainWindow::onViewportAreaCurrentChanged, Qt::UniqueConnection);
 }
 
 void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {

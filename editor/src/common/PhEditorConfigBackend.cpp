@@ -49,6 +49,24 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
       }
     }
 
+    if (auto *layout = tbl["layout"].as_table()) {
+      if (auto v = (*layout)["current"].value<std::string>())
+        cfg.layout.current = *v;
+      if (auto *arr = (*layout)["templates"].as_array()) {
+        cfg.layout.templates.clear();
+        for (auto &el : *arr)
+          if (auto *t = el.as_table()) {
+            PhLayoutTemplateConfig tpl;
+            if (auto v = (*t)["name"].value<std::string>())
+              tpl.name = *v;
+            if (auto v = (*t)["state"].value<std::string>())
+              tpl.state = *v;
+            if (!tpl.name.empty())
+              cfg.layout.templates.push_back(std::move(tpl));
+          }
+      }
+    }
+
     return true;
   } catch (...) {
     return false;
@@ -80,6 +98,14 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
                        toml::table{{"open", std::move(openScenes)},
                                    {"active", cfg.scenes.active},
                                    {"expanded", std::move(expandedKeys)}});
+
+  toml::array layoutTemplates;
+  for (const auto &t : cfg.layout.templates)
+    layoutTemplates.push_back(
+        toml::table{{"name", t.name}, {"state", t.state}});
+  tbl.insert_or_assign("layout",
+                       toml::table{{"current", cfg.layout.current},
+                                   {"templates", std::move(layoutTemplates)}});
 
   std::ostringstream ss;
   ss << tbl;
