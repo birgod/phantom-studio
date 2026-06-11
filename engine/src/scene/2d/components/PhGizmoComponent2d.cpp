@@ -2,8 +2,8 @@
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
+#include "PhGpuPrimitiveBatch.hpp"
 #include "PhNode2d.hpp"
-#include "PhPrimitiveBatch3d.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
 #include "PhSetPropertyCommand.hpp"
@@ -27,8 +27,8 @@ enum class DragMode2d { None, Move, Rotate, Resize };
 
 struct PhGizmoComponent2d::Impl {
   // Outline draws first so the handle squares sit on top of it.
-  PhPrimitiveBatch3d outlineBatch;
-  PhPrimitiveBatch3d handleBatch;
+  PhGpuPrimitiveBatch outlineBatch;
+  PhGpuPrimitiveBatch handleBatch;
 
   DragMode2d dragMode = DragMode2d::None;
   GizmoHandle2d resizeHandle = GizmoHandle2d::None;

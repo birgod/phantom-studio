@@ -5,9 +5,9 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
 #include "PhTexture.hpp"
@@ -34,7 +34,7 @@ bool PhShaderMaterial3d::loadShader(const std::string &vertSpvPath,
                                     const std::string &fragSpvPath,
                                     uint32_t fragSamplerCount,
                                     uint32_t fragUniformCount) {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

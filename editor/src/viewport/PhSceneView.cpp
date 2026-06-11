@@ -1,26 +1,33 @@
 #include "PhSceneView.hpp"
 #include "PhInputTranslator.hpp"
 #include <PhEngine.hpp>
-#include <PhGraphicsServer.hpp>
+#include <PhGpuServer.hpp>
 #include <QMouseEvent>
 #include <QQuickWindow>
 #include <QWheelEvent>
 
 bool PhSceneView::hasGpuDevice() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   return gs && gs->getDevice();
 }
 
 Qt::CursorShape PhSceneView::toQtCursor(PhCursorShape shape) {
   switch (shape) {
-  case PhCursorShape::Move: return Qt::SizeAllCursor;
-  case PhCursorShape::Rotate: return Qt::CrossCursor;
-  case PhCursorShape::ResizeNWSE: return Qt::SizeFDiagCursor;
-  case PhCursorShape::ResizeNESW: return Qt::SizeBDiagCursor;
-  case PhCursorShape::ResizeH: return Qt::SizeHorCursor;
-  case PhCursorShape::ResizeV: return Qt::SizeVerCursor;
+  case PhCursorShape::Move:
+    return Qt::SizeAllCursor;
+  case PhCursorShape::Rotate:
+    return Qt::CrossCursor;
+  case PhCursorShape::ResizeNWSE:
+    return Qt::SizeFDiagCursor;
+  case PhCursorShape::ResizeNESW:
+    return Qt::SizeBDiagCursor;
+  case PhCursorShape::ResizeH:
+    return Qt::SizeHorCursor;
+  case PhCursorShape::ResizeV:
+    return Qt::SizeVerCursor;
   case PhCursorShape::Default:
-  default: return Qt::ArrowCursor;
+  default:
+    return Qt::ArrowCursor;
   }
 }
 
@@ -44,7 +51,8 @@ void PhSceneView::setScene(PhScene *scene) {
 }
 
 void PhSceneView::handleWindowChanged(QQuickWindow *window) {
-  if (!window) return;
+  if (!window)
+    return;
   connect(window, &QQuickWindow::beforeSynchronizing, this,
           &PhSceneView::handleBeforeSynchronizing, Qt::DirectConnection);
   connect(window, &QQuickWindow::beforeRendering, this,
@@ -56,7 +64,8 @@ void PhSceneView::handleWindowChanged(QQuickWindow *window) {
 void PhSceneView::handleBeforeSynchronizing() {}
 
 void PhSceneView::handleBeforeRendering() {
-  if (!hasGpuDevice()) return;
+  if (!hasGpuDevice())
+    return;
   onPreRender();
   window()->beginExternalCommands();
   doRender();
@@ -66,14 +75,16 @@ void PhSceneView::handleBeforeRendering() {
 }
 
 QSGNode *PhSceneView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
-  if (!hasGpuDevice()) return oldNode;
+  if (!hasGpuDevice())
+    return oldNode;
   const QSize size = boundingRect().size().toSize();
   if (size.width() <= 0 || size.height() <= 0) {
     doInvalidateSceneGraph();
     delete oldNode;
     return nullptr;
   }
-  if (_scene) _scene->flushPendingDeletions();
+  if (_scene)
+    _scene->flushPendingDeletions();
   return doUpdatePaintNode(oldNode);
 }
 
@@ -90,8 +101,8 @@ void PhSceneView::geometryChange(const QRectF &newGeometry,
 void PhSceneView::mousePressEvent(QMouseEvent *e) {
   bool consumed = false;
   if (_scene)
-    consumed = _scene->dispatchEvent(
-        PhInputTranslator::toPhMouseButtonEvent(e, PhMouseButtonEvent::Action::Press));
+    consumed = _scene->dispatchEvent(PhInputTranslator::toPhMouseButtonEvent(
+        e, PhMouseButtonEvent::Action::Press));
   onAfterMousePress(e, consumed);
   grabMouse();
   setKeepMouseGrab(true);
@@ -101,10 +112,11 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
 
 void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
   if (_scene)
-    _scene->dispatchEvent(PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f, .dy = 0.0f});
+    _scene->dispatchEvent(
+        PhMouseMoveEvent{.x = static_cast<float>(e->position().x()),
+                         .y = static_cast<float>(e->position().y()),
+                         .dx = 0.0f,
+                         .dy = 0.0f});
   onAfterMouseMove(e);
   e->accept();
   update();
@@ -112,8 +124,8 @@ void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
 
 void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
   if (_scene)
-    _scene->dispatchEvent(
-        PhInputTranslator::toPhMouseButtonEvent(e, PhMouseButtonEvent::Action::Release));
+    _scene->dispatchEvent(PhInputTranslator::toPhMouseButtonEvent(
+        e, PhMouseButtonEvent::Action::Release));
   onAfterMouseRelease(e);
   if (e->buttons() == Qt::NoButton) {
     setKeepMouseGrab(false);
@@ -128,10 +140,11 @@ void PhSceneView::hoverLeaveEvent(QHoverEvent *) { onHoverLeft(); }
 
 void PhSceneView::hoverMoveEvent(QHoverEvent *e) {
   if (_scene)
-    _scene->dispatchEvent(PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f, .dy = 0.0f});
+    _scene->dispatchEvent(
+        PhMouseMoveEvent{.x = static_cast<float>(e->position().x()),
+                         .y = static_cast<float>(e->position().y()),
+                         .dx = 0.0f,
+                         .dy = 0.0f});
   onHoverMoved(e->position().x(), e->position().y());
   update();
 }
@@ -142,7 +155,8 @@ void PhSceneView::wheelEvent(QWheelEvent *e) {
     e->accept();
   }
   onAfterWheelScroll();
-  if (e->isAccepted()) update();
+  if (e->isAccepted())
+    update();
 }
 
 void PhSceneView::invalidateSceneGraph() { doInvalidateSceneGraph(); }

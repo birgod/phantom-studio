@@ -7,9 +7,9 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhImageTexture.hpp"
 #include "PhNode2d.hpp"
@@ -122,7 +122,7 @@ bool PhSpriteRendererComponent2d::ensureDefaultTexture() {
   if (_impl->defaultTexture && _impl->defaultTexture->isValid())
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -163,7 +163,7 @@ bool PhSpriteRendererComponent2d::ensurePipeline() {
   if (_impl->pipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

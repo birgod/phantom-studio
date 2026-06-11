@@ -1,10 +1,10 @@
-#include "PhGraphicsServer.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 
-struct PhGraphicsServer::Impl {
+struct PhGpuServer::Impl {
   std::unique_ptr<PhGpuDevice> device;
   PhGpuSampleCount msaaSampleCount = PhGpuSampleCount::Count1;
   bool initialized = false;
@@ -24,11 +24,11 @@ PhGpuSampleCount queryMsaaSampleCount(PhGpuDevice &device) {
 }
 } // namespace
 
-PhGraphicsServer::PhGraphicsServer() : _impl(std::make_unique<Impl>()) {}
+PhGpuServer::PhGpuServer() : _impl(std::make_unique<Impl>()) {}
 
-PhGraphicsServer::~PhGraphicsServer() { finalize(); }
+PhGpuServer::~PhGpuServer() { finalize(); }
 
-bool PhGraphicsServer::initialize() {
+bool PhGpuServer::initialize() {
   if (_impl->initialized)
     return false;
 
@@ -44,7 +44,7 @@ bool PhGraphicsServer::initialize() {
   return true;
 }
 
-void PhGraphicsServer::finalize() {
+void PhGpuServer::finalize() {
   if (!_impl->initialized)
     return;
 
@@ -56,25 +56,25 @@ void PhGraphicsServer::finalize() {
   _impl->initialized = false;
 }
 
-bool PhGraphicsServer::isInitialized() const { return _impl->initialized; }
+bool PhGpuServer::isInitialized() const { return _impl->initialized; }
 
-PhGpuDevice *PhGraphicsServer::getDevice() { return _impl->device.get(); }
+PhGpuDevice *PhGpuServer::getDevice() { return _impl->device.get(); }
 
-const PhGpuDevice *PhGraphicsServer::getDevice() const {
+const PhGpuDevice *PhGpuServer::getDevice() const {
   return _impl->device.get();
 }
 
-PhGpuSampleCount PhGraphicsServer::getMsaaSampleCount() const {
+PhGpuSampleCount PhGpuServer::getMsaaSampleCount() const {
   return _impl->msaaSampleCount;
 }
 
 PH_REGISTRATION {
-  PhType<PhGraphicsServer>("PhGraphicsServer")
+  PhType<PhGpuServer>("PhGpuServer")
       .constructor<>()
       .base_class<PhObject>()
       .base_class<PhSubsystem>()
-      .method("initialize", &PhGraphicsServer::initialize)
-      .method("finalize", &PhGraphicsServer::finalize)
-      .method("isInitialized", &PhGraphicsServer::isInitialized)
-      .method("getMsaaSampleCount", &PhGraphicsServer::getMsaaSampleCount);
+      .method("initialize", &PhGpuServer::initialize)
+      .method("finalize", &PhGpuServer::finalize)
+      .method("isInitialized", &PhGpuServer::isInitialized)
+      .method("getMsaaSampleCount", &PhGpuServer::getMsaaSampleCount);
 }

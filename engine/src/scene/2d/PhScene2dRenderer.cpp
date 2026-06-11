@@ -6,9 +6,9 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhScene2d.hpp"
 #include <algorithm>
@@ -47,7 +47,7 @@ struct CanvasCompositor {
     if (pipeline)
       return true;
 
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       return false;
     auto *device = gs->getDevice();
@@ -257,7 +257,7 @@ void PhScene2dRenderer::setSize(int width, int height) {
   if (width <= 0 || height <= 0)
     return;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
 
@@ -312,7 +312,7 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
   if (!isReady())
     return false;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 

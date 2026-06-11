@@ -69,7 +69,7 @@ assert 'finalize' in methods
 TEST_F(PhantomPythonTest, CheckRegisteredServers) {
   scriptingServer->executeString(R"(
 import PhEngine
-servers = ['PhEngine', 'PhScriptingServer', 'PhGraphicsServer',
+servers = ['PhEngine', 'PhScriptingServer', 'PhGpuServer',
            'PhResourceServer', 'PhPluginServer']
 for name in servers:
     assert hasattr(PhEngine, name), f"{name} not found"

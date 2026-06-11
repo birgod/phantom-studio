@@ -1,8 +1,8 @@
 #include "PhRenderTexture.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
 
 struct PhRenderTexture::Impl {
@@ -81,7 +81,7 @@ void PhRenderTexture::prepareGpuResources() {
   if (depthMatches)
     return;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
 

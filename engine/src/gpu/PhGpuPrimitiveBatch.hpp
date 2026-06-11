@@ -21,15 +21,15 @@ class PhGpuCommandBuffer;
 // Positions are world space (or any space consistent with the
 // viewProjection passed to flush); widths and sizes are viewport pixels.
 // Usage: clear(), add*() calls, then flush() inside an active render pass.
-class PH_API PhPrimitiveBatch3d {
+class PH_API PhGpuPrimitiveBatch {
 public:
-  PhPrimitiveBatch3d();
-  ~PhPrimitiveBatch3d();
+  PhGpuPrimitiveBatch();
+  ~PhGpuPrimitiveBatch();
 
-  PhPrimitiveBatch3d(const PhPrimitiveBatch3d &) = delete;
-  PhPrimitiveBatch3d &operator=(const PhPrimitiveBatch3d &) = delete;
-  PhPrimitiveBatch3d(PhPrimitiveBatch3d &&) = delete;
-  PhPrimitiveBatch3d &operator=(PhPrimitiveBatch3d &&) = delete;
+  PhGpuPrimitiveBatch(const PhGpuPrimitiveBatch &) = delete;
+  PhGpuPrimitiveBatch &operator=(const PhGpuPrimitiveBatch &) = delete;
+  PhGpuPrimitiveBatch(PhGpuPrimitiveBatch &&) = delete;
+  PhGpuPrimitiveBatch &operator=(PhGpuPrimitiveBatch &&) = delete;
 
   // Depth attachment format of the render pass flush() runs in
   // (Unknown when the pass has no depth attachment). Default: D32F.

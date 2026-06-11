@@ -4,8 +4,8 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuPipeline.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhReflection.hpp"
 #include <cstring>
 
@@ -55,7 +55,7 @@ bool PhGridRendererComponent3d::ensurePipeline() {
   if (_impl->pipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

@@ -2,8 +2,8 @@
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhScene3d.hpp"
 
 struct PhScene3dRenderer::Impl {
@@ -36,7 +36,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
     return;
   }
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice()) {
     return;
   }
@@ -118,7 +118,7 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
     return false;
   }
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice()) {
     return false;
   }

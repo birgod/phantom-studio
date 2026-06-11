@@ -6,8 +6,8 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhSpriteRendererComponent2d.hpp"
@@ -156,7 +156,7 @@ void PhScene2d::updateTextures() {
 // ---------------------------------------------------------------------------
 
 bool PhScene2d::ensureCanvasGpu() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 

@@ -1,8 +1,8 @@
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhGpuPrimitiveBatch.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhNode3d.hpp"
-#include "PhPrimitiveBatch3d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -31,7 +31,7 @@ static PhVector3f worldAxis(const PhMatrix4f &m, int col) {
 // ---------- component overlay builders ----------
 
 static void buildCameraOverlay(PhCameraComponent3d *cam,
-                               PhPrimitiveBatch3d &batch) {
+                               PhGpuPrimitiveBatch &batch) {
   if (!cam->getNode())
     return;
   const PhMatrix4f &world = cam->getNode()->getWorldMatrix();
@@ -67,7 +67,7 @@ static void buildCameraOverlay(PhCameraComponent3d *cam,
 }
 
 static void buildDirectionalLightOverlay(const PhMatrix4f &world, float scale,
-                                         PhPrimitiveBatch3d &batch) {
+                                         PhGpuPrimitiveBatch &batch) {
   PhVector3f origin = worldPos(world);
   PhVector3f fwd = worldAxis(world, 2);
   PhVector3f right = worldAxis(world, 0);
@@ -96,7 +96,7 @@ static void buildDirectionalLightOverlay(const PhMatrix4f &world, float scale,
 }
 
 static void buildPointLightOverlay(const PhMatrix4f &world, float range,
-                                   PhPrimitiveBatch3d &batch) {
+                                   PhGpuPrimitiveBatch &batch) {
   PhVector3f center = worldPos(world);
   PhVector3f ax0 = worldAxis(world, 0);
   PhVector3f ax1 = worldAxis(world, 1);
@@ -108,7 +108,7 @@ static void buildPointLightOverlay(const PhMatrix4f &world, float range,
 }
 
 static void buildSpotLightOverlay(const PhMatrix4f &world, float range,
-                                  float spotAngle, PhPrimitiveBatch3d &batch) {
+                                  float spotAngle, PhGpuPrimitiveBatch &batch) {
   PhVector3f origin = worldPos(world);
   PhVector3f fwd = worldAxis(world, 2);
   PhVector3f right = worldAxis(world, 0);
@@ -148,7 +148,7 @@ static void collectComponents(PhNode3d *node,
 // ---------- Impl ----------
 
 struct PhEditorOverlayRenderer::Impl {
-  PhPrimitiveBatch3d batch;
+  PhGpuPrimitiveBatch batch;
 };
 
 PhEditorOverlayRenderer::PhEditorOverlayRenderer()

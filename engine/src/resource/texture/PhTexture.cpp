@@ -3,8 +3,8 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include <mutex>
@@ -36,7 +36,7 @@ bool PhTexture::uploadImageToGpu(const PhImage &image) {
 
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 
@@ -104,7 +104,7 @@ bool PhTexture::uploadImageToGpu(const PhImage &image) {
 }
 
 bool PhTexture::createSampler() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 
@@ -148,7 +148,7 @@ bool PhTexture::createColorTarget(int width, int height,
 
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 

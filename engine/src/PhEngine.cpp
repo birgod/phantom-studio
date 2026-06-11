@@ -5,7 +5,7 @@
 #include "PhEventServer.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
-#include "PhGraphicsServer.hpp"
+#include "PhGpuServer.hpp"
 #include "PhLogger.hpp"
 #include "PhPluginServer.hpp"
 #include "PhProjectConfig.hpp"
@@ -45,7 +45,7 @@ struct PhEngine::Impl {
 
     addIfExists(std::type_index(typeid(PhEventServer)));
     addIfExists(std::type_index(typeid(PhCommandServer)));
-    addIfExists(std::type_index(typeid(PhGraphicsServer)));
+    addIfExists(std::type_index(typeid(PhGpuServer)));
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhAssetServer)));
     addIfExists(std::type_index(typeid(PhSceneServer)));
@@ -85,7 +85,7 @@ bool PhEngine::initialize() {
 
   registerSubsystem(std::make_unique<PhEventServer>());
   registerSubsystem(std::make_unique<PhCommandServer>());
-  registerSubsystem(std::make_unique<PhGraphicsServer>());
+  registerSubsystem(std::make_unique<PhGpuServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
   registerSubsystem(std::make_unique<PhSceneServer>());

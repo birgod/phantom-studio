@@ -2,7 +2,7 @@
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuDevice.hpp"
-#include "PhGraphicsServer.hpp"
+#include "PhGpuServer.hpp"
 #include "PhReflection.hpp"
 #include <mutex>
 
@@ -61,7 +61,7 @@ void PhMesh3d::prepareGpuResources() {
   if (_impl->gpuReady)
     return;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
 

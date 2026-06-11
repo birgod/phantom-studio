@@ -7,9 +7,9 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhGraphicsServer.hpp"
 #include "PhImage.hpp"
 #include "PhImageTexture.hpp"
 #include "PhNode2d.hpp"
@@ -150,7 +150,7 @@ bool PhTextRendererComponent2d::ensurePipeline() {
   if (_impl->pipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -217,7 +217,7 @@ bool PhTextRendererComponent2d::ensurePolyPipeline() {
   if (_impl->polyPipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -290,7 +290,7 @@ void PhTextRendererComponent2d::rebuild() {
     return;
   }
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGraphicsServer>();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   auto *device = gs ? gs->getDevice() : nullptr;
   if (!device)
     return;

@@ -4,8 +4,8 @@
 #include "PhEngine.hpp"
 #include "PhEvent.hpp"
 #include "PhGpuCommandBuffer.hpp"
+#include "PhGpuPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
-#include "PhPrimitiveBatch3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene3d.hpp"
@@ -75,7 +75,7 @@ struct PhGizmoComponent3d::Impl {
   GizmoMode mode = GizmoMode::Translate;
   int highlightAxis = -1;
 
-  PhPrimitiveBatch3d batch;
+  PhGpuPrimitiveBatch batch;
 
   // drag state
   int dragAxis = -1;
