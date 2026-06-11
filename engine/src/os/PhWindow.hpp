@@ -5,18 +5,18 @@
 #include <memory>
 #include <string>
 
-class PH_API PhGpuWindow : public PhObject {
+class PH_API PhWindow : public PhObject {
 public:
-  PhGpuWindow();
-  explicit PhGpuWindow(int width, int height,
-                       const std::string &title = "PhantomStudio",
-                       bool hidden = false);
-  ~PhGpuWindow() override;
+  PhWindow();
+  explicit PhWindow(int width, int height,
+                    const std::string &title = "PhantomStudio",
+                    bool hidden = false);
+  ~PhWindow() override;
 
-  PhGpuWindow(const PhGpuWindow &) = delete;
-  PhGpuWindow &operator=(const PhGpuWindow &) = delete;
-  PhGpuWindow(PhGpuWindow &&) noexcept;
-  PhGpuWindow &operator=(PhGpuWindow &&) noexcept;
+  PhWindow(const PhWindow &) = delete;
+  PhWindow &operator=(const PhWindow &) = delete;
+  PhWindow(PhWindow &&) noexcept;
+  PhWindow &operator=(PhWindow &&) noexcept;
 
   void create(int width, int height, const std::string &title = "PhantomStudio",
               bool hidden = false);
