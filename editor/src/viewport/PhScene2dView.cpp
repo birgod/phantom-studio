@@ -181,7 +181,9 @@ void PhScene2dView::onHoverMoved(float x, float y) {
 }
 
 void PhScene2dView::onAfterMousePress(QMouseEvent *e, bool consumed) {
-  if (!consumed && e->button() == Qt::LeftButton) {
+  // Shift/Alt+Left pans the view; don't let it change the selection
+  if (!consumed && e->button() == Qt::LeftButton &&
+      !(e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier))) {
     PhNode2d *hit = pickNode(e->position());
     if (hit != _selectedNode) {
       setSelectedNode(hit);

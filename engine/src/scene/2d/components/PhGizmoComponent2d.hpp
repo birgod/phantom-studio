@@ -76,5 +76,6 @@ private:
 
   bool onMouseButton(const PhMouseButtonEvent &e);
   bool onMouseMove(const PhMouseMoveEvent &e);
-  void applyResize(float canvasMouseX, float canvasMouseY);
+  void applyResize(float canvasMouseX, float canvasMouseY, bool keepAspect);
+  void snapMoveToCanvasEdges();
 };

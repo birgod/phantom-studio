@@ -25,6 +25,7 @@ struct PhMouseMoveEvent {
   float y;
   float dx;
   float dy;
+  uint32_t modifiers = PhModNone;
 };
 
 struct PhMouseScrollEvent {

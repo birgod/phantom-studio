@@ -12,11 +12,15 @@
 #include <numbers>
 #include <vector>
 
-static constexpr float kHandleHalfSize = 5.0f;   // viewport pixels
-static constexpr float kRotHandleRadius = 6.0f;  // viewport pixels
-static constexpr float kRotHandleOffset = 30.0f; // viewport px above top
-static constexpr float kHitRadius = 8.0f;        // viewport pixels
-static constexpr float kOutlineThickness = 1.5f; // viewport pixels
+static constexpr float kHandleHalfSize = 5.0f;      // viewport pixels
+static constexpr float kRotHandleRadius = 6.0f;     // viewport pixels
+static constexpr float kRotHandleOffset = 30.0f;    // viewport px above top
+static constexpr float kHitRadius = 8.0f;           // viewport pixels
+static constexpr float kOutlineThickness = 1.5f;    // viewport pixels
+static constexpr float kSnapThresholdPx = 10.0f;    // resize, viewport px
+static constexpr float kMoveSnapThresholdPx = 6.0f; // move, viewport px
+static constexpr float kRotateSnapStepDeg = 15.0f;  // Shift: quantized step
+static constexpr float kRotateSnapRangeDeg = 3.0f;  // default: pull-in range
 
 static const PhColor kGizmoColor{1.0f, 0.0f, 0.0f, 1.0f};
 
@@ -73,12 +77,13 @@ PhCursorShape PhGizmoComponent2d::desiredCursor() const {
   switch (_impl->highlightHandle) {
   case GizmoHandle2d::RotateHandle:
     return PhCursorShape::Rotate;
+  // Canvas Y is up: the TL/BR handles sit visually at bottom-left/top-right
   case GizmoHandle2d::TL:
   case GizmoHandle2d::BR:
-    return PhCursorShape::ResizeNWSE;
+    return PhCursorShape::ResizeNESW;
   case GizmoHandle2d::TR:
   case GizmoHandle2d::BL:
-    return PhCursorShape::ResizeNESW;
+    return PhCursorShape::ResizeNWSE;
   case GizmoHandle2d::TC:
   case GizmoHandle2d::BC:
     return PhCursorShape::ResizeV;
@@ -295,6 +300,9 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
     GizmoHandle2d hit = hitTestGizmo(vp);
     if (hit == GizmoHandle2d::None)
       return false;
+    // Shift+left-drag on the body pans the view (canvas controller)
+    if (hit == GizmoHandle2d::Body && (e.modifiers & PhModShift))
+      return false;
 
     auto local = viewportToLocal(e.x, e.y);
 
@@ -442,26 +450,110 @@ bool PhGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   case DragMode2d::Move: {
     PhVector2f delta = local - _impl->moveDragStartLocal;
     node->setPosition(_impl->moveDragStartPos + delta);
+    if (!(e.modifiers & PhModCtrl)) // Ctrl: no snapping
+      snapMoveToCanvasEdges();
     break;
   }
   case DragMode2d::Rotate: {
     float dx = local.x() - _impl->rotatePivotLocal.x();
     float dy = local.y() - _impl->rotatePivotLocal.y();
     float angle = std::atan2(dy, dx) * 180.0f / std::numbers::pi_v<float>;
-    node->setRotation(_impl->rotateDragStartNodeRot +
-                      (angle - _impl->rotateDragStartAngle));
+    float rot =
+        _impl->rotateDragStartNodeRot + (angle - _impl->rotateDragStartAngle);
+    // Default: free, but pulled onto the cardinal angles when close.
+    // Shift: quantized steps. Ctrl: fully free.
+    if (!(e.modifiers & PhModCtrl)) {
+      if (e.modifiers & PhModShift) {
+        rot = std::round(rot / kRotateSnapStepDeg) * kRotateSnapStepDeg;
+      } else {
+        float cardinal = std::round(rot / 90.0f) * 90.0f;
+        if (std::abs(rot - cardinal) <= kRotateSnapRangeDeg)
+          rot = cardinal;
+      }
+    }
+    node->setRotation(rot);
     break;
   }
-  case DragMode2d::Resize:
-    applyResize(local.x(), local.y());
+  case DragMode2d::Resize: {
+    // Snap the dragged point to the canvas edges
+    auto *s = static_cast<PhScene2d *>(node->getScene());
+    if (s) {
+      float z = std::max(s->getViewZoom(), 1e-4f);
+      float threshold = kSnapThresholdPx / z;
+      float cw = static_cast<float>(s->getCanvasWidth());
+      float ch = static_cast<float>(s->getCanvasHeight());
+      auto canvas = localToCanvas(local);
+      float cx = canvas.x(), cy = canvas.y();
+      if (std::abs(cx) <= threshold)
+        cx = 0.0f;
+      else if (std::abs(cx - cw) <= threshold)
+        cx = cw;
+      if (std::abs(cy) <= threshold)
+        cy = 0.0f;
+      else if (std::abs(cy - ch) <= threshold)
+        cy = ch;
+      local = canvasToLocal({cx, cy});
+    }
+    // Corner handles keep the aspect ratio unless Shift is held
+    applyResize(local.x(), local.y(), !(e.modifiers & PhModShift));
     break;
+  }
   default:
     break;
   }
   return true;
 }
 
-void PhGizmoComponent2d::applyResize(float mx, float my) {
+// Snap the node's canvas-space bounding box to the canvas edges while moving.
+void PhGizmoComponent2d::snapMoveToCanvasEdges() {
+  auto *node = getNode();
+  auto *s = static_cast<PhScene2d *>(node->getScene());
+  if (!s)
+    return;
+  float z = std::max(s->getViewZoom(), 1e-4f);
+  float threshold = kMoveSnapThresholdPx / z;
+  float cw = static_cast<float>(s->getCanvasWidth());
+  float ch = static_cast<float>(s->getCanvasHeight());
+
+  const auto &sz = node->size();
+  const auto &piv = node->pivot();
+  float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
+  float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
+  PhMatrix4f world = node->getWorldMatrix();
+  const PhVector2f corners[4] = {
+      transformPoint2d(world, {l, t}), transformPoint2d(world, {r, t}),
+      transformPoint2d(world, {r, b}), transformPoint2d(world, {l, b})};
+  float minX = corners[0].x(), maxX = minX;
+  float minY = corners[0].y(), maxY = minY;
+  for (const auto &c : corners) {
+    minX = std::min(minX, c.x());
+    maxX = std::max(maxX, c.x());
+    minY = std::min(minY, c.y());
+    maxY = std::max(maxY, c.y());
+  }
+
+  // Closest in-threshold edge per axis wins
+  auto pick = [&](float dA, float dB) {
+    float best = 0.0f;
+    if (std::abs(dA) <= threshold)
+      best = dA;
+    if (std::abs(dB) <= threshold &&
+        (best == 0.0f || std::abs(dB) < std::abs(best)))
+      best = dB;
+    return best;
+  };
+  float dx = pick(-minX, cw - maxX);
+  float dy = pick(-minY, ch - maxY);
+  if (dx == 0.0f && dy == 0.0f)
+    return;
+
+  // Canvas-space delta back to the parent-local frame (linear part only)
+  PhMatrix4f inv = parentWorldMatrix().inverse();
+  node->setPosition({node->position().x() + inv(0, 0) * dx + inv(0, 1) * dy,
+                     node->position().y() + inv(1, 0) * dx + inv(1, 1) * dy});
+}
+
+void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
   auto *node = getNode();
   if (!node)
     return;
@@ -513,6 +605,57 @@ void PhGizmoComponent2d::applyResize(float mx, float my) {
   default:
     return;
   }
+  const bool isCorner = _impl->resizeHandle == GizmoHandle2d::TL ||
+                        _impl->resizeHandle == GizmoHandle2d::TR ||
+                        _impl->resizeHandle == GizmoHandle2d::BL ||
+                        _impl->resizeHandle == GizmoHandle2d::BR;
+  if (keepAspect && isCorner) {
+    float startEx = std::max(_impl->resizeDragStartSize.x() * sc.x(), 1e-3f);
+    float startEy = std::max(_impl->resizeDragStartSize.y() * sc.y(), 1e-3f);
+    float factor = std::max(newEx / startEx, newEy / startEy);
+
+    // Snap the corner onto a canvas edge by adjusting the uniform factor:
+    // plain point snapping would be overridden by the aspect constraint.
+    if (auto *s = static_cast<PhScene2d *>(node->getScene())) {
+      float sx = (_impl->resizeHandle == GizmoHandle2d::TL ||
+                  _impl->resizeHandle == GizmoHandle2d::BL)
+                     ? -1.0f
+                     : 1.0f;
+      float sy = (_impl->resizeHandle == GizmoHandle2d::TL ||
+                  _impl->resizeHandle == GizmoHandle2d::TR)
+                     ? -1.0f
+                     : 1.0f;
+      auto off = rotateLocal(sx * startEx, sy * startEy, rot);
+      PhVector2f fixedC = localToCanvas({fx, fy});
+      PhVector2f cornerUnitC = localToCanvas({fx + off.x(), fy + off.y()});
+      PhVector2f dirC = cornerUnitC - fixedC; // corner travel per unit factor
+      float dirLen = std::sqrt(dirC.x() * dirC.x() + dirC.y() * dirC.y());
+      float z = std::max(s->getViewZoom(), 1e-4f);
+      float bestDist = kSnapThresholdPx / z;
+      float best = factor;
+      auto consider = [&](float p0, float d, float edge) {
+        if (std::abs(d) < 1e-6f)
+          return;
+        float f = (edge - p0) / d;
+        if (f <= 0.0f)
+          return;
+        float dist = std::abs(f - factor) * dirLen;
+        if (dist <= bestDist) {
+          bestDist = dist;
+          best = f;
+        }
+      };
+      consider(fixedC.x(), dirC.x(), 0.0f);
+      consider(fixedC.x(), dirC.x(), static_cast<float>(s->getCanvasWidth()));
+      consider(fixedC.y(), dirC.y(), 0.0f);
+      consider(fixedC.y(), dirC.y(), static_cast<float>(s->getCanvasHeight()));
+      factor = best;
+    }
+
+    newEx = startEx * factor;
+    newEy = startEy * factor;
+  }
+
   float newSzX = std::max(1.0f, newEx / sc.x());
   float newSzY = std::max(1.0f, newEy / sc.y());
 

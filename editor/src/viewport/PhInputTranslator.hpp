@@ -30,8 +30,8 @@ inline uint32_t toPhModifiers(Qt::KeyboardModifiers mods) {
   return result;
 }
 
-inline PhMouseButtonEvent toPhMouseButtonEvent(QMouseEvent *e,
-                                               PhMouseButtonEvent::Action action) {
+inline PhMouseButtonEvent
+toPhMouseButtonEvent(QMouseEvent *e, PhMouseButtonEvent::Action action) {
   return PhMouseButtonEvent{
       .button = toPhButton(e->button()),
       .action = action,
@@ -41,14 +41,14 @@ inline PhMouseButtonEvent toPhMouseButtonEvent(QMouseEvent *e,
   };
 }
 
-inline PhMouseMoveEvent toPhMouseMoveEvent(QMouseEvent *e,
-                                           float prevX = 0.0f,
+inline PhMouseMoveEvent toPhMouseMoveEvent(QMouseEvent *e, float prevX = 0.0f,
                                            float prevY = 0.0f) {
   return PhMouseMoveEvent{
       .x = static_cast<float>(e->position().x()),
       .y = static_cast<float>(e->position().y()),
       .dx = static_cast<float>(e->position().x()) - prevX,
       .dy = static_cast<float>(e->position().y()) - prevY,
+      .modifiers = toPhModifiers(e->modifiers()),
   };
 }
 

@@ -112,11 +112,12 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
 
 void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
   if (_scene)
-    _scene->dispatchEvent(
-        PhMouseMoveEvent{.x = static_cast<float>(e->position().x()),
-                         .y = static_cast<float>(e->position().y()),
-                         .dx = 0.0f,
-                         .dy = 0.0f});
+    _scene->dispatchEvent(PhMouseMoveEvent{
+        .x = static_cast<float>(e->position().x()),
+        .y = static_cast<float>(e->position().y()),
+        .dx = 0.0f,
+        .dy = 0.0f,
+        .modifiers = PhInputTranslator::toPhModifiers(e->modifiers())});
   onAfterMouseMove(e);
   e->accept();
   update();
@@ -140,11 +141,12 @@ void PhSceneView::hoverLeaveEvent(QHoverEvent *) { onHoverLeft(); }
 
 void PhSceneView::hoverMoveEvent(QHoverEvent *e) {
   if (_scene)
-    _scene->dispatchEvent(
-        PhMouseMoveEvent{.x = static_cast<float>(e->position().x()),
-                         .y = static_cast<float>(e->position().y()),
-                         .dx = 0.0f,
-                         .dy = 0.0f});
+    _scene->dispatchEvent(PhMouseMoveEvent{
+        .x = static_cast<float>(e->position().x()),
+        .y = static_cast<float>(e->position().y()),
+        .dx = 0.0f,
+        .dy = 0.0f,
+        .modifiers = PhInputTranslator::toPhModifiers(e->modifiers())});
   onHoverMoved(e->position().x(), e->position().y());
   update();
 }

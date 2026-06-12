@@ -17,7 +17,8 @@ PhCanvasControllerComponent2d::~PhCanvasControllerComponent2d() = default;
 
 void PhCanvasControllerComponent2d::setInputActive(bool active) {
   _impl->inputActive = active;
-  if (!active) _impl->panning = false;
+  if (!active)
+    _impl->panning = false;
 }
 bool PhCanvasControllerComponent2d::isInputActive() const {
   return _impl->inputActive;
@@ -41,16 +42,19 @@ bool PhCanvasControllerComponent2d::onEvent(const PhEvent &event) {
 }
 
 bool PhCanvasControllerComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
-  if (!_impl->inputActive) return false;
+  if (!_impl->inputActive)
+    return false;
 
   bool isPan = (e.button == PhMouseButtonEvent::Button::Middle) ||
                (e.button == PhMouseButtonEvent::Button::Left &&
-                (e.modifiers & PhModAlt));
-  if (!isPan) return false;
+                (e.modifiers & (PhModAlt | PhModShift)));
+  if (!isPan)
+    return false;
 
   if (e.action == PhMouseButtonEvent::Action::Press) {
     auto *s = scene2d();
-    if (!s) return false;
+    if (!s)
+      return false;
     _impl->panning = true;
     _impl->panStartMouseX = e.x;
     _impl->panStartMouseY = e.y;
@@ -66,9 +70,11 @@ bool PhCanvasControllerComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
 }
 
 bool PhCanvasControllerComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
-  if (!_impl->inputActive || !_impl->panning) return false;
+  if (!_impl->inputActive || !_impl->panning)
+    return false;
   auto *s = scene2d();
-  if (!s) return false;
+  if (!s)
+    return false;
   float dx = e.x - _impl->panStartMouseX;
   float dy = e.y - _impl->panStartMouseY;
   s->setViewOffset(_impl->panStartOffX + dx, _impl->panStartOffY + dy);
@@ -76,9 +82,11 @@ bool PhCanvasControllerComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
 }
 
 bool PhCanvasControllerComponent2d::onMouseScroll(const PhMouseScrollEvent &e) {
-  if (!_impl->inputActive) return false;
+  if (!_impl->inputActive)
+    return false;
   auto *s = scene2d();
-  if (!s) return false;
+  if (!s)
+    return false;
 
   // We don't have mouse position here; zoom around viewport center.
   float delta = e.dy > 0 ? 1.1f : (1.0f / 1.1f);
