@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhComponent2d.hpp"
 #include "PhMatrix.hpp"
+#include "PhRef.hpp"
 #include <memory>
 
 class PhTexture;
@@ -22,13 +23,10 @@ public:
   PhSpriteRendererComponent2d &
   operator=(const PhSpriteRendererComponent2d &) = delete;
 
-  void setTexture(PhTexture *texture);
-  void setOwnedTexture(std::shared_ptr<PhTexture> texture);
-  PhTexture *getTexture() const;
-  std::shared_ptr<PhTexture> getOwnedTextureShared() const;
-
-  void setTextureAssetPath(const std::string &path);
-  const std::string &getTextureAssetPath() const;
+  // Texture is a resource reference (refType): serialized by id and edited as
+  // an object reference in the inspector, like other resource-backed props.
+  void setTexture(PhSharedRef<PhTexture> texture);
+  PhSharedRef<PhTexture> getTexture() const;
 
   void setTint(const PhColor &tint);
   PhColor getTint() const;

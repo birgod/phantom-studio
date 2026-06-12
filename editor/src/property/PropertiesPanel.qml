@@ -213,22 +213,6 @@ Rectangle {
                         }
                     }
 
-                    // SpriteRenderer: Texture slot (search + drop; id = asset path)
-                    RowLayout {
-                        visible: modelData.type === "PhSpriteRendererComponent2d"
-                        Layout.fillWidth: true; spacing: 4
-                        Text { text: "Texture"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
-                        PhObjectField {
-                            Layout.fillWidth: true
-                            refTypeName: "Texture"
-                            valueName: modelData.textureName ?? "None"
-                            currentId: modelData.textureAssetPath ?? ""
-                            candidatesProvider: () => propertyModel.textureAssetCandidates()
-                            onCommitId: id => propertyModel.setSpriteTexture2dFromAsset(comp2dDelegate.compIndex, id)
-                            onCommitAsset: path => propertyModel.setSpriteTexture2dFromAsset(comp2dDelegate.compIndex, path)
-                        }
-                    }
-
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: PropertyField {

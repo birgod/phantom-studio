@@ -8,8 +8,6 @@
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
 #include <PhFile.hpp>
-#include <PhImage.hpp>
-#include <PhImageTexture.hpp>
 #include <PhMaterial3d.hpp>
 #include <PhMath.hpp>
 #include <PhMesh3d.hpp>
@@ -25,8 +23,6 @@
 #include <PhScene.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3d.hpp>
-#include <PhSpriteRendererComponent2d.hpp>
-#include <PhTexture.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -1694,23 +1690,6 @@ QVariantList PhPropertyModel::components2d() const {
                          : QString("Unknown");
     m["properties"] = QVariant::fromValue(phReflectedProperties(comp));
 
-    if (auto *sprite = dynamic_cast<PhSpriteRendererComponent2d *>(comp)) {
-      const std::string &ap = sprite->getTextureAssetPath();
-      QString texName = "None";
-      if (!ap.empty()) {
-        QFileInfo fi(QString::fromStdString(ap));
-        texName = fi.completeBaseName();
-        if (texName.isEmpty())
-          texName = QString::fromStdString(ap);
-      } else if (auto tex = sprite->getOwnedTextureShared()) {
-        auto *ti = PhTypeRegistry::getType(&typeid(*tex));
-        texName =
-            ti ? QString::fromStdString(ti->getName()) : QString("(texture)");
-      }
-      m["textureName"] = texName;
-      m["textureAssetPath"] = QString::fromStdString(ap);
-    }
-
     list.append(m);
   }
   return list;
@@ -1771,91 +1750,6 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
     return;
   applyProperty(comp, name.toStdString(), phValue);
   refreshFromLocalEdit2d();
-}
-
-void PhPropertyModel::setSpriteTexture2dFromAsset(int componentIndex,
-                                                  const QString &assetPath) {
-  if (!_node2d)
-    return;
-  auto comps = _node2d->getAllComponents();
-  if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
-    return;
-  auto *sprite =
-      dynamic_cast<PhSpriteRendererComponent2d *>(comps[componentIndex]);
-  if (!sprite)
-    return;
-
-  // Empty path clears the texture.
-  if (assetPath.isEmpty()) {
-    sprite->setOwnedTexture(nullptr);
-    sprite->setTextureAssetPath("");
-    refreshFromLocalEdit2d();
-    return;
-  }
-
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  if (!as)
-    return;
-
-  const PhAsset *asset = as->getByPath(assetPath.toStdString());
-  if (!asset)
-    return;
-
-  auto *baseTexType = PhTypeRegistry::getType<PhTexture>();
-  auto *assetTypeInfo = PhTypeRegistry::getTypeByName(asset->typeName);
-
-  // PhTexture subclass asset (e.g. PhWebCamTexture) -> shared resource.
-  if (assetTypeInfo && baseTexType &&
-      assetTypeInfo->isDerivedFrom(baseTexType) &&
-      assetTypeInfo->getConstructorCount() > 0) {
-    auto *rs =
-        _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
-    if (!rs || !as->openAsset(assetPath.toStdString(), rs))
-      return;
-    auto texture = std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id));
-    if (!texture)
-      return;
-    sprite->setOwnedTexture(texture);
-    sprite->setTextureAssetPath(assetPath.toStdString());
-    refreshFromLocalEdit2d();
-    return;
-  }
-
-  // Image file asset → load image into PhTexture
-  std::string sourcePath = PhAssetServer::resolveSource(*asset);
-  auto image = std::make_shared<PhImage>();
-  if (!image->load(sourcePath.c_str()) || !image->isValid())
-    return;
-
-  auto texture = std::make_shared<PhImageTexture>();
-  texture->setImage(image);
-  sprite->setOwnedTexture(texture);
-  sprite->setTextureAssetPath(assetPath.toStdString());
-  refreshFromLocalEdit2d();
-}
-
-QVariantList PhPropertyModel::textureAssetCandidates() const {
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  if (!as)
-    return {};
-
-  QVariantList result;
-  auto append = [&](const std::string &path) {
-    const PhAsset *asset = as->getByPath(path);
-    if (!asset)
-      return;
-    QVariantMap entry;
-    entry["id"] = QString::fromStdString(path); // committed back as asset path
-    entry["name"] = QString::fromStdString(
-        asset->originalName.empty() ? asset->id : asset->originalName);
-    result.append(entry);
-  };
-  // Raw image assets ("texture") plus reflected PhTexture subclasses.
-  for (const auto &path : as->assetPathsOfType("texture"))
-    append(path);
-  for (const auto &path : as->assetPathsOfType("PhTexture"))
-    append(path);
-  return result;
 }
 
 static void registerQmlTypes_PhPropertyModel() {

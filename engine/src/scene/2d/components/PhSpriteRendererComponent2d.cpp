@@ -1,5 +1,4 @@
 #include "PhSpriteRendererComponent2d.hpp"
-#include "PhAssetServer.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
@@ -11,13 +10,9 @@
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhImage.hpp"
-#include "PhImageTexture.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceServer.hpp"
 #include "PhTexture.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
 #include <cstring>
 
 struct SpriteVertex {
@@ -38,9 +33,7 @@ struct SpriteFragUniform {
 static_assert(sizeof(SpriteFragUniform) == 32);
 
 struct PhSpriteRendererComponent2d::Impl {
-  PhTexture *texture = nullptr;
-  std::shared_ptr<PhTexture> ownedTexture;
-  std::string textureAssetPath;
+  std::shared_ptr<PhTexture> texture;
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
   bool flipH = false;
   bool flipV = false;
@@ -61,36 +54,15 @@ PhSpriteRendererComponent2d::PhSpriteRendererComponent2d()
 
 PhSpriteRendererComponent2d::~PhSpriteRendererComponent2d() = default;
 
-void PhSpriteRendererComponent2d::setTexture(PhTexture *tex) {
-  if (_impl->ownedTexture)
-    _impl->ownedTexture->disabled();
-  _impl->ownedTexture.reset();
-  _impl->texture = tex;
+void PhSpriteRendererComponent2d::setTexture(PhSharedRef<PhTexture> texture) {
+  if (_impl->texture)
+    _impl->texture->disabled();
+  _impl->texture = texture.shared();
+  if (_impl->texture)
+    _impl->texture->enabled();
 }
-
-void PhSpriteRendererComponent2d::setOwnedTexture(
-    std::shared_ptr<PhTexture> tex) {
-  if (_impl->ownedTexture)
-    _impl->ownedTexture->disabled();
-  _impl->ownedTexture = tex;
-  _impl->texture = tex.get();
-  if (_impl->ownedTexture)
-    _impl->ownedTexture->enabled();
-}
-PhTexture *PhSpriteRendererComponent2d::getTexture() const {
+PhSharedRef<PhTexture> PhSpriteRendererComponent2d::getTexture() const {
   return _impl->texture;
-}
-
-std::shared_ptr<PhTexture>
-PhSpriteRendererComponent2d::getOwnedTextureShared() const {
-  return _impl->ownedTexture;
-}
-
-void PhSpriteRendererComponent2d::setTextureAssetPath(const std::string &path) {
-  _impl->textureAssetPath = path;
-}
-const std::string &PhSpriteRendererComponent2d::getTextureAssetPath() const {
-  return _impl->textureAssetPath;
 }
 
 void PhSpriteRendererComponent2d::setTint(const PhColor &tint) {
@@ -338,44 +310,16 @@ void PhSpriteRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   cb.drawIndexed(6, 1, 0, 0, 0);
 }
 
-// Resolve the texture from the serialized asset path. Driven by reflection-set
-// state so the scene archive needs no sprite-specific code.
 void PhSpriteRendererComponent2d::onLoad() {
-  if (!_impl->ownedTexture && !_impl->textureAssetPath.empty()) {
-    auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    if (as) {
-      if (const PhAsset *asset = as->getByPath(_impl->textureAssetPath)) {
-        auto *baseTexType = PhTypeRegistry::getType<PhTexture>();
-        auto *assetTypeInfo = PhTypeRegistry::getTypeByName(asset->typeName);
-        auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
-        if (assetTypeInfo && baseTexType &&
-            assetTypeInfo->isDerivedFrom(baseTexType)) {
-          if (rs && as->openAsset(_impl->textureAssetPath, rs)) {
-            if (auto texture = std::dynamic_pointer_cast<PhTexture>(
-                    rs->getById(asset->id)))
-              _impl->ownedTexture = texture;
-          }
-        } else {
-          auto image = std::make_shared<PhImage>();
-          if (image->load(PhAssetServer::resolveSource(*asset).c_str()) &&
-              image->isValid()) {
-            auto texture = std::make_shared<PhImageTexture>();
-            texture->setImage(image);
-            _impl->ownedTexture = texture;
-          }
-        }
-      }
-    }
-  }
-  if (_impl->ownedTexture) {
-    _impl->texture = _impl->ownedTexture.get();
-    _impl->ownedTexture->enabled();
-  }
+  // The texture reference is resolved by the scene archive (refType) before
+  // load; just bring it online.
+  if (_impl->texture)
+    _impl->texture->enabled();
 }
 
 void PhSpriteRendererComponent2d::onUnload() {
-  if (_impl->ownedTexture)
-    _impl->ownedTexture->disabled();
+  if (_impl->texture)
+    _impl->texture->disabled();
 }
 
 void PhSpriteRendererComponent2d::onStart() {}
@@ -395,10 +339,8 @@ PH_REGISTRATION {
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Sprite")
       .type_meta("presetCategory", "2D")
-      .property("textureAssetPath",
-                &PhSpriteRendererComponent2d::getTextureAssetPath,
-                &PhSpriteRendererComponent2d::setTextureAssetPath)
-      .property_meta("editorVisible", false)
+      .property("texture", &PhSpriteRendererComponent2d::getTexture,
+                &PhSpriteRendererComponent2d::setTexture)
       .property(
           "tint",
           [](const PhSpriteRendererComponent2d &s) { return s.getTint(); },

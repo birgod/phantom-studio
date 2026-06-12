@@ -4,7 +4,6 @@
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
-#include <PhImageTexture.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhResourceServer.hpp>
@@ -248,25 +247,31 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
   if (!asset)
     return;
 
-  std::string sourcePath = PhAssetServer::resolveSource(*asset);
-  auto image = std::make_shared<PhImage>();
-  if (!image->load(sourcePath.c_str()) || !image->isValid())
+  // Open the asset as a managed resource so the sprite holds a serializable
+  // texture reference (resolved back by id on load).
+  auto *rs = engine.getSubsystem<PhResourceServer>();
+  if (!rs || !as->openAsset(assetPath.toStdString(), rs))
+    return;
+  auto texture = std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id));
+  if (!texture)
     return;
 
-  auto texture = std::make_shared<PhImageTexture>();
-  texture->setImage(image);
+  // Native pixel size for the node (image loads lazily in the texture itself).
+  std::string sourcePath = PhAssetServer::resolveSource(*asset);
+  PhImage image;
+  if (!image.load(sourcePath.c_str()) || !image.isValid())
+    return;
 
   QPointF canvasPos = viewportToCanvas(QPointF(vpX, vpY));
   std::string nodeName = QFileInfo(assetPath).completeBaseName().toStdString();
   auto node = std::make_unique<PhNode2d>(nodeName);
   node->setPosition(PhVector2f(static_cast<float>(canvasPos.x()),
                                static_cast<float>(canvasPos.y())));
-  node->setSize(PhVector2f(static_cast<float>(image->width()),
-                           static_cast<float>(image->height())));
+  node->setSize(PhVector2f(static_cast<float>(image.width()),
+                           static_cast<float>(image.height())));
 
   auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
-  sprite->setOwnedTexture(texture);
-  sprite->setTextureAssetPath(assetPath.toStdString());
+  sprite->setTexture(texture);
   node->addComponent(sprite);
 
   PhNode2d *nodePtr = node.get();

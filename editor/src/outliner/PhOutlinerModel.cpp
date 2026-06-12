@@ -11,7 +11,6 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
 #include <PhImage.hpp>
-#include <PhImageTexture.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhInstantiateNodePresetCommand.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -577,19 +576,20 @@ QModelIndex PhOutlinerModel::addNodeWithTexture(const QString &filePath) {
   auto node = std::make_unique<PhNode2d>(
       QFileInfo(filePath).completeBaseName().toStdString());
   auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  if (as) {
+  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  if (as && rs) {
     if (const PhAsset *asset = as->getByPath(filePath.toStdString())) {
-      auto image = std::make_shared<PhImage>();
-      if (image->load(PhAssetServer::resolveSource(*asset).c_str()) &&
-          image->isValid()) {
-        node->setSize(PhVector2f(static_cast<float>(image->width()),
-                                 static_cast<float>(image->height())));
-        auto texture = std::make_shared<PhImageTexture>();
-        texture->setImage(image);
-        auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
-        sprite->setOwnedTexture(texture);
-        sprite->setTextureAssetPath(filePath.toStdString());
-        node->addComponent(sprite);
+      PhImage image;
+      if (image.load(PhAssetServer::resolveSource(*asset).c_str()) &&
+          image.isValid() && as->openAsset(filePath.toStdString(), rs)) {
+        if (auto texture =
+                std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id))) {
+          node->setSize(PhVector2f(static_cast<float>(image.width()),
+                                   static_cast<float>(image.height())));
+          auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
+          sprite->setTexture(texture);
+          node->addComponent(sprite);
+        }
       }
     }
   }
@@ -614,7 +614,7 @@ QModelIndex PhOutlinerModel::addNodeWithWebCam() {
   auto node = std::make_unique<PhNode2d>("WebCam");
   node->setSize(PhVector2f(640.0f, 480.0f));
   auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
-  sprite->setOwnedTexture(std::make_shared<PhWebCamTexture>());
+  sprite->setTexture(std::shared_ptr<PhTexture>(std::make_shared<PhWebCamTexture>()));
   node->addComponent(sprite);
   PhNode2d *raw = node.get();
   if (_cs)
