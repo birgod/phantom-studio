@@ -60,6 +60,7 @@ private:
 
   PhScene2d *_scene2d = nullptr;
   PhNode2d *_selectedNode = nullptr;
+  bool _pendingViewFit = false;
 
   std::shared_ptr<PhGizmoComponent2d> _gizmoComponent;
   std::shared_ptr<PhCanvasControllerComponent2d> _canvasController;

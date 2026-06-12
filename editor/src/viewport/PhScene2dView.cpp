@@ -60,6 +60,7 @@ void PhScene2dView::setScene(PhScene *scene) {
     if (!_canvasController)
       _canvasController = std::make_shared<PhCanvasControllerComponent2d>();
     _scene2d->getRootNode()->addComponent(_canvasController);
+    _pendingViewFit = true;
   }
 
   PhSceneView::setScene(scene);
@@ -103,8 +104,7 @@ QPointF PhScene2dView::viewOffset() const {
 
 void PhScene2dView::resetView() {
   if (_scene2d) {
-    _scene2d->setViewZoom(1.0f);
-    _scene2d->setViewOffset(0.0f, 0.0f);
+    _scene2d->fitViewToCanvas();
     emit viewChanged();
     update();
   }
@@ -137,8 +137,19 @@ PhNode2d *PhScene2dView::pickNode(const QPointF &viewportPos) const {
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
 void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
-  if (_scene2d)
-    _scene2d->setViewportSize(static_cast<int>(w), static_cast<int>(h));
+  if (!_scene2d)
+    return;
+  _scene2d->setViewportSize(static_cast<int>(w), static_cast<int>(h));
+
+  // First display of an untouched scene: fit the canvas to the viewport.
+  if (_pendingViewFit && w > 0 && h > 0) {
+    _pendingViewFit = false;
+    if (_scene2d->getViewZoom() == 1.0f && _scene2d->getViewOffsetX() == 0.0f &&
+        _scene2d->getViewOffsetY() == 0.0f) {
+      _scene2d->fitViewToCanvas();
+      emit viewChanged();
+    }
+  }
 }
 
 void PhScene2dView::onHoverEntered() {

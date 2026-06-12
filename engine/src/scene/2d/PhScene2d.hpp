@@ -79,6 +79,10 @@ public:
   void setHoverNode(PhNode2d *node);
   PhNode2d *getHoverNode() const;
 
+  // Fit the canvas into the viewport at the given coverage (e.g. 0.9 =
+  // canvas spans 90% of the viewport), centered.
+  void fitViewToCanvas(float coverage = 0.9f);
+
   // Viewport transform state (maintained by PhCanvasControllerComponent2d).
   void setViewZoom(float zoom);
   float getViewZoom() const;

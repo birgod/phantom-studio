@@ -70,6 +70,18 @@ PhColor PhScene2d::getClearColor() const { return _impl->clearColor; }
 PhNode2d *PhScene2d::getRootNode() { return _impl->root.get(); }
 const PhNode2d *PhScene2d::getRootNode() const { return _impl->root.get(); }
 
+void PhScene2d::fitViewToCanvas(float coverage) {
+  float vw = static_cast<float>(_impl->viewportWidth);
+  float vh = static_cast<float>(_impl->viewportHeight);
+  float cw = static_cast<float>(_impl->canvasWidth);
+  float ch = static_cast<float>(_impl->canvasHeight);
+  if (vw <= 0 || vh <= 0 || cw <= 0 || ch <= 0)
+    return;
+  _impl->viewZoom = std::min(vw / cw, vh / ch) * coverage;
+  _impl->viewOffsetX = 0.0f;
+  _impl->viewOffsetY = 0.0f;
+}
+
 void PhScene2d::setViewZoom(float z) { _impl->viewZoom = z; }
 float PhScene2d::getViewZoom() const { return _impl->viewZoom; }
 void PhScene2d::setViewOffset(float x, float y) {

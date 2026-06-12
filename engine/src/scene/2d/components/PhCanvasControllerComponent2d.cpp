@@ -89,7 +89,7 @@ bool PhCanvasControllerComponent2d::onMouseScroll(const PhMouseScrollEvent &e) {
     return false;
 
   // We don't have mouse position here; zoom around viewport center.
-  float delta = e.dy > 0 ? 1.1f : (1.0f / 1.1f);
+  float delta = e.dy > 0 ? 1.05f : (1.0f / 1.05f);
   float oldZoom = s->getViewZoom();
   float newZoom = std::clamp(oldZoom * delta, 0.05f, 32.0f);
   float ratio = newZoom / oldZoom;
