@@ -367,8 +367,10 @@ void PhSpriteRendererComponent2d::onLoad() {
       }
     }
   }
-  if (_impl->ownedTexture)
+  if (_impl->ownedTexture) {
+    _impl->texture = _impl->ownedTexture.get();
     _impl->ownedTexture->enabled();
+  }
 }
 
 void PhSpriteRendererComponent2d::onUnload() {

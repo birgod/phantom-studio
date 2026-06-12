@@ -638,11 +638,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     dock->setAsCurrentTab();
 
     // Restore the saved running state (persisted via autoStart on save).
-    if (scenePtr->autoStart()) {
-      if (!scenePtr->isLoaded())
-        scenePtr->load();
+    if (scenePtr->autoStart())
       scenePtr->start();
-    }
 
     // Show the graph scene (incl. unified playback controls) in the Inspector.
     _outlinerModel->setActiveSceneName(assetPath);

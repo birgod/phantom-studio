@@ -41,6 +41,11 @@ void PhScene::start() {
   if (_impl->sceneState != SceneState::Stopped) {
     return;
   }
+  // start() requires a loaded scene: onLoad resolves serialized references
+  // (e.g. sprite textures from their asset path).
+  if (!_impl->loaded) {
+    load();
+  }
   _impl->sceneState = SceneState::Running;
   onSceneStart();
 }
