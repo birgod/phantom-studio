@@ -302,7 +302,52 @@ Rectangle {
                 radius: 6
                 color: "#2d2d30"
 
-                // Header (drag to move, right-click to delete).
+                // Bottom layer covering the whole node: press anywhere to
+                // select, drag empty areas to move. Param editors, ports and the
+                // resize handle sit above it and consume their own presses, so
+                // they keep working; only the gaps fall through to here.
+                MouseArea {
+                    id: nodeBody
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    // Grab offset from the node origin to the press point, in
+                    // world coords (zoom-aware via mapFromItem).
+                    property real grabDX: 0
+                    property real grabDY: 0
+                    property bool moving: false
+                    onPressed: (m) => {
+                        root.selectedNodeId = nodeRect.nodeId
+                        graphModel.selectNode(nodeRect.nodeId)
+                        root.forceActiveFocus()
+                        if (m.button === Qt.RightButton) {
+                            graphModel.showNodeMenu(nodeRect.nodeId)
+                            return
+                        }
+                        var w = world.mapFromItem(nodeBody, m.x, m.y)
+                        grabDX = w.x - root.nodeX(nodeRect.nodeId, modelData.x)
+                        grabDY = w.y - root.nodeY(nodeRect.nodeId, modelData.y)
+                        moving = true
+                    }
+                    onPositionChanged: (m) => {
+                        if (!moving)
+                            return
+                        var w = world.mapFromItem(nodeBody, m.x, m.y)
+                        root.live[nodeRect.nodeId] =
+                            { x: w.x - grabDX, y: w.y - grabDY }
+                        root.rev++
+                    }
+                    onReleased: {
+                        if (!moving)
+                            return
+                        moving = false
+                        var p = root.live[nodeRect.nodeId]
+                        if (p)
+                            graphModel.setNodePosition(
+                                nodeRect.nodeId, p.x, p.y)
+                    }
+                }
+
+                // Header (visual only; dragging/selection handled by nodeBody).
                 Rectangle {
                     id: header
                     width: parent.width; height: root.headerH
@@ -321,46 +366,6 @@ Rectangle {
                         color: "#dcdcdc"; font.pixelSize: 12; font.bold: true
                         elide: Text.ElideRight
                         width: parent.width - 16
-                    }
-                    MouseArea {
-                        id: headerDrag
-                        anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        // Grab offset from the node origin to the press point,
-                        // in world coords (zoom-aware via mapFromItem).
-                        property real grabDX: 0
-                        property real grabDY: 0
-                        property bool moving: false
-                        onPressed: (m) => {
-                            root.selectedNodeId = nodeRect.nodeId
-                            graphModel.selectNode(nodeRect.nodeId)
-                            root.forceActiveFocus()
-                            if (m.button === Qt.RightButton) {
-                                graphModel.showNodeMenu(nodeRect.nodeId)
-                                return
-                            }
-                            var w = world.mapFromItem(headerDrag, m.x, m.y)
-                            grabDX = w.x - root.nodeX(nodeRect.nodeId, modelData.x)
-                            grabDY = w.y - root.nodeY(nodeRect.nodeId, modelData.y)
-                            moving = true
-                        }
-                        onPositionChanged: (m) => {
-                            if (!moving)
-                                return
-                            var w = world.mapFromItem(headerDrag, m.x, m.y)
-                            root.live[nodeRect.nodeId] =
-                                { x: w.x - grabDX, y: w.y - grabDY }
-                            root.rev++
-                        }
-                        onReleased: {
-                            if (!moving)
-                                return
-                            moving = false
-                            var p = root.live[nodeRect.nodeId]
-                            if (p)
-                                graphModel.setNodePosition(
-                                    nodeRect.nodeId, p.x, p.y)
-                        }
                     }
                 }
 
