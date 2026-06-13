@@ -176,7 +176,7 @@ struct PhWebCamTexture::Impl {
 
 PhWebCamTexture::PhWebCamTexture() : _impl(std::make_unique<Impl>()) {}
 
-PhWebCamTexture::~PhWebCamTexture() { disabled(); }
+PhWebCamTexture::~PhWebCamTexture() { disable(); }
 
 void PhWebCamTexture::setDeviceName(const std::string &name) {
   const bool restart = isEnabled();
@@ -250,8 +250,6 @@ bool PhWebCamTexture::isCapturing() const { return _impl->capturing.load(); }
 bool PhWebCamTexture::hasPermission() const {
   return _impl->permissionGranted.load();
 }
-
-bool PhWebCamTexture::shouldAutoEnable() const { return false; }
 
 void PhWebCamTexture::prepareGpuResources() {
   if (_impl->uploadBuffer)

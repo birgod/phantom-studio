@@ -7,6 +7,15 @@
 
 enum class ResourceState { Pending, Loading, Ready, Failed };
 
+// A resource has three nested residency layers:
+//
+//   alive   - the object exists (shared_ptr / ResourceServer cache).
+//   loaded  - CPU-side data is resident (file decoded, face opened); the heavy
+//             IO/decode work lives in onLoad and is background-friendly.
+//   online  - GPU/active residency, reference counted; the last release frees
+//             it (onDisable). Enabling implies loading. Driven by active
+//             holders (PhActiveResource in scene nodes / materials), except for
+//             self-enabled resources which stay online for their whole life.
 class PH_API PhResource : public PhObject {
 private:
   struct Impl;
@@ -21,30 +30,33 @@ public:
   PhResource(const PhResource &) = delete;
   PhResource &operator=(const PhResource &) = delete;
 
-  // Lifecycle
-  void load();
-  void unload();
-  bool isLoaded() const;
-
   // Associate this resource with an on-disk source. Types that back an asset
   // override this; the AssetServer calls it generically (no per-type code).
   // Default: not source-backed.
   virtual bool loadSource(const std::string &path);
 
-  // When true the resource keeps itself online (enabled) for its whole
-  // lifetime, independent of any holder (e.g. render targets, capture streams).
-  // Default false: enable is driven by active holders (scene nodes, materials).
-  virtual bool shouldAutoEnable() const;
-  void enabled();
-  void disabled();
+  // Loaded layer: CPU data residency. Idempotent.
+  void load();
+  void unload();
+  bool isLoaded() const;
+
+  // Online layer: GPU/active residency, reference counted. enable() loads first
+  // if needed; the first enable runs onEnable, the last disable runs onDisable.
+  void enable();
+  void disable();
   bool isEnabled() const;
   int getEnableCount() const;
 
-  // Override to defer GPU/main-thread work after background load
+  // When true the resource keeps itself online for its whole lifetime,
+  // independent of any holder (e.g. render targets, capture streams). Default
+  // false: online residency is driven by active holders.
+  virtual bool isSelfEnabled() const;
+
+  // Override to defer GPU/main-thread work after a background load.
   virtual bool needsMainThreadFinalize() const;
   virtual void finalizeOnMainThread();
 
-  // Load state
+  // Async readiness state.
   ResourceState getState() const;
   void setState(ResourceState state);
   bool isReady() const;

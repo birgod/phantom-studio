@@ -71,8 +71,7 @@ public:
   bool openAssetById(const std::string &id, PhResourceServer *rs);
 
   // Async-create all non-scene assets in the ResourceServer cache.
-  // Resources become available via rs->getById(id); enabled() runs in
-  // background.
+  // Resources become available via rs->getById(id); load() runs in background.
   void preloadAll(PhResourceServer *rs);
 
   // Map a file extension (lower-case, no dot) to an asset type name.

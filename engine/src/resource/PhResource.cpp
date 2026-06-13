@@ -18,7 +18,7 @@ PhResource::~PhResource() = default;
 PhResource::PhResource(PhResource &&) noexcept = default;
 PhResource &PhResource::operator=(PhResource &&) noexcept = default;
 
-bool PhResource::shouldAutoEnable() const { return false; }
+bool PhResource::isSelfEnabled() const { return false; }
 bool PhResource::needsMainThreadFinalize() const { return false; }
 void PhResource::finalizeOnMainThread() {}
 bool PhResource::loadSource(const std::string &) { return false; }
@@ -47,7 +47,7 @@ void PhResource::load() {
 
 void PhResource::unload() {
   while (isEnabled())
-    disabled();
+    disable();
 
   bool callOnUnload = false;
   {
@@ -67,7 +67,7 @@ bool PhResource::isLoaded() const {
   return _impl->loaded;
 }
 
-void PhResource::enabled() {
+void PhResource::enable() {
   load();
 
   bool callOnEnable = false;
@@ -90,7 +90,7 @@ void PhResource::enabled() {
   }
 }
 
-void PhResource::disabled() {
+void PhResource::disable() {
   bool callOnDisable = false;
   {
     std::lock_guard lock(_impl->lifecycleMutex);
@@ -184,8 +184,8 @@ PH_REGISTRATION {
       .property_meta("editorVisible", false)
       .method("load", &PhResource::load)
       .method("unload", &PhResource::unload)
-      .method("enabled", &PhResource::enabled)
-      .method("disabled", &PhResource::disabled)
+      .method("enable", &PhResource::enable)
+      .method("disable", &PhResource::disable)
       .method("finalizeOnMainThread", &PhResource::finalizeOnMainThread)
       .method("markDirty", &PhResource::markDirty)
       .method("clearDirty", &PhResource::clearDirty);

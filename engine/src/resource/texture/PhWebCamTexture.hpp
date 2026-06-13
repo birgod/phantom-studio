@@ -54,7 +54,6 @@ public:
   // State queries
   bool isCapturing() const;
   bool hasPermission() const;
-  bool shouldAutoEnable() const override;
 
   // Upload latest captured frame to GPU.
   // Called automatically each frame by PhSpriteRendererComponent2d.

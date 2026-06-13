@@ -34,13 +34,13 @@ protected:
 // Async test helpers
 // ============================================================================
 
-// Self-online resources (shouldAutoEnable) are the ones the server brings online
+// Self-online resources (isSelfEnabled) are the ones the server brings online
 // and background-loads on creation, so they drive the async pipeline tests.
 class SlowResource : public PhResource {
 public:
   std::atomic<bool> loadCalled{false};
 
-  bool shouldAutoEnable() const override { return true; }
+  bool isSelfEnabled() const override { return true; }
 
 protected:
   void onEnable() override {
@@ -54,7 +54,7 @@ public:
   std::atomic<bool> bgLoadCalled{false};
   std::atomic<bool> mainFinalizeCalled{false};
 
-  bool shouldAutoEnable() const override { return true; }
+  bool isSelfEnabled() const override { return true; }
 
 protected:
   void onEnable() override {
@@ -142,30 +142,30 @@ TEST(PhResourceTest, EnableDisableCallbacksUseReferenceCount) {
   EXPECT_FALSE(r.isEnabled());
   EXPECT_EQ(r.getEnableCount(), 0);
 
-  r.enabled();
+  r.enable();
   EXPECT_TRUE(r.isLoaded());
   EXPECT_TRUE(r.isEnabled());
   EXPECT_EQ(r.getEnableCount(), 1);
   EXPECT_EQ(r.loadCallCount, 1);
   EXPECT_EQ(r.enableCallCount, 1);
 
-  r.enabled();
+  r.enable();
   EXPECT_TRUE(r.isEnabled());
   EXPECT_EQ(r.getEnableCount(), 2);
   EXPECT_EQ(r.enableCallCount, 1);
 
-  r.disabled();
+  r.disable();
   EXPECT_TRUE(r.isEnabled());
   EXPECT_EQ(r.getEnableCount(), 1);
   EXPECT_EQ(r.disableCallCount, 0);
 
-  r.disabled();
+  r.disable();
   EXPECT_FALSE(r.isEnabled());
   EXPECT_TRUE(r.isLoaded());
   EXPECT_EQ(r.getEnableCount(), 0);
   EXPECT_EQ(r.disableCallCount, 1);
 
-  r.disabled();
+  r.disable();
   EXPECT_FALSE(r.isEnabled());
   EXPECT_EQ(r.getEnableCount(), 0);
   EXPECT_EQ(r.disableCallCount, 1);
@@ -174,8 +174,8 @@ TEST(PhResourceTest, EnableDisableCallbacksUseReferenceCount) {
 TEST(PhResourceTest, UnloadDisablesBeforeUnloadCallback) {
   TestResource r;
 
-  r.enabled();
-  r.enabled();
+  r.enable();
+  r.enable();
   EXPECT_EQ(r.getEnableCount(), 2);
 
   r.unload();
@@ -216,7 +216,7 @@ TEST(PhResourceServerTest, Destroy) {
 
   auto r = server.create<TestResource>("id-bar");
   ASSERT_NE(r, nullptr);
-  r->enabled(); // simulate an active holder claim
+  r->enable(); // simulate an active holder claim
 
   server.destroy("id-bar");
   EXPECT_FALSE(server.isCreated("id-bar"));

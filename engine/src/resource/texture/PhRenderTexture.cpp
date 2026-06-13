@@ -64,7 +64,7 @@ PhGpuTexture *PhRenderTexture::getMsaaColorTarget() const {
   return _impl->msaaColorTarget.get();
 }
 
-bool PhRenderTexture::shouldAutoEnable() const { return true; }
+bool PhRenderTexture::isSelfEnabled() const { return true; }
 
 void PhRenderTexture::prepareGpuResources() {
   if (_impl->width <= 0 || _impl->height <= 0)

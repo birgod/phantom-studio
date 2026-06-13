@@ -20,7 +20,7 @@ public:
 
   ~PhActiveResource() {
     if (_active && _ptr)
-      _ptr->disabled();
+      _ptr->disable();
   }
 
   PhActiveResource(const PhActiveResource &) = delete;
@@ -34,7 +34,7 @@ public:
   PhActiveResource &operator=(PhActiveResource &&o) noexcept {
     if (this != &o) {
       if (_active && _ptr)
-        _ptr->disabled();
+        _ptr->disable();
       _ptr = std::move(o._ptr);
       _active = o._active;
       o._ptr = nullptr;
@@ -48,10 +48,10 @@ public:
     if (_ptr == ptr)
       return;
     if (_active && _ptr)
-      _ptr->disabled();
+      _ptr->disable();
     _ptr = std::move(ptr);
     if (_active && _ptr)
-      _ptr->enabled();
+      _ptr->enable();
   }
 
   // Acquire/release the enable claim following the owner's active state.
@@ -60,7 +60,7 @@ public:
       return;
     _active = active;
     if (_ptr)
-      active ? _ptr->enabled() : _ptr->disabled();
+      active ? _ptr->enable() : _ptr->disable();
   }
 
   bool isActive() const { return _active; }

@@ -46,7 +46,7 @@ public:
   // Null when MSAA is unsupported; render directly to the color target.
   PhGpuTexture *getMsaaColorTarget() const;
 
-  bool shouldAutoEnable() const override;
+  bool isSelfEnabled() const override;
   void prepareGpuResources() override;
 
 protected:

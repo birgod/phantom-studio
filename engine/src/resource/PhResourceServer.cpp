@@ -89,11 +89,11 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
     _impl->cache.emplace(id, resource);
   }
 
-  // Holder-driven resources stay alive but offline; only self-online resources
-  // (shouldAutoEnable) are brought online here. Data is resident from creation,
-  // so the resource is Ready regardless.
-  if (resource->shouldAutoEnable())
-    resource->enabled();
+  // Load CPU data now; only self-enabled resources are brought online (holder-
+  // driven ones come online when an active holder claims them).
+  resource->load();
+  if (resource->isSelfEnabled())
+    resource->enable();
   resource->setState(ResourceState::Ready);
 
   return resource;
@@ -120,19 +120,17 @@ std::shared_ptr<PhResource> PhResourceServer::createAsyncInternal(
     _impl->cache.emplace(id, resource);
   }
 
-  // Holder-driven resources are online only while an active holder claims them,
-  // so there is no background enable to schedule; they are alive and Ready.
-  if (!resource->shouldAutoEnable()) {
-    resource->setState(ResourceState::Ready);
-    return resource;
-  }
-
+  // Decode CPU data on a worker thread. Self-enabled resources are also brought
+  // online here; holder-driven ones stay offline until an active holder claims
+  // them. GPU/main-thread finalize is deferred to processPendingLoads.
   {
     std::lock_guard lock(_impl->taskMutex);
     _impl->taskQueue.push([this, resource]() {
       resource->setState(ResourceState::Loading);
       try {
-        resource->enabled();
+        resource->load();
+        if (resource->isSelfEnabled())
+          resource->enable();
         if (resource->needsMainThreadFinalize()) {
           std::lock_guard plock(_impl->pendingMutex);
           _impl->pendingMainThread.push_back(resource);

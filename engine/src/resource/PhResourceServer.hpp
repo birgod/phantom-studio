@@ -26,7 +26,7 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // Synchronous: blocks until enabled() completes, returns Ready resource
+  // Synchronous: loads CPU data now, returns a Ready resource
   template <typename T> std::shared_ptr<T> create(const std::string &id) {
     return std::static_pointer_cast<T>(
         createInternal(id, []() -> std::shared_ptr<PhResource> {
