@@ -4,6 +4,7 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
 #include <mutex>
 
 struct PhMesh3d::Impl {
@@ -17,6 +18,9 @@ struct PhMesh3d::Impl {
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
   bool gpuReady = false;
+
+  mutable PhAABB localBounds;
+  mutable bool localBoundsValid = false;
 
   // Protects GPU resource creation when multiple scenes access concurrently
   mutable std::mutex gpuMutex;
@@ -37,7 +41,27 @@ void PhMesh3d::setVertexData(const PhByteArray &data, uint32_t count) {
   _impl->vertexData = data;
   _impl->vertexCount = count;
   _impl->gpuReady = false;
+  _impl->localBoundsValid = false;
   markDirty();
+}
+
+const PhAABB &PhMesh3d::getLocalBounds() const {
+  if (!_impl->localBoundsValid) {
+    _impl->localBounds = PhAABB{};
+    const uint8_t *bytes = _impl->vertexData.data();
+    const size_t stride = sizeof(Vertex);
+    if (bytes && _impl->vertexData.size() >= stride) {
+      const uint32_t count =
+          std::min<uint32_t>(_impl->vertexCount,
+                             static_cast<uint32_t>(_impl->vertexData.size() /
+                                                   stride));
+      for (uint32_t i = 0; i < count; ++i)
+        _impl->localBounds.expand(
+            reinterpret_cast<const Vertex *>(bytes + i * stride)->position);
+    }
+    _impl->localBoundsValid = true;
+  }
+  return _impl->localBounds;
 }
 
 void PhMesh3d::setIndexData(const PhByteArray &data, uint32_t count) {

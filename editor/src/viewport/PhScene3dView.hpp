@@ -5,6 +5,7 @@
 #include <PhCameraControllerComponent3d.hpp>
 #include <PhGizmoComponent3d.hpp>
 #include <PhVector.hpp>
+#include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 
@@ -40,6 +41,8 @@ protected:
   void onHoverEntered() override;
   void onHoverLeft() override;
   void onHoverMoved(float x, float y) override;
+  void onAfterMousePress(QMouseEvent *e, bool consumed) override;
+  void onAfterMouseRelease(QMouseEvent *e) override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;
@@ -58,4 +61,10 @@ private:
   PhNode3d *_selectedNode = nullptr;
   PhSelectionModel *_selection = nullptr;
   std::shared_ptr<PhGizmoComponent3d> _gizmoComponent;
+
+  // Click-to-select: plain left-drag orbits the camera, so we only pick when
+  // the press wasn't consumed by the gizmo and the release is a click (no drag
+  // beyond a small threshold). Press position is in logical viewport pixels.
+  QPointF _pressPos;
+  bool _pressForSelect = false;
 };

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhAABB.hpp"
 #include "PhApi.hpp"
 #include "PhByteArray.hpp"
 #include "PhColor.hpp"
@@ -108,6 +109,10 @@ public:
   void addSubMesh(PhSubMesh3d subMesh);
   const std::vector<PhSubMesh3d> &getSubMeshes() const;
   void clearSubMeshes();
+
+  // Local-space axis-aligned bounds, computed lazily from the vertex data and
+  // cached (invalidated on setVertexData). Used for ray-pick broad-phase.
+  const PhAABB &getLocalBounds() const;
 
 protected:
   void onEnable() override;

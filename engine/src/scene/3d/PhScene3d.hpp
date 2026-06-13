@@ -75,6 +75,13 @@ public:
   void setSelectedNodes(std::vector<PhNode3d *> nodes);
   const std::vector<PhNode3d *> &getSelectedNodes() const;
 
+  // Ray-pick the nearest mesh node under a viewport pixel (origin top-left,
+  // logical pixels matching the gizmo/event convention). Broad-phase by each
+  // mesh's local AABB, then a triangle test, with the ray transformed into each
+  // node's local space. Nodes carrying any bit in `excludeFlags` are skipped.
+  // Returns null on empty space. Headless-safe (no GPU).
+  PhNode3d *pickNode(float screenX, float screenY, uint32_t excludeFlags = 0);
+
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions() override;
   std::vector<PhObject *> collectObjects() const override;

@@ -8,14 +8,88 @@
 #include "PhGpuTexture.hpp"
 #include "PhGridRendererComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
+#include "PhMesh3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTexture.hpp"
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <vector>
+
+namespace {
+
+// Möller–Trumbore over the mesh in its own local space. Returns the nearest
+// positive hit distance along (origin, dir), or -1 if the ray misses. `dir` is
+// the local (un-normalized) ray direction, so the returned t matches the world
+// ray's t and stays comparable across nodes.
+float raycastMeshLocal(const PhMesh3d &mesh, const PhVector3f &origin,
+                       const PhVector3f &dir) {
+  const uint8_t *vbytes = mesh.getVertexData().data();
+  const uint8_t *ibytes = mesh.getIndexData().data();
+  if (!vbytes || !ibytes)
+    return -1.0f;
+
+  const size_t vstride = sizeof(PhMesh3d::Vertex);
+  const uint32_t vcount = mesh.getVertexCount();
+  const uint32_t icount = mesh.getIndexCount();
+  const uint32_t *indices = reinterpret_cast<const uint32_t *>(ibytes);
+  auto pos = [&](uint32_t idx) -> PhVector3f {
+    return reinterpret_cast<const PhMesh3d::Vertex *>(vbytes + idx * vstride)
+        ->position;
+  };
+
+  constexpr float eps = 1e-7f;
+  float best = -1.0f;
+  auto testTri = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
+    if (i0 >= vcount || i1 >= vcount || i2 >= vcount)
+      return;
+    const PhVector3f v0 = pos(i0);
+    const PhVector3f e1 = pos(i1) - v0;
+    const PhVector3f e2 = pos(i2) - v0;
+    const PhVector3f p = dir.cross(e2);
+    const float det = e1.dot(p);
+    if (std::abs(det) < eps)
+      return;
+    const float inv = 1.0f / det;
+    const PhVector3f tv = origin - v0;
+    const float u = tv.dot(p) * inv;
+    if (u < 0.0f || u > 1.0f)
+      return;
+    const PhVector3f q = tv.cross(e1);
+    const float v = dir.dot(q) * inv;
+    if (v < 0.0f || u + v > 1.0f)
+      return;
+    const float t = e2.dot(q) * inv;
+    if (t > eps && (best < 0.0f || t < best))
+      best = t;
+  };
+
+  // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU
+  // adds it at draw time), so mirror that here. No sub-meshes => flat range.
+  const auto &subs = mesh.getSubMeshes();
+  if (subs.empty()) {
+    for (uint32_t i = 0; i + 2 < icount; i += 3)
+      testTri(indices[i], indices[i + 1], indices[i + 2]);
+  } else {
+    for (const auto &s : subs) {
+      const uint32_t off = static_cast<uint32_t>(s.vertexOffset);
+      for (uint32_t k = 0; k + 2 < s.indexCount; k += 3) {
+        const uint32_t base = s.firstIndex + k;
+        if (base + 2 >= icount)
+          break;
+        testTri(off + indices[base], off + indices[base + 1],
+                off + indices[base + 2]);
+      }
+    }
+  }
+  return best;
+}
+
+} // namespace
 
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
@@ -267,6 +341,73 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection,
                cameraPosition);
+}
+
+PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
+                             uint32_t excludeFlags) {
+  auto *cam = _impl->activeCamera;
+  if (!cam)
+    return nullptr;
+  const float w = static_cast<float>(_impl->viewportWidth);
+  const float h = static_cast<float>(_impl->viewportHeight);
+  if (w <= 0.0f || h <= 0.0f)
+    return nullptr;
+
+  // Screen pixel -> world ray (same unprojection the gizmo uses).
+  const float ndcX = 2.0f * screenX / w - 1.0f;
+  const float ndcY = 1.0f - 2.0f * screenY / h;
+  const PhMatrix4f invVP = cam->getViewProjectionMatrix().inverse();
+  auto unproject = [&](float z) -> PhVector3f {
+    auto hv = invVP * PhVector4f(ndcX, ndcY, z, 1.0f);
+    const float iw = hv(3);
+    return PhVector3f(hv(0) / iw, hv(1) / iw, hv(2) / iw);
+  };
+  const PhVector3f rayO = unproject(0.0f);
+  const PhVector3f rayD = (unproject(1.0f) - rayO).normalized();
+
+  PhNode3d *best = nullptr;
+  float bestT = std::numeric_limits<float>::max();
+
+  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+    if (!node || !node->isActiveInHierarchy())
+      return;
+    if ((node->getFlags() & excludeFlags) == 0) {
+      for (auto *mr : node->getComponents<PhMeshRendererComponent3d>()) {
+        if (!mr || !mr->isEnabled())
+          continue;
+        PhMesh3d *mesh = mr->getMesh().get();
+        if (!mesh)
+          continue;
+        const PhAABB &bounds = mesh->getLocalBounds();
+        if (!bounds.isValid())
+          continue;
+
+        // Transform the ray into the node's local space (transform the ray once
+        // rather than every triangle). Direction is left un-normalized so t is
+        // preserved across the transform and comparable between nodes.
+        const PhMatrix4f invWorld = node->getWorldMatrix().inverse();
+        auto toLocal = [&](const PhVector3f &v, float wc) -> PhVector3f {
+          auto r = invWorld * PhVector4f(v.x(), v.y(), v.z(), wc);
+          return PhVector3f(r(0), r(1), r(2));
+        };
+        const PhVector3f lo = toLocal(rayO, 1.0f);
+        const PhVector3f ld = toLocal(rayD, 0.0f);
+
+        float tAabb;
+        if (!bounds.intersectRay(lo, ld, tAabb) || tAabb > bestT)
+          continue;
+        const float t = raycastMeshLocal(*mesh, lo, ld);
+        if (t >= 0.0f && t < bestT) {
+          bestT = t;
+          best = node;
+        }
+      }
+    }
+    for (size_t i = 0; i < node->getChildCount(); ++i)
+      walk(node->getChild(i));
+  };
+  walk(getRootNode());
+  return best;
 }
 
 void PhScene3d::removeNodeSafe(PhNode3d *node) {

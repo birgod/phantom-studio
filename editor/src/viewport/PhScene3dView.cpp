@@ -5,6 +5,7 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <QCoreApplication>
+#include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQuickWindow>
 
@@ -148,6 +149,40 @@ void PhScene3dView::onHoverLeft() {
 void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
   setCursor(toQtCursor(_gizmoComponent ? _gizmoComponent->desiredCursor()
                                        : PhCursorShape::Default));
+}
+
+void PhScene3dView::onAfterMousePress(QMouseEvent *e, bool consumed) {
+  // Arm a pick only when the gizmo didn't grab the press and no camera-control
+  // modifier is held (Shift pans, Alt is reserved); a plain left-drag orbits.
+  _pressForSelect =
+      !consumed && e->button() == Qt::LeftButton &&
+      !(e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier));
+  if (_pressForSelect)
+    _pressPos = e->position();
+}
+
+void PhScene3dView::onAfterMouseRelease(QMouseEvent *e) {
+  if (!_pressForSelect || e->button() != Qt::LeftButton)
+    return;
+  _pressForSelect = false;
+  if (!_scene3d || !_selection)
+    return;
+
+  // Only a click (not an orbit drag) selects.
+  const QPointF d = e->position() - _pressPos;
+  if (qAbs(d.x()) + qAbs(d.y()) > 4.0)
+    return;
+
+  PhNode3d *hit =
+      _scene3d->pickNode(static_cast<float>(e->position().x()),
+                         static_cast<float>(e->position().y()),
+                         static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+  // Empty space picks the scene (clears the node, keeps the scene section),
+  // matching the 2D view; the hub then drives gizmo/outline via reflectSelection.
+  if (hit)
+    _selection->select(PhSelectionModel::Kind::Node3d, hit, baseScene());
+  else
+    _selection->select(PhSelectionModel::Kind::Scene, baseScene(), baseScene());
 }
 
 void PhScene3dView::doRender() {
