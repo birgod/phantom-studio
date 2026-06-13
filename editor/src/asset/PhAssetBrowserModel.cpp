@@ -526,6 +526,14 @@ bool PhAssetBrowserModel::isFontType(const QString &typeName) const {
   return ti && base && ti->isDerivedFrom(base);
 }
 
+bool PhAssetBrowserModel::isMaterialType(const QString &typeName) const {
+  if (typeName == "material")
+    return true;
+  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  auto *base = PhTypeRegistry::getTypeByName("PhMaterial3d");
+  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
+
 // Coarse UI category from a reflected (or legacy friendly) asset type name.
 QString PhAssetBrowserModel::displayCategory(const QString &typeName) const {
   if (isSceneContainerType(typeName))
@@ -534,6 +542,8 @@ QString PhAssetBrowserModel::displayCategory(const QString &typeName) const {
     return "texture";
   if (isFontType(typeName))
     return "font";
+  if (isMaterialType(typeName))
+    return "material";
   if (isSceneType(typeName))
     return "scene";
   return typeName;
