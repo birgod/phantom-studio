@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhMaterial3d.hpp"
+#include "PhRef.hpp"
 #include <memory>
 
 class PhTexture;
@@ -23,8 +24,10 @@ public:
   PhColor getBaseColor() const;
   void setBaseColor(const PhColor &color);
 
-  void setColorMap(std::shared_ptr<PhTexture> tex);
-  std::shared_ptr<PhTexture> getColorMap() const;
+  // Held as a resource reference (refType): serialized by id and editable as an
+  // object reference in the inspector.
+  void setColorMap(PhSharedRef<PhTexture> tex);
+  PhSharedRef<PhTexture> getColorMap() const;
 
   void bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;

@@ -104,6 +104,28 @@ PhShaderMaterial3d::getTexture(const std::string &name) const {
   return it != _impl->textures.end() ? it->second : nullptr;
 }
 
+const std::unordered_map<std::string, std::shared_ptr<PhTexture>> &
+PhShaderMaterial3d::getTextures() const {
+  return _impl->textures;
+}
+void PhShaderMaterial3d::setTextures(
+    const std::unordered_map<std::string, std::shared_ptr<PhTexture>>
+        &textures) {
+  _impl->textures = textures;
+  // Drop stale slots; appending of any new names is handled by setTextureOrder
+  // (restored as its own property) or subsequent setTexture calls.
+  std::erase_if(_impl->textureOrder, [&](const std::string &n) {
+    return !_impl->textures.contains(n);
+  });
+}
+
+const std::vector<std::string> &PhShaderMaterial3d::getTextureOrder() const {
+  return _impl->textureOrder;
+}
+void PhShaderMaterial3d::setTextureOrder(const std::vector<std::string> &order) {
+  _impl->textureOrder = order;
+}
+
 void PhShaderMaterial3d::setFloat(const std::string &name, float v) {
   _impl->floatParams[name] = v;
 }
@@ -167,5 +189,10 @@ void PhShaderMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
 PH_REGISTRATION {
   PhType<PhShaderMaterial3d>("PhShaderMaterial3d")
       .constructor<>()
-      .base_class<PhMaterial3d>();
+      .base_class<PhMaterial3d>()
+      .property("textures", &PhShaderMaterial3d::getTextures,
+                &PhShaderMaterial3d::setTextures)
+      .property_meta("refElement", "PhTexture")
+      .property("textureOrder", &PhShaderMaterial3d::getTextureOrder,
+                &PhShaderMaterial3d::setTextureOrder);
 }

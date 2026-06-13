@@ -28,6 +28,9 @@ RowLayout {
     property var refCandidatesFor: null  // function(refTypeName) -> [{id,name}]
     property var commitRef: null         // function(name, objectId)
     property var commitRefAsset: null    // function(name, assetPath)
+    // Optional reference-list element hooks (e.g. MeshRenderer.materials).
+    property var commitRefListElement: null  // function(name, index, objectId)
+    property var commitRefListAsset: null    // function(name, index, assetPath)
 
     readonly property string pName: prop.name ?? ""
     readonly property string pType: prop.typeName ?? ""
@@ -39,6 +42,7 @@ RowLayout {
     readonly property real pMin: pMeta.min !== undefined ? pMeta.min : -Infinity
     readonly property real pMax: pMeta.max !== undefined ? pMeta.max : Infinity
     readonly property bool pRefEditable: commitRef !== null && refCandidatesFor !== null
+    readonly property bool pRefListEditable: commitRefListElement !== null && refCandidatesFor !== null
 
     Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
     visible: pMeta.editorVisible !== false
@@ -62,6 +66,8 @@ RowLayout {
     function editorFor() {
         if (pType === "ref")
             return pRefEditable ? refEditor : readonlyEditor
+        if (pType === "refList")
+            return pRefListEditable ? refListEditor : readonlyEditor
         if (pReadonly)
             return readonlyEditor
         switch (pType) {
@@ -93,6 +99,7 @@ RowLayout {
         case "PhColor": return "(" + (v?.r ?? 1).toFixed(2) + ", " + (v?.g ?? 1).toFixed(2) + ", "
                                    + (v?.b ?? 1).toFixed(2) + ", " + (v?.a ?? 1).toFixed(2) + ")"
         case "ref": return prop.valueName ?? "None"
+        case "refList": return "(" + (prop.value ?? []).length + ")"
         }
         return v !== undefined && v !== null ? String(v) : ""
     }
@@ -213,5 +220,27 @@ RowLayout {
             candidatesProvider: () => field.refCandidatesFor(prop.refTypeName ?? "")
             onCommitId: id => field.commitRef(pName, id)
             onCommitAsset: path => field.commitRefAsset(pName, path)
+        } }
+
+    // Reference list: one reference slot per element (e.g. material slots).
+    Component { id: refListEditor
+        ColumnLayout {
+            spacing: 2
+            Repeater {
+                model: prop.value ?? []
+                delegate: PhObjectField {
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    label: "[" + index + "]"
+                    valueName: modelData.name ?? "None"
+                    currentId: modelData.id ?? ""
+                    refTypeName: prop.refTypeName ?? ""
+                    acceptDrops: field.commitRefListAsset !== null
+                    candidatesProvider: () => field.refCandidatesFor(prop.refTypeName ?? "")
+                    onCommitId: id => field.commitRefListElement(pName, index, id)
+                    onCommitAsset: path => field.commitRefListAsset(pName, index, path)
+                }
+            }
         } }
 }

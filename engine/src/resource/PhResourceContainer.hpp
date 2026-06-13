@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+class PhResourceServer;
+
 /**
  * Base resource for assets that own named subresources.
  *
@@ -42,4 +44,10 @@ public:
   const std::vector<Entry> &getResourceEntries() const;
   size_t getResourceCount() const;
   void clearResources();
+
+  // Register every subresource into the ResourceServer under a stable global
+  // id ("<containerId>#<localId>"), so they become first-class resources:
+  // resolvable via getById, listable as reference candidates, and serialized by
+  // id like any other resource. Sets each subresource's own id to the global id.
+  void publishInto(PhResourceServer &rs) const;
 };

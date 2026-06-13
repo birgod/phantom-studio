@@ -19,6 +19,7 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <unordered_set>
 
 namespace {
 
@@ -41,40 +42,16 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as) {
       return {};
     const std::type_info *ti = type ? &type->getTypeInfo() : &typeid(void);
 
-    // Sub-asset reference: "<ownerAssetId>#mesh" / "#mat:<localId>" — extracted
-    // from the imported container (Unity-style sub-assets of the model file).
-    if (auto hash = id.find('#'); hash != std::string::npos) {
-      const std::string owner = id.substr(0, hash);
-      const std::string sub = id.substr(hash + 1);
-      auto container =
-          std::dynamic_pointer_cast<PhSceneContainer3d>(res->getById(owner));
-      if (!container && assets) {
-        assets->openAssetById(owner, res);
-        container =
-            std::dynamic_pointer_cast<PhSceneContainer3d>(res->getById(owner));
-      }
-      if (!container)
-        return {};
-      std::shared_ptr<void> obj;
-      if (sub == "mesh") {
-        auto mesh = container->toMesh3d();
-        if (mesh)
-          mesh->setId(id);
-        obj = std::static_pointer_cast<void>(mesh);
-      } else if (sub.starts_with("mat:")) {
-        auto mat = container->getMaterial(sub.substr(4));
-        if (mat)
-          mat->setId(id);
-        obj = std::static_pointer_cast<void>(mat);
-      }
-      if (!obj)
-        return {};
-      return PhVariant::fromSharedPtr(std::move(obj), ti);
-    }
-
+    // Generic id resolution. A container's subresources (id "<owner>#<local>")
+    // are published into the ResourceServer when their owner asset is opened,
+    // so the only special handling is knowing which asset to open on a cache
+    // miss — the owner is the id up to '#'.
     auto obj = res->getById(id);
     if (!obj && assets) {
-      assets->openAssetById(id, res);
+      const auto hash = id.find('#');
+      const std::string owner =
+          hash == std::string::npos ? id : id.substr(0, hash);
+      assets->openAssetById(owner, res);
       obj = res->getById(id);
     }
     if (!obj)
@@ -132,43 +109,86 @@ PhNode3d *createNodeImpl(const PhArchive &node,
 
 } // namespace
 
-void PhScene3dArchive::applyContainer(PhMeshRendererComponent3d &renderer,
-                                      const PhSceneContainer3d &container,
-                                      const std::string &ownerId) {
-  auto mesh = container.toMesh3d();
-  if (mesh)
-    mesh->setId(ownerId + "#mesh");
-  renderer.setMesh(PhSharedRef<PhMesh3d>(mesh));
+namespace {
 
+// One MeshRenderer per primitive, referencing the container's published
+// mesh + material (which already carry stable global ids).
+std::shared_ptr<PhMeshRendererComponent3d>
+makePrimitiveRenderer(const PhSceneContainer3d &container,
+                      const PhSceneContainer3d::Primitive &prim) {
+  auto mr = std::make_shared<PhMeshRendererComponent3d>();
+  mr->setMesh(PhSharedRef<PhMesh3d>(container.getMesh(prim.meshId)));
   std::vector<std::shared_ptr<PhMaterial3d>> materials;
-  for (const auto &prim : container.getPrimitives()) {
-    auto mat = container.getMaterial(prim.materialId);
-    if (mat)
-      mat->setId(ownerId + "#mat:" + prim.materialId);
+  if (auto mat = container.getMaterial(prim.materialId))
     materials.push_back(std::move(mat));
-  }
-  renderer.setMaterials(std::move(materials));
+  mr->setMaterials(std::move(materials));
+  return mr;
 }
 
-PhArchive PhScene3dArchive::bakeContainer(const PhSceneContainer3d &container,
-                                          const std::string &ownerId) {
-  PhArchive node = PhArchive::object();
-  node["__type"] = "PhNode3d";
-  node["name"] = std::string("Model");
+PhNode3d *buildContainerNode(const PhSceneContainer3d &container,
+                             const PhSceneContainer3d::Node &cnode) {
+  auto *node = new PhNode3d(cnode.name);
+  node->transform() = cnode.transform;
 
-  PhArchive mr = PhArchive::object();
-  mr["__type"] = "PhMeshRendererComponent3d";
-  mr["mesh"] = ownerId + "#mesh";
-  PhArchive mats = PhArchive::array();
-  for (const auto &prim : container.getPrimitives())
-    mats.push(PhArchive(ownerId + "#mat:" + prim.materialId));
-  mr["materials"] = std::move(mats);
+  // Single bare primitive: render on this node directly; otherwise give each
+  // primitive its own child node (one mesh per node).
+  if (cnode.primitiveIds.size() == 1 && cnode.childIds.empty()) {
+    if (const auto *prim = container.getPrimitive(cnode.primitiveIds[0]))
+      node->addComponent(makePrimitiveRenderer(container, *prim));
+  } else {
+    for (const auto &primId : cnode.primitiveIds) {
+      const auto *prim = container.getPrimitive(primId);
+      if (!prim)
+        continue;
+      auto *child = new PhNode3d(prim->id);
+      child->addComponent(makePrimitiveRenderer(container, *prim));
+      node->addChild(child);
+    }
+  }
 
-  PhArchive comps = PhArchive::array();
-  comps.push(std::move(mr));
-  node["components"] = std::move(comps);
-  node["children"] = PhArchive::array();
+  for (const auto &childId : cnode.childIds)
+    if (const auto *child = container.getNode(childId))
+      node->addChild(buildContainerNode(container, *child));
+
   return node;
+}
+
+} // namespace
+
+PhNode3d *
+PhScene3dArchive::instantiateContainer(const PhSceneContainer3d &container) {
+  const auto &nodes = container.getNodes();
+  if (nodes.empty()) {
+    // No explicit hierarchy: synthesize one node holding every primitive.
+    if (container.getPrimitives().empty())
+      return nullptr;
+    PhSceneContainer3d::Node synthetic;
+    synthetic.name = "Model";
+    for (const auto &prim : container.getPrimitives())
+      synthetic.primitiveIds.push_back(prim.id);
+    return buildContainerNode(container, synthetic);
+  }
+
+  // Roots = nodes never referenced as another node's child.
+  std::unordered_set<std::string> childIds;
+  for (const auto &n : nodes)
+    for (const auto &c : n.childIds)
+      childIds.insert(c);
+  std::vector<const PhSceneContainer3d::Node *> roots;
+  for (const auto &n : nodes)
+    if (!childIds.contains(n.id))
+      roots.push_back(&n);
+  if (roots.empty())
+    return nullptr;
+
+  if (roots.size() == 1)
+    return buildContainerNode(container, *roots[0]);
+
+  // Multiple roots: wrap them under one node.
+  auto *wrapper = new PhNode3d("Model");
+  for (const auto *root : roots)
+    wrapper->addChild(buildContainerNode(container, *root));
+  return wrapper;
 }
 
 PhArchive PhScene3dArchive::saveNode(const PhNode3d &node) {

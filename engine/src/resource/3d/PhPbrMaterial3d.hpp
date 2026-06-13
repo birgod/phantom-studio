@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhMaterial3d.hpp"
+#include "PhRef.hpp"
 #include <memory>
 
 class PhTexture;
@@ -37,18 +38,19 @@ public:
   float getEmissiveStrength() const;
   void setEmissiveStrength(float v);
 
-  // PBR texture maps (all optional)
-  void setAlbedoMap(std::shared_ptr<PhTexture> tex);
-  void setNormalMap(std::shared_ptr<PhTexture> tex);
-  void setMetallicRoughnessMap(std::shared_ptr<PhTexture> tex);
-  void setAOMap(std::shared_ptr<PhTexture> tex);
-  void setEmissiveMap(std::shared_ptr<PhTexture> tex);
+  // PBR texture maps (all optional). Held as resource references (refType) so
+  // they serialize by id and edit as object references in the inspector.
+  void setAlbedoMap(PhSharedRef<PhTexture> tex);
+  void setNormalMap(PhSharedRef<PhTexture> tex);
+  void setMetallicRoughnessMap(PhSharedRef<PhTexture> tex);
+  void setAOMap(PhSharedRef<PhTexture> tex);
+  void setEmissiveMap(PhSharedRef<PhTexture> tex);
 
-  std::shared_ptr<PhTexture> getAlbedoMap() const;
-  std::shared_ptr<PhTexture> getNormalMap() const;
-  std::shared_ptr<PhTexture> getMetallicRoughnessMap() const;
-  std::shared_ptr<PhTexture> getAOMap() const;
-  std::shared_ptr<PhTexture> getEmissiveMap() const;
+  PhSharedRef<PhTexture> getAlbedoMap() const;
+  PhSharedRef<PhTexture> getNormalMap() const;
+  PhSharedRef<PhTexture> getMetallicRoughnessMap() const;
+  PhSharedRef<PhTexture> getAOMap() const;
+  PhSharedRef<PhTexture> getEmissiveMap() const;
 
   // PhMaterial interface
   void bind(PhGpuCommandBuffer &cb,

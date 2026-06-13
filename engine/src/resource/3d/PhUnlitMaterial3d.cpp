@@ -48,11 +48,15 @@ void PhUnlitMaterial3d::setBaseColor(const PhColor &color) {
   _impl->baseColor = color;
 }
 
-void PhUnlitMaterial3d::setColorMap(std::shared_ptr<PhTexture> tex) {
-  _impl->colorMap = tex;
+void PhUnlitMaterial3d::setColorMap(PhSharedRef<PhTexture> tex) {
+  if (_impl->colorMap)
+    _impl->colorMap->disabled();
+  _impl->colorMap = tex.shared();
+  if (_impl->colorMap)
+    _impl->colorMap->enabled();
 }
 
-std::shared_ptr<PhTexture> PhUnlitMaterial3d::getColorMap() const {
+PhSharedRef<PhTexture> PhUnlitMaterial3d::getColorMap() const {
   return _impl->colorMap;
 }
 
@@ -178,5 +182,9 @@ void PhUnlitMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
 PH_REGISTRATION {
   PhType<PhUnlitMaterial3d>("PhUnlitMaterial3d")
       .constructor<>()
-      .base_class<PhMaterial3d>();
+      .base_class<PhMaterial3d>()
+      .property("baseColor", &PhUnlitMaterial3d::getBaseColor,
+                &PhUnlitMaterial3d::setBaseColor)
+      .property("colorMap", &PhUnlitMaterial3d::getColorMap,
+                &PhUnlitMaterial3d::setColorMap);
 }

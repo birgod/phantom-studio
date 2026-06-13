@@ -6,6 +6,7 @@
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhResource.hpp>
+#include <PhResourceContainer.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
@@ -351,8 +352,13 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
                  // open
 
   const std::string source = resolveSource(*asset);
-  rs->createInternal(asset->id,
-                     [ti, source]() { return makeResource(ti, source); });
+  auto resource = rs->createInternal(
+      asset->id, [ti, source]() { return makeResource(ti, source); });
+
+  // Containers expose their subresources as first-class, stably-id'd resources
+  // so they resolve/serialize like any other (e.g. imported model meshes).
+  if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
+    container->publishInto(*rs);
   return true;
 }
 

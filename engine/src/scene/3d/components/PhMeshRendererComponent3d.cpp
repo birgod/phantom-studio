@@ -150,7 +150,9 @@ PH_REGISTRATION {
           },
           [](PhMeshRendererComponent3d &m, bool v) { m.setReceiveShadows(v); })
       // Mesh + materials are stored as resource references (ids), resolved on
-      // load. Imported models reference sub-assets like "<assetId>#mesh".
+      // load. Imported model parts are published into the ResourceServer with
+      // stable ids, so these edit as ordinary object references in the
+      // inspector (single ref + ref list).
       .property("mesh", &PhMeshRendererComponent3d::getMesh,
                 &PhMeshRendererComponent3d::setMesh)
       .property("materials", &PhMeshRendererComponent3d::getMaterials,

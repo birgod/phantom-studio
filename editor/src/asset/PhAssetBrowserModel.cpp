@@ -294,21 +294,11 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
 
   AssetNode *meshes = addCategory("Meshes", "scene3d_meshes");
   for (const auto &mesh : sceneContainer->getMeshes()) {
-    QString primitiveId;
-    for (const auto &primitive : sceneContainer->getPrimitives()) {
-      if (primitive.meshId == mesh.id) {
-        primitiveId = QString::fromStdString(primitive.id);
-        break;
-      }
-    }
-    if (primitiveId.isEmpty()) {
-      continue;
-    }
-
     auto item = std::make_unique<AssetNode>();
     item->name =
         QString::fromStdString(mesh.name.empty() ? mesh.id : mesh.name);
-    item->absolutePath = assetNode->absolutePath + "#primitive:" + primitiveId;
+    item->absolutePath = assetNode->absolutePath + "#mesh:" +
+                         QString::fromStdString(mesh.id);
     item->isDirectory = false;
     item->isVirtual = true;
     item->assetType = "mesh3d";
@@ -323,7 +313,7 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     item->name = QString::fromStdString(material.name.empty() ? material.id
                                                               : material.name);
     item->absolutePath = assetNode->absolutePath +
-                         "#material:" + QString::fromStdString(material.id);
+                         "#mat:" + QString::fromStdString(material.id);
     item->isDirectory = false;
     item->isVirtual = true;
     item->assetType = "material";
@@ -338,7 +328,7 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     item->name = QString::fromStdString(texture.name.empty() ? texture.id
                                                              : texture.name);
     item->absolutePath = assetNode->absolutePath +
-                         "#texture:" + QString::fromStdString(texture.id);
+                         "#tex:" + QString::fromStdString(texture.id);
     item->isDirectory = false;
     item->isVirtual = true;
     item->assetType = "texture";

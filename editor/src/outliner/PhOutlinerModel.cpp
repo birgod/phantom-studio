@@ -13,10 +13,14 @@
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhInstantiateNodePresetCommand.hpp>
+#include <PhMaterial3d.hpp>
+#include <PhMesh3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPbrMaterial3d.hpp>
+#include <PhRef.hpp>
 #include <PhNodePreset.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhResourceServer.hpp>
@@ -472,38 +476,65 @@ PhOutlinerModel::addNodeWithSceneContainer(const QString &filePath) {
 
   const QString fragment =
       fragmentPos >= 0 ? filePath.mid(fragmentPos + 1) : QString{};
-  const QString primitiveId =
-      fragment.startsWith("primitive:") ? fragment.mid(10) : QString{};
-  QFileInfo fi(assetPath);
-  std::string name = primitiveId.isEmpty()
-                         ? fi.baseName().toStdString()
-                         : QFileInfo(primitiveId).fileName().toStdString();
-  auto node = std::make_unique<PhNode3d>(name);
-  auto mr = std::make_shared<PhMeshRendererComponent3d>();
+  const QString meshId =
+      fragment.startsWith("mesh:") ? fragment.mid(5) : QString{};
+
+  // Load + publish the container so its subresources are first-class resources.
   auto *rs =
       _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  if (!rs)
+    return {};
   std::shared_ptr<PhSceneContainer3d> container;
-  if (rs && _as) {
+  if (_as) {
     if (const PhAsset *asset = _as->getByPath(assetPath.toStdString())) {
-      container = rs->create<PhSceneContainer3d>(asset->id);
-      if (container && !container->isLoaded())
-        container->loadFromFile(PhAssetServer::resolveSource(*asset));
+      _as->openAsset(assetPath.toStdString(), rs);
+      container =
+          std::dynamic_pointer_cast<PhSceneContainer3d>(rs->getById(asset->id));
     }
-  } else if (rs) {
+  } else {
     const std::string p = assetPath.toStdString();
     container = rs->create<PhSceneContainer3d>(p);
     if (container && !container->isLoaded())
       container->loadFromFile(p);
+    if (container)
+      container->publishInto(*rs);
   }
-  if (container && container->isLoaded())
-    PhScene3dArchive::applyContainer(*mr, *container, container->getId());
-  node->addComponent(mr);
-  PhNode3d *raw = node.get();
+  if (!container || !container->isLoaded())
+    return {};
+
+  // A "#mesh:<id>" fragment instantiates just that mesh's primitive; otherwise
+  // the whole node graph is reproduced.
+  PhNode3d *built = nullptr;
+  if (!meshId.isEmpty()) {
+    for (const auto &prim : container->getPrimitives()) {
+      if (prim.meshId != meshId.toStdString())
+        continue;
+      built = new PhNode3d(QFileInfo(assetPath).baseName().toStdString());
+      auto mr = std::make_shared<PhMeshRendererComponent3d>();
+      mr->setMesh(PhSharedRef<PhMesh3d>(container->getMesh(prim.meshId)));
+      std::vector<std::shared_ptr<PhMaterial3d>> mats;
+      if (auto m = container->getMaterial(prim.materialId))
+        mats.push_back(std::move(m));
+      mr->setMaterials(std::move(mats));
+      built->addComponent(mr);
+      break;
+    }
+  } else {
+    built = PhScene3dArchive::instantiateContainer(*container);
+  }
+  if (!built)
+    return {};
+
+  const std::string name = built->getName().empty()
+                               ? QFileInfo(assetPath).baseName().toStdString()
+                               : built->getName();
+  PhNode3d *raw = built;
+  std::unique_ptr<PhNode3d> owned(built);
   if (_cs)
     _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-        root, std::move(node), "Add " + name));
+        root, std::move(owned), "Add " + name));
   else
-    root->addChild(node.release());
+    root->addChild(owned.release());
   refresh();
   emit nodeSelected(raw);
   return indexFromObject(raw);

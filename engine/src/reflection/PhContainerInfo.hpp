@@ -237,7 +237,13 @@ PhContainerInfo PhContainerInfo::createAssociative() {
 
   info.setSetValue([](void *ptr, const PhVariant &key, const PhVariant &value) {
     auto &container = *static_cast<Container *>(ptr);
-    container[key.getValue<KeyType>()] = value.getValue<MappedType>();
+    // Mirror sequential push_back: shared_ptr values come back as object refs.
+    if constexpr (PhTypeTraits::SharedPointer<MappedType>) {
+      using E = PhTypeTraits::pointer_element_type_t<MappedType>;
+      container[key.getValue<KeyType>()] = value.getAs<E>();
+    } else if constexpr (requires { value.getValue<MappedType>(); }) {
+      container[key.getValue<KeyType>()] = value.getValue<MappedType>();
+    }
   });
 
   info.setHasKey([](void *ptr, const PhVariant &key) -> bool {

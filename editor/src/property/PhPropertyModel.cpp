@@ -14,6 +14,7 @@
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
+#include <PhContainerInfo.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
@@ -570,6 +571,18 @@ void PhPropertyModel::setResourceProperty(const QString &name,
   refreshFromResourceLocalEdit();
 }
 
+void PhPropertyModel::setResourceRefProperty(const QString &name,
+                                             const QString &objectId) {
+  if (assignRefProperty(_resource.get(), name, objectId))
+    refreshFromResourceLocalEdit();
+}
+
+void PhPropertyModel::setResourceRefPropertyFromAsset(
+    const QString &name, const QString &assetPath) {
+  if (assignRefPropertyFromAsset(_resource.get(), name, assetPath))
+    refreshFromResourceLocalEdit();
+}
+
 QString PhPropertyModel::name() const {
   return _node ? QString::fromStdString(_node->getName()) : QString();
 }
@@ -977,6 +990,38 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
       continue;
     }
 
+    // Container of references: a list of object-reference elements, each shown
+    // and edited as its own reference slot.
+    if (prop->hasMetadata("refElement")) {
+      pm["typeName"] = QString("refList");
+      pm["refTypeName"] =
+          QString::fromStdString(prop->getMetadata("refElement").toString());
+      QVariantList elems;
+      void *cptr = val.isRawRef() ? val.getRawPtr() : val.getObjectRef().get();
+      auto *subType = cptr ? PhTypeRegistry::getType(&val.getTypeInfo()) : nullptr;
+      if (subType && subType->isContainer()) {
+        auto *ci = subType->getContainerInfo();
+        const size_t count = ci->getSize(cptr);
+        for (size_t k = 0; k < count; ++k) {
+          QVariantMap e;
+          if (auto sp = ci->getAt(cptr, k).getObjectRef()) {
+            auto *o = static_cast<PhObject *>(sp.get());
+            const std::string &id = o->getId();
+            const std::string &nm = o->getName();
+            e["id"] = QString::fromStdString(id);
+            e["name"] = QString::fromStdString(nm.empty() ? id : nm);
+          } else {
+            e["id"] = QString();
+            e["name"] = QString("None");
+          }
+          elems.append(e);
+        }
+      }
+      pm["value"] = elems;
+      props.append(pm);
+      continue;
+    }
+
     if (enumInfo) {
       pm["typeName"] = QString("enum");
       pm["value"] = phVariantToQVariant(val);
@@ -1160,38 +1205,6 @@ QVariantList PhPropertyModel::components() const {
                          : QString("Unknown");
     m["properties"] = phReflectedProperties(comp);
 
-    // MeshRenderer special data: mesh name + material slots
-    if (auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comp)) {
-      auto meshRef = mr->getMesh();
-      auto mesh = meshRef.shared();
-      QString meshName = "None";
-      if (mesh) {
-        auto meshObjName = mesh->getName();
-        meshName = QString::fromStdString(meshObjName.empty() ? mesh->getId()
-                                                              : meshObjName);
-      }
-      m["meshName"] = meshName;
-
-      QVariantList slotList;
-      if (mesh) {
-        const auto &matSlots = mesh->getMaterialSlots();
-        const auto &materials = mr->getMaterials();
-        for (size_t si = 0; si < matSlots.size(); ++si) {
-          QVariantMap s;
-          s["index"] = static_cast<int>(matSlots[si].index);
-          s["slotName"] = QString::fromStdString(matSlots[si].name);
-          std::string matName = "None";
-          if (si < materials.size() && materials[si]) {
-            auto matObjName = materials[si]->getName();
-            matName = matObjName.empty() ? materials[si]->getId() : matObjName;
-          }
-          s["materialName"] = QString::fromStdString(matName);
-          slotList.append(s);
-        }
-      }
-      m["materialSlots"] = slotList;
-    }
-
     list.append(m);
   }
   return list;
@@ -1360,6 +1373,44 @@ bool PhPropertyModel::assignRefProperty(PhObject *comp, const QString &propName,
   return true;
 }
 
+std::shared_ptr<PhResource>
+PhPropertyModel::resolveAssetResource(const QString &assetPath) {
+  auto *rs =
+      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!rs || !as)
+    return nullptr;
+
+  // "<path>#<localId>" → a container subresource (open owner to publish it).
+  const int hash = assetPath.indexOf('#');
+  if (hash >= 0) {
+    const QString ownerPath = assetPath.left(hash);
+    const PhAsset *owner = as->getByPath(ownerPath.toStdString());
+    if (!owner)
+      return nullptr;
+    as->openAsset(ownerPath.toStdString(), rs);
+    return rs->getById(owner->id + "#" + assetPath.mid(hash + 1).toStdString());
+  }
+
+  const PhAsset *asset = as->getByPath(assetPath.toStdString());
+  if (!asset)
+    return nullptr;
+  as->openAsset(assetPath.toStdString(), rs);
+  return rs->getById(asset->id);
+}
+
+// True when `resource`'s type matches the reference type named in `meta`
+// (refType / refElement); permissive when the metadata is absent.
+static bool resourceMatchesRefType(PhPropertyInfo *prop, const char *meta,
+                                   const PhResource &resource) {
+  if (!prop->hasMetadata(meta))
+    return true;
+  auto *target = PhTypeRegistry::getTypeByName(prop->getMetadata(meta).toString());
+  auto *actual = PhTypeRegistry::getType(&typeid(resource));
+  return target && actual &&
+         (actual == target || actual->isDerivedFrom(target));
+}
+
 bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
                                                  const QString &propName,
                                                  const QString &assetPath) {
@@ -1367,37 +1418,12 @@ bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
     return false;
 
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
-  if (!typeInfo)
-    return false;
-
-  auto *prop = typeInfo->getProperty(propName.toStdString());
+  auto *prop = typeInfo ? typeInfo->getProperty(propName.toStdString()) : nullptr;
   if (!prop || prop->isReadOnly())
     return false;
 
-  auto *rs =
-      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  if (!rs || !as)
-    return false;
-
-  const PhAsset *asset = as->getByPath(assetPath.toStdString());
-  if (!asset)
-    return false;
-
-  // Reject drops whose asset type doesn't match the declared reference type.
-  if (prop->hasMetadata("refType")) {
-    auto *targetType =
-        PhTypeRegistry::getTypeByName(prop->getMetadata("refType").toString());
-    auto *assetType = PhTypeRegistry::getTypeByName(asset->typeName);
-    if (!targetType || !assetType ||
-        (assetType != targetType && !assetType->isDerivedFrom(targetType)))
-      return false;
-  }
-
-  // Open the asset into the ResourceServer by its declared type, then assign.
-  as->openAsset(assetPath.toStdString(), rs);
-  auto resource = rs->getById(asset->id);
-  if (!resource)
+  auto resource = resolveAssetResource(assetPath);
+  if (!resource || !resourceMatchesRefType(prop, "refType", *resource))
     return false;
 
   auto *propType = prop->getType();
@@ -1406,6 +1432,88 @@ bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
                     std::static_pointer_cast<void>(resource),
                     propType ? &propType->getTypeInfo() : &typeid(*resource)));
   return true;
+}
+
+bool PhPropertyModel::assignRefListElement(
+    PhObject *comp, const QString &propName, int index,
+    std::shared_ptr<PhResource> resource) {
+  if (!comp)
+    return false;
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  if (!typeInfo)
+    return false;
+  auto *prop = typeInfo->getProperty(propName.toStdString());
+  if (!prop || prop->isReadOnly() || !prop->hasMetadata("refElement"))
+    return false;
+
+  auto *elemType =
+      PhTypeRegistry::getTypeByName(prop->getMetadata("refElement").toString());
+  const std::type_info *elemTi =
+      elemType ? &elemType->getTypeInfo() : &typeid(PhResource);
+
+  // Mutate the container value (a copy from the getter), then re-apply the
+  // whole property through the command system for proper undo.
+  PhVariant cur = prop->getValue(comp);
+  void *ptr = cur.isRawRef()      ? cur.getRawPtr()
+              : cur.isObjectRef() ? cur.getObjectRef().get()
+                                  : nullptr;
+  auto *subType = ptr ? PhTypeRegistry::getType(&cur.getTypeInfo()) : nullptr;
+  if (!subType || !subType->isContainer())
+    return false;
+  auto *ci = subType->getContainerInfo();
+  if (index < 0 || index >= static_cast<int>(ci->getSize(ptr)))
+    return false;
+  ci->setAt(ptr, index,
+            PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),
+                                     elemTi));
+  applyProperty(comp, propName.toStdString(), cur);
+  return true;
+}
+
+void PhPropertyModel::setComponentRefListElement(int componentIndex,
+                                                 const QString &propName,
+                                                 int index,
+                                                 const QString &objectId) {
+  auto *comp = getComp(_node, componentIndex);
+  if (!comp)
+    return;
+  std::shared_ptr<PhResource> resource; // empty id -> null clears the slot
+  if (!objectId.isEmpty()) {
+    auto *rs =
+        _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    if (!rs)
+      return;
+    resource = rs->getById(objectId.toStdString());
+    if (!resource) {
+      auto *as =
+          _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+      if (as)
+        as->openAssetById(objectId.toStdString(), rs);
+      resource = rs->getById(objectId.toStdString());
+    }
+    if (!resource)
+      return;
+  }
+  if (assignRefListElement(comp, propName, index, resource))
+    refreshFromLocalEdit();
+}
+
+void PhPropertyModel::setComponentRefListElementFromAsset(
+    int componentIndex, const QString &propName, int index,
+    const QString &assetPath) {
+  auto *comp = getComp(_node, componentIndex);
+  if (!comp)
+    return;
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  auto *prop = typeInfo ? typeInfo->getProperty(propName.toStdString()) : nullptr;
+  if (!prop)
+    return;
+
+  auto resource = resolveAssetResource(assetPath);
+  if (!resource || !resourceMatchesRefType(prop, "refElement", *resource))
+    return;
+  if (assignRefListElement(comp, propName, index, resource))
+    refreshFromLocalEdit();
 }
 
 void PhPropertyModel::setRefProperty(int componentIndex,
@@ -1460,43 +1568,6 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
     return;
 
   applyProperty(comp, name.toStdString(), phValue);
-  refreshFromLocalEdit();
-}
-
-void PhPropertyModel::setMeshFromAsset(int componentIndex,
-                                       const QString &assetPath) {
-  auto *comp = getComp(_node, componentIndex);
-  if (!comp)
-    return;
-
-  auto *mr = dynamic_cast<PhMeshRendererComponent3d *>(comp);
-  if (!mr)
-    return;
-
-  auto *rs =
-      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  if (!rs)
-    return;
-
-  std::shared_ptr<PhSceneContainer3d> container;
-  if (_as) {
-    const PhAsset *asset = _as->getByPath(assetPath.toStdString());
-    if (asset) {
-      container = rs->create<PhSceneContainer3d>(asset->id);
-      if (container && !container->isLoaded())
-        container->loadFromFile(PhAssetServer::resolveSource(*asset));
-    }
-  } else {
-    std::string p = assetPath.toStdString();
-    container = rs->create<PhSceneContainer3d>(p);
-    if (container && !container->isLoaded())
-      container->loadFromFile(PhFile::resolvePath(p));
-  }
-
-  if (!container || !container->isLoaded())
-    return;
-
-  PhScene3dArchive::applyContainer(*mr, *container, container->getId());
   refreshFromLocalEdit();
 }
 

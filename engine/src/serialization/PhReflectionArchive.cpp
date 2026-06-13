@@ -48,20 +48,30 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
       std::string id = (refs && *refs) ? refs->idOf(v) : std::string{};
       return PhArchive(id);
     }
-    // A container of references -> array of id strings.
+    // A container of references -> sequential: array of id strings;
+    // associative: object mapping key -> id string.
     if (prop->hasMetadata("refElement")) {
-      PhArchive arr = PhArchive::array();
       void *ptr = v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
       PhTypeInfo *subType =
           ptr ? PhTypeRegistry::getType(&v.getTypeInfo()) : nullptr;
       if (subType && subType->isContainer()) {
         auto *ci = subType->getContainerInfo();
+        if (ci->getType() == PhContainerType::Associative) {
+          PhArchive obj = PhArchive::object();
+          for (const auto &k : ci->getKeys(ptr))
+            obj[k.toString()] = PhArchive(
+                (refs && *refs) ? refs->idOf(ci->getValue(ptr, k))
+                                : std::string{});
+          return obj;
+        }
+        PhArchive arr = PhArchive::array();
         const size_t n = ci->getSize(ptr);
         for (size_t i = 0; i < n; ++i)
           arr.push(PhArchive((refs && *refs) ? refs->idOf(ci->getAt(ptr, i))
                                              : std::string{}));
+        return arr;
       }
-      return arr;
+      return PhArchive::array();
     }
   }
 
@@ -170,9 +180,8 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
   }
 
   // Container of references: resolve each id and refill the container.
+  // Sequential consumes an id array; associative consumes a {key: id} object.
   if (prop->hasMetadata("refElement")) {
-    if (!value.isArray())
-      return true;
     PhVariant cur = prop->getValue(obj);
     void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
                    : cur.isObjectRef() ? cur.getObjectRef().get()
@@ -182,17 +191,32 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     if (!subType || !subType->isContainer())
       return true;
     auto *ci = subType->getContainerInfo();
-    ci->clear(subPtr);
     PhVariant elemMeta = prop->getMetadata("refElement");
     PhTypeInfo *elemType =
         elemMeta.isValid() ? PhTypeRegistry::getTypeByName(elemMeta.toString())
                            : nullptr;
-    for (const auto &elem : value.elements()) {
-      if (!elem.isString() || elem.asString().empty() || !(refs && *refs))
-        continue;
-      PhVariant resolved = refs->resolve(elem.asString(), elemType);
-      if (resolved.isValid())
-        ci->pushBack(subPtr, resolved);
+    auto resolveId = [&](const std::string &id) -> PhVariant {
+      if (id.empty() || !(refs && *refs))
+        return {};
+      return refs->resolve(id, elemType);
+    };
+    ci->clear(subPtr);
+    if (ci->getType() == PhContainerType::Associative && value.isObject()) {
+      for (const auto &[k, v] : value.members()) {
+        if (!v.isString())
+          continue;
+        PhVariant resolved = resolveId(v.asString());
+        if (resolved.isValid())
+          ci->setValue(subPtr, PhVariant(k), resolved);
+      }
+    } else if (value.isArray()) {
+      for (const auto &elem : value.elements()) {
+        if (!elem.isString())
+          continue;
+        PhVariant resolved = resolveId(elem.asString());
+        if (resolved.isValid())
+          ci->pushBack(subPtr, resolved);
+      }
     }
     if (cur.isObjectRef())
       prop->setValue(obj, cur);
@@ -311,6 +335,40 @@ bool PhReflectionArchive::valueEquals(const PhVariant &a, const PhVariant &b) {
     void *pb = sb ? sb.get() : b.getRawPtr();
     if (!pa || !pb)
       return pa == pb;
+    // Containers carry no reflected properties, so save() can't see their
+    // contents — compare element-wise. References compare by object identity
+    // (a different referenced object is a change); scalars compare by value.
+    if (ti->isContainer()) {
+      auto *ci = ti->getContainerInfo();
+      auto elementEquals = [](const PhVariant &x, const PhVariant &y) {
+        const bool xo = x.isObjectRef() || x.isRawRef();
+        const bool yo = y.isObjectRef() || y.isRawRef();
+        if (xo || yo) {
+          std::shared_ptr<void> sx = x.getObjectRef();
+          std::shared_ptr<void> sy = y.getObjectRef();
+          return (sx ? sx.get() : x.getRawPtr()) ==
+                 (sy ? sy.get() : y.getRawPtr());
+        }
+        return x == y;
+      };
+      if (ci->getType() == PhContainerType::Associative) {
+        auto keys = ci->getKeys(pa);
+        if (keys.size() != ci->getSize(pb))
+          return false;
+        for (const auto &k : keys)
+          if (!ci->hasKey(pb, k) ||
+              !elementEquals(ci->getValue(pa, k), ci->getValue(pb, k)))
+            return false;
+        return true;
+      }
+      const size_t n = ci->getSize(pa);
+      if (n != ci->getSize(pb))
+        return false;
+      for (size_t i = 0; i < n; ++i)
+        if (!elementEquals(ci->getAt(pa, i), ci->getAt(pb, i)))
+          return false;
+      return true;
+    }
     return save(pa, ti).dump(PhArchive::Format::JSON) ==
            save(pb, ti).dump(PhArchive::Format::JSON);
   }

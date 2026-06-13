@@ -7,6 +7,8 @@
 #include "PhVector.hpp"
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 class PhTexture;
 class PhGpuPipeline;
@@ -38,6 +40,17 @@ public:
   // slots)
   void setTexture(const std::string &name, std::shared_ptr<PhTexture> texture);
   std::shared_ptr<PhTexture> getTexture(const std::string &name) const;
+
+  // Full texture table + binding order, exposed for reflection-driven
+  // serialization (textures as resource references) and inspection. The map
+  // carries name -> texture; the order list preserves sampler slot assignment.
+  const std::unordered_map<std::string, std::shared_ptr<PhTexture>> &
+  getTextures() const;
+  void setTextures(
+      const std::unordered_map<std::string, std::shared_ptr<PhTexture>>
+          &textures);
+  const std::vector<std::string> &getTextureOrder() const;
+  void setTextureOrder(const std::vector<std::string> &order);
 
   // Named scalar/vector/color parameters (user pushes them manually via bind
   // override)

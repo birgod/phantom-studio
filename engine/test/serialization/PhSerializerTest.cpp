@@ -8,6 +8,7 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
+#include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhSerializer.hpp"
@@ -66,10 +67,17 @@ struct RefHolder {
   std::vector<std::shared_ptr<RefTarget>> many;
 };
 
+struct RefMapHolder {
+  std::map<std::string, std::shared_ptr<RefTarget>> byName;
+};
+
 PH_REGISTRATION {
   PhType<RefTarget>("RefTarget").constructor<>().property("id", &RefTarget::id);
   PhType<RefHolder>("RefHolder")
       .property("many", &RefHolder::many)
+      .property_meta("refElement", "RefTarget");
+  PhType<RefMapHolder>("RefMapHolder")
+      .property("byName", &RefMapHolder::byName)
       .property_meta("refElement", "RefTarget");
 }
 
@@ -322,6 +330,74 @@ TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {
   EXPECT_EQ(dst.many[1]->id, "matB");
 }
 
+// valueEquals must look inside containers (they carry no reflected
+// properties): swapping one element makes the lists unequal. This is what lets
+// a refList edit (e.g. MeshRenderer.materials) actually apply instead of being
+// skipped as "unchanged".
+TEST(PhReflectionArchiveTest, ValueEqualsComparesContainerElements) {
+  auto a = std::make_shared<RefTarget>();
+  a->id = "A";
+  auto b = std::make_shared<RefTarget>();
+  b->id = "B";
+
+  RefHolder h1;
+  h1.many = {a, b};
+  RefHolder h2;
+  h2.many = {a, a}; // second element swapped
+  RefHolder h3;
+  h3.many = {a, b}; // same elements as h1
+
+  auto *ti = PhTypeRegistry::getType<RefHolder>();
+  auto *prop = ti->getProperty("many");
+  auto val = [&](RefHolder &h) { return prop->getValue(&h); };
+
+  EXPECT_FALSE(PhReflectionArchive::valueEquals(val(h1), val(h2)));
+  EXPECT_TRUE(PhReflectionArchive::valueEquals(val(h1), val(h3)));
+}
+
+// Associative container-of-references serializes as a {key: id} object and
+// reconnects through the resolver — the primitive behind named texture tables
+// like PhShaderMaterial3d.textures.
+TEST(PhReflectionArchiveTest, ReferenceAssociativeContainerRoundtrip) {
+  auto a = std::make_shared<RefTarget>();
+  a->id = "texA";
+  auto b = std::make_shared<RefTarget>();
+  b->id = "texB";
+
+  std::map<std::string, std::shared_ptr<RefTarget>> registry = {{"texA", a},
+                                                                {"texB", b}};
+  PhArchiveRefResolver refs;
+  refs.idOf = [](const PhVariant &v) -> std::string {
+    auto sp = std::static_pointer_cast<RefTarget>(v.getObjectRef());
+    return sp ? sp->id : std::string{};
+  };
+  refs.resolve = [&registry](const std::string &id,
+                             PhTypeInfo *) -> PhVariant {
+    auto it = registry.find(id);
+    return it != registry.end() ? PhVariant(it->second) : PhVariant();
+  };
+
+  RefMapHolder src;
+  src.byName = {{"albedo", a}, {"normal", b}};
+
+  auto *ti = PhTypeRegistry::getType<RefMapHolder>();
+  PhArchive node = PhReflectionArchive::save(&src, ti, &refs);
+
+  // Stored as {key: id}, not inlined objects.
+  const std::string json = node.dump(PhArchive::Format::JSON);
+  EXPECT_NE(json.find("albedo"), std::string::npos);
+  EXPECT_NE(json.find("texA"), std::string::npos);
+  EXPECT_EQ(json.find("\"id\""), std::string::npos);
+
+  RefMapHolder dst;
+  ASSERT_TRUE(PhReflectionArchive::load(&dst, ti, node, &refs));
+  ASSERT_EQ(dst.byName.size(), 2u);
+  ASSERT_EQ(dst.byName.count("albedo"), 1u);
+  ASSERT_EQ(dst.byName.count("normal"), 1u);
+  EXPECT_EQ(dst.byName["albedo"]->id, "texA");
+  EXPECT_EQ(dst.byName["normal"]->id, "texB");
+}
+
 // PhAsset metadata now flows through the unified serializer (reflection-based).
 TEST(PhAssetTest, ReflectionRoundtrip) {
   PhAsset src;
@@ -356,22 +432,40 @@ TEST(PhAssetTest, ExtensionTypeFromReflectionMeta) {
   EXPECT_EQ(PhAssetServer::typeForExtension("xyz"), "file");
 }
 
-// An imported container bakes into a prefab node whose MeshRenderer references
-// the container's sub-assets by id (Unity-style imported model = prefab).
-TEST(PhSceneArchiveTest, BakeContainerToPrefab) {
-  PhSceneContainer3d container;
-  container.addMesh("m0", "mesh0", std::make_shared<PhMesh3d>());
-  container.addMaterial("mat0", "material0",
-                        std::make_shared<PhPbrMaterial3d>());
-  container.addPrimitive({"p0", "m0", "mat0"});
+// A container publishes its subresources into the ResourceServer under stable
+// global ids; instantiating it yields a node graph whose MeshRenderer holds
+// those resources as ordinary references that serialize back to the ids.
+TEST(PhSceneArchiveTest, ContainerPublishAndInstantiate) {
+  PhResourceServer rs;
+  rs.initialize();
 
-  const PhArchive prefab =
-      PhScene3dArchive::bakeContainer(container, "owner123");
-  const std::string json = prefab.dump(PhArchive::Format::JSON);
+  auto container = std::make_shared<PhSceneContainer3d>();
+  container->setId("owner123");
+  container->addMesh("m0", "mesh0", std::make_shared<PhMesh3d>());
+  container->addMaterial("mat0", "material0",
+                         std::make_shared<PhPbrMaterial3d>());
+  container->addPrimitive({"p0", "m0", "mat0"});
 
-  EXPECT_NE(json.find("PhMeshRendererComponent3d"), std::string::npos);
-  EXPECT_NE(json.find("owner123#mesh"), std::string::npos);
+  container->publishInto(rs);
+
+  // Subresources are first-class, resolvable by stable global ids.
+  auto mesh = rs.getById("owner123#mesh:m0");
+  auto mat = rs.getById("owner123#mat:mat0");
+  ASSERT_TRUE(mesh);
+  ASSERT_TRUE(mat);
+  EXPECT_EQ(mesh->getId(), "owner123#mesh:m0");
+  EXPECT_EQ(mat->getId(), "owner123#mat:mat0");
+
+  // Instantiation references those published resources; saving emits the ids.
+  PhNode3d *node = PhScene3dArchive::instantiateContainer(*container);
+  ASSERT_TRUE(node);
+  const std::string json =
+      PhScene3dArchive::saveNode(*node).dump(PhArchive::Format::JSON);
+  EXPECT_NE(json.find("owner123#mesh:m0"), std::string::npos);
   EXPECT_NE(json.find("owner123#mat:mat0"), std::string::npos);
+  delete node;
+
+  rs.finalize();
 }
 
 // A node subtree round-trips through a .prefab file on disk.

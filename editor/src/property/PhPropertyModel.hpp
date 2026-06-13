@@ -246,10 +246,22 @@ public:
   Q_INVOKABLE void setComponentProperty(int componentIndex, const QString &name,
                                         const QVariant &value);
 
-  Q_INVOKABLE void setMeshFromAsset(int componentIndex,
-                                    const QString &assetPath);
+  // Edit one element of a reference-list property (e.g. MeshRenderer.materials)
+  // on a 3D component: by resource id (search dialog) or by asset path (drop).
+  Q_INVOKABLE void setComponentRefListElement(int componentIndex,
+                                              const QString &propName, int index,
+                                              const QString &objectId);
+  Q_INVOKABLE void setComponentRefListElementFromAsset(int componentIndex,
+                                                       const QString &propName,
+                                                       int index,
+                                                       const QString &assetPath);
+
   Q_INVOKABLE void setResourceProperty(const QString &name,
                                        const QVariant &value);
+  Q_INVOKABLE void setResourceRefProperty(const QString &name,
+                                          const QString &objectId);
+  Q_INVOKABLE void setResourceRefPropertyFromAsset(const QString &name,
+                                                   const QString &assetPath);
 
   // Edit gesture: between beginEdit() and endEdit() property setters apply
   // live without emitting commands; endEdit() emits a single command for the
@@ -294,6 +306,14 @@ private:
                          const QString &objectId);
   bool assignRefPropertyFromAsset(PhObject *comp, const QString &propName,
                                   const QString &assetPath);
+  // Resolve a dropped asset path to a loaded resource. A "<path>#<localId>"
+  // fragment targets a container subresource (opened + published on demand);
+  // a plain path targets the asset's own resource.
+  std::shared_ptr<PhResource> resolveAssetResource(const QString &assetPath);
+  // Replace element `index` of a refElement-list property with `resource`
+  // (null clears the slot). Applies the whole list through the command system.
+  bool assignRefListElement(PhObject *comp, const QString &propName, int index,
+                            std::shared_ptr<PhResource> resource);
 
   PhPropertyEditSession _editSession;
 

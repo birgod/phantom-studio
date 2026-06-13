@@ -82,35 +82,45 @@ void PhPbrMaterial3d::setEmissiveStrength(float v) {
   _impl->emissiveStrength = v;
 }
 
-void PhPbrMaterial3d::setAlbedoMap(std::shared_ptr<PhTexture> t) {
-  _impl->albedoMap = t;
-}
-void PhPbrMaterial3d::setNormalMap(std::shared_ptr<PhTexture> t) {
-  _impl->normalMap = t;
-}
-void PhPbrMaterial3d::setMetallicRoughnessMap(std::shared_ptr<PhTexture> t) {
-  _impl->metallicRoughnessMap = t;
-}
-void PhPbrMaterial3d::setAOMap(std::shared_ptr<PhTexture> t) {
-  _impl->aoMap = t;
-}
-void PhPbrMaterial3d::setEmissiveMap(std::shared_ptr<PhTexture> t) {
-  _impl->emissiveMap = t;
+// Swap a texture slot, keeping enable ref-counts balanced so a freshly
+// assigned texture is brought online (GPU-ready) and the old one released.
+static void setMap(std::shared_ptr<PhTexture> &slot, PhSharedRef<PhTexture> t) {
+  if (slot)
+    slot->disabled();
+  slot = t.shared();
+  if (slot)
+    slot->enabled();
 }
 
-std::shared_ptr<PhTexture> PhPbrMaterial3d::getAlbedoMap() const {
+void PhPbrMaterial3d::setAlbedoMap(PhSharedRef<PhTexture> t) {
+  setMap(_impl->albedoMap, t);
+}
+void PhPbrMaterial3d::setNormalMap(PhSharedRef<PhTexture> t) {
+  setMap(_impl->normalMap, t);
+}
+void PhPbrMaterial3d::setMetallicRoughnessMap(PhSharedRef<PhTexture> t) {
+  setMap(_impl->metallicRoughnessMap, t);
+}
+void PhPbrMaterial3d::setAOMap(PhSharedRef<PhTexture> t) {
+  setMap(_impl->aoMap, t);
+}
+void PhPbrMaterial3d::setEmissiveMap(PhSharedRef<PhTexture> t) {
+  setMap(_impl->emissiveMap, t);
+}
+
+PhSharedRef<PhTexture> PhPbrMaterial3d::getAlbedoMap() const {
   return _impl->albedoMap;
 }
-std::shared_ptr<PhTexture> PhPbrMaterial3d::getNormalMap() const {
+PhSharedRef<PhTexture> PhPbrMaterial3d::getNormalMap() const {
   return _impl->normalMap;
 }
-std::shared_ptr<PhTexture> PhPbrMaterial3d::getMetallicRoughnessMap() const {
+PhSharedRef<PhTexture> PhPbrMaterial3d::getMetallicRoughnessMap() const {
   return _impl->metallicRoughnessMap;
 }
-std::shared_ptr<PhTexture> PhPbrMaterial3d::getAOMap() const {
+PhSharedRef<PhTexture> PhPbrMaterial3d::getAOMap() const {
   return _impl->aoMap;
 }
-std::shared_ptr<PhTexture> PhPbrMaterial3d::getEmissiveMap() const {
+PhSharedRef<PhTexture> PhPbrMaterial3d::getEmissiveMap() const {
   return _impl->emissiveMap;
 }
 
@@ -273,11 +283,25 @@ PH_REGISTRATION {
   PhType<PhPbrMaterial3d>("PhPbrMaterial3d")
       .constructor<>()
       .base_class<PhMaterial3d>()
+      .property("baseColor", &PhPbrMaterial3d::getBaseColor,
+                &PhPbrMaterial3d::setBaseColor)
       .property("metallic", &PhPbrMaterial3d::getMetallic,
                 &PhPbrMaterial3d::setMetallic)
       .property("roughness", &PhPbrMaterial3d::getRoughness,
                 &PhPbrMaterial3d::setRoughness)
       .property("ao", &PhPbrMaterial3d::getAO, &PhPbrMaterial3d::setAO)
+      .property("emissiveColor", &PhPbrMaterial3d::getEmissiveColor,
+                &PhPbrMaterial3d::setEmissiveColor)
       .property("emissiveStrength", &PhPbrMaterial3d::getEmissiveStrength,
-                &PhPbrMaterial3d::setEmissiveStrength);
+                &PhPbrMaterial3d::setEmissiveStrength)
+      .property("albedoMap", &PhPbrMaterial3d::getAlbedoMap,
+                &PhPbrMaterial3d::setAlbedoMap)
+      .property("normalMap", &PhPbrMaterial3d::getNormalMap,
+                &PhPbrMaterial3d::setNormalMap)
+      .property("metallicRoughnessMap",
+                &PhPbrMaterial3d::getMetallicRoughnessMap,
+                &PhPbrMaterial3d::setMetallicRoughnessMap)
+      .property("aoMap", &PhPbrMaterial3d::getAOMap, &PhPbrMaterial3d::setAOMap)
+      .property("emissiveMap", &PhPbrMaterial3d::getEmissiveMap,
+                &PhPbrMaterial3d::setEmissiveMap);
 }

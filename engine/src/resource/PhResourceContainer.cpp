@@ -1,5 +1,6 @@
 #include "PhResourceContainer.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceServer.hpp"
 #include <unordered_map>
 
 struct PhResourceContainer::Impl {
@@ -60,6 +61,20 @@ PhResourceContainer::getResourceEntries() const {
 
 size_t PhResourceContainer::getResourceCount() const {
   return _impl->entries.size();
+}
+
+void PhResourceContainer::publishInto(PhResourceServer &rs) const {
+  const std::string owner = getId();
+  if (owner.empty())
+    return;
+  for (const auto &entry : _impl->entries) {
+    if (!entry.resource)
+      continue;
+    const std::string gid = owner + "#" + entry.id;
+    if (rs.isCreated(gid))
+      continue;
+    rs.createInternal(gid, [r = entry.resource]() { return r; });
+  }
 }
 
 void PhResourceContainer::clearResources() {

@@ -108,6 +108,9 @@ Rectangle {
                 revisionKey: propertyModel.revision
                 objectKey: propertyModel.resourceKey
                 commit: (n, v) => propertyModel.setResourceProperty(n, v)
+                refCandidatesFor: t => propertyModel.getRefCandidates(t)
+                commitRef: (n, id) => propertyModel.setResourceRefProperty(n, id)
+                commitRefAsset: (n, p) => propertyModel.setResourceRefPropertyFromAsset(n, p)
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
             }
@@ -328,57 +331,8 @@ Rectangle {
                             onClicked: propertyModel.removeComponentAt(modelData.index)
                         }
                     }
-                    // MeshRenderer: Mesh + Materials
-                    ColumnLayout {
-                        visible: modelData.type === "PhMeshRendererComponent3d"
-                        Layout.fillWidth: true; spacing: 4
-
-                        // Mesh slot (drop-only: no id-based candidate source yet)
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 4
-                            Text { text: "Mesh"; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
-                            PhObjectField {
-                                Layout.fillWidth: true
-                                valueName: modelData.meshName ?? "None"
-                                dropKeys: ["application/x-phantom-scene-container-path"]
-                                onCommitAsset: path => propertyModel.setMeshFromAsset(compIndex, path)
-                            }
-                        }
-
-                        // Materials header
-                        Text {
-                            visible: (modelData.materialSlots ?? []).length > 0
-                            text: "Materials"; color: "#aaaaaa"; font.pixelSize: 10; font.bold: true
-                        }
-
-                        // Material slot list
-                        Repeater {
-                            model: modelData.materialSlots ?? []
-                            delegate: RowLayout {
-                                Layout.fillWidth: true; spacing: 4
-                                Text {
-                                    text: "[" + modelData.index + "] " + modelData.slotName
-                                    color: "#777777"; font.pixelSize: 10
-                                    Layout.preferredWidth: 72; elide: Text.ElideRight
-                                }
-                                Item {
-                                    Layout.fillWidth: true; implicitHeight: 20
-                                    Rectangle {
-                                        anchors.fill: parent; radius: 2; color: "#3c3c3c"
-                                        Text {
-                                            anchors { left: parent.left; right: parent.right
-                                                      leftMargin: 4; verticalCenter: parent.verticalCenter }
-                                            text: modelData.materialName ?? "None"
-                                            color: (modelData.materialName && modelData.materialName !== "None") ? "#cccccc" : "#666666"
-                                            font.pixelSize: 10; elide: Text.ElideMiddle
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Generic properties from reflection
+                    // Generic properties from reflection (incl. mesh ref +
+                    // materials ref-list for MeshRenderer)
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
@@ -389,6 +343,8 @@ Rectangle {
                             refCandidatesFor: t => propertyModel.getRefCandidates(t)
                             commitRef: (n, id) => propertyModel.setRefProperty(compDelegate.compIndex, n, id)
                             commitRefAsset: (n, p) => propertyModel.setRefPropertyFromAsset(compDelegate.compIndex, n, p)
+                            commitRefListElement: (n, i, id) => propertyModel.setComponentRefListElement(compDelegate.compIndex, n, i, id)
+                            commitRefListAsset: (n, i, p) => propertyModel.setComponentRefListElementFromAsset(compDelegate.compIndex, n, i, p)
                             editBegin: () => propertyModel.beginEdit()
                             editEnd: () => propertyModel.endEdit()
                         }

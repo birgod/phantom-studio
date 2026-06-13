@@ -8,7 +8,6 @@ class PhScene3d;
 class PhNode3d;
 class PhResourceServer;
 class PhAssetServer;
-class PhMeshRendererComponent3d;
 class PhSceneContainer3d;
 
 // Reflection-driven (de)serialization of 3D scenes. All per-type data flows
@@ -24,17 +23,12 @@ public:
   static bool savePrefab(const PhNode3d &node, const std::string &path);
   static PhNode3d *loadPrefab(const std::string &path);
 
-  // Assign an imported container's renderable (merged mesh + materials) to a
-  // mesh renderer, tagging them with sub-asset reference ids so the scene
-  // round-trips through references rather than the container object.
-  static void applyContainer(PhMeshRendererComponent3d &renderer,
-                             const PhSceneContainer3d &container,
-                             const std::string &ownerId);
-
-  // Bake an imported container into a prefab node archive whose components
-  // reference the container's sub-assets by id.
-  static PhArchive bakeContainer(const PhSceneContainer3d &container,
-                                 const std::string &ownerId);
+  // Instantiate an imported container's node graph as a PhNode3d hierarchy.
+  // Each primitive becomes a node with a PhMeshRendererComponent3d that
+  // references the container's published sub-resources (mesh + material).
+  // The container must already be published (PhAssetServer::openAsset) so its
+  // sub-resources carry stable global ids that round-trip on save.
+  static PhNode3d *instantiateContainer(const PhSceneContainer3d &container);
 
   static PhArchive saveScene(const PhScene3d &scene);
   static bool loadScene(PhScene3d &scene, const PhArchive &node,
