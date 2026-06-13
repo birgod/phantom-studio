@@ -239,23 +239,6 @@ TEST(PhResourceServerTest, PathResolution) {
   EXPECT_EQ(PhFilePath::resolveString("/abs/path.bin"), "/abs/path.bin");
 }
 
-TEST(PhResourceServerTest, NamedResources) {
-  PhResourceServer server;
-  server.initialize();
-
-  auto res = std::make_shared<TestResource>();
-  EXPECT_TRUE(server.registerResource("myRes", res));
-  EXPECT_TRUE(server.hasResource("myRes"));
-
-  auto retrieved = server.getResource("myRes");
-  EXPECT_EQ(retrieved.get(), res.get());
-
-  EXPECT_TRUE(server.unregisterResource("myRes"));
-  EXPECT_FALSE(server.hasResource("myRes"));
-
-  server.finalize();
-}
-
 TEST(PhResourceServerTest, GetCreatedIds) {
   PhResourceServer server;
   server.initialize();

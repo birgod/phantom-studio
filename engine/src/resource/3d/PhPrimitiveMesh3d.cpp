@@ -42,11 +42,6 @@ std::shared_ptr<PhMesh3d> makeMesh(const std::vector<Vertex> &vertices,
   sub.materialSlotIndex = 0;
   mesh->addSubMesh(sub);
 
-  PhMesh3d::PhMaterialSlot slot;
-  slot.index = 0;
-  slot.name = "Default";
-  mesh->addMaterialSlot(slot);
-
   return mesh;
 }
 

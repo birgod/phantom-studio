@@ -15,8 +15,6 @@ struct PhResourceServer::Impl {
   bool initialized = false;
   mutable std::shared_mutex cacheMutex;
   std::unordered_map<std::string, std::shared_ptr<PhResource>> cache;
-  mutable std::shared_mutex namedMutex;
-  std::unordered_map<std::string, std::shared_ptr<PhResource>> named;
 
   // Thread pool for async loads
   std::vector<std::jthread> workers;
@@ -67,10 +65,6 @@ void PhResourceServer::finalize() {
   _impl->workers.clear();
 
   destroyAll();
-  {
-    std::unique_lock lock(_impl->namedMutex);
-    _impl->named.clear();
-  }
   _impl->initialized = false;
 }
 
@@ -235,40 +229,6 @@ size_t PhResourceServer::getCacheSize() const {
   return _impl->cache.size();
 }
 
-bool PhResourceServer::registerResource(const std::string &name,
-                                        std::shared_ptr<PhResource> resource) {
-  if (!resource)
-    return false;
-  std::unique_lock lock(_impl->namedMutex);
-  return _impl->named.emplace(name, std::move(resource)).second;
-}
-
-bool PhResourceServer::unregisterResource(const std::string &name) {
-  std::unique_lock lock(_impl->namedMutex);
-  return _impl->named.erase(name) > 0;
-}
-
-std::shared_ptr<PhResource>
-PhResourceServer::getResource(const std::string &name) const {
-  std::shared_lock lock(_impl->namedMutex);
-  auto it = _impl->named.find(name);
-  return (it != _impl->named.end()) ? it->second : nullptr;
-}
-
-bool PhResourceServer::hasResource(const std::string &name) const {
-  std::shared_lock lock(_impl->namedMutex);
-  return _impl->named.contains(name);
-}
-
-std::vector<std::string> PhResourceServer::getResourceNames() const {
-  std::shared_lock lock(_impl->namedMutex);
-  std::vector<std::string> names;
-  names.reserve(_impl->named.size());
-  for (const auto &[name, _] : _impl->named)
-    names.push_back(name);
-  return names;
-}
-
 PH_REGISTRATION {
   PhType<PhResourceServer>("PhResourceServer")
       .constructor<>()
@@ -282,10 +242,5 @@ PH_REGISTRATION {
       .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("processPendingLoads", &PhResourceServer::processPendingLoads)
-      .method("waitAll", &PhResourceServer::waitAll)
-      .method("registerResource", &PhResourceServer::registerResource)
-      .method("unregisterResource", &PhResourceServer::unregisterResource)
-      .method("getResource", &PhResourceServer::getResource)
-      .method("hasResource", &PhResourceServer::hasResource)
-      .method("getResourceNames", &PhResourceServer::getResourceNames);
+      .method("waitAll", &PhResourceServer::waitAll);
 }

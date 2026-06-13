@@ -64,11 +64,4 @@ public:
 
   std::vector<std::string> getCreatedIds() const;
   size_t getCacheSize() const;
-
-  bool registerResource(const std::string &name,
-                        std::shared_ptr<PhResource> resource);
-  bool unregisterResource(const std::string &name);
-  std::shared_ptr<PhResource> getResource(const std::string &name) const;
-  bool hasResource(const std::string &name) const;
-  std::vector<std::string> getResourceNames() const;
 };

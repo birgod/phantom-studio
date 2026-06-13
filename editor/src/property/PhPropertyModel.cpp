@@ -6,15 +6,11 @@
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
+#include <PhContainerInfo.hpp>
 #include <PhEnumInfo.hpp>
-#include <PhFile.hpp>
-#include <PhMaterial3d.hpp>
 #include <PhMath.hpp>
-#include <PhMesh3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
-#include <PhContainerInfo.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
@@ -22,8 +18,6 @@
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
-#include <PhScene3dArchive.hpp>
-#include <PhSceneContainer3d.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
