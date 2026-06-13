@@ -45,8 +45,10 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QEvent>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPointer>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -78,6 +80,46 @@
 #include "ads_globals.h"
 
 namespace {
+
+// Accent frame painted on top of the focused dock area. ADS keeps the dock
+// area/widget layout margins at 0, so a QSS border on the frame is covered by
+// the (composited) QQuickWidget content — an overlay is the only reliable way
+// to draw a border around the view area. Transparent to mouse input; it tracks
+// its parent area's size and is recreated on every focus change.
+class PhFocusFrame : public QWidget {
+public:
+  explicit PhFocusFrame(QWidget *area, QColor color)
+      : QWidget(area), _color(color) {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setAttribute(Qt::WA_NoSystemBackground);
+    setAttribute(Qt::WA_TranslucentBackground);
+    setGeometry(area->rect());
+    area->installEventFilter(this);
+    raise();
+    show();
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    QPen pen(_color);
+    pen.setWidth(2);
+    p.setPen(pen);
+    // Inset by 1px so the full 2px stroke stays inside the widget bounds.
+    p.drawRect(QRectF(rect()).adjusted(1, 1, -1, -1));
+  }
+
+  bool eventFilter(QObject *o, QEvent *e) override {
+    if (o == parentWidget() && e->type() == QEvent::Resize) {
+      setGeometry(parentWidget()->rect());
+      raise();
+    }
+    return QWidget::eventFilter(o, e);
+  }
+
+private:
+  QColor _color;
+};
 
 constexpr const char *kEditorCameraName = "EditorCamera";
 constexpr const char *kEditorGridName = "EditorGrid";
@@ -299,7 +341,26 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       cs->redo();
   });
 
+  // Highlight the panel that currently has focus so it's clear which one edits
+  // act on. FocusHighlighting must be set before the manager is constructed (it
+  // selects the focus stylesheet and creates the focus controller). ADS styles
+  // the focused tab + a title-bar underline natively; we add an accent frame
+  // around the whole dock area (tab bar included) via an overlay, since the
+  // dock area's 0-margin layout hides any QSS border behind the content.
+  ads::CDockManager::setConfigFlag(ads::CDockManager::FocusHighlighting, true);
   _dockManager = new ads::CDockManager(this);
+  connect(_dockManager, &ads::CDockManager::focusedDockWidgetChanged, this,
+          [this](ads::CDockWidget *, ads::CDockWidget *now) {
+            if (_focusFrame)
+              _focusFrame->deleteLater();
+            _focusFrame = nullptr;
+            auto *area = now ? now->dockAreaWidget() : nullptr;
+            if (!area)
+              return;
+            // Muted steel blue — visible against the dark panels without the
+            // glare of the saturated system highlight.
+            _focusFrame = new PhFocusFrame(area, QColor(0x5a, 0x7d, 0xa0));
+          });
 
   auto *hierarchyDock =
       createPanelDock("Outliner", "qrc:/src/outliner/OutlinerPanel.qml",

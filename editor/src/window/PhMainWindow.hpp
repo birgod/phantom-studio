@@ -4,6 +4,7 @@
 #include "PhEditorConfig.hpp"
 #include <QList>
 #include <QMainWindow>
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 #include <map>
@@ -93,6 +94,9 @@ private:
 
 private:
   ads::CDockManager *_dockManager = nullptr;
+  // Accent overlay drawn over the focused dock area (auto-deleted with its
+  // parent area, so a QPointer guards the dangling case).
+  QPointer<QWidget> _focusFrame;
   ads::CDockAreaWidget *_viewportArea =
       nullptr; // center area holding scene docks
   ads::CDockWidget *_placeholderDock = nullptr;
