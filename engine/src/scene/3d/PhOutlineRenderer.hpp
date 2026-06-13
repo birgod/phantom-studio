@@ -1,0 +1,44 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhMatrix.hpp"
+#include <memory>
+
+class PhGpuCommandBuffer;
+class PhGpuTexture;
+class PhScene3d;
+
+// Screen-space selection outline. Renders the selected meshes' silhouettes into
+// a coverage mask, then composites a uniform-width ring around them onto the
+// scene color target via a fullscreen edge pass. Owned and driven by
+// PhScene3dRenderer.
+class PH_API PhOutlineRenderer {
+public:
+  PhOutlineRenderer();
+  ~PhOutlineRenderer();
+
+  PhOutlineRenderer(const PhOutlineRenderer &) = delete;
+  PhOutlineRenderer &operator=(const PhOutlineRenderer &) = delete;
+
+  // (Re)create the mask target to match the color target size.
+  void setSize(int width, int height);
+
+  void setColor(const PhColor &color);
+  void setThickness(float pixels);
+
+  // Render selected silhouettes into the mask. Opens its own render pass.
+  // Returns true if anything was drawn (i.e. a composite is worth doing).
+  bool renderMask(PhGpuCommandBuffer &cb, const PhScene3d &scene,
+                  const PhMatrix4f &viewProjection);
+
+  // Composite the outline onto `colorTarget` (loaded, not cleared). Opens its
+  // own render pass. Call only after a successful renderMask().
+  bool composite(PhGpuCommandBuffer &cb, PhGpuTexture &colorTarget);
+
+  void invalidate();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

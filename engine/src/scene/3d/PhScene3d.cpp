@@ -30,6 +30,7 @@ struct PhScene3d::Impl {
 
   PhEditorOverlayRenderer overlayRenderer;
   bool editorOverlaysEnabled = false;
+  std::vector<PhNode3d *> selectedNodes;
 
   std::vector<PhComponent3d *> priorityHandlers;
 
@@ -94,6 +95,13 @@ void PhScene3d::setEditorOverlaysEnabled(bool enabled) {
 }
 bool PhScene3d::isEditorOverlaysEnabled() const {
   return _impl->editorOverlaysEnabled;
+}
+
+void PhScene3d::setSelectedNodes(std::vector<PhNode3d *> nodes) {
+  _impl->selectedNodes = std::move(nodes);
+}
+const std::vector<PhNode3d *> &PhScene3d::getSelectedNodes() const {
+  return _impl->selectedNodes;
 }
 
 void PhScene3d::onSceneLoad() {

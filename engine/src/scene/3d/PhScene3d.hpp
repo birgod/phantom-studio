@@ -70,6 +70,11 @@ public:
   void setEditorOverlaysEnabled(bool enabled);
   bool isEditorOverlaysEnabled() const;
 
+  // Nodes highlighted with a selection outline (editor only). The outline
+  // covers each node's mesh renderers and those of its descendants.
+  void setSelectedNodes(std::vector<PhNode3d *> nodes);
+  const std::vector<PhNode3d *> &getSelectedNodes() const;
+
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions() override;
   std::vector<PhObject *> collectObjects() const override;

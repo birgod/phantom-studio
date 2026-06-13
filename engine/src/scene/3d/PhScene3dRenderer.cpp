@@ -1,9 +1,11 @@
 #include "PhScene3dRenderer.hpp"
+#include "PhCameraComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhOutlineRenderer.hpp"
 #include "PhScene3d.hpp"
 
 struct PhScene3dRenderer::Impl {
@@ -14,6 +16,7 @@ struct PhScene3dRenderer::Impl {
   int width = 0;
   int height = 0;
   PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
+  PhOutlineRenderer outline;
 };
 
 PhScene3dRenderer::PhScene3dRenderer() : _impl(std::make_unique<Impl>()) {}
@@ -33,6 +36,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
   _impl->height = 0;
 
   if (width <= 0 || height <= 0) {
+    _impl->outline.setSize(0, 0);
     return;
   }
 
@@ -97,6 +101,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
   _impl->cpuImage.resize(width, height, PhImage::Format::RGBA8);
   _impl->width = width;
   _impl->height = height;
+  _impl->outline.setSize(width, height);
 }
 
 int PhScene3dRenderer::width() const { return _impl->width; }
@@ -131,6 +136,15 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
   // Render cameras with a target texture before the viewport pass.
   scene.renderTargetTextures(*commandBuffer);
 
+  // Selection outline: rasterize selected silhouettes into the mask before the
+  // viewport pass; composited after it (below).
+  bool outline = false;
+  if (scene.isEditorOverlaysEnabled() && !scene.getSelectedNodes().empty()) {
+    if (auto *cam = scene.getActiveCamera())
+      outline = _impl->outline.renderMask(*commandBuffer, scene,
+                                          cam->getViewProjectionMatrix());
+  }
+
   PhGpuColorTargetInfo colorTarget;
   if (_impl->msaaTarget) {
     colorTarget.texture = _impl->msaaTarget.get();
@@ -154,6 +168,9 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
 
   scene.renderScene(*commandBuffer);
   commandBuffer->endRenderPass();
+
+  if (outline)
+    _impl->outline.composite(*commandBuffer, *_impl->renderTarget);
 
   if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data())) {
     return false;

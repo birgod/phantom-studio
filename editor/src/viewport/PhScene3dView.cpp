@@ -84,6 +84,13 @@ void PhScene3dView::setSelectedNode(PhNode3d *node) {
     _selectedNode->addComponent(_gizmoComponent);
     _scene3d->addPriorityEventHandler(_gizmoComponent.get());
   }
+
+  if (_scene3d) {
+    if (_selectedNode)
+      _scene3d->setSelectedNodes({_selectedNode});
+    else
+      _scene3d->setSelectedNodes({});
+  }
   update();
 }
 
