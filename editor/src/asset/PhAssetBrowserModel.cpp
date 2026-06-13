@@ -279,63 +279,32 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     return;
   }
 
-  auto addCategory = [&](const QString &name, const QString &type) {
-    auto category = std::make_unique<AssetNode>();
-    category->name = name;
-    category->absolutePath = assetNode->absolutePath + "#" + type;
-    category->isDirectory = true;
-    category->isVirtual = true;
-    category->assetType = type;
-    category->isLoaded = true;
-    category->parent = assetNode;
-    assetNode->children.push_back(std::move(category));
-    return assetNode->children.back().get();
+  // Subresources are listed flat under the container (no Mesh/Material/Texture
+  // folders); the per-item asset type still drives the icon.
+  auto addItem = [&](const QString &name, const QString &fragment,
+                     const QString &type) {
+    auto item = std::make_unique<AssetNode>();
+    item->name = name;
+    item->absolutePath = assetNode->absolutePath + "#" + fragment;
+    item->isDirectory = false;
+    item->isVirtual = true;
+    item->assetType = type;
+    item->isLoaded = true;
+    item->parent = assetNode;
+    assetNode->children.push_back(std::move(item));
   };
 
-  AssetNode *meshes = addCategory("Meshes", "scene3d_meshes");
-  for (const auto &mesh : sceneContainer->getMeshes()) {
-    auto item = std::make_unique<AssetNode>();
-    item->name =
-        QString::fromStdString(mesh.name.empty() ? mesh.id : mesh.name);
-    item->absolutePath = assetNode->absolutePath + "#mesh:" +
-                         QString::fromStdString(mesh.id);
-    item->isDirectory = false;
-    item->isVirtual = true;
-    item->assetType = "mesh3d";
-    item->isLoaded = true;
-    item->parent = meshes;
-    meshes->children.push_back(std::move(item));
-  }
-
-  AssetNode *materials = addCategory("Materials", "scene3d_materials");
-  for (const auto &material : sceneContainer->getMaterials()) {
-    auto item = std::make_unique<AssetNode>();
-    item->name = QString::fromStdString(material.name.empty() ? material.id
-                                                              : material.name);
-    item->absolutePath = assetNode->absolutePath +
-                         "#mat:" + QString::fromStdString(material.id);
-    item->isDirectory = false;
-    item->isVirtual = true;
-    item->assetType = "material";
-    item->isLoaded = true;
-    item->parent = materials;
-    materials->children.push_back(std::move(item));
-  }
-
-  AssetNode *textures = addCategory("Textures", "scene3d_textures");
-  for (const auto &texture : sceneContainer->getTextures()) {
-    auto item = std::make_unique<AssetNode>();
-    item->name = QString::fromStdString(texture.name.empty() ? texture.id
-                                                             : texture.name);
-    item->absolutePath = assetNode->absolutePath +
-                         "#tex:" + QString::fromStdString(texture.id);
-    item->isDirectory = false;
-    item->isVirtual = true;
-    item->assetType = "texture";
-    item->isLoaded = true;
-    item->parent = textures;
-    textures->children.push_back(std::move(item));
-  }
+  for (const auto &mesh : sceneContainer->getMeshes())
+    addItem(QString::fromStdString(mesh.name.empty() ? mesh.id : mesh.name),
+            "mesh:" + QString::fromStdString(mesh.id), "mesh3d");
+  for (const auto &material : sceneContainer->getMaterials())
+    addItem(QString::fromStdString(material.name.empty() ? material.id
+                                                         : material.name),
+            "mat:" + QString::fromStdString(material.id), "material");
+  for (const auto &texture : sceneContainer->getTextures())
+    addItem(QString::fromStdString(texture.name.empty() ? texture.id
+                                                        : texture.name),
+            "tex:" + QString::fromStdString(texture.id), "texture");
 }
 
 QString PhAssetBrowserModel::ensureThumbnail(const PhAsset &asset) const {
