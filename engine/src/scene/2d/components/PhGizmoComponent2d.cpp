@@ -304,6 +304,18 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
     if (hit == GizmoHandle2d::Body && (e.modifiers & PhModShift))
       return false;
 
+    // A body press only moves this node when it is the topmost one under the
+    // cursor. If another node is drawn in front here, don't consume the press
+    // so the editor can reselect that front layer (handles still win above).
+    if (hit == GizmoHandle2d::Body) {
+      auto *scene = static_cast<PhScene2d *>(node->getScene());
+      if (scene &&
+          scene->pickNode(viewportToCanvas(e.x, e.y),
+                          static_cast<uint32_t>(PhNode2dFlag::NotSelectable)) !=
+              node)
+        return false;
+    }
+
     auto local = viewportToLocal(e.x, e.y);
 
     if (hit == GizmoHandle2d::RotateHandle) {
