@@ -12,6 +12,9 @@ RowLayout {
     property string textRole: ""
     property int currentIndex: -1
     signal activated(int index)
+    // Emitted when the dropdown is about to open, before the (blocking) native
+    // menu shows — an interaction-begin hook (cf. PhFloatField.editBegin).
+    signal opened()
 
     readonly property int count: model ? model.length : 0
     readonly property string currentText: textAt(currentIndex)
@@ -22,6 +25,7 @@ RowLayout {
         return textRole.length > 0 ? (item[textRole] ?? "") : String(item)
     }
     function open() {
+        root.opened()
         var options = []
         for (var i = 0; i < count; ++i) options.push(textAt(i))
         var idx = editor.showChoiceMenu(options, currentIndex)

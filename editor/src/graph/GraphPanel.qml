@@ -291,6 +291,15 @@ Rectangle {
                 id: nodeRect
                 required property var modelData
                 property string nodeId: modelData.id
+
+                // Make this node the current selection. Called from nodeBody and
+                // from each param editor (whose controls consume the press, so
+                // nodeBody never sees it).
+                function selectSelf() {
+                    root.selectedNodeId = nodeId
+                    graphModel.selectNode(nodeId)
+                }
+
                 // Position is a single source of truth: live override (during a
                 // drag) else the committed model value. rev forces re-eval.
                 x: { root.rev; root.nodeX(nodeId, modelData.x) }
@@ -316,8 +325,7 @@ Rectangle {
                     property real grabDY: 0
                     property bool moving: false
                     onPressed: (m) => {
-                        root.selectedNodeId = nodeRect.nodeId
-                        graphModel.selectNode(nodeRect.nodeId)
+                        nodeRect.selectSelf()
                         root.forceActiveFocus()
                         if (m.button === Qt.RightButton) {
                             graphModel.showNodeMenu(nodeRect.nodeId)
@@ -397,7 +405,7 @@ Rectangle {
                                 value: modelData.kind === "number" ? Number(modelData.value) : 0
                                 onCommit: v => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, v)
-                                onEditBegin: graphModel.beginEdit()
+                                onEditBegin: { nodeRect.selectSelf(); graphModel.beginEdit() }
                                 onEditEnd: graphModel.endEdit()
                             }
                             PhTextField {
@@ -408,6 +416,7 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                 text: modelData.kind === "string" ? (modelData.value ?? "") : ""
+                                onActiveFocusChanged: if (activeFocus) nodeRect.selectSelf()
                                 onEditingFinished: graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, text)
                             }
@@ -420,6 +429,7 @@ Rectangle {
                                 // against non-enum params whose value is a string.
                                 model: modelData.kind === "enum" ? modelData.options : []
                                 currentIndex: modelData.kind === "enum" ? modelData.value : 0
+                                onOpened: nodeRect.selectSelf()
                                 onActivated: idx => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, idx)
                             }
@@ -428,8 +438,8 @@ Rectangle {
                                 width: parent.width - 50
                                 checked: modelData.value
                                 anchors.verticalCenter: parent.verticalCenter
-                                onToggled: graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, checked)
+                                onToggled: { nodeRect.selectSelf(); graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, checked) }
                             }
                             // Target object picker (id stored, label shown).
                             PhObjectField {
@@ -448,8 +458,8 @@ Rectangle {
                                 }
                                 candidatesProvider: () => (modelData.options ?? [])
                                     .map(o => ({ id: o.id, name: o.label }))
-                                onCommitId: id => graphModel.setNodeProperty(
-                                    nodeRect.nodeId, modelData.name, id)
+                                onCommitId: id => { nodeRect.selectSelf(); graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, id) }
                             }
                             // Property-of-target picker.
                             PhComboField {
@@ -459,6 +469,7 @@ Rectangle {
                                 model: modelData.kind === "propertyRef" ? (modelData.options ?? []) : []
                                 currentIndex: modelData.kind === "propertyRef" && modelData.options
                                     ? modelData.options.indexOf(modelData.value) : -1
+                                onOpened: nodeRect.selectSelf()
                                 onActivated: idx => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, modelData.options[idx])
                             }
