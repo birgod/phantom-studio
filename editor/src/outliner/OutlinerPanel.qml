@@ -97,6 +97,15 @@ Rectangle {
         return false
     }
 
+    function selectRow(row) {
+        if (row < 0 || row >= treeView.rows)
+            return
+        var idx = treeView.index(row, 0)
+        selModel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
+        outlinerModel.selectItem(idx)
+        treeView.positionViewAtRow(row, TableView.Contain)
+    }
+
     function prepareCreation(parentIdx) {
         outlinerModel.setKeyExpanded(outlinerModel.stableKey(parentIdx), true)
     }
@@ -251,6 +260,34 @@ Rectangle {
                 model: outlinerModel
                 clip: true
                 interactive: !outlinerPanel.draggingNode
+                focus: true
+                // Drive arrow-key navigation ourselves so Left/Right collapse
+                // and expand the current row instead of moving the column.
+                keyNavigationEnabled: false
+
+                Keys.onPressed: (event) => {
+                    var row = treeView.currentRow
+                    if (row < 0)
+                        return
+                    switch (event.key) {
+                    case Qt.Key_Down:
+                        outlinerPanel.selectRow(row + 1)
+                        event.accepted = true
+                        break
+                    case Qt.Key_Up:
+                        outlinerPanel.selectRow(row - 1)
+                        event.accepted = true
+                        break
+                    case Qt.Key_Right:
+                        treeView.expand(row)
+                        event.accepted = true
+                        break
+                    case Qt.Key_Left:
+                        treeView.collapse(row)
+                        event.accepted = true
+                        break
+                    }
+                }
                 // Pool and rebind delegates instead of destroying them on
                 // structural changes: recreated Images reload provider icons
                 // asynchronously (one blank frame), reused ones don't.
@@ -417,6 +454,7 @@ Rectangle {
                                 isDragging = false
                         }
                         onClicked: (mouse) => {
+                            treeView.forceActiveFocus()
                             selModel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
                             outlinerModel.selectItem(nodeIndex)
                             if (mouse.button === Qt.RightButton)
