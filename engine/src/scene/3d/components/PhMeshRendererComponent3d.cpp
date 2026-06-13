@@ -1,15 +1,15 @@
 #include "PhMeshRendererComponent3d.hpp"
-#include "PhActiveResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
 
 struct PhMeshRendererComponent3d::Impl {
-  PhActiveResource<PhMesh3d> mesh;
-  std::vector<PhActiveResource<PhMaterial3d>> materials;
+  PhResourceRef<PhMesh3d> mesh;
+  std::vector<PhResourceRef<PhMaterial3d>> materials;
   bool active = false;
 
   bool castShadows = true;
@@ -40,7 +40,7 @@ void PhMeshRendererComponent3d::setMaterials(
   _impl->materials.clear();
   _impl->materials.reserve(materials.size());
   for (auto &m : materials) {
-    PhActiveResource<PhMaterial3d> slot(std::move(m));
+    PhResourceRef<PhMaterial3d> slot(std::move(m));
     slot.setActive(_impl->active);
     _impl->materials.push_back(std::move(slot));
   }
@@ -177,7 +177,8 @@ PH_REGISTRATION {
 
 void PhMeshRendererComponent3d::onLoad() {
   // Mesh + material references are resolved by the scene archive before load;
-  // activating the holders brings them (and their textures) online while loaded.
+  // activating the holders brings them (and their textures) online while
+  // loaded.
   _impl->active = true;
   _impl->mesh.setActive(true);
   for (auto &m : _impl->materials)

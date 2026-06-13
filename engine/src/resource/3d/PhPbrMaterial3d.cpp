@@ -1,5 +1,4 @@
 #include "PhPbrMaterial3d.hpp"
-#include "PhActiveResource.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -13,6 +12,7 @@
 #include "PhImageTexture.hpp"
 #include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
 #include "PhTexture.hpp"
 #include <cstring>
 #include <string>
@@ -52,11 +52,11 @@ struct PhPbrMaterial3d::Impl {
   PhColor emissiveColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissiveStrength = 0.0f;
 
-  PhActiveResource<PhTexture> albedoMap;
-  PhActiveResource<PhTexture> normalMap;
-  PhActiveResource<PhTexture> metallicRoughnessMap;
-  PhActiveResource<PhTexture> aoMap;
-  PhActiveResource<PhTexture> emissiveMap;
+  PhResourceRef<PhTexture> albedoMap;
+  PhResourceRef<PhTexture> normalMap;
+  PhResourceRef<PhTexture> metallicRoughnessMap;
+  PhResourceRef<PhTexture> aoMap;
+  PhResourceRef<PhTexture> emissiveMap;
   bool active = false;
 };
 

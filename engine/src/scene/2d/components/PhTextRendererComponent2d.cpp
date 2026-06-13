@@ -1,5 +1,4 @@
 #include "PhTextRendererComponent2d.hpp"
-#include "PhActiveResource.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhFont.hpp"
@@ -15,6 +14,7 @@
 #include "PhImageTexture.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
 #include <algorithm>
 #include <cstring>
 #include <memory>
@@ -73,7 +73,7 @@ struct PhTextRendererComponent2d::Impl {
   PhTextAlign align = PhTextAlign::Left;
   float lineSpacing = 1.0f;
 
-  PhActiveResource<PhFont> font;
+  PhResourceRef<PhFont> font;
   std::shared_ptr<PhImageTexture> atlas;
 
   std::unique_ptr<PhGpuShader> shader;

@@ -9,10 +9,10 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhActiveResource.hpp"
 #include "PhImage.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
 #include "PhTexture.hpp"
 #include <cstring>
 
@@ -34,7 +34,7 @@ struct SpriteFragUniform {
 static_assert(sizeof(SpriteFragUniform) == 32);
 
 struct PhSpriteRendererComponent2d::Impl {
-  PhActiveResource<PhTexture> texture;
+  PhResourceRef<PhTexture> texture;
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
   bool flipH = false;
   bool flipV = false;
@@ -313,7 +313,9 @@ void PhSpriteRendererComponent2d::onLoad() {
   _impl->texture.setActive(true);
 }
 
-void PhSpriteRendererComponent2d::onUnload() { _impl->texture.setActive(false); }
+void PhSpriteRendererComponent2d::onUnload() {
+  _impl->texture.setActive(false);
+}
 
 void PhSpriteRendererComponent2d::onStart() {}
 

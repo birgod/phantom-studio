@@ -1,5 +1,4 @@
 #include "PhUnlitMaterial3d.hpp"
-#include "PhActiveResource.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -13,6 +12,7 @@
 #include "PhImageTexture.hpp"
 #include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
 #include "PhTexture.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -38,7 +38,7 @@ struct PhUnlitMaterial3d::Impl {
   std::shared_ptr<PhTexture> fallbackTex;
 
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-  PhActiveResource<PhTexture> colorMap;
+  PhResourceRef<PhTexture> colorMap;
   bool active = false;
 };
 

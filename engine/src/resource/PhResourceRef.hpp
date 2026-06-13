@@ -10,28 +10,28 @@
 // that touches the resource enable refcount, so accounting stays balanced:
 // one live active holder == exactly one enable claim. Move-only; a claim is
 // never duplicated by a copy.
-template <typename T> class PhActiveResource {
+template <typename T> class PhResourceRef {
   std::shared_ptr<T> _ptr;
   bool _active = false;
 
 public:
-  PhActiveResource() = default;
-  explicit PhActiveResource(std::shared_ptr<T> ptr) : _ptr(std::move(ptr)) {}
+  PhResourceRef() = default;
+  explicit PhResourceRef(std::shared_ptr<T> ptr) : _ptr(std::move(ptr)) {}
 
-  ~PhActiveResource() {
+  ~PhResourceRef() {
     if (_active && _ptr)
       _ptr->disable();
   }
 
-  PhActiveResource(const PhActiveResource &) = delete;
-  PhActiveResource &operator=(const PhActiveResource &) = delete;
+  PhResourceRef(const PhResourceRef &) = delete;
+  PhResourceRef &operator=(const PhResourceRef &) = delete;
 
-  PhActiveResource(PhActiveResource &&o) noexcept
+  PhResourceRef(PhResourceRef &&o) noexcept
       : _ptr(std::move(o._ptr)), _active(o._active) {
     o._ptr = nullptr;
     o._active = false;
   }
-  PhActiveResource &operator=(PhActiveResource &&o) noexcept {
+  PhResourceRef &operator=(PhResourceRef &&o) noexcept {
     if (this != &o) {
       if (_active && _ptr)
         _ptr->disable();
