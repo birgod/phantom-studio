@@ -32,7 +32,7 @@ public:
   PhSharedRef<PhMesh3d> getMesh() const;
 
   void setMaterials(std::vector<std::shared_ptr<PhMaterial3d>> materials);
-  const std::vector<std::shared_ptr<PhMaterial3d>> &getMaterials() const;
+  std::vector<std::shared_ptr<PhMaterial3d>> getMaterials() const;
   void setMaterialAt(uint32_t slotIndex, std::shared_ptr<PhMaterial3d> material);
   std::shared_ptr<PhMaterial3d> getMaterialAt(uint32_t slotIndex) const;
 
@@ -47,6 +47,8 @@ public:
   bool getReceiveShadows() const;
 
 protected:
+  void onLoad() override;
+  void onUnload() override;
   void onStart() override;
   void onStop() override;
 };

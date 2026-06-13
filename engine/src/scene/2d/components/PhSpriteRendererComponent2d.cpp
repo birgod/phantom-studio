@@ -9,6 +9,7 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhActiveResource.hpp"
 #include "PhImage.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
@@ -33,7 +34,7 @@ struct SpriteFragUniform {
 static_assert(sizeof(SpriteFragUniform) == 32);
 
 struct PhSpriteRendererComponent2d::Impl {
-  std::shared_ptr<PhTexture> texture;
+  PhActiveResource<PhTexture> texture;
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
   bool flipH = false;
   bool flipV = false;
@@ -55,14 +56,10 @@ PhSpriteRendererComponent2d::PhSpriteRendererComponent2d()
 PhSpriteRendererComponent2d::~PhSpriteRendererComponent2d() = default;
 
 void PhSpriteRendererComponent2d::setTexture(PhSharedRef<PhTexture> texture) {
-  if (_impl->texture)
-    _impl->texture->disabled();
-  _impl->texture = texture.shared();
-  if (_impl->texture)
-    _impl->texture->enabled();
+  _impl->texture.set(texture.shared());
 }
 PhSharedRef<PhTexture> PhSpriteRendererComponent2d::getTexture() const {
-  return _impl->texture;
+  return _impl->texture.shared();
 }
 
 void PhSpriteRendererComponent2d::setTint(const PhColor &tint) {
@@ -312,15 +309,11 @@ void PhSpriteRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
 
 void PhSpriteRendererComponent2d::onLoad() {
   // The texture reference is resolved by the scene archive (refType) before
-  // load; just bring it online.
-  if (_impl->texture)
-    _impl->texture->enabled();
+  // load; activating the holder brings it online for as long as we stay loaded.
+  _impl->texture.setActive(true);
 }
 
-void PhSpriteRendererComponent2d::onUnload() {
-  if (_impl->texture)
-    _impl->texture->disabled();
-}
+void PhSpriteRendererComponent2d::onUnload() { _impl->texture.setActive(false); }
 
 void PhSpriteRendererComponent2d::onStart() {}
 

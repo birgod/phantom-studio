@@ -31,6 +31,9 @@ public:
   // Default: not source-backed.
   virtual bool loadSource(const std::string &path);
 
+  // When true the resource keeps itself online (enabled) for its whole
+  // lifetime, independent of any holder (e.g. render targets, capture streams).
+  // Default false: enable is driven by active holders (scene nodes, materials).
   virtual bool shouldAutoEnable() const;
   void enabled();
   void disabled();

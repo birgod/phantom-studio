@@ -1,4 +1,5 @@
 #include "PhPbrMaterial3d.hpp"
+#include "PhActiveResource.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -51,11 +52,12 @@ struct PhPbrMaterial3d::Impl {
   PhColor emissiveColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissiveStrength = 0.0f;
 
-  std::shared_ptr<PhTexture> albedoMap;
-  std::shared_ptr<PhTexture> normalMap;
-  std::shared_ptr<PhTexture> metallicRoughnessMap;
-  std::shared_ptr<PhTexture> aoMap;
-  std::shared_ptr<PhTexture> emissiveMap;
+  PhActiveResource<PhTexture> albedoMap;
+  PhActiveResource<PhTexture> normalMap;
+  PhActiveResource<PhTexture> metallicRoughnessMap;
+  PhActiveResource<PhTexture> aoMap;
+  PhActiveResource<PhTexture> emissiveMap;
+  bool active = false;
 };
 
 PhPbrMaterial3d::PhPbrMaterial3d() : _impl(std::make_unique<Impl>()) {}
@@ -82,46 +84,44 @@ void PhPbrMaterial3d::setEmissiveStrength(float v) {
   _impl->emissiveStrength = v;
 }
 
-// Swap a texture slot, keeping enable ref-counts balanced so a freshly
-// assigned texture is brought online (GPU-ready) and the old one released.
-static void setMap(std::shared_ptr<PhTexture> &slot, PhSharedRef<PhTexture> t) {
-  if (slot)
-    slot->disabled();
-  slot = t.shared();
-  if (slot)
-    slot->enabled();
-}
-
+// Swap a texture slot. The slot holds the enable claim only while the material
+// itself is active (onEnable/onDisable), so a freshly assigned texture goes
+// online iff the material is currently online.
 void PhPbrMaterial3d::setAlbedoMap(PhSharedRef<PhTexture> t) {
-  setMap(_impl->albedoMap, t);
+  _impl->albedoMap.set(t.shared());
+  _impl->albedoMap.setActive(_impl->active);
 }
 void PhPbrMaterial3d::setNormalMap(PhSharedRef<PhTexture> t) {
-  setMap(_impl->normalMap, t);
+  _impl->normalMap.set(t.shared());
+  _impl->normalMap.setActive(_impl->active);
 }
 void PhPbrMaterial3d::setMetallicRoughnessMap(PhSharedRef<PhTexture> t) {
-  setMap(_impl->metallicRoughnessMap, t);
+  _impl->metallicRoughnessMap.set(t.shared());
+  _impl->metallicRoughnessMap.setActive(_impl->active);
 }
 void PhPbrMaterial3d::setAOMap(PhSharedRef<PhTexture> t) {
-  setMap(_impl->aoMap, t);
+  _impl->aoMap.set(t.shared());
+  _impl->aoMap.setActive(_impl->active);
 }
 void PhPbrMaterial3d::setEmissiveMap(PhSharedRef<PhTexture> t) {
-  setMap(_impl->emissiveMap, t);
+  _impl->emissiveMap.set(t.shared());
+  _impl->emissiveMap.setActive(_impl->active);
 }
 
 PhSharedRef<PhTexture> PhPbrMaterial3d::getAlbedoMap() const {
-  return _impl->albedoMap;
+  return _impl->albedoMap.shared();
 }
 PhSharedRef<PhTexture> PhPbrMaterial3d::getNormalMap() const {
-  return _impl->normalMap;
+  return _impl->normalMap.shared();
 }
 PhSharedRef<PhTexture> PhPbrMaterial3d::getMetallicRoughnessMap() const {
-  return _impl->metallicRoughnessMap;
+  return _impl->metallicRoughnessMap.shared();
 }
 PhSharedRef<PhTexture> PhPbrMaterial3d::getAOMap() const {
-  return _impl->aoMap;
+  return _impl->aoMap.shared();
 }
 PhSharedRef<PhTexture> PhPbrMaterial3d::getEmissiveMap() const {
-  return _impl->emissiveMap;
+  return _impl->emissiveMap.shared();
 }
 
 bool PhPbrMaterial3d::ensurePipeline() {
@@ -225,11 +225,11 @@ void PhPbrMaterial3d::bind(PhGpuCommandBuffer &cb,
   cb.pushVertexUniformData(0, tbData);
 
   auto &fb = _impl->fallbackTex;
-  bindTex(cb, 0, _impl->albedoMap, fb);
-  bindTex(cb, 1, _impl->normalMap, fb);
-  bindTex(cb, 2, _impl->metallicRoughnessMap, fb);
-  bindTex(cb, 3, _impl->aoMap, fb);
-  bindTex(cb, 4, _impl->emissiveMap, fb);
+  bindTex(cb, 0, _impl->albedoMap.shared(), fb);
+  bindTex(cb, 1, _impl->normalMap.shared(), fb);
+  bindTex(cb, 2, _impl->metallicRoughnessMap.shared(), fb);
+  bindTex(cb, 3, _impl->aoMap.shared(), fb);
+  bindTex(cb, 4, _impl->emissiveMap.shared(), fb);
 
   PbrMaterialBlock mb{};
   mb.baseColor[0] = _impl->baseColor.r;
@@ -276,7 +276,25 @@ void PhPbrMaterial3d::bind(PhGpuCommandBuffer &cb,
 }
 
 void PhPbrMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
-  bindTex(cb, 0, _impl->albedoMap, _impl->fallbackTex);
+  bindTex(cb, 0, _impl->albedoMap.shared(), _impl->fallbackTex);
+}
+
+void PhPbrMaterial3d::onEnable() {
+  _impl->active = true;
+  _impl->albedoMap.setActive(true);
+  _impl->normalMap.setActive(true);
+  _impl->metallicRoughnessMap.setActive(true);
+  _impl->aoMap.setActive(true);
+  _impl->emissiveMap.setActive(true);
+}
+
+void PhPbrMaterial3d::onDisable() {
+  _impl->active = false;
+  _impl->albedoMap.setActive(false);
+  _impl->normalMap.setActive(false);
+  _impl->metallicRoughnessMap.setActive(false);
+  _impl->aoMap.setActive(false);
+  _impl->emissiveMap.setActive(false);
 }
 
 PH_REGISTRATION {

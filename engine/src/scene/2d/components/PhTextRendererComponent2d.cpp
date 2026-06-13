@@ -1,4 +1,5 @@
 #include "PhTextRendererComponent2d.hpp"
+#include "PhActiveResource.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhFont.hpp"
@@ -72,7 +73,7 @@ struct PhTextRendererComponent2d::Impl {
   PhTextAlign align = PhTextAlign::Left;
   float lineSpacing = 1.0f;
 
-  std::shared_ptr<PhFont> font;
+  PhActiveResource<PhFont> font;
   std::shared_ptr<PhImageTexture> atlas;
 
   std::unique_ptr<PhGpuShader> shader;
@@ -133,15 +134,11 @@ float PhTextRendererComponent2d::getLineSpacing() const {
 }
 
 void PhTextRendererComponent2d::setFont(PhSharedRef<PhFont> font) {
-  if (_impl->font)
-    _impl->font->disabled();
-  _impl->font = font.shared();
-  if (_impl->font)
-    _impl->font->enabled();
+  _impl->font.set(font.shared());
   _impl->dirty = true;
 }
 PhSharedRef<PhFont> PhTextRendererComponent2d::getFont() const {
-  return _impl->font;
+  return _impl->font.shared();
 }
 
 void PhTextRendererComponent2d::updateTextures() {}
@@ -532,15 +529,11 @@ void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
 // The font reference itself is restored by the archive (resource id resolved
 // through the resource server); only the enable refcount needs balancing.
 void PhTextRendererComponent2d::onLoad() {
-  if (_impl->font)
-    _impl->font->enabled();
+  _impl->font.setActive(true);
   _impl->dirty = true;
 }
 
-void PhTextRendererComponent2d::onUnload() {
-  if (_impl->font)
-    _impl->font->disabled();
-}
+void PhTextRendererComponent2d::onUnload() { _impl->font.setActive(false); }
 
 void PhTextRendererComponent2d::onStop() {
   _impl->pipeline.reset();

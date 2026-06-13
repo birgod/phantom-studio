@@ -1,4 +1,5 @@
 #include "PhUnlitMaterial3d.hpp"
+#include "PhActiveResource.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -37,7 +38,8 @@ struct PhUnlitMaterial3d::Impl {
   std::shared_ptr<PhTexture> fallbackTex;
 
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-  std::shared_ptr<PhTexture> colorMap;
+  PhActiveResource<PhTexture> colorMap;
+  bool active = false;
 };
 
 PhUnlitMaterial3d::PhUnlitMaterial3d() : _impl(std::make_unique<Impl>()) {}
@@ -49,15 +51,12 @@ void PhUnlitMaterial3d::setBaseColor(const PhColor &color) {
 }
 
 void PhUnlitMaterial3d::setColorMap(PhSharedRef<PhTexture> tex) {
-  if (_impl->colorMap)
-    _impl->colorMap->disabled();
-  _impl->colorMap = tex.shared();
-  if (_impl->colorMap)
-    _impl->colorMap->enabled();
+  _impl->colorMap.set(tex.shared());
+  _impl->colorMap.setActive(_impl->active);
 }
 
 PhSharedRef<PhTexture> PhUnlitMaterial3d::getColorMap() const {
-  return _impl->colorMap;
+  return _impl->colorMap.shared();
 }
 
 namespace {
@@ -161,7 +160,7 @@ void PhUnlitMaterial3d::bind(PhGpuCommandBuffer &cb,
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
 
-  bindUnlitTex(cb, 0, _impl->colorMap, _impl->fallbackTex);
+  bindUnlitTex(cb, 0, _impl->colorMap.shared(), _impl->fallbackTex);
 
   UnlitMaterialBlock mb{};
   mb.baseColor[0] = _impl->baseColor.r;
@@ -176,7 +175,17 @@ void PhUnlitMaterial3d::bind(PhGpuCommandBuffer &cb,
 }
 
 void PhUnlitMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
-  bindUnlitTex(cb, 0, _impl->colorMap, _impl->fallbackTex);
+  bindUnlitTex(cb, 0, _impl->colorMap.shared(), _impl->fallbackTex);
+}
+
+void PhUnlitMaterial3d::onEnable() {
+  _impl->active = true;
+  _impl->colorMap.setActive(true);
+}
+
+void PhUnlitMaterial3d::onDisable() {
+  _impl->active = false;
+  _impl->colorMap.setActive(false);
 }
 
 PH_REGISTRATION {

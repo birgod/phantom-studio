@@ -89,10 +89,12 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
     _impl->cache.emplace(id, resource);
   }
 
-  if (resource->shouldAutoEnable()) {
+  // Holder-driven resources stay alive but offline; only self-online resources
+  // (shouldAutoEnable) are brought online here. Data is resident from creation,
+  // so the resource is Ready regardless.
+  if (resource->shouldAutoEnable())
     resource->enabled();
-    resource->setState(ResourceState::Ready);
-  }
+  resource->setState(ResourceState::Ready);
 
   return resource;
 }
@@ -118,8 +120,12 @@ std::shared_ptr<PhResource> PhResourceServer::createAsyncInternal(
     _impl->cache.emplace(id, resource);
   }
 
-  if (!resource->shouldAutoEnable())
+  // Holder-driven resources are online only while an active holder claims them,
+  // so there is no background enable to schedule; they are alive and Ready.
+  if (!resource->shouldAutoEnable()) {
+    resource->setState(ResourceState::Ready);
     return resource;
+  }
 
   {
     std::lock_guard lock(_impl->taskMutex);

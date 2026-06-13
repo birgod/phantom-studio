@@ -1,4 +1,5 @@
 #include "PhMeshRendererComponent3d.hpp"
+#include "PhActiveResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
@@ -7,8 +8,9 @@
 #include "PhReflection.hpp"
 
 struct PhMeshRendererComponent3d::Impl {
-  std::shared_ptr<PhMesh3d> mesh;
-  std::vector<std::shared_ptr<PhMaterial3d>> materials;
+  PhActiveResource<PhMesh3d> mesh;
+  std::vector<PhActiveResource<PhMaterial3d>> materials;
+  bool active = false;
 
   bool castShadows = true;
   bool receiveShadows = true;
@@ -20,27 +22,38 @@ PhMeshRendererComponent3d::PhMeshRendererComponent3d()
 PhMeshRendererComponent3d::~PhMeshRendererComponent3d() = default;
 
 void PhMeshRendererComponent3d::setMesh(PhSharedRef<PhMesh3d> mesh) {
-  auto ptr = mesh.shared();
-  if (_impl->mesh == ptr) {
+  if (_impl->mesh.get() == mesh.get()) {
     return;
   }
-  _impl->mesh = std::move(ptr);
+  _impl->mesh.set(mesh.shared());
+  if (_impl->active)
+    _impl->mesh.setActive(true);
   notifyPropertyChanged("mesh");
 }
 
 PhSharedRef<PhMesh3d> PhMeshRendererComponent3d::getMesh() const {
-  return PhSharedRef<PhMesh3d>(_impl->mesh);
+  return _impl->mesh.shared();
 }
 
 void PhMeshRendererComponent3d::setMaterials(
     std::vector<std::shared_ptr<PhMaterial3d>> materials) {
-  _impl->materials = std::move(materials);
+  _impl->materials.clear();
+  _impl->materials.reserve(materials.size());
+  for (auto &m : materials) {
+    PhActiveResource<PhMaterial3d> slot(std::move(m));
+    slot.setActive(_impl->active);
+    _impl->materials.push_back(std::move(slot));
+  }
   notifyPropertyChanged("materials");
 }
 
-const std::vector<std::shared_ptr<PhMaterial3d>> &
+std::vector<std::shared_ptr<PhMaterial3d>>
 PhMeshRendererComponent3d::getMaterials() const {
-  return _impl->materials;
+  std::vector<std::shared_ptr<PhMaterial3d>> out;
+  out.reserve(_impl->materials.size());
+  for (const auto &m : _impl->materials)
+    out.push_back(m.shared());
+  return out;
 }
 
 void PhMeshRendererComponent3d::setMaterialAt(
@@ -48,7 +61,8 @@ void PhMeshRendererComponent3d::setMaterialAt(
   if (slotIndex >= _impl->materials.size()) {
     _impl->materials.resize(slotIndex + 1);
   }
-  _impl->materials[slotIndex] = std::move(material);
+  _impl->materials[slotIndex].set(std::move(material));
+  _impl->materials[slotIndex].setActive(_impl->active);
   notifyPropertyChanged("materials");
 }
 
@@ -57,7 +71,7 @@ PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
   if (slotIndex >= _impl->materials.size()) {
     return nullptr;
   }
-  return _impl->materials[slotIndex];
+  return _impl->materials[slotIndex].shared();
 }
 
 void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
@@ -84,7 +98,7 @@ void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
   const auto &subMeshes = _impl->mesh->getSubMeshes();
 
   if (subMeshes.empty()) {
-    auto mat = _impl->materials.empty() ? nullptr : _impl->materials[0];
+    auto *mat = _impl->materials.empty() ? nullptr : _impl->materials[0].get();
     if (!mat) {
       return;
     }
@@ -97,8 +111,9 @@ void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
     commandBuffer.bindIndexBuffer(*ib, 0, false);
     for (const auto &sub : subMeshes) {
       uint32_t slotIdx = sub.materialSlotIndex;
-      auto mat = (slotIdx < _impl->materials.size()) ? _impl->materials[slotIdx]
-                                                     : nullptr;
+      auto *mat = (slotIdx < _impl->materials.size())
+                      ? _impl->materials[slotIdx].get()
+                      : nullptr;
       if (!mat) {
         continue;
       }
@@ -158,6 +173,22 @@ PH_REGISTRATION {
       .property("materials", &PhMeshRendererComponent3d::getMaterials,
                 &PhMeshRendererComponent3d::setMaterials)
       .property_meta("refElement", "PhMaterial3d");
+}
+
+void PhMeshRendererComponent3d::onLoad() {
+  // Mesh + material references are resolved by the scene archive before load;
+  // activating the holders brings them (and their textures) online while loaded.
+  _impl->active = true;
+  _impl->mesh.setActive(true);
+  for (auto &m : _impl->materials)
+    m.setActive(true);
+}
+
+void PhMeshRendererComponent3d::onUnload() {
+  _impl->active = false;
+  _impl->mesh.setActive(false);
+  for (auto &m : _impl->materials)
+    m.setActive(false);
 }
 
 void PhMeshRendererComponent3d::onStart() {}

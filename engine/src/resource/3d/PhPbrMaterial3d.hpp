@@ -57,6 +57,10 @@ public:
             const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 
+protected:
+  void onEnable() override;
+  void onDisable() override;
+
 private:
   bool ensurePipeline();
 };

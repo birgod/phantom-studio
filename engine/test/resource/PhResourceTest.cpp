@@ -34,9 +34,13 @@ protected:
 // Async test helpers
 // ============================================================================
 
+// Self-online resources (shouldAutoEnable) are the ones the server brings online
+// and background-loads on creation, so they drive the async pipeline tests.
 class SlowResource : public PhResource {
 public:
   std::atomic<bool> loadCalled{false};
+
+  bool shouldAutoEnable() const override { return true; }
 
 protected:
   void onEnable() override {
@@ -49,6 +53,8 @@ class MainThreadResource : public PhResource {
 public:
   std::atomic<bool> bgLoadCalled{false};
   std::atomic<bool> mainFinalizeCalled{false};
+
+  bool shouldAutoEnable() const override { return true; }
 
 protected:
   void onEnable() override {
@@ -189,8 +195,10 @@ TEST(PhResourceServerTest, CreateAndCache) {
 
   auto r1 = server.create<TestResource>("id-foo");
   ASSERT_NE(r1, nullptr);
-  EXPECT_EQ(r1->loadCallCount, 1);
-  EXPECT_EQ(r1->enableCallCount, 1);
+  // Holder-driven resources are cached alive and Ready, but stay offline until
+  // an active holder claims them (no auto-enable).
+  EXPECT_TRUE(r1->isReady());
+  EXPECT_EQ(r1->enableCallCount, 0);
 
   // Same ID returns the same instance
   auto r2 = server.create<TestResource>("id-foo");
@@ -208,6 +216,7 @@ TEST(PhResourceServerTest, Destroy) {
 
   auto r = server.create<TestResource>("id-bar");
   ASSERT_NE(r, nullptr);
+  r->enabled(); // simulate an active holder claim
 
   server.destroy("id-bar");
   EXPECT_FALSE(server.isCreated("id-bar"));

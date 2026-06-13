@@ -18,7 +18,7 @@ PhResource::~PhResource() = default;
 PhResource::PhResource(PhResource &&) noexcept = default;
 PhResource &PhResource::operator=(PhResource &&) noexcept = default;
 
-bool PhResource::shouldAutoEnable() const { return true; }
+bool PhResource::shouldAutoEnable() const { return false; }
 bool PhResource::needsMainThreadFinalize() const { return false; }
 void PhResource::finalizeOnMainThread() {}
 bool PhResource::loadSource(const std::string &) { return false; }
