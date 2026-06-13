@@ -110,6 +110,8 @@ Rectangle {
         target: graphModel
         function onGraphChanged() { root.rebuild() }
         function onPortValuesChanged() { root.portVals = graphModel.portValues() }
+        // Outliner (or another editor) selected a node: mirror the highlight.
+        function onSelectionChanged(id) { root.selectedNodeId = id }
     }
     Component.onCompleted: rebuild()
 

@@ -879,6 +879,27 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
   }
 }
 
+void PhOutlinerModel::selectObjectExternally(const PhObject *object) {
+  if (!object) {
+    emit externalSelectionRequested({});
+    return;
+  }
+  QModelIndex idx = indexFromObject(object);
+  if (!idx.isValid()) {
+    // The item may not be built yet (scene just opened); rebuild and retry.
+    refresh();
+    idx = indexFromObject(object);
+  }
+  auto *item = itemFromIndex(idx);
+  if (!item)
+    return;
+  // Expand ancestors so the row is present in the flattened view before the
+  // panel searches for it by stable key.
+  for (auto *p = item->parent; p; p = p->parent)
+    setKeyExpanded(p->key, true);
+  emit externalSelectionRequested(item->key);
+}
+
 void PhOutlinerModel::refresh() {
   const auto liveSignature = buildLiveSignature();
   if (liveSignature == _lastSignature) {

@@ -47,6 +47,15 @@ Rectangle {
             outlinerPanel.syncTreeView()
         }
 
+        // Another editor (e.g. the graph canvas) selected an object: mirror it
+        // as the current row. Empty key clears the selection.
+        function onExternalSelectionRequested(stableKey) {
+            if (stableKey)
+                outlinerPanel.selectByStableKey(stableKey)
+            else
+                selModel.clearCurrentIndex()
+        }
+
         // Native context-menu actions delegate back here so the TreeView keeps
         // ownership of expansion/selection state.
         function onRequestCreateEmpty(parent) {

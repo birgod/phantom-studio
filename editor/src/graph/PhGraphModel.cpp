@@ -79,6 +79,10 @@ void PhGraphModel::selectNode(const QString &id) {
   emit nodeSelected(_scene ? _scene->findNode(id.toStdString()) : nullptr);
 }
 
+void PhGraphModel::setSelectedNode(const QString &id) {
+  emit selectionChanged(id);
+}
+
 void PhGraphModel::showNodeMenu(const QString &id) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   QMenu menu(parent);

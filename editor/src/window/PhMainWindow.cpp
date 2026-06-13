@@ -288,6 +288,19 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             if (node)
               activateSceneFor(node->getGraph());
             _propertyModel->setObject(node);
+            // Mirror the highlight onto the owning graph canvas (no node clears
+            // every canvas). setSelectedNode only repaints, so this can't loop.
+            PhScene *graph = node ? node->getGraph() : nullptr;
+            const QString id =
+                node ? QString::fromStdString(node->getId()) : QString{};
+            for (auto &[path, entry] : _sceneEntries) {
+              if (node && entry.scene.get() != graph)
+                continue;
+              if (auto *qw =
+                      qobject_cast<QQuickWidget *>(entry.dock->widget()))
+                if (auto *gm = qw->findChild<PhGraphModel *>())
+                  gm->setSelectedNode(id);
+            }
           });
   connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
           &PhMainWindow::persistOpenScenes);
@@ -618,9 +631,13 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     auto *graphModel = new PhGraphModel(qw);
     graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
     graphModel->setScene(scenePtr);
-    // Graph node selection drives the shared Inspector's object section.
+    // Graph node selection drives the shared Inspector's object section and
+    // highlights the matching outliner row.
     connect(graphModel, &PhGraphModel::nodeSelected, this,
-            [this](PhGraphNode *node) { _propertyModel->setObject(node); });
+            [this](PhGraphNode *node) {
+              _propertyModel->setObject(node);
+              _outlinerModel->selectObjectExternally(node);
+            });
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));

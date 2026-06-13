@@ -122,6 +122,10 @@ public:
   QStringList expandedKeys() const;
   void setExpandedKeys(const QStringList &keys);
   Q_INVOKABLE void selectItem(const QModelIndex &index);
+  // Highlight the row that owns an object, driven by another editor (e.g. the
+  // graph canvas). Expands ancestors so the row is reachable, then emits
+  // externalSelectionRequested for the view to apply by stable key.
+  void selectObjectExternally(const PhObject *object);
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void refreshData();
   Q_INVOKABLE void rebuild();
@@ -141,6 +145,9 @@ signals:
   void expandedKeysChanged();
   // Keys were replaced wholesale (project load): the view should re-apply.
   void expandedKeysRestored();
+  // An external editor asked to select a row; the view applies it by stable
+  // key (empty clears the current selection).
+  void externalSelectionRequested(const QString &stableKey);
   void searchTextChanged();
   void sceneFilterChanged();
   void activeSceneNameChanged();

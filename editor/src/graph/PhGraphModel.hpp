@@ -65,6 +65,11 @@ public:
   // node. Pass an empty id to clear.
   Q_INVOKABLE void selectNode(const QString &id);
 
+  // Reverse selection: another editor (e.g. the outliner) picked a node, so the
+  // canvas highlights it. Empty id clears. Distinct from selectNode so this
+  // does not loop back out through nodeSelected.
+  void setSelectedNode(const QString &id);
+
   // Native context menus, shown at the global cursor position so they escape
   // the QQuickWidget panel (and its zoom/pan transform) without clipping.
   Q_INVOKABLE void showNodeMenu(const QString &id);
@@ -74,6 +79,8 @@ signals:
   void graphChanged();
   void portValuesChanged();
   void nodeSelected(PhGraphNode *node);
+  // The canvas should mark this node id as selected (empty clears).
+  void selectionChanged(const QString &id);
 
 private:
   PhGraphScene *_scene = nullptr;
