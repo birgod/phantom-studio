@@ -91,6 +91,28 @@ void PhScene2dView::setSelectedNode(PhNode2d *node) {
 
 PhNode2d *PhScene2dView::selectedNode() const { return _selectedNode; }
 
+void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
+  if (_selection == selection)
+    return;
+  if (_selection)
+    disconnect(_selection, nullptr, this, nullptr);
+  _selection = selection;
+  if (_selection)
+    connect(_selection, &PhSelectionModel::changed, this,
+            &PhScene2dView::reflectSelection);
+}
+
+void PhScene2dView::reflectSelection(
+    const PhSelectionModel::Selection &selection) {
+  PhNode2d *node =
+      (selection.kind == PhSelectionModel::Kind::Node2d &&
+       selection.scene == baseScene())
+          ? static_cast<PhNode2d *>(selection.object)
+          : nullptr;
+  if (node != _selectedNode)
+    setSelectedNode(node);
+}
+
 float PhScene2dView::viewZoom() const {
   return _scene2d ? _scene2d->getViewZoom() : 1.0f;
 }
@@ -193,12 +215,15 @@ void PhScene2dView::onHoverMoved(float x, float y) {
 void PhScene2dView::onAfterMousePress(QMouseEvent *e, bool consumed) {
   // Shift/Alt+Left pans the view; don't let it change the selection
   if (!consumed && e->button() == Qt::LeftButton &&
-      !(e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier))) {
+      !(e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier)) && _selection) {
     PhNode2d *hit = pickNode(e->position());
-    if (hit != _selectedNode) {
-      setSelectedNode(hit);
-      emit nodeSelected(hit);
-    }
+    // Empty space picks the scene itself (clears the node, keeps the scene
+    // section); the hub then drives setSelectedNode via reflectSelection.
+    if (hit)
+      _selection->select(PhSelectionModel::Kind::Node2d, hit, baseScene());
+    else
+      _selection->select(PhSelectionModel::Kind::Scene, baseScene(),
+                         baseScene());
   }
   emit viewChanged();
 }
@@ -284,8 +309,10 @@ void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
   if (_scene2d->getSceneState() == PhScene::SceneState::Running)
     nodePtr->start();
 
-  setSelectedNode(nodePtr);
-  emit nodeSelected(nodePtr);
+  if (_selection)
+    _selection->select(PhSelectionModel::Kind::Node2d, nodePtr, baseScene());
+  else
+    setSelectedNode(nodePtr);
   update();
 }
 

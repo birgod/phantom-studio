@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhSelectionModel.hpp"
 #include <QAbstractItemModel>
 #include <QObject>
 #include <QSet>
@@ -11,6 +12,7 @@
 
 class PhAssetServer;
 class PhCommandServer;
+class PhSelectionModel;
 class PhGraphNode;
 class PhGraphScene;
 class PhNode2d;
@@ -62,6 +64,9 @@ public:
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
   void setCommandServer(PhCommandServer *cs);
+  // Shared selection hub: the outliner reports row picks to it and highlights
+  // the row matching its current selection.
+  void setSelectionModel(PhSelectionModel *selection);
 
   QString searchText() const;
   void setSearchText(const QString &text);
@@ -122,10 +127,6 @@ public:
   QStringList expandedKeys() const;
   void setExpandedKeys(const QStringList &keys);
   Q_INVOKABLE void selectItem(const QModelIndex &index);
-  // Highlight the row that owns an object, driven by another editor (e.g. the
-  // graph canvas). Expands ancestors so the row is reachable, then emits
-  // externalSelectionRequested for the view to apply by stable key.
-  void selectObjectExternally(const PhObject *object);
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void refreshData();
   Q_INVOKABLE void rebuild();
@@ -151,10 +152,6 @@ signals:
   void searchTextChanged();
   void sceneFilterChanged();
   void activeSceneNameChanged();
-  void sceneSelected(PhScene *scene);
-  void nodeSelected(PhNode3d *node);
-  void nodeSelected2d(PhNode2d *node);
-  void graphNodeSelected(PhGraphNode *node);
 
   void requestCreateEmpty(const QModelIndex &parent);
   void requestCreatePreset(const QString &presetId, const QModelIndex &parent);
@@ -175,6 +172,9 @@ private:
     // engine pointers on stale items (a closed scene's objects are gone).
     QString key;
   };
+
+  // Highlight the row matching the hub's current selection (or clear it).
+  void reflectSelection(const PhSelectionModel::Selection &selection);
 
   Item *itemFromIndex(const QModelIndex &index) const;
   QModelIndex indexFromItem(const Item *item) const;
@@ -242,6 +242,7 @@ private:
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;
+  PhSelectionModel *_selection = nullptr;
   size_t _historyCallbackId = 0;
   QString _searchText;
   SceneFilter _sceneFilter = SceneFilter::AllScenes;

@@ -75,12 +75,38 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
 
 void PhGraphModel::refresh() { emit graphChanged(); }
 
-void PhGraphModel::selectNode(const QString &id) {
-  emit nodeSelected(_scene ? _scene->findNode(id.toStdString()) : nullptr);
+void PhGraphModel::setSelectionModel(PhSelectionModel *selection) {
+  if (_selection == selection)
+    return;
+  if (_selection)
+    disconnect(_selection, nullptr, this, nullptr);
+  _selection = selection;
+  if (_selection)
+    connect(_selection, &PhSelectionModel::changed, this,
+            &PhGraphModel::reflectSelection);
 }
 
-void PhGraphModel::setSelectedNode(const QString &id) {
-  emit selectionChanged(id);
+void PhGraphModel::selectNode(const QString &id) {
+  if (!_selection)
+    return;
+  PhGraphNode *node = _scene ? _scene->findNode(id.toStdString()) : nullptr;
+  if (node)
+    _selection->select(PhSelectionModel::Kind::GraphNode, node, _scene);
+  else if (_scene)
+    // Empty canvas: pick the scene itself, mirroring the 2D viewport.
+    _selection->select(PhSelectionModel::Kind::Scene, _scene, _scene);
+  else
+    _selection->clear();
+}
+
+void PhGraphModel::reflectSelection(
+    const PhSelectionModel::Selection &selection) {
+  // Highlight only when the selected graph node lives in this canvas's scene.
+  if (selection.kind == PhSelectionModel::Kind::GraphNode &&
+      selection.scene == _scene && selection.object)
+    emit selectionChanged(QString::fromStdString(selection.object->getId()));
+  else
+    emit selectionChanged({});
 }
 
 void PhGraphModel::showNodeMenu(const QString &id) {

@@ -8,6 +8,7 @@
 #include "PhIconProvider.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhOutlinerModel.hpp"
+#include "PhSelectionModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
 #include "PhScene2dView.hpp"
@@ -255,52 +256,27 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             }
             _propertyModel->setResourceFromAssetPath(path);
           });
-  connect(_outlinerModel, &PhOutlinerModel::sceneSelected, this,
-          [this](PhScene *scene) {
-            activateSceneFor(scene);
-            _propertyModel->setScene(scene);
-            _propertyModel->setNode(nullptr);
-            _propertyModel->setNode2d(nullptr);
-          });
-  connect(_outlinerModel, &PhOutlinerModel::nodeSelected, this,
-          [this](PhNode3d *node) {
-            if (node)
-              activateSceneFor(node->getScene());
-            _propertyModel->setNode(node);
-            if (auto *v = qobject_cast<PhScene3dView *>(_activeView))
-              v->setSelectedNode(node);
-          });
-  connect(_outlinerModel, &PhOutlinerModel::nodeSelected2d, this,
-          [this](PhNode2d *node) {
-            if (node)
-              activateSceneFor(node->getScene());
-            _propertyModel->setNode2d(node);
-            for (auto &[_, entry] : _sceneEntries)
-              if (node && entry.scene.get() != node->getScene())
-                continue;
-              else if (auto *v = qobject_cast<PhScene2dView *>(entry.view)) {
-                v->setSelectedNode(node);
-                v->update();
-              }
-          });
-  connect(_outlinerModel, &PhOutlinerModel::graphNodeSelected, this,
-          [this](PhGraphNode *node) {
-            if (node)
-              activateSceneFor(node->getGraph());
-            _propertyModel->setObject(node);
-            // Mirror the highlight onto the owning graph canvas (no node clears
-            // every canvas). setSelectedNode only repaints, so this can't loop.
-            PhScene *graph = node ? node->getGraph() : nullptr;
-            const QString id =
-                node ? QString::fromStdString(node->getId()) : QString{};
-            for (auto &[path, entry] : _sceneEntries) {
-              if (node && entry.scene.get() != graph)
-                continue;
-              if (auto *qw =
-                      qobject_cast<QQuickWidget *>(entry.dock->widget()))
-                if (auto *gm = qw->findChild<PhGraphModel *>())
-                  gm->setSelectedNode(id);
-            }
+  // Single point that turns a selection into Inspector content + a raised
+  // scene tab. Every panel/viewport reports its picks to _selection and
+  // reflects the result itself, so this is the only place that fans selection
+  // out to the Inspector — adding a new scene type needs no change here.
+  _selection = new PhSelectionModel(this);
+  _outlinerModel->setSelectionModel(_selection);
+  connect(_selection, &PhSelectionModel::changed, this,
+          [this](const PhSelectionModel::Selection &sel) {
+            using Kind = PhSelectionModel::Kind;
+            if (sel.scene)
+              activateSceneFor(sel.scene);
+            _propertyModel->setNode(sel.kind == Kind::Node3d
+                                        ? static_cast<PhNode3d *>(sel.object)
+                                        : nullptr);
+            _propertyModel->setNode2d(sel.kind == Kind::Node2d
+                                          ? static_cast<PhNode2d *>(sel.object)
+                                          : nullptr);
+            _propertyModel->setObject(
+                sel.kind == Kind::GraphNode ? sel.object : nullptr);
+            if (sel.kind == Kind::Scene)
+              _propertyModel->setScene(sel.scene);
           });
   connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
           &PhMainWindow::persistOpenScenes);
@@ -566,14 +542,13 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene2dView *>()) {
           view->setScene(scenePtr);
+          view->setSelectionModel(_selection);
           if (auto it = _sceneEntries.find(assetPath);
               it != _sceneEntries.end()) {
             it->second.view = view;
             if (!_activeView)
               _activeView = view;
           }
-          connect(view, &PhScene2dView::nodeSelected, this,
-                  [this](PhNode2d *node) { _propertyModel->setNode2d(node); });
         }
     };
     if (qw->rootObject())
@@ -631,13 +606,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     auto *graphModel = new PhGraphModel(qw);
     graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
     graphModel->setScene(scenePtr);
-    // Graph node selection drives the shared Inspector's object section and
-    // highlights the matching outliner row.
-    connect(graphModel, &PhGraphModel::nodeSelected, this,
-            [this](PhGraphNode *node) {
-              _propertyModel->setObject(node);
-              _outlinerModel->selectObjectExternally(node);
-            });
+    graphModel->setSelectionModel(_selection);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
@@ -708,6 +677,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setScene(scenePtr);
         view->setCameraNode(camNodePtr);
+        view->setSelectionModel(_selection);
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
           it->second.view = view;
         _activeView = view;
@@ -797,6 +767,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
 
     // Drop model references to the scene while it is still alive; otherwise the
     // models keep dangling pointers and crash on the next dataChanged.
+    _selection->clearForScene(closing);
     if (_propertyModel->scene() == closing) {
       _propertyModel->setNode(nullptr);
       _propertyModel->setNode2d(nullptr);
@@ -874,6 +845,7 @@ void PhMainWindow::clearAllScenes() {
   auto entries = std::move(_sceneEntries);
   _sceneEntries.clear();
 
+  _selection->clear();
   _propertyModel->setNode(nullptr);
   _propertyModel->setNode2d(nullptr);
   _propertyModel->setScene(nullptr);

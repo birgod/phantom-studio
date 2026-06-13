@@ -87,6 +87,28 @@ void PhScene3dView::setSelectedNode(PhNode3d *node) {
   update();
 }
 
+void PhScene3dView::setSelectionModel(PhSelectionModel *selection) {
+  if (_selection == selection)
+    return;
+  if (_selection)
+    disconnect(_selection, nullptr, this, nullptr);
+  _selection = selection;
+  if (_selection)
+    connect(_selection, &PhSelectionModel::changed, this,
+            &PhScene3dView::reflectSelection);
+}
+
+void PhScene3dView::reflectSelection(
+    const PhSelectionModel::Selection &selection) {
+  PhNode3d *node =
+      (selection.kind == PhSelectionModel::Kind::Node3d &&
+       selection.scene == baseScene())
+          ? static_cast<PhNode3d *>(selection.object)
+          : nullptr;
+  if (node != _selectedNode)
+    setSelectedNode(node);
+}
+
 int PhScene3dView::gizmoMode() const {
   return _gizmoComponent ? static_cast<int>(_gizmoComponent->getMode()) : 0;
 }

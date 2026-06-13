@@ -387,9 +387,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
       parent->addChild(node.release());
     if (scene->getSceneState() == PhScene::SceneState::Running)
       raw->start();
-    auto index = insertNode2dItem(scene, parent, raw, row);
-    emit nodeSelected2d(raw);
-    return index;
+    return insertNode2dItem(scene, parent, raw, row);
   }
 
   if (scene->getSceneType() == PhScene::SceneType::Scene3D) {
@@ -409,9 +407,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
           parent, std::move(node), "Create " + nodeName));
     else
       parent->addChild(node.release());
-    auto index = insertNode3dItem(scene, parent, raw, row);
-    emit nodeSelected(raw);
-    return index;
+    return insertNode3dItem(scene, parent, raw, row);
   }
   return {};
 }
@@ -440,9 +436,7 @@ QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
         std::make_unique<PhAddGraphNodeCommand>(scene, std::move(node)));
   else
     raw = scene->addNode(std::move(node));
-  auto index = insertGraphNodeItem(scene, raw, row);
-  emit graphNodeSelected(raw);
-  return index;
+  return insertGraphNodeItem(scene, raw, row);
 }
 
 QStringList
@@ -536,7 +530,6 @@ PhOutlinerModel::addNodeWithSceneContainer(const QString &filePath) {
   else
     root->addChild(owned.release());
   refresh();
-  emit nodeSelected(raw);
   return indexFromObject(raw);
 }
 
@@ -558,7 +551,6 @@ QModelIndex PhOutlinerModel::instantiatePrefab(const QString &filePath) {
     if (scene->getSceneState() == PhScene::SceneState::Running)
       node->start();
     refresh();
-    emit nodeSelected2d(node);
     return indexFromObject(node);
   }
   auto *root = rootNode3d(scene);
@@ -572,7 +564,6 @@ QModelIndex PhOutlinerModel::instantiatePrefab(const QString &filePath) {
   else
     root->addChild(node);
   refresh();
-  emit nodeSelected(node);
   return indexFromObject(node);
 }
 
@@ -633,7 +624,6 @@ QModelIndex PhOutlinerModel::addNodeWithTexture(const QString &filePath) {
   if (scene->getSceneState() == PhScene::SceneState::Running)
     raw->start();
   refresh();
-  emit nodeSelected2d(raw);
   return indexFromObject(raw);
 }
 
@@ -656,7 +646,6 @@ QModelIndex PhOutlinerModel::addNodeWithWebCam() {
   if (scene->getSceneState() == PhScene::SceneState::Running)
     raw->start();
   refresh();
-  emit nodeSelected2d(raw);
   return indexFromObject(raw);
 }
 
@@ -665,8 +654,12 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
   if (!item || item->kind == ItemKind::Scene)
     return;
 
+  // The node is about to be deleted; drop it from the shared selection so no
+  // reflector keeps a dangling pointer.
+  if (_selection)
+    _selection->clear();
+
   if (auto *node = node2d(index)) {
-    emit nodeSelected2d(nullptr);
     beginResetModel();
     if (_cs)
       _cs->execute(std::make_unique<PhDeleteNodeCommand<PhNode2d>>(node));
@@ -680,7 +673,6 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
     return;
   }
   if (auto *node = node3d(index)) {
-    emit nodeSelected(nullptr);
     beginResetModel();
     if (_cs)
       _cs->execute(std::make_unique<PhDeleteNodeCommand<PhNode3d>>(node));
@@ -695,7 +687,6 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
   }
   if (auto *node = graphNode(index)) {
     auto *scene = graphScene(sceneForItem(itemFromIndex(index)));
-    emit graphNodeSelected(nullptr);
     if (scene) {
       beginResetModel();
       if (_cs)
@@ -745,7 +736,6 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
     else
       newParent->insertChild(node, rawIndex);
     refresh();
-    emit nodeSelected2d(node);
     return indexFromObject(node);
   }
 
@@ -764,7 +754,6 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
     else
       newParent->insertChild(node, rawIndex);
     refresh();
-    emit nodeSelected(node);
     return indexFromObject(node);
   }
   return {};
@@ -859,36 +848,57 @@ void PhOutlinerModel::setExpandedKeys(const QStringList &keys) {
   emit expandedKeysRestored();
 }
 
+void PhOutlinerModel::setSelectionModel(PhSelectionModel *selection) {
+  if (_selection == selection)
+    return;
+  if (_selection)
+    disconnect(_selection, nullptr, this, nullptr);
+  _selection = selection;
+  if (_selection)
+    connect(_selection, &PhSelectionModel::changed, this,
+            &PhOutlinerModel::reflectSelection);
+}
+
 void PhOutlinerModel::selectItem(const QModelIndex &index) {
+  if (!_selection)
+    return;
   auto *item = itemFromIndex(index);
   if (!item) {
-    emit sceneSelected(nullptr);
-    emit nodeSelected(nullptr);
-    emit nodeSelected2d(nullptr);
-    emit graphNodeSelected(nullptr);
+    _selection->clear();
     return;
   }
-  if (item->kind == ItemKind::Scene) {
-    emit sceneSelected(item->scene);
-  } else if (item->kind == ItemKind::Node3d) {
-    emit nodeSelected(static_cast<PhNode3d *>(item->object));
-  } else if (item->kind == ItemKind::Node2d) {
-    emit nodeSelected2d(static_cast<PhNode2d *>(item->object));
-  } else if (item->kind == ItemKind::GraphNode) {
-    emit graphNodeSelected(static_cast<PhGraphNode *>(item->object));
+  PhScene *scene = sceneForItem(item);
+  switch (item->kind) {
+  case ItemKind::Scene:
+    _selection->select(PhSelectionModel::Kind::Scene, item->scene, item->scene);
+    break;
+  case ItemKind::Node3d:
+    _selection->select(PhSelectionModel::Kind::Node3d, item->object, scene);
+    break;
+  case ItemKind::Node2d:
+    _selection->select(PhSelectionModel::Kind::Node2d, item->object, scene);
+    break;
+  case ItemKind::GraphNode:
+    _selection->select(PhSelectionModel::Kind::GraphNode, item->object, scene);
+    break;
   }
 }
 
-void PhOutlinerModel::selectObjectExternally(const PhObject *object) {
-  if (!object) {
+void PhOutlinerModel::reflectSelection(
+    const PhSelectionModel::Selection &selection) {
+  if (selection.kind == PhSelectionModel::Kind::None) {
     emit externalSelectionRequested({});
     return;
   }
-  QModelIndex idx = indexFromObject(object);
+  QModelIndex idx = selection.kind == PhSelectionModel::Kind::Scene
+                        ? indexFromScene(selection.scene)
+                        : indexFromObject(selection.object);
   if (!idx.isValid()) {
     // The item may not be built yet (scene just opened); rebuild and retry.
     refresh();
-    idx = indexFromObject(object);
+    idx = selection.kind == PhSelectionModel::Kind::Scene
+              ? indexFromScene(selection.scene)
+              : indexFromObject(selection.object);
   }
   auto *item = itemFromIndex(idx);
   if (!item)
@@ -1672,9 +1682,7 @@ QModelIndex PhOutlinerModel::addNode3d(PhScene *scene, PhNode3d *parentNode,
     raw = new PhNode3d(name.toStdString());
     parentNode->addChild(raw);
   }
-  auto index = insertNode3dItem(scene, parentNode, raw, row);
-  emit nodeSelected(raw);
-  return index;
+  return insertNode3dItem(scene, parentNode, raw, row);
 }
 
 QModelIndex PhOutlinerModel::addNode2d(PhScene *scene, PhNode2d *parentNode,
@@ -1694,9 +1702,7 @@ QModelIndex PhOutlinerModel::addNode2d(PhScene *scene, PhNode2d *parentNode,
   }
   if (raw && scene && scene->getSceneState() == PhScene::SceneState::Running)
     raw->start();
-  auto index = insertNode2dItem(scene, parentNode, raw, row);
-  emit nodeSelected2d(raw);
-  return index;
+  return insertNode2dItem(scene, parentNode, raw, row);
 }
 
 static void registerQmlTypes_PhOutlinerModel() {

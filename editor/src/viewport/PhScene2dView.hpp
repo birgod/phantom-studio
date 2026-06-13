@@ -1,9 +1,10 @@
 #pragma once
 
 #include "PhSceneView.hpp"
+#include "PhSelectionModel.hpp"
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhGizmoComponent2d.hpp>
-#include <PhNode2d.hpp> // complete type: used by value in the nodeSelected signal
+#include <PhNode2d.hpp>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 
@@ -24,6 +25,7 @@ public:
 
   void setSelectedNode(PhNode2d *node);
   PhNode2d *selectedNode() const;
+  void setSelectionModel(PhSelectionModel *selection);
 
   float viewZoom() const;
   QPointF viewOffset() const;
@@ -34,7 +36,6 @@ public:
 
 signals:
   void viewChanged();
-  void nodeSelected(PhNode2d *node);
 
 protected:
   void setScene(PhScene *scene) override;
@@ -54,12 +55,14 @@ protected:
 private:
   QPointF viewportToCanvas(const QPointF &vp) const;
   PhNode2d *pickNode(const QPointF &viewportPos) const;
+  void reflectSelection(const PhSelectionModel::Selection &selection);
 
   class PhScene2dViewNode;
   PhScene2dViewNode *_sceneNode = nullptr;
 
   PhScene2d *_scene2d = nullptr;
   PhNode2d *_selectedNode = nullptr;
+  PhSelectionModel *_selection = nullptr;
   bool _pendingViewFit = false;
 
   std::shared_ptr<PhGizmoComponent2d> _gizmoComponent;

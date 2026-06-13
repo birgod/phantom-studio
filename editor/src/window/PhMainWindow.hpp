@@ -12,6 +12,7 @@
 class QMenu;
 class PhScene;
 class PhSceneView;
+class PhSelectionModel;
 class PhOutlinerModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
@@ -105,6 +106,7 @@ private:
 
   PhOutlinerModel *_outlinerModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;
+  PhSelectionModel *_selection = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
   PhCommandHistoryModel *_historyModel = nullptr;

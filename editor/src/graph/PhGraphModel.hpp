@@ -6,6 +6,8 @@
 #include <QVariantList>
 #include <cstddef>
 
+#include "PhSelectionModel.hpp"
+
 class PhGraphScene;
 class PhGraphNode;
 class PhCommandServer;
@@ -29,6 +31,9 @@ public:
   PhGraphScene *scene() const { return _scene; }
   void setScene(PhGraphScene *scene);
   void setCommandServer(PhCommandServer *cs);
+  // Shared selection hub: canvas picks are reported to it and the canvas
+  // highlight reflects its current selection.
+  void setSelectionModel(PhSelectionModel *selection);
 
   // Snapshots for QML. Node: {id,name,type,x,y,
   //   inputs:[{id,name,dataType,value}], outputs:[...],
@@ -61,14 +66,8 @@ public:
 
   Q_INVOKABLE void refresh();
 
-  // Selection: notifies listeners (e.g. the shared Inspector) of the picked
-  // node. Pass an empty id to clear.
+  // Canvas picked a node (empty id clears): reported to the selection hub.
   Q_INVOKABLE void selectNode(const QString &id);
-
-  // Reverse selection: another editor (e.g. the outliner) picked a node, so the
-  // canvas highlights it. Empty id clears. Distinct from selectNode so this
-  // does not loop back out through nodeSelected.
-  void setSelectedNode(const QString &id);
 
   // Native context menus, shown at the global cursor position so they escape
   // the QQuickWidget panel (and its zoom/pan transform) without clipping.
@@ -78,13 +77,17 @@ public:
 signals:
   void graphChanged();
   void portValuesChanged();
-  void nodeSelected(PhGraphNode *node);
   // The canvas should mark this node id as selected (empty clears).
   void selectionChanged(const QString &id);
 
 private:
+  // Mirror the hub's selection onto the canvas highlight.
+  void reflectSelection(const PhSelectionModel::Selection &selection);
+
+private:
   PhGraphScene *_scene = nullptr;
   PhCommandServer *_cs = nullptr;
+  PhSelectionModel *_selection = nullptr;
   PhPropertyEditSession _editSession;
   std::size_t _historyCallbackId = 0;
   // Repaints the canvas each tick while the scene is running so live port

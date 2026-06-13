@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhSceneView.hpp"
+#include "PhSelectionModel.hpp"
 #include <PhCameraControllerComponent3d.hpp>
 #include <PhGizmoComponent3d.hpp>
 #include <PhVector.hpp>
@@ -25,6 +26,7 @@ public:
   void setCameraNode(PhNode3d *node);
   void setTargetPosition(const PhVector3f &pos);
   void setSelectedNode(PhNode3d *node);
+  void setSelectionModel(PhSelectionModel *selection);
 
   int gizmoMode() const;
   void setGizmoMode(int mode);
@@ -44,6 +46,7 @@ protected:
 
 private:
   PhCameraControllerComponent3d *cameraController() const;
+  void reflectSelection(const PhSelectionModel::Selection &selection);
 
   class PhScene3dViewNode;
   PhScene3dViewNode *_node = nullptr;
@@ -53,5 +56,6 @@ private:
   std::shared_ptr<PhCameraControllerComponent3d> _cameraComponent;
 
   PhNode3d *_selectedNode = nullptr;
+  PhSelectionModel *_selection = nullptr;
   std::shared_ptr<PhGizmoComponent3d> _gizmoComponent;
 };

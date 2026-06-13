@@ -523,6 +523,7 @@ Rectangle {
                                 if (mode === "child")
                                     treeView.expand(row)
                                 selModel.setCurrentIndex(newIndex, ItemSelectionModel.ClearAndSelect)
+                                outlinerModel.selectItem(newIndex)
                             }
                             drop.accept(Qt.MoveAction)
                         }
