@@ -48,7 +48,7 @@
 #include <QEvent>
 #include <QMessageBox>
 #include <QPainter>
-#include <QPointer>
+#include <QPainterPath>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -77,19 +77,25 @@
 #include "DockManager.h"
 #include "DockSplitter.h"
 #include "DockWidget.h"
+#include "DockWidgetTab.h"
 #include "ads_globals.h"
 
 namespace {
 
-// Accent frame painted on top of the focused dock area. ADS keeps the dock
-// area/widget layout margins at 0, so a QSS border on the frame is covered by
-// the (composited) QQuickWidget content — an overlay is the only reliable way
-// to draw a border around the view area. Transparent to mouse input; it tracks
-// its parent area's size and is recreated on every focus change.
-class PhFocusFrame : public QWidget {
+// OBS-style panel chrome painted on top of an ADS dock area: the area stays
+// rectangular (tiles cleanly), and the content is inset by a padding and given
+// anti-aliased rounded corners. The overlay fills the area with the backdrop
+// colour except for a rounded inset "hole" that reveals the content beneath —
+// this masks the opaque QQuickWidget's square edges with AA (QSS border-radius
+// can't, and a 1-bit QRegion mask aliases). When the area is focused it also
+// strokes a rounded accent border along the inset. Transparent to mouse input;
+// kept on top and sized to its parent area.
+class PhPanelOverlay : public QWidget {
 public:
-  explicit PhFocusFrame(QWidget *area, QColor color)
-      : QWidget(area), _color(color) {
+  PhPanelOverlay(QWidget *area, int radius, int padding, QColor backdrop,
+                 QColor accent)
+      : QWidget(area), _radius(radius), _padding(padding), _backdrop(backdrop),
+        _accent(accent) {
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_NoSystemBackground);
     setAttribute(Qt::WA_TranslucentBackground);
@@ -102,24 +108,78 @@ public:
 protected:
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
-    QPen pen(_color);
-    pen.setWidth(2);
-    p.setPen(pen);
-    // Inset by 1px so the full 2px stroke stays inside the widget bounds.
-    p.drawRect(QRectF(rect()).adjusted(1, 1, -1, -1));
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QRectF full(rect());
+    const QRectF inner =
+        full.adjusted(_padding, _padding, -_padding, -_padding);
+    if (inner.width() <= 0 || inner.height() <= 0)
+      return;
+
+    // Backdrop everywhere except the rounded inset hole (which shows content).
+    QPainterPath outer;
+    outer.addRect(full);
+    QPainterPath hole;
+    hole.addRoundedRect(inner, _radius, _radius);
+    p.fillPath(outer.subtracted(hole), _backdrop);
+
+    if (parentWidget() && parentWidget()->property("focused").toBool()) {
+      QPen pen(_accent);
+      pen.setWidth(2);
+      p.setPen(pen);
+      p.setBrush(Qt::NoBrush);
+      p.drawRoundedRect(inner.adjusted(1, 1, -1, -1), _radius, _radius);
+    }
   }
 
   bool eventFilter(QObject *o, QEvent *e) override {
-    if (o == parentWidget() && e->type() == QEvent::Resize) {
-      setGeometry(parentWidget()->rect());
-      raise();
+    if (o == parentWidget()) {
+      switch (e->type()) {
+      case QEvent::Resize:
+        setGeometry(parentWidget()->rect());
+        raise();
+        break;
+      case QEvent::ChildAdded:
+        raise();
+        break;
+      // ADS toggles the area's dynamic `focused` property (then repolishes the
+      // style) on focus change — repaint the accent border in response.
+      case QEvent::DynamicPropertyChange:
+      case QEvent::StyleChange:
+        update();
+        break;
+      default:
+        break;
+      }
     }
     return QWidget::eventFilter(o, e);
   }
 
 private:
-  QColor _color;
+  int _radius;
+  int _padding;
+  QColor _backdrop;
+  QColor _accent;
 };
+
+// Bundled Tabler icon name for each fixed panel (empty = no tab icon).
+QString dockIconName(const QString &title) {
+  if (title == "Outliner")
+    return "binary-tree";
+  if (title == "Properties")
+    return "adjustments";
+  if (title == "Assets")
+    return "folder";
+  if (title == "Log")
+    return "terminal-2";
+  if (title == "History")
+    return "history";
+  return {};
+}
+
+void applyDockIcon(ads::CDockWidget *dock, const QString &name) {
+  if (dock && !name.isEmpty())
+    dock->setIcon(PhIconProvider::icon(name, QColor(0xb4, 0xb8, 0xc2)));
+}
 
 constexpr const char *kEditorCameraName = "EditorCamera";
 constexpr const char *kEditorGridName = "EditorGrid";
@@ -349,18 +409,51 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // dock area's 0-margin layout hides any QSS border behind the content.
   ads::CDockManager::setConfigFlag(ads::CDockManager::FocusHighlighting, true);
   _dockManager = new ads::CDockManager(this);
-  connect(_dockManager, &ads::CDockManager::focusedDockWidgetChanged, this,
-          [this](ads::CDockWidget *, ads::CDockWidget *now) {
-            if (_focusFrame)
-              _focusFrame->deleteLater();
-            _focusFrame = nullptr;
-            auto *area = now ? now->dockAreaWidget() : nullptr;
+
+  // Soften every panel with an OBS-style inset rounded content area + focus
+  // accent (see PhPanelOverlay). Connected before the docks are added so the
+  // initial areas are covered; restoreState() re-emits dockAreaCreated.
+  connect(_dockManager, &ads::CDockManager::dockAreaCreated, this,
+          [this](ads::CDockAreaWidget *area) {
             if (!area)
               return;
-            // Muted steel blue — visible against the dark panels without the
-            // glare of the saturated system highlight.
-            _focusFrame = new PhFocusFrame(area, QColor(0x5a, 0x7d, 0xa0));
+            new PhPanelOverlay(area, /*radius*/ 6, /*padding*/ 4,
+                               palette().color(QPalette::Window),
+                               QColor(0x5a, 0x7d, 0xa0));
+            // Tabs are created just after the area and miss the stylesheet's
+            // min-height until something repolishes them (previously a click).
+            // Repolish once the tabs exist so the height applies immediately.
+            QTimer::singleShot(0, area, [area] {
+              for (auto *tab : area->findChildren<ads::CDockWidgetTab *>()) {
+                tab->style()->unpolish(tab);
+                tab->style()->polish(tab);
+                tab->updateGeometry();
+              }
+              area->updateGeometry();
+            });
           });
+
+  // Match the soft rounded panels: taller, fully-rounded "chip" tabs with a
+  // subtle active/hover fill, and drop ADS's hard title-bar underline (the
+  // panel overlay already indicates focus). ADS tabs are QSS-painted (no custom
+  // paintEvent), so this styles cleanly. loadStylesheet() runs once in the ctor,
+  // so the append survives.
+  _dockManager->setStyleSheet(
+      _dockManager->styleSheet() +
+      // ADS fixes the tab's layout top/bottom margins to 0 in code, so vertical
+      // `padding` is ignored — drive the height with `min-height` instead.
+      "\nads--CDockWidgetTab {"
+      " border: none;"
+      " border-top-left-radius: 6px; border-top-right-radius: 6px;"
+      " border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;"
+      " min-height: 30px; padding: 0px 12px;"
+      " margin: 3px 1px 0px 1px; background: transparent; }"
+      "\nads--CDockWidgetTab:hover { background: rgba(255, 255, 255, 18); }"
+      "\nads--CDockWidgetTab[activeTab=\"true\"] {"
+      " background: rgba(255, 255, 255, 28); }"
+      "\nads--CDockAreaTitleBar { border-bottom: none; }"
+      "\nads--CDockAreaWidget[focused=\"true\"] ads--CDockAreaTitleBar {"
+      " border-bottom: none; }");
 
   auto *hierarchyDock =
       createPanelDock("Outliner", "qrc:/src/outliner/OutlinerPanel.qml",
@@ -590,6 +683,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
+    applyDockIcon(dock, "square");
     dock->setWidget(qw);
 
     PhScene2d *scenePtr = scene.get();
@@ -671,6 +765,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
+    applyDockIcon(dock, "sitemap");
     dock->setWidget(qw);
 
     SceneEntry entry;
@@ -715,6 +810,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   auto *dock = _dockManager->createDockWidget(sceneName);
   dock->setObjectName(assetPath);
+  applyDockIcon(dock, "cube");
   dock->setFeature(ads::CDockWidget::DockWidgetClosable, true);
 
   auto *qw = new QQuickWidget();
@@ -1434,6 +1530,7 @@ ads::CDockWidget *
 PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
                               const QList<QPair<QString, QObject *>> &props) {
   auto *dock = _dockManager->createDockWidget(title);
+  applyDockIcon(dock, dockIconName(title));
 
   auto *qw = new QQuickWidget();
   PhIconProvider::install(qw->engine());

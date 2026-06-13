@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QPainter>
+#include <QPixmap>
 #include <QQmlEngine>
 #include <QSvgRenderer>
 #include <QUrlQuery>
@@ -47,4 +48,23 @@ QImage PhIconProvider::requestImage(const QString &id, QSize *size,
 void PhIconProvider::install(QQmlEngine *engine) {
   if (engine && !engine->imageProvider(providerId))
     engine->addImageProvider(providerId, new PhIconProvider);
+}
+
+QIcon PhIconProvider::icon(const QString &name, const QColor &color, int size) {
+  // Render at 2x for crisp tab icons on hiDPI; QIcon scales to the requested
+  // size. Mirrors requestImage()'s tint (Tabler strokes use currentColor).
+  QImage img(size * 2, size * 2, QImage::Format_ARGB32_Premultiplied);
+  img.fill(Qt::transparent);
+
+  QSvgRenderer renderer(QStringLiteral(":/icons/%1.svg").arg(name));
+  if (renderer.isValid()) {
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    renderer.render(&p);
+    if (color.isValid()) {
+      p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+      p.fillRect(img.rect(), color);
+    }
+  }
+  return QIcon(QPixmap::fromImage(img));
 }
