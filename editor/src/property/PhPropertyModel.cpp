@@ -98,7 +98,9 @@ void PhPropertyModel::setNodePointer(const QVariant &ptr) {
 }
 
 void PhPropertyModel::setNode(PhNode3d *node) {
-  if (_node == node && !_node2d && !_resource)
+  // Clearing an already-clear axis is a no-op: never stomp a sibling inspector
+  // that a preceding setX() in the same selection update just set.
+  if (_node == node && (!node || (!_node2d && !_resource && !_object)))
     return;
   clearNodePropertyChangeConnection();
   clearNode2dPropertyChangeConnection();
@@ -106,10 +108,12 @@ void PhPropertyModel::setNode(PhNode3d *node) {
   const bool hadNode2d = _node2d != nullptr;
   const bool hadResource = _resource != nullptr;
   const bool hadScene = _scene != nullptr;
+  const bool hadObject = _object != nullptr;
   _node = node;
   _node2d = nullptr;
   _resource.reset();
   _scene = nullptr;
+  _object = nullptr;
   _rotCacheValid = false;
   _revision = _node ? _node->getPropertyRevision() : 0;
   _pendingRevision = _revision;
@@ -123,6 +127,8 @@ void PhPropertyModel::setNode(PhNode3d *node) {
     emit resourceChanged();
   if (hadScene)
     emit sceneChanged();
+  if (hadObject)
+    emit objectChanged();
   emit nodeChanged();
   emit revisionChanged();
 }
@@ -319,7 +325,8 @@ void PhPropertyModel::scheduleResourceRefresh(uint64_t revision) {
 }
 
 void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
-  if (_resource == resource && !_node && !_node2d) {
+  if (_resource == resource &&
+      (!resource || (!_node && !_node2d && !_object))) {
     return;
   }
 
@@ -329,10 +336,12 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   const bool hadNode = _node != nullptr;
   const bool hadNode2d = _node2d != nullptr;
   const bool hadScene = _scene != nullptr;
+  const bool hadObject = _object != nullptr;
 
   _node = nullptr;
   _node2d = nullptr;
   _scene = nullptr;
+  _object = nullptr;
   _resource = std::move(resource);
   _rotCacheValid = false;
   _revision = _resource ? _resource->getPropertyRevision() : 0;
@@ -348,6 +357,8 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
     emit node2dChanged();
   if (hadScene)
     emit sceneChanged();
+  if (hadObject)
+    emit objectChanged();
   emit resourceChanged();
   emit revisionChanged();
 }
@@ -1574,7 +1585,7 @@ void PhPropertyModel::setNode2dPointer(const QVariant &ptr) {
 }
 
 void PhPropertyModel::setNode2d(PhNode2d *node) {
-  if (_node2d == node && !_node && !_resource)
+  if (_node2d == node && (!node || (!_node && !_resource && !_object)))
     return;
   clearNodePropertyChangeConnection();
   clearNode2dPropertyChangeConnection();
@@ -1582,10 +1593,12 @@ void PhPropertyModel::setNode2d(PhNode2d *node) {
   const bool hadNode = _node != nullptr;
   const bool hadResource = _resource != nullptr;
   const bool hadScene = _scene != nullptr;
+  const bool hadObject = _object != nullptr;
   _node = nullptr;
   _node2d = node;
   _resource.reset();
   _scene = nullptr;
+  _object = nullptr;
   _rotCacheValid = false;
   _revision = _node2d ? _node2d->getPropertyRevision() : 0;
   _pendingRevision = _revision;
@@ -1599,6 +1612,8 @@ void PhPropertyModel::setNode2d(PhNode2d *node) {
     emit resourceChanged();
   if (hadScene)
     emit sceneChanged();
+  if (hadObject)
+    emit objectChanged();
   emit node2dChanged();
   emit revisionChanged();
 }
