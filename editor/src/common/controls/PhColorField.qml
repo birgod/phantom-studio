@@ -64,11 +64,11 @@ RowLayout {
             onRowForceSyncKeyChanged: sync(true)
             // preferredWidth 1 + fillWidth: equal share regardless of content.
             Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 2
-            Rectangle { width: 3; height: 20; color: channel.modelData.tint; radius: 1 }
             PhTextField {
                 id: channelField
                 Layout.fillWidth: true
-                font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                accentColor: channel.modelData.tint
+                font.pixelSize: 10; color: "#cccccc"; leftPadding: accentLeftPadding; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                 Component.onCompleted: channel.sync(true)
                 onActiveFocusChanged: activeFocus ? root.editBegin() : root.editEnd()

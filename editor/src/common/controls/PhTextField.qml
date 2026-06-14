@@ -10,11 +10,27 @@ TextField {
     placeholderTextColor: "#777777"
     selectByMouse: true
     font.pixelSize: 12
+    // Optional left accent bar (e.g. axis/channel tint). When set, leave room
+    // for it with `leftPadding: control.accentLeftPadding`.
+    property color accentColor: "transparent"
+    readonly property real accentLeftPadding: 9
 
     background: Rectangle {
         color: "#1e1e1e"
         border.color: "#3c3c3c"
         radius: 3
+    }
+
+    // Accent bar inside the left edge, shown only when a color is given.
+    Rectangle {
+        visible: control.accentColor.a > 0
+        anchors.left: parent.left
+        anchors.leftMargin: 2
+        anchors.verticalCenter: parent.verticalCenter
+        width: 3
+        height: parent.height - 4
+        radius: 1
+        color: control.accentColor
     }
 
     // Focus ring drawn above the background so the highlight survives even when
