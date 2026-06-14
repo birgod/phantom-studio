@@ -295,6 +295,24 @@ QVariantList nodeParams(PhGraphNode *node) {
   }
   return out;
 }
+
+// Friendly type label from a reflected node type name: drop the "Ph" prefix and
+// "Node" suffix, then split camelCase into words (PhSetPropertyNode -> "Set
+// Property"). Used as a subtitle so a renamed node still shows its kind.
+QString nodeTypeLabel(const QString &typeName) {
+  QString s = typeName;
+  if (s.startsWith("Ph"))
+    s = s.mid(2);
+  if (s.endsWith("Node"))
+    s.chop(4);
+  QString out;
+  for (int i = 0; i < s.size(); ++i) {
+    if (i > 0 && s[i].isUpper() && !s[i - 1].isUpper())
+      out += ' ';
+    out += s[i];
+  }
+  return out;
+}
 } // namespace
 
 QVariantList PhGraphModel::nodes() const {
@@ -305,8 +323,11 @@ QVariantList PhGraphModel::nodes() const {
     QVariantMap m;
     m["id"] = QString::fromStdString(n->getId());
     m["name"] = QString::fromStdString(n->getName());
-    if (auto *ti = PhTypeRegistry::getType(&typeid(*n)))
-      m["type"] = QString::fromStdString(ti->getName());
+    if (auto *ti = PhTypeRegistry::getType(&typeid(*n))) {
+      const QString type = QString::fromStdString(ti->getName());
+      m["type"] = type;
+      m["typeLabel"] = nodeTypeLabel(type);
+    }
     m["x"] = n->position().x();
     m["y"] = n->position().y();
     m["width"] = n->width();

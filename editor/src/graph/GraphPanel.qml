@@ -367,13 +367,30 @@ Rectangle {
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                         height: parent.radius; color: parent.color
                     }
-                    Text {
+                    Row {
                         anchors.left: parent.left; anchors.leftMargin: 8
+                        anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.name
-                        color: "#dcdcdc"; font.pixelSize: 12; font.bold: true
-                        elide: Text.ElideRight
-                        width: parent.width - 16
+                        spacing: 5
+                        Text {
+                            text: modelData.name
+                            color: "#dcdcdc"; font.pixelSize: 12; font.bold: true
+                            elide: Text.ElideRight
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, parent.width
+                                   - (typeLabel.visible ? typeLabel.implicitWidth + parent.spacing : 0))
+                        }
+                        // Renamed nodes lose the type hint from their name, so
+                        // show the friendly type as a dim subtitle.
+                        Text {
+                            id: typeLabel
+                            visible: (modelData.typeLabel ?? "") !== ""
+                                     && modelData.name !== modelData.typeLabel
+                            text: modelData.typeLabel ?? ""
+                            color: "#808080"; font.pixelSize: 10
+                            elide: Text.ElideRight
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
                 }
 
