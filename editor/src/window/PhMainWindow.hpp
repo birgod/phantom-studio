@@ -10,6 +10,7 @@
 #include <memory>
 
 class QMenu;
+class QStyle;
 class PhScene;
 class PhSceneView;
 class PhSelectionModel;
@@ -68,6 +69,12 @@ private:
   void applyInitialPanelSizes();
   void clearAllScenes();
 
+  // Re-apply the non-native (Fusion) style to every dock splitter so the QSS
+  // handle colour takes effect — the native macOS style paints handles as a
+  // light divider and ignores QSS/palette. Call after any layout change that may
+  // create splitters (initial build, docking, restoreState).
+  void restyleSplitters();
+
   // Session restore: open scenes are persisted to editor.toml as they are
   // opened/closed (independent of Save Project) and reopened on project load.
   void persistOpenScenes();
@@ -93,6 +100,7 @@ private:
 
 private:
   ads::CDockManager *_dockManager = nullptr;
+  QStyle *_splitterStyle = nullptr; // Fusion, shared by all dock splitters
   ads::CDockAreaWidget *_viewportArea =
       nullptr; // center area holding scene docks
   ads::CDockWidget *_placeholderDock = nullptr;

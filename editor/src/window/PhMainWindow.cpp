@@ -58,8 +58,11 @@
 #include <QShortcut>
 #include <QShowEvent>
 #include <QSizePolicy>
+#include <QSplitter>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QStyle>
+#include <QStyleFactory>
 #include <QSvgRenderer>
 #include <QTimer>
 #include <QToolButton>
@@ -420,15 +423,44 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       ads::CDockManager::MiddleMouseButtonClosesTab, true);
   _dockManager = new ads::CDockManager(this);
 
+  // The splitter handles between panels are the most visible bit of ADS chrome.
+  // The native macOS style paints them as a light divider (≈ palette(dark) under
+  // the light system appearance) and ignores QSS/palette overrides, so they pop
+  // against our dark (#1e1e1e) panels. Fix is two-pronged: (1) a dark palette so
+  // any palette-driven chrome resolves dark, and (2) restyleSplitters() swaps the
+  // handles onto a non-native (Fusion) style under which the QSS `::handle`
+  // colour below actually applies. The Fusion instance is shared by all splitters
+  // and parented to the window for cleanup.
+  {
+    QPalette pal = _dockManager->palette();
+    const QColor base(0x1e, 0x1e, 0x1e);
+    for (QPalette::ColorRole role :
+         {QPalette::Window, QPalette::Base, QPalette::Button, QPalette::Mid,
+          QPalette::Midlight, QPalette::Dark, QPalette::Light,
+          QPalette::Shadow})
+      pal.setColor(role, base);
+    _dockManager->setPalette(pal);
+  }
+  _splitterStyle = QStyleFactory::create("Fusion");
+  if (_splitterStyle)
+    _splitterStyle->setParent(this);
+
   // Soften every panel with an OBS-style inset rounded content area + focus
   // accent (see PhPanelOverlay). Connected before the docks are added so the
   // initial areas are covered; restoreState() re-emits dockAreaCreated.
   connect(_dockManager, &ads::CDockManager::dockAreaCreated, this,
           [this](ads::CDockAreaWidget *area) {
             if (area)
+              // Backdrop must match the QML panels' dark base (#1e1e1e), NOT
+              // palette(window): on macOS the app runs in the light system
+              // appearance, so palette(window) is a light grey that turned the
+              // inter-panel padding (and thus the dividers) into prominent light
+              // bands against the dark panels.
               new PhPanelOverlay(area, /*radius*/ 6, /*padding*/ 4,
-                                 palette().color(QPalette::Window),
+                                 QColor(0x1e, 0x1e, 0x1e),
                                  QColor(0x5a, 0x7d, 0xa0));
+            // A new area means a new/changed splitter; restyle once it exists.
+            QTimer::singleShot(0, this, [this] { restyleSplitters(); });
           });
 
   // Taller tabs with vertically-centred content. ADS pins the tab layout's
@@ -469,7 +501,18 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       " background: rgba(255, 255, 255, 28); }"
       "\nads--CDockAreaTitleBar { border-bottom: none; }"
       "\nads--CDockAreaWidget[focused=\"true\"] ads--CDockAreaTitleBar {"
-      " border-bottom: none; }");
+      " border-bottom: none; }"
+      // ADS's chrome backgrounds default to palette(window) — a light grey under
+      // macOS's light system appearance — which clashes with the dark (#1e1e1e)
+      // QML panels. Pin them to the same dark base so any exposed gutter blends.
+      "\nads--CDockContainerWidget { background: #1e1e1e; }"
+      "\nads--CDockAreaWidget { background: #1e1e1e; }"
+      // Splitter handle: blend into the dark gutter, brighten on hover so it stays
+      // grabbable. Only takes effect because restyleSplitters() puts the handles
+      // on the Fusion style — under the native macOS style this is ignored. Use
+      // background-color to override the base `::handle { background-color: ... }`.
+      "\nads--CDockSplitter::handle { background-color: #1e1e1e; }"
+      "\nads--CDockSplitter::handle:hover { background-color: #3a3a3a; }");
 
   auto *hierarchyDock =
       createPanelDock("Outliner", "qrc:/src/outliner/OutlinerPanel.qml",
@@ -617,6 +660,19 @@ void PhMainWindow::closeEvent(QCloseEvent *event) {
   persistOpenScenes();
   appSettings().setValue("windowGeometry", saveGeometry());
   QMainWindow::closeEvent(event);
+}
+
+void PhMainWindow::restyleSplitters() {
+  if (!_splitterStyle || !_dockManager)
+    return;
+  // QSplitterHandle paints via its splitter's style(), so assigning the Fusion
+  // style to each CDockSplitter is what lets the QSS handle colour apply (the
+  // native macOS style ignores it). Cheap and idempotent — safe to re-run on any
+  // layout change.
+  const auto splitters = _dockManager->findChildren<ads::CDockSplitter *>();
+  for (auto *s : splitters)
+    if (s->style() != _splitterStyle)
+      s->setStyle(_splitterStyle);
 }
 
 void PhMainWindow::applyInitialPanelSizes() {
