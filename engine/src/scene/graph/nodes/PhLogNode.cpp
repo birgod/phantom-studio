@@ -38,7 +38,10 @@ void PhLogNode::process() {
   auto ins = getInputs();
   if (ins.empty())
     return;
-  _impl->lastValue = ins.front()->value();
+  auto value = ins.front()->value();
+  if (!value.isValid())
+    return;
+  _impl->lastValue = value;
   PH_LOG_INFO("[Graph] {} = {}", getName(), valueToString(_impl->lastValue));
   notifyPropertyChanged("lastValue");
 }
