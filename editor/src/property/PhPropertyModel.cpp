@@ -605,20 +605,41 @@ QString PhPropertyModel::headerName() const {
   return {};
 }
 
-void PhPropertyModel::setHeaderName(const QString &name) {
+PhObject *PhPropertyModel::headerTarget() const {
   switch (headerKind()) {
   case HeaderKind::Node3d:
-    setName(name);
+    return _node;
+  case HeaderKind::Node2d:
+    return _node2d;
+  case HeaderKind::Object:
+    return _object;
+  default:
+    return nullptr; // scene/resource names are owned by the asset
+  }
+}
+
+void PhPropertyModel::applyHeaderProperty(std::string name, PhVariant value) {
+  PhObject *target = headerTarget();
+  if (!target)
+    return;
+  applyProperty(target, std::move(name), std::move(value));
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    refreshFromLocalEdit();
     break;
   case HeaderKind::Node2d:
-    setName2d(name);
+    refreshFromLocalEdit2d();
     break;
   case HeaderKind::Object:
-    setObjectName(name);
+    emit objectChanged();
     break;
   default:
-    break; // scene/resource names are owned by the asset (read-only here)
+    break;
   }
+}
+
+void PhPropertyModel::setHeaderName(const QString &name) {
+  applyHeaderProperty("name", PhVariant(name.toStdString()));
 }
 
 bool PhPropertyModel::headerNameEditable() const {
@@ -649,16 +670,7 @@ bool PhPropertyModel::headerActive() const {
 }
 
 void PhPropertyModel::setHeaderActive(bool active) {
-  switch (headerKind()) {
-  case HeaderKind::Node3d:
-    setActive(active);
-    break;
-  case HeaderKind::Node2d:
-    setActive2d(active);
-    break;
-  default:
-    break;
-  }
+  applyHeaderProperty("active", PhVariant(active));
 }
 
 bool PhPropertyModel::headerHasTag() const {
@@ -678,16 +690,7 @@ QString PhPropertyModel::headerTag() const {
 }
 
 void PhPropertyModel::setHeaderTag(const QString &tag) {
-  switch (headerKind()) {
-  case HeaderKind::Node3d:
-    setTag(tag);
-    break;
-  case HeaderKind::Node2d:
-    setTag2d(tag);
-    break;
-  default:
-    break;
-  }
+  applyHeaderProperty("tag", PhVariant(tag.toStdString()));
 }
 
 bool PhPropertyModel::headerHasAssetPath() const {
@@ -727,13 +730,6 @@ QString PhPropertyModel::objectName() const {
 
 QString PhPropertyModel::objectRawName() const {
   return _object ? QString::fromStdString(_object->getName()) : QString();
-}
-
-void PhPropertyModel::setObjectName(const QString &name) {
-  if (!_object)
-    return;
-  applyProperty(_object, "name", PhVariant(name.toStdString()));
-  emit objectChanged();
 }
 
 QString PhPropertyModel::objectTypeName() const {
@@ -863,33 +859,12 @@ QString PhPropertyModel::name() const {
   return _node ? QString::fromStdString(_node->getName()) : QString();
 }
 
-void PhPropertyModel::setName(const QString &name) {
-  if (!_node)
-    return;
-  applyProperty(_node, "name", PhVariant(name.toStdString()));
-  refreshFromLocalEdit();
-}
-
 bool PhPropertyModel::active() const {
   return _node ? _node->isActive() : false;
 }
 
-void PhPropertyModel::setActive(bool active) {
-  if (!_node)
-    return;
-  applyProperty(_node, "active", PhVariant(active));
-  refreshFromLocalEdit();
-}
-
 QString PhPropertyModel::tag() const {
   return _node ? QString::fromStdString(_node->getTag()) : QString();
-}
-
-void PhPropertyModel::setTag(const QString &tag) {
-  if (_node) {
-    applyProperty(_node, "tag", PhVariant(tag.toStdString()));
-    refreshFromLocalEdit();
-  }
 }
 
 float PhPropertyModel::posX() const {
@@ -1896,31 +1871,13 @@ quintptr PhPropertyModel::nodeKey2d() const {
 QString PhPropertyModel::name2d() const {
   return _node2d ? QString::fromStdString(_node2d->getName()) : QString();
 }
-void PhPropertyModel::setName2d(const QString &name) {
-  if (!_node2d)
-    return;
-  applyProperty(_node2d, "name", PhVariant(name.toStdString()));
-  refreshFromLocalEdit2d();
-}
 
 bool PhPropertyModel::active2d() const {
   return _node2d ? _node2d->isActive() : false;
 }
-void PhPropertyModel::setActive2d(bool active) {
-  if (!_node2d)
-    return;
-  applyProperty(_node2d, "active", PhVariant(active));
-  refreshFromLocalEdit2d();
-}
 
 QString PhPropertyModel::tag2d() const {
   return _node2d ? QString::fromStdString(_node2d->getTag()) : QString();
-}
-void PhPropertyModel::setTag2d(const QString &tag) {
-  if (!_node2d)
-    return;
-  applyProperty(_node2d, "tag", PhVariant(tag.toStdString()));
-  refreshFromLocalEdit2d();
 }
 
 float PhPropertyModel::posX2d() const {

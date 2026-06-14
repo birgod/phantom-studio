@@ -23,9 +23,11 @@ class PhCommandServer;
 class PhPropertyModel : public QObject {
   Q_OBJECT
 
-  Q_PROPERTY(QString name READ name WRITE setName NOTIFY nodeChanged)
-  Q_PROPERTY(bool active READ active WRITE setActive NOTIFY nodeChanged)
-  Q_PROPERTY(QString tag READ tag WRITE setTag NOTIFY nodeChanged)
+  // Edited through the unified header (setHeaderName/Active/Tag); exposed
+  // read-only for any direct binding.
+  Q_PROPERTY(QString name READ name NOTIFY nodeChanged)
+  Q_PROPERTY(bool active READ active NOTIFY nodeChanged)
+  Q_PROPERTY(QString tag READ tag NOTIFY nodeChanged)
   Q_PROPERTY(quintptr nodeKey READ nodeKey NOTIFY nodeChanged)
   Q_PROPERTY(qulonglong revision READ revision NOTIFY revisionChanged)
 
@@ -52,9 +54,9 @@ class PhPropertyModel : public QObject {
 
   // ── 2D node properties ───────────────────────────────────────────────────
   Q_PROPERTY(bool hasNode2d READ hasNode2d NOTIFY node2dChanged)
-  Q_PROPERTY(QString name2d READ name2d WRITE setName2d NOTIFY node2dChanged)
-  Q_PROPERTY(bool active2d READ active2d WRITE setActive2d NOTIFY node2dChanged)
-  Q_PROPERTY(QString tag2d READ tag2d WRITE setTag2d NOTIFY node2dChanged)
+  Q_PROPERTY(QString name2d READ name2d NOTIFY node2dChanged)
+  Q_PROPERTY(bool active2d READ active2d NOTIFY node2dChanged)
+  Q_PROPERTY(QString tag2d READ tag2d NOTIFY node2dChanged)
   Q_PROPERTY(quintptr nodeKey2d READ nodeKey2d NOTIFY node2dChanged)
 
   Q_PROPERTY(float posX2d READ posX2d WRITE setPosX2d NOTIFY node2dChanged)
@@ -86,8 +88,7 @@ class PhPropertyModel : public QObject {
   // ── Generic object (e.g. a selected graph node) ──────────────────────────
   Q_PROPERTY(bool hasObject READ hasObject NOTIFY objectChanged)
   Q_PROPERTY(QString objectName READ objectName NOTIFY objectChanged)
-  Q_PROPERTY(QString objectRawName READ objectRawName WRITE setObjectName NOTIFY
-                 objectChanged)
+  Q_PROPERTY(QString objectRawName READ objectRawName NOTIFY objectChanged)
   Q_PROPERTY(QString objectTypeName READ objectTypeName NOTIFY objectChanged)
   Q_PROPERTY(
       QVariantList objectProperties READ objectProperties NOTIFY objectChanged)
@@ -156,9 +157,8 @@ public:
   bool hasObject() const { return _object != nullptr; }
   QString objectName() const;
   // Raw stored name (empty when unset; objectName() falls back to the type
-  // name for display, so editing must go through this raw accessor).
+  // name for display).
   QString objectRawName() const;
-  void setObjectName(const QString &name);
   QString objectTypeName() const;
   QVariantList objectProperties() const;
   Q_INVOKABLE void setObjectProperty(const QString &name,
@@ -181,11 +181,8 @@ public:
   Q_INVOKABLE void stepScene();
 
   QString name2d() const;
-  void setName2d(const QString &name);
   bool active2d() const;
-  void setActive2d(bool active);
   QString tag2d() const;
-  void setTag2d(const QString &tag);
 
   float posX2d() const;
   void setPosX2d(float v);
@@ -221,11 +218,8 @@ public:
                                           const QVariant &value);
 
   QString name() const;
-  void setName(const QString &name);
   bool active() const;
-  void setActive(bool active);
   QString tag() const;
-  void setTag(const QString &tag);
 
   float posX() const;
   void setPosX(float v);
@@ -334,6 +328,11 @@ signals:
 private:
   enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };
   HeaderKind headerKind() const;
+  // The editable object behind the header (node/object), or null for
+  // scene/resource. setHeaderName/Active/Tag route a reflected write to it and
+  // refresh the active channel, so one path covers all node kinds.
+  PhObject *headerTarget() const;
+  void applyHeaderProperty(std::string name, PhVariant value);
 
   void clearNodePropertyChangeConnection();
   void attachNodePropertyChangeConnection();
