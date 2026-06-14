@@ -28,15 +28,18 @@ QImage PhIconProvider::requestImage(const QString &id, QSize *size,
   QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
   img.fill(Qt::transparent);
 
-  QSvgRenderer renderer(QStringLiteral(":/icons/%1.svg").arg(name));
-  if (renderer.isValid()) {
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    renderer.render(&p);
-    // Tabler strokes use currentColor (rendered as black); tint preserving alpha.
-    if (color.isValid()) {
-      p.setCompositionMode(QPainter::CompositionMode_SourceIn);
-      p.fillRect(img.rect(), color);
+  if (!name.isEmpty()) {
+    QSvgRenderer renderer(QStringLiteral(":/icons/%1.svg").arg(name));
+    if (renderer.isValid()) {
+      QPainter p(&img);
+      p.setRenderHint(QPainter::Antialiasing, true);
+      renderer.render(&p);
+      // Tabler strokes use currentColor (rendered as black); tint preserving
+      // alpha.
+      if (color.isValid()) {
+        p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        p.fillRect(img.rect(), color);
+      }
     }
   }
 
@@ -56,14 +59,16 @@ QIcon PhIconProvider::icon(const QString &name, const QColor &color, int size) {
   QImage img(size * 2, size * 2, QImage::Format_ARGB32_Premultiplied);
   img.fill(Qt::transparent);
 
-  QSvgRenderer renderer(QStringLiteral(":/icons/%1.svg").arg(name));
-  if (renderer.isValid()) {
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    renderer.render(&p);
-    if (color.isValid()) {
-      p.setCompositionMode(QPainter::CompositionMode_SourceIn);
-      p.fillRect(img.rect(), color);
+  if (!name.isEmpty()) {
+    QSvgRenderer renderer(QStringLiteral(":/icons/%1.svg").arg(name));
+    if (renderer.isValid()) {
+      QPainter p(&img);
+      p.setRenderHint(QPainter::Antialiasing, true);
+      renderer.render(&p);
+      if (color.isValid()) {
+        p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        p.fillRect(img.rect(), color);
+      }
     }
   }
   return QIcon(QPixmap::fromImage(img));
