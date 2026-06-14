@@ -17,6 +17,12 @@ struct PhFontFaceInfo {
 // which references an installed face by family/style.
 namespace PhFontSystem {
 
+// Warm up fontconfig once, quietly. The Conan-bundled fontconfig is older than
+// the host's /etc/fonts and chatters version-skew warnings while parsing it; we
+// silence them here so the cached config is reused (e.g. by Qt) without noise.
+// Call before any other library initializes fontconfig.
+PH_API void initialize();
+
 // All installed font faces, sorted by family then style. Results are cached.
 PH_API const std::vector<PhFontFaceInfo> &listFonts();
 

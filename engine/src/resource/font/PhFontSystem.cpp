@@ -8,6 +8,7 @@
 
 #ifndef _WIN32
 #include <cstdio>
+#include <cstdlib>
 #include <unistd.h>
 #endif
 
@@ -97,6 +98,18 @@ const std::vector<PhFontFaceInfo> &fonts() {
 } // namespace
 
 namespace PhFontSystem {
+
+void initialize() {
+#ifdef __linux__
+  // The bundled fontconfig bakes in a sysconfdir that lacks fonts.conf; point
+  // it at the host config so installed fonts are found.
+  if (!std::getenv("FONTCONFIG_PATH") &&
+      access("/etc/fonts/fonts.conf", R_OK) == 0)
+    setenv("FONTCONFIG_PATH", "/etc/fonts", 0);
+#endif
+  StderrSilencer silence; // swallow the one-time version-skew parse warnings
+  FcInit();               // subsequent FcInit() calls reuse this config silently
+}
 
 const std::vector<PhFontFaceInfo> &listFonts() { return fonts(); }
 

@@ -5,6 +5,7 @@
 #include "PhEventServer.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
+#include "PhFontSystem.hpp"
 #include "PhGpuServer.hpp"
 #include "PhLogger.hpp"
 #include "PhPluginServer.hpp"
@@ -76,6 +77,10 @@ bool PhEngine::initialize() {
 
   PhLogger::initialize();
   PH_LOG_INFO("PhEngine initializing");
+
+  // Prime fontconfig quietly before anything else (e.g. Qt) parses the host
+  // config with the bundled, older fontconfig and chatters version-skew noise.
+  PhFontSystem::initialize();
 
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
