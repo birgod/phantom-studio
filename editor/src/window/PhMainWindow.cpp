@@ -124,10 +124,10 @@ protected:
 
     if (parentWidget() && parentWidget()->property("focused").toBool()) {
       QPen pen(_accent);
-      pen.setWidth(2);
+      pen.setWidthF(1.0);
       p.setPen(pen);
       p.setBrush(Qt::NoBrush);
-      p.drawRoundedRect(inner.adjusted(1, 1, -1, -1), _radius, _radius);
+      p.drawRoundedRect(inner.adjusted(0.5, 0.5, -0.5, -0.5), _radius, _radius);
     }
   }
 
@@ -408,6 +408,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // around the whole dock area (tab bar included) via an overlay, since the
   // dock area's 0-margin layout hides any QSS border behind the content.
   ads::CDockManager::setConfigFlag(ads::CDockManager::FocusHighlighting, true);
+  // No per-tab close button: keeps every tab the same width (the active tab no
+  // longer grows to fit a button, so switching tabs doesn't resize them). The
+  // dock area's corner close button instead closes the current tab.
+  ads::CDockManager::setConfigFlag(ads::CDockManager::ActiveTabHasCloseButton,
+                                   false);
+  ads::CDockManager::setConfigFlag(
+      ads::CDockManager::DockAreaCloseButtonClosesTab, true);
+  // ...and let a middle-click close a tab, since there's no per-tab button.
+  ads::CDockManager::setConfigFlag(
+      ads::CDockManager::MiddleMouseButtonClosesTab, true);
   _dockManager = new ads::CDockManager(this);
 
   // Soften every panel with an OBS-style inset rounded content area + focus
@@ -415,21 +425,27 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // initial areas are covered; restoreState() re-emits dockAreaCreated.
   connect(_dockManager, &ads::CDockManager::dockAreaCreated, this,
           [this](ads::CDockAreaWidget *area) {
-            if (!area)
+            if (area)
+              new PhPanelOverlay(area, /*radius*/ 6, /*padding*/ 4,
+                                 palette().color(QPalette::Window),
+                                 QColor(0x5a, 0x7d, 0xa0));
+          });
+
+  // Taller tabs with vertically-centred content. ADS pins the tab layout's
+  // top/bottom margins to 0 (and ignores QSS vertical padding / min-height
+  // centring), so set symmetric margins on the tab layout in code instead.
+  // Per dock widget (not per area) so tabs added to an existing area are covered
+  // too; deferred so the tab exists.
+  connect(_dockManager, &ads::CDockManager::dockWidgetAdded, this,
+          [](ads::CDockWidget *dw) {
+            if (!dw)
               return;
-            new PhPanelOverlay(area, /*radius*/ 6, /*padding*/ 4,
-                               palette().color(QPalette::Window),
-                               QColor(0x5a, 0x7d, 0xa0));
-            // Tabs are created just after the area and miss the stylesheet's
-            // min-height until something repolishes them (previously a click).
-            // Repolish once the tabs exist so the height applies immediately.
-            QTimer::singleShot(0, area, [area] {
-              for (auto *tab : area->findChildren<ads::CDockWidgetTab *>()) {
-                tab->style()->unpolish(tab);
-                tab->style()->polish(tab);
+            QTimer::singleShot(0, dw, [dw] {
+              if (auto *tab = dw->tabWidget()) {
+                if (auto *lay = tab->layout())
+                  lay->setContentsMargins(10, 7, 10, 7);
                 tab->updateGeometry();
               }
-              area->updateGeometry();
             });
           });
 
@@ -440,13 +456,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // so the append survives.
   _dockManager->setStyleSheet(
       _dockManager->styleSheet() +
-      // ADS fixes the tab's layout top/bottom margins to 0 in code, so vertical
-      // `padding` is ignored — drive the height with `min-height` instead.
+      // Height + vertical centering can't be done in QSS here (ADS ignores the
+      // tab's vertical padding and min-height only pads the bottom) — it's set
+      // in code via the tab layout's margins (see dockWidgetAdded below).
       "\nads--CDockWidgetTab {"
       " border: none;"
       " border-top-left-radius: 6px; border-top-right-radius: 6px;"
       " border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;"
-      " min-height: 30px; padding: 0px 12px;"
       " margin: 3px 1px 0px 1px; background: transparent; }"
       "\nads--CDockWidgetTab:hover { background: rgba(255, 255, 255, 18); }"
       "\nads--CDockWidgetTab[activeTab=\"true\"] {"
