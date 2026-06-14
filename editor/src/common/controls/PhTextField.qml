@@ -13,8 +13,19 @@ TextField {
 
     background: Rectangle {
         color: "#1e1e1e"
-        border.color: control.activeFocus ? "#4ec9b0" : "#3c3c3c"
+        border.color: "#3c3c3c"
         radius: 3
+    }
+
+    // Focus ring drawn above the background so the highlight survives even when
+    // `background` is overridden per instance (Name/Tag, numeric/color fields…).
+    Rectangle {
+        anchors.fill: parent
+        color: "transparent"
+        radius: control.background ? control.background.radius : 3
+        border.color: "#4ec9b0"
+        border.width: 1
+        visible: control.activeFocus
     }
 
     // Right-click → native edit menu. Only RightButton is grabbed so left

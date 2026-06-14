@@ -31,10 +31,19 @@ RowLayout {
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
     Rectangle {
+        id: fieldRect
         Layout.fillWidth: true; implicitHeight: 24; radius: 2
         color: drop.containsDrag ? "#1a3a4a" : "#3c3c3c"
-        border.color: drop.containsDrag ? "#4ec9b0" : "transparent"
+        border.color: (drop.containsDrag || activeFocus) ? "#4ec9b0" : "transparent"
         border.width: 1
+        activeFocusOnTab: true
+
+        // Click the field body to focus it (highlight); the search icon opens
+        // the picker.
+        MouseArea {
+            anchors.fill: parent
+            onClicked: fieldRect.forceActiveFocus()
+        }
 
         Text {
             anchors { left: parent.left; right: searchButton.visible ? searchButton.left : parent.right
