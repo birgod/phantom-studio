@@ -49,8 +49,6 @@ public:
   void setPivot(const PhVector2f &pivot);
   float opacity() const; // 0-1
   void setOpacity(float opacity);
-  int zOrder() const;
-  void setZOrder(int z);
 
   // World frame (parent chain * local TRS), excluding this node's size/pivot.
   // This is the coordinate frame children attach to.

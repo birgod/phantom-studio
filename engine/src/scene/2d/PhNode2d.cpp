@@ -18,7 +18,6 @@ struct PhNode2d::Impl {
   PhVector2f size{100.0f, 100.0f};
   PhVector2f pivot{0.5f, 0.5f};
   float opacity = 1.0f;
-  int zOrder = 0;
 
   std::vector<std::shared_ptr<PhComponent2d>> components;
   bool active = true;
@@ -97,14 +96,6 @@ void PhNode2d::setOpacity(float v) {
   _impl->opacity = v;
   notifyPropertyChanged("opacity");
 }
-int PhNode2d::zOrder() const { return _impl->zOrder; }
-void PhNode2d::setZOrder(int z) {
-  if (_impl->zOrder == z)
-    return;
-  _impl->zOrder = z;
-  notifyPropertyChanged("zOrder");
-}
-
 PhMatrix4f PhNode2d::getWorldMatrix() const {
   float rad = deg2rad(_impl->rotation);
   Eigen::Affine3f local =
@@ -372,8 +363,5 @@ PH_REGISTRATION {
           [](PhNode2d &n, const PhVector2f &v) { n.setPivot(v); })
       .property(
           "opacity", [](const PhNode2d &n) { return n.opacity(); },
-          [](PhNode2d &n, float v) { n.setOpacity(v); })
-      .property(
-          "zOrder", [](const PhNode2d &n) { return n.zOrder(); },
-          [](PhNode2d &n, int v) { n.setZOrder(v); });
+          [](PhNode2d &n, float v) { n.setOpacity(v); });
 }

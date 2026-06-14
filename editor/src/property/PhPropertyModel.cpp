@@ -1983,15 +1983,6 @@ void PhPropertyModel::setOpacity2d(float v) {
   applyProperty(_node2d, "opacity", PhVariant(v));
   refreshFromLocalEdit2d();
 }
-int PhPropertyModel::zOrder2d() const {
-  return _node2d ? _node2d->zOrder() : 0;
-}
-void PhPropertyModel::setZOrder2d(int v) {
-  if (!_node2d)
-    return;
-  applyProperty(_node2d, "zOrder", PhVariant(static_cast<int32_t>(v)));
-  refreshFromLocalEdit2d();
-}
 
 QVariantList PhPropertyModel::components2d() const {
   if (!_node2d)

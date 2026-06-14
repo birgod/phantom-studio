@@ -137,21 +137,11 @@ void PhScene2d::collectRenderNodes(PhNode2d *parent,
   if (!parent)
     return;
 
-  std::vector<PhNode2d *> children;
-  for (size_t i = 0; i < parent->getChildCount(); ++i) {
-    auto *c = parent->getChild(i);
-    if (c && c->isActive())
-      children.push_back(c);
-  }
   // Topmost hierarchy item draws in front: emit later siblings first (behind).
-  // zOrder is a local override (higher = front); stable_sort over the reversed
-  // list keeps the top-in-front order for ties.
-  std::reverse(children.begin(), children.end());
-  std::stable_sort(children.begin(), children.end(),
-                   [](const PhNode2d *a, const PhNode2d *b) {
-                     return a->zOrder() < b->zOrder();
-                   });
-  for (auto *c : children) {
+  for (size_t i = parent->getChildCount(); i-- > 0;) {
+    auto *c = parent->getChild(i);
+    if (!c || !c->isActive())
+      continue;
     if (!c->hasFlag(PhNode2dFlag::HiddenInHierarchy))
       out.push_back(c);
     collectRenderNodes(c, out);

@@ -245,14 +245,6 @@ Rectangle {
             onCommit: v => propertyModel.opacity2d = v
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
-        PhIntField { visible: propertyModel.hasNode2d
-            label: "Z-Order"
-            syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-            value: propertyModel.zOrder2d
-            onCommit: v => propertyModel.zOrder2d = v
-            onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-        }
-
         Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    leftPadding: 8; text: "Components"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }

@@ -72,7 +72,6 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(float pivotY READ pivotY WRITE setPivotY NOTIFY node2dChanged)
   Q_PROPERTY(
       float opacity2d READ opacity2d WRITE setOpacity2d NOTIFY node2dChanged)
-  Q_PROPERTY(int zOrder2d READ zOrder2d WRITE setZOrder2d NOTIFY node2dChanged)
 
   Q_PROPERTY(QVariantList components2d READ components2d NOTIFY node2dChanged)
   Q_PROPERTY(QStringList componentTypes2d READ componentTypes2d CONSTANT)
@@ -204,8 +203,6 @@ public:
   void setPivotY(float v);
   float opacity2d() const;
   void setOpacity2d(float v);
-  int zOrder2d() const;
-  void setZOrder2d(int v);
 
   QVariantList components2d() const;
   QStringList componentTypes2d() const;
