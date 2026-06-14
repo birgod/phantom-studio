@@ -433,6 +433,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       ads::CDockManager::MiddleMouseButtonClosesTab, true);
   _dockManager = new ads::CDockManager(this);
 
+#ifdef Q_OS_LINUX
+  // Floating containers misbehave on Linux (esp. Wayland: bad placement and
+  // decorations), so forbid undocking into floating windows. Panels can still
+  // be moved/rearranged within the main window.
+  _dockManager->lockDockWidgetFeaturesGlobally(ads::CDockWidget::DockWidgetFloatable);
+#endif
+
   // The splitter handles between panels are the most visible bit of ADS chrome.
   // The native macOS style paints them as a light divider (≈ palette(dark) under
   // the light system appearance) and ignores QSS/palette overrides, so they pop
