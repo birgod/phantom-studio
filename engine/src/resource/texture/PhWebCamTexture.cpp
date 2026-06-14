@@ -169,9 +169,6 @@ struct PhWebCamTexture::Impl {
   std::vector<uint8_t> rgbaBuffer;
 
   std::mutex lifecycleMutex;
-  bool loggedFirstFrame{false};
-  bool loggedConversionFailure{false};
-  bool loggedFirstUpload{false};
 };
 
 PhWebCamTexture::PhWebCamTexture() : _impl(std::make_unique<Impl>()) {}
@@ -298,9 +295,6 @@ void PhWebCamTexture::onEnable() {
 
   _impl->capturing = true;
   _impl->running = true;
-  _impl->loggedFirstFrame = false;
-  _impl->loggedConversionFailure = false;
-  _impl->loggedFirstUpload = false;
   _impl->captureThread = std::thread(&PhWebCamTexture::captureLoop, this);
 }
 
@@ -356,17 +350,7 @@ void PhWebCamTexture::captureLoop() {
 
     const int w = frame->w;
     const int h = frame->h;
-    if (!_impl->loggedFirstFrame) {
-      PH_LOG_INFO("PhWebCamTexture: first frame {}x{} {} pitch={}", w, h,
-                  SDL_GetPixelFormatName(frame->format), frame->pitch);
-      _impl->loggedFirstFrame = true;
-    }
     if (!convertFrameToRgba(*frame, _impl->rgbaBuffer)) {
-      if (!_impl->loggedConversionFailure) {
-        PH_LOG_WARN("PhWebCamTexture: failed to convert frame {}x{} {}",
-                    frame->w, frame->h, SDL_GetPixelFormatName(frame->format));
-        _impl->loggedConversionFailure = true;
-      }
       SDL_ReleaseCameraFrame(camera, frame);
       continue;
     }
@@ -409,15 +393,6 @@ void PhWebCamTexture::update() {
     std::memcpy(_impl->uploadBuffer->data(), _impl->pendingBuffer->data(),
                 _impl->uploadBuffer->totalBytes());
     _impl->frameReady = false;
-  }
-
-  if (!_impl->loggedFirstUpload && _impl->uploadBuffer &&
-      _impl->uploadBuffer->totalBytes() >= 4) {
-    const auto *p = _impl->uploadBuffer->data();
-    PH_LOG_INFO("PhWebCamTexture: first upload {}x{} rgba=({}, {}, {}, {})",
-                _impl->uploadBuffer->width(), _impl->uploadBuffer->height(),
-                p[0], p[1], p[2], p[3]);
-    _impl->loggedFirstUpload = true;
   }
 
   uploadImageToGpu(*_impl->uploadBuffer);
