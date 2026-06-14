@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <typeinfo>
 
@@ -22,8 +23,22 @@ inline std::string demangle(const char *mangledName) {
     ::free(demangled);
     return result;
   }
-#endif
   return mangledName;
+#else
+  // MSVC's typeid(T).name() yields a readable but class-key-prefixed form such
+  // as "class PhResource" or "struct Foo". GCC/Clang demangle to the bare
+  // "PhResource". Strip the leading class-key so type names match across
+  // compilers and against the explicit names used in PH_REGISTRATION; without
+  // this, base lookups like getTypeByName("PhResource") fail on Windows.
+  std::string name(mangledName);
+  for (std::string_view prefix : {"class ", "struct ", "enum ", "union "}) {
+    if (name.compare(0, prefix.size(), prefix) == 0) {
+      name.erase(0, prefix.size());
+      break;
+    }
+  }
+  return name;
+#endif
 }
 
 template <typename T> inline std::string typeNameOf() {
