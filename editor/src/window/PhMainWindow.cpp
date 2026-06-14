@@ -95,10 +95,13 @@ namespace {
 // kept on top and sized to its parent area.
 class PhPanelOverlay : public QWidget {
 public:
-  PhPanelOverlay(QWidget *area, int radius, int padding, QColor backdrop,
-                 QColor accent)
-      : QWidget(area), _radius(radius), _padding(padding), _backdrop(backdrop),
-        _accent(accent) {
+  // focusInset: distance from the panel's outer edge to the focus accent border.
+  // Smaller than padding so the border sits outside the content with a gap of
+  // (padding - focusInset) px, instead of hugging the content edge.
+  PhPanelOverlay(QWidget *area, int radius, int padding, int focusInset,
+                 QColor backdrop, QColor accent)
+      : QWidget(area), _radius(radius), _padding(padding),
+        _focusInset(focusInset), _backdrop(backdrop), _accent(accent) {
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_NoSystemBackground);
     setAttribute(Qt::WA_TranslucentBackground);
@@ -126,11 +129,16 @@ protected:
     p.fillPath(outer.subtracted(hole), _backdrop);
 
     if (parentWidget() && parentWidget()->property("focused").toBool()) {
+      // Draw the accent border further out than the content hole (concentric, so
+      // the gap to the content is uniform) — keeps it clear of the inner widgets.
+      const qreal b = _focusInset;
+      const QRectF border = full.adjusted(b, b, -b, -b);
+      const qreal r = _radius + (_padding - _focusInset);
       QPen pen(_accent);
       pen.setWidthF(1.0);
       p.setPen(pen);
       p.setBrush(Qt::NoBrush);
-      p.drawRoundedRect(inner.adjusted(0.5, 0.5, -0.5, -0.5), _radius, _radius);
+      p.drawRoundedRect(border.adjusted(0.5, 0.5, -0.5, -0.5), r, r);
     }
   }
 
@@ -160,6 +168,7 @@ protected:
 private:
   int _radius;
   int _padding;
+  int _focusInset;
   QColor _backdrop;
   QColor _accent;
 };
@@ -457,7 +466,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               // inter-panel padding (and thus the dividers) into prominent light
               // bands against the dark panels.
               new PhPanelOverlay(area, /*radius*/ 6, /*padding*/ 4,
-                                 QColor(0x1e, 0x1e, 0x1e),
+                                 /*focusInset*/ 1, QColor(0x1e, 0x1e, 0x1e),
                                  QColor(0x5a, 0x7d, 0xa0));
             // A new area means a new/changed splitter; restyle once it exists.
             QTimer::singleShot(0, this, [this] { restyleSplitters(); });
