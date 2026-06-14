@@ -12,6 +12,7 @@
 
 class QMenu;
 class QStyle;
+class QTimer;
 class PhScene;
 class PhSceneView;
 class PhSelectionModel;
@@ -79,6 +80,9 @@ private:
   // Session restore: open scenes are persisted to editor.toml as they are
   // opened/closed (independent of Save Project) and reopened on project load.
   void persistOpenScenes();
+  // Coalesce frequent persists (e.g. tab switches) into one disk write so the
+  // heavy layout serialization doesn't run on every interaction.
+  void schedulePersist();
   void restoreOpenScenes();
   // Explicit open-order of scenes (single source of truth, decoupled from ADS
   // dock internals). Drives session persistence and the Outliner ordering so a
@@ -131,6 +135,7 @@ private:
   QString _phantomTomlPath;
   bool _suspendScenePersist = false;
   bool _restoringLayout = false;
+  QTimer *_persistTimer = nullptr; // debounces schedulePersist()
   bool _layoutRestored = false;
   QByteArray _defaultLayoutState;
 

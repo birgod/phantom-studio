@@ -20,7 +20,10 @@ Rectangle {
     Connections {
         target: assetModel
         function onImportFailed(message) { errorToast.show(message) }
-        function onRenameRequested(row) { assetGrid.renamingRow = row }
+        function onRenameRequested(row) {
+            assetGrid.positionViewAtIndex(row, GridView.Contain)
+            assetGrid.renamingRow = row
+        }
     }
 
     // ── Error toast ───────────────────────────────────────────────────────────
@@ -73,11 +76,19 @@ Rectangle {
                 model: assetModel; cellWidth: 80; cellHeight: 68; clip: true
 
                 property int renamingRow: -1
+                // renameItem() resets the model, which steals focus from the
+                // edit field and re-fires onEditingFinished — guard against the
+                // re-entrant commit (a nested model reset crashes the view).
+                property bool committingRename: false
 
                 function commitRename(row, newName) {
+                    if (committingRename)
+                        return
+                    committingRename = true
+                    renamingRow = -1 // tear the editor down first
                     if (newName.trim().length > 0)
                         assetModel.renameItem(row, newName.trim())
-                    renamingRow = -1
+                    committingRename = false
                 }
 
                 delegate: Rectangle {

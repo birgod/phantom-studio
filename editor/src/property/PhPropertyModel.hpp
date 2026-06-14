@@ -308,6 +308,9 @@ public:
   // Re-emit the header signal when external state the header reads (e.g. the
   // owning scene's display name) changes without a selection change.
   void refreshHeader();
+  // Re-emit the active selection's change signal so reflected views recompute
+  // (e.g. a referenced resource was renamed: ref fields show the new name).
+  void refreshSelection();
 
   // Edit gesture: between beginEdit() and endEdit() property setters apply
   // live without emitting commands; endEdit() emits a single command for the

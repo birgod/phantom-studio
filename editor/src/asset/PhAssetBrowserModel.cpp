@@ -238,11 +238,11 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
       const PhAsset *asset =
           _as ? _as->getByPath(fi.absoluteFilePath().toStdString()) : nullptr;
       if (asset) {
-        const QString rawName =
-            asset->originalName.empty()
-                ? fi.completeBaseName()
-                : QString::fromStdString(asset->originalName);
-        child->name = QFileInfo(rawName).completeBaseName();
+        // originalName is the clean base name (no extension); use it verbatim
+        // so dotted names aren't truncated. Fall back to the file's base name.
+        child->name = asset->originalName.empty()
+                          ? fi.completeBaseName()
+                          : QString::fromStdString(asset->originalName);
         // Map the reflected type name to a coarse display category for the UI.
         child->typeName = QString::fromStdString(asset->typeName);
         child->assetType = displayCategory(child->typeName);
@@ -387,6 +387,7 @@ bool PhAssetBrowserModel::importAsReference(const QString &sourceUrl) {
                      .toStdString(),
                  _rs);
   refresh();
+  selectAsset(rowForChildName(QFileInfo(src).completeBaseName()));
   return true;
 }
 
@@ -410,6 +411,7 @@ bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
                      .toStdString(),
                  _rs);
   refresh();
+  selectAsset(rowForChildName(QFileInfo(src).completeBaseName()));
   return true;
 }
 
@@ -550,9 +552,38 @@ bool PhAssetBrowserModel::createAsset(const QString &typeName,
     return false;
   }
   refresh();
-  if (isSceneType(typeName))
-    emit sceneAssetActivated(assetPath);
   return true;
+}
+
+QString PhAssetBrowserModel::defaultAssetName(const QString &typeName) const {
+  if (isSceneType(typeName)) {
+    const QString kind = sceneKind(typeName); // "3D" | "2D" | "Graph" | ""
+    if (kind == "Graph")
+      return QStringLiteral("New Graph");
+    return kind.isEmpty() ? QStringLiteral("New Scene")
+                          : QStringLiteral("New %1 Scene").arg(kind);
+  }
+  // Strip the "Ph" prefix and split camelCase: "PhWebcamTexture" -> "Webcam
+  // Texture".
+  QString s = typeName.startsWith("Ph") ? typeName.mid(2) : typeName;
+  QString words;
+  for (int i = 0; i < s.size(); ++i) {
+    if (i > 0 && s[i].isUpper() && !s[i - 1].isUpper())
+      words += ' ';
+    words += s[i];
+  }
+  return QStringLiteral("New %1").arg(words.isEmpty() ? QStringLiteral("Asset")
+                                                      : words);
+}
+
+int PhAssetBrowserModel::rowForChildName(const QString &name) const {
+  if (!_currentNode)
+    return -1;
+  for (size_t i = 0; i < _currentNode->children.size(); ++i)
+    if (!_currentNode->children[i]->isDirectory &&
+        _currentNode->children[i]->name == name)
+      return static_cast<int>(i) + parentOffset();
+  return -1;
 }
 
 bool PhAssetBrowserModel::createFolder(const QString &folderName) {
@@ -618,12 +649,18 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
 
   const bool isDirectory = n.isDirectory;
   const QString oldPath = n.absolutePath;
-  const QString newPath = QFileInfo(oldPath).dir().filePath(trimmed + ".asset");
+  // Auto-number assets on collision (folders keep the entered name).
+  const QString base =
+      isDirectory ? trimmed
+                  : QString::fromStdString(_as->uniqueAssetBaseName(
+                        QFileInfo(oldPath).dir().absolutePath().toStdString(),
+                        trimmed.toStdString(), oldPath.toStdString()));
+  const QString newPath = QFileInfo(oldPath).dir().filePath(base + ".asset");
 
   const bool ok =
       isDirectory
-          ? _as->renameFolder(oldPath.toStdString(), trimmed.toStdString())
-          : _as->renameAsset(oldPath.toStdString(), trimmed.toStdString());
+          ? _as->renameFolder(oldPath.toStdString(), base.toStdString())
+          : _as->renameAsset(oldPath.toStdString(), base.toStdString());
   if (!ok) {
     emit importFailed("Failed to rename: " + n.name);
     refresh();
@@ -637,13 +674,22 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
 }
 
 void PhAssetBrowserModel::createAssetInteractive(const QString &typeName) {
-  const QString base = (typeName == "scene" || typeName == "PhScene3d")
-                           ? QStringLiteral("NewScene")
-                           : typeName.toLower();
-  const QString name = PhEditor::getInstance().promptText(
-      tr("Create Asset"), tr("Name (type: %1)").arg(typeName), base + ".asset");
-  if (!name.isEmpty())
-    createAsset(typeName, name);
+  if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
+    emit importFailed("No project open.");
+    return;
+  }
+  // No dialog: create immediately with an auto-numbered friendly default name,
+  // then drop straight into inline rename (Unity-style).
+  const QString base = QString::fromStdString(_as->uniqueAssetBaseName(
+      _currentNode->absolutePath.toStdString(),
+      defaultAssetName(typeName).toStdString()));
+  if (!createAsset(typeName, base + ".asset"))
+    return;
+  const int row = rowForChildName(base);
+  if (row >= 0) {
+    selectAsset(row);
+    emit renameRequested(row);
+  }
 }
 
 void PhAssetBrowserModel::createFolderInteractive() {

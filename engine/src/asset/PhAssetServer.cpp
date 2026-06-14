@@ -85,8 +85,13 @@ std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
                                          const std::string &source) {
   PhVariant created = ti->create();
   auto res = std::static_pointer_cast<PhResource>(created.getObjectRef());
-  if (res)
+  if (res) {
     res->loadSource(source);
+    // Give it the source base name (matches the asset's originalName) so it
+    // shows a readable name everywhere instead of falling back to its id.
+    if (res->getName().empty())
+      res->setName(fs::path(source).stem().string());
+  }
   return res;
 }
 
@@ -214,7 +219,7 @@ bool PhAssetServer::importAsReference(const std::string &sourcePath,
   asset.typeName = typeForExtension(ext);
   asset.mode = "reference";
   asset.source = makeAssetSourcePath(refPath.string());
-  asset.originalName = src.filename().string();
+  asset.originalName = src.stem().string(); // base name; extension is in source
 
   if (!asset.save(assetPath.string()))
     return false;
@@ -244,7 +249,7 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
   asset.typeName = typeForExtension(ext.empty() ? ext : ext.substr(1));
   asset.mode = "copy";
   asset.source = makeAssetSourcePath(dataFilePath.string());
-  asset.originalName = src.filename().string();
+  asset.originalName = src.stem().string(); // base name; extension is in source
 
   if (!asset.save(assetPath.string()))
     return false;
@@ -258,7 +263,7 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   asset.typeName = typeName;
   asset.mode = "internal";
   const fs::path resolvedAssetPath = PhFile::resolvePath(assetPath);
-  asset.originalName = resolvedAssetPath.filename().string();
+  asset.originalName = resolvedAssetPath.stem().string(); // base name, no ext
 
   if (isSceneType(typeName)) {
     const auto dataPath =
@@ -461,7 +466,7 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
       if (PhFile::rename(srcResolved, newSrc.string())) {
         PhAsset updated = *asset;
         updated.source = makeAssetSourcePath(newSrc.string());
-        updated.originalName = newName;
+        updated.originalName = newBaseName; // base name; extension is in source
         updated.save(assetPath);
       }
     }
@@ -472,6 +477,28 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
   if (!PhFile::rename(assetPath, newAssetPath.string()))
     return false;
   return loadAsset(newAssetPath.string());
+}
+
+std::string PhAssetServer::uniqueAssetBaseName(
+    const std::string &dir, const std::string &baseName,
+    const std::string &excludePath) const {
+  const fs::path dirPath = PhFile::resolvePath(dir);
+  const fs::path exclude =
+      excludePath.empty() ? fs::path{} : fs::path(PhFile::resolvePath(excludePath));
+  auto taken = [&](const std::string &name) {
+    const fs::path p = dirPath / (name + ".asset");
+    if (!fs::exists(p))
+      return false;
+    std::error_code ec; // p exists; the excluded asset (if any) is our own file
+    return exclude.empty() || !fs::equivalent(p, exclude, ec);
+  };
+  if (!taken(baseName))
+    return baseName;
+  for (int n = 1;; ++n) {
+    const std::string candidate = baseName + " " + std::to_string(n);
+    if (!taken(candidate))
+      return candidate;
+  }
 }
 
 bool PhAssetServer::createFolder(const std::string &parentDir,

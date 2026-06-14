@@ -50,6 +50,14 @@ public:
   bool renameAsset(const std::string &assetPath,
                    const std::string &newBaseName);
 
+  // A collision-free base name (no extension) in dir: returns baseName, or
+  // "baseName N" for the smallest N>=1 whose "<dir>/<name>.asset" is free.
+  // excludePath (an existing .asset) is ignored, so renaming to the same name
+  // does not bump it.
+  std::string uniqueAssetBaseName(const std::string &dir,
+                                  const std::string &baseName,
+                                  const std::string &excludePath = {}) const;
+
   // Create a new folder named `name` under parentDir.
   bool createFolder(const std::string &parentDir, const std::string &name);
 

@@ -873,10 +873,18 @@ void PhOutlinerModel::renameSceneKeys(const QString &oldName,
       remapped.insert(key);
   }
   _expandedKeys = std::move(remapped);
-  // Re-apply to the freshly rebuilt rows (the view only expands on this signal)
-  // and persist the new keys.
+  emit expandedKeysChanged(); // persist the new keys
+}
+
+void PhOutlinerModel::resetTree() {
+  // Full reset (vs. the incremental syncTree): the view drops every cached
+  // QModelIndex/delegate and rebuilds, so no stale Item* survives a structural
+  // change like a scene rename. Re-applies expansion to the fresh rows.
+  beginResetModel();
+  build();
+  endResetModel();
+  _lastSignature = buildSignature();
   emit expandedKeysRestored();
-  emit expandedKeysChanged();
 }
 
 void PhOutlinerModel::setSelectionModel(PhSelectionModel *selection) {

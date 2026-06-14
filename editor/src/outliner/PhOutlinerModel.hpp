@@ -136,6 +136,10 @@ public:
   // Re-prefix expansion keys when a scene's registration path changes so a
   // rename keeps the tree expanded (item keys embed the scene path).
   void renameSceneKeys(const QString &oldName, const QString &newName);
+  // Full model reset + expansion re-apply. Use after a structural change (scene
+  // rename) where the incremental rebuild would leave the view holding stale
+  // Item pointers in cached indexes.
+  void resetTree();
   Q_INVOKABLE void selectItem(const QModelIndex &index);
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void refreshData();

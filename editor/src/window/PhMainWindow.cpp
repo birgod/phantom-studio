@@ -959,6 +959,19 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
 void PhMainWindow::onAssetRenamed(const QString &oldPath,
                                   const QString &newPath) {
+  // Source-backed resources cache the asset's file name as their object name
+  // (shown in reference fields / search). The asset id is stable across a
+  // rename, so re-sync the loaded resource's name and refresh the Inspector.
+  auto &engine = PhEngine::getInstance();
+  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto *rs = engine.getSubsystem<PhResourceServer>();
+  if (as && rs)
+    if (const PhAsset *asset = as->getByPath(newPath.toStdString()))
+      if (auto res = rs->getById(asset->id)) {
+        res->setName(asset->originalName);
+        _propertyModel->refreshSelection();
+      }
+
   auto it = _sceneEntries.find(oldPath);
   if (it == _sceneEntries.end())
     return;
@@ -1001,10 +1014,12 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   // new scene name stored per item.
   if (_outlinerModel->activeSceneName() == oldPath)
     _outlinerModel->setActiveSceneName(newPath);
-  _outlinerModel->rebuild();
-  // Re-prefix expansion keys (they embed the old path) and re-apply them to the
-  // rebuilt rows so the tree stays open. Must run after rebuild().
+  // Re-prefix expansion keys (they embed the old path), then full-reset the
+  // tree. A reset (not an incremental rebuild) is required here: renaming frees
+  // and recreates the scene's items, and the incremental path would leave the
+  // view with stale Item pointers in cached indexes (use-after-free on click).
   _outlinerModel->renameSceneKeys(oldPath, newPath);
+  _outlinerModel->resetTree();
 
   // Refresh the Inspector breadcrumb if a node of this scene is selected.
   _propertyModel->refreshHeader();
@@ -1094,7 +1109,8 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
           entry.view = root->findChild<PhSceneView *>();
     }
     _activeView = entry.view;
-    persistOpenScenes(); // track the active tab for session restore
+    schedulePersist(); // track the active tab (debounced: layout serialize +
+                       // disk write shouldn't run on every tab switch)
     return;
   }
 
@@ -1412,6 +1428,17 @@ std::vector<std::string> PhMainWindow::sceneTabOrder() const {
 void PhMainWindow::noteSceneOpened(const QString &assetPath) {
   if (!_sceneOpenOrder.contains(assetPath))
     _sceneOpenOrder.push_back(assetPath);
+}
+
+void PhMainWindow::schedulePersist() {
+  if (!_persistTimer) {
+    _persistTimer = new QTimer(this);
+    _persistTimer->setSingleShot(true);
+    _persistTimer->setInterval(400);
+    connect(_persistTimer, &QTimer::timeout, this,
+            &PhMainWindow::persistOpenScenes);
+  }
+  _persistTimer->start(); // restart: coalesces a burst of switches into one write
 }
 
 void PhMainWindow::persistOpenScenes() {

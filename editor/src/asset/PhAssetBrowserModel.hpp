@@ -105,6 +105,13 @@ signals:
   void assetRenamed(const QString &oldPath, const QString &newPath);
 
 private:
+  // Friendly default for a freshly created asset, e.g. "PhWebcamTexture" ->
+  // "New Webcam Texture", scene types -> "New 3D Scene" / "New Graph".
+  QString defaultAssetName(const QString &typeName) const;
+  // GridView row (parent offset included) of the child asset with this base
+  // name in the current folder, or -1. Used to focus a new/renamed asset.
+  int rowForChildName(const QString &name) const;
+
   int parentOffset() const;
   void buildTree(AssetNode *node);
   void buildSceneContainerChildren(AssetNode *assetNode,

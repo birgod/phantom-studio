@@ -703,6 +703,17 @@ QString PhPropertyModel::headerAssetPath() const {
 
 void PhPropertyModel::refreshHeader() { emit headerChanged(); }
 
+void PhPropertyModel::refreshSelection() {
+  if (_node)
+    emit nodeChanged();
+  if (_node2d)
+    emit node2dChanged();
+  if (_object)
+    emit objectChanged();
+  if (_resource)
+    emit resourceChanged();
+}
+
 void PhPropertyModel::revealAssetPath() {
   if (_resourceAssetPath.isEmpty())
     return;
