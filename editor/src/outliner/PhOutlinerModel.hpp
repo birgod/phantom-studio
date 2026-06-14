@@ -7,7 +7,9 @@
 #include <QString>
 #include <QStringList>
 #include <cstddef>
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 class PhAssetServer;
@@ -61,6 +63,11 @@ public:
   explicit PhOutlinerModel(QObject *parent = nullptr);
 
   void setSceneServer(PhSceneServer *ss);
+  // Optional stable scene ordering (e.g. viewport-tab order). When set, scenes
+  // follow this order instead of an alphabetical sort, so a rename does not
+  // move a scene. Scenes absent from the provided order sort alphabetically
+  // after the known ones.
+  void setSceneOrderProvider(std::function<std::vector<std::string>()> provider);
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
   void setCommandServer(PhCommandServer *cs);
@@ -126,6 +133,9 @@ public:
   Q_INVOKABLE bool isKeyExpanded(const QString &key) const;
   QStringList expandedKeys() const;
   void setExpandedKeys(const QStringList &keys);
+  // Re-prefix expansion keys when a scene's registration path changes so a
+  // rename keeps the tree expanded (item keys embed the scene path).
+  void renameSceneKeys(const QString &oldName, const QString &newName);
   Q_INVOKABLE void selectItem(const QModelIndex &index);
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void refreshData();
@@ -190,6 +200,10 @@ private:
   bool isVisibleNode2d(PhNode2d *node) const;
   QString stableKeyForItem(const Item *item) const;
   void build();
+  // Scene registration keys in display order (alphabetical, then reordered by
+  // the scene-order provider when one is set). Shared by build() and the
+  // change-detection signature so a reorder is picked up.
+  std::vector<std::string> orderedSceneNames() const;
   // Granular tree sync: builds the wanted tree into scratch storage and
   // reconciles the live tree toward it by stable key, emitting row
   // insert/remove/move instead of a full reset (a reset collapses the QML
@@ -238,6 +252,7 @@ private:
   QModelIndex insertGraphNodeItem(PhGraphScene *scene, PhGraphNode *node,
                                   int row);
 
+  std::function<std::vector<std::string>()> _sceneOrderProvider;
   PhSceneServer *_ss = nullptr;
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;

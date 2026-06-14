@@ -22,20 +22,105 @@ Rectangle {
         anchors.margins: 8
         spacing: 4
 
-        Text { text: propertyModel.hasNode2d ? propertyModel.name2d
-                   : propertyModel.hasNode ? propertyModel.name
-                   : propertyModel.hasResource ? propertyModel.resourceName
-                   : propertyModel.hasScene ? propertyModel.sceneName : "Properties"
-               color: "#cccccc"; font.pixelSize: 12; font.bold: true }
-
-        Text { visible: !propertyModel.hasNode && !propertyModel.hasNode2d && !propertyModel.hasResource && !propertyModel.hasScene && !propertyModel.hasObject
+        Text { visible: !propertyModel.hasHeader
                text: "No selection"; color: "#555555"; font.pixelSize: 11 }
+
+        // ── Unified identity header ────────────────────────────────────────
+        ColumnLayout {
+            visible: propertyModel.hasHeader
+            Layout.fillWidth: true
+            spacing: 6
+
+            // Breadcrumb: [icon] SceneName › TypeName
+            RowLayout {
+                Layout.fillWidth: true; spacing: 6
+                Image {
+                    visible: propertyModel.headerIcon !== ""
+                    source: "image://phicon/" + propertyModel.headerIcon
+                            + "?color=" + encodeURIComponent(propertyModel.headerColor)
+                    sourceSize.width: 16; sourceSize.height: 16
+                    width: 16; height: 16; smooth: true
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: (propertyModel.headerSceneName !== ""
+                           ? propertyModel.headerSceneName + " > " : "")
+                          + propertyModel.headerTypeName
+                    color: "#cccccc"; font.pixelSize: 11; font.bold: true
+                    elide: Text.ElideRight
+                }
+                PhBoolField {
+                    visible: propertyModel.headerHasActive
+                    checked: propertyModel.headerActive
+                    onToggled: propertyModel.headerActive = checked
+                }
+            }
+
+            // Name
+            RowLayout {
+                Layout.fillWidth: true; spacing: 6
+                Text { text: "Name"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 40 }
+                PhTextField {
+                    Layout.fillWidth: true
+                    // Imperative sync (not a live text binding) so external
+                    // property changes don't clobber in-progress typing.
+                    readonly property string modelName: propertyModel.headerName
+                    onModelNameChanged: if (!activeFocus) text = modelName
+                    Component.onCompleted: text = modelName
+                    enabled: propertyModel.headerNameEditable
+                    font.pixelSize: 12; color: "#ffffff"; leftPadding: 6; implicitHeight: 26
+                    background: Rectangle { color: "#3c3c3c"; radius: 3 }
+                    onEditingFinished: if (propertyModel.headerNameEditable)
+                                           propertyModel.headerName = text
+                }
+            }
+
+            // Tag (nodes only)
+            RowLayout {
+                visible: propertyModel.headerHasTag
+                Layout.fillWidth: true; spacing: 4
+                Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 40 }
+                PhTextField {
+                    Layout.fillWidth: true
+                    readonly property string modelTag: propertyModel.headerTag
+                    onModelTagChanged: if (!activeFocus) text = modelTag
+                    Component.onCompleted: text = modelTag
+                    font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
+                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    onEditingFinished: propertyModel.headerTag = text
+                }
+            }
+
+            // Asset path (resources only)
+            RowLayout {
+                visible: propertyModel.headerHasAssetPath
+                Layout.fillWidth: true; spacing: 4
+                Text { text: "Path"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 40 }
+                Text {
+                    Layout.fillWidth: true; text: propertyModel.headerAssetPath
+                    color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle
+                }
+                PhToolButton {
+                    implicitWidth: 20; implicitHeight: 20
+                    onClicked: propertyModel.revealAssetPath()
+                    contentItem: Image {
+                        anchors.centerIn: parent
+                        source: "image://phicon/external-link?color=%23999999"
+                        sourceSize.width: 12; sourceSize.height: 12
+                        width: 12; height: 12; smooth: true
+                    }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; Layout.topMargin: 2
+                        implicitHeight: 1; color: "#3c3c3c" }
+        }
 
         // ── Scene ─────────────────────────────────────────────────────────
 
         Rectangle { visible: propertyModel.hasScene; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Scene"; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Playback"; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
 
         // Unified scene playback controls (Stopped / Running / Paused).
         RowLayout {
@@ -79,11 +164,6 @@ Rectangle {
 
         // ── Selected object (e.g. graph node) ──────────────────────────────
 
-        Rectangle { visible: propertyModel.hasObject; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
-            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: propertyModel.objectName + " (" + propertyModel.objectTypeName + ")"
-                   color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
-
         Repeater {
             model: propertyModel.hasObject ? propertyModel.objectProperties : []
             delegate: PropertyField {
@@ -96,10 +176,6 @@ Rectangle {
         }
 
         // ── Resource ─────────────────────────────────────────────────────
-
-        Rectangle { visible: propertyModel.hasResource; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
-            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: propertyModel.resourceTypeName; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
 
         Repeater {
             model: propertyModel.hasResource ? propertyModel.resourceProperties : []
@@ -117,18 +193,6 @@ Rectangle {
         }
 
         // ── 2D Node ──────────────────────────────────────────────────────
-
-        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true
-            Text { text: "Active"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            PhBoolField { Layout.fillWidth: true; checked: propertyModel.active2d; onToggled: propertyModel.active2d = checked }
-        }
-        RowLayout { visible: propertyModel.hasNode2d; Layout.fillWidth: true; spacing: 4
-            Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            PhTextField { Layout.fillWidth: true; text: propertyModel.tag2d
-                font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.tag2d = text }
-        }
 
         Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
@@ -241,21 +305,6 @@ Rectangle {
         }
 
         // ── 3D Node ──────────────────────────────────────────────────────
-
-        // Active
-        RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true
-            Text { text: "Active"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            PhBoolField { Layout.fillWidth: true; checked: propertyModel.active; onToggled: propertyModel.active = checked }
-        }
-
-        // Tag
-        RowLayout { visible: propertyModel.hasNode; Layout.fillWidth: true; spacing: 4
-            Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 64 }
-            PhTextField { Layout.fillWidth: true; text: propertyModel.tag
-                font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
-                background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                onEditingFinished: propertyModel.tag = text }
-        }
 
         // Transform header
         Rectangle { visible: propertyModel.hasNode; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"

@@ -26,7 +26,9 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QDesktopServices>
 #include <QFileInfo>
+#include <QUrl>
 #include <QMenu>
 #include <QMetaObject>
 #include <QPointer>
@@ -59,7 +61,15 @@ template <class T> PhVariant phWrap(const T &v) {
 
 } // namespace
 
-PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {}
+PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
+  // The unified header binds to whatever is selected, so fan every per-kind
+  // change signal into a single headerChanged.
+  for (auto sig : {&PhPropertyModel::nodeChanged, &PhPropertyModel::node2dChanged,
+                   &PhPropertyModel::objectChanged,
+                   &PhPropertyModel::resourceChanged,
+                   &PhPropertyModel::sceneChanged})
+    connect(this, sig, this, &PhPropertyModel::headerChanged);
+}
 
 PhPropertyModel::~PhPropertyModel() {
   clearNodePropertyChangeConnection();
@@ -342,6 +352,7 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   _node2d = nullptr;
   _scene = nullptr;
   _object = nullptr;
+  _resourceAssetPath.clear();
   _resource = std::move(resource);
   _rotCacheValid = false;
   _revision = _resource ? _resource->getPropertyRevision() : 0;
@@ -387,6 +398,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
     as->openAsset(assetPath.toStdString(), rs);
 
   setResource(rs->getById(asset->id));
+  _resourceAssetPath = assetPath; // setResource() cleared it; restore for header
 }
 
 void PhPropertyModel::setScene(PhScene *scene) {
@@ -426,7 +438,8 @@ QString PhPropertyModel::sceneName() const {
                   : QString("Scene");
 }
 
-void PhPropertyModel::setObject(PhObject *object) {
+void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
+  _objectScene = object ? ownerScene : nullptr;
   if (_object == object)
     return;
   // Generic object selection is exclusive with the node/resource inspectors,
@@ -457,12 +470,270 @@ void PhPropertyModel::setObjectPointer(const QVariant &ptr) {
   setObject(reinterpret_cast<PhObject *>(ptr.value<quintptr>()));
 }
 
+// ── Unified identity header ─────────────────────────────────────────────────
+
+PhPropertyModel::HeaderKind PhPropertyModel::headerKind() const {
+  if (_node)
+    return HeaderKind::Node3d;
+  if (_node2d)
+    return HeaderKind::Node2d;
+  if (_object)
+    return HeaderKind::Object;
+  if (_resource)
+    return HeaderKind::Resource;
+  if (_scene)
+    return HeaderKind::Scene;
+  return HeaderKind::None;
+}
+
+bool PhPropertyModel::hasHeader() const {
+  return headerKind() != HeaderKind::None;
+}
+
+QString PhPropertyModel::headerIcon() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return "box";
+  case HeaderKind::Node2d:
+    return "rectangle";
+  case HeaderKind::Object:
+    return "point";
+  case HeaderKind::Scene: {
+    const QString t = sceneName();
+    if (t.contains("3d", Qt::CaseInsensitive))
+      return "cube";
+    if (t.contains("Graph", Qt::CaseInsensitive))
+      return "binary-tree";
+    if (t.contains("2d", Qt::CaseInsensitive))
+      return "square";
+    return "stack";
+  }
+  case HeaderKind::Resource: {
+    const QString t = resourceTypeName();
+    if (t.contains("Texture", Qt::CaseInsensitive))
+      return "photo";
+    if (t.contains("Mesh", Qt::CaseInsensitive))
+      return "vector-triangle";
+    if (t.contains("Material", Qt::CaseInsensitive))
+      return "sphere";
+    if (t.contains("Font", Qt::CaseInsensitive))
+      return "typography";
+    return "package";
+  }
+  case HeaderKind::None:
+    return {};
+  }
+  return {};
+}
+
+QString PhPropertyModel::headerColor() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return "#569cd6";
+  case HeaderKind::Node2d:
+    return "#4ec9b0";
+  case HeaderKind::Object:
+    return "#c586c0";
+  case HeaderKind::Scene: {
+    const QString t = sceneName();
+    if (t.contains("3d", Qt::CaseInsensitive))
+      return "#569cd6";
+    if (t.contains("Graph", Qt::CaseInsensitive))
+      return "#c586c0";
+    if (t.contains("2d", Qt::CaseInsensitive))
+      return "#4ec9b0";
+    return "#858585";
+  }
+  case HeaderKind::Resource:
+  case HeaderKind::None:
+    return "#858585";
+  }
+  return "#858585";
+}
+
+QString PhPropertyModel::headerSceneName() const {
+  PhScene *scene = nullptr;
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    scene = _node->getScene();
+    break;
+  case HeaderKind::Node2d:
+    scene = _node2d->getScene();
+    break;
+  case HeaderKind::Object:
+    scene = _objectScene;
+    break;
+  default:
+    break;
+  }
+  return scene ? QString::fromStdString(scene->getName()) : QString();
+}
+
+QString PhPropertyModel::headerTypeName() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return "3D Node";
+  case HeaderKind::Node2d:
+    return "2D Node";
+  case HeaderKind::Object:
+    return objectTypeName();
+  case HeaderKind::Resource:
+    return resourceTypeName();
+  case HeaderKind::Scene:
+    return sceneName();
+  case HeaderKind::None:
+    return {};
+  }
+  return {};
+}
+
+QString PhPropertyModel::headerName() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return name();
+  case HeaderKind::Node2d:
+    return name2d();
+  case HeaderKind::Object:
+    return objectRawName();
+  case HeaderKind::Resource:
+    return resourceName();
+  case HeaderKind::Scene:
+    return _scene ? QString::fromStdString(_scene->getName()) : QString();
+  case HeaderKind::None:
+    return {};
+  }
+  return {};
+}
+
+void PhPropertyModel::setHeaderName(const QString &name) {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    setName(name);
+    break;
+  case HeaderKind::Node2d:
+    setName2d(name);
+    break;
+  case HeaderKind::Object:
+    setObjectName(name);
+    break;
+  default:
+    break; // scene/resource names are owned by the asset (read-only here)
+  }
+}
+
+bool PhPropertyModel::headerNameEditable() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+  case HeaderKind::Node2d:
+  case HeaderKind::Object:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool PhPropertyModel::headerHasActive() const {
+  const auto k = headerKind();
+  return k == HeaderKind::Node3d || k == HeaderKind::Node2d;
+}
+
+bool PhPropertyModel::headerActive() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return active();
+  case HeaderKind::Node2d:
+    return active2d();
+  default:
+    return false;
+  }
+}
+
+void PhPropertyModel::setHeaderActive(bool active) {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    setActive(active);
+    break;
+  case HeaderKind::Node2d:
+    setActive2d(active);
+    break;
+  default:
+    break;
+  }
+}
+
+bool PhPropertyModel::headerHasTag() const {
+  const auto k = headerKind();
+  return k == HeaderKind::Node3d || k == HeaderKind::Node2d;
+}
+
+QString PhPropertyModel::headerTag() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return tag();
+  case HeaderKind::Node2d:
+    return tag2d();
+  default:
+    return {};
+  }
+}
+
+void PhPropertyModel::setHeaderTag(const QString &tag) {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    setTag(tag);
+    break;
+  case HeaderKind::Node2d:
+    setTag2d(tag);
+    break;
+  default:
+    break;
+  }
+}
+
+bool PhPropertyModel::headerHasAssetPath() const {
+  return headerKind() == HeaderKind::Resource && !_resourceAssetPath.isEmpty();
+}
+
+QString PhPropertyModel::headerAssetPath() const {
+  return headerHasAssetPath() ? _resourceAssetPath : QString();
+}
+
+void PhPropertyModel::refreshHeader() { emit headerChanged(); }
+
+void PhPropertyModel::revealAssetPath() {
+  if (_resourceAssetPath.isEmpty())
+    return;
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!as)
+    return;
+  QString path = _resourceAssetPath;
+  const int hash = path.indexOf('#'); // strip subresource fragment
+  if (hash >= 0)
+    path = path.left(hash);
+  const PhAsset *asset = as->getByPath(path.toStdString());
+  if (!asset)
+    return;
+  const QString src = QString::fromStdString(PhAssetServer::resolveSource(*asset));
+  QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(src).absolutePath()));
+}
+
 QString PhPropertyModel::objectName() const {
   if (!_object)
     return {};
   return _object->getName().empty()
              ? objectTypeName()
              : QString::fromStdString(_object->getName());
+}
+
+QString PhPropertyModel::objectRawName() const {
+  return _object ? QString::fromStdString(_object->getName()) : QString();
+}
+
+void PhPropertyModel::setObjectName(const QString &name) {
+  if (!_object)
+    return;
+  applyProperty(_object, "name", PhVariant(name.toStdString()));
+  emit objectChanged();
 }
 
 QString PhPropertyModel::objectTypeName() const {

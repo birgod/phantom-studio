@@ -3,6 +3,7 @@
 #include "PhEditor.hpp"
 #include "PhEditorConfig.hpp"
 #include <QList>
+#include <QStringList>
 #include <QMainWindow>
 #include <QString>
 #include <QWidget>
@@ -79,6 +80,12 @@ private:
   // opened/closed (independent of Save Project) and reopened on project load.
   void persistOpenScenes();
   void restoreOpenScenes();
+  // Explicit open-order of scenes (single source of truth, decoupled from ADS
+  // dock internals). Drives session persistence and the Outliner ordering so a
+  // rename keeps a scene in place and a project reopen restores the saved order
+  // deterministically. Maintained on open/close/rename.
+  std::vector<std::string> sceneTabOrder() const;
+  void noteSceneOpened(const QString &assetPath);
 
   // Dock layout: auto-saved per project alongside the open scenes, plus named
   // templates managed from the menu-bar corner button.
@@ -135,4 +142,5 @@ private:
     PhSceneView *view = nullptr;
   };
   std::map<QString, SceneEntry> _sceneEntries;
+  QStringList _sceneOpenOrder; // explicit scene order (see sceneTabOrder)
 };

@@ -86,6 +86,8 @@ class PhPropertyModel : public QObject {
   // ── Generic object (e.g. a selected graph node) ──────────────────────────
   Q_PROPERTY(bool hasObject READ hasObject NOTIFY objectChanged)
   Q_PROPERTY(QString objectName READ objectName NOTIFY objectChanged)
+  Q_PROPERTY(QString objectRawName READ objectRawName WRITE setObjectName NOTIFY
+                 objectChanged)
   Q_PROPERTY(QString objectTypeName READ objectTypeName NOTIFY objectChanged)
   Q_PROPERTY(
       QVariantList objectProperties READ objectProperties NOTIFY objectChanged)
@@ -96,6 +98,30 @@ class PhPropertyModel : public QObject {
       QVariantList sceneProperties READ sceneProperties NOTIFY sceneChanged)
   Q_PROPERTY(bool sceneRunning READ sceneRunning NOTIFY sceneChanged)
   Q_PROPERTY(bool scenePaused READ scenePaused NOTIFY sceneChanged)
+
+  // ── Unified identity header ──────────────────────────────────────────────
+  // One header surface over every selection kind (3D/2D node, graph object,
+  // resource, scene). headerChanged fans in from all per-kind signals so the
+  // QML rebinds whatever is selected.
+  Q_PROPERTY(bool hasHeader READ hasHeader NOTIFY headerChanged)
+  Q_PROPERTY(QString headerIcon READ headerIcon NOTIFY headerChanged)
+  Q_PROPERTY(QString headerColor READ headerColor NOTIFY headerChanged)
+  Q_PROPERTY(QString headerSceneName READ headerSceneName NOTIFY headerChanged)
+  Q_PROPERTY(QString headerTypeName READ headerTypeName NOTIFY headerChanged)
+  Q_PROPERTY(QString headerName READ headerName WRITE setHeaderName NOTIFY
+                 headerChanged)
+  Q_PROPERTY(
+      bool headerNameEditable READ headerNameEditable NOTIFY headerChanged)
+  Q_PROPERTY(bool headerHasActive READ headerHasActive NOTIFY headerChanged)
+  Q_PROPERTY(
+      bool headerActive READ headerActive WRITE setHeaderActive NOTIFY
+          headerChanged)
+  Q_PROPERTY(bool headerHasTag READ headerHasTag NOTIFY headerChanged)
+  Q_PROPERTY(
+      QString headerTag READ headerTag WRITE setHeaderTag NOTIFY headerChanged)
+  Q_PROPERTY(
+      bool headerHasAssetPath READ headerHasAssetPath NOTIFY headerChanged)
+  Q_PROPERTY(QString headerAssetPath READ headerAssetPath NOTIFY headerChanged)
 
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
@@ -125,10 +151,14 @@ public:
 
   // Generic object inspector: shows a reflected object's own properties (used
   // for graph node selection). Coexists with the scene section.
-  void setObject(PhObject *object);
+  void setObject(PhObject *object, PhScene *ownerScene = nullptr);
   PhObject *object() const { return _object; }
   bool hasObject() const { return _object != nullptr; }
   QString objectName() const;
+  // Raw stored name (empty when unset; objectName() falls back to the type
+  // name for display, so editing must go through this raw accessor).
+  QString objectRawName() const;
+  void setObjectName(const QString &name);
   QString objectTypeName() const;
   QVariantList objectProperties() const;
   Q_INVOKABLE void setObjectProperty(const QString &name,
@@ -263,6 +293,28 @@ public:
   Q_INVOKABLE void setResourceRefPropertyFromAsset(const QString &name,
                                                    const QString &assetPath);
 
+  // ── Unified identity header ──────────────────────────────────────────────
+  bool hasHeader() const;
+  QString headerIcon() const;
+  QString headerColor() const;
+  QString headerSceneName() const;
+  QString headerTypeName() const;
+  QString headerName() const;
+  void setHeaderName(const QString &name);
+  bool headerNameEditable() const;
+  bool headerHasActive() const;
+  bool headerActive() const;
+  void setHeaderActive(bool active);
+  bool headerHasTag() const;
+  QString headerTag() const;
+  void setHeaderTag(const QString &tag);
+  bool headerHasAssetPath() const;
+  QString headerAssetPath() const;
+  Q_INVOKABLE void revealAssetPath();
+  // Re-emit the header signal when external state the header reads (e.g. the
+  // owning scene's display name) changes without a selection change.
+  void refreshHeader();
+
   // Edit gesture: between beginEdit() and endEdit() property setters apply
   // live without emitting commands; endEdit() emits a single command for the
   // whole gesture (old value captured at the first edit). Setters called
@@ -277,8 +329,12 @@ signals:
   void resourceChanged();
   void sceneChanged();
   void objectChanged();
+  void headerChanged();
 
 private:
+  enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };
+  HeaderKind headerKind() const;
+
   void clearNodePropertyChangeConnection();
   void attachNodePropertyChangeConnection();
   void clearNode2dPropertyChangeConnection();
@@ -322,6 +378,8 @@ private:
   std::shared_ptr<PhResource> _resource;
   PhScene *_scene = nullptr;
   PhObject *_object = nullptr;
+  PhScene *_objectScene = nullptr; // owning scene of _object (breadcrumb)
+  QString _resourceAssetPath;      // source asset path of _resource (header)
   uint64_t _nodePropertyChangeConnectionId = 0;
   uint64_t _node2dPropertyChangeConnectionId = 0;
   uint64_t _resourcePropertyChangeConnectionId = 0;

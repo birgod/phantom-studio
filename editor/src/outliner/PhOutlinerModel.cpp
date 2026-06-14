@@ -128,6 +128,11 @@ void PhOutlinerModel::setSceneServer(PhSceneServer *ss) {
   _lastSignature = buildSignature();
 }
 
+void PhOutlinerModel::setSceneOrderProvider(
+    std::function<std::vector<std::string>()> provider) {
+  _sceneOrderProvider = std::move(provider);
+}
+
 void PhOutlinerModel::setAssetServer(PhAssetServer *as) { _as = as; }
 void PhOutlinerModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
 
@@ -848,6 +853,32 @@ void PhOutlinerModel::setExpandedKeys(const QStringList &keys) {
   emit expandedKeysRestored();
 }
 
+void PhOutlinerModel::renameSceneKeys(const QString &oldName,
+                                      const QString &newName) {
+  if (oldName == newName)
+    return;
+  // Item keys are "scene:<path>" (scene rows) or "<path>:<kind>:<id>" (child
+  // rows); both embed the scene path, so re-prefix every affected key.
+  const QString sceneOld = "scene:" + oldName;
+  const QString sceneNew = "scene:" + newName;
+  const QString childPrefix = oldName + ":";
+  QSet<QString> remapped;
+  remapped.reserve(_expandedKeys.size());
+  for (const QString &key : _expandedKeys) {
+    if (key == sceneOld)
+      remapped.insert(sceneNew);
+    else if (key.startsWith(childPrefix))
+      remapped.insert(newName + key.mid(oldName.size()));
+    else
+      remapped.insert(key);
+  }
+  _expandedKeys = std::move(remapped);
+  // Re-apply to the freshly rebuilt rows (the view only expands on this signal)
+  // and persist the new keys.
+  emit expandedKeysRestored();
+  emit expandedKeysChanged();
+}
+
 void PhOutlinerModel::setSelectionModel(PhSelectionModel *selection) {
   if (_selection == selection)
     return;
@@ -1185,13 +1216,29 @@ QString PhOutlinerModel::stableKeyForItem(const Item *item) const {
   return item->sceneName + ":" + itemKindName(item->kind) + ":" + objectId;
 }
 
+std::vector<std::string> PhOutlinerModel::orderedSceneNames() const {
+  std::vector<std::string> names = _ss ? _ss->getSceneNames() : std::vector<std::string>{};
+  std::sort(names.begin(), names.end()); // base order: alphabetical
+  if (_sceneOrderProvider) {
+    // Stable ordering (e.g. viewport-tab order): known scenes follow the
+    // provider's order; unknown ones keep their alphabetical tail.
+    const std::vector<std::string> order = _sceneOrderProvider();
+    std::stable_sort(names.begin(), names.end(),
+                     [&order](const std::string &a, const std::string &b) {
+                       const auto ia = std::find(order.begin(), order.end(), a);
+                       const auto ib = std::find(order.begin(), order.end(), b);
+                       return ia < ib; // both-missing (end==end) keeps a<b tail
+                     });
+  }
+  return names;
+}
+
 void PhOutlinerModel::build() {
   _items.clear();
   _roots.clear();
   if (!_ss)
     return;
-  std::vector<std::string> names = _ss->getSceneNames();
-  std::sort(names.begin(), names.end());
+  std::vector<std::string> names = orderedSceneNames();
   for (const auto &rawName : names) {
     QString name = QString::fromStdString(rawName);
     PhScene *scene = _ss->getScene(rawName);
@@ -1282,8 +1329,7 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
     return acceptedAny;
   };
 
-  std::vector<std::string> names = _ss->getSceneNames();
-  std::sort(names.begin(), names.end());
+  std::vector<std::string> names = orderedSceneNames();
   for (const auto &rawName : names) {
     const QString name = QString::fromStdString(rawName);
     PhScene *scene = _ss->getScene(rawName);

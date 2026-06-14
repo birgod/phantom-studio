@@ -327,6 +327,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   setCentralWidget(new QWidget());
 
   _outlinerModel = new PhOutlinerModel(this);
+  _outlinerModel->setSceneOrderProvider([this] { return sceneTabOrder(); });
   _propertyModel = new PhPropertyModel(this);
   _logModel = new PhLogPanelModel(this);
   _historyModel = new PhCommandHistoryModel(this);
@@ -388,7 +389,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                                           ? static_cast<PhNode2d *>(sel.object)
                                           : nullptr);
             _propertyModel->setObject(
-                sel.kind == Kind::GraphNode ? sel.object : nullptr);
+                sel.kind == Kind::GraphNode ? sel.object : nullptr, sel.scene);
             if (sel.kind == Kind::Scene)
               _propertyModel->setScene(sel.scene);
           });
@@ -747,6 +748,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     if (sourcePath2d.endsWith(".scene") && QFileInfo::exists(sourcePath2d))
       PhScene2dArchive::loadFromFile(*scene, sourcePath2d.toStdString(), as);
 
+    // After load: the archive's reflection pass overwrites the scene name, so
+    // set the editor display name (asset basename) afterwards.
+    scene->setName(sceneName.toStdString());
     scene->start();
 
     if (auto *ss = engine.getSubsystem<PhSceneServer>())
@@ -773,6 +777,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     entry.scene = std::move(scene);
     entry.dock = dock;
     _sceneEntries.emplace(assetPath, std::move(entry));
+    noteSceneOpened(assetPath);
 
     auto applyScene = [this, qw, scenePtr, assetPath]() {
       if (auto *root = qw->rootObject())
@@ -820,6 +825,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         QFileInfo::exists(sourcePathGraph))
       PhGraphArchive::loadFromFile(*scene, sourcePathGraph.toStdString(), as);
 
+    // After load: the archive's reflection pass overwrites the scene name, so
+    // set the editor display name (asset basename) afterwards.
+    scene->setName(sceneName.toStdString());
+
     if (auto *ss = engine.getSubsystem<PhSceneServer>())
       ss->registerScene(assetPath.toStdString(), scene);
 
@@ -853,6 +862,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     entry.scene = std::move(scene);
     entry.dock = dock;
     _sceneEntries.emplace(assetPath, std::move(entry));
+    noteSceneOpened(assetPath);
 
     connect(dock, &ads::CDockWidget::closed, this,
             [this, assetPath]() { onSceneDockClosed(assetPath); });
@@ -880,6 +890,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       QString::fromStdString(PhAssetServer::resolveSource(*asset));
   if (sourcePath.endsWith(".scene") && QFileInfo::exists(sourcePath))
     PhScene3dArchive::loadFromFile(*scene, sourcePath.toStdString(), rs, as);
+
+  // After load: the archive's reflection pass overwrites the scene name, so
+  // set the editor display name (asset basename) afterwards.
+  scene->setName(sceneName.toStdString());
 
   ensureSingleEditorCamera(*scene);
   ensureSingleEditorGrid(*scene);
@@ -909,6 +923,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   entry.scene = std::move(scene);
   entry.dock = dock;
   _sceneEntries.emplace(assetPath, std::move(entry));
+  noteSceneOpened(assetPath);
 
   auto applyScene = [this, qw, scenePtr, camNodePtr, assetPath]() {
     if (auto *root = qw->rootObject())
@@ -950,6 +965,9 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
 
   const QString newSceneName = QFileInfo(newPath).completeBaseName();
 
+  // Update the scene's display name (shown in the Inspector breadcrumb).
+  it->second.scene->setName(newSceneName.toStdString());
+
   // Re-key the scene server registration so the outliner picks up the new name.
   if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
     ss->unregisterScene(oldPath.toStdString());
@@ -971,6 +989,12 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   _sceneEntries.erase(it);
   _sceneEntries.emplace(newPath, std::move(entry));
 
+  // Substitute in place in the open-order list so the scene keeps its slot.
+  if (int i = _sceneOpenOrder.indexOf(oldPath); i >= 0)
+    _sceneOpenOrder[i] = newPath;
+  else
+    _sceneOpenOrder.push_back(newPath);
+
   // Follow the rename in the outliner's active scene and rebuild the tree.
   // A plain refresh() is a no-op here: its dirty check keys on scene/object
   // pointers (unchanged by a rename), so force a full rebuild to pick up the
@@ -978,6 +1002,12 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   if (_outlinerModel->activeSceneName() == oldPath)
     _outlinerModel->setActiveSceneName(newPath);
   _outlinerModel->rebuild();
+  // Re-prefix expansion keys (they embed the old path) and re-apply them to the
+  // rebuilt rows so the tree stays open. Must run after rebuild().
+  _outlinerModel->renameSceneKeys(oldPath, newPath);
+
+  // Refresh the Inspector breadcrumb if a node of this scene is selected.
+  _propertyModel->refreshHeader();
 
   persistOpenScenes();
 }
@@ -1017,6 +1047,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
     if (ss)
       ss->unregisterScene(assetPath.toStdString());
     _sceneEntries.erase(it);
+    _sceneOpenOrder.removeAll(assetPath);
   }
 
   // The outliner caches raw scene/node pointers; rebuild now that the scene is
@@ -1364,23 +1395,30 @@ void PhMainWindow::applyProjectToUi() {
   }
 }
 
+std::vector<std::string> PhMainWindow::sceneTabOrder() const {
+  // The explicit open-order list, filtered to currently-open scenes. Decoupled
+  // from ADS dock order, which restoreState() reshuffles on project reopen.
+  std::vector<std::string> order;
+  for (const QString &path : _sceneOpenOrder)
+    if (_sceneEntries.count(path))
+      order.push_back(path.toStdString());
+  // Backstop: include any open scene missing from the list (shouldn't happen).
+  for (const auto &[path, entry] : _sceneEntries)
+    if (!_sceneOpenOrder.contains(path))
+      order.push_back(path.toStdString());
+  return order;
+}
+
+void PhMainWindow::noteSceneOpened(const QString &assetPath) {
+  if (!_sceneOpenOrder.contains(assetPath))
+    _sceneOpenOrder.push_back(assetPath);
+}
+
 void PhMainWindow::persistOpenScenes() {
   if (_suspendScenePersist || _restoringLayout || _phantomTomlPath.isEmpty())
     return;
 
-  auto &open = _editorConfig.scenes.open;
-  open.clear();
-
-  // Capture viewport tab order first, then any docks living elsewhere
-  // (floating or re-docked outside the center area).
-  if (_viewportArea)
-    for (auto *dock : _viewportArea->dockWidgets())
-      for (const auto &[path, entry] : _sceneEntries)
-        if (entry.dock == dock)
-          open.push_back(path.toStdString());
-  for (const auto &[path, entry] : _sceneEntries)
-    if (std::find(open.begin(), open.end(), path.toStdString()) == open.end())
-      open.push_back(path.toStdString());
+  _editorConfig.scenes.open = sceneTabOrder();
 
   _editorConfig.scenes.active = _outlinerModel->activeSceneName().toStdString();
 
@@ -1404,6 +1442,7 @@ void PhMainWindow::restoreOpenScenes() {
   const QString active = QString::fromStdString(_editorConfig.scenes.active);
 
   _suspendScenePersist = true;
+  _sceneOpenOrder.clear(); // rebuilt in saved order via noteSceneOpened()
   for (const auto &path : open)
     openSceneAsset(QString::fromStdString(path));
   if (!active.isEmpty())
