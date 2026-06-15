@@ -232,6 +232,7 @@ target_link_libraries(PhEngine
         libtess2
         Freetype::Freetype
         Fontconfig::Fontconfig
+        avbridge
         $<$<BOOL:${LIBDECOR_LIBRARY}>:${LIBDECOR_LIBRARY}>
 )
 

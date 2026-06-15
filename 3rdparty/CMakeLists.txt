@@ -40,3 +40,13 @@ set_target_properties(libtess2 PROPERTIES
     C_STANDARD_REQUIRED ON
     POSITION_INDEPENDENT_CODE ON
 )
+
+# Add libavbridge (media decode/encode through platform/runtime backends).
+# GStreamer (Linux) / Media Foundation (Windows) / AVFoundation (macOS) are
+# loaded at runtime; only the portable C ABI is linked here. Built static and
+# linked into PhEngine (needs PIC since PhEngine is a shared library).
+set(AVB_BUILD_SHARED OFF CACHE BOOL "Build libavbridge static" FORCE)
+set(AVB_BUILD_EXAMPLES OFF CACHE BOOL "Disable libavbridge examples" FORCE)
+set(AVB_BUILD_TESTS OFF CACHE BOOL "Disable libavbridge tests" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/libavbridge)
+set_target_properties(avbridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
