@@ -9,7 +9,10 @@
 #include <vector>
 
 static constexpr float SCALE_FACTOR = 0.10f;
-static constexpr float FRUSTUM_DISPLAY_FAR = 5.0f;
+static constexpr float CAMERA_DISPLAY_DEPTH = 1.0f;
+static constexpr float CAMERA_MARKER_HALF_WIDTH = 0.25f;
+static constexpr float CAMERA_MARKER_BASE_OFFSET = 0.025f;
+static constexpr float CAMERA_MARKER_HEIGHT = 0.3f;
 static constexpr float LINE_WIDTH_PX = 2.0f;
 
 static const PhColor CAM_COLOR{1.0f, 1.0f, 1.0f, 1.0f};
@@ -39,29 +42,30 @@ static void buildCameraOverlay(PhCameraComponent3d *cam,
   float fovRad = cam->getFieldOfView() * (std::numbers::pi_v<float> / 180.0f);
   float tanH = std::tan(fovRad * 0.5f);
   float ar = cam->getAspectRatio();
-  float dFar = std::min(cam->getFarPlane(), FRUSTUM_DISPLAY_FAR);
-  float hw = dFar * tanH * ar;
-  float hh = dFar * tanH;
+  float hw = CAMERA_DISPLAY_DEPTH * tanH * ar;
+  float hh = CAMERA_DISPLAY_DEPTH * tanH;
 
   // Camera looks along +Z in local space.
-  // Lines radiate from the focal origin to the four far corners.
+  // Keep the display plane at z=1; FOV only changes its width and height.
   PhVector3f origin = xformPt(world, {0, 0, 0});
   PhVector3f p[4];
-  p[0] = xformPt(world, {-hw, hh, dFar});  // TL
-  p[1] = xformPt(world, {hw, hh, dFar});   // TR
-  p[2] = xformPt(world, {hw, -hh, dFar});  // BR
-  p[3] = xformPt(world, {-hw, -hh, dFar}); // BL
+  p[0] = xformPt(world, {-hw, hh, CAMERA_DISPLAY_DEPTH});  // TL
+  p[1] = xformPt(world, {hw, hh, CAMERA_DISPLAY_DEPTH});   // TR
+  p[2] = xformPt(world, {hw, -hh, CAMERA_DISPLAY_DEPTH});  // BR
+  p[3] = xformPt(world, {-hw, -hh, CAMERA_DISPLAY_DEPTH}); // BL
 
   batch.addFrustum(origin, p, LINE_WIDTH_PX, CAM_COLOR);
 
-  // Small triangle pointer at top-center of far rect (camera up indicator)
+  // Fixed-size camera-up marker, independent of FOV.
   PhVector3f tc = (p[0] + p[1]) * 0.5f;
   PhVector3f right = worldAxis(world, 0);
   PhVector3f up = worldAxis(world, 1);
-  float ts = hh * 0.12f; // Small fixed proportion of frustum height
 
-  const PhVector3f tri[3] = {tc + right * ts, tc + up * (ts * 1.2f),
-                             tc - right * ts};
+  const PhVector3f tri[3] = {
+      tc + right * CAMERA_MARKER_HALF_WIDTH + up * CAMERA_MARKER_BASE_OFFSET,
+      tc + up * CAMERA_MARKER_HEIGHT,
+      tc - right * CAMERA_MARKER_HALF_WIDTH + up * CAMERA_MARKER_BASE_OFFSET,
+  };
   const uint16_t indices[3] = {0, 1, 2};
   batch.addTriangles(tri, 3, indices, 3, CAM_COLOR);
 }
