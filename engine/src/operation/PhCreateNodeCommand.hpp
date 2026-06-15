@@ -43,7 +43,9 @@ public:
     _node.reset(node); // command takes ownership back
   }
 
-  std::string getName() const override { return "Create Node"; }
+  std::string getName() const override {
+    return _nodeName.empty() ? "Add Node" : "Add " + _nodeName;
+  }
 
   NodeT *createdNode() const { return _nodeRef.get(); }
 };

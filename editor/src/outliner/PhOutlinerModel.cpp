@@ -378,7 +378,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
     PhNode2d *raw = node.get();
     if (_cs)
       _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-          parent, std::move(node), "Create " + nodeName, 0));
+          parent, std::move(node), "Add " + nodeName, 0));
     else
       parent->insertChild(node.release(), 0);
     if (scene->getSceneState() == PhScene::SceneState::Running)
@@ -399,7 +399,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
     PhNode3d *raw = node.get();
     if (_cs)
       _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-          parent, std::move(node), "Create " + nodeName, 0));
+          parent, std::move(node), "Add " + nodeName, 0));
     else
       parent->insertChild(node.release(), 0);
     return insertNode3dItem(scene, parent, raw, 0);

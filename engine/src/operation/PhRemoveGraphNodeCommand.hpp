@@ -42,5 +42,5 @@ public:
     _removedConns.clear();
   }
 
-  std::string getName() const override { return "Remove Node"; }
+  std::string getName() const override { return "Delete Node"; }
 };
