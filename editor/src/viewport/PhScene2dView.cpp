@@ -277,11 +277,13 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
     return;
 
   const std::string name = node->getName();
+  // New nodes go to the top of the scene's children (index 0).
   if (auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>()) {
     cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-        _scene2d->getRootNode(), std::unique_ptr<PhNode2d>(node), "Add " + name));
+        _scene2d->getRootNode(), std::unique_ptr<PhNode2d>(node), "Add " + name,
+        0));
   } else {
-    _scene2d->getRootNode()->addChild(node);
+    _scene2d->getRootNode()->insertChild(node, 0);
   }
   if (_scene2d->getSceneState() == PhScene::SceneState::Running)
     node->start();

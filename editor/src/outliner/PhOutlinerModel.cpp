@@ -376,15 +376,14 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
     auto node = std::make_unique<PhNode2d>(nodeName);
     node->addComponent(component);
     PhNode2d *raw = node.get();
-    const int row = visibleChildCount2d(parent);
     if (_cs)
       _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-          parent, std::move(node), "Create " + nodeName));
+          parent, std::move(node), "Create " + nodeName, 0));
     else
-      parent->addChild(node.release());
+      parent->insertChild(node.release(), 0);
     if (scene->getSceneState() == PhScene::SceneState::Running)
       raw->start();
-    return insertNode2dItem(scene, parent, raw, row);
+    return insertNode2dItem(scene, parent, raw, 0);
   }
 
   if (scene->getSceneType() == PhScene::SceneType::Scene3D) {
@@ -398,13 +397,12 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
     auto node = std::make_unique<PhNode3d>(nodeName);
     node->addComponent(component);
     PhNode3d *raw = node.get();
-    const int row = visibleChildCount(parent);
     if (_cs)
       _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-          parent, std::move(node), "Create " + nodeName));
+          parent, std::move(node), "Create " + nodeName, 0));
     else
-      parent->addChild(node.release());
-    return insertNode3dItem(scene, parent, raw, row);
+      parent->insertChild(node.release(), 0);
+    return insertNode3dItem(scene, parent, raw, 0);
   }
   return {};
 }
@@ -480,9 +478,9 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     const std::string name = node->getName();
     if (_cs)
       _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-          root, std::unique_ptr<PhNode2d>(node), "Add " + name));
+          root, std::unique_ptr<PhNode2d>(node), "Add " + name, 0));
     else
-      root->addChild(node);
+      root->insertChild(node, 0);
     if (scene->getSceneState() == PhScene::SceneState::Running)
       raw->start();
     refresh();
@@ -499,9 +497,9 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
   const std::string name = node->getName();
   if (_cs)
     _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-        root, std::unique_ptr<PhNode3d>(node), "Add " + name));
+        root, std::unique_ptr<PhNode3d>(node), "Add " + name, 0));
   else
-    root->addChild(node);
+    root->insertChild(node, 0);
   refresh();
   return indexFromObject(raw);
 }
@@ -1452,22 +1450,6 @@ PhOutlinerModel::targetItemForNodeParent(const QModelIndex &index) const {
              : nullptr;
 }
 
-int PhOutlinerModel::visibleChildCount(PhNode3d *parent) const {
-  int count = 0;
-  for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
-    if (isVisibleNode(parent->getChild(i)))
-      ++count;
-  return count;
-}
-
-int PhOutlinerModel::visibleChildCount2d(PhNode2d *parent) const {
-  int count = 0;
-  for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
-    if (isVisibleNode2d(parent->getChild(i)))
-      ++count;
-  return count;
-}
-
 int PhOutlinerModel::rowOfChild(PhNode3d *parent, PhNode3d *child) const {
   int row = 0;
   for (size_t i = 0; parent && i < parent->getChildCount(); ++i) {
@@ -1624,18 +1606,17 @@ QModelIndex PhOutlinerModel::addNode3d(PhScene *scene, PhNode3d *parentNode,
   if (!parentNode)
     return {};
   PhNode3d *raw = nullptr;
-  const int row = visibleChildCount(parentNode);
+  // New nodes go to the top of their parent's children (index 0).
   if (_cs) {
     auto command = std::make_unique<PhCreateNodeCommand<PhNode3d>>(
-        parentNode, name.toStdString());
-    raw = command->createdNode();
+        parentNode, name.toStdString(), 0);
     _cs->execute(std::move(command));
-    raw = parentNode->getChild(parentNode->getChildCount() - 1);
+    raw = parentNode->getChild(0);
   } else {
     raw = new PhNode3d(name.toStdString());
-    parentNode->addChild(raw);
+    parentNode->insertChild(raw, 0);
   }
-  return insertNode3dItem(scene, parentNode, raw, row);
+  return insertNode3dItem(scene, parentNode, raw, 0);
 }
 
 QModelIndex PhOutlinerModel::addNode2d(PhScene *scene, PhNode2d *parentNode,
@@ -1643,19 +1624,19 @@ QModelIndex PhOutlinerModel::addNode2d(PhScene *scene, PhNode2d *parentNode,
   if (!parentNode)
     return {};
   PhNode2d *raw = nullptr;
-  const int row = visibleChildCount2d(parentNode);
+  // New nodes go to the top of their parent's children (index 0).
   if (_cs) {
     auto command = std::make_unique<PhCreateNodeCommand<PhNode2d>>(
-        parentNode, name.toStdString());
+        parentNode, name.toStdString(), 0);
     _cs->execute(std::move(command));
-    raw = parentNode->getChild(parentNode->getChildCount() - 1);
+    raw = parentNode->getChild(0);
   } else {
     raw = new PhNode2d(name.toStdString());
-    parentNode->addChild(raw);
+    parentNode->insertChild(raw, 0);
   }
   if (raw && scene && scene->getSceneState() == PhScene::SceneState::Running)
     raw->start();
-  return insertNode2dItem(scene, parentNode, raw, row);
+  return insertNode2dItem(scene, parentNode, raw, 0);
 }
 
 static void registerQmlTypes_PhOutlinerModel() {

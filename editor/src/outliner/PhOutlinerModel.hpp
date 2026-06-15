@@ -247,8 +247,6 @@ private:
   PhGraphScene *graphScene(PhScene *scene) const;
   PhScene *activeScene() const;
 
-  int visibleChildCount(PhNode3d *parent) const;
-  int visibleChildCount2d(PhNode2d *parent) const;
   int rowOfChild(PhNode3d *parent, PhNode3d *child) const;
   int rowOfChild2d(PhNode2d *parent, PhNode2d *child) const;
   bool isDescendantOf(PhNode3d *node, PhNode3d *ancestor) const;
