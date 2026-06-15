@@ -57,6 +57,21 @@ static PhCursorShape resizeCursorForDirection(const PhVector2f &from,
   }
 }
 
+static PhCursorShape resizeCursorForCorner(const PhVector2f &corner,
+                                           const PhVector2f &edgeA,
+                                           const PhVector2f &edgeB,
+                                           PhCursorShape fallback) {
+  PhVector2f a = corner - edgeA;
+  PhVector2f b = corner - edgeB;
+  const float aLength = a.norm();
+  const float bLength = b.norm();
+  if (aLength < 1e-4f || bLength < 1e-4f)
+    return fallback;
+
+  const PhVector2f direction = a / aLength + b / bLength;
+  return resizeCursorForDirection({}, direction, fallback);
+}
+
 // ---------------------------------------------------------------------------
 // Impl
 // ---------------------------------------------------------------------------
@@ -106,13 +121,17 @@ PhCursorShape PhGizmoComponent2d::desiredCursor() const {
   case GizmoHandle2d::RotateHandle:
     return PhCursorShape::Rotate;
   case GizmoHandle2d::TL:
+    return resizeCursorForCorner(handles.tl, handles.tc, handles.ml,
+                                 PhCursorShape::ResizeNESW);
   case GizmoHandle2d::BR:
-    return resizeCursorForDirection(handles.tl, handles.br,
-                                    PhCursorShape::ResizeNESW);
+    return resizeCursorForCorner(handles.br, handles.bc, handles.mr,
+                                 PhCursorShape::ResizeNESW);
   case GizmoHandle2d::TR:
+    return resizeCursorForCorner(handles.tr, handles.tc, handles.mr,
+                                 PhCursorShape::ResizeNWSE);
   case GizmoHandle2d::BL:
-    return resizeCursorForDirection(handles.tr, handles.bl,
-                                    PhCursorShape::ResizeNWSE);
+    return resizeCursorForCorner(handles.bl, handles.bc, handles.ml,
+                                 PhCursorShape::ResizeNWSE);
   case GizmoHandle2d::TC:
   case GizmoHandle2d::BC:
     return resizeCursorForDirection(handles.tc, handles.bc,
@@ -340,10 +359,9 @@ bool PhGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
     // so the editor can reselect that front layer (handles still win above).
     if (hit == GizmoHandle2d::Body) {
       auto *scene = static_cast<PhScene2d *>(node->getScene());
-      if (scene &&
-          scene->pickNode(viewportToCanvas(e.x, e.y),
-                          static_cast<uint32_t>(PhNode2dFlag::NotSelectable)) !=
-              node)
+      if (scene && scene->pickNode(viewportToCanvas(e.x, e.y),
+                                   static_cast<uint32_t>(
+                                       PhNode2dFlag::NotSelectable)) != node)
         return false;
     }
 
