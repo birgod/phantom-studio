@@ -8,7 +8,7 @@
 struct PhRenderTexture::Impl {
   int width = 1920;
   int height = 1080;
-  PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
+  PhColor clearColor = PhColor::Transparent;
   std::unique_ptr<PhGpuTexture> msaaColorTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
 };
