@@ -9,8 +9,6 @@
 
 class PhScene;
 class PhSceneLoop;
-class PhAssetServer;
-class PhResourceServer;
 
 class PH_API PhSceneServer : public PhSubsystem, public PhObject {
 private:
@@ -28,15 +26,6 @@ public:
 
   bool initialize() override;
   void finalize() override;
-
-  /**
-   * @brief Create a Scene3d from a .scene file, wrap it in a PhSceneLoop,
-   *        and register it under the given name.
-   */
-  std::shared_ptr<PhSceneLoop> createFromFile(const std::string &name,
-                                              const std::string &path,
-                                              PhResourceServer *rs = nullptr,
-                                              PhAssetServer *as = nullptr);
 
   /**
    * @brief Serialize a registered scene back to a .scene file.

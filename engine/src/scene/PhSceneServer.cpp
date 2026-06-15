@@ -1,5 +1,4 @@
 #include "PhSceneServer.hpp"
-#include "PhAssetServer.hpp"
 #include "PhScene.hpp"
 #include "PhScene3d.hpp"
 #include "PhSceneLoop.hpp"
@@ -41,29 +40,6 @@ void PhSceneServer::finalize() {
     _impl->entries.clear();
   }
   _impl->initialized = false;
-}
-
-std::shared_ptr<PhSceneLoop>
-PhSceneServer::createFromFile(const std::string &name, const std::string &path,
-                              PhResourceServer *rs, PhAssetServer *as) {
-  auto scene = std::make_shared<PhScene3d>();
-  if (!PhScene3dArchive::loadFromFile(*scene, path, rs, as)) {
-    return nullptr;
-  }
-
-  scene->load();
-  auto loop = std::make_shared<PhSceneLoop>(scene);
-
-  {
-    std::unique_lock lock(_impl->mutex);
-    if (_impl->entries.contains(name)) {
-      scene->unload();
-      return nullptr;
-    }
-    _impl->entries[name] = {scene, loop};
-  }
-
-  return loop;
 }
 
 bool PhSceneServer::saveToFile(const std::string &name,
