@@ -11,6 +11,8 @@
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
 #include <PhTypeInfo.hpp>
+#include <PhEngine.hpp>
+#include <PhObject.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <algorithm>
@@ -47,6 +49,36 @@ bool isSceneType(const std::string &typeName) {
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
+
+// Resolver backed by the resource/asset servers: refType ids are reconnected to
+// live resources, opening the referenced asset on demand if not yet loaded.
+PhArchiveRefResolver engineRefResolver() {
+  PhArchiveRefResolver r;
+  r.idOf = [](const PhVariant &v) -> std::string {
+    if (auto sp = v.getObjectRef())
+      return std::static_pointer_cast<PhObject>(sp)->getId();
+    return {};
+  };
+  r.resolve = [](const std::string &id, PhTypeInfo *type) -> PhVariant {
+    if (id.empty())
+      return {};
+    auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    if (!rs)
+      return {};
+    auto obj = rs->getById(id);
+    if (!obj && as) {
+      as->openAssetById(id, rs);
+      obj = rs->getById(id);
+    }
+    if (!obj)
+      return {};
+    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
+                                    type ? &type->getTypeInfo()
+                                         : &typeid(void));
+  };
+  return r;
 }
 
 // Extension -> reflected resource type name, derived once from each resource
@@ -433,11 +465,30 @@ void PhAssetServer::saveInstanceAssets(PhResourceServer *rs) const {
     auto *ti = PhTypeRegistry::getType(&typeid(*res));
     if (!ti)
       continue;
-    PhArchive node = PhReflectionArchive::save(res.get(), ti);
+    PhArchiveRefResolver resolver = engineRefResolver();
+    PhArchive node = PhReflectionArchive::save(res.get(), ti, &resolver);
     PhFile file(src);
     if (file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       file.write(node.dump(PhArchive::Format::TOML));
   }
+}
+
+bool PhAssetServer::loadInstanceData(void *obj, PhTypeInfo *typeInfo,
+                                     const std::string &resPath) {
+  if (!obj || !typeInfo)
+    return false;
+  PhFile file(resPath);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return true; // freshly created asset — keep defaults
+
+  bool ok = false;
+  PhArchive node =
+      PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
+  if (ok && node.isObject()) {
+    PhArchiveRefResolver resolver = engineRefResolver();
+    PhReflectionArchive::load(obj, typeInfo, node, &resolver);
+  }
+  return true;
 }
 
 bool PhAssetServer::deleteAsset(const std::string &assetPath) {

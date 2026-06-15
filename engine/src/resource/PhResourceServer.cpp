@@ -9,12 +9,15 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 struct PhResourceServer::Impl {
   bool initialized = false;
   mutable std::shared_mutex cacheMutex;
   std::unordered_map<std::string, std::shared_ptr<PhResource>> cache;
+  std::recursive_mutex creationMutex;
+  std::unordered_set<std::string> creatingIds;
 
   // Thread pool for async loads
   std::vector<std::jthread> workers;
@@ -80,13 +83,33 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
 
   std::shared_ptr<PhResource> resource;
   {
-    std::unique_lock lock(_impl->cacheMutex);
-    auto it = _impl->cache.find(id);
-    if (it != _impl->cache.end())
-      return it->second;
-    resource = factory();
+    std::lock_guard creationLock(_impl->creationMutex);
+    {
+      std::shared_lock lock(_impl->cacheMutex);
+      auto it = _impl->cache.find(id);
+      if (it != _impl->cache.end())
+        return it->second;
+    }
+
+    if (_impl->creatingIds.contains(id))
+      return nullptr;
+    _impl->creatingIds.insert(id);
+
+    try {
+      resource = factory();
+    } catch (...) {
+      _impl->creatingIds.erase(id);
+      throw;
+    }
+    _impl->creatingIds.erase(id);
+    if (!resource)
+      return nullptr;
+
     resource->setId(id);
-    _impl->cache.emplace(id, resource);
+    {
+      std::unique_lock lock(_impl->cacheMutex);
+      _impl->cache.emplace(id, resource);
+    }
   }
 
   // Load CPU data now; only self-enabled resources are brought online (holder-
@@ -111,13 +134,33 @@ std::shared_ptr<PhResource> PhResourceServer::createAsyncInternal(
 
   std::shared_ptr<PhResource> resource;
   {
-    std::unique_lock lock(_impl->cacheMutex);
-    auto it = _impl->cache.find(id);
-    if (it != _impl->cache.end())
-      return it->second;
-    resource = factory();
+    std::lock_guard creationLock(_impl->creationMutex);
+    {
+      std::shared_lock lock(_impl->cacheMutex);
+      auto it = _impl->cache.find(id);
+      if (it != _impl->cache.end())
+        return it->second;
+    }
+
+    if (_impl->creatingIds.contains(id))
+      return nullptr;
+    _impl->creatingIds.insert(id);
+
+    try {
+      resource = factory();
+    } catch (...) {
+      _impl->creatingIds.erase(id);
+      throw;
+    }
+    _impl->creatingIds.erase(id);
+    if (!resource)
+      return nullptr;
+
     resource->setId(id);
-    _impl->cache.emplace(id, resource);
+    {
+      std::unique_lock lock(_impl->cacheMutex);
+      _impl->cache.emplace(id, resource);
+    }
   }
 
   // Decode CPU data on a worker thread. Self-enabled resources are also brought

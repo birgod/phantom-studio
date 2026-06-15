@@ -3,6 +3,7 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhReflection.hpp>
+#include <PhRenderTexture.hpp>
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <atomic>
@@ -29,6 +30,16 @@ protected:
   void onEnable() override { ++enableCallCount; }
   void onDisable() override { ++disableCallCount; }
 };
+
+TEST(PhRenderTextureTest, DefaultsToTransparentClearColor) {
+  PhRenderTexture texture;
+
+  EXPECT_EQ(texture.getClearColor(), PhColor::Transparent);
+
+  const PhColor opaqueColor{0.1f, 0.2f, 0.3f, 1.0f};
+  texture.setClearColor(opaqueColor);
+  EXPECT_EQ(texture.getClearColor(), opaqueColor);
+}
 
 // ============================================================================
 // Async test helpers
@@ -270,6 +281,30 @@ TEST(PhResourceServerTest, SyncCreateSetsReadyState) {
   EXPECT_TRUE(r->isReady());
   EXPECT_EQ(r->getState(), ResourceState::Ready);
 
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, FactoryCanResolveAndCreateResources) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto dependency = server.create<TestResource>("dependency");
+  std::shared_ptr<PhResource> nested;
+  std::shared_ptr<PhResource> owner;
+
+  EXPECT_NO_THROW(owner = server.createAsyncInternal(
+                      "owner", [&]() -> std::shared_ptr<PhResource> {
+                        EXPECT_EQ(server.getById("dependency"), dependency);
+                        nested = server.create<TestResource>("nested");
+                        return std::make_shared<TestResource>();
+                      }));
+
+  ASSERT_NE(owner, nullptr);
+  EXPECT_EQ(server.getById("owner"), owner);
+  EXPECT_EQ(server.getById("nested"), nested);
+
+  server.waitAll();
+  EXPECT_TRUE(owner->isReady());
   server.finalize();
 }
 
