@@ -58,6 +58,11 @@ private slots:
   void onAssetRenamed(const QString &oldPath, const QString &newPath);
   void onSceneDockClosed(const QString &assetPath);
   void onViewportAreaCurrentChanged(int index);
+  // Outliner-driven scene operations (close tab, rename asset, reorder).
+  void closeSceneByPath(const QString &assetPath);
+  void renameSceneByPath(const QString &assetPath, const QString &newName);
+  void moveSceneInOrder(const QString &sourcePath, const QString &targetPath,
+                        bool after);
 
 private:
   void setupMenuBar();

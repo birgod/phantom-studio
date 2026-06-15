@@ -113,6 +113,13 @@ public:
   Q_INVOKABLE QModelIndex addNodeWithWebCam();
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
+  // Rename dispatch shared by the inline editor: nodes rename in place, scenes
+  // delegate to the main window (the name is asset-backed).
+  Q_INVOKABLE void renameItem(const QModelIndex &index, const QString &name);
+  // Reorder a scene relative to another top-level scene (outliner drag). The
+  // actual ordering lives in the main window's open-order list.
+  Q_INVOKABLE void reorderScene(const QModelIndex &source,
+                                const QModelIndex &target, bool after);
   Q_INVOKABLE QModelIndex reparentNode(const QModelIndex &index,
                                        const QModelIndex &newParentIndex);
   Q_INVOKABLE QModelIndex moveNode(const QModelIndex &index,
@@ -173,6 +180,13 @@ signals:
                               const QModelIndex &parent);
   void requestDelete(const QModelIndex &index);
   void requestSavePrefab(const QModelIndex &index);
+  // A context-menu action asked the view to start inline-renaming a row.
+  void renameRequested(const QModelIndex &index);
+  // Scene lifecycle handled by the main window (owns docks and open order).
+  void requestCloseScene(const QString &assetPath);
+  void requestRenameScene(const QString &assetPath, const QString &newName);
+  void requestMoveScene(const QString &sourcePath, const QString &targetPath,
+                        bool after);
 
 private:
   struct Item {

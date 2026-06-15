@@ -395,6 +395,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           });
   connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
           &PhMainWindow::persistOpenScenes);
+  connect(_outlinerModel, &PhOutlinerModel::requestCloseScene, this,
+          &PhMainWindow::closeSceneByPath);
+  connect(_outlinerModel, &PhOutlinerModel::requestRenameScene, this,
+          &PhMainWindow::renameSceneByPath);
+  connect(_outlinerModel, &PhOutlinerModel::requestMoveScene, this,
+          &PhMainWindow::moveSceneInOrder);
   connect(_propertyModel, &PhPropertyModel::node2dChanged, this, [this]() {
     if (_activeView)
       _activeView->update();
@@ -1072,6 +1078,51 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
                                              : -1);
 
+  persistOpenScenes();
+}
+
+void PhMainWindow::closeSceneByPath(const QString &assetPath) {
+  // Mirror the tab close button: closing the dock fires `closed`, which runs
+  // onSceneDockClosed for the full teardown.
+  auto it = _sceneEntries.find(assetPath);
+  if (it == _sceneEntries.end() || !it->second.dock)
+    return;
+  it->second.dock->closeDockWidget();
+}
+
+void PhMainWindow::renameSceneByPath(const QString &assetPath,
+                                     const QString &newName) {
+  auto &engine = PhEngine::getInstance();
+  auto *as = engine.getSubsystem<PhAssetServer>();
+  if (!as)
+    return;
+  const QString oldPath = assetPath;
+  const QString dir = QFileInfo(oldPath).dir().absolutePath();
+  // Collision-free base name (excluding this asset so a no-op keeps its name).
+  const QString base = QString::fromStdString(as->uniqueAssetBaseName(
+      dir.toStdString(), newName.toStdString(), oldPath.toStdString()));
+  if (base == QFileInfo(oldPath).completeBaseName())
+    return; // unchanged
+  const QString newPath = QDir(dir).filePath(base + ".asset");
+  if (!as->renameAsset(oldPath.toStdString(), base.toStdString()))
+    return;
+  // Reuse the asset-rename flow (re-keys scene server, docks, outliner) and
+  // refresh the asset browser so its row follows the new file name.
+  _assetModel->refresh();
+  onAssetRenamed(oldPath, newPath);
+}
+
+void PhMainWindow::moveSceneInOrder(const QString &sourcePath,
+                                    const QString &targetPath, bool after) {
+  int from = _sceneOpenOrder.indexOf(sourcePath);
+  int to = _sceneOpenOrder.indexOf(targetPath);
+  if (from < 0 || to < 0 || from == to)
+    return;
+  _sceneOpenOrder.removeAt(from);
+  to = _sceneOpenOrder.indexOf(targetPath); // re-find after the removal
+  _sceneOpenOrder.insert(after ? to + 1 : to, sourcePath);
+  // sceneTabOrder() now reports the new order; rebuild to reorder the rows.
+  _outlinerModel->rebuild();
   persistOpenScenes();
 }
 

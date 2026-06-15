@@ -710,6 +710,27 @@ void PhOutlinerModel::renameNode(const QModelIndex &index,
   setData(index, name, NameRole);
 }
 
+void PhOutlinerModel::renameItem(const QModelIndex &index,
+                                 const QString &name) {
+  auto *item = itemFromIndex(index);
+  if (!item || name.trimmed().isEmpty())
+    return;
+  if (item->kind == ItemKind::Scene)
+    emit requestRenameScene(item->sceneName, name.trimmed());
+  else
+    renameNode(index, name.trimmed());
+}
+
+void PhOutlinerModel::reorderScene(const QModelIndex &source,
+                                   const QModelIndex &target, bool after) {
+  auto *s = itemFromIndex(source);
+  auto *t = itemFromIndex(target);
+  if (!s || !t || s == t || s->kind != ItemKind::Scene ||
+      t->kind != ItemKind::Scene)
+    return;
+  emit requestMoveScene(s->sceneName, t->sceneName, after);
+}
+
 QModelIndex PhOutlinerModel::reparentNode(const QModelIndex &index,
                                           const QModelIndex &newParentIndex) {
   auto *target = targetItemForNodeParent(newParentIndex);
@@ -1102,15 +1123,31 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     }
   }
 
-  if (canDelete(index)) {
+  auto *item = itemFromIndex(index);
+  const bool isScene = item && item->kind == ItemKind::Scene;
+
+  if (item) {
     if (!menu.isEmpty())
       menu.addSeparator();
+    menu.addAction(tr("Rename"), this,
+                   [this, index] { emit renameRequested(index); });
+  }
+
+  if (canDelete(index)) {
     menu.addAction(tr("Delete"), this,
                    [this, index] { emit requestDelete(index); });
   }
   if (canSavePrefab(index))
     menu.addAction(tr("Save as Prefab"), this,
                    [this, index] { emit requestSavePrefab(index); });
+
+  if (isScene) {
+    if (!menu.isEmpty())
+      menu.addSeparator();
+    menu.addAction(tr("Close Scene"), this, [this, path = item->sceneName] {
+      emit requestCloseScene(path);
+    });
+  }
 
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());

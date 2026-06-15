@@ -9,7 +9,24 @@ Rectangle {
     enabled: editorState.projectOpen
     property var draggedIndex
     property bool draggingNode: false
+    property bool draggedIsScene: false
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
+
+    // Stable key of the row currently in inline-rename mode ("" = none).
+    property string renamingKey: ""
+    // renameItem() may reset the model (scene rename), which steals focus and
+    // re-fires onEditingFinished; guard against the re-entrant commit.
+    property bool committingRename: false
+
+    function commitRename(index, newName) {
+        if (committingRename)
+            return
+        committingRename = true
+        renamingKey = "" // tear the editor down first
+        if (newName.trim().length > 0)
+            outlinerModel.renameItem(index, newName.trim())
+        committingRename = false
+    }
 
     // Opaque cover while no project is open: a flat empty panel matching the
     // theme rather than dimmed/stale content.
@@ -82,6 +99,9 @@ Rectangle {
             var path = outlinerModel.saveNodeAsPrefab(index, assetModel.currentPath)
             if (path)
                 assetModel.refresh()
+        }
+        function onRenameRequested(index) {
+            outlinerPanel.renamingKey = outlinerModel.stableKey(index)
         }
     }
 
@@ -333,7 +353,11 @@ Rectangle {
                     readonly property var nodeIndex: treeView.index(row, 0)
                     readonly property bool selected: treeView.currentRow === row
                     readonly property bool isScene: model.itemKind === "scene"
-                    readonly property bool canDrag: model.movable === true
+                    // Scenes drag to reorder; nodes drag to reparent/move.
+                    readonly property bool canDrag: model.movable === true || isScene
+                    readonly property bool isRenaming:
+                        outlinerPanel.renamingKey !== ""
+                        && outlinerPanel.renamingKey === model.stableKey
                     // Only spatial nodes carry an active/inactive toggle.
                     readonly property bool hasActiveToggle: model.itemKind === "node3d"
                                                          || model.itemKind === "node2d"
@@ -357,6 +381,7 @@ Rectangle {
                         nodeMouse.isDragging = false
                         outlinerPanel.draggingNode = false
                         outlinerPanel.draggedIndex = undefined
+                        outlinerPanel.draggedIsScene = false
                     }
 
                     Rectangle {
@@ -403,18 +428,44 @@ Rectangle {
                         }
                     }
 
-                    Text {
+                    Loader {
+                        id: nameLoader
                         anchors.left: typeBadge.right
                         anchors.leftMargin: 6
                         anchors.right: parent.right
                         anchors.rightMargin: (isScene || hasActiveToggle) ? 28 : 8
+                        anchors.verticalCenter: parent.verticalCenter
                         height: parent.height
-                        text: model.nodeName ?? model.display ?? ""
-                        color: model.active ? "#cccccc" : "#777777"
-                        font.pixelSize: 12
-                        font.bold: model.activeScene === true
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
+                        readonly property string displayName:
+                            model.nodeName ?? model.display ?? ""
+                        sourceComponent: isRenaming ? renameField : nameLabel
+
+                        Component {
+                            id: nameLabel
+                            Text {
+                                text: nameLoader.displayName
+                                color: model.active ? "#cccccc" : "#777777"
+                                font.pixelSize: 12
+                                font.bold: model.activeScene === true
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Component {
+                            id: renameField
+                            PhTextField {
+                                text: nameLoader.displayName
+                                font.pixelSize: 12
+                                color: "#cccccc"
+                                implicitHeight: 20
+                                leftPadding: 3
+                                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                Component.onCompleted: { selectAll(); forceActiveFocus() }
+                                onEditingFinished: outlinerPanel.commitRename(nodeIndex, text)
+                                Keys.onEscapePressed: outlinerPanel.renamingKey = ""
+                            }
+                        }
                     }
 
                     Image {
@@ -470,6 +521,8 @@ Rectangle {
                         id: nodeMouse
                         z: 5
                         anchors.fill: parent
+                        // Yield to the inline rename field for click/cursor input.
+                        enabled: !isRenaming
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         hoverEnabled: true
                         preventStealing: true
@@ -487,6 +540,7 @@ Rectangle {
                                 var dy = mouse.y - pressPos.y
                                 if (dx * dx + dy * dy > 64) {
                                     outlinerPanel.draggedIndex = nodeIndex
+                                    outlinerPanel.draggedIsScene = isScene
                                     outlinerPanel.draggingNode = true
                                     isDragging = true
                                 }
@@ -526,7 +580,13 @@ Rectangle {
                         z: 10
                         keys: [outlinerPanel.outlinerDragKey]
                         property real dragY: height / 2
-                        readonly property string currentDropMode: dropMode(dragY)
+                        // Scene drag onto another scene is a 2-way reorder (no
+                        // nesting), so collapse the middle "child" band away.
+                        readonly property bool sceneReorder:
+                            outlinerPanel.draggedIsScene && isScene
+                        readonly property string currentDropMode:
+                            sceneReorder ? (dragY >= height / 2 ? "after" : "before")
+                                         : dropMode(dragY)
 
                         onEntered: (drag) => dragY = drag.y
                         onPositionChanged: (drag) => dragY = drag.y
@@ -535,6 +595,19 @@ Rectangle {
                                                           : outlinerPanel.draggedIndex
                             if (!sourceIndex)
                                 return
+
+                            // A scene source only reorders relative to another
+                            // scene; never let it fall through to node reparent.
+                            var sourceIsScene = (drop.source && drop.source.isScene)
+                                                || outlinerPanel.draggedIsScene
+                            if (sourceIsScene) {
+                                if (isScene && sourceIndex !== nodeIndex) {
+                                    outlinerModel.reorderScene(
+                                        sourceIndex, nodeIndex, drop.y >= height / 2)
+                                    drop.accept(Qt.MoveAction)
+                                }
+                                return
+                            }
 
                             var oldParentIdx = outlinerModel.parentIndex(sourceIndex)
                             var newIndex
