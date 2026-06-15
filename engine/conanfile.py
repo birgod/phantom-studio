@@ -31,6 +31,7 @@ class PhantomEngineConan(ConanFile):
         self.options["tinygltf"].stb_image_write = False
         self.options["spdlog"].use_std_fmt = True
         if not self.options.use_system_sdl:
+            self.options["xkbcommon"].with_x11 = False
             self.options["sdl"].x11 = False
             self.options["sdl"].pulseaudio = False
             self.options["sdl"].sndio = False
