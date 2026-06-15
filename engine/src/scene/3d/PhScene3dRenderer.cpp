@@ -179,11 +179,13 @@ bool PhScene3dRenderer::renderImpl(
     return false;
   }
 
-  scene.renderScene(*commandBuffer, *camera,
-                    selectedNodes ? PhScene3dRenderMode::Editor
-                                  : PhScene3dRenderMode::Runtime,
-                    static_cast<uint32_t>(_impl->width),
-                    static_cast<uint32_t>(_impl->height));
+  scene.renderScene(
+      *commandBuffer, *camera,
+      selectedNodes ? PhScene3dRenderMode::Editor
+                    : PhScene3dRenderMode::Runtime,
+      static_cast<uint32_t>(_impl->width), static_cast<uint32_t>(_impl->height),
+      selectedNodes && !selectedNodes->empty() ? selectedNodes->front()
+                                               : nullptr);
   commandBuffer->endRenderPass();
 
   if (outline)

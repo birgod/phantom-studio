@@ -381,6 +381,43 @@ TEST(PhCameraComponent3dTest,
   EXPECT_NEAR(farClip.z(), 1.0f, 1e-5f);
 }
 
+TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {
+  PhScene3d scene;
+
+  PhNode3d viewNode("ViewCamera");
+  viewNode.transform().setPosition({0.0f, 0.0f, -5.0f});
+  viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
+  auto viewCamera = std::make_shared<PhCameraComponent3d>();
+  viewCamera->setPerspective(60.0f, 4.0f / 3.0f, 0.1f, 100.0f);
+  viewNode.addComponent(viewCamera);
+
+  auto *cameraNode = new PhNode3d("Camera");
+  cameraNode->addComponent(std::make_shared<PhCameraComponent3d>());
+  scene.getRootNode()->addChild(cameraNode);
+
+  EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600), cameraNode);
+}
+
+TEST(PhScene3dTest, CameraVisualizationPickingRespectsNotSelectable) {
+  PhScene3d scene;
+
+  PhNode3d viewNode("ViewCamera");
+  viewNode.transform().setPosition({0.0f, 0.0f, -5.0f});
+  viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
+  auto viewCamera = std::make_shared<PhCameraComponent3d>();
+  viewCamera->setPerspective(60.0f, 4.0f / 3.0f, 0.1f, 100.0f);
+  viewNode.addComponent(viewCamera);
+
+  auto *cameraNode = new PhNode3d("Camera");
+  cameraNode->setFlag(PhNodeFlag::NotSelectable);
+  cameraNode->addComponent(std::make_shared<PhCameraComponent3d>());
+  scene.getRootNode()->addChild(cameraNode);
+
+  EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600,
+                           static_cast<uint32_t>(PhNodeFlag::NotSelectable)),
+            nullptr);
+}
+
 TEST(PhScene3dTest, RuntimeCameraRejectsEditorOnlyCamera) {
   PhScene3d scene;
 

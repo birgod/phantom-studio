@@ -1,5 +1,6 @@
 #include "PhScene3d.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhCameraVisualization.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhEvent.hpp"
@@ -21,6 +22,102 @@
 #include <vector>
 
 namespace {
+
+constexpr float CAMERA_PICK_RADIUS_PX = 8.0f;
+
+bool projectToScreen(const PhVector3f &point, const PhMatrix4f &viewProjection,
+                     float viewportWidth, float viewportHeight,
+                     PhVector2f &screen) {
+  const PhVector4f clip(viewProjection *
+                        PhVector4f(point.x(), point.y(), point.z(), 1.0f));
+  if (clip.w() <= 1e-6f)
+    return false;
+
+  const float ndcZ = clip.z() / clip.w();
+  if (ndcZ < 0.0f || ndcZ > 1.0f)
+    return false;
+
+  const float ndcX = clip.x() / clip.w();
+  const float ndcY = clip.y() / clip.w();
+  screen = {(ndcX * 0.5f + 0.5f) * viewportWidth,
+            (0.5f - ndcY * 0.5f) * viewportHeight};
+  return true;
+}
+
+float cameraVisualizationHitDistance(const PhCameraVisualization &visualization,
+                                     const PhVector2f &cursor,
+                                     const PhMatrix4f &viewProjection,
+                                     float viewportWidth, float viewportHeight,
+                                     const PhVector3f &rayOrigin,
+                                     const PhVector3f &rayDirection) {
+  float bestT = -1.0f;
+  const float radiusSquared = CAMERA_PICK_RADIUS_PX * CAMERA_PICK_RADIUS_PX;
+
+  auto testSegment = [&](const PhVector3f &a, const PhVector3f &b) {
+    PhVector2f screenA;
+    PhVector2f screenB;
+    if (!projectToScreen(a, viewProjection, viewportWidth, viewportHeight,
+                         screenA) ||
+        !projectToScreen(b, viewProjection, viewportWidth, viewportHeight,
+                         screenB))
+      return;
+
+    const PhVector2f delta = screenB - screenA;
+    const float lengthSquared = delta.squaredNorm();
+    const float u =
+        lengthSquared > 1e-6f
+            ? std::clamp((cursor - screenA).dot(delta) / lengthSquared, 0.0f,
+                         1.0f)
+            : 0.0f;
+    const PhVector2f closest = screenA + delta * u;
+    if ((cursor - closest).squaredNorm() > radiusSquared)
+      return;
+
+    const PhVector3f worldPoint = a + (b - a) * u;
+    const float t = (worldPoint - rayOrigin).dot(rayDirection);
+    if (t > 0.0f && (bestT < 0.0f || t < bestT))
+      bestT = t;
+  };
+
+  for (size_t i = 0; i < visualization.corners.size(); ++i) {
+    testSegment(visualization.origin, visualization.corners[i]);
+    testSegment(visualization.corners[i],
+                visualization.corners[(i + 1) % visualization.corners.size()]);
+  }
+
+  for (size_t i = 0; i < visualization.marker.size(); ++i)
+    testSegment(visualization.marker[i],
+                visualization.marker[(i + 1) % visualization.marker.size()]);
+
+  PhVector2f markerScreen[3];
+  bool markerVisible = true;
+  for (size_t i = 0; i < visualization.marker.size(); ++i)
+    markerVisible &=
+        projectToScreen(visualization.marker[i], viewProjection, viewportWidth,
+                        viewportHeight, markerScreen[i]);
+
+  if (markerVisible) {
+    const PhVector2f v0 = markerScreen[1] - markerScreen[0];
+    const PhVector2f v1 = markerScreen[2] - markerScreen[0];
+    const PhVector2f v2 = cursor - markerScreen[0];
+    const float denominator = v0.x() * v1.y() - v1.x() * v0.y();
+    if (std::abs(denominator) > 1e-6f) {
+      const float u = (v2.x() * v1.y() - v1.x() * v2.y()) / denominator;
+      const float v = (v0.x() * v2.y() - v2.x() * v0.y()) / denominator;
+      if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f) {
+        const PhVector3f worldPoint =
+            visualization.marker[0] +
+            (visualization.marker[1] - visualization.marker[0]) * u +
+            (visualization.marker[2] - visualization.marker[0]) * v;
+        const float t = (worldPoint - rayOrigin).dot(rayDirection);
+        if (t > 0.0f && (bestT < 0.0f || t < bestT))
+          bestT = t;
+      }
+    }
+  }
+
+  return bestT;
+}
 
 // Möller–Trumbore over the mesh in its own local space. Returns the nearest
 // positive hit distance along (origin, dir), or -1 if the ray misses. `dir` is
@@ -226,7 +323,8 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             PhCameraComponent3d &camera,
                             PhScene3dRenderMode mode, uint32_t viewportWidth,
-                            uint32_t viewportHeight) {
+                            uint32_t viewportHeight,
+                            const PhNode3d *selectedNode) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
@@ -237,7 +335,7 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
 
   if (mode == PhScene3dRenderMode::Editor)
     renderEditorItems(commandBuffer, camera, viewProjection, cameraPos,
-                      viewportWidth, viewportHeight);
+                      viewportWidth, viewportHeight, selectedNode);
 }
 
 void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
@@ -245,7 +343,8 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                                   const PhMatrix4f &viewProjection,
                                   const PhVector3f &cameraPosition,
                                   uint32_t viewportWidth,
-                                  uint32_t viewportHeight) {
+                                  uint32_t viewportHeight,
+                                  const PhNode3d *selectedNode) {
   if (_impl->rootNode) {
     auto *gizmo = _impl->rootNode->getComponentInChildren<PhGizmoComponent3d>();
     if (gizmo)
@@ -257,7 +356,7 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
   _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPosition,
                                 static_cast<float>(viewportWidth),
                                 static_cast<float>(viewportHeight),
-                                getRootNode(), &camera);
+                                getRootNode(), &camera, selectedNode);
 }
 
 void PhScene3d::collectTargetCameras(PhNode3d *node,
@@ -366,11 +465,29 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
 
   PhNode3d *best = nullptr;
   float bestT = std::numeric_limits<float>::max();
+  PhNode3d *bestCamera = nullptr;
+  float bestCameraT = std::numeric_limits<float>::max();
+  const PhVector2f cursor{screenX, screenY};
+  const PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
 
   std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
     if (!node || !node->isActiveInHierarchy())
       return;
     if ((node->getFlags() & excludeFlags) == 0) {
+      for (auto *nodeCamera : node->getComponents<PhCameraComponent3d>()) {
+        if (!nodeCamera || nodeCamera == &camera || !nodeCamera->isEnabled())
+          continue;
+        PhCameraVisualization visualization;
+        if (!phBuildCameraVisualization(*nodeCamera, visualization))
+          continue;
+        const float t = cameraVisualizationHitDistance(
+            visualization, cursor, viewProjection, w, h, rayO, rayD);
+        if (t >= 0.0f && t < bestCameraT) {
+          bestCameraT = t;
+          bestCamera = node;
+        }
+      }
+
       for (auto *mr : node->getComponents<PhMeshRendererComponent3d>()) {
         if (!mr || !mr->isEnabled() || mr->hasFlag(PhComponentFlag::EditorOnly))
           continue;
@@ -406,7 +523,7 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
       walk(node->getChild(i));
   };
   walk(getRootNode());
-  return best;
+  return bestCamera ? bestCamera : best;
 }
 
 void PhScene3d::removeNodeSafe(PhNode3d *node) {

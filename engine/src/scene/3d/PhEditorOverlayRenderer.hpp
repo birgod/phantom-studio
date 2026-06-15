@@ -22,7 +22,8 @@ public:
   void render(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
               const PhVector3f &camPos, float viewportWidth,
               float viewportHeight, PhNode3d *root,
-              const PhCameraComponent3d *viewCamera = nullptr);
+              const PhCameraComponent3d *viewCamera = nullptr,
+              const PhNode3d *selectedNode = nullptr);
 
   void invalidate();
 

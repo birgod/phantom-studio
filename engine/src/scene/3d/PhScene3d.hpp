@@ -54,7 +54,8 @@ public:
   void renderScene(PhGpuCommandBuffer &commandBuffer);
   void renderScene(PhGpuCommandBuffer &commandBuffer,
                    PhCameraComponent3d &camera, PhScene3dRenderMode mode,
-                   uint32_t viewportWidth = 1, uint32_t viewportHeight = 1);
+                   uint32_t viewportWidth = 1, uint32_t viewportHeight = 1,
+                   const PhNode3d *selectedNode = nullptr);
 
   // Render all cameras that have a target texture into their textures.
   // Must be called outside any active render pass (it opens its own passes).
@@ -72,11 +73,11 @@ public:
   void addPriorityEventHandler(PhComponent3d *handler);
   void removePriorityEventHandler(PhComponent3d *handler);
 
-  // Ray-pick the nearest mesh node under a viewport pixel (origin top-left,
-  // logical pixels matching the gizmo/event convention). Broad-phase by each
-  // mesh's local AABB, then a triangle test, with the ray transformed into each
-  // node's local space. Nodes carrying any bit in `excludeFlags` are skipped.
-  // Returns null on empty space. Headless-safe (no GPU).
+  // Pick a camera visualization or the nearest mesh node under a viewport
+  // pixel (origin top-left, logical pixels matching the gizmo/event
+  // convention). Camera overlays use their visible screen-space shape; meshes
+  // use an AABB broad phase followed by triangle tests. Nodes carrying any bit
+  // in `excludeFlags` are skipped. Returns null on empty space. Headless-safe.
   PhNode3d *pickNode(float screenX, float screenY,
                      const PhCameraComponent3d &camera, uint32_t viewportWidth,
                      uint32_t viewportHeight, uint32_t excludeFlags = 0);
@@ -103,7 +104,8 @@ private:
                          PhCameraComponent3d &camera,
                          const PhMatrix4f &viewProjection,
                          const PhVector3f &cameraPosition,
-                         uint32_t viewportWidth, uint32_t viewportHeight);
+                         uint32_t viewportWidth, uint32_t viewportHeight,
+                         const PhNode3d *selectedNode);
 
   // Collect all cameras with a target texture from the node tree.
   void collectTargetCameras(PhNode3d *node,
