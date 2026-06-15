@@ -30,6 +30,33 @@ static constexpr float kStripeSpacingPx = 28.0f; // viewport px
 static constexpr float kStripeWidthPx = 12.0f;   // viewport px
 static const PhColor kStripeColor{0.85f, 0.85f, 0.85f, 0.35f};
 
+static PhCursorShape resizeCursorForDirection(const PhVector2f &from,
+                                              const PhVector2f &to,
+                                              PhCursorShape fallback) {
+  const float dx = to.x() - from.x();
+  const float dy = to.y() - from.y();
+  if (std::abs(dx) + std::abs(dy) < 1e-4f)
+    return fallback;
+
+  float angle = std::atan2(dy, dx);
+  if (angle < 0.0f)
+    angle += std::numbers::pi_v<float>;
+
+  const int direction = static_cast<int>(std::round(
+                            angle / (std::numbers::pi_v<float> * 0.25f))) %
+                        4;
+  switch (direction) {
+  case 0:
+    return PhCursorShape::ResizeH;
+  case 1:
+    return PhCursorShape::ResizeNWSE;
+  case 2:
+    return PhCursorShape::ResizeV;
+  default:
+    return PhCursorShape::ResizeNESW;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Impl
 // ---------------------------------------------------------------------------
@@ -74,22 +101,26 @@ GizmoHandle2d PhGizmoComponent2d::getHighlightHandle() const {
 }
 
 PhCursorShape PhGizmoComponent2d::desiredCursor() const {
+  const auto handles = computeHandlesViewport();
   switch (_impl->highlightHandle) {
   case GizmoHandle2d::RotateHandle:
     return PhCursorShape::Rotate;
-  // Canvas Y is up: the TL/BR handles sit visually at bottom-left/top-right
   case GizmoHandle2d::TL:
   case GizmoHandle2d::BR:
-    return PhCursorShape::ResizeNESW;
+    return resizeCursorForDirection(handles.tl, handles.br,
+                                    PhCursorShape::ResizeNESW);
   case GizmoHandle2d::TR:
   case GizmoHandle2d::BL:
-    return PhCursorShape::ResizeNWSE;
+    return resizeCursorForDirection(handles.tr, handles.bl,
+                                    PhCursorShape::ResizeNWSE);
   case GizmoHandle2d::TC:
   case GizmoHandle2d::BC:
-    return PhCursorShape::ResizeV;
+    return resizeCursorForDirection(handles.tc, handles.bc,
+                                    PhCursorShape::ResizeV);
   case GizmoHandle2d::ML:
   case GizmoHandle2d::MR:
-    return PhCursorShape::ResizeH;
+    return resizeCursorForDirection(handles.ml, handles.mr,
+                                    PhCursorShape::ResizeH);
   case GizmoHandle2d::Body:
     return PhCursorShape::Move;
   default:
