@@ -1,5 +1,6 @@
 #include "PhEngine.hpp"
 #include "PhAssetServer.hpp"
+#include "PhAudioServer.hpp"
 #include "PhCommandServer.hpp"
 #include "PhConfigBackend.hpp"
 #include "PhEventServer.hpp"
@@ -91,6 +92,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhEventServer>());
   registerSubsystem(std::make_unique<PhCommandServer>());
   registerSubsystem(std::make_unique<PhGpuServer>());
+  registerSubsystem(std::make_unique<PhAudioServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
   registerSubsystem(std::make_unique<PhSceneServer>());
