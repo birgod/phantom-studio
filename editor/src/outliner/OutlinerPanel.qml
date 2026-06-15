@@ -334,6 +334,9 @@ Rectangle {
                     readonly property bool selected: treeView.currentRow === row
                     readonly property bool isScene: model.itemKind === "scene"
                     readonly property bool canDrag: model.movable === true
+                    // Only spatial nodes carry an active/inactive toggle.
+                    readonly property bool hasActiveToggle: model.itemKind === "node3d"
+                                                         || model.itemKind === "node2d"
 
                     function dropMode(y) {
                         if (y < implicitHeight * 0.15)
@@ -403,8 +406,8 @@ Rectangle {
                     Text {
                         anchors.left: typeBadge.right
                         anchors.leftMargin: 6
-                        anchors.right: stateBadge.left
-                        anchors.rightMargin: 6
+                        anchors.right: parent.right
+                        anchors.rightMargin: (isScene || hasActiveToggle) ? 28 : 8
                         height: parent.height
                         text: model.nodeName ?? model.display ?? ""
                         color: model.active ? "#cccccc" : "#777777"
@@ -428,6 +431,39 @@ Rectangle {
                         source: "image://phicon/"
                                 + outlinerPanel.sceneStateIcon(model.sceneState)
                                 + "?color=" + encodeURIComponent(outlinerPanel.stateColor(model.sceneState))
+                    }
+
+                    // Eye toggle: flips the node's `active` property through the
+                    // model (command server), so the inspector stays in sync.
+                    MouseArea {
+                        id: eyeToggle
+                        z: 20
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 20
+                        height: parent.height
+                        visible: hasActiveToggle
+                        enabled: hasActiveToggle
+                        hoverEnabled: true
+                        // Show only on hover or when inactive, so active rows
+                        // stay uncluttered (Blender/Unity convention).
+                        opacity: (containsMouse || nodeMouse.containsMouse
+                                  || !model.active) ? 1.0 : 0.0
+                        onClicked: model.active = !model.active
+                        Image {
+                            anchors.centerIn: parent
+                            width: 14
+                            height: 14
+                            smooth: true
+                            sourceSize.width: 14
+                            sourceSize.height: 14
+                            source: "image://phicon/"
+                                    + (model.active ? "eye" : "eye-off")
+                                    + "?color=" + (model.active
+                                        ? (eyeToggle.containsMouse ? "%23ffffff" : "%23cccccc")
+                                        : "%23777777")
+                        }
                     }
 
                     MouseArea {
