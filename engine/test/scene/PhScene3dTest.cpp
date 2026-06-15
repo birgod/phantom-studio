@@ -1,8 +1,10 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhComponent3d.hpp>
+#include <PhGpuCommandBuffer.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
 #include <PhReflection.hpp>
+#include <PhScene3d.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeRegistry.hpp>
 #include <gtest/gtest.h>
@@ -34,6 +36,16 @@ class TaggedComponent : public PhComponent3d {
 public:
   std::string tag;
   explicit TaggedComponent(std::string t) : tag(std::move(t)) {}
+};
+
+class RenderCounterComponent : public PhComponent3d {
+public:
+  int renderCount = 0;
+
+  void render3d(PhGpuCommandBuffer &, const PhMatrix4f &,
+                const PhVector3f &) override {
+    ++renderCount;
+  }
 };
 
 // ============================================================================
@@ -367,6 +379,70 @@ TEST(PhCameraComponent3dTest,
 
   EXPECT_NEAR(nearClip.z(), 0.0f, 1e-5f);
   EXPECT_NEAR(farClip.z(), 1.0f, 1e-5f);
+}
+
+TEST(PhScene3dTest, RuntimeCameraRejectsEditorOnlyCamera) {
+  PhScene3d scene;
+
+  auto *runtimeNode = new PhNode3d("RuntimeCamera");
+  auto runtimeCamera = std::make_shared<PhCameraComponent3d>();
+  runtimeNode->addComponent(runtimeCamera);
+  scene.getRootNode()->addChild(runtimeNode);
+  scene.setRuntimeCamera(runtimeCamera.get());
+  EXPECT_EQ(scene.getRuntimeCamera(), runtimeCamera.get());
+
+  auto *editorNode = new PhNode3d("EditorCamera");
+  editorNode->setFlag(PhNodeFlag::EditorOnly);
+  auto editorCamera = std::make_shared<PhCameraComponent3d>();
+  editorCamera->setFlag(PhComponentFlag::EditorOnly);
+  editorNode->addComponent(editorCamera);
+  scene.getRootNode()->addChild(editorNode);
+
+  scene.setRuntimeCamera(editorCamera.get());
+  EXPECT_EQ(scene.getRuntimeCamera(), runtimeCamera.get());
+
+  scene.setRuntimeCamera(nullptr);
+  scene.setRuntimeCamera(editorCamera.get());
+  EXPECT_EQ(scene.getRuntimeCamera(), nullptr);
+}
+
+TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
+  PhScene3d scene;
+
+  auto *cameraNode = new PhNode3d("EditorCamera");
+  cameraNode->setFlag(PhNodeFlag::EditorOnly);
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  camera->setFlag(PhComponentFlag::EditorOnly);
+  cameraNode->addComponent(camera);
+  scene.getRootNode()->addChild(cameraNode);
+
+  auto *runtimeNode = new PhNode3d("Runtime");
+  auto runtimeRenderer = std::make_shared<RenderCounterComponent>();
+  runtimeNode->addComponent(runtimeRenderer);
+  scene.getRootNode()->addChild(runtimeNode);
+
+  auto *editorNode = new PhNode3d("Editor");
+  editorNode->setFlag(PhNodeFlag::EditorOnly);
+  auto editorNodeRenderer = std::make_shared<RenderCounterComponent>();
+  editorNode->addComponent(editorNodeRenderer);
+  scene.getRootNode()->addChild(editorNode);
+
+  auto *mixedNode = new PhNode3d("Mixed");
+  auto editorComponentRenderer = std::make_shared<RenderCounterComponent>();
+  editorComponentRenderer->setFlag(PhComponentFlag::EditorOnly);
+  mixedNode->addComponent(editorComponentRenderer);
+  scene.getRootNode()->addChild(mixedNode);
+
+  PhGpuCommandBuffer commandBuffer;
+  scene.renderScene(commandBuffer, *camera, PhScene3dRenderMode::Runtime);
+  EXPECT_EQ(runtimeRenderer->renderCount, 1);
+  EXPECT_EQ(editorNodeRenderer->renderCount, 0);
+  EXPECT_EQ(editorComponentRenderer->renderCount, 0);
+
+  scene.renderScene(commandBuffer, *camera, PhScene3dRenderMode::Editor);
+  EXPECT_EQ(runtimeRenderer->renderCount, 2);
+  EXPECT_EQ(editorNodeRenderer->renderCount, 1);
+  EXPECT_EQ(editorComponentRenderer->renderCount, 1);
 }
 
 // ============================================================================

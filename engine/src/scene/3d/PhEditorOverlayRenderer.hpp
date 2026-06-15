@@ -18,11 +18,11 @@ public:
   PhEditorOverlayRenderer &operator=(const PhEditorOverlayRenderer &) = delete;
 
   // Traverse root, build and render camera/light overlays.
-  // activeCamera is excluded from the frustum visualization.
+  // viewCamera is excluded from the frustum visualization.
   void render(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
               const PhVector3f &camPos, float viewportWidth,
               float viewportHeight, PhNode3d *root,
-              const PhCameraComponent3d *activeCamera = nullptr);
+              const PhCameraComponent3d *viewCamera = nullptr);
 
   void invalidate();
 

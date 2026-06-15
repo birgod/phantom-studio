@@ -4,8 +4,11 @@
 #include "PhColor.hpp"
 #include "PhImage.hpp"
 #include <memory>
+#include <vector>
 
 class PhScene3d;
+class PhCameraComponent3d;
+class PhNode3d;
 
 class PH_API PhScene3dRenderer {
 public:
@@ -28,11 +31,16 @@ public:
   // Render scene and download pixels to CPU image
   // Returns true on success
   bool render(PhScene3d &scene);
+  bool renderEditor(PhScene3d &scene, PhCameraComponent3d &camera,
+                    const std::vector<PhNode3d *> &selectedNodes);
 
   // RGBA8 image data after a successful render()
   const PhImage *image() const;
 
 private:
+  bool renderImpl(PhScene3d &scene, PhCameraComponent3d *camera,
+                  const std::vector<PhNode3d *> *selectedNodes);
+
   struct Impl;
   std::unique_ptr<Impl> _impl;
 };

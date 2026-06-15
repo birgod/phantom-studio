@@ -12,7 +12,6 @@
 #include "PhMesh3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
-#include "PhScene3d.hpp"
 #include <cstring>
 #include <functional>
 #include <vector>
@@ -205,13 +204,13 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
 }
 
 bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
-                                   const PhScene3d &scene,
+                                   const std::vector<PhNode3d *> &selectedNodes,
                                    const PhMatrix4f &viewProjection) {
   if (!_impl->maskTarget || !_impl->ensurePipelines())
     return false;
 
   std::vector<MeshDraw> draws;
-  for (auto *node : scene.getSelectedNodes())
+  for (auto *node : selectedNodes)
     collectDraws(node, draws);
   if (draws.empty())
     return false;

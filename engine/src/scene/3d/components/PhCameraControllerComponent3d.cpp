@@ -32,7 +32,9 @@ struct PhCameraControllerComponent3d::Impl {
 };
 
 PhCameraControllerComponent3d::PhCameraControllerComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  setFlag(PhComponentFlag::EditorOnly);
+}
 PhCameraControllerComponent3d::~PhCameraControllerComponent3d() = default;
 
 void PhCameraControllerComponent3d::setTarget(const PhVector3f &pos) {

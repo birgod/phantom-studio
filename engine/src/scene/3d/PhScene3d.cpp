@@ -93,18 +93,13 @@ float raycastMeshLocal(const PhMesh3d &mesh, const PhVector3f &origin,
 
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
-  PhCameraComponent3d *activeCamera = nullptr;
+  PhCameraComponent3d *runtimeCamera = nullptr;
   std::vector<PhLightComponent3d *> lights;
 
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
 
-  uint32_t viewportWidth = 1;
-  uint32_t viewportHeight = 1;
-
   PhEditorOverlayRenderer overlayRenderer;
-  bool editorOverlaysEnabled = false;
-  std::vector<PhNode3d *> selectedNodes;
 
   std::vector<PhComponent3d *> priorityHandlers;
 
@@ -120,14 +115,22 @@ PhScene3d::PhScene3d()
 
 PhScene3d::~PhScene3d() = default;
 
-void PhScene3d::setActiveCamera(PhCameraComponent3d *camera) {
-  _impl->activeCamera = camera;
+void PhScene3d::setRuntimeCamera(PhCameraComponent3d *camera) {
+  if (camera) {
+    auto *node = camera->getNode();
+    if (!node || node->getScene() != this ||
+        node->hasFlag(PhNodeFlag::EditorOnly) ||
+        camera->hasFlag(PhComponentFlag::EditorOnly)) {
+      return;
+    }
+  }
+  _impl->runtimeCamera = camera;
 }
-PhCameraComponent3d *PhScene3d::getActiveCamera() {
-  return _impl->activeCamera;
+PhCameraComponent3d *PhScene3d::getRuntimeCamera() {
+  return _impl->runtimeCamera;
 }
-const PhCameraComponent3d *PhScene3d::getActiveCamera() const {
-  return _impl->activeCamera;
+const PhCameraComponent3d *PhScene3d::getRuntimeCamera() const {
+  return _impl->runtimeCamera;
 }
 
 void PhScene3d::addLight(PhLightComponent3d *light) {
@@ -161,23 +164,6 @@ PhColor PhScene3d::getAmbientLight() const { return _impl->ambientLight; }
 PhNode3d *PhScene3d::getRootNode() { return _impl->rootNode.get(); }
 const PhNode3d *PhScene3d::getRootNode() const { return _impl->rootNode.get(); }
 
-uint32_t PhScene3d::getViewportWidth() const { return _impl->viewportWidth; }
-uint32_t PhScene3d::getViewportHeight() const { return _impl->viewportHeight; }
-
-void PhScene3d::setEditorOverlaysEnabled(bool enabled) {
-  _impl->editorOverlaysEnabled = enabled;
-}
-bool PhScene3d::isEditorOverlaysEnabled() const {
-  return _impl->editorOverlaysEnabled;
-}
-
-void PhScene3d::setSelectedNodes(std::vector<PhNode3d *> nodes) {
-  _impl->selectedNodes = std::move(nodes);
-}
-const std::vector<PhNode3d *> &PhScene3d::getSelectedNodes() const {
-  return _impl->selectedNodes;
-}
-
 void PhScene3d::onSceneLoad() {
   if (_impl->rootNode)
     _impl->rootNode->load();
@@ -201,12 +187,6 @@ void PhScene3d::onSceneUpdate(double deltaTime) {
 }
 
 bool PhScene3d::dispatchEvent(const PhEvent &event) {
-  if (auto *e = std::get_if<PhViewportResizeEvent>(&event)) {
-    if (e->width > 0)
-      _impl->viewportWidth = e->width;
-    if (e->height > 0)
-      _impl->viewportHeight = e->height;
-  }
   // Phase 1: priority handlers (e.g. gizmo) — order-independent from tree
   for (auto *h : _impl->priorityHandlers) {
     if (h && h->isEnabled() && h->onEvent(event))
@@ -234,50 +214,60 @@ void PhScene3d::removePriorityEventHandler(PhComponent3d *handler) {
 void PhScene3d::onSceneEvent(const PhEvent &event) { dispatchEvent(event); }
 
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer) {
-  onSceneRender(commandBuffer);
+  if (_impl->runtimeCamera)
+    renderScene(commandBuffer, *_impl->runtimeCamera,
+                PhScene3dRenderMode::Runtime);
 }
 
 void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
-  std::lock_guard<std::mutex> lock(_impl->renderMutex);
-
-  if (!_impl->activeCamera)
-    return;
-
-  PhMatrix4f viewProjection = _impl->activeCamera->getViewProjectionMatrix();
-  PhMatrix4f viewInv = _impl->activeCamera->getViewMatrix().inverse();
-  PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
-
-  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos);
-
-  // Gizmo: rendered by the component on the selected node
-  if (_impl->rootNode) {
-    auto *gizmo = _impl->rootNode->getComponentInChildren<PhGizmoComponent3d>();
-    if (gizmo)
-      gizmo->render(commandBuffer, viewProjection, cameraPos);
-  }
-
-  if (_impl->editorOverlaysEnabled) {
-    _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPos,
-                                  static_cast<float>(_impl->viewportWidth),
-                                  static_cast<float>(_impl->viewportHeight),
-                                  getRootNode(), _impl->activeCamera);
-  }
+  renderScene(commandBuffer);
 }
 
-void PhScene3d::renderFromCamera(PhGpuCommandBuffer &commandBuffer,
-                                 PhCameraComponent3d &camera) {
+void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
+                            PhCameraComponent3d &camera,
+                            PhScene3dRenderMode mode, uint32_t viewportWidth,
+                            uint32_t viewportHeight) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+
   PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
   PhMatrix4f viewInv = camera.getViewMatrix().inverse();
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
-  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos);
+
+  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode);
+
+  if (mode == PhScene3dRenderMode::Editor)
+    renderEditorItems(commandBuffer, camera, viewProjection, cameraPos,
+                      viewportWidth, viewportHeight);
+}
+
+void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
+                                  PhCameraComponent3d &camera,
+                                  const PhMatrix4f &viewProjection,
+                                  const PhVector3f &cameraPosition,
+                                  uint32_t viewportWidth,
+                                  uint32_t viewportHeight) {
+  if (_impl->rootNode) {
+    auto *gizmo = _impl->rootNode->getComponentInChildren<PhGizmoComponent3d>();
+    if (gizmo)
+      gizmo->render(commandBuffer, viewProjection, cameraPosition,
+                    static_cast<float>(viewportWidth),
+                    static_cast<float>(viewportHeight));
+  }
+
+  _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPosition,
+                                static_cast<float>(viewportWidth),
+                                static_cast<float>(viewportHeight),
+                                getRootNode(), &camera);
 }
 
 void PhScene3d::collectTargetCameras(PhNode3d *node,
                                      std::vector<PhCameraComponent3d *> &out) {
-  if (!node || !node->isActiveInHierarchy())
+  if (!node || !node->isActiveInHierarchy() ||
+      node->hasFlag(PhNodeFlag::EditorOnly))
     return;
   for (auto *cam : node->getComponents<PhCameraComponent3d>())
-    if (cam && cam->isEnabled() && cam->getTargetTexture())
+    if (cam && cam->isEnabled() && !cam->hasFlag(PhComponentFlag::EditorOnly) &&
+        cam->getTargetTexture())
       out.push_back(cam);
   for (size_t i = 0; i < node->getChildCount(); ++i)
     collectTargetCameras(node->getChild(i), out);
@@ -323,40 +313,49 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
 
     if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
       continue;
-    renderFromCamera(commandBuffer, *cam);
+    PhMatrix4f viewProjection = cam->getViewProjectionMatrix();
+    PhMatrix4f viewInv = cam->getViewMatrix().inverse();
+    PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+    renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
+               PhScene3dRenderMode::Runtime);
     commandBuffer.endRenderPass();
   }
 }
 
 void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                            const PhMatrix4f &viewProjection,
-                           const PhVector3f &cameraPosition) {
+                           const PhVector3f &cameraPosition,
+                           PhScene3dRenderMode mode) {
   if (!node || !node->isActiveInHierarchy())
+    return;
+  if (mode == PhScene3dRenderMode::Runtime &&
+      node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
   for (auto *c : node->getAllComponents())
-    if (c && c->isEnabled())
+    if (c && c->isEnabled() &&
+        (mode == PhScene3dRenderMode::Editor ||
+         !c->hasFlag(PhComponentFlag::EditorOnly)))
       c->render3d(commandBuffer, viewProjection, cameraPosition);
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
-    renderNode(node->getChild(i), commandBuffer, viewProjection,
-               cameraPosition);
+    renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition,
+               mode);
 }
 
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
-                             uint32_t excludeFlags) {
-  auto *cam = _impl->activeCamera;
-  if (!cam)
-    return nullptr;
-  const float w = static_cast<float>(_impl->viewportWidth);
-  const float h = static_cast<float>(_impl->viewportHeight);
+                              const PhCameraComponent3d &camera,
+                              uint32_t viewportWidth, uint32_t viewportHeight,
+                              uint32_t excludeFlags) {
+  const float w = static_cast<float>(viewportWidth);
+  const float h = static_cast<float>(viewportHeight);
   if (w <= 0.0f || h <= 0.0f)
     return nullptr;
 
   // Screen pixel -> world ray (same unprojection the gizmo uses).
   const float ndcX = 2.0f * screenX / w - 1.0f;
   const float ndcY = 1.0f - 2.0f * screenY / h;
-  const PhMatrix4f invVP = cam->getViewProjectionMatrix().inverse();
+  const PhMatrix4f invVP = camera.getViewProjectionMatrix().inverse();
   auto unproject = [&](float z) -> PhVector3f {
     auto hv = invVP * PhVector4f(ndcX, ndcY, z, 1.0f);
     const float iw = hv(3);
@@ -373,7 +372,7 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
       return;
     if ((node->getFlags() & excludeFlags) == 0) {
       for (auto *mr : node->getComponents<PhMeshRendererComponent3d>()) {
-        if (!mr || !mr->isEnabled())
+        if (!mr || !mr->isEnabled() || mr->hasFlag(PhComponentFlag::EditorOnly))
           continue;
         PhMesh3d *mesh = mr->getMesh().get();
         if (!mesh)

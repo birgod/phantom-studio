@@ -230,9 +230,9 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
       if (auto *child = createNodeImpl(elem, refs))
         root->addChild(child);
 
-  if (!scene.getActiveCamera())
+  if (!scene.getRuntimeCamera())
     if (auto *cam = root->getComponentInChildren<PhCameraComponent3d>())
-      scene.setActiveCamera(cam);
+      scene.setRuntimeCamera(cam);
 
   return true;
 }

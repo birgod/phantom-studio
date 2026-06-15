@@ -4,10 +4,11 @@
 #include "PhColor.hpp"
 #include "PhMatrix.hpp"
 #include <memory>
+#include <vector>
 
 class PhGpuCommandBuffer;
 class PhGpuTexture;
-class PhScene3d;
+class PhNode3d;
 
 // Screen-space selection outline. Renders the selected meshes' silhouettes into
 // a coverage mask, then composites a uniform-width ring around them onto the
@@ -29,7 +30,8 @@ public:
 
   // Render selected silhouettes into the mask. Opens its own render pass.
   // Returns true if anything was drawn (i.e. a composite is worth doing).
-  bool renderMask(PhGpuCommandBuffer &cb, const PhScene3d &scene,
+  bool renderMask(PhGpuCommandBuffer &cb,
+                  const std::vector<PhNode3d *> &selectedNodes,
                   const PhMatrix4f &viewProjection);
 
   // Composite the outline onto `colorTarget` (loaded, not cleared). Opens its

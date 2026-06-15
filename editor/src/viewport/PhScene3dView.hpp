@@ -11,6 +11,7 @@
 
 class PhScene3d;
 class PhNode3d;
+class PhCameraComponent3d;
 
 class PhScene3dView : public PhSceneView {
   Q_OBJECT
@@ -49,6 +50,7 @@ protected:
 
 private:
   PhCameraControllerComponent3d *cameraController() const;
+  PhCameraComponent3d *editorCamera() const;
   void reflectSelection(const PhSelectionModel::Selection &selection);
 
   class PhScene3dViewNode;

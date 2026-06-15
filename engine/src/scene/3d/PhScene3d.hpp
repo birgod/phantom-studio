@@ -15,6 +15,11 @@ class PhLightComponent3d;
 class PhGpuCommandBuffer;
 class PhComponent3d;
 
+enum class PhScene3dRenderMode {
+  Runtime,
+  Editor,
+};
+
 class PH_API PhScene3d : public PhScene {
 private:
   struct Impl;
@@ -29,9 +34,9 @@ public:
   PhScene3d(PhScene3d &&) = delete;
   PhScene3d &operator=(PhScene3d &&) = delete;
 
-  void setActiveCamera(PhCameraComponent3d *camera);
-  PhCameraComponent3d *getActiveCamera();
-  const PhCameraComponent3d *getActiveCamera() const;
+  void setRuntimeCamera(PhCameraComponent3d *camera);
+  PhCameraComponent3d *getRuntimeCamera();
+  const PhCameraComponent3d *getRuntimeCamera() const;
 
   void addLight(PhLightComponent3d *light);
   void removeLight(PhLightComponent3d *light);
@@ -47,6 +52,9 @@ public:
   const PhNode3d *getRootNode() const;
 
   void renderScene(PhGpuCommandBuffer &commandBuffer);
+  void renderScene(PhGpuCommandBuffer &commandBuffer,
+                   PhCameraComponent3d &camera, PhScene3dRenderMode mode,
+                   uint32_t viewportWidth = 1, uint32_t viewportHeight = 1);
 
   // Render all cameras that have a target texture into their textures.
   // Must be called outside any active render pass (it opens its own passes).
@@ -64,23 +72,14 @@ public:
   void addPriorityEventHandler(PhComponent3d *handler);
   void removePriorityEventHandler(PhComponent3d *handler);
 
-  uint32_t getViewportWidth() const;
-  uint32_t getViewportHeight() const;
-
-  void setEditorOverlaysEnabled(bool enabled);
-  bool isEditorOverlaysEnabled() const;
-
-  // Nodes highlighted with a selection outline (editor only). The outline
-  // covers each node's mesh renderers and those of its descendants.
-  void setSelectedNodes(std::vector<PhNode3d *> nodes);
-  const std::vector<PhNode3d *> &getSelectedNodes() const;
-
   // Ray-pick the nearest mesh node under a viewport pixel (origin top-left,
   // logical pixels matching the gizmo/event convention). Broad-phase by each
   // mesh's local AABB, then a triangle test, with the ray transformed into each
   // node's local space. Nodes carrying any bit in `excludeFlags` are skipped.
   // Returns null on empty space. Headless-safe (no GPU).
-  PhNode3d *pickNode(float screenX, float screenY, uint32_t excludeFlags = 0);
+  PhNode3d *pickNode(float screenX, float screenY,
+                     const PhCameraComponent3d &camera, uint32_t viewportWidth,
+                     uint32_t viewportHeight, uint32_t excludeFlags = 0);
 
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions() override;
@@ -98,11 +97,13 @@ protected:
 private:
   void renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                   const PhMatrix4f &viewProjection,
-                  const PhVector3f &cameraPosition);
+                  const PhVector3f &cameraPosition, PhScene3dRenderMode mode);
 
-  // Render scene geometry from a camera's point of view (no gizmo/overlays).
-  void renderFromCamera(PhGpuCommandBuffer &commandBuffer,
-                        PhCameraComponent3d &camera);
+  void renderEditorItems(PhGpuCommandBuffer &commandBuffer,
+                         PhCameraComponent3d &camera,
+                         const PhMatrix4f &viewProjection,
+                         const PhVector3f &cameraPosition,
+                         uint32_t viewportWidth, uint32_t viewportHeight);
 
   // Collect all cameras with a target texture from the node tree.
   void collectTargetCameras(PhNode3d *node,

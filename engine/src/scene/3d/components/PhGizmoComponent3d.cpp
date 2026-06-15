@@ -8,7 +8,6 @@
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflectionArchive.hpp"
-#include "PhScene3d.hpp"
 #include "PhSetPropertyCommand.hpp"
 #include <cmath>
 #include <numbers>
@@ -74,6 +73,9 @@ static float closestAxisParam(const PhVector3f &rayOrigin,
 struct PhGizmoComponent3d::Impl {
   GizmoMode mode = GizmoMode::Translate;
   int highlightAxis = -1;
+  PhCameraComponent3d *camera = nullptr;
+  uint32_t viewportWidth = 1;
+  uint32_t viewportHeight = 1;
 
   PhGpuPrimitiveBatch batch;
 
@@ -104,6 +106,14 @@ void PhGizmoComponent3d::setMode(GizmoMode mode) {
 GizmoMode PhGizmoComponent3d::getMode() const { return _impl->mode; }
 bool PhGizmoComponent3d::isDragging() const { return _impl->dragAxis >= 0; }
 
+void PhGizmoComponent3d::setView(PhCameraComponent3d *camera,
+                                 uint32_t viewportWidth,
+                                 uint32_t viewportHeight) {
+  _impl->camera = camera;
+  _impl->viewportWidth = viewportWidth;
+  _impl->viewportHeight = viewportHeight;
+}
+
 PhCursorShape PhGizmoComponent3d::desiredCursor() const {
   int axis = _impl->dragAxis >= 0 ? _impl->dragAxis : _impl->highlightAxis;
   if (axis < 0)
@@ -129,16 +139,12 @@ void PhGizmoComponent3d::invalidateGpu() { _impl->batch.invalidate(); }
 // Render
 // ---------------------------------------------------------------------------
 void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &vp,
-                                const PhVector3f &cameraPos) {
+                                const PhVector3f &cameraPos,
+                                float viewportWidth, float viewportHeight) {
   auto *node = getNode();
   if (!node)
     return;
-  auto *scene3d = static_cast<PhScene3d *>(node->getScene());
-  if (!scene3d)
-    return;
-  float vpW = static_cast<float>(scene3d->getViewportWidth());
-  float vpH = static_cast<float>(scene3d->getViewportHeight());
-  if (vpW <= 0 || vpH <= 0)
+  if (viewportWidth <= 0 || viewportHeight <= 0)
     return;
 
   PhMatrix4f world = node->getWorldMatrix();
@@ -194,7 +200,7 @@ void PhGizmoComponent3d::render(PhGpuCommandBuffer &cb, const PhMatrix4f &vp,
     break;
   }
 
-  batch.flush(cb, vp, vpW, vpH);
+  batch.flush(cb, vp, viewportWidth, viewportHeight);
 }
 
 // ---------------------------------------------------------------------------
@@ -205,15 +211,12 @@ PhGizmoComponent3d::computeRay(float screenX, float screenY) const {
   auto *node = getNode();
   if (!node)
     return {{}, {}};
-  auto *scene3d = static_cast<PhScene3d *>(node->getScene());
-  if (!scene3d)
-    return {{}, {}};
-  auto *cam = scene3d->getActiveCamera();
+  auto *cam = _impl->camera;
   if (!cam)
     return {{}, {}};
 
-  float w = static_cast<float>(scene3d->getViewportWidth());
-  float h = static_cast<float>(scene3d->getViewportHeight());
+  float w = static_cast<float>(_impl->viewportWidth);
+  float h = static_cast<float>(_impl->viewportHeight);
   if (w <= 0 || h <= 0)
     return {{}, {}};
 

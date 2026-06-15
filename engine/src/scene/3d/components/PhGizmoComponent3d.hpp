@@ -5,9 +5,11 @@
 #include "PhCursor.hpp"
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
+#include <cstdint>
 #include <memory>
 
 class PhGpuCommandBuffer;
+class PhCameraComponent3d;
 
 enum class GizmoMode { Translate, Rotate, Scale };
 
@@ -30,8 +32,11 @@ public:
   bool isDragging() const;
   PhCursorShape desiredCursor() const;
 
+  void setView(PhCameraComponent3d *camera, uint32_t viewportWidth,
+               uint32_t viewportHeight);
   void render(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
-              const PhVector3f &cameraPosition);
+              const PhVector3f &cameraPosition, float viewportWidth,
+              float viewportHeight);
 
   bool onEvent(const PhEvent &event) override;
 

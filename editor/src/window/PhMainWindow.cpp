@@ -213,7 +213,7 @@ void collectNodesNamed(PhNode3d *node, const std::string &name,
   if (!node)
     return;
 
-  if (node->getName() == name)
+  if (node->getName() == name && node->hasFlag(PhNodeFlag::EditorOnly))
     out.push_back(node);
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
@@ -234,46 +234,27 @@ PhNode3d *createEditorCameraNode(PhScene3d &scene) {
   camNode->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
   camNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
   auto cam = std::make_shared<PhCameraComponent3d>();
+  cam->setFlag(PhComponentFlag::EditorOnly);
   cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
   camNode->addComponent(cam);
   scene.getRootNode()->addChild(camNode);
-  scene.setActiveCamera(cam.get());
   return camNode;
 }
 
-void ensureSingleEditorCamera(PhScene3d &scene) {
+PhNode3d *ensureSingleEditorCamera(PhScene3d &scene) {
   std::vector<PhNode3d *> editorCameras;
   collectNodesNamed(scene.getRootNode(), kEditorCameraName, editorCameras);
 
-  auto *activeCamera = scene.getActiveCamera();
-  auto *activeCameraNode = activeCamera ? activeCamera->getNode() : nullptr;
-
   PhNode3d *keep = nullptr;
-  if (activeCameraNode && activeCameraNode->getName() == kEditorCameraName) {
-    keep = activeCameraNode;
-  } else if (!activeCamera) {
-    for (auto *node : editorCameras)
-      if (node->getComponent<PhCameraComponent3d>()) {
-        keep = node;
-        break;
-      }
-  }
-
-  if (!activeCamera) {
-    if (keep) {
-      keep->setFlags(kEditorCameraFlags);
-      scene.setActiveCamera(keep->getComponent<PhCameraComponent3d>());
-    } else if (!editorCameras.empty()) {
-      keep = editorCameras.front();
-      keep->setFlags(kEditorCameraFlags);
-      auto cam = std::make_shared<PhCameraComponent3d>();
-      cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
-      keep->addComponent(cam);
-      scene.setActiveCamera(cam.get());
-    } else {
-      keep = createEditorCameraNode(scene);
+  for (auto *node : editorCameras)
+    if (node->getComponent<PhCameraComponent3d>()) {
+      keep = node;
+      break;
     }
-  }
+
+  if (!keep)
+    keep = editorCameras.empty() ? createEditorCameraNode(scene)
+                                 : editorCameras.front();
 
   for (auto it = editorCameras.rbegin(); it != editorCameras.rend(); ++it) {
     auto *node = *it;
@@ -281,8 +262,19 @@ void ensureSingleEditorCamera(PhScene3d &scene) {
       deleteDetachedNode(node);
   }
 
-  if (keep)
+  if (keep) {
     keep->setFlags(kEditorCameraFlags);
+    auto *camera = keep->getComponent<PhCameraComponent3d>();
+    if (!camera) {
+      auto newCamera = std::make_shared<PhCameraComponent3d>();
+      newCamera->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+      keep->addComponent(newCamera);
+      camera = newCamera.get();
+    }
+    camera->setFlag(PhComponentFlag::EditorOnly);
+  }
+
+  return keep;
 }
 
 void ensureSingleEditorGrid(PhScene3d &scene) {
@@ -295,6 +287,7 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
   auto *gridNode = new PhNode3d(kEditorGridName);
   gridNode->setFlags(kEditorGridFlags);
   auto grid = std::make_shared<PhGridRendererComponent3d>();
+  grid->setFlag(PhComponentFlag::EditorOnly);
   gridNode->addComponent(grid);
   scene.getRootNode()->addChild(gridNode);
 }
@@ -901,7 +894,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // set the editor display name (asset basename) afterwards.
   scene->setName(sceneName.toStdString());
 
-  ensureSingleEditorCamera(*scene);
+  PhNode3d *editorCameraNode = ensureSingleEditorCamera(*scene);
   ensureSingleEditorGrid(*scene);
 
   scene->start();
@@ -923,7 +916,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   dock->setWidget(qw);
 
   PhScene3d *scenePtr = scene.get();
-  PhNode3d *camNodePtr = scenePtr->getActiveCamera()->getNode();
+  PhNode3d *camNodePtr = editorCameraNode;
 
   SceneEntry entry;
   entry.scene = std::move(scene);

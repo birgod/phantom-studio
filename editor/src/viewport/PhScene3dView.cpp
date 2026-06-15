@@ -8,6 +8,7 @@
 #include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <vector>
 
 class PhScene3dView::PhScene3dViewNode : public QSGTextureProvider,
                                          public QSGSimpleTextureNode {
@@ -19,6 +20,7 @@ public:
 
   QSGTexture *texture() const override;
   void setScene(PhScene3d *scene);
+  void setEditorView(PhCameraComponent3d *camera, PhNode3d *selectedNode);
   void sync();
   void render();
 
@@ -30,6 +32,8 @@ private:
   PhScene3dRenderer _sceneRenderer;
   QSGTexture *_qsgTexture = nullptr;
   PhScene3d *_scene3d = nullptr;
+  PhCameraComponent3d *_camera = nullptr;
+  PhNode3d *_selectedNode = nullptr;
 };
 
 // ---------------------------------------------------------------------------
@@ -40,13 +44,23 @@ PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {}
 PhScene3dView::~PhScene3dView() = default;
 
 PhCameraControllerComponent3d *PhScene3dView::cameraController() const {
-  if (!_cameraNode) return nullptr;
+  if (!_cameraNode)
+    return nullptr;
   return _cameraNode->getComponent<PhCameraControllerComponent3d>();
 }
 
+PhCameraComponent3d *PhScene3dView::editorCamera() const {
+  return _cameraNode ? _cameraNode->getComponent<PhCameraComponent3d>()
+                     : nullptr;
+}
+
 void PhScene3dView::setScene(PhScene *scene) {
-  _scene3d = static_cast<PhScene3d *>(scene);
-  if (_scene3d) _scene3d->setEditorOverlaysEnabled(true);
+  auto *scene3d = static_cast<PhScene3d *>(scene);
+  if (_scene3d != scene3d) {
+    setSelectedNode(nullptr);
+    setCameraNode(nullptr);
+  }
+  _scene3d = scene3d;
   PhSceneView::setScene(scene);
 }
 
@@ -64,11 +78,19 @@ void PhScene3dView::setCameraNode(PhNode3d *node) {
     if (!_cameraComponent)
       _cameraComponent = std::make_shared<PhCameraControllerComponent3d>();
     _cameraNode->addComponent(_cameraComponent);
+    _cameraComponent->onEvent(
+        PhViewportResizeEvent{.width = static_cast<uint32_t>(width()),
+                              .height = static_cast<uint32_t>(height())});
   }
+
+  if (_gizmoComponent)
+    _gizmoComponent->setView(editorCamera(), static_cast<uint32_t>(width()),
+                             static_cast<uint32_t>(height()));
 }
 
 void PhScene3dView::setTargetPosition(const PhVector3f &pos) {
-  if (_cameraComponent) _cameraComponent->setTarget(pos);
+  if (_cameraComponent)
+    _cameraComponent->setTarget(pos);
 }
 
 void PhScene3dView::setSelectedNode(PhNode3d *node) {
@@ -83,14 +105,9 @@ void PhScene3dView::setSelectedNode(PhNode3d *node) {
     if (!_gizmoComponent)
       _gizmoComponent = std::make_shared<PhGizmoComponent3d>();
     _selectedNode->addComponent(_gizmoComponent);
+    _gizmoComponent->setView(editorCamera(), static_cast<uint32_t>(width()),
+                             static_cast<uint32_t>(height()));
     _scene3d->addPriorityEventHandler(_gizmoComponent.get());
-  }
-
-  if (_scene3d) {
-    if (_selectedNode)
-      _scene3d->setSelectedNodes({_selectedNode});
-    else
-      _scene3d->setSelectedNodes({});
   }
   update();
 }
@@ -108,11 +125,10 @@ void PhScene3dView::setSelectionModel(PhSelectionModel *selection) {
 
 void PhScene3dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
-  PhNode3d *node =
-      (selection.kind == PhSelectionModel::Kind::Node3d &&
-       selection.scene == baseScene())
-          ? static_cast<PhNode3d *>(selection.object)
-          : nullptr;
+  PhNode3d *node = (selection.kind == PhSelectionModel::Kind::Node3d &&
+                    selection.scene == baseScene())
+                       ? static_cast<PhNode3d *>(selection.object)
+                       : nullptr;
   if (node != _selectedNode)
     setSelectedNode(node);
 }
@@ -122,9 +138,11 @@ int PhScene3dView::gizmoMode() const {
 }
 
 void PhScene3dView::setGizmoMode(int mode) {
-  if (!_gizmoComponent) return;
+  if (!_gizmoComponent)
+    return;
   auto m = static_cast<GizmoMode>(mode);
-  if (_gizmoComponent->getMode() == m) return;
+  if (_gizmoComponent->getMode() == m)
+    return;
   _gizmoComponent->setMode(m);
   emit gizmoModeChanged();
   update();
@@ -134,16 +152,21 @@ void PhScene3dView::setGizmoMode(int mode) {
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
 void PhScene3dView::onViewportResized(uint32_t w, uint32_t h) {
-  if (_scene3d)
+  if (_scene3d) {
     _scene3d->dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
+    if (_gizmoComponent)
+      _gizmoComponent->setView(editorCamera(), w, h);
+  }
 }
 
 void PhScene3dView::onHoverEntered() {
-  if (auto *cc = cameraController()) cc->setInputActive(true);
+  if (auto *cc = cameraController())
+    cc->setInputActive(true);
 }
 
 void PhScene3dView::onHoverLeft() {
-  if (auto *cc = cameraController()) cc->setInputActive(false);
+  if (auto *cc = cameraController())
+    cc->setInputActive(false);
 }
 
 void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
@@ -154,9 +177,8 @@ void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
 void PhScene3dView::onAfterMousePress(QMouseEvent *e, bool consumed) {
   // Arm a pick only when the gizmo didn't grab the press and no camera-control
   // modifier is held (Shift pans, Alt is reserved); a plain left-drag orbits.
-  _pressForSelect =
-      !consumed && e->button() == Qt::LeftButton &&
-      !(e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier));
+  _pressForSelect = !consumed && e->button() == Qt::LeftButton &&
+                    !(e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier));
   if (_pressForSelect)
     _pressPos = e->position();
 }
@@ -173,12 +195,17 @@ void PhScene3dView::onAfterMouseRelease(QMouseEvent *e) {
   if (qAbs(d.x()) + qAbs(d.y()) > 4.0)
     return;
 
-  PhNode3d *hit =
-      _scene3d->pickNode(static_cast<float>(e->position().x()),
-                         static_cast<float>(e->position().y()),
-                         static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+  auto *camera = editorCamera();
+  if (!camera)
+    return;
+  PhNode3d *hit = _scene3d->pickNode(
+      static_cast<float>(e->position().x()),
+      static_cast<float>(e->position().y()), *camera,
+      static_cast<uint32_t>(width()), static_cast<uint32_t>(height()),
+      static_cast<uint32_t>(PhNodeFlag::NotSelectable));
   // Empty space picks the scene (clears the node, keeps the scene section),
-  // matching the 2D view; the hub then drives gizmo/outline via reflectSelection.
+  // matching the 2D view; the hub then drives gizmo/outline via
+  // reflectSelection.
   if (hit)
     _selection->select(PhSelectionModel::Kind::Node3d, hit, baseScene());
   else
@@ -186,13 +213,18 @@ void PhScene3dView::onAfterMouseRelease(QMouseEvent *e) {
 }
 
 void PhScene3dView::doRender() {
-  if (_node) _node->render();
+  if (_node)
+    _node->render();
 }
 
 QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
   PhScene3dViewNode *node = static_cast<PhScene3dViewNode *>(oldNode);
-  if (!node) { node = new PhScene3dViewNode(this); _node = node; }
+  if (!node) {
+    node = new PhScene3dViewNode(this);
+    _node = node;
+  }
   node->setScene(_scene3d);
+  node->setEditorView(editorCamera(), _selectedNode);
   node->sync();
   return node;
 }
@@ -217,6 +249,12 @@ void PhScene3dView::PhScene3dViewNode::setScene(PhScene3d *scene) {
   _scene3d = scene;
 }
 
+void PhScene3dView::PhScene3dViewNode::setEditorView(
+    PhCameraComponent3d *camera, PhNode3d *selectedNode) {
+  _camera = camera;
+  _selectedNode = selectedNode;
+}
+
 void PhScene3dView::PhScene3dViewNode::sync() {
   _dpr = _window->effectiveDevicePixelRatio();
   const QSize newSize =
@@ -239,8 +277,12 @@ void PhScene3dView::PhScene3dViewNode::sync() {
 }
 
 void PhScene3dView::PhScene3dViewNode::render() {
-  if (!_sceneRenderer.isReady() || !_scene3d) return;
-  if (_sceneRenderer.render(*_scene3d)) {
+  if (!_sceneRenderer.isReady() || !_scene3d || !_camera)
+    return;
+  std::vector<PhNode3d *> selectedNodes;
+  if (_selectedNode)
+    selectedNodes.push_back(_selectedNode);
+  if (_sceneRenderer.renderEditor(*_scene3d, *_camera, selectedNodes)) {
     const PhImage *img = _sceneRenderer.image();
     if (img) {
       QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,

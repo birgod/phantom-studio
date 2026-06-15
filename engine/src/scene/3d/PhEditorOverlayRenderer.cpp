@@ -160,7 +160,7 @@ void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
                                      const PhVector3f &camPos,
                                      float viewportWidth, float viewportHeight,
                                      PhNode3d *root,
-                                     const PhCameraComponent3d *activeCamera) {
+                                     const PhCameraComponent3d *viewCamera) {
   if (!root || viewportWidth <= 0 || viewportHeight <= 0)
     return;
 
@@ -168,8 +168,8 @@ void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
   std::vector<PhLightComponent3d *> lights;
   collectComponents(root, cameras, lights);
 
-  // Skip the active (rendering) camera — its frustum is viewed from inside.
-  cameras.erase(std::remove(cameras.begin(), cameras.end(), activeCamera),
+  // Skip the view camera because its frustum is viewed from inside.
+  cameras.erase(std::remove(cameras.begin(), cameras.end(), viewCamera),
                 cameras.end());
 
   if (cameras.empty() && lights.empty())

@@ -119,7 +119,22 @@ void PhScene3dRenderer::setClearColor(const PhColor &color) {
 }
 
 bool PhScene3dRenderer::render(PhScene3d &scene) {
+  return renderImpl(scene, scene.getRuntimeCamera(), nullptr);
+}
+
+bool PhScene3dRenderer::renderEditor(
+    PhScene3d &scene, PhCameraComponent3d &camera,
+    const std::vector<PhNode3d *> &selectedNodes) {
+  return renderImpl(scene, &camera, &selectedNodes);
+}
+
+bool PhScene3dRenderer::renderImpl(
+    PhScene3d &scene, PhCameraComponent3d *camera,
+    const std::vector<PhNode3d *> *selectedNodes) {
   if (!isReady()) {
+    return false;
+  }
+  if (!camera) {
     return false;
   }
 
@@ -139,11 +154,9 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
   // Selection outline: rasterize selected silhouettes into the mask before the
   // viewport pass; composited after it (below).
   bool outline = false;
-  if (scene.isEditorOverlaysEnabled() && !scene.getSelectedNodes().empty()) {
-    if (auto *cam = scene.getActiveCamera())
-      outline = _impl->outline.renderMask(*commandBuffer, scene,
-                                          cam->getViewProjectionMatrix());
-  }
+  if (selectedNodes && !selectedNodes->empty())
+    outline = _impl->outline.renderMask(*commandBuffer, *selectedNodes,
+                                        camera->getViewProjectionMatrix());
 
   PhGpuColorTargetInfo colorTarget;
   if (_impl->msaaTarget) {
@@ -166,7 +179,11 @@ bool PhScene3dRenderer::render(PhScene3d &scene) {
     return false;
   }
 
-  scene.renderScene(*commandBuffer);
+  scene.renderScene(*commandBuffer, *camera,
+                    selectedNodes ? PhScene3dRenderMode::Editor
+                                  : PhScene3dRenderMode::Runtime,
+                    static_cast<uint32_t>(_impl->width),
+                    static_cast<uint32_t>(_impl->height));
   commandBuffer->endRenderPass();
 
   if (outline)
