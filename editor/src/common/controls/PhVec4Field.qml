@@ -76,10 +76,17 @@ RowLayout {
                 accentColor: channel.modelData.tint
                 font.pixelSize: 10; color: "#cccccc"; leftPadding: accentLeftPadding; implicitHeight: 24
                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                // Only commit a typed edit when the user actually changed the
+                // text: editingFinished also fires on plain focus-out, which
+                // would commit a value frozen at focus time over one driven
+                // externally.
+                property bool _dirty: false
                 Component.onCompleted: channel.sync(true)
-                onActiveFocusChanged: activeFocus ? root.editBegin() : root.editEnd()
-                onTextEdited: { var v = parseFloat(text); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
+                onActiveFocusChanged: { if (activeFocus) { _dirty = false; root.editBegin() } else root.editEnd() }
+                onTextEdited: { _dirty = true; var v = parseFloat(text); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
                 onEditingFinished: {
+                    if (!_dirty) return
+                    _dirty = false
                     var v = parseFloat(text)
                     if (Number.isFinite(v)) { text = root.formattedValue(v); root.commitChannel(channel.modelData.key, v) }
                 }

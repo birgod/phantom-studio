@@ -91,10 +91,16 @@ RowLayout {
         Layout.preferredWidth: root.slider ? 50 : -1
         font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
         background: Rectangle { color: "#3c3c3c"; radius: 2 }
+        // Only commit a typed edit when the user actually changed the text:
+        // editingFinished also fires on plain focus-out, which would otherwise
+        // commit a value frozen at focus time over one driven externally.
+        property bool _dirty: false
         Component.onCompleted: text = formattedValue(value)
-        onActiveFocusChanged: activeFocus ? root.editBegin() : root.editEnd()
-        onTextEdited: { var v = parsedValue(NaN); if (Number.isFinite(v)) root.commit(v) }
+        onActiveFocusChanged: { if (activeFocus) { _dirty = false; root.editBegin() } else root.editEnd() }
+        onTextEdited: { _dirty = true; var v = parsedValue(NaN); if (Number.isFinite(v)) root.commit(v) }
         onEditingFinished: {
+            if (!_dirty) return
+            _dirty = false
             var v = parsedValue(NaN); if (Number.isFinite(v)) { text = formattedValue(v); root.commit(v) }
         }
         WheelHandler {
