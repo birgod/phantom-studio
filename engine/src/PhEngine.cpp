@@ -82,7 +82,7 @@ bool PhEngine::initialize() {
   // config with the bundled, older fontconfig and chatters version-skew noise.
   PhFontSystem::initialize();
 
-  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA)) {
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_AUDIO)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
     PhLogger::finalize();
     return false;
