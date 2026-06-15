@@ -121,11 +121,11 @@ Rectangle {
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
-                    // One key per type so stacked DropAreas dispatch correctly:
-                    // textures -> asset-path, models/meshes -> scene-container.
-                    Drag.mimeData: assetModel.isTextureType(model.assetType)
-                        ? ({ "application/x-phantom-asset-path": model.filePath ?? "" })
-                        : ({ "application/x-phantom-scene-container-path": model.filePath ?? "" })
+                    // Every asset drags as the same unified descriptor; the drop
+                    // target decides what it becomes (see PhEditor.dragKey /
+                    // PhAssetInstancer).
+                    Drag.mimeData: ({ "application/x-phantom-dragitem":
+                        editor.makeAssetDrag(model.filePath ?? "", model.typeName ?? "") })
                     Drag.hotSpot.x: width / 2
                     Drag.hotSpot.y: height / 2
 
@@ -231,10 +231,11 @@ Rectangle {
                             isDragging = false
                         }
                         onPositionChanged: (mouse) => {
-                            if (pressed && !isDragging &&
-                                    (model.assetType === "scene3d" || model.assetType === "mesh3d"
-                                     || model.assetType === "prefab"
-                                     || assetModel.isTextureType(model.assetType))) {
+                            // Any asset is draggable; only plain folders and the
+                            // ".." parent entry are not.
+                            if (pressed && !isDragging
+                                    && model.assetType !== "parent"
+                                    && (!model.isDirectory || model.assetType === "scene3d")) {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y
                                 if (dx * dx + dy * dy > 64)

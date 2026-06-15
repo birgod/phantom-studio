@@ -105,12 +105,11 @@ public:
                                        const QString &typeName);
   Q_INVOKABLE QStringList
   graphNodeCatalog(const QModelIndex &parentIndex) const;
-  Q_INVOKABLE QModelIndex addNodeWithSceneContainer(const QString &filePath);
-  Q_INVOKABLE QModelIndex instantiatePrefab(const QString &filePath);
+  // Drop a unified drag descriptor (see PhDragItem / PhEditor::makeAssetDrag)
+  // onto the active scene's root; the engine instancer decides what it becomes.
+  Q_INVOKABLE QModelIndex dropItem(const QString &descriptor);
   Q_INVOKABLE QString saveNodeAsPrefab(const QModelIndex &index,
                                        const QString &destFolder);
-  Q_INVOKABLE QModelIndex addNodeWithTexture(const QString &filePath);
-  Q_INVOKABLE QModelIndex addNodeWithWebCam();
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
   // Rename dispatch shared by the inline editor: nodes rename in place, scenes
@@ -125,10 +124,8 @@ public:
   Q_INVOKABLE QModelIndex moveNode(const QModelIndex &index,
                                    const QModelIndex &newParentIndex, int row);
   Q_INVOKABLE QModelIndex parentIndex(const QModelIndex &index) const;
-  Q_INVOKABLE QModelIndex sceneIndex(const QModelIndex &index) const;
   Q_INVOKABLE int rowInParent(const QModelIndex &index) const;
   Q_INVOKABLE int childCount(const QModelIndex &index) const;
-  Q_INVOKABLE QVariant objectPointer(const QModelIndex &index) const;
   Q_INVOKABLE bool canCreateChild(const QModelIndex &index) const;
   Q_INVOKABLE bool canDelete(const QModelIndex &index) const;
   Q_INVOKABLE bool canSavePrefab(const QModelIndex &index) const;

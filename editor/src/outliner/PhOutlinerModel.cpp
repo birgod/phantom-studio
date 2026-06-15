@@ -1,6 +1,8 @@
 #include "PhOutlinerModel.hpp"
 
+#include "PhDragItem.hpp"
 #include <PhAddGraphNodeCommand.hpp>
+#include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
@@ -10,17 +12,11 @@
 #include <PhEngine.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
-#include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhInstantiateNodePresetCommand.hpp>
-#include <PhMaterial3d.hpp>
-#include <PhMesh3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
-#include <PhPbrMaterial3d.hpp>
-#include <PhRef.hpp>
 #include <PhNodePreset.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhResourceServer.hpp>
@@ -29,14 +25,10 @@
 #include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
-#include <PhSceneContainer3d.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSetPropertyCommand.hpp>
-#include <PhSpriteRendererComponent2d.hpp>
-#include <PhTexture.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
-#include <PhWebCamTexture.hpp>
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
@@ -461,115 +453,57 @@ PhOutlinerModel::graphNodeCatalog(const QModelIndex &parentIndex) const {
   return out;
 }
 
-QModelIndex
-PhOutlinerModel::addNodeWithSceneContainer(const QString &filePath) {
-  PhScene *scene = activeScene();
-  auto *root = scene ? rootNode3d(scene) : nullptr;
-  if (!root)
+// Drop an asset (or object) onto the active scene's root. The engine's
+// PhAssetInstancer decides what the payload becomes (container/mesh/prefab → 3D
+// node, texture → 2D sprite, …); this just routes by the active scene kind and
+// commits the new node.
+QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
+  const PhDragItem item = PhDragItem::parse(descriptor);
+  if (!item.isValid())
     return {};
-  const int fragmentPos = filePath.indexOf('#');
-  const QString assetPath =
-      fragmentPos >= 0 ? filePath.left(fragmentPos) : filePath;
-  if (assetPath.endsWith(".prefab"))
-    return instantiatePrefab(assetPath);
-
-  const QString fragment =
-      fragmentPos >= 0 ? filePath.mid(fragmentPos + 1) : QString{};
-  const QString meshId =
-      fragment.startsWith("mesh:") ? fragment.mid(5) : QString{};
-
-  // Load + publish the container so its subresources are first-class resources.
-  auto *rs =
-      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  if (!rs)
-    return {};
-  std::shared_ptr<PhSceneContainer3d> container;
-  if (_as) {
-    if (const PhAsset *asset = _as->getByPath(assetPath.toStdString())) {
-      _as->openAsset(assetPath.toStdString(), rs);
-      container =
-          std::dynamic_pointer_cast<PhSceneContainer3d>(rs->getById(asset->id));
-    }
-  } else {
-    const std::string p = assetPath.toStdString();
-    container = rs->create<PhSceneContainer3d>(p);
-    if (container && !container->isLoaded())
-      container->loadFromFile(p);
-    if (container)
-      container->publishInto(*rs);
-  }
-  if (!container || !container->isLoaded())
-    return {};
-
-  // A "#mesh:<id>" fragment instantiates just that mesh's primitive; otherwise
-  // the whole node graph is reproduced.
-  PhNode3d *built = nullptr;
-  if (!meshId.isEmpty()) {
-    for (const auto &prim : container->getPrimitives()) {
-      if (prim.meshId != meshId.toStdString())
-        continue;
-      built = new PhNode3d(QFileInfo(assetPath).baseName().toStdString());
-      auto mr = std::make_shared<PhMeshRendererComponent3d>();
-      mr->setMesh(PhSharedRef<PhMesh3d>(container->getMesh(prim.meshId)));
-      std::vector<std::shared_ptr<PhMaterial3d>> mats;
-      if (auto m = container->getMaterial(prim.materialId))
-        mats.push_back(std::move(m));
-      mr->setMaterials(std::move(mats));
-      built->addComponent(mr);
-      break;
-    }
-  } else {
-    built = PhScene3dArchive::instantiateContainer(*container);
-  }
-  if (!built)
-    return {};
-
-  const std::string name = built->getName().empty()
-                               ? QFileInfo(assetPath).baseName().toStdString()
-                               : built->getName();
-  PhNode3d *raw = built;
-  std::unique_ptr<PhNode3d> owned(built);
-  if (_cs)
-    _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-        root, std::move(owned), "Add " + name));
-  else
-    root->addChild(owned.release());
-  refresh();
-  return indexFromObject(raw);
-}
-
-QModelIndex PhOutlinerModel::instantiatePrefab(const QString &filePath) {
   PhScene *scene = activeScene();
   if (!scene)
     return {};
+  auto *instancer = PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
+  if (!instancer)
+    return {};
+  const PhDropPayload payload = item.toPayload();
+
   if (scene->getSceneType() == PhScene::SceneType::Scene2D) {
     auto *root = rootNode2d(scene);
-    auto *node =
-        root ? PhScene2dArchive::loadPrefab(filePath.toStdString()) : nullptr;
+    if (!root)
+      return {};
+    PhNode2d *node = instancer->instantiate2d(payload);
     if (!node)
       return {};
+    PhNode2d *raw = node;
+    const std::string name = node->getName();
     if (_cs)
       _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-          root, std::unique_ptr<PhNode2d>(node), "Add Prefab"));
+          root, std::unique_ptr<PhNode2d>(node), "Add " + name));
     else
       root->addChild(node);
     if (scene->getSceneState() == PhScene::SceneState::Running)
-      node->start();
+      raw->start();
     refresh();
-    return indexFromObject(node);
+    return indexFromObject(raw);
   }
+
   auto *root = rootNode3d(scene);
-  auto *node =
-      root ? PhScene3dArchive::loadPrefab(filePath.toStdString()) : nullptr;
+  if (!root)
+    return {};
+  PhNode3d *node = instancer->instantiate3d(payload);
   if (!node)
     return {};
+  PhNode3d *raw = node;
+  const std::string name = node->getName();
   if (_cs)
     _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-        root, std::unique_ptr<PhNode3d>(node), "Add Prefab"));
+        root, std::unique_ptr<PhNode3d>(node), "Add " + name));
   else
     root->addChild(node);
   refresh();
-  return indexFromObject(node);
+  return indexFromObject(raw);
 }
 
 QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
@@ -593,65 +527,6 @@ QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
                                                                    : QString{};
   }
   return {};
-}
-
-QModelIndex PhOutlinerModel::addNodeWithTexture(const QString &filePath) {
-  PhScene *scene = activeScene();
-  auto *root = scene ? rootNode2d(scene) : nullptr;
-  if (!root)
-    return {};
-  auto node = std::make_unique<PhNode2d>(
-      QFileInfo(filePath).completeBaseName().toStdString());
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *rs = _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  if (as && rs) {
-    if (const PhAsset *asset = as->getByPath(filePath.toStdString())) {
-      PhImage image;
-      if (image.load(PhAssetServer::resolveSource(*asset).c_str()) &&
-          image.isValid() && as->openAsset(filePath.toStdString(), rs)) {
-        if (auto texture =
-                std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id))) {
-          node->setSize(PhVector2f(static_cast<float>(image.width()),
-                                   static_cast<float>(image.height())));
-          auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
-          sprite->setTexture(texture);
-          node->addComponent(sprite);
-        }
-      }
-    }
-  }
-  PhNode2d *raw = node.get();
-  if (_cs)
-    _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-        root, std::move(node), "Add Sprite"));
-  else
-    root->addChild(node.release());
-  if (scene->getSceneState() == PhScene::SceneState::Running)
-    raw->start();
-  refresh();
-  return indexFromObject(raw);
-}
-
-QModelIndex PhOutlinerModel::addNodeWithWebCam() {
-  PhScene *scene = activeScene();
-  auto *root = scene ? rootNode2d(scene) : nullptr;
-  if (!root)
-    return {};
-  auto node = std::make_unique<PhNode2d>("WebCam");
-  node->setSize(PhVector2f(640.0f, 480.0f));
-  auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
-  sprite->setTexture(std::shared_ptr<PhTexture>(std::make_shared<PhWebCamTexture>()));
-  node->addComponent(sprite);
-  PhNode2d *raw = node.get();
-  if (_cs)
-    _cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-        root, std::move(node), "Add WebCam"));
-  else
-    root->addChild(node.release());
-  if (scene->getSceneState() == PhScene::SceneState::Running)
-    raw->start();
-  refresh();
-  return indexFromObject(raw);
 }
 
 void PhOutlinerModel::removeNode(const QModelIndex &index) {
@@ -789,13 +664,6 @@ QModelIndex PhOutlinerModel::parentIndex(const QModelIndex &index) const {
   return parent(index);
 }
 
-QModelIndex PhOutlinerModel::sceneIndex(const QModelIndex &index) const {
-  for (auto *item = itemFromIndex(index); item; item = item->parent)
-    if (item->kind == ItemKind::Scene)
-      return indexFromItem(item);
-  return {};
-}
-
 int PhOutlinerModel::rowInParent(const QModelIndex &index) const {
   auto *item = itemFromIndex(index);
   if (!item)
@@ -809,12 +677,6 @@ int PhOutlinerModel::rowInParent(const QModelIndex &index) const {
 
 int PhOutlinerModel::childCount(const QModelIndex &index) const {
   return rowCount(index);
-}
-
-QVariant PhOutlinerModel::objectPointer(const QModelIndex &index) const {
-  auto *item = itemFromIndex(index);
-  return QVariant::fromValue(
-      static_cast<void *>(item ? item->object : nullptr));
 }
 
 bool PhOutlinerModel::canCreateChild(const QModelIndex &index) const {

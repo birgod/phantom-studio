@@ -9,6 +9,8 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMetaObject>
@@ -17,6 +19,36 @@
 PhEditor &PhEditor::getInstance() {
   static PhEditor editor;
   return editor;
+}
+
+// ── Drag & drop ─────────────────────────────────────────────────────────────
+QString PhEditor::dragKey() const {
+  return QStringLiteral("application/x-phantom-dragitem");
+}
+
+QString PhEditor::makeAssetDrag(const QString &filePath,
+                                const QString &typeName) const {
+  const int hash = filePath.indexOf('#');
+  QJsonObject o;
+  o["kind"] = "asset";
+  o["typeName"] = typeName;
+  o["path"] = hash >= 0 ? filePath.left(hash) : filePath;
+  if (hash >= 0)
+    o["fragment"] = filePath.mid(hash + 1);
+  return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+QString PhEditor::makeObjectDrag(const QString &objectId,
+                                 const QString &typeName,
+                                 const QString &sceneId,
+                                 const QString &label) const {
+  QJsonObject o;
+  o["kind"] = "object";
+  o["typeName"] = typeName;
+  o["objectId"] = objectId;
+  o["sceneId"] = sceneId;
+  o["label"] = label;
+  return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
 QWidget *PhEditor::hostWidget() const {

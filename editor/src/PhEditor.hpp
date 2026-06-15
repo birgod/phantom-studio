@@ -91,6 +91,22 @@ public:
   Q_INVOKABLE int showChoiceMenu(const QStringList &options,
                                  int currentIndex = -1);
 
+  // ── Drag & drop ────────────────────────────────────────────────────────
+  // A single MIME type carries a JSON descriptor of whatever is being dragged;
+  // drop targets parse it and decide what to do (see PhDragItem / the engine's
+  // PhAssetInstancer). Sources build the descriptor through these helpers so
+  // the shape and key live in one place. `dragKey` is the only MIME key any
+  // Drag/DropArea needs.
+  Q_PROPERTY(QString dragKey READ dragKey CONSTANT)
+  QString dragKey() const;
+  // `filePath` may carry a "#fragment" sub-asset selector; it is split out.
+  Q_INVOKABLE QString makeAssetDrag(const QString &filePath,
+                                    const QString &typeName) const;
+  Q_INVOKABLE QString makeObjectDrag(const QString &objectId,
+                                     const QString &typeName,
+                                     const QString &sceneId,
+                                     const QString &label) const;
+
 private:
   PhEditor() = default;
 

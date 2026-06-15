@@ -664,39 +664,17 @@ Rectangle {
 
             }
 
+            // Any asset dropped onto the scene area is instantiated by the
+            // engine instancer, routed by the active scene kind (see dropItem).
             DropArea {
                 anchors.fill: parent
-                keys: ["application/x-phantom-scene-container-path"]
+                keys: [editor.dragKey]
                 onDropped: (drop) => {
-                    var filePath = drop.getDataAsString("application/x-phantom-scene-container-path")
-                    if (filePath) {
+                    var desc = drop.getDataAsString(editor.dragKey)
+                    if (desc) {
                         var parentIdx = outlinerModel.index(-1, -1)
                         outlinerPanel.prepareCreation(parentIdx)
-                        var newIdx = outlinerModel.addNodeWithSceneContainer(filePath)
-                        outlinerPanel.rebuildAfterCreation(newIdx, parentIdx)
-                    }
-                    drop.accept()
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    visible: parent.containsDrag
-                    color: "#4ec9b0"
-                    opacity: 0.08
-                    radius: 4
-                    border.color: "#4ec9b0"
-                    border.width: 2
-                }
-            }
-
-            DropArea {
-                anchors.fill: parent
-                keys: ["application/x-phantom-asset-path"]
-                onDropped: (drop) => {
-                    var filePath = drop.getDataAsString("application/x-phantom-asset-path")
-                    if (filePath) {
-                        var parentIdx = outlinerModel.index(-1, -1)
-                        outlinerPanel.prepareCreation(parentIdx)
-                        var newIdx = outlinerModel.addNodeWithTexture(filePath)
+                        var newIdx = outlinerModel.dropItem(desc)
                         outlinerPanel.rebuildAfterCreation(newIdx, parentIdx)
                     }
                     drop.accept()

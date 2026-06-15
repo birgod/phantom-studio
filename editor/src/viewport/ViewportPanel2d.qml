@@ -15,12 +15,12 @@ Rectangle {
 
         DropArea {
             anchors.fill: parent
-            keys: ["application/x-phantom-asset-path"]
+            keys: [editor.dragKey]
 
             onDropped: (drop) => {
-                var assetPath = drop.getDataAsString("application/x-phantom-asset-path")
-                if (assetPath !== "")
-                    scene2dView.dropAsset(assetPath, drop.x, drop.y)
+                var desc = drop.getDataAsString(editor.dragKey)
+                if (desc !== "")
+                    scene2dView.dropItem(desc, drop.x, drop.y)
             }
 
             Rectangle {

@@ -103,10 +103,6 @@ void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
   }
 }
 
-void PhPropertyModel::setNodePointer(const QVariant &ptr) {
-  setNode(static_cast<PhNode3d *>(ptr.value<void *>()));
-}
-
 void PhPropertyModel::setNode(PhNode3d *node) {
   // Clearing an already-clear axis is a no-op: never stomp a sibling inspector
   // that a preceding setX() in the same selection update just set.
@@ -464,10 +460,6 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
   if (hadResource)
     emit resourceChanged();
   emit objectChanged();
-}
-
-void PhPropertyModel::setObjectPointer(const QVariant &ptr) {
-  setObject(reinterpret_cast<PhObject *>(ptr.value<quintptr>()));
 }
 
 // ── Unified identity header ─────────────────────────────────────────────────
@@ -1836,10 +1828,6 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
 // ──────────────────────────────────────────────────────────────────────────
 // 2D Node support
 // ──────────────────────────────────────────────────────────────────────────
-
-void PhPropertyModel::setNode2dPointer(const QVariant &ptr) {
-  setNode2d(static_cast<PhNode2d *>(ptr.value<void *>()));
-}
 
 void PhPropertyModel::setNode2d(PhNode2d *node) {
   if (_node2d == node && (!node || (!_node && !_resource && !_object)))

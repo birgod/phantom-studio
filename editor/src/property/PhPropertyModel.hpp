@@ -162,7 +162,6 @@ public:
   QVariantList objectProperties() const;
   Q_INVOKABLE void setObjectProperty(const QString &name,
                                      const QVariant &value);
-  Q_INVOKABLE void setObjectPointer(const QVariant &ptr);
 
   void setScene(PhScene *scene);
   PhScene *scene() const { return _scene; }
@@ -246,8 +245,6 @@ public:
   QVariantList components() const;
   QStringList componentTypes() const;
 
-  Q_INVOKABLE void setNodePointer(const QVariant &ptr);
-  Q_INVOKABLE void setNode2dPointer(const QVariant &ptr);
   Q_INVOKABLE void setResourceFromAssetPath(const QString &assetPath);
 
   Q_INVOKABLE void addComponent(const QString &typeName);

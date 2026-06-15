@@ -31,8 +31,10 @@ public:
   QPointF viewOffset() const;
 
   Q_INVOKABLE void resetView();
-  Q_INVOKABLE void dropAsset(const QString &assetPath, qreal viewportX,
-                             qreal viewportY);
+  // Drop a unified drag descriptor at a viewport point; the engine instancer
+  // builds the node and it is placed at the mapped canvas position.
+  Q_INVOKABLE void dropItem(const QString &descriptor, qreal viewportX,
+                            qreal viewportY);
 
 signals:
   void viewChanged();

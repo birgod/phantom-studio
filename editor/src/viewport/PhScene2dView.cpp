@@ -1,18 +1,15 @@
 #include "PhScene2dView.hpp"
+#include "PhDragItem.hpp"
 #include "PhInputTranslator.hpp"
-#include <PhAssetServer.hpp>
+#include <PhAssetInstancer.hpp>
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
-#include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dRenderer.hpp>
-#include <PhSpriteRendererComponent2d.hpp>
-#include <PhTexture.hpp>
 #include <QCoreApplication>
-#include <QFileInfo>
 #include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQuickWindow>
@@ -259,60 +256,40 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
 void PhScene2dView::doInvalidateSceneGraph() { _sceneNode = nullptr; }
 
 // ---------------------------------------------------------------------------
-// Drop asset
+// Drop item
 // ---------------------------------------------------------------------------
-void PhScene2dView::dropAsset(const QString &assetPath, qreal vpX, qreal vpY) {
+void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   if (!_scene2d)
     return;
-  auto &engine = PhEngine::getInstance();
-  auto *as = engine.getSubsystem<PhAssetServer>();
-  if (!as)
+  const PhDragItem item = PhDragItem::parse(descriptor);
+  if (!item.isValid())
     return;
-  const PhAsset *asset = as->getByPath(assetPath.toStdString());
-  if (!asset)
-    return;
-
-  // Open the asset as a managed resource so the sprite holds a serializable
-  // texture reference (resolved back by id on load).
-  auto *rs = engine.getSubsystem<PhResourceServer>();
-  if (!rs || !as->openAsset(assetPath.toStdString(), rs))
-    return;
-  auto texture = std::dynamic_pointer_cast<PhTexture>(rs->getById(asset->id));
-  if (!texture)
+  auto *instancer =
+      PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
+  if (!instancer)
     return;
 
-  // Native pixel size for the node (image loads lazily in the texture itself).
-  std::string sourcePath = PhAssetServer::resolveSource(*asset);
-  PhImage image;
-  if (!image.load(sourcePath.c_str()) || !image.isValid())
+  const QPointF canvasPos = viewportToCanvas(QPointF(vpX, vpY));
+  const PhVector2f position(static_cast<float>(canvasPos.x()),
+                            static_cast<float>(canvasPos.y()));
+  PhNode2d *node = instancer->instantiate2d(item.toPayload(), &position);
+  if (!node)
     return;
 
-  QPointF canvasPos = viewportToCanvas(QPointF(vpX, vpY));
-  std::string nodeName = QFileInfo(assetPath).completeBaseName().toStdString();
-  auto node = std::make_unique<PhNode2d>(nodeName);
-  node->setPosition(PhVector2f(static_cast<float>(canvasPos.x()),
-                               static_cast<float>(canvasPos.y())));
-  node->setSize(PhVector2f(static_cast<float>(image.width()),
-                           static_cast<float>(image.height())));
-
-  auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
-  sprite->setTexture(texture);
-  node->addComponent(sprite);
-
-  PhNode2d *nodePtr = node.get();
-  if (auto *cs = engine.getSubsystem<PhCommandServer>()) {
+  const std::string name = node->getName();
+  if (auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>()) {
     cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-        _scene2d->getRootNode(), std::move(node), "Add Sprite"));
+        _scene2d->getRootNode(), std::unique_ptr<PhNode2d>(node), "Add " + name));
   } else {
-    _scene2d->getRootNode()->addChild(node.release());
+    _scene2d->getRootNode()->addChild(node);
   }
   if (_scene2d->getSceneState() == PhScene::SceneState::Running)
-    nodePtr->start();
+    node->start();
 
   if (_selection)
-    _selection->select(PhSelectionModel::Kind::Node2d, nodePtr, baseScene());
+    _selection->select(PhSelectionModel::Kind::Node2d, node, baseScene());
   else
-    setSelectedNode(nodePtr);
+    setSelectedNode(node);
   update();
 }
 

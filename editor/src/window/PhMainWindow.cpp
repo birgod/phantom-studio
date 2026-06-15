@@ -766,6 +766,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
     applyDockIcon(dock, "square");
     dock->setWidget(qw);
@@ -912,6 +913,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   qw->engine()->setOutputWarningsToStandardError(true);
   qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
   qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel.qml"));
   dock->setWidget(qw);
 

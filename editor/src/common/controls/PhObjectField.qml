@@ -15,7 +15,6 @@ RowLayout {
     // function() -> [{id, name}]; the search button shows only when provided.
     property var candidatesProvider: null
     property bool acceptDrops: true
-    property var dropKeys: ["application/x-phantom-asset-path"]
     signal commitId(string id)
     signal commitAsset(string path)
 
@@ -38,11 +37,33 @@ RowLayout {
         border.width: 1
         activeFocusOnTab: true
 
-        // Click the field body to focus it (highlight); the search icon opens
-        // the picker.
+        // Drag the referenced object out as a unified object descriptor, so it
+        // can be dropped into another reference slot (same mechanism as assets).
+        Drag.active: dragArea.dragging
+        Drag.dragType: Drag.Automatic
+        Drag.mimeData: ({ "application/x-phantom-dragitem":
+            editor.makeObjectDrag(root.currentId, root.refTypeName, "", root.valueName) })
+        Drag.hotSpot.x: width / 2
+        Drag.hotSpot.y: height / 2
+
+        // Click focuses the field (highlight); a drag past the threshold (when a
+        // value is present) starts an object drag. The search icon opens the
+        // picker.
         MouseArea {
+            id: dragArea
             anchors.fill: parent
-            onClicked: fieldRect.forceActiveFocus()
+            property point pressPos
+            property bool dragging: false
+            onPressed: (m) => { pressPos = Qt.point(m.x, m.y); dragging = false
+                                fieldRect.forceActiveFocus() }
+            onPositionChanged: (m) => {
+                if (pressed && !dragging && root.hasValue && root.currentId.length > 0) {
+                    var dx = m.x - pressPos.x, dy = m.y - pressPos.y
+                    if (dx * dx + dy * dy > 64)
+                        dragging = true
+                }
+            }
+            onReleased: dragging = false
         }
 
         Text {
@@ -56,12 +77,17 @@ RowLayout {
             id: drop
             anchors.fill: parent
             enabled: root.acceptDrops
-            keys: root.dropKeys
+            keys: [editor.dragKey]
             onDropped: event => {
-                for (var i = 0; i < root.dropKeys.length; ++i) {
-                    var path = event.getDataAsString(root.dropKeys[i])
-                    if (path) { root.commitAsset(path); return }
-                }
+                var raw = event.getDataAsString(editor.dragKey)
+                if (!raw)
+                    return
+                var item = JSON.parse(raw)
+                if (item.kind === "object" && item.objectId)
+                    root.commitId(item.objectId)
+                else if (item.path)
+                    root.commitAsset(item.fragment ? item.path + "#" + item.fragment
+                                                   : item.path)
             }
         }
         Rectangle {
