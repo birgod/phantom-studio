@@ -1,12 +1,45 @@
 #include <PhCursor.hpp>
 #include <PhEvent.hpp>
+#include <PhFileFont.hpp>
 #include <PhGizmoComponent2d.hpp>
 #include <PhNode2d.hpp>
 #include <PhScene2d.hpp>
+#include <PhScene2dArchive.hpp>
+#include <PhTextLayout.hpp>
+#include <PhTextRendererComponent2d.hpp>
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 
 namespace {
+
+std::string findFont() {
+  const char *candidates[] = {
+      "/usr/share/fonts/TTF/DejaVuSans.ttf",
+      "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+      "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+      "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+      "/Library/Fonts/Arial.ttf",
+      "C:/Windows/Fonts/arial.ttf",
+  };
+  for (const char *candidate : candidates)
+    if (std::filesystem::exists(candidate))
+      return candidate;
+  return {};
+}
+
+int fittedFontSize(const PhTextLayout &layout, const PhVector2f &size) {
+  float result = std::numeric_limits<float>::max();
+  if (layout.width > 1e-6f)
+    result = std::min(result, size.x() / layout.width);
+  if (layout.height > 1e-6f)
+    result = std::min(result, size.y() / layout.height);
+  return std::max(1, static_cast<int>(std::floor(result + 1e-4f)));
+}
 
 struct GizmoFixture {
   PhScene2d scene;
@@ -43,6 +76,22 @@ TEST(PhGizmoComponent2dTest, ResizeCursorMatchesUnrotatedHandles) {
   EXPECT_EQ(fixture.cursorAt(550.0f, 500.0f), PhCursorShape::ResizeH);
 }
 
+TEST(PhGizmoComponent2dTest, UnrotatedCornerCursorsIgnoreNodeAspectRatio) {
+  GizmoFixture fixture;
+
+  fixture.node->setSize({400.0f, 40.0f});
+  EXPECT_EQ(fixture.cursorAt(300.0f, 520.0f), PhCursorShape::ResizeNESW);
+  EXPECT_EQ(fixture.cursorAt(700.0f, 520.0f), PhCursorShape::ResizeNWSE);
+  EXPECT_EQ(fixture.cursorAt(300.0f, 480.0f), PhCursorShape::ResizeNWSE);
+  EXPECT_EQ(fixture.cursorAt(700.0f, 480.0f), PhCursorShape::ResizeNESW);
+
+  fixture.node->setSize({40.0f, 400.0f});
+  EXPECT_EQ(fixture.cursorAt(480.0f, 700.0f), PhCursorShape::ResizeNESW);
+  EXPECT_EQ(fixture.cursorAt(520.0f, 700.0f), PhCursorShape::ResizeNWSE);
+  EXPECT_EQ(fixture.cursorAt(480.0f, 300.0f), PhCursorShape::ResizeNWSE);
+  EXPECT_EQ(fixture.cursorAt(520.0f, 300.0f), PhCursorShape::ResizeNESW);
+}
+
 TEST(PhGizmoComponent2dTest, ResizeCursorTracksNodeRotation) {
   GizmoFixture fixture;
 
@@ -76,4 +125,153 @@ TEST(PhGizmoComponent2dTest, ResizeCursorTracksParentRotation) {
       PhMouseMoveEvent{.x = 550.0f, .y = 550.0f, .dx = 0.0f, .dy = 0.0f});
 
   EXPECT_EQ(gizmo->desiredCursor(), PhCursorShape::ResizeNWSE);
+}
+
+TEST(PhTextRendererComponent2dTest, ContentModeTracksTextLayoutSize) {
+  const std::string fontPath = findFont();
+  if (fontPath.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+
+  auto font = std::make_shared<PhFileFont>();
+  font->setSourcePath(fontPath);
+
+  PhNode2d node("Text");
+  auto text = std::make_shared<PhTextRendererComponent2d>();
+  text->setFont(PhSharedRef<PhFont>(std::static_pointer_cast<PhFont>(font)));
+  text->setFontSize(40);
+  text->setText("Hello");
+  node.addComponent(text);
+
+  PhTextLayout layout = phLayoutText(*font, "Hello");
+  EXPECT_NEAR(node.size().x(), layout.width * 40.0f, 0.01f);
+  EXPECT_NEAR(node.size().y(), layout.height * 40.0f, 0.01f);
+  EXPECT_EQ(text->getSizeMode(), PhTextSizeMode::Content);
+
+  text->setText("Hello Phantom");
+  layout = phLayoutText(*font, "Hello Phantom");
+  EXPECT_NEAR(node.size().x(), layout.width * 40.0f, 0.01f);
+  EXPECT_NEAR(node.size().y(), layout.height * 40.0f, 0.01f);
+
+  text->setFontSize(20);
+  EXPECT_NEAR(node.size().x(), layout.width * 20.0f, 0.01f);
+  EXPECT_NEAR(node.size().y(), layout.height * 20.0f, 0.01f);
+}
+
+TEST(PhTextRendererComponent2dTest, MultilineContentTracksLineSpacing) {
+  const std::string fontPath = findFont();
+  if (fontPath.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+
+  auto font = std::make_shared<PhFileFont>();
+  font->setSourcePath(fontPath);
+
+  PhNode2d node("Text");
+  auto text = std::make_shared<PhTextRendererComponent2d>();
+  text->setFont(PhSharedRef<PhFont>(std::static_pointer_cast<PhFont>(font)));
+  text->setText("One\nTwo");
+  node.addComponent(text);
+
+  const float originalHeight = node.size().y();
+  text->setLineSpacing(2.0f);
+  PhTextLayout layout =
+      phLayoutText(*font, "One\nTwo", PhTextAlign::Left, 2.0f);
+  EXPECT_GT(node.size().y(), originalHeight);
+  EXPECT_NEAR(node.size().y(),
+              layout.height * static_cast<float>(text->getFontSize()), 0.01f);
+}
+
+TEST(PhTextRendererComponent2dTest, ExternalResizeSwitchesToFixedMode) {
+  const std::string fontPath = findFont();
+  if (fontPath.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+
+  auto font = std::make_shared<PhFileFont>();
+  font->setSourcePath(fontPath);
+
+  PhNode2d node("Text");
+  auto text = std::make_shared<PhTextRendererComponent2d>();
+  text->setFont(PhSharedRef<PhFont>(std::static_pointer_cast<PhFont>(font)));
+  text->setText("Auto");
+  node.addComponent(text);
+
+  const PhTextLayout initialLayout = phLayoutText(*font, "Auto");
+  node.setSize({500.0f, 200.0f});
+  EXPECT_EQ(text->getSizeMode(), PhTextSizeMode::Fixed);
+  EXPECT_EQ(text->getFontSize(),
+            fittedFontSize(initialLayout, {500.0f, 200.0f}));
+
+  text->setText("This no longer changes the node size");
+  EXPECT_FLOAT_EQ(node.size().x(), 500.0f);
+  EXPECT_FLOAT_EQ(node.size().y(), 200.0f);
+  const PhTextLayout changedLayout =
+      phLayoutText(*font, "This no longer changes the node size");
+  EXPECT_EQ(text->getFontSize(),
+            fittedFontSize(changedLayout, {500.0f, 200.0f}));
+
+  text->setSizeMode(PhTextSizeMode::Content);
+  EXPECT_NE(node.size().x(), 500.0f);
+  EXPECT_NE(node.size().y(), 200.0f);
+}
+
+TEST(PhTextRendererComponent2dTest, FixedModeRoundTripsWithNodeSize) {
+  PhNode2d node("Text");
+  node.setSize({321.0f, 123.0f});
+  auto text = std::make_shared<PhTextRendererComponent2d>();
+  text->setSizeMode(PhTextSizeMode::Fixed);
+  text->setText("Fixed");
+  node.addComponent(text);
+
+  const PhArchive archive = PhScene2dArchive::saveNode(node);
+  std::unique_ptr<PhNode2d> restored(PhScene2dArchive::createNode(archive));
+
+  ASSERT_NE(restored, nullptr);
+  auto *restoredText = restored->getComponent<PhTextRendererComponent2d>();
+  ASSERT_NE(restoredText, nullptr);
+  EXPECT_EQ(restoredText->getSizeMode(), PhTextSizeMode::Fixed);
+  EXPECT_FLOAT_EQ(restored->size().x(), 321.0f);
+  EXPECT_FLOAT_EQ(restored->size().y(), 123.0f);
+}
+
+TEST(PhTextRendererComponent2dTest, ComponentChangesNotifyOwningNode) {
+  PhNode2d node("Text");
+  auto text = std::make_shared<PhTextRendererComponent2d>();
+  node.addComponent(text);
+
+  const uint64_t attachedRevision = node.getPropertyRevision();
+  text->setColor({0.5f, 0.5f, 0.5f, 1.0f});
+  EXPECT_GT(node.getPropertyRevision(), attachedRevision);
+
+  node.removeComponent(text.get());
+  const uint64_t detachedRevision = node.getPropertyRevision();
+  text->setColor({1.0f, 0.5f, 0.5f, 1.0f});
+  EXPECT_EQ(node.getPropertyRevision(), detachedRevision);
+}
+
+TEST(PhTextRendererComponent2dTest,
+     FixedModeFontSizeAccountsForNewlinesAndSpacing) {
+  const std::string fontPath = findFont();
+  if (fontPath.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+
+  auto font = std::make_shared<PhFileFont>();
+  font->setSourcePath(fontPath);
+
+  PhNode2d node("Text");
+  auto text = std::make_shared<PhTextRendererComponent2d>();
+  text->setFont(PhSharedRef<PhFont>(std::static_pointer_cast<PhFont>(font)));
+  text->setText("Short\nA much longer line");
+  node.addComponent(text);
+
+  const PhVector2f fixedSize{240.0f, 90.0f};
+  node.setSize(fixedSize);
+  PhTextLayout layout = phLayoutText(*font, text->getText());
+  EXPECT_EQ(text->getFontSize(), fittedFontSize(layout, fixedSize));
+
+  const int originalFontSize = text->getFontSize();
+  text->setLineSpacing(2.0f);
+  layout = phLayoutText(*font, text->getText(), PhTextAlign::Left, 2.0f);
+  EXPECT_EQ(text->getFontSize(), fittedFontSize(layout, fixedSize));
+  EXPECT_LE(text->getFontSize(), originalFontSize);
+  EXPECT_FLOAT_EQ(node.size().x(), fixedSize.x());
+  EXPECT_FLOAT_EQ(node.size().y(), fixedSize.y());
 }

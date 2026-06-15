@@ -16,7 +16,9 @@
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -72,6 +74,9 @@ struct PhTextRendererComponent2d::Impl {
   PhFontRenderMode mode = PhFontRenderMode::Polygon;
   PhTextAlign align = PhTextAlign::Left;
   float lineSpacing = 1.0f;
+  PhTextSizeMode sizeMode = PhTextSizeMode::Content;
+  PhTextLayout layout;
+  PhVector2f contentSize{0.0f, 0.0f};
 
   PhResourceRef<PhFont> font;
   std::shared_ptr<PhImageTexture> atlas;
@@ -84,6 +89,9 @@ struct PhTextRendererComponent2d::Impl {
   std::shared_ptr<PhGpuPipeline> polyPipeline; // solid triangles (polygon)
 
   uint32_t indexCount = 0;
+  PhObject::PropertyChangeConnectionId nodeSizeConnection = 0;
+  bool syncingNodeSize = false;
+  bool layoutDirty = true;
   bool dirty = true;
 };
 
@@ -92,50 +100,140 @@ PhTextRendererComponent2d::PhTextRendererComponent2d()
 
 PhTextRendererComponent2d::~PhTextRendererComponent2d() = default;
 
+void PhTextRendererComponent2d::setNode(PhNode2d *node) {
+  if (getNode() == node)
+    return;
+
+  if (auto *oldNode = getNode(); oldNode && _impl->nodeSizeConnection != 0)
+    oldNode->disconnectPropertyChanged(_impl->nodeSizeConnection);
+  _impl->nodeSizeConnection = 0;
+
+  PhComponent2d::setNode(node);
+  if (!node)
+    return;
+
+  _impl->nodeSizeConnection =
+      node->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
+        if (event.propertyPath != "size" || _impl->syncingNodeSize)
+          return;
+        if (_impl->sizeMode != PhTextSizeMode::Fixed) {
+          _impl->sizeMode = PhTextSizeMode::Fixed;
+          notifyPropertyChanged("sizeMode");
+        }
+        if (updateLayout())
+          syncFontSizeToNode();
+      });
+  if (updateLayout()) {
+    syncNodeSize();
+    syncFontSizeToNode();
+  }
+}
+
 void PhTextRendererComponent2d::setText(const std::string &text) {
+  if (_impl->text == text)
+    return;
   _impl->text = text;
+  _impl->layoutDirty = true;
   _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("text");
 }
 const std::string &PhTextRendererComponent2d::getText() const {
   return _impl->text;
 }
 
 void PhTextRendererComponent2d::setFontSize(int pixelSize) {
-  _impl->fontSize = std::max(1, pixelSize);
+  pixelSize = std::max(1, pixelSize);
+  if (_impl->fontSize == pixelSize)
+    return;
+  _impl->fontSize = pixelSize;
   _impl->dirty = true;
+  if (updateLayout()) {
+    updateContentSize();
+    syncNodeSize();
+  }
+  notifyPropertyChanged("fontSize");
 }
 int PhTextRendererComponent2d::getFontSize() const { return _impl->fontSize; }
 
 void PhTextRendererComponent2d::setColor(const PhColor &color) {
+  if (_impl->color.r == color.r && _impl->color.g == color.g &&
+      _impl->color.b == color.b && _impl->color.a == color.a)
+    return;
   _impl->color = color;
+  notifyPropertyChanged("color");
 }
 PhColor PhTextRendererComponent2d::getColor() const { return _impl->color; }
 
 void PhTextRendererComponent2d::setRenderMode(PhFontRenderMode mode) {
+  if (_impl->mode == mode)
+    return;
   _impl->mode = mode;
   _impl->dirty = true;
+  notifyPropertyChanged("renderMode");
 }
 PhFontRenderMode PhTextRendererComponent2d::getRenderMode() const {
   return _impl->mode;
 }
 
 void PhTextRendererComponent2d::setAlign(PhTextAlign align) {
+  if (_impl->align == align)
+    return;
   _impl->align = align;
+  _impl->layoutDirty = true;
   _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("align");
 }
 PhTextAlign PhTextRendererComponent2d::getAlign() const { return _impl->align; }
 
 void PhTextRendererComponent2d::setLineSpacing(float spacing) {
+  spacing = std::max(0.01f, spacing);
+  if (std::abs(_impl->lineSpacing - spacing) < 1e-6f)
+    return;
   _impl->lineSpacing = spacing;
+  _impl->layoutDirty = true;
   _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("lineSpacing");
 }
 float PhTextRendererComponent2d::getLineSpacing() const {
   return _impl->lineSpacing;
 }
 
+void PhTextRendererComponent2d::setSizeMode(PhTextSizeMode mode) {
+  if (_impl->sizeMode == mode)
+    return;
+  _impl->sizeMode = mode;
+  if (mode == PhTextSizeMode::Content) {
+    if (_impl->layoutDirty)
+      updateLayout();
+    else
+      syncNodeSize();
+  } else if (_impl->layoutDirty) {
+    updateLayout();
+  } else {
+    syncFontSizeToNode();
+  }
+  notifyPropertyChanged("sizeMode");
+}
+
+PhTextSizeMode PhTextRendererComponent2d::getSizeMode() const {
+  return _impl->sizeMode;
+}
+
+PhVector2f PhTextRendererComponent2d::getContentSize() const {
+  return _impl->contentSize;
+}
+
 void PhTextRendererComponent2d::setFont(PhSharedRef<PhFont> font) {
+  if (_impl->font.shared() == font.shared())
+    return;
   _impl->font.set(font.shared());
+  _impl->layoutDirty = true;
   _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("font");
 }
 PhSharedRef<PhFont> PhTextRendererComponent2d::getFont() const {
   return _impl->font.shared();
@@ -269,19 +367,84 @@ bool PhTextRendererComponent2d::ensurePolyPipeline() {
   return true;
 }
 
+bool PhTextRendererComponent2d::updateLayout() {
+  if (!_impl->layoutDirty)
+    return true;
+  if (!_impl->font)
+    return false;
+
+  _impl->font->load();
+  if (!_impl->font->isFaceReady())
+    return false;
+
+  _impl->layout =
+      phLayoutText(*_impl->font, _impl->text, _impl->align, _impl->lineSpacing);
+  _impl->layoutDirty = false;
+  updateContentSize();
+  if (_impl->sizeMode == PhTextSizeMode::Content)
+    syncNodeSize();
+  else
+    syncFontSizeToNode();
+  return true;
+}
+
+void PhTextRendererComponent2d::updateContentSize() {
+  const float fontSize = static_cast<float>(_impl->fontSize);
+  _impl->contentSize = {
+      std::max(0.0f, _impl->layout.width * fontSize),
+      std::max(0.0f, _impl->layout.height * fontSize),
+  };
+}
+
+void PhTextRendererComponent2d::syncNodeSize() {
+  auto *node = getNode();
+  if (!node || _impl->sizeMode != PhTextSizeMode::Content)
+    return;
+
+  const PhVector2f size{std::max(1.0f, _impl->contentSize.x()),
+                        std::max(1.0f, _impl->contentSize.y())};
+  _impl->syncingNodeSize = true;
+  node->setSize(size);
+  _impl->syncingNodeSize = false;
+}
+
+void PhTextRendererComponent2d::syncFontSizeToNode() {
+  auto *node = getNode();
+  if (!node || _impl->sizeMode != PhTextSizeMode::Fixed ||
+      _impl->layout.glyphs.empty())
+    return;
+
+  float fittedSize = std::numeric_limits<float>::max();
+  if (_impl->layout.width > 1e-6f)
+    fittedSize = std::min(fittedSize, node->size().x() / _impl->layout.width);
+  if (_impl->layout.height > 1e-6f)
+    fittedSize = std::min(fittedSize, node->size().y() / _impl->layout.height);
+  if (!std::isfinite(fittedSize))
+    return;
+
+  const int fontSize =
+      std::max(1, static_cast<int>(std::floor(fittedSize + 1e-4f)));
+  if (_impl->fontSize == fontSize)
+    return;
+
+  _impl->fontSize = fontSize;
+  _impl->dirty = true;
+  updateContentSize();
+  notifyPropertyChanged("fontSize");
+}
+
 void PhTextRendererComponent2d::rebuild() {
   _impl->indexCount = 0;
 
+  if (!updateLayout())
+    return;
   if (_impl->text.empty()) {
     _impl->dirty = false;
     return;
   }
-  if (!_impl->font || !_impl->font->isFaceReady())
-    return; // retry once the font is ready
 
   PhFont &font = *_impl->font;
-  PhTextLayout layout =
-      phLayoutText(font, _impl->text, _impl->align, _impl->lineSpacing);
+  const PhTextLayout &layout = _impl->layout;
   if (layout.glyphs.empty()) {
     _impl->dirty = false;
     return;
@@ -463,18 +626,26 @@ void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   if (!node)
     return;
 
-  bool polygon = _impl->mode == PhFontRenderMode::Polygon;
-  if (polygon ? !ensurePolyPipeline() : !ensurePipeline())
-    return;
-
+  if (_impl->layoutDirty)
+    updateLayout();
   if (_impl->dirty)
     rebuild();
   if (_impl->indexCount == 0)
     return;
 
-  // Text uses fontSize for sizing; node size (sprite quad scale) does not
-  // apply, so use the world matrix (position/rotation/scale) directly.
-  PhMatrix4f mvp = ortho * node->getWorldMatrix();
+  bool polygon = _impl->mode == PhFontRenderMode::Polygon;
+  if (polygon ? !ensurePolyPipeline() : !ensurePipeline())
+    return;
+
+  const auto &pivot = node->pivot();
+  const float width = _impl->contentSize.x();
+  const float height = _impl->contentSize.y();
+  const float ascent =
+      _impl->font->metrics().ascent * static_cast<float>(_impl->fontSize);
+  PhMatrix4f placement = PhMatrix4f::Identity();
+  placement(0, 3) = -pivot.x() * width;
+  placement(1, 3) = (1.0f - pivot.y()) * height - ascent;
+  PhMatrix4f mvp = ortho * node->getWorldMatrix() * placement;
   float opacity = node->opacity();
 
   if (polygon) {
@@ -530,7 +701,9 @@ void PhTextRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
 // through the resource server); only the enable refcount needs balancing.
 void PhTextRendererComponent2d::onLoad() {
   _impl->font.setActive(true);
+  _impl->layoutDirty = true;
   _impl->dirty = true;
+  updateLayout();
 }
 
 void PhTextRendererComponent2d::onUnload() { _impl->font.setActive(false); }
@@ -544,6 +717,7 @@ void PhTextRendererComponent2d::onStop() {
   _impl->indexBuffer.reset();
   _impl->atlas.reset();
   _impl->indexCount = 0;
+  _impl->layoutDirty = true;
   _impl->dirty = true;
 }
 
@@ -553,6 +727,10 @@ PH_REGISTRATION {
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Text")
       .type_meta("presetCategory", "2D")
+      .begin_enum<PhTextSizeMode>("TextSizeMode")
+      .value("Content", PhTextSizeMode::Content)
+      .value("Fixed", PhTextSizeMode::Fixed)
+      .end_enum()
       .begin_enum<PhFontRenderMode>("FontRenderMode")
       .value("Raster", PhFontRenderMode::Raster)
       .value("Polygon", PhFontRenderMode::Polygon)
@@ -562,6 +740,15 @@ PH_REGISTRATION {
       .value("Center", PhTextAlign::Center)
       .value("Right", PhTextAlign::Right)
       .end_enum()
+      .property(
+          "sizeMode",
+          [](const PhTextRendererComponent2d &t) {
+            return static_cast<int>(t.getSizeMode());
+          },
+          [](PhTextRendererComponent2d &t, int v) {
+            t.setSizeMode(static_cast<PhTextSizeMode>(v));
+          })
+      .property_meta("enum", "TextSizeMode")
       .property("text", &PhTextRendererComponent2d::getText,
                 &PhTextRendererComponent2d::setText)
       // Stored as a resource reference (id), resolved on load.
@@ -592,5 +779,9 @@ PH_REGISTRATION {
           })
       .property_meta("enum", "TextAlign")
       .property("lineSpacing", &PhTextRendererComponent2d::getLineSpacing,
-                &PhTextRendererComponent2d::setLineSpacing);
+                &PhTextRendererComponent2d::setLineSpacing)
+      .readonly_property("contentSize",
+                         &PhTextRendererComponent2d::getContentSize)
+      .property_meta("editorVisible", false)
+      .property_meta("transient", true);
 }

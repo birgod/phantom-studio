@@ -6,6 +6,7 @@
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 struct PhNode2d::Impl {
   PhScene *scene = nullptr;
@@ -20,6 +21,8 @@ struct PhNode2d::Impl {
   float opacity = 1.0f;
 
   std::vector<std::shared_ptr<PhComponent2d>> components;
+  std::unordered_map<PhComponent2d *, PhObject::PropertyChangeConnectionId>
+      componentPropertyChangeConnections;
   bool active = true;
   std::string tag;
   uint32_t flags = 0;
@@ -43,10 +46,16 @@ PhNode2d::~PhNode2d() {
     delete child;
   }
   _impl->children.clear();
-  for (auto &c : _impl->components)
-    if (c)
+  for (auto &c : _impl->components) {
+    if (c) {
+      if (auto it = _impl->componentPropertyChangeConnections.find(c.get());
+          it != _impl->componentPropertyChangeConnections.end())
+        c->disconnectPropertyChanged(it->second);
       c->setNode(nullptr);
+    }
+  }
   _impl->components.clear();
+  _impl->componentPropertyChangeConnections.clear();
 }
 
 const PhVector2f &PhNode2d::position() const { return _impl->position; }
@@ -192,20 +201,38 @@ void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
   if (!component)
     return;
   component->setNode(this);
+  _impl->components.push_back(component);
+  _impl->componentPropertyChangeConnections[component.get()] =
+      component->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
+        notifyPropertyChanged(std::string("component.") + event.propertyPath);
+      });
   if (isLoaded())
     component->load();
   if (isStarted() && isEnabled() && isActiveInHierarchy())
     component->start();
-  _impl->components.push_back(std::move(component));
+  notifyPropertyChanged("components");
 }
 
 void PhNode2d::removeComponent(PhComponent2d *component) {
-  _impl->components.erase(std::remove_if(_impl->components.begin(),
-                                         _impl->components.end(),
-                                         [component](const auto &c) {
-                                           return c.get() == component;
-                                         }),
-                          _impl->components.end());
+  auto it =
+      std::find_if(_impl->components.begin(), _impl->components.end(),
+                   [component](const auto &c) { return c.get() == component; });
+  if (it == _impl->components.end())
+    return;
+
+  if (auto connection =
+          _impl->componentPropertyChangeConnections.find(component);
+      connection != _impl->componentPropertyChangeConnections.end()) {
+    component->disconnectPropertyChanged(connection->second);
+    _impl->componentPropertyChangeConnections.erase(connection);
+  }
+  if (component->isStarted())
+    component->stop();
+  if (component->isLoaded())
+    component->unload();
+  (*it)->setNode(nullptr);
+  _impl->components.erase(it);
+  notifyPropertyChanged("components");
 }
 
 std::shared_ptr<PhComponent2d>

@@ -11,6 +11,8 @@
 
 class PhGpuCommandBuffer;
 
+enum class PhTextSizeMode { Content, Fixed };
+
 // Draws a text string into a 2D scene. Glyphs are rasterized via PhFont
 // (raster / SDF / MSDF) into a packed atlas and drawn as textured quads laid
 // out by PhTextLayout. All edits flow through reflection, so the scene archive
@@ -27,6 +29,8 @@ public:
   PhTextRendererComponent2d(const PhTextRendererComponent2d &) = delete;
   PhTextRendererComponent2d &
   operator=(const PhTextRendererComponent2d &) = delete;
+
+  void setNode(PhNode2d *node) override;
 
   void setText(const std::string &text);
   const std::string &getText() const;
@@ -46,6 +50,10 @@ public:
   void setLineSpacing(float spacing);
   float getLineSpacing() const;
 
+  void setSizeMode(PhTextSizeMode mode);
+  PhTextSizeMode getSizeMode() const;
+  PhVector2f getContentSize() const;
+
   // PhSharedRef (not a bare shared_ptr) so reflection tags the property as a
   // resource reference (refType) for serialization and the inspector.
   void setFont(PhSharedRef<PhFont> font);
@@ -62,5 +70,9 @@ public:
 private:
   bool ensurePipeline();
   bool ensurePolyPipeline();
+  bool updateLayout();
+  void updateContentSize();
+  void syncNodeSize();
+  void syncFontSizeToNode();
   void rebuild();
 };

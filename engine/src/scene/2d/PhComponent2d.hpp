@@ -23,7 +23,7 @@ public:
   PhComponent2d &operator=(PhComponent2d &&) = delete;
 
   PhNode2d *getNode() const;
-  void setNode(PhNode2d *node);
+  virtual void setNode(PhNode2d *node);
 
   void setFlag(PhComponentFlag flag, bool enabled = true);
   bool hasFlag(PhComponentFlag flag) const;
