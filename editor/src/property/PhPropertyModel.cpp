@@ -20,6 +20,7 @@
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSetPropertyCommand.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -85,13 +86,101 @@ void PhPropertyModel::endEdit() { _editSession.end(_cs); }
 
 void PhPropertyModel::applyProperty(PhObject *target, std::string name,
                                     PhVariant value) {
+  if (target && !_editSession.active()) {
+    if (auto *scene = sceneForTarget(target)) {
+      if (auto runtime = runtimeForScene(scene)) {
+        PhRef<PhObject> targetRef(target);
+        auto *commandServer = _cs;
+        const bool threaded = runtime->isThreaded();
+        QPointer<PhPropertyModel> guard(this);
+        runtime->postTask([targetRef, propertyName = std::move(name),
+                           propertyValue = std::move(value), commandServer,
+                           threaded, guard](PhScene &) {
+          auto *resolvedTarget = targetRef.get();
+          if (!resolvedTarget)
+            return;
+          if (commandServer) {
+            commandServer->execute(std::make_unique<PhSetPropertyCommand>(
+                resolvedTarget, propertyName, propertyValue));
+          } else {
+            PhPropertyEditSession::applyDirect(resolvedTarget, propertyName,
+                                               propertyValue);
+          }
+          if (threaded && guard)
+            QMetaObject::invokeMethod(
+                guard,
+                [guard]() {
+                  if (guard)
+                    guard->refreshSelection();
+                },
+                Qt::QueuedConnection);
+        });
+        if (!threaded)
+          runtime->tick();
+        return;
+      }
+    }
+  }
+
   _editSession.apply(_cs, target, std::move(name), std::move(value));
+}
+
+PhScene *PhPropertyModel::sceneForTarget(PhObject *target) const {
+  if (!target)
+    return nullptr;
+  if (target == _scene)
+    return _scene;
+  if (target == _object)
+    return _objectScene;
+  if (auto *node = dynamic_cast<PhNode3d *>(target))
+    return node->getScene();
+  if (auto *node = dynamic_cast<PhNode2d *>(target))
+    return node->getScene();
+  if (auto *component = dynamic_cast<PhComponent3d *>(target))
+    return component->getNode() ? component->getNode()->getScene() : nullptr;
+  if (auto *component = dynamic_cast<PhComponent2d *>(target))
+    return component->getNode() ? component->getNode()->getScene() : nullptr;
+  return nullptr;
 }
 
 std::shared_ptr<PhSceneRuntime>
 PhPropertyModel::runtimeForScene(PhScene *scene) const {
   auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   return sceneServer ? sceneServer->getRuntimeForScene(scene) : nullptr;
+}
+
+void PhPropertyModel::postSceneMutationTask(PhScene *scene,
+                                            std::function<void(PhScene &)> task,
+                                            std::function<void()> refresh) {
+  if (!scene || !task)
+    return;
+
+  if (auto runtime = runtimeForScene(scene)) {
+    QPointer<PhPropertyModel> guard(this);
+    const bool threaded = runtime->isThreaded();
+    runtime->postTask([task = std::move(task), refresh = std::move(refresh),
+                       guard, threaded](PhScene &runtimeScene) {
+      task(runtimeScene);
+      if (threaded && guard && refresh)
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, refresh]() {
+              if (guard)
+                refresh();
+            },
+            Qt::QueuedConnection);
+    });
+    if (!threaded) {
+      runtime->tick();
+      if (refresh)
+        refresh();
+    }
+    return;
+  }
+
+  task(*scene);
+  if (refresh)
+    refresh();
 }
 
 void PhPropertyModel::postSceneLifecycleTask(
@@ -138,7 +227,13 @@ void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
     QPointer<PhPropertyModel> guard(this);
     _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
       if (guard)
-        guard->_rotCacheValid = false;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard]() {
+              if (guard)
+                guard->_rotCacheValid = false;
+            },
+            Qt::QueuedConnection);
     });
   }
 }
@@ -1561,12 +1656,30 @@ void PhPropertyModel::addComponent(const QString &typeName) {
   if (!comp)
     return;
 
-  if (_cs) {
+  if (auto *scene = _node->getScene()) {
+    PhRef<PhNode3d> nodeRef(_node);
+    auto *commandServer = _cs;
+    postSceneMutationTask(
+        scene,
+        [nodeRef, comp, commandServer](PhScene &) {
+          auto *node = nodeRef.get();
+          if (!node)
+            return;
+          if (commandServer)
+            commandServer->execute(
+                std::make_unique<PhAddComponentCommand<PhNode3d>>(node, comp));
+          else
+            node->addComponent(comp);
+        },
+        [this] { refreshFromLocalEdit(); });
+    return;
+  }
+
+  if (_cs)
     _cs->execute(
         std::make_unique<PhAddComponentCommand<PhNode3d>>(_node, comp));
-  } else {
+  else
     _node->addComponent(comp);
-  }
   refreshFromLocalEdit();
 }
 
@@ -1577,12 +1690,34 @@ void PhPropertyModel::removeComponentAt(int idx) {
   if (idx < 0 || idx >= static_cast<int>(comps.size()))
     return;
 
-  if (_cs) {
+  if (auto *scene = _node->getScene()) {
+    PhRef<PhNode3d> nodeRef(_node);
+    auto *commandServer = _cs;
+    const auto componentIndex = static_cast<size_t>(idx);
+    postSceneMutationTask(
+        scene,
+        [nodeRef, commandServer, componentIndex](PhScene &) {
+          auto *node = nodeRef.get();
+          if (!node)
+            return;
+          if (componentIndex >= node->getAllComponents().size())
+            return;
+          if (commandServer)
+            commandServer->execute(
+                std::make_unique<PhRemoveComponentCommand<PhNode3d>>(
+                    node, componentIndex));
+          else
+            node->removeComponent(node->getAllComponents()[componentIndex]);
+        },
+        [this] { refreshFromLocalEdit(); });
+    return;
+  }
+
+  if (_cs)
     _cs->execute(std::make_unique<PhRemoveComponentCommand<PhNode3d>>(
         _node, static_cast<size_t>(idx)));
-  } else {
+  else
     _node->removeComponent(comps[idx]);
-  }
   refreshFromLocalEdit();
 }
 
@@ -2072,6 +2207,26 @@ void PhPropertyModel::addComponent2d(const QString &typeName) {
   auto comp = phCreateComponentInstance<PhComponent2d>(typeName.toStdString());
   if (!comp)
     return;
+
+  if (auto *scene = _node2d->getScene()) {
+    PhRef<PhNode2d> nodeRef(_node2d);
+    auto *commandServer = _cs;
+    postSceneMutationTask(
+        scene,
+        [nodeRef, comp, commandServer](PhScene &) {
+          auto *node = nodeRef.get();
+          if (!node)
+            return;
+          if (commandServer)
+            commandServer->execute(
+                std::make_unique<PhAddComponentCommand<PhNode2d>>(node, comp));
+          else
+            node->addComponent(comp);
+        },
+        [this] { refreshFromLocalEdit2d(); });
+    return;
+  }
+
   if (_cs)
     _cs->execute(
         std::make_unique<PhAddComponentCommand<PhNode2d>>(_node2d, comp));
@@ -2086,6 +2241,30 @@ void PhPropertyModel::removeComponent2dAt(int idx) {
   auto comps = _node2d->getAllComponents();
   if (idx < 0 || idx >= static_cast<int>(comps.size()))
     return;
+
+  if (auto *scene = _node2d->getScene()) {
+    PhRef<PhNode2d> nodeRef(_node2d);
+    auto *commandServer = _cs;
+    const auto componentIndex = static_cast<size_t>(idx);
+    postSceneMutationTask(
+        scene,
+        [nodeRef, commandServer, componentIndex](PhScene &) {
+          auto *node = nodeRef.get();
+          if (!node)
+            return;
+          if (componentIndex >= node->getAllComponents().size())
+            return;
+          if (commandServer)
+            commandServer->execute(
+                std::make_unique<PhRemoveComponentCommand<PhNode2d>>(
+                    node, componentIndex));
+          else
+            node->removeComponent(node->getAllComponents()[componentIndex]);
+        },
+        [this] { refreshFromLocalEdit2d(); });
+    return;
+  }
+
   if (_cs)
     _cs->execute(std::make_unique<PhRemoveComponentCommand<PhNode2d>>(
         _node2d, static_cast<size_t>(idx)));

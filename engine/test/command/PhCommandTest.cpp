@@ -15,6 +15,8 @@
 #include <PhVector.hpp>
 #include <gtest/gtest.h>
 #include <memory>
+#include <thread>
+#include <vector>
 
 namespace {
 
@@ -93,6 +95,41 @@ TEST(PhCommandServerTest, HistoryTrimmedToLimit) {
   EXPECT_EQ(cs.getCursorPosition(), 200u);
 }
 
+TEST(PhCommandServerTest, HistoryCallbackCanQueryServer) {
+  PhCommandServer cs;
+  int v = 0;
+  bool callbackRan = false;
+
+  cs.addHistoryChangedCallback([&]() {
+    callbackRan = true;
+    EXPECT_TRUE(cs.canUndo());
+    EXPECT_EQ(cs.getHistoryNames().size(), 1u);
+  });
+
+  cs.execute(std::make_unique<CounterCommand>(&v, 1));
+
+  EXPECT_TRUE(callbackRan);
+}
+
+TEST(PhCommandServerTest, SerializesConcurrentExecuteCalls) {
+  PhCommandServer cs;
+  int v = 0;
+  std::vector<std::thread> threads;
+
+  for (int t = 0; t < 4; ++t) {
+    threads.emplace_back([&]() {
+      for (int i = 0; i < 25; ++i)
+        cs.execute(std::make_unique<CounterCommand>(&v, 1));
+    });
+  }
+  for (auto &thread : threads)
+    thread.join();
+
+  EXPECT_EQ(v, 100);
+  EXPECT_EQ(cs.getHistoryNames().size(), 100u);
+  EXPECT_EQ(cs.getCursorPosition(), 100u);
+}
+
 // ============================================================================
 // PhSetPropertyCommand
 // ============================================================================
@@ -136,10 +173,10 @@ TEST(PhSetPropertyCommandTest, MergeBoundary) {
   PhNode3d node("N");
 
   // mergeKey 0 -> distinct steps
-  cs.execute(std::make_unique<PhSetPropertyCommand>(&node, "position",
-                                                    vec3(1, 0, 0)));
-  cs.execute(std::make_unique<PhSetPropertyCommand>(&node, "position",
-                                                    vec3(2, 0, 0)));
+  cs.execute(
+      std::make_unique<PhSetPropertyCommand>(&node, "position", vec3(1, 0, 0)));
+  cs.execute(
+      std::make_unique<PhSetPropertyCommand>(&node, "position", vec3(2, 0, 0)));
   EXPECT_EQ(cs.getHistoryNames().size(), 2u);
 
   PhCommandServer cs2;
@@ -264,8 +301,10 @@ TEST(PhStructuralCommandTest, AddComponent2dTemplateInstantiates) {
 
 TEST(PhValueEqualsTest, ScalarsAndVectors) {
   // Scalars
-  EXPECT_TRUE(PhReflectionArchive::valueEquals(PhVariant(3.0f), PhVariant(3.0f)));
-  EXPECT_FALSE(PhReflectionArchive::valueEquals(PhVariant(3.0f), PhVariant(4.0f)));
+  EXPECT_TRUE(
+      PhReflectionArchive::valueEquals(PhVariant(3.0f), PhVariant(3.0f)));
+  EXPECT_FALSE(
+      PhReflectionArchive::valueEquals(PhVariant(3.0f), PhVariant(4.0f)));
   EXPECT_TRUE(PhReflectionArchive::valueEquals(PhVariant(std::string("a")),
                                                PhVariant(std::string("a"))));
   // Class types (shared_ptr-held) compared by value, not pointer identity.
