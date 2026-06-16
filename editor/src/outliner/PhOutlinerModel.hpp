@@ -242,8 +242,8 @@ private:
                          std::vector<std::unique_ptr<Item>> &scratch);
   void adoptSubtree(Item *root, std::vector<std::unique_ptr<Item>> &from);
   void removeSubtree(Item *root);
-  std::vector<const void *> buildSignature() const;
-  std::vector<const void *> buildLiveSignature() const;
+  std::vector<QString> buildSignature() const;
+  std::vector<QString> buildLiveSignature() const;
   std::shared_ptr<const PhSceneObjectSnapshot>
   latestObjectSnapshotForScene(PhScene *scene) const;
   const PhSceneObjectSnapshotEntry *
@@ -257,6 +257,11 @@ private:
   std::vector<Item *> detachItemTree(Item *item);
   void eraseDetachedItems(const std::vector<Item *> &items);
   Item *appendScene(const QString &name, PhScene *scene);
+  bool buildSnapshotTree(Item *sceneItem, PhScene *scene,
+                         const PhSceneObjectSnapshot *snapshot);
+  bool appendSnapshotChildren(Item *parent,
+                              const PhSceneObjectSnapshot *snapshot,
+                              const std::string &parentId, ItemKind kind);
   void appendNode3dChildren(Item *parent, PhNode3d *node,
                             const PhSceneObjectSnapshot *snapshot);
   void appendNode2dChildren(Item *parent, PhNode2d *node,
@@ -301,7 +306,7 @@ private:
   SceneFilter _sceneFilter = SceneFilter::AllScenes;
   QString _activeSceneName;
   QSet<QString> _expandedKeys;
-  std::vector<const void *> _lastSignature;
+  std::vector<QString> _lastSignature;
   std::vector<std::unique_ptr<Item>> _items;
   std::vector<Item *> _roots;
 };
