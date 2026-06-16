@@ -40,6 +40,12 @@ public:
   void unload();
   bool isLoaded() const;
 
+  // Refresh CPU residency in place, preserving online/enable claims, then bump
+  // version and mark dirty so dependent GPU handles re-prepare lazily. A scene
+  // runtime calls this at its safe point (mutually excluded with render) so a
+  // reload is never observed torn. No-op when not loaded.
+  void reload();
+
   // Online layer: GPU/active residency, reference counted. enable() loads first
   // if needed; the first enable runs onEnable, the last disable runs onDisable.
   void enable();
@@ -79,4 +85,9 @@ protected:
   virtual void onUnload();
   virtual void onEnable();
   virtual void onDisable();
+
+  // Re-acquire CPU data without dropping loaded/online residency. Default
+  // re-runs the load hooks (onUnload then onLoad); types that re-decode from a
+  // source override this.
+  virtual void onReload();
 };

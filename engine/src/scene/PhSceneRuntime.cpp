@@ -5,6 +5,7 @@
 #include "PhEventServer.hpp"
 #include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
+#include "PhResourceServer.hpp"
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
 #include "PhScene2dRenderer.hpp"
@@ -252,6 +253,14 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
       _impl->scene->update(fixedDt);
       _impl->tickAccumulator -= fixedDt;
     }
+  }
+
+  // Apply queued resource reloads at this safe point, under the GPU render
+  // mutex so no runtime renders a half-reloaded resource. Editor resource
+  // definition edits enqueue via PhResourceServer::requestReload.
+  if (auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>()) {
+    std::lock_guard gpuLock(runtimeGpuRenderMutex());
+    rs->applyPendingReloads();
   }
 
   std::vector<PhSceneRenderRequest> requests;

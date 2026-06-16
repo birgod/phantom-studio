@@ -67,6 +67,17 @@ bool PhResource::isLoaded() const {
   return _impl->loaded;
 }
 
+void PhResource::reload() {
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    if (!_impl->loaded)
+      return;
+  }
+  onReload();
+  incrementVersion();
+  markDirty();
+}
+
 void PhResource::enable() {
   load();
 
@@ -114,6 +125,11 @@ int PhResource::getEnableCount() const {
 void PhResource::onLoad() {}
 
 void PhResource::onUnload() {}
+
+void PhResource::onReload() {
+  onUnload();
+  onLoad();
+}
 
 void PhResource::onEnable() {}
 
@@ -184,6 +200,7 @@ PH_REGISTRATION {
       .property_meta("editorVisible", false)
       .method("load", &PhResource::load)
       .method("unload", &PhResource::unload)
+      .method("reload", &PhResource::reload)
       .method("enable", &PhResource::enable)
       .method("disable", &PhResource::disable)
       .method("finalizeOnMainThread", &PhResource::finalizeOnMainThread)

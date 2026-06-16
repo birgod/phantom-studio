@@ -53,6 +53,16 @@ public:
   // Call once per frame on the main thread to finalize GPU/main-thread work
   void processPendingLoads();
 
+  // Queue a resource definition change for reload. Thread-safe; the queued
+  // reload is applied later by a scene runtime at its safe point. This is the
+  // boundary an editor uses instead of mutating a live resource directly.
+  void requestReload(const std::string &id);
+
+  // Drain the reload queue and reload the affected cached resources on the
+  // calling thread. Invoked by a scene runtime inside its step ordering so the
+  // reload is mutually excluded with render/update.
+  void applyPendingReloads();
+
   // Block until all cached resources reach Ready or Failed state
   void waitAll();
 

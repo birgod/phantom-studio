@@ -196,6 +196,37 @@ TEST(PhResourceTest, UnloadDisablesBeforeUnloadCallback) {
   EXPECT_EQ(r.unloadCallCount, 1);
 }
 
+TEST(PhResourceTest, ReloadRefreshesWhilePreservingResidency) {
+  TestResource r;
+
+  r.enable();
+  EXPECT_EQ(r.loadCallCount, 1);
+  EXPECT_EQ(r.getEnableCount(), 1);
+  const uint64_t version = r.getVersion();
+
+  r.reload();
+
+  // The load hooks re-run, but loaded/online claims survive and the version /
+  // dirty flag advance so dependent GPU handles re-prepare.
+  EXPECT_EQ(r.unloadCallCount, 1);
+  EXPECT_EQ(r.loadCallCount, 2);
+  EXPECT_TRUE(r.isLoaded());
+  EXPECT_EQ(r.getEnableCount(), 1);
+  EXPECT_EQ(r.getVersion(), version + 1);
+  EXPECT_TRUE(r.isDirty());
+}
+
+TEST(PhResourceTest, ReloadIsNoOpWhenNotLoaded) {
+  TestResource r;
+
+  r.reload();
+
+  EXPECT_FALSE(r.isLoaded());
+  EXPECT_EQ(r.loadCallCount, 0);
+  EXPECT_EQ(r.unloadCallCount, 0);
+  EXPECT_EQ(r.getVersion(), 0u);
+}
+
 // ============================================================================
 // PhResourceServer: ID cache & lifecycle
 // ============================================================================
@@ -323,6 +354,40 @@ TEST(PhResourceServerTest, AsyncCreateEventuallyReady) {
 
   EXPECT_TRUE(r->isReady());
   EXPECT_TRUE(r->loadCalled.load());
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, ReloadQueueDrainsOnApply) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto r = server.create<TestResource>("reload-id");
+  ASSERT_NE(r, nullptr);
+  EXPECT_EQ(r->loadCallCount, 1);
+
+  // Requesting a reload does not touch the live resource yet.
+  server.requestReload("reload-id");
+  EXPECT_EQ(r->loadCallCount, 1);
+
+  // The safe point applies it.
+  server.applyPendingReloads();
+  EXPECT_EQ(r->unloadCallCount, 1);
+  EXPECT_EQ(r->loadCallCount, 2);
+
+  // Queue is drained: a second apply is a no-op.
+  server.applyPendingReloads();
+  EXPECT_EQ(r->loadCallCount, 2);
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, ReloadRequestForUnknownIdIsIgnored) {
+  PhResourceServer server;
+  server.initialize();
+
+  server.requestReload("missing-id");
+  server.applyPendingReloads(); // must not throw
 
   server.finalize();
 }

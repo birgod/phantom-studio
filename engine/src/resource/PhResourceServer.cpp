@@ -28,6 +28,11 @@ struct PhResourceServer::Impl {
   // Resources that finished background load but need main-thread finalization
   std::mutex pendingMutex;
   std::vector<std::shared_ptr<PhResource>> pendingMainThread;
+
+  // Resource ids whose definition changed and await reload at a runtime safe
+  // point.
+  std::mutex reloadMutex;
+  std::unordered_set<std::string> pendingReloads;
 };
 
 PhResourceServer::PhResourceServer() : _impl(std::make_unique<Impl>()) {}
@@ -227,6 +232,26 @@ void PhResourceServer::processPendingLoads() {
   }
 }
 
+void PhResourceServer::requestReload(const std::string &id) {
+  if (id.empty())
+    return;
+  std::lock_guard lock(_impl->reloadMutex);
+  _impl->pendingReloads.insert(id);
+}
+
+void PhResourceServer::applyPendingReloads() {
+  std::unordered_set<std::string> ids;
+  {
+    std::lock_guard lock(_impl->reloadMutex);
+    if (_impl->pendingReloads.empty())
+      return;
+    ids.swap(_impl->pendingReloads);
+  }
+  for (const auto &id : ids)
+    if (auto resource = getById(id))
+      resource->reload();
+}
+
 void PhResourceServer::destroy(const std::string &id) {
   std::shared_ptr<PhResource> resource;
   {
@@ -289,5 +314,7 @@ PH_REGISTRATION {
       .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("processPendingLoads", &PhResourceServer::processPendingLoads)
+      .method("requestReload", &PhResourceServer::requestReload)
+      .method("applyPendingReloads", &PhResourceServer::applyPendingReloads)
       .method("waitAll", &PhResourceServer::waitAll);
 }
