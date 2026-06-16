@@ -2,13 +2,17 @@
 #include <PhEventServer.hpp>
 #include <PhObject.hpp>
 #include <PhScene.hpp>
+#include <PhSceneObjectSnapshot.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <gtest/gtest.h>
+#include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -34,6 +38,21 @@ public:
   }
 };
 
+class SnapshotScene : public PhScene {
+public:
+  SnapshotScene() : PhScene(SceneType::Custom) { object.setName("Initial"); }
+
+  PhObject object;
+  mutable std::mutex collectMutex;
+  mutable std::thread::id collectThread;
+
+  std::vector<PhObject *> collectObjects() const override {
+    std::lock_guard lock(collectMutex);
+    collectThread = std::this_thread::get_id();
+    return {const_cast<PhObject *>(&object)};
+  }
+};
+
 PhEventEnvelope keyEvent(uint64_t sequence, uint32_t keycode) {
   return PhEventEnvelope{
       .source = PhEventSource::Qt,
@@ -52,6 +71,17 @@ PhEventEnvelope keyEvent(uint64_t sequence, uint32_t keycode) {
               .modifiers = PhModNone,
           },
   };
+}
+
+bool snapshotContainsName(
+    const std::shared_ptr<const PhSceneObjectSnapshot> &snapshot,
+    const std::string &name) {
+  if (!snapshot)
+    return false;
+  return std::any_of(snapshot->objects.begin(), snapshot->objects.end(),
+                     [&name](const PhSceneObjectSnapshotEntry &entry) {
+                       return entry.name == name;
+                     });
 }
 
 } // namespace
@@ -122,6 +152,20 @@ TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
   EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
 }
 
+TEST(PhSceneRuntimeTest, PublishesObjectSnapshotAfterTasks) {
+  auto scene = std::make_shared<SnapshotScene>();
+  PhSceneRuntime runtime(scene);
+
+  ASSERT_TRUE(snapshotContainsName(runtime.latestObjectSnapshot(), "Initial"));
+
+  runtime.postTask([](PhScene &scene) {
+    static_cast<SnapshotScene &>(scene).object.setName("Updated");
+  });
+  runtime.tick();
+
+  EXPECT_TRUE(snapshotContainsName(runtime.latestObjectSnapshot(), "Updated"));
+}
+
 TEST(PhSceneRuntimeTest, StopStopsSceneStartedOutsideRuntime) {
   auto scene = std::make_shared<RecordingScene>();
   PhSceneRuntime runtime(scene);
@@ -163,6 +207,39 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsTaskExecution) {
   runtime.stop();
 
   EXPECT_NE(taskThread, callerThread);
+}
+
+TEST(PhSceneRuntimeTest, DedicatedRuntimePublishesObjectSnapshot) {
+  auto scene = std::make_shared<SnapshotScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+
+  const auto callerThread = std::this_thread::get_id();
+  runtime.start();
+  runtime.postTask([](PhScene &scene) {
+    static_cast<SnapshotScene &>(scene).object.setName("Threaded");
+  });
+
+  std::shared_ptr<const PhSceneObjectSnapshot> snapshot;
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (std::chrono::steady_clock::now() < deadline) {
+    snapshot = runtime.latestObjectSnapshot();
+    if (snapshotContainsName(snapshot, "Threaded"))
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+
+  std::thread::id collectThread;
+  {
+    std::lock_guard lock(scene->collectMutex);
+    collectThread = scene->collectThread;
+  }
+  runtime.stop();
+
+  ASSERT_TRUE(snapshotContainsName(snapshot, "Threaded"));
+  EXPECT_NE(collectThread, callerThread);
 }
 
 TEST(PhSceneServerTest, ResolvesRuntimeByScenePointer) {

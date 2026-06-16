@@ -9,6 +9,7 @@
 #include <vector>
 
 class PhScene;
+struct PhSceneObjectSnapshot;
 
 struct PH_API PhSceneRenderRequest {
   uint64_t viewportId = 0;
@@ -76,6 +77,7 @@ public:
   void removeRenderRequest(uint64_t viewportId);
   std::shared_ptr<const PhSceneRenderFrame>
   latestFrame(uint64_t viewportId) const;
+  std::shared_ptr<const PhSceneObjectSnapshot> latestObjectSnapshot() const;
 
   PhScene *getScene() const;
 
@@ -89,4 +91,5 @@ public:
 private:
   void loopThread();
   void stepRuntime(double frameTime);
+  void publishObjectSnapshot();
 };

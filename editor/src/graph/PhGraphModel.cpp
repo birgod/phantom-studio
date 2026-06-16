@@ -356,15 +356,19 @@ GraphTargetOptions buildTargetOptions() {
   if (!ss)
     return out;
   for (const auto &sceneName : ss->getSceneNames()) {
-    PhScene *scene = ss->getScene(sceneName);
-    if (!scene)
-      continue;
     // Scene is registered by asset path; show a friendly file name instead.
     const QString rawName = QString::fromStdString(sceneName);
     const QString base = QFileInfo(rawName).completeBaseName();
     const QString prefix = base.isEmpty() ? rawName : base;
-    const auto snapshot = snapshotSceneObjects(*scene);
-    for (const auto &entry : snapshot.objects) {
+
+    auto runtime = ss->getRuntime(sceneName);
+    if (!runtime)
+      continue;
+    auto snapshot = runtime->latestObjectSnapshot();
+    if (!snapshot)
+      continue;
+
+    for (const auto &entry : snapshot->objects) {
       const QString type = QString::fromStdString(entry.typeName);
       const QString name = QString::fromStdString(entry.name);
       QVariantMap m;

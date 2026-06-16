@@ -10,6 +10,7 @@
 #include "PhScene2dRenderer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dRenderer.hpp"
+#include "PhSceneObjectSnapshot.hpp"
 #include <SDL3/SDL.h>
 #include <atomic>
 #include <cstring>
@@ -71,6 +72,8 @@ struct PhSceneRuntime::Impl {
 
   mutable std::mutex renderMutex;
   std::unordered_map<uint64_t, RuntimeViewportRenderState> renderStates;
+  mutable std::mutex objectSnapshotMutex;
+  std::shared_ptr<const PhSceneObjectSnapshot> latestObjectSnapshot;
 
   uint64_t tickLastTime = 0;
   double tickAccumulator = 0.0;
@@ -82,6 +85,7 @@ PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
   if (_impl->scene)
     if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
       es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
+  publishObjectSnapshot();
 }
 
 PhSceneRuntime::~PhSceneRuntime() {
@@ -103,6 +107,7 @@ void PhSceneRuntime::start() {
         std::make_unique<std::thread>([this]() { this->loopThread(); });
   } else {
     _impl->scene->start();
+    publishObjectSnapshot();
   }
 }
 
@@ -119,6 +124,7 @@ void PhSceneRuntime::stop() {
   if (_impl->scene &&
       _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
     _impl->scene->stop();
+  publishObjectSnapshot();
 }
 
 void PhSceneRuntime::pause() {
@@ -308,6 +314,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   }
 
   _impl->scene->flushPendingDeletions();
+  publishObjectSnapshot();
 }
 
 void PhSceneRuntime::tick() {
@@ -363,4 +370,19 @@ PhSceneRuntime::latestFrame(uint64_t viewportId) const {
   std::lock_guard lock(_impl->renderMutex);
   auto it = _impl->renderStates.find(viewportId);
   return it != _impl->renderStates.end() ? it->second.latestFrame : nullptr;
+}
+
+std::shared_ptr<const PhSceneObjectSnapshot>
+PhSceneRuntime::latestObjectSnapshot() const {
+  std::lock_guard lock(_impl->objectSnapshotMutex);
+  return _impl->latestObjectSnapshot;
+}
+
+void PhSceneRuntime::publishObjectSnapshot() {
+  if (!_impl->scene)
+    return;
+  auto snapshot = std::make_shared<PhSceneObjectSnapshot>(
+      snapshotSceneObjects(*_impl->scene));
+  std::lock_guard lock(_impl->objectSnapshotMutex);
+  _impl->latestObjectSnapshot = std::move(snapshot);
 }
