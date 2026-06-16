@@ -102,7 +102,11 @@ void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
     if (!mat) {
       return;
     }
-    mat->bind(commandBuffer, ctx);
+    // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on an
+    // indexed draw with no pipeline bound.
+    if (!mat->bind(commandBuffer, ctx)) {
+      return;
+    }
     commandBuffer.bindVertexBuffer(0, *vb, 0);
     commandBuffer.bindIndexBuffer(*ib, 0, false);
     commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
@@ -117,7 +121,9 @@ void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
       if (!mat) {
         continue;
       }
-      mat->bind(commandBuffer, ctx);
+      if (!mat->bind(commandBuffer, ctx)) {
+        continue;
+      }
       commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
                                 sub.vertexOffset, 0);
     }

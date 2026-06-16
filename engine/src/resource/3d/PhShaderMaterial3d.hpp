@@ -46,9 +46,9 @@ public:
   // carries name -> texture; the order list preserves sampler slot assignment.
   const std::unordered_map<std::string, std::shared_ptr<PhTexture>> &
   getTextures() const;
-  void setTextures(
-      const std::unordered_map<std::string, std::shared_ptr<PhTexture>>
-          &textures);
+  void
+  setTextures(const std::unordered_map<std::string, std::shared_ptr<PhTexture>>
+                  &textures);
   const std::vector<std::string> &getTextureOrder() const;
   void setTextureOrder(const std::vector<std::string> &order);
 
@@ -62,13 +62,13 @@ public:
   PhColor getColor(const std::string &name) const;
 
   // PhMaterial3d interface
-  void bind(PhGpuCommandBuffer &cb,
+  bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 
 protected:
   // Bind the pipeline (called from bind())
-  void bindPipeline(PhGpuCommandBuffer &cb);
+  bool bindPipeline(PhGpuCommandBuffer &cb);
   // Bind fragment sampler at slot, identified by insertion-order index
   void bindTextureSlot(PhGpuCommandBuffer &cb, uint32_t slot,
                        const std::string &name);

@@ -43,8 +43,10 @@ public:
   bool getDepthTest() const;
   void setDepthTest(bool v);
 
-  // Called once per draw: bind pipeline, push transforms, bind textures/params
-  virtual void bind(PhGpuCommandBuffer &cb,
+  // Called once per draw: bind pipeline, push transforms, bind textures/params.
+  // Returns false when the pipeline is not ready (e.g. still loading); the
+  // caller must skip the draw to avoid issuing it with no pipeline bound.
+  virtual bool bind(PhGpuCommandBuffer &cb,
                     const PhMaterialRenderContext &ctx) = 0;
 
   // Called per-primitive: rebind only per-primitive resources (e.g. base color

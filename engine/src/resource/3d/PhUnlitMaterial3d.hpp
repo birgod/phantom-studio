@@ -29,7 +29,7 @@ public:
   void setColorMap(PhSharedRef<PhTexture> tex);
   PhSharedRef<PhTexture> getColorMap() const;
 
-  void bind(PhGpuCommandBuffer &cb,
+  bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 

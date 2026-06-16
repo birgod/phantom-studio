@@ -149,10 +149,10 @@ bool PhUnlitMaterial3d::ensurePipeline() {
   return true;
 }
 
-void PhUnlitMaterial3d::bind(PhGpuCommandBuffer &cb,
+bool PhUnlitMaterial3d::bind(PhGpuCommandBuffer &cb,
                              const PhMaterialRenderContext &ctx) {
   if (!ensurePipeline())
-    return;
+    return false;
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
   UnlitTransformBlock tb{};
@@ -172,6 +172,7 @@ void PhUnlitMaterial3d::bind(PhGpuCommandBuffer &cb,
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
+  return true;
 }
 
 void PhUnlitMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {

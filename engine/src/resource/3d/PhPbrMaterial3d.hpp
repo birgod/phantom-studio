@@ -53,7 +53,7 @@ public:
   PhSharedRef<PhTexture> getEmissiveMap() const;
 
   // PhMaterial interface
-  void bind(PhGpuCommandBuffer &cb,
+  bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
 

@@ -212,10 +212,10 @@ void bindTex(PhGpuCommandBuffer &cb, uint32_t slot,
 
 } // namespace
 
-void PhPbrMaterial3d::bind(PhGpuCommandBuffer &cb,
+bool PhPbrMaterial3d::bind(PhGpuCommandBuffer &cb,
                            const PhMaterialRenderContext &ctx) {
   if (!ensurePipeline())
-    return;
+    return false;
   cb.bindGraphicsPipeline(*_impl->pipeline);
 
   PbrTransformBlock tb{};
@@ -273,6 +273,7 @@ void PhPbrMaterial3d::bind(PhGpuCommandBuffer &cb,
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
+  return true;
 }
 
 void PhPbrMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {

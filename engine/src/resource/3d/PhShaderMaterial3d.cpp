@@ -122,7 +122,8 @@ void PhShaderMaterial3d::setTextures(
 const std::vector<std::string> &PhShaderMaterial3d::getTextureOrder() const {
   return _impl->textureOrder;
 }
-void PhShaderMaterial3d::setTextureOrder(const std::vector<std::string> &order) {
+void PhShaderMaterial3d::setTextureOrder(
+    const std::vector<std::string> &order) {
   _impl->textureOrder = order;
 }
 
@@ -150,9 +151,11 @@ PhColor PhShaderMaterial3d::getColor(const std::string &name) const {
                                         : PhColor(0.0f, 0.0f, 0.0f, 1.0f);
 }
 
-void PhShaderMaterial3d::bindPipeline(PhGpuCommandBuffer &cb) {
-  if (_impl->pipeline)
-    cb.bindGraphicsPipeline(*_impl->pipeline);
+bool PhShaderMaterial3d::bindPipeline(PhGpuCommandBuffer &cb) {
+  if (!_impl->pipeline)
+    return false;
+  cb.bindGraphicsPipeline(*_impl->pipeline);
+  return true;
 }
 
 void PhShaderMaterial3d::bindTextureSlot(PhGpuCommandBuffer &cb, uint32_t slot,
@@ -169,9 +172,10 @@ void PhShaderMaterial3d::bindTextureSlot(PhGpuCommandBuffer &cb, uint32_t slot,
   }
 }
 
-void PhShaderMaterial3d::bind(PhGpuCommandBuffer &cb,
+bool PhShaderMaterial3d::bind(PhGpuCommandBuffer &cb,
                               const PhMaterialRenderContext &ctx) {
-  bindPipeline(cb);
+  if (!bindPipeline(cb))
+    return false;
 
   PhByteArray mvpData(reinterpret_cast<const uint8_t *>(ctx.mvp.data()),
                       sizeof(float) * 16);
@@ -179,6 +183,7 @@ void PhShaderMaterial3d::bind(PhGpuCommandBuffer &cb,
 
   for (uint32_t i = 0; i < _impl->textureOrder.size(); ++i)
     bindTextureSlot(cb, i, _impl->textureOrder[i]);
+  return true;
 }
 
 void PhShaderMaterial3d::bindSubmesh(PhGpuCommandBuffer &cb) {
