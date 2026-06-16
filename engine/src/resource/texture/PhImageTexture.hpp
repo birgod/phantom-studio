@@ -32,5 +32,6 @@ public:
 
 protected:
   void onLoad() override;
+  void onReload() override;
   void onEnable() override;
 };

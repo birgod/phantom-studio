@@ -2,6 +2,8 @@
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhImage.hpp>
+#include <PhImageTexture.hpp>
 #include <PhReflection.hpp>
 #include <PhRenderTexture.hpp>
 #include <PhResource.hpp>
@@ -225,6 +227,30 @@ TEST(PhResourceTest, ReloadIsNoOpWhenNotLoaded) {
   EXPECT_EQ(r.loadCallCount, 0);
   EXPECT_EQ(r.unloadCallCount, 0);
   EXPECT_EQ(r.getVersion(), 0u);
+}
+
+TEST(PhImageTextureTest, ReloadReReadsSourceBackedImage) {
+  PhImageTexture tex;
+  tex.setSourcePath("/nonexistent-phantom-reload-test.png");
+  tex.setImage(std::make_shared<PhImage>(4, 4, PhImage::Format::RGBA8));
+  tex.load();
+  ASSERT_NE(tex.getImage(), nullptr);
+
+  // Reload drops the cached decode and re-reads the source. The bad path fails
+  // to decode, proving the cache was dropped and onLoad re-ran.
+  tex.reload();
+  EXPECT_EQ(tex.getImage(), nullptr);
+}
+
+TEST(PhImageTextureTest, ReloadKeepsImageWhenNotSourceBacked) {
+  PhImageTexture tex;
+  auto image = std::make_shared<PhImage>(2, 2, PhImage::Format::RGBA8);
+  tex.setImage(image);
+  tex.load();
+
+  // No source to re-read: reloading leaves the in-memory image untouched.
+  tex.reload();
+  EXPECT_EQ(tex.getImage(), image);
 }
 
 // ============================================================================

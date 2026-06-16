@@ -38,6 +38,17 @@ void PhImageTexture::onLoad() {
   }
 }
 
+void PhImageTexture::onReload() {
+  // Source-backed textures re-read the file: drop the cached decode so onLoad
+  // re-decodes, and flag the GPU upload stale. setImage-backed textures have no
+  // source to re-read, so reloading leaves their image untouched.
+  if (_impl->sourcePath.empty())
+    return;
+  _impl->image.reset();
+  markGpuDirty();
+  onLoad();
+}
+
 void PhImageTexture::prepareGpuResources() {
   if (!_impl->image)
     onLoad();
