@@ -63,8 +63,6 @@ Rectangle {
                 ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500
                 onClicked: assetModel.importFileInteractive()
             }
-            PhToolButton { text: "^"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.navigateUp() }
-            PhToolButton { text: "R"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22; onClicked: assetModel.refresh() }
         }
 
         Item {
