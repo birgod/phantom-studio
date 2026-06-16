@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <variant>
 
 enum PhModifiers : uint32_t {
@@ -48,6 +49,80 @@ struct PhKeyEvent {
 
 struct PhQuitEvent {};
 
+enum class PhInputDeviceType {
+  Joystick,
+  Gamepad,
+};
+
+struct PhInputAxisEvent {
+  PhInputDeviceType deviceType;
+  uint32_t deviceId;
+  uint8_t axis;
+  float value;
+};
+
+struct PhInputButtonEvent {
+  PhInputDeviceType deviceType;
+  uint32_t deviceId;
+  uint8_t button;
+  bool pressed;
+};
+
+struct PhInputHatEvent {
+  uint32_t deviceId;
+  uint8_t hat;
+  uint8_t value;
+};
+
+struct PhInputDeviceEvent {
+  enum class Action { Added, Removed, Remapped };
+
+  PhInputDeviceType deviceType;
+  uint32_t deviceId;
+  Action action;
+};
+
+struct PhInputSensorEvent {
+  uint32_t deviceId;
+  int32_t sensorType;
+  float x;
+  float y;
+  float z;
+  uint64_t sensorTimestamp;
+};
+
 using PhEvent =
     std::variant<PhMouseButtonEvent, PhMouseMoveEvent, PhMouseScrollEvent,
-                 PhViewportResizeEvent, PhKeyEvent, PhQuitEvent>;
+                 PhViewportResizeEvent, PhKeyEvent, PhQuitEvent,
+                 PhInputAxisEvent, PhInputButtonEvent, PhInputHatEvent,
+                 PhInputDeviceEvent, PhInputSensorEvent>;
+
+enum class PhEventSource {
+  Unknown,
+  Engine,
+  SDL,
+  Qt,
+  Network,
+  Script,
+};
+
+enum class PhEventTargetKind {
+  Global,
+  Scene,
+  Viewport,
+  Resource,
+};
+
+struct PhEventTarget {
+  PhEventTargetKind kind = PhEventTargetKind::Global;
+  std::string ownerId;
+  uint64_t viewportId = 0;
+};
+
+struct PhEventEnvelope {
+  PhEventSource source = PhEventSource::Unknown;
+  PhEventTarget target;
+  uint64_t sequence = 0;
+  uint64_t timestampNs = 0;
+  PhEvent event;
+};
