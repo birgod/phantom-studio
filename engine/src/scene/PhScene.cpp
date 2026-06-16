@@ -97,6 +97,9 @@ uint32_t PhScene::getRenderTargetHeight() const { return _impl->renderHeight; }
 
 void PhScene::onSceneRender(PhGpuCommandBuffer &) {}
 void PhScene::onSceneEvent(const PhEvent &) {}
+void PhScene::onSceneEvent(const PhEventEnvelope &event) {
+  onSceneEvent(event.event);
+}
 
 bool PhScene::isRunning() const {
   return _impl->sceneState == SceneState::Running;
@@ -123,6 +126,10 @@ void PhScene::onSceneUpdate(double) {}
 bool PhScene::dispatchEvent(const PhEvent &event) {
   onSceneEvent(event);
   return false;
+}
+
+bool PhScene::dispatchEvent(const PhEventEnvelope &event) {
+  return dispatchEvent(event.event);
 }
 
 void PhScene::flushPendingDeletions() {}

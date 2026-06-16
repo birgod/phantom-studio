@@ -8,7 +8,7 @@
 #include <vector>
 
 class PhScene;
-class PhSceneLoop;
+class PhSceneRuntime;
 
 class PH_API PhSceneServer : public PhSubsystem, public PhObject {
 private:
@@ -32,7 +32,7 @@ public:
    */
   bool saveToFile(const std::string &name, const std::string &path) const;
 
-  std::shared_ptr<PhSceneLoop> getLoop(const std::string &name) const;
+  std::shared_ptr<PhSceneRuntime> getRuntime(const std::string &name) const;
   PhScene *getScene(const std::string &name) const;
 
   bool hasScene(const std::string &name) const;

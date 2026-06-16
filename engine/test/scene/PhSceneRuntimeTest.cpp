@@ -1,0 +1,226 @@
+#include <PhEventQueue.hpp>
+#include <PhEventServer.hpp>
+#include <PhObject.hpp>
+#include <PhScene.hpp>
+#include <PhSceneRuntime.hpp>
+#include <chrono>
+#include <condition_variable>
+#include <gtest/gtest.h>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+namespace {
+
+class RecordingScene : public PhScene {
+public:
+  RecordingScene() : PhScene(SceneType::Custom) {}
+
+  std::vector<uint64_t> sequences;
+  std::vector<uint32_t> keys;
+  std::thread::id eventThread;
+  std::mutex mutex;
+  std::condition_variable eventCv;
+
+  void onSceneEvent(const PhEventEnvelope &envelope) override {
+    std::lock_guard lock(mutex);
+    sequences.push_back(envelope.sequence);
+    if (const auto *key = std::get_if<PhKeyEvent>(&envelope.event))
+      keys.push_back(key->keycode);
+    eventThread = std::this_thread::get_id();
+    eventCv.notify_all();
+  }
+};
+
+PhEventEnvelope keyEvent(uint64_t sequence, uint32_t keycode) {
+  return PhEventEnvelope{
+      .source = PhEventSource::Qt,
+      .target =
+          {
+              .kind = PhEventTargetKind::Viewport,
+              .ownerId = "scene",
+              .viewportId = 7,
+          },
+      .sequence = sequence,
+      .event =
+          PhKeyEvent{
+              .keycode = keycode,
+              .scancode = keycode,
+              .action = PhKeyEvent::Action::Press,
+              .modifiers = PhModNone,
+          },
+  };
+}
+
+} // namespace
+
+TEST(PhSceneRuntimeTest, ProcessesEventsInFifoOrderWhileStopped) {
+  auto scene = std::make_shared<RecordingScene>();
+  PhSceneRuntime runtime(scene);
+
+  runtime.postEvent(keyEvent(10, 1));
+  runtime.postEvent(keyEvent(11, 2));
+  runtime.tick();
+
+  EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{10, 11}));
+  EXPECT_EQ(scene->keys, (std::vector<uint32_t>{1, 2}));
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+}
+
+TEST(PhSceneRuntimeTest, ProcessesEventsWhilePaused) {
+  auto scene = std::make_shared<RecordingScene>();
+  PhSceneRuntime runtime(scene);
+
+  runtime.start();
+  runtime.pause();
+  runtime.postEvent(keyEvent(20, 3));
+  runtime.tick();
+
+  EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{20}));
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Paused);
+
+  runtime.stop();
+}
+
+TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsEventDispatch) {
+  auto scene = std::make_shared<RecordingScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+
+  const auto callerThread = std::this_thread::get_id();
+  runtime.start();
+  runtime.postEvent(keyEvent(30, 4));
+
+  {
+    std::unique_lock lock(scene->mutex);
+    ASSERT_TRUE(
+        scene->eventCv.wait_for(lock, std::chrono::seconds(2), [&scene] {
+          return !scene->sequences.empty();
+        }));
+  }
+
+  runtime.stop();
+
+  EXPECT_NE(scene->eventThread, callerThread);
+  EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{30}));
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+}
+
+TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
+  auto scene = std::make_shared<RecordingScene>();
+  PhSceneRuntime runtime(scene);
+  std::vector<int> order;
+
+  runtime.postTask([&order](PhScene &) { order.push_back(1); });
+  runtime.postTask([&order](PhScene &) { order.push_back(2); });
+  runtime.tick();
+
+  EXPECT_EQ(order, (std::vector<int>{1, 2}));
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+}
+
+TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsTaskExecution) {
+  auto scene = std::make_shared<RecordingScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::thread::id taskThread;
+  bool completed = false;
+
+  const auto callerThread = std::this_thread::get_id();
+  runtime.start();
+  runtime.postTask([&](PhScene &) {
+    {
+      std::lock_guard lock(mutex);
+      taskThread = std::this_thread::get_id();
+      completed = true;
+    }
+    cv.notify_all();
+  });
+
+  {
+    std::unique_lock lock(mutex);
+    ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(2),
+                            [&completed] { return completed; }));
+  }
+  runtime.stop();
+
+  EXPECT_NE(taskThread, callerThread);
+}
+
+TEST(PhEventServerTest, PostEventTargetsOnlyTheOwningMailbox) {
+  PhEventServer server;
+  PhObject firstOwner;
+  PhObject secondOwner;
+  PhEventQueue firstQueue;
+  PhEventQueue secondQueue;
+  int subscriberCalls = 0;
+
+  server.registerQueue(&firstOwner, &firstQueue);
+  server.registerQueue(&secondOwner, &secondQueue);
+  server.subscribe<PhKeyEvent>(
+      [&subscriberCalls](const PhKeyEvent &) { ++subscriberCalls; });
+
+  server.postEvent(&firstOwner, keyEvent(0, 5));
+
+  std::vector<PhEventEnvelope> firstEvents;
+  std::vector<PhEventEnvelope> secondEvents;
+  firstQueue.drain([&firstEvents](const PhEventEnvelope &event) {
+    firstEvents.push_back(event);
+  });
+  secondQueue.drain([&secondEvents](const PhEventEnvelope &event) {
+    secondEvents.push_back(event);
+  });
+
+  ASSERT_EQ(firstEvents.size(), 1);
+  EXPECT_TRUE(secondEvents.empty());
+  EXPECT_EQ(subscriberCalls, 0);
+  EXPECT_NE(firstEvents.front().sequence, 0);
+  EXPECT_NE(firstEvents.front().timestampNs, 0);
+  EXPECT_EQ(firstEvents.front().source, PhEventSource::Qt);
+  EXPECT_EQ(firstEvents.front().target.kind, PhEventTargetKind::Viewport);
+  EXPECT_EQ(firstEvents.front().target.viewportId, 7);
+}
+
+TEST(PhEventServerTest, PostEventBroadcastsToAllMailboxes) {
+  PhEventServer server;
+  PhObject firstOwner;
+  PhObject secondOwner;
+  PhEventQueue firstQueue;
+  PhEventQueue secondQueue;
+
+  server.registerQueue(&firstOwner, &firstQueue);
+  server.registerQueue(&secondOwner, &secondQueue);
+  server.postEvent(keyEvent(0, 6));
+
+  size_t firstCount = 0;
+  size_t secondCount = 0;
+  firstQueue.drain([&firstCount](const PhEventEnvelope &) { ++firstCount; });
+  secondQueue.drain([&secondCount](const PhEventEnvelope &) { ++secondCount; });
+
+  EXPECT_EQ(firstCount, 1);
+  EXPECT_EQ(secondCount, 1);
+}
+
+TEST(PhEventServerTest, ReplacingOwnerMailboxKeepsNewRegistration) {
+  PhEventServer server;
+  PhObject owner;
+  PhEventQueue oldQueue;
+  PhEventQueue newQueue;
+
+  server.registerQueue(&owner, &oldQueue);
+  server.registerQueue(&owner, &newQueue);
+  server.unregisterQueue(&owner, &oldQueue);
+  server.postEvent(&owner, keyEvent(0, 7));
+
+  size_t oldCount = 0;
+  size_t newCount = 0;
+  oldQueue.drain([&oldCount](const PhEventEnvelope &) { ++oldCount; });
+  newQueue.drain([&newCount](const PhEventEnvelope &) { ++newCount; });
+
+  EXPECT_EQ(oldCount, 0);
+  EXPECT_EQ(newCount, 1);
+}

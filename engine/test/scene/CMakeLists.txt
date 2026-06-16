@@ -32,6 +32,23 @@ set_target_properties(PhScene2dTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhSceneRuntimeTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneRuntimeTest.cpp
+)
+
+target_link_libraries(PhSceneRuntimeTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhSceneRuntimeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 ph_gtest_discover_tests(PhScene3dTest)
 ph_gtest_discover_tests(PhGraphSceneTest)
 ph_gtest_discover_tests(PhScene2dTest)
+ph_gtest_discover_tests(PhSceneRuntimeTest)

@@ -2,10 +2,12 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <QCoreApplication>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <vector>
@@ -152,64 +154,111 @@ void PhScene3dView::setGizmoMode(int mode) {
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
 void PhScene3dView::onViewportResized(uint32_t w, uint32_t h) {
-  if (_scene3d) {
-    _scene3d->dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
-    if (_gizmoComponent)
-      _gizmoComponent->setView(editorCamera(), w, h);
-  }
+  if (!_scene3d)
+    return;
+  auto gizmo = _gizmoComponent;
+  const auto camera = editorCamera()
+                          ? editorCamera()->makeWeakRef<PhCameraComponent3d>()
+                          : PhWeakRef<PhCameraComponent3d>{};
+  postSceneTask([gizmo, camera, w, h](PhScene &scene) {
+    scene.dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
+    if (gizmo)
+      gizmo->setView(camera.get(), w, h);
+  });
 }
 
 void PhScene3dView::onHoverEntered() {
-  if (auto *cc = cameraController())
-    cc->setInputActive(true);
+  auto controller = _cameraComponent;
+  postSceneTask([controller](PhScene &) {
+    if (controller)
+      controller->setInputActive(true);
+  });
 }
 
 void PhScene3dView::onHoverLeft() {
-  if (auto *cc = cameraController())
-    cc->setInputActive(false);
+  auto controller = _cameraComponent;
+  postSceneTask([controller](PhScene &) {
+    if (controller)
+      controller->setInputActive(false);
+  });
 }
 
 void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
-  setCursor(toQtCursor(_gizmoComponent ? _gizmoComponent->desiredCursor()
-                                       : PhCursorShape::Default));
+  auto gizmo = _gizmoComponent;
+  QPointer<PhScene3dView> view(this);
+  postSceneTask([view, gizmo](PhScene &) {
+    const PhCursorShape cursor =
+        gizmo ? gizmo->desiredCursor() : PhCursorShape::Default;
+    if (view)
+      QMetaObject::invokeMethod(
+          view,
+          [view, cursor] {
+            if (view)
+              view->setCursor(toQtCursor(cursor));
+          },
+          Qt::QueuedConnection);
+  });
 }
 
-void PhScene3dView::onAfterMousePress(QMouseEvent *e, bool consumed) {
+void PhScene3dView::onAfterMousePress(const PhMouseButtonEvent &event,
+                                      bool consumed) {
   // Arm a pick only when the gizmo didn't grab the press and no camera-control
   // modifier is held (Shift pans, Alt is reserved); a plain left-drag orbits.
-  _pressForSelect = !consumed && e->button() == Qt::LeftButton &&
-                    !(e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier));
+  _pressForSelect = !consumed &&
+                    event.button == PhMouseButtonEvent::Button::Left &&
+                    !(event.modifiers & (PhModShift | PhModAlt));
   if (_pressForSelect)
-    _pressPos = e->position();
+    _pressPos = QPointF(event.x, event.y);
 }
 
-void PhScene3dView::onAfterMouseRelease(QMouseEvent *e) {
-  if (!_pressForSelect || e->button() != Qt::LeftButton)
+void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
+  if (!_pressForSelect || event.button != PhMouseButtonEvent::Button::Left)
     return;
   _pressForSelect = false;
   if (!_scene3d || !_selection)
     return;
 
   // Only a click (not an orbit drag) selects.
-  const QPointF d = e->position() - _pressPos;
+  const QPointF releasePos(event.x, event.y);
+  const QPointF d = releasePos - _pressPos;
   if (qAbs(d.x()) + qAbs(d.y()) > 4.0)
     return;
 
-  auto *camera = editorCamera();
-  if (!camera)
+  auto *cameraPtr = editorCamera();
+  if (!cameraPtr)
     return;
-  PhNode3d *hit = _scene3d->pickNode(
-      static_cast<float>(e->position().x()),
-      static_cast<float>(e->position().y()), *camera,
-      static_cast<uint32_t>(width()), static_cast<uint32_t>(height()),
-      static_cast<uint32_t>(PhNodeFlag::NotSelectable));
-  // Empty space picks the scene (clears the node, keeps the scene section),
-  // matching the 2D view; the hub then drives gizmo/outline via
-  // reflectSelection.
-  if (hit)
-    _selection->select(PhSelectionModel::Kind::Node3d, hit, baseScene());
-  else
-    _selection->select(PhSelectionModel::Kind::Scene, baseScene(), baseScene());
+  const auto camera = cameraPtr->makeWeakRef<PhCameraComponent3d>();
+  const uint32_t viewportWidth = static_cast<uint32_t>(width());
+  const uint32_t viewportHeight = static_cast<uint32_t>(height());
+  QPointer<PhScene3dView> view(this);
+  QPointer<PhSelectionModel> selection(_selection);
+  postSceneTask([view, selection, camera, x = event.x, y = event.y,
+                 viewportWidth, viewportHeight](PhScene &scene) {
+    auto *cameraPtr = camera.get();
+    if (!cameraPtr)
+      return;
+    auto &scene3d = static_cast<PhScene3d &>(scene);
+    PhNode3d *hit =
+        scene3d.pickNode(x, y, *cameraPtr, viewportWidth, viewportHeight,
+                         static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+    const std::string hitId = hit ? hit->getId() : std::string{};
+    if (view && selection)
+      QMetaObject::invokeMethod(
+          view,
+          [view, selection, hitId] {
+            if (!view || !selection)
+              return;
+            auto *hit =
+                dynamic_cast<PhNode3d *>(PhObjectRegistry::resolve(hitId));
+            if (hit)
+              selection->select(PhSelectionModel::Kind::Node3d, hit,
+                                view->baseScene());
+            else
+              selection->select(PhSelectionModel::Kind::Scene,
+                                view->baseScene(), view->baseScene());
+          },
+          Qt::QueuedConnection);
+  });
 }
 
 void PhScene3dView::doRender() {

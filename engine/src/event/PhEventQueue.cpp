@@ -1,22 +1,24 @@
 #include "PhEventQueue.hpp"
 #include <mutex>
+#include <utility>
 #include <vector>
 
 struct PhEventQueue::Impl {
   std::mutex mutex;
-  std::vector<PhEvent> pending;
-  std::vector<PhEvent> processing;
+  std::vector<PhEventEnvelope> pending;
+  std::vector<PhEventEnvelope> processing;
 };
 
 PhEventQueue::PhEventQueue() : _impl(std::make_unique<Impl>()) {}
 PhEventQueue::~PhEventQueue() = default;
 
-void PhEventQueue::enqueue(const PhEvent &event) {
+void PhEventQueue::enqueue(PhEventEnvelope event) {
   std::lock_guard lock(_impl->mutex);
-  _impl->pending.push_back(event);
+  _impl->pending.push_back(std::move(event));
 }
 
-void PhEventQueue::drain(const std::function<void(const PhEvent &)> &callback) {
+void PhEventQueue::drain(
+    const std::function<void(const PhEventEnvelope &)> &callback) {
   {
     std::lock_guard lock(_impl->mutex);
     std::swap(_impl->pending, _impl->processing);

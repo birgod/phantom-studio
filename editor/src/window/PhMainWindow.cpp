@@ -783,6 +783,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene2dView *>()) {
           view->setScene(scenePtr);
+          if (auto *ss =
+                  PhEngine::getInstance().getSubsystem<PhSceneServer>())
+            view->setRuntime(ss->getRuntime(assetPath.toStdString()));
           view->setSelectionModel(_selection);
           if (auto it = _sceneEntries.find(assetPath);
               it != _sceneEntries.end()) {
@@ -930,6 +933,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     if (auto *root = qw->rootObject())
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setScene(scenePtr);
+        if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+          view->setRuntime(ss->getRuntime(assetPath.toStdString()));
         view->setCameraNode(camNodePtr);
         view->setSelectionModel(_selection);
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
@@ -986,6 +991,8 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
     ss->unregisterScene(oldPath.toStdString());
     ss->registerScene(newPath.toStdString(), it->second.scene);
+    if (it->second.view)
+      it->second.view->setRuntime(ss->getRuntime(newPath.toStdString()));
   }
 
   // Update the viewport tab title.

@@ -2,9 +2,16 @@
 #include "PhInputTranslator.hpp"
 #include <PhEngine.hpp>
 #include <PhGpuServer.hpp>
+#include <PhSceneRuntime.hpp>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QQuickWindow>
 #include <QWheelEvent>
+#include <atomic>
+
+namespace {
+std::atomic<uint64_t> nextViewportId{1};
+}
 
 bool PhSceneView::hasGpuDevice() {
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -32,6 +39,7 @@ Qt::CursorShape PhSceneView::toQtCursor(PhCursorShape shape) {
 }
 
 PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
+  _viewportId = nextViewportId.fetch_add(1, std::memory_order_relaxed);
   setFlag(QQuickItem::ItemHasContents, true);
   setAcceptedMouseButtons(Qt::AllButtons);
   setAcceptHoverEvents(true);
@@ -47,7 +55,53 @@ PhSceneView::~PhSceneView() = default;
 
 void PhSceneView::setScene(PhScene *scene) {
   _scene = scene;
+  if (!scene)
+    _runtime.reset();
   update();
+}
+
+void PhSceneView::setRuntime(std::shared_ptr<PhSceneRuntime> runtime) {
+  _runtime = std::move(runtime);
+}
+
+void PhSceneView::postSceneTask(std::function<void(PhScene &)> task) {
+  if (_runtime)
+    _runtime->postTask(std::move(task));
+}
+
+void PhSceneView::postViewportEvent(PhEvent event,
+                                    std::function<void(bool)> completion) {
+  if (!_runtime || !_scene) {
+    if (completion)
+      completion(false);
+    return;
+  }
+
+  PhEventEnvelope envelope{
+      .source = PhEventSource::Qt,
+      .target =
+          {
+              .kind = PhEventTargetKind::Viewport,
+              .ownerId = _scene->getId(),
+              .viewportId = _viewportId,
+          },
+      .event = std::move(event),
+  };
+  QPointer<PhSceneView> view(this);
+  _runtime->postTask(
+      [view, envelope = std::move(envelope),
+       completion = std::move(completion)](PhScene &scene) mutable {
+        const bool consumed = scene.dispatchEvent(envelope);
+        if (!completion || !view)
+          return;
+        QMetaObject::invokeMethod(
+            view,
+            [view, completion = std::move(completion), consumed]() mutable {
+              if (view)
+                completion(consumed);
+            },
+            Qt::QueuedConnection);
+      });
 }
 
 void PhSceneView::handleWindowChanged(QQuickWindow *window) {
@@ -99,11 +153,11 @@ void PhSceneView::geometryChange(const QRectF &newGeometry,
 }
 
 void PhSceneView::mousePressEvent(QMouseEvent *e) {
-  bool consumed = false;
-  if (_scene)
-    consumed = _scene->dispatchEvent(PhInputTranslator::toPhMouseButtonEvent(
-        e, PhMouseButtonEvent::Action::Press));
-  onAfterMousePress(e, consumed);
+  const auto event = PhInputTranslator::toPhMouseButtonEvent(
+      e, PhMouseButtonEvent::Action::Press);
+  postViewportEvent(event, [this, event](bool consumed) {
+    onAfterMousePress(event, consumed);
+  });
   grabMouse();
   setKeepMouseGrab(true);
   e->accept();
@@ -111,23 +165,22 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
-  if (_scene)
-    _scene->dispatchEvent(PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f,
-        .dy = 0.0f,
-        .modifiers = PhInputTranslator::toPhModifiers(e->modifiers())});
-  onAfterMouseMove(e);
+  postViewportEvent(
+      PhMouseMoveEvent{.x = static_cast<float>(e->position().x()),
+                       .y = static_cast<float>(e->position().y()),
+                       .dx = 0.0f,
+                       .dy = 0.0f,
+                       .modifiers =
+                           PhInputTranslator::toPhModifiers(e->modifiers())},
+      [this](bool) { onAfterMouseMove(); });
   e->accept();
   update();
 }
 
 void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
-  if (_scene)
-    _scene->dispatchEvent(PhInputTranslator::toPhMouseButtonEvent(
-        e, PhMouseButtonEvent::Action::Release));
-  onAfterMouseRelease(e);
+  const auto event = PhInputTranslator::toPhMouseButtonEvent(
+      e, PhMouseButtonEvent::Action::Release);
+  postViewportEvent(event, [this, event](bool) { onAfterMouseRelease(event); });
   if (e->buttons() == Qt::NoButton) {
     setKeepMouseGrab(false);
     ungrabMouse();
@@ -140,23 +193,25 @@ void PhSceneView::hoverEnterEvent(QHoverEvent *) { onHoverEntered(); }
 void PhSceneView::hoverLeaveEvent(QHoverEvent *) { onHoverLeft(); }
 
 void PhSceneView::hoverMoveEvent(QHoverEvent *e) {
-  if (_scene)
-    _scene->dispatchEvent(PhMouseMoveEvent{
-        .x = static_cast<float>(e->position().x()),
-        .y = static_cast<float>(e->position().y()),
-        .dx = 0.0f,
-        .dy = 0.0f,
-        .modifiers = PhInputTranslator::toPhModifiers(e->modifiers())});
-  onHoverMoved(e->position().x(), e->position().y());
+  const float x = static_cast<float>(e->position().x());
+  const float y = static_cast<float>(e->position().y());
+  postViewportEvent(
+      PhMouseMoveEvent{.x = x,
+                       .y = y,
+                       .dx = 0.0f,
+                       .dy = 0.0f,
+                       .modifiers =
+                           PhInputTranslator::toPhModifiers(e->modifiers())},
+      [this, x, y](bool) { onHoverMoved(x, y); });
   update();
 }
 
 void PhSceneView::wheelEvent(QWheelEvent *e) {
   if (_scene) {
-    _scene->dispatchEvent(PhInputTranslator::toPhMouseScrollEvent(e));
+    postViewportEvent(PhInputTranslator::toPhMouseScrollEvent(e),
+                      [this](bool) { onAfterWheelScroll(); });
     e->accept();
   }
-  onAfterWheelScroll();
   if (e->isAccepted())
     update();
 }

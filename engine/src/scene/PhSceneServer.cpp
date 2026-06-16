@@ -1,15 +1,15 @@
 #include "PhSceneServer.hpp"
 #include "PhScene.hpp"
 #include "PhScene3d.hpp"
-#include "PhSceneLoop.hpp"
 #include "PhScene3dArchive.hpp"
+#include "PhSceneRuntime.hpp"
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
 
 struct PhSceneEntry {
   std::shared_ptr<PhScene> scene;
-  std::shared_ptr<PhSceneLoop> loop;
+  std::shared_ptr<PhSceneRuntime> runtime;
 };
 
 struct PhSceneServer::Impl {
@@ -58,11 +58,11 @@ bool PhSceneServer::saveToFile(const std::string &name,
   return PhScene3dArchive::saveToFile(*scene3d, path);
 }
 
-std::shared_ptr<PhSceneLoop>
-PhSceneServer::getLoop(const std::string &name) const {
+std::shared_ptr<PhSceneRuntime>
+PhSceneServer::getRuntime(const std::string &name) const {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
-  return it != _impl->entries.end() ? it->second.loop : nullptr;
+  return it != _impl->entries.end() ? it->second.runtime : nullptr;
 }
 
 PhScene *PhSceneServer::getScene(const std::string &name) const {
@@ -97,14 +97,14 @@ bool PhSceneServer::registerScene(const std::string &name,
     return false;
   }
 
-  auto loop = std::make_shared<PhSceneLoop>(scene);
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
 
   std::unique_lock lock(_impl->mutex);
   if (_impl->entries.contains(name)) {
     return false;
   }
 
-  _impl->entries[name] = {scene, loop};
+  _impl->entries[name] = {scene, runtime};
   return true;
 }
 
@@ -115,8 +115,8 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
     return false;
   }
 
-  if (it->second.loop) {
-    it->second.loop->stop();
+  if (it->second.runtime) {
+    it->second.runtime->stop();
   }
 
   _impl->entries.erase(it);
@@ -126,40 +126,40 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
 void PhSceneServer::startScene(const std::string &name) {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
-  if (it != _impl->entries.end() && it->second.loop) {
-    it->second.loop->start();
+  if (it != _impl->entries.end() && it->second.runtime) {
+    it->second.runtime->start();
   }
 }
 
 void PhSceneServer::stopScene(const std::string &name) {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
-  if (it != _impl->entries.end() && it->second.loop) {
-    it->second.loop->stop();
+  if (it != _impl->entries.end() && it->second.runtime) {
+    it->second.runtime->stop();
   }
 }
 
 void PhSceneServer::pauseScene(const std::string &name) {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
-  if (it != _impl->entries.end() && it->second.loop) {
-    it->second.loop->pause();
+  if (it != _impl->entries.end() && it->second.runtime) {
+    it->second.runtime->pause();
   }
 }
 
 void PhSceneServer::resumeScene(const std::string &name) {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
-  if (it != _impl->entries.end() && it->second.loop) {
-    it->second.loop->resume();
+  if (it != _impl->entries.end() && it->second.runtime) {
+    it->second.runtime->resume();
   }
 }
 
 void PhSceneServer::startAllScenes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.loop && entry.scene && entry.scene->autoStart()) {
-      entry.loop->start();
+    if (entry.runtime && entry.scene && entry.scene->autoStart()) {
+      entry.runtime->start();
     }
   }
 }
@@ -167,8 +167,8 @@ void PhSceneServer::startAllScenes() {
 void PhSceneServer::stopAllScenes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.loop)
-      entry.loop->stop();
+    if (entry.runtime)
+      entry.runtime->stop();
   }
 }
 
@@ -191,8 +191,8 @@ void PhSceneServer::unloadAllScenes() {
 void PhSceneServer::pauseAllScenes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.loop) {
-      entry.loop->pause();
+    if (entry.runtime) {
+      entry.runtime->pause();
     }
   }
 }
@@ -200,8 +200,8 @@ void PhSceneServer::pauseAllScenes() {
 void PhSceneServer::resumeAllScenes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.loop) {
-      entry.loop->resume();
+    if (entry.runtime) {
+      entry.runtime->resume();
     }
   }
 }
@@ -209,7 +209,7 @@ void PhSceneServer::resumeAllScenes() {
 void PhSceneServer::tickAll() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.loop)
-      entry.loop->tick();
+    if (entry.runtime)
+      entry.runtime->tick();
   }
 }

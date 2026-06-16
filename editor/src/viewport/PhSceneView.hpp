@@ -5,6 +5,10 @@
 #include <QQuickItem>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
+#include <functional>
+#include <memory>
+
+class PhSceneRuntime;
 
 class PhSceneView : public QQuickItem {
   Q_OBJECT
@@ -14,11 +18,13 @@ public:
   ~PhSceneView() override;
 
   virtual void setScene(PhScene *scene);
+  void setRuntime(std::shared_ptr<PhSceneRuntime> runtime);
   PhScene *baseScene() const { return _scene; }
 
 protected:
   bool isTextureProvider() const override { return true; }
-  QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override final;
+  QSGNode *updatePaintNode(QSGNode *oldNode,
+                           UpdatePaintNodeData *) override final;
   void geometryChange(const QRectF &newGeometry,
                       const QRectF &oldGeometry) override;
   void mousePressEvent(QMouseEvent *e) override;
@@ -33,9 +39,10 @@ protected:
   virtual void onHoverEntered() {}
   virtual void onHoverLeft() {}
   virtual void onHoverMoved(float x, float y) {}
-  virtual void onAfterMousePress(QMouseEvent *e, bool consumed) {}
-  virtual void onAfterMouseMove(QMouseEvent *e) {}
-  virtual void onAfterMouseRelease(QMouseEvent *e) {}
+  virtual void onAfterMousePress(const PhMouseButtonEvent &event,
+                                 bool consumed) {}
+  virtual void onAfterMouseMove() {}
+  virtual void onAfterMouseRelease(const PhMouseButtonEvent &event) {}
   virtual void onAfterWheelScroll() {}
   virtual void onPreRender() {}
   virtual void doRender() = 0;
@@ -47,6 +54,8 @@ protected:
   // Maps an engine cursor intent to the equivalent Qt cursor.
   static Qt::CursorShape toQtCursor(PhCursorShape shape);
 
+  void postSceneTask(std::function<void(PhScene &)> task);
+
 private slots:
   void handleWindowChanged(QQuickWindow *window);
   void handleBeforeRendering();
@@ -54,7 +63,11 @@ private slots:
   void invalidateSceneGraph();
 
 private:
+  void postViewportEvent(PhEvent event,
+                         std::function<void(bool)> completion = {});
   void releaseResources() override final;
 
   PhScene *_scene = nullptr;
+  std::shared_ptr<PhSceneRuntime> _runtime;
+  uint64_t _viewportId = 0;
 };

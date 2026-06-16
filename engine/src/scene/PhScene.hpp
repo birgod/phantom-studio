@@ -48,8 +48,10 @@ public:
 
   virtual void onSceneRender(PhGpuCommandBuffer &commandBuffer);
   virtual void onSceneEvent(const PhEvent &event);
+  virtual void onSceneEvent(const PhEventEnvelope &event);
 
   virtual bool dispatchEvent(const PhEvent &event);
+  virtual bool dispatchEvent(const PhEventEnvelope &event);
   virtual void flushPendingDeletions();
 
   // Flat list of addressable objects in the scene (nodes, components, ...),

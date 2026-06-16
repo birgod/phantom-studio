@@ -13,8 +13,8 @@ public:
   PhEventQueue(const PhEventQueue &) = delete;
   PhEventQueue &operator=(const PhEventQueue &) = delete;
 
-  void enqueue(const PhEvent &event);
-  void drain(const std::function<void(const PhEvent &)> &callback);
+  void enqueue(PhEventEnvelope event);
+  void drain(const std::function<void(const PhEventEnvelope &)> &callback);
 
 private:
   struct Impl;

@@ -16,7 +16,8 @@ class PhCameraComponent3d;
 class PhScene3dView : public PhSceneView {
   Q_OBJECT
   QML_NAMED_ELEMENT(PhScene3dView)
-  Q_PROPERTY(int gizmoMode READ gizmoMode WRITE setGizmoMode NOTIFY gizmoModeChanged)
+  Q_PROPERTY(
+      int gizmoMode READ gizmoMode WRITE setGizmoMode NOTIFY gizmoModeChanged)
 
 public:
   explicit PhScene3dView(QQuickItem *parent = nullptr);
@@ -42,8 +43,9 @@ protected:
   void onHoverEntered() override;
   void onHoverLeft() override;
   void onHoverMoved(float x, float y) override;
-  void onAfterMousePress(QMouseEvent *e, bool consumed) override;
-  void onAfterMouseRelease(QMouseEvent *e) override;
+  void onAfterMousePress(const PhMouseButtonEvent &event,
+                         bool consumed) override;
+  void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;

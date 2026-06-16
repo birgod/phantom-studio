@@ -1,0 +1,241 @@
+#include "PhSceneRuntime.hpp"
+#include "PhEngine.hpp"
+#include "PhEventQueue.hpp"
+#include "PhEventServer.hpp"
+#include "PhScene.hpp"
+#include <SDL3/SDL.h>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+struct PhSceneRuntime::Impl {
+  enum class Control { Pause, Resume };
+
+  std::shared_ptr<PhScene> scene;
+  PhEventQueue eventQueue;
+  std::mutex taskMutex;
+  std::vector<PhSceneRuntime::Task> pendingTasks;
+  std::vector<PhSceneRuntime::Task> processingTasks;
+  std::mutex controlMutex;
+  std::vector<Control> pendingControls;
+
+  std::unique_ptr<std::thread> thread;
+  std::atomic<bool> shouldStop{false};
+  std::atomic<bool> threaded{false};
+  std::atomic<bool> started{false};
+
+  std::atomic<float> targetFPS{60.0f};
+  std::atomic<float> currentFPS{0.0f};
+
+  uint64_t tickLastTime = 0;
+  double tickAccumulator = 0.0;
+};
+
+PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->scene = std::move(scene);
+  if (_impl->scene)
+    if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
+      es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
+}
+
+PhSceneRuntime::~PhSceneRuntime() {
+  stop();
+  if (_impl->scene)
+    if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
+      es->unregisterQueue(_impl->scene.get(), &_impl->eventQueue);
+}
+
+void PhSceneRuntime::start() {
+  if (!_impl->scene)
+    return;
+  if (_impl->started.exchange(true, std::memory_order_acq_rel))
+    return;
+
+  if (_impl->threaded.load(std::memory_order_acquire)) {
+    _impl->shouldStop.store(false, std::memory_order_release);
+    _impl->thread =
+        std::make_unique<std::thread>([this]() { this->loopThread(); });
+  } else {
+    _impl->scene->start();
+  }
+}
+
+void PhSceneRuntime::stop() {
+  if (!_impl->started.exchange(false, std::memory_order_acq_rel))
+    return;
+
+  if (_impl->thread && _impl->thread->joinable()) {
+    _impl->shouldStop.store(true, std::memory_order_release);
+    _impl->thread->join();
+    _impl->thread.reset();
+  }
+
+  if (_impl->scene &&
+      _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
+    _impl->scene->stop();
+}
+
+void PhSceneRuntime::pause() {
+  if (!_impl->scene)
+    return;
+  if (_impl->threaded.load(std::memory_order_acquire)) {
+    std::lock_guard lock(_impl->controlMutex);
+    _impl->pendingControls.push_back(Impl::Control::Pause);
+  } else {
+    _impl->scene->pause();
+  }
+}
+
+void PhSceneRuntime::resume() {
+  if (!_impl->scene)
+    return;
+  if (_impl->threaded.load(std::memory_order_acquire)) {
+    std::lock_guard lock(_impl->controlMutex);
+    _impl->pendingControls.push_back(Impl::Control::Resume);
+  } else {
+    _impl->scene->resume();
+  }
+}
+
+PhScene *PhSceneRuntime::getScene() const { return _impl->scene.get(); }
+
+void PhSceneRuntime::setThreaded(bool threaded) {
+  if (_impl->started.load(std::memory_order_acquire))
+    return;
+  _impl->threaded.store(threaded, std::memory_order_release);
+}
+
+bool PhSceneRuntime::isThreaded() const {
+  return _impl->threaded.load(std::memory_order_acquire);
+}
+
+void PhSceneRuntime::setTargetFPS(float fps) {
+  _impl->targetFPS.store(fps, std::memory_order_release);
+}
+
+float PhSceneRuntime::getTargetFPS() const {
+  return _impl->targetFPS.load(std::memory_order_acquire);
+}
+
+float PhSceneRuntime::getCurrentFPS() const {
+  return _impl->currentFPS.load(std::memory_order_acquire);
+}
+
+void PhSceneRuntime::loopThread() {
+  const uint64_t frequency = SDL_GetPerformanceFrequency();
+  uint64_t lastTime = SDL_GetPerformanceCounter();
+  _impl->scene->start();
+
+  while (!_impl->shouldStop.load(std::memory_order_acquire)) {
+    const uint64_t now = SDL_GetPerformanceCounter();
+    double frameTime =
+        static_cast<double>(now - lastTime) / static_cast<double>(frequency);
+    lastTime = now;
+    if (frameTime > 0.25)
+      frameTime = 0.25;
+
+    stepRuntime(frameTime);
+
+    // Pace the update thread to the target rate.
+    const float target = _impl->targetFPS.load(std::memory_order_relaxed);
+    if (target > 0.0f) {
+      const double targetFrameTime = 1.0 / static_cast<double>(target);
+      const uint64_t targetTicks = static_cast<uint64_t>(
+          targetFrameTime * static_cast<double>(frequency));
+      const uint64_t elapsed = SDL_GetPerformanceCounter() - now;
+      if (elapsed < targetTicks) {
+        const uint32_t sleepMs =
+            static_cast<uint32_t>(((targetTicks - elapsed) * 1000) / frequency);
+        if (sleepMs > 0)
+          SDL_Delay(sleepMs);
+      }
+    }
+
+    const double total =
+        static_cast<double>(SDL_GetPerformanceCounter() - now) /
+        static_cast<double>(frequency);
+    if (total > 0.0)
+      _impl->currentFPS.store(static_cast<float>(1.0 / total),
+                              std::memory_order_relaxed);
+  }
+
+  if (_impl->scene->getSceneState() != PhScene::SceneState::Stopped)
+    _impl->scene->stop();
+}
+
+void PhSceneRuntime::stepRuntime(double frameTime) {
+  constexpr double fixedDt = 1.0 / 60.0;
+
+  std::vector<Impl::Control> controls;
+  {
+    std::lock_guard lock(_impl->controlMutex);
+    controls.swap(_impl->pendingControls);
+  }
+  for (const auto control : controls) {
+    if (control == Impl::Control::Pause)
+      _impl->scene->pause();
+    else
+      _impl->scene->resume();
+  }
+
+  _impl->eventQueue.drain(
+      [this](const PhEventEnvelope &e) { _impl->scene->onSceneEvent(e); });
+
+  {
+    std::lock_guard lock(_impl->taskMutex);
+    _impl->pendingTasks.swap(_impl->processingTasks);
+  }
+  for (auto &task : _impl->processingTasks)
+    if (task)
+      task(*_impl->scene);
+  _impl->processingTasks.clear();
+
+  if (_impl->scene->getSceneState() != PhScene::SceneState::Running) {
+    _impl->tickAccumulator = 0.0;
+    return;
+  }
+
+  _impl->tickAccumulator += frameTime;
+  while (_impl->tickAccumulator >= fixedDt) {
+    _impl->scene->update(fixedDt);
+    _impl->tickAccumulator -= fixedDt;
+  }
+}
+
+void PhSceneRuntime::tick() {
+  if (_impl->threaded.load(std::memory_order_acquire))
+    return;
+  if (!_impl->scene)
+    return;
+
+  const uint64_t frequency = SDL_GetPerformanceFrequency();
+  const uint64_t now = SDL_GetPerformanceCounter();
+
+  if (_impl->tickLastTime == 0) {
+    _impl->tickLastTime = now;
+    stepRuntime(0.0);
+    return;
+  }
+
+  double frameTime = static_cast<double>(now - _impl->tickLastTime) /
+                     static_cast<double>(frequency);
+  _impl->tickLastTime = now;
+  if (frameTime > 0.25)
+    frameTime = 0.25;
+
+  stepRuntime(frameTime);
+}
+
+void PhSceneRuntime::postEvent(PhEventEnvelope event) {
+  _impl->eventQueue.enqueue(std::move(event));
+}
+
+void PhSceneRuntime::postTask(Task task) {
+  if (!task)
+    return;
+  std::lock_guard lock(_impl->taskMutex);
+  _impl->pendingTasks.push_back(std::move(task));
+}

@@ -45,9 +45,10 @@ protected:
   void onHoverEntered() override;
   void onHoverLeft() override;
   void onHoverMoved(float x, float y) override;
-  void onAfterMousePress(QMouseEvent *e, bool consumed) override;
-  void onAfterMouseMove(QMouseEvent *e) override;
-  void onAfterMouseRelease(QMouseEvent *e) override;
+  void onAfterMousePress(const PhMouseButtonEvent &event,
+                         bool consumed) override;
+  void onAfterMouseMove() override;
+  void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void onAfterWheelScroll() override;
   void onPreRender() override;
   void doRender() override;
@@ -56,7 +57,6 @@ protected:
 
 private:
   QPointF viewportToCanvas(const QPointF &vp) const;
-  PhNode2d *pickNode(const QPointF &viewportPos) const;
   void reflectSelection(const PhSelectionModel::Selection &selection);
 
   class PhScene2dViewNode;

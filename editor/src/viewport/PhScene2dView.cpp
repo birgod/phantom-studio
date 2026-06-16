@@ -7,12 +7,27 @@
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dRenderer.hpp>
 #include <QCoreApplication>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QQmlEngine>
 #include <QQuickWindow>
+
+namespace {
+PhVector2f sceneViewportToCanvas(const PhScene2d &scene, float x, float y) {
+  const float vpCx = static_cast<float>(scene.getViewportWidth()) * 0.5f;
+  const float vpCy = static_cast<float>(scene.getViewportHeight()) * 0.5f;
+  const float zoom = scene.getViewZoom();
+  const float canvasX = (x - vpCx - scene.getViewOffsetX()) / zoom +
+                        static_cast<float>(scene.getCanvasWidth()) * 0.5f;
+  const float canvasY = -((y - vpCy - scene.getViewOffsetY()) / zoom) +
+                        static_cast<float>(scene.getCanvasHeight()) * 0.5f;
+  return {canvasX, canvasY};
+}
+} // namespace
 
 // ---------------------------------------------------------------------------
 // PhScene2dViewNode
@@ -121,11 +136,20 @@ QPointF PhScene2dView::viewOffset() const {
 }
 
 void PhScene2dView::resetView() {
-  if (_scene2d) {
-    _scene2d->fitViewToCanvas();
-    emit viewChanged();
-    update();
-  }
+  QPointer<PhScene2dView> view(this);
+  postSceneTask([view](PhScene &scene) {
+    static_cast<PhScene2d &>(scene).fitViewToCanvas();
+    if (view)
+      QMetaObject::invokeMethod(
+          view,
+          [view] {
+            if (!view)
+              return;
+            emit view->viewChanged();
+            view->update();
+          },
+          Qt::QueuedConnection);
+  });
 }
 
 QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
@@ -142,91 +166,131 @@ QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
   return {static_cast<qreal>(cx), static_cast<qreal>(cy)};
 }
 
-PhNode2d *PhScene2dView::pickNode(const QPointF &viewportPos) const {
-  if (!_scene2d)
-    return nullptr;
-  QPointF c = viewportToCanvas(viewportPos);
-  return _scene2d->pickNode(
-      {static_cast<float>(c.x()), static_cast<float>(c.y())},
-      static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
-}
-
 // ---------------------------------------------------------------------------
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
 void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
   if (!_scene2d)
     return;
-  _scene2d->setViewportSize(static_cast<int>(w), static_cast<int>(h));
-
-  // First display of an untouched scene: fit the canvas to the viewport.
-  if (_pendingViewFit && w > 0 && h > 0) {
+  const bool fitView = _pendingViewFit && w > 0 && h > 0;
+  if (fitView)
     _pendingViewFit = false;
-    if (_scene2d->getViewZoom() == 1.0f && _scene2d->getViewOffsetX() == 0.0f &&
-        _scene2d->getViewOffsetY() == 0.0f) {
-      _scene2d->fitViewToCanvas();
-      emit viewChanged();
+
+  QPointer<PhScene2dView> view(this);
+  postSceneTask([view, w, h, fitView](PhScene &scene) {
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    scene2d.dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
+    bool fitted = false;
+    if (fitView && scene2d.getViewZoom() == 1.0f &&
+        scene2d.getViewOffsetX() == 0.0f && scene2d.getViewOffsetY() == 0.0f) {
+      scene2d.fitViewToCanvas();
+      fitted = true;
     }
-  }
+    if (fitted && view)
+      QMetaObject::invokeMethod(
+          view,
+          [view] {
+            if (view)
+              emit view->viewChanged();
+          },
+          Qt::QueuedConnection);
+  });
 }
 
 void PhScene2dView::onHoverEntered() {
-  if (_canvasController)
-    _canvasController->setInputActive(true);
+  auto controller = _canvasController;
+  postSceneTask([controller](PhScene &) {
+    if (controller)
+      controller->setInputActive(true);
+  });
 }
 
 void PhScene2dView::onHoverLeft() {
-  if (_canvasController)
-    _canvasController->setInputActive(false);
-  if (_scene2d && _scene2d->getHoverNode()) {
-    _scene2d->setHoverNode(nullptr);
-    update();
-  }
+  auto controller = _canvasController;
+  postSceneTask([controller](PhScene &scene) {
+    if (controller)
+      controller->setInputActive(false);
+    static_cast<PhScene2d &>(scene).setHoverNode(nullptr);
+  });
+  update();
 }
 
 void PhScene2dView::onHoverMoved(float x, float y) {
-  setCursor(toQtCursor(_gizmoComponent ? _gizmoComponent->desiredCursor()
-                                       : PhCursorShape::Default));
-
   if (!_scene2d)
     return;
 
-  // Highlight the topmost layer under the mouse. Suppressed while the
-  // gizmo is engaged and for the selected node (it shows the gizmo).
-  PhNode2d *hit = nullptr;
-  const bool gizmoBusy =
-      _gizmoComponent &&
-      (_gizmoComponent->isDragging() ||
-       _gizmoComponent->getHighlightHandle() != GizmoHandle2d::None);
-  if (!gizmoBusy)
-    hit = pickNode(QPointF(x, y));
-  if (hit == _selectedNode)
-    hit = nullptr;
+  auto gizmo = _gizmoComponent;
+  const std::string selectedId =
+      _selectedNode ? _selectedNode->getId() : std::string{};
+  QPointer<PhScene2dView> view(this);
+  postSceneTask([view, gizmo, selectedId, x, y](PhScene &scene) {
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    PhNode2d *hit = nullptr;
+    const bool gizmoBusy =
+        gizmo && (gizmo->isDragging() ||
+                  gizmo->getHighlightHandle() != GizmoHandle2d::None);
+    if (!gizmoBusy)
+      hit =
+          scene2d.pickNode(sceneViewportToCanvas(scene2d, x, y),
+                           static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
+    if (hit && hit->getId() == selectedId)
+      hit = nullptr;
+    if (hit != scene2d.getHoverNode())
+      scene2d.setHoverNode(hit);
 
-  if (hit != _scene2d->getHoverNode()) {
-    _scene2d->setHoverNode(hit);
-    update();
-  }
+    const PhCursorShape cursor =
+        gizmo ? gizmo->desiredCursor() : PhCursorShape::Default;
+    if (view)
+      QMetaObject::invokeMethod(
+          view,
+          [view, cursor] {
+            if (!view)
+              return;
+            view->setCursor(toQtCursor(cursor));
+            view->update();
+          },
+          Qt::QueuedConnection);
+  });
 }
 
-void PhScene2dView::onAfterMousePress(QMouseEvent *e, bool consumed) {
+void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
+                                      bool consumed) {
   // Shift/Alt+Left pans the view; don't let it change the selection
-  if (!consumed && e->button() == Qt::LeftButton &&
-      !(e->modifiers() & (Qt::ShiftModifier | Qt::AltModifier)) && _selection) {
-    PhNode2d *hit = pickNode(e->position());
-    // Empty space picks the scene itself (clears the node, keeps the scene
-    // section); the hub then drives setSelectedNode via reflectSelection.
-    if (hit)
-      _selection->select(PhSelectionModel::Kind::Node2d, hit, baseScene());
-    else
-      _selection->select(PhSelectionModel::Kind::Scene, baseScene(),
-                         baseScene());
+  if (!consumed && event.button == PhMouseButtonEvent::Button::Left &&
+      !(event.modifiers & (PhModShift | PhModAlt)) && _selection) {
+    QPointer<PhScene2dView> view(this);
+    QPointer<PhSelectionModel> selection(_selection);
+    postSceneTask([view, selection, x = event.x, y = event.y](PhScene &scene) {
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      PhNode2d *hit =
+          scene2d.pickNode(sceneViewportToCanvas(scene2d, x, y),
+                           static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
+      const std::string hitId = hit ? hit->getId() : std::string{};
+      if (view && selection)
+        QMetaObject::invokeMethod(
+            view,
+            [view, selection, hitId] {
+              if (!view || !selection)
+                return;
+              auto *hit =
+                  dynamic_cast<PhNode2d *>(PhObjectRegistry::resolve(hitId));
+              if (hit)
+                selection->select(PhSelectionModel::Kind::Node2d, hit,
+                                  view->baseScene());
+              else
+                selection->select(PhSelectionModel::Kind::Scene,
+                                  view->baseScene(), view->baseScene());
+            },
+            Qt::QueuedConnection);
+    });
   }
   emit viewChanged();
 }
 
-void PhScene2dView::onAfterMouseMove(QMouseEvent *) { emit viewChanged(); }
-void PhScene2dView::onAfterMouseRelease(QMouseEvent *) { emit viewChanged(); }
+void PhScene2dView::onAfterMouseMove() { emit viewChanged(); }
+void PhScene2dView::onAfterMouseRelease(const PhMouseButtonEvent &) {
+  emit viewChanged();
+}
 void PhScene2dView::onAfterWheelScroll() { emit viewChanged(); }
 
 void PhScene2dView::onPreRender() {
