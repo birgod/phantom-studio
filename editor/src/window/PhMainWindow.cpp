@@ -1258,17 +1258,19 @@ void PhMainWindow::rebuildWindowMenu() {
     if (dock)
       _windowMenu->addAction(dock->toggleViewAction());
 
-  // Currently open scene docks: a checkbox per scene; unchecking closes it.
-  if (!_sceneEntries.empty()) {
-    _windowMenu->addSeparator();
-    auto *header = _windowMenu->addAction(tr("Open Scenes"));
-    header->setEnabled(false);
-
+  // Currently open scene docks: a submenu with a checkbox per scene; unchecking
+  // closes it. Mirrors the "Layouts" submenu style.
+  _windowMenu->addSeparator();
+  auto *scenesMenu = _windowMenu->addMenu(tr("Scenes"));
+  if (_sceneEntries.empty()) {
+    auto *none = scenesMenu->addAction(tr("No Open Scenes"));
+    none->setEnabled(false);
+  } else {
     for (auto &[path, entry] : _sceneEntries) {
       if (!entry.dock)
         continue;
       ads::CDockWidget *dock = entry.dock;
-      auto *act = _windowMenu->addAction(QFileInfo(path).completeBaseName());
+      auto *act = scenesMenu->addAction(QFileInfo(path).completeBaseName());
       act->setCheckable(true);
       act->setChecked(true);
       connect(act, &QAction::triggered, this, [dock](bool checked) {
@@ -1283,7 +1285,6 @@ void PhMainWindow::rebuildWindowMenu() {
 
   // Same entries as the corner button; the only access on platforms with a
   // native menu bar (macOS), where corner widgets don't exist.
-  _windowMenu->addSeparator();
   populateLayoutMenu(_windowMenu->addMenu(tr("Layouts")));
 }
 
