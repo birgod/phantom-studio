@@ -74,6 +74,24 @@ void PhSceneView::postSceneTask(std::function<void(PhScene &)> task) {
     _runtime->postTask(std::move(task));
 }
 
+bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task) {
+  if (!task)
+    return false;
+  if (_runtime) {
+    if (_runtime->isThreaded()) {
+      _runtime->postTask(std::move(task));
+      return false;
+    }
+    _runtime->postTask(std::move(task));
+    _runtime->tick();
+    return true;
+  }
+  if (!_scene)
+    return false;
+  task(*_scene);
+  return true;
+}
+
 void PhSceneView::setRuntimeRenderRequest(PhSceneRenderRequest request) {
   if (!_runtime)
     return;

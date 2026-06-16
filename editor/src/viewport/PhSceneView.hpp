@@ -55,6 +55,7 @@ protected:
   static Qt::CursorShape toQtCursor(PhCursorShape shape);
 
   void postSceneTask(std::function<void(PhScene &)> task);
+  bool runSceneTask(std::function<void(PhScene &)> task);
   void setRuntimeRenderRequest(PhSceneRenderRequest request);
   std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;
   virtual void onRuntimeChanged() {}

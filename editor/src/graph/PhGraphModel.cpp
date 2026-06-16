@@ -13,8 +13,10 @@
 #include <PhObject.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhPropertyInfo.hpp>
+#include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhScene.hpp>
+#include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhTypeInfo.hpp>
@@ -75,6 +77,41 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
 
 void PhGraphModel::refresh() { emit graphChanged(); }
 
+std::shared_ptr<PhSceneRuntime> PhGraphModel::runtimeForScene() const {
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  return ss ? ss->getRuntimeForScene(_scene) : nullptr;
+}
+
+bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task) {
+  if (!_scene || !task)
+    return false;
+
+  auto wrapped = [task = std::move(task)](PhScene &scene) {
+    if (scene.getSceneType() == PhScene::SceneType::SceneGraph)
+      task(static_cast<PhGraphScene &>(scene));
+  };
+
+  if (auto runtime = runtimeForScene()) {
+    if (runtime->isThreaded()) {
+      QPointer<PhGraphModel> guard(this);
+      runtime->postTask(
+          [guard, wrapped = std::move(wrapped)](PhScene &scene) mutable {
+            wrapped(scene);
+            if (guard)
+              QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                        Qt::QueuedConnection);
+          });
+      return false;
+    }
+    runtime->postTask(std::move(wrapped));
+    runtime->tick();
+    return true;
+  }
+
+  task(*_scene);
+  return true;
+}
+
 void PhGraphModel::setSelectionModel(PhSelectionModel *selection) {
   if (_selection == selection)
     return;
@@ -123,10 +160,9 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   QMenu menu(parent);
   for (const QString &type : nodeCatalog())
-    menu.addAction(tr("Add %1").arg(type), this,
-                   [this, type, worldX, worldY] {
-                     addNode(type, worldX, worldY);
-                   });
+    menu.addAction(tr("Add %1").arg(type), this, [this, type, worldX, worldY] {
+      addNode(type, worldX, worldY);
+    });
   menu.exec(QCursor::pos());
 }
 
@@ -399,15 +435,21 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
   }
   node->setPosition({static_cast<float>(x), static_cast<float>(y)});
 
-  PhGraphNode *raw = node.get();
-  if (_cs)
-    _cs->execute(
-        std::make_unique<PhAddGraphNodeCommand>(_scene, std::move(node)));
-  else
-    raw = _scene->addNode(std::move(node));
+  const QString nodeId = QString::fromStdString(node->getId());
+  const bool synchronized = runSceneTask(
+      [cs = _cs, node = std::move(node)](PhGraphScene &scene) mutable {
+        if (!node)
+          return;
+        if (cs)
+          cs->execute(
+              std::make_unique<PhAddGraphNodeCommand>(&scene, std::move(node)));
+        else
+          scene.addNode(std::move(node));
+      });
 
-  emit graphChanged();
-  return raw ? QString::fromStdString(raw->getId()) : QString{};
+  if (synchronized)
+    emit graphChanged();
+  return nodeId;
 }
 
 void PhGraphModel::removeNode(const QString &id) {
@@ -416,11 +458,18 @@ void PhGraphModel::removeNode(const QString &id) {
   auto *node = _scene->findNode(id.toStdString());
   if (!node)
     return;
-  if (_cs)
-    _cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(_scene, node));
-  else
-    _scene->removeNode(node);
-  emit graphChanged();
+  const bool synchronized = runSceneTask(
+      [cs = _cs, nodeRef = PhRef<PhGraphNode>(node)](PhGraphScene &scene) {
+        auto *node = nodeRef.get();
+        if (!node)
+          return;
+        if (cs)
+          cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(&scene, node));
+        else
+          scene.removeNode(node);
+      });
+  if (synchronized)
+    emit graphChanged();
 }
 
 void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
@@ -431,12 +480,22 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
     return;
   PhVariant value(std::make_shared<PhVector2f>(static_cast<float>(x),
                                                static_cast<float>(y)));
-  if (_cs)
-    _cs->execute(
-        std::make_unique<PhSetPropertyCommand>(node, "position", value));
-  else
-    node->setPosition({static_cast<float>(x), static_cast<float>(y)});
-  emit graphChanged();
+  const auto position =
+      PhVector2f(static_cast<float>(x), static_cast<float>(y));
+  const bool synchronized =
+      runSceneTask([cs = _cs, nodeRef = PhRef<PhGraphNode>(node), value,
+                    position](PhGraphScene &) {
+        auto *node = nodeRef.get();
+        if (!node)
+          return;
+        if (cs)
+          cs->execute(
+              std::make_unique<PhSetPropertyCommand>(node, "position", value));
+        else
+          node->setPosition(position);
+      });
+  if (synchronized)
+    emit graphChanged();
 }
 
 void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
@@ -490,8 +549,10 @@ void PhGraphModel::endEdit() {
 void PhGraphModel::process() {
   if (!_scene)
     return;
-  _scene->process();
-  emit graphChanged();
+  const bool synchronized =
+      runSceneTask([](PhGraphScene &scene) { scene.process(); });
+  if (synchronized)
+    emit graphChanged();
 }
 
 bool PhGraphModel::connectPorts(const QString &fromPortId,
@@ -507,11 +568,25 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
     std::swap(from, to);
   if (!_scene->canConnect(from, to))
     return false;
-  if (_cs)
-    _cs->execute(std::make_unique<PhConnectGraphCommand>(_scene, from, to));
-  else
-    _scene->connect(from, to);
-  emit graphChanged();
+  const std::string fromId = from->getId();
+  const std::string toId = to->getId();
+  const bool synchronized = runSceneTask([cs = _cs, fromId,
+                                          toId](PhGraphScene &scene) {
+    auto *from = scene.findPort(fromId);
+    auto *to = scene.findPort(toId);
+    if (!from || !to)
+      return;
+    if (from->isInput() && to->isOutput())
+      std::swap(from, to);
+    if (!scene.canConnect(from, to))
+      return;
+    if (cs)
+      cs->execute(std::make_unique<PhConnectGraphCommand>(&scene, from, to));
+    else
+      scene.connect(from, to);
+  });
+  if (synchronized)
+    emit graphChanged();
   return true;
 }
 
@@ -520,11 +595,22 @@ void PhGraphModel::removeConnection(const QString &id) {
     return;
   for (auto *c : _scene->getConnections()) {
     if (c->getId() == id.toStdString()) {
-      if (_cs)
-        _cs->execute(std::make_unique<PhDisconnectGraphCommand>(_scene, c));
-      else
-        _scene->removeConnection(c);
-      emit graphChanged();
+      const std::string connectionId = c->getId();
+      const bool synchronized =
+          runSceneTask([cs = _cs, connectionId](PhGraphScene &scene) {
+            for (auto *connection : scene.getConnections()) {
+              if (connection->getId() != connectionId)
+                continue;
+              if (cs)
+                cs->execute(std::make_unique<PhDisconnectGraphCommand>(
+                    &scene, connection));
+              else
+                scene.removeConnection(connection);
+              return;
+            }
+          });
+      if (synchronized)
+        emit graphChanged();
       return;
     }
   }

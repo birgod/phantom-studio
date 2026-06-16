@@ -22,6 +22,7 @@ class PhNode3d;
 class PhObject;
 class PhResourceServer;
 class PhScene;
+class PhSceneRuntime;
 class PhSceneServer;
 
 class PhOutlinerModel : public QAbstractItemModel {
@@ -67,7 +68,8 @@ public:
   // follow this order instead of an alphabetical sort, so a rename does not
   // move a scene. Scenes absent from the provided order sort alphabetically
   // after the known ones.
-  void setSceneOrderProvider(std::function<std::vector<std::string>()> provider);
+  void
+  setSceneOrderProvider(std::function<std::vector<std::string>()> provider);
   void setAssetServer(PhAssetServer *as);
   void setResourceServer(PhResourceServer *rs);
   void setCommandServer(PhCommandServer *cs);
@@ -208,6 +210,8 @@ private:
   PhScene *sceneForItem(const Item *item) const;
   PhScene *targetScene(const QModelIndex &index) const;
   Item *targetItemForNodeParent(const QModelIndex &index) const;
+  std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
+  bool runSceneTask(PhScene *scene, std::function<void(PhScene &)> task);
 
   bool acceptsScene(const QString &name, PhScene *scene) const;
   bool itemMatchesSearch(const Item *item) const;

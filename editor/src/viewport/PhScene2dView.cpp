@@ -8,6 +8,7 @@
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhObjectRegistry.hpp>
+#include <PhRef.hpp>
 #include <PhScene2d.hpp>
 #include <QCoreApplication>
 #include <QImage>
@@ -343,22 +344,48 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
     return;
 
   const std::string name = node->getName();
-  // New nodes go to the top of the scene's children (index 0).
-  if (auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>()) {
-    cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-        _scene2d->getRootNode(), std::unique_ptr<PhNode2d>(node), "Add " + name,
-        0));
-  } else {
-    _scene2d->getRootNode()->insertChild(node, 0);
-  }
-  if (_scene2d->getSceneState() == PhScene::SceneState::Running)
-    node->start();
+  PhRef<PhNode2d> rootRef(_scene2d->getRootNode());
+  auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(
+      std::unique_ptr<PhNode2d>(node));
+  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  QPointer<PhScene2dView> view(this);
+  QPointer<PhSelectionModel> selection(_selection);
 
-  if (_selection)
-    _selection->select(PhSelectionModel::Kind::Node2d, node, baseScene());
-  else
-    setSelectedNode(node);
-  update();
+  // New nodes go to the top of the scene's children (index 0).
+  runSceneTask([view, selection, cs, rootRef, nodeBox, name](PhScene &scene) {
+    auto *root = rootRef.get();
+    if (!root || !*nodeBox)
+      return;
+    auto *inserted = nodeBox->get();
+    const std::string insertedId = inserted->getId();
+    if (cs) {
+      cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
+          root, std::move(*nodeBox), "Add " + name, 0));
+    } else {
+      root->insertChild(nodeBox->release(), 0);
+    }
+    if (scene.getSceneState() == PhScene::SceneState::Running)
+      inserted->start();
+    if (!view)
+      return;
+    QMetaObject::invokeMethod(
+        view,
+        [view, selection, insertedId] {
+          if (!view)
+            return;
+          auto *inserted =
+              dynamic_cast<PhNode2d *>(PhObjectRegistry::resolve(insertedId));
+          if (!inserted)
+            return;
+          if (selection)
+            selection->select(PhSelectionModel::Kind::Node2d, inserted,
+                              view->baseScene());
+          else
+            view->setSelectedNode(inserted);
+          view->update();
+        },
+        Qt::QueuedConnection);
+  });
 }
 
 // ---------------------------------------------------------------------------
