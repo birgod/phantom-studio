@@ -5,8 +5,8 @@
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
-#include <PhEngine.hpp>
 #include <PhContainerInfo.hpp>
+#include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
 #include <PhMath.hpp>
 #include <PhNode3d.hpp>
@@ -18,6 +18,8 @@
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -28,17 +30,18 @@
 #include <QCursor>
 #include <QDesktopServices>
 #include <QFileInfo>
-#include <QUrl>
 #include <QMenu>
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QUrl>
 #include <QVariantMap>
 #include <QWidget>
 #include <QtGlobal>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <unordered_set>
 
@@ -64,10 +67,10 @@ template <class T> PhVariant phWrap(const T &v) {
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
   // The unified header binds to whatever is selected, so fan every per-kind
   // change signal into a single headerChanged.
-  for (auto sig : {&PhPropertyModel::nodeChanged, &PhPropertyModel::node2dChanged,
-                   &PhPropertyModel::objectChanged,
-                   &PhPropertyModel::resourceChanged,
-                   &PhPropertyModel::sceneChanged})
+  for (auto sig :
+       {&PhPropertyModel::nodeChanged, &PhPropertyModel::node2dChanged,
+        &PhPropertyModel::objectChanged, &PhPropertyModel::resourceChanged,
+        &PhPropertyModel::sceneChanged})
     connect(this, sig, this, &PhPropertyModel::headerChanged);
 }
 
@@ -83,6 +86,43 @@ void PhPropertyModel::endEdit() { _editSession.end(_cs); }
 void PhPropertyModel::applyProperty(PhObject *target, std::string name,
                                     PhVariant value) {
   _editSession.apply(_cs, target, std::move(name), std::move(value));
+}
+
+std::shared_ptr<PhSceneRuntime>
+PhPropertyModel::runtimeForScene(PhScene *scene) const {
+  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  return sceneServer ? sceneServer->getRuntimeForScene(scene) : nullptr;
+}
+
+void PhPropertyModel::postSceneLifecycleTask(
+    PhScene *scene, std::function<void(PhScene &)> task) {
+  if (!scene || !task)
+    return;
+
+  if (auto runtime = runtimeForScene(scene)) {
+    QPointer<PhPropertyModel> guard(this);
+    const bool threaded = runtime->isThreaded();
+    runtime->postTask(
+        [task = std::move(task), guard, threaded](PhScene &runtimeScene) {
+          task(runtimeScene);
+          if (threaded && guard)
+            QMetaObject::invokeMethod(
+                guard,
+                [guard]() {
+                  if (guard)
+                    emit guard->sceneChanged();
+                },
+                Qt::QueuedConnection);
+        });
+    if (!threaded) {
+      runtime->tick();
+      emit sceneChanged();
+    }
+    return;
+  }
+
+  task(*scene);
+  emit sceneChanged();
 }
 
 void PhPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
@@ -394,7 +434,8 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
     as->openAsset(assetPath.toStdString(), rs);
 
   setResource(rs->getById(asset->id));
-  _resourceAssetPath = assetPath; // setResource() cleared it; restore for header
+  _resourceAssetPath =
+      assetPath; // setResource() cleared it; restore for header
 }
 
 void PhPropertyModel::setScene(PhScene *scene) {
@@ -719,7 +760,8 @@ void PhPropertyModel::revealAssetPath() {
   const PhAsset *asset = as->getByPath(path.toStdString());
   if (!asset)
     return;
-  const QString src = QString::fromStdString(PhAssetServer::resolveSource(*asset));
+  const QString src =
+      QString::fromStdString(PhAssetServer::resolveSource(*asset));
   QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(src).absolutePath()));
 }
 
@@ -770,37 +812,53 @@ bool PhPropertyModel::scenePaused() const {
 void PhPropertyModel::startScene() {
   if (!_scene)
     return;
+
   if (_scene->getSceneState() == PhScene::SceneState::Paused) {
-    _scene->resume(); // Play from a paused state means resume.
-  } else {
-    if (!_scene->isLoaded())
-      _scene->load();
-    _scene->start(); // driven by the engine loop (PhSceneServer::tickAll)
+    postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.resume(); });
+    return;
   }
-  emit sceneChanged();
+
+  if (auto runtime = runtimeForScene(_scene)) {
+    runtime->start();
+    emit sceneChanged();
+    return;
+  }
+
+  postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.start(); });
 }
 
 void PhPropertyModel::stopScene() {
   if (!_scene)
     return;
-  _scene->stop();
+  if (auto runtime = runtimeForScene(_scene)) {
+    runtime->stop();
+  } else {
+    _scene->stop();
+  }
   emit sceneChanged();
 }
 
 void PhPropertyModel::pauseScene() {
   if (!_scene)
     return;
-  if (_scene->getSceneState() == PhScene::SceneState::Running)
-    _scene->pause();
-  else if (_scene->getSceneState() == PhScene::SceneState::Paused)
-    _scene->resume();
+
+  if (_scene->getSceneState() == PhScene::SceneState::Running) {
+    if (auto runtime = runtimeForScene(_scene))
+      runtime->pause();
+    else
+      _scene->pause();
+  } else if (_scene->getSceneState() == PhScene::SceneState::Paused) {
+    if (auto runtime = runtimeForScene(_scene))
+      runtime->resume();
+    else
+      _scene->resume();
+  }
+
   emit sceneChanged();
 }
 
 void PhPropertyModel::stepScene() {
-  if (_scene)
-    _scene->step();
-  emit sceneChanged();
+  postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.step(); });
 }
 
 // sceneProperties() and setSceneProperty() are defined below the anonymous
@@ -1252,7 +1310,8 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
           QString::fromStdString(prop->getMetadata("refElement").toString());
       QVariantList elems;
       void *cptr = val.isRawRef() ? val.getRawPtr() : val.getObjectRef().get();
-      auto *subType = cptr ? PhTypeRegistry::getType(&val.getTypeInfo()) : nullptr;
+      auto *subType =
+          cptr ? PhTypeRegistry::getType(&val.getTypeInfo()) : nullptr;
       if (subType && subType->isContainer()) {
         auto *ci = subType->getContainerInfo();
         const size_t count = ci->getSize(cptr);
@@ -1659,7 +1718,8 @@ static bool resourceMatchesRefType(PhPropertyInfo *prop, const char *meta,
                                    const PhResource &resource) {
   if (!prop->hasMetadata(meta))
     return true;
-  auto *target = PhTypeRegistry::getTypeByName(prop->getMetadata(meta).toString());
+  auto *target =
+      PhTypeRegistry::getTypeByName(prop->getMetadata(meta).toString());
   auto *actual = PhTypeRegistry::getType(&typeid(resource));
   return target && actual &&
          (actual == target || actual->isDerivedFrom(target));
@@ -1672,7 +1732,8 @@ bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
     return false;
 
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
-  auto *prop = typeInfo ? typeInfo->getProperty(propName.toStdString()) : nullptr;
+  auto *prop =
+      typeInfo ? typeInfo->getProperty(propName.toStdString()) : nullptr;
   if (!prop || prop->isReadOnly())
     return false;
 
@@ -1759,7 +1820,8 @@ void PhPropertyModel::setComponentRefListElementFromAsset(
   if (!comp)
     return;
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
-  auto *prop = typeInfo ? typeInfo->getProperty(propName.toStdString()) : nullptr;
+  auto *prop =
+      typeInfo ? typeInfo->getProperty(propName.toStdString()) : nullptr;
   if (!prop)
     return;
 

@@ -10,12 +10,14 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
 class PhNode3d;
 class PhResource;
 class PhScene;
+class PhSceneRuntime;
 class PhAssetServer;
 class PhResourceServer;
 class PhCommandServer;
@@ -113,9 +115,8 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(
       bool headerNameEditable READ headerNameEditable NOTIFY headerChanged)
   Q_PROPERTY(bool headerHasActive READ headerHasActive NOTIFY headerChanged)
-  Q_PROPERTY(
-      bool headerActive READ headerActive WRITE setHeaderActive NOTIFY
-          headerChanged)
+  Q_PROPERTY(bool headerActive READ headerActive WRITE setHeaderActive NOTIFY
+                 headerChanged)
   Q_PROPERTY(bool headerHasTag READ headerHasTag NOTIFY headerChanged)
   Q_PROPERTY(
       QString headerTag READ headerTag WRITE setHeaderTag NOTIFY headerChanged)
@@ -267,12 +268,13 @@ public:
   // Edit one element of a reference-list property (e.g. MeshRenderer.materials)
   // on a 3D component: by resource id (search dialog) or by asset path (drop).
   Q_INVOKABLE void setComponentRefListElement(int componentIndex,
-                                              const QString &propName, int index,
+                                              const QString &propName,
+                                              int index,
                                               const QString &objectId);
-  Q_INVOKABLE void setComponentRefListElementFromAsset(int componentIndex,
-                                                       const QString &propName,
-                                                       int index,
-                                                       const QString &assetPath);
+  Q_INVOKABLE void
+  setComponentRefListElementFromAsset(int componentIndex,
+                                      const QString &propName, int index,
+                                      const QString &assetPath);
 
   Q_INVOKABLE void setResourceProperty(const QString &name,
                                        const QVariant &value);
@@ -351,6 +353,9 @@ private:
   // Route a property write through the active edit gesture (live apply) or
   // emit a single command when no gesture is active.
   void applyProperty(PhObject *target, std::string name, PhVariant value);
+  std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
+  void postSceneLifecycleTask(PhScene *scene,
+                              std::function<void(PhScene &)> task);
 
   // Shared ref-assignment cores for the 3D/2D component wrappers. Return
   // whether a write was applied (the wrapper then refreshes its node).

@@ -33,6 +33,8 @@ public:
   bool saveToFile(const std::string &name, const std::string &path) const;
 
   std::shared_ptr<PhSceneRuntime> getRuntime(const std::string &name) const;
+  std::shared_ptr<PhSceneRuntime>
+  getRuntimeForScene(const PhScene *scene) const;
   PhScene *getScene(const std::string &name) const;
 
   bool hasScene(const std::string &name) const;

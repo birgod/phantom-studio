@@ -65,6 +65,18 @@ PhSceneServer::getRuntime(const std::string &name) const {
   return it != _impl->entries.end() ? it->second.runtime : nullptr;
 }
 
+std::shared_ptr<PhSceneRuntime>
+PhSceneServer::getRuntimeForScene(const PhScene *scene) const {
+  if (!scene)
+    return nullptr;
+
+  std::shared_lock lock(_impl->mutex);
+  for (const auto &[_, entry] : _impl->entries)
+    if (entry.scene.get() == scene)
+      return entry.runtime;
+  return nullptr;
+}
+
 PhScene *PhSceneServer::getScene(const std::string &name) const {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);

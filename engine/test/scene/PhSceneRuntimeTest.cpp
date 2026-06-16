@@ -3,6 +3,7 @@
 #include <PhObject.hpp>
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <gtest/gtest.h>
@@ -120,6 +121,18 @@ TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
   EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
 }
 
+TEST(PhSceneRuntimeTest, StopStopsSceneStartedOutsideRuntime) {
+  auto scene = std::make_shared<RecordingScene>();
+  PhSceneRuntime runtime(scene);
+
+  scene->start();
+  ASSERT_EQ(scene->getSceneState(), PhScene::SceneState::Running);
+
+  runtime.stop();
+
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+}
+
 TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsTaskExecution) {
   auto scene = std::make_shared<RecordingScene>();
   PhSceneRuntime runtime(scene);
@@ -149,6 +162,23 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsTaskExecution) {
   runtime.stop();
 
   EXPECT_NE(taskThread, callerThread);
+}
+
+TEST(PhSceneServerTest, ResolvesRuntimeByScenePointer) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<RecordingScene>();
+  ASSERT_TRUE(server.registerScene("main", scene));
+
+  auto runtime = server.getRuntimeForScene(scene.get());
+
+  ASSERT_TRUE(runtime);
+  EXPECT_EQ(runtime->getScene(), scene.get());
+  EXPECT_EQ(server.getRuntimeForScene(nullptr), nullptr);
+
+  RecordingScene unregisteredScene;
+  EXPECT_EQ(server.getRuntimeForScene(&unregisteredScene), nullptr);
 }
 
 TEST(PhEventServerTest, PostEventTargetsOnlyTheOwningMailbox) {

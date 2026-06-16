@@ -107,10 +107,10 @@ void PhSceneRuntime::start() {
 }
 
 void PhSceneRuntime::stop() {
-  if (!_impl->started.exchange(false, std::memory_order_acq_rel))
-    return;
+  const bool wasStarted =
+      _impl->started.exchange(false, std::memory_order_acq_rel);
 
-  if (_impl->thread && _impl->thread->joinable()) {
+  if (wasStarted && _impl->thread && _impl->thread->joinable()) {
     _impl->shouldStop.store(true, std::memory_order_release);
     _impl->thread->join();
     _impl->thread.reset();
