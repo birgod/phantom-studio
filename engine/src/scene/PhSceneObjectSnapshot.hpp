@@ -9,11 +9,15 @@ class PhScene;
 
 struct PH_API PhSceneObjectSnapshotEntry {
   std::string id;
+  std::string parentId;
   std::string name;
+  std::string objectKind;
   std::string typeName;
   std::string tag;
   std::vector<std::string> editableProperties;
+  int siblingIndex = -1;
   bool active = true;
+  bool hiddenInHierarchy = false;
 };
 
 struct PH_API PhSceneObjectSnapshot {

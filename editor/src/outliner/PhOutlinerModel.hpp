@@ -22,6 +22,8 @@ class PhNode3d;
 class PhObject;
 class PhResourceServer;
 class PhScene;
+struct PhSceneObjectSnapshot;
+struct PhSceneObjectSnapshotEntry;
 class PhSceneRuntime;
 class PhSceneServer;
 
@@ -242,15 +244,25 @@ private:
   void removeSubtree(Item *root);
   std::vector<const void *> buildSignature() const;
   std::vector<const void *> buildLiveSignature() const;
+  std::shared_ptr<const PhSceneObjectSnapshot>
+  latestObjectSnapshotForScene(PhScene *scene) const;
+  const PhSceneObjectSnapshotEntry *
+  findObjectSnapshotEntry(const PhSceneObjectSnapshot *snapshot,
+                          const QString &objectId) const;
+  void applyObjectSnapshot(Item *item,
+                           const PhSceneObjectSnapshot *snapshot) const;
   void refreshItemSnapshots();
   void emitDataChangedForVisible();
   Item *appendItem(std::unique_ptr<Item> item);
   std::vector<Item *> detachItemTree(Item *item);
   void eraseDetachedItems(const std::vector<Item *> &items);
   Item *appendScene(const QString &name, PhScene *scene);
-  void appendNode3dChildren(Item *parent, PhNode3d *node);
-  void appendNode2dChildren(Item *parent, PhNode2d *node);
-  void appendGraphNodes(Item *parent, PhGraphScene *scene);
+  void appendNode3dChildren(Item *parent, PhNode3d *node,
+                            const PhSceneObjectSnapshot *snapshot);
+  void appendNode2dChildren(Item *parent, PhNode2d *node,
+                            const PhSceneObjectSnapshot *snapshot);
+  void appendGraphNodes(Item *parent, PhGraphScene *scene,
+                        const PhSceneObjectSnapshot *snapshot);
 
   PhNode3d *node3d(const QModelIndex &index) const;
   PhNode2d *node2d(const QModelIndex &index) const;

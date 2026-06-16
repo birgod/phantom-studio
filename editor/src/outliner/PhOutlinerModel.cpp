@@ -1335,13 +1335,14 @@ void PhOutlinerModel::build() {
     PhScene *scene = _ss->getScene(rawName);
     if (!acceptsScene(name, scene))
       continue;
+    auto snapshot = latestObjectSnapshotForScene(scene);
     Item *sceneItem = appendScene(name, scene);
     if (auto *root = rootNode3d(scene))
-      appendNode3dChildren(sceneItem, root);
+      appendNode3dChildren(sceneItem, root, snapshot.get());
     else if (auto *root2d = rootNode2d(scene))
-      appendNode2dChildren(sceneItem, root2d);
+      appendNode2dChildren(sceneItem, root2d, snapshot.get());
     else if (auto *graph = graphScene(scene))
-      appendGraphNodes(sceneItem, graph);
+      appendGraphNodes(sceneItem, graph, snapshot.get());
     if (!itemMatchesSearch(sceneItem) && sceneItem->children.empty()) {
       _roots.pop_back();
       _items.pop_back();
@@ -1373,7 +1374,8 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
   };
 
   auto walkNode3d = [&](const auto &self, PhNode3d *node,
-                        const Item &parentItem) -> bool {
+                        const Item &parentItem,
+                        const PhSceneObjectSnapshot *snapshot) -> bool {
     bool acceptedAny = false;
     for (size_t i = 0; node && i < node->getChildCount(); ++i) {
       auto *child = node->getChild(i);
@@ -1391,9 +1393,10 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
       item.active = child->isActive();
       item.scene = parentItem.scene;
       item.object = child;
+      applyObjectSnapshot(&item, snapshot);
       const size_t before = signature.size();
       append(item.scene, item.object);
-      const bool acceptedChild = self(self, child, item);
+      const bool acceptedChild = self(self, child, item, snapshot);
       if (!itemMatchesSearch(&item) && !acceptedChild) {
         signature.resize(before);
         continue;
@@ -1404,7 +1407,8 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
   };
 
   auto walkNode2d = [&](const auto &self, PhNode2d *node,
-                        const Item &parentItem) -> bool {
+                        const Item &parentItem,
+                        const PhSceneObjectSnapshot *snapshot) -> bool {
     bool acceptedAny = false;
     for (size_t i = 0; node && i < node->getChildCount(); ++i) {
       auto *child = node->getChild(i);
@@ -1422,9 +1426,10 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
       item.active = child->isActive();
       item.scene = parentItem.scene;
       item.object = child;
+      applyObjectSnapshot(&item, snapshot);
       const size_t before = signature.size();
       append(item.scene, item.object);
-      const bool acceptedChild = self(self, child, item);
+      const bool acceptedChild = self(self, child, item, snapshot);
       if (!itemMatchesSearch(&item) && !acceptedChild) {
         signature.resize(before);
         continue;
@@ -1454,11 +1459,12 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
     const size_t before = signature.size();
     append(scene, nullptr);
     bool acceptedChild = false;
+    auto snapshot = latestObjectSnapshotForScene(scene);
 
     if (auto *root = rootNode3d(scene)) {
-      acceptedChild = walkNode3d(walkNode3d, root, sceneItem);
+      acceptedChild = walkNode3d(walkNode3d, root, sceneItem, snapshot.get());
     } else if (auto *root2d = rootNode2d(scene)) {
-      acceptedChild = walkNode2d(walkNode2d, root2d, sceneItem);
+      acceptedChild = walkNode2d(walkNode2d, root2d, sceneItem, snapshot.get());
     } else if (auto *graph = graphScene(scene)) {
       for (auto *node : graph->getNodes()) {
         Item item;
@@ -1471,6 +1477,7 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
         item.sceneState = sceneItem.sceneState;
         item.scene = scene;
         item.object = node;
+        applyObjectSnapshot(&item, snapshot.get());
         if (!itemMatchesSearch(&item))
           continue;
         append(scene, node);
@@ -1482,6 +1489,40 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
       signature.resize(before);
   }
   return signature;
+}
+
+std::shared_ptr<const PhSceneObjectSnapshot>
+PhOutlinerModel::latestObjectSnapshotForScene(PhScene *scene) const {
+  if (auto runtime = runtimeForScene(scene))
+    return runtime->latestObjectSnapshot();
+  return nullptr;
+}
+
+const PhSceneObjectSnapshotEntry *
+PhOutlinerModel::findObjectSnapshotEntry(const PhSceneObjectSnapshot *snapshot,
+                                         const QString &objectId) const {
+  if (!snapshot || objectId.isEmpty())
+    return nullptr;
+  const std::string id = objectId.toStdString();
+  const auto it =
+      std::find_if(snapshot->objects.begin(), snapshot->objects.end(),
+                   [&id](const PhSceneObjectSnapshotEntry &entry) {
+                     return entry.id == id;
+                   });
+  return it == snapshot->objects.end() ? nullptr : &*it;
+}
+
+void PhOutlinerModel::applyObjectSnapshot(
+    Item *item, const PhSceneObjectSnapshot *snapshot) const {
+  if (!item)
+    return;
+  const auto *entry = findObjectSnapshotEntry(snapshot, item->objectId);
+  if (!entry)
+    return;
+  item->displayName = QString::fromStdString(entry->name);
+  item->objectType = QString::fromStdString(entry->typeName);
+  item->active = entry->active;
+  item->tag = QString::fromStdString(entry->tag);
 }
 
 void PhOutlinerModel::refreshItemSnapshots() {
@@ -1513,29 +1554,11 @@ void PhOutlinerModel::refreshItemSnapshots() {
 
     auto snapshotIt = snapshots.find(scene);
     if (snapshotIt == snapshots.end()) {
-      std::shared_ptr<const PhSceneObjectSnapshot> snapshot;
-      if (auto runtime = runtimeForScene(scene))
-        snapshot = runtime->latestObjectSnapshot();
+      auto snapshot = latestObjectSnapshotForScene(scene);
       snapshotIt = snapshots.emplace(scene, std::move(snapshot)).first;
     }
 
-    const auto &snapshot = snapshotIt->second;
-    if (!snapshot)
-      continue;
-
-    const std::string objectId = item->objectId.toStdString();
-    auto entryIt =
-        std::find_if(snapshot->objects.begin(), snapshot->objects.end(),
-                     [&objectId](const PhSceneObjectSnapshotEntry &entry) {
-                       return entry.id == objectId;
-                     });
-    if (entryIt == snapshot->objects.end())
-      continue;
-
-    item->displayName = QString::fromStdString(entryIt->name);
-    item->objectType = QString::fromStdString(entryIt->typeName);
-    item->active = entryIt->active;
-    item->tag = QString::fromStdString(entryIt->tag);
+    applyObjectSnapshot(item, snapshotIt->second.get());
   }
 }
 
@@ -1614,7 +1637,8 @@ PhOutlinerModel::Item *PhOutlinerModel::appendScene(const QString &name,
   return raw;
 }
 
-void PhOutlinerModel::appendNode3dChildren(Item *parent, PhNode3d *node) {
+void PhOutlinerModel::appendNode3dChildren(
+    Item *parent, PhNode3d *node, const PhSceneObjectSnapshot *snapshot) {
   for (size_t i = 0; node && i < node->getChildCount(); ++i) {
     auto *child = node->getChild(i);
     if (!isVisibleNode(child))
@@ -1632,14 +1656,16 @@ void PhOutlinerModel::appendNode3dChildren(Item *parent, PhNode3d *node) {
     item->scene = parent->scene;
     item->object = child;
     item->parent = parent;
+    applyObjectSnapshot(item.get(), snapshot);
     Item *raw = appendItem(std::move(item));
-    appendNode3dChildren(raw, child);
+    appendNode3dChildren(raw, child, snapshot);
     if (itemMatchesSearch(raw) || !raw->children.empty())
       parent->children.push_back(raw);
   }
 }
 
-void PhOutlinerModel::appendNode2dChildren(Item *parent, PhNode2d *node) {
+void PhOutlinerModel::appendNode2dChildren(
+    Item *parent, PhNode2d *node, const PhSceneObjectSnapshot *snapshot) {
   for (size_t i = 0; node && i < node->getChildCount(); ++i) {
     auto *child = node->getChild(i);
     if (!isVisibleNode2d(child))
@@ -1657,14 +1683,16 @@ void PhOutlinerModel::appendNode2dChildren(Item *parent, PhNode2d *node) {
     item->scene = parent->scene;
     item->object = child;
     item->parent = parent;
+    applyObjectSnapshot(item.get(), snapshot);
     Item *raw = appendItem(std::move(item));
-    appendNode2dChildren(raw, child);
+    appendNode2dChildren(raw, child, snapshot);
     if (itemMatchesSearch(raw) || !raw->children.empty())
       parent->children.push_back(raw);
   }
 }
 
-void PhOutlinerModel::appendGraphNodes(Item *parent, PhGraphScene *scene) {
+void PhOutlinerModel::appendGraphNodes(Item *parent, PhGraphScene *scene,
+                                       const PhSceneObjectSnapshot *snapshot) {
   for (auto *node : scene->getNodes()) {
     auto item = std::make_unique<Item>();
     item->kind = ItemKind::GraphNode;
@@ -1677,6 +1705,7 @@ void PhOutlinerModel::appendGraphNodes(Item *parent, PhGraphScene *scene) {
     item->scene = parent->scene;
     item->object = node;
     item->parent = parent;
+    applyObjectSnapshot(item.get(), snapshot);
     Item *raw = appendItem(std::move(item));
     if (itemMatchesSearch(raw))
       parent->children.push_back(raw);

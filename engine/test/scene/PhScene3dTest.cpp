@@ -489,29 +489,42 @@ TEST(PhScene3dTest, SceneObjectSnapshotListsEditableProperties) {
   auto *node = new PhNode3d("SnapshotNode");
   node->setActive(false);
   node->setTag("enemy");
+  auto *child = new PhNode3d("SnapshotChild");
+  child->setFlag(PhNodeFlag::HiddenInHierarchy);
+  node->addChild(child);
   scene.getRootNode()->addChild(node);
 
   const auto snapshot = snapshotSceneObjects(scene);
 
   const PhSceneObjectSnapshotEntry *entry = nullptr;
+  const PhSceneObjectSnapshotEntry *childEntry = nullptr;
   for (const auto &candidate : snapshot.objects) {
-    if (candidate.id == node->getId()) {
+    if (candidate.id == node->getId())
       entry = &candidate;
-      break;
-    }
+    else if (candidate.id == child->getId())
+      childEntry = &candidate;
   }
 
   ASSERT_NE(entry, nullptr);
   EXPECT_EQ(entry->name, "SnapshotNode");
+  EXPECT_EQ(entry->objectKind, "node3d");
   EXPECT_EQ(entry->typeName, "PhNode3d");
+  EXPECT_EQ(entry->parentId, scene.getRootNode()->getId());
+  EXPECT_EQ(entry->siblingIndex, 0);
   EXPECT_FALSE(entry->active);
   EXPECT_EQ(entry->tag, "enemy");
+  EXPECT_FALSE(entry->hiddenInHierarchy);
   EXPECT_NE(std::find(entry->editableProperties.begin(),
                       entry->editableProperties.end(), "active"),
             entry->editableProperties.end());
   EXPECT_EQ(std::find(entry->editableProperties.begin(),
                       entry->editableProperties.end(), "childCount"),
             entry->editableProperties.end());
+
+  ASSERT_NE(childEntry, nullptr);
+  EXPECT_EQ(childEntry->parentId, node->getId());
+  EXPECT_EQ(childEntry->siblingIndex, 0);
+  EXPECT_TRUE(childEntry->hiddenInHierarchy);
 }
 
 // ============================================================================
