@@ -2,13 +2,12 @@
 
 #include <PhCursor.hpp>
 #include <PhScene.hpp>
+#include <PhSceneRuntime.hpp>
 #include <QQuickItem>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 #include <functional>
 #include <memory>
-
-class PhSceneRuntime;
 
 class PhSceneView : public QQuickItem {
   Q_OBJECT
@@ -20,6 +19,7 @@ public:
   virtual void setScene(PhScene *scene);
   void setRuntime(std::shared_ptr<PhSceneRuntime> runtime);
   PhScene *baseScene() const { return _scene; }
+  uint64_t viewportId() const { return _viewportId; }
 
 protected:
   bool isTextureProvider() const override { return true; }
@@ -55,6 +55,9 @@ protected:
   static Qt::CursorShape toQtCursor(PhCursorShape shape);
 
   void postSceneTask(std::function<void(PhScene &)> task);
+  void setRuntimeRenderRequest(PhSceneRenderRequest request);
+  std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;
+  virtual void onRuntimeChanged() {}
 
 private slots:
   void handleWindowChanged(QQuickWindow *window);

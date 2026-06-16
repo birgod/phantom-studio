@@ -46,6 +46,7 @@ protected:
   void onAfterMousePress(const PhMouseButtonEvent &event,
                          bool consumed) override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
+  void onRuntimeChanged() override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;
@@ -54,6 +55,7 @@ private:
   PhCameraControllerComponent3d *cameraController() const;
   PhCameraComponent3d *editorCamera() const;
   void reflectSelection(const PhSelectionModel::Selection &selection);
+  void updateRuntimeRenderRequest();
 
   class PhScene3dViewNode;
   PhScene3dViewNode *_node = nullptr;

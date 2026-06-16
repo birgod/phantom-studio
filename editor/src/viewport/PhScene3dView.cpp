@@ -4,8 +4,8 @@
 #include <PhNode3d.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
 #include <QCoreApplication>
+#include <QImage>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QQmlEngine>
@@ -21,21 +21,14 @@ public:
   ~PhScene3dViewNode() override;
 
   QSGTexture *texture() const override;
-  void setScene(PhScene3d *scene);
-  void setEditorView(PhCameraComponent3d *camera, PhNode3d *selectedNode);
   void sync();
-  void render();
 
 private:
   QQuickItem *_item;
   QQuickWindow *_window;
-  qreal _dpr = 1.0;
 
-  PhScene3dRenderer _sceneRenderer;
   QSGTexture *_qsgTexture = nullptr;
-  PhScene3d *_scene3d = nullptr;
-  PhCameraComponent3d *_camera = nullptr;
-  PhNode3d *_selectedNode = nullptr;
+  uint64_t _frameIndex = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -64,6 +57,7 @@ void PhScene3dView::setScene(PhScene *scene) {
   }
   _scene3d = scene3d;
   PhSceneView::setScene(scene);
+  updateRuntimeRenderRequest();
 }
 
 void PhScene3dView::setScene(PhScene3d *scene) {
@@ -88,6 +82,7 @@ void PhScene3dView::setCameraNode(PhNode3d *node) {
   if (_gizmoComponent)
     _gizmoComponent->setView(editorCamera(), static_cast<uint32_t>(width()),
                              static_cast<uint32_t>(height()));
+  updateRuntimeRenderRequest();
 }
 
 void PhScene3dView::setTargetPosition(const PhVector3f &pos) {
@@ -111,6 +106,7 @@ void PhScene3dView::setSelectedNode(PhNode3d *node) {
                              static_cast<uint32_t>(height()));
     _scene3d->addPriorityEventHandler(_gizmoComponent.get());
   }
+  updateRuntimeRenderRequest();
   update();
 }
 
@@ -147,6 +143,7 @@ void PhScene3dView::setGizmoMode(int mode) {
     return;
   _gizmoComponent->setMode(m);
   emit gizmoModeChanged();
+  updateRuntimeRenderRequest();
   update();
 }
 
@@ -165,6 +162,7 @@ void PhScene3dView::onViewportResized(uint32_t w, uint32_t h) {
     if (gizmo)
       gizmo->setView(camera.get(), w, h);
   });
+  updateRuntimeRenderRequest();
 }
 
 void PhScene3dView::onHoverEntered() {
@@ -261,10 +259,9 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   });
 }
 
-void PhScene3dView::doRender() {
-  if (_node)
-    _node->render();
-}
+void PhScene3dView::doRender() {}
+
+void PhScene3dView::onRuntimeChanged() { updateRuntimeRenderRequest(); }
 
 QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
   PhScene3dViewNode *node = static_cast<PhScene3dViewNode *>(oldNode);
@@ -272,13 +269,36 @@ QSGNode *PhScene3dView::doUpdatePaintNode(QSGNode *oldNode) {
     node = new PhScene3dViewNode(this);
     _node = node;
   }
-  node->setScene(_scene3d);
-  node->setEditorView(editorCamera(), _selectedNode);
   node->sync();
   return node;
 }
 
 void PhScene3dView::doInvalidateSceneGraph() { _node = nullptr; }
+
+void PhScene3dView::updateRuntimeRenderRequest() {
+  PhSceneRenderRequest request;
+  request.enabled = false;
+  if (!_scene3d) {
+    setRuntimeRenderRequest(std::move(request));
+    return;
+  }
+  auto *camera = editorCamera();
+  if (!camera) {
+    setRuntimeRenderRequest(std::move(request));
+    return;
+  }
+  const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+  const QSize renderSize = (QSizeF(width(), height()) * dpr).toSize();
+  request.width = renderSize.width();
+  request.height = renderSize.height();
+  request.clearColor = PhColor(0.1f, 0.1f, 0.2f, 1.0f);
+  request.cameraId = camera->getId();
+  if (_selectedNode)
+    request.selectedObjectIds.push_back(_selectedNode->getId());
+  request.editorView = true;
+  request.enabled = request.width > 0 && request.height > 0;
+  setRuntimeRenderRequest(std::move(request));
+}
 
 // ---------------------------------------------------------------------------
 // PhScene3dViewNode
@@ -294,54 +314,21 @@ QSGTexture *PhScene3dView::PhScene3dViewNode::texture() const {
   return QSGSimpleTextureNode::texture();
 }
 
-void PhScene3dView::PhScene3dViewNode::setScene(PhScene3d *scene) {
-  _scene3d = scene;
-}
-
-void PhScene3dView::PhScene3dViewNode::setEditorView(
-    PhCameraComponent3d *camera, PhNode3d *selectedNode) {
-  _camera = camera;
-  _selectedNode = selectedNode;
-}
-
 void PhScene3dView::PhScene3dViewNode::sync() {
-  _dpr = _window->effectiveDevicePixelRatio();
-  const QSize newSize =
-      (QSizeF(_item->width(), _item->height()) * _dpr).toSize();
-  _sceneRenderer.setClearColor(PhColor(0.1f, 0.1f, 0.2f, 1.0f));
-  _sceneRenderer.setSize(newSize.width(), newSize.height());
-
-  const PhImage *img = _sceneRenderer.image();
-  if (img && img->isValid()) {
-    QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,
-                QImage::Format_RGBA8888);
+  auto *view = static_cast<PhScene3dView *>(_item);
+  auto frame = view ? view->latestRuntimeFrame() : nullptr;
+  if (frame && frame->isValid() && frame->frameIndex != _frameIndex) {
+    QImage qimg(frame->rgba.data(), frame->width, frame->height,
+                frame->width * 4, QImage::Format_RGBA8888);
     delete _qsgTexture;
-    _qsgTexture =
-        _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
+    _qsgTexture = _window->createTextureFromImage(
+        qimg.copy(), QQuickWindow::TextureIsOpaque);
     setTexture(_qsgTexture);
     setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
     setFiltering(QSGTexture::Linear);
+    _frameIndex = frame->frameIndex;
   }
   setRect(_item->boundingRect());
-}
-
-void PhScene3dView::PhScene3dViewNode::render() {
-  if (!_sceneRenderer.isReady() || !_scene3d || !_camera)
-    return;
-  std::vector<PhNode3d *> selectedNodes;
-  if (_selectedNode)
-    selectedNodes.push_back(_selectedNode);
-  if (_sceneRenderer.renderEditor(*_scene3d, *_camera, selectedNodes)) {
-    const PhImage *img = _sceneRenderer.image();
-    if (img) {
-      QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,
-                  QImage::Format_RGBA8888);
-      delete _qsgTexture;
-      _qsgTexture =
-          _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
-      setTexture(_qsgTexture);
-    }
-  }
 }
 
 static void registerQmlTypes_PhScene3dView() {

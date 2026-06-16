@@ -9,8 +9,8 @@
 #include <PhNode2d.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhScene2d.hpp>
-#include <PhScene2dRenderer.hpp>
 #include <QCoreApplication>
+#include <QImage>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QQmlEngine>
@@ -41,17 +41,13 @@ public:
   ~PhScene2dViewNode() override;
 
   QSGTexture *texture() const override;
-  void setScene(PhScene2d *scene);
   void sync(const QRectF &viewportRect);
-  void updateTextures();
-  void render();
 
 private:
   QQuickItem *_item;
   QQuickWindow *_window;
-  PhScene2dRenderer _sceneRenderer;
   QSGTexture *_qsgTexture = nullptr;
-  PhScene2d *_scene2d = nullptr;
+  uint64_t _frameIndex = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -75,6 +71,7 @@ void PhScene2dView::setScene(PhScene *scene) {
   }
 
   PhSceneView::setScene(scene);
+  updateRuntimeRenderRequest();
 }
 
 void PhScene2dView::setScene(PhScene2d *scene) {
@@ -98,6 +95,7 @@ void PhScene2dView::setSelectedNode(PhNode2d *node) {
   // The selected node shows the gizmo instead of the hover highlight
   if (_scene2d && _scene2d->getHoverNode() == node)
     _scene2d->setHoverNode(nullptr);
+  updateRuntimeRenderRequest();
   update();
 }
 
@@ -116,11 +114,10 @@ void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
 
 void PhScene2dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
-  PhNode2d *node =
-      (selection.kind == PhSelectionModel::Kind::Node2d &&
-       selection.scene == baseScene())
-          ? static_cast<PhNode2d *>(selection.object)
-          : nullptr;
+  PhNode2d *node = (selection.kind == PhSelectionModel::Kind::Node2d &&
+                    selection.scene == baseScene())
+                       ? static_cast<PhNode2d *>(selection.object)
+                       : nullptr;
   if (node != _selectedNode)
     setSelectedNode(node);
 }
@@ -195,6 +192,7 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
           },
           Qt::QueuedConnection);
   });
+  updateRuntimeRenderRequest();
 }
 
 void PhScene2dView::onHoverEntered() {
@@ -293,15 +291,10 @@ void PhScene2dView::onAfterMouseRelease(const PhMouseButtonEvent &) {
 }
 void PhScene2dView::onAfterWheelScroll() { emit viewChanged(); }
 
-void PhScene2dView::onPreRender() {
-  if (_sceneNode)
-    _sceneNode->updateTextures();
-}
+void PhScene2dView::onRuntimeChanged() { updateRuntimeRenderRequest(); }
+void PhScene2dView::onPreRender() {}
 
-void PhScene2dView::doRender() {
-  if (_sceneNode)
-    _sceneNode->render();
-}
+void PhScene2dView::doRender() {}
 
 QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
   QSGNode *root = oldNode;
@@ -312,12 +305,22 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
     _sceneNode = sceneNode;
   }
 
-  _sceneNode->setScene(_scene2d);
   _sceneNode->sync(QRectF(0, 0, width(), height()));
   return root;
 }
 
 void PhScene2dView::doInvalidateSceneGraph() { _sceneNode = nullptr; }
+
+void PhScene2dView::updateRuntimeRenderRequest() {
+  if (!_scene2d)
+    return;
+  PhSceneRenderRequest request;
+  request.width = static_cast<int>(width());
+  request.height = static_cast<int>(height());
+  request.editorView = true;
+  request.enabled = request.width > 0 && request.height > 0;
+  setRuntimeRenderRequest(std::move(request));
+}
 
 // ---------------------------------------------------------------------------
 // Drop item
@@ -328,8 +331,7 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   const PhDragItem item = PhDragItem::parse(descriptor);
   if (!item.isValid())
     return;
-  auto *instancer =
-      PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
+  auto *instancer = PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
   if (!instancer)
     return;
 
@@ -371,51 +373,20 @@ QSGTexture *PhScene2dView::PhScene2dViewNode::texture() const {
   return QSGSimpleTextureNode::texture();
 }
 
-void PhScene2dView::PhScene2dViewNode::setScene(PhScene2d *scene) {
-  _scene2d = scene;
-}
-
 void PhScene2dView::PhScene2dViewNode::sync(const QRectF &viewportRect) {
-  if (!_scene2d)
-    return;
-  int vpW = static_cast<int>(viewportRect.width());
-  int vpH = static_cast<int>(viewportRect.height());
-  _sceneRenderer.setSize(vpW, vpH);
-  _scene2d->setViewportSize(vpW, vpH);
-  _sceneRenderer.setClearColor(_scene2d->getClearColor());
-
-  const PhImage *img = _sceneRenderer.image();
-  if (img && img->isValid()) {
-    QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,
-                QImage::Format_RGBA8888);
+  auto *view = static_cast<PhScene2dView *>(_item);
+  auto frame = view ? view->latestRuntimeFrame() : nullptr;
+  if (frame && frame->isValid() && frame->frameIndex != _frameIndex) {
+    QImage qimg(frame->rgba.data(), frame->width, frame->height,
+                frame->width * 4, QImage::Format_RGBA8888);
     delete _qsgTexture;
-    _qsgTexture =
-        _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
+    _qsgTexture = _window->createTextureFromImage(
+        qimg.copy(), QQuickWindow::TextureIsOpaque);
     setTexture(_qsgTexture);
     setFiltering(QSGTexture::Linear);
+    _frameIndex = frame->frameIndex;
   }
   setRect(viewportRect);
-}
-
-void PhScene2dView::PhScene2dViewNode::updateTextures() {
-  if (_scene2d)
-    _scene2d->updateTextures();
-}
-
-void PhScene2dView::PhScene2dViewNode::render() {
-  if (!_sceneRenderer.isReady() || !_scene2d)
-    return;
-  if (_sceneRenderer.render(*_scene2d)) {
-    const PhImage *img = _sceneRenderer.image();
-    if (img) {
-      QImage qimg(img->data(), img->width(), img->height(), img->width() * 4,
-                  QImage::Format_RGBA8888);
-      delete _qsgTexture;
-      _qsgTexture =
-          _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
-      setTexture(_qsgTexture);
-    }
-  }
 }
 
 static void registerQmlTypes_PhScene2dView() {

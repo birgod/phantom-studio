@@ -50,6 +50,7 @@ protected:
   void onAfterMouseMove() override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void onAfterWheelScroll() override;
+  void onRuntimeChanged() override;
   void onPreRender() override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
@@ -58,6 +59,7 @@ protected:
 private:
   QPointF viewportToCanvas(const QPointF &vp) const;
   void reflectSelection(const PhSelectionModel::Selection &selection);
+  void updateRuntimeRenderRequest();
 
   class PhScene2dViewNode;
   PhScene2dViewNode *_sceneNode = nullptr;

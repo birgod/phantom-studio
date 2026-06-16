@@ -1,11 +1,37 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhColor.hpp"
 #include "PhEvent.hpp"
 #include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 class PhScene;
+
+struct PH_API PhSceneRenderRequest {
+  uint64_t viewportId = 0;
+  int width = 0;
+  int height = 0;
+  PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
+  std::string cameraId;
+  std::vector<std::string> selectedObjectIds;
+  bool editorView = true;
+  bool enabled = true;
+};
+
+struct PH_API PhSceneRenderFrame {
+  uint64_t viewportId = 0;
+  uint64_t frameIndex = 0;
+  int width = 0;
+  int height = 0;
+  std::vector<uint8_t> rgba;
+
+  bool isValid() const {
+    return viewportId != 0 && width > 0 && height > 0 && !rgba.empty();
+  }
+};
 
 /**
  * @brief Per-scene execution context (headless, GPU-free)
@@ -46,6 +72,10 @@ public:
 
   void postEvent(PhEventEnvelope event);
   void postTask(Task task);
+  void setRenderRequest(PhSceneRenderRequest request);
+  void removeRenderRequest(uint64_t viewportId);
+  std::shared_ptr<const PhSceneRenderFrame>
+  latestFrame(uint64_t viewportId) const;
 
   PhScene *getScene() const;
 

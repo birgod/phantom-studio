@@ -1,14 +1,54 @@
 #include "PhSceneRuntime.hpp"
+#include "PhCameraComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhEventQueue.hpp"
 #include "PhEventServer.hpp"
+#include "PhNode3d.hpp"
+#include "PhObjectRegistry.hpp"
 #include "PhScene.hpp"
+#include "PhScene2d.hpp"
+#include "PhScene2dRenderer.hpp"
+#include "PhScene3d.hpp"
+#include "PhScene3dRenderer.hpp"
 #include <SDL3/SDL.h>
 #include <atomic>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
+
+namespace {
+std::mutex &runtimeGpuRenderMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+struct RuntimeViewportRenderState {
+  PhSceneRenderRequest request;
+  PhScene2dRenderer renderer2d;
+  PhScene3dRenderer renderer3d;
+  std::shared_ptr<const PhSceneRenderFrame> latestFrame;
+  uint64_t nextFrameIndex = 1;
+};
+
+std::shared_ptr<const PhSceneRenderFrame>
+makeFrame(const PhSceneRenderRequest &request, uint64_t frameIndex,
+          const PhImage &image) {
+  if (!image.isValid())
+    return nullptr;
+  auto frame = std::make_shared<PhSceneRenderFrame>();
+  frame->viewportId = request.viewportId;
+  frame->frameIndex = frameIndex;
+  frame->width = image.width();
+  frame->height = image.height();
+  const size_t bytes = image.totalBytes();
+  frame->rgba.resize(bytes);
+  std::memcpy(frame->rgba.data(), image.data(), bytes);
+  return frame;
+}
+} // namespace
 
 struct PhSceneRuntime::Impl {
   enum class Control { Pause, Resume };
@@ -28,6 +68,9 @@ struct PhSceneRuntime::Impl {
 
   std::atomic<float> targetFPS{60.0f};
   std::atomic<float> currentFPS{0.0f};
+
+  mutable std::mutex renderMutex;
+  std::unordered_map<uint64_t, RuntimeViewportRenderState> renderStates;
 
   uint64_t tickLastTime = 0;
   double tickAccumulator = 0.0;
@@ -193,16 +236,78 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
       task(*_impl->scene);
   _impl->processingTasks.clear();
 
-  if (_impl->scene->getSceneState() != PhScene::SceneState::Running) {
+  const bool running =
+      _impl->scene->getSceneState() == PhScene::SceneState::Running;
+  if (!running) {
     _impl->tickAccumulator = 0.0;
-    return;
+  } else {
+    _impl->tickAccumulator += frameTime;
+    while (_impl->tickAccumulator >= fixedDt) {
+      _impl->scene->update(fixedDt);
+      _impl->tickAccumulator -= fixedDt;
+    }
   }
 
-  _impl->tickAccumulator += frameTime;
-  while (_impl->tickAccumulator >= fixedDt) {
-    _impl->scene->update(fixedDt);
-    _impl->tickAccumulator -= fixedDt;
+  std::vector<PhSceneRenderRequest> requests;
+  {
+    std::lock_guard lock(_impl->renderMutex);
+    requests.reserve(_impl->renderStates.size());
+    for (const auto &[_, state] : _impl->renderStates)
+      if (state.request.enabled)
+        requests.push_back(state.request);
   }
+
+  for (const auto &request : requests) {
+    if (request.viewportId == 0 || request.width <= 0 || request.height <= 0)
+      continue;
+
+    std::shared_ptr<const PhSceneRenderFrame> frame;
+    uint64_t frameIndex = 0;
+    {
+      std::lock_guard lock(_impl->renderMutex);
+      std::lock_guard gpuLock(runtimeGpuRenderMutex());
+      auto &state = _impl->renderStates[request.viewportId];
+      frameIndex = state.nextFrameIndex++;
+
+      if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
+        scene2d->updateTextures();
+        state.renderer2d.setSize(request.width, request.height);
+        state.renderer2d.setClearColor(scene2d->getClearColor());
+        if (state.renderer2d.render(*scene2d)) {
+          if (const PhImage *image = state.renderer2d.image())
+            frame = makeFrame(request, frameIndex, *image);
+        }
+      } else if (auto *scene3d =
+                     dynamic_cast<PhScene3d *>(_impl->scene.get())) {
+        auto *camera = dynamic_cast<PhCameraComponent3d *>(
+            PhObjectRegistry::resolve(request.cameraId));
+        if (camera) {
+          std::vector<PhNode3d *> selectedNodes;
+          selectedNodes.reserve(request.selectedObjectIds.size());
+          for (const auto &id : request.selectedObjectIds)
+            if (auto *node =
+                    dynamic_cast<PhNode3d *>(PhObjectRegistry::resolve(id)))
+              selectedNodes.push_back(node);
+
+          state.renderer3d.setSize(request.width, request.height);
+          state.renderer3d.setClearColor(request.clearColor);
+          const bool ok = request.editorView
+                              ? state.renderer3d.renderEditor(*scene3d, *camera,
+                                                              selectedNodes)
+                              : state.renderer3d.render(*scene3d);
+          if (ok) {
+            if (const PhImage *image = state.renderer3d.image())
+              frame = makeFrame(request, frameIndex, *image);
+          }
+        }
+      }
+
+      if (frame)
+        state.latestFrame = frame;
+    }
+  }
+
+  _impl->scene->flushPendingDeletions();
 }
 
 void PhSceneRuntime::tick() {
@@ -238,4 +343,24 @@ void PhSceneRuntime::postTask(Task task) {
     return;
   std::lock_guard lock(_impl->taskMutex);
   _impl->pendingTasks.push_back(std::move(task));
+}
+
+void PhSceneRuntime::setRenderRequest(PhSceneRenderRequest request) {
+  if (request.viewportId == 0)
+    return;
+  std::lock_guard lock(_impl->renderMutex);
+  auto &state = _impl->renderStates[request.viewportId];
+  state.request = std::move(request);
+}
+
+void PhSceneRuntime::removeRenderRequest(uint64_t viewportId) {
+  std::lock_guard lock(_impl->renderMutex);
+  _impl->renderStates.erase(viewportId);
+}
+
+std::shared_ptr<const PhSceneRenderFrame>
+PhSceneRuntime::latestFrame(uint64_t viewportId) const {
+  std::lock_guard lock(_impl->renderMutex);
+  auto it = _impl->renderStates.find(viewportId);
+  return it != _impl->renderStates.end() ? it->second.latestFrame : nullptr;
 }

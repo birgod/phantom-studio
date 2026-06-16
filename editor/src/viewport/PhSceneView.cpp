@@ -54,6 +54,8 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
 PhSceneView::~PhSceneView() = default;
 
 void PhSceneView::setScene(PhScene *scene) {
+  if (!scene && _runtime)
+    _runtime->removeRenderRequest(_viewportId);
   _scene = scene;
   if (!scene)
     _runtime.reset();
@@ -61,12 +63,27 @@ void PhSceneView::setScene(PhScene *scene) {
 }
 
 void PhSceneView::setRuntime(std::shared_ptr<PhSceneRuntime> runtime) {
+  if (_runtime && _runtime != runtime)
+    _runtime->removeRenderRequest(_viewportId);
   _runtime = std::move(runtime);
+  onRuntimeChanged();
 }
 
 void PhSceneView::postSceneTask(std::function<void(PhScene &)> task) {
   if (_runtime)
     _runtime->postTask(std::move(task));
+}
+
+void PhSceneView::setRuntimeRenderRequest(PhSceneRenderRequest request) {
+  if (!_runtime)
+    return;
+  request.viewportId = _viewportId;
+  _runtime->setRenderRequest(std::move(request));
+}
+
+std::shared_ptr<const PhSceneRenderFrame>
+PhSceneView::latestRuntimeFrame() const {
+  return _runtime ? _runtime->latestFrame(_viewportId) : nullptr;
 }
 
 void PhSceneView::postViewportEvent(PhEvent event,
@@ -121,9 +138,7 @@ void PhSceneView::handleBeforeRendering() {
   if (!hasGpuDevice())
     return;
   onPreRender();
-  window()->beginExternalCommands();
   doRender();
-  window()->endExternalCommands();
   update();
   window()->update();
 }
@@ -137,8 +152,6 @@ QSGNode *PhSceneView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
     delete oldNode;
     return nullptr;
   }
-  if (_scene)
-    _scene->flushPendingDeletions();
   return doUpdatePaintNode(oldNode);
 }
 
