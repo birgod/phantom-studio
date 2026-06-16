@@ -41,7 +41,7 @@ public:
 
   // Drain SDL's event queue and dispatch translated events. Call from main
   // thread.
-  void pollEvents();
+  void pollEvents(PhEventPollMode mode = PhEventPollMode::All);
 
   void registerQueue(PhObject *owner, PhEventQueue *queue);
   void unregisterQueue(PhObject *owner, PhEventQueue *queue = nullptr);

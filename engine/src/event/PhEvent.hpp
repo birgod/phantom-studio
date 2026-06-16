@@ -106,6 +106,11 @@ enum class PhEventSource {
   Script,
 };
 
+enum class PhEventPollMode {
+  All,
+  InputDevicesOnly,
+};
+
 enum class PhEventTargetKind {
   Global,
   Scene,

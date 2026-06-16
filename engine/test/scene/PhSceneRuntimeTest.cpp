@@ -4,6 +4,7 @@
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <SDL3/SDL.h>
 #include <chrono>
 #include <condition_variable>
 #include <gtest/gtest.h>
@@ -253,4 +254,48 @@ TEST(PhEventServerTest, ReplacingOwnerMailboxKeepsNewRegistration) {
 
   EXPECT_EQ(oldCount, 0);
   EXPECT_EQ(newCount, 1);
+}
+
+TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
+  if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
+    GTEST_SKIP() << SDL_GetError();
+  SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+
+  PhEventServer server;
+  PhObject owner;
+  PhEventQueue queue;
+  server.registerQueue(&owner, &queue);
+
+  SDL_Event key{};
+  key.type = SDL_EVENT_KEY_DOWN;
+  key.key.timestamp = 11;
+  key.key.key = SDLK_A;
+  key.key.scancode = SDL_SCANCODE_A;
+  ASSERT_TRUE(SDL_PushEvent(&key));
+
+  SDL_Event axis{};
+  axis.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+  axis.gaxis.timestamp = 12;
+  axis.gaxis.which = 42;
+  axis.gaxis.axis = 1;
+  axis.gaxis.value = 32767;
+  ASSERT_TRUE(SDL_PushEvent(&axis));
+
+  server.pollEvents(PhEventPollMode::InputDevicesOnly);
+
+  std::vector<PhEventEnvelope> events;
+  queue.drain(
+      [&events](const PhEventEnvelope &event) { events.push_back(event); });
+
+  ASSERT_EQ(events.size(), 1);
+  EXPECT_EQ(events.front().source, PhEventSource::SDL);
+  ASSERT_TRUE(std::holds_alternative<PhInputAxisEvent>(events.front().event));
+  const auto &input = std::get<PhInputAxisEvent>(events.front().event);
+  EXPECT_EQ(input.deviceType, PhInputDeviceType::Gamepad);
+  EXPECT_EQ(input.deviceId, 42u);
+  EXPECT_EQ(input.axis, 1);
+  EXPECT_FLOAT_EQ(input.value, 1.0f);
+
+  SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+  SDL_QuitSubSystem(SDL_INIT_EVENTS);
 }

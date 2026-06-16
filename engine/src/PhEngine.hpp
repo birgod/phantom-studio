@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhEvent.hpp"
 #include <memory>
 #include <string>
 #include <typeindex>
@@ -30,7 +31,7 @@ public:
 
   // Subsystem management
   void registerSubsystemInternal(std::type_index typeIdx,
-                              std::unique_ptr<PhSubsystem> subsystem);
+                                 std::unique_ptr<PhSubsystem> subsystem);
   PhSubsystem *getSubsystemInternal(std::type_index typeIdx) const;
 
   // Template methods (must be in header)
@@ -54,7 +55,7 @@ public:
   // Runtime control
   bool start();
   void stop();
-  void update();
+  void update(PhEventPollMode eventPollMode = PhEventPollMode::All);
 
   // Project load / save (reads/writes phantom.toml and referenced sub-configs)
   bool load(const std::string &phantomTomlPath);

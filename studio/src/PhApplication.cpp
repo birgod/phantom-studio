@@ -26,8 +26,9 @@ int PhApplication::run() {
   mainWindow.showMaximized();
 
   QTimer updateTimer;
-  QObject::connect(&updateTimer, &QTimer::timeout,
-                   [] { PhEngine::getInstance().update(); });
+  QObject::connect(&updateTimer, &QTimer::timeout, [] {
+    PhEngine::getInstance().update(PhEventPollMode::InputDevicesOnly);
+  });
   updateTimer.start(1);
 
   return exec();

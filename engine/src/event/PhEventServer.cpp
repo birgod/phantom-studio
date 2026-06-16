@@ -136,7 +136,7 @@ void PhEventServer::unregisterQueue(PhObject *owner, PhEventQueue *queue) {
   q.erase(std::remove(q.begin(), q.end(), queue), q.end());
 }
 
-void PhEventServer::pollEvents() {
+void PhEventServer::pollEvents(PhEventPollMode mode) {
   auto publishSdl = [this](PhEvent event, uint64_t timestamp) {
     pushEvent(PhEventEnvelope{
         .source = PhEventSource::SDL,
@@ -144,6 +144,7 @@ void PhEventServer::pollEvents() {
         .event = std::move(event),
     });
   };
+  const bool publishUiEvents = mode == PhEventPollMode::All;
   auto normalizedAxis = [](int16_t value) {
     return value < 0 ? static_cast<float>(value) / 32768.0f
                      : static_cast<float>(value) / 32767.0f;
@@ -153,24 +154,29 @@ void PhEventServer::pollEvents() {
   while (SDL_PollEvent(&e)) {
     switch (e.type) {
     case SDL_EVENT_QUIT:
-      publishSdl(PhQuitEvent{}, e.common.timestamp);
+      if (publishUiEvents)
+        publishSdl(PhQuitEvent{}, e.common.timestamp);
       break;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
-      publishSdl(
-          PhKeyEvent{
-              .keycode = static_cast<uint32_t>(e.key.key),
-              .scancode = static_cast<uint32_t>(e.key.scancode),
-              .action = e.type == SDL_EVENT_KEY_UP
-                            ? PhKeyEvent::Action::Release
-                            : (e.key.repeat ? PhKeyEvent::Action::Repeat
-                                            : PhKeyEvent::Action::Press),
-              .modifiers = sdlModToPhMod(e.key.mod),
-          },
-          e.key.timestamp);
+      if (publishUiEvents) {
+        publishSdl(
+            PhKeyEvent{
+                .keycode = static_cast<uint32_t>(e.key.key),
+                .scancode = static_cast<uint32_t>(e.key.scancode),
+                .action = e.type == SDL_EVENT_KEY_UP
+                              ? PhKeyEvent::Action::Release
+                              : (e.key.repeat ? PhKeyEvent::Action::Repeat
+                                              : PhKeyEvent::Action::Press),
+                .modifiers = sdlModToPhMod(e.key.mod),
+            },
+            e.key.timestamp);
+      }
       break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: {
+      if (!publishUiEvents)
+        break;
       auto btn = PhMouseButtonEvent::Button::Other;
       if (e.button.button == SDL_BUTTON_LEFT)
         btn = PhMouseButtonEvent::Button::Left;
@@ -192,30 +198,36 @@ void PhEventServer::pollEvents() {
       break;
     }
     case SDL_EVENT_MOUSE_MOTION:
-      publishSdl(
-          PhMouseMoveEvent{
-              .x = e.motion.x,
-              .y = e.motion.y,
-              .dx = e.motion.xrel,
-              .dy = e.motion.yrel,
-          },
-          e.motion.timestamp);
+      if (publishUiEvents) {
+        publishSdl(
+            PhMouseMoveEvent{
+                .x = e.motion.x,
+                .y = e.motion.y,
+                .dx = e.motion.xrel,
+                .dy = e.motion.yrel,
+            },
+            e.motion.timestamp);
+      }
       break;
     case SDL_EVENT_MOUSE_WHEEL:
-      publishSdl(
-          PhMouseScrollEvent{
-              .dx = e.wheel.x,
-              .dy = e.wheel.y,
-          },
-          e.wheel.timestamp);
+      if (publishUiEvents) {
+        publishSdl(
+            PhMouseScrollEvent{
+                .dx = e.wheel.x,
+                .dy = e.wheel.y,
+            },
+            e.wheel.timestamp);
+      }
       break;
     case SDL_EVENT_WINDOW_RESIZED:
-      publishSdl(
-          PhViewportResizeEvent{
-              .width = static_cast<uint32_t>(e.window.data1),
-              .height = static_cast<uint32_t>(e.window.data2),
-          },
-          e.window.timestamp);
+      if (publishUiEvents) {
+        publishSdl(
+            PhViewportResizeEvent{
+                .width = static_cast<uint32_t>(e.window.data1),
+                .height = static_cast<uint32_t>(e.window.data2),
+            },
+            e.window.timestamp);
+      }
       break;
     case SDL_EVENT_JOYSTICK_AXIS_MOTION:
       if (!SDL_IsGamepad(e.jaxis.which)) {

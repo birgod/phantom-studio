@@ -192,11 +192,11 @@ void PhEngine::stop() {
   PH_LOG_INFO("PhEngine stopped");
 }
 
-void PhEngine::update() {
+void PhEngine::update(PhEventPollMode eventPollMode) {
   if (!_impl || !_impl->initialized)
     return;
   if (auto *es = getSubsystem<PhEventServer>())
-    es->pollEvents();
+    es->pollEvents(eventPollMode);
   if (auto *rs = getSubsystem<PhResourceServer>())
     rs->processPendingLoads();
   if (auto *ss = getSubsystem<PhSceneServer>())
