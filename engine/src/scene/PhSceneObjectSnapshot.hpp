@@ -11,7 +11,9 @@ struct PH_API PhSceneObjectSnapshotEntry {
   std::string id;
   std::string name;
   std::string typeName;
+  std::string tag;
   std::vector<std::string> editableProperties;
+  bool active = true;
 };
 
 struct PH_API PhSceneObjectSnapshot {

@@ -487,6 +487,8 @@ TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
 TEST(PhScene3dTest, SceneObjectSnapshotListsEditableProperties) {
   PhScene3d scene;
   auto *node = new PhNode3d("SnapshotNode");
+  node->setActive(false);
+  node->setTag("enemy");
   scene.getRootNode()->addChild(node);
 
   const auto snapshot = snapshotSceneObjects(scene);
@@ -502,6 +504,8 @@ TEST(PhScene3dTest, SceneObjectSnapshotListsEditableProperties) {
   ASSERT_NE(entry, nullptr);
   EXPECT_EQ(entry->name, "SnapshotNode");
   EXPECT_EQ(entry->typeName, "PhNode3d");
+  EXPECT_FALSE(entry->active);
+  EXPECT_EQ(entry->tag, "enemy");
   EXPECT_NE(std::find(entry->editableProperties.begin(),
                       entry->editableProperties.end(), "active"),
             entry->editableProperties.end());

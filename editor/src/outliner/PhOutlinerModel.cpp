@@ -27,6 +27,7 @@
 #include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
+#include <PhSceneObjectSnapshot.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSetPropertyCommand.hpp>
@@ -45,6 +46,7 @@
 #include <QVariantMap>
 #include <QWidget>
 #include <algorithm>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace {
@@ -1483,6 +1485,9 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
 }
 
 void PhOutlinerModel::refreshItemSnapshots() {
+  std::unordered_map<PhScene *, std::shared_ptr<const PhSceneObjectSnapshot>>
+      snapshots;
+
   for (auto &owned : _items) {
     Item *item = owned.get();
     if (!item)
@@ -1503,23 +1508,34 @@ void PhOutlinerModel::refreshItemSnapshots() {
       continue;
     }
 
-    if (!item->object)
+    if (item->objectId.isEmpty())
       continue;
-    item->objectId = QString::fromStdString(item->object->getId());
-    item->displayName = QString::fromStdString(item->object->getName());
-    item->objectType = objectTypeName(item->object);
-    item->active = true;
-    item->tag.clear();
 
-    if (item->kind == ItemKind::Node3d) {
-      auto *node = static_cast<PhNode3d *>(item->object);
-      item->active = node->isActive();
-      item->tag = QString::fromStdString(node->getTag());
-    } else if (item->kind == ItemKind::Node2d) {
-      auto *node = static_cast<PhNode2d *>(item->object);
-      item->active = node->isActive();
-      item->tag = QString::fromStdString(node->getTag());
+    auto snapshotIt = snapshots.find(scene);
+    if (snapshotIt == snapshots.end()) {
+      std::shared_ptr<const PhSceneObjectSnapshot> snapshot;
+      if (auto runtime = runtimeForScene(scene))
+        snapshot = runtime->latestObjectSnapshot();
+      snapshotIt = snapshots.emplace(scene, std::move(snapshot)).first;
     }
+
+    const auto &snapshot = snapshotIt->second;
+    if (!snapshot)
+      continue;
+
+    const std::string objectId = item->objectId.toStdString();
+    auto entryIt =
+        std::find_if(snapshot->objects.begin(), snapshot->objects.end(),
+                     [&objectId](const PhSceneObjectSnapshotEntry &entry) {
+                       return entry.id == objectId;
+                     });
+    if (entryIt == snapshot->objects.end())
+      continue;
+
+    item->displayName = QString::fromStdString(entryIt->name);
+    item->objectType = QString::fromStdString(entryIt->typeName);
+    item->active = entryIt->active;
+    item->tag = QString::fromStdString(entryIt->tag);
   }
 }
 

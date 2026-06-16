@@ -1,5 +1,7 @@
 #include "PhSceneObjectSnapshot.hpp"
 
+#include "PhNode2d.hpp"
+#include "PhNode3d.hpp"
 #include "PhObject.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhScene.hpp"
@@ -32,6 +34,13 @@ PhSceneObjectSnapshotEntry snapshotSceneObject(const PhObject &object) {
   entry.typeName = type ? type->getName() : "Object";
   entry.name = object.getName().empty() ? entry.typeName : object.getName();
   entry.editableProperties = editablePropertyNames(object);
+  if (auto *node = dynamic_cast<const PhNode3d *>(&object)) {
+    entry.active = node->isActive();
+    entry.tag = node->getTag();
+  } else if (auto *node = dynamic_cast<const PhNode2d *>(&object)) {
+    entry.active = node->isActive();
+    entry.tag = node->getTag();
+  }
   return entry;
 }
 
