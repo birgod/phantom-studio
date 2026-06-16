@@ -191,6 +191,13 @@ private:
   struct Item {
     ItemKind kind = ItemKind::Scene;
     QString sceneName;
+    QString objectId;
+    QString displayName;
+    QString objectType;
+    QString sceneType;
+    QString sceneState;
+    QString tag;
+    bool active = true;
     PhScene *scene = nullptr;
     PhObject *object = nullptr;
     Item *parent = nullptr;
@@ -211,7 +218,8 @@ private:
   PhScene *targetScene(const QModelIndex &index) const;
   Item *targetItemForNodeParent(const QModelIndex &index) const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
-  bool runSceneTask(PhScene *scene, std::function<void(PhScene &)> task);
+  bool runSceneTask(PhScene *scene, std::function<void(PhScene &)> task,
+                    bool refreshWhenThreaded = true);
 
   bool acceptsScene(const QString &name, PhScene *scene) const;
   bool itemMatchesSearch(const Item *item) const;
@@ -234,6 +242,7 @@ private:
   void removeSubtree(Item *root);
   std::vector<const void *> buildSignature() const;
   std::vector<const void *> buildLiveSignature() const;
+  void refreshItemSnapshots();
   void emitDataChangedForVisible();
   Item *appendItem(std::unique_ptr<Item> item);
   std::vector<Item *> detachItemTree(Item *item);

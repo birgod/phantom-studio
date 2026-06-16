@@ -15,6 +15,7 @@
 #include <PhPropertyInfo.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhScene.hpp>
+#include <PhSceneObjectSnapshot.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSetPropertyCommand.hpp>
@@ -33,7 +34,14 @@
 #include <memory>
 
 namespace {
-QVariantList buildNodeSnapshot(PhGraphScene &scene);
+struct GraphTargetOptions {
+  QVariantList objectOptions;
+  QVariantMap propertyOptionsByObjectId;
+};
+
+GraphTargetOptions buildTargetOptions();
+QVariantList buildNodeSnapshot(PhGraphScene &scene,
+                               const GraphTargetOptions &targetOptions);
 QVariantMap buildPortValuesSnapshot(PhGraphScene &scene);
 QVariantList buildConnectionSnapshot(PhGraphScene &scene);
 } // namespace
@@ -65,6 +73,8 @@ void PhGraphModel::setScene(PhGraphScene *scene) {
   _nodesSnapshot.clear();
   _connectionsSnapshot.clear();
   _portValuesSnapshot.clear();
+  _targetCandidatesSnapshot.clear();
+  _targetPropertyOptionsSnapshot.clear();
   refresh();
 }
 
@@ -121,15 +131,27 @@ bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
   return true;
 }
 
+void PhGraphModel::rebuildTargetSnapshots() {
+  const GraphTargetOptions options = buildTargetOptions();
+  _targetCandidatesSnapshot = options.objectOptions;
+  _targetPropertyOptionsSnapshot = options.propertyOptionsByObjectId;
+}
+
 void PhGraphModel::rebuildSnapshots(bool emitChanged) {
   if (!_scene) {
     _nodesSnapshot.clear();
     _connectionsSnapshot.clear();
     _portValuesSnapshot.clear();
+    _targetCandidatesSnapshot.clear();
+    _targetPropertyOptionsSnapshot.clear();
     if (emitChanged)
       emit graphChanged();
     return;
   }
+
+  rebuildTargetSnapshots();
+  GraphTargetOptions targetOptions{_targetCandidatesSnapshot,
+                                   _targetPropertyOptionsSnapshot};
 
   auto apply = [this, emitChanged](QVariantList nodes, QVariantList connections,
                                    QVariantMap portValues) {
@@ -143,36 +165,38 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
 
   if (auto runtime = runtimeForScene(); runtime && runtime->isThreaded()) {
     QPointer<PhGraphModel> guard(this);
-    runtime->postTask([guard, emitChanged](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
-        return;
-      auto &graph = static_cast<PhGraphScene &>(scene);
-      QVariantList nodes = buildNodeSnapshot(graph);
-      QVariantList connections = buildConnectionSnapshot(graph);
-      QVariantMap portValues = buildPortValuesSnapshot(graph);
-      if (!guard)
-        return;
-      QMetaObject::invokeMethod(
-          guard,
-          [guard, emitChanged, nodes = std::move(nodes),
-           connections = std::move(connections),
-           portValues = std::move(portValues)]() mutable {
-            if (!guard)
-              return;
-            guard->_nodesSnapshot = std::move(nodes);
-            guard->_connectionsSnapshot = std::move(connections);
-            guard->_portValuesSnapshot = std::move(portValues);
-            if (emitChanged)
-              emit guard->graphChanged();
-            emit guard->portValuesChanged();
-          },
-          Qt::QueuedConnection);
-    });
+    runtime->postTask(
+        [guard, emitChanged,
+         targetOptions = std::move(targetOptions)](PhScene &scene) mutable {
+          if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+            return;
+          auto &graph = static_cast<PhGraphScene &>(scene);
+          QVariantList nodes = buildNodeSnapshot(graph, targetOptions);
+          QVariantList connections = buildConnectionSnapshot(graph);
+          QVariantMap portValues = buildPortValuesSnapshot(graph);
+          if (!guard)
+            return;
+          QMetaObject::invokeMethod(
+              guard,
+              [guard, emitChanged, nodes = std::move(nodes),
+               connections = std::move(connections),
+               portValues = std::move(portValues)]() mutable {
+                if (!guard)
+                  return;
+                guard->_nodesSnapshot = std::move(nodes);
+                guard->_connectionsSnapshot = std::move(connections);
+                guard->_portValuesSnapshot = std::move(portValues);
+                if (emitChanged)
+                  emit guard->graphChanged();
+                emit guard->portValuesChanged();
+              },
+              Qt::QueuedConnection);
+        });
     return;
   }
 
-  apply(buildNodeSnapshot(*_scene), buildConnectionSnapshot(*_scene),
-        buildPortValuesSnapshot(*_scene));
+  apply(buildNodeSnapshot(*_scene, targetOptions),
+        buildConnectionSnapshot(*_scene), buildPortValuesSnapshot(*_scene));
 }
 
 void PhGraphModel::rebuildPortValues() {
@@ -222,14 +246,44 @@ void PhGraphModel::setSelectionModel(PhSelectionModel *selection) {
 void PhGraphModel::selectNode(const QString &id) {
   if (!_selection)
     return;
-  PhGraphNode *node = _scene ? _scene->findNode(id.toStdString()) : nullptr;
-  if (node)
-    _selection->select(PhSelectionModel::Kind::GraphNode, node, _scene);
-  else if (_scene)
+  if (!_scene) {
+    _selection->clear();
+    return;
+  }
+  if (id.isEmpty()) {
     // Empty canvas: pick the scene itself, mirroring the 2D viewport.
     _selection->select(PhSelectionModel::Kind::Scene, _scene, _scene);
-  else
-    _selection->clear();
+    return;
+  }
+
+  const std::string nodeId = id.toStdString();
+  QPointer<PhGraphModel> guard(this);
+  QPointer<PhSelectionModel> selection(_selection);
+  auto *scene = _scene;
+  runSceneTask(
+      [guard, selection, scene, nodeId](PhGraphScene &graph) {
+        const bool found = graph.findNode(nodeId) != nullptr;
+        if (!guard || !selection)
+          return;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, selection, scene, nodeId, found] {
+              if (!guard || !selection)
+                return;
+              if (found) {
+                auto *node = dynamic_cast<PhGraphNode *>(
+                    PhObjectRegistry::resolve(nodeId));
+                if (node) {
+                  selection->select(PhSelectionModel::Kind::GraphNode, node,
+                                    scene);
+                  return;
+                }
+              }
+              selection->select(PhSelectionModel::Kind::Scene, scene, scene);
+            },
+            Qt::QueuedConnection);
+      },
+      false);
 }
 
 void PhGraphModel::reflectSelection(
@@ -293,10 +347,11 @@ QVariantList portList(const std::vector<PhGraphPort *> &ports) {
   return out;
 }
 
-// Addressable objects across all registered scenes, as {id, label} for a
-// target picker. label = "Scene / Name (Type)".
-QVariantList targetCandidates() {
-  QVariantList out;
+// Addressable objects across all registered scenes for target pickers. This is
+// kept outside graph-scene snapshot generation so the runtime task only reads
+// the graph scene it owns.
+GraphTargetOptions buildTargetOptions() {
+  GraphTargetOptions out;
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   if (!ss)
     return out;
@@ -308,41 +363,29 @@ QVariantList targetCandidates() {
     const QString rawName = QString::fromStdString(sceneName);
     const QString base = QFileInfo(rawName).completeBaseName();
     const QString prefix = base.isEmpty() ? rawName : base;
-    for (auto *obj : scene->collectObjects()) {
-      if (!obj)
-        continue;
-      auto *ti = PhTypeRegistry::getType(&typeid(*obj));
-      const QString type =
-          ti ? QString::fromStdString(ti->getName()) : QStringLiteral("Object");
-      const QString name = obj->getName().empty()
-                               ? type
-                               : QString::fromStdString(obj->getName());
+    const auto snapshot = snapshotSceneObjects(*scene);
+    for (const auto &entry : snapshot.objects) {
+      const QString type = QString::fromStdString(entry.typeName);
+      const QString name = QString::fromStdString(entry.name);
       QVariantMap m;
-      m["id"] = QString::fromStdString(obj->getId());
+      const QString objectId = QString::fromStdString(entry.id);
+      m["id"] = objectId;
       m["label"] = prefix + " / " + name + " (" + type + ")";
-      out.append(m);
+      out.objectOptions.append(m);
+      QVariantList properties;
+      for (const auto &property : entry.editableProperties)
+        properties.append(QString::fromStdString(property));
+      out.propertyOptionsByObjectId[objectId] = properties;
     }
   }
   return out;
 }
 
-// Settable, editable property names of the object resolved by id.
-QVariantList targetPropertyNames(const std::string &id) {
-  QVariantList out;
-  PhObject *obj = PhObjectRegistry::resolve(id);
-  if (!obj)
-    return out;
-  auto *ti = PhTypeRegistry::getType(&typeid(*obj));
-  if (!ti)
-    return out;
-  for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
-    auto *prop = ti->getPropertyAt(i);
-    const std::string name = prop->getName();
-    if (prop->isReadOnly() || name == "id" || name == "runtimeId")
-      continue;
-    out.append(QString::fromStdString(name));
-  }
-  return out;
+QVariantList targetPropertyNames(const GraphTargetOptions &targetOptions,
+                                 const std::string &id) {
+  return targetOptions.propertyOptionsByObjectId
+      .value(QString::fromStdString(id))
+      .toList();
 }
 
 bool makeGraphPropertyValue(PhPropertyInfo *prop, const QVariant &value,
@@ -369,7 +412,8 @@ bool makeGraphPropertyValue(PhPropertyInfo *prop, const QVariant &value,
 
 // Editable reflected scalar/enum properties of a node's own type, minus the
 // ones the canvas handles directly (position) or that are identity (id/name).
-QVariantList nodeParams(PhGraphNode *node) {
+QVariantList nodeParams(PhGraphNode *node,
+                        const GraphTargetOptions &targetOptions) {
   QVariantList out;
   auto *ti = PhTypeRegistry::getType(&typeid(*node));
   if (!ti)
@@ -407,10 +451,10 @@ QVariantList nodeParams(PhGraphNode *node) {
       pm["value"] = QString::fromStdString(prop->getValue(node).toString());
       if (ref == "object") {
         pm["kind"] = "objectRef";
-        pm["options"] = targetCandidates();
+        pm["options"] = targetOptions.objectOptions;
       } else {
         pm["kind"] = "propertyRef";
-        pm["options"] = targetPropertyNames(objectRefId);
+        pm["options"] = targetPropertyNames(targetOptions, objectRefId);
       }
       out.append(pm);
       continue;
@@ -468,7 +512,8 @@ QString nodeTypeLabel(const QString &typeName) {
   return out;
 }
 
-QVariantList buildNodeSnapshot(PhGraphScene &scene) {
+QVariantList buildNodeSnapshot(PhGraphScene &scene,
+                               const GraphTargetOptions &targetOptions) {
   QVariantList out;
   for (auto *n : scene.getNodes()) {
     QVariantMap m;
@@ -484,7 +529,7 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene) {
     m["width"] = n->width();
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
-    m["params"] = nodeParams(n);
+    m["params"] = nodeParams(n, targetOptions);
     out.append(m);
   }
   return out;

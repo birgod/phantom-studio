@@ -5,8 +5,10 @@
 #include <PhNodePreset.hpp>
 #include <PhReflection.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneObjectSnapshot.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeRegistry.hpp>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -480,6 +482,32 @@ TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
   EXPECT_EQ(runtimeRenderer->renderCount, 2);
   EXPECT_EQ(editorNodeRenderer->renderCount, 1);
   EXPECT_EQ(editorComponentRenderer->renderCount, 1);
+}
+
+TEST(PhScene3dTest, SceneObjectSnapshotListsEditableProperties) {
+  PhScene3d scene;
+  auto *node = new PhNode3d("SnapshotNode");
+  scene.getRootNode()->addChild(node);
+
+  const auto snapshot = snapshotSceneObjects(scene);
+
+  const PhSceneObjectSnapshotEntry *entry = nullptr;
+  for (const auto &candidate : snapshot.objects) {
+    if (candidate.id == node->getId()) {
+      entry = &candidate;
+      break;
+    }
+  }
+
+  ASSERT_NE(entry, nullptr);
+  EXPECT_EQ(entry->name, "SnapshotNode");
+  EXPECT_EQ(entry->typeName, "PhNode3d");
+  EXPECT_NE(std::find(entry->editableProperties.begin(),
+                      entry->editableProperties.end(), "active"),
+            entry->editableProperties.end());
+  EXPECT_EQ(std::find(entry->editableProperties.begin(),
+                      entry->editableProperties.end(), "childCount"),
+            entry->editableProperties.end());
 }
 
 // ============================================================================

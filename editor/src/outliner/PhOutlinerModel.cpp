@@ -18,6 +18,7 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhResourceServer.hpp>
@@ -91,6 +92,14 @@ QString sceneStateName(PhScene *scene) {
     return "Paused";
   }
   return "Stopped";
+}
+
+QString objectTypeName(PhObject *object) {
+  if (!object)
+    return {};
+  if (auto *type = PhTypeRegistry::getType(&typeid(*object)))
+    return QString::fromStdString(type->getName());
+  return "Object";
 }
 
 QString itemKindName(PhOutlinerModel::ItemKind kind) {
@@ -223,41 +232,22 @@ QVariant PhOutlinerModel::data(const QModelIndex &index, int role) const {
   if (!item)
     return {};
 
-  auto *scene = sceneForItem(item);
-  auto *object = item->object;
   switch (role) {
   case Qt::DisplayRole:
   case NameRole:
-    if (item->kind == ItemKind::Scene)
-      return QFileInfo(item->sceneName).completeBaseName().isEmpty()
-                 ? item->sceneName
-                 : QFileInfo(item->sceneName).completeBaseName();
-    return object ? QString::fromStdString(object->getName()) : QString{};
+    return item->displayName;
   case ActiveRole:
-    if (item->kind == ItemKind::Node3d)
-      return static_cast<PhNode3d *>(object)->isActive();
-    if (item->kind == ItemKind::Node2d)
-      return static_cast<PhNode2d *>(object)->isActive();
-    return true;
+    return item->active;
   case TagRole:
-    if (item->kind == ItemKind::Node3d)
-      return QString::fromStdString(static_cast<PhNode3d *>(object)->getTag());
-    if (item->kind == ItemKind::Node2d)
-      return QString::fromStdString(static_cast<PhNode2d *>(object)->getTag());
-    return {};
+    return item->tag;
   case ItemKindRole:
     return itemKindName(item->kind);
   case ObjectTypeRole:
-    if (item->kind == ItemKind::Scene)
-      return sceneTypeName(scene);
-    if (object)
-      if (auto *type = PhTypeRegistry::getType(&typeid(*object)))
-        return QString::fromStdString(type->getName());
-    return {};
+    return item->objectType;
   case SceneTypeRole:
-    return sceneTypeName(scene);
+    return item->sceneType;
   case SceneStateRole:
-    return sceneStateName(scene);
+    return item->sceneState;
   case ActiveSceneRole:
     return item->sceneName == _activeSceneName;
   case MovableRole:
@@ -265,7 +255,7 @@ QVariant PhOutlinerModel::data(const QModelIndex &index, int role) const {
   case EditableRole:
     return item->kind != ItemKind::Scene;
   case StableKeyRole:
-    return stableKeyForItem(item);
+    return item->key;
   default:
     return {};
   }
@@ -282,6 +272,7 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
     runSceneTask(sceneForItem(item), [cs = _cs, targetRef, name](PhScene &) {
       setObjectPropertyDirect(cs, targetRef.get(), "name", PhVariant(name));
     });
+    item->displayName = value.toString();
     emit dataChanged(index, index, {role, Qt::DisplayRole, NameRole});
     return true;
   }
@@ -292,6 +283,7 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
     runSceneTask(sceneForItem(item), [cs = _cs, targetRef, active](PhScene &) {
       setObjectPropertyDirect(cs, targetRef.get(), "active", PhVariant(active));
     });
+    item->active = active;
     emit dataChanged(index, index, {role});
     return true;
   }
@@ -917,14 +909,41 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
     _selection->select(PhSelectionModel::Kind::Scene, item->scene, item->scene);
     break;
   case ItemKind::Node3d:
-    _selection->select(PhSelectionModel::Kind::Node3d, item->object, scene);
-    break;
   case ItemKind::Node2d:
-    _selection->select(PhSelectionModel::Kind::Node2d, item->object, scene);
+  case ItemKind::GraphNode: {
+    if (!scene || !item->object)
+      return;
+    const auto kind =
+        item->kind == ItemKind::Node3d   ? PhSelectionModel::Kind::Node3d
+        : item->kind == ItemKind::Node2d ? PhSelectionModel::Kind::Node2d
+                                         : PhSelectionModel::Kind::GraphNode;
+    const std::string objectId = item->object->getId();
+    QPointer<PhSelectionModel> selection(_selection);
+    QPointer<PhOutlinerModel> guard(this);
+    runSceneTask(
+        scene,
+        [selection, guard, kind, objectId, scene](PhScene &) {
+          const bool found = PhObjectRegistry::resolve(objectId) != nullptr;
+          if (!selection || !guard)
+            return;
+          QMetaObject::invokeMethod(
+              guard,
+              [selection, guard, kind, objectId, scene, found] {
+                if (!selection || !guard)
+                  return;
+                if (found) {
+                  if (auto *object = PhObjectRegistry::resolve(objectId)) {
+                    selection->select(kind, object, scene);
+                    return;
+                  }
+                }
+                selection->select(PhSelectionModel::Kind::Scene, scene, scene);
+              },
+              Qt::QueuedConnection);
+        },
+        false);
     break;
-  case ItemKind::GraphNode:
-    _selection->select(PhSelectionModel::Kind::GraphNode, item->object, scene);
-    break;
+  }
   }
 }
 
@@ -957,13 +976,17 @@ void PhOutlinerModel::reflectSelection(
 void PhOutlinerModel::refresh() {
   const auto liveSignature = buildLiveSignature();
   if (liveSignature == _lastSignature) {
+    refreshItemSnapshots();
     emitDataChangedForVisible();
     return;
   }
   syncTree();
 }
 
-void PhOutlinerModel::refreshData() { emitDataChangedForVisible(); }
+void PhOutlinerModel::refreshData() {
+  refreshItemSnapshots();
+  emitDataChangedForVisible();
+}
 
 void PhOutlinerModel::rebuild() { syncTree(); }
 
@@ -1042,6 +1065,13 @@ void PhOutlinerModel::reconcileChildren(
     // Same identity: refresh the payload and recurse.
     Item *kept = live[static_cast<size_t>(j)];
     kept->sceneName = want->sceneName;
+    kept->objectId = want->objectId;
+    kept->displayName = want->displayName;
+    kept->objectType = want->objectType;
+    kept->sceneType = want->sceneType;
+    kept->sceneState = want->sceneState;
+    kept->tag = want->tag;
+    kept->active = want->active;
     kept->scene = want->scene;
     kept->object = want->object;
     reconcileChildren(kept, want->children, scratch);
@@ -1205,16 +1235,18 @@ PhOutlinerModel::runtimeForScene(PhScene *scene) const {
 }
 
 bool PhOutlinerModel::runSceneTask(PhScene *scene,
-                                   std::function<void(PhScene &)> task) {
+                                   std::function<void(PhScene &)> task,
+                                   bool refreshWhenThreaded) {
   if (!scene || !task)
     return false;
 
   if (auto runtime = runtimeForScene(scene)) {
     if (runtime->isThreaded()) {
       QPointer<PhOutlinerModel> guard(this);
-      runtime->postTask([guard, task = std::move(task)](PhScene &taskScene) {
+      runtime->postTask([guard, task = std::move(task),
+                         refreshWhenThreaded](PhScene &taskScene) {
         task(taskScene);
-        if (guard)
+        if (refreshWhenThreaded && guard)
           QMetaObject::invokeMethod(guard, &PhOutlinerModel::refresh,
                                     Qt::QueuedConnection);
       });
@@ -1257,11 +1289,9 @@ bool PhOutlinerModel::itemMatchesSearch(const Item *item) const {
   if (_searchText.trimmed().isEmpty())
     return true;
   const QString needle = _searchText.trimmed();
-  QString haystack = item->sceneName;
-  if (item->object)
-    haystack += " " + QString::fromStdString(item->object->getName());
-  if (auto *scene = sceneForItem(item))
-    haystack += " " + sceneTypeName(scene) + " " + sceneStateName(scene);
+  QString haystack = item->sceneName + " " + item->displayName + " " +
+                     item->objectType + " " + item->sceneType + " " +
+                     item->sceneState + " " + item->tag;
   return haystack.contains(needle, Qt::CaseInsensitive);
 }
 
@@ -1270,9 +1300,8 @@ QString PhOutlinerModel::stableKeyForItem(const Item *item) const {
     return {};
   if (item->kind == ItemKind::Scene)
     return "scene:" + item->sceneName;
-  const QString objectId =
-      item->object ? QString::fromStdString(item->object->getId()) : QString{};
-  return item->sceneName + ":" + itemKindName(item->kind) + ":" + objectId;
+  return item->sceneName + ":" + itemKindName(item->kind) + ":" +
+         item->objectId;
 }
 
 std::vector<std::string> PhOutlinerModel::orderedSceneNames() const {
@@ -1351,6 +1380,13 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
       Item item;
       item.kind = ItemKind::Node3d;
       item.sceneName = parentItem.sceneName;
+      item.objectId = QString::fromStdString(child->getId());
+      item.displayName = QString::fromStdString(child->getName());
+      item.objectType = objectTypeName(child);
+      item.sceneType = parentItem.sceneType;
+      item.sceneState = parentItem.sceneState;
+      item.tag = QString::fromStdString(child->getTag());
+      item.active = child->isActive();
       item.scene = parentItem.scene;
       item.object = child;
       const size_t before = signature.size();
@@ -1375,6 +1411,13 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
       Item item;
       item.kind = ItemKind::Node2d;
       item.sceneName = parentItem.sceneName;
+      item.objectId = QString::fromStdString(child->getId());
+      item.displayName = QString::fromStdString(child->getName());
+      item.objectType = objectTypeName(child);
+      item.sceneType = parentItem.sceneType;
+      item.sceneState = parentItem.sceneState;
+      item.tag = QString::fromStdString(child->getTag());
+      item.active = child->isActive();
       item.scene = parentItem.scene;
       item.object = child;
       const size_t before = signature.size();
@@ -1399,6 +1442,12 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
     Item sceneItem;
     sceneItem.kind = ItemKind::Scene;
     sceneItem.sceneName = name;
+    sceneItem.displayName = QFileInfo(name).completeBaseName().isEmpty()
+                                ? name
+                                : QFileInfo(name).completeBaseName();
+    sceneItem.objectType = sceneTypeName(scene);
+    sceneItem.sceneType = sceneItem.objectType;
+    sceneItem.sceneState = sceneStateName(scene);
     sceneItem.scene = scene;
     const size_t before = signature.size();
     append(scene, nullptr);
@@ -1413,6 +1462,11 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
         Item item;
         item.kind = ItemKind::GraphNode;
         item.sceneName = name;
+        item.objectId = QString::fromStdString(node->getId());
+        item.displayName = QString::fromStdString(node->getName());
+        item.objectType = objectTypeName(node);
+        item.sceneType = sceneItem.sceneType;
+        item.sceneState = sceneItem.sceneState;
         item.scene = scene;
         item.object = node;
         if (!itemMatchesSearch(&item))
@@ -1426,6 +1480,47 @@ std::vector<const void *> PhOutlinerModel::buildLiveSignature() const {
       signature.resize(before);
   }
   return signature;
+}
+
+void PhOutlinerModel::refreshItemSnapshots() {
+  for (auto &owned : _items) {
+    Item *item = owned.get();
+    if (!item)
+      continue;
+
+    PhScene *scene = sceneForItem(item);
+    item->sceneType = sceneTypeName(scene);
+    item->sceneState = sceneStateName(scene);
+
+    if (item->kind == ItemKind::Scene) {
+      item->displayName =
+          QFileInfo(item->sceneName).completeBaseName().isEmpty()
+              ? item->sceneName
+              : QFileInfo(item->sceneName).completeBaseName();
+      item->objectType = item->sceneType;
+      item->active = true;
+      item->tag.clear();
+      continue;
+    }
+
+    if (!item->object)
+      continue;
+    item->objectId = QString::fromStdString(item->object->getId());
+    item->displayName = QString::fromStdString(item->object->getName());
+    item->objectType = objectTypeName(item->object);
+    item->active = true;
+    item->tag.clear();
+
+    if (item->kind == ItemKind::Node3d) {
+      auto *node = static_cast<PhNode3d *>(item->object);
+      item->active = node->isActive();
+      item->tag = QString::fromStdString(node->getTag());
+    } else if (item->kind == ItemKind::Node2d) {
+      auto *node = static_cast<PhNode2d *>(item->object);
+      item->active = node->isActive();
+      item->tag = QString::fromStdString(node->getTag());
+    }
+  }
 }
 
 void PhOutlinerModel::emitDataChangedForVisible() {
@@ -1491,6 +1586,12 @@ PhOutlinerModel::Item *PhOutlinerModel::appendScene(const QString &name,
   auto item = std::make_unique<Item>();
   item->kind = ItemKind::Scene;
   item->sceneName = name;
+  item->displayName = QFileInfo(name).completeBaseName().isEmpty()
+                          ? name
+                          : QFileInfo(name).completeBaseName();
+  item->objectType = sceneTypeName(scene);
+  item->sceneType = item->objectType;
+  item->sceneState = sceneStateName(scene);
   item->scene = scene;
   Item *raw = appendItem(std::move(item));
   _roots.push_back(raw);
@@ -1505,6 +1606,13 @@ void PhOutlinerModel::appendNode3dChildren(Item *parent, PhNode3d *node) {
     auto item = std::make_unique<Item>();
     item->kind = ItemKind::Node3d;
     item->sceneName = parent->sceneName;
+    item->objectId = QString::fromStdString(child->getId());
+    item->displayName = QString::fromStdString(child->getName());
+    item->objectType = objectTypeName(child);
+    item->sceneType = parent->sceneType;
+    item->sceneState = parent->sceneState;
+    item->tag = QString::fromStdString(child->getTag());
+    item->active = child->isActive();
     item->scene = parent->scene;
     item->object = child;
     item->parent = parent;
@@ -1523,6 +1631,13 @@ void PhOutlinerModel::appendNode2dChildren(Item *parent, PhNode2d *node) {
     auto item = std::make_unique<Item>();
     item->kind = ItemKind::Node2d;
     item->sceneName = parent->sceneName;
+    item->objectId = QString::fromStdString(child->getId());
+    item->displayName = QString::fromStdString(child->getName());
+    item->objectType = objectTypeName(child);
+    item->sceneType = parent->sceneType;
+    item->sceneState = parent->sceneState;
+    item->tag = QString::fromStdString(child->getTag());
+    item->active = child->isActive();
     item->scene = parent->scene;
     item->object = child;
     item->parent = parent;
@@ -1538,6 +1653,11 @@ void PhOutlinerModel::appendGraphNodes(Item *parent, PhGraphScene *scene) {
     auto item = std::make_unique<Item>();
     item->kind = ItemKind::GraphNode;
     item->sceneName = parent->sceneName;
+    item->objectId = QString::fromStdString(node->getId());
+    item->displayName = QString::fromStdString(node->getName());
+    item->objectType = objectTypeName(node);
+    item->sceneType = parent->sceneType;
+    item->sceneState = parent->sceneState;
     item->scene = parent->scene;
     item->object = node;
     item->parent = parent;
