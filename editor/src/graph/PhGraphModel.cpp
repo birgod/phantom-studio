@@ -32,6 +32,12 @@
 #include <QWidget>
 #include <memory>
 
+namespace {
+QVariantList buildNodeSnapshot(PhGraphScene &scene);
+QVariantMap buildPortValuesSnapshot(PhGraphScene &scene);
+QVariantList buildConnectionSnapshot(PhGraphScene &scene);
+} // namespace
+
 PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
   // Always-on value repaint: while the scene runs (started from the
   // Inspector), emit the lightweight portValuesChanged so QML refreshes live
@@ -41,8 +47,8 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
   _refreshTimer = new QTimer(this);
   _refreshTimer->setInterval(33);
   connect(_refreshTimer, &QTimer::timeout, this, [this]() {
-    if (_scene && _scene->getSceneState() != PhScene::SceneState::Stopped)
-      emit portValuesChanged();
+    if (_scene)
+      rebuildPortValues();
   });
   _refreshTimer->start();
 }
@@ -56,7 +62,10 @@ void PhGraphModel::setScene(PhGraphScene *scene) {
   if (_scene == scene)
     return;
   _scene = scene;
-  emit graphChanged();
+  _nodesSnapshot.clear();
+  _connectionsSnapshot.clear();
+  _portValuesSnapshot.clear();
+  refresh();
 }
 
 void PhGraphModel::setCommandServer(PhCommandServer *cs) {
@@ -74,7 +83,7 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
   }
 }
 
-void PhGraphModel::refresh() { emit graphChanged(); }
+void PhGraphModel::refresh() { rebuildSnapshots(true); }
 
 std::shared_ptr<PhSceneRuntime> PhGraphModel::runtimeForScene() const {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
@@ -110,6 +119,93 @@ bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
 
   task(*_scene);
   return true;
+}
+
+void PhGraphModel::rebuildSnapshots(bool emitChanged) {
+  if (!_scene) {
+    _nodesSnapshot.clear();
+    _connectionsSnapshot.clear();
+    _portValuesSnapshot.clear();
+    if (emitChanged)
+      emit graphChanged();
+    return;
+  }
+
+  auto apply = [this, emitChanged](QVariantList nodes, QVariantList connections,
+                                   QVariantMap portValues) {
+    _nodesSnapshot = std::move(nodes);
+    _connectionsSnapshot = std::move(connections);
+    _portValuesSnapshot = std::move(portValues);
+    if (emitChanged)
+      emit graphChanged();
+    emit portValuesChanged();
+  };
+
+  if (auto runtime = runtimeForScene(); runtime && runtime->isThreaded()) {
+    QPointer<PhGraphModel> guard(this);
+    runtime->postTask([guard, emitChanged](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+        return;
+      auto &graph = static_cast<PhGraphScene &>(scene);
+      QVariantList nodes = buildNodeSnapshot(graph);
+      QVariantList connections = buildConnectionSnapshot(graph);
+      QVariantMap portValues = buildPortValuesSnapshot(graph);
+      if (!guard)
+        return;
+      QMetaObject::invokeMethod(
+          guard,
+          [guard, emitChanged, nodes = std::move(nodes),
+           connections = std::move(connections),
+           portValues = std::move(portValues)]() mutable {
+            if (!guard)
+              return;
+            guard->_nodesSnapshot = std::move(nodes);
+            guard->_connectionsSnapshot = std::move(connections);
+            guard->_portValuesSnapshot = std::move(portValues);
+            if (emitChanged)
+              emit guard->graphChanged();
+            emit guard->portValuesChanged();
+          },
+          Qt::QueuedConnection);
+    });
+    return;
+  }
+
+  apply(buildNodeSnapshot(*_scene), buildConnectionSnapshot(*_scene),
+        buildPortValuesSnapshot(*_scene));
+}
+
+void PhGraphModel::rebuildPortValues() {
+  if (!_scene) {
+    _portValuesSnapshot.clear();
+    emit portValuesChanged();
+    return;
+  }
+
+  if (auto runtime = runtimeForScene(); runtime && runtime->isThreaded()) {
+    QPointer<PhGraphModel> guard(this);
+    runtime->postTask([guard](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+        return;
+      QVariantMap values =
+          buildPortValuesSnapshot(static_cast<PhGraphScene &>(scene));
+      if (!guard)
+        return;
+      QMetaObject::invokeMethod(
+          guard,
+          [guard, values = std::move(values)]() mutable {
+            if (!guard)
+              return;
+            guard->_portValuesSnapshot = std::move(values);
+            emit guard->portValuesChanged();
+          },
+          Qt::QueuedConnection);
+    });
+    return;
+  }
+
+  _portValuesSnapshot = buildPortValuesSnapshot(*_scene);
+  emit portValuesChanged();
 }
 
 void PhGraphModel::setSelectionModel(PhSelectionModel *selection) {
@@ -371,13 +467,10 @@ QString nodeTypeLabel(const QString &typeName) {
   }
   return out;
 }
-} // namespace
 
-QVariantList PhGraphModel::nodes() const {
+QVariantList buildNodeSnapshot(PhGraphScene &scene) {
   QVariantList out;
-  if (!_scene)
-    return out;
-  for (auto *n : _scene->getNodes()) {
+  for (auto *n : scene.getNodes()) {
     QVariantMap m;
     m["id"] = QString::fromStdString(n->getId());
     m["name"] = QString::fromStdString(n->getName());
@@ -397,11 +490,9 @@ QVariantList PhGraphModel::nodes() const {
   return out;
 }
 
-QVariantMap PhGraphModel::portValues() const {
+QVariantMap buildPortValuesSnapshot(PhGraphScene &scene) {
   QVariantMap out;
-  if (!_scene)
-    return out;
-  for (auto *n : _scene->getNodes())
+  for (auto *n : scene.getNodes())
     for (auto *p : n->getAllPorts()) {
       const QString v = formatPortValue(p->value());
       if (!v.isEmpty())
@@ -410,11 +501,9 @@ QVariantMap PhGraphModel::portValues() const {
   return out;
 }
 
-QVariantList PhGraphModel::connections() const {
+QVariantList buildConnectionSnapshot(PhGraphScene &scene) {
   QVariantList out;
-  if (!_scene)
-    return out;
-  for (auto *c : _scene->getConnections()) {
+  for (auto *c : scene.getConnections()) {
     QVariantMap m;
     m["id"] = QString::fromStdString(c->getId());
     m["from"] = QString::fromStdString(c->fromPortId());
@@ -423,6 +512,13 @@ QVariantList PhGraphModel::connections() const {
   }
   return out;
 }
+} // namespace
+
+QVariantList PhGraphModel::nodes() const { return _nodesSnapshot; }
+
+QVariantMap PhGraphModel::portValues() const { return _portValuesSnapshot; }
+
+QVariantList PhGraphModel::connections() const { return _connectionsSnapshot; }
 
 QStringList PhGraphModel::nodeCatalog() const {
   // The PhGraphNode base itself is excluded: a port-less node is useless.
@@ -470,7 +566,7 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
       });
 
   if (synchronized)
-    emit graphChanged();
+    refresh();
   return nodeId;
 }
 
@@ -489,7 +585,7 @@ void PhGraphModel::removeNode(const QString &id) {
           scene.removeNode(node);
       });
   if (synchronized)
-    emit graphChanged();
+    refresh();
 }
 
 void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
@@ -512,7 +608,7 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
           node->setPosition(position);
       });
   if (synchronized)
-    emit graphChanged();
+    refresh();
 }
 
 void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
@@ -584,24 +680,15 @@ void PhGraphModel::process() {
   const bool synchronized =
       runSceneTask([](PhGraphScene &scene) { scene.process(); });
   if (synchronized)
-    emit graphChanged();
+    refresh();
 }
 
 bool PhGraphModel::connectPorts(const QString &fromPortId,
                                 const QString &toPortId) {
   if (!_scene)
     return false;
-  auto *from = _scene->findPort(fromPortId.toStdString());
-  auto *to = _scene->findPort(toPortId.toStdString());
-  if (!from || !to)
-    return false;
-  // Normalize so the canvas may pass endpoints in either order.
-  if (from->isInput() && to->isOutput())
-    std::swap(from, to);
-  if (!_scene->canConnect(from, to))
-    return false;
-  const std::string fromId = from->getId();
-  const std::string toId = to->getId();
+  const std::string fromId = fromPortId.toStdString();
+  const std::string toId = toPortId.toStdString();
   const bool synchronized = runSceneTask([cs = _cs, fromId,
                                           toId](PhGraphScene &scene) {
     auto *from = scene.findPort(fromId);
@@ -618,7 +705,7 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
       scene.connect(from, to);
   });
   if (synchronized)
-    emit graphChanged();
+    refresh();
   return true;
 }
 
@@ -640,5 +727,5 @@ void PhGraphModel::removeConnection(const QString &id) {
         }
       });
   if (synchronized)
-    emit graphChanged();
+    refresh();
 }

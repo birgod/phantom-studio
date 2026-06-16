@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -89,12 +90,17 @@ private:
   std::shared_ptr<PhSceneRuntime> runtimeForScene() const;
   bool runSceneTask(std::function<void(PhGraphScene &)> task,
                     bool refreshWhenThreaded = true);
+  void rebuildSnapshots(bool emitChanged = true);
+  void rebuildPortValues();
 
 private:
   PhGraphScene *_scene = nullptr;
   PhCommandServer *_cs = nullptr;
   PhSelectionModel *_selection = nullptr;
   PhPropertyEditSession _editSession;
+  QVariantList _nodesSnapshot;
+  QVariantList _connectionsSnapshot;
+  QVariantMap _portValuesSnapshot;
   std::size_t _historyCallbackId = 0;
   // Repaints the canvas each tick while the scene is running so live port
   // values are visible (evaluation itself is driven by the engine loop).
