@@ -87,7 +87,8 @@ private:
   // Mirror the hub's selection onto the canvas highlight.
   void reflectSelection(const PhSelectionModel::Selection &selection);
   std::shared_ptr<PhSceneRuntime> runtimeForScene() const;
-  bool runSceneTask(std::function<void(PhGraphScene &)> task);
+  bool runSceneTask(std::function<void(PhGraphScene &)> task,
+                    bool refreshWhenThreaded = true);
 
 private:
   PhGraphScene *_scene = nullptr;

@@ -13,7 +13,6 @@
 #include <PhObject.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhPropertyInfo.hpp>
-#include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
@@ -82,7 +81,8 @@ std::shared_ptr<PhSceneRuntime> PhGraphModel::runtimeForScene() const {
   return ss ? ss->getRuntimeForScene(_scene) : nullptr;
 }
 
-bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task) {
+bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
+                                bool refreshWhenThreaded) {
   if (!_scene || !task)
     return false;
 
@@ -94,13 +94,13 @@ bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task) {
   if (auto runtime = runtimeForScene()) {
     if (runtime->isThreaded()) {
       QPointer<PhGraphModel> guard(this);
-      runtime->postTask(
-          [guard, wrapped = std::move(wrapped)](PhScene &scene) mutable {
-            wrapped(scene);
-            if (guard)
-              QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
-                                        Qt::QueuedConnection);
-          });
+      runtime->postTask([guard, wrapped = std::move(wrapped),
+                         refreshWhenThreaded](PhScene &scene) mutable {
+        wrapped(scene);
+        if (refreshWhenThreaded && guard)
+          QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                    Qt::QueuedConnection);
+      });
       return false;
     }
     runtime->postTask(std::move(wrapped));
@@ -247,6 +247,28 @@ QVariantList targetPropertyNames(const std::string &id) {
     out.append(QString::fromStdString(name));
   }
   return out;
+}
+
+bool makeGraphPropertyValue(PhPropertyInfo *prop, const QVariant &value,
+                            PhVariant &out) {
+  if (!prop)
+    return false;
+  if (prop->hasMetadata("enum")) {
+    out = static_cast<int64_t>(value.toInt());
+    return true;
+  }
+
+  switch (value.typeId()) {
+  case QMetaType::Bool:
+    out = value.toBool();
+    return true;
+  case QMetaType::QString:
+    out = value.toString().toStdString();
+    return true;
+  default:
+    out = value.toDouble();
+    return true;
+  }
 }
 
 // Editable reflected scalar/enum properties of a node's own type, minus the
@@ -455,12 +477,10 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
 void PhGraphModel::removeNode(const QString &id) {
   if (!_scene)
     return;
-  auto *node = _scene->findNode(id.toStdString());
-  if (!node)
-    return;
-  const bool synchronized = runSceneTask(
-      [cs = _cs, nodeRef = PhRef<PhGraphNode>(node)](PhGraphScene &scene) {
-        auto *node = nodeRef.get();
+  const std::string nodeId = id.toStdString();
+  const bool synchronized =
+      runSceneTask([cs = _cs, nodeId](PhGraphScene &scene) {
+        auto *node = scene.findNode(nodeId);
         if (!node)
           return;
         if (cs)
@@ -475,17 +495,14 @@ void PhGraphModel::removeNode(const QString &id) {
 void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
   if (!_scene)
     return;
-  auto *node = _scene->findNode(id.toStdString());
-  if (!node)
-    return;
+  const std::string nodeId = id.toStdString();
   PhVariant value(std::make_shared<PhVector2f>(static_cast<float>(x),
                                                static_cast<float>(y)));
   const auto position =
       PhVector2f(static_cast<float>(x), static_cast<float>(y));
   const bool synchronized =
-      runSceneTask([cs = _cs, nodeRef = PhRef<PhGraphNode>(node), value,
-                    position](PhGraphScene &) {
-        auto *node = nodeRef.get();
+      runSceneTask([cs = _cs, nodeId, value, position](PhGraphScene &scene) {
+        auto *node = scene.findNode(nodeId);
         if (!node)
           return;
         if (cs)
@@ -502,48 +519,63 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value) {
   if (!_scene)
     return;
-  auto *node = _scene->findNode(id.toStdString());
-  if (!node)
-    return;
-  auto *ti = PhTypeRegistry::getType(&typeid(*node));
-  if (!ti)
-    return;
-  auto *prop = ti->getProperty(name.toStdString());
-  if (!prop || prop->isReadOnly())
-    return;
+  const std::string nodeId = id.toStdString();
+  const std::string propertyName = name.toStdString();
+  QPointer<PhGraphModel> guard(this);
+  runSceneTask(
+      [guard, cs = _cs, nodeId, propertyName,
+       value](PhGraphScene &scene) mutable {
+        if (!guard)
+          return;
+        auto *node = scene.findNode(nodeId);
+        if (!node)
+          return;
+        auto *ti = PhTypeRegistry::getType(&typeid(*node));
+        if (!ti)
+          return;
+        auto *prop = ti->getProperty(propertyName);
+        if (!prop || prop->isReadOnly())
+          return;
+        PhVariant pv;
+        if (!makeGraphPropertyValue(prop, value, pv))
+          return;
 
-  PhVariant pv;
-  if (prop->hasMetadata("enum")) {
-    pv = static_cast<int64_t>(value.toInt());
-  } else {
-    switch (value.typeId()) {
-    case QMetaType::Bool:
-      pv = value.toBool();
-      break;
-    case QMetaType::QString:
-      pv = value.toString().toStdString();
-      break;
-    default:
-      pv = value.toDouble();
-      break;
-    }
-  }
-
-  _editSession.apply(_cs, node, name.toStdString(), std::move(pv));
-  // Live gesture edits stay silent: a graphChanged rebuild would recreate the
-  // delegates and steal focus from the field being edited.
-  if (!_editSession.active())
-    emit graphChanged();
+        guard->_editSession.apply(cs, node, propertyName, std::move(pv));
+        // Live gesture edits stay silent: a graphChanged rebuild would recreate
+        // the delegates and steal focus from the field being edited.
+        if (!guard->_editSession.active())
+          QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                    Qt::QueuedConnection);
+      },
+      false);
 }
 
-void PhGraphModel::beginEdit() { _editSession.begin(); }
+void PhGraphModel::beginEdit() {
+  if (!_scene)
+    return;
+  QPointer<PhGraphModel> guard(this);
+  runSceneTask(
+      [guard](PhGraphScene &) {
+        if (guard)
+          guard->_editSession.begin();
+      },
+      false);
+}
 
 void PhGraphModel::endEdit() {
-  if (!_editSession.active())
+  if (!_scene)
     return;
-  _editSession.end(_cs);
-  if (!_editSession.active())
-    emit graphChanged();
+  QPointer<PhGraphModel> guard(this);
+  runSceneTask(
+      [guard, cs = _cs](PhGraphScene &) {
+        if (!guard || !guard->_editSession.active())
+          return;
+        guard->_editSession.end(cs);
+        if (!guard->_editSession.active())
+          QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                    Qt::QueuedConnection);
+      },
+      false);
 }
 
 void PhGraphModel::process() {
@@ -593,25 +625,20 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
 void PhGraphModel::removeConnection(const QString &id) {
   if (!_scene)
     return;
-  for (auto *c : _scene->getConnections()) {
-    if (c->getId() == id.toStdString()) {
-      const std::string connectionId = c->getId();
-      const bool synchronized =
-          runSceneTask([cs = _cs, connectionId](PhGraphScene &scene) {
-            for (auto *connection : scene.getConnections()) {
-              if (connection->getId() != connectionId)
-                continue;
-              if (cs)
-                cs->execute(std::make_unique<PhDisconnectGraphCommand>(
-                    &scene, connection));
-              else
-                scene.removeConnection(connection);
-              return;
-            }
-          });
-      if (synchronized)
-        emit graphChanged();
-      return;
-    }
-  }
+  const std::string connectionId = id.toStdString();
+  const bool synchronized =
+      runSceneTask([cs = _cs, connectionId](PhGraphScene &scene) {
+        for (auto *connection : scene.getConnections()) {
+          if (connection->getId() != connectionId)
+            continue;
+          if (cs)
+            cs->execute(
+                std::make_unique<PhDisconnectGraphCommand>(&scene, connection));
+          else
+            scene.removeConnection(connection);
+          return;
+        }
+      });
+  if (synchronized)
+    emit graphChanged();
 }
