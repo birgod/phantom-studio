@@ -1,7 +1,9 @@
 #include "PhAssetInstancer.hpp"
 
 #include "PhAssetServer.hpp"
+#include "PhBaseClassInfo.hpp"
 #include "PhEngine.hpp"
+#include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
@@ -15,7 +17,6 @@
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3d.hpp"
 #include "PhSpriteRendererComponent2d.hpp"
-#include "PhBaseClassInfo.hpp"
 #include "PhTexture.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -29,7 +30,7 @@ bool endsWith(const std::string &s, const std::string &suffix) {
 }
 
 std::string stemOf(const std::string &path) {
-  return std::filesystem::path(path).stem().string();
+  return PhFilePath::toUtf8(PhFilePath::fromUtf8(path).stem());
 }
 
 // Walk `typeName` and its base classes, returning the first match in `map`.

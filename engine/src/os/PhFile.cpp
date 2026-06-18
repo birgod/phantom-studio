@@ -1,10 +1,14 @@
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
+#include <cctype>
+#include <sstream>
 #include <system_error>
 
 #if defined(PH_PLATFORM_WINDOWS)
+// clang-format off
 #include <windows.h>
 #include <shellapi.h>
+// clang-format on
 #elif defined(PH_PLATFORM_LINUX) || defined(PH_PLATFORM_MACOS)
 #include <chrono>
 #include <cstdlib>
@@ -16,6 +20,26 @@ namespace {
 
 bool hasFlag(PhFile::OpenMode value, PhFile::OpenMode flag) {
   return (static_cast<uint32_t>(value) & static_cast<uint32_t>(flag)) != 0;
+}
+
+std::string pathString(const std::filesystem::path &path) {
+  return PhFilePath::toUtf8(path);
+}
+
+std::string normalizeLineEndings(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (c == '\r') {
+      if (i + 1 < text.size() && text[i + 1] == '\n')
+        ++i;
+      out.push_back('\n');
+    } else {
+      out.push_back(c);
+    }
+  }
+  return out;
 }
 
 #if defined(PH_PLATFORM_LINUX) || defined(PH_PLATFORM_MACOS)
@@ -55,9 +79,9 @@ bool trashLinux(const std::filesystem::path &src) {
   std::error_code ec;
   const char *xdg = std::getenv("XDG_DATA_HOME");
   const char *home = std::getenv("HOME");
-  fs::path dataHome = (xdg && *xdg) ? fs::path(xdg)
-                      : home        ? fs::path(home) / ".local" / "share"
-                                    : fs::path{};
+  fs::path dataHome = (xdg && *xdg) ? PhFilePath::fromUtf8(xdg)
+                      : home ? PhFilePath::fromUtf8(home) / ".local" / "share"
+                             : fs::path{};
   if (dataHome.empty())
     return false;
 
@@ -69,22 +93,22 @@ bool trashLinux(const std::filesystem::path &src) {
     return false;
 
   const fs::path abs = fs::absolute(src, ec);
-  const std::string base = abs.filename().string();
+  const std::string base = pathString(abs.filename());
   if (base.empty())
     return false;
 
   const fs::path dest = uniqueIn(filesDir, base);
-  const fs::path info = infoDir / (dest.filename().string() + ".trashinfo");
+  const fs::path info = infoDir / (pathString(dest.filename()) + ".trashinfo");
 
   {
     std::ofstream os(info);
     if (!os)
       return false;
-    const std::time_t t = std::chrono::system_clock::to_time_t(
-        std::chrono::system_clock::now());
+    const std::time_t t =
+        std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
     char when[32] = {};
     std::strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%S", std::localtime(&t));
-    os << "[Trash Info]\nPath=" << urlEncodePath(abs.string())
+    os << "[Trash Info]\nPath=" << urlEncodePath(pathString(abs))
        << "\nDeletionDate=" << when << "\n";
   }
 
@@ -108,11 +132,11 @@ bool trashMacOS(const std::filesystem::path &src) {
   const char *home = std::getenv("HOME");
   if (!home)
     return false;
-  const fs::path trashDir = fs::path(home) / ".Trash";
+  const fs::path trashDir = PhFilePath::fromUtf8(home) / ".Trash";
   std::error_code ec;
   fs::create_directories(trashDir, ec);
   const fs::path abs = fs::absolute(src, ec);
-  const fs::path dest = uniqueIn(trashDir, abs.filename().string());
+  const fs::path dest = uniqueIn(trashDir, pathString(abs.filename()));
   fs::rename(abs, dest, ec);
   if (ec) {
     ec.clear();
@@ -202,7 +226,7 @@ bool PhFile::open(OpenMode mode) {
 
   _stream.open(resolved, toStdMode(mode));
   if (!_stream.is_open()) {
-    setError("Failed to open file: " + resolved.string());
+    setError("Failed to open file: " + pathString(resolved));
     _mode = NotOpen;
     return false;
   }
@@ -227,6 +251,24 @@ bool PhFile::isOpen() const { return _stream.is_open(); }
 PhFile::OpenMode PhFile::openMode() const { return _mode; }
 
 std::string PhFile::readAll() {
+  if (!isOpen() || !hasFlag(_mode, ReadOnly)) {
+    setError("File is not open for reading.");
+    return {};
+  }
+
+  if (hasFlag(_mode, Text)) {
+    _stream.clear();
+    _stream.seekg(0, std::ios::beg);
+    std::ostringstream ss;
+    ss << _stream.rdbuf();
+    if (_stream.bad()) {
+      setError("Failed to read file.");
+      return {};
+    }
+    clearError();
+    return normalizeLineEndings(ss.str());
+  }
+
   const auto bytes = readAllBytes();
   return std::string(reinterpret_cast<const char *>(bytes.data()),
                      bytes.size());
@@ -282,6 +324,11 @@ size_t PhFile::read(uint8_t *data, size_t size) {
 }
 
 bool PhFile::write(std::string_view data) {
+  if (hasFlag(_mode, Text)) {
+    const std::string normalized = normalizeLineEndings(data);
+    return write(reinterpret_cast<const uint8_t *>(normalized.data()),
+                 normalized.size());
+  }
   return write(reinterpret_cast<const uint8_t *>(data.data()), data.size());
 }
 

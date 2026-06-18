@@ -224,7 +224,8 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   const std::string pluginPath = "project://" + projCfg.config.plugins;
   PhConfigBackend::loadPlugin(plugCfg, pluginPath);
 
-  const std::string assetsRoot = (projectDir / projCfg.paths.assets).string();
+  const std::string assetsRoot = PhFilePath::toUtf8(
+      projectDir / PhFilePath::fromUtf8(projCfg.paths.assets));
 
   PhFilePath::setAssetsRoot(assetsRoot);
 
@@ -234,7 +235,7 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
       as->preloadAll(rs);
   }
 
-  _impl->projectRoot = projectDir.string();
+  _impl->projectRoot = PhFilePath::toUtf8(projectDir);
   _impl->projectConfig = projCfg;
   _impl->engineConfig = engCfg;
   _impl->pluginConfig = plugCfg;

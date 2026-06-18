@@ -1,4 +1,5 @@
 #include "impl/PhFbxCodec.hpp"
+#include "PhFilePath.hpp"
 #include "PhImageCodecRegistry.hpp"
 #include <array>
 #include <cmath>
@@ -13,7 +14,7 @@
 namespace {
 
 std::string fallbackMeshName(const std::string &filepath) {
-  auto name = std::filesystem::path(filepath).stem().string();
+  auto name = PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).stem());
   return name.empty() ? filepath : name;
 }
 
@@ -26,7 +27,7 @@ std::string toString(ufbx_string value) {
 
 std::string fallbackTextureName(ufbx_string filename) {
   auto filenameText = toString(filename);
-  auto name = std::filesystem::path(filenameText).stem().string();
+  auto name = PhFilePath::toUtf8(PhFilePath::fromUtf8(filenameText).stem());
   return name.empty() ? filenameText : name;
 }
 

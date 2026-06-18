@@ -1,4 +1,5 @@
 #include "PhFont.hpp"
+#include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhFontLibrary.hpp" // FreeType
 #include "PhImage.hpp"
@@ -10,7 +11,6 @@
 
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -199,12 +199,10 @@ void PhFont::onLoad() {
   if (file.empty())
     return;
 
-  std::filesystem::path fsPath = PhFilePath::resolve(file);
-  std::ifstream in(fsPath, std::ios::binary);
-  if (!in)
+  PhFile fontFile(file);
+  if (!fontFile.open(PhFile::ReadOnly))
     return;
-  _impl->fileData.assign(std::istreambuf_iterator<char>(in),
-                         std::istreambuf_iterator<char>());
+  _impl->fileData = fontFile.readAllBytes();
   if (_impl->fileData.empty())
     return;
 

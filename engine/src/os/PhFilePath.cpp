@@ -4,6 +4,10 @@
 #include <cstdlib>
 #include <mutex>
 
+#if defined(PH_PLATFORM_WINDOWS)
+#include <windows.h>
+#endif
+
 namespace {
 
 struct PathState {
@@ -34,30 +38,51 @@ std::filesystem::path joinRoot(std::filesystem::path root,
          (relative.front() == '/' || relative.front() == '\\'))
     relative.remove_prefix(1);
   return relative.empty() ? std::move(root)
-                          : (std::move(root) / std::string(relative));
+                          : (std::move(root) / PhFilePath::fromUtf8(relative));
 }
 
+#if defined(PH_PLATFORM_WINDOWS)
+std::filesystem::path windowsKnownFolderEnv(const wchar_t *name) {
+  const DWORD size = GetEnvironmentVariableW(name, nullptr, 0);
+  if (size == 0)
+    return {};
+  std::wstring value(size, L'\0');
+  const DWORD written = GetEnvironmentVariableW(name, value.data(), size);
+  if (written == 0 || written >= size)
+    return {};
+  value.resize(written);
+  return std::filesystem::path(value);
+}
+#endif
+
 std::filesystem::path userHome() {
-  if (const char *home = std::getenv("HOME"); home && *home)
-    return home;
-  if (const char *profile = std::getenv("USERPROFILE"); profile && *profile)
+#if defined(PH_PLATFORM_WINDOWS)
+  if (auto profile = windowsKnownFolderEnv(L"USERPROFILE"); !profile.empty())
     return profile;
+#endif
+  if (const char *home = std::getenv("HOME"); home && *home)
+    return PhFilePath::fromUtf8(home);
+  if (const char *profile = std::getenv("USERPROFILE"); profile && *profile)
+    return PhFilePath::fromUtf8(profile);
   return std::filesystem::current_path();
 }
 
 std::filesystem::path userCacheRoot(const std::string &appName) {
 #if defined(PH_PLATFORM_WINDOWS)
+  if (auto localAppData = windowsKnownFolderEnv(L"LOCALAPPDATA");
+      !localAppData.empty())
+    return localAppData / PhFilePath::fromUtf8(appName);
   if (const char *localAppData = std::getenv("LOCALAPPDATA");
       localAppData && *localAppData)
-    return std::filesystem::path(localAppData) / appName;
-  return userHome() / "AppData" / "Local" / appName;
+    return PhFilePath::fromUtf8(localAppData) / PhFilePath::fromUtf8(appName);
+  return userHome() / "AppData" / "Local" / PhFilePath::fromUtf8(appName);
 #elif defined(PH_PLATFORM_MACOS)
-  return userHome() / "Library" / "Caches" / appName;
+  return userHome() / "Library" / "Caches" / PhFilePath::fromUtf8(appName);
 #else
   if (const char *xdgCacheHome = std::getenv("XDG_CACHE_HOME");
       xdgCacheHome && *xdgCacheHome)
-    return std::filesystem::path(xdgCacheHome) / appName;
-  return userHome() / ".cache" / appName;
+    return PhFilePath::fromUtf8(xdgCacheHome) / PhFilePath::fromUtf8(appName);
+  return userHome() / ".cache" / PhFilePath::fromUtf8(appName);
 #endif
 }
 
@@ -151,11 +176,32 @@ std::filesystem::path PhFilePath::resolve(std::string_view path) {
     return joinRoot(cacheRoot(), CachePrefix, path);
   if (path.starts_with(ExePrefix))
     return joinRoot(exeRoot(), ExePrefix, path);
-  return std::filesystem::path(std::string(path));
+  return fromUtf8(path);
 }
 
 std::string PhFilePath::resolveString(std::string_view path) {
-  return resolve(path).string();
+  return toUtf8(resolve(path));
+}
+
+std::filesystem::path PhFilePath::fromUtf8(std::string_view path) {
+#if defined(__cpp_char8_t)
+  std::u8string u8;
+  u8.reserve(path.size());
+  for (char c : path)
+    u8.push_back(static_cast<char8_t>(static_cast<unsigned char>(c)));
+  return std::filesystem::path(u8);
+#else
+  return std::filesystem::u8path(path.begin(), path.end());
+#endif
+}
+
+std::string PhFilePath::toUtf8(const std::filesystem::path &path) {
+  const auto u8 = path.u8string();
+#if defined(__cpp_char8_t)
+  return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
+#else
+  return std::string(u8.begin(), u8.end());
+#endif
 }
 
 bool PhFilePath::hasVirtualPrefix(std::string_view path) {
@@ -179,9 +225,9 @@ std::filesystem::path PhFilePath::defaultUserRoot() {
   char *pref =
       SDL_GetPrefPath(s.organizationName.c_str(), s.applicationName.c_str());
   if (!pref)
-    return userHome() / s.applicationName;
+    return userHome() / fromUtf8(s.applicationName);
 
-  std::filesystem::path result(pref);
+  std::filesystem::path result = fromUtf8(pref);
   SDL_free(pref);
   return result;
 }
@@ -193,6 +239,6 @@ std::filesystem::path PhFilePath::defaultCacheRoot() {
 std::filesystem::path PhFilePath::defaultExeRoot() {
   const char *basePath = SDL_GetBasePath();
   if (basePath && *basePath)
-    return basePath;
+    return fromUtf8(basePath);
   return std::filesystem::current_path();
 }

@@ -29,6 +29,8 @@ TEST(PhFilePathTest, ResolvesVirtualRoots) {
 
   EXPECT_EQ(PhFilePath::resolve("project://phantom.toml"),
             root / "project" / "phantom.toml");
+  EXPECT_EQ(PhFilePath::resolve("project://nested\\phantom.toml"),
+            root / "project" / "nested" / "phantom.toml");
   EXPECT_EQ(PhFilePath::resolve("assets://models/a.glb"),
             root / "assets" / "models" / "a.glb");
   EXPECT_EQ(PhFilePath::resolve("user://config.toml"),
@@ -75,6 +77,39 @@ TEST(PhFileTest, CopiesAndRenamesFiles) {
   EXPECT_TRUE(PhFile::remove("cache://renamed.bin"));
 }
 
+TEST(PhFileTest, HandlesUtf8Paths) {
+  const auto root = tempRoot("phantom-file-utf8-test");
+  PhFilePath::setUserRoot(root / "user");
+
+  const std::string path =
+      "user://texts/nihongo-\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.txt";
+  PhFile file(path);
+  ASSERT_TRUE(file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+      << file.errorString();
+  ASSERT_TRUE(file.write("hello utf8 path\n"));
+  file.close();
+
+  EXPECT_TRUE(PhFile::exists(path));
+  ASSERT_TRUE(file.open(path, PhFile::ReadOnly | PhFile::Text))
+      << file.errorString();
+  EXPECT_EQ(file.readAll(), "hello utf8 path\n");
+}
+
+TEST(PhFileTest, NormalizesTextLineEndings) {
+  const auto root = tempRoot("phantom-file-text-test");
+  PhFilePath::setCacheRoot(root / "cache");
+
+  PhFile file("cache://lines.txt");
+  ASSERT_TRUE(file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+      << file.errorString();
+  ASSERT_TRUE(file.write("a\r\nb\rc\n"));
+  file.close();
+
+  ASSERT_TRUE(file.open("cache://lines.txt", PhFile::ReadOnly | PhFile::Text))
+      << file.errorString();
+  EXPECT_EQ(file.readAll(), "a\nb\nc\n");
+}
+
 #if defined(__linux__)
 TEST(PhFileTest, MoveToTrashRemovesSourceAndRecords) {
   const auto root = tempRoot("phantom-file-trash-test");
@@ -84,7 +119,9 @@ TEST(PhFileTest, MoveToTrashRemovesSourceAndRecords) {
   setenv("XDG_DATA_HOME", xdg.string().c_str(), 1);
 
   const auto file = root / "victim.txt";
-  { std::ofstream(file) << "bye"; }
+  {
+    std::ofstream(file) << "bye";
+  }
   ASSERT_TRUE(fs::exists(file));
 
   EXPECT_TRUE(PhFile::moveToTrash(file.string()));

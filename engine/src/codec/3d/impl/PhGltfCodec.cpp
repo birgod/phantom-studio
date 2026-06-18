@@ -1,4 +1,5 @@
 #include "impl/PhGltfCodec.hpp"
+#include "PhFilePath.hpp"
 #include "PhImageCodecRegistry.hpp"
 #include <array>
 #include <cmath>
@@ -55,7 +56,7 @@ bool loadImageData(tinygltf::Image *image, const int /*image_idx*/,
 namespace {
 
 std::string fallbackMeshName(const std::string &filepath) {
-  auto name = std::filesystem::path(filepath).stem().string();
+  auto name = PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).stem());
   return name.empty() ? filepath : name;
 }
 

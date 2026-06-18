@@ -1,8 +1,10 @@
 #include "PhAssetServer.hpp"
 #include <PhArchive.hpp>
+#include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImageTexture.hpp>
+#include <PhObject.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhResource.hpp>
@@ -11,8 +13,6 @@
 #include <PhSceneContainer3d.hpp>
 #include <PhTexture.hpp>
 #include <PhTypeInfo.hpp>
-#include <PhEngine.hpp>
-#include <PhObject.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <algorithm>
@@ -24,12 +24,30 @@ namespace fs = std::filesystem;
 
 namespace {
 
+std::string pathString(const fs::path &path) {
+  return PhFilePath::toUtf8(path);
+}
+
+std::string genericPathString(const fs::path &path) {
+  const auto generic = path.generic_u8string();
+#if defined(__cpp_char8_t)
+  return std::string(reinterpret_cast<const char *>(generic.data()),
+                     generic.size());
+#else
+  return std::string(generic.begin(), generic.end());
+#endif
+}
+
+fs::path pathFromString(const std::string &path) {
+  return PhFilePath::fromUtf8(path);
+}
+
 std::string canonicalPath(const std::string &path) {
-  const std::string resolved = PhFile::resolvePath(path);
+  const fs::path resolved = PhFilePath::resolve(path);
   try {
-    return fs::canonical(resolved).string();
+    return pathString(fs::canonical(resolved));
   } catch (...) {
-    return resolved;
+    return pathString(resolved);
   }
 }
 
@@ -122,7 +140,7 @@ std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
     // Give it the source base name (matches the asset's originalName) so it
     // shows a readable name everywhere instead of falling back to its id.
     if (res->getName().empty())
-      res->setName(fs::path(source).stem().string());
+      res->setName(pathString(pathFromString(source).stem()));
   }
   return res;
 }
@@ -163,7 +181,7 @@ int PhAssetServer::scanDirectory(const std::string &rootPath) {
   int count = 0;
   for (const auto &entry : fs::recursive_directory_iterator(rootPath)) {
     if (entry.is_regular_file() && entry.path().extension() == ".asset")
-      if (loadAsset(entry.path().string()))
+      if (loadAsset(pathString(entry.path())))
         ++count;
   }
   return count;
@@ -197,7 +215,7 @@ PhAssetServer::getAssetsInDirectory(const std::string &dirPath) const {
   std::string canonical = canonicalPath(dirPath);
   std::vector<const PhAsset *> result;
   for (const auto &[path, asset] : _byPath)
-    if (fs::path(path).parent_path().string() == canonical)
+    if (pathString(pathFromString(path).parent_path()) == canonical)
       result.push_back(&asset);
   return result;
 }
@@ -228,64 +246,66 @@ PhAssetServer::assetPathsOfType(const std::string &typeName) const {
 
 bool PhAssetServer::importAsReference(const std::string &sourcePath,
                                       const std::string &assetDir) {
-  fs::path src(PhFile::resolvePath(sourcePath));
+  fs::path src = PhFilePath::resolve(sourcePath);
   if (!PhFile::exists(sourcePath) || PhFile::isDirectory(sourcePath))
     return false;
 
-  const std::string ext = src.extension().string().substr(1); // strip '.'
-  const std::string stem = src.stem().string();
+  const std::string ext = pathString(src.extension()).substr(1); // strip '.'
+  const std::string stem = pathString(src.stem());
   const fs::path refPath =
-      fs::path(PhFile::resolvePath(assetDir)) / (stem + ".ref");
+      PhFilePath::resolve(assetDir) / PhFilePath::fromUtf8(stem + ".ref");
   const fs::path assetPath =
-      fs::path(PhFile::resolvePath(assetDir)) / (stem + ".asset");
+      PhFilePath::resolve(assetDir) / PhFilePath::fromUtf8(stem + ".asset");
 
   // Write .ref YAML: records where the external source lives
-  PhFile refFile(refPath.string());
+  PhFile refFile(pathString(refPath));
   if (!refFile.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
     return false;
-  if (!refFile.write("source: " + fs::absolute(src).string() + "\n"))
+  if (!refFile.write("source: " + pathString(fs::absolute(src)) + "\n"))
     return false;
 
   PhAsset asset;
   asset.id = PhAsset::generateId();
   asset.typeName = typeForExtension(ext);
   asset.mode = "reference";
-  asset.source = makeAssetSourcePath(refPath.string());
-  asset.originalName = src.stem().string(); // base name; extension is in source
+  asset.source = makeAssetSourcePath(pathString(refPath));
+  asset.originalName =
+      pathString(src.stem()); // base name; extension is in source
 
-  if (!asset.save(assetPath.string()))
+  if (!asset.save(pathString(assetPath)))
     return false;
-  return loadAsset(assetPath.string());
+  return loadAsset(pathString(assetPath));
 }
 
 bool PhAssetServer::importAsCopy(const std::string &sourcePath,
                                  const std::string &assetDir) {
-  fs::path src(PhFile::resolvePath(sourcePath));
+  fs::path src = PhFilePath::resolve(sourcePath);
   if (!PhFile::exists(sourcePath) || PhFile::isDirectory(sourcePath))
     return false;
 
-  const std::string ext = src.extension().string(); // includes '.'
-  const fs::path dataFilePath =
-      fs::path(PhFile::resolvePath(assetDir)) / src.filename();
+  const std::string ext = pathString(src.extension()); // includes '.'
+  const fs::path dataFilePath = PhFilePath::resolve(assetDir) / src.filename();
 
   std::error_code ec;
   if (!fs::equivalent(src, dataFilePath, ec) || ec)
-    if (!PhFile::copy(src.string(), dataFilePath.string()))
+    if (!PhFile::copy(pathString(src), pathString(dataFilePath)))
       return false;
 
-  const std::string stem = src.stem().string();
-  const fs::path assetPath = fs::path(assetDir) / (stem + ".asset");
+  const std::string stem = pathString(src.stem());
+  const fs::path assetPath =
+      PhFilePath::resolve(assetDir) / PhFilePath::fromUtf8(stem + ".asset");
 
   PhAsset asset;
   asset.id = PhAsset::generateId();
   asset.typeName = typeForExtension(ext.empty() ? ext : ext.substr(1));
   asset.mode = "copy";
-  asset.source = makeAssetSourcePath(dataFilePath.string());
-  asset.originalName = src.stem().string(); // base name; extension is in source
+  asset.source = makeAssetSourcePath(pathString(dataFilePath));
+  asset.originalName =
+      pathString(src.stem()); // base name; extension is in source
 
-  if (!asset.save(assetPath.string()))
+  if (!asset.save(pathString(assetPath)))
     return false;
-  return loadAsset(assetPath.string());
+  return loadAsset(pathString(assetPath));
 }
 
 bool PhAssetServer::createAsset(const std::string &typeName,
@@ -294,14 +314,15 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   asset.id = PhAsset::generateId();
   asset.typeName = typeName;
   asset.mode = "internal";
-  const fs::path resolvedAssetPath = PhFile::resolvePath(assetPath);
-  asset.originalName = resolvedAssetPath.stem().string(); // base name, no ext
+  const fs::path resolvedAssetPath = PhFilePath::resolve(assetPath);
+  asset.originalName =
+      pathString(resolvedAssetPath.stem()); // base name, no ext
 
   if (isSceneType(typeName)) {
     const auto dataPath =
         fs::path(resolvedAssetPath).replace_extension(".scene");
-    asset.source = makeAssetSourcePath(dataPath.string());
-    PhFile file(dataPath.string());
+    asset.source = makeAssetSourcePath(pathString(dataPath));
+    PhFile file(pathString(dataPath));
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
     if (!file.write("{}"))
@@ -310,8 +331,8 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     // Instance-backed resource: its data is a sibling .res TOML, rewritten
     // from the live resource by saveInstanceAssets() on project save.
     const auto dataPath = fs::path(resolvedAssetPath).replace_extension(".res");
-    asset.source = makeAssetSourcePath(dataPath.string());
-    PhFile file(dataPath.string());
+    asset.source = makeAssetSourcePath(pathString(dataPath));
+    PhFile file(pathString(dataPath));
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
     if (!file.write("# PhantomStudio resource instance\n"))
@@ -413,7 +434,7 @@ std::string PhAssetServer::typeForExtension(const std::string &ext) {
 }
 
 std::string PhAssetServer::makeAssetSourcePath(const std::string &path) {
-  const fs::path resolvedPath = PhFile::resolvePath(path);
+  const fs::path resolvedPath = PhFilePath::resolve(path);
   const fs::path absolutePath = fs::absolute(resolvedPath).lexically_normal();
   const fs::path assetsRoot =
       fs::absolute(PhFilePath::assetsRoot()).lexically_normal();
@@ -423,10 +444,10 @@ std::string PhAssetServer::makeAssetSourcePath(const std::string &path) {
     if (relativePath == ".")
       return std::string(PhFilePath::AssetsPrefix);
     return std::string(PhFilePath::AssetsPrefix) +
-           relativePath.generic_string();
+           genericPathString(relativePath);
   }
 
-  return absolutePath.string();
+  return pathString(absolutePath);
 }
 
 std::vector<std::string> PhAssetServer::availableAssetTypes() const {
@@ -512,11 +533,12 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
     const std::string srcResolved = PhFile::resolvePath(asset->source);
     if (PhFile::exists(srcResolved)) {
       const fs::path srcPath(srcResolved);
-      const std::string newName = newBaseName + srcPath.extension().string();
-      const fs::path newSrc = srcPath.parent_path() / newName;
-      if (PhFile::rename(srcResolved, newSrc.string())) {
+      const std::string newName = newBaseName + pathString(srcPath.extension());
+      const fs::path newSrc =
+          srcPath.parent_path() / PhFilePath::fromUtf8(newName);
+      if (PhFile::rename(srcResolved, pathString(newSrc))) {
         PhAsset updated = *asset;
-        updated.source = makeAssetSourcePath(newSrc.string());
+        updated.source = makeAssetSourcePath(pathString(newSrc));
         updated.originalName = newBaseName; // base name; extension is in source
         updated.save(assetPath);
       }
@@ -524,18 +546,20 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
   }
 
   unloadAsset(assetPath);
-  const fs::path newAssetPath = dir / (newBaseName + ".asset");
-  if (!PhFile::rename(assetPath, newAssetPath.string()))
+  const fs::path newAssetPath =
+      dir / PhFilePath::fromUtf8(newBaseName + ".asset");
+  if (!PhFile::rename(assetPath, pathString(newAssetPath)))
     return false;
-  return loadAsset(newAssetPath.string());
+  return loadAsset(pathString(newAssetPath));
 }
 
-std::string PhAssetServer::uniqueAssetBaseName(
-    const std::string &dir, const std::string &baseName,
-    const std::string &excludePath) const {
-  const fs::path dirPath = PhFile::resolvePath(dir);
+std::string
+PhAssetServer::uniqueAssetBaseName(const std::string &dir,
+                                   const std::string &baseName,
+                                   const std::string &excludePath) const {
+  const fs::path dirPath = PhFilePath::resolve(dir);
   const fs::path exclude =
-      excludePath.empty() ? fs::path{} : fs::path(PhFile::resolvePath(excludePath));
+      excludePath.empty() ? fs::path{} : PhFilePath::resolve(excludePath);
   auto taken = [&](const std::string &name) {
     const fs::path p = dirPath / (name + ".asset");
     if (!fs::exists(p))
@@ -554,8 +578,9 @@ std::string PhAssetServer::uniqueAssetBaseName(
 
 bool PhAssetServer::createFolder(const std::string &parentDir,
                                  const std::string &name) {
-  const fs::path target = fs::path(parentDir) / name;
-  return PhFile::makeDir(target.string());
+  const fs::path target =
+      PhFilePath::resolve(parentDir) / PhFilePath::fromUtf8(name);
+  return PhFile::makeDir(pathString(target));
 }
 
 bool PhAssetServer::deleteFolder(const std::string &dirPath) {
@@ -563,7 +588,7 @@ bool PhAssetServer::deleteFolder(const std::string &dirPath) {
   std::vector<std::string> contained;
   for (const auto &[path, asset] : _byPath) {
     fs::path rel;
-    if (isPathInside(fs::path(path), root, rel))
+    if (isPathInside(pathFromString(path), root, rel))
       contained.push_back(path);
   }
   for (const std::string &p : contained)
@@ -579,16 +604,17 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
   std::vector<std::string> contained;
   for (const auto &[path, asset] : _byPath) {
     fs::path rel;
-    if (isPathInside(fs::path(path), root, rel))
+    if (isPathInside(pathFromString(path), root, rel))
       contained.push_back(path);
   }
   for (const std::string &p : contained)
     unloadAsset(p);
 
-  const fs::path newDir = resolved.parent_path() / newName;
-  if (!PhFile::rename(dirPath, newDir.string()))
+  const fs::path newDir =
+      resolved.parent_path() / PhFilePath::fromUtf8(newName);
+  if (!PhFile::rename(dirPath, pathString(newDir)))
     return false;
-  scanDirectory(newDir.string());
+  scanDirectory(pathString(newDir));
   return true;
 }
 

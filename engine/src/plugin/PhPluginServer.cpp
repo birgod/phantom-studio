@@ -1,4 +1,5 @@
 #include "PhPluginServer.hpp"
+#include "PhFilePath.hpp"
 #include "PhPlugin.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
@@ -38,16 +39,16 @@ void PhPluginServer::loadPluginsFromDirectory(
   if (pluginExtension.empty())
     return;
 
-  for (const auto &entry : std::filesystem::directory_iterator(directoryPath)) {
+  for (const auto &entry : std::filesystem::directory_iterator(
+           PhFilePath::resolve(directoryPath))) {
     if (entry.is_regular_file() &&
         entry.path().extension() == pluginExtension) {
-      loadPlugin(entry.path().string());
+      loadPlugin(PhFilePath::toUtf8(entry.path()));
     }
   }
 }
 
-std::shared_ptr<PhPlugin>
-PhPluginServer::loadPlugin(const std::string &path) {
+std::shared_ptr<PhPlugin> PhPluginServer::loadPlugin(const std::string &path) {
   if (_impl->loadedPlugins.contains(path))
     return _impl->loadedPlugins.at(path).pluginInstance;
 
@@ -71,11 +72,11 @@ PhPluginServer::loadPlugin(const std::string &path) {
     return nullptr;
   }
 
-  std::shared_ptr<PhPlugin> pluginInstance(
-      rawPlugin, [destroyFunc](PhPlugin *p) {
-        if (p)
-          destroyFunc(p);
-      });
+  std::shared_ptr<PhPlugin> pluginInstance(rawPlugin,
+                                           [destroyFunc](PhPlugin *p) {
+                                             if (p)
+                                               destroyFunc(p);
+                                           });
 
   if (!pluginInstance->initialize()) {
     SDL_UnloadObject(handle);

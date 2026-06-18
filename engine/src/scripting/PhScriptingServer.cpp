@@ -1,4 +1,5 @@
 #include "PhScriptingServer.hpp"
+#include "PhFilePath.hpp"
 #include "PhReflection.hpp"
 #include "PhScriptingLanguage.hpp"
 #include <filesystem>
@@ -63,11 +64,11 @@ void PhScriptingServer::executeString(const std::string &code,
 void PhScriptingServer::executeFile(const std::string &path) {
   namespace fs = std::filesystem;
 
-  if (!fs::exists(path))
+  const fs::path resolvedPath = PhFilePath::resolve(path);
+  if (!fs::exists(resolvedPath))
     return;
 
-  fs::path fs_path(path);
-  std::string extension = fs_path.extension().string();
+  std::string extension = PhFilePath::toUtf8(resolvedPath.extension());
   std::string languageName = _impl->getLanguageForExtension(extension);
 
   if (languageName.empty())
@@ -78,7 +79,7 @@ void PhScriptingServer::executeFile(const std::string &path) {
     return;
 
   if (auto backend = it->second.lock()) {
-    backend->executeFile(path);
+    backend->executeFile(PhFilePath::toUtf8(resolvedPath));
   } else {
     _impl->languageBackends.erase(it);
   }

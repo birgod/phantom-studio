@@ -30,6 +30,8 @@ public:
 
   static std::filesystem::path resolve(std::string_view path);
   static std::string resolveString(std::string_view path);
+  static std::filesystem::path fromUtf8(std::string_view path);
+  static std::string toUtf8(const std::filesystem::path &path);
   static bool hasVirtualPrefix(std::string_view path);
 
 private:
