@@ -441,6 +441,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // ...and let a middle-click close a tab, since there's no per-tab button.
   ads::CDockManager::setConfigFlag(
       ads::CDockManager::MiddleMouseButtonClosesTab, true);
+  // Don't undock a widget on a double-click of its tab or title bar; floating
+  // should only happen via an explicit drag.
+  ads::CDockManager::setConfigFlag(
+      ads::CDockManager::DoubleClickUndocksWidget, false);
   _dockManager = new ads::CDockManager(this);
 
   // The splitter handles between panels are the most visible bit of ADS chrome.
