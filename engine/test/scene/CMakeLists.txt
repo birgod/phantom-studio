@@ -38,6 +38,7 @@ add_executable(PhSceneRuntimeTest
 
 target_link_libraries(PhSceneRuntimeTest PRIVATE
     PhEngine
+    SDL3::SDL3
     GTest::gtest
     GTest::gtest_main
 )
