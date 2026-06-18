@@ -30,6 +30,10 @@ if(WIN32)
         add_custom_command(TARGET PhantomStudio POST_BUILD
             COMMAND $<TARGET_FILE:Qt6::windeployqt>
                 --no-translations
+                --no-opengl-sw
+                --no-system-d3d-compiler
+                --no-system-dxc-compiler
+                --no-compiler-runtime
                 --qmldir "${CMAKE_SOURCE_DIR}/editor/src"
                 "$<TARGET_FILE:PhantomStudio>"
             COMMENT "Deploying Qt runtime for PhantomStudio"
