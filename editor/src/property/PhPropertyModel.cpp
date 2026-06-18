@@ -43,6 +43,7 @@
 #include <cmath>
 #include <functional>
 #include <numbers>
+#include <optional>
 #include <unordered_set>
 
 namespace {
@@ -75,7 +76,9 @@ PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
 }
 
 PhPropertyModel::~PhPropertyModel() {
+  finishEdit(false);
   clearNodePropertyChangeConnection();
+  clearNode2dPropertyChangeConnection();
   clearResourcePropertyChangeConnection();
 }
 
@@ -96,7 +99,9 @@ void PhPropertyModel::beginEdit() {
   _editSession.begin();
 }
 
-void PhPropertyModel::endEdit() {
+void PhPropertyModel::endEdit() { finishEdit(true); }
+
+void PhPropertyModel::finishEdit(bool refreshAfterCommit) {
   if (_sceneEditSessionActive) {
     auto *scene = _sceneEditSessionScene;
     const uint64_t sessionId = _sceneEditSessionId;
@@ -107,26 +112,31 @@ void PhPropertyModel::endEdit() {
       QPointer<PhPropertyModel> guard(this);
       const bool threaded = runtime->isThreaded();
       runtime->endPropertyEdit(sessionId, _cs);
-      if (threaded) {
-        runtime->postTask([guard](PhScene &) {
-          if (guard)
-            QMetaObject::invokeMethod(
-                guard,
-                [guard]() {
-                  if (guard)
-                    guard->refreshSelection();
-                },
-                Qt::QueuedConnection);
-        });
-      } else {
+      if (refreshAfterCommit) {
+        if (threaded) {
+          runtime->postTask([guard](PhScene &) {
+            if (guard)
+              QMetaObject::invokeMethod(
+                  guard,
+                  [guard]() {
+                    if (guard)
+                      guard->refreshSelection();
+                  },
+                  Qt::QueuedConnection);
+          });
+        } else {
+          runtime->tick();
+          refreshSelection();
+        }
+      } else if (!threaded) {
         runtime->tick();
-        refreshSelection();
       }
       return;
     }
   }
 
-  _editSession.end(_cs);
+  if (_editSession.active())
+    _editSession.end(_cs);
 }
 
 void PhPropertyModel::applyProperty(PhObject *target, std::string name,
@@ -294,6 +304,7 @@ void PhPropertyModel::setNode(PhNode3d *node) {
   // that a preceding setX() in the same selection update just set.
   if (_node == node && (!node || (!_node2d && !_resource && !_object)))
     return;
+  finishEdit(false);
   clearNodePropertyChangeConnection();
   clearNode2dPropertyChangeConnection();
   clearResourcePropertyChangeConnection();
@@ -522,6 +533,7 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
     return;
   }
 
+  finishEdit(false);
   clearNodePropertyChangeConnection();
   clearNode2dPropertyChangeConnection();
   clearResourcePropertyChangeConnection();
@@ -589,6 +601,7 @@ void PhPropertyModel::setScene(PhScene *scene) {
     emit sceneChanged();
     return;
   }
+  finishEdit(false);
   clearNodePropertyChangeConnection();
   clearNode2dPropertyChangeConnection();
   clearResourcePropertyChangeConnection();
@@ -625,6 +638,7 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
   _objectScene = object ? ownerScene : nullptr;
   if (_object == object)
     return;
+  finishEdit(false);
   // Generic object selection is exclusive with the node/resource inspectors,
   // but coexists with the scene section (which carries playback controls).
   const bool hadNode = _node != nullptr;
@@ -1737,8 +1751,7 @@ void PhPropertyModel::addComponent(const QString &typeName) {
 void PhPropertyModel::removeComponentAt(int idx) {
   if (!_node)
     return;
-  auto comps = _node->getAllComponents();
-  if (idx < 0 || idx >= static_cast<int>(comps.size()))
+  if (idx < 0)
     return;
 
   if (auto *scene = _node->getScene()) {
@@ -1764,6 +1777,9 @@ void PhPropertyModel::removeComponentAt(int idx) {
     return;
   }
 
+  auto comps = _node->getAllComponents();
+  if (idx >= static_cast<int>(comps.size()))
+    return;
   if (_cs)
     _cs->execute(std::make_unique<PhRemoveComponentCommand<PhNode3d>>(
         _node, static_cast<size_t>(idx)));
@@ -2060,10 +2076,56 @@ void PhPropertyModel::setRefPropertyFromAsset2d(int componentIndex,
 void PhPropertyModel::setComponentProperty(int componentIndex,
                                            const QString &name,
                                            const QVariant &value) {
+  if (!_node)
+    return;
+
+  if (auto *scene = _node->getScene()) {
+    if (auto runtime = runtimeForScene(scene)) {
+      PhRef<PhNode3d> nodeRef(_node);
+      const bool threaded = runtime->isThreaded();
+      const uint64_t sessionId =
+          _sceneEditSessionActive && _sceneEditSessionScene == scene
+              ? _sceneEditSessionId
+              : 0;
+      runtime->postPropertyEdit(
+          sessionId,
+          [nodeRef, componentIndex, propertyName = name.toStdString(),
+           value](PhScene &) mutable -> std::optional<PhScenePropertyEdit> {
+            auto *comp = getComp(nodeRef.get(), componentIndex);
+            if (!comp)
+              return std::nullopt;
+            PhVariant phValue;
+            auto *prop =
+                phResolveAndConvert(comp, propertyName, value, phValue);
+            if (!prop)
+              return std::nullopt;
+            return PhScenePropertyEdit{PhRef<PhObject>(comp), propertyName,
+                                       std::move(phValue)};
+          },
+          _cs);
+      if (threaded) {
+        QPointer<PhPropertyModel> guard(this);
+        runtime->postTask([guard](PhScene &) {
+          if (guard)
+            QMetaObject::invokeMethod(
+                guard,
+                [guard]() {
+                  if (guard)
+                    guard->refreshSelection();
+                },
+                Qt::QueuedConnection);
+        });
+      } else {
+        runtime->tick();
+        refreshFromLocalEdit();
+      }
+      return;
+    }
+  }
+
   auto *comp = getComp(_node, componentIndex);
   if (!comp)
     return;
-
   PhVariant phValue;
   auto *prop = phResolveAndConvert(comp, name.toStdString(), value, phValue);
   if (!prop)
@@ -2080,6 +2142,7 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
 void PhPropertyModel::setNode2d(PhNode2d *node) {
   if (_node2d == node && (!node || (!_node && !_resource && !_object)))
     return;
+  finishEdit(false);
   clearNodePropertyChangeConnection();
   clearNode2dPropertyChangeConnection();
   clearResourcePropertyChangeConnection();
@@ -2289,8 +2352,7 @@ void PhPropertyModel::addComponent2d(const QString &typeName) {
 void PhPropertyModel::removeComponent2dAt(int idx) {
   if (!_node2d)
     return;
-  auto comps = _node2d->getAllComponents();
-  if (idx < 0 || idx >= static_cast<int>(comps.size()))
+  if (idx < 0)
     return;
 
   if (auto *scene = _node2d->getScene()) {
@@ -2316,6 +2378,9 @@ void PhPropertyModel::removeComponent2dAt(int idx) {
     return;
   }
 
+  auto comps = _node2d->getAllComponents();
+  if (idx >= static_cast<int>(comps.size()))
+    return;
   if (_cs)
     _cs->execute(std::make_unique<PhRemoveComponentCommand<PhNode2d>>(
         _node2d, static_cast<size_t>(idx)));
@@ -2329,6 +2394,51 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
                                              const QVariant &value) {
   if (!_node2d)
     return;
+
+  if (auto *scene = _node2d->getScene()) {
+    if (auto runtime = runtimeForScene(scene)) {
+      PhRef<PhNode2d> nodeRef(_node2d);
+      const bool threaded = runtime->isThreaded();
+      const uint64_t sessionId =
+          _sceneEditSessionActive && _sceneEditSessionScene == scene
+              ? _sceneEditSessionId
+              : 0;
+      runtime->postPropertyEdit(
+          sessionId,
+          [nodeRef, componentIndex, propertyName = name.toStdString(),
+           value](PhScene &) mutable -> std::optional<PhScenePropertyEdit> {
+            auto *comp = getComp2d(nodeRef.get(), componentIndex);
+            if (!comp)
+              return std::nullopt;
+            PhVariant phValue;
+            auto *prop =
+                phResolveAndConvert(comp, propertyName, value, phValue);
+            if (!prop)
+              return std::nullopt;
+            return PhScenePropertyEdit{PhRef<PhObject>(comp), propertyName,
+                                       std::move(phValue)};
+          },
+          _cs);
+      if (threaded) {
+        QPointer<PhPropertyModel> guard(this);
+        runtime->postTask([guard](PhScene &) {
+          if (guard)
+            QMetaObject::invokeMethod(
+                guard,
+                [guard]() {
+                  if (guard)
+                    guard->refreshSelection();
+                },
+                Qt::QueuedConnection);
+        });
+      } else {
+        runtime->tick();
+        refreshFromLocalEdit2d();
+      }
+      return;
+    }
+  }
+
   auto comps = _node2d->getAllComponents();
   if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
     return;

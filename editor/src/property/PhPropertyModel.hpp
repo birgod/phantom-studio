@@ -353,6 +353,7 @@ private:
   // Route a property write through the active edit gesture (live apply) or
   // emit a single command when no gesture is active.
   void applyProperty(PhObject *target, std::string name, PhVariant value);
+  void finishEdit(bool refreshAfterCommit);
   PhScene *sceneForCurrentEdit() const;
   PhScene *sceneForTarget(PhObject *target) const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;

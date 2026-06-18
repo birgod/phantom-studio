@@ -371,26 +371,47 @@ void PhSceneRuntime::beginPropertyEdit(uint64_t sessionId) {
   });
 }
 
-void PhSceneRuntime::applyPropertyEdit(uint64_t sessionId,
-                                       PhRef<PhObject> target, std::string name,
-                                       PhVariant value,
-                                       PhCommandServer *commandServer) {
-  postTask([this, sessionId, target = std::move(target), name = std::move(name),
-            value = std::move(value), commandServer](PhScene &) mutable {
-    auto *resolvedTarget = target.get();
+void PhSceneRuntime::postPropertyEdit(uint64_t sessionId,
+                                      PropertyEditBuilder builder,
+                                      PhCommandServer *commandServer) {
+  if (!builder)
+    return;
+  postTask([this, sessionId, builder = std::move(builder),
+            commandServer](PhScene &scene) mutable {
+    auto edit = builder(scene);
+    if (!edit)
+      return;
+    auto *resolvedTarget = edit->target.get();
     if (!resolvedTarget)
       return;
 
     if (sessionId != 0) {
       _impl->propertyEditSessions[sessionId].apply(
-          commandServer, resolvedTarget, name, std::move(value));
+          commandServer, resolvedTarget, edit->name, std::move(edit->value));
       return;
     }
 
     PhPropertyEditSession session;
-    session.apply(commandServer, resolvedTarget, std::move(name),
-                  std::move(value));
+    session.apply(commandServer, resolvedTarget, std::move(edit->name),
+                  std::move(edit->value));
   });
+}
+
+void PhSceneRuntime::applyPropertyEdit(uint64_t sessionId,
+                                       PhRef<PhObject> target, std::string name,
+                                       PhVariant value,
+                                       PhCommandServer *commandServer) {
+  postPropertyEdit(
+      sessionId,
+      [target = std::move(target), name = std::move(name),
+       value = std::move(value)](
+          PhScene &) mutable -> std::optional<PhScenePropertyEdit> {
+        if (!target.get())
+          return std::nullopt;
+        return PhScenePropertyEdit{std::move(target), std::move(name),
+                                   std::move(value)};
+      },
+      commandServer);
 }
 
 void PhSceneRuntime::endPropertyEdit(uint64_t sessionId,

@@ -46,13 +46,14 @@
 #include <QVariantMap>
 #include <QWidget>
 #include <algorithm>
+#include <optional>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
 namespace {
-void setObjectPropertyDirect(PhCommandServer *cs, PhObject *target,
-                             std::string name, PhVariant value) {
+void applyObjectPropertyFallback(PhCommandServer *cs, PhObject *target,
+                                 std::string name, PhVariant value) {
   if (!target)
     return;
   if (cs) {
@@ -287,23 +288,59 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
   auto *item = itemFromIndex(index);
   if (!item || item->kind == ItemKind::Scene || !item->object)
     return false;
-  if (role == Qt::EditRole || role == NameRole) {
+
+  auto postObjectPropertyEdit = [this, item](std::string propertyName,
+                                             PhVariant propertyValue) {
     PhRef<PhObject> targetRef(item->object);
+    auto *scene = sceneForItem(item);
+    if (auto runtime = runtimeForScene(scene)) {
+      const bool threaded = runtime->isThreaded();
+      runtime->postPropertyEdit(
+          0,
+          [targetRef, propertyName = std::move(propertyName),
+           propertyValue = std::move(propertyValue)](
+              PhScene &) mutable -> std::optional<PhScenePropertyEdit> {
+            auto *target = targetRef.get();
+            if (!target)
+              return std::nullopt;
+            return PhScenePropertyEdit{PhRef<PhObject>(target),
+                                       std::move(propertyName),
+                                       std::move(propertyValue)};
+          },
+          _cs);
+      if (threaded) {
+        QPointer<PhOutlinerModel> guard(this);
+        runtime->postTask([guard](PhScene &) {
+          if (guard)
+            QMetaObject::invokeMethod(guard, &PhOutlinerModel::refreshData,
+                                      Qt::QueuedConnection);
+        });
+      } else {
+        runtime->tick();
+      }
+      return;
+    }
+
+    runSceneTask(scene,
+                 [cs = _cs, targetRef, propertyName = std::move(propertyName),
+                  propertyValue = std::move(propertyValue)](PhScene &) mutable {
+                   applyObjectPropertyFallback(cs, targetRef.get(),
+                                               std::move(propertyName),
+                                               std::move(propertyValue));
+                 });
+  };
+
+  if (role == Qt::EditRole || role == NameRole) {
     const std::string name = value.toString().toStdString();
-    runSceneTask(sceneForItem(item), [cs = _cs, targetRef, name](PhScene &) {
-      setObjectPropertyDirect(cs, targetRef.get(), "name", PhVariant(name));
-    });
+    postObjectPropertyEdit("name", PhVariant(name));
     item->displayName = value.toString();
     emit dataChanged(index, index, {role, Qt::DisplayRole, NameRole});
     return true;
   }
   if (role == ActiveRole &&
       (item->kind == ItemKind::Node3d || item->kind == ItemKind::Node2d)) {
-    PhRef<PhObject> targetRef(item->object);
     const bool active = value.toBool();
-    runSceneTask(sceneForItem(item), [cs = _cs, targetRef, active](PhScene &) {
-      setObjectPropertyDirect(cs, targetRef.get(), "active", PhVariant(active));
-    });
+    postObjectPropertyEdit("active", PhVariant(active));
     item->active = active;
     emit dataChanged(index, index, {role});
     return true;

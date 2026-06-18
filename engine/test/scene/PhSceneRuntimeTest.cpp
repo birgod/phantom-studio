@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -217,6 +218,33 @@ TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesWithinRuntimeTaskOrder) {
 
   commands.redo();
   EXPECT_EQ(scene->object.getName(), "Second");
+}
+
+TEST(PhSceneRuntimeTest, PostPropertyEditResolvesTargetInsideRuntimeTask) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+  PhCommandServer commands;
+  ASSERT_TRUE(commands.initialize());
+
+  runtime.postPropertyEdit(
+      0,
+      [](PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
+        auto &directoryScene = static_cast<DirectoryScene &>(runtimeScene);
+        return PhScenePropertyEdit{PhRef<PhObject>(&directoryScene.object),
+                                   "name",
+                                   PhVariant(std::string("RuntimeResolved"))};
+      },
+      &commands);
+  runtime.tick();
+
+  EXPECT_EQ(scene->object.getName(), "RuntimeResolved");
+  ASSERT_TRUE(commands.canUndo());
+
+  commands.undo();
+  EXPECT_EQ(scene->object.getName(), "Initial");
+
+  commands.redo();
+  EXPECT_EQ(scene->object.getName(), "RuntimeResolved");
 }
 
 TEST(PhSceneRuntimeTest, StopStopsSceneStartedOutsideRuntime) {

@@ -12,7 +12,9 @@
 #include <PhGraphScene.hpp>
 #include <PhObject.hpp>
 #include <PhObjectRegistry.hpp>
+#include <PhPropertyEditSession.hpp>
 #include <PhPropertyInfo.hpp>
+#include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhScene.hpp>
 #include <PhSceneObjectDirectory.hpp>
@@ -32,6 +34,7 @@
 #include <QVariantMap>
 #include <QWidget>
 #include <memory>
+#include <optional>
 
 namespace {
 struct GraphTargetOptions {
@@ -62,6 +65,7 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
 }
 
 PhGraphModel::~PhGraphModel() {
+  finishPropertyEdit(false);
   if (_cs && _historyCallbackId)
     _cs->removeHistoryChangedCallback(_historyCallbackId);
 }
@@ -69,6 +73,7 @@ PhGraphModel::~PhGraphModel() {
 void PhGraphModel::setScene(PhGraphScene *scene) {
   if (_scene == scene)
     return;
+  finishPropertyEdit(false);
   _scene = scene;
   _nodesSnapshot.clear();
   _connectionsSnapshot.clear();
@@ -96,8 +101,44 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
 void PhGraphModel::refresh() { rebuildSnapshots(true); }
 
 std::shared_ptr<PhSceneRuntime> PhGraphModel::runtimeForScene() const {
+  return runtimeForScene(_scene);
+}
+
+std::shared_ptr<PhSceneRuntime>
+PhGraphModel::runtimeForScene(PhGraphScene *scene) const {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  return ss ? ss->getRuntimeForScene(_scene) : nullptr;
+  return ss ? ss->getRuntimeForScene(scene) : nullptr;
+}
+
+void PhGraphModel::finishPropertyEdit(bool refreshAfterCommit) {
+  if (!_propertyEditActive)
+    return;
+
+  auto *scene = _propertyEditScene;
+  const uint64_t sessionId = _propertyEditSessionId;
+  _propertyEditScene = nullptr;
+  _propertyEditSessionId = 0;
+  _propertyEditActive = false;
+
+  if (auto runtime = runtimeForScene(scene)) {
+    const bool threaded = runtime->isThreaded();
+    runtime->endPropertyEdit(sessionId, _cs);
+    if (refreshAfterCommit) {
+      if (threaded) {
+        QPointer<PhGraphModel> guard(this);
+        runtime->postTask([guard](PhScene &) {
+          if (guard)
+            QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                      Qt::QueuedConnection);
+        });
+      } else {
+        runtime->tick();
+        refresh();
+      }
+    } else if (!threaded) {
+      runtime->tick();
+    }
+  }
 }
 
 bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
@@ -641,23 +682,57 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
   if (!_scene)
     return;
   const std::string nodeId = id.toStdString();
-  PhVariant value(std::make_shared<PhVector2f>(static_cast<float>(x),
-                                               static_cast<float>(y)));
-  const auto position =
-      PhVector2f(static_cast<float>(x), static_cast<float>(y));
-  const bool synchronized =
-      runSceneTask([cs = _cs, nodeId, value, position](PhGraphScene &scene) {
-        auto *node = scene.findNode(nodeId);
-        if (!node)
-          return;
-        if (cs)
-          cs->execute(
-              std::make_unique<PhSetPropertyCommand>(node, "position", value));
-        else
-          node->setPosition(position);
-      });
-  if (synchronized)
-    refresh();
+  const auto position = std::make_shared<PhVector2f>(static_cast<float>(x),
+                                                     static_cast<float>(y));
+  if (auto runtime = runtimeForScene()) {
+    const bool threaded = runtime->isThreaded();
+    const uint64_t sessionId =
+        _propertyEditActive && _propertyEditScene == _scene
+            ? _propertyEditSessionId
+            : 0;
+    runtime->postPropertyEdit(
+        sessionId,
+        [nodeId,
+         position](PhScene &scene) -> std::optional<PhScenePropertyEdit> {
+          if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+            return std::nullopt;
+          auto &graph = static_cast<PhGraphScene &>(scene);
+          auto *node = graph.findNode(nodeId);
+          if (!node)
+            return std::nullopt;
+          return PhScenePropertyEdit{PhRef<PhObject>(node), "position",
+                                     PhVariant(position)};
+        },
+        _cs);
+
+    if (sessionId == 0) {
+      if (threaded) {
+        QPointer<PhGraphModel> guard(this);
+        runtime->postTask([guard](PhScene &) {
+          if (guard)
+            QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                      Qt::QueuedConnection);
+        });
+      } else {
+        runtime->tick();
+        refresh();
+      }
+    } else if (!threaded) {
+      runtime->tick();
+    }
+    return;
+  }
+
+  auto *node = _scene->findNode(nodeId);
+  if (!node)
+    return;
+  PhVariant value(position);
+  if (_cs)
+    _cs->execute(std::make_unique<PhSetPropertyCommand>(node, "position",
+                                                        std::move(value)));
+  else
+    PhPropertyEditSession::applyDirect(node, "position", std::move(value));
+  refresh();
 }
 
 void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
@@ -666,62 +741,83 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
     return;
   const std::string nodeId = id.toStdString();
   const std::string propertyName = name.toStdString();
-  QPointer<PhGraphModel> guard(this);
-  runSceneTask(
-      [guard, cs = _cs, nodeId, propertyName,
-       value](PhGraphScene &scene) mutable {
-        if (!guard)
-          return;
-        auto *node = scene.findNode(nodeId);
-        if (!node)
-          return;
-        auto *ti = PhTypeRegistry::getType(&typeid(*node));
-        if (!ti)
-          return;
-        auto *prop = ti->getProperty(propertyName);
-        if (!prop || prop->isReadOnly())
-          return;
-        PhVariant pv;
-        if (!makeGraphPropertyValue(prop, value, pv))
-          return;
+  if (auto runtime = runtimeForScene()) {
+    const bool threaded = runtime->isThreaded();
+    const uint64_t sessionId =
+        _propertyEditActive && _propertyEditScene == _scene
+            ? _propertyEditSessionId
+            : 0;
+    runtime->postPropertyEdit(
+        sessionId,
+        [nodeId, propertyName,
+         value](PhScene &scene) mutable -> std::optional<PhScenePropertyEdit> {
+          if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+            return std::nullopt;
+          auto &graph = static_cast<PhGraphScene &>(scene);
+          auto *node = graph.findNode(nodeId);
+          if (!node)
+            return std::nullopt;
+          auto *ti = PhTypeRegistry::getType(&typeid(*node));
+          if (!ti)
+            return std::nullopt;
+          auto *prop = ti->getProperty(propertyName);
+          if (!prop || prop->isReadOnly())
+            return std::nullopt;
+          PhVariant pv;
+          if (!makeGraphPropertyValue(prop, value, pv))
+            return std::nullopt;
+          return PhScenePropertyEdit{PhRef<PhObject>(node), propertyName,
+                                     std::move(pv)};
+        },
+        _cs);
 
-        guard->_editSession.apply(cs, node, propertyName, std::move(pv));
-        // Live gesture edits stay silent: a graphChanged rebuild would recreate
-        // the delegates and steal focus from the field being edited.
-        if (!guard->_editSession.active())
-          QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
-                                    Qt::QueuedConnection);
-      },
-      false);
+    if (sessionId == 0) {
+      if (threaded) {
+        QPointer<PhGraphModel> guard(this);
+        runtime->postTask([guard](PhScene &) {
+          if (guard)
+            QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                      Qt::QueuedConnection);
+        });
+      } else {
+        runtime->tick();
+        refresh();
+      }
+    } else if (!threaded) {
+      runtime->tick();
+    }
+    return;
+  }
+
+  PhVariant pv;
+  auto *node = _scene->findNode(nodeId);
+  auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
+  auto *prop = ti ? ti->getProperty(propertyName) : nullptr;
+  if (!prop || prop->isReadOnly() || !makeGraphPropertyValue(prop, value, pv))
+    return;
+  if (_cs)
+    _cs->execute(
+        std::make_unique<PhSetPropertyCommand>(node, propertyName, pv));
+  else
+    PhPropertyEditSession::applyDirect(node, propertyName, pv);
+  refresh();
 }
 
 void PhGraphModel::beginEdit() {
   if (!_scene)
     return;
-  QPointer<PhGraphModel> guard(this);
-  runSceneTask(
-      [guard](PhGraphScene &) {
-        if (guard)
-          guard->_editSession.begin();
-      },
-      false);
+  if (auto runtime = runtimeForScene()) {
+    _propertyEditScene = _scene;
+    _propertyEditSessionId = reinterpret_cast<uintptr_t>(this);
+    _propertyEditActive = true;
+    const bool threaded = runtime->isThreaded();
+    runtime->beginPropertyEdit(_propertyEditSessionId);
+    if (!threaded)
+      runtime->tick();
+  }
 }
 
-void PhGraphModel::endEdit() {
-  if (!_scene)
-    return;
-  QPointer<PhGraphModel> guard(this);
-  runSceneTask(
-      [guard, cs = _cs](PhGraphScene &) {
-        if (!guard || !guard->_editSession.active())
-          return;
-        guard->_editSession.end(cs);
-        if (!guard->_editSession.active())
-          QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
-                                    Qt::QueuedConnection);
-      },
-      false);
-}
+void PhGraphModel::endEdit() { finishPropertyEdit(true); }
 
 void PhGraphModel::process() {
   if (!_scene)

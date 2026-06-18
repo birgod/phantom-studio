@@ -324,6 +324,16 @@ Rectangle {
                     property real grabDX: 0
                     property real grabDY: 0
                     property bool moving: false
+                    function commitMove() {
+                        if (!moving)
+                            return
+                        var p = root.live[nodeRect.nodeId]
+                        if (p)
+                            graphModel.setNodePosition(
+                                nodeRect.nodeId, p.x, p.y)
+                        moving = false
+                        graphModel.endEdit()
+                    }
                     onPressed: (m) => {
                         nodeRect.selectSelf()
                         root.forceActiveFocus()
@@ -335,6 +345,7 @@ Rectangle {
                         grabDX = w.x - root.nodeX(nodeRect.nodeId, modelData.x)
                         grabDY = w.y - root.nodeY(nodeRect.nodeId, modelData.y)
                         moving = true
+                        graphModel.beginEdit()
                     }
                     onPositionChanged: (m) => {
                         if (!moving)
@@ -343,15 +354,17 @@ Rectangle {
                         root.live[nodeRect.nodeId] =
                             { x: w.x - grabDX, y: w.y - grabDY }
                         root.rev++
+                        graphModel.setNodePosition(
+                            nodeRect.nodeId,
+                            root.live[nodeRect.nodeId].x,
+                            root.live[nodeRect.nodeId].y)
                     }
-                    onReleased: {
+                    onReleased: commitMove()
+                    onCanceled: {
                         if (!moving)
                             return
                         moving = false
-                        var p = root.live[nodeRect.nodeId]
-                        if (p)
-                            graphModel.setNodePosition(
-                                nodeRect.nodeId, p.x, p.y)
+                        graphModel.endEdit()
                     }
                 }
 

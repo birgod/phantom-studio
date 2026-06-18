@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,12 @@ struct PH_API PhSceneRenderFrame {
   }
 };
 
+struct PH_API PhScenePropertyEdit {
+  PhRef<PhObject> target;
+  std::string name;
+  PhVariant value;
+};
+
 /**
  * @brief Per-scene execution context (headless, GPU-free)
  *
@@ -59,6 +66,8 @@ private:
 
 public:
   using Task = std::function<void(PhScene &)>;
+  using PropertyEditBuilder =
+      std::function<std::optional<PhScenePropertyEdit>(PhScene &)>;
 
   explicit PhSceneRuntime(std::shared_ptr<PhScene> scene);
   ~PhSceneRuntime();
@@ -79,6 +88,8 @@ public:
   void postEvent(PhEventEnvelope event);
   void postTask(Task task);
   void beginPropertyEdit(uint64_t sessionId);
+  void postPropertyEdit(uint64_t sessionId, PropertyEditBuilder builder,
+                        PhCommandServer *commandServer);
   void applyPropertyEdit(uint64_t sessionId, PhRef<PhObject> target,
                          std::string name, PhVariant value,
                          PhCommandServer *commandServer);

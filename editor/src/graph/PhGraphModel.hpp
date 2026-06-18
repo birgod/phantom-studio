@@ -1,11 +1,11 @@
 #pragma once
 
-#include <PhPropertyEditSession.hpp>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -54,8 +54,8 @@ public:
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
   Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value);
-  // Edit gesture: between beginEdit() and endEdit() setNodeProperty applies
-  // live without emitting commands (or graphChanged); endEdit() emits a single
+  // Edit gesture: between beginEdit() and endEdit(), node property / position
+  // edits apply live without rebuilding the graph; endEdit() emits a single
   // command for the whole gesture and one graphChanged.
   Q_INVOKABLE void beginEdit();
   Q_INVOKABLE void endEdit();
@@ -88,6 +88,8 @@ private:
   // Mirror the hub's selection onto the canvas highlight.
   void reflectSelection(const PhSelectionModel::Selection &selection);
   std::shared_ptr<PhSceneRuntime> runtimeForScene() const;
+  std::shared_ptr<PhSceneRuntime> runtimeForScene(PhGraphScene *scene) const;
+  void finishPropertyEdit(bool refreshAfterCommit);
   bool runSceneTask(std::function<void(PhGraphScene &)> task,
                     bool refreshWhenThreaded = true);
   void rebuildTargetSnapshots();
@@ -98,7 +100,9 @@ private:
   PhGraphScene *_scene = nullptr;
   PhCommandServer *_cs = nullptr;
   PhSelectionModel *_selection = nullptr;
-  PhPropertyEditSession _editSession;
+  PhGraphScene *_propertyEditScene = nullptr;
+  uint64_t _propertyEditSessionId = 0;
+  bool _propertyEditActive = false;
   QVariantList _nodesSnapshot;
   QVariantList _connectionsSnapshot;
   QVariantMap _portValuesSnapshot;
