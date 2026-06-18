@@ -17,13 +17,18 @@ struct Input
     uint vertexId : SV_VertexID;
 };
 
+// SV_Position must come after the TEXCOORD varyings: DXC assigns output
+// registers in declaration order, and the pixel shader's inputs (which have no
+// SV_Position) start at register 0. Declaring SV_Position first would shift the
+// TEXCOORDs by one register and break VS/PS linkage on D3D12 (DXIL). SPIR-V is
+// unaffected because SV_Position is a builtin there, so this only bites Windows.
 struct Output
 {
-    float4 position : SV_Position;
     float4 color : TEXCOORD0;
     float2 pixelPos : TEXCOORD1;
     float4 segment : TEXCOORD2; // xy = p0, zw = p1 (pixels)
     float2 params : TEXCOORD3;  // x = half width, y = cap
+    float4 position : SV_Position;
 };
 
 static const float kMinW = 1e-3;
