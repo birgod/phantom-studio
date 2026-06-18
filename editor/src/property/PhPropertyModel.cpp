@@ -20,7 +20,6 @@
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhSetPropertyCommand.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -80,33 +79,37 @@ PhPropertyModel::~PhPropertyModel() {
   clearResourcePropertyChangeConnection();
 }
 
-void PhPropertyModel::beginEdit() { _editSession.begin(); }
+void PhPropertyModel::beginEdit() {
+  if (auto *scene = sceneForCurrentEdit()) {
+    if (auto runtime = runtimeForScene(scene)) {
+      _sceneEditSessionScene = scene;
+      _sceneEditSessionId = reinterpret_cast<uintptr_t>(this);
+      _sceneEditSessionActive = true;
+      const bool threaded = runtime->isThreaded();
+      runtime->beginPropertyEdit(_sceneEditSessionId);
+      if (!threaded)
+        runtime->tick();
+      return;
+    }
+  }
 
-void PhPropertyModel::endEdit() { _editSession.end(_cs); }
+  _editSession.begin();
+}
 
-void PhPropertyModel::applyProperty(PhObject *target, std::string name,
-                                    PhVariant value) {
-  if (target && !_editSession.active()) {
-    if (auto *scene = sceneForTarget(target)) {
-      if (auto runtime = runtimeForScene(scene)) {
-        PhRef<PhObject> targetRef(target);
-        auto *commandServer = _cs;
-        const bool threaded = runtime->isThreaded();
-        QPointer<PhPropertyModel> guard(this);
-        runtime->postTask([targetRef, propertyName = std::move(name),
-                           propertyValue = std::move(value), commandServer,
-                           threaded, guard](PhScene &) {
-          auto *resolvedTarget = targetRef.get();
-          if (!resolvedTarget)
-            return;
-          if (commandServer) {
-            commandServer->execute(std::make_unique<PhSetPropertyCommand>(
-                resolvedTarget, propertyName, propertyValue));
-          } else {
-            PhPropertyEditSession::applyDirect(resolvedTarget, propertyName,
-                                               propertyValue);
-          }
-          if (threaded && guard)
+void PhPropertyModel::endEdit() {
+  if (_sceneEditSessionActive) {
+    auto *scene = _sceneEditSessionScene;
+    const uint64_t sessionId = _sceneEditSessionId;
+    _sceneEditSessionActive = false;
+    _sceneEditSessionScene = nullptr;
+    _sceneEditSessionId = 0;
+    if (auto runtime = runtimeForScene(scene)) {
+      QPointer<PhPropertyModel> guard(this);
+      const bool threaded = runtime->isThreaded();
+      runtime->endPropertyEdit(sessionId, _cs);
+      if (threaded) {
+        runtime->postTask([guard](PhScene &) {
+          if (guard)
             QMetaObject::invokeMethod(
                 guard,
                 [guard]() {
@@ -115,14 +118,62 @@ void PhPropertyModel::applyProperty(PhObject *target, std::string name,
                 },
                 Qt::QueuedConnection);
         });
-        if (!threaded)
+      } else {
+        runtime->tick();
+        refreshSelection();
+      }
+      return;
+    }
+  }
+
+  _editSession.end(_cs);
+}
+
+void PhPropertyModel::applyProperty(PhObject *target, std::string name,
+                                    PhVariant value) {
+  if (target) {
+    if (auto *scene = sceneForTarget(target); scene) {
+      if (auto runtime = runtimeForScene(scene)) {
+        const bool threaded = runtime->isThreaded();
+        const uint64_t sessionId =
+            _sceneEditSessionActive && _sceneEditSessionScene == scene
+                ? _sceneEditSessionId
+                : 0;
+        runtime->applyPropertyEdit(sessionId, PhRef<PhObject>(target),
+                                   std::move(name), std::move(value), _cs);
+        if (threaded) {
+          QPointer<PhPropertyModel> guard(this);
+          runtime->postTask([guard](PhScene &) {
+            if (guard)
+              QMetaObject::invokeMethod(
+                  guard,
+                  [guard]() {
+                    if (guard)
+                      guard->refreshSelection();
+                  },
+                  Qt::QueuedConnection);
+          });
+        } else {
           runtime->tick();
+        }
         return;
       }
     }
   }
 
   _editSession.apply(_cs, target, std::move(name), std::move(value));
+}
+
+PhScene *PhPropertyModel::sceneForCurrentEdit() const {
+  if (_node)
+    return _node->getScene();
+  if (_node2d)
+    return _node2d->getScene();
+  if (_objectScene)
+    return _objectScene;
+  if (_scene)
+    return _scene;
+  return nullptr;
 }
 
 PhScene *PhPropertyModel::sceneForTarget(PhObject *target) const {

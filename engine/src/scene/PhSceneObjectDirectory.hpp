@@ -1,0 +1,45 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <string>
+#include <string_view>
+#include <vector>
+
+class PhObject;
+class PhScene;
+
+struct PH_API PhSceneObjectDirectoryEntry {
+  std::string id;
+  std::string parentId;
+  std::string name;
+  std::string objectKind;
+  std::string typeName;
+  std::string tag;
+  std::vector<std::string> editableProperties;
+  int siblingIndex = -1;
+  bool active = true;
+  bool hiddenInHierarchy = false;
+};
+
+struct PH_API PhSceneObjectKind {
+  static constexpr std::string_view Object = "object";
+  static constexpr std::string_view Node3d = "node3d";
+  static constexpr std::string_view Node2d = "node2d";
+  static constexpr std::string_view Component3d = "component3d";
+  static constexpr std::string_view Component2d = "component2d";
+  static constexpr std::string_view GraphNode = "graphNode";
+};
+
+struct PH_API PhSceneObjectDirectory {
+  std::string rootObjectId;
+  std::string rootObjectKind;
+  std::vector<PhSceneObjectDirectoryEntry> objects;
+
+  const PhSceneObjectDirectoryEntry *findObject(std::string_view id) const;
+  std::vector<const PhSceneObjectDirectoryEntry *>
+  childObjects(std::string_view parentId, std::string_view objectKind,
+               bool includeHidden = false) const;
+};
+
+PH_API PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object);
+PH_API PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene);

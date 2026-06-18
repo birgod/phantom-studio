@@ -22,8 +22,8 @@ class PhNode3d;
 class PhObject;
 class PhResourceServer;
 class PhScene;
-struct PhSceneObjectSnapshot;
-struct PhSceneObjectSnapshotEntry;
+struct PhSceneObjectDirectory;
+struct PhSceneObjectDirectoryEntry;
 class PhSceneRuntime;
 class PhSceneServer;
 
@@ -244,30 +244,27 @@ private:
   void removeSubtree(Item *root);
   std::vector<QString> buildSignature() const;
   std::vector<QString> buildLiveSignature() const;
-  std::shared_ptr<const PhSceneObjectSnapshot>
-  latestObjectSnapshotForScene(PhScene *scene) const;
-  const PhSceneObjectSnapshotEntry *
-  findObjectSnapshotEntry(const PhSceneObjectSnapshot *snapshot,
-                          const QString &objectId) const;
-  void applyObjectSnapshot(Item *item,
-                           const PhSceneObjectSnapshot *snapshot) const;
-  void refreshItemSnapshots();
+  std::shared_ptr<const PhSceneObjectDirectory>
+  latestObjectDirectoryForScene(PhScene *scene) const;
+  void applyObjectDirectory(Item *item,
+                            const PhSceneObjectDirectory *directory) const;
+  void refreshItemDirectory();
   void emitDataChangedForVisible();
   Item *appendItem(std::unique_ptr<Item> item);
   std::vector<Item *> detachItemTree(Item *item);
   void eraseDetachedItems(const std::vector<Item *> &items);
   Item *appendScene(const QString &name, PhScene *scene);
-  bool buildSnapshotTree(Item *sceneItem, PhScene *scene,
-                         const PhSceneObjectSnapshot *snapshot);
-  bool appendSnapshotChildren(Item *parent,
-                              const PhSceneObjectSnapshot *snapshot,
-                              const std::string &parentId, ItemKind kind);
+  bool buildDirectoryTree(Item *sceneItem,
+                          const PhSceneObjectDirectory *directory);
+  bool appendDirectoryChildren(Item *parent,
+                               const PhSceneObjectDirectory *directory,
+                               const std::string &parentId, ItemKind kind);
   void appendNode3dChildren(Item *parent, PhNode3d *node,
-                            const PhSceneObjectSnapshot *snapshot);
+                            const PhSceneObjectDirectory *directory);
   void appendNode2dChildren(Item *parent, PhNode2d *node,
-                            const PhSceneObjectSnapshot *snapshot);
+                            const PhSceneObjectDirectory *directory);
   void appendGraphNodes(Item *parent, PhGraphScene *scene,
-                        const PhSceneObjectSnapshot *snapshot);
+                        const PhSceneObjectDirectory *directory);
 
   PhNode3d *node3d(const QModelIndex &index) const;
   PhNode2d *node2d(const QModelIndex &index) const;

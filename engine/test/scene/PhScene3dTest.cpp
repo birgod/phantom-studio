@@ -5,7 +5,7 @@
 #include <PhNodePreset.hpp>
 #include <PhReflection.hpp>
 #include <PhScene3d.hpp>
-#include <PhSceneObjectSnapshot.hpp>
+#include <PhSceneObjectDirectory.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeRegistry.hpp>
 #include <algorithm>
@@ -484,30 +484,35 @@ TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
   EXPECT_EQ(editorComponentRenderer->renderCount, 1);
 }
 
-TEST(PhScene3dTest, SceneObjectSnapshotListsEditableProperties) {
+TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   PhScene3d scene;
-  auto *node = new PhNode3d("SnapshotNode");
+  auto *node = new PhNode3d("DirectoryNode");
   node->setActive(false);
   node->setTag("enemy");
-  auto *child = new PhNode3d("SnapshotChild");
+  auto *child = new PhNode3d("DirectoryChild");
   child->setFlag(PhNodeFlag::HiddenInHierarchy);
   node->addChild(child);
   scene.getRootNode()->addChild(node);
 
-  const auto snapshot = snapshotSceneObjects(scene);
+  const auto directory = buildSceneObjectDirectory(scene);
 
-  const PhSceneObjectSnapshotEntry *entry = nullptr;
-  const PhSceneObjectSnapshotEntry *childEntry = nullptr;
-  for (const auto &candidate : snapshot.objects) {
+  const PhSceneObjectDirectoryEntry *entry = nullptr;
+  const PhSceneObjectDirectoryEntry *childEntry = nullptr;
+  for (const auto &candidate : directory.objects) {
     if (candidate.id == node->getId())
       entry = &candidate;
     else if (candidate.id == child->getId())
       childEntry = &candidate;
   }
 
+  EXPECT_EQ(directory.rootObjectId, scene.getRootNode()->getId());
+  EXPECT_EQ(directory.rootObjectKind, PhSceneObjectKind::Node3d);
+
   ASSERT_NE(entry, nullptr);
-  EXPECT_EQ(entry->name, "SnapshotNode");
-  EXPECT_EQ(entry->objectKind, "node3d");
+  EXPECT_EQ(directory.findObject(node->getId()), entry);
+  EXPECT_EQ(directory.findObject("missing"), nullptr);
+  EXPECT_EQ(entry->name, "DirectoryNode");
+  EXPECT_EQ(entry->objectKind, PhSceneObjectKind::Node3d);
   EXPECT_EQ(entry->typeName, "PhNode3d");
   EXPECT_EQ(entry->parentId, scene.getRootNode()->getId());
   EXPECT_EQ(entry->siblingIndex, 0);
@@ -525,6 +530,17 @@ TEST(PhScene3dTest, SceneObjectSnapshotListsEditableProperties) {
   EXPECT_EQ(childEntry->parentId, node->getId());
   EXPECT_EQ(childEntry->siblingIndex, 0);
   EXPECT_TRUE(childEntry->hiddenInHierarchy);
+
+  const auto rootChildren = directory.childObjects(scene.getRootNode()->getId(),
+                                                   PhSceneObjectKind::Node3d);
+  ASSERT_EQ(rootChildren.size(), 1u);
+  EXPECT_EQ(rootChildren.front(), entry);
+  EXPECT_TRUE(
+      directory.childObjects(node->getId(), PhSceneObjectKind::Node3d).empty());
+  const auto allNodeChildren =
+      directory.childObjects(node->getId(), PhSceneObjectKind::Node3d, true);
+  ASSERT_EQ(allNodeChildren.size(), 1u);
+  EXPECT_EQ(allNodeChildren.front(), childEntry);
 }
 
 // ============================================================================

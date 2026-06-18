@@ -3,13 +3,18 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhEvent.hpp"
+#include "PhRef.hpp"
+#include "PhVariant.hpp"
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+class PhCommandServer;
+class PhObject;
 class PhScene;
-struct PhSceneObjectSnapshot;
+struct PhSceneObjectDirectory;
 
 struct PH_API PhSceneRenderRequest {
   uint64_t viewportId = 0;
@@ -73,11 +78,16 @@ public:
 
   void postEvent(PhEventEnvelope event);
   void postTask(Task task);
+  void beginPropertyEdit(uint64_t sessionId);
+  void applyPropertyEdit(uint64_t sessionId, PhRef<PhObject> target,
+                         std::string name, PhVariant value,
+                         PhCommandServer *commandServer);
+  void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
   void setRenderRequest(PhSceneRenderRequest request);
   void removeRenderRequest(uint64_t viewportId);
   std::shared_ptr<const PhSceneRenderFrame>
   latestFrame(uint64_t viewportId) const;
-  std::shared_ptr<const PhSceneObjectSnapshot> latestObjectSnapshot() const;
+  std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory() const;
 
   PhScene *getScene() const;
 
@@ -91,5 +101,5 @@ public:
 private:
   void loopThread();
   void stepRuntime(double frameTime);
-  void publishObjectSnapshot();
+  void publishObjectDirectory();
 };

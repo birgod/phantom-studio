@@ -1,0 +1,132 @@
+#include "PhSceneObjectDirectory.hpp"
+
+#include "PhComponent2d.hpp"
+#include "PhComponent3d.hpp"
+#include "PhGraphNode.hpp"
+#include "PhGraphScene.hpp"
+#include "PhNode2d.hpp"
+#include "PhNode3d.hpp"
+#include "PhObject.hpp"
+#include "PhPropertyInfo.hpp"
+#include "PhScene.hpp"
+#include "PhScene2d.hpp"
+#include "PhScene3d.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include <algorithm>
+
+namespace {
+std::vector<std::string> editablePropertyNames(const PhObject &object) {
+  std::vector<std::string> out;
+  auto *type = PhTypeRegistry::getType(&typeid(object));
+  if (!type)
+    return out;
+
+  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    auto *property = type->getPropertyAt(i);
+    const std::string name = property->getName();
+    if (property->isReadOnly() || name == "id" || name == "runtimeId")
+      continue;
+    out.push_back(name);
+  }
+  return out;
+}
+
+template <typename Node> int siblingIndexOf(const Node *node) {
+  if (!node || !node->getParent())
+    return -1;
+  auto children = node->getParent()->getChildren();
+  const auto it = std::find(children.begin(), children.end(), node);
+  return it == children.end() ? -1 : static_cast<int>(it - children.begin());
+}
+} // namespace
+
+const PhSceneObjectDirectoryEntry *
+PhSceneObjectDirectory::findObject(std::string_view id) const {
+  const auto it = std::find_if(objects.begin(), objects.end(),
+                               [id](const PhSceneObjectDirectoryEntry &entry) {
+                                 return entry.id == id;
+                               });
+  return it == objects.end() ? nullptr : &*it;
+}
+
+std::vector<const PhSceneObjectDirectoryEntry *>
+PhSceneObjectDirectory::childObjects(std::string_view parentId,
+                                     std::string_view objectKind,
+                                     bool includeHidden) const {
+  std::vector<const PhSceneObjectDirectoryEntry *> entries;
+  for (const auto &entry : objects) {
+    if (entry.objectKind == objectKind && entry.parentId == parentId &&
+        (includeHidden || !entry.hiddenInHierarchy))
+      entries.push_back(&entry);
+  }
+  std::stable_sort(entries.begin(), entries.end(),
+                   [](const PhSceneObjectDirectoryEntry *a,
+                      const PhSceneObjectDirectoryEntry *b) {
+                     if (a->siblingIndex < 0 || b->siblingIndex < 0)
+                       return a->siblingIndex >= 0 && b->siblingIndex < 0;
+                     return a->siblingIndex < b->siblingIndex;
+                   });
+  return entries;
+}
+
+PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
+  PhSceneObjectDirectoryEntry entry;
+  entry.id = object.getId();
+
+  auto *type = PhTypeRegistry::getType(&typeid(object));
+  entry.typeName = type ? type->getName() : "Object";
+  entry.name = object.getName().empty() ? entry.typeName : object.getName();
+  entry.objectKind = PhSceneObjectKind::Object;
+  entry.editableProperties = editablePropertyNames(object);
+  if (auto *node = dynamic_cast<const PhNode3d *>(&object)) {
+    entry.objectKind = PhSceneObjectKind::Node3d;
+    if (auto *parent = node->getParent())
+      entry.parentId = parent->getId();
+    entry.active = node->isActive();
+    entry.tag = node->getTag();
+    entry.siblingIndex = siblingIndexOf(node);
+    entry.hiddenInHierarchy = node->hasFlag(PhNodeFlag::HiddenInHierarchy);
+  } else if (auto *node = dynamic_cast<const PhNode2d *>(&object)) {
+    entry.objectKind = PhSceneObjectKind::Node2d;
+    if (auto *parent = node->getParent())
+      entry.parentId = parent->getId();
+    entry.active = node->isActive();
+    entry.tag = node->getTag();
+    entry.siblingIndex = siblingIndexOf(node);
+    entry.hiddenInHierarchy = node->hasFlag(PhNode2dFlag::HiddenInHierarchy);
+  } else if (auto *component = dynamic_cast<const PhComponent3d *>(&object)) {
+    entry.objectKind = PhSceneObjectKind::Component3d;
+    if (auto *node = component->getNode())
+      entry.parentId = node->getId();
+  } else if (auto *component = dynamic_cast<const PhComponent2d *>(&object)) {
+    entry.objectKind = PhSceneObjectKind::Component2d;
+    if (auto *node = component->getNode())
+      entry.parentId = node->getId();
+  } else if (dynamic_cast<const PhGraphNode *>(&object)) {
+    entry.objectKind = PhSceneObjectKind::GraphNode;
+  }
+  return entry;
+}
+
+PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene) {
+  PhSceneObjectDirectory directory;
+  if (auto *scene3d = dynamic_cast<const PhScene3d *>(&scene);
+      scene3d && scene3d->getRootNode()) {
+    directory.rootObjectId = scene3d->getRootNode()->getId();
+    directory.rootObjectKind = PhSceneObjectKind::Node3d;
+  } else if (auto *scene2d = dynamic_cast<const PhScene2d *>(&scene);
+             scene2d && scene2d->getRootNode()) {
+    directory.rootObjectId = scene2d->getRootNode()->getId();
+    directory.rootObjectKind = PhSceneObjectKind::Node2d;
+  } else if (dynamic_cast<const PhGraphScene *>(&scene)) {
+    directory.rootObjectKind = PhSceneObjectKind::GraphNode;
+  }
+
+  for (auto *object : scene.collectObjects()) {
+    if (!object)
+      continue;
+    directory.objects.push_back(describeSceneObject(*object));
+  }
+  return directory;
+}

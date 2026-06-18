@@ -1,8 +1,9 @@
+#include <PhCommandServer.hpp>
 #include <PhEventQueue.hpp>
 #include <PhEventServer.hpp>
 #include <PhObject.hpp>
 #include <PhScene.hpp>
-#include <PhSceneObjectSnapshot.hpp>
+#include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <SDL3/SDL.h>
@@ -38,9 +39,20 @@ public:
   }
 };
 
-class SnapshotScene : public PhScene {
+class RuntimeOrderScene : public RecordingScene {
 public:
-  SnapshotScene() : PhScene(SceneType::Custom) { object.setName("Initial"); }
+  bool taskRan = false;
+  bool eventSawTask = false;
+
+  void onSceneEvent(const PhEventEnvelope &envelope) override {
+    eventSawTask = taskRan;
+    RecordingScene::onSceneEvent(envelope);
+  }
+};
+
+class DirectoryScene : public PhScene {
+public:
+  DirectoryScene() : PhScene(SceneType::Custom) { object.setName("Initial"); }
 
   PhObject object;
   mutable std::mutex collectMutex;
@@ -73,13 +85,13 @@ PhEventEnvelope keyEvent(uint64_t sequence, uint32_t keycode) {
   };
 }
 
-bool snapshotContainsName(
-    const std::shared_ptr<const PhSceneObjectSnapshot> &snapshot,
+bool directoryContainsName(
+    const std::shared_ptr<const PhSceneObjectDirectory> &directory,
     const std::string &name) {
-  if (!snapshot)
+  if (!directory)
     return false;
-  return std::any_of(snapshot->objects.begin(), snapshot->objects.end(),
-                     [&name](const PhSceneObjectSnapshotEntry &entry) {
+  return std::any_of(directory->objects.begin(), directory->objects.end(),
+                     [&name](const PhSceneObjectDirectoryEntry &entry) {
                        return entry.name == name;
                      });
 }
@@ -152,18 +164,59 @@ TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
   EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
 }
 
-TEST(PhSceneRuntimeTest, PublishesObjectSnapshotAfterTasks) {
-  auto scene = std::make_shared<SnapshotScene>();
+TEST(PhSceneRuntimeTest, ProcessesTasksBeforeEventsWithinFrame) {
+  auto scene = std::make_shared<RuntimeOrderScene>();
   PhSceneRuntime runtime(scene);
 
-  ASSERT_TRUE(snapshotContainsName(runtime.latestObjectSnapshot(), "Initial"));
-
+  runtime.postEvent(keyEvent(40, 5));
   runtime.postTask([](PhScene &scene) {
-    static_cast<SnapshotScene &>(scene).object.setName("Updated");
+    static_cast<RuntimeOrderScene &>(scene).taskRan = true;
   });
   runtime.tick();
 
-  EXPECT_TRUE(snapshotContainsName(runtime.latestObjectSnapshot(), "Updated"));
+  EXPECT_TRUE(scene->eventSawTask);
+  EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{40}));
+}
+
+TEST(PhSceneRuntimeTest, PublishesObjectDirectoryAfterTasks) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+
+  ASSERT_TRUE(
+      directoryContainsName(runtime.latestObjectDirectory(), "Initial"));
+
+  runtime.postTask([](PhScene &scene) {
+    static_cast<DirectoryScene &>(scene).object.setName("Updated");
+  });
+  runtime.tick();
+
+  EXPECT_TRUE(
+      directoryContainsName(runtime.latestObjectDirectory(), "Updated"));
+}
+
+TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesWithinRuntimeTaskOrder) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+  PhCommandServer commands;
+  ASSERT_TRUE(commands.initialize());
+
+  constexpr uint64_t sessionId = 42;
+  runtime.beginPropertyEdit(sessionId);
+  runtime.applyPropertyEdit(sessionId, PhRef<PhObject>(&scene->object), "name",
+                            PhVariant(std::string("First")), &commands);
+  runtime.applyPropertyEdit(sessionId, PhRef<PhObject>(&scene->object), "name",
+                            PhVariant(std::string("Second")), &commands);
+  runtime.endPropertyEdit(sessionId, &commands);
+  runtime.tick();
+
+  EXPECT_EQ(scene->object.getName(), "Second");
+  ASSERT_TRUE(commands.canUndo());
+
+  commands.undo();
+  EXPECT_EQ(scene->object.getName(), "Initial");
+
+  commands.redo();
+  EXPECT_EQ(scene->object.getName(), "Second");
 }
 
 TEST(PhSceneRuntimeTest, StopStopsSceneStartedOutsideRuntime) {
@@ -209,8 +262,8 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsTaskExecution) {
   EXPECT_NE(taskThread, callerThread);
 }
 
-TEST(PhSceneRuntimeTest, DedicatedRuntimePublishesObjectSnapshot) {
-  auto scene = std::make_shared<SnapshotScene>();
+TEST(PhSceneRuntimeTest, DedicatedRuntimePublishesObjectDirectory) {
+  auto scene = std::make_shared<DirectoryScene>();
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
   runtime.setTargetFPS(240.0f);
@@ -218,15 +271,15 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimePublishesObjectSnapshot) {
   const auto callerThread = std::this_thread::get_id();
   runtime.start();
   runtime.postTask([](PhScene &scene) {
-    static_cast<SnapshotScene &>(scene).object.setName("Threaded");
+    static_cast<DirectoryScene &>(scene).object.setName("Threaded");
   });
 
-  std::shared_ptr<const PhSceneObjectSnapshot> snapshot;
+  std::shared_ptr<const PhSceneObjectDirectory> directory;
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (std::chrono::steady_clock::now() < deadline) {
-    snapshot = runtime.latestObjectSnapshot();
-    if (snapshotContainsName(snapshot, "Threaded"))
+    directory = runtime.latestObjectDirectory();
+    if (directoryContainsName(directory, "Threaded"))
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
@@ -238,7 +291,7 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimePublishesObjectSnapshot) {
   }
   runtime.stop();
 
-  ASSERT_TRUE(snapshotContainsName(snapshot, "Threaded"));
+  ASSERT_TRUE(directoryContainsName(directory, "Threaded"));
   EXPECT_NE(collectThread, callerThread);
 }
 

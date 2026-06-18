@@ -15,7 +15,7 @@
 #include <PhPropertyInfo.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhScene.hpp>
-#include <PhSceneObjectSnapshot.hpp>
+#include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSetPropertyCommand.hpp>
@@ -348,7 +348,7 @@ QVariantList portList(const std::vector<PhGraphPort *> &ports) {
 }
 
 // Addressable objects across all registered scenes for target pickers. This is
-// kept outside graph-scene snapshot generation so the runtime task only reads
+// kept outside graph-scene directory generation so the runtime task only reads
 // the graph scene it owns.
 GraphTargetOptions buildTargetOptions() {
   GraphTargetOptions out;
@@ -364,11 +364,11 @@ GraphTargetOptions buildTargetOptions() {
     auto runtime = ss->getRuntime(sceneName);
     if (!runtime)
       continue;
-    auto snapshot = runtime->latestObjectSnapshot();
-    if (!snapshot)
+    auto directory = runtime->latestObjectDirectory();
+    if (!directory)
       continue;
 
-    for (const auto &entry : snapshot->objects) {
+    for (const auto &entry : directory->objects) {
       const QString type = QString::fromStdString(entry.typeName);
       const QString name = QString::fromStdString(entry.name);
       QVariantMap m;

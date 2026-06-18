@@ -5,13 +5,14 @@
 #include "PhEventServer.hpp"
 #include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
+#include "PhPropertyEditSession.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
 #include "PhScene2dRenderer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dRenderer.hpp"
-#include "PhSceneObjectSnapshot.hpp"
+#include "PhSceneObjectDirectory.hpp"
 #include <SDL3/SDL.h>
 #include <atomic>
 #include <cstring>
@@ -60,6 +61,7 @@ struct PhSceneRuntime::Impl {
   std::mutex taskMutex;
   std::vector<PhSceneRuntime::Task> pendingTasks;
   std::vector<PhSceneRuntime::Task> processingTasks;
+  std::unordered_map<uint64_t, PhPropertyEditSession> propertyEditSessions;
   std::mutex controlMutex;
   std::vector<Control> pendingControls;
 
@@ -73,8 +75,8 @@ struct PhSceneRuntime::Impl {
 
   mutable std::mutex renderMutex;
   std::unordered_map<uint64_t, RuntimeViewportRenderState> renderStates;
-  mutable std::mutex objectSnapshotMutex;
-  std::shared_ptr<const PhSceneObjectSnapshot> latestObjectSnapshot;
+  mutable std::mutex objectDirectoryMutex;
+  std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory;
 
   uint64_t tickLastTime = 0;
   double tickAccumulator = 0.0;
@@ -86,7 +88,7 @@ PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
   if (_impl->scene)
     if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
       es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
-  publishObjectSnapshot();
+  publishObjectDirectory();
 }
 
 PhSceneRuntime::~PhSceneRuntime() {
@@ -108,7 +110,7 @@ void PhSceneRuntime::start() {
         std::make_unique<std::thread>([this]() { this->loopThread(); });
   } else {
     _impl->scene->start();
-    publishObjectSnapshot();
+    publishObjectDirectory();
   }
 }
 
@@ -125,7 +127,7 @@ void PhSceneRuntime::stop() {
   if (_impl->scene &&
       _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
     _impl->scene->stop();
-  publishObjectSnapshot();
+  publishObjectDirectory();
 }
 
 void PhSceneRuntime::pause() {
@@ -231,9 +233,6 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
       _impl->scene->resume();
   }
 
-  _impl->eventQueue.drain(
-      [this](const PhEventEnvelope &e) { _impl->scene->onSceneEvent(e); });
-
   {
     std::lock_guard lock(_impl->taskMutex);
     _impl->pendingTasks.swap(_impl->processingTasks);
@@ -242,6 +241,9 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     if (task)
       task(*_impl->scene);
   _impl->processingTasks.clear();
+
+  _impl->eventQueue.drain(
+      [this](const PhEventEnvelope &e) { _impl->scene->onSceneEvent(e); });
 
   const bool running =
       _impl->scene->getSceneState() == PhScene::SceneState::Running;
@@ -323,7 +325,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   }
 
   _impl->scene->flushPendingDeletions();
-  publishObjectSnapshot();
+  publishObjectDirectory();
 }
 
 void PhSceneRuntime::tick() {
@@ -361,6 +363,50 @@ void PhSceneRuntime::postTask(Task task) {
   _impl->pendingTasks.push_back(std::move(task));
 }
 
+void PhSceneRuntime::beginPropertyEdit(uint64_t sessionId) {
+  if (sessionId == 0)
+    return;
+  postTask([this, sessionId](PhScene &) {
+    _impl->propertyEditSessions[sessionId].begin();
+  });
+}
+
+void PhSceneRuntime::applyPropertyEdit(uint64_t sessionId,
+                                       PhRef<PhObject> target, std::string name,
+                                       PhVariant value,
+                                       PhCommandServer *commandServer) {
+  postTask([this, sessionId, target = std::move(target), name = std::move(name),
+            value = std::move(value), commandServer](PhScene &) mutable {
+    auto *resolvedTarget = target.get();
+    if (!resolvedTarget)
+      return;
+
+    if (sessionId != 0) {
+      _impl->propertyEditSessions[sessionId].apply(
+          commandServer, resolvedTarget, name, std::move(value));
+      return;
+    }
+
+    PhPropertyEditSession session;
+    session.apply(commandServer, resolvedTarget, std::move(name),
+                  std::move(value));
+  });
+}
+
+void PhSceneRuntime::endPropertyEdit(uint64_t sessionId,
+                                     PhCommandServer *commandServer) {
+  if (sessionId == 0)
+    return;
+  postTask([this, sessionId, commandServer](PhScene &) {
+    auto it = _impl->propertyEditSessions.find(sessionId);
+    if (it == _impl->propertyEditSessions.end())
+      return;
+    it->second.end(commandServer);
+    if (!it->second.active())
+      _impl->propertyEditSessions.erase(it);
+  });
+}
+
 void PhSceneRuntime::setRenderRequest(PhSceneRenderRequest request) {
   if (request.viewportId == 0)
     return;
@@ -381,17 +427,17 @@ PhSceneRuntime::latestFrame(uint64_t viewportId) const {
   return it != _impl->renderStates.end() ? it->second.latestFrame : nullptr;
 }
 
-std::shared_ptr<const PhSceneObjectSnapshot>
-PhSceneRuntime::latestObjectSnapshot() const {
-  std::lock_guard lock(_impl->objectSnapshotMutex);
-  return _impl->latestObjectSnapshot;
+std::shared_ptr<const PhSceneObjectDirectory>
+PhSceneRuntime::latestObjectDirectory() const {
+  std::lock_guard lock(_impl->objectDirectoryMutex);
+  return _impl->latestObjectDirectory;
 }
 
-void PhSceneRuntime::publishObjectSnapshot() {
+void PhSceneRuntime::publishObjectDirectory() {
   if (!_impl->scene)
     return;
-  auto snapshot = std::make_shared<PhSceneObjectSnapshot>(
-      snapshotSceneObjects(*_impl->scene));
-  std::lock_guard lock(_impl->objectSnapshotMutex);
-  _impl->latestObjectSnapshot = std::move(snapshot);
+  auto directory = std::make_shared<PhSceneObjectDirectory>(
+      buildSceneObjectDirectory(*_impl->scene));
+  std::lock_guard lock(_impl->objectDirectoryMutex);
+  _impl->latestObjectDirectory = std::move(directory);
 }
