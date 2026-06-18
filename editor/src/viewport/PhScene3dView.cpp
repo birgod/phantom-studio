@@ -327,6 +327,17 @@ void PhScene3dView::PhScene3dViewNode::sync() {
     setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
     setFiltering(QSGTexture::Linear);
     _frameIndex = frame->frameIndex;
+  } else if (!_qsgTexture && _window) {
+    // No engine frame has arrived yet. A QSGSimpleTextureNode with a null
+    // texture makes the renderer call updateSampledImage() with no image, which
+    // on the D3D12 RHI backend fails to build a pipeline and wedges the scene
+    // graph until the next resize. Present a 1x1 transparent placeholder so the
+    // node is always renderable; it is replaced the moment a real frame lands.
+    QImage placeholder(1, 1, QImage::Format_RGBA8888);
+    placeholder.fill(Qt::transparent);
+    _qsgTexture = _window->createTextureFromImage(placeholder);
+    setTexture(_qsgTexture);
+    setFiltering(QSGTexture::Linear);
   }
   setRect(_item->boundingRect());
 }

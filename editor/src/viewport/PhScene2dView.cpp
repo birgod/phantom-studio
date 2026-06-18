@@ -412,6 +412,15 @@ void PhScene2dView::PhScene2dViewNode::sync(const QRectF &viewportRect) {
     setTexture(_qsgTexture);
     setFiltering(QSGTexture::Linear);
     _frameIndex = frame->frameIndex;
+  } else if (!_qsgTexture && _window) {
+    // No engine frame yet: present a 1x1 transparent placeholder so the node is
+    // never rendered with a null texture (which fails pipeline creation on the
+    // D3D12 RHI backend). Replaced as soon as a real frame arrives.
+    QImage placeholder(1, 1, QImage::Format_RGBA8888);
+    placeholder.fill(Qt::transparent);
+    _qsgTexture = _window->createTextureFromImage(placeholder);
+    setTexture(_qsgTexture);
+    setFiltering(QSGTexture::Linear);
   }
   setRect(viewportRect);
 }
