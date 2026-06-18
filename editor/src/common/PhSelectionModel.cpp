@@ -27,8 +27,6 @@ bool PhSelectionModel::selectById(Kind kind, const std::string &objectId,
   if (objectId.empty())
     return false;
   auto *object = PhObjectRegistry::resolve(objectId);
-  if (!object)
-    return false;
   select(Selection{kind, object, scene, objectId,
                    scene ? scene->getId() : std::string{}});
   return true;

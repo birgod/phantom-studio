@@ -350,6 +350,7 @@ private:
   void refreshFromResourceChange(uint64_t revision);
   void refreshFromResourceLocalEdit();
   void scheduleResourceRefresh(uint64_t revision);
+  void queueResourceRuntimeUpdate(PhResource *resource);
   void refreshRotCache() const;
   void refreshComponentSnapshots(bool emitChanged);
   void refreshComponentSnapshot(bool emitChanged);

@@ -26,6 +26,7 @@
 #include <PhLogger.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
@@ -84,6 +85,14 @@
 #include "ads_globals.h"
 
 namespace {
+
+PhObject *resolveSelectionObject(const PhSelectionModel::Selection &selection) {
+  if (!selection.objectId.empty()) {
+    if (auto *object = PhObjectRegistry::resolve(selection.objectId))
+      return object;
+  }
+  return selection.object;
+}
 
 // OBS-style panel chrome painted on top of an ADS dock area: the area stays
 // rectangular (tiles cleanly), and the content is inset by a padding and given
@@ -374,16 +383,17 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(_selection, &PhSelectionModel::changed, this,
           [this](const PhSelectionModel::Selection &sel) {
             using Kind = PhSelectionModel::Kind;
+            auto *object = resolveSelectionObject(sel);
             if (sel.scene)
               activateSceneFor(sel.scene);
             _propertyModel->setNode(sel.kind == Kind::Node3d
-                                        ? static_cast<PhNode3d *>(sel.object)
+                                        ? dynamic_cast<PhNode3d *>(object)
                                         : nullptr);
             _propertyModel->setNode2d(sel.kind == Kind::Node2d
-                                          ? static_cast<PhNode2d *>(sel.object)
+                                          ? dynamic_cast<PhNode2d *>(object)
                                           : nullptr);
             _propertyModel->setObject(
-                sel.kind == Kind::GraphNode ? sel.object : nullptr, sel.scene);
+                sel.kind == Kind::GraphNode ? object : nullptr, sel.scene);
             if (sel.kind == Kind::Scene)
               _propertyModel->setScene(sel.scene);
           });

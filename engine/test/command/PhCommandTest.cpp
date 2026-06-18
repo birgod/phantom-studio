@@ -8,6 +8,7 @@
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPropertyEditSession.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhSetPropertyCommand.hpp>
@@ -200,6 +201,57 @@ TEST(PhSetPropertyCommandTest, SafeWhenTargetDestroyed) {
   cmd.execute();
   cmd.undo();
   SUCCEED();
+}
+
+TEST(PhSetPropertyCommandTest, AfterApplyRunsOnExecuteUndoRedo) {
+  PhCommandServer cs;
+  PhNode3d node("Old");
+  int applyCount = 0;
+
+  cs.execute(std::make_unique<PhSetPropertyCommand>(
+      &node, "name", PhVariant(std::string("New")), 0,
+      [&applyCount, &node](PhObject *object) {
+        EXPECT_EQ(object, &node);
+        ++applyCount;
+      }));
+  EXPECT_EQ(node.getName(), "New");
+  EXPECT_EQ(applyCount, 1);
+
+  cs.undo();
+  EXPECT_EQ(node.getName(), "Old");
+  EXPECT_EQ(applyCount, 2);
+
+  cs.redo();
+  EXPECT_EQ(node.getName(), "New");
+  EXPECT_EQ(applyCount, 3);
+}
+
+TEST(PhPropertyEditSessionTest, AfterApplySurvivesCommittedGestureUndoRedo) {
+  PhCommandServer cs;
+  PhPropertyEditSession session;
+  PhNode3d node("Old");
+  int applyCount = 0;
+  auto afterApply = [&applyCount, &node](PhObject *object) {
+    EXPECT_EQ(object, &node);
+    ++applyCount;
+  };
+
+  session.begin();
+  session.apply(&cs, &node, "name", PhVariant(std::string("Live")), afterApply);
+  EXPECT_EQ(node.getName(), "Live");
+  EXPECT_EQ(applyCount, 1);
+
+  session.end(&cs);
+  EXPECT_EQ(node.getName(), "Live");
+  EXPECT_EQ(applyCount, 2);
+
+  cs.undo();
+  EXPECT_EQ(node.getName(), "Old");
+  EXPECT_EQ(applyCount, 3);
+
+  cs.redo();
+  EXPECT_EQ(node.getName(), "Live");
+  EXPECT_EQ(applyCount, 4);
 }
 
 // ============================================================================

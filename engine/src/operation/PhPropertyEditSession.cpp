@@ -54,12 +54,13 @@ void PhPropertyEditSession::flush(PhCommandServer *cs) {
   // No command for a gesture that ended on the same value it started with.
   if (PhReflectionArchive::valueEquals(_oldValue, _newValue))
     return;
-  cs->execute(std::make_unique<PhSetPropertyCommand>(target, _property,
-                                                     _oldValue, _newValue));
+  cs->execute(std::make_unique<PhSetPropertyCommand>(
+      target, _property, _oldValue, _newValue, 0, _afterApply));
 }
 
 void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
-                                  std::string name, PhVariant value) {
+                                  std::string name, PhVariant value,
+                                  ApplyCallback afterApply) {
   if (!target)
     return;
 
@@ -71,10 +72,13 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
       _target = target;
       _property = name;
       _oldValue = read(target, name);
+      _afterApply = afterApply;
       _captured = true;
     }
     _newValue = value;
     applyDirect(target, name, value); // live preview, no command yet
+    if (afterApply)
+      afterApply(target);
     return;
   }
 
@@ -82,8 +86,11 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
   if (PhReflectionArchive::valueEquals(read(target, name), value))
     return;
   if (cs)
-    cs->execute(std::make_unique<PhSetPropertyCommand>(target, std::move(name),
-                                                       std::move(value)));
-  else
+    cs->execute(std::make_unique<PhSetPropertyCommand>(
+        target, std::move(name), std::move(value), 0, afterApply));
+  else {
     applyDirect(target, name, value);
+    if (afterApply)
+      afterApply(target);
+  }
 }

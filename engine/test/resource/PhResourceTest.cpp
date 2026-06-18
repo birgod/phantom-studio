@@ -82,6 +82,24 @@ public:
   }
 };
 
+class SlowReloadResource : public PhResource {
+public:
+  std::atomic<bool> loadStarted{false};
+  std::atomic<int> loadCallCount{0};
+  std::atomic<int> reloadCallCount{0};
+
+protected:
+  void onLoad() override {
+    loadStarted.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    loadCallCount.fetch_add(1, std::memory_order_acq_rel);
+  }
+
+  void onReload() override {
+    reloadCallCount.fetch_add(1, std::memory_order_acq_rel);
+  }
+};
+
 static void waitUntilReady(const std::shared_ptr<PhResource> &r,
                            int timeoutMs = 2000) {
   const auto deadline =
@@ -414,6 +432,64 @@ TEST(PhResourceServerTest, ReloadRequestForUnknownIdIsIgnored) {
 
   server.requestReload("missing-id");
   server.applyPendingReloads(); // must not throw
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, RuntimeSafePointFinalizesLoadsAndAppliesReloads) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto reloadable = server.create<TestResource>("safe-point-reload");
+  ASSERT_NE(reloadable, nullptr);
+  auto finalizing =
+      server.createAsync<MainThreadResource>("safe-point-finalize");
+  ASSERT_NE(finalizing, nullptr);
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (!finalizing->bgLoadCalled.load() &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  ASSERT_TRUE(finalizing->bgLoadCalled.load());
+  ASSERT_FALSE(finalizing->isReady());
+
+  server.requestReload("safe-point-reload");
+  server.processRuntimeSafePoint();
+
+  EXPECT_TRUE(finalizing->mainFinalizeCalled.load());
+  EXPECT_TRUE(finalizing->isReady());
+  EXPECT_EQ(reloadable->unloadCallCount, 1);
+  EXPECT_EQ(reloadable->loadCallCount, 2);
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, ReloadRequestWaitsForPendingAsyncLoad) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto resource = std::static_pointer_cast<SlowReloadResource>(
+      server.createAsyncInternal("pending-reload", []() {
+        return std::make_shared<SlowReloadResource>();
+      }));
+  ASSERT_NE(resource, nullptr);
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (!resource->loadStarted.load() &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  ASSERT_TRUE(resource->loadStarted.load());
+
+  server.requestReload("pending-reload");
+  server.applyPendingReloads();
+  EXPECT_EQ(resource->reloadCallCount.load(), 0);
+
+  server.waitAll();
+  EXPECT_TRUE(resource->isReady());
+  server.applyPendingReloads();
+  EXPECT_EQ(resource->reloadCallCount.load(), 1);
 
   server.finalize();
 }

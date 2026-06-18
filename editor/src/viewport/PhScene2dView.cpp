@@ -27,6 +27,17 @@ PhVector2f sceneViewportToCanvas(const PhScene2d &scene, float x, float y) {
                         static_cast<float>(scene.getCanvasHeight()) * 0.5f;
   return {canvasX, canvasY};
 }
+
+PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
+  if (!scene || id.empty())
+    return nullptr;
+  for (auto *object : scene->collectObjects()) {
+    auto *node = dynamic_cast<PhNode2d *>(object);
+    if (node && node->getId() == id)
+      return node;
+  }
+  return nullptr;
+}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -163,7 +174,7 @@ void PhScene2dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
   PhNode2d *node = (selection.kind == PhSelectionModel::Kind::Node2d &&
                     selection.scene == baseScene())
-                       ? static_cast<PhNode2d *>(selection.object)
+                       ? findNode2dById(baseScene(), selection.objectId)
                        : nullptr;
   if (node != _selectedNode)
     setSelectedNode(node);

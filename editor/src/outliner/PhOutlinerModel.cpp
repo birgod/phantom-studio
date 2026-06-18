@@ -969,13 +969,13 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
   case ItemKind::Node3d:
   case ItemKind::Node2d:
   case ItemKind::GraphNode: {
-    if (!scene || !item->object)
+    if (!scene || item->objectId.isEmpty())
       return;
     const auto kind =
         item->kind == ItemKind::Node3d   ? PhSelectionModel::Kind::Node3d
         : item->kind == ItemKind::Node2d ? PhSelectionModel::Kind::Node2d
                                          : PhSelectionModel::Kind::GraphNode;
-    const std::string objectId = item->object->getId();
+    const std::string objectId = item->objectId.toStdString();
     QPointer<PhSelectionModel> selection(_selection);
     QPointer<PhOutlinerModel> guard(this);
     runSceneTask(
@@ -1007,15 +1007,16 @@ void PhOutlinerModel::reflectSelection(
     emit externalSelectionRequested({});
     return;
   }
-  QModelIndex idx = selection.kind == PhSelectionModel::Kind::Scene
-                        ? indexFromScene(selection.scene)
-                        : indexFromObject(selection.object);
+  QModelIndex idx =
+      selection.kind == PhSelectionModel::Kind::Scene
+          ? indexFromScene(selection.scene)
+          : indexFromObjectId(QString::fromStdString(selection.objectId));
   if (!idx.isValid()) {
     // The item may not be built yet (scene just opened); rebuild and retry.
     refresh();
     idx = selection.kind == PhSelectionModel::Kind::Scene
               ? indexFromScene(selection.scene)
-              : indexFromObject(selection.object);
+              : indexFromObjectId(QString::fromStdString(selection.objectId));
   }
   auto *item = itemFromIndex(idx);
   if (!item)
@@ -1259,6 +1260,15 @@ QModelIndex PhOutlinerModel::indexFromItem(const Item *item) const {
 QModelIndex PhOutlinerModel::indexFromObject(const PhObject *object) const {
   for (const auto &item : _items)
     if (item->object == object)
+      return indexFromItem(item.get());
+  return {};
+}
+
+QModelIndex PhOutlinerModel::indexFromObjectId(const QString &objectId) const {
+  if (objectId.isEmpty())
+    return {};
+  for (const auto &item : _items)
+    if (item->kind != ItemKind::Scene && item->objectId == objectId)
       return indexFromItem(item.get());
   return {};
 }

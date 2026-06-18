@@ -247,9 +247,27 @@ void PhResourceServer::applyPendingReloads() {
       return;
     ids.swap(_impl->pendingReloads);
   }
-  for (const auto &id : ids)
-    if (auto resource = getById(id))
-      resource->reload();
+  std::unordered_set<std::string> deferred;
+  for (const auto &id : ids) {
+    auto resource = getById(id);
+    if (!resource)
+      continue;
+    const auto state = resource->getState();
+    if (state == ResourceState::Pending || state == ResourceState::Loading) {
+      deferred.insert(id);
+      continue;
+    }
+    resource->reload();
+  }
+  if (!deferred.empty()) {
+    std::lock_guard lock(_impl->reloadMutex);
+    _impl->pendingReloads.insert(deferred.begin(), deferred.end());
+  }
+}
+
+void PhResourceServer::processRuntimeSafePoint() {
+  processPendingLoads();
+  applyPendingReloads();
 }
 
 void PhResourceServer::destroy(const std::string &id) {
@@ -316,5 +334,7 @@ PH_REGISTRATION {
       .method("processPendingLoads", &PhResourceServer::processPendingLoads)
       .method("requestReload", &PhResourceServer::requestReload)
       .method("applyPendingReloads", &PhResourceServer::applyPendingReloads)
+      .method("processRuntimeSafePoint",
+              &PhResourceServer::processRuntimeSafePoint)
       .method("waitAll", &PhResourceServer::waitAll);
 }

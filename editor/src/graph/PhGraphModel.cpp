@@ -327,8 +327,8 @@ void PhGraphModel::reflectSelection(
     const PhSelectionModel::Selection &selection) {
   // Highlight only when the selected graph node lives in this canvas's scene.
   if (selection.kind == PhSelectionModel::Kind::GraphNode &&
-      selection.scene == _scene && selection.object)
-    emit selectionChanged(QString::fromStdString(selection.object->getId()));
+      selection.scene == _scene && !selection.objectId.empty())
+    emit selectionChanged(QString::fromStdString(selection.objectId));
   else
     emit selectionChanged({});
 }

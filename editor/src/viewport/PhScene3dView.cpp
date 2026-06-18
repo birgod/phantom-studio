@@ -12,6 +12,19 @@
 #include <QQuickWindow>
 #include <vector>
 
+namespace {
+PhNode3d *findNode3dById(PhScene *scene, const std::string &id) {
+  if (!scene || id.empty())
+    return nullptr;
+  for (auto *object : scene->collectObjects()) {
+    auto *node = dynamic_cast<PhNode3d *>(object);
+    if (node && node->getId() == id)
+      return node;
+  }
+  return nullptr;
+}
+} // namespace
+
 class PhScene3dView::PhScene3dViewNode : public QSGTextureProvider,
                                          public QSGSimpleTextureNode {
   Q_OBJECT
@@ -186,7 +199,7 @@ void PhScene3dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
   PhNode3d *node = (selection.kind == PhSelectionModel::Kind::Node3d &&
                     selection.scene == baseScene())
-                       ? static_cast<PhNode3d *>(selection.object)
+                       ? findNode3dById(baseScene(), selection.objectId)
                        : nullptr;
   if (node != _selectedNode)
     setSelectedNode(node);

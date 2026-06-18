@@ -63,6 +63,10 @@ public:
   // reload is mutually excluded with render/update.
   void applyPendingReloads();
 
+  // Runtime safe point for resource lifecycle work. Finalizes async resources
+  // that require the owner thread, then applies queued definition reloads.
+  void processRuntimeSafePoint();
+
   // Block until all cached resources reach Ready or Failed state
   void waitAll();
 

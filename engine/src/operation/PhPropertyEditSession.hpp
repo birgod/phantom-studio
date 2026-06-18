@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhRef.hpp"
 #include "PhVariant.hpp"
+#include <functional>
 #include <string>
 
 class PhObject;
@@ -16,10 +17,12 @@ class PhCommandServer;
 // coalesce rather than tearing each other down.
 class PH_API PhPropertyEditSession {
 public:
+  using ApplyCallback = std::function<void(PhObject *)>;
+
   void begin();
   void end(PhCommandServer *cs);
   void apply(PhCommandServer *cs, PhObject *target, std::string name,
-             PhVariant value);
+             PhVariant value, ApplyCallback afterApply = {});
   bool active() const { return _active; }
 
   // Reflection-driven direct access (resolves nested properties).
@@ -37,4 +40,5 @@ private:
   std::string _property;
   PhVariant _oldValue;
   PhVariant _newValue;
+  ApplyCallback _afterApply;
 };

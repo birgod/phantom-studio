@@ -105,6 +105,17 @@ template <class T> PhVariant phWrap(const T &v) {
     return PhVariant(v);
 }
 
+void queueResourceRuntimeUpdate(PhResource *resource,
+                                PhResourceServer *server) {
+  if (!resource)
+    return;
+  resource->markDirty();
+  if (auto *rs = server
+                     ? server
+                     : PhEngine::getInstance().getSubsystem<PhResourceServer>())
+    rs->requestReload(resource->getId());
+}
+
 } // namespace
 
 PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
@@ -211,6 +222,15 @@ void PhPropertyModel::applyProperty(PhObject *target, std::string name,
         return;
       }
     }
+  }
+
+  if (dynamic_cast<PhResource *>(target)) {
+    _editSession.apply(_cs, target, std::move(name), std::move(value),
+                       [](PhObject *object) {
+                         ::queueResourceRuntimeUpdate(
+                             dynamic_cast<PhResource *>(object), nullptr);
+                       });
+    return;
   }
 
   _editSession.apply(_cs, target, std::move(name), std::move(value));
@@ -800,9 +820,14 @@ void PhPropertyModel::refreshFromResourceChange(uint64_t revision) {
 }
 
 void PhPropertyModel::refreshFromResourceLocalEdit() {
+  queueResourceRuntimeUpdate(_resource.get());
   const uint64_t objectRevision =
       _resource ? _resource->getPropertyRevision() : 0;
   refreshFromResourceChange(std::max(_revision + 1, objectRevision));
+}
+
+void PhPropertyModel::queueResourceRuntimeUpdate(PhResource *resource) {
+  ::queueResourceRuntimeUpdate(resource, _rs);
 }
 
 void PhPropertyModel::scheduleResourceRefresh(uint64_t revision) {

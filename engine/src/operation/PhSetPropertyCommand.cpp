@@ -6,9 +6,12 @@
 
 PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
                                            std::string propertyName,
-                                           PhVariant newValue, uint64_t mergeKey)
+                                           PhVariant newValue,
+                                           uint64_t mergeKey,
+                                           ApplyCallback afterApply)
     : _targetRef(target), _propertyName(std::move(propertyName)),
-      _newValue(std::move(newValue)), _mergeKey(mergeKey) {
+      _newValue(std::move(newValue)), _afterApply(std::move(afterApply)),
+      _mergeKey(mergeKey) {
   if (!target)
     return;
   if (auto *type = PhTypeRegistry::getType(&typeid(*target))) {
@@ -18,13 +21,12 @@ PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
   }
 }
 
-PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
-                                           std::string propertyName,
-                                           PhVariant oldValue,
-                                           PhVariant newValue, uint64_t mergeKey)
+PhSetPropertyCommand::PhSetPropertyCommand(
+    PhObject *target, std::string propertyName, PhVariant oldValue,
+    PhVariant newValue, uint64_t mergeKey, ApplyCallback afterApply)
     : _targetRef(target), _propertyName(std::move(propertyName)),
       _oldValue(std::move(oldValue)), _newValue(std::move(newValue)),
-      _mergeKey(mergeKey) {}
+      _afterApply(std::move(afterApply)), _mergeKey(mergeKey) {}
 
 void PhSetPropertyCommand::applyValue(const PhVariant &value) {
   auto *target = _targetRef.get();
@@ -34,9 +36,13 @@ void PhSetPropertyCommand::applyValue(const PhVariant &value) {
   if (!type)
     return;
   void *obj = target;
-  if (auto *prop = type->findProperty(_propertyName, obj, &obj))
-    if (!prop->isReadOnly())
+  if (auto *prop = type->findProperty(_propertyName, obj, &obj)) {
+    if (!prop->isReadOnly()) {
       prop->setValue(obj, value);
+      if (_afterApply)
+        _afterApply(target);
+    }
+  }
 }
 
 void PhSetPropertyCommand::execute() { applyValue(_newValue); }

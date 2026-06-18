@@ -198,7 +198,7 @@ void PhEngine::update(PhEventPollMode eventPollMode) {
   if (auto *es = getSubsystem<PhEventServer>())
     es->pollEvents(eventPollMode);
   if (auto *rs = getSubsystem<PhResourceServer>())
-    rs->processPendingLoads();
+    rs->processRuntimeSafePoint();
   if (auto *ss = getSubsystem<PhSceneServer>())
     ss->tickAll();
 }

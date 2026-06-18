@@ -215,6 +215,7 @@ private:
   Item *itemFromIndex(const QModelIndex &index) const;
   QModelIndex indexFromItem(const Item *item) const;
   QModelIndex indexFromObject(const PhObject *object) const;
+  QModelIndex indexFromObjectId(const QString &objectId) const;
   QModelIndex indexFromScene(PhScene *scene) const;
   PhScene *sceneForItem(const Item *item) const;
   PhScene *targetScene(const QModelIndex &index) const;
