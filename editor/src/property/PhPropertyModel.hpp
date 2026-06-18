@@ -2,8 +2,10 @@
 
 #include <PhNode2d.hpp>
 #include <PhPropertyEditSession.hpp>
+#include <PhQuaternion.hpp>
 #include <PhRef.hpp>
 #include <PhVariant.hpp>
+#include <PhVector.hpp>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -349,6 +351,11 @@ private:
   void refreshFromResourceLocalEdit();
   void scheduleResourceRefresh(uint64_t revision);
   void refreshRotCache() const;
+  void refreshComponentSnapshots(bool emitChanged);
+  void refreshComponentSnapshot(bool emitChanged);
+  void refreshComponent2dSnapshot(bool emitChanged);
+  void refreshObjectSnapshot(bool emitChanged);
+  void refreshSceneSnapshot(bool emitChanged);
 
   // Route a property write through the active edit gesture (live apply) or
   // emit a single command when no gesture is active.
@@ -362,6 +369,9 @@ private:
                              std::function<void()> refresh);
   void postSceneLifecycleTask(PhScene *scene,
                               std::function<void(PhScene &)> task);
+  void refreshAfterRuntimePropertyEdit(
+      const std::shared_ptr<PhSceneRuntime> &runtime,
+      std::function<void()> nonThreadedRefresh);
 
   // Shared ref-assignment cores for the 3D/2D component wrappers. Return
   // whether a write was applied (the wrapper then refreshes its node).
@@ -369,6 +379,7 @@ private:
                          const QString &objectId);
   bool assignRefPropertyFromAsset(PhObject *comp, const QString &propName,
                                   const QString &assetPath);
+  std::shared_ptr<PhResource> resolveResourceById(const QString &objectId);
   // Resolve a dropped asset path to a loaded resource. A "<path>#<localId>"
   // fragment targets a container subresource (opened + published on demand);
   // a plain path targets the asset's own resource.
@@ -390,6 +401,30 @@ private:
   PhObject *_object = nullptr;
   PhScene *_objectScene = nullptr; // owning scene of _object (breadcrumb)
   QString _resourceAssetPath;      // source asset path of _resource (header)
+  QString _nodeNameSnapshot;
+  QString _nodeTagSnapshot;
+  bool _nodeActiveSnapshot = false;
+  PhVector3f _nodePositionSnapshot = PhVector3f(0.0f, 0.0f, 0.0f);
+  PhVector3f _nodeScaleSnapshot = PhVector3f(1.0f, 1.0f, 1.0f);
+  PhQuaternionf _nodeRotationSnapshot = PhQuaternionf::Identity();
+  QString _node2dNameSnapshot;
+  QString _node2dTagSnapshot;
+  bool _node2dActiveSnapshot = false;
+  PhVector2f _node2dPositionSnapshot = PhVector2f(0.0f, 0.0f);
+  float _node2dRotationSnapshot = 0.0f;
+  PhVector2f _node2dScaleSnapshot = PhVector2f(1.0f, 1.0f);
+  PhVector2f _node2dSizeSnapshot = PhVector2f(0.0f, 0.0f);
+  PhVector2f _node2dPivotSnapshot = PhVector2f(0.5f, 0.5f);
+  float _node2dOpacitySnapshot = 1.0f;
+  QString _objectNameSnapshot;
+  QString _objectTypeNameSnapshot;
+  QVariantList _objectPropertiesSnapshot;
+  QString _sceneNameSnapshot;
+  bool _sceneRunningSnapshot = false;
+  bool _scenePausedSnapshot = false;
+  QVariantList _scenePropertiesSnapshot;
+  QVariantList _componentsSnapshot;
+  QVariantList _components2dSnapshot;
   uint64_t _nodePropertyChangeConnectionId = 0;
   uint64_t _node2dPropertyChangeConnectionId = 0;
   uint64_t _resourcePropertyChangeConnectionId = 0;

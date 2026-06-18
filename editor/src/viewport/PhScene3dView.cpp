@@ -2,7 +2,7 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
-#include <PhObjectRegistry.hpp>
+#include <PhRef.hpp>
 #include <PhScene3d.hpp>
 #include <QCoreApplication>
 #include <QImage>
@@ -38,17 +38,6 @@ PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {}
 
 PhScene3dView::~PhScene3dView() = default;
 
-PhCameraControllerComponent3d *PhScene3dView::cameraController() const {
-  if (!_cameraNode)
-    return nullptr;
-  return _cameraNode->getComponent<PhCameraControllerComponent3d>();
-}
-
-PhCameraComponent3d *PhScene3dView::editorCamera() const {
-  return _cameraNode ? _cameraNode->getComponent<PhCameraComponent3d>()
-                     : nullptr;
-}
-
 void PhScene3dView::setScene(PhScene *scene) {
   auto *scene3d = static_cast<PhScene3d *>(scene);
   if (_scene3d != scene3d) {
@@ -65,46 +54,118 @@ void PhScene3dView::setScene(PhScene3d *scene) {
 }
 
 void PhScene3dView::setCameraNode(PhNode3d *node) {
-  if (_cameraNode && _cameraComponent)
-    _cameraNode->detachComponent(_cameraComponent.get());
+  if (_cameraNode && _cameraComponent) {
+    auto controller = _cameraComponent;
+    PhRef<PhNode3d> cameraNodeRef(_cameraNode);
+    runSceneTask([controller, cameraNodeRef](PhScene &) {
+      if (auto *cameraNode = cameraNodeRef.get())
+        cameraNode->detachComponent(controller.get());
+    });
+  }
 
   _cameraNode = node;
+  _cameraNodeId = _cameraNode ? _cameraNode->getId() : std::string{};
+  _cameraComponentId.clear();
 
   if (_cameraNode) {
     if (!_cameraComponent)
       _cameraComponent = std::make_shared<PhCameraControllerComponent3d>();
-    _cameraNode->addComponent(_cameraComponent);
-    _cameraComponent->onEvent(
-        PhViewportResizeEvent{.width = static_cast<uint32_t>(width()),
-                              .height = static_cast<uint32_t>(height())});
+    auto controller = _cameraComponent;
+    PhRef<PhNode3d> cameraNodeRef(_cameraNode);
+    QPointer<PhScene3dView> view(this);
+    const std::string cameraNodeId = _cameraNodeId;
+    const uint32_t viewportWidth = static_cast<uint32_t>(width());
+    const uint32_t viewportHeight = static_cast<uint32_t>(height());
+    runSceneTask([view, controller, cameraNodeRef, cameraNodeId, viewportWidth,
+                  viewportHeight](PhScene &) {
+      auto *cameraNode = cameraNodeRef.get();
+      if (!cameraNode)
+        return;
+      cameraNode->addComponent(controller);
+      controller->onEvent(PhViewportResizeEvent{.width = viewportWidth,
+                                                .height = viewportHeight});
+      std::string cameraComponentId;
+      if (auto *camera = cameraNode->getComponent<PhCameraComponent3d>())
+        cameraComponentId = camera->getId();
+      if (view)
+        QMetaObject::invokeMethod(
+            view,
+            [view, cameraNodeId, cameraComponentId] {
+              if (!view || view->_cameraNodeId != cameraNodeId)
+                return;
+              view->_cameraComponentId = cameraComponentId;
+              view->updateRuntimeRenderRequest();
+            },
+            Qt::QueuedConnection);
+    });
   }
 
-  if (_gizmoComponent)
-    _gizmoComponent->setView(editorCamera(), static_cast<uint32_t>(width()),
-                             static_cast<uint32_t>(height()));
+  if (_gizmoComponent) {
+    auto gizmo = _gizmoComponent;
+    PhRef<PhNode3d> cameraNodeRef(_cameraNode);
+    const uint32_t viewportWidth = static_cast<uint32_t>(width());
+    const uint32_t viewportHeight = static_cast<uint32_t>(height());
+    runSceneTask(
+        [gizmo, cameraNodeRef, viewportWidth, viewportHeight](PhScene &) {
+          auto *cameraNode = cameraNodeRef.get();
+          auto *camera = cameraNode
+                             ? cameraNode->getComponent<PhCameraComponent3d>()
+                             : nullptr;
+          gizmo->setView(camera, viewportWidth, viewportHeight);
+        });
+  }
   updateRuntimeRenderRequest();
 }
 
 void PhScene3dView::setTargetPosition(const PhVector3f &pos) {
-  if (_cameraComponent)
-    _cameraComponent->setTarget(pos);
+  auto controller = _cameraComponent;
+  postSceneTask([controller, pos](PhScene &) {
+    if (controller)
+      controller->setTarget(pos);
+  });
 }
 
 void PhScene3dView::setSelectedNode(PhNode3d *node) {
-  if (_gizmoComponent && _scene3d)
-    _scene3d->removePriorityEventHandler(_gizmoComponent.get());
-  if (_selectedNode && _gizmoComponent)
-    _selectedNode->detachComponent(_gizmoComponent.get());
+  if (_gizmoComponent && _scene3d) {
+    auto gizmo = _gizmoComponent;
+    PhRef<PhNode3d> selectedRef(_selectedNode);
+    runSceneTask([gizmo, selectedRef](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+        return;
+      auto &scene3d = static_cast<PhScene3d &>(scene);
+      scene3d.removePriorityEventHandler(gizmo.get());
+      if (auto *selected = selectedRef.get())
+        selected->detachComponent(gizmo.get());
+    });
+  }
 
   _selectedNode = node;
+  _selectedObjectId = _selectedNode ? _selectedNode->getId() : std::string{};
 
   if (_selectedNode && _scene3d) {
     if (!_gizmoComponent)
       _gizmoComponent = std::make_shared<PhGizmoComponent3d>();
-    _selectedNode->addComponent(_gizmoComponent);
-    _gizmoComponent->setView(editorCamera(), static_cast<uint32_t>(width()),
-                             static_cast<uint32_t>(height()));
-    _scene3d->addPriorityEventHandler(_gizmoComponent.get());
+    auto gizmo = _gizmoComponent;
+    PhRef<PhNode3d> selectedRef(_selectedNode);
+    PhRef<PhNode3d> cameraNodeRef(_cameraNode);
+    const uint32_t viewportWidth = static_cast<uint32_t>(width());
+    const uint32_t viewportHeight = static_cast<uint32_t>(height());
+    const auto mode = static_cast<GizmoMode>(_gizmoMode);
+    runSceneTask([gizmo, selectedRef, cameraNodeRef, viewportWidth,
+                  viewportHeight, mode](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+        return;
+      auto &scene3d = static_cast<PhScene3d &>(scene);
+      if (auto *selected = selectedRef.get())
+        selected->addComponent(gizmo);
+      gizmo->setMode(mode);
+      auto *cameraNode = cameraNodeRef.get();
+      auto *camera = cameraNode
+                         ? cameraNode->getComponent<PhCameraComponent3d>()
+                         : nullptr;
+      gizmo->setView(camera, viewportWidth, viewportHeight);
+      scene3d.addPriorityEventHandler(gizmo.get());
+    });
   }
   updateRuntimeRenderRequest();
   update();
@@ -131,17 +192,18 @@ void PhScene3dView::reflectSelection(
     setSelectedNode(node);
 }
 
-int PhScene3dView::gizmoMode() const {
-  return _gizmoComponent ? static_cast<int>(_gizmoComponent->getMode()) : 0;
-}
+int PhScene3dView::gizmoMode() const { return _gizmoMode; }
 
 void PhScene3dView::setGizmoMode(int mode) {
-  if (!_gizmoComponent)
+  if (_gizmoMode == mode)
     return;
+  _gizmoMode = mode;
   auto m = static_cast<GizmoMode>(mode);
-  if (_gizmoComponent->getMode() == m)
-    return;
-  _gizmoComponent->setMode(m);
+  auto gizmo = _gizmoComponent;
+  postSceneTask([gizmo, m](PhScene &) {
+    if (gizmo)
+      gizmo->setMode(m);
+  });
   emit gizmoModeChanged();
   updateRuntimeRenderRequest();
   update();
@@ -154,13 +216,14 @@ void PhScene3dView::onViewportResized(uint32_t w, uint32_t h) {
   if (!_scene3d)
     return;
   auto gizmo = _gizmoComponent;
-  const auto camera = editorCamera()
-                          ? editorCamera()->makeWeakRef<PhCameraComponent3d>()
-                          : PhWeakRef<PhCameraComponent3d>{};
-  postSceneTask([gizmo, camera, w, h](PhScene &scene) {
+  PhRef<PhNode3d> cameraNodeRef(_cameraNode);
+  postSceneTask([gizmo, cameraNodeRef, w, h](PhScene &scene) {
     scene.dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
+    auto *cameraNode = cameraNodeRef.get();
+    auto *camera =
+        cameraNode ? cameraNode->getComponent<PhCameraComponent3d>() : nullptr;
     if (gizmo)
-      gizmo->setView(camera.get(), w, h);
+      gizmo->setView(camera, w, h);
   });
   updateRuntimeRenderRequest();
 }
@@ -222,17 +285,18 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   if (qAbs(d.x()) + qAbs(d.y()) > 4.0)
     return;
 
-  auto *cameraPtr = editorCamera();
-  if (!cameraPtr)
+  if (!_cameraNode)
     return;
-  const auto camera = cameraPtr->makeWeakRef<PhCameraComponent3d>();
+  PhRef<PhNode3d> cameraNodeRef(_cameraNode);
   const uint32_t viewportWidth = static_cast<uint32_t>(width());
   const uint32_t viewportHeight = static_cast<uint32_t>(height());
   QPointer<PhScene3dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
-  postSceneTask([view, selection, camera, x = event.x, y = event.y,
+  postSceneTask([view, selection, cameraNodeRef, x = event.x, y = event.y,
                  viewportWidth, viewportHeight](PhScene &scene) {
-    auto *cameraPtr = camera.get();
+    auto *cameraNode = cameraNodeRef.get();
+    auto *cameraPtr =
+        cameraNode ? cameraNode->getComponent<PhCameraComponent3d>() : nullptr;
     if (!cameraPtr)
       return;
     auto &scene3d = static_cast<PhScene3d &>(scene);
@@ -246,12 +310,8 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
           [view, selection, hitId] {
             if (!view || !selection)
               return;
-            auto *hit =
-                dynamic_cast<PhNode3d *>(PhObjectRegistry::resolve(hitId));
-            if (hit)
-              selection->select(PhSelectionModel::Kind::Node3d, hit,
-                                view->baseScene());
-            else
+            if (!selection->selectById(PhSelectionModel::Kind::Node3d, hitId,
+                                       view->baseScene()))
               selection->select(PhSelectionModel::Kind::Scene,
                                 view->baseScene(), view->baseScene());
           },
@@ -282,8 +342,7 @@ void PhScene3dView::updateRuntimeRenderRequest() {
     setRuntimeRenderRequest(std::move(request));
     return;
   }
-  auto *camera = editorCamera();
-  if (!camera) {
+  if (_cameraComponentId.empty()) {
     setRuntimeRenderRequest(std::move(request));
     return;
   }
@@ -292,9 +351,9 @@ void PhScene3dView::updateRuntimeRenderRequest() {
   request.width = renderSize.width();
   request.height = renderSize.height();
   request.clearColor = PhColor(0.1f, 0.1f, 0.2f, 1.0f);
-  request.cameraId = camera->getId();
-  if (_selectedNode)
-    request.selectedObjectIds.push_back(_selectedNode->getId());
+  request.cameraId = _cameraComponentId;
+  if (!_selectedObjectId.empty())
+    request.selectedObjectIds.push_back(_selectedObjectId);
   request.editorView = true;
   request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));

@@ -1,6 +1,7 @@
 #include "PhFilePath.hpp"
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
+#include <algorithm>
 #include <cstdlib>
 #include <mutex>
 
@@ -37,8 +38,12 @@ std::filesystem::path joinRoot(std::filesystem::path root,
   while (!relative.empty() &&
          (relative.front() == '/' || relative.front() == '\\'))
     relative.remove_prefix(1);
-  return relative.empty() ? std::move(root)
-                          : (std::move(root) / PhFilePath::fromUtf8(relative));
+  if (relative.empty())
+    return std::move(root);
+
+  std::string normalized(relative);
+  std::replace(normalized.begin(), normalized.end(), '\\', '/');
+  return std::move(root) / PhFilePath::fromUtf8(normalized);
 }
 
 #if defined(PH_PLATFORM_WINDOWS)

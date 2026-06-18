@@ -989,12 +989,8 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
               [selection, guard, kind, objectId, scene, found] {
                 if (!selection || !guard)
                   return;
-                if (found) {
-                  if (auto *object = PhObjectRegistry::resolve(objectId)) {
-                    selection->select(kind, object, scene);
-                    return;
-                  }
-                }
+                if (found && selection->selectById(kind, objectId, scene))
+                  return;
                 selection->select(PhSelectionModel::Kind::Scene, scene, scene);
               },
               Qt::QueuedConnection);
@@ -1392,8 +1388,9 @@ void PhOutlinerModel::build() {
     if (!acceptsScene(name, scene))
       continue;
     auto directory = latestObjectDirectoryForScene(scene);
+    const bool runtimeOwned = runtimeForScene(scene) != nullptr;
     Item *sceneItem = appendScene(name, scene);
-    if (!buildDirectoryTree(sceneItem, directory.get())) {
+    if (!buildDirectoryTree(sceneItem, directory.get()) && !runtimeOwned) {
       if (auto *root = rootNode3d(scene)) {
         appendNode3dChildren(sceneItem, root, directory.get());
       } else if (auto *root2d = rootNode2d(scene)) {
@@ -1517,6 +1514,7 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
     append(sceneItem);
     bool acceptedChild = false;
     auto directory = latestObjectDirectoryForScene(scene);
+    const bool runtimeOwned = runtimeForScene(scene) != nullptr;
 
     auto walkDirectory = [&](const auto &self, const std::string &parentId,
                              ItemKind kind, const Item &parentItem) -> bool {
@@ -1562,12 +1560,15 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
                directory->rootObjectKind == PhSceneObjectKind::GraphNode) {
       acceptedChild =
           walkDirectory(walkDirectory, {}, ItemKind::GraphNode, sceneItem);
-    } else if (auto *root = rootNode3d(scene)) {
+    } else if (!runtimeOwned && (rootNode3d(scene) != nullptr)) {
+      auto *root = rootNode3d(scene);
       acceptedChild = walkNode3d(walkNode3d, root, sceneItem, directory.get());
-    } else if (auto *root2d = rootNode2d(scene)) {
+    } else if (!runtimeOwned && (rootNode2d(scene) != nullptr)) {
+      auto *root2d = rootNode2d(scene);
       acceptedChild =
           walkNode2d(walkNode2d, root2d, sceneItem, directory.get());
-    } else if (auto *graph = graphScene(scene)) {
+    } else if (!runtimeOwned && (graphScene(scene) != nullptr)) {
+      auto *graph = graphScene(scene);
       for (auto *node : graph->getNodes()) {
         Item item;
         item.kind = ItemKind::GraphNode;

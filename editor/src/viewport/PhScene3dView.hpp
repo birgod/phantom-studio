@@ -8,6 +8,7 @@
 #include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
+#include <string>
 
 class PhScene3d;
 class PhNode3d;
@@ -52,8 +53,6 @@ protected:
   void doInvalidateSceneGraph() override;
 
 private:
-  PhCameraControllerComponent3d *cameraController() const;
-  PhCameraComponent3d *editorCamera() const;
   void reflectSelection(const PhSelectionModel::Selection &selection);
   void updateRuntimeRenderRequest();
 
@@ -62,11 +61,15 @@ private:
   PhScene3d *_scene3d = nullptr;
 
   PhNode3d *_cameraNode = nullptr;
+  std::string _cameraNodeId;
+  std::string _cameraComponentId;
   std::shared_ptr<PhCameraControllerComponent3d> _cameraComponent;
 
   PhNode3d *_selectedNode = nullptr;
+  std::string _selectedObjectId;
   PhSelectionModel *_selection = nullptr;
   std::shared_ptr<PhGizmoComponent3d> _gizmoComponent;
+  int _gizmoMode = 0;
 
   // Click-to-select: plain left-drag orbits the camera, so we only pick when
   // the press wasn't consumed by the gizmo and the release is a click (no drag

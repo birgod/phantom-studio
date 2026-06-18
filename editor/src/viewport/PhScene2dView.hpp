@@ -5,8 +5,10 @@
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhGizmoComponent2d.hpp>
 #include <PhNode2d.hpp>
+#include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
+#include <string>
 
 class PhScene2d;
 
@@ -59,6 +61,7 @@ protected:
 private:
   QPointF viewportToCanvas(const QPointF &vp) const;
   void reflectSelection(const PhSelectionModel::Selection &selection);
+  void refreshViewState(bool notify = true);
   void updateRuntimeRenderRequest();
 
   class PhScene2dViewNode;
@@ -66,8 +69,13 @@ private:
 
   PhScene2d *_scene2d = nullptr;
   PhNode2d *_selectedNode = nullptr;
+  std::string _selectedObjectId;
   PhSelectionModel *_selection = nullptr;
   bool _pendingViewFit = false;
+  float _viewZoom = 1.0f;
+  QPointF _viewOffset{0.0, 0.0};
+  int _canvasWidth = 1920;
+  int _canvasHeight = 1080;
 
   std::shared_ptr<PhGizmoComponent2d> _gizmoComponent;
   std::shared_ptr<PhCanvasControllerComponent2d> _canvasController;

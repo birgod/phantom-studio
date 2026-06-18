@@ -8,12 +8,12 @@
 #include "PhIconProvider.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhOutlinerModel.hpp"
-#include "PhSelectionModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
 #include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
 #include "PhSceneView.hpp"
+#include "PhSelectionModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhCommandServer.hpp>
@@ -38,6 +38,7 @@
 #include <QCloseEvent>
 #include <QDebug>
 #include <QDir>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -45,7 +46,6 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
-#include <QEvent>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
@@ -95,9 +95,9 @@ namespace {
 // kept on top and sized to its parent area.
 class PhPanelOverlay : public QWidget {
 public:
-  // focusInset: distance from the panel's outer edge to the focus accent border.
-  // Smaller than padding so the border sits outside the content with a gap of
-  // (padding - focusInset) px, instead of hugging the content edge.
+  // focusInset: distance from the panel's outer edge to the focus accent
+  // border. Smaller than padding so the border sits outside the content with a
+  // gap of (padding - focusInset) px, instead of hugging the content edge.
   PhPanelOverlay(QWidget *area, int radius, int padding, int focusInset,
                  QColor backdrop, QColor accent)
       : QWidget(area), _radius(radius), _padding(padding),
@@ -129,8 +129,9 @@ protected:
     p.fillPath(outer.subtracted(hole), _backdrop);
 
     if (parentWidget() && parentWidget()->property("focused").toBool()) {
-      // Draw the accent border further out than the content hole (concentric, so
-      // the gap to the content is uniform) — keeps it clear of the inner widgets.
+      // Draw the accent border further out than the content hole (concentric,
+      // so the gap to the content is uniform) — keeps it clear of the inner
+      // widgets.
       const qreal b = _focusInset;
       const QRectF border = full.adjusted(b, b, -b, -b);
       const qreal r = _radius + (_padding - _focusInset);
@@ -433,13 +434,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _dockManager = new ads::CDockManager(this);
 
   // The splitter handles between panels are the most visible bit of ADS chrome.
-  // The native macOS style paints them as a light divider (≈ palette(dark) under
-  // the light system appearance) and ignores QSS/palette overrides, so they pop
-  // against our dark (#1e1e1e) panels. Fix is two-pronged: (1) a dark palette so
-  // any palette-driven chrome resolves dark, and (2) restyleSplitters() swaps the
-  // handles onto a non-native (Fusion) style under which the QSS `::handle`
-  // colour below actually applies. The Fusion instance is shared by all splitters
-  // and parented to the window for cleanup.
+  // The native macOS style paints them as a light divider (≈ palette(dark)
+  // under the light system appearance) and ignores QSS/palette overrides, so
+  // they pop against our dark (#1e1e1e) panels. Fix is two-pronged: (1) a dark
+  // palette so any palette-driven chrome resolves dark, and (2)
+  // restyleSplitters() swaps the handles onto a non-native (Fusion) style under
+  // which the QSS `::handle` colour below actually applies. The Fusion instance
+  // is shared by all splitters and parented to the window for cleanup.
   {
     QPalette pal = _dockManager->palette();
     const QColor base(0x1e, 0x1e, 0x1e);
@@ -463,8 +464,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               // Backdrop must match the QML panels' dark base (#1e1e1e), NOT
               // palette(window): on macOS the app runs in the light system
               // appearance, so palette(window) is a light grey that turned the
-              // inter-panel padding (and thus the dividers) into prominent light
-              // bands against the dark panels.
+              // inter-panel padding (and thus the dividers) into prominent
+              // light bands against the dark panels.
               new PhPanelOverlay(area, /*radius*/ 6, /*padding*/ 4,
                                  /*focusInset*/ 1, QColor(0x1e, 0x1e, 0x1e),
                                  QColor(0x5a, 0x7d, 0xa0));
@@ -475,8 +476,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Taller tabs with vertically-centred content. ADS pins the tab layout's
   // top/bottom margins to 0 (and ignores QSS vertical padding / min-height
   // centring), so set symmetric margins on the tab layout in code instead.
-  // Per dock widget (not per area) so tabs added to an existing area are covered
-  // too; deferred so the tab exists.
+  // Per dock widget (not per area) so tabs added to an existing area are
+  // covered too; deferred so the tab exists.
   connect(_dockManager, &ads::CDockManager::dockWidgetAdded, this,
           [](ads::CDockWidget *dw) {
             if (!dw)
@@ -493,8 +494,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Match the soft rounded panels: taller, fully-rounded "chip" tabs with a
   // subtle active/hover fill, and drop ADS's hard title-bar underline (the
   // panel overlay already indicates focus). ADS tabs are QSS-painted (no custom
-  // paintEvent), so this styles cleanly. loadStylesheet() runs once in the ctor,
-  // so the append survives.
+  // paintEvent), so this styles cleanly. loadStylesheet() runs once in the
+  // ctor, so the append survives.
   _dockManager->setStyleSheet(
       _dockManager->styleSheet() +
       // Height + vertical centering can't be done in QSS here (ADS ignores the
@@ -511,15 +512,17 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       "\nads--CDockAreaTitleBar { border-bottom: none; }"
       "\nads--CDockAreaWidget[focused=\"true\"] ads--CDockAreaTitleBar {"
       " border-bottom: none; }"
-      // ADS's chrome backgrounds default to palette(window) — a light grey under
-      // macOS's light system appearance — which clashes with the dark (#1e1e1e)
-      // QML panels. Pin them to the same dark base so any exposed gutter blends.
+      // ADS's chrome backgrounds default to palette(window) — a light grey
+      // under macOS's light system appearance — which clashes with the dark
+      // (#1e1e1e) QML panels. Pin them to the same dark base so any exposed
+      // gutter blends.
       "\nads--CDockContainerWidget { background: #1e1e1e; }"
       "\nads--CDockAreaWidget { background: #1e1e1e; }"
-      // Splitter handle: blend into the dark gutter, brighten on hover so it stays
-      // grabbable. Only takes effect because restyleSplitters() puts the handles
-      // on the Fusion style — under the native macOS style this is ignored. Use
-      // background-color to override the base `::handle { background-color: ... }`.
+      // Splitter handle: blend into the dark gutter, brighten on hover so it
+      // stays grabbable. Only takes effect because restyleSplitters() puts the
+      // handles on the Fusion style — under the native macOS style this is
+      // ignored. Use background-color to override the base `::handle {
+      // background-color: ... }`.
       "\nads--CDockSplitter::handle { background-color: #1e1e1e; }"
       "\nads--CDockSplitter::handle:hover { background-color: #3a3a3a; }");
 
@@ -676,8 +679,8 @@ void PhMainWindow::restyleSplitters() {
     return;
   // QSplitterHandle paints via its splitter's style(), so assigning the Fusion
   // style to each CDockSplitter is what lets the QSS handle colour apply (the
-  // native macOS style ignores it). Cheap and idempotent — safe to re-run on any
-  // layout change.
+  // native macOS style ignores it). Cheap and idempotent — safe to re-run on
+  // any layout change.
   const auto splitters = _dockManager->findChildren<ads::CDockSplitter *>();
   for (auto *s : splitters)
     if (s->style() != _splitterStyle)
@@ -782,10 +785,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     auto applyScene = [this, qw, scenePtr, assetPath]() {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene2dView *>()) {
-          view->setScene(scenePtr);
-          if (auto *ss =
-                  PhEngine::getInstance().getSubsystem<PhSceneServer>())
+          if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
             view->setRuntime(ss->getRuntime(assetPath.toStdString()));
+          view->setScene(scenePtr);
           view->setSelectionModel(_selection);
           if (auto it = _sceneEntries.find(assetPath);
               it != _sceneEntries.end()) {
@@ -1492,7 +1494,8 @@ void PhMainWindow::schedulePersist() {
     connect(_persistTimer, &QTimer::timeout, this,
             &PhMainWindow::persistOpenScenes);
   }
-  _persistTimer->start(); // restart: coalesces a burst of switches into one write
+  _persistTimer
+      ->start(); // restart: coalesces a burst of switches into one write
 }
 
 void PhMainWindow::persistOpenScenes() {

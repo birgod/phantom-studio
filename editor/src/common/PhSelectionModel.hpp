@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <string>
 
 class PhObject;
 class PhScene;
@@ -29,6 +30,8 @@ public:
     // The scene that owns the selection, used to raise its viewport and to
     // discard the selection when that scene closes.
     PhScene *scene = nullptr;
+    std::string objectId;
+    std::string sceneId;
 
     bool operator==(const Selection &) const = default;
   };
@@ -38,10 +41,13 @@ public:
   const Selection &current() const { return _current; }
   PhObject *object() const { return _current.object; }
   PhScene *scene() const { return _current.scene; }
+  const std::string &objectId() const { return _current.objectId; }
+  const std::string &sceneId() const { return _current.sceneId; }
   Kind kind() const { return _current.kind; }
 
-  void select(const Selection &selection);
+  void select(Selection selection);
   void select(Kind kind, PhObject *object, PhScene *scene);
+  bool selectById(Kind kind, const std::string &objectId, PhScene *scene);
   void clear() { select({}); }
   // Drop the selection if it belongs to a scene being closed, so reflectors
   // never dereference freed objects.

@@ -7,7 +7,6 @@
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
-#include <PhObjectRegistry.hpp>
 #include <PhRef.hpp>
 #include <PhScene2d.hpp>
 #include <QCoreApplication>
@@ -59,19 +58,41 @@ PhScene2dView::PhScene2dView(QQuickItem *parent) : PhSceneView(parent) {}
 PhScene2dView::~PhScene2dView() = default;
 
 void PhScene2dView::setScene(PhScene *scene) {
-  if (_scene2d && _canvasController)
-    _scene2d->getRootNode()->removeComponent(_canvasController.get());
+  if (_scene2d && _canvasController) {
+    auto controller = _canvasController;
+    runSceneTask([controller](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      scene2d.getRootNode()->removeComponent(controller.get());
+    });
+  }
 
   _scene2d = static_cast<PhScene2d *>(scene);
+  if (!_scene2d) {
+    _selectedNode = nullptr;
+    _selectedObjectId.clear();
+    _viewZoom = 1.0f;
+    _viewOffset = QPointF(0.0, 0.0);
+    _canvasWidth = 1920;
+    _canvasHeight = 1080;
+  }
+  PhSceneView::setScene(scene);
 
   if (_scene2d) {
     if (!_canvasController)
       _canvasController = std::make_shared<PhCanvasControllerComponent2d>();
-    _scene2d->getRootNode()->addComponent(_canvasController);
+    auto controller = _canvasController;
+    runSceneTask([controller](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      scene2d.getRootNode()->addComponent(controller);
+    });
     _pendingViewFit = true;
+    refreshViewState(false);
   }
 
-  PhSceneView::setScene(scene);
   updateRuntimeRenderRequest();
 }
 
@@ -80,22 +101,47 @@ void PhScene2dView::setScene(PhScene2d *scene) {
 }
 
 void PhScene2dView::setSelectedNode(PhNode2d *node) {
-  if (_gizmoComponent && _scene2d)
-    _scene2d->removePriorityEventHandler(_gizmoComponent.get());
-  if (_selectedNode && _gizmoComponent)
-    _selectedNode->removeComponent(_gizmoComponent.get());
+  if (_gizmoComponent && _scene2d) {
+    auto gizmo = _gizmoComponent;
+    PhRef<PhNode2d> selectedRef(_selectedNode);
+    runSceneTask([gizmo, selectedRef](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      scene2d.removePriorityEventHandler(gizmo.get());
+      if (auto *selected = selectedRef.get())
+        selected->removeComponent(gizmo.get());
+    });
+  }
 
   _selectedNode = node;
+  _selectedObjectId = _selectedNode ? _selectedNode->getId() : std::string{};
 
   if (_selectedNode && _scene2d) {
     if (!_gizmoComponent)
       _gizmoComponent = std::make_shared<PhGizmoComponent2d>();
-    _selectedNode->addComponent(_gizmoComponent);
-    _scene2d->addPriorityEventHandler(_gizmoComponent.get());
+    auto gizmo = _gizmoComponent;
+    PhRef<PhNode2d> selectedRef(_selectedNode);
+    runSceneTask([gizmo, selectedRef](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      if (auto *selected = selectedRef.get())
+        selected->addComponent(gizmo);
+      scene2d.addPriorityEventHandler(gizmo.get());
+    });
   }
   // The selected node shows the gizmo instead of the hover highlight
-  if (_scene2d && _scene2d->getHoverNode() == node)
-    _scene2d->setHoverNode(nullptr);
+  if (_scene2d) {
+    PhRef<PhNode2d> selectedRef(node);
+    runSceneTask([selectedRef](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      if (scene2d.getHoverNode() == selectedRef.get())
+        scene2d.setHoverNode(nullptr);
+    });
+  }
   updateRuntimeRenderRequest();
   update();
 }
@@ -123,26 +169,29 @@ void PhScene2dView::reflectSelection(
     setSelectedNode(node);
 }
 
-float PhScene2dView::viewZoom() const {
-  return _scene2d ? _scene2d->getViewZoom() : 1.0f;
-}
+float PhScene2dView::viewZoom() const { return _viewZoom; }
 
-QPointF PhScene2dView::viewOffset() const {
-  return _scene2d
-             ? QPointF(_scene2d->getViewOffsetX(), _scene2d->getViewOffsetY())
-             : QPointF(0, 0);
-}
+QPointF PhScene2dView::viewOffset() const { return _viewOffset; }
 
 void PhScene2dView::resetView() {
   QPointer<PhScene2dView> view(this);
   postSceneTask([view](PhScene &scene) {
-    static_cast<PhScene2d &>(scene).fitViewToCanvas();
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    scene2d.fitViewToCanvas();
+    const float zoom = scene2d.getViewZoom();
+    const QPointF offset(scene2d.getViewOffsetX(), scene2d.getViewOffsetY());
+    const int canvasWidth = scene2d.getCanvasWidth();
+    const int canvasHeight = scene2d.getCanvasHeight();
     if (view)
       QMetaObject::invokeMethod(
           view,
-          [view] {
+          [view, zoom, offset, canvasWidth, canvasHeight] {
             if (!view)
               return;
+            view->_viewZoom = zoom;
+            view->_viewOffset = offset;
+            view->_canvasWidth = canvasWidth;
+            view->_canvasHeight = canvasHeight;
             emit view->viewChanged();
             view->update();
           },
@@ -151,16 +200,17 @@ void PhScene2dView::resetView() {
 }
 
 QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
-  if (!_scene2d)
-    return {};
   float vpCx = static_cast<float>(width()) * 0.5f;
   float vpCy = static_cast<float>(height()) * 0.5f;
-  float z = _scene2d->getViewZoom();
-  float ox = _scene2d->getViewOffsetX(), oy = _scene2d->getViewOffsetY();
+  float z = _viewZoom;
+  if (z == 0.0f)
+    z = 1.0f;
+  const float ox = static_cast<float>(_viewOffset.x());
+  const float oy = static_cast<float>(_viewOffset.y());
   float cx = (static_cast<float>(vp.x()) - vpCx - ox) / z +
-             _scene2d->getCanvasWidth() * 0.5f;
+             static_cast<float>(_canvasWidth) * 0.5f;
   float cy = -((static_cast<float>(vp.y()) - vpCy - oy) / z) +
-             _scene2d->getCanvasHeight() * 0.5f;
+             static_cast<float>(_canvasHeight) * 0.5f;
   return {static_cast<qreal>(cx), static_cast<qreal>(cy)};
 }
 
@@ -193,6 +243,7 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
           },
           Qt::QueuedConnection);
   });
+  refreshViewState(fitView);
   updateRuntimeRenderRequest();
 }
 
@@ -219,8 +270,7 @@ void PhScene2dView::onHoverMoved(float x, float y) {
     return;
 
   auto gizmo = _gizmoComponent;
-  const std::string selectedId =
-      _selectedNode ? _selectedNode->getId() : std::string{};
+  const std::string selectedId = _selectedObjectId;
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, gizmo, selectedId, x, y](PhScene &scene) {
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -271,28 +321,27 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
             [view, selection, hitId] {
               if (!view || !selection)
                 return;
-              auto *hit =
-                  dynamic_cast<PhNode2d *>(PhObjectRegistry::resolve(hitId));
-              if (hit)
-                selection->select(PhSelectionModel::Kind::Node2d, hit,
-                                  view->baseScene());
-              else
+              if (!selection->selectById(PhSelectionModel::Kind::Node2d, hitId,
+                                         view->baseScene()))
                 selection->select(PhSelectionModel::Kind::Scene,
                                   view->baseScene(), view->baseScene());
             },
             Qt::QueuedConnection);
     });
   }
-  emit viewChanged();
+  refreshViewState(true);
 }
 
-void PhScene2dView::onAfterMouseMove() { emit viewChanged(); }
+void PhScene2dView::onAfterMouseMove() { refreshViewState(true); }
 void PhScene2dView::onAfterMouseRelease(const PhMouseButtonEvent &) {
-  emit viewChanged();
+  refreshViewState(true);
 }
-void PhScene2dView::onAfterWheelScroll() { emit viewChanged(); }
+void PhScene2dView::onAfterWheelScroll() { refreshViewState(true); }
 
-void PhScene2dView::onRuntimeChanged() { updateRuntimeRenderRequest(); }
+void PhScene2dView::onRuntimeChanged() {
+  refreshViewState(false);
+  updateRuntimeRenderRequest();
+}
 void PhScene2dView::onPreRender() {}
 
 void PhScene2dView::doRender() {}
@@ -311,6 +360,38 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
 }
 
 void PhScene2dView::doInvalidateSceneGraph() { _sceneNode = nullptr; }
+
+void PhScene2dView::refreshViewState(bool notify) {
+  if (!_scene2d)
+    return;
+  QPointer<PhScene2dView> view(this);
+  postSceneTask([view, notify](PhScene &scene) {
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    const float zoom = scene2d.getViewZoom();
+    const QPointF offset(scene2d.getViewOffsetX(), scene2d.getViewOffsetY());
+    const int canvasWidth = scene2d.getCanvasWidth();
+    const int canvasHeight = scene2d.getCanvasHeight();
+    if (!view)
+      return;
+    QMetaObject::invokeMethod(
+        view,
+        [view, notify, zoom, offset, canvasWidth, canvasHeight] {
+          if (!view)
+            return;
+          const bool changed = view->_viewZoom != zoom ||
+                               view->_viewOffset != offset ||
+                               view->_canvasWidth != canvasWidth ||
+                               view->_canvasHeight != canvasHeight;
+          view->_viewZoom = zoom;
+          view->_viewOffset = offset;
+          view->_canvasWidth = canvasWidth;
+          view->_canvasHeight = canvasHeight;
+          if (notify || changed)
+            emit view->viewChanged();
+        },
+        Qt::QueuedConnection);
+  });
+}
 
 void PhScene2dView::updateRuntimeRenderRequest() {
   if (!_scene2d)
@@ -366,22 +447,19 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
     }
     if (scene.getSceneState() == PhScene::SceneState::Running)
       inserted->start();
+    PhRef<PhNode2d> insertedRef(inserted);
     if (!view)
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, selection, insertedId] {
+        [view, selection, insertedId, insertedRef] {
           if (!view)
             return;
-          auto *inserted =
-              dynamic_cast<PhNode2d *>(PhObjectRegistry::resolve(insertedId));
-          if (!inserted)
-            return;
           if (selection)
-            selection->select(PhSelectionModel::Kind::Node2d, inserted,
-                              view->baseScene());
+            selection->selectById(PhSelectionModel::Kind::Node2d, insertedId,
+                                  view->baseScene());
           else
-            view->setSelectedNode(inserted);
+            view->setSelectedNode(insertedRef.get());
           view->update();
         },
         Qt::QueuedConnection);

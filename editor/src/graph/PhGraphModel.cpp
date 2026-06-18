@@ -11,7 +11,6 @@
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhObject.hpp>
-#include <PhObjectRegistry.hpp>
 #include <PhPropertyEditSession.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRef.hpp>
@@ -312,11 +311,8 @@ void PhGraphModel::selectNode(const QString &id) {
               if (!guard || !selection)
                 return;
               if (found) {
-                auto *node = dynamic_cast<PhGraphNode *>(
-                    PhObjectRegistry::resolve(nodeId));
-                if (node) {
-                  selection->select(PhSelectionModel::Kind::GraphNode, node,
-                                    scene);
+                if (selection->selectById(PhSelectionModel::Kind::GraphNode,
+                                          nodeId, scene)) {
                   return;
                 }
               }
