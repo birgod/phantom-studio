@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "PhSelectionModel.hpp"
+#include <PhSceneRuntime.hpp>
 
 class PhGraphScene;
 class PhGraphNode;
@@ -92,6 +94,8 @@ private:
   void finishPropertyEdit(bool refreshAfterCommit);
   bool runSceneTask(std::function<void(PhGraphScene &)> task,
                     bool refreshWhenThreaded = true);
+  bool applyGraphPropertyEdit(
+      std::function<std::optional<PhScenePropertyEdit>(PhGraphScene &)> make);
   void rebuildTargetSnapshots();
   void rebuildSnapshots(bool emitChanged = true);
   void rebuildPortValues();

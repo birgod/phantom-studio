@@ -3,10 +3,9 @@
 #include "PhSelectionModel.hpp"
 #include <PhNode2d.hpp>
 #include <PhPropertyEditSession.hpp>
-#include <PhSceneRuntime.hpp>
-#include <optional>
 #include <PhQuaternion.hpp>
 #include <PhRef.hpp>
+#include <PhSceneRuntime.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 #include <QObject>
@@ -17,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 class PhNode3d;
@@ -103,14 +103,11 @@ class PhPropertyModel : public QObject {
   // re-sync of the object's property rows (the way `revision` does for 3D
   // nodes), so an external edit — e.g. from the graph canvas — updates the
   // displayed value even when the field's delegate is reused.
-  Q_PROPERTY(
-      qulonglong objectRevision READ objectRevision NOTIFY objectChanged)
+  Q_PROPERTY(qulonglong objectRevision READ objectRevision NOTIFY objectChanged)
   // Graph-node ports (empty for non-graph objects): name/dataType/id rows
   // shown read-only above the editable properties.
-  Q_PROPERTY(
-      QVariantList objectInputs READ objectInputs NOTIFY objectChanged)
-  Q_PROPERTY(
-      QVariantList objectOutputs READ objectOutputs NOTIFY objectChanged)
+  Q_PROPERTY(QVariantList objectInputs READ objectInputs NOTIFY objectChanged)
+  Q_PROPERTY(QVariantList objectOutputs READ objectOutputs NOTIFY objectChanged)
   // Live dataflow values keyed by port id, refreshed each tick while a graph
   // node is selected (the panel rebinds the value column without a full
   // objectChanged rebuild, mirroring the graph canvas).
@@ -159,11 +156,11 @@ public:
   PhNode3d *node() const { return _node; }
   quintptr nodeKey() const;
   qulonglong revision() const { return _revision; }
-  bool hasNode() const { return _node != nullptr; }
+  bool hasNode() const { return !_nodeId.empty(); }
 
   void setNode2d(PhNode2d *node);
   PhNode2d *node2d() const { return _node2d; }
-  bool hasNode2d() const { return _node2d != nullptr; }
+  bool hasNode2d() const { return !_node2dId.empty(); }
   quintptr nodeKey2d() const;
 
   void setSelection(const PhSelectionModel::Selection &selection);
@@ -462,7 +459,9 @@ private:
   bool _sceneEditSessionActive = false;
 
   PhNode3d *_node = nullptr;
+  PhScene *_nodeScene = nullptr;
   PhNode2d *_node2d = nullptr;
+  PhScene *_node2dScene = nullptr;
   std::shared_ptr<PhResource> _resource;
   PhScene *_scene = nullptr;
   PhObject *_object = nullptr;
