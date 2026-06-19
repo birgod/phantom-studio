@@ -776,10 +776,15 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       ss->registerScene(assetPath.toStdString(), scene);
       sceneRuntime = ss->getRuntime(assetPath.toStdString());
     }
-    if (sceneRuntime)
-      sceneRuntime->start();
-    else
-      scene->start();
+    // Restore the saved running state (persisted via autoStart on save). New
+    // scenes default to OFF: setAutoStart(false) above is not overwritten when
+    // there is no .scene file to load.
+    if (scene->autoStart()) {
+      if (sceneRuntime)
+        sceneRuntime->start();
+      else
+        scene->start();
+    }
 
     auto *dock = _dockManager->createDockWidget(sceneName);
     // Layout save/restore matches docks by objectName; the title (basename)
@@ -948,12 +953,17 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
           editorCameraNode ? editorCameraNode->getId() : std::string{};
     });
     sceneRuntime->tick();
-    sceneRuntime->start();
+    // Restore the saved running state (persisted via autoStart on save). New
+    // scenes default to OFF: setAutoStart(false) above is not overwritten when
+    // there is no .scene file to load.
+    if (scene->autoStart())
+      sceneRuntime->start();
   } else {
     auto *editorCameraNode = ensureSingleEditorCamera(*scene);
     ensureSingleEditorGrid(*scene);
     cameraNodeId = editorCameraNode ? editorCameraNode->getId() : std::string{};
-    scene->start();
+    if (scene->autoStart())
+      scene->start();
   }
 
   auto *dock = _dockManager->createDockWidget(sceneName);
