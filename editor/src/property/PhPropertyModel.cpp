@@ -1165,6 +1165,10 @@ QString PhPropertyModel::sceneName() const {
   return _scene ? _sceneNameSnapshot : QString();
 }
 
+bool PhPropertyModel::isInspectingScene(const PhScene *scene) const {
+  return _scene && scene && scene->getId() == _sceneId;
+}
+
 void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
   _objectScene = object ? ownerScene : nullptr;
   if (_object == object)
@@ -1211,18 +1215,27 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
 void PhPropertyModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   using Kind = PhSelectionModel::Kind;
-  auto resolveSceneSelectionObject = [this, &selection]() -> PhObject * {
-    if (!selection.scene || selection.objectId.empty())
-      return selection.object;
+  auto resolveSelectionScene = [&selection]() -> PhScene * {
+    if (!selection.sceneId.empty()) {
+      if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+        if (auto *scene = ss->findSceneById(selection.sceneId))
+          return scene;
+    }
+    return nullptr;
+  };
+  PhScene *scene = resolveSelectionScene();
+  auto resolveSceneSelectionObject = [this, &selection, scene]() -> PhObject * {
+    if (!scene || selection.objectId.empty())
+      return nullptr;
     PhObject *object = nullptr;
-    if (auto runtime = runtimeForScene(selection.scene)) {
+    if (auto runtime = runtimeForScene(scene)) {
       const std::string objectId = selection.objectId;
       runtime->runTaskSync([objectId, &object](PhScene &scene) {
         object = findSceneObjectById(scene, objectId);
       });
       return object;
     }
-    return findSceneObjectById(*selection.scene, selection.objectId);
+    return findSceneObjectById(*scene, selection.objectId);
   };
 
   switch (selection.kind) {
@@ -1233,10 +1246,10 @@ void PhPropertyModel::setSelection(
     setNode2d(dynamic_cast<PhNode2d *>(resolveSceneSelectionObject()));
     return;
   case Kind::GraphNode:
-    setObject(resolveSceneSelectionObject(), selection.scene);
+    setObject(resolveSceneSelectionObject(), scene);
     return;
   case Kind::Scene:
-    setScene(selection.scene);
+    setScene(scene);
     return;
   case Kind::None:
     setScene(nullptr);

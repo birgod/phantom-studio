@@ -396,8 +396,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _outlinerModel->setSelectionModel(_selection);
   connect(_selection, &PhSelectionModel::changed, this,
           [this](const PhSelectionModel::Selection &sel) {
-            if (sel.scene)
-              activateSceneFor(sel.scene);
+            activateSceneForId(sel.sceneId);
             _propertyModel->setSelection(sel);
           });
   connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
@@ -729,11 +728,11 @@ void PhMainWindow::applyInitialPanelSizes() {
   }
 }
 
-void PhMainWindow::activateSceneFor(PhScene *scene) {
-  if (!scene)
+void PhMainWindow::activateSceneForId(const std::string &sceneId) {
+  if (sceneId.empty())
     return;
   for (auto &[path, entry] : _sceneEntries)
-    if (entry.scene.get() == scene) {
+    if (entry.scene && entry.scene->getId() == sceneId) {
       openSceneAsset(path); // raises the existing tab (or reopens the dock)
       return;
     }
@@ -1118,7 +1117,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
     // Drop model references to the scene while it is still alive; otherwise the
     // models keep dangling pointers and crash on the next dataChanged.
     _selection->clearForScene(closing);
-    if (_propertyModel->scene() == closing) {
+    if (_propertyModel->isInspectingScene(closing)) {
       _propertyModel->setNode(nullptr);
       _propertyModel->setNode2d(nullptr);
       _propertyModel->setScene(nullptr);

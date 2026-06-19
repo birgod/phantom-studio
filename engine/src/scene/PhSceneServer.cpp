@@ -84,6 +84,17 @@ PhScene *PhSceneServer::getScene(const std::string &name) const {
   return it != _impl->entries.end() ? it->second.scene.get() : nullptr;
 }
 
+PhScene *PhSceneServer::findSceneById(const std::string &sceneId) const {
+  if (sceneId.empty())
+    return nullptr;
+
+  std::shared_lock lock(_impl->mutex);
+  for (const auto &[_, entry] : _impl->entries)
+    if (entry.scene && entry.scene->getId() == sceneId)
+      return entry.scene.get();
+  return nullptr;
+}
+
 PhSceneObjectLookup
 PhSceneServer::findObject(const std::string &objectId) const {
   if (objectId.empty())

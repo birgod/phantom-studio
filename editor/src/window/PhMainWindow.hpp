@@ -3,12 +3,13 @@
 #include "PhEditor.hpp"
 #include "PhEditorConfig.hpp"
 #include <QList>
-#include <QStringList>
 #include <QMainWindow>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 #include <map>
 #include <memory>
+#include <string>
 
 class QMenu;
 class QStyle;
@@ -69,7 +70,7 @@ private:
   void setupWindowMenu();
   // Raise the viewport dock of the scene owning an outliner selection (which
   // also makes it the active scene via onViewportAreaCurrentChanged).
-  void activateSceneFor(PhScene *scene);
+  void activateSceneForId(const std::string &sceneId);
   void rebuildWindowMenu();
   void loadProject(const QString &phantomTomlPath);
   void applyProjectToUi();
@@ -78,8 +79,8 @@ private:
 
   // Re-apply the non-native (Fusion) style to every dock splitter so the QSS
   // handle colour takes effect — the native macOS style paints handles as a
-  // light divider and ignores QSS/palette. Call after any layout change that may
-  // create splitters (initial build, docking, restoreState).
+  // light divider and ignores QSS/palette. Call after any layout change that
+  // may create splitters (initial build, docking, restoreState).
   void restyleSplitters();
 
   // Session restore: open scenes are persisted to editor.toml as they are

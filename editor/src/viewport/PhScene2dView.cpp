@@ -171,7 +171,7 @@ void PhScene2dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
   const std::string objectId =
       (selection.kind == PhSelectionModel::Kind::Node2d &&
-       selection.scene == baseScene())
+       selection.isForScene(baseScene()))
           ? selection.objectId
           : std::string{};
   setSelectedNodeId(objectId);

@@ -1182,13 +1182,13 @@ void PhOutlinerModel::reflectSelection(
   }
   QModelIndex idx =
       selection.kind == PhSelectionModel::Kind::Scene
-          ? indexFromScene(selection.scene)
+          ? indexFromSceneId(selection.sceneId)
           : indexFromObjectId(QString::fromStdString(selection.objectId));
   if (!idx.isValid()) {
     // The item may not be built yet (scene just opened); rebuild and retry.
     refresh();
     idx = selection.kind == PhSelectionModel::Kind::Scene
-              ? indexFromScene(selection.scene)
+              ? indexFromSceneId(selection.sceneId)
               : indexFromObjectId(QString::fromStdString(selection.objectId));
   }
   auto *item = itemFromIndex(idx);
@@ -1439,9 +1439,13 @@ QModelIndex PhOutlinerModel::indexFromObjectId(const QString &objectId) const {
   return {};
 }
 
-QModelIndex PhOutlinerModel::indexFromScene(PhScene *scene) const {
+QModelIndex
+PhOutlinerModel::indexFromSceneId(const std::string &sceneId) const {
+  if (sceneId.empty())
+    return {};
   for (const auto &item : _items)
-    if (item->kind == ItemKind::Scene && item->scene == scene)
+    if (item->kind == ItemKind::Scene && item->scene &&
+        item->scene->getId() == sceneId)
       return indexFromItem(item.get());
   return {};
 }

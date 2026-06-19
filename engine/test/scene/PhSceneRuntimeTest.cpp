@@ -373,6 +373,19 @@ TEST(PhSceneServerTest, ResolvesRuntimeByScenePointer) {
   EXPECT_EQ(server.getRuntimeForScene(&unregisteredScene), nullptr);
 }
 
+TEST(PhSceneServerTest, FindsSceneById) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<RecordingScene>();
+  const std::string sceneId = scene->getId();
+  ASSERT_TRUE(server.registerScene("main", scene));
+
+  EXPECT_EQ(server.findSceneById(sceneId), scene.get());
+  EXPECT_EQ(server.findSceneById("missing-scene-id"), nullptr);
+  EXPECT_EQ(server.findSceneById({}), nullptr);
+}
+
 TEST(PhSceneServerTest, FindsRegisteredSceneObjectById) {
   PhSceneServer server;
   ASSERT_TRUE(server.initialize());

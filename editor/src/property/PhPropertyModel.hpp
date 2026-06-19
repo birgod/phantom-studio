@@ -153,13 +153,11 @@ public:
   void setCommandServer(PhCommandServer *cs);
 
   void setNode(PhNode3d *node);
-  PhNode3d *node() const { return _node; }
   quintptr nodeKey() const;
   qulonglong revision() const { return _revision; }
   bool hasNode() const { return !_nodeId.empty(); }
 
   void setNode2d(PhNode2d *node);
-  PhNode2d *node2d() const { return _node2d; }
   bool hasNode2d() const { return !_node2dId.empty(); }
   quintptr nodeKey2d() const;
 
@@ -175,7 +173,6 @@ public:
   // Generic object inspector: shows a reflected object's own properties (used
   // for graph node selection). Coexists with the scene section.
   void setObject(PhObject *object, PhScene *ownerScene = nullptr);
-  PhObject *object() const { return _object; }
   bool hasObject() const { return _object != nullptr; }
   QString objectName() const;
   // Raw stored name (empty when unset; objectName() falls back to the type
@@ -191,8 +188,8 @@ public:
                                      const QVariant &value);
 
   void setScene(PhScene *scene);
-  PhScene *scene() const { return _scene; }
   bool hasScene() const { return _scene != nullptr; }
+  bool isInspectingScene(const PhScene *scene) const;
   QString sceneName() const;
   QVariantList sceneProperties() const;
   Q_INVOKABLE void setSceneProperty(const QString &name, const QVariant &value);
