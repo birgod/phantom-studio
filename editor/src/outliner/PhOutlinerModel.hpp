@@ -266,20 +266,15 @@ private:
   void appendGraphNodes(Item *parent, PhGraphScene *scene,
                         const PhSceneObjectDirectory *directory);
 
-  PhNode3d *node3d(const QModelIndex &index) const;
-  PhNode2d *node2d(const QModelIndex &index) const;
-  PhGraphNode *graphNode(const QModelIndex &index) const;
   PhNode3d *rootNode3d(PhScene *scene) const;
   PhNode2d *rootNode2d(PhScene *scene) const;
   PhGraphScene *graphScene(PhScene *scene) const;
   PhScene *activeScene() const;
 
-  QModelIndex addNode3d(PhScene *scene, PhNode3d *parentNode,
+  QModelIndex addNode3d(PhScene *scene, const std::string &parentId,
                         const QString &name);
-  QModelIndex addNode2d(PhScene *scene, PhNode2d *parentNode,
+  QModelIndex addNode2d(PhScene *scene, const std::string &parentId,
                         const QString &name);
-  QModelIndex insertGraphNodeItem(PhGraphScene *scene, PhGraphNode *node,
-                                  int row);
 
   std::function<std::vector<std::string>()> _sceneOrderProvider;
   PhSceneServer *_ss = nullptr;

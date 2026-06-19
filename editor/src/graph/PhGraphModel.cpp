@@ -722,16 +722,20 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
     return;
   }
 
-  auto *node = _scene->findNode(nodeId);
-  if (!node)
-    return;
-  PhVariant value(position);
-  if (_cs)
-    _cs->execute(std::make_unique<PhSetPropertyCommand>(node, "position",
-                                                        std::move(value)));
-  else
-    PhPropertyEditSession::applyDirect(node, "position", std::move(value));
-  refresh();
+  const bool synchronized = runSceneTask([cs = _cs, nodeId,
+                                          position](PhGraphScene &scene) {
+    auto *node = scene.findNode(nodeId);
+    if (!node)
+      return;
+    PhVariant value(position);
+    if (cs)
+      cs->execute(std::make_unique<PhSetPropertyCommand>(node, "position",
+                                                         std::move(value)));
+    else
+      PhPropertyEditSession::applyDirect(node, "position", std::move(value));
+  });
+  if (synchronized)
+    refresh();
 }
 
 void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
@@ -788,18 +792,22 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
     return;
   }
 
-  PhVariant pv;
-  auto *node = _scene->findNode(nodeId);
-  auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
-  auto *prop = ti ? ti->getProperty(propertyName) : nullptr;
-  if (!prop || prop->isReadOnly() || !makeGraphPropertyValue(prop, value, pv))
-    return;
-  if (_cs)
-    _cs->execute(
-        std::make_unique<PhSetPropertyCommand>(node, propertyName, pv));
-  else
-    PhPropertyEditSession::applyDirect(node, propertyName, pv);
-  refresh();
+  const bool synchronized = runSceneTask([cs = _cs, nodeId, propertyName,
+                                          value](PhGraphScene &scene) mutable {
+    auto *node = scene.findNode(nodeId);
+    auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
+    auto *prop = ti ? ti->getProperty(propertyName) : nullptr;
+    PhVariant pv;
+    if (!prop || prop->isReadOnly() || !makeGraphPropertyValue(prop, value, pv))
+      return;
+    if (cs)
+      cs->execute(
+          std::make_unique<PhSetPropertyCommand>(node, propertyName, pv));
+    else
+      PhPropertyEditSession::applyDirect(node, propertyName, pv);
+  });
+  if (synchronized)
+    refresh();
 }
 
 void PhGraphModel::beginEdit() {
