@@ -35,12 +35,22 @@ bool phBuildCameraVisualization(const PhCameraComponent3d &camera,
   const float halfHeight = std::tan(fovRadians * 0.5f) * DISPLAY_DEPTH;
   const float halfWidth = halfHeight * camera.getAspectRatio();
 
+  // Lens shift moves the frustum centre off-axis by a fraction of the frame
+  // half-extent, matching the off-axis projection matrix.
+  const PhVector2f lensShift = camera.getLensShift();
+  const float shiftX = lensShift.x() * halfWidth;
+  const float shiftY = lensShift.y() * halfHeight;
+
   visualization.origin = transformPoint(world, {0.0f, 0.0f, 0.0f});
   visualization.corners = {
-      transformPoint(world, {-halfWidth, halfHeight, DISPLAY_DEPTH}),
-      transformPoint(world, {halfWidth, halfHeight, DISPLAY_DEPTH}),
-      transformPoint(world, {halfWidth, -halfHeight, DISPLAY_DEPTH}),
-      transformPoint(world, {-halfWidth, -halfHeight, DISPLAY_DEPTH}),
+      transformPoint(world,
+                     {-halfWidth + shiftX, halfHeight + shiftY, DISPLAY_DEPTH}),
+      transformPoint(world,
+                     {halfWidth + shiftX, halfHeight + shiftY, DISPLAY_DEPTH}),
+      transformPoint(world,
+                     {halfWidth + shiftX, -halfHeight + shiftY, DISPLAY_DEPTH}),
+      transformPoint(world,
+                     {-halfWidth + shiftX, -halfHeight + shiftY, DISPLAY_DEPTH}),
   };
 
   const PhVector3f topCenter =

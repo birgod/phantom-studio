@@ -50,6 +50,12 @@ public:
   void setFarPlane(float farPlane);
   float getFarPlane() const;
 
+  // Lens shift offsets the projection off-axis without rotating the camera
+  // (like a tilt-shift lens). Units are fractions of the frame half-extent:
+  // x=1 shifts the image by a half-frame horizontally, y=1 vertically.
+  void setLensShift(const PhVector2f &shift);
+  PhVector2f getLensShift() const;
+
   void setViewport(float x, float y, float width, float height);
   PhVector4f getViewport() const;
 

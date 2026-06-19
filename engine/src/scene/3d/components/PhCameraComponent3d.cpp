@@ -31,6 +31,9 @@ struct PhCameraComponent3d::Impl {
   float orthoBottom = -10.0f;
   float orthoTop = 10.0f;
 
+  // Lens shift (off-axis projection), in fractions of the frame half-extent.
+  PhVector2f lensShift = PhVector2f(0.0f, 0.0f);
+
   // Viewport (normalized 0-1)
   PhVector4f viewport = PhVector4f(0.0f, 0.0f, 1.0f, 1.0f);
 
@@ -171,6 +174,17 @@ void PhCameraComponent3d::setFarPlane(float farPlane) {
 
 float PhCameraComponent3d::getFarPlane() const { return _impl->farPlane; }
 
+void PhCameraComponent3d::setLensShift(const PhVector2f &shift) {
+  if (_impl->lensShift == shift) {
+    return;
+  }
+  _impl->lensShift = shift;
+  _impl->projectionDirty = true;
+  notifyPropertyChanged("lensShift");
+}
+
+PhVector2f PhCameraComponent3d::getLensShift() const { return _impl->lensShift; }
+
 void PhCameraComponent3d::setViewport(float x, float y, float width,
                                       float height) {
   PhVector4f viewport(x, y, width, height);
@@ -244,6 +258,11 @@ PH_REGISTRATION {
           [](PhCameraComponent3d &c, float v) { c.setFarPlane(v); })
       .property_meta("step", 0.1f)
       .property_meta("min", 0.1f)
+      .property(
+          "lensShift",
+          [](const PhCameraComponent3d &c) { return c.getLensShift(); },
+          [](PhCameraComponent3d &c, const PhVector2f &v) { c.setLensShift(v); })
+      .property_meta("step", 0.01f)
       .readonly_property(
           "aspectRatio",
           [](const PhCameraComponent3d &c) { return c.getAspectRatio(); })
@@ -269,6 +288,10 @@ void PhCameraComponent3d::updateProjectionMatrix() {
     _impl->projectionMatrix(2, 3) = -(_impl->farPlane * _impl->nearPlane) /
                                     (_impl->farPlane - _impl->nearPlane);
     _impl->projectionMatrix(3, 2) = -1.0f;
+    // Lens shift: off-axis term added to clip x/y. With -Z forward this moves
+    // the frustum centre by lensShift * frame-half-extent toward +x/+y.
+    _impl->projectionMatrix(0, 2) = _impl->lensShift.x();
+    _impl->projectionMatrix(1, 2) = _impl->lensShift.y();
   } else {
     // Orthographic projection matrix
     float width = _impl->orthoRight - _impl->orthoLeft;
@@ -280,9 +303,9 @@ void PhCameraComponent3d::updateProjectionMatrix() {
     _impl->projectionMatrix(1, 1) = 2.0f / height;
     _impl->projectionMatrix(2, 2) = -1.0f / depth;
     _impl->projectionMatrix(0, 3) =
-        -(_impl->orthoRight + _impl->orthoLeft) / width;
+        -(_impl->orthoRight + _impl->orthoLeft) / width - _impl->lensShift.x();
     _impl->projectionMatrix(1, 3) =
-        -(_impl->orthoTop + _impl->orthoBottom) / height;
+        -(_impl->orthoTop + _impl->orthoBottom) / height - _impl->lensShift.y();
     _impl->projectionMatrix(2, 3) = -_impl->nearPlane / depth;
   }
 
