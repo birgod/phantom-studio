@@ -96,8 +96,10 @@ Rectangle {
             outlinerPanel.syncTreeView()
         }
         function onRequestSavePrefab(index) {
-            var path = outlinerModel.saveNodeAsPrefab(index, assetModel.currentPath)
-            if (path)
+            outlinerModel.saveNodeAsPrefab(index, assetModel.currentPath)
+        }
+        function onPrefabSaveFinished(path, saved) {
+            if (saved)
                 assetModel.refresh()
         }
         function onRenameRequested(index) {

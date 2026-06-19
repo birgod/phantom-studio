@@ -13,7 +13,8 @@
 
 namespace {
 PhNode3d *findNode3dById(PhScene *scene, const std::string &id) {
-  if (!scene || id.empty())
+  if (!scene || scene->getSceneType() != PhScene::SceneType::Scene3D ||
+      id.empty())
     return nullptr;
   for (auto *object : scene->collectObjects()) {
     auto *node = dynamic_cast<PhNode3d *>(object);
@@ -51,7 +52,9 @@ PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {}
 PhScene3dView::~PhScene3dView() = default;
 
 void PhScene3dView::setScene(PhScene *scene) {
-  auto *scene3d = static_cast<PhScene3d *>(scene);
+  auto *scene3d = scene && scene->getSceneType() == PhScene::SceneType::Scene3D
+                      ? static_cast<PhScene3d *>(scene)
+                      : nullptr;
   if (_scene3d != scene3d) {
     setSelectedNodeId({});
     setCameraNodeId({});
@@ -309,6 +312,8 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   QPointer<PhSelectionModel> selection(_selection);
   postSceneTask([view, selection, cameraNodeId, x = event.x, y = event.y,
                  viewportWidth, viewportHeight](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+      return;
     auto *cameraNode = findNode3dById(&scene, cameraNodeId);
     auto *cameraPtr =
         cameraNode ? cameraNode->getComponent<PhCameraComponent3d>() : nullptr;

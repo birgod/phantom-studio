@@ -28,7 +28,8 @@ PhVector2f sceneViewportToCanvas(const PhScene2d &scene, float x, float y) {
 }
 
 PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
-  if (!scene || id.empty())
+  if (!scene || scene->getSceneType() != PhScene::SceneType::Scene2D ||
+      id.empty())
     return nullptr;
   for (auto *object : scene->collectObjects()) {
     auto *node = dynamic_cast<PhNode2d *>(object);
@@ -78,7 +79,9 @@ void PhScene2dView::setScene(PhScene *scene) {
     });
   }
 
-  _scene2d = static_cast<PhScene2d *>(scene);
+  _scene2d = scene && scene->getSceneType() == PhScene::SceneType::Scene2D
+                 ? static_cast<PhScene2d *>(scene)
+                 : nullptr;
   if (!_scene2d) {
     _selectedObjectId.clear();
     _viewZoom = 1.0f;
@@ -186,6 +189,8 @@ QPointF PhScene2dView::viewOffset() const { return _viewOffset; }
 void PhScene2dView::resetView() {
   QPointer<PhScene2dView> view(this);
   postSceneTask([view](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     scene2d.fitViewToCanvas();
     const float zoom = scene2d.getViewZoom();
@@ -236,6 +241,8 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
 
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, w, h, fitView](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     scene2d.dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
     bool fitted = false;
@@ -270,6 +277,8 @@ void PhScene2dView::onHoverLeft() {
   postSceneTask([controller](PhScene &scene) {
     if (controller)
       controller->setInputActive(false);
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
     static_cast<PhScene2d &>(scene).setHoverNode(nullptr);
   });
   update();
@@ -283,6 +292,8 @@ void PhScene2dView::onHoverMoved(float x, float y) {
   const std::string selectedId = _selectedObjectId;
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, gizmo, selectedId, x, y](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     PhNode2d *hit = nullptr;
     const bool gizmoBusy =
@@ -320,6 +331,8 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
     QPointer<PhScene2dView> view(this);
     QPointer<PhSelectionModel> selection(_selection);
     postSceneTask([view, selection, x = event.x, y = event.y](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
       PhNode2d *hit =
           scene2d.pickNode(sceneViewportToCanvas(scene2d, x, y),
@@ -375,6 +388,8 @@ void PhScene2dView::refreshViewState(bool notify) {
     return;
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, notify](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     const float zoom = scene2d.getViewZoom();
     const QPointF offset(scene2d.getViewOffsetX(), scene2d.getViewOffsetY());

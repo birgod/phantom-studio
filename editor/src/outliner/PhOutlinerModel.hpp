@@ -181,6 +181,7 @@ signals:
                               const QModelIndex &parent);
   void requestDelete(const QModelIndex &index);
   void requestSavePrefab(const QModelIndex &index);
+  void prefabSaveFinished(const QString &path, bool saved);
   // A context-menu action asked the view to start inline-renaming a row.
   void renameRequested(const QModelIndex &index);
   // Scene lifecycle handled by the main window (owns docks and open order).

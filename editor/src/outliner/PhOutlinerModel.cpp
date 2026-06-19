@@ -684,18 +684,44 @@ QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
   const QString path = destFolder + "/" + name + ".prefab";
   const std::string objectId = item->objectId.toStdString();
   const std::string outputPath = path.toStdString();
+  auto finish = [this, path](bool saved) {
+    emit prefabSaveFinished(path, saved);
+  };
 
   if (auto runtime = runtimeForScene(scene); runtime && runtime->isThreaded()) {
+    QPointer<PhOutlinerModel> guard(this);
     if (item->kind == ItemKind::Node2d) {
-      runtime->postTask([objectId, outputPath](PhScene &taskScene) {
-        if (auto *node = findSceneNodeById<PhNode2d>(taskScene, objectId))
-          PhScene2dArchive::savePrefab(*node, outputPath);
-      });
+      runtime->postTask(
+          [guard, objectId, outputPath, path](PhScene &taskScene) {
+            bool saved = false;
+            if (auto *node = findSceneNodeById<PhNode2d>(taskScene, objectId))
+              saved = PhScene2dArchive::savePrefab(*node, outputPath);
+            if (guard)
+              QMetaObject::invokeMethod(
+                  guard,
+                  [guard, path, saved] {
+                    if (guard)
+                      emit guard->prefabSaveFinished(path, saved);
+                  },
+                  Qt::QueuedConnection);
+          });
     } else if (item->kind == ItemKind::Node3d) {
-      runtime->postTask([objectId, outputPath](PhScene &taskScene) {
-        if (auto *node = findSceneNodeById<PhNode3d>(taskScene, objectId))
-          PhScene3dArchive::savePrefab(*node, outputPath);
-      });
+      runtime->postTask(
+          [guard, objectId, outputPath, path](PhScene &taskScene) {
+            bool saved = false;
+            if (auto *node = findSceneNodeById<PhNode3d>(taskScene, objectId))
+              saved = PhScene3dArchive::savePrefab(*node, outputPath);
+            if (guard)
+              QMetaObject::invokeMethod(
+                  guard,
+                  [guard, path, saved] {
+                    if (guard)
+                      emit guard->prefabSaveFinished(path, saved);
+                  },
+                  Qt::QueuedConnection);
+          });
+    } else {
+      finish(false);
     }
     return {};
   }
@@ -709,6 +735,7 @@ QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
           saved = node && PhScene2dArchive::savePrefab(*node, outputPath);
         },
         false);
+    finish(synchronized && saved);
     return synchronized && saved ? path : QString{};
   }
   if (item->kind == ItemKind::Node3d) {
@@ -719,8 +746,10 @@ QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
           saved = node && PhScene3dArchive::savePrefab(*node, outputPath);
         },
         false);
+    finish(synchronized && saved);
     return synchronized && saved ? path : QString{};
   }
+  finish(false);
   return {};
 }
 
