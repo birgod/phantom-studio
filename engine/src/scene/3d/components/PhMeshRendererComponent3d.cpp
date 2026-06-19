@@ -98,18 +98,23 @@ void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
   const auto &subMeshes = _impl->mesh->getSubMeshes();
 
   if (subMeshes.empty()) {
-    auto *mat = _impl->materials.empty() ? nullptr : _impl->materials[0].get();
-    if (!mat) {
-      return;
-    }
-    // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on an
-    // indexed draw with no pipeline bound.
-    if (!mat->bind(commandBuffer, ctx)) {
+    // One submesh-less mesh: each material slot is a render layer drawn over the
+    // whole mesh (Unity-style). With a single material this is one draw; extra
+    // slots add overlay passes (e.g. base + outline) in slot order.
+    if (_impl->materials.empty()) {
       return;
     }
     commandBuffer.bindVertexBuffer(0, *vb, 0);
     commandBuffer.bindIndexBuffer(*ib, 0, false);
-    commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
+    for (auto &slot : _impl->materials) {
+      auto *mat = slot.get();
+      // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on an
+      // indexed draw with no pipeline bound.
+      if (!mat || !mat->bind(commandBuffer, ctx)) {
+        continue;
+      }
+      commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
+    }
   } else {
     commandBuffer.bindVertexBuffer(0, *vb, 0);
     commandBuffer.bindIndexBuffer(*ib, 0, false);

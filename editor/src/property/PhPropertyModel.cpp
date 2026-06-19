@@ -1741,6 +1741,60 @@ void PhPropertyModel::setRotZ(float v) {
 }
 
 namespace {
+
+// Map a container's element std::type_info to the editor "kind" string used by
+// the QML list editor. Empty when the element is not a directly-editable scalar
+// (the list then renders read-only). Mirrors phVariantTypeName's scalar set.
+QString scalarElementKind(const std::type_info *t) {
+  if (!t)
+    return {};
+  if (*t == typeid(bool))
+    return "bool";
+  if (*t == typeid(float) || *t == typeid(double))
+    return "float";
+  if (*t == typeid(int8_t) || *t == typeid(int16_t) || *t == typeid(int32_t) ||
+      *t == typeid(int64_t) || *t == typeid(uint8_t) ||
+      *t == typeid(uint16_t) || *t == typeid(uint32_t) ||
+      *t == typeid(uint64_t))
+    return "int";
+  if (*t == typeid(std::string))
+    return "string";
+  if (*t == typeid(PhColor))
+    return "PhColor";
+  if (*t == typeid(PhVector2f))
+    return "PhVector2f";
+  if (*t == typeid(PhVector3f))
+    return "PhVector3f";
+  if (*t == typeid(PhVector4f))
+    return "PhVector4f";
+  return {};
+}
+
+// Build a default element for a freshly-appended list slot. References append an
+// empty slot (null of the element type); scalars append a zero/identity value.
+PhVariant defaultElementVariant(const QString &kind,
+                                const std::type_info *elemTi) {
+  if (kind == "bool")
+    return PhVariant(false);
+  if (kind == "int")
+    return PhVariant(static_cast<int64_t>(0));
+  if (kind == "float")
+    return PhVariant(0.0f);
+  if (kind == "string")
+    return PhVariant(std::string());
+  if (kind == "PhColor")
+    return PhVariant(std::make_shared<PhColor>(1.0f, 1.0f, 1.0f, 1.0f));
+  if (kind == "PhVector2f")
+    return PhVariant(std::make_shared<PhVector2f>());
+  if (kind == "PhVector3f")
+    return PhVariant(std::make_shared<PhVector3f>());
+  if (kind == "PhVector4f")
+    return PhVariant(std::make_shared<PhVector4f>());
+  // Reference / unknown element: an empty (null) slot of the element type.
+  return PhVariant::fromSharedPtr(std::shared_ptr<void>(),
+                                  elemTi ? elemTi : &typeid(PhResource));
+}
+
 QString phVariantTypeName(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.getValueType()) {
@@ -1927,37 +1981,59 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
       continue;
     }
 
-    // Container of references: a list of object-reference elements, each shown
-    // and edited as its own reference slot.
-    if (prop->hasMetadata("refElement")) {
-      pm["typeName"] = QString("refList");
-      pm["refTypeName"] =
-          QString::fromStdString(prop->getMetadata("refElement").toString());
-      QVariantList elems;
+    // Sequential container -> unified "list" descriptor. Elements are either
+    // object references (declared via the refElement metadata) or editable
+    // scalar values. The list is resizable when the property is writable: each
+    // add/remove/edit commits the whole container back through the command
+    // system (the getter hands out a copy, so in-place edits are local).
+    {
       void *cptr = val.isRawRef() ? val.getRawPtr() : val.getObjectRef().get();
       auto *subType =
           cptr ? PhTypeRegistry::getType(&val.getTypeInfo()) : nullptr;
-      if (subType && subType->isContainer()) {
-        auto *ci = subType->getContainerInfo();
+      auto *ci = subType && subType->isContainer() ? subType->getContainerInfo()
+                                                   : nullptr;
+      const bool isRefList = prop->hasMetadata("refElement");
+      if (ci && (isRefList || ci->getType() == PhContainerType::Sequential)) {
+        pm["typeName"] = QString("list");
         const size_t count = ci->getSize(cptr);
-        for (size_t k = 0; k < count; ++k) {
-          QVariantMap e;
-          if (auto sp = ci->getAt(cptr, k).getObjectRef()) {
-            auto *o = static_cast<PhObject *>(sp.get());
-            const std::string &id = o->getId();
-            const std::string &nm = o->getName();
-            e["id"] = QString::fromStdString(id);
-            e["name"] = QString::fromStdString(nm.empty() ? id : nm);
-          } else {
-            e["id"] = QString();
-            e["name"] = QString("None");
+        QVariantList elems;
+
+        if (isRefList) {
+          pm["elementKind"] = QString("ref");
+          pm["refTypeName"] = QString::fromStdString(
+              prop->getMetadata("refElement").toString());
+          for (size_t k = 0; k < count; ++k) {
+            QVariantMap e;
+            if (auto sp = ci->getAt(cptr, k).getObjectRef()) {
+              auto *o = static_cast<PhObject *>(sp.get());
+              const std::string &id = o->getId();
+              const std::string &nm = o->getName();
+              e["id"] = QString::fromStdString(id);
+              e["name"] = QString::fromStdString(nm.empty() ? id : nm);
+            } else {
+              e["id"] = QString();
+              e["name"] = QString("None");
+            }
+            elems.append(e);
           }
-          elems.append(e);
+        } else {
+          const QString kind = scalarElementKind(ci->getElementType());
+          pm["elementKind"] = kind;
+          for (size_t k = 0; k < count; ++k)
+            elems.append(phVariantToQVariant(ci->getAt(cptr, k)));
+          // No scalar editor for this element type -> show read-only.
+          if (kind.isEmpty())
+            pm["readonly"] = true;
         }
+
+        pm["value"] = elems;
+        // Only sequential containers support push_back/erase from the inspector.
+        pm["resizable"] = !prop->isReadOnly() &&
+                          ci->getType() == PhContainerType::Sequential &&
+                          !pm["readonly"].toBool();
+        props.append(pm);
+        continue;
       }
-      pm["value"] = elems;
-      props.append(pm);
-      continue;
     }
 
     if (enumInfo) {
@@ -2564,6 +2640,75 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
                              std::move(cur)};
 }
 
+// Resolve a writable sequential-container property to its live (copied) element
+// store. Shared by the resize/value-edit helpers below.
+static PhContainerInfo *resolveListProperty(PhObject *comp,
+                                            const std::string &propName,
+                                            PhVariant &cur, void *&ptr) {
+  if (!comp)
+    return nullptr;
+  auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+  if (!typeInfo)
+    return nullptr;
+  auto *prop = typeInfo->getProperty(propName);
+  if (!prop || prop->isReadOnly())
+    return nullptr;
+  cur = prop->getValue(comp);
+  ptr = cur.isRawRef()      ? cur.getRawPtr()
+        : cur.isObjectRef() ? cur.getObjectRef().get()
+                            : nullptr;
+  auto *subType = ptr ? PhTypeRegistry::getType(&cur.getTypeInfo()) : nullptr;
+  if (!subType || !subType->isContainer())
+    return nullptr;
+  auto *ci = subType->getContainerInfo();
+  if (ci->getType() != PhContainerType::Sequential)
+    return nullptr;
+  return ci;
+}
+
+// Append a default element, or erase one, then commit the whole container.
+static std::optional<PhScenePropertyEdit>
+makeListResizeEdit(PhObject *comp, std::string propName, bool append,
+                   int eraseIndex) {
+  PhVariant cur;
+  void *ptr = nullptr;
+  auto *ci = resolveListProperty(comp, propName, cur, ptr);
+  if (!ci)
+    return std::nullopt;
+  if (append) {
+    auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
+    auto *prop = typeInfo->getProperty(propName);
+    const QString kind = prop && prop->hasMetadata("refElement")
+                             ? QString("ref")
+                             : scalarElementKind(ci->getElementType());
+    ci->pushBack(ptr, defaultElementVariant(kind, ci->getElementType()));
+  } else {
+    if (eraseIndex < 0 || eraseIndex >= static_cast<int>(ci->getSize(ptr)))
+      return std::nullopt;
+    ci->eraseAt(ptr, static_cast<size_t>(eraseIndex));
+  }
+  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
+                             std::move(cur)};
+}
+
+// Replace one scalar element's value (from the inspector), commit whole list.
+static std::optional<PhScenePropertyEdit>
+makeListValueEdit(PhObject *comp, std::string propName, int index,
+                  const QVariant &qvalue) {
+  PhVariant cur;
+  void *ptr = nullptr;
+  auto *ci = resolveListProperty(comp, propName, cur, ptr);
+  if (!ci || index < 0 || index >= static_cast<int>(ci->getSize(ptr)))
+    return std::nullopt;
+  PhVariant newElem;
+  if (!phVariantFromQVariant(ci->getAt(ptr, static_cast<size_t>(index)), qvalue,
+                             newElem))
+    return std::nullopt;
+  ci->setAt(ptr, static_cast<size_t>(index), newElem);
+  return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
+                             std::move(cur)};
+}
+
 bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
                                                  const QString &propName,
                                                  const QString &assetPath) {
@@ -2666,6 +2811,74 @@ void PhPropertyModel::setComponentRefListElementFromAsset(
     return;
   if (assignRefListElement(comp, propName, index, resource))
     refreshFromLocalEdit();
+}
+
+// Shared driver for whole-list mutations (append/remove/scalar-edit) on a 3D
+// component. Routes through the scene runtime when one owns the node, else
+// applies directly; `make` builds the edit from the resolved component on
+// whichever side runs. Mirrors the per-slot ref-list edit paths above.
+void PhPropertyModel::applyComponentListEdit(
+    int componentIndex, const QString &propName,
+    std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make) {
+  if (!_node)
+    return;
+
+  if (auto *scene = _node->getScene()) {
+    if (auto runtime = runtimeForScene(scene)) {
+      const std::string nodeId = _nodeId;
+      runtime->postPropertyEdit(
+          0,
+          [nodeId, componentIndex,
+           make](PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
+            return make(getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
+                                componentIndex));
+          },
+          _cs);
+      refreshAfterRuntimePropertyEdit(runtime,
+                                      [this] { refreshFromLocalEdit(); });
+      return;
+    }
+  }
+
+  auto *comp = getComp(_node, componentIndex);
+  if (!comp)
+    return;
+  auto edit = make(comp);
+  if (!edit)
+    return;
+  applyProperty(edit->target.get(), std::move(edit->name),
+                std::move(edit->value));
+  refreshFromLocalEdit();
+}
+
+void PhPropertyModel::appendComponentListElement(int componentIndex,
+                                                 const QString &propName) {
+  applyComponentListEdit(
+      componentIndex, propName,
+      [pn = propName.toStdString()](PhObject *comp) {
+        return makeListResizeEdit(comp, pn, /*append=*/true, /*eraseIndex=*/-1);
+      });
+}
+
+void PhPropertyModel::removeComponentListElementAt(int componentIndex,
+                                                   const QString &propName,
+                                                   int index) {
+  applyComponentListEdit(
+      componentIndex, propName,
+      [pn = propName.toStdString(), index](PhObject *comp) {
+        return makeListResizeEdit(comp, pn, /*append=*/false, index);
+      });
+}
+
+void PhPropertyModel::setComponentListElementValue(int componentIndex,
+                                                   const QString &propName,
+                                                   int index,
+                                                   const QVariant &value) {
+  applyComponentListEdit(
+      componentIndex, propName,
+      [pn = propName.toStdString(), index, value](PhObject *comp) {
+        return makeListValueEdit(comp, pn, index, value);
+      });
 }
 
 void PhPropertyModel::setRefProperty(int componentIndex,

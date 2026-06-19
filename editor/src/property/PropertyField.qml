@@ -31,6 +31,10 @@ RowLayout {
     // Optional reference-list element hooks (e.g. MeshRenderer.materials).
     property var commitRefListElement: null  // function(name, index, objectId)
     property var commitRefListAsset: null    // function(name, index, assetPath)
+    // Optional list value + resize hooks (generic array properties).
+    property var commitListElementValue: null  // function(name, index, value)
+    property var commitListAppend: null        // function(name)
+    property var commitListRemove: null        // function(name, index)
 
     readonly property string pName: prop.name ?? ""
     readonly property string pType: prop.typeName ?? ""
@@ -42,7 +46,6 @@ RowLayout {
     readonly property real pMin: pMeta.min !== undefined ? pMeta.min : -Infinity
     readonly property real pMax: pMeta.max !== undefined ? pMeta.max : Infinity
     readonly property bool pRefEditable: commitRef !== null && refCandidatesFor !== null
-    readonly property bool pRefListEditable: commitRefListElement !== null && refCandidatesFor !== null
 
     Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
     visible: pMeta.editorVisible !== false
@@ -66,8 +69,8 @@ RowLayout {
     function editorFor() {
         if (pType === "ref")
             return pRefEditable ? refEditor : readonlyEditor
-        if (pType === "refList")
-            return pRefListEditable ? refListEditor : readonlyEditor
+        if (pType === "list")
+            return listEditor
         if (pReadonly)
             return readonlyEditor
         switch (pType) {
@@ -99,7 +102,7 @@ RowLayout {
         case "PhColor": return "(" + (v?.r ?? 1).toFixed(2) + ", " + (v?.g ?? 1).toFixed(2) + ", "
                                    + (v?.b ?? 1).toFixed(2) + ", " + (v?.a ?? 1).toFixed(2) + ")"
         case "ref": return prop.valueName ?? "None"
-        case "refList": return "(" + (prop.value ?? []).length + ")"
+        case "list": return "(" + (prop.value ?? []).length + ")"
         }
         return v !== undefined && v !== null ? String(v) : ""
     }
@@ -222,25 +225,29 @@ RowLayout {
             onCommitAsset: path => field.commitRefAsset(pName, path)
         } }
 
-    // Reference list: one reference slot per element (e.g. material slots).
-    Component { id: refListEditor
-        ColumnLayout {
-            spacing: 2
-            Repeater {
-                model: prop.value ?? []
-                delegate: PhObjectField {
-                    required property var modelData
-                    required property int index
-                    Layout.fillWidth: true
-                    label: "[" + index + "]"
-                    valueName: modelData.name ?? "None"
-                    currentId: modelData.id ?? ""
-                    refTypeName: prop.refTypeName ?? ""
-                    acceptDrops: field.commitRefListAsset !== null
-                    candidatesProvider: () => field.refCandidatesFor(prop.refTypeName ?? "")
-                    onCommitId: id => field.commitRefListElement(pName, index, id)
-                    onCommitAsset: path => field.commitRefListAsset(pName, index, path)
-                }
-            }
+    // List (sequential container): generic per-element editor with optional
+    // add/remove. Element rows are object-reference slots (e.g. material slots /
+    // render layers) or scalar fields, dispatched by prop.elementKind.
+    Component { id: listEditor
+        ListField {
+            elementKind: prop.elementKind ?? ""
+            refTypeName: prop.refTypeName ?? ""
+            elements: prop.value ?? []
+            resizable: prop.resizable === true
+            meta: pMeta
+            revisionKey: field.revisionKey; objectKey: field.objectKey
+            refCandidatesFor: field.refCandidatesFor
+            commitElementRef: field.commitRefListElement !== null
+                ? (i, id) => field.commitRefListElement(pName, i, id) : null
+            commitElementAsset: field.commitRefListAsset !== null
+                ? (i, p) => field.commitRefListAsset(pName, i, p) : null
+            commitElementValue: field.commitListElementValue !== null
+                ? (i, v) => field.commitListElementValue(pName, i, v) : null
+            appendElement: field.commitListAppend !== null
+                ? () => field.commitListAppend(pName) : null
+            removeElement: field.commitListRemove !== null
+                ? (i) => field.commitListRemove(pName, i) : null
+            editBegin: field.editBegin
+            editEnd: field.editEnd
         } }
 }

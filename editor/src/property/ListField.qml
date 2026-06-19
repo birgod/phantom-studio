@@ -1,0 +1,198 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../common/controls"
+
+// Generic editor for a sequential-container property (the "list" descriptor
+// produced by PhPropertyModel). Renders one editable row per element, with
+// optional add/remove when the list is resizable. Element rows dispatch on
+// `elementKind`: "ref" reuses the object-reference slot (e.g. MeshRenderer
+// materials = render layers); scalar kinds reuse the same field controls as
+// PropertyField. The host supplies element commit + resize callbacks; when a
+// callback is absent that affordance is hidden (read-only).
+ColumnLayout {
+    id: field
+
+    // "ref" | "bool" | "int" | "float" | "string" | "PhColor" | "PhVector2f|3f|4f" | ""
+    property string elementKind: ""
+    property string refTypeName: ""
+    property var elements: []        // [{id,name}] for ref; raw values for scalars
+    property bool resizable: false
+    property var meta: ({})          // property meta (decimals/step/min/max/widget)
+    property var revisionKey: 0
+    property var objectKey: 0
+
+    // Element + resize hooks (null hides the corresponding affordance).
+    property var refCandidatesFor: null    // function(refTypeName) -> [{id,name}]
+    property var commitElementRef: null     // function(index, objectId)
+    property var commitElementAsset: null   // function(index, assetPath)
+    property var commitElementValue: null   // function(index, value)
+    property var appendElement: null        // function()
+    property var removeElement: null        // function(index)
+    property var editBegin: function() {}
+    property var editEnd: function() {}
+
+    readonly property int pDecimals: meta.decimals !== undefined ? meta.decimals : 3
+    readonly property real pStep: meta.step !== undefined ? meta.step : 0.01
+    readonly property real pMin: meta.min !== undefined ? meta.min : -Infinity
+    readonly property real pMax: meta.max !== undefined ? meta.max : Infinity
+    readonly property bool canAdd: resizable && appendElement !== null
+    readonly property bool canRemove: resizable && removeElement !== null
+
+    spacing: 2
+
+    // Deferred commits: never mutate the model mid-binding-evaluation.
+    function doValue(i, v) { Qt.callLater(function() { if (field.commitElementValue) field.commitElementValue(i, v) }) }
+    function doRef(i, id)  { Qt.callLater(function() { if (field.commitElementRef) field.commitElementRef(i, id) }) }
+    function doAsset(i, p) { Qt.callLater(function() { if (field.commitElementAsset) field.commitElementAsset(i, p) }) }
+    function doRemove(i)   { Qt.callLater(function() { if (field.removeElement) field.removeElement(i) }) }
+    function doAppend()    { Qt.callLater(function() { if (field.appendElement) field.appendElement() }) }
+
+    Repeater {
+        model: field.elements ?? []
+        delegate: RowLayout {
+            id: row
+            required property var modelData
+            required property int index
+            Layout.fillWidth: true
+            spacing: 2
+
+            function editorFor() {
+                if (field.elementKind === "ref")
+                    return field.commitElementRef !== null ? refRow : readonlyRow
+                switch (field.elementKind) {
+                case "bool": return boolRow
+                case "int": case "float": return numberRow
+                case "string": return stringRow
+                case "PhColor": return colorRow
+                case "PhVector2f": return vec2Row
+                case "PhVector3f": return vec3Row
+                case "PhVector4f": return vec4Row
+                }
+                return readonlyRow
+            }
+
+            Text {
+                text: "[" + row.index + "]"; color: "#777777"; font.pixelSize: 10
+                Layout.preferredWidth: 24; verticalAlignment: Text.AlignVCenter
+            }
+            Loader {
+                Layout.fillWidth: true
+                sourceComponent: row.editorFor()
+            }
+            PhToolButton {
+                visible: field.canRemove
+                text: "×"; font.pixelSize: 11
+                implicitWidth: 18; implicitHeight: 18
+                onClicked: field.doRemove(row.index)
+            }
+
+            Component { id: readonlyRow
+                Text {
+                    text: field.elementKind === "ref"
+                          ? (row.modelData?.name ?? "None")
+                          : (row.modelData !== undefined && row.modelData !== null ? String(row.modelData) : "")
+                    color: "#888888"; font.pixelSize: 10
+                    verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
+                } }
+
+            Component { id: refRow
+                PhObjectField {
+                    valueName: row.modelData?.name ?? "None"
+                    currentId: row.modelData?.id ?? ""
+                    refTypeName: field.refTypeName
+                    acceptDrops: field.commitElementAsset !== null
+                    candidatesProvider: () => field.refCandidatesFor(field.refTypeName)
+                    onCommitId: id => field.doRef(row.index, id)
+                    onCommitAsset: path => field.doAsset(row.index, path)
+                } }
+
+            Component { id: boolRow
+                PhBoolField {
+                    checked: row.modelData === true
+                    onToggled: field.doValue(row.index, checked)
+                } }
+
+            Component { id: numberRow
+                PhFloatField {
+                    integer: field.elementKind === "int"
+                    slider: field.meta.widget === "slider" && isFinite(field.pMin) && isFinite(field.pMax)
+                    decimals: field.pDecimals
+                    step: field.meta.step !== undefined ? field.pStep : (field.elementKind === "int" ? 1 : 0.01)
+                    min: field.pMin; max: field.pMax
+                    syncKey: field.revisionKey; forceSyncKey: field.objectKey
+                    value: Number(row.modelData ?? 0)
+                    onCommit: v => field.doValue(row.index, v)
+                    onEditBegin: field.editBegin()
+                    onEditEnd: field.editEnd()
+                } }
+
+            Component { id: stringRow
+                PhTextField {
+                    text: row.modelData ?? ""
+                    font.pixelSize: 10; color: "#cccccc"; leftPadding: 3; implicitHeight: 24
+                    background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                    onEditingFinished: field.doValue(row.index, text)
+                } }
+
+            Component { id: colorRow
+                PhColorField {
+                    syncKey: field.revisionKey; forceSyncKey: field.objectKey
+                    cr: row.modelData?.r ?? 1; cg: row.modelData?.g ?? 1
+                    cb: row.modelData?.b ?? 1; ca: row.modelData?.a ?? 1
+                    onCommit: (r, g, b, a) => field.doValue(row.index, {r: r, g: g, b: b, a: a})
+                    onEditBegin: field.editBegin()
+                    onEditEnd: field.editEnd()
+                } }
+
+            Component { id: vec2Row
+                PhVec2Field {
+                    syncKey: field.revisionKey; forceSyncKey: field.objectKey
+                    vx: row.modelData?.x ?? 0; vy: row.modelData?.y ?? 0
+                    onXCommit: nx => { var v = row.modelData ?? {}; field.doValue(row.index, {x: nx, y: v.y ?? 0}) }
+                    onYCommit: ny => { var v = row.modelData ?? {}; field.doValue(row.index, {x: v.x ?? 0, y: ny}) }
+                    onEditBegin: field.editBegin()
+                    onEditEnd: field.editEnd()
+                } }
+
+            Component { id: vec3Row
+                PhVec3Field {
+                    syncKey: field.revisionKey; forceSyncKey: field.objectKey
+                    vx: row.modelData?.x ?? 0; vy: row.modelData?.y ?? 0; vz: row.modelData?.z ?? 0
+                    onXCommit: nx => { var v = row.modelData ?? {}; field.doValue(row.index, {x: nx, y: v.y ?? 0, z: v.z ?? 0}) }
+                    onYCommit: ny => { var v = row.modelData ?? {}; field.doValue(row.index, {x: v.x ?? 0, y: ny, z: v.z ?? 0}) }
+                    onZCommit: nz => { var v = row.modelData ?? {}; field.doValue(row.index, {x: v.x ?? 0, y: v.y ?? 0, z: nz}) }
+                    onEditBegin: field.editBegin()
+                    onEditEnd: field.editEnd()
+                } }
+
+            Component { id: vec4Row
+                PhVec4Field {
+                    syncKey: field.revisionKey; forceSyncKey: field.objectKey
+                    vx: row.modelData?.x ?? 0; vy: row.modelData?.y ?? 0; vz: row.modelData?.z ?? 0; vw: row.modelData?.w ?? 0
+                    onXCommit: nx => { var v = row.modelData ?? {}; field.doValue(row.index, {x: nx, y: v.y ?? 0, z: v.z ?? 0, w: v.w ?? 0}) }
+                    onYCommit: ny => { var v = row.modelData ?? {}; field.doValue(row.index, {x: v.x ?? 0, y: ny, z: v.z ?? 0, w: v.w ?? 0}) }
+                    onZCommit: nz => { var v = row.modelData ?? {}; field.doValue(row.index, {x: v.x ?? 0, y: v.y ?? 0, z: nz, w: v.w ?? 0}) }
+                    onWCommit: nw => { var v = row.modelData ?? {}; field.doValue(row.index, {x: v.x ?? 0, y: v.y ?? 0, z: v.z ?? 0, w: nw}) }
+                    onEditBegin: field.editBegin()
+                    onEditEnd: field.editEnd()
+                } }
+        }
+    }
+
+    // Footer: element count + add affordance.
+    RowLayout {
+        Layout.fillWidth: true; spacing: 4
+        Text {
+            text: (field.elements ?? []).length + " element" + ((field.elements ?? []).length === 1 ? "" : "s")
+            color: "#666666"; font.pixelSize: 9
+        }
+        Item { Layout.fillWidth: true }
+        PhToolButton {
+            visible: field.canAdd
+            text: "+ Add"; font.pixelSize: 10
+            implicitHeight: 18
+            onClicked: field.doAppend()
+        }
+    }
+}

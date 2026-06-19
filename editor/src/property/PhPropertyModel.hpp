@@ -3,6 +3,8 @@
 #include "PhSelectionModel.hpp"
 #include <PhNode2d.hpp>
 #include <PhPropertyEditSession.hpp>
+#include <PhSceneRuntime.hpp>
+#include <optional>
 #include <PhQuaternion.hpp>
 #include <PhRef.hpp>
 #include <PhVariant.hpp>
@@ -281,6 +283,20 @@ public:
                                       const QString &propName, int index,
                                       const QString &assetPath);
 
+  // Resizable list-property editing on a 3D component: append a default
+  // element, remove element `index`, or replace a scalar element's value. Each
+  // commits the whole container through the command system (the reflected
+  // getter returns a copy, so in-place edits stay local until committed).
+  Q_INVOKABLE void appendComponentListElement(int componentIndex,
+                                              const QString &propName);
+  Q_INVOKABLE void removeComponentListElementAt(int componentIndex,
+                                                const QString &propName,
+                                                int index);
+  Q_INVOKABLE void setComponentListElementValue(int componentIndex,
+                                                const QString &propName,
+                                                int index,
+                                                const QVariant &value);
+
   Q_INVOKABLE void setResourceProperty(const QString &name,
                                        const QVariant &value);
   Q_INVOKABLE void setResourceRefProperty(const QString &name,
@@ -404,6 +420,12 @@ private:
   // (null clears the slot). Applies the whole list through the command system.
   bool assignRefListElement(PhObject *comp, const QString &propName, int index,
                             std::shared_ptr<PhResource> resource);
+  // Shared driver for whole-list mutations on a 3D component (append/remove/
+  // scalar-edit): routes through the scene runtime when present, else applies
+  // directly. `make` builds the edit from the resolved component on each side.
+  void applyComponentListEdit(
+      int componentIndex, const QString &propName,
+      std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make);
 
   PhPropertyEditSession _editSession;
   PhScene *_sceneEditSessionScene = nullptr;
