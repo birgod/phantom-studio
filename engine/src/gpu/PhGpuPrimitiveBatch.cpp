@@ -83,6 +83,7 @@ struct PhGpuPrimitiveBatch::Impl {
   std::unique_ptr<PhGpuBuffer> fillIndexBuffer;
 
   PhGpuTextureFormat depthFormat = PhGpuTextureFormat::D32F;
+  bool depthTest = false;
 };
 
 PhGpuPrimitiveBatch::PhGpuPrimitiveBatch() : _impl(std::make_unique<Impl>()) {}
@@ -93,6 +94,13 @@ void PhGpuPrimitiveBatch::setDepthFormat(PhGpuTextureFormat format) {
   if (_impl->depthFormat == format)
     return;
   _impl->depthFormat = format;
+  invalidate();
+}
+
+void PhGpuPrimitiveBatch::setDepthTest(bool enable) {
+  if (_impl->depthTest == enable)
+    return;
+  _impl->depthTest = enable;
   invalidate();
 }
 
@@ -323,7 +331,7 @@ bool PhGpuPrimitiveBatch::ensurePipelines() {
   auto setBlendAndTarget = [&](PhGpuGraphicsPipelineDesc &desc) {
     desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
     desc.sampleCount = gs->getMsaaSampleCount();
-    desc.depthTestEnable = false;
+    desc.depthTestEnable = _impl->depthTest;
     desc.depthWriteEnable = false;
     desc.depthAttachmentFormat = _impl->depthFormat;
     desc.cullMode = false;

@@ -523,7 +523,12 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
       walk(node->getChild(i));
   };
   walk(getRootNode());
-  return bestCamera ? bestCamera : best;
+
+  // Camera and mesh hit distances are both world-space ray parameters, so pick
+  // whichever is nearer: a camera gizmo hidden behind a model must not win.
+  if (bestCamera && (!best || bestCameraT <= bestT))
+    return bestCamera;
+  return best;
 }
 
 void PhScene3d::removeNodeSafe(PhNode3d *node) {

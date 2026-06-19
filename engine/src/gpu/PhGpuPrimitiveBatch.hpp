@@ -38,6 +38,11 @@ public:
   // (Unknown when the pass has no depth attachment). Default: D32F.
   void setDepthFormat(PhGpuTextureFormat format);
 
+  // Enable depth testing (LESS) against the render pass depth attachment so
+  // primitives are occluded by previously drawn geometry. Depth is never
+  // written. Default: false (primitives draw as an overlay on top).
+  void setDepthTest(bool enable);
+
   void clear();
   bool isEmpty() const;
 

@@ -127,7 +127,11 @@ struct PhEditorOverlayRenderer::Impl {
 };
 
 PhEditorOverlayRenderer::PhEditorOverlayRenderer()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  // Camera/light visualizations render as normal geometry so they are occluded
+  // by models in front of them rather than drawn as an always-on-top overlay.
+  _impl->batch.setDepthTest(true);
+}
 PhEditorOverlayRenderer::~PhEditorOverlayRenderer() = default;
 
 void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
