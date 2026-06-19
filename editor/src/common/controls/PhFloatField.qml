@@ -61,13 +61,22 @@ RowLayout {
         id: sliderItem
         visible: root.slider
         Layout.fillWidth: true; implicitHeight: 24; padding: 0
-        from: root.min; to: root.max; stepSize: root.step
+        // Drag continuously for float values; only whole-value sliders snap.
+        // (root.step still drives the field's wheel/typing increment.)
+        from: root.min; to: root.max; stepSize: root.integer ? root.step : 0
         property real _lastValue: root.value
         Binding {
             target: sliderItem; property: "value"; value: root.value
             when: !sliderItem.pressed; restoreMode: Binding.RestoreNone
         }
-        onMoved: { _lastValue = value; root.commit(integer ? Math.round(value) : value) }
+        onMoved: {
+            var v = integer ? Math.round(value) : value
+            _lastValue = v
+            // Drive the readout locally: the model is frozen during the drag
+            // gesture, so onValueChanged won't fire to update the text.
+            if (!field.activeFocus) field.text = formattedValue(v)
+            root.commit(v)
+        }
         onPressedChanged: {
             if (pressed) root.editBegin()
             else { root.commit(integer ? Math.round(_lastValue) : _lastValue); root.editEnd() }

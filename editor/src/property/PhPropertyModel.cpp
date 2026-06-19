@@ -135,7 +135,23 @@ PhPropertyModel::~PhPropertyModel() {
   clearResourcePropertyChangeConnection();
 }
 
+void PhPropertyModel::emitNodeChanged() {
+  if (!_editGestureActive)
+    emit nodeChanged();
+}
+
+void PhPropertyModel::emitNode2dChanged() {
+  if (!_editGestureActive)
+    emit node2dChanged();
+}
+
+void PhPropertyModel::emitRevisionChanged() {
+  if (!_editGestureActive)
+    emit revisionChanged();
+}
+
 void PhPropertyModel::beginEdit() {
+  _editGestureActive = true;
   if (auto *scene = sceneForCurrentEdit()) {
     if (auto runtime = runtimeForScene(scene)) {
       _sceneEditSessionScene = scene;
@@ -155,6 +171,9 @@ void PhPropertyModel::beginEdit() {
 void PhPropertyModel::endEdit() { finishEdit(true); }
 
 void PhPropertyModel::finishEdit(bool refreshAfterCommit) {
+  // Clear before any refresh below so the end-of-gesture rebuild is allowed
+  // through (emitNodeChanged() et al. gate on this flag).
+  _editGestureActive = false;
   if (_sceneEditSessionActive) {
     auto *scene = _sceneEditSessionScene;
     const uint64_t sessionId = _sceneEditSessionId;
@@ -403,9 +422,9 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     if (!_componentsSnapshot.isEmpty()) {
       _componentsSnapshot.clear();
       if (emitChanged)
-        emit nodeChanged();
+        emitNodeChanged();
     } else if (emitChanged) {
-      emit nodeChanged();
+      emitNodeChanged();
     }
     return;
   }
@@ -432,7 +451,7 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
             guard->_nodeRotationSnapshot = snapshot.rotation;
             guard->_rotCacheValid = false;
             guard->_componentsSnapshot = std::move(snapshot.components);
-            emit guard->nodeChanged();
+            guard->emitNodeChanged();
           },
           Qt::QueuedConnection);
     });
@@ -449,7 +468,7 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
   _rotCacheValid = false;
   _componentsSnapshot = std::move(snapshot.components);
   if (emitChanged)
-    emit nodeChanged();
+    emitNodeChanged();
 }
 
 void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
@@ -466,9 +485,9 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
     if (!_components2dSnapshot.isEmpty()) {
       _components2dSnapshot.clear();
       if (emitChanged)
-        emit node2dChanged();
+        emitNode2dChanged();
     } else if (emitChanged) {
-      emit node2dChanged();
+      emitNode2dChanged();
     }
     return;
   }
@@ -497,7 +516,7 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
             guard->_node2dPivotSnapshot = snapshot.pivot;
             guard->_node2dOpacitySnapshot = snapshot.opacity;
             guard->_components2dSnapshot = std::move(snapshot.components);
-            emit guard->node2dChanged();
+            guard->emitNode2dChanged();
           },
           Qt::QueuedConnection);
     });
@@ -516,7 +535,7 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
   _node2dOpacitySnapshot = snapshot.opacity;
   _components2dSnapshot = std::move(snapshot.components);
   if (emitChanged)
-    emit node2dChanged();
+    emitNode2dChanged();
 }
 
 void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
@@ -695,8 +714,8 @@ void PhPropertyModel::refreshFromNode2dChange(uint64_t revision) {
     return;
   _revision = revision;
   refreshComponent2dSnapshot(false);
-  emit node2dChanged();
-  emit revisionChanged();
+  emitNode2dChanged();
+  emitRevisionChanged();
 }
 
 void PhPropertyModel::refreshFromLocalEdit2d() {
@@ -785,8 +804,8 @@ void PhPropertyModel::refreshFromNodeChange(uint64_t revision) {
   }
   _revision = revision;
   refreshComponentSnapshot(false);
-  emit nodeChanged();
-  emit revisionChanged();
+  emitNodeChanged();
+  emitRevisionChanged();
 }
 
 void PhPropertyModel::refreshFromLocalEdit() {
@@ -1222,11 +1241,11 @@ void PhPropertyModel::refreshHeader() { emit headerChanged(); }
 void PhPropertyModel::refreshSelection() {
   if (_node) {
     refreshComponentSnapshot(false);
-    emit nodeChanged();
+    emitNodeChanged();
   }
   if (_node2d) {
     refreshComponent2dSnapshot(false);
-    emit node2dChanged();
+    emitNode2dChanged();
   }
   if (_object) {
     refreshObjectSnapshot(false);

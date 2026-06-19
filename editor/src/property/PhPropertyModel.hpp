@@ -355,6 +355,16 @@ private:
   void refreshComponentSnapshots(bool emitChanged);
   void refreshComponentSnapshot(bool emitChanged);
   void refreshComponent2dSnapshot(bool emitChanged);
+
+  // While an edit gesture is live (slider drag / typing in a component field),
+  // these swallow the model-rebuild signals. nodeChanged reassigns the
+  // `components` QVariantList, which makes the property Repeater tear down and
+  // recreate its delegates mid-gesture, killing the slider's mouse grab (the
+  // handle sticks and the value stops following). The final endEdit() refresh
+  // re-syncs the whole panel once, after _editGestureActive is cleared.
+  void emitNodeChanged();
+  void emitNode2dChanged();
+  void emitRevisionChanged();
   void refreshObjectSnapshot(bool emitChanged);
   void refreshSceneSnapshot(bool emitChanged);
 
@@ -434,6 +444,8 @@ private:
   bool _nodeRefreshPending = false;
   bool _node2dRefreshPending = false;
   bool _resourceRefreshPending = false;
+  // True between beginEdit()/endEdit(): suppresses panel rebuilds mid-gesture.
+  bool _editGestureActive = false;
   PhAssetServer *_as = nullptr;
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;
