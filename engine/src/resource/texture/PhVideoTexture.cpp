@@ -16,7 +16,10 @@ PhVideoTexture::PhVideoTexture() : _impl(std::make_unique<Impl>()) {}
 PhVideoTexture::~PhVideoTexture() = default;
 
 void PhVideoTexture::setPlayer(PhSharedRef<PhMediaPlayer> player) {
+  if (_impl->player.shared() == player.shared())
+    return;
   _impl->player.set(player.shared());
+  notifyPropertyChanged("player");
 }
 
 PhSharedRef<PhMediaPlayer> PhVideoTexture::getPlayer() const {
@@ -64,7 +67,8 @@ PH_REGISTRATION {
   PhType<PhVideoTexture>("PhVideoTexture")
       .constructor<>()
       .base_class<PhTexture>()
-      .property("player", &PhVideoTexture::getPlayer, &PhVideoTexture::setPlayer)
+      .property("player", &PhVideoTexture::getPlayer,
+                &PhVideoTexture::setPlayer)
       .method("update", &PhVideoTexture::update)
       .method("prepareGpuResources", &PhVideoTexture::prepareGpuResources);
 }

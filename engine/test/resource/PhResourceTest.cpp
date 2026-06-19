@@ -4,10 +4,15 @@
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhImageTexture.hpp>
+#include <PhMediaPlayer.hpp>
+#include <PhPbrMaterial3d.hpp>
 #include <PhReflection.hpp>
 #include <PhRenderTexture.hpp>
 #include <PhResource.hpp>
+#include <PhResourceRef.hpp>
 #include <PhResourceServer.hpp>
+#include <PhUnlitMaterial3d.hpp>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -245,6 +250,121 @@ TEST(PhResourceTest, ReloadIsNoOpWhenNotLoaded) {
   EXPECT_EQ(r.loadCallCount, 0);
   EXPECT_EQ(r.unloadCallCount, 0);
   EXPECT_EQ(r.getVersion(), 0u);
+}
+
+TEST(PhResourceRefTest, ActiveSwapTransfersEnableClaim) {
+  auto a = std::make_shared<TestResource>();
+  auto b = std::make_shared<TestResource>();
+  PhResourceRef<TestResource> ref(a);
+
+  ref.setActive(true);
+  EXPECT_EQ(a->getEnableCount(), 1);
+  EXPECT_EQ(a->enableCallCount, 1);
+
+  ref.set(b);
+  EXPECT_EQ(a->getEnableCount(), 0);
+  EXPECT_EQ(a->disableCallCount, 1);
+  EXPECT_EQ(b->getEnableCount(), 1);
+  EXPECT_EQ(b->enableCallCount, 1);
+
+  ref.setActive(false);
+  EXPECT_EQ(b->getEnableCount(), 0);
+  EXPECT_EQ(b->disableCallCount, 1);
+}
+
+TEST(PhResourceRefTest, InactiveSwapDoesNotEnableUntilActivated) {
+  auto a = std::make_shared<TestResource>();
+  auto b = std::make_shared<TestResource>();
+  PhResourceRef<TestResource> ref(a);
+
+  ref.set(b);
+  EXPECT_EQ(a->getEnableCount(), 0);
+  EXPECT_EQ(b->getEnableCount(), 0);
+
+  ref.setActive(true);
+  EXPECT_EQ(a->getEnableCount(), 0);
+  EXPECT_EQ(b->getEnableCount(), 1);
+}
+
+TEST(PhMediaPlayerTest, AuthoringAndPlayingSettersNotify) {
+  PhMediaPlayer player;
+  std::vector<std::string> changed;
+  player.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+    changed.push_back(event.propertyPath);
+  });
+
+  player.setLoop(true);
+  player.setAutoPlay(true);
+  player.setVolume(0.5f);
+  player.setRate(1.25f);
+  player.play();
+  player.pause();
+
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "loop"), changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "autoPlay"),
+            changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "volume"), changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "rate"), changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "playing"),
+            changed.end());
+}
+
+TEST(PhMaterial3dTest, ResourceDefinitionSettersNotify) {
+  PhPbrMaterial3d pbr;
+  std::vector<std::string> changed;
+  pbr.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+    changed.push_back(event.propertyPath);
+  });
+
+  auto texture = std::make_shared<PhImageTexture>();
+  pbr.setBaseColor(PhColor::Red);
+  pbr.setMetallic(0.25f);
+  pbr.setRoughness(0.75f);
+  pbr.setEmissiveMap(
+      PhSharedRef<PhTexture>(std::static_pointer_cast<PhTexture>(texture)));
+
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "baseColor"),
+            changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "metallic"),
+            changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "roughness"),
+            changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "emissiveMap"),
+            changed.end());
+}
+
+TEST(PhMaterial3dTest, UnlitResourceDefinitionSettersNotify) {
+  PhUnlitMaterial3d material;
+  std::vector<std::string> changed;
+  material.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+    changed.push_back(event.propertyPath);
+  });
+
+  auto texture = std::make_shared<PhImageTexture>();
+  material.setBaseColor(PhColor::Blue);
+  material.setColorMap(
+      PhSharedRef<PhTexture>(std::static_pointer_cast<PhTexture>(texture)));
+
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "baseColor"),
+            changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "colorMap"),
+            changed.end());
+}
+
+TEST(PhImageTextureTest, DefinitionSettersNotify) {
+  PhImageTexture texture;
+  std::vector<std::string> changed;
+  texture.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+    changed.push_back(event.propertyPath);
+  });
+
+  auto image = std::make_shared<PhImage>(2, 2, PhImage::Format::RGBA8);
+  texture.setSourcePath("/tmp/phantom-test-texture.png");
+  texture.setImage(image);
+
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "sourcePath"),
+            changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "image"), changed.end());
 }
 
 TEST(PhImageTextureTest, ReloadReReadsSourceBackedImage) {

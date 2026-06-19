@@ -24,8 +24,8 @@ public:
 
   struct Selection {
     Kind kind = Kind::None;
-    // The selected object (a scene, node, or graph node). For Kind::Scene this
-    // equals scene.
+    // Optional compatibility pointer for legacy pointer-based selects. ID
+    // fields are the primary selection payload.
     PhObject *object = nullptr;
     // The scene that owns the selection, used to raise its viewport and to
     // discard the selection when that scene closes.

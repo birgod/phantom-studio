@@ -64,48 +64,89 @@ PhPbrMaterial3d::PhPbrMaterial3d() : _impl(std::make_unique<Impl>()) {}
 PhPbrMaterial3d::~PhPbrMaterial3d() = default;
 
 PhColor PhPbrMaterial3d::getBaseColor() const { return _impl->baseColor; }
-void PhPbrMaterial3d::setBaseColor(const PhColor &c) { _impl->baseColor = c; }
+void PhPbrMaterial3d::setBaseColor(const PhColor &c) {
+  if (_impl->baseColor == c)
+    return;
+  _impl->baseColor = c;
+  notifyPropertyChanged("baseColor");
+}
 float PhPbrMaterial3d::getMetallic() const { return _impl->metallic; }
-void PhPbrMaterial3d::setMetallic(float v) { _impl->metallic = v; }
+void PhPbrMaterial3d::setMetallic(float v) {
+  if (_impl->metallic == v)
+    return;
+  _impl->metallic = v;
+  notifyPropertyChanged("metallic");
+}
 float PhPbrMaterial3d::getRoughness() const { return _impl->roughness; }
-void PhPbrMaterial3d::setRoughness(float v) { _impl->roughness = v; }
+void PhPbrMaterial3d::setRoughness(float v) {
+  if (_impl->roughness == v)
+    return;
+  _impl->roughness = v;
+  notifyPropertyChanged("roughness");
+}
 float PhPbrMaterial3d::getAO() const { return _impl->ao; }
-void PhPbrMaterial3d::setAO(float v) { _impl->ao = v; }
+void PhPbrMaterial3d::setAO(float v) {
+  if (_impl->ao == v)
+    return;
+  _impl->ao = v;
+  notifyPropertyChanged("ao");
+}
 PhColor PhPbrMaterial3d::getEmissiveColor() const {
   return _impl->emissiveColor;
 }
 void PhPbrMaterial3d::setEmissiveColor(const PhColor &c) {
+  if (_impl->emissiveColor == c)
+    return;
   _impl->emissiveColor = c;
+  notifyPropertyChanged("emissiveColor");
 }
 float PhPbrMaterial3d::getEmissiveStrength() const {
   return _impl->emissiveStrength;
 }
 void PhPbrMaterial3d::setEmissiveStrength(float v) {
+  if (_impl->emissiveStrength == v)
+    return;
   _impl->emissiveStrength = v;
+  notifyPropertyChanged("emissiveStrength");
 }
 
 // Swap a texture slot. The slot holds the enable claim only while the material
 // itself is active (onEnable/onDisable), so a freshly assigned texture goes
 // online iff the material is currently online.
 void PhPbrMaterial3d::setAlbedoMap(PhSharedRef<PhTexture> t) {
+  if (_impl->albedoMap.shared() == t.shared())
+    return;
   _impl->albedoMap.set(t.shared());
   _impl->albedoMap.setActive(_impl->active);
+  notifyPropertyChanged("albedoMap");
 }
 void PhPbrMaterial3d::setNormalMap(PhSharedRef<PhTexture> t) {
+  if (_impl->normalMap.shared() == t.shared())
+    return;
   _impl->normalMap.set(t.shared());
   _impl->normalMap.setActive(_impl->active);
+  notifyPropertyChanged("normalMap");
 }
 void PhPbrMaterial3d::setMetallicRoughnessMap(PhSharedRef<PhTexture> t) {
+  if (_impl->metallicRoughnessMap.shared() == t.shared())
+    return;
   _impl->metallicRoughnessMap.set(t.shared());
   _impl->metallicRoughnessMap.setActive(_impl->active);
+  notifyPropertyChanged("metallicRoughnessMap");
 }
 void PhPbrMaterial3d::setAOMap(PhSharedRef<PhTexture> t) {
+  if (_impl->aoMap.shared() == t.shared())
+    return;
   _impl->aoMap.set(t.shared());
   _impl->aoMap.setActive(_impl->active);
+  notifyPropertyChanged("aoMap");
 }
 void PhPbrMaterial3d::setEmissiveMap(PhSharedRef<PhTexture> t) {
+  if (_impl->emissiveMap.shared() == t.shared())
+    return;
   _impl->emissiveMap.set(t.shared());
   _impl->emissiveMap.setActive(_impl->active);
+  notifyPropertyChanged("emissiveMap");
 }
 
 PhSharedRef<PhTexture> PhPbrMaterial3d::getAlbedoMap() const {

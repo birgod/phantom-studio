@@ -47,12 +47,18 @@ PhUnlitMaterial3d::~PhUnlitMaterial3d() = default;
 
 PhColor PhUnlitMaterial3d::getBaseColor() const { return _impl->baseColor; }
 void PhUnlitMaterial3d::setBaseColor(const PhColor &color) {
+  if (_impl->baseColor == color)
+    return;
   _impl->baseColor = color;
+  notifyPropertyChanged("baseColor");
 }
 
 void PhUnlitMaterial3d::setColorMap(PhSharedRef<PhTexture> tex) {
+  if (_impl->colorMap.shared() == tex.shared())
+    return;
   _impl->colorMap.set(tex.shared());
   _impl->colorMap.setActive(_impl->active);
+  notifyPropertyChanged("colorMap");
 }
 
 PhSharedRef<PhTexture> PhUnlitMaterial3d::getColorMap() const {

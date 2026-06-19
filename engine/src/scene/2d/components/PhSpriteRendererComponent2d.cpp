@@ -56,14 +56,20 @@ PhSpriteRendererComponent2d::PhSpriteRendererComponent2d()
 PhSpriteRendererComponent2d::~PhSpriteRendererComponent2d() = default;
 
 void PhSpriteRendererComponent2d::setTexture(PhSharedRef<PhTexture> texture) {
+  if (_impl->texture.shared() == texture.shared())
+    return;
   _impl->texture.set(texture.shared());
+  notifyPropertyChanged("texture");
 }
 PhSharedRef<PhTexture> PhSpriteRendererComponent2d::getTexture() const {
   return _impl->texture.shared();
 }
 
 void PhSpriteRendererComponent2d::setTint(const PhColor &tint) {
+  if (_impl->tint == tint)
+    return;
   _impl->tint = tint;
+  notifyPropertyChanged("tint");
 }
 PhColor PhSpriteRendererComponent2d::getTint() const { return _impl->tint; }
 
@@ -72,6 +78,7 @@ void PhSpriteRendererComponent2d::setFlipHorizontal(bool flip) {
     return;
   _impl->flipH = flip;
   _impl->uvDirty = true;
+  notifyPropertyChanged("flipHorizontal");
 }
 bool PhSpriteRendererComponent2d::isFlipHorizontal() const {
   return _impl->flipH;
@@ -82,6 +89,7 @@ void PhSpriteRendererComponent2d::setFlipVertical(bool flip) {
     return;
   _impl->flipV = flip;
   _impl->uvDirty = true;
+  notifyPropertyChanged("flipVertical");
 }
 bool PhSpriteRendererComponent2d::isFlipVertical() const {
   return _impl->flipV;

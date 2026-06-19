@@ -14,7 +14,10 @@ PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
 PhMediaPlayerComponent2d::~PhMediaPlayerComponent2d() = default;
 
 void PhMediaPlayerComponent2d::setPlayer(PhSharedRef<PhMediaPlayer> player) {
+  if (_impl->player.shared() == player.shared())
+    return;
   _impl->player.set(player.shared());
+  notifyPropertyChanged("player");
 }
 
 PhSharedRef<PhMediaPlayer> PhMediaPlayerComponent2d::getPlayer() const {
@@ -22,7 +25,10 @@ PhSharedRef<PhMediaPlayer> PhMediaPlayerComponent2d::getPlayer() const {
 }
 
 void PhMediaPlayerComponent2d::setPlayOnStart(bool playOnStart) {
+  if (_impl->playOnStart == playOnStart)
+    return;
   _impl->playOnStart = playOnStart;
+  notifyPropertyChanged("playOnStart");
 }
 
 bool PhMediaPlayerComponent2d::getPlayOnStart() const {

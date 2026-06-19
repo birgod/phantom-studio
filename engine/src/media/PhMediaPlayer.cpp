@@ -292,12 +292,15 @@ PhMediaPlayer::PhMediaPlayer() : _impl(std::make_unique<Impl>()) {}
 PhMediaPlayer::~PhMediaPlayer() { disable(); }
 
 void PhMediaPlayer::setSource(PhSharedRef<PhMediaSource> source) {
+  if (_impl->source.shared() == source.shared())
+    return;
   const bool active = isEnabled();
   if (active)
     closeMedia();
   _impl->source.set(source.shared());
   if (active)
     openMedia();
+  notifyPropertyChanged("source");
 }
 
 PhSharedRef<PhMediaSource> PhMediaPlayer::getSource() const {
@@ -305,12 +308,15 @@ PhSharedRef<PhMediaSource> PhMediaPlayer::getSource() const {
 }
 
 void PhMediaPlayer::setSourcePath(const std::string &path) {
+  if (_impl->sourcePath == path)
+    return;
   const bool active = isEnabled();
   if (active)
     closeMedia();
   _impl->sourcePath = path;
   if (active)
     openMedia();
+  notifyPropertyChanged("sourcePath");
 }
 
 const std::string &PhMediaPlayer::getSourcePath() const {
@@ -389,30 +395,37 @@ double PhMediaPlayer::duration() const { return _impl->info.duration; }
 void PhMediaPlayer::play() {
   if (_impl->state.load() == State::Ended)
     seek(0.0);
+  const State previous = _impl->state.load();
   _impl->state.store(State::Playing);
   _impl->wallResume();
   if (_impl->audioSource)
     _impl->audioSource->setPlaying(true);
+  if (previous != State::Playing)
+    notifyPropertyChanged("playing");
 }
 
 void PhMediaPlayer::pause() {
+  const State previous = _impl->state.load();
   _impl->state.store(State::Paused);
   _impl->wallPause();
   if (_impl->audioSource)
     _impl->audioSource->setPlaying(false);
+  if (previous == State::Playing)
+    notifyPropertyChanged("playing");
 }
 
 void PhMediaPlayer::stop() {
+  const State previous = _impl->state.load();
   _impl->state.store(State::Stopped);
   if (_impl->audioSource)
     _impl->audioSource->setPlaying(false);
   _impl->seekRequest.store(0.0);
   _impl->wallSet(0.0, false);
+  if (previous == State::Playing)
+    notifyPropertyChanged("playing");
 }
 
-void PhMediaPlayer::seek(double seconds) {
-  _impl->seekRequest.store(seconds);
-}
+void PhMediaPlayer::seek(double seconds) { _impl->seekRequest.store(seconds); }
 
 PhMediaPlayer::State PhMediaPlayer::getState() const {
   return _impl->state.load();
@@ -432,7 +445,10 @@ void PhMediaPlayer::setPlaying(bool playing) {
 double PhMediaPlayer::position() const { return _impl->masterClock(); }
 
 void PhMediaPlayer::setClockMode(ClockMode mode) {
+  if (_impl->clockMode.load() == mode)
+    return;
   _impl->clockMode.store(mode);
+  notifyPropertyChanged("clockMode");
 }
 PhMediaPlayer::ClockMode PhMediaPlayer::getClockMode() const {
   return _impl->clockMode.load();
@@ -441,21 +457,40 @@ void PhMediaPlayer::setExternalTime(double seconds) {
   // Frame selection (acquireFrame) honors this immediately. Driving decode/
   // seek to follow large jumps (timeline scrubbing) is a timeline-time TODO.
   _impl->externalTime.store(seconds);
+  notifyPropertyChanged("externalTime");
 }
 
-void PhMediaPlayer::setLoop(bool loop) { _impl->loop = loop; }
+void PhMediaPlayer::setLoop(bool loop) {
+  if (_impl->loop == loop)
+    return;
+  _impl->loop = loop;
+  notifyPropertyChanged("loop");
+}
 bool PhMediaPlayer::getLoop() const { return _impl->loop; }
-void PhMediaPlayer::setAutoPlay(bool autoPlay) { _impl->autoPlay = autoPlay; }
+void PhMediaPlayer::setAutoPlay(bool autoPlay) {
+  if (_impl->autoPlay == autoPlay)
+    return;
+  _impl->autoPlay = autoPlay;
+  notifyPropertyChanged("autoPlay");
+}
 bool PhMediaPlayer::getAutoPlay() const { return _impl->autoPlay; }
 
 void PhMediaPlayer::setVolume(float volume) {
+  if (_impl->volume == volume)
+    return;
   _impl->volume = volume;
   if (_impl->audioSource)
     _impl->audioSource->setGain(volume);
+  notifyPropertyChanged("volume");
 }
 float PhMediaPlayer::getVolume() const { return _impl->volume; }
 
-void PhMediaPlayer::setRate(float rate) { _impl->rate = rate; }
+void PhMediaPlayer::setRate(float rate) {
+  if (_impl->rate == rate)
+    return;
+  _impl->rate = rate;
+  notifyPropertyChanged("rate");
+}
 float PhMediaPlayer::getRate() const { return _impl->rate; }
 
 std::shared_ptr<PhImage> PhMediaPlayer::acquireFrame() {
@@ -478,7 +513,8 @@ PH_REGISTRATION {
                 &PhMediaPlayer::setAutoPlay)
       .property("volume", &PhMediaPlayer::getVolume, &PhMediaPlayer::setVolume)
       .property("rate", &PhMediaPlayer::getRate, &PhMediaPlayer::setRate)
-      .property("playing", &PhMediaPlayer::isPlaying, &PhMediaPlayer::setPlaying)
+      .property("playing", &PhMediaPlayer::isPlaying,
+                &PhMediaPlayer::setPlaying)
       .property_meta("transient", true) // runtime state, not persisted
       .readonly_property("duration", &PhMediaPlayer::duration)
       .readonly_property("hasVideo", &PhMediaPlayer::hasVideo)

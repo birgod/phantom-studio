@@ -286,21 +286,21 @@ QVariant PhOutlinerModel::data(const QModelIndex &index, int role) const {
 bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
                               int role) {
   auto *item = itemFromIndex(index);
-  if (!item || item->kind == ItemKind::Scene || !item->object)
+  if (!item || item->kind == ItemKind::Scene || item->objectId.isEmpty())
     return false;
 
   auto postObjectPropertyEdit = [this, item](std::string propertyName,
                                              PhVariant propertyValue) {
-    PhRef<PhObject> targetRef(item->object);
     auto *scene = sceneForItem(item);
+    const std::string objectId = item->objectId.toStdString();
     if (auto runtime = runtimeForScene(scene)) {
       const bool threaded = runtime->isThreaded();
       runtime->postPropertyEdit(
           0,
-          [targetRef, propertyName = std::move(propertyName),
+          [objectId, propertyName = std::move(propertyName),
            propertyValue = std::move(propertyValue)](
               PhScene &) mutable -> std::optional<PhScenePropertyEdit> {
-            auto *target = targetRef.get();
+            auto *target = PhObjectRegistry::resolve(objectId);
             if (!target)
               return std::nullopt;
             return PhScenePropertyEdit{PhRef<PhObject>(target),
@@ -322,9 +322,9 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
     }
 
     runSceneTask(scene,
-                 [cs = _cs, targetRef, propertyName = std::move(propertyName),
+                 [cs = _cs, objectId, propertyName = std::move(propertyName),
                   propertyValue = std::move(propertyValue)](PhScene &) mutable {
-                   applyObjectPropertyFallback(cs, targetRef.get(),
+                   applyObjectPropertyFallback(cs, PhObjectRegistry::resolve(objectId),
                                                std::move(propertyName),
                                                std::move(propertyValue));
                  });
@@ -976,26 +976,8 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
         : item->kind == ItemKind::Node2d ? PhSelectionModel::Kind::Node2d
                                          : PhSelectionModel::Kind::GraphNode;
     const std::string objectId = item->objectId.toStdString();
-    QPointer<PhSelectionModel> selection(_selection);
-    QPointer<PhOutlinerModel> guard(this);
-    runSceneTask(
-        scene,
-        [selection, guard, kind, objectId, scene](PhScene &) {
-          const bool found = PhObjectRegistry::resolve(objectId) != nullptr;
-          if (!selection || !guard)
-            return;
-          QMetaObject::invokeMethod(
-              guard,
-              [selection, guard, kind, objectId, scene, found] {
-                if (!selection || !guard)
-                  return;
-                if (found && selection->selectById(kind, objectId, scene))
-                  return;
-                selection->select(PhSelectionModel::Kind::Scene, scene, scene);
-              },
-              Qt::QueuedConnection);
-        },
-        false);
+    if (!_selection->selectById(kind, objectId, scene))
+      _selection->select(PhSelectionModel::Kind::Scene, scene, scene);
     break;
   }
   }

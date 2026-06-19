@@ -12,9 +12,12 @@ PhImageTexture::PhImageTexture() : _impl(std::make_unique<Impl>()) {}
 PhImageTexture::~PhImageTexture() = default;
 
 void PhImageTexture::setSourcePath(const std::string &path) {
+  if (_impl->sourcePath == path)
+    return;
   _impl->sourcePath = path;
   _impl->image.reset();
   markGpuDirty();
+  notifyPropertyChanged("sourcePath");
 }
 
 const std::string &PhImageTexture::getSourcePath() const {
@@ -22,8 +25,11 @@ const std::string &PhImageTexture::getSourcePath() const {
 }
 
 void PhImageTexture::setImage(std::shared_ptr<PhImage> image) {
+  if (_impl->image == image)
+    return;
   _impl->image = std::move(image);
   markGpuDirty();
+  notifyPropertyChanged("image");
 }
 
 std::shared_ptr<PhImage> PhImageTexture::getImage() const {

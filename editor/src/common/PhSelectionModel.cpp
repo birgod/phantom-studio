@@ -1,6 +1,5 @@
 #include "PhSelectionModel.hpp"
 #include <PhObject.hpp>
-#include <PhObjectRegistry.hpp>
 #include <PhScene.hpp>
 
 void PhSelectionModel::select(Selection selection) {
@@ -26,8 +25,7 @@ bool PhSelectionModel::selectById(Kind kind, const std::string &objectId,
   }
   if (objectId.empty())
     return false;
-  auto *object = PhObjectRegistry::resolve(objectId);
-  select(Selection{kind, object, scene, objectId,
+  select(Selection{kind, nullptr, scene, objectId,
                    scene ? scene->getId() : std::string{}});
   return true;
 }

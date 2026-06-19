@@ -2,9 +2,11 @@
 #include <PhEvent.hpp>
 #include <PhFileFont.hpp>
 #include <PhGizmoComponent2d.hpp>
+#include <PhImageTexture.hpp>
 #include <PhNode2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
+#include <PhSpriteRendererComponent2d.hpp>
 #include <PhTextLayout.hpp>
 #include <PhTextRendererComponent2d.hpp>
 #include <algorithm>
@@ -125,6 +127,34 @@ TEST(PhGizmoComponent2dTest, ResizeCursorTracksParentRotation) {
       PhMouseMoveEvent{.x = 550.0f, .y = 550.0f, .dx = 0.0f, .dy = 0.0f});
 
   EXPECT_EQ(gizmo->desiredCursor(), PhCursorShape::ResizeNWSE);
+}
+
+TEST(PhSpriteRendererComponent2dTest, ReferenceAndVisualEditsNotifyNode) {
+  PhNode2d node("SpriteNode");
+  auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
+  node.addComponent(sprite);
+
+  std::vector<std::string> changed;
+  node.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+    changed.push_back(event.propertyPath);
+  });
+
+  auto texture = std::make_shared<PhImageTexture>();
+  sprite->setTexture(
+      PhSharedRef<PhTexture>(std::static_pointer_cast<PhTexture>(texture)));
+  sprite->setTint(PhColor::Red);
+  sprite->setFlipHorizontal(true);
+  sprite->setFlipVertical(true);
+
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "component.texture"),
+            changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "component.tint"),
+            changed.end());
+  EXPECT_NE(
+      std::find(changed.begin(), changed.end(), "component.flipHorizontal"),
+      changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "component.flipVertical"),
+            changed.end());
 }
 
 TEST(PhTextRendererComponent2dTest, ContentModeTracksTextLayoutSize) {

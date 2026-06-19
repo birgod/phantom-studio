@@ -197,28 +197,43 @@ PhGpuSampler *PhTexture::getGpuSampler() const {
 bool PhTexture::isGpuReady() const { return _impl->gpuReady; }
 
 void PhTexture::setMinFilter(FilterMode mode) {
+  if (_impl->minFilter == mode)
+    return;
   _impl->minFilter = mode;
   markGpuDirty();
+  notifyPropertyChanged("minFilter");
 }
 
 void PhTexture::setMagFilter(FilterMode mode) {
+  if (_impl->magFilter == mode)
+    return;
   _impl->magFilter = mode;
   markGpuDirty();
+  notifyPropertyChanged("magFilter");
 }
 
 void PhTexture::setWrapU(WrapMode mode) {
+  if (_impl->wrapU == mode)
+    return;
   _impl->wrapU = mode;
   markGpuDirty();
+  notifyPropertyChanged("wrapU");
 }
 
 void PhTexture::setWrapV(WrapMode mode) {
+  if (_impl->wrapV == mode)
+    return;
   _impl->wrapV = mode;
   markGpuDirty();
+  notifyPropertyChanged("wrapV");
 }
 
 void PhTexture::setWrapW(WrapMode mode) {
+  if (_impl->wrapW == mode)
+    return;
   _impl->wrapW = mode;
   markGpuDirty();
+  notifyPropertyChanged("wrapW");
 }
 
 void PhTexture::update() {}
