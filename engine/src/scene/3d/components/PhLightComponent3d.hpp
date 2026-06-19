@@ -43,6 +43,9 @@ public:
   void setCastShadows(bool castShadows);
   bool getCastShadows() const;
 
+  // Editor visualization of the light shape (arrows / range circles / cone).
+  void renderGizmo(const PhEditorDrawContext &context) override;
+
 protected:
   void onUpdate(double deltaTime) override;
 };

@@ -1,4 +1,5 @@
 #include "PhMeshRendererComponent3d.hpp"
+#include "PhAABB.hpp"
 #include "PhComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhMaterial3d.hpp"
@@ -6,6 +7,78 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include <cmath>
+
+namespace {
+
+// Möller–Trumbore over the mesh in its own local space. Returns the nearest
+// positive hit distance along (origin, dir), or -1 if the ray misses. `dir` is
+// the local (un-normalized) ray direction, so the returned t matches the world
+// ray's t and stays comparable across nodes.
+float raycastMeshLocal(const PhMesh3d &mesh, const PhVector3f &origin,
+                       const PhVector3f &dir) {
+  const uint8_t *vbytes = mesh.getVertexData().data();
+  const uint8_t *ibytes = mesh.getIndexData().data();
+  if (!vbytes || !ibytes)
+    return -1.0f;
+
+  const size_t vstride = sizeof(PhMesh3d::Vertex);
+  const uint32_t vcount = mesh.getVertexCount();
+  const uint32_t icount = mesh.getIndexCount();
+  const uint32_t *indices = reinterpret_cast<const uint32_t *>(ibytes);
+  auto pos = [&](uint32_t idx) -> PhVector3f {
+    return reinterpret_cast<const PhMesh3d::Vertex *>(vbytes + idx * vstride)
+        ->position;
+  };
+
+  constexpr float eps = 1e-7f;
+  float best = -1.0f;
+  auto testTri = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
+    if (i0 >= vcount || i1 >= vcount || i2 >= vcount)
+      return;
+    const PhVector3f v0 = pos(i0);
+    const PhVector3f e1 = pos(i1) - v0;
+    const PhVector3f e2 = pos(i2) - v0;
+    const PhVector3f p = dir.cross(e2);
+    const float det = e1.dot(p);
+    if (std::abs(det) < eps)
+      return;
+    const float inv = 1.0f / det;
+    const PhVector3f tv = origin - v0;
+    const float u = tv.dot(p) * inv;
+    if (u < 0.0f || u > 1.0f)
+      return;
+    const PhVector3f q = tv.cross(e1);
+    const float v = dir.dot(q) * inv;
+    if (v < 0.0f || u + v > 1.0f)
+      return;
+    const float t = e2.dot(q) * inv;
+    if (t > eps && (best < 0.0f || t < best))
+      best = t;
+  };
+
+  // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU
+  // adds it at draw time), so mirror that here. No sub-meshes => flat range.
+  const auto &subs = mesh.getSubMeshes();
+  if (subs.empty()) {
+    for (uint32_t i = 0; i + 2 < icount; i += 3)
+      testTri(indices[i], indices[i + 1], indices[i + 2]);
+  } else {
+    for (const auto &s : subs) {
+      const uint32_t off = static_cast<uint32_t>(s.vertexOffset);
+      for (uint32_t k = 0; k + 2 < s.indexCount; k += 3) {
+        const uint32_t base = s.firstIndex + k;
+        if (base + 2 >= icount)
+          break;
+        testTri(off + indices[base], off + indices[base + 1],
+                off + indices[base + 2]);
+      }
+    }
+  }
+  return best;
+}
+
+} // namespace
 
 struct PhMeshRendererComponent3d::Impl {
   PhResourceRef<PhMesh3d> mesh;
@@ -133,6 +206,33 @@ void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
                                 sub.vertexOffset, 0);
     }
   }
+}
+
+float PhMeshRendererComponent3d::pick(const PhPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+    return -1.0f;
+  PhMesh3d *mesh = _impl->mesh.get();
+  if (!mesh)
+    return -1.0f;
+  const PhAABB &bounds = mesh->getLocalBounds();
+  if (!bounds.isValid())
+    return -1.0f;
+
+  // Transform the ray into the node's local space once (cheaper than per
+  // triangle). Direction stays un-normalized so t is preserved across the
+  // transform and stays comparable with other components' world-space t.
+  const PhMatrix4f invWorld = getNode()->getWorldMatrix().inverse();
+  auto toLocal = [&](const PhVector3f &v, float wc) -> PhVector3f {
+    auto r = invWorld * PhVector4f(v.x(), v.y(), v.z(), wc);
+    return PhVector3f(r(0), r(1), r(2));
+  };
+  const PhVector3f lo = toLocal(context.rayOrigin, 1.0f);
+  const PhVector3f ld = toLocal(context.rayDirection, 0.0f);
+
+  float tAabb;
+  if (!bounds.intersectRay(lo, ld, tAabb))
+    return -1.0f;
+  return raycastMeshLocal(*mesh, lo, ld);
 }
 
 void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {

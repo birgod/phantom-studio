@@ -40,6 +40,9 @@ public:
                 const PhMatrix4f &viewProjection,
                 const PhVector3f &cameraPosition) override;
 
+  // Editor pick: AABB broad phase then triangle raycast in local space.
+  float pick(const PhPickContext &context) const override;
+
   void setCastShadows(bool castShadows);
   bool getCastShadows() const;
 

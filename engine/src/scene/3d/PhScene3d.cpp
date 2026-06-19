@@ -1,6 +1,5 @@
 #include "PhScene3d.hpp"
 #include "PhCameraComponent3d.hpp"
-#include "PhCameraVisualization.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhEvent.hpp"
@@ -9,8 +8,6 @@
 #include "PhGpuTexture.hpp"
 #include "PhGridRendererComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
-#include "PhMesh3d.hpp"
-#include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTexture.hpp"
@@ -21,172 +18,6 @@
 #include <mutex>
 #include <vector>
 
-namespace {
-
-constexpr float CAMERA_PICK_RADIUS_PX = 8.0f;
-
-bool projectToScreen(const PhVector3f &point, const PhMatrix4f &viewProjection,
-                     float viewportWidth, float viewportHeight,
-                     PhVector2f &screen) {
-  const PhVector4f clip(viewProjection *
-                        PhVector4f(point.x(), point.y(), point.z(), 1.0f));
-  if (clip.w() <= 1e-6f)
-    return false;
-
-  const float ndcZ = clip.z() / clip.w();
-  if (ndcZ < 0.0f || ndcZ > 1.0f)
-    return false;
-
-  const float ndcX = clip.x() / clip.w();
-  const float ndcY = clip.y() / clip.w();
-  screen = {(ndcX * 0.5f + 0.5f) * viewportWidth,
-            (0.5f - ndcY * 0.5f) * viewportHeight};
-  return true;
-}
-
-float cameraVisualizationHitDistance(const PhCameraVisualization &visualization,
-                                     const PhVector2f &cursor,
-                                     const PhMatrix4f &viewProjection,
-                                     float viewportWidth, float viewportHeight,
-                                     const PhVector3f &rayOrigin,
-                                     const PhVector3f &rayDirection) {
-  float bestT = -1.0f;
-  const float radiusSquared = CAMERA_PICK_RADIUS_PX * CAMERA_PICK_RADIUS_PX;
-
-  auto testSegment = [&](const PhVector3f &a, const PhVector3f &b) {
-    PhVector2f screenA;
-    PhVector2f screenB;
-    if (!projectToScreen(a, viewProjection, viewportWidth, viewportHeight,
-                         screenA) ||
-        !projectToScreen(b, viewProjection, viewportWidth, viewportHeight,
-                         screenB))
-      return;
-
-    const PhVector2f delta = screenB - screenA;
-    const float lengthSquared = delta.squaredNorm();
-    const float u =
-        lengthSquared > 1e-6f
-            ? std::clamp((cursor - screenA).dot(delta) / lengthSquared, 0.0f,
-                         1.0f)
-            : 0.0f;
-    const PhVector2f closest = screenA + delta * u;
-    if ((cursor - closest).squaredNorm() > radiusSquared)
-      return;
-
-    const PhVector3f worldPoint = a + (b - a) * u;
-    const float t = (worldPoint - rayOrigin).dot(rayDirection);
-    if (t > 0.0f && (bestT < 0.0f || t < bestT))
-      bestT = t;
-  };
-
-  for (size_t i = 0; i < visualization.corners.size(); ++i) {
-    testSegment(visualization.origin, visualization.corners[i]);
-    testSegment(visualization.corners[i],
-                visualization.corners[(i + 1) % visualization.corners.size()]);
-  }
-
-  for (size_t i = 0; i < visualization.marker.size(); ++i)
-    testSegment(visualization.marker[i],
-                visualization.marker[(i + 1) % visualization.marker.size()]);
-
-  PhVector2f markerScreen[3];
-  bool markerVisible = true;
-  for (size_t i = 0; i < visualization.marker.size(); ++i)
-    markerVisible &=
-        projectToScreen(visualization.marker[i], viewProjection, viewportWidth,
-                        viewportHeight, markerScreen[i]);
-
-  if (markerVisible) {
-    const PhVector2f v0 = markerScreen[1] - markerScreen[0];
-    const PhVector2f v1 = markerScreen[2] - markerScreen[0];
-    const PhVector2f v2 = cursor - markerScreen[0];
-    const float denominator = v0.x() * v1.y() - v1.x() * v0.y();
-    if (std::abs(denominator) > 1e-6f) {
-      const float u = (v2.x() * v1.y() - v1.x() * v2.y()) / denominator;
-      const float v = (v0.x() * v2.y() - v2.x() * v0.y()) / denominator;
-      if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f) {
-        const PhVector3f worldPoint =
-            visualization.marker[0] +
-            (visualization.marker[1] - visualization.marker[0]) * u +
-            (visualization.marker[2] - visualization.marker[0]) * v;
-        const float t = (worldPoint - rayOrigin).dot(rayDirection);
-        if (t > 0.0f && (bestT < 0.0f || t < bestT))
-          bestT = t;
-      }
-    }
-  }
-
-  return bestT;
-}
-
-// Möller–Trumbore over the mesh in its own local space. Returns the nearest
-// positive hit distance along (origin, dir), or -1 if the ray misses. `dir` is
-// the local (un-normalized) ray direction, so the returned t matches the world
-// ray's t and stays comparable across nodes.
-float raycastMeshLocal(const PhMesh3d &mesh, const PhVector3f &origin,
-                       const PhVector3f &dir) {
-  const uint8_t *vbytes = mesh.getVertexData().data();
-  const uint8_t *ibytes = mesh.getIndexData().data();
-  if (!vbytes || !ibytes)
-    return -1.0f;
-
-  const size_t vstride = sizeof(PhMesh3d::Vertex);
-  const uint32_t vcount = mesh.getVertexCount();
-  const uint32_t icount = mesh.getIndexCount();
-  const uint32_t *indices = reinterpret_cast<const uint32_t *>(ibytes);
-  auto pos = [&](uint32_t idx) -> PhVector3f {
-    return reinterpret_cast<const PhMesh3d::Vertex *>(vbytes + idx * vstride)
-        ->position;
-  };
-
-  constexpr float eps = 1e-7f;
-  float best = -1.0f;
-  auto testTri = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
-    if (i0 >= vcount || i1 >= vcount || i2 >= vcount)
-      return;
-    const PhVector3f v0 = pos(i0);
-    const PhVector3f e1 = pos(i1) - v0;
-    const PhVector3f e2 = pos(i2) - v0;
-    const PhVector3f p = dir.cross(e2);
-    const float det = e1.dot(p);
-    if (std::abs(det) < eps)
-      return;
-    const float inv = 1.0f / det;
-    const PhVector3f tv = origin - v0;
-    const float u = tv.dot(p) * inv;
-    if (u < 0.0f || u > 1.0f)
-      return;
-    const PhVector3f q = tv.cross(e1);
-    const float v = dir.dot(q) * inv;
-    if (v < 0.0f || u + v > 1.0f)
-      return;
-    const float t = e2.dot(q) * inv;
-    if (t > eps && (best < 0.0f || t < best))
-      best = t;
-  };
-
-  // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU
-  // adds it at draw time), so mirror that here. No sub-meshes => flat range.
-  const auto &subs = mesh.getSubMeshes();
-  if (subs.empty()) {
-    for (uint32_t i = 0; i + 2 < icount; i += 3)
-      testTri(indices[i], indices[i + 1], indices[i + 2]);
-  } else {
-    for (const auto &s : subs) {
-      const uint32_t off = static_cast<uint32_t>(s.vertexOffset);
-      for (uint32_t k = 0; k + 2 < s.indexCount; k += 3) {
-        const uint32_t base = s.firstIndex + k;
-        if (base + 2 >= icount)
-          break;
-        testTri(off + indices[base], off + indices[base + 1],
-                off + indices[base + 2]);
-      }
-    }
-  }
-  return best;
-}
-
-} // namespace
 
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
@@ -460,59 +291,28 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
     const float iw = hv(3);
     return PhVector3f(hv(0) / iw, hv(1) / iw, hv(2) / iw);
   };
-  const PhVector3f rayO = unproject(0.0f);
-  const PhVector3f rayD = (unproject(1.0f) - rayO).normalized();
+  PhPickContext ctx;
+  ctx.cursor = {screenX, screenY};
+  ctx.rayOrigin = unproject(0.0f);
+  ctx.rayDirection = (unproject(1.0f) - ctx.rayOrigin).normalized();
+  ctx.viewProjection = camera.getViewProjectionMatrix();
+  ctx.viewportWidth = w;
+  ctx.viewportHeight = h;
 
+  // Type-agnostic traversal: each component reports its own hit distance via
+  // PhComponent3d::pick. The nearest world-space hit wins, so a component behind
+  // another (e.g. a camera gizmo behind a model) is correctly occluded.
   PhNode3d *best = nullptr;
   float bestT = std::numeric_limits<float>::max();
-  PhNode3d *bestCamera = nullptr;
-  float bestCameraT = std::numeric_limits<float>::max();
-  const PhVector2f cursor{screenX, screenY};
-  const PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
 
   std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
     if (!node || !node->isActiveInHierarchy())
       return;
     if ((node->getFlags() & excludeFlags) == 0) {
-      for (auto *nodeCamera : node->getComponents<PhCameraComponent3d>()) {
-        if (!nodeCamera || nodeCamera == &camera || !nodeCamera->isEnabled())
+      for (auto *c : node->getAllComponents()) {
+        if (!c || !c->isEnabled() || c == &camera)
           continue;
-        PhCameraVisualization visualization;
-        if (!phBuildCameraVisualization(*nodeCamera, visualization))
-          continue;
-        const float t = cameraVisualizationHitDistance(
-            visualization, cursor, viewProjection, w, h, rayO, rayD);
-        if (t >= 0.0f && t < bestCameraT) {
-          bestCameraT = t;
-          bestCamera = node;
-        }
-      }
-
-      for (auto *mr : node->getComponents<PhMeshRendererComponent3d>()) {
-        if (!mr || !mr->isEnabled() || mr->hasFlag(PhComponentFlag::EditorOnly))
-          continue;
-        PhMesh3d *mesh = mr->getMesh().get();
-        if (!mesh)
-          continue;
-        const PhAABB &bounds = mesh->getLocalBounds();
-        if (!bounds.isValid())
-          continue;
-
-        // Transform the ray into the node's local space (transform the ray once
-        // rather than every triangle). Direction is left un-normalized so t is
-        // preserved across the transform and comparable between nodes.
-        const PhMatrix4f invWorld = node->getWorldMatrix().inverse();
-        auto toLocal = [&](const PhVector3f &v, float wc) -> PhVector3f {
-          auto r = invWorld * PhVector4f(v.x(), v.y(), v.z(), wc);
-          return PhVector3f(r(0), r(1), r(2));
-        };
-        const PhVector3f lo = toLocal(rayO, 1.0f);
-        const PhVector3f ld = toLocal(rayD, 0.0f);
-
-        float tAabb;
-        if (!bounds.intersectRay(lo, ld, tAabb) || tAabb > bestT)
-          continue;
-        const float t = raycastMeshLocal(*mesh, lo, ld);
+        const float t = c->pick(ctx);
         if (t >= 0.0f && t < bestT) {
           bestT = t;
           best = node;
@@ -523,11 +323,6 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
       walk(node->getChild(i));
   };
   walk(getRootNode());
-
-  // Camera and mesh hit distances are both world-space ray parameters, so pick
-  // whichever is nearer: a camera gizmo hidden behind a model must not win.
-  if (bestCamera && (!best || bestCameraT <= bestT))
-    return bestCamera;
   return best;
 }
 

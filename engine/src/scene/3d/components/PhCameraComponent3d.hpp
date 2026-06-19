@@ -67,6 +67,10 @@ public:
   void setTargetTexture(PhSharedRef<PhRenderTexture> texture);
   PhSharedRef<PhRenderTexture> getTargetTexture() const;
 
+  // Editor frustum + direction marker visualization and its screen-space pick.
+  void renderGizmo(const PhEditorDrawContext &context) override;
+  float pick(const PhPickContext &context) const override;
+
 protected:
   void onUpdate(double deltaTime) override;
 
