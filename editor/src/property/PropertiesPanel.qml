@@ -203,6 +203,10 @@ Rectangle {
                 // snapshot counter drives imperative value re-sync instead.
                 revisionKey: propertyModel.objectRevision
                 commit: (n, v) => propertyModel.setObjectProperty(n, v)
+                // Scene-object references (graph node target) are stored as a
+                // bare id, so committing the chosen id is a plain string set.
+                refCandidatesFor: t => propertyModel.getRefCandidates(t)
+                commitRef: (n, id) => propertyModel.setObjectProperty(n, id)
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
             }

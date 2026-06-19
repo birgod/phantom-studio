@@ -2107,6 +2107,128 @@ QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   return meta;
 }
 
+// Addressable objects across all registered scenes, for the object-reference
+// pickers of graph nodes (which reference scene objects by id). Mirrors the
+// graph editor's own target enumeration so both panels offer the same choices.
+struct SceneObjectRef {
+  std::string id;
+  std::string label;
+};
+std::vector<SceneObjectRef> collectSceneObjectRefs() {
+  std::vector<SceneObjectRef> out;
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!ss)
+    return out;
+  for (const auto &sceneName : ss->getSceneNames()) {
+    // Scenes are registered by asset path; show a friendly file name instead.
+    const QString rawName = QString::fromStdString(sceneName);
+    const QString base = QFileInfo(rawName).completeBaseName();
+    const QString prefix = base.isEmpty() ? rawName : base;
+    auto runtime = ss->getRuntime(sceneName);
+    if (!runtime)
+      continue;
+    auto directory = runtime->latestObjectDirectory();
+    if (!directory)
+      continue;
+    for (const auto &entry : directory->objects) {
+      const QString label = prefix + " / " + QString::fromStdString(entry.name) +
+                            " (" + QString::fromStdString(entry.typeName) + ")";
+      out.push_back({entry.id, label.toStdString()});
+    }
+  }
+  return out;
+}
+
+// Friendly name for a scene-object reference stored as a bare id ("" -> None).
+QString objectRefDisplayName(const std::string &id) {
+  if (id.empty())
+    return QString("None");
+  for (const auto &ref : collectSceneObjectRefs())
+    if (ref.id == id)
+      return QString::fromStdString(ref.label);
+  return QString::fromStdString(id); // referent not currently addressable
+}
+
+// Settable property names of a scene object, by id — the choices for a graph
+// node's "property" reference (which selects a property of its target object).
+QVariantList objectEditablePropertyNames(const std::string &targetId) {
+  QVariantList out;
+  if (targetId.empty())
+    return out;
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!ss)
+    return out;
+  for (const auto &sceneName : ss->getSceneNames()) {
+    auto runtime = ss->getRuntime(sceneName);
+    if (!runtime)
+      continue;
+    auto directory = runtime->latestObjectDirectory();
+    if (!directory)
+      continue;
+    if (auto *entry = directory->findObject(targetId)) {
+      for (const auto &prop : entry->editableProperties)
+        out.append(QString::fromStdString(prop));
+      return out;
+    }
+  }
+  return out;
+}
+
+bool isGraphRef(const PhPropertyInfo *prop) {
+  return prop->hasMetadata("ref");
+}
+
+// A graph-node reference property (("ref", ...)) whose value is a bare string.
+// An object ref becomes a scene-object picker; a property ref becomes a name
+// picker over the chosen target's settable properties (objectRefId).
+void fillGraphRefProperty(QVariantMap &pm, const PhPropertyInfo *prop,
+                          const std::string &value,
+                          const std::string &objectRefId) {
+  // The stored id is an implementation detail of the reference UI, so drop a
+  // trailing "Id" for display (targetId -> target).
+  QString label = QString::fromStdString(prop->getName());
+  if (label.endsWith("Id"))
+    label.chop(2);
+  pm["label"] = label;
+
+  if (prop->getMetadata("ref").toString() == "object") {
+    pm["typeName"] = QString("ref");
+    pm["refTypeName"] = QString("Object");
+    pm["value"] = QString::fromStdString(value);
+    pm["valueName"] = objectRefDisplayName(value);
+  } else { // "property"
+    pm["typeName"] = QString("stringOptions");
+    pm["value"] = QString::fromStdString(value);
+    pm["options"] = objectEditablePropertyNames(objectRefId);
+  }
+}
+
+// The id stored in this type's ("ref","object") property, if any — the target
+// whose properties a sibling ("ref","property") picker should list.
+std::string objectRefTargetId(PhObject *object, PhTypeInfo *typeInfo) {
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    auto *p = typeInfo->getPropertyAt(i);
+    if (p->hasMetadata("ref") && p->getMetadata("ref").toString() == "object") {
+      auto v = p->getValue(object);
+      return v.isString() ? v.toString() : std::string{};
+    }
+  }
+  return {};
+}
+
+std::string objectRefTargetId(const PhSceneObjectDirectoryEntry &entry,
+                              PhTypeInfo *typeInfo) {
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    auto *p = typeInfo->getPropertyAt(i);
+    if (p->hasMetadata("ref") && p->getMetadata("ref").toString() == "object") {
+      auto it = entry.propertyValues.find(p->getName());
+      if (it != entry.propertyValues.end() && it->second.isString())
+        return it->second.toString();
+    }
+  }
+  return {};
+}
+
 // Single reflection-driven property builder shared by every inspectable object
 // (scene, resource, 2D/3D component). Produces a uniform descriptor list:
 // {name, readonly, meta, typeName, value, (enum*/ref*/options)}.
@@ -2115,6 +2237,10 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
   if (!object || !typeInfo) {
     return props;
   }
+
+  // Pre-scan the object-ref target so a sibling "property" ref can list the
+  // settable properties of the currently chosen object.
+  const std::string objectRefId = objectRefTargetId(object, typeInfo);
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
@@ -2144,6 +2270,15 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
         pm["value"] = QString();
         pm["valueName"] = QString("None");
       }
+      props.append(pm);
+      continue;
+    }
+
+    // Graph-node reference (object target / property name), stored as a bare
+    // string. Presented as a picker so the inspector matches the node editor.
+    if (isGraphRef(prop)) {
+      fillGraphRefProperty(pm, prop, val.isString() ? val.toString() : "",
+                           objectRefId);
       props.append(pm);
       continue;
     }
@@ -2253,6 +2388,8 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
   if (!typeInfo)
     return props;
 
+  const std::string objectRefId = objectRefTargetId(entry, typeInfo);
+
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
     auto *prop = typeInfo->getPropertyAt(i);
     auto valueIt = entry.propertyValues.find(prop->getName());
@@ -2282,6 +2419,13 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
         pm["value"] = QString();
         pm["valueName"] = QString("None");
       }
+      props.append(pm);
+      continue;
+    }
+
+    if (isGraphRef(prop)) {
+      fillGraphRefProperty(pm, prop, val.isString() ? val.toString() : "",
+                           objectRefId);
       props.append(pm);
       continue;
     }
@@ -2881,6 +3025,19 @@ void PhPropertyModel::removeComponentAt(int idx) {
 }
 
 QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
+  // Graph-node object references (("ref","object")) point at scene objects, not
+  // resources/assets — enumerate the registered scenes instead.
+  if (typeName == "Object") {
+    QVariantList result;
+    for (const auto &ref : collectSceneObjectRefs()) {
+      QVariantMap entry;
+      entry["id"] = QString::fromStdString(ref.id);
+      entry["name"] = QString::fromStdString(ref.label);
+      result.append(entry);
+    }
+    return result;
+  }
+
   auto *rs =
       _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
   if (!rs)

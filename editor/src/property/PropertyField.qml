@@ -37,6 +37,8 @@ RowLayout {
     property var commitListRemove: null        // function(name, index)
 
     readonly property string pName: prop.name ?? ""
+    // Optional friendlier display name; falls back to the raw property name.
+    readonly property string pLabel: prop.label ?? pName
     readonly property string pType: prop.typeName ?? ""
     readonly property bool pReadonly: prop.readonly ?? false
     readonly property var pMeta: prop.meta ?? {}
@@ -107,7 +109,7 @@ RowLayout {
         return v !== undefined && v !== null ? String(v) : ""
     }
 
-    Text { text: pName; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
+    Text { text: pLabel; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
     Loader {
         Layout.fillWidth: true
         sourceComponent: field.editorFor()
