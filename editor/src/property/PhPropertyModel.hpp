@@ -26,6 +26,7 @@ class PhSceneRuntime;
 class PhAssetServer;
 class PhResourceServer;
 class PhCommandServer;
+class QTimer;
 
 class PhPropertyModel : public QObject {
   Q_OBJECT
@@ -98,6 +99,23 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QString objectTypeName READ objectTypeName NOTIFY objectChanged)
   Q_PROPERTY(
       QVariantList objectProperties READ objectProperties NOTIFY objectChanged)
+  // Bumped on every object snapshot refresh. Drives the imperative value
+  // re-sync of the object's property rows (the way `revision` does for 3D
+  // nodes), so an external edit — e.g. from the graph canvas — updates the
+  // displayed value even when the field's delegate is reused.
+  Q_PROPERTY(
+      qulonglong objectRevision READ objectRevision NOTIFY objectChanged)
+  // Graph-node ports (empty for non-graph objects): name/dataType/id rows
+  // shown read-only above the editable properties.
+  Q_PROPERTY(
+      QVariantList objectInputs READ objectInputs NOTIFY objectChanged)
+  Q_PROPERTY(
+      QVariantList objectOutputs READ objectOutputs NOTIFY objectChanged)
+  // Live dataflow values keyed by port id, refreshed each tick while a graph
+  // node is selected (the panel rebinds the value column without a full
+  // objectChanged rebuild, mirroring the graph canvas).
+  Q_PROPERTY(QVariantMap objectPortValues READ objectPortValues NOTIFY
+                 objectPortValuesChanged)
 
   Q_PROPERTY(bool hasScene READ hasScene NOTIFY sceneChanged)
   Q_PROPERTY(QString sceneName READ sceneName NOTIFY sceneChanged)
@@ -168,6 +186,10 @@ public:
   QString objectRawName() const;
   QString objectTypeName() const;
   QVariantList objectProperties() const;
+  qulonglong objectRevision() const { return _objectRevision; }
+  QVariantList objectInputs() const;
+  QVariantList objectOutputs() const;
+  QVariantMap objectPortValues() const;
   Q_INVOKABLE void setObjectProperty(const QString &name,
                                      const QVariant &value);
 
@@ -343,6 +365,7 @@ signals:
   void resourceChanged();
   void sceneChanged();
   void objectChanged();
+  void objectPortValuesChanged();
   void headerChanged();
 
 private:
@@ -384,6 +407,12 @@ private:
   void emitNode2dChanged();
   void emitRevisionChanged();
   void refreshObjectSnapshot(bool emitChanged);
+  // Re-read just the selected graph node's live port values (timer-driven);
+  // emits objectPortValuesChanged only when the values actually change.
+  void refreshObjectPortValues();
+  // Start/stop the live port-value timer to match the current selection
+  // (active only while a graph node with ports is selected).
+  void syncObjectPortTimer();
   void refreshSceneSnapshot(bool emitChanged);
 
   // Route a property write through the active edit gesture (live apply) or
@@ -461,6 +490,12 @@ private:
   QString _objectNameSnapshot;
   QString _objectTypeNameSnapshot;
   QVariantList _objectPropertiesSnapshot;
+  uint64_t _objectRevision = 0;
+  QVariantList _objectInputsSnapshot;
+  QVariantList _objectOutputsSnapshot;
+  QVariantMap _objectPortValuesSnapshot;
+  bool _objectHasPorts = false; // gates the live port-value timer
+  QTimer *_objectPortTimer = nullptr;
   QString _sceneNameSnapshot;
   bool _sceneRunningSnapshot = false;
   bool _scenePausedSnapshot = false;

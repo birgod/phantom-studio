@@ -6,8 +6,12 @@
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
+#include <PhDateTime.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhGraphNode.hpp>
+#include <PhGraphPort.hpp>
+#include <PhLogger.hpp>
 #include <PhMath.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
@@ -35,6 +39,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 #include <QWidget>
@@ -75,6 +80,8 @@ struct ObjectSnapshot {
   QString name;
   QString typeName = QString("Object");
   QVariantList properties;
+  QVariantList inputs;  // graph-node input ports (name/dataType/value)
+  QVariantList outputs; // graph-node output ports (name/dataType/value)
 };
 
 struct SceneSnapshot {
@@ -96,6 +103,7 @@ std::optional<Node2dSnapshot>
 buildNode2dSnapshot(const PhSceneObjectDirectory &directory,
                     const std::string &nodeId);
 ObjectSnapshot buildObjectSnapshot(PhObject *object);
+QVariantMap buildObjectPortValues(PhObject *object);
 SceneSnapshot buildSceneSnapshot(PhScene *scene);
 PhObject *resolveSelectionObject(const PhSelectionModel::Selection &selection);
 QVariantList buildComponentSnapshot(PhNode3d *node);
@@ -149,6 +157,15 @@ PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
         &PhPropertyModel::objectChanged, &PhPropertyModel::resourceChanged,
         &PhPropertyModel::sceneChanged})
     connect(this, sig, this, &PhPropertyModel::headerChanged);
+
+  // Live port-value repaint for a selected graph node: re-reads dataflow
+  // values each tick and emits objectPortValuesChanged only on change, so the
+  // Inputs/Outputs columns track the running scene without a panel rebuild.
+  // Runs only while a graph node (with ports) is selected.
+  _objectPortTimer = new QTimer(this);
+  _objectPortTimer->setInterval(33);
+  connect(_objectPortTimer, &QTimer::timeout, this,
+          [this]() { refreshObjectPortValues(); });
 }
 
 PhPropertyModel::~PhPropertyModel() {
@@ -457,8 +474,17 @@ void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
         QMetaObject::invokeMethod(
             guard,
             [guard]() {
-              if (guard)
-                guard->_rotCacheValid = false;
+              if (!guard)
+                return;
+              guard->_rotCacheValid = false;
+              PH_LOG_INFO("[SYNCDBG] prop history cb: object={} gesture={}",
+                          (void *)guard->_object, guard->_editGestureActive);
+              // A command landed (e.g. a value edited on the graph canvas, or
+              // undo/redo): refresh the selected graph node so its properties
+              // mirror the change. Suppressed mid-gesture — a rebuild would
+              // tear down the field being edited.
+              if (guard->_object && !guard->_editGestureActive)
+                guard->refreshObjectSnapshot(true);
             },
             Qt::QueuedConnection);
     });
@@ -621,6 +647,12 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
     _objectNameSnapshot.clear();
     _objectTypeNameSnapshot.clear();
     _objectPropertiesSnapshot.clear();
+    _objectInputsSnapshot.clear();
+    _objectOutputsSnapshot.clear();
+    _objectPortValuesSnapshot.clear();
+    _objectHasPorts = false;
+    if (_objectPortTimer)
+      _objectPortTimer->stop();
     if (emitChanged)
       emit objectChanged();
     return;
@@ -643,6 +675,10 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
             guard->_objectNameSnapshot = std::move(snapshot.name);
             guard->_objectTypeNameSnapshot = std::move(snapshot.typeName);
             guard->_objectPropertiesSnapshot = std::move(snapshot.properties);
+            guard->_objectInputsSnapshot = std::move(snapshot.inputs);
+            guard->_objectOutputsSnapshot = std::move(snapshot.outputs);
+            ++guard->_objectRevision;
+            guard->syncObjectPortTimer();
             emit guard->objectChanged();
           },
           Qt::QueuedConnection);
@@ -654,8 +690,57 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
   _objectNameSnapshot = std::move(snapshot.name);
   _objectTypeNameSnapshot = std::move(snapshot.typeName);
   _objectPropertiesSnapshot = std::move(snapshot.properties);
+  _objectInputsSnapshot = std::move(snapshot.inputs);
+  _objectOutputsSnapshot = std::move(snapshot.outputs);
+  ++_objectRevision;
+  syncObjectPortTimer();
   if (emitChanged)
     emit objectChanged();
+}
+
+void PhPropertyModel::syncObjectPortTimer() {
+  _objectHasPorts =
+      !_objectInputsSnapshot.isEmpty() || !_objectOutputsSnapshot.isEmpty();
+  if (!_objectPortTimer)
+    return;
+  if (_objectHasPorts && !_objectPortTimer->isActive())
+    _objectPortTimer->start();
+  else if (!_objectHasPorts && _objectPortTimer->isActive())
+    _objectPortTimer->stop();
+}
+
+void PhPropertyModel::refreshObjectPortValues() {
+  if (!_object || !_objectHasPorts)
+    return;
+
+  const std::string objectId = _objectId;
+  if (auto runtime = runtimeForScene(_objectScene);
+      runtime && runtime->isThreaded()) {
+    QPointer<PhPropertyModel> guard(this);
+    runtime->postTask([guard, objectId](PhScene &runtimeScene) {
+      QVariantMap values =
+          buildObjectPortValues(findSceneObjectById(runtimeScene, objectId));
+      if (!guard)
+        return;
+      QMetaObject::invokeMethod(
+          guard,
+          [guard, objectId, values = std::move(values)]() mutable {
+            if (!guard || guard->_objectId != objectId ||
+                guard->_objectPortValuesSnapshot == values)
+              return;
+            guard->_objectPortValuesSnapshot = std::move(values);
+            emit guard->objectPortValuesChanged();
+          },
+          Qt::QueuedConnection);
+    });
+    return;
+  }
+
+  QVariantMap values = buildObjectPortValues(_object);
+  if (_objectPortValuesSnapshot == values)
+    return;
+  _objectPortValuesSnapshot = std::move(values);
+  emit objectPortValuesChanged();
 }
 
 void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
@@ -1067,11 +1152,13 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
   if (_object == object)
     return;
   finishEdit(false);
-  // Generic object selection is exclusive with the node/resource inspectors,
-  // but coexists with the scene section (which carries playback controls).
+  // Generic object selection is exclusive with every other inspector,
+  // including the scene section: a graph node's own properties (inputs /
+  // outputs / detail params) stand alone, without the scene playback bar.
   const bool hadNode = _node != nullptr;
   const bool hadNode2d = _node2d != nullptr;
   const bool hadResource = _resource != nullptr;
+  const bool hadScene = _scene != nullptr;
   if (hadNode)
     clearNodePropertyChangeConnection();
   if (hadNode2d)
@@ -1081,6 +1168,7 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
   _node = nullptr;
   _node2d = nullptr;
   _resource.reset();
+  _scene = nullptr;
   _object = object;
   _nodeId.clear();
   _node2dId.clear();
@@ -1095,6 +1183,8 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
     emit node2dChanged();
   if (hadResource)
     emit resourceChanged();
+  if (hadScene)
+    emit sceneChanged();
   emit objectChanged();
 }
 
@@ -1398,6 +1488,18 @@ QString PhPropertyModel::objectTypeName() const {
 
 QVariantList PhPropertyModel::objectProperties() const {
   return _object ? _objectPropertiesSnapshot : QVariantList{};
+}
+
+QVariantList PhPropertyModel::objectInputs() const {
+  return _object ? _objectInputsSnapshot : QVariantList{};
+}
+
+QVariantList PhPropertyModel::objectOutputs() const {
+  return _object ? _objectOutputsSnapshot : QVariantList{};
+}
+
+QVariantMap PhPropertyModel::objectPortValues() const {
+  return _object ? _objectPortValuesSnapshot : QVariantMap{};
 }
 
 void PhPropertyModel::setObjectProperty(const QString &name,
@@ -2497,6 +2599,52 @@ buildNode2dSnapshot(const PhSceneObjectDirectory &directory,
   return snapshot;
 }
 
+// Display string for a transient port value (empty while unset / not running).
+QString formatPortValue(const PhVariant &v) {
+  if (!v.isValid())
+    return {};
+  if (auto vec3 = v.getAs<PhVector3f>())
+    return QStringLiteral("(%1, %2, %3)")
+        .arg(QString::number(vec3->x(), 'g', 4),
+             QString::number(vec3->y(), 'g', 4),
+             QString::number(vec3->z(), 'g', 4));
+  if (auto vec2 = v.getAs<PhVector2f>())
+    return QStringLiteral("(%1, %2)")
+        .arg(QString::number(vec2->x(), 'g', 4),
+             QString::number(vec2->y(), 'g', 4));
+  if (auto dt = v.getAs<PhDateTime>())
+    return QString::fromStdString(dt->toIso8601());
+  return QString::fromStdString(v.toString());
+}
+
+QVariantList portInfoList(const std::vector<PhGraphPort *> &ports) {
+  QVariantList out;
+  for (auto *p : ports) {
+    QVariantMap m;
+    m["id"] = QString::fromStdString(p->getId());
+    m["name"] = QString::fromStdString(p->getName());
+    m["dataType"] = QString::fromStdString(p->dataType());
+    m["value"] = formatPortValue(p->value());
+    out.append(m);
+  }
+  return out;
+}
+
+// Live {portId: formatted value} for every port of a graph node (empty for
+// non-graph objects). Read each tick to drive the panel's value column.
+QVariantMap buildObjectPortValues(PhObject *object) {
+  QVariantMap out;
+  auto *node = dynamic_cast<PhGraphNode *>(object);
+  if (!node)
+    return out;
+  for (auto *p : node->getAllPorts()) {
+    const QString v = formatPortValue(p->value());
+    if (!v.isEmpty())
+      out[QString::fromStdString(p->getId())] = v;
+  }
+  return out;
+}
+
 ObjectSnapshot buildObjectSnapshot(PhObject *object) {
   ObjectSnapshot snapshot;
   if (!object)
@@ -2507,6 +2655,10 @@ ObjectSnapshot buildObjectSnapshot(PhObject *object) {
   snapshot.typeName = typeInfo ? QString::fromStdString(typeInfo->getName())
                                : QString("Object");
   snapshot.properties = phReflectedProperties(object);
+  if (auto *node = dynamic_cast<PhGraphNode *>(object)) {
+    snapshot.inputs = portInfoList(node->getInputs());
+    snapshot.outputs = portInfoList(node->getOutputs());
+  }
   return snapshot;
 }
 

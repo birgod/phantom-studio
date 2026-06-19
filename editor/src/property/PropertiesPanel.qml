@@ -164,11 +164,64 @@ Rectangle {
 
         // ── Selected object (e.g. graph node) ──────────────────────────────
 
+        // Inputs (graph-node input ports): name / type / live value, read-only.
+        Rectangle { visible: propertyModel.hasObject && propertyModel.objectInputs.length > 0
+            Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: "Inputs"; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
+
+        Repeater {
+            model: propertyModel.hasObject ? propertyModel.objectInputs : []
+            delegate: RowLayout {
+                Layout.fillWidth: true; spacing: 6
+                Text { text: modelData.name ?? ""; color: "#cccccc"; font.pixelSize: 11
+                       Layout.preferredWidth: 80; elide: Text.ElideRight }
+                Text { text: modelData.dataType ?? ""; color: "#808080"; font.pixelSize: 10 }
+                Item { Layout.fillWidth: true }
+                // Live value (refreshed each tick) falling back to the snapshot.
+                Text { text: propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? ""
+                       color: "#9cdcfe"; font.pixelSize: 11
+                       horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
+                       Layout.maximumWidth: 110 }
+            }
+        }
+
+        // Outputs (graph-node output ports): name / type / live value, read-only.
+        Rectangle { visible: propertyModel.hasObject && propertyModel.objectOutputs.length > 0
+            Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: "Outputs"; color: "#ce9178"; font.pixelSize: 11; font.bold: true } }
+
+        Repeater {
+            model: propertyModel.hasObject ? propertyModel.objectOutputs : []
+            delegate: RowLayout {
+                Layout.fillWidth: true; spacing: 6
+                Text { text: modelData.name ?? ""; color: "#cccccc"; font.pixelSize: 11
+                       Layout.preferredWidth: 80; elide: Text.ElideRight }
+                Text { text: modelData.dataType ?? ""; color: "#808080"; font.pixelSize: 10 }
+                Item { Layout.fillWidth: true }
+                // Live value (refreshed each tick) falling back to the snapshot.
+                Text { text: propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? ""
+                       color: "#9cdcfe"; font.pixelSize: 11
+                       horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
+                       Layout.maximumWidth: 110 }
+            }
+        }
+
+        // Properties: the node's editable reflected parameters (the same set the
+        // node editor shows inline), gathered here for full-width editing.
+        Rectangle { visible: propertyModel.hasObject && propertyModel.objectProperties.length > 0
+            Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
+            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                   leftPadding: 8; text: "Properties"; color: "#c586c0"; font.pixelSize: 11; font.bold: true } }
+
         Repeater {
             model: propertyModel.hasObject ? propertyModel.objectProperties : []
             delegate: PropertyField {
                 prop: modelData
-                revisionKey: propertyModel.revision
+                // Object rows have no per-node property revision; the object
+                // snapshot counter drives imperative value re-sync instead.
+                revisionKey: propertyModel.objectRevision
                 commit: (n, v) => propertyModel.setObjectProperty(n, v)
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
