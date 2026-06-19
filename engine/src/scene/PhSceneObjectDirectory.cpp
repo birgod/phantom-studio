@@ -58,6 +58,15 @@ template <typename Node> int siblingIndexOf(const Node *node) {
   const auto it = std::find(children.begin(), children.end(), node);
   return it == children.end() ? -1 : static_cast<int>(it - children.begin());
 }
+
+template <typename Component> int componentIndexOf(const Component *component) {
+  if (!component || !component->getNode())
+    return -1;
+  auto components = component->getNode()->getAllComponents();
+  const auto it = std::find(components.begin(), components.end(), component);
+  return it == components.end() ? -1
+                                : static_cast<int>(it - components.begin());
+}
 } // namespace
 
 const PhSceneObjectDirectoryEntry *
@@ -119,10 +128,16 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.objectKind = PhSceneObjectKind::Component3d;
     if (auto *node = component->getNode())
       entry.parentId = node->getId();
+    entry.active = component->isEnabled();
+    entry.siblingIndex = componentIndexOf(component);
+    entry.hiddenInHierarchy = component->hasFlag(PhComponentFlag::EditorOnly);
   } else if (auto *component = dynamic_cast<const PhComponent2d *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Component2d;
     if (auto *node = component->getNode())
       entry.parentId = node->getId();
+    entry.active = component->isEnabled();
+    entry.siblingIndex = componentIndexOf(component);
+    entry.hiddenInHierarchy = component->hasFlag(PhComponentFlag::EditorOnly);
   } else if (dynamic_cast<const PhGraphNode *>(&object)) {
     entry.objectKind = PhSceneObjectKind::GraphNode;
   }

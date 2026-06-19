@@ -18,6 +18,7 @@
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
+#include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhTransform.hpp>
@@ -85,8 +86,15 @@ struct SceneSnapshot {
 
 QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo);
 QVariantList phReflectedProperties(PhObject *object);
+QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry);
 Node3dSnapshot buildNode3dSnapshot(PhNode3d *node);
+std::optional<Node3dSnapshot>
+buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
+                    const std::string &nodeId);
 Node2dSnapshot buildNode2dSnapshot(PhNode2d *node);
+std::optional<Node2dSnapshot>
+buildNode2dSnapshot(const PhSceneObjectDirectory &directory,
+                    const std::string &nodeId);
 ObjectSnapshot buildObjectSnapshot(PhObject *object);
 SceneSnapshot buildSceneSnapshot(PhScene *scene);
 PhObject *resolveSelectionObject(const PhSelectionModel::Selection &selection);
@@ -484,25 +492,34 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
   auto *scene = _node->getScene();
   const std::string nodeId = _nodeId;
   if (auto runtime = runtimeForScene(scene); runtime && runtime->isThreaded()) {
+    if (auto directory = runtime->latestObjectDirectory()) {
+      if (auto snapshot = buildNode3dSnapshot(*directory, nodeId)) {
+        _nodeNameSnapshot = std::move(snapshot->name);
+        _nodeTagSnapshot = std::move(snapshot->tag);
+        _nodeActiveSnapshot = snapshot->active;
+        _nodePositionSnapshot = snapshot->position;
+        _nodeScaleSnapshot = snapshot->scale;
+        _nodeRotationSnapshot = snapshot->rotation;
+        _rotCacheValid = false;
+        _componentsSnapshot = std::move(snapshot->components);
+        if (emitChanged)
+          emitNodeChanged();
+        return;
+      }
+    }
+
     QPointer<PhPropertyModel> guard(this);
     runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
-      Node3dSnapshot snapshot = buildNode3dSnapshot(
+      QVariantList components = buildComponentSnapshot(
           findSceneNodeById<PhNode3d>(runtimeScene, nodeId));
       if (!guard)
         return;
       QMetaObject::invokeMethod(
           guard,
-          [guard, nodeId, snapshot = std::move(snapshot)]() mutable {
+          [guard, nodeId, components = std::move(components)]() mutable {
             if (!guard || guard->_nodeId != nodeId)
               return;
-            guard->_nodeNameSnapshot = std::move(snapshot.name);
-            guard->_nodeTagSnapshot = std::move(snapshot.tag);
-            guard->_nodeActiveSnapshot = snapshot.active;
-            guard->_nodePositionSnapshot = snapshot.position;
-            guard->_nodeScaleSnapshot = snapshot.scale;
-            guard->_nodeRotationSnapshot = snapshot.rotation;
-            guard->_rotCacheValid = false;
-            guard->_componentsSnapshot = std::move(snapshot.components);
+            guard->_componentsSnapshot = std::move(components);
             guard->emitNodeChanged();
           },
           Qt::QueuedConnection);
@@ -547,27 +564,36 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
   auto *scene = _node2d->getScene();
   const std::string nodeId = _node2dId;
   if (auto runtime = runtimeForScene(scene); runtime && runtime->isThreaded()) {
+    if (auto directory = runtime->latestObjectDirectory()) {
+      if (auto snapshot = buildNode2dSnapshot(*directory, nodeId)) {
+        _node2dNameSnapshot = std::move(snapshot->name);
+        _node2dTagSnapshot = std::move(snapshot->tag);
+        _node2dActiveSnapshot = snapshot->active;
+        _node2dPositionSnapshot = snapshot->position;
+        _node2dRotationSnapshot = snapshot->rotation;
+        _node2dScaleSnapshot = snapshot->scale;
+        _node2dSizeSnapshot = snapshot->size;
+        _node2dPivotSnapshot = snapshot->pivot;
+        _node2dOpacitySnapshot = snapshot->opacity;
+        _components2dSnapshot = std::move(snapshot->components);
+        if (emitChanged)
+          emitNode2dChanged();
+        return;
+      }
+    }
+
     QPointer<PhPropertyModel> guard(this);
     runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
-      Node2dSnapshot snapshot = buildNode2dSnapshot(
+      QVariantList components = buildComponent2dSnapshot(
           findSceneNodeById<PhNode2d>(runtimeScene, nodeId));
       if (!guard)
         return;
       QMetaObject::invokeMethod(
           guard,
-          [guard, nodeId, snapshot = std::move(snapshot)]() mutable {
+          [guard, nodeId, components = std::move(components)]() mutable {
             if (!guard || guard->_node2dId != nodeId)
               return;
-            guard->_node2dNameSnapshot = std::move(snapshot.name);
-            guard->_node2dTagSnapshot = std::move(snapshot.tag);
-            guard->_node2dActiveSnapshot = snapshot.active;
-            guard->_node2dPositionSnapshot = snapshot.position;
-            guard->_node2dRotationSnapshot = snapshot.rotation;
-            guard->_node2dScaleSnapshot = snapshot.scale;
-            guard->_node2dSizeSnapshot = snapshot.size;
-            guard->_node2dPivotSnapshot = snapshot.pivot;
-            guard->_node2dOpacitySnapshot = snapshot.opacity;
-            guard->_components2dSnapshot = std::move(snapshot.components);
+            guard->_components2dSnapshot = std::move(components);
             guard->emitNode2dChanged();
           },
           Qt::QueuedConnection);
@@ -1770,8 +1796,9 @@ QString scalarElementKind(const std::type_info *t) {
   return {};
 }
 
-// Build a default element for a freshly-appended list slot. References append an
-// empty slot (null of the element type); scalars append a zero/identity value.
+// Build a default element for a freshly-appended list slot. References append
+// an empty slot (null of the element type); scalars append a zero/identity
+// value.
 PhVariant defaultElementVariant(const QString &kind,
                                 const std::type_info *elemTi) {
   if (kind == "bool")
@@ -2027,7 +2054,8 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
         }
 
         pm["value"] = elems;
-        // Only sequential containers support push_back/erase from the inspector.
+        // Only sequential containers support push_back/erase from the
+        // inspector.
         pm["resizable"] = !prop->isReadOnly() &&
                           ci->getType() == PhContainerType::Sequential &&
                           !pm["readonly"].toBool();
@@ -2077,6 +2105,110 @@ QVariantList phReflectedProperties(PhObject *object) {
   return object ? phReflectedPropertiesFor(
                       object, PhTypeRegistry::getType(&typeid(*object)))
                 : QVariantList{};
+}
+
+QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
+  QVariantList props;
+  auto *typeInfo = PhTypeRegistry::getTypeByName(entry.typeName);
+  if (!typeInfo)
+    return props;
+
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    auto *prop = typeInfo->getPropertyAt(i);
+    auto valueIt = entry.propertyValues.find(prop->getName());
+    PhVariant val =
+        valueIt != entry.propertyValues.end() ? valueIt->second : PhVariant();
+    auto *propType = prop->getType();
+    auto *enumInfo =
+        propType && propType->isEnum() ? propType->getEnumInfo() : nullptr;
+
+    QVariantMap pm;
+    pm["name"] = QString::fromStdString(prop->getName());
+    pm["readonly"] = prop->isReadOnly();
+    pm["meta"] = phPropertyMetadata(prop);
+
+    if (prop->hasMetadata("refType")) {
+      pm["typeName"] = QString("ref");
+      pm["refTypeName"] =
+          QString::fromStdString(prop->getMetadata("refType").toString());
+      auto sharedPtr = val.getObjectRef();
+      if (sharedPtr) {
+        auto *obj = static_cast<PhObject *>(sharedPtr.get());
+        const std::string &id = obj->getId();
+        const std::string &name = obj->getName();
+        pm["value"] = QString::fromStdString(id);
+        pm["valueName"] = QString::fromStdString(name.empty() ? id : name);
+      } else {
+        pm["value"] = QString();
+        pm["valueName"] = QString("None");
+      }
+      props.append(pm);
+      continue;
+    }
+
+    {
+      void *cptr = val.isRawRef() ? val.getRawPtr() : val.getObjectRef().get();
+      auto *subType =
+          cptr ? PhTypeRegistry::getType(&val.getTypeInfo()) : nullptr;
+      auto *ci = subType && subType->isContainer() ? subType->getContainerInfo()
+                                                   : nullptr;
+      const bool isRefList = prop->hasMetadata("refElement");
+      if (ci && (isRefList || ci->getType() == PhContainerType::Sequential)) {
+        pm["typeName"] = QString("list");
+        const size_t count = ci->getSize(cptr);
+        QVariantList elems;
+
+        if (isRefList) {
+          pm["elementKind"] = QString("ref");
+          pm["refTypeName"] = QString::fromStdString(
+              prop->getMetadata("refElement").toString());
+          for (size_t k = 0; k < count; ++k) {
+            QVariantMap e;
+            if (auto sp = ci->getAt(cptr, k).getObjectRef()) {
+              auto *o = static_cast<PhObject *>(sp.get());
+              const std::string &id = o->getId();
+              const std::string &nm = o->getName();
+              e["id"] = QString::fromStdString(id);
+              e["name"] = QString::fromStdString(nm.empty() ? id : nm);
+            } else {
+              e["id"] = QString();
+              e["name"] = QString("None");
+            }
+            elems.append(e);
+          }
+        } else {
+          const QString kind = scalarElementKind(ci->getElementType());
+          pm["elementKind"] = kind;
+          for (size_t k = 0; k < count; ++k)
+            elems.append(phVariantToQVariant(ci->getAt(cptr, k)));
+          if (kind.isEmpty())
+            pm["readonly"] = true;
+        }
+
+        pm["value"] = elems;
+        pm["resizable"] = !prop->isReadOnly() &&
+                          ci->getType() == PhContainerType::Sequential &&
+                          !pm["readonly"].toBool();
+        props.append(pm);
+        continue;
+      }
+    }
+
+    if (enumInfo) {
+      pm["typeName"] = QString("enum");
+      pm["value"] = phVariantToQVariant(val);
+      pm["enumName"] = QString::fromStdString(enumInfo->getName());
+      pm["enumValues"] = phEnumValues(enumInfo);
+      props.append(pm);
+      continue;
+    }
+
+    pm["typeName"] = phVariantTypeName(val);
+    pm["value"] = phVariantToQVariant(val);
+    props.append(pm);
+  }
+
+  return props;
 }
 
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
@@ -2215,6 +2347,47 @@ QVariantList buildComponent2dSnapshot(PhNode2d *node) {
   return list;
 }
 
+QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
+                                    const std::string &nodeId) {
+  QVariantList list;
+  auto entries = directory.childObjects(nodeId, PhSceneObjectKind::Component3d);
+  for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
+    const auto *entry = entries[i];
+    if (!entry)
+      continue;
+
+    QVariantMap m;
+    m["index"] =
+        entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
+    m["enabled"] = entry->active;
+    m["type"] = QString::fromStdString(
+        entry->typeName.empty() ? std::string("Unknown") : entry->typeName);
+    m["properties"] = phReflectedProperties(*entry);
+    list.append(m);
+  }
+  return list;
+}
+
+QVariantList buildComponent2dSnapshot(const PhSceneObjectDirectory &directory,
+                                      const std::string &nodeId) {
+  QVariantList list;
+  auto entries = directory.childObjects(nodeId, PhSceneObjectKind::Component2d);
+  for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
+    const auto *entry = entries[i];
+    if (!entry)
+      continue;
+
+    QVariantMap m;
+    m["index"] =
+        entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
+    m["type"] = QString::fromStdString(
+        entry->typeName.empty() ? std::string("Unknown") : entry->typeName);
+    m["properties"] = QVariant::fromValue(phReflectedProperties(*entry));
+    list.append(m);
+  }
+  return list;
+}
+
 Node3dSnapshot buildNode3dSnapshot(PhNode3d *node) {
   Node3dSnapshot snapshot;
   if (!node)
@@ -2227,6 +2400,55 @@ Node3dSnapshot buildNode3dSnapshot(PhNode3d *node) {
   snapshot.scale = node->transform().scale();
   snapshot.rotation = node->transform().rotation();
   snapshot.components = buildComponentSnapshot(node);
+  return snapshot;
+}
+
+const PhVariant *directoryProperty(const PhSceneObjectDirectoryEntry &entry,
+                                   const std::string &name) {
+  auto it = entry.propertyValues.find(name);
+  return it != entry.propertyValues.end() ? &it->second : nullptr;
+}
+
+template <typename T>
+std::optional<T> directoryObjectValue(const PhSceneObjectDirectoryEntry &entry,
+                                      const std::string &name) {
+  auto *value = directoryProperty(entry, name);
+  if (!value || value->getValueType() != PhVariant::ValueType::OBJECT_SHARED ||
+      value->getTypeInfo() != typeid(T))
+    return std::nullopt;
+  auto object = value->getAs<T>();
+  if (!object)
+    return std::nullopt;
+  return *object;
+}
+
+std::optional<float>
+directoryFloatValue(const PhSceneObjectDirectoryEntry &entry,
+                    const std::string &name) {
+  auto *value = directoryProperty(entry, name);
+  if (!value || !value->isValid())
+    return std::nullopt;
+  return static_cast<float>(value->toReal());
+}
+
+std::optional<Node3dSnapshot>
+buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
+                    const std::string &nodeId) {
+  auto *entry = directory.findObject(nodeId);
+  if (!entry || entry->objectKind != PhSceneObjectKind::Node3d)
+    return std::nullopt;
+
+  Node3dSnapshot snapshot;
+  snapshot.name = QString::fromStdString(entry->name);
+  snapshot.tag = QString::fromStdString(entry->tag);
+  snapshot.active = entry->active;
+  if (auto value = directoryObjectValue<PhVector3f>(*entry, "position"))
+    snapshot.position = *value;
+  if (auto value = directoryObjectValue<PhVector3f>(*entry, "scale"))
+    snapshot.scale = *value;
+  if (auto value = directoryObjectValue<PhQuaternionf>(*entry, "rotation"))
+    snapshot.rotation = *value;
+  snapshot.components = buildComponentSnapshot(directory, nodeId);
   return snapshot;
 }
 
@@ -2245,6 +2467,33 @@ Node2dSnapshot buildNode2dSnapshot(PhNode2d *node) {
   snapshot.pivot = node->pivot();
   snapshot.opacity = node->opacity();
   snapshot.components = buildComponent2dSnapshot(node);
+  return snapshot;
+}
+
+std::optional<Node2dSnapshot>
+buildNode2dSnapshot(const PhSceneObjectDirectory &directory,
+                    const std::string &nodeId) {
+  auto *entry = directory.findObject(nodeId);
+  if (!entry || entry->objectKind != PhSceneObjectKind::Node2d)
+    return std::nullopt;
+
+  Node2dSnapshot snapshot;
+  snapshot.name = QString::fromStdString(entry->name);
+  snapshot.tag = QString::fromStdString(entry->tag);
+  snapshot.active = entry->active;
+  if (auto value = directoryObjectValue<PhVector2f>(*entry, "position"))
+    snapshot.position = *value;
+  if (auto value = directoryFloatValue(*entry, "rotation"))
+    snapshot.rotation = *value;
+  if (auto value = directoryObjectValue<PhVector2f>(*entry, "scale"))
+    snapshot.scale = *value;
+  if (auto value = directoryObjectValue<PhVector2f>(*entry, "size"))
+    snapshot.size = *value;
+  if (auto value = directoryObjectValue<PhVector2f>(*entry, "pivot"))
+    snapshot.pivot = *value;
+  if (auto value = directoryFloatValue(*entry, "opacity"))
+    snapshot.opacity = *value;
+  snapshot.components = buildComponent2dSnapshot(directory, nodeId);
   return snapshot;
 }
 
@@ -2830,8 +3079,9 @@ void PhPropertyModel::applyComponentListEdit(
           0,
           [nodeId, componentIndex,
            make](PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
-            return make(getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
-                                componentIndex));
+            return make(
+                getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
+                        componentIndex));
           },
           _cs);
       refreshAfterRuntimePropertyEdit(runtime,
@@ -2854,8 +3104,7 @@ void PhPropertyModel::applyComponentListEdit(
 void PhPropertyModel::appendComponentListElement(int componentIndex,
                                                  const QString &propName) {
   applyComponentListEdit(
-      componentIndex, propName,
-      [pn = propName.toStdString()](PhObject *comp) {
+      componentIndex, propName, [pn = propName.toStdString()](PhObject *comp) {
         return makeListResizeEdit(comp, pn, /*append=*/true, /*eraseIndex=*/-1);
       });
 }
@@ -2863,11 +3112,11 @@ void PhPropertyModel::appendComponentListElement(int componentIndex,
 void PhPropertyModel::removeComponentListElementAt(int componentIndex,
                                                    const QString &propName,
                                                    int index) {
-  applyComponentListEdit(
-      componentIndex, propName,
-      [pn = propName.toStdString(), index](PhObject *comp) {
-        return makeListResizeEdit(comp, pn, /*append=*/false, index);
-      });
+  applyComponentListEdit(componentIndex, propName,
+                         [pn = propName.toStdString(), index](PhObject *comp) {
+                           return makeListResizeEdit(comp, pn, /*append=*/false,
+                                                     index);
+                         });
 }
 
 void PhPropertyModel::setComponentListElementValue(int componentIndex,

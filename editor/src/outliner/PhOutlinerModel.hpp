@@ -274,21 +274,10 @@ private:
   PhGraphScene *graphScene(PhScene *scene) const;
   PhScene *activeScene() const;
 
-  int rowOfChild(PhNode3d *parent, PhNode3d *child) const;
-  int rowOfChild2d(PhNode2d *parent, PhNode2d *child) const;
-  bool isDescendantOf(PhNode3d *node, PhNode3d *ancestor) const;
-  bool isDescendantOf2d(PhNode2d *node, PhNode2d *ancestor) const;
-  size_t rawInsertIndexForVisibleRow(PhNode3d *parent, int row) const;
-  size_t rawInsertIndexForVisibleRow2d(PhNode2d *parent, int row) const;
-
   QModelIndex addNode3d(PhScene *scene, PhNode3d *parentNode,
                         const QString &name);
   QModelIndex addNode2d(PhScene *scene, PhNode2d *parentNode,
                         const QString &name);
-  QModelIndex insertNode3dItem(PhScene *scene, PhNode3d *parentNode,
-                               PhNode3d *node, int row);
-  QModelIndex insertNode2dItem(PhScene *scene, PhNode2d *parentNode,
-                               PhNode2d *node, int row);
   QModelIndex insertGraphNodeItem(PhGraphScene *scene, PhGraphNode *node,
                                   int row);
 

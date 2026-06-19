@@ -489,6 +489,12 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   auto *node = new PhNode3d("DirectoryNode");
   node->setActive(false);
   node->setTag("enemy");
+  auto visibleComponent = std::make_shared<PhCameraComponent3d>();
+  visibleComponent->setEnabled(false);
+  node->addComponent(visibleComponent);
+  auto editorComponent = std::make_shared<PhCameraComponent3d>();
+  editorComponent->setFlag(PhComponentFlag::EditorOnly);
+  node->addComponent(editorComponent);
   auto *child = new PhNode3d("DirectoryChild");
   child->setFlag(PhNodeFlag::HiddenInHierarchy);
   node->addChild(child);
@@ -498,11 +504,17 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
 
   const PhSceneObjectDirectoryEntry *entry = nullptr;
   const PhSceneObjectDirectoryEntry *childEntry = nullptr;
+  const PhSceneObjectDirectoryEntry *visibleComponentEntry = nullptr;
+  const PhSceneObjectDirectoryEntry *editorComponentEntry = nullptr;
   for (const auto &candidate : directory.objects) {
     if (candidate.id == node->getId())
       entry = &candidate;
     else if (candidate.id == child->getId())
       childEntry = &candidate;
+    else if (candidate.id == visibleComponent->getId())
+      visibleComponentEntry = &candidate;
+    else if (candidate.id == editorComponent->getId())
+      editorComponentEntry = &candidate;
   }
 
   EXPECT_EQ(directory.rootObjectId, scene.getRootNode()->getId());
@@ -533,6 +545,20 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   EXPECT_EQ(childEntry->siblingIndex, 0);
   EXPECT_TRUE(childEntry->hiddenInHierarchy);
 
+  ASSERT_NE(visibleComponentEntry, nullptr);
+  EXPECT_EQ(visibleComponentEntry->objectKind, PhSceneObjectKind::Component3d);
+  EXPECT_EQ(visibleComponentEntry->parentId, node->getId());
+  EXPECT_EQ(visibleComponentEntry->siblingIndex, 0);
+  EXPECT_FALSE(visibleComponentEntry->active);
+  EXPECT_FALSE(visibleComponentEntry->hiddenInHierarchy);
+
+  ASSERT_NE(editorComponentEntry, nullptr);
+  EXPECT_EQ(editorComponentEntry->objectKind, PhSceneObjectKind::Component3d);
+  EXPECT_EQ(editorComponentEntry->parentId, node->getId());
+  EXPECT_EQ(editorComponentEntry->siblingIndex, 1);
+  EXPECT_TRUE(editorComponentEntry->active);
+  EXPECT_TRUE(editorComponentEntry->hiddenInHierarchy);
+
   const auto rootChildren = directory.childObjects(scene.getRootNode()->getId(),
                                                    PhSceneObjectKind::Node3d);
   ASSERT_EQ(rootChildren.size(), 1u);
@@ -543,6 +569,16 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
       directory.childObjects(node->getId(), PhSceneObjectKind::Node3d, true);
   ASSERT_EQ(allNodeChildren.size(), 1u);
   EXPECT_EQ(allNodeChildren.front(), childEntry);
+
+  const auto visibleComponents =
+      directory.childObjects(node->getId(), PhSceneObjectKind::Component3d);
+  ASSERT_EQ(visibleComponents.size(), 1u);
+  EXPECT_EQ(visibleComponents.front(), visibleComponentEntry);
+  const auto allComponents = directory.childObjects(
+      node->getId(), PhSceneObjectKind::Component3d, true);
+  ASSERT_EQ(allComponents.size(), 2u);
+  EXPECT_EQ(allComponents[0], visibleComponentEntry);
+  EXPECT_EQ(allComponents[1], editorComponentEntry);
 }
 
 // ============================================================================
