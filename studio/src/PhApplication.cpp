@@ -26,6 +26,11 @@ int PhApplication::run() {
   mainWindow.showMaximized();
 
   QTimer updateTimer;
+  // Default (CoarseTimer) routes through WM_TIMER on Windows, which is pinned
+  // to the ~15.6ms system tick and starves under event-loop load, capping the
+  // engine loop near 30-60Hz. PreciseTimer uses the multimedia timer for ~1ms
+  // accuracy so the loop actually runs at the requested rate.
+  updateTimer.setTimerType(Qt::PreciseTimer);
   QObject::connect(&updateTimer, &QTimer::timeout, [] {
     PhEngine::getInstance().update(PhEventPollMode::InputDevicesOnly);
   });
