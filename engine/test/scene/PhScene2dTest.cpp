@@ -84,6 +84,14 @@ protected:
   void onStop() override { ++stopCount; }
 };
 
+class CountingNode2d : public PhNode2d {
+public:
+  inline static int destroyed = 0;
+
+  using PhNode2d::PhNode2d;
+  ~CountingNode2d() override { ++destroyed; }
+};
+
 } // namespace
 
 TEST(PhGizmoComponent2dTest, ResizeCursorMatchesUnrotatedHandles) {
@@ -386,6 +394,19 @@ TEST(PhScene2dTest, DestructorStopsAndUnloadsRunningScene) {
   EXPECT_EQ(comp->unloadCount, 1);
   EXPECT_FALSE(comp->isStarted());
   EXPECT_FALSE(comp->isLoaded());
+}
+
+TEST(PhScene2dArchiveTest, LoadSceneDeletesExistingRootChildren) {
+  CountingNode2d::destroyed = 0;
+  PhScene2d scene;
+  scene.getRootNode()->addChild(new CountingNode2d("Old"));
+
+  PhScene2d emptyScene;
+  const PhArchive archive = PhScene2dArchive::saveScene(emptyScene);
+  ASSERT_TRUE(PhScene2dArchive::loadScene(scene, archive));
+
+  EXPECT_EQ(CountingNode2d::destroyed, 1);
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
 }
 
 TEST(PhTextRendererComponent2dTest,

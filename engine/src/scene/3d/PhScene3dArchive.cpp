@@ -90,9 +90,11 @@ PhArchive saveNodeImpl(const PhNode3d &node, const PhArchiveRefResolver &refs) {
 PhNode3d *createNodeImpl(const PhArchive &node,
                          const PhArchiveRefResolver &refs) {
   auto *n = new PhNode3d();
-  PhReflectionArchive::load(n, PhTypeRegistry::getType<PhNode3d>(), node, &refs);
+  PhReflectionArchive::load(n, PhTypeRegistry::getType<PhNode3d>(), node,
+                            &refs);
 
-  if (const PhArchive *comps = node.find("components"); comps && comps->isArray())
+  if (const PhArchive *comps = node.find("components");
+      comps && comps->isArray())
     for (const auto &elem : comps->elements()) {
       PhVariant cv = PhReflectionArchive::create(elem, &refs);
       if (auto sp = cv.getObjectRef())
@@ -201,9 +203,9 @@ PhNode3d *PhScene3dArchive::createNode(const PhArchive &node) {
 
 PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene) {
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
-  PhArchive root = PhReflectionArchive::save(
-      const_cast<PhScene3d *>(&scene), PhTypeRegistry::getType<PhScene3d>(),
-      &refs);
+  PhArchive root =
+      PhReflectionArchive::save(const_cast<PhScene3d *>(&scene),
+                                PhTypeRegistry::getType<PhScene3d>(), &refs);
 
   PhArchive nodes = PhArchive::array();
   for (auto *child : scene.getRootNode()->getChildren())
@@ -222,8 +224,11 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
                             &refs);
 
   auto *root = scene.getRootNode();
-  while (root->getChildCount() > 0)
-    root->removeChild(root->getChild(0));
+  while (root->getChildCount() > 0) {
+    auto *child = root->getChild(0);
+    root->removeChild(child);
+    delete child;
+  }
 
   if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
     for (const auto &elem : nodes->elements())

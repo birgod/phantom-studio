@@ -1,23 +1,35 @@
+#include "PhSerializer.hpp"
 #include "PhArchive.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhMesh3d.hpp"
-#include "PhPbrMaterial3d.hpp"
-#include "PhSceneContainer3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPbrMaterial3d.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
-#include "PhSerializer.hpp"
+#include "PhSceneContainer3d.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
 #include <gtest/gtest.h>
 #include <map>
 #include <vector>
+
+namespace {
+
+class CountingArchiveNode3d : public PhNode3d {
+public:
+  inline static int destroyed = 0;
+
+  using PhNode3d::PhNode3d;
+  ~CountingArchiveNode3d() override { ++destroyed; }
+};
+
+} // namespace
 
 // ============================================================================
 // Test types
@@ -258,6 +270,19 @@ TEST(PhSceneArchiveTest, SkipsNotSerializableNodes) {
   EXPECT_NE(yaml.find("Parent"), std::string::npos);
 }
 
+TEST(PhSceneArchiveTest, LoadSceneDeletesExistingRootChildren) {
+  CountingArchiveNode3d::destroyed = 0;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(new CountingArchiveNode3d("Old"));
+
+  PhScene3d emptyScene;
+  const PhArchive archive = PhScene3dArchive::saveScene(emptyScene);
+  ASSERT_TRUE(PhScene3dArchive::loadScene(scene, archive));
+
+  EXPECT_EQ(CountingArchiveNode3d::destroyed, 1);
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+}
+
 // Reflection-driven node subtree round-trip: transform, polymorphic component
 // reconstruction (via __type), and nested children — no per-type code.
 TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
@@ -306,8 +331,7 @@ TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {
     auto sp = std::static_pointer_cast<RefTarget>(v.getObjectRef());
     return sp ? sp->id : std::string{};
   };
-  refs.resolve = [&registry](const std::string &id,
-                             PhTypeInfo *) -> PhVariant {
+  refs.resolve = [&registry](const std::string &id, PhTypeInfo *) -> PhVariant {
     auto it = registry.find(id);
     return it != registry.end() ? PhVariant(it->second) : PhVariant();
   };
@@ -371,8 +395,7 @@ TEST(PhReflectionArchiveTest, ReferenceAssociativeContainerRoundtrip) {
     auto sp = std::static_pointer_cast<RefTarget>(v.getObjectRef());
     return sp ? sp->id : std::string{};
   };
-  refs.resolve = [&registry](const std::string &id,
-                             PhTypeInfo *) -> PhVariant {
+  refs.resolve = [&registry](const std::string &id, PhTypeInfo *) -> PhVariant {
     auto it = registry.find(id);
     return it != registry.end() ? PhVariant(it->second) : PhVariant();
   };
@@ -413,8 +436,8 @@ TEST(PhAssetTest, ReflectionRoundtrip) {
       PhSerializer::serializeToString(&src, ti, PhSerializer::Format::TOML);
 
   PhAsset dst;
-  ASSERT_TRUE(PhSerializer::deserializeFromString(
-      &dst, ti, toml, PhSerializer::Format::TOML));
+  ASSERT_TRUE(PhSerializer::deserializeFromString(&dst, ti, toml,
+                                                  PhSerializer::Format::TOML));
   EXPECT_EQ(dst.id, "abc123");
   EXPECT_EQ(dst.typeName, "PhImageTexture");
   EXPECT_EQ(dst.mode, "reference");

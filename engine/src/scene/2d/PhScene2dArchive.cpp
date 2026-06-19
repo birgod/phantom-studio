@@ -72,9 +72,11 @@ PhArchive saveNodeImpl(const PhNode2d &node, const PhArchiveRefResolver &refs) {
 PhNode2d *createNodeImpl(const PhArchive &node,
                          const PhArchiveRefResolver &refs) {
   auto *n = new PhNode2d();
-  PhReflectionArchive::load(n, PhTypeRegistry::getType<PhNode2d>(), node, &refs);
+  PhReflectionArchive::load(n, PhTypeRegistry::getType<PhNode2d>(), node,
+                            &refs);
 
-  if (const PhArchive *comps = node.find("components"); comps && comps->isArray())
+  if (const PhArchive *comps = node.find("components");
+      comps && comps->isArray())
     for (const auto &elem : comps->elements()) {
       PhVariant cv = PhReflectionArchive::create(elem, &refs);
       if (auto sp = cv.getObjectRef())
@@ -101,9 +103,9 @@ PhNode2d *PhScene2dArchive::createNode(const PhArchive &node) {
 
 PhArchive PhScene2dArchive::saveScene(const PhScene2d &scene) {
   PhArchiveRefResolver refs = makeResolver(nullptr);
-  PhArchive root = PhReflectionArchive::save(
-      const_cast<PhScene2d *>(&scene), PhTypeRegistry::getType<PhScene2d>(),
-      &refs);
+  PhArchive root =
+      PhReflectionArchive::save(const_cast<PhScene2d *>(&scene),
+                                PhTypeRegistry::getType<PhScene2d>(), &refs);
 
   PhArchive nodes = PhArchive::array();
   for (auto *child : scene.getRootNode()->getChildren())
@@ -122,8 +124,11 @@ bool PhScene2dArchive::loadScene(PhScene2d &scene, const PhArchive &node,
                             &refs);
 
   auto *root = scene.getRootNode();
-  while (root->getChildCount() > 0)
-    root->removeChild(root->getChild(0));
+  while (root->getChildCount() > 0) {
+    auto *child = root->getChild(0);
+    root->removeChild(child);
+    delete child;
+  }
 
   if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
     for (const auto &elem : nodes->elements())

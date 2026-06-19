@@ -15,7 +15,12 @@ struct PhGraphScene::Impl {
 PhGraphScene::PhGraphScene()
     : PhScene(SceneType::SceneGraph), _impl(std::make_unique<Impl>()) {}
 
-PhGraphScene::~PhGraphScene() = default;
+PhGraphScene::~PhGraphScene() {
+  if (getSceneState() != SceneState::Stopped)
+    stop();
+  if (isLoaded())
+    unload();
+}
 
 PhGraphNode *PhGraphScene::addNode(std::shared_ptr<PhGraphNode> node) {
   if (!node)
@@ -24,6 +29,8 @@ PhGraphNode *PhGraphScene::addNode(std::shared_ptr<PhGraphNode> node) {
   raw->setGraph(this);
   if (isLoaded())
     raw->load();
+  if (getSceneState() != SceneState::Stopped)
+    raw->start();
   _impl->nodes.push_back(std::move(node));
   return raw;
 }
@@ -35,6 +42,10 @@ std::shared_ptr<PhGraphNode> PhGraphScene::detachNode(PhGraphNode *node) {
     return nullptr;
   std::shared_ptr<PhGraphNode> owned = std::move(*it);
   _impl->nodes.erase(it);
+  if (owned->isStarted())
+    owned->stop();
+  if (owned->isLoaded())
+    owned->unload();
   owned->setGraph(nullptr);
   return owned;
 }

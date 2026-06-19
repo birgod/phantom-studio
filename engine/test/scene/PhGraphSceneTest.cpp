@@ -53,6 +53,22 @@ public:
   }
 };
 
+class LifecycleGraphNode : public PhGraphNode {
+public:
+  int loadCount = 0;
+  int unloadCount = 0;
+  int startCount = 0;
+  int stopCount = 0;
+
+  using PhGraphNode::PhGraphNode;
+
+protected:
+  void onLoad() override { ++loadCount; }
+  void onUnload() override { ++unloadCount; }
+  void onStart() override { ++startCount; }
+  void onStop() override { ++stopCount; }
+};
+
 namespace {
 PhSceneServer *installSceneServerForGraphTest() {
   auto server = std::make_unique<PhSceneServer>();
@@ -105,6 +121,58 @@ TEST(PhGraphSceneTest, AddRemoveNodes) {
   scene.removeNode(n2);
   EXPECT_EQ(scene.getNodeCount(), 1u);
   EXPECT_EQ(scene.getNodes().front(), n1);
+}
+
+TEST(PhGraphSceneTest, AddNodeStartsWhenSceneIsRunning) {
+  PhGraphScene scene;
+  scene.start();
+
+  auto node = std::make_shared<LifecycleGraphNode>("RuntimeNode");
+  auto *raw = node.get();
+  scene.addNode(std::move(node));
+
+  EXPECT_EQ(raw->loadCount, 1);
+  EXPECT_EQ(raw->startCount, 1);
+  EXPECT_TRUE(raw->isLoaded());
+  EXPECT_TRUE(raw->isStarted());
+}
+
+TEST(PhGraphSceneTest, DetachNodeStopsAndUnloadsNode) {
+  PhGraphScene scene;
+  auto node = std::make_shared<LifecycleGraphNode>("Detached");
+  auto *raw = node.get();
+  scene.addNode(std::move(node));
+
+  scene.start();
+  ASSERT_EQ(raw->loadCount, 1);
+  ASSERT_EQ(raw->startCount, 1);
+
+  auto detached = scene.detachNode(raw);
+
+  ASSERT_NE(detached, nullptr);
+  EXPECT_EQ(raw->stopCount, 1);
+  EXPECT_EQ(raw->unloadCount, 1);
+  EXPECT_FALSE(raw->isStarted());
+  EXPECT_FALSE(raw->isLoaded());
+  EXPECT_EQ(raw->getGraph(), nullptr);
+}
+
+TEST(PhGraphSceneTest, DestructorStopsAndUnloadsRunningScene) {
+  auto scene = std::make_unique<PhGraphScene>();
+  auto node = std::make_shared<LifecycleGraphNode>("Owned");
+  auto *raw = node.get();
+  scene->addNode(node);
+
+  scene->start();
+  ASSERT_EQ(raw->loadCount, 1);
+  ASSERT_EQ(raw->startCount, 1);
+
+  scene.reset();
+
+  EXPECT_EQ(raw->stopCount, 1);
+  EXPECT_EQ(raw->unloadCount, 1);
+  EXPECT_FALSE(raw->isStarted());
+  EXPECT_FALSE(raw->isLoaded());
 }
 
 TEST(PhGraphSceneTest, ConnectValidation) {
@@ -210,6 +278,25 @@ TEST(PhGraphArchiveTest, SceneRoundTrip) {
   ASSERT_TRUE(conn->isValid());
   EXPECT_EQ(conn->fromPort()->getNode(), la);
   EXPECT_EQ(conn->toPort()->getNode(), lb);
+}
+
+TEST(PhGraphArchiveTest, LoadSceneStopsAndUnloadsExistingNodes) {
+  PhGraphScene scene;
+  auto node = std::make_shared<LifecycleGraphNode>("Old");
+  auto *raw = node.get();
+  scene.addNode(node);
+
+  scene.start();
+  ASSERT_EQ(raw->loadCount, 1);
+  ASSERT_EQ(raw->startCount, 1);
+
+  PhGraphScene emptyScene;
+  const PhArchive archive = PhGraphArchive::saveScene(emptyScene);
+  ASSERT_TRUE(PhGraphArchive::loadScene(scene, archive));
+
+  EXPECT_EQ(raw->stopCount, 1);
+  EXPECT_EQ(raw->unloadCount, 1);
+  EXPECT_EQ(scene.getNodeCount(), 0u);
 }
 
 // ============================================================================

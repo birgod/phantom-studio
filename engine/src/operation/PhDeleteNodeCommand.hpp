@@ -9,8 +9,9 @@
 // while it is deleted and reinserts it at its original index on undo.
 template <typename NodeT> class PhDeleteNodeCommand : public PhCommand {
   PhRef<NodeT> _parentRef;
-  NodeT *_savedNode = nullptr; // owned by command while deleted
+  NodeT *_savedNode = nullptr;
   size_t _childIndex = 0;
+  bool _ownsNode = false;
 
 public:
   explicit PhDeleteNodeCommand(NodeT *node) {
@@ -29,7 +30,10 @@ public:
     _savedNode = node;
   }
 
-  ~PhDeleteNodeCommand() override { delete _savedNode; }
+  ~PhDeleteNodeCommand() override {
+    if (_ownsNode)
+      delete _savedNode;
+  }
 
   void execute() override {
     if (!_savedNode)
@@ -41,7 +45,7 @@ public:
         return;
     }
     parent->removeChild(_savedNode);
-    // _savedNode is now owned by this command (no parent)
+    _ownsNode = true;
   }
 
   void undo() override {
@@ -49,7 +53,7 @@ public:
     if (!parent || !_savedNode)
       return;
     parent->insertChild(_savedNode, _childIndex);
-    // parent owns the node again; we keep the raw ptr but no longer delete it
+    _ownsNode = false;
   }
 
   std::string getName() const override { return "Delete Node"; }

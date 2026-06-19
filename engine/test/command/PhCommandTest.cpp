@@ -30,6 +30,14 @@ struct CounterCommand : public PhCommand {
   std::string getName() const override { return "Counter"; }
 };
 
+class CountingNode3d : public PhNode3d {
+public:
+  inline static int destroyed = 0;
+
+  using PhNode3d::PhNode3d;
+  ~CountingNode3d() override { ++destroyed; }
+};
+
 PhVariant vec3(float x, float y, float z) {
   return PhVariant(std::make_shared<PhVector3f>(x, y, z));
 }
@@ -287,6 +295,42 @@ TEST(PhStructuralCommandTest, DeleteNodeRestoresAtIndex) {
   cmd.undo();
   ASSERT_EQ(root.getChildCount(), 3u);
   EXPECT_EQ(root.getChild(1)->getName(), "B"); // restored at original index
+}
+
+TEST(PhStructuralCommandTest, DeleteNodeCommandDoesNotDeleteRestoredNode) {
+  CountingNode3d::destroyed = 0;
+  PhNode3d root("Root");
+  auto *node = new CountingNode3d("Restored");
+  root.addChild(node);
+
+  {
+    PhDeleteNodeCommand<PhNode3d> cmd(node);
+    cmd.execute();
+    cmd.undo();
+  }
+
+  EXPECT_EQ(CountingNode3d::destroyed, 0);
+  ASSERT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(root.getChild(0), node);
+
+  root.removeChild(node);
+  delete node;
+  EXPECT_EQ(CountingNode3d::destroyed, 1);
+}
+
+TEST(PhStructuralCommandTest, DeleteNodeCommandOwnsDeletedNode) {
+  CountingNode3d::destroyed = 0;
+  PhNode3d root("Root");
+  auto *node = new CountingNode3d("Deleted");
+  root.addChild(node);
+
+  {
+    PhDeleteNodeCommand<PhNode3d> cmd(node);
+    cmd.execute();
+    EXPECT_EQ(root.getChildCount(), 0u);
+  }
+
+  EXPECT_EQ(CountingNode3d::destroyed, 1);
 }
 
 TEST(PhStructuralCommandTest, MoveNodeReparentsAndUndoes) {
