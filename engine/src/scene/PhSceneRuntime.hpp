@@ -87,6 +87,7 @@ public:
 
   void postEvent(PhEventEnvelope event);
   void postTask(Task task);
+  bool runTaskSync(Task task);
   void beginPropertyEdit(uint64_t sessionId);
   void postPropertyEdit(uint64_t sessionId, PropertyEditBuilder builder,
                         PhCommandServer *commandServer);

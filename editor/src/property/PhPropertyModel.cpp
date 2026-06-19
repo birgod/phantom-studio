@@ -105,7 +105,6 @@ buildNode2dSnapshot(const PhSceneObjectDirectory &directory,
 ObjectSnapshot buildObjectSnapshot(PhObject *object);
 QVariantMap buildObjectPortValues(PhObject *object);
 SceneSnapshot buildSceneSnapshot(PhScene *scene);
-PhObject *resolveSelectionObject(const PhSelectionModel::Selection &selection);
 QVariantList buildComponentSnapshot(PhNode3d *node);
 QVariantList buildComponent2dSnapshot(PhNode2d *node);
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
@@ -418,19 +417,19 @@ void PhPropertyModel::postSceneLifecycleTask(
                 guard,
                 [guard]() {
                   if (guard)
-                    emit guard->sceneChanged();
+                    guard->refreshSceneSnapshot(true);
                 },
                 Qt::QueuedConnection);
         });
     if (!threaded) {
       runtime->tick();
-      emit sceneChanged();
+      refreshSceneSnapshot(true);
     }
     return;
   }
 
   task(*scene);
-  emit sceneChanged();
+  refreshSceneSnapshot(true);
 }
 
 void PhPropertyModel::refreshAfterRuntimePropertyEdit(
@@ -755,12 +754,24 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
   }
 
   const std::string sceneId = _scene->getId();
-  if (auto runtime = runtimeForScene(_scene);
-      runtime && runtime->isThreaded()) {
+  if (auto runtime = runtimeForScene(_scene)) {
+    if (!runtime->isThreaded()) {
+      SceneSnapshot snapshot;
+      runtime->runTaskSync([&snapshot](PhScene &scene) {
+        snapshot = buildSceneSnapshot(&scene);
+      });
+      _sceneNameSnapshot = std::move(snapshot.name);
+      _sceneRunningSnapshot = snapshot.running;
+      _scenePausedSnapshot = snapshot.paused;
+      _scenePropertiesSnapshot = std::move(snapshot.properties);
+      if (emitChanged)
+        emit sceneChanged();
+      return;
+    }
+
     QPointer<PhPropertyModel> guard(this);
-    PhRef<PhScene> sceneRef(_scene);
-    runtime->postTask([guard, sceneRef, sceneId](PhScene &) {
-      SceneSnapshot snapshot = buildSceneSnapshot(sceneRef.get());
+    runtime->postTask([guard, sceneId](PhScene &runtimeScene) {
+      SceneSnapshot snapshot = buildSceneSnapshot(&runtimeScene);
       if (!guard)
         return;
       QMetaObject::invokeMethod(
@@ -1191,16 +1202,29 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
 void PhPropertyModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   using Kind = PhSelectionModel::Kind;
-  auto *object = resolveSelectionObject(selection);
+  auto resolveSceneSelectionObject = [this, &selection]() -> PhObject * {
+    if (!selection.scene || selection.objectId.empty())
+      return selection.object;
+    PhObject *object = nullptr;
+    if (auto runtime = runtimeForScene(selection.scene)) {
+      const std::string objectId = selection.objectId;
+      runtime->runTaskSync([objectId, &object](PhScene &scene) {
+        object = findSceneObjectById(scene, objectId);
+      });
+      return object;
+    }
+    return findSceneObjectById(*selection.scene, selection.objectId);
+  };
+
   switch (selection.kind) {
   case Kind::Node3d:
-    setNode(dynamic_cast<PhNode3d *>(object));
+    setNode(dynamic_cast<PhNode3d *>(resolveSceneSelectionObject()));
     return;
   case Kind::Node2d:
-    setNode2d(dynamic_cast<PhNode2d *>(object));
+    setNode2d(dynamic_cast<PhNode2d *>(resolveSceneSelectionObject()));
     return;
   case Kind::GraphNode:
-    setObject(object, selection.scene);
+    setObject(resolveSceneSelectionObject(), selection.scene);
     return;
   case Kind::Scene:
     setScene(selection.scene);
@@ -1557,7 +1581,6 @@ void PhPropertyModel::startScene() {
 
   if (_scenePausedSnapshot) {
     postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.resume(); });
-    refreshSceneSnapshot(false);
     return;
   }
 
@@ -1568,7 +1591,6 @@ void PhPropertyModel::startScene() {
   }
 
   postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.start(); });
-  refreshSceneSnapshot(false);
 }
 
 void PhPropertyModel::stopScene() {
@@ -1576,15 +1598,11 @@ void PhPropertyModel::stopScene() {
     return;
   if (auto runtime = runtimeForScene(_scene)) {
     runtime->stop();
-  } else {
-    _scene->stop();
+    refreshSceneSnapshot(true);
+    return;
   }
-  SceneSnapshot snapshot = buildSceneSnapshot(_scene);
-  _sceneNameSnapshot = std::move(snapshot.name);
-  _sceneRunningSnapshot = snapshot.running;
-  _scenePausedSnapshot = snapshot.paused;
-  _scenePropertiesSnapshot = std::move(snapshot.properties);
-  emit sceneChanged();
+
+  postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.stop(); });
 }
 
 void PhPropertyModel::pauseScene() {
@@ -1592,23 +1610,24 @@ void PhPropertyModel::pauseScene() {
     return;
 
   if (_sceneRunningSnapshot && !_scenePausedSnapshot) {
-    if (auto runtime = runtimeForScene(_scene))
+    if (auto runtime = runtimeForScene(_scene)) {
       runtime->pause();
-    else
-      _scene->pause();
+      refreshSceneSnapshot(true);
+    } else {
+      postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.pause(); });
+    }
   } else if (_scenePausedSnapshot) {
-    if (auto runtime = runtimeForScene(_scene))
+    if (auto runtime = runtimeForScene(_scene)) {
       runtime->resume();
-    else
-      _scene->resume();
+      refreshSceneSnapshot(true);
+    } else {
+      postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.resume(); });
+    }
   }
-
-  refreshSceneSnapshot(true);
 }
 
 void PhPropertyModel::stepScene() {
   postSceneLifecycleTask(_scene, [](PhScene &scene) { scene.step(); });
-  refreshSceneSnapshot(false);
 }
 
 // sceneProperties() and setSceneProperty() are defined below the anonymous
@@ -2660,12 +2679,6 @@ ObjectSnapshot buildObjectSnapshot(PhObject *object) {
     snapshot.outputs = portInfoList(node->getOutputs());
   }
   return snapshot;
-}
-
-PhObject *resolveSelectionObject(const PhSelectionModel::Selection &selection) {
-  if (selection.scene && !selection.objectId.empty())
-    return findSceneObjectById(*selection.scene, selection.objectId);
-  return selection.object;
 }
 
 SceneSnapshot buildSceneSnapshot(PhScene *scene) {

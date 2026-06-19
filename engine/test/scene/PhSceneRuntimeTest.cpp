@@ -165,6 +165,39 @@ TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
   EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
 }
 
+TEST(PhSceneRuntimeTest, RunTaskSyncProcessesNonThreadedRuntime) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+
+  const bool ran = runtime.runTaskSync([](PhScene &scene) {
+    static_cast<DirectoryScene &>(scene).object.setName("Sync");
+  });
+
+  EXPECT_TRUE(ran);
+  EXPECT_EQ(scene->object.getName(), "Sync");
+  EXPECT_TRUE(directoryContainsName(runtime.latestObjectDirectory(), "Sync"));
+}
+
+TEST(PhSceneRuntimeTest, RunTaskSyncWaitsForThreadedRuntime) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+
+  const auto callerThread = std::this_thread::get_id();
+  std::thread::id taskThread;
+  runtime.start();
+  const bool ran = runtime.runTaskSync([&taskThread](PhScene &scene) {
+    taskThread = std::this_thread::get_id();
+    static_cast<DirectoryScene &>(scene).object.setName("ThreadedSync");
+  });
+  runtime.stop();
+
+  EXPECT_TRUE(ran);
+  EXPECT_NE(taskThread, callerThread);
+  EXPECT_EQ(scene->object.getName(), "ThreadedSync");
+}
+
 TEST(PhSceneRuntimeTest, ProcessesTasksBeforeEventsWithinFrame) {
   auto scene = std::make_shared<RuntimeOrderScene>();
   PhSceneRuntime runtime(scene);

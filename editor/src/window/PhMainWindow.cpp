@@ -32,6 +32,7 @@
 #include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
+#include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
@@ -229,7 +230,7 @@ void deleteDetachedNode(PhNode3d *node) {
   delete node;
 }
 
-PhNode3d *createEditorCameraNode(PhScene3d &scene) {
+PhNode3d *createEditorCameraNode() {
   auto *camNode = new PhNode3d(kEditorCameraName);
   camNode->setFlags(kEditorCameraFlags);
   camNode->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
@@ -238,7 +239,6 @@ PhNode3d *createEditorCameraNode(PhScene3d &scene) {
   cam->setFlag(PhComponentFlag::EditorOnly);
   cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
   camNode->addComponent(cam);
-  scene.getRootNode()->addChild(camNode);
   return camNode;
 }
 
@@ -254,7 +254,7 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene) {
     }
 
   if (!keep)
-    keep = editorCameras.empty() ? createEditorCameraNode(scene)
+    keep = editorCameras.empty() ? createEditorCameraNode()
                                  : editorCameras.front();
 
   for (auto it = editorCameras.rbegin(); it != editorCameras.rend(); ++it) {
@@ -264,6 +264,8 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene) {
   }
 
   if (keep) {
+    if (!keep->getParent())
+      scene.getRootNode()->addChild(keep);
     keep->setFlags(kEditorCameraFlags);
     auto *camera = keep->getComponent<PhCameraComponent3d>();
     if (!camera) {
@@ -291,6 +293,27 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
   grid->setFlag(PhComponentFlag::EditorOnly);
   gridNode->addComponent(grid);
   scene.getRootNode()->addChild(gridNode);
+}
+
+bool saveSceneToFile(PhScene &scene, const std::string &path) {
+  scene.setAutoStart(scene.isRunning());
+  switch (scene.getSceneType()) {
+  case PhScene::SceneType::Scene2D:
+    if (auto *scene2d = dynamic_cast<PhScene2d *>(&scene))
+      return PhScene2dArchive::saveToFile(*scene2d, path);
+    return false;
+  case PhScene::SceneType::SceneGraph:
+    if (auto *graphScene = dynamic_cast<PhGraphScene *>(&scene))
+      return PhGraphArchive::saveToFile(*graphScene, path);
+    return false;
+  case PhScene::SceneType::Scene3D:
+    if (auto *scene3d = dynamic_cast<PhScene3d *>(&scene))
+      return PhScene3dArchive::saveToFile(*scene3d, path);
+    return false;
+  case PhScene::SceneType::Custom:
+    return false;
+  }
+  return false;
 }
 
 QSettings appSettings() { return QSettings("PhantomStudio", "PhantomStudio"); }
@@ -747,10 +770,16 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // After load: the archive's reflection pass overwrites the scene name, so
     // set the editor display name (asset basename) afterwards.
     scene->setName(sceneName.toStdString());
-    scene->start();
 
-    if (auto *ss = engine.getSubsystem<PhSceneServer>())
+    std::shared_ptr<PhSceneRuntime> sceneRuntime;
+    if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
       ss->registerScene(assetPath.toStdString(), scene);
+      sceneRuntime = ss->getRuntime(assetPath.toStdString());
+    }
+    if (sceneRuntime)
+      sceneRuntime->start();
+    else
+      scene->start();
 
     auto *dock = _dockManager->createDockWidget(sceneName);
     // Layout save/restore matches docks by objectName; the title (basename)
@@ -828,8 +857,11 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // set the editor display name (asset basename) afterwards.
     scene->setName(sceneName.toStdString());
 
-    if (auto *ss = engine.getSubsystem<PhSceneServer>())
+    std::shared_ptr<PhSceneRuntime> sceneRuntime;
+    if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
       ss->registerScene(assetPath.toStdString(), scene);
+      sceneRuntime = ss->getRuntime(assetPath.toStdString());
+    }
 
     auto *dock = _dockManager->createDockWidget(sceneName);
     // Layout save/restore matches docks by objectName; the title (basename)
@@ -870,8 +902,12 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     dock->setAsCurrentTab();
 
     // Restore the saved running state (persisted via autoStart on save).
-    if (scenePtr->autoStart())
-      scenePtr->start();
+    if (scenePtr->autoStart()) {
+      if (sceneRuntime)
+        sceneRuntime->start();
+      else
+        scenePtr->start();
+    }
 
     // Show the graph scene (incl. unified playback controls) in the Inspector.
     _outlinerModel->setActiveSceneName(assetPath);
@@ -894,13 +930,31 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // set the editor display name (asset basename) afterwards.
   scene->setName(sceneName.toStdString());
 
-  PhNode3d *editorCameraNode = ensureSingleEditorCamera(*scene);
-  ensureSingleEditorGrid(*scene);
-
-  scene->start();
-
-  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+  std::shared_ptr<PhSceneRuntime> sceneRuntime;
+  if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
     ss->registerScene(assetPath.toStdString(), scene);
+    sceneRuntime = ss->getRuntime(assetPath.toStdString());
+  }
+
+  std::string cameraNodeId;
+  if (sceneRuntime) {
+    sceneRuntime->postTask([&cameraNodeId](PhScene &taskScene) {
+      if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
+        return;
+      auto *editorCameraNode =
+          ensureSingleEditorCamera(static_cast<PhScene3d &>(taskScene));
+      ensureSingleEditorGrid(static_cast<PhScene3d &>(taskScene));
+      cameraNodeId =
+          editorCameraNode ? editorCameraNode->getId() : std::string{};
+    });
+    sceneRuntime->tick();
+    sceneRuntime->start();
+  } else {
+    auto *editorCameraNode = ensureSingleEditorCamera(*scene);
+    ensureSingleEditorGrid(*scene);
+    cameraNodeId = editorCameraNode ? editorCameraNode->getId() : std::string{};
+    scene->start();
+  }
 
   auto *dock = _dockManager->createDockWidget(sceneName);
   dock->setObjectName(assetPath);
@@ -917,8 +971,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   dock->setWidget(qw);
 
   PhScene3d *scenePtr = scene.get();
-  const std::string cameraNodeId =
-      editorCameraNode ? editorCameraNode->getId() : std::string{};
 
   SceneEntry entry;
   entry.scene = std::move(scene);
@@ -1347,18 +1399,15 @@ void PhMainWindow::saveProject() {
       if (!asset || asset->source.empty())
         continue;
       const std::string dest = PhAssetServer::resolveSource(*asset);
-      // Persist the live running state so reopening restores it.
-      entry.scene->setAutoStart(entry.scene->isRunning());
-      const auto sceneType = entry.scene->getSceneType();
-      if (sceneType == PhScene::SceneType::Scene2D)
-        PhScene2dArchive::saveToFile(
-            *static_cast<PhScene2d *>(entry.scene.get()), dest);
-      else if (sceneType == PhScene::SceneType::SceneGraph)
-        PhGraphArchive::saveToFile(
-            *static_cast<PhGraphScene *>(entry.scene.get()), dest);
-      else
-        PhScene3dArchive::saveToFile(
-            *static_cast<PhScene3d *>(entry.scene.get()), dest);
+      bool savedViaRuntime = false;
+      if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
+        if (auto runtime = ss->getRuntime(assetPath.toStdString())) {
+          savedViaRuntime = runtime->runTaskSync(
+              [dest](PhScene &scene) { saveSceneToFile(scene, dest); });
+        }
+      }
+      if (!savedViaRuntime)
+        saveSceneToFile(*entry.scene, dest);
     }
   }
 

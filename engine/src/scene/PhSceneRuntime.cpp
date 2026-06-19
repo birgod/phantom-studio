@@ -15,6 +15,7 @@
 #include <SDL3/SDL.h>
 #include <atomic>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -370,6 +371,34 @@ void PhSceneRuntime::postTask(Task task) {
     return;
   std::lock_guard lock(_impl->taskMutex);
   _impl->pendingTasks.push_back(std::move(task));
+}
+
+bool PhSceneRuntime::runTaskSync(Task task) {
+  if (!task || !_impl->scene)
+    return false;
+
+  const bool threaded = _impl->threaded.load(std::memory_order_acquire);
+  const bool started = _impl->started.load(std::memory_order_acquire);
+  if (threaded && started) {
+    auto done = std::make_shared<std::promise<void>>();
+    auto future = done->get_future();
+    postTask([task = std::move(task), done](PhScene &scene) mutable {
+      task(scene);
+      done->set_value();
+    });
+    future.wait();
+    return true;
+  }
+
+  if (threaded) {
+    task(*_impl->scene);
+    publishObjectDirectory();
+    return true;
+  }
+
+  postTask(std::move(task));
+  tick();
+  return true;
 }
 
 void PhSceneRuntime::beginPropertyEdit(uint64_t sessionId) {
