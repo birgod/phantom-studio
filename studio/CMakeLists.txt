@@ -13,7 +13,7 @@ target_link_libraries(PhantomStudio PRIVATE PhEditor)
 
 set_target_properties(PhantomStudio PROPERTIES
     AUTOMOC ON
-    OSX_DEPLOYMENT_TARGET "11.0"
+    OSX_DEPLOYMENT_TARGET "13.0"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
