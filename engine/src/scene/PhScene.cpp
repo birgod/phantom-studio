@@ -136,6 +136,15 @@ void PhScene::flushPendingDeletions() {}
 
 std::vector<PhObject *> PhScene::collectObjects() const { return {}; }
 
+PhObject *PhScene::findObjectById(std::string_view id) const {
+  if (id.empty())
+    return nullptr;
+  for (auto *object : collectObjects())
+    if (object && object->getId() == id)
+      return object;
+  return nullptr;
+}
+
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
 PH_REGISTRATION {

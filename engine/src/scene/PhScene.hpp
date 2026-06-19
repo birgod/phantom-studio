@@ -5,6 +5,7 @@
 #include "PhObject.hpp"
 #include <cstdint>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 class PhGpuCommandBuffer;
@@ -57,6 +58,7 @@ public:
   // Flat list of addressable objects in the scene (nodes, components, ...),
   // used by editors to offer targets for cross-scene references. Default empty.
   virtual std::vector<PhObject *> collectObjects() const;
+  PhObject *findObjectById(std::string_view id) const;
 
   bool isRunning() const;
   void setRunning(bool running);

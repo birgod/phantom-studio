@@ -54,12 +54,7 @@ makeFrame(const PhSceneRenderRequest &request, uint64_t frameIndex,
 
 template <class T>
 T *findSceneObjectById(PhScene &scene, const std::string &id) {
-  if (id.empty())
-    return nullptr;
-  for (auto *object : scene.collectObjects())
-    if (object && object->getId() == id)
-      return dynamic_cast<T *>(object);
-  return nullptr;
+  return dynamic_cast<T *>(scene.findObjectById(id));
 }
 } // namespace
 

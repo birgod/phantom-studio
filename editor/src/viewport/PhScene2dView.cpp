@@ -31,12 +31,7 @@ PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
   if (!scene || scene->getSceneType() != PhScene::SceneType::Scene2D ||
       id.empty())
     return nullptr;
-  for (auto *object : scene->collectObjects()) {
-    auto *node = dynamic_cast<PhNode2d *>(object);
-    if (node && node->getId() == id)
-      return node;
-  }
-  return nullptr;
+  return dynamic_cast<PhNode2d *>(scene->findObjectById(id));
 }
 } // namespace
 

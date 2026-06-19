@@ -51,11 +51,9 @@ std::optional<PhVariant> resolveGraphProperty(PhGraphNode &node,
                                               const std::string &propertyName) {
   if (targetId.empty())
     return std::nullopt;
-  if (auto *graph = node.getGraph()) {
-    for (auto *object : graph->collectObjects())
-      if (object && object->getId() == targetId)
-        return readObjectProperty(object, propertyName);
-  }
+  if (auto *graph = node.getGraph())
+    if (auto *object = graph->findObjectById(targetId))
+      return readObjectProperty(object, propertyName);
   auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   if (!sceneServer)
     return std::nullopt;

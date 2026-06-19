@@ -99,10 +99,8 @@ PhSceneServer::findObject(const std::string &objectId) const {
         return {entry.scene.get(), entry.runtime, nullptr};
       continue;
     }
-    for (auto *object : entry.scene->collectObjects()) {
-      if (object && object->getId() == objectId)
-        return {entry.scene.get(), entry.runtime, object};
-    }
+    if (auto *object = entry.scene->findObjectById(objectId))
+      return {entry.scene.get(), entry.runtime, object};
   }
   return {};
 }

@@ -113,12 +113,7 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
                                     const QVariant &value, PhVariant &out);
 
 PhObject *findSceneObjectById(PhScene &scene, const std::string &id) {
-  if (id.empty())
-    return nullptr;
-  for (auto *object : scene.collectObjects())
-    if (object && object->getId() == id)
-      return object;
-  return nullptr;
+  return scene.findObjectById(id);
 }
 
 template <class NodeT>

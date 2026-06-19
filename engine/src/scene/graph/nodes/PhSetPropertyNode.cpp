@@ -18,24 +18,12 @@ struct PhSetPropertyNode::Impl {
 };
 
 namespace {
-PhObject *findSceneObjectById(PhScene &scene, const std::string &id) {
-  if (id.empty())
-    return nullptr;
-  for (auto *object : scene.collectObjects())
-    if (object && object->getId() == id)
-      return object;
-  return nullptr;
-}
-
 PhObject *resolveGraphLocalTarget(PhGraphNode &node,
                                   const std::string &targetId) {
   if (targetId.empty())
     return nullptr;
-  if (auto *graph = node.getGraph()) {
-    for (auto *object : graph->collectObjects())
-      if (object && object->getId() == targetId)
-        return object;
-  }
+  if (auto *graph = node.getGraph())
+    return graph->findObjectById(targetId);
   return nullptr;
 }
 
@@ -106,7 +94,7 @@ void PhSetPropertyNode::process() {
         0,
         [targetId, propertyName = _impl->property,
          value](PhScene &scene) mutable -> std::optional<PhScenePropertyEdit> {
-          return makePropertyEdit(findSceneObjectById(scene, targetId),
+          return makePropertyEdit(scene.findObjectById(targetId),
                                   std::move(propertyName), std::move(value));
         },
         nullptr);

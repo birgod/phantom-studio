@@ -16,12 +16,7 @@ PhNode3d *findNode3dById(PhScene *scene, const std::string &id) {
   if (!scene || scene->getSceneType() != PhScene::SceneType::Scene3D ||
       id.empty())
     return nullptr;
-  for (auto *object : scene->collectObjects()) {
-    auto *node = dynamic_cast<PhNode3d *>(object);
-    if (node && node->getId() == id)
-      return node;
-  }
-  return nullptr;
+  return dynamic_cast<PhNode3d *>(scene->findObjectById(id));
 }
 } // namespace
 
