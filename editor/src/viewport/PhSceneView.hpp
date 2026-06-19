@@ -6,12 +6,17 @@
 #include <QQuickItem>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
+#include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
 
+class QTimer;
+
 class PhSceneView : public QQuickItem {
   Q_OBJECT
+  Q_PROPERTY(float renderFps READ renderFps NOTIFY renderFpsChanged)
 
 public:
   explicit PhSceneView(QQuickItem *parent = nullptr);
@@ -22,6 +27,15 @@ public:
   const std::string &baseSceneId() const { return _sceneId; }
   bool hasScene() const { return !_sceneId.empty(); }
   uint64_t viewportId() const { return _viewportId; }
+
+  // Smoothed viewport render rate (frames the Qt render thread pushes per
+  // second), measured from the interval between handleBeforeRendering() calls.
+  float renderFps() const {
+    return _renderFps.load(std::memory_order_relaxed);
+  }
+
+signals:
+  void renderFpsChanged();
 
 protected:
   bool isTextureProvider() const override { return true; }
@@ -73,8 +87,20 @@ private:
   void postViewportEvent(PhEvent event,
                          std::function<void(bool)> completion = {});
   void releaseResources() override final;
+  // Computes a time-windowed average from the frames counted since the last
+  // sample, then emits renderFpsChanged(). Runs on the GUI thread (timer).
+  void sampleRenderFps();
 
   std::string _sceneId;
   std::shared_ptr<PhSceneRuntime> _runtime;
   uint64_t _viewportId = 0;
+
+  // Incremented on the Qt render thread, drained on the GUI thread.
+  std::atomic<uint32_t> _frameCount{0};
+  // Smoothed result, written/read on the GUI thread.
+  std::atomic<float> _renderFps{0.0f};
+  // GUI-thread bookkeeping for the sampling window.
+  std::chrono::steady_clock::time_point _lastSampleTime{};
+  // GUI-thread timer that samples the rate and refreshes QML bindings.
+  QTimer *_fpsTimer = nullptr;
 };

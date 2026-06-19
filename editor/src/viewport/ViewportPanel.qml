@@ -6,6 +6,17 @@ Rectangle {
 
     PhScene3dView { id: scene3dView; anchors.fill: parent }
 
+    // FPS readout (viewport render rate)
+    Text {
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 6
+        z: 1
+        text: scene3dView.renderFps.toFixed(0) + " FPS"
+        color: "#888899"
+        font.pixelSize: 11
+    }
+
     // Gizmo mode toolbar (T / R / S)
     Row {
         anchors.top: parent.top

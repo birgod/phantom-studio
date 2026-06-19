@@ -6,6 +6,7 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QTimer>
 #include <QWheelEvent>
 #include <atomic>
 
@@ -45,6 +46,14 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
   setAcceptHoverEvents(true);
   connect(this, &QQuickItem::windowChanged, this,
           &PhSceneView::handleWindowChanged);
+
+  // Frames are counted on the render thread; sample the count on a fixed window
+  // here to produce a stable, properly averaged rate.
+  _lastSampleTime = std::chrono::steady_clock::now();
+  _fpsTimer = new QTimer(this);
+  _fpsTimer->setInterval(500);
+  connect(_fpsTimer, &QTimer::timeout, this, &PhSceneView::sampleRenderFps);
+  _fpsTimer->start();
 }
 
 // Do not invalidate the scene graph here: releaseResources() dispatches to the
@@ -156,8 +165,27 @@ void PhSceneView::handleBeforeRendering() {
     return;
   onPreRender();
   doRender();
+  _frameCount.fetch_add(1, std::memory_order_relaxed);
   update();
   window()->update();
+}
+
+void PhSceneView::sampleRenderFps() {
+  const auto now = std::chrono::steady_clock::now();
+  const double elapsed =
+      std::chrono::duration<double>(now - _lastSampleTime).count();
+  _lastSampleTime = now;
+
+  const uint32_t frames = _frameCount.exchange(0, std::memory_order_relaxed);
+  if (elapsed <= 0.0)
+    return;
+
+  const float windowed = static_cast<float>(frames / elapsed);
+  // Light smoothing across windows to settle the last displayed digit.
+  const float prev = _renderFps.load(std::memory_order_relaxed);
+  const float smoothed = prev > 0.0f ? prev * 0.6f + windowed * 0.4f : windowed;
+  _renderFps.store(smoothed, std::memory_order_relaxed);
+  emit renderFpsChanged();
 }
 
 QSGNode *PhSceneView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {

@@ -51,6 +51,16 @@ Rectangle {
         font.pixelSize: 11
     }
 
+    // FPS readout (viewport render rate)
+    Text {
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 6
+        text: scene2dView.renderFps.toFixed(0) + " FPS"
+        color: "#888899"
+        font.pixelSize: 11
+    }
+
     // Reset view button
     Rectangle {
         anchors.top: parent.top
