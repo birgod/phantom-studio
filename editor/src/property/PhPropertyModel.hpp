@@ -173,7 +173,7 @@ public:
   // Generic object inspector: shows a reflected object's own properties (used
   // for graph node selection). Coexists with the scene section.
   void setObject(PhObject *object, PhScene *ownerScene = nullptr);
-  bool hasObject() const { return _object != nullptr; }
+  bool hasObject() const { return !_objectId.empty(); }
   QString objectName() const;
   // Raw stored name (empty when unset; objectName() falls back to the type
   // name for display).
@@ -464,8 +464,7 @@ private:
   PhScene *_node2dScene = nullptr;
   std::shared_ptr<PhResource> _resource;
   PhObject *_object = nullptr;
-  PhScene *_objectScene = nullptr; // owning scene of _object (breadcrumb)
-  QString _resourceAssetPath;      // source asset path of _resource (header)
+  QString _resourceAssetPath; // source asset path of _resource (header)
   std::string _nodeId;
   std::string _node2dId;
   std::string _objectId;

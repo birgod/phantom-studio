@@ -346,8 +346,8 @@ PhScene *PhPropertyModel::sceneForCurrentEdit() const {
     return _nodeScene;
   if (!_node2dId.empty())
     return _node2dScene;
-  if (_objectScene)
-    return _objectScene;
+  if (!_objectId.empty())
+    return sceneById(_sceneId);
   if (!_sceneId.empty())
     return sceneById(_sceneId);
   return nullptr;
@@ -360,7 +360,7 @@ PhScene *PhPropertyModel::sceneForTarget(PhObject *target) const {
     if (scene->getId() == _sceneId)
       return sceneById(_sceneId);
   if (target == _object)
-    return _objectScene;
+    return sceneById(_sceneId);
   if (target == _node)
     return _nodeScene;
   if (target == _node2d)
@@ -500,7 +500,7 @@ void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
               // undo/redo): refresh the selected graph node so its properties
               // mirror the change. Suppressed mid-gesture — a rebuild would
               // tear down the field being edited.
-              if (guard->_object && !guard->_editGestureActive)
+              if (!guard->_objectId.empty() && !guard->_editGestureActive)
                 guard->refreshObjectSnapshot(true);
             },
             Qt::QueuedConnection);
@@ -660,7 +660,7 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
 }
 
 void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
-  if (!_object) {
+  if (_objectId.empty()) {
     _objectNameSnapshot.clear();
     _objectTypeNameSnapshot.clear();
     _objectPropertiesSnapshot.clear();
@@ -676,18 +676,20 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
   }
 
   const std::string objectId = _objectId;
-  if (auto runtime = runtimeForScene(_objectScene);
+  const std::string sceneId = _sceneId;
+  if (auto runtime = runtimeForSceneId(_sceneId);
       runtime && runtime->isThreaded()) {
     QPointer<PhPropertyModel> guard(this);
-    runtime->postTask([guard, objectId](PhScene &runtimeScene) {
+    runtime->postTask([guard, sceneId, objectId](PhScene &runtimeScene) {
       ObjectSnapshot snapshot =
           buildObjectSnapshot(findSceneObjectById(runtimeScene, objectId));
       if (!guard)
         return;
       QMetaObject::invokeMethod(
           guard,
-          [guard, objectId, snapshot = std::move(snapshot)]() mutable {
-            if (!guard || guard->_objectId != objectId)
+          [guard, sceneId, objectId, snapshot = std::move(snapshot)]() mutable {
+            if (!guard || guard->_sceneId != sceneId ||
+                guard->_objectId != objectId)
               return;
             guard->_objectNameSnapshot = std::move(snapshot.name);
             guard->_objectTypeNameSnapshot = std::move(snapshot.typeName);
@@ -703,6 +705,8 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
     return;
   }
 
+  if (!_object)
+    return;
   ObjectSnapshot snapshot = buildObjectSnapshot(_object);
   _objectNameSnapshot = std::move(snapshot.name);
   _objectTypeNameSnapshot = std::move(snapshot.typeName);
@@ -727,22 +731,24 @@ void PhPropertyModel::syncObjectPortTimer() {
 }
 
 void PhPropertyModel::refreshObjectPortValues() {
-  if (!_object || !_objectHasPorts)
+  if (_objectId.empty() || !_objectHasPorts)
     return;
 
   const std::string objectId = _objectId;
-  if (auto runtime = runtimeForScene(_objectScene);
+  const std::string sceneId = _sceneId;
+  if (auto runtime = runtimeForSceneId(_sceneId);
       runtime && runtime->isThreaded()) {
     QPointer<PhPropertyModel> guard(this);
-    runtime->postTask([guard, objectId](PhScene &runtimeScene) {
+    runtime->postTask([guard, sceneId, objectId](PhScene &runtimeScene) {
       QVariantMap values =
           buildObjectPortValues(findSceneObjectById(runtimeScene, objectId));
       if (!guard)
         return;
       QMetaObject::invokeMethod(
           guard,
-          [guard, objectId, values = std::move(values)]() mutable {
-            if (!guard || guard->_objectId != objectId ||
+          [guard, sceneId, objectId, values = std::move(values)]() mutable {
+            if (!guard || guard->_sceneId != sceneId ||
+                guard->_objectId != objectId ||
                 guard->_objectPortValuesSnapshot == values)
               return;
             guard->_objectPortValuesSnapshot = std::move(values);
@@ -753,6 +759,8 @@ void PhPropertyModel::refreshObjectPortValues() {
     return;
   }
 
+  if (!_object)
+    return;
   QVariantMap values = buildObjectPortValues(_object);
   if (_objectPortValuesSnapshot == values)
     return;
@@ -1184,8 +1192,9 @@ bool PhPropertyModel::isInspectingScene(const PhScene *scene) const {
 }
 
 void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
-  _objectScene = object ? ownerScene : nullptr;
-  if (_object == object)
+  const std::string nextSceneId =
+      object && ownerScene ? ownerScene->getId() : std::string{};
+  if (_object == object && _sceneId == nextSceneId)
     return;
   finishEdit(false);
   // Generic object selection is exclusive with every other inspector,
@@ -1210,7 +1219,7 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
   _nodeId.clear();
   _node2dId.clear();
   _objectId = _object ? _object->getId() : std::string{};
-  _sceneId = _objectScene ? _objectScene->getId() : std::string{};
+  _sceneId = nextSceneId;
   refreshComponentSnapshots(false);
   refreshObjectSnapshot(false);
   refreshSceneSnapshot(false);
@@ -1277,7 +1286,7 @@ PhPropertyModel::HeaderKind PhPropertyModel::headerKind() const {
     return HeaderKind::Node3d;
   if (!_node2dId.empty())
     return HeaderKind::Node2d;
-  if (_object)
+  if (!_objectId.empty())
     return HeaderKind::Object;
   if (_resource)
     return HeaderKind::Resource;
@@ -1361,7 +1370,7 @@ QString PhPropertyModel::headerSceneName() const {
     scene = _node2dScene;
     break;
   case HeaderKind::Object:
-    scene = _objectScene;
+    scene = sceneById(_sceneId);
     break;
   default:
     break;
@@ -1418,7 +1427,7 @@ void PhPropertyModel::applyHeaderProperty(std::string name, PhVariant value) {
                              [this] { refreshFromLocalEdit2d(); });
     break;
   case HeaderKind::Object:
-    applySceneObjectProperty(_objectScene, _objectId, std::move(name),
+    applySceneObjectProperty(sceneById(_sceneId), _objectId, std::move(name),
                              std::move(value),
                              [this] { refreshObjectSnapshot(true); });
     break;
@@ -1501,7 +1510,7 @@ void PhPropertyModel::refreshSelection() {
     refreshComponent2dSnapshot(false);
     emitNode2dChanged();
   }
-  if (_object) {
+  if (!_objectId.empty()) {
     refreshObjectSnapshot(false);
     emit objectChanged();
   }
@@ -1532,44 +1541,43 @@ void PhPropertyModel::revealAssetPath() {
 }
 
 QString PhPropertyModel::objectName() const {
-  if (!_object)
+  if (_objectId.empty())
     return {};
   return _objectNameSnapshot.isEmpty() ? objectTypeName() : _objectNameSnapshot;
 }
 
 QString PhPropertyModel::objectRawName() const {
-  return _object ? _objectNameSnapshot : QString();
+  return !_objectId.empty() ? _objectNameSnapshot : QString();
 }
 
 QString PhPropertyModel::objectTypeName() const {
-  return _object ? _objectTypeNameSnapshot : QString();
+  return !_objectId.empty() ? _objectTypeNameSnapshot : QString();
 }
 
 QVariantList PhPropertyModel::objectProperties() const {
-  return _object ? _objectPropertiesSnapshot : QVariantList{};
+  return !_objectId.empty() ? _objectPropertiesSnapshot : QVariantList{};
 }
 
 QVariantList PhPropertyModel::objectInputs() const {
-  return _object ? _objectInputsSnapshot : QVariantList{};
+  return !_objectId.empty() ? _objectInputsSnapshot : QVariantList{};
 }
 
 QVariantList PhPropertyModel::objectOutputs() const {
-  return _object ? _objectOutputsSnapshot : QVariantList{};
+  return !_objectId.empty() ? _objectOutputsSnapshot : QVariantList{};
 }
 
 QVariantMap PhPropertyModel::objectPortValues() const {
-  return _object ? _objectPortValuesSnapshot : QVariantMap{};
+  return !_objectId.empty() ? _objectPortValuesSnapshot : QVariantMap{};
 }
 
 void PhPropertyModel::setObjectProperty(const QString &name,
                                         const QVariant &value) {
-  if (!_object)
+  if (_objectId.empty())
     return;
 
-  if (auto runtime = runtimeForScene(_objectScene)) {
+  if (auto runtime = runtimeForSceneId(_sceneId)) {
     const std::string objectId = _objectId;
-    const std::string sceneId =
-        _objectScene ? _objectScene->getId() : std::string{};
+    const std::string sceneId = _sceneId;
     const uint64_t sessionId =
         _sceneEditSessionActive && _sceneEditSessionSceneId == sceneId
             ? _sceneEditSessionId
@@ -1596,6 +1604,8 @@ void PhPropertyModel::setObjectProperty(const QString &name,
     return;
   }
 
+  if (!_object)
+    return;
   PhVariant phValue;
   auto *prop = phResolveAndConvert(_object, name.toStdString(), value, phValue);
   if (!prop)
