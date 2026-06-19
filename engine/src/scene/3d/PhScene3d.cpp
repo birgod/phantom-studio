@@ -162,7 +162,8 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   PhMatrix4f viewInv = camera.getViewMatrix().inverse();
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
 
-  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode);
+  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode,
+             viewportWidth, viewportHeight);
 
   if (mode == PhScene3dRenderMode::Editor)
     renderEditorItems(commandBuffer, camera, viewProjection, cameraPos,
@@ -247,7 +248,7 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     PhMatrix4f viewInv = cam->getViewMatrix().inverse();
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
-               PhScene3dRenderMode::Runtime);
+               PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight());
     commandBuffer.endRenderPass();
   }
 }
@@ -255,22 +256,32 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
 void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                            const PhMatrix4f &viewProjection,
                            const PhVector3f &cameraPosition,
-                           PhScene3dRenderMode mode) {
+                           PhScene3dRenderMode mode, uint32_t viewportWidth,
+                           uint32_t viewportHeight) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
       node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
+  PhRender3dContext ctx{commandBuffer,
+                        viewProjection,
+                        cameraPosition,
+                        mode == PhScene3dRenderMode::Editor
+                            ? PhRender3dMode::Editor
+                            : PhRender3dMode::Runtime,
+                        static_cast<float>(viewportWidth),
+                        static_cast<float>(viewportHeight)};
+
   for (auto *c : node->getAllComponents())
     if (c && c->isEnabled() &&
         (mode == PhScene3dRenderMode::Editor ||
          !c->hasFlag(PhComponentFlag::EditorOnly)))
-      c->render3d(commandBuffer, viewProjection, cameraPosition);
+      c->render3d(ctx);
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition,
-               mode);
+               mode, viewportWidth, viewportHeight);
 }
 
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,

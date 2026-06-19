@@ -147,20 +147,20 @@ PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
   return _impl->materials[slotIndex].shared();
 }
 
-void PhMeshRendererComponent3d::render3d(PhGpuCommandBuffer &commandBuffer,
-                                         const PhMatrix4f &viewProjection,
-                                         const PhVector3f &cameraPosition) {
+void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   if (!_impl->mesh) {
     return;
   }
+
+  PhGpuCommandBuffer &commandBuffer = context.commandBuffer;
 
   PhMatrix4f modelMatrix =
       getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
 
   PhMaterialRenderContext ctx;
-  ctx.mvp = viewProjection * modelMatrix;
+  ctx.mvp = context.viewProjection * modelMatrix;
   ctx.modelMatrix = modelMatrix;
-  ctx.cameraPosition = cameraPosition;
+  ctx.cameraPosition = context.cameraPosition;
 
   auto *vb = _impl->mesh->getVertexBuffer();
   auto *ib = _impl->mesh->getIndexBuffer();

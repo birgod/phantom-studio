@@ -36,9 +36,7 @@ public:
   void setMaterialAt(uint32_t slotIndex, std::shared_ptr<PhMaterial3d> material);
   std::shared_ptr<PhMaterial3d> getMaterialAt(uint32_t slotIndex) const;
 
-  void render3d(PhGpuCommandBuffer &commandBuffer,
-                const PhMatrix4f &viewProjection,
-                const PhVector3f &cameraPosition) override;
+  void render3d(const PhRender3dContext &context) override;
 
   // Editor pick: AABB broad phase then triangle raycast in local space.
   float pick(const PhPickContext &context) const override;

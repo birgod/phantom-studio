@@ -98,7 +98,8 @@ protected:
 private:
   void renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                   const PhMatrix4f &viewProjection,
-                  const PhVector3f &cameraPosition, PhScene3dRenderMode mode);
+                  const PhVector3f &cameraPosition, PhScene3dRenderMode mode,
+                  uint32_t viewportWidth, uint32_t viewportHeight);
 
   void renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                          PhCameraComponent3d &camera,

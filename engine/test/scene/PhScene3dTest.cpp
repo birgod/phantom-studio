@@ -44,10 +44,7 @@ class RenderCounterComponent : public PhComponent3d {
 public:
   int renderCount = 0;
 
-  void render3d(PhGpuCommandBuffer &, const PhMatrix4f &,
-                const PhVector3f &) override {
-    ++renderCount;
-  }
+  void render3d(const PhRender3dContext &) override { ++renderCount; }
 };
 
 // ============================================================================
