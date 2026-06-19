@@ -10,6 +10,16 @@
 class PhScene;
 class PhSceneRuntime;
 
+struct PH_API PhSceneObjectLookup {
+  PhScene *scene = nullptr;
+  std::shared_ptr<PhSceneRuntime> runtime;
+  PhObject *object = nullptr;
+
+  explicit operator bool() const {
+    return scene != nullptr || runtime != nullptr || object != nullptr;
+  }
+};
+
 class PH_API PhSceneServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;
@@ -36,6 +46,7 @@ public:
   std::shared_ptr<PhSceneRuntime>
   getRuntimeForScene(const PhScene *scene) const;
   PhScene *getScene(const std::string &name) const;
+  PhSceneObjectLookup findObject(const std::string &objectId) const;
 
   bool hasScene(const std::string &name) const;
   std::vector<std::string> getSceneNames() const;

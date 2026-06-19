@@ -1,24 +1,29 @@
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhArchive.hpp>
+#include <PhClampNode.hpp>
 #include <PhCommandServer.hpp>
+#include <PhCompareNode.hpp>
 #include <PhConnectGraphCommand.hpp>
 #include <PhDisconnectGraphCommand.hpp>
+#include <PhEngine.hpp>
+#include <PhGetPropertyNode.hpp>
 #include <PhGraphArchive.hpp>
 #include <PhGraphConnection.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
-#include <PhGetPropertyNode.hpp>
 #include <PhGraphScene.hpp>
-#include <PhLogNode.hpp>
-#include <PhClampNode.hpp>
-#include <PhCompareNode.hpp>
 #include <PhLerpNode.hpp>
+#include <PhLogNode.hpp>
 #include <PhMapNode.hpp>
 #include <PhMathNode.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhScene2d.hpp>
+#include <PhScene3d.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
 #include <PhSelectNode.hpp>
 #include <PhSetPropertyNode.hpp>
 #include <PhSineNode.hpp>
@@ -26,8 +31,10 @@
 #include <PhValueNode.hpp>
 #include <PhVec3Node.hpp>
 #include <PhVector.hpp>
-#include <cmath>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <future>
 #include <gtest/gtest.h>
 #include <memory>
 #include <vector>
@@ -45,6 +52,16 @@ public:
       sink->push_back(tag);
   }
 };
+
+namespace {
+PhSceneServer *installSceneServerForGraphTest() {
+  auto server = std::make_unique<PhSceneServer>();
+  auto *raw = server.get();
+  raw->initialize();
+  PhEngine::getInstance().registerSubsystem(std::move(server));
+  return raw;
+}
+} // namespace
 
 // ============================================================================
 // PhGraphNode / PhGraphPort
@@ -228,8 +245,7 @@ TEST(PhGraphCommandTest, ConnectDisconnectUndo) {
   auto *aout = a->addOutput("out");
   auto *bin = b->addInput("in");
 
-  commands.execute(
-      std::make_unique<PhConnectGraphCommand>(&scene, aout, bin));
+  commands.execute(std::make_unique<PhConnectGraphCommand>(&scene, aout, bin));
   ASSERT_EQ(scene.getConnections().size(), 1u);
   auto *conn = scene.getConnections().front();
 
@@ -238,8 +254,7 @@ TEST(PhGraphCommandTest, ConnectDisconnectUndo) {
   commands.redo();
   ASSERT_EQ(scene.getConnections().size(), 1u);
 
-  commands.execute(
-      std::make_unique<PhDisconnectGraphCommand>(&scene, conn));
+  commands.execute(std::make_unique<PhDisconnectGraphCommand>(&scene, conn));
   EXPECT_EQ(scene.getConnections().size(), 0u);
   commands.undo();
   EXPECT_EQ(scene.getConnections().size(), 1u);
@@ -408,15 +423,21 @@ TEST(PhObjectRegistryTest, ResolveById) {
 }
 
 TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
-  // An object that lives outside the graph (e.g., another scene's node).
+  auto *server = installSceneServerForGraphTest();
+  auto targetScene = std::make_shared<PhScene2d>();
   auto target = std::make_shared<PhNode2d>("Player");
+  auto *targetPtr = target.get();
+  targetScene->getRootNode()->addChild(targetPtr);
+  ASSERT_TRUE(server->registerScene("target-2d", targetScene));
+  auto targetRuntime = server->getRuntime("target-2d");
+  ASSERT_TRUE(targetRuntime);
   EXPECT_FLOAT_EQ(target->rotation(), 0.0f);
 
   PhGraphScene scene;
   auto value = std::make_shared<PhValueNode>();
   auto setter = std::make_shared<PhSetPropertyNode>();
   value->setValue(45.0);
-  setter->setTargetId(target->getId());
+  setter->setTargetId(targetPtr->getId());
   setter->setProperty("rotation");
 
   auto *vp = scene.addNode(value);
@@ -424,21 +445,103 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
 
   scene.process();
-  EXPECT_FLOAT_EQ(target->rotation(), 45.0f); // graph drove the external object
+  targetRuntime->tick();
+  EXPECT_FLOAT_EQ(target->rotation(), 45.0f); // graph drove another scene
+}
+
+TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
+  auto *server = installSceneServerForGraphTest();
+  auto targetScene = std::make_shared<PhScene2d>();
+  auto target = std::make_shared<PhNode2d>("Player");
+  auto *targetPtr = target.get();
+  const std::string targetId = targetPtr->getId();
+  targetScene->getRootNode()->addChild(targetPtr);
+  ASSERT_TRUE(server->registerScene("threaded-target-2d", targetScene));
+  auto targetRuntime = server->getRuntime("threaded-target-2d");
+  ASSERT_TRUE(targetRuntime);
+  targetRuntime->setThreaded(true);
+  targetRuntime->start();
+
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto setter = std::make_shared<PhSetPropertyNode>();
+  value->setValue(90.0);
+  setter->setTargetId(targetId);
+  setter->setProperty("rotation");
+
+  auto *vp = scene.addNode(value);
+  auto *sp = scene.addNode(setter);
+  scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
+
+  scene.process();
+
+  auto observed = std::make_shared<std::promise<float>>();
+  auto future = observed->get_future();
+  targetRuntime->postTask([observed, targetId](PhScene &runtimeScene) {
+    float rotation = -1.0f;
+    for (auto *object : runtimeScene.collectObjects()) {
+      auto *node = dynamic_cast<PhNode2d *>(object);
+      if (node && node->getId() == targetId) {
+        rotation = node->rotation();
+        break;
+      }
+    }
+    observed->set_value(rotation);
+  });
+
+  const auto status = future.wait_for(std::chrono::seconds(2));
+  targetRuntime->stop();
+  ASSERT_EQ(status, std::future_status::ready);
+  EXPECT_FLOAT_EQ(future.get(), 90.0f);
+}
+
+TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
+  auto *server = installSceneServerForGraphTest();
+  auto targetScene = std::make_shared<PhScene2d>();
+  auto source = std::make_shared<PhNode2d>("Source");
+  auto *sourcePtr = source.get();
+  source->setRotation(30.0f);
+  targetScene->getRootNode()->addChild(sourcePtr);
+  ASSERT_TRUE(server->registerScene("threaded-source-2d", targetScene));
+  auto targetRuntime = server->getRuntime("threaded-source-2d");
+  ASSERT_TRUE(targetRuntime);
+  targetRuntime->setThreaded(true);
+  targetRuntime->start();
+
+  PhGraphScene scene;
+  auto getter = std::make_shared<PhGetPropertyNode>();
+  getter->setTargetId(sourcePtr->getId());
+  getter->setProperty("rotation");
+  auto *gp = scene.addNode(getter);
+
+  scene.process();
+  targetRuntime->stop();
+
+  ASSERT_FALSE(gp->getOutputs().empty());
+  ASSERT_TRUE(gp->getOutputs()[0]->value().isValid());
+  EXPECT_FLOAT_EQ(gp->getOutputs()[0]->value().toReal(), 30.0f);
 }
 
 TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
-  // Read a property off one object and write it onto another, through the graph.
+  auto *server = installSceneServerForGraphTest();
+  auto targetScene = std::make_shared<PhScene2d>();
   auto source = std::make_shared<PhNode2d>("Source");
   auto dest = std::make_shared<PhNode2d>("Dest");
+  auto *sourcePtr = source.get();
+  auto *destPtr = dest.get();
+  targetScene->getRootNode()->addChild(sourcePtr);
+  targetScene->getRootNode()->addChild(destPtr);
+  ASSERT_TRUE(server->registerScene("bridge-2d", targetScene));
+  auto targetRuntime = server->getRuntime("bridge-2d");
+  ASSERT_TRUE(targetRuntime);
   source->setRotation(30.0f);
 
   PhGraphScene scene;
   auto getter = std::make_shared<PhGetPropertyNode>();
   auto setter = std::make_shared<PhSetPropertyNode>();
-  getter->setTargetId(source->getId());
+  getter->setTargetId(sourcePtr->getId());
   getter->setProperty("rotation");
-  setter->setTargetId(dest->getId());
+  setter->setTargetId(destPtr->getId());
   setter->setProperty("rotation");
 
   auto *gp = scene.addNode(getter);
@@ -446,16 +549,25 @@ TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
   scene.connect(gp->getOutputs()[0], sp->getInputs()[0]);
 
   scene.process();
+  targetRuntime->tick();
   EXPECT_FLOAT_EQ(dest->rotation(), 30.0f);
 
   // Live: changing the source propagates on the next evaluation.
   source->setRotation(75.0f);
   scene.process();
+  targetRuntime->tick();
   EXPECT_FLOAT_EQ(dest->rotation(), 75.0f);
 }
 
 TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
+  auto *server = installSceneServerForGraphTest();
+  auto targetScene = std::make_shared<PhScene3d>();
   auto target = std::make_shared<PhNode3d>("Obj");
+  auto *targetPtr = target.get();
+  targetScene->getRootNode()->addChild(targetPtr);
+  ASSERT_TRUE(server->registerScene("target-3d", targetScene));
+  auto targetRuntime = server->getRuntime("target-3d");
+  ASSERT_TRUE(targetRuntime);
 
   PhGraphScene scene;
   auto x = std::make_shared<PhValueNode>();
@@ -466,7 +578,7 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   x->setValue(2.0);
   y->setValue(3.0);
   z->setValue(4.0);
-  setter->setTargetId(target->getId());
+  setter->setTargetId(targetPtr->getId());
   setter->setProperty("scale");
 
   auto *xp = scene.addNode(x);
@@ -480,6 +592,7 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
 
   scene.process();
+  targetRuntime->tick();
 
   EXPECT_FLOAT_EQ(target->transform().scale().x(), 2.0f);
   EXPECT_FLOAT_EQ(target->transform().scale().y(), 3.0f);
@@ -565,9 +678,11 @@ TEST(PhGraphDataflowTest, ClampLerpCompareNodes) {
 
   scene.process();
 
-  EXPECT_DOUBLE_EQ(clampp->getOutputs()[0]->value().toReal(), 1.0); // clamp(5,0,1)
-  EXPECT_DOUBLE_EQ(lerpp->getOutputs()[0]->value().toReal(), 12.5); // 10+(20-10)*0.25
-  EXPECT_TRUE(cmpp->getOutputs()[0]->value().toBool());             // 10 > 0.25
+  EXPECT_DOUBLE_EQ(clampp->getOutputs()[0]->value().toReal(),
+                   1.0); // clamp(5,0,1)
+  EXPECT_DOUBLE_EQ(lerpp->getOutputs()[0]->value().toReal(),
+                   12.5);                               // 10+(20-10)*0.25
+  EXPECT_TRUE(cmpp->getOutputs()[0]->value().toBool()); // 10 > 0.25
 }
 
 TEST(PhGraphDataflowTest, TimeSineChain) {

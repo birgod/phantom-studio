@@ -340,6 +340,43 @@ TEST(PhSceneServerTest, ResolvesRuntimeByScenePointer) {
   EXPECT_EQ(server.getRuntimeForScene(&unregisteredScene), nullptr);
 }
 
+TEST(PhSceneServerTest, FindsRegisteredSceneObjectById) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<DirectoryScene>();
+  const std::string objectId = scene->object.getId();
+  ASSERT_TRUE(server.registerScene("directory", scene));
+
+  auto lookup = server.findObject(objectId);
+
+  ASSERT_TRUE(lookup);
+  EXPECT_EQ(lookup.scene, scene.get());
+  ASSERT_TRUE(lookup.runtime);
+  EXPECT_EQ(lookup.runtime->getScene(), scene.get());
+  EXPECT_EQ(lookup.object, &scene->object);
+  EXPECT_FALSE(server.findObject("missing-object-id"));
+}
+
+TEST(PhSceneServerTest, FindsThreadedSceneObjectByDirectoryOnly) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<DirectoryScene>();
+  const std::string objectId = scene->object.getId();
+  ASSERT_TRUE(server.registerScene("directory", scene));
+  auto runtime = server.getRuntime("directory");
+  ASSERT_TRUE(runtime);
+  runtime->setThreaded(true);
+
+  auto lookup = server.findObject(objectId);
+
+  ASSERT_TRUE(lookup);
+  EXPECT_EQ(lookup.scene, scene.get());
+  EXPECT_EQ(lookup.runtime, runtime);
+  EXPECT_EQ(lookup.object, nullptr);
+}
+
 TEST(PhEventServerTest, PostEventTargetsOnlyTheOwningMailbox) {
   PhEventServer server;
   PhObject firstOwner;

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhVariant.hpp"
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 class PhObject;
@@ -16,6 +18,7 @@ struct PH_API PhSceneObjectDirectoryEntry {
   std::string typeName;
   std::string tag;
   std::vector<std::string> editableProperties;
+  std::unordered_map<std::string, PhVariant> propertyValues;
   int siblingIndex = -1;
   bool active = true;
   bool hiddenInHierarchy = false;

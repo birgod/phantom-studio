@@ -1,16 +1,70 @@
 #include "PhGetPropertyNode.hpp"
+#include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
 #include "PhObject.hpp"
-#include "PhObjectRegistry.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
+#include "PhSceneObjectDirectory.hpp"
+#include "PhSceneRuntime.hpp"
+#include "PhSceneServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
+#include <optional>
 
 struct PhGetPropertyNode::Impl {
   std::string targetId;
   std::string property;
 };
+
+namespace {
+std::optional<PhVariant> readObjectProperty(PhObject *target,
+                                            const std::string &propertyName) {
+  if (!target)
+    return std::nullopt;
+  auto *type = PhTypeRegistry::getType(&typeid(*target));
+  if (!type)
+    return std::nullopt;
+  auto *prop = type->getProperty(propertyName);
+  if (!prop)
+    return std::nullopt;
+  return prop->getValue(target);
+}
+
+std::optional<PhVariant> readMirroredProperty(const PhSceneRuntime &runtime,
+                                              const std::string &targetId,
+                                              const std::string &propertyName) {
+  auto directory = runtime.latestObjectDirectory();
+  if (!directory)
+    return std::nullopt;
+  auto *entry = directory->findObject(targetId);
+  if (!entry)
+    return std::nullopt;
+  auto it = entry->propertyValues.find(propertyName);
+  if (it == entry->propertyValues.end())
+    return std::nullopt;
+  return it->second;
+}
+
+std::optional<PhVariant> resolveGraphProperty(PhGraphNode &node,
+                                              const std::string &targetId,
+                                              const std::string &propertyName) {
+  if (targetId.empty())
+    return std::nullopt;
+  if (auto *graph = node.getGraph()) {
+    for (auto *object : graph->collectObjects())
+      if (object && object->getId() == targetId)
+        return readObjectProperty(object, propertyName);
+  }
+  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!sceneServer)
+    return std::nullopt;
+  auto lookup = sceneServer->findObject(targetId);
+  if (lookup.runtime && lookup.runtime->isThreaded())
+    return readMirroredProperty(*lookup.runtime, targetId, propertyName);
+  return readObjectProperty(lookup.object, propertyName);
+}
+} // namespace
 
 PhGetPropertyNode::PhGetPropertyNode() : _impl(std::make_unique<Impl>()) {
   setName("Get Property");
@@ -38,14 +92,9 @@ void PhGetPropertyNode::process() {
   auto outs = getOutputs();
   if (outs.empty() || _impl->targetId.empty() || _impl->property.empty())
     return;
-  PhObject *target = PhObjectRegistry::resolve(_impl->targetId);
-  if (!target)
-    return;
-  auto *type = PhTypeRegistry::getType(&typeid(*target));
-  if (!type)
-    return;
-  if (auto *prop = type->getProperty(_impl->property))
-    outs.front()->setValue(prop->getValue(target));
+  auto value = resolveGraphProperty(*this, _impl->targetId, _impl->property);
+  if (value)
+    outs.front()->setValue(std::move(*value));
 }
 
 PH_REGISTRATION {

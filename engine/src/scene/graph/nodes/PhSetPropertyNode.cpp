@@ -1,9 +1,14 @@
 #include "PhSetPropertyNode.hpp"
+#include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
 #include "PhObject.hpp"
-#include "PhObjectRegistry.hpp"
+#include "PhPropertyEditSession.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
+#include "PhScene.hpp"
+#include "PhSceneRuntime.hpp"
+#include "PhSceneServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 
@@ -11,6 +16,43 @@ struct PhSetPropertyNode::Impl {
   std::string targetId;
   std::string property;
 };
+
+namespace {
+PhObject *findSceneObjectById(PhScene &scene, const std::string &id) {
+  if (id.empty())
+    return nullptr;
+  for (auto *object : scene.collectObjects())
+    if (object && object->getId() == id)
+      return object;
+  return nullptr;
+}
+
+PhObject *resolveGraphLocalTarget(PhGraphNode &node,
+                                  const std::string &targetId) {
+  if (targetId.empty())
+    return nullptr;
+  if (auto *graph = node.getGraph()) {
+    for (auto *object : graph->collectObjects())
+      if (object && object->getId() == targetId)
+        return object;
+  }
+  return nullptr;
+}
+
+std::optional<PhScenePropertyEdit>
+makePropertyEdit(PhObject *target, std::string propertyName, PhVariant value) {
+  if (!target)
+    return std::nullopt;
+  auto *type = PhTypeRegistry::getType(&typeid(*target));
+  if (!type)
+    return std::nullopt;
+  auto *prop = type->getProperty(propertyName);
+  if (!prop || prop->isReadOnly())
+    return std::nullopt;
+  return PhScenePropertyEdit{PhRef<PhObject>(target), std::move(propertyName),
+                             std::move(value)};
+}
+} // namespace
 
 PhSetPropertyNode::PhSetPropertyNode() : _impl(std::make_unique<Impl>()) {
   setName("Set Property");
@@ -44,15 +86,37 @@ void PhSetPropertyNode::process() {
   if (!value.isValid())
     return;
 
-  PhObject *target = PhObjectRegistry::resolve(_impl->targetId);
-  if (!target)
+  if (auto *target = resolveGraphLocalTarget(*this, _impl->targetId)) {
+    if (auto edit = makePropertyEdit(target, _impl->property, PhVariant(value)))
+      PhPropertyEditSession::applyDirect(edit->target.get(), edit->name,
+                                         std::move(edit->value));
     return;
-  auto *type = PhTypeRegistry::getType(&typeid(*target));
-  if (!type)
+  }
+
+  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!sceneServer)
     return;
-  if (auto *prop = type->getProperty(_impl->property);
-      prop && !prop->isReadOnly())
-    prop->setValue(target, value); // direct runtime write
+  const std::string targetId = _impl->targetId;
+  auto lookup = sceneServer->findObject(targetId);
+  if (!lookup)
+    return;
+
+  if (lookup.runtime) {
+    lookup.runtime->postPropertyEdit(
+        0,
+        [targetId, propertyName = _impl->property,
+         value](PhScene &scene) mutable -> std::optional<PhScenePropertyEdit> {
+          return makePropertyEdit(findSceneObjectById(scene, targetId),
+                                  std::move(propertyName), std::move(value));
+        },
+        nullptr);
+    return;
+  }
+
+  if (auto edit =
+          makePropertyEdit(lookup.object, _impl->property, PhVariant(value)))
+    PhPropertyEditSession::applyDirect(edit->target.get(), edit->name,
+                                       std::move(edit->value));
 }
 
 PH_REGISTRATION {

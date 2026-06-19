@@ -518,6 +518,8 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   EXPECT_EQ(entry->siblingIndex, 0);
   EXPECT_FALSE(entry->active);
   EXPECT_EQ(entry->tag, "enemy");
+  EXPECT_FALSE(entry->propertyValues.at("active").toBool());
+  EXPECT_EQ(entry->propertyValues.at("tag").toString(), "enemy");
   EXPECT_FALSE(entry->hiddenInHierarchy);
   EXPECT_NE(std::find(entry->editableProperties.begin(),
                       entry->editableProperties.end(), "active"),

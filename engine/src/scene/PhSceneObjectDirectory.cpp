@@ -32,6 +32,25 @@ std::vector<std::string> editablePropertyNames(const PhObject &object) {
   return out;
 }
 
+std::unordered_map<std::string, PhVariant>
+mirroredPropertyValues(const PhObject &object) {
+  std::unordered_map<std::string, PhVariant> out;
+  auto *type = PhTypeRegistry::getType(&typeid(object));
+  if (!type)
+    return out;
+
+  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    auto *property = type->getPropertyAt(i);
+    const std::string name = property->getName();
+    if (name.empty() || name == "id" || name == "runtimeId")
+      continue;
+    PhVariant value = property->getValue(const_cast<PhObject *>(&object));
+    if (value.isValid())
+      out.emplace(name, std::move(value));
+  }
+  return out;
+}
+
 template <typename Node> int siblingIndexOf(const Node *node) {
   if (!node || !node->getParent())
     return -1;
@@ -79,6 +98,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.name = object.getName().empty() ? entry.typeName : object.getName();
   entry.objectKind = PhSceneObjectKind::Object;
   entry.editableProperties = editablePropertyNames(object);
+  entry.propertyValues = mirroredPropertyValues(object);
   if (auto *node = dynamic_cast<const PhNode3d *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Node3d;
     if (auto *parent = node->getParent())

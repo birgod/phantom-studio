@@ -2,6 +2,7 @@
 #include "PhScene.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
+#include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include <mutex>
 #include <shared_mutex>
@@ -81,6 +82,29 @@ PhScene *PhSceneServer::getScene(const std::string &name) const {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
   return it != _impl->entries.end() ? it->second.scene.get() : nullptr;
+}
+
+PhSceneObjectLookup
+PhSceneServer::findObject(const std::string &objectId) const {
+  if (objectId.empty())
+    return {};
+
+  std::shared_lock lock(_impl->mutex);
+  for (const auto &[_, entry] : _impl->entries) {
+    if (!entry.scene)
+      continue;
+    if (entry.runtime && entry.runtime->isThreaded()) {
+      auto directory = entry.runtime->latestObjectDirectory();
+      if (directory && directory->findObject(objectId))
+        return {entry.scene.get(), entry.runtime, nullptr};
+      continue;
+    }
+    for (auto *object : entry.scene->collectObjects()) {
+      if (object && object->getId() == objectId)
+        return {entry.scene.get(), entry.runtime, object};
+    }
+  }
+  return {};
 }
 
 bool PhSceneServer::hasScene(const std::string &name) const {

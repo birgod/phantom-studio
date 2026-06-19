@@ -5,8 +5,8 @@
 #include <memory>
 #include <string>
 
-// Source node: reads a reflected property of any object (resolved by id via
-// PhObjectRegistry, including objects in other scenes) onto its output port.
+// Source node: reads a reflected property from a graph-local or registered
+// scene object onto its output port.
 class PH_API PhGetPropertyNode : public PhGraphNode {
 private:
   struct Impl;
