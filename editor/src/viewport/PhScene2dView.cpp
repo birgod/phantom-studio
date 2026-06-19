@@ -63,8 +63,8 @@ PhScene2dView::PhScene2dView(QQuickItem *parent) : PhSceneView(parent) {}
 
 PhScene2dView::~PhScene2dView() = default;
 
-void PhScene2dView::setScene(PhScene *scene) {
-  if (_scene2d && _canvasController) {
+void PhScene2dView::setSceneId(std::string sceneId) {
+  if (_hasScene2d && _canvasController) {
     auto controller = _canvasController;
     runSceneTask([controller](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)
@@ -74,19 +74,17 @@ void PhScene2dView::setScene(PhScene *scene) {
     });
   }
 
-  _scene2d = scene && scene->getSceneType() == PhScene::SceneType::Scene2D
-                 ? static_cast<PhScene2d *>(scene)
-                 : nullptr;
-  if (!_scene2d) {
+  _hasScene2d = !sceneId.empty();
+  if (!_hasScene2d) {
     _selectedObjectId.clear();
     _viewZoom = 1.0f;
     _viewOffset = QPointF(0.0, 0.0);
     _canvasWidth = 1920;
     _canvasHeight = 1080;
   }
-  PhSceneView::setScene(scene);
+  PhSceneView::setSceneId(std::move(sceneId));
 
-  if (_scene2d) {
+  if (_hasScene2d) {
     if (!_canvasController)
       _canvasController = std::make_shared<PhCanvasControllerComponent2d>();
     auto controller = _canvasController;
@@ -103,15 +101,13 @@ void PhScene2dView::setScene(PhScene *scene) {
   updateRuntimeRenderRequest();
 }
 
-void PhScene2dView::setScene(PhScene2d *scene) {
-  setScene(static_cast<PhScene *>(scene));
-}
+void PhScene2dView::clearScene() { setSceneId({}); }
 
 void PhScene2dView::setSelectedNodeId(std::string objectId) {
   if (_selectedObjectId == objectId)
     return;
 
-  if (_gizmoComponent && _scene2d) {
+  if (_gizmoComponent && _hasScene2d) {
     auto gizmo = _gizmoComponent;
     const std::string selectedId = _selectedObjectId;
     runSceneTask([gizmo, selectedId](PhScene &scene) {
@@ -126,7 +122,7 @@ void PhScene2dView::setSelectedNodeId(std::string objectId) {
 
   _selectedObjectId = std::move(objectId);
 
-  if (!_selectedObjectId.empty() && _scene2d) {
+  if (!_selectedObjectId.empty() && _hasScene2d) {
     if (!_gizmoComponent)
       _gizmoComponent = std::make_shared<PhGizmoComponent2d>();
     auto gizmo = _gizmoComponent;
@@ -141,7 +137,7 @@ void PhScene2dView::setSelectedNodeId(std::string objectId) {
     });
   }
   // The selected node shows the gizmo instead of the hover highlight
-  if (_scene2d) {
+  if (_hasScene2d) {
     const std::string selectedId = _selectedObjectId;
     runSceneTask([selectedId](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)
@@ -228,7 +224,7 @@ QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
 void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
-  if (!_scene2d)
+  if (!_hasScene2d)
     return;
   const bool fitView = _pendingViewFit && w > 0 && h > 0;
   if (fitView)
@@ -280,7 +276,7 @@ void PhScene2dView::onHoverLeft() {
 }
 
 void PhScene2dView::onHoverMoved(float x, float y) {
-  if (!_scene2d)
+  if (!_hasScene2d)
     return;
 
   auto gizmo = _gizmoComponent;
@@ -379,7 +375,7 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
 void PhScene2dView::doInvalidateSceneGraph() { _sceneNode = nullptr; }
 
 void PhScene2dView::refreshViewState(bool notify) {
-  if (!_scene2d)
+  if (!_hasScene2d)
     return;
   QPointer<PhScene2dView> view(this);
   postSceneTask([view, notify](PhScene &scene) {
@@ -413,7 +409,7 @@ void PhScene2dView::refreshViewState(bool notify) {
 }
 
 void PhScene2dView::updateRuntimeRenderRequest() {
-  if (!_scene2d)
+  if (!_hasScene2d)
     return;
   PhSceneRenderRequest request;
   request.width = static_cast<int>(width());
@@ -427,7 +423,7 @@ void PhScene2dView::updateRuntimeRenderRequest() {
 // Drop item
 // ---------------------------------------------------------------------------
 void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
-  if (!_scene2d)
+  if (!_hasScene2d)
     return;
   const PhDragItem item = PhDragItem::parse(descriptor);
   if (!item.isValid())

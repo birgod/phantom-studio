@@ -814,7 +814,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         if (auto *view = root->findChild<PhScene2dView *>()) {
           if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
             view->setRuntime(ss->getRuntime(assetPath.toStdString()));
-          view->setScene(scenePtr);
+          view->setSceneId(scenePtr->getId());
           view->setSelectionModel(_selection);
           if (auto it = _sceneEntries.find(assetPath);
               it != _sceneEntries.end()) {
@@ -990,9 +990,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   auto applyScene = [this, qw, scenePtr, cameraNodeId, assetPath]() {
     if (auto *root = qw->rootObject())
       if (auto *view = root->findChild<PhScene3dView *>()) {
-        view->setScene(scenePtr);
         if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
           view->setRuntime(ss->getRuntime(assetPath.toStdString()));
+        view->setSceneId(scenePtr->getId());
         view->setCameraNodeId(cameraNodeId);
         view->setSelectionModel(_selection);
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
@@ -1107,7 +1107,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget())) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhSceneView *>())
-          view->setScene(nullptr);
+          view->clearScene();
       // Graph docks keep a PhGraphModel holding the scene; clear it too, else a
       // bound QML expression re-reads getNodes() on the freed scene.
       if (auto *graphModel = qw->findChild<PhGraphModel *>())
@@ -1251,7 +1251,7 @@ void PhMainWindow::clearAllScenes() {
     if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget())) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhSceneView *>())
-          view->setScene(nullptr);
+          view->clearScene();
       if (auto *graphModel = qw->findChild<PhGraphModel *>())
         graphModel->setScene(nullptr);
     }

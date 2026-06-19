@@ -24,8 +24,8 @@ public:
   explicit PhScene3dView(QQuickItem *parent = nullptr);
   ~PhScene3dView() override;
 
-  void setScene(PhScene3d *scene);
-  using PhSceneView::setScene;
+  void setSceneId(std::string sceneId);
+  void clearScene() override;
 
   void setCameraNodeId(std::string objectId);
   void setTargetPosition(const PhVector3f &pos);
@@ -38,7 +38,6 @@ signals:
   void gizmoModeChanged();
 
 protected:
-  void setScene(PhScene *scene) override;
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onHoverEntered() override;
   void onHoverLeft() override;
@@ -58,7 +57,7 @@ private:
 
   class PhScene3dViewNode;
   PhScene3dViewNode *_node = nullptr;
-  PhScene3d *_scene3d = nullptr;
+  bool _hasScene3d = false;
 
   std::string _cameraNodeId;
   std::string _cameraComponentId;

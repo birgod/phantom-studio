@@ -188,7 +188,7 @@ public:
                                      const QVariant &value);
 
   void setScene(PhScene *scene);
-  bool hasScene() const { return _scene != nullptr; }
+  bool hasScene() const { return !_sceneId.empty(); }
   bool isInspectingScene(const PhScene *scene) const;
   QString sceneName() const;
   QVariantList sceneProperties() const;
@@ -416,8 +416,11 @@ private:
                                 std::string name, PhVariant value,
                                 std::function<void()> refresh);
   void finishEdit(bool refreshAfterCommit);
+  PhScene *sceneById(const std::string &sceneId) const;
   PhScene *sceneForCurrentEdit() const;
   PhScene *sceneForTarget(PhObject *target) const;
+  std::shared_ptr<PhSceneRuntime>
+  runtimeForSceneId(const std::string &sceneId) const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
   void postSceneMutationTask(PhScene *scene,
                              std::function<void(PhScene &)> task,
@@ -451,7 +454,7 @@ private:
       std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make);
 
   PhPropertyEditSession _editSession;
-  PhScene *_sceneEditSessionScene = nullptr;
+  std::string _sceneEditSessionSceneId;
   uint64_t _sceneEditSessionId = 0;
   bool _sceneEditSessionActive = false;
 
@@ -460,7 +463,6 @@ private:
   PhNode2d *_node2d = nullptr;
   PhScene *_node2dScene = nullptr;
   std::shared_ptr<PhResource> _resource;
-  PhScene *_scene = nullptr;
   PhObject *_object = nullptr;
   PhScene *_objectScene = nullptr; // owning scene of _object (breadcrumb)
   QString _resourceAssetPath;      // source asset path of _resource (header)

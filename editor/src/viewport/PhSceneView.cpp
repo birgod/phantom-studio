@@ -53,12 +53,13 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
 // is owned by Qt and torn down on the render thread, so no cleanup is needed.
 PhSceneView::~PhSceneView() = default;
 
-void PhSceneView::setScene(PhScene *scene) {
-  if (!scene && _runtime)
+void PhSceneView::clearScene() { setSceneId({}); }
+
+void PhSceneView::setSceneId(std::string sceneId) {
+  if (sceneId.empty() && _runtime)
     _runtime->removeRenderRequest(_viewportId);
-  _scene = scene;
-  _sceneId = scene ? scene->getId() : std::string{};
-  if (!scene)
+  _sceneId = std::move(sceneId);
+  if (_sceneId.empty())
     _runtime.reset();
   update();
 }
@@ -87,10 +88,7 @@ bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task) {
     _runtime->tick();
     return true;
   }
-  if (!_scene)
-    return false;
-  task(*_scene);
-  return true;
+  return false;
 }
 
 void PhSceneView::setRuntimeRenderRequest(PhSceneRenderRequest request) {
@@ -239,7 +237,7 @@ void PhSceneView::hoverMoveEvent(QHoverEvent *e) {
 }
 
 void PhSceneView::wheelEvent(QWheelEvent *e) {
-  if (_scene) {
+  if (hasScene()) {
     postViewportEvent(PhInputTranslator::toPhMouseScrollEvent(e),
                       [this](bool) { onAfterWheelScroll(); });
     e->accept();

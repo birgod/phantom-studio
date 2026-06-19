@@ -46,22 +46,18 @@ PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {}
 
 PhScene3dView::~PhScene3dView() = default;
 
-void PhScene3dView::setScene(PhScene *scene) {
-  auto *scene3d = scene && scene->getSceneType() == PhScene::SceneType::Scene3D
-                      ? static_cast<PhScene3d *>(scene)
-                      : nullptr;
-  if (_scene3d != scene3d) {
+void PhScene3dView::setSceneId(std::string sceneId) {
+  const bool hasScene3d = !sceneId.empty();
+  if (_hasScene3d != hasScene3d || baseSceneId() != sceneId) {
     setSelectedNodeId({});
     setCameraNodeId({});
   }
-  _scene3d = scene3d;
-  PhSceneView::setScene(scene);
+  _hasScene3d = hasScene3d;
+  PhSceneView::setSceneId(std::move(sceneId));
   updateRuntimeRenderRequest();
 }
 
-void PhScene3dView::setScene(PhScene3d *scene) {
-  setScene(static_cast<PhScene *>(scene));
-}
+void PhScene3dView::clearScene() { setSceneId({}); }
 
 void PhScene3dView::setCameraNodeId(std::string objectId) {
   if (_cameraNodeId == objectId)
@@ -140,7 +136,7 @@ void PhScene3dView::setSelectedNodeId(std::string objectId) {
   if (_selectedObjectId == objectId)
     return;
 
-  if (_gizmoComponent && _scene3d) {
+  if (_gizmoComponent && _hasScene3d) {
     auto gizmo = _gizmoComponent;
     const std::string selectedId = _selectedObjectId;
     runSceneTask([gizmo, selectedId](PhScene &scene) {
@@ -155,7 +151,7 @@ void PhScene3dView::setSelectedNodeId(std::string objectId) {
 
   _selectedObjectId = std::move(objectId);
 
-  if (!_selectedObjectId.empty() && _scene3d) {
+  if (!_selectedObjectId.empty() && _hasScene3d) {
     if (!_gizmoComponent)
       _gizmoComponent = std::make_shared<PhGizmoComponent3d>();
     auto gizmo = _gizmoComponent;
@@ -226,7 +222,7 @@ void PhScene3dView::setGizmoMode(int mode) {
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
 void PhScene3dView::onViewportResized(uint32_t w, uint32_t h) {
-  if (!_scene3d)
+  if (!_hasScene3d)
     return;
   auto gizmo = _gizmoComponent;
   const std::string cameraNodeId = _cameraNodeId;
@@ -289,7 +285,7 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   if (!_pressForSelect || event.button != PhMouseButtonEvent::Button::Left)
     return;
   _pressForSelect = false;
-  if (!_scene3d || !_selection)
+  if (!_hasScene3d || !_selection)
     return;
 
   // Only a click (not an orbit drag) selects.
@@ -352,7 +348,7 @@ void PhScene3dView::doInvalidateSceneGraph() { _node = nullptr; }
 void PhScene3dView::updateRuntimeRenderRequest() {
   PhSceneRenderRequest request;
   request.enabled = false;
-  if (!_scene3d) {
+  if (!_hasScene3d) {
     setRuntimeRenderRequest(std::move(request));
     return;
   }

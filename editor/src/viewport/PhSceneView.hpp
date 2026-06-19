@@ -17,10 +17,10 @@ public:
   explicit PhSceneView(QQuickItem *parent = nullptr);
   ~PhSceneView() override;
 
-  virtual void setScene(PhScene *scene);
+  virtual void clearScene();
   void setRuntime(std::shared_ptr<PhSceneRuntime> runtime);
-  PhScene *baseScene() const { return _scene; }
   const std::string &baseSceneId() const { return _sceneId; }
+  bool hasScene() const { return !_sceneId.empty(); }
   uint64_t viewportId() const { return _viewportId; }
 
 protected:
@@ -58,6 +58,7 @@ protected:
 
   void postSceneTask(std::function<void(PhScene &)> task);
   bool runSceneTask(std::function<void(PhScene &)> task);
+  void setSceneId(std::string sceneId);
   void setRuntimeRenderRequest(PhSceneRenderRequest request);
   std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;
   virtual void onRuntimeChanged() {}
@@ -73,7 +74,6 @@ private:
                          std::function<void(bool)> completion = {});
   void releaseResources() override final;
 
-  PhScene *_scene = nullptr;
   std::string _sceneId;
   std::shared_ptr<PhSceneRuntime> _runtime;
   uint64_t _viewportId = 0;

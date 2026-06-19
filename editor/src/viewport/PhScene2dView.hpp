@@ -21,8 +21,8 @@ public:
   explicit PhScene2dView(QQuickItem *parent = nullptr);
   ~PhScene2dView() override;
 
-  void setScene(PhScene2d *scene);
-  using PhSceneView::setScene;
+  void setSceneId(std::string sceneId);
+  void clearScene() override;
 
   void setSelectionModel(PhSelectionModel *selection);
 
@@ -39,7 +39,6 @@ signals:
   void viewChanged();
 
 protected:
-  void setScene(PhScene *scene) override;
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onHoverEntered() override;
   void onHoverLeft() override;
@@ -65,7 +64,7 @@ private:
   class PhScene2dViewNode;
   PhScene2dViewNode *_sceneNode = nullptr;
 
-  PhScene2d *_scene2d = nullptr;
+  bool _hasScene2d = false;
   std::string _selectedObjectId;
   PhSelectionModel *_selection = nullptr;
   bool _pendingViewFit = false;
