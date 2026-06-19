@@ -134,6 +134,13 @@ public:
   Q_INVOKABLE bool canDelete(const QModelIndex &index) const;
   Q_INVOKABLE bool canSavePrefab(const QModelIndex &index) const;
   Q_INVOKABLE bool isGraphSceneItem(const QModelIndex &index) const;
+
+  // Per-scene playback control for the outliner row buttons. The index may be a
+  // scene row or any descendant node (resolved up to its owning scene).
+  Q_INVOKABLE void startScene(const QModelIndex &index);
+  Q_INVOKABLE void stopScene(const QModelIndex &index);
+  Q_INVOKABLE void pauseScene(const QModelIndex &index); // toggles pause/resume
+  Q_INVOKABLE void stepScene(const QModelIndex &index);
   Q_INVOKABLE QString stableKey(const QModelIndex &index) const;
   // Expansion state by stable key. Owned here (not in QML) so the main window
   // can persist it per project and restore it on load.

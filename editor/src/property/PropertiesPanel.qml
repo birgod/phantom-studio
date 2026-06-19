@@ -49,6 +49,17 @@ Rectangle {
                     color: "#cccccc"; font.pixelSize: 11; font.bold: true
                     elide: Text.ElideRight
                 }
+                // Scene playback controls, top-right of the inspector header.
+                PhPlaybackBar {
+                    visible: propertyModel.hasScene
+                    running: propertyModel.sceneRunning
+                    paused: propertyModel.scenePaused
+                    onPlayPauseClicked: propertyModel.sceneRunning
+                                        ? propertyModel.pauseScene()
+                                        : propertyModel.startScene()
+                    onStopClicked: propertyModel.stopScene()
+                    onStepClicked: propertyModel.stepScene()
+                }
                 PhBoolField {
                     visible: propertyModel.headerHasActive
                     checked: propertyModel.headerActive
@@ -117,39 +128,8 @@ Rectangle {
         }
 
         // ── Scene ─────────────────────────────────────────────────────────
-
-        Rectangle { visible: propertyModel.hasScene; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
-            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Playback"; color: "#4ec9b0"; font.pixelSize: 11; font.bold: true } }
-
-        // Unified scene playback controls (Stopped / Running / Paused).
-        RowLayout {
-            id: sceneBar
-            visible: propertyModel.hasScene
-            Layout.fillWidth: true
-            spacing: 6
-            readonly property bool active: propertyModel.sceneRunning || propertyModel.scenePaused
-            PhButton {
-                // Play (stopped) / Pause (running) / Resume (paused).
-                text: propertyModel.sceneRunning ? "⏸ Pause"
-                    : propertyModel.scenePaused ? "▶ Resume" : "▶ Play"
-                onClicked: propertyModel.sceneRunning ? propertyModel.pauseScene()
-                                                      : propertyModel.startScene()
-            }
-            PhButton {
-                text: "■ Stop"
-                enabled: sceneBar.active
-                onClicked: propertyModel.stopScene()
-            }
-            PhButton {
-                // Stepping only makes sense while paused (running already
-                // advances every frame).
-                text: "Step"
-                enabled: propertyModel.scenePaused
-                onClicked: propertyModel.stepScene()
-            }
-            Item { Layout.fillWidth: true }
-        }
+        // Playback controls live in the header (top-right); scene properties
+        // follow directly.
 
         Repeater {
             model: propertyModel.hasScene ? propertyModel.sceneProperties : []

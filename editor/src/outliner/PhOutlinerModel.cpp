@@ -1018,6 +1018,62 @@ bool PhOutlinerModel::isGraphSceneItem(const QModelIndex &index) const {
          item->scene->getSceneType() == PhScene::SceneType::SceneGraph;
 }
 
+void PhOutlinerModel::startScene(const QModelIndex &index) {
+  PhScene *scene = targetScene(index);
+  if (!scene)
+    return;
+  // Stopped -> start; paused -> resume (mirrors the inspector playback bar).
+  if (scene->getSceneState() == PhScene::SceneState::Paused) {
+    if (auto runtime = runtimeForScene(scene))
+      runtime->resume();
+    else
+      runSceneTask(scene, [](PhScene &s) { s.resume(); });
+  } else if (auto runtime = runtimeForScene(scene)) {
+    runtime->start();
+  } else {
+    runSceneTask(scene, [](PhScene &s) { s.start(); });
+  }
+  refresh();
+}
+
+void PhOutlinerModel::stopScene(const QModelIndex &index) {
+  PhScene *scene = targetScene(index);
+  if (!scene)
+    return;
+  if (auto runtime = runtimeForScene(scene))
+    runtime->stop();
+  else
+    runSceneTask(scene, [](PhScene &s) { s.stop(); });
+  refresh();
+}
+
+void PhOutlinerModel::pauseScene(const QModelIndex &index) {
+  PhScene *scene = targetScene(index);
+  if (!scene)
+    return;
+  const auto state = scene->getSceneState();
+  if (state == PhScene::SceneState::Running) {
+    if (auto runtime = runtimeForScene(scene))
+      runtime->pause();
+    else
+      runSceneTask(scene, [](PhScene &s) { s.pause(); });
+  } else if (state == PhScene::SceneState::Paused) {
+    if (auto runtime = runtimeForScene(scene))
+      runtime->resume();
+    else
+      runSceneTask(scene, [](PhScene &s) { s.resume(); });
+  }
+  refresh();
+}
+
+void PhOutlinerModel::stepScene(const QModelIndex &index) {
+  PhScene *scene = targetScene(index);
+  if (!scene)
+    return;
+  runSceneTask(scene, [](PhScene &s) { s.step(); });
+  refresh();
+}
+
 QString PhOutlinerModel::stableKey(const QModelIndex &index) const {
   auto *item = itemFromIndex(index);
   return item ? item->key : QString{};

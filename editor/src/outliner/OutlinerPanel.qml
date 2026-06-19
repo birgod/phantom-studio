@@ -215,22 +215,6 @@ Rectangle {
         return ""
     }
 
-    function stateColor(sceneState) {
-        if (sceneState === "Running")
-            return "#6a9955"
-        if (sceneState === "Paused")
-            return "#d7ba7d"
-        return "#858585"
-    }
-
-    function sceneStateIcon(sceneState) {
-        if (sceneState === "Running")
-            return "player-play"
-        if (sceneState === "Paused")
-            return "player-pause"
-        return "player-stop"
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 4
@@ -435,7 +419,7 @@ Rectangle {
                         anchors.left: typeBadge.right
                         anchors.leftMargin: 6
                         anchors.right: parent.right
-                        anchors.rightMargin: (isScene || hasActiveToggle) ? 28 : 8
+                        anchors.rightMargin: isScene ? 70 : (hasActiveToggle ? 28 : 8)
                         anchors.verticalCenter: parent.verticalCenter
                         height: parent.height
                         readonly property string displayName:
@@ -470,20 +454,21 @@ Rectangle {
                         }
                     }
 
-                    Image {
-                        id: stateBadge
+                    // Per-scene playback controls (Play/Pause · Stop · Step).
+                    PhPlaybackBar {
+                        id: playbackBar
+                        z: 20
                         anchors.right: parent.right
-                        anchors.rightMargin: 8
+                        anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
-                        width: isScene ? 14 : 0
-                        height: 14
                         visible: isScene
-                        smooth: true
-                        sourceSize.width: 14
-                        sourceSize.height: 14
-                        source: "image://phicon/"
-                                + outlinerPanel.sceneStateIcon(model.sceneState)
-                                + "?color=" + encodeURIComponent(outlinerPanel.stateColor(model.sceneState))
+                        iconSize: 12
+                        running: model.sceneState === "Running"
+                        paused: model.sceneState === "Paused"
+                        onPlayPauseClicked: running ? outlinerModel.pauseScene(nodeIndex)
+                                                    : outlinerModel.startScene(nodeIndex)
+                        onStopClicked: outlinerModel.stopScene(nodeIndex)
+                        onStepClicked: outlinerModel.stepScene(nodeIndex)
                     }
 
                     // Eye toggle: flips the node's `active` property through the
