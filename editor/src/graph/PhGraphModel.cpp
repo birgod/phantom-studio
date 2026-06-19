@@ -292,7 +292,7 @@ void PhGraphModel::selectNode(const QString &id) {
   }
   if (id.isEmpty()) {
     // Empty canvas: pick the scene itself, mirroring the 2D viewport.
-    _selection->select(PhSelectionModel::Kind::Scene, _scene, _scene);
+    _selection->selectScene(_scene);
     return;
   }
 
@@ -316,7 +316,7 @@ void PhGraphModel::selectNode(const QString &id) {
                   return;
                 }
               }
-              selection->select(PhSelectionModel::Kind::Scene, scene, scene);
+              selection->selectScene(scene);
             },
             Qt::QueuedConnection);
       },

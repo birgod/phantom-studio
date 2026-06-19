@@ -13,14 +13,15 @@ void PhSelectionModel::select(Selection selection) {
   emit changed(_current);
 }
 
-void PhSelectionModel::select(Kind kind, PhObject *object, PhScene *scene) {
-  select(Selection{kind, object, scene});
+void PhSelectionModel::selectScene(PhScene *scene) {
+  select(Selection{
+      Kind::Scene, nullptr, scene, {}, scene ? scene->getId() : std::string{}});
 }
 
 bool PhSelectionModel::selectById(Kind kind, const std::string &objectId,
                                   PhScene *scene) {
   if (kind == Kind::Scene) {
-    select(kind, scene, scene);
+    selectScene(scene);
     return scene != nullptr;
   }
   if (objectId.empty())

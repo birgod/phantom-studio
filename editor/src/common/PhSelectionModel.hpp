@@ -46,7 +46,7 @@ public:
   Kind kind() const { return _current.kind; }
 
   void select(Selection selection);
-  void select(Kind kind, PhObject *object, PhScene *scene);
+  void selectScene(PhScene *scene);
   bool selectById(Kind kind, const std::string &objectId, PhScene *scene);
   void clear() { select({}); }
   // Drop the selection if it belongs to a scene being closed, so reflectors

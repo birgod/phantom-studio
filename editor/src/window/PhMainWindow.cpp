@@ -26,7 +26,6 @@
 #include <PhLogger.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
-#include <PhObjectRegistry.hpp>
 #include <PhProjectConfig.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
@@ -85,14 +84,6 @@
 #include "ads_globals.h"
 
 namespace {
-
-PhObject *resolveSelectionObject(const PhSelectionModel::Selection &selection) {
-  if (!selection.objectId.empty()) {
-    if (auto *object = PhObjectRegistry::resolve(selection.objectId))
-      return object;
-  }
-  return selection.object;
-}
 
 // OBS-style panel chrome painted on top of an ADS dock area: the area stays
 // rectangular (tiles cleanly), and the content is inset by a padding and given
@@ -382,20 +373,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _outlinerModel->setSelectionModel(_selection);
   connect(_selection, &PhSelectionModel::changed, this,
           [this](const PhSelectionModel::Selection &sel) {
-            using Kind = PhSelectionModel::Kind;
-            auto *object = resolveSelectionObject(sel);
             if (sel.scene)
               activateSceneFor(sel.scene);
-            _propertyModel->setNode(sel.kind == Kind::Node3d
-                                        ? dynamic_cast<PhNode3d *>(object)
-                                        : nullptr);
-            _propertyModel->setNode2d(sel.kind == Kind::Node2d
-                                          ? dynamic_cast<PhNode2d *>(object)
-                                          : nullptr);
-            _propertyModel->setObject(
-                sel.kind == Kind::GraphNode ? object : nullptr, sel.scene);
-            if (sel.kind == Kind::Scene)
-              _propertyModel->setScene(sel.scene);
+            _propertyModel->setSelection(sel);
           });
   connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
           &PhMainWindow::persistOpenScenes);
@@ -443,8 +423,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       ads::CDockManager::MiddleMouseButtonClosesTab, true);
   // Don't undock a widget on a double-click of its tab or title bar; floating
   // should only happen via an explicit drag.
-  ads::CDockManager::setConfigFlag(
-      ads::CDockManager::DoubleClickUndocksWidget, false);
+  ads::CDockManager::setConfigFlag(ads::CDockManager::DoubleClickUndocksWidget,
+                                   false);
   _dockManager = new ads::CDockManager(this);
 
   // The splitter handles between panels are the most visible bit of ADS chrome.
@@ -937,7 +917,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   dock->setWidget(qw);
 
   PhScene3d *scenePtr = scene.get();
-  PhNode3d *camNodePtr = editorCameraNode;
+  const std::string cameraNodeId =
+      editorCameraNode ? editorCameraNode->getId() : std::string{};
 
   SceneEntry entry;
   entry.scene = std::move(scene);
@@ -945,13 +926,13 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   _sceneEntries.emplace(assetPath, std::move(entry));
   noteSceneOpened(assetPath);
 
-  auto applyScene = [this, qw, scenePtr, camNodePtr, assetPath]() {
+  auto applyScene = [this, qw, scenePtr, cameraNodeId, assetPath]() {
     if (auto *root = qw->rootObject())
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setScene(scenePtr);
         if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
           view->setRuntime(ss->getRuntime(assetPath.toStdString()));
-        view->setCameraNode(camNodePtr);
+        view->setCameraNodeId(cameraNodeId);
         view->setSelectionModel(_selection);
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
           it->second.view = view;

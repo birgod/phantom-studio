@@ -7,7 +7,6 @@
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
-#include <PhRef.hpp>
 #include <PhScene2d.hpp>
 #include <QCoreApplication>
 #include <QImage>
@@ -81,7 +80,6 @@ void PhScene2dView::setScene(PhScene *scene) {
 
   _scene2d = static_cast<PhScene2d *>(scene);
   if (!_scene2d) {
-    _selectedNode = nullptr;
     _selectedObjectId.clear();
     _viewZoom = 1.0f;
     _viewOffset = QPointF(0.0, 0.0);
@@ -111,53 +109,54 @@ void PhScene2dView::setScene(PhScene2d *scene) {
   setScene(static_cast<PhScene *>(scene));
 }
 
-void PhScene2dView::setSelectedNode(PhNode2d *node) {
+void PhScene2dView::setSelectedNodeId(std::string objectId) {
+  if (_selectedObjectId == objectId)
+    return;
+
   if (_gizmoComponent && _scene2d) {
     auto gizmo = _gizmoComponent;
-    PhRef<PhNode2d> selectedRef(_selectedNode);
-    runSceneTask([gizmo, selectedRef](PhScene &scene) {
+    const std::string selectedId = _selectedObjectId;
+    runSceneTask([gizmo, selectedId](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
       scene2d.removePriorityEventHandler(gizmo.get());
-      if (auto *selected = selectedRef.get())
+      if (auto *selected = findNode2dById(&scene2d, selectedId))
         selected->removeComponent(gizmo.get());
     });
   }
 
-  _selectedNode = node;
-  _selectedObjectId = _selectedNode ? _selectedNode->getId() : std::string{};
+  _selectedObjectId = std::move(objectId);
 
-  if (_selectedNode && _scene2d) {
+  if (!_selectedObjectId.empty() && _scene2d) {
     if (!_gizmoComponent)
       _gizmoComponent = std::make_shared<PhGizmoComponent2d>();
     auto gizmo = _gizmoComponent;
-    PhRef<PhNode2d> selectedRef(_selectedNode);
-    runSceneTask([gizmo, selectedRef](PhScene &scene) {
+    const std::string selectedId = _selectedObjectId;
+    runSceneTask([gizmo, selectedId](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
-      if (auto *selected = selectedRef.get())
+      if (auto *selected = findNode2dById(&scene2d, selectedId))
         selected->addComponent(gizmo);
       scene2d.addPriorityEventHandler(gizmo.get());
     });
   }
   // The selected node shows the gizmo instead of the hover highlight
   if (_scene2d) {
-    PhRef<PhNode2d> selectedRef(node);
-    runSceneTask([selectedRef](PhScene &scene) {
+    const std::string selectedId = _selectedObjectId;
+    runSceneTask([selectedId](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
-      if (scene2d.getHoverNode() == selectedRef.get())
+      auto *hoverNode = scene2d.getHoverNode();
+      if (hoverNode && hoverNode->getId() == selectedId)
         scene2d.setHoverNode(nullptr);
     });
   }
   updateRuntimeRenderRequest();
   update();
 }
-
-PhNode2d *PhScene2dView::selectedNode() const { return _selectedNode; }
 
 void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
   if (_selection == selection)
@@ -172,12 +171,12 @@ void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
 
 void PhScene2dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
-  PhNode2d *node = (selection.kind == PhSelectionModel::Kind::Node2d &&
-                    selection.scene == baseScene())
-                       ? findNode2dById(baseScene(), selection.objectId)
-                       : nullptr;
-  if (node != _selectedNode)
-    setSelectedNode(node);
+  const std::string objectId =
+      (selection.kind == PhSelectionModel::Kind::Node2d &&
+       selection.scene == baseScene())
+          ? selection.objectId
+          : std::string{};
+  setSelectedNodeId(objectId);
 }
 
 float PhScene2dView::viewZoom() const { return _viewZoom; }
@@ -334,8 +333,7 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
                 return;
               if (!selection->selectById(PhSelectionModel::Kind::Node2d, hitId,
                                          view->baseScene()))
-                selection->select(PhSelectionModel::Kind::Scene,
-                                  view->baseScene(), view->baseScene());
+                selection->selectScene(view->baseScene());
             },
             Qt::QueuedConnection);
     });
@@ -436,7 +434,6 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
     return;
 
   const std::string name = node->getName();
-  PhRef<PhNode2d> rootRef(_scene2d->getRootNode());
   auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(
       std::unique_ptr<PhNode2d>(node));
   auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
@@ -444,8 +441,11 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   QPointer<PhSelectionModel> selection(_selection);
 
   // New nodes go to the top of the scene's children (index 0).
-  runSceneTask([view, selection, cs, rootRef, nodeBox, name](PhScene &scene) {
-    auto *root = rootRef.get();
+  runSceneTask([view, selection, cs, nodeBox, name](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    auto *root = scene2d.getRootNode();
     if (!root || !*nodeBox)
       return;
     auto *inserted = nodeBox->get();
@@ -458,19 +458,18 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
     }
     if (scene.getSceneState() == PhScene::SceneState::Running)
       inserted->start();
-    PhRef<PhNode2d> insertedRef(inserted);
     if (!view)
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, selection, insertedId, insertedRef] {
+        [view, selection, insertedId] {
           if (!view)
             return;
           if (selection)
             selection->selectById(PhSelectionModel::Kind::Node2d, insertedId,
                                   view->baseScene());
           else
-            view->setSelectedNode(insertedRef.get());
+            view->setSelectedNodeId(insertedId);
           view->update();
         },
         Qt::QueuedConnection);

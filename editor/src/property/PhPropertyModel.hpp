@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhSelectionModel.hpp"
 #include <PhNode2d.hpp>
 #include <PhPropertyEditSession.hpp>
 #include <PhQuaternion.hpp>
@@ -144,6 +145,8 @@ public:
   PhNode2d *node2d() const { return _node2d; }
   bool hasNode2d() const { return _node2d != nullptr; }
   quintptr nodeKey2d() const;
+
+  void setSelection(const PhSelectionModel::Selection &selection);
 
   void setResource(std::shared_ptr<PhResource> resource);
   bool hasResource() const { return _resource != nullptr; }
@@ -332,7 +335,6 @@ private:
   // The editable object behind the header (node/object), or null for
   // scene/resource. setHeaderName/Active/Tag route a reflected write to it and
   // refresh the active channel, so one path covers all node kinds.
-  PhObject *headerTarget() const;
   void applyHeaderProperty(std::string name, PhVariant value);
 
   void clearNodePropertyChangeConnection();
@@ -371,6 +373,9 @@ private:
   // Route a property write through the active edit gesture (live apply) or
   // emit a single command when no gesture is active.
   void applyProperty(PhObject *target, std::string name, PhVariant value);
+  void applySceneObjectProperty(PhScene *scene, const std::string &objectId,
+                                std::string name, PhVariant value,
+                                std::function<void()> refresh);
   void finishEdit(bool refreshAfterCommit);
   PhScene *sceneForCurrentEdit() const;
   PhScene *sceneForTarget(PhObject *target) const;
@@ -412,6 +417,10 @@ private:
   PhObject *_object = nullptr;
   PhScene *_objectScene = nullptr; // owning scene of _object (breadcrumb)
   QString _resourceAssetPath;      // source asset path of _resource (header)
+  std::string _nodeId;
+  std::string _node2dId;
+  std::string _objectId;
+  std::string _sceneId;
   QString _nodeNameSnapshot;
   QString _nodeTagSnapshot;
   bool _nodeActiveSnapshot = false;

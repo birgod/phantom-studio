@@ -27,9 +27,8 @@ public:
   void setScene(PhScene3d *scene);
   using PhSceneView::setScene;
 
-  void setCameraNode(PhNode3d *node);
+  void setCameraNodeId(std::string objectId);
   void setTargetPosition(const PhVector3f &pos);
-  void setSelectedNode(PhNode3d *node);
   void setSelectionModel(PhSelectionModel *selection);
 
   int gizmoMode() const;
@@ -53,6 +52,7 @@ protected:
   void doInvalidateSceneGraph() override;
 
 private:
+  void setSelectedNodeId(std::string objectId);
   void reflectSelection(const PhSelectionModel::Selection &selection);
   void updateRuntimeRenderRequest();
 
@@ -60,12 +60,10 @@ private:
   PhScene3dViewNode *_node = nullptr;
   PhScene3d *_scene3d = nullptr;
 
-  PhNode3d *_cameraNode = nullptr;
   std::string _cameraNodeId;
   std::string _cameraComponentId;
   std::shared_ptr<PhCameraControllerComponent3d> _cameraComponent;
 
-  PhNode3d *_selectedNode = nullptr;
   std::string _selectedObjectId;
   PhSelectionModel *_selection = nullptr;
   std::shared_ptr<PhGizmoComponent3d> _gizmoComponent;

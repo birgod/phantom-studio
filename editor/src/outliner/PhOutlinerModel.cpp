@@ -18,7 +18,6 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
-#include <PhObjectRegistry.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhResourceServer.hpp>
@@ -104,6 +103,20 @@ QString objectTypeName(PhObject *object) {
   if (auto *type = PhTypeRegistry::getType(&typeid(*object)))
     return QString::fromStdString(type->getName());
   return "Object";
+}
+
+PhObject *findSceneObjectById(PhScene &scene, const std::string &id) {
+  if (id.empty())
+    return nullptr;
+  for (auto *object : scene.collectObjects())
+    if (object && object->getId() == id)
+      return object;
+  return nullptr;
+}
+
+template <class NodeT>
+NodeT *findSceneNodeById(PhScene &scene, const std::string &id) {
+  return dynamic_cast<NodeT *>(findSceneObjectById(scene, id));
 }
 
 QString objectKindName(std::string_view kind) {
@@ -298,9 +311,9 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
       runtime->postPropertyEdit(
           0,
           [objectId, propertyName = std::move(propertyName),
-           propertyValue = std::move(propertyValue)](
-              PhScene &) mutable -> std::optional<PhScenePropertyEdit> {
-            auto *target = PhObjectRegistry::resolve(objectId);
+           propertyValue = std::move(propertyValue)](PhScene &taskScene) mutable
+              -> std::optional<PhScenePropertyEdit> {
+            auto *target = findSceneObjectById(taskScene, objectId);
             if (!target)
               return std::nullopt;
             return PhScenePropertyEdit{PhRef<PhObject>(target),
@@ -321,13 +334,14 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
       return;
     }
 
-    runSceneTask(scene,
-                 [cs = _cs, objectId, propertyName = std::move(propertyName),
-                  propertyValue = std::move(propertyValue)](PhScene &) mutable {
-                   applyObjectPropertyFallback(cs, PhObjectRegistry::resolve(objectId),
-                                               std::move(propertyName),
-                                               std::move(propertyValue));
-                 });
+    runSceneTask(scene, [cs = _cs, objectId,
+                         propertyName = std::move(propertyName),
+                         propertyValue = std::move(propertyValue)](
+                            PhScene &taskScene) mutable {
+      applyObjectPropertyFallback(cs, findSceneObjectById(taskScene, objectId),
+                                  std::move(propertyName),
+                                  std::move(propertyValue));
+    });
   };
 
   if (role == Qt::EditRole || role == NameRole) {
@@ -435,11 +449,11 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
     auto node = std::make_unique<PhNode2d>(nodeName);
     node->addComponent(component);
     PhNode2d *raw = node.get();
-    PhRef<PhNode2d> parentRef(parent);
+    const std::string parentId = parent->getId();
     auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(std::move(node));
     const bool synchronized = runSceneTask(
-        scene, [cs = _cs, parentRef, nodeBox, nodeName](PhScene &taskScene) {
-          auto *parent = parentRef.get();
+        scene, [cs = _cs, parentId, nodeBox, nodeName](PhScene &taskScene) {
+          auto *parent = findSceneNodeById<PhNode2d>(taskScene, parentId);
           if (!parent || !*nodeBox)
             return;
           auto *inserted = nodeBox->get();
@@ -467,11 +481,11 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
     auto node = std::make_unique<PhNode3d>(nodeName);
     node->addComponent(component);
     PhNode3d *raw = node.get();
-    PhRef<PhNode3d> parentRef(parent);
+    const std::string parentId = parent->getId();
     auto nodeBox = std::make_shared<std::unique_ptr<PhNode3d>>(std::move(node));
     const bool synchronized = runSceneTask(
-        scene, [cs = _cs, parentRef, nodeBox, nodeName](PhScene &) {
-          auto *parent = parentRef.get();
+        scene, [cs = _cs, parentId, nodeBox, nodeName](PhScene &taskScene) {
+          auto *parent = findSceneNodeById<PhNode3d>(taskScene, parentId);
           if (!parent || !*nodeBox)
             return;
           if (cs) {
@@ -506,10 +520,9 @@ QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
   }
   const int row = static_cast<int>(scene->getNodeCount());
   PhGraphNode *raw = node.get();
-  const bool synchronized =
-      runSceneTask(scene, [cs = _cs, graphRef = PhRef<PhGraphScene>(scene),
-                           node = std::move(node)](PhScene &) mutable {
-        auto *graph = graphRef.get();
+  const bool synchronized = runSceneTask(
+      scene, [cs = _cs, node = std::move(node)](PhScene &taskScene) mutable {
+        auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
         if (!graph || !node)
           return;
         if (cs)
@@ -561,14 +574,15 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     PhNode2d *node = instancer->instantiate2d(payload);
     if (!node)
       return {};
-    PhNode2d *raw = node;
+    const QString insertedId = QString::fromStdString(node->getId());
     const std::string name = node->getName();
-    PhRef<PhNode2d> rootRef(root);
     auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(
         std::unique_ptr<PhNode2d>(node));
-    const bool synchronized = runSceneTask(
-        scene, [cs = _cs, rootRef, nodeBox, name](PhScene &taskScene) {
-          auto *root = rootRef.get();
+    const bool synchronized =
+        runSceneTask(scene, [cs = _cs, nodeBox, name](PhScene &taskScene) {
+          if (taskScene.getSceneType() != PhScene::SceneType::Scene2D)
+            return;
+          auto *root = static_cast<PhScene2d &>(taskScene).getRootNode();
           if (!root || !*nodeBox)
             return;
           auto *inserted = nodeBox->get();
@@ -584,7 +598,7 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     if (!synchronized)
       return {};
     refresh();
-    return indexFromObject(raw);
+    return indexFromObjectId(insertedId);
   }
 
   auto *root = rootNode3d(scene);
@@ -593,14 +607,15 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
   PhNode3d *node = instancer->instantiate3d(payload);
   if (!node)
     return {};
-  PhNode3d *raw = node;
+  const QString insertedId = QString::fromStdString(node->getId());
   const std::string name = node->getName();
-  PhRef<PhNode3d> rootRef(root);
   auto nodeBox = std::make_shared<std::unique_ptr<PhNode3d>>(
       std::unique_ptr<PhNode3d>(node));
   const bool synchronized =
-      runSceneTask(scene, [cs = _cs, rootRef, nodeBox, name](PhScene &) {
-        auto *root = rootRef.get();
+      runSceneTask(scene, [cs = _cs, nodeBox, name](PhScene &taskScene) {
+        if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
+          return;
+        auto *root = static_cast<PhScene3d &>(taskScene).getRootNode();
         if (!root || !*nodeBox)
           return;
         if (cs) {
@@ -613,7 +628,7 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
   if (!synchronized)
     return {};
   refresh();
-  return indexFromObject(raw);
+  return indexFromObjectId(insertedId);
 }
 
 QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
@@ -641,7 +656,7 @@ QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
 
 void PhOutlinerModel::removeNode(const QModelIndex &index) {
   auto *item = itemFromIndex(index);
-  if (!item || item->kind == ItemKind::Scene)
+  if (!item || item->kind == ItemKind::Scene || item->objectId.isEmpty())
     return;
 
   // The node is about to be deleted; drop it from the shared selection so no
@@ -649,11 +664,11 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
   if (_selection)
     _selection->clear();
 
-  if (auto *node = node2d(index)) {
-    auto *scene = sceneForItem(item);
-    PhRef<PhNode2d> nodeRef(node);
-    auto task = [cs = _cs, nodeRef](PhScene &) {
-      auto *node = nodeRef.get();
+  auto *scene = sceneForItem(item);
+  const std::string objectId = item->objectId.toStdString();
+  if (item->kind == ItemKind::Node2d) {
+    auto task = [cs = _cs, objectId](PhScene &taskScene) {
+      auto *node = findSceneNodeById<PhNode2d>(taskScene, objectId);
       if (!node)
         return;
       if (cs) {
@@ -675,11 +690,9 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
     _lastSignature = buildSignature();
     return;
   }
-  if (auto *node = node3d(index)) {
-    auto *scene = sceneForItem(item);
-    PhRef<PhNode3d> nodeRef(node);
-    auto task = [cs = _cs, nodeRef](PhScene &) {
-      auto *node = nodeRef.get();
+  if (item->kind == ItemKind::Node3d) {
+    auto task = [cs = _cs, objectId](PhScene &taskScene) {
+      auto *node = findSceneNodeById<PhNode3d>(taskScene, objectId);
       if (!node)
         return;
       if (cs) {
@@ -701,14 +714,12 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
     _lastSignature = buildSignature();
     return;
   }
-  if (auto *node = graphNode(index)) {
-    auto *scene = graphScene(sceneForItem(itemFromIndex(index)));
+  if (item->kind == ItemKind::GraphNode) {
+    auto *scene = graphScene(sceneForItem(item));
     if (scene) {
-      PhRef<PhGraphNode> nodeRef(node);
-      auto task = [cs = _cs, graphRef = PhRef<PhGraphScene>(scene),
-                   nodeRef](PhScene &) {
-        auto *graph = graphRef.get();
-        auto *node = nodeRef.get();
+      auto task = [cs = _cs, objectId](PhScene &taskScene) {
+        auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
+        auto *node = graph ? graph->findNode(objectId) : nullptr;
         if (!graph || !node)
           return;
         if (cs)
@@ -781,12 +792,14 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
       return {};
     const size_t rawIndex = rawInsertIndexForVisibleRow2d(
         newParent, std::clamp(row, 0, rowCount(newParentIndex)));
-    PhRef<PhNode2d> nodeRef(node);
-    PhRef<PhNode2d> newParentRef(newParent);
-    const bool synchronized = runSceneTask(
-        destScene, [cs = _cs, nodeRef, newParentRef, rawIndex](PhScene &) {
-          auto *node = nodeRef.get();
-          auto *newParent = newParentRef.get();
+    const QString movedId = QString::fromStdString(node->getId());
+    const std::string nodeId = node->getId();
+    const std::string newParentId = newParent->getId();
+    const bool synchronized =
+        runSceneTask(destScene, [cs = _cs, nodeId, newParentId,
+                                 rawIndex](PhScene &taskScene) {
+          auto *node = findSceneNodeById<PhNode2d>(taskScene, nodeId);
+          auto *newParent = findSceneNodeById<PhNode2d>(taskScene, newParentId);
           if (!node || !newParent)
             return;
           if (cs)
@@ -798,7 +811,7 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
     if (!synchronized)
       return {};
     refresh();
-    return indexFromObject(node);
+    return indexFromObjectId(movedId);
   }
 
   if (auto *node = node3d(index)) {
@@ -810,12 +823,14 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
       return {};
     const size_t rawIndex = rawInsertIndexForVisibleRow(
         newParent, std::clamp(row, 0, rowCount(newParentIndex)));
-    PhRef<PhNode3d> nodeRef(node);
-    PhRef<PhNode3d> newParentRef(newParent);
-    const bool synchronized = runSceneTask(
-        destScene, [cs = _cs, nodeRef, newParentRef, rawIndex](PhScene &) {
-          auto *node = nodeRef.get();
-          auto *newParent = newParentRef.get();
+    const QString movedId = QString::fromStdString(node->getId());
+    const std::string nodeId = node->getId();
+    const std::string newParentId = newParent->getId();
+    const bool synchronized =
+        runSceneTask(destScene, [cs = _cs, nodeId, newParentId,
+                                 rawIndex](PhScene &taskScene) {
+          auto *node = findSceneNodeById<PhNode3d>(taskScene, nodeId);
+          auto *newParent = findSceneNodeById<PhNode3d>(taskScene, newParentId);
           if (!node || !newParent)
             return;
           if (cs)
@@ -827,7 +842,7 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
     if (!synchronized)
       return {};
     refresh();
-    return indexFromObject(node);
+    return indexFromObjectId(movedId);
   }
   return {};
 }
@@ -964,7 +979,7 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
   PhScene *scene = sceneForItem(item);
   switch (item->kind) {
   case ItemKind::Scene:
-    _selection->select(PhSelectionModel::Kind::Scene, item->scene, item->scene);
+    _selection->selectScene(item->scene);
     break;
   case ItemKind::Node3d:
   case ItemKind::Node2d:
@@ -977,7 +992,7 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
                                          : PhSelectionModel::Kind::GraphNode;
     const std::string objectId = item->objectId.toStdString();
     if (!_selection->selectById(kind, objectId, scene))
-      _selection->select(PhSelectionModel::Kind::Scene, scene, scene);
+      _selection->selectScene(scene);
     break;
   }
   }
@@ -1236,13 +1251,6 @@ QModelIndex PhOutlinerModel::indexFromItem(const Item *item) const {
   for (size_t i = 0; i < siblings.size(); ++i)
     if (siblings[i] == item)
       return createIndex(static_cast<int>(i), 0, const_cast<Item *>(item));
-  return {};
-}
-
-QModelIndex PhOutlinerModel::indexFromObject(const PhObject *object) const {
-  for (const auto &item : _items)
-    if (item->object == object)
-      return indexFromItem(item.get());
   return {};
 }
 
@@ -1526,7 +1534,6 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
         item.tag = QString::fromStdString(entry->tag);
         item.active = entry->active;
         item.scene = parentItem.scene;
-        item.object = PhObjectRegistry::resolve(entry->id);
         const size_t childBefore = signature.size();
         append(item);
         const bool acceptedChild = kind == ItemKind::GraphNode
@@ -1762,7 +1769,6 @@ bool PhOutlinerModel::appendDirectoryChildren(
     item->tag = QString::fromStdString(entry->tag);
     item->active = entry->active;
     item->scene = parent->scene;
-    item->object = PhObjectRegistry::resolve(entry->id);
     item->parent = parent;
     Item *raw = appendItem(std::move(item));
     if (kind != ItemKind::GraphNode)
@@ -1979,9 +1985,10 @@ QModelIndex PhOutlinerModel::insertNode3dItem(PhScene *scene,
                                               PhNode3d *node, int row) {
   if (!scene || !parentNode || !node)
     return {};
-  QModelIndex parentIdx = parentNode == rootNode3d(scene)
-                              ? indexFromScene(scene)
-                              : indexFromObject(parentNode);
+  QModelIndex parentIdx =
+      parentNode == rootNode3d(scene)
+          ? indexFromScene(scene)
+          : indexFromObjectId(QString::fromStdString(parentNode->getId()));
   auto *parentItem = itemFromIndex(parentIdx);
   if (!parentItem)
     return {};
@@ -1991,6 +1998,13 @@ QModelIndex PhOutlinerModel::insertNode3dItem(PhScene *scene,
   auto item = std::make_unique<Item>();
   item->kind = ItemKind::Node3d;
   item->sceneName = parentItem->sceneName;
+  item->objectId = QString::fromStdString(node->getId());
+  item->displayName = QString::fromStdString(node->getName());
+  item->objectType = objectTypeName(node);
+  item->sceneType = parentItem->sceneType;
+  item->sceneState = parentItem->sceneState;
+  item->tag = QString::fromStdString(node->getTag());
+  item->active = node->isActive();
   item->scene = scene;
   item->object = node;
   item->parent = parentItem;
@@ -2008,9 +2022,10 @@ QModelIndex PhOutlinerModel::insertNode2dItem(PhScene *scene,
                                               PhNode2d *node, int row) {
   if (!scene || !parentNode || !node)
     return {};
-  QModelIndex parentIdx = parentNode == rootNode2d(scene)
-                              ? indexFromScene(scene)
-                              : indexFromObject(parentNode);
+  QModelIndex parentIdx =
+      parentNode == rootNode2d(scene)
+          ? indexFromScene(scene)
+          : indexFromObjectId(QString::fromStdString(parentNode->getId()));
   auto *parentItem = itemFromIndex(parentIdx);
   if (!parentItem)
     return {};
@@ -2020,6 +2035,13 @@ QModelIndex PhOutlinerModel::insertNode2dItem(PhScene *scene,
   auto item = std::make_unique<Item>();
   item->kind = ItemKind::Node2d;
   item->sceneName = parentItem->sceneName;
+  item->objectId = QString::fromStdString(node->getId());
+  item->displayName = QString::fromStdString(node->getName());
+  item->objectType = objectTypeName(node);
+  item->sceneType = parentItem->sceneType;
+  item->sceneState = parentItem->sceneState;
+  item->tag = QString::fromStdString(node->getTag());
+  item->active = node->isActive();
   item->scene = scene;
   item->object = node;
   item->parent = parentItem;
@@ -2046,6 +2068,11 @@ QModelIndex PhOutlinerModel::insertGraphNodeItem(PhGraphScene *scene,
   auto item = std::make_unique<Item>();
   item->kind = ItemKind::GraphNode;
   item->sceneName = parentItem->sceneName;
+  item->objectId = QString::fromStdString(node->getId());
+  item->displayName = QString::fromStdString(node->getName());
+  item->objectType = objectTypeName(node);
+  item->sceneType = parentItem->sceneType;
+  item->sceneState = parentItem->sceneState;
   item->scene = scene;
   item->object = node;
   item->parent = parentItem;
@@ -2064,11 +2091,11 @@ QModelIndex PhOutlinerModel::addNode3d(PhScene *scene, PhNode3d *parentNode,
     return {};
   PhNode3d *raw = nullptr;
   // New nodes go to the top of their parent's children (index 0).
-  PhRef<PhNode3d> parentRef(parentNode);
+  const std::string parentId = parentNode->getId();
   const std::string nodeName = name.toStdString();
   const bool synchronized =
-      runSceneTask(scene, [cs = _cs, parentRef, nodeName](PhScene &) {
-        auto *parent = parentRef.get();
+      runSceneTask(scene, [cs = _cs, parentId, nodeName](PhScene &taskScene) {
+        auto *parent = findSceneNodeById<PhNode3d>(taskScene, parentId);
         if (!parent)
           return;
         if (cs) {
@@ -2090,11 +2117,11 @@ QModelIndex PhOutlinerModel::addNode2d(PhScene *scene, PhNode2d *parentNode,
     return {};
   PhNode2d *raw = nullptr;
   // New nodes go to the top of their parent's children (index 0).
-  PhRef<PhNode2d> parentRef(parentNode);
+  const std::string parentId = parentNode->getId();
   const std::string nodeName = name.toStdString();
-  const bool synchronized = runSceneTask(scene, [cs = _cs, parentRef,
+  const bool synchronized = runSceneTask(scene, [cs = _cs, parentId,
                                                  nodeName](PhScene &taskScene) {
-    auto *parent = parentRef.get();
+    auto *parent = findSceneNodeById<PhNode2d>(taskScene, parentId);
     if (!parent)
       return;
     PhNode2d *created = nullptr;

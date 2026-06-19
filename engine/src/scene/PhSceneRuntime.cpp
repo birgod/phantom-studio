@@ -4,7 +4,6 @@
 #include "PhEventQueue.hpp"
 #include "PhEventServer.hpp"
 #include "PhNode3d.hpp"
-#include "PhObjectRegistry.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene.hpp"
@@ -50,6 +49,16 @@ makeFrame(const PhSceneRenderRequest &request, uint64_t frameIndex,
   frame->rgba.resize(bytes);
   std::memcpy(frame->rgba.data(), image.data(), bytes);
   return frame;
+}
+
+template <class T>
+T *findSceneObjectById(PhScene &scene, const std::string &id) {
+  if (id.empty())
+    return nullptr;
+  for (auto *object : scene.collectObjects())
+    if (object && object->getId() == id)
+      return dynamic_cast<T *>(object);
+  return nullptr;
 }
 } // namespace
 
@@ -297,14 +306,13 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
         }
       } else if (auto *scene3d =
                      dynamic_cast<PhScene3d *>(_impl->scene.get())) {
-        auto *camera = dynamic_cast<PhCameraComponent3d *>(
-            PhObjectRegistry::resolve(request.cameraId));
+        auto *camera = findSceneObjectById<PhCameraComponent3d>(
+            *scene3d, request.cameraId);
         if (camera) {
           std::vector<PhNode3d *> selectedNodes;
           selectedNodes.reserve(request.selectedObjectIds.size());
           for (const auto &id : request.selectedObjectIds)
-            if (auto *node =
-                    dynamic_cast<PhNode3d *>(PhObjectRegistry::resolve(id)))
+            if (auto *node = findSceneObjectById<PhNode3d>(*scene3d, id))
               selectedNodes.push_back(node);
 
           state.renderer3d.setSize(request.width, request.height);
