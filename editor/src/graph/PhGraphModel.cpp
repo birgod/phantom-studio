@@ -3,6 +3,7 @@
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhCommandServer.hpp>
 #include <PhConnectGraphCommand.hpp>
+#include <PhDateTime.hpp>
 #include <PhDisconnectGraphCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
@@ -368,6 +369,8 @@ QString formatPortValue(const PhVariant &v) {
     return QStringLiteral("(%1, %2)")
         .arg(QString::number(vec2->x(), 'g', 4),
              QString::number(vec2->y(), 'g', 4));
+  if (auto dt = v.getAs<PhDateTime>())
+    return QString::fromStdString(dt->toIso8601());
   return QString::fromStdString(v.toString());
 }
 

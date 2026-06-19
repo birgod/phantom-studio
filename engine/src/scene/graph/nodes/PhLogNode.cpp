@@ -1,4 +1,5 @@
 #include "PhLogNode.hpp"
+#include "PhDateTime.hpp"
 #include "PhGraphPort.hpp"
 #include "PhLogger.hpp"
 #include "PhReflection.hpp"
@@ -6,7 +7,8 @@
 #include <format>
 
 namespace {
-// Vector values would otherwise stringify as "[object @ 0x..]".
+// Object-ref values (vectors, dates) would otherwise stringify as
+// "[object @ 0x..]".
 std::string valueToString(const PhVariant &v) {
   if (!v.isValid())
     return {};
@@ -14,6 +16,8 @@ std::string valueToString(const PhVariant &v) {
     return std::format("({}, {}, {})", vec3->x(), vec3->y(), vec3->z());
   if (auto vec2 = v.getAs<PhVector2f>())
     return std::format("({}, {})", vec2->x(), vec2->y());
+  if (auto dt = v.getAs<PhDateTime>())
+    return dt->toIso8601();
   return v.toString();
 }
 } // namespace
