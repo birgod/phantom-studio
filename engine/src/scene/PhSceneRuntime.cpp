@@ -196,18 +196,20 @@ void PhSceneRuntime::loopThread() {
 
     stepRuntime(frameTime);
 
-    // Pace the update thread to the target rate.
+    // Pace the update thread to the target rate. Work in nanoseconds and use a
+    // high-resolution wait: SDL_Delay(ms) truncates to whole milliseconds and
+    // snaps to the OS scheduler granularity, so e.g. a 16.6ms frame degrades to
+    // ~15.6ms/jitter. SDL_DelayPrecise hits the target without that rounding.
     const float target = _impl->targetFPS.load(std::memory_order_relaxed);
     if (target > 0.0f) {
-      const double targetFrameTime = 1.0 / static_cast<double>(target);
       const uint64_t targetTicks = static_cast<uint64_t>(
-          targetFrameTime * static_cast<double>(frequency));
+          static_cast<double>(frequency) / static_cast<double>(target));
       const uint64_t elapsed = SDL_GetPerformanceCounter() - now;
       if (elapsed < targetTicks) {
-        const uint32_t sleepMs =
-            static_cast<uint32_t>(((targetTicks - elapsed) * 1000) / frequency);
-        if (sleepMs > 0)
-          SDL_Delay(sleepMs);
+        const uint64_t sleepNs =
+            ((targetTicks - elapsed) * 1'000'000'000ull) / frequency;
+        if (sleepNs > 0)
+          SDL_DelayPrecise(sleepNs);
       }
     }
 
