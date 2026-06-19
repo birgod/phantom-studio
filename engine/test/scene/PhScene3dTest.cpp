@@ -20,12 +20,16 @@
 
 class CounterComponent : public PhComponent3d {
 public:
+  int loadCount = 0;
+  int unloadCount = 0;
   int startCount = 0;
   int stopCount = 0;
   int updateCount = 0;
   double lastDelta = 0.0;
 
 protected:
+  void onLoad() override { ++loadCount; }
+  void onUnload() override { ++unloadCount; }
   void onStart() override { ++startCount; }
   void onStop() override { ++stopCount; }
   void onUpdate(double dt) override {
@@ -192,6 +196,90 @@ TEST(PhNode3dTest, RemoveComponent) {
   EXPECT_EQ(node.getComponent<CounterComponent>(), nullptr);
 }
 
+TEST(PhNode3dTest, RemoveComponentUnloadsLoadedComponent) {
+  PhNode3d node;
+  node.load();
+
+  auto comp = std::make_shared<CounterComponent>();
+  node.addComponent(comp);
+  EXPECT_EQ(comp->loadCount, 1);
+
+  node.removeComponent(comp.get());
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(comp->isLoaded());
+}
+
+TEST(PhNode3dTest, RemoveComponentStopsAndUnloadsStartedComponent) {
+  PhNode3d node;
+  node.load();
+  node.start();
+
+  auto comp = std::make_shared<CounterComponent>();
+  node.addComponent(comp);
+  EXPECT_EQ(comp->loadCount, 1);
+  EXPECT_EQ(comp->startCount, 1);
+
+  node.removeComponent(comp.get());
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(comp->isStarted());
+  EXPECT_FALSE(comp->isLoaded());
+}
+
+TEST(PhNode3dTest, DetachComponentStopsAndUnloadsStartedComponent) {
+  PhNode3d node;
+  node.load();
+  node.start();
+
+  auto comp = std::make_shared<CounterComponent>();
+  node.addComponent(comp);
+
+  auto detached = node.detachComponent(comp.get());
+  EXPECT_EQ(detached, comp);
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(comp->isStarted());
+  EXPECT_FALSE(comp->isLoaded());
+}
+
+TEST(PhScene3dTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
+  PhScene3d scene;
+  auto *node = new PhNode3d("Removed");
+  auto comp = std::make_shared<CounterComponent>();
+  node->addComponent(comp);
+  scene.getRootNode()->addChild(node);
+
+  scene.start();
+  ASSERT_EQ(comp->loadCount, 1);
+  ASSERT_EQ(comp->startCount, 1);
+
+  scene.removeNodeSafe(node);
+
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(comp->isStarted());
+  EXPECT_FALSE(comp->isLoaded());
+}
+
+TEST(PhScene3dTest, DestructorStopsAndUnloadsRunningScene) {
+  auto scene = std::make_unique<PhScene3d>();
+  auto *node = new PhNode3d("Owned");
+  auto comp = std::make_shared<CounterComponent>();
+  node->addComponent(comp);
+  scene->getRootNode()->addChild(node);
+
+  scene->start();
+  ASSERT_EQ(comp->loadCount, 1);
+  ASSERT_EQ(comp->startCount, 1);
+
+  scene.reset();
+
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(comp->isStarted());
+  EXPECT_FALSE(comp->isLoaded());
+}
+
 TEST(PhNode3dTest, GetAllComponents) {
   PhNode3d node;
   node.addComponent(std::make_shared<CounterComponent>());
@@ -265,6 +353,64 @@ TEST(PhNode3dTest, LifecyclePropagatestoChildren) {
   EXPECT_EQ(comp->startCount, 1);
   EXPECT_EQ(comp->updateCount, 1);
   EXPECT_EQ(comp->stopCount, 1);
+}
+
+TEST(PhNode3dTest, AddChildLoadsAndStartsWhenParentIsStarted) {
+  PhNode3d root;
+  root.load();
+  root.start();
+
+  auto child = std::make_unique<PhNode3d>("Child");
+  auto comp = std::make_shared<CounterComponent>();
+  child->addComponent(comp);
+
+  root.addChild(child.get());
+
+  EXPECT_EQ(comp->loadCount, 1);
+  EXPECT_EQ(comp->startCount, 1);
+  EXPECT_TRUE(child->isLoaded());
+  EXPECT_TRUE(child->isStarted());
+}
+
+TEST(PhNode3dTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
+  PhNode3d root;
+  auto child = std::make_unique<PhNode3d>("Child");
+  auto comp = std::make_shared<CounterComponent>();
+  child->addComponent(comp);
+  root.addChild(child.get());
+  root.load();
+  root.start();
+
+  root.removeChild(child.get());
+
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(child->isStarted());
+  EXPECT_FALSE(child->isLoaded());
+}
+
+TEST(PhNode3dTest, ReparentToDifferentRunningSceneRestartsSubtree) {
+  PhScene3d sceneA;
+  PhScene3d sceneB;
+  auto *node = new PhNode3d("Moved");
+  auto comp = std::make_shared<CounterComponent>();
+  node->addComponent(comp);
+  sceneA.getRootNode()->addChild(node);
+
+  sceneA.start();
+  sceneB.start();
+  ASSERT_EQ(comp->loadCount, 1);
+  ASSERT_EQ(comp->startCount, 1);
+
+  sceneB.getRootNode()->addChild(node);
+
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_EQ(comp->loadCount, 2);
+  EXPECT_EQ(comp->startCount, 2);
+  EXPECT_EQ(node->getScene(), &sceneB);
+  EXPECT_TRUE(node->isLoaded());
+  EXPECT_TRUE(node->isStarted());
 }
 
 TEST(PhNode3dTest, InactiveNodeSkipsUpdate) {

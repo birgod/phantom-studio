@@ -1,3 +1,4 @@
+#include <PhComponent2d.hpp>
 #include <PhCursor.hpp>
 #include <PhEvent.hpp>
 #include <PhFileFont.hpp>
@@ -67,6 +68,20 @@ struct GizmoFixture {
     gizmo->onEvent(PhMouseMoveEvent{.x = x, .y = y, .dx = 0.0f, .dy = 0.0f});
     return gizmo->desiredCursor();
   }
+};
+
+class CounterComponent2d : public PhComponent2d {
+public:
+  int loadCount = 0;
+  int unloadCount = 0;
+  int startCount = 0;
+  int stopCount = 0;
+
+protected:
+  void onLoad() override { ++loadCount; }
+  void onUnload() override { ++unloadCount; }
+  void onStart() override { ++startCount; }
+  void onStop() override { ++stopCount; }
 };
 
 } // namespace
@@ -275,6 +290,102 @@ TEST(PhTextRendererComponent2dTest, ComponentChangesNotifyOwningNode) {
   const uint64_t detachedRevision = node.getPropertyRevision();
   text->setColor({1.0f, 0.5f, 0.5f, 1.0f});
   EXPECT_EQ(node.getPropertyRevision(), detachedRevision);
+}
+
+TEST(PhNode2dTest, AddChildLoadsAndStartsWhenParentIsStarted) {
+  PhNode2d root;
+  root.load();
+  root.start();
+
+  auto child = std::make_unique<PhNode2d>("Child");
+  auto comp = std::make_shared<CounterComponent2d>();
+  child->addComponent(comp);
+
+  root.addChild(child.get());
+
+  EXPECT_EQ(comp->loadCount, 1);
+  EXPECT_EQ(comp->startCount, 1);
+  EXPECT_TRUE(child->isLoaded());
+  EXPECT_TRUE(child->isStarted());
+}
+
+TEST(PhNode2dTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
+  PhNode2d root;
+  auto child = std::make_unique<PhNode2d>("Child");
+  auto comp = std::make_shared<CounterComponent2d>();
+  child->addComponent(comp);
+  root.addChild(child.get());
+  root.load();
+  root.start();
+
+  root.removeChild(child.get());
+
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(child->isStarted());
+  EXPECT_FALSE(child->isLoaded());
+}
+
+TEST(PhNode2dTest, ReparentToDifferentRunningSceneRestartsSubtree) {
+  PhScene2d sceneA;
+  PhScene2d sceneB;
+  auto *node = new PhNode2d("Moved");
+  auto comp = std::make_shared<CounterComponent2d>();
+  node->addComponent(comp);
+  sceneA.getRootNode()->addChild(node);
+
+  sceneA.start();
+  sceneB.start();
+  ASSERT_EQ(comp->loadCount, 1);
+  ASSERT_EQ(comp->startCount, 1);
+
+  sceneB.getRootNode()->addChild(node);
+
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_EQ(comp->loadCount, 2);
+  EXPECT_EQ(comp->startCount, 2);
+  EXPECT_EQ(node->getScene(), &sceneB);
+  EXPECT_TRUE(node->isLoaded());
+  EXPECT_TRUE(node->isStarted());
+}
+
+TEST(PhScene2dTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
+  PhScene2d scene;
+  auto *node = new PhNode2d("Removed");
+  auto comp = std::make_shared<CounterComponent2d>();
+  node->addComponent(comp);
+  scene.getRootNode()->addChild(node);
+
+  scene.start();
+  ASSERT_EQ(comp->loadCount, 1);
+  ASSERT_EQ(comp->startCount, 1);
+
+  scene.removeNodeSafe(node);
+
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(comp->isStarted());
+  EXPECT_FALSE(comp->isLoaded());
+}
+
+TEST(PhScene2dTest, DestructorStopsAndUnloadsRunningScene) {
+  auto scene = std::make_unique<PhScene2d>();
+  auto *node = new PhNode2d("Owned");
+  auto comp = std::make_shared<CounterComponent2d>();
+  node->addComponent(comp);
+  scene->getRootNode()->addChild(node);
+
+  scene->start();
+  ASSERT_EQ(comp->loadCount, 1);
+  ASSERT_EQ(comp->startCount, 1);
+
+  scene.reset();
+
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(comp->isStarted());
+  EXPECT_FALSE(comp->isLoaded());
 }
 
 TEST(PhTextRendererComponent2dTest,

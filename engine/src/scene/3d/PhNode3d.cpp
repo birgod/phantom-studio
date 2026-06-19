@@ -31,6 +31,27 @@ struct PhNode3d::Impl {
 
 namespace {
 uint32_t nodeFlagMask(PhNodeFlag flag) { return static_cast<uint32_t>(flag); }
+
+void releaseChildLifecycleForParent(PhNode3d &child, const PhNode3d *parent) {
+  const bool sceneChanges = parent && child.getScene() != parent->getScene();
+  if (child.isStarted() && (sceneChanges || !parent || !parent->isStarted()))
+    child.stop();
+  if (child.isLoaded() && (sceneChanges || !parent || !parent->isLoaded()))
+    child.unload();
+}
+
+void syncChildLifecycleToParent(PhNode3d &child, const PhNode3d *parent) {
+  if (!parent || !parent->isLoaded())
+    return;
+
+  if (!child.isLoaded())
+    child.load();
+
+  if (parent->isStarted()) {
+    if (!child.isStarted())
+      child.start();
+  }
+}
 } // namespace
 
 PhNode3d::PhNode3d() : PhNode3d("Node") {}
@@ -91,6 +112,7 @@ void PhNode3d::setParent(PhNode3d *parent) {
   }
 
   auto *oldParent = _impl->parent;
+  releaseChildLifecycleForParent(*this, parent);
 
   // Remove from old parent's children
   if (oldParent) {
@@ -107,6 +129,7 @@ void PhNode3d::setParent(PhNode3d *parent) {
 
   _impl->transform.setParent(parent ? &parent->_impl->transform : nullptr);
   setScene(parent ? parent->getScene() : nullptr);
+  syncChildLifecycleToParent(*this, parent);
 
   notifyPropertyChanged("parent");
   if (oldParent) {
@@ -132,6 +155,7 @@ void PhNode3d::insertChild(PhNode3d *child, size_t index) {
   }
 
   auto *oldParent = child->_impl->parent;
+  releaseChildLifecycleForParent(*child, this);
   if (oldParent) {
     auto &siblings = oldParent->_impl->children;
     auto it = std::find(siblings.begin(), siblings.end(), child);
@@ -152,6 +176,7 @@ void PhNode3d::insertChild(PhNode3d *child, size_t index) {
 
   child->_impl->transform.setParent(&_impl->transform);
   child->setScene(getScene());
+  syncChildLifecycleToParent(*child, this);
 
   child->notifyPropertyChanged("parent");
   if (oldParent)
@@ -230,6 +255,9 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
   if (isStarted()) {
     component->stop();
   }
+  if (component->isLoaded()) {
+    component->unload();
+  }
 
   _impl->components.erase(
       std::remove_if(_impl->components.begin(), _impl->components.end(),
@@ -275,6 +303,8 @@ PhNode3d::detachComponent(PhComponent3d *component) {
 
   if (isStarted())
     component->stop();
+  if (component->isLoaded())
+    component->unload();
 
   _impl->components.erase(
       std::remove_if(_impl->components.begin(), _impl->components.end(),
@@ -513,7 +543,9 @@ PH_REGISTRATION {
       .property(
           "position",
           [](const PhNode3d &n) { return n.transform().position(); },
-          [](PhNode3d &n, const PhVector3f &v) { n.transform().setPosition(v); })
+          [](PhNode3d &n, const PhVector3f &v) {
+            n.transform().setPosition(v);
+          })
       .property(
           "rotation",
           [](const PhNode3d &n) { return n.transform().rotation(); },

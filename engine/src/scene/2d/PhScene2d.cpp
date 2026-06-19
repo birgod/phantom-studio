@@ -51,7 +51,12 @@ PhScene2d::PhScene2d()
                       static_cast<uint32_t>(_impl->canvasHeight));
 }
 
-PhScene2d::~PhScene2d() = default;
+PhScene2d::~PhScene2d() {
+  if (getSceneState() != SceneState::Stopped)
+    stop();
+  if (isLoaded())
+    unload();
+}
 
 void PhScene2d::setCanvasSize(int w, int h) {
   _impl->canvasWidth = w;
@@ -355,6 +360,10 @@ void PhScene2d::removeNodeSafe(PhNode2d *node) {
     }
   }
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
+  if (node->isStarted())
+    node->stop();
+  if (node->isLoaded())
+    node->unload();
   if (node->getParent())
     node->getParent()->removeChild(node);
   _impl->pendingDestroyNodes.push_back(std::unique_ptr<PhNode2d>(node));

@@ -8,6 +8,29 @@
 #include <cmath>
 #include <unordered_map>
 
+namespace {
+void releaseChildLifecycleForParent(PhNode2d &child, const PhNode2d *parent) {
+  const bool sceneChanges = parent && child.getScene() != parent->getScene();
+  if (child.isStarted() && (sceneChanges || !parent || !parent->isStarted()))
+    child.stop();
+  if (child.isLoaded() && (sceneChanges || !parent || !parent->isLoaded()))
+    child.unload();
+}
+
+void syncChildLifecycleToParent(PhNode2d &child, const PhNode2d *parent) {
+  if (!parent || !parent->isLoaded())
+    return;
+
+  if (!child.isLoaded())
+    child.load();
+
+  if (parent->isStarted()) {
+    if (!child.isStarted())
+      child.start();
+  }
+}
+} // namespace
+
 struct PhNode2d::Impl {
   PhScene *scene = nullptr;
   PhNode2d *parent = nullptr;
@@ -137,6 +160,7 @@ bool PhNode2d::containsPoint(const PhVector2f &canvasPos) const {
 void PhNode2d::setParent(PhNode2d *parent) {
   if (_impl->parent == parent)
     return;
+  releaseChildLifecycleForParent(*this, parent);
   if (_impl->parent) {
     auto &siblings = _impl->parent->_impl->children;
     siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
@@ -146,6 +170,7 @@ void PhNode2d::setParent(PhNode2d *parent) {
   if (parent)
     parent->_impl->children.push_back(this);
   setScene(parent ? parent->getScene() : nullptr);
+  syncChildLifecycleToParent(*this, parent);
 }
 
 PhNode2d *PhNode2d::getParent() const { return _impl->parent; }
@@ -160,6 +185,7 @@ void PhNode2d::insertChild(PhNode2d *child, size_t index) {
     return;
 
   auto *oldParent = child->_impl->parent;
+  releaseChildLifecycleForParent(*child, this);
   if (oldParent) {
     auto &siblings = oldParent->_impl->children;
     auto it = std::find(siblings.begin(), siblings.end(), child);
@@ -178,6 +204,7 @@ void PhNode2d::insertChild(PhNode2d *child, size_t index) {
       _impl->children.begin() + static_cast<std::ptrdiff_t>(index), child);
   child->_impl->parent = this;
   child->setScene(getScene());
+  syncChildLifecycleToParent(*child, this);
 }
 
 void PhNode2d::removeChild(PhNode2d *child) {

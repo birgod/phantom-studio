@@ -18,7 +18,6 @@
 #include <mutex>
 #include <vector>
 
-
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
   PhCameraComponent3d *runtimeCamera = nullptr;
@@ -41,7 +40,12 @@ PhScene3d::PhScene3d()
   _impl->rootNode->setScene(this);
 }
 
-PhScene3d::~PhScene3d() = default;
+PhScene3d::~PhScene3d() {
+  if (getSceneState() != SceneState::Stopped)
+    stop();
+  if (isLoaded())
+    unload();
+}
 
 void PhScene3d::setRuntimeCamera(PhCameraComponent3d *camera) {
   if (camera) {
@@ -311,8 +315,8 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
   ctx.viewportHeight = h;
 
   // Type-agnostic traversal: each component reports its own hit distance via
-  // PhComponent3d::pick. The nearest world-space hit wins, so a component behind
-  // another (e.g. a camera gizmo behind a model) is correctly occluded.
+  // PhComponent3d::pick. The nearest world-space hit wins, so a component
+  // behind another (e.g. a camera gizmo behind a model) is correctly occluded.
   PhNode3d *best = nullptr;
   float bestT = std::numeric_limits<float>::max();
 
@@ -342,6 +346,10 @@ void PhScene3d::removeNodeSafe(PhNode3d *node) {
     return;
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
   node->destroyLater();
+  if (node->isStarted())
+    node->stop();
+  if (node->isLoaded())
+    node->unload();
   if (node->getParent())
     node->getParent()->removeChild(node);
   _impl->pendingDestroyNodes.push_back(std::unique_ptr<PhNode3d>(node));
