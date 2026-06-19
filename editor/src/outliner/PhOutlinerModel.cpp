@@ -1009,8 +1009,9 @@ bool PhOutlinerModel::canSavePrefab(const QModelIndex &index) const {
 
 bool PhOutlinerModel::isGraphSceneItem(const QModelIndex &index) const {
   auto *item = itemFromIndex(index);
-  return item && item->kind == ItemKind::Scene && item->scene &&
-         item->scene->getSceneType() == PhScene::SceneType::SceneGraph;
+  auto *scene = sceneForItem(item);
+  return item && item->kind == ItemKind::Scene && scene &&
+         scene->getSceneType() == PhScene::SceneType::SceneGraph;
 }
 
 void PhOutlinerModel::startScene(const QModelIndex &index) {
@@ -1152,23 +1153,23 @@ void PhOutlinerModel::selectItem(const QModelIndex &index) {
     _selection->clear();
     return;
   }
-  PhScene *scene = sceneForItem(item);
+  const std::string sceneId = item->sceneId;
   switch (item->kind) {
   case ItemKind::Scene:
-    _selection->selectScene(item->scene);
+    _selection->selectSceneId(sceneId);
     break;
   case ItemKind::Node3d:
   case ItemKind::Node2d:
   case ItemKind::GraphNode: {
-    if (!scene || item->objectId.isEmpty())
+    if (sceneId.empty() || item->objectId.isEmpty())
       return;
     const auto kind =
         item->kind == ItemKind::Node3d   ? PhSelectionModel::Kind::Node3d
         : item->kind == ItemKind::Node2d ? PhSelectionModel::Kind::Node2d
                                          : PhSelectionModel::Kind::GraphNode;
     const std::string objectId = item->objectId.toStdString();
-    if (!_selection->selectById(kind, objectId, scene))
-      _selection->selectScene(scene);
+    if (!_selection->selectById(kind, objectId, sceneId))
+      _selection->selectSceneId(sceneId);
     break;
   }
   }
@@ -1300,8 +1301,7 @@ void PhOutlinerModel::reconcileChildren(
     kept->sceneState = want->sceneState;
     kept->tag = want->tag;
     kept->active = want->active;
-    kept->scene = want->scene;
-    kept->object = want->object;
+    kept->sceneId = want->sceneId;
     reconcileChildren(kept, want->children, scratch);
   }
 }
@@ -1444,16 +1444,20 @@ PhOutlinerModel::indexFromSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return {};
   for (const auto &item : _items)
-    if (item->kind == ItemKind::Scene && item->scene &&
-        item->scene->getId() == sceneId)
+    if (item->kind == ItemKind::Scene && item->sceneId == sceneId)
       return indexFromItem(item.get());
   return {};
 }
 
 PhScene *PhOutlinerModel::sceneForItem(const Item *item) const {
-  for (auto *current = item; current; current = current->parent)
-    if (current->kind == ItemKind::Scene)
-      return current->scene;
+  if (!item || !_ss)
+    return nullptr;
+  if (!item->sceneId.empty())
+    if (auto *scene = _ss->findSceneById(item->sceneId))
+      return scene;
+  if (!item->sceneName.isEmpty())
+    if (auto *scene = _ss->getScene(item->sceneName.toStdString()))
+      return scene;
   return nullptr;
 }
 
@@ -1618,6 +1622,7 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
       Item item;
       item.kind = ItemKind::Node3d;
       item.sceneName = parentItem.sceneName;
+      item.sceneId = parentItem.sceneId;
       item.objectId = QString::fromStdString(child->getId());
       item.displayName = QString::fromStdString(child->getName());
       item.objectType = objectTypeName(child);
@@ -1625,8 +1630,6 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
       item.sceneState = parentItem.sceneState;
       item.tag = QString::fromStdString(child->getTag());
       item.active = child->isActive();
-      item.scene = parentItem.scene;
-      item.object = child;
       applyObjectDirectory(&item, directory);
       const size_t before = signature.size();
       append(item);
@@ -1651,6 +1654,7 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
       Item item;
       item.kind = ItemKind::Node2d;
       item.sceneName = parentItem.sceneName;
+      item.sceneId = parentItem.sceneId;
       item.objectId = QString::fromStdString(child->getId());
       item.displayName = QString::fromStdString(child->getName());
       item.objectType = objectTypeName(child);
@@ -1658,8 +1662,6 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
       item.sceneState = parentItem.sceneState;
       item.tag = QString::fromStdString(child->getTag());
       item.active = child->isActive();
-      item.scene = parentItem.scene;
-      item.object = child;
       applyObjectDirectory(&item, directory);
       const size_t before = signature.size();
       append(item);
@@ -1683,13 +1685,13 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
     Item sceneItem;
     sceneItem.kind = ItemKind::Scene;
     sceneItem.sceneName = name;
+    sceneItem.sceneId = scene ? scene->getId() : std::string{};
     sceneItem.displayName = QFileInfo(name).completeBaseName().isEmpty()
                                 ? name
                                 : QFileInfo(name).completeBaseName();
     sceneItem.objectType = sceneTypeName(scene);
     sceneItem.sceneType = sceneItem.objectType;
     sceneItem.sceneState = sceneStateName(scene);
-    sceneItem.scene = scene;
     const size_t before = signature.size();
     append(sceneItem);
     bool acceptedChild = false;
@@ -1706,6 +1708,7 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
         Item item;
         item.kind = kind;
         item.sceneName = parentItem.sceneName;
+        item.sceneId = parentItem.sceneId;
         item.objectId = QString::fromStdString(entry->id);
         item.displayName = QString::fromStdString(entry->name);
         item.objectType = QString::fromStdString(entry->typeName);
@@ -1713,7 +1716,6 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
         item.sceneState = parentItem.sceneState;
         item.tag = QString::fromStdString(entry->tag);
         item.active = entry->active;
-        item.scene = parentItem.scene;
         const size_t childBefore = signature.size();
         append(item);
         const bool acceptedChild = kind == ItemKind::GraphNode
@@ -1752,13 +1754,12 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
         Item item;
         item.kind = ItemKind::GraphNode;
         item.sceneName = name;
+        item.sceneId = scene ? scene->getId() : std::string{};
         item.objectId = QString::fromStdString(node->getId());
         item.displayName = QString::fromStdString(node->getName());
         item.objectType = objectTypeName(node);
         item.sceneType = sceneItem.sceneType;
         item.sceneState = sceneItem.sceneState;
-        item.scene = scene;
-        item.object = node;
         applyObjectDirectory(&item, directory.get());
         if (!itemMatchesSearch(&item))
           continue;
@@ -1900,7 +1901,7 @@ PhOutlinerModel::Item *PhOutlinerModel::appendScene(const QString &name,
   item->objectType = sceneTypeName(scene);
   item->sceneType = item->objectType;
   item->sceneState = sceneStateName(scene);
-  item->scene = scene;
+  item->sceneId = scene ? scene->getId() : std::string{};
   Item *raw = appendItem(std::move(item));
   _roots.push_back(raw);
   return raw;
@@ -1941,6 +1942,7 @@ bool PhOutlinerModel::appendDirectoryChildren(
     auto item = std::make_unique<Item>();
     item->kind = kind;
     item->sceneName = parent->sceneName;
+    item->sceneId = parent->sceneId;
     item->objectId = QString::fromStdString(entry->id);
     item->displayName = QString::fromStdString(entry->name);
     item->objectType = QString::fromStdString(entry->typeName);
@@ -1948,7 +1950,6 @@ bool PhOutlinerModel::appendDirectoryChildren(
     item->sceneState = parent->sceneState;
     item->tag = QString::fromStdString(entry->tag);
     item->active = entry->active;
-    item->scene = parent->scene;
     item->parent = parent;
     Item *raw = appendItem(std::move(item));
     if (kind != ItemKind::GraphNode)
@@ -1975,8 +1976,7 @@ void PhOutlinerModel::appendNode3dChildren(
     item->sceneState = parent->sceneState;
     item->tag = QString::fromStdString(child->getTag());
     item->active = child->isActive();
-    item->scene = parent->scene;
-    item->object = child;
+    item->sceneId = parent->sceneId;
     item->parent = parent;
     applyObjectDirectory(item.get(), directory);
     Item *raw = appendItem(std::move(item));
@@ -2002,8 +2002,7 @@ void PhOutlinerModel::appendNode2dChildren(
     item->sceneState = parent->sceneState;
     item->tag = QString::fromStdString(child->getTag());
     item->active = child->isActive();
-    item->scene = parent->scene;
-    item->object = child;
+    item->sceneId = parent->sceneId;
     item->parent = parent;
     applyObjectDirectory(item.get(), directory);
     Item *raw = appendItem(std::move(item));
@@ -2025,8 +2024,7 @@ void PhOutlinerModel::appendGraphNodes(
     item->objectType = objectTypeName(node);
     item->sceneType = parent->sceneType;
     item->sceneState = parent->sceneState;
-    item->scene = parent->scene;
-    item->object = node;
+    item->sceneId = parent->sceneId;
     item->parent = parent;
     applyObjectDirectory(item.get(), directory);
     Item *raw = appendItem(std::move(item));

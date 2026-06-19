@@ -199,7 +199,7 @@ void PhScene3dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
   const std::string objectId =
       (selection.kind == PhSelectionModel::Kind::Node3d &&
-       selection.isForScene(baseScene()))
+       selection.isForSceneId(baseSceneId()))
           ? selection.objectId
           : std::string{};
   setSelectedNodeId(objectId);
@@ -326,8 +326,8 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
             if (!view || !selection)
               return;
             if (!selection->selectById(PhSelectionModel::Kind::Node3d, hitId,
-                                       view->baseScene()))
-              selection->selectScene(view->baseScene());
+                                       view->baseSceneId()))
+              selection->selectSceneId(view->baseSceneId());
           },
           Qt::QueuedConnection);
   });

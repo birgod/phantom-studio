@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "PhSelectionModel.hpp"
 #include <PhSceneRuntime.hpp>
@@ -19,22 +20,17 @@ class PhCommandServer;
 class PhSceneRuntime;
 class QTimer;
 
-Q_DECLARE_OPAQUE_POINTER(PhGraphScene *)
-Q_DECLARE_OPAQUE_POINTER(PhGraphNode *)
-
 // Bridges a PhGraphScene to QML. Read access is exposed as plain QVariantList
 // snapshots (nodes/connections); every edit routes through engine operation
 // commands so undo/redo stays unified. Refreshes itself on command history
 // changes (undo/redo).
 class PhGraphModel : public QObject {
   Q_OBJECT
-  Q_PROPERTY(PhGraphScene *scene READ scene WRITE setScene NOTIFY graphChanged)
 
 public:
   explicit PhGraphModel(QObject *parent = nullptr);
   ~PhGraphModel() override;
 
-  PhGraphScene *scene() const { return _scene; }
   void setScene(PhGraphScene *scene);
   void setCommandServer(PhCommandServer *cs);
   // Shared selection hub: canvas picks are reported to it and the canvas
@@ -89,8 +85,10 @@ signals:
 private:
   // Mirror the hub's selection onto the canvas highlight.
   void reflectSelection(const PhSelectionModel::Selection &selection);
+  PhGraphScene *currentScene() const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene() const;
-  std::shared_ptr<PhSceneRuntime> runtimeForScene(PhGraphScene *scene) const;
+  std::shared_ptr<PhSceneRuntime>
+  runtimeForSceneId(const std::string &sceneId) const;
   void finishPropertyEdit(bool refreshAfterCommit);
   bool runSceneTask(std::function<void(PhGraphScene &)> task,
                     bool refreshWhenThreaded = true);
@@ -101,10 +99,10 @@ private:
   void rebuildPortValues();
 
 private:
-  PhGraphScene *_scene = nullptr;
+  std::string _sceneId;
   PhCommandServer *_cs = nullptr;
   PhSelectionModel *_selection = nullptr;
-  PhGraphScene *_propertyEditScene = nullptr;
+  std::string _propertyEditSceneId;
   uint64_t _propertyEditSessionId = 0;
   bool _propertyEditActive = false;
   QVariantList _nodesSnapshot;

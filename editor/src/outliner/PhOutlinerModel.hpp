@@ -19,7 +19,6 @@ class PhGraphNode;
 class PhGraphScene;
 class PhNode2d;
 class PhNode3d;
-class PhObject;
 class PhResourceServer;
 class PhScene;
 struct PhSceneObjectDirectory;
@@ -201,6 +200,7 @@ private:
   struct Item {
     ItemKind kind = ItemKind::Scene;
     QString sceneName;
+    std::string sceneId;
     QString objectId;
     QString displayName;
     QString objectType;
@@ -208,8 +208,6 @@ private:
     QString sceneState;
     QString tag;
     bool active = true;
-    PhScene *scene = nullptr;
-    PhObject *object = nullptr;
     Item *parent = nullptr;
     std::vector<Item *> children;
     // Stable key cached at build time: reconciliation must never dereference

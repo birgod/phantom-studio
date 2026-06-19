@@ -57,6 +57,7 @@ void PhSceneView::setScene(PhScene *scene) {
   if (!scene && _runtime)
     _runtime->removeRenderRequest(_viewportId);
   _scene = scene;
+  _sceneId = scene ? scene->getId() : std::string{};
   if (!scene)
     _runtime.reset();
   update();
@@ -106,7 +107,7 @@ PhSceneView::latestRuntimeFrame() const {
 
 void PhSceneView::postViewportEvent(PhEvent event,
                                     std::function<void(bool)> completion) {
-  if (!_runtime || !_scene) {
+  if (!_runtime || _sceneId.empty()) {
     if (completion)
       completion(false);
     return;
@@ -117,7 +118,7 @@ void PhSceneView::postViewportEvent(PhEvent event,
       .target =
           {
               .kind = PhEventTargetKind::Viewport,
-              .ownerId = _scene->getId(),
+              .ownerId = _sceneId,
               .viewportId = _viewportId,
           },
       .event = std::move(event),

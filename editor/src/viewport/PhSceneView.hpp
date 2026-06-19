@@ -8,6 +8,7 @@
 #include <QSGTextureProvider>
 #include <functional>
 #include <memory>
+#include <string>
 
 class PhSceneView : public QQuickItem {
   Q_OBJECT
@@ -19,6 +20,7 @@ public:
   virtual void setScene(PhScene *scene);
   void setRuntime(std::shared_ptr<PhSceneRuntime> runtime);
   PhScene *baseScene() const { return _scene; }
+  const std::string &baseSceneId() const { return _sceneId; }
   uint64_t viewportId() const { return _viewportId; }
 
 protected:
@@ -72,6 +74,7 @@ private:
   void releaseResources() override final;
 
   PhScene *_scene = nullptr;
+  std::string _sceneId;
   std::shared_ptr<PhSceneRuntime> _runtime;
   uint64_t _viewportId = 0;
 };

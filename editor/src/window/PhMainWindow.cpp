@@ -1116,7 +1116,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
 
     // Drop model references to the scene while it is still alive; otherwise the
     // models keep dangling pointers and crash on the next dataChanged.
-    _selection->clearForScene(closing);
+    _selection->clearForSceneId(closing ? closing->getId() : std::string{});
     if (_propertyModel->isInspectingScene(closing)) {
       _propertyModel->setNode(nullptr);
       _propertyModel->setNode2d(nullptr);

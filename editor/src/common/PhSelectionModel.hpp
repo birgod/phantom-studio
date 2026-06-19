@@ -3,8 +3,6 @@
 #include <QObject>
 #include <string>
 
-class PhScene;
-
 // Editor-wide selection hub. One current selection shared by every panel that
 // can pick or display an item (outliner, 2D/3D viewports, graph canvas,
 // inspector). Each participant reports user picks via select() and reflects the
@@ -29,7 +27,7 @@ public:
     std::string sceneId;
 
     bool operator==(const Selection &) const = default;
-    bool isForScene(const PhScene *candidate) const;
+    bool isForSceneId(const std::string &candidateSceneId) const;
   };
 
   explicit PhSelectionModel(QObject *parent = nullptr) : QObject(parent) {}
@@ -38,17 +36,18 @@ public:
   const std::string &objectId() const { return _current.objectId; }
   const std::string &sceneId() const { return _current.sceneId; }
   Kind kind() const { return _current.kind; }
-  bool isForScene(const PhScene *scene) const {
-    return _current.isForScene(scene);
+  bool isForSceneId(const std::string &sceneId) const {
+    return _current.isForSceneId(sceneId);
   }
 
   void select(Selection selection);
-  void selectScene(PhScene *scene);
-  bool selectById(Kind kind, const std::string &objectId, PhScene *scene);
+  void selectSceneId(const std::string &sceneId);
+  bool selectById(Kind kind, const std::string &objectId,
+                  const std::string &sceneId);
   void clear() { select({}); }
   // Drop the selection if it belongs to a scene being closed, so reflectors
   // never dereference freed objects.
-  void clearForScene(const PhScene *scene);
+  void clearForSceneId(const std::string &sceneId);
 
 signals:
   void changed(const Selection &selection);

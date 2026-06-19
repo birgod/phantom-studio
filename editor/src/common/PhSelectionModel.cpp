@@ -1,10 +1,10 @@
 #include "PhSelectionModel.hpp"
-#include <PhScene.hpp>
 
-bool PhSelectionModel::Selection::isForScene(const PhScene *candidate) const {
-  if (!candidate)
+bool PhSelectionModel::Selection::isForSceneId(
+    const std::string &candidateSceneId) const {
+  if (candidateSceneId.empty())
     return false;
-  return !sceneId.empty() && candidate->getId() == sceneId;
+  return !sceneId.empty() && candidateSceneId == sceneId;
 }
 
 void PhSelectionModel::select(Selection selection) {
@@ -14,23 +14,23 @@ void PhSelectionModel::select(Selection selection) {
   emit changed(_current);
 }
 
-void PhSelectionModel::selectScene(PhScene *scene) {
-  select(Selection{Kind::Scene, {}, scene ? scene->getId() : std::string{}});
+void PhSelectionModel::selectSceneId(const std::string &sceneId) {
+  select(Selection{Kind::Scene, {}, sceneId});
 }
 
 bool PhSelectionModel::selectById(Kind kind, const std::string &objectId,
-                                  PhScene *scene) {
+                                  const std::string &sceneId) {
   if (kind == Kind::Scene) {
-    selectScene(scene);
-    return scene != nullptr;
+    selectSceneId(sceneId);
+    return !sceneId.empty();
   }
   if (objectId.empty())
     return false;
-  select(Selection{kind, objectId, scene ? scene->getId() : std::string{}});
+  select(Selection{kind, objectId, sceneId});
   return true;
 }
 
-void PhSelectionModel::clearForScene(const PhScene *scene) {
-  if (_current.isForScene(scene))
+void PhSelectionModel::clearForSceneId(const std::string &sceneId) {
+  if (!_current.sceneId.empty() && _current.sceneId == sceneId)
     clear();
 }
