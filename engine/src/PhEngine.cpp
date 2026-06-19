@@ -85,6 +85,12 @@ bool PhEngine::initialize() {
   // config with the bundled, older fontconfig and chatters version-skew noise.
   PhFontSystem::initialize();
 
+  // Force the Windows system timer to 1ms (default, but pin it explicitly so a
+  // stray "0" env/hint can't leave us on the ~15.6ms scheduler granularity).
+  // This is process-wide via timeBeginPeriod, so it also tightens Qt's render
+  // loop and timer cadence, not just SDL's own delays. No-op off Windows.
+  SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "1");
+
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_AUDIO |
                 SDL_INIT_GAMEPAD)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
