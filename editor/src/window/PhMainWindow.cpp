@@ -231,16 +231,21 @@ void deleteDetachedNode(PhNode3d *node) {
   delete node;
 }
 
-PhNode3d *createEditorCameraNode() {
+// Default editor camera framing for a fresh 3D scene: look down at the origin
+// from a diagonal vantage point. The position keeps a norm of 5 (the same
+// distance the controller's initTarget assumes) so the orbit pivot lands
+// exactly on the origin.
+PhVector3f defaultEditorCameraPosition() {
+  return PhVector3f(1.0f, 1.0f, -1.0f).normalized() * 5.0f;
+}
+const PhVector3f kDefaultEditorCameraTarget(0.0f, 0.0f, 0.0f);
+
+PhNode3d *createEditorCameraNode(const PhVector3f &position,
+                                 const PhVector3f &target) {
   auto *camNode = new PhNode3d(kEditorCameraName);
   camNode->setFlags(kEditorCameraFlags);
-  // Look down at the origin from a diagonal vantage point. The position keeps a
-  // norm of 5 (the same distance the controller's initTarget assumes) so the
-  // orbit pivot still lands exactly on the origin.
-  constexpr float kEditorCameraDistance = 5.0f;
-  const PhVector3f dir = PhVector3f(1.0f, 1.0f, -1.0f).normalized();
-  camNode->transform().setPosition(dir * kEditorCameraDistance);
-  camNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+  camNode->transform().setPosition(position);
+  camNode->transform().lookAt(target);
   auto cam = std::make_shared<PhCameraComponent3d>();
   cam->setFlag(PhComponentFlag::EditorOnly);
   cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
@@ -248,7 +253,12 @@ PhNode3d *createEditorCameraNode() {
   return camNode;
 }
 
-PhNode3d *ensureSingleEditorCamera(PhScene3d &scene) {
+// Guarantees exactly one editor camera node and frames it at (position,
+// target). Baking the saved view in here — synchronously, as the node is
+// created — is what makes restore deterministic: the camera is born at the
+// persisted position instead of being nudged there by a later async task.
+PhNode3d *ensureSingleEditorCamera(PhScene3d &scene, const PhVector3f &position,
+                                   const PhVector3f &target) {
   std::vector<PhNode3d *> editorCameras;
   collectNodesNamed(scene.getRootNode(), kEditorCameraName, editorCameras);
 
@@ -260,7 +270,7 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene) {
     }
 
   if (!keep)
-    keep = editorCameras.empty() ? createEditorCameraNode()
+    keep = editorCameras.empty() ? createEditorCameraNode(position, target)
                                  : editorCameras.front();
 
   for (auto it = editorCameras.rbegin(); it != editorCameras.rend(); ++it) {
@@ -273,6 +283,8 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene) {
     if (!keep->getParent())
       scene.getRootNode()->addChild(keep);
     keep->setFlags(kEditorCameraFlags);
+    keep->transform().setPosition(position);
+    keep->transform().lookAt(target);
     auto *camera = keep->getComponent<PhCameraComponent3d>();
     if (!camera) {
       auto newCamera = std::make_shared<PhCameraComponent3d>();
@@ -791,6 +803,15 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // set the editor display name (asset basename) afterwards.
     scene->setName(sceneName.toStdString());
 
+    // Restore the saved canvas pan/zoom before the view first lays out: the
+    // view only auto-fits a default (zoom 1, offset 0) view, so a restored
+    // non-default value is preserved.
+    if (const auto *saved = savedViewFor(assetPath);
+        saved && saved->kind == "2d") {
+      scene->setViewOffset(saved->offset[0], saved->offset[1]);
+      scene->setViewZoom(saved->zoom);
+    }
+
     std::shared_ptr<PhSceneRuntime> sceneRuntime;
     if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
       ss->registerScene(assetPath.toStdString(), scene);
@@ -836,6 +857,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
           view->setRuntime(runtimeForPath(assetPath));
           view->setSceneId(sceneId);
           view->setSelectionModel(_selection);
+          // Persist (coalesced) whenever the user pans/zooms this canvas.
+          connect(view, &PhScene2dView::viewChanged, this,
+                  &PhMainWindow::schedulePersist);
           if (auto it = _sceneEntries.find(assetPath);
               it != _sceneEntries.end()) {
             it->second.view = view;
@@ -914,6 +938,29 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     applyDockIcon(dock, "sitemap");
     dock->setWidget(qw);
 
+    // Restore the saved node-graph pan/zoom once the QML is loaded by writing
+    // the "world" layer's transform directly (these are plain mutable QML
+    // properties, so the assignment sticks).
+    auto restoreGraphView = [this, qw, assetPath]() {
+      const auto *saved = savedViewFor(assetPath);
+      if (!saved || saved->kind != "graph")
+        return;
+      if (auto *root = qw->rootObject())
+        if (auto *world = root->findChild<QQuickItem *>("world")) {
+          world->setProperty("x", saved->offset[0]);
+          world->setProperty("y", saved->offset[1]);
+          world->setProperty("scale", saved->zoom);
+        }
+    };
+    if (qw->rootObject())
+      restoreGraphView();
+    else
+      connect(qw, &QQuickWidget::statusChanged, this,
+              [restoreGraphView](QQuickWidget::Status s) {
+                if (s == QQuickWidget::Ready)
+                  restoreGraphView();
+              });
+
     SceneEntry entry;
     entry.scene = std::move(scene);
     entry.dock = dock;
@@ -963,13 +1010,26 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     sceneRuntime = runtimeForPath(assetPath);
   }
 
+  // Resolve the editor camera view to bake into the camera node: the persisted
+  // per-scene view if one exists, otherwise the default diagonal framing.
+  PhVector3f camPos = defaultEditorCameraPosition();
+  PhVector3f camTarget = kDefaultEditorCameraTarget;
+  bool hasSavedCam = false;
+  if (const auto *saved = savedViewFor(assetPath); saved && saved->kind == "3d") {
+    camPos = PhVector3f(saved->position[0], saved->position[1],
+                        saved->position[2]);
+    camTarget =
+        PhVector3f(saved->target[0], saved->target[1], saved->target[2]);
+    hasSavedCam = true;
+  }
+
   std::string cameraNodeId;
   if (sceneRuntime) {
-    sceneRuntime->postTask([&cameraNodeId](PhScene &taskScene) {
+    sceneRuntime->postTask([&cameraNodeId, camPos, camTarget](PhScene &taskScene) {
       if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
         return;
-      auto *editorCameraNode =
-          ensureSingleEditorCamera(static_cast<PhScene3d &>(taskScene));
+      auto *editorCameraNode = ensureSingleEditorCamera(
+          static_cast<PhScene3d &>(taskScene), camPos, camTarget);
       ensureSingleEditorGrid(static_cast<PhScene3d &>(taskScene));
       cameraNodeId =
           editorCameraNode ? editorCameraNode->getId() : std::string{};
@@ -981,7 +1041,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     if (scene->autoStart())
       sceneRuntime->start();
   } else {
-    auto *editorCameraNode = ensureSingleEditorCamera(*scene);
+    auto *editorCameraNode =
+        ensureSingleEditorCamera(*scene, camPos, camTarget);
     ensureSingleEditorGrid(*scene);
     cameraNodeId = editorCameraNode ? editorCameraNode->getId() : std::string{};
     if (scene->autoStart())
@@ -1010,13 +1071,25 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   _sceneEntries.emplace(assetPath, std::move(entry));
   noteSceneOpened(assetPath);
 
-  auto applyScene = [this, qw, sceneId, cameraNodeId, assetPath]() {
+  auto applyScene = [this, qw, sceneId, cameraNodeId, assetPath, camPos,
+                     camTarget, hasSavedCam]() {
     if (auto *root = qw->rootObject())
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setRuntime(runtimeForPath(assetPath));
         view->setSceneId(sceneId);
         view->setCameraNodeId(cameraNodeId);
         view->setSelectionModel(_selection);
+
+        // The camera node is already framed at the saved view (baked in at
+        // creation). Sync the controller's orbit pivot and the view's cached
+        // state so orbiting resumes around the restored target and the next
+        // persist keeps the value.
+        if (hasSavedCam)
+          view->applyCameraState(camPos, camTarget);
+        // Persist (coalesced) whenever the user moves this scene's camera.
+        connect(view, &PhScene3dView::cameraStateChanged, this,
+                &PhMainWindow::schedulePersist);
+
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
           it->second.view = view;
         _activeView = view;
@@ -1097,6 +1170,15 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   else
     _sceneOpenOrder.push_back(newPath);
 
+  // Re-key the persisted editor view (keyed by asset path) so it follows the
+  // rename.
+  const std::string oldKey = oldPath.toStdString();
+  for (auto &v : _editorConfig.scenes.views)
+    if (v.scene == oldKey) {
+      v.scene = newPath.toStdString();
+      break;
+    }
+
   // Follow the rename in the outliner's active scene and rebuild the tree.
   // A plain refresh() is a no-op here: its dirty check keys on scene/object
   // pointers (unchanged by a rename), so force a full rebuild to pick up the
@@ -1126,6 +1208,11 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
 
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
     const std::string closingSceneId = sceneIdForPath(assetPath);
+
+    // Snapshot the editor view before teardown — clearScene() below resets the
+    // view's cached state and the QML world item goes away, and the entry is
+    // erased before persisting.
+    captureSceneViewState(assetPath);
 
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget())) {
       if (auto *root = qw->rootObject())
@@ -1577,6 +1664,12 @@ void PhMainWindow::persistOpenScenes() {
   for (const QString &key : _outlinerModel->expandedKeys())
     _editorConfig.scenes.expanded.push_back(key.toStdString());
 
+  // Refresh editor views (camera / pan-zoom) for currently-open scenes,
+  // preserving saved views of scenes that aren't open right now so reopening
+  // restores them.
+  for (const auto &[path, entry] : _sceneEntries)
+    captureSceneViewState(path);
+
   // Capture the layout only once the window is on screen: before the first
   // show the splitters still sit at sizeHint defaults, and persisting that
   // would bake a degenerate layout into the session.
@@ -1585,6 +1678,83 @@ void PhMainWindow::persistOpenScenes() {
         _dockManager->saveState().toBase64().toStdString();
 
   saveEditorConfig(QStringLiteral("project://editor.toml"));
+}
+
+const PhSceneViewState *
+PhMainWindow::savedViewFor(const QString &assetPath) const {
+  const std::string key = assetPath.toStdString();
+  for (const auto &v : _editorConfig.scenes.views)
+    if (v.scene == key)
+      return &v;
+  return nullptr;
+}
+
+namespace {
+// The node-graph "world" layer (panned + zoomed) inside a graph dock's QML.
+QQuickItem *graphWorldItem(ads::CDockWidget *dock) {
+  if (!dock)
+    return nullptr;
+  auto *qw = qobject_cast<QQuickWidget *>(dock->widget());
+  if (!qw || !qw->rootObject())
+    return nullptr;
+  return qw->rootObject()->findChild<QQuickItem *>("world");
+}
+} // namespace
+
+void PhMainWindow::captureSceneViewState(const QString &assetPath) {
+  auto it = _sceneEntries.find(assetPath);
+  if (it == _sceneEntries.end() || !it->second.scene)
+    return;
+  const SceneEntry &entry = it->second;
+  const std::string key = assetPath.toStdString();
+
+  PhSceneViewState state;
+  state.scene = key;
+  bool valid = false;
+
+  switch (entry.scene->getSceneType()) {
+  case PhScene::SceneType::Scene3D:
+    if (auto *v = qobject_cast<PhScene3dView *>(entry.view))
+      if (v->hasCameraState()) {
+        state.kind = "3d";
+        const PhVector3f pos = v->cameraPosition();
+        const PhVector3f tgt = v->cameraTarget();
+        state.position = {pos.x(), pos.y(), pos.z()};
+        state.target = {tgt.x(), tgt.y(), tgt.z()};
+        valid = true;
+      }
+    break;
+  case PhScene::SceneType::Scene2D:
+    if (auto *s2d = dynamic_cast<PhScene2d *>(entry.scene.get())) {
+      state.kind = "2d";
+      state.offset = {s2d->getViewOffsetX(), s2d->getViewOffsetY()};
+      state.zoom = s2d->getViewZoom();
+      valid = true;
+    }
+    break;
+  case PhScene::SceneType::SceneGraph:
+    if (auto *world = graphWorldItem(entry.dock)) {
+      state.kind = "graph";
+      state.offset = {static_cast<float>(world->property("x").toReal()),
+                      static_cast<float>(world->property("y").toReal())};
+      state.zoom = static_cast<float>(world->property("scale").toReal());
+      valid = true;
+    }
+    break;
+  default:
+    break;
+  }
+
+  if (!valid)
+    return;
+
+  auto found = std::find_if(
+      _editorConfig.scenes.views.begin(), _editorConfig.scenes.views.end(),
+      [&](const PhSceneViewState &v) { return v.scene == key; });
+  if (found != _editorConfig.scenes.views.end())
+    *found = std::move(state);
+  else
+    _editorConfig.scenes.views.push_back(std::move(state));
 }
 
 void PhMainWindow::restoreOpenScenes() {

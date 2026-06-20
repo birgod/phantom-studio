@@ -206,6 +206,7 @@ Rectangle {
     // ── World layer (panned + zoomed) ─────────────────────────────────────────
     Item {
         id: world
+        objectName: "world"
         transformOrigin: Item.TopLeft
 
         // Connections.

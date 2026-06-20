@@ -95,6 +95,12 @@ private:
   // heavy layout serialization doesn't run on every interaction.
   void schedulePersist();
   void restoreOpenScenes();
+  // Merge an open scene's current editor view (3D camera, or 2D/graph pan-zoom)
+  // into the session config, keyed by asset path. No-op if the scene has no
+  // capturable state yet.
+  void captureSceneViewState(const QString &assetPath);
+  // The persisted view for a scene asset, or null if none was saved.
+  const PhSceneViewState *savedViewFor(const QString &assetPath) const;
   // Explicit open-order of scenes (single source of truth, decoupled from ADS
   // dock internals). Drives session persistence and the Outliner ordering so a
   // rename keeps a scene in place and a project reopen restores the saved order

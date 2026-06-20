@@ -47,6 +47,33 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
           if (auto v = el.value<std::string>())
             cfg.scenes.expanded.push_back(*v);
       }
+      if (auto *arr = (*scenes)["views"].as_array()) {
+        cfg.scenes.views.clear();
+        for (auto &el : *arr)
+          if (auto *t = el.as_table()) {
+            PhSceneViewState view;
+            if (auto v = (*t)["scene"].value<std::string>())
+              view.scene = *v;
+            if (auto v = (*t)["kind"].value<std::string>())
+              view.kind = *v;
+            if (auto *pos = (*t)["position"].as_array())
+              for (size_t i = 0; i < 3 && i < pos->size(); ++i)
+                if (auto v = (*pos)[i].value<double>())
+                  view.position[i] = static_cast<float>(*v);
+            if (auto *tgt = (*t)["target"].as_array())
+              for (size_t i = 0; i < 3 && i < tgt->size(); ++i)
+                if (auto v = (*tgt)[i].value<double>())
+                  view.target[i] = static_cast<float>(*v);
+            if (auto *off = (*t)["offset"].as_array())
+              for (size_t i = 0; i < 2 && i < off->size(); ++i)
+                if (auto v = (*off)[i].value<double>())
+                  view.offset[i] = static_cast<float>(*v);
+            if (auto v = (*t)["zoom"].value<double>())
+              view.zoom = static_cast<float>(*v);
+            if (!view.scene.empty())
+              cfg.scenes.views.push_back(std::move(view));
+          }
+      }
     }
 
     if (auto *layout = tbl["layout"].as_table()) {
@@ -94,10 +121,26 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
   toml::array expandedKeys;
   for (const auto &s : cfg.scenes.expanded)
     expandedKeys.push_back(s);
+  toml::array sceneViews;
+  for (const auto &view : cfg.scenes.views) {
+    toml::table t{{"scene", view.scene}, {"kind", view.kind}};
+    if (view.kind == "3d") {
+      t.insert_or_assign("position", toml::array{view.position[0],
+                                                 view.position[1],
+                                                 view.position[2]});
+      t.insert_or_assign("target", toml::array{view.target[0], view.target[1],
+                                               view.target[2]});
+    } else {
+      t.insert_or_assign("offset", toml::array{view.offset[0], view.offset[1]});
+      t.insert_or_assign("zoom", view.zoom);
+    }
+    sceneViews.push_back(std::move(t));
+  }
   tbl.insert_or_assign("scenes",
                        toml::table{{"open", std::move(openScenes)},
                                    {"active", cfg.scenes.active},
-                                   {"expanded", std::move(expandedKeys)}});
+                                   {"expanded", std::move(expandedKeys)},
+                                   {"views", std::move(sceneViews)}});
 
   toml::array layoutTemplates;
   for (const auto &t : cfg.layout.templates)

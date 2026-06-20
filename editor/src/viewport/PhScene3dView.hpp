@@ -34,8 +34,17 @@ public:
   int gizmoMode() const;
   void setGizmoMode(int mode);
 
+  // Editor camera persistence. The cached state is refreshed (asynchronously,
+  // via the scene thread) after every camera-moving interaction; restore pushes
+  // a saved position/pivot back onto the editor camera node.
+  bool hasCameraState() const { return _cameraStateValid; }
+  PhVector3f cameraPosition() const { return _cameraStatePos; }
+  PhVector3f cameraTarget() const { return _cameraStateTarget; }
+  void applyCameraState(const PhVector3f &position, const PhVector3f &target);
+
 signals:
   void gizmoModeChanged();
+  void cameraStateChanged();
 
 protected:
   void onViewportResized(uint32_t w, uint32_t h) override;
@@ -45,6 +54,7 @@ protected:
   void onAfterMousePress(const PhMouseButtonEvent &event,
                          bool consumed) override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
+  void onAfterWheelScroll() override;
   void onRuntimeChanged() override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
@@ -54,6 +64,10 @@ private:
   void setSelectedNodeId(std::string objectId);
   void reflectSelection(const PhSelectionModel::Selection &selection);
   void updateRuntimeRenderRequest();
+  // Reads the editor camera's current position/pivot off the scene thread and
+  // caches it on the GUI thread, emitting cameraStateChanged() so the session
+  // can be persisted.
+  void captureCameraState();
 
   class PhScene3dViewNode;
   PhScene3dViewNode *_node = nullptr;
@@ -67,6 +81,12 @@ private:
   PhSelectionModel *_selection = nullptr;
   std::shared_ptr<PhGizmoComponent3d> _gizmoComponent;
   int _gizmoMode = 0;
+
+  // Cached editor camera state (GUI thread), kept in sync with the scene-thread
+  // camera node so the view can be saved/restored per scene.
+  PhVector3f _cameraStatePos;
+  PhVector3f _cameraStateTarget;
+  bool _cameraStateValid = false;
 
   // Click-to-select: plain left-drag orbits the camera, so we only pick when
   // the press wasn't consumed by the gizmo and the release is a click (no drag

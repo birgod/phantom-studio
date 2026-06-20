@@ -42,6 +42,11 @@ void PhCameraControllerComponent3d::setTarget(const PhVector3f &pos) {
   _impl->targetInitialized = true;
 }
 
+PhVector3f PhCameraControllerComponent3d::getTarget() {
+  initTarget();
+  return _impl->target;
+}
+
 void PhCameraControllerComponent3d::setInputActive(bool active) {
   _impl->inputActive = active;
   if (!active) resetDrag();

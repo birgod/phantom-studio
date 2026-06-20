@@ -1,11 +1,26 @@
 #pragma once
 
+#include <array>
 #include <string>
 #include <vector>
 
 struct PhViewportConfig {
   std::string sync_mode = "latest_frame";
   bool show_fps = true;
+};
+
+// Persisted editor view for a single scene, keyed by asset path. One scene has
+// exactly one kind, and only that kind's fields are meaningful:
+//   "3d"    -> position (camera) + target (orbit pivot / lookAt)
+//   "2d"    -> offset (canvas pan) + zoom
+//   "graph" -> offset (canvas pan) + zoom (node-graph world scale)
+struct PhSceneViewState {
+  std::string scene; // asset path
+  std::string kind;  // "3d" | "2d" | "graph"
+  std::array<float, 3> position{{0.0f, 0.0f, 0.0f}};
+  std::array<float, 3> target{{0.0f, 0.0f, 0.0f}};
+  std::array<float, 2> offset{{0.0f, 0.0f}};
+  float zoom = 1.0f;
 };
 
 struct PhPanelsConfig {
@@ -17,7 +32,8 @@ struct PhPanelsConfig {
 struct PhScenesConfig {
   std::vector<std::string> open; // asset paths, in viewport tab order
   std::string active;
-  std::vector<std::string> expanded; // outliner stable keys
+  std::vector<std::string> expanded;      // outliner stable keys
+  std::vector<PhSceneViewState> views;    // editor view (camera/pan/zoom) per scene
 };
 
 struct PhLayoutTemplateConfig {

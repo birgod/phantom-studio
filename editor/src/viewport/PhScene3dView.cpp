@@ -51,6 +51,7 @@ void PhScene3dView::setSceneId(std::string sceneId) {
   if (_hasScene3d != hasScene3d || baseSceneId() != sceneId) {
     setSelectedNodeId({});
     setCameraNodeId({});
+    _cameraStateValid = false;
   }
   _hasScene3d = hasScene3d;
   PhSceneView::setSceneId(std::move(sceneId));
@@ -131,6 +132,59 @@ void PhScene3dView::setTargetPosition(const PhVector3f &pos) {
   postSceneTask([controller, pos](PhScene &) {
     if (controller)
       controller->setTarget(pos);
+  });
+}
+
+void PhScene3dView::applyCameraState(const PhVector3f &position,
+                                     const PhVector3f &target) {
+  // Cache immediately so a persist that races ahead of the scene task still
+  // sees the intended values.
+  _cameraStatePos = position;
+  _cameraStateTarget = target;
+  _cameraStateValid = true;
+
+  if (_cameraNodeId.empty())
+    return;
+  auto controller = _cameraComponent;
+  const std::string cameraNodeId = _cameraNodeId;
+  postSceneTask([controller, cameraNodeId, position, target](PhScene &scene) {
+    auto *cameraNode = findNode3dById(&scene, cameraNodeId);
+    if (!cameraNode)
+      return;
+    cameraNode->transform().setPosition(position);
+    cameraNode->transform().lookAt(target);
+    if (controller)
+      controller->setTarget(target);
+  });
+  updateRuntimeRenderRequest();
+  update();
+}
+
+void PhScene3dView::captureCameraState() {
+  if (!_hasScene3d || _cameraNodeId.empty() || !_cameraComponent)
+    return;
+  auto controller = _cameraComponent;
+  const std::string cameraNodeId = _cameraNodeId;
+  QPointer<PhScene3dView> view(this);
+  postSceneTask([view, controller, cameraNodeId](PhScene &scene) {
+    auto *cameraNode = findNode3dById(&scene, cameraNodeId);
+    if (!cameraNode || !controller)
+      return;
+    const PhVector3f pos = cameraNode->transform().position();
+    const PhVector3f target = controller->getTarget();
+    if (!view)
+      return;
+    QMetaObject::invokeMethod(
+        view,
+        [view, pos, target] {
+          if (!view)
+            return;
+          view->_cameraStatePos = pos;
+          view->_cameraStateTarget = target;
+          view->_cameraStateValid = true;
+          emit view->cameraStateChanged();
+        },
+        Qt::QueuedConnection);
   });
 }
 
@@ -285,6 +339,9 @@ void PhScene3dView::onAfterMousePress(const PhMouseButtonEvent &event,
 }
 
 void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
+  // Any orbit/pan drag ends here; snapshot the camera so the view persists.
+  captureCameraState();
+
   if (!_pressForSelect || event.button != PhMouseButtonEvent::Button::Left)
     return;
   _pressForSelect = false;
@@ -331,6 +388,11 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
           },
           Qt::QueuedConnection);
   });
+}
+
+void PhScene3dView::onAfterWheelScroll() {
+  // Dolly zoom changed the camera distance; snapshot it.
+  captureCameraState();
 }
 
 void PhScene3dView::doRender() {}

@@ -33,6 +33,10 @@ public:
   operator=(const PhCameraControllerComponent3d &) = delete;
 
   void setTarget(const PhVector3f &pos);
+  // Current orbit pivot. Lazily initializes the target from the node's
+  // position/forward if it has not been set yet, so a freshly attached
+  // controller still reports a sensible pivot (used to persist editor views).
+  PhVector3f getTarget();
   void setInputActive(bool active);
   bool isInputActive() const;
 
