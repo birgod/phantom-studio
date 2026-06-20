@@ -60,13 +60,6 @@ bool PhSceneServer::saveToFile(const std::string &name,
 }
 
 std::shared_ptr<PhSceneRuntime>
-PhSceneServer::getRuntime(const std::string &name) const {
-  std::shared_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(name);
-  return it != _impl->entries.end() ? it->second.runtime : nullptr;
-}
-
-std::shared_ptr<PhSceneRuntime>
 PhSceneServer::getRuntimeForSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return nullptr;
@@ -87,12 +80,6 @@ std::string PhSceneServer::getSceneId(const std::string &name) const {
   return it != _impl->entries.end() && it->second.scene
              ? it->second.scene->getId()
              : std::string{};
-}
-
-PhScene *PhSceneServer::getScene(const std::string &name) const {
-  std::shared_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(name);
-  return it != _impl->entries.end() ? it->second.scene.get() : nullptr;
 }
 
 PhScene *PhSceneServer::findSceneById(const std::string &sceneId) const {
@@ -129,6 +116,18 @@ PhSceneServer::getSceneTypeForId(const std::string &sceneId) const {
   return std::nullopt;
 }
 
+std::optional<PhScene::SceneState>
+PhSceneServer::getSceneStateForId(const std::string &sceneId) const {
+  if (sceneId.empty())
+    return std::nullopt;
+
+  std::shared_lock lock(_impl->mutex);
+  for (const auto &[_, entry] : _impl->entries)
+    if (entry.scene && entry.scene->getId() == sceneId)
+      return entry.scene->getSceneState();
+  return std::nullopt;
+}
+
 PhSceneObjectLookup
 PhSceneServer::findObject(const std::string &objectId) const {
   if (objectId.empty())
@@ -150,19 +149,22 @@ PhSceneServer::findObject(const std::string &objectId) const {
   return {};
 }
 
-bool PhSceneServer::hasScene(const std::string &name) const {
+std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
   std::shared_lock lock(_impl->mutex);
-  return _impl->entries.contains(name);
-}
-
-std::vector<std::string> PhSceneServer::getSceneNames() const {
-  std::shared_lock lock(_impl->mutex);
-  std::vector<std::string> names;
-  names.reserve(_impl->entries.size());
-  for (const auto &[name, _] : _impl->entries) {
-    names.push_back(name);
+  std::vector<PhSceneInfo> infos;
+  infos.reserve(_impl->entries.size());
+  for (const auto &[name, entry] : _impl->entries) {
+    if (!entry.scene)
+      continue;
+    infos.push_back(PhSceneInfo{
+        .name = name,
+        .id = entry.scene->getId(),
+        .type = entry.scene->getSceneType(),
+        .state = entry.scene->getSceneState(),
+        .hasRuntime = entry.runtime != nullptr,
+    });
   }
-  return names;
+  return infos;
 }
 
 size_t PhSceneServer::getSceneCount() const {
@@ -200,38 +202,6 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
 
   _impl->entries.erase(it);
   return true;
-}
-
-void PhSceneServer::startScene(const std::string &name) {
-  std::shared_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(name);
-  if (it != _impl->entries.end() && it->second.runtime) {
-    it->second.runtime->start();
-  }
-}
-
-void PhSceneServer::stopScene(const std::string &name) {
-  std::shared_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(name);
-  if (it != _impl->entries.end() && it->second.runtime) {
-    it->second.runtime->stop();
-  }
-}
-
-void PhSceneServer::pauseScene(const std::string &name) {
-  std::shared_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(name);
-  if (it != _impl->entries.end() && it->second.runtime) {
-    it->second.runtime->pause();
-  }
-}
-
-void PhSceneServer::resumeScene(const std::string &name) {
-  std::shared_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(name);
-  if (it != _impl->entries.end() && it->second.runtime) {
-    it->second.runtime->resume();
-  }
 }
 
 void PhSceneServer::startAllScenes() {

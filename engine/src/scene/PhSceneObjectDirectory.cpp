@@ -1,5 +1,6 @@
 #include "PhSceneObjectDirectory.hpp"
 
+#include "PhContainerInfo.hpp"
 #include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhGraphNode.hpp"
@@ -8,6 +9,7 @@
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhResource.hpp"
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
 #include "PhScene3d.hpp"
@@ -47,6 +49,73 @@ mirroredPropertyValues(const PhObject &object) {
     PhVariant value = property->getValue(const_cast<PhObject *>(&object));
     if (value.isValid())
       out.emplace(name, std::move(value));
+  }
+  return out;
+}
+
+void appendResourceReference(std::vector<PhSceneResourceReference> &out,
+                             const std::string &propertyName,
+                             const std::string &refTypeName,
+                             const std::shared_ptr<void> &ptr,
+                             int elementIndex = -1) {
+  if (!ptr)
+    return;
+  auto *resource = static_cast<PhResource *>(ptr.get());
+  if (!resource)
+    return;
+  PhSceneResourceReference ref;
+  ref.propertyName = propertyName;
+  ref.refTypeName = refTypeName;
+  ref.resourceId = resource->getId();
+  ref.resourceName =
+      resource->getName().empty() ? resource->getId() : resource->getName();
+  ref.elementIndex = elementIndex;
+  out.push_back(std::move(ref));
+}
+
+std::vector<PhSceneResourceReference>
+resourceReferences(const PhObject &object) {
+  std::vector<PhSceneResourceReference> out;
+  auto *type = PhTypeRegistry::getType(&typeid(object));
+  if (!type)
+    return out;
+
+  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    auto *property = type->getPropertyAt(i);
+    const std::string name = property->getName();
+    PhVariant value = property->getValue(const_cast<PhObject *>(&object));
+
+    if (property->hasMetadata("refType")) {
+      appendResourceReference(out, name,
+                              property->getMetadata("refType").toString(),
+                              value.getObjectRef());
+      continue;
+    }
+
+    if (!property->hasMetadata("refElement"))
+      continue;
+
+    void *containerPtr =
+        value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
+    if (!containerPtr)
+      continue;
+    auto *containerType = PhTypeRegistry::getType(&value.getTypeInfo());
+    auto *containerInfo =
+        containerType && containerType->isContainer()
+            ? containerType->getContainerInfo()
+            : nullptr;
+    if (!containerInfo)
+      continue;
+
+    const std::string refTypeName =
+        property->getMetadata("refElement").toString();
+    const size_t count = containerInfo->getSize(containerPtr);
+    for (size_t index = 0; index < count; ++index) {
+      appendResourceReference(out, name, refTypeName,
+                              containerInfo->getAt(containerPtr, index)
+                                  .getObjectRef(),
+                              static_cast<int>(index));
+    }
   }
   return out;
 }
@@ -108,6 +177,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.objectKind = PhSceneObjectKind::Object;
   entry.editableProperties = editablePropertyNames(object);
   entry.propertyValues = mirroredPropertyValues(object);
+  entry.resourceReferences = resourceReferences(object);
   if (auto *node = dynamic_cast<const PhNode3d *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Node3d;
     if (auto *parent = node->getParent())

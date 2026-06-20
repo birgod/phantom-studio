@@ -66,10 +66,8 @@ void applyObjectPropertyFallback(PhCommandServer *cs, PhObject *target,
   }
 }
 
-QString sceneTypeName(PhScene *scene) {
-  if (!scene)
-    return "Custom";
-  switch (scene->getSceneType()) {
+QString sceneTypeName(PhScene::SceneType type) {
+  switch (type) {
   case PhScene::SceneType::Scene3D:
     return "3D";
   case PhScene::SceneType::Scene2D:
@@ -82,10 +80,8 @@ QString sceneTypeName(PhScene *scene) {
   return "Custom";
 }
 
-QString sceneStateName(PhScene *scene) {
-  if (!scene)
-    return "Stopped";
-  switch (scene->getSceneState()) {
+QString sceneStateName(PhScene::SceneState state) {
+  switch (state) {
   case PhScene::SceneState::Stopped:
     return "Stopped";
   case PhScene::SceneState::Running:
@@ -411,37 +407,41 @@ QHash<int, QByteArray> PhOutlinerModel::roleNames() const {
 QModelIndex PhOutlinerModel::addNode(const QModelIndex &parentIndex,
                                      const QString &name) {
   const std::string sceneId = targetSceneId(parentIndex);
-  PhScene *scene = sceneById(sceneId);
-  if (!scene)
+  if (!_ss)
+    return {};
+  auto sceneType = _ss->getSceneTypeForId(sceneId);
+  if (!sceneType)
     return {};
   auto *parentItem = itemFromIndex(parentIndex);
-  if (scene->getSceneType() == PhScene::SceneType::Scene3D) {
+  if (*sceneType == PhScene::SceneType::Scene3D) {
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node3d
             ? parentItem->objectId.toStdString()
             : std::string{};
     return addNode3d(sceneId, parentId, name);
   }
-  if (scene->getSceneType() == PhScene::SceneType::Scene2D) {
+  if (*sceneType == PhScene::SceneType::Scene2D) {
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node2d
             ? parentItem->objectId.toStdString()
             : std::string{};
     return addNode2d(sceneId, parentId, name);
   }
-  if (scene->getSceneType() == PhScene::SceneType::SceneGraph)
+  if (*sceneType == PhScene::SceneType::SceneGraph)
     return addGraphNode(parentIndex, "PhGraphNode");
   return {};
 }
 
 QVariantList
 PhOutlinerModel::presetCatalog(const QModelIndex &parentIndex) const {
-  PhScene *scene = sceneById(targetSceneId(parentIndex));
   PhTypeInfo *base = nullptr;
-  if (scene && scene->getSceneType() == PhScene::SceneType::Scene2D)
-    base = PhTypeRegistry::getType<PhComponent2d>();
-  else if (scene && scene->getSceneType() == PhScene::SceneType::Scene3D)
-    base = PhTypeRegistry::getType<PhComponent3d>();
+  if (_ss) {
+    auto sceneType = _ss->getSceneTypeForId(targetSceneId(parentIndex));
+    if (sceneType && *sceneType == PhScene::SceneType::Scene2D)
+      base = PhTypeRegistry::getType<PhComponent2d>();
+    else if (sceneType && *sceneType == PhScene::SceneType::Scene3D)
+      base = PhTypeRegistry::getType<PhComponent3d>();
+  }
   QVariantList list;
   if (!base)
     return list;
@@ -458,8 +458,10 @@ PhOutlinerModel::presetCatalog(const QModelIndex &parentIndex) const {
 QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
                                                const QModelIndex &parentIndex) {
   const std::string sceneId = targetSceneId(parentIndex);
-  PhScene *scene = sceneById(sceneId);
-  if (!scene)
+  if (!_ss)
+    return {};
+  auto sceneType = _ss->getSceneTypeForId(sceneId);
+  if (!sceneType)
     return {};
   auto *typeInfo =
       PhTypeRegistry::getTypeByName(componentTypeName.toStdString());
@@ -470,7 +472,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
           ? typeInfo->getMetadata("nodePreset").toString()
           : std::string("Node");
 
-  if (scene->getSceneType() == PhScene::SceneType::Scene2D) {
+  if (*sceneType == PhScene::SceneType::Scene2D) {
     auto *parentItem = itemFromIndex(parentIndex);
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node2d
@@ -507,7 +509,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
     return indexFromObjectId(insertedId);
   }
 
-  if (scene->getSceneType() == PhScene::SceneType::Scene3D) {
+  if (*sceneType == PhScene::SceneType::Scene3D) {
     auto *parentItem = itemFromIndex(parentIndex);
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node3d
@@ -546,8 +548,8 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
 QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
                                           const QString &typeName) {
   const std::string sceneId = targetSceneId(parentIndex);
-  auto *scene = sceneById(sceneId);
-  if (!scene || scene->getSceneType() != PhScene::SceneType::SceneGraph)
+  auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
+  if (!sceneType || *sceneType != PhScene::SceneType::SceneGraph)
     return {};
   std::shared_ptr<PhGraphNode> node;
   if (auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString())) {
@@ -582,8 +584,9 @@ QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
 QStringList
 PhOutlinerModel::graphNodeCatalog(const QModelIndex &parentIndex) const {
   QStringList out;
-  auto *scene = sceneById(targetSceneId(parentIndex));
-  if (!scene || scene->getSceneType() != PhScene::SceneType::SceneGraph)
+  auto sceneType =
+      _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
+  if (!sceneType || *sceneType != PhScene::SceneType::SceneGraph)
     return out;
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
   if (!base)
@@ -608,15 +611,15 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
   const std::string sceneId = !_activeSceneId.empty()
                                   ? _activeSceneId
                                   : sceneIdForName(_activeSceneName);
-  PhScene *scene = sceneById(sceneId);
-  if (!scene)
+  auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
+  if (!sceneType)
     return {};
   auto *instancer = PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
   if (!instancer)
     return {};
   const PhDropPayload payload = item.toPayload();
 
-  if (scene->getSceneType() == PhScene::SceneType::Scene2D) {
+  if (*sceneType == PhScene::SceneType::Scene2D) {
     PhNode2d *node = instancer->instantiate2d(payload);
     if (!node)
       return {};
@@ -1021,18 +1024,21 @@ bool PhOutlinerModel::canSavePrefab(const QModelIndex &index) const {
 
 bool PhOutlinerModel::isGraphSceneItem(const QModelIndex &index) const {
   auto *item = itemFromIndex(index);
-  auto *scene = sceneById(sceneIdForItem(item));
-  return item && item->kind == ItemKind::Scene && scene &&
-         scene->getSceneType() == PhScene::SceneType::SceneGraph;
+  if (!item || item->kind != ItemKind::Scene || !_ss)
+    return false;
+  auto sceneType = _ss->getSceneTypeForId(sceneIdForItem(item));
+  return sceneType && *sceneType == PhScene::SceneType::SceneGraph;
 }
 
 void PhOutlinerModel::startScene(const QModelIndex &index) {
   const std::string sceneId = targetSceneId(index);
-  PhScene *scene = sceneById(sceneId);
-  if (!scene)
+  if (!hasSceneId(sceneId))
     return;
+  auto *sceneItem = itemFromIndex(index);
+  while (sceneItem && sceneItem->kind != ItemKind::Scene)
+    sceneItem = sceneItem->parent;
   // Stopped -> start; paused -> resume (mirrors the inspector playback bar).
-  if (scene->getSceneState() == PhScene::SceneState::Paused) {
+  if (sceneItem && sceneItem->sceneState == "Paused") {
     if (auto runtime = runtimeForSceneId(sceneId))
       runtime->resume();
     else
@@ -1058,16 +1064,18 @@ void PhOutlinerModel::stopScene(const QModelIndex &index) {
 
 void PhOutlinerModel::pauseScene(const QModelIndex &index) {
   const std::string sceneId = targetSceneId(index);
-  PhScene *scene = sceneById(sceneId);
-  if (!scene)
+  if (!hasSceneId(sceneId))
     return;
-  const auto state = scene->getSceneState();
-  if (state == PhScene::SceneState::Running) {
+  auto *sceneItem = itemFromIndex(index);
+  while (sceneItem && sceneItem->kind != ItemKind::Scene)
+    sceneItem = sceneItem->parent;
+  const QString state = sceneItem ? sceneItem->sceneState : QString{};
+  if (state == "Running") {
     if (auto runtime = runtimeForSceneId(sceneId))
       runtime->pause();
     else
       runSceneTask(sceneId, [](PhScene &s) { s.pause(); });
-  } else if (state == PhScene::SceneState::Paused) {
+  } else if (state == "Paused") {
     if (auto runtime = runtimeForSceneId(sceneId))
       runtime->resume();
     else
@@ -1477,7 +1485,8 @@ std::string PhOutlinerModel::targetSceneId(const QModelIndex &index) const {
   return _activeSceneId;
 }
 
-PhScene *PhOutlinerModel::sceneById(const std::string &sceneId) const {
+PhScene *
+PhOutlinerModel::sceneByIdForFallback(const std::string &sceneId) const {
   if (!_ss || sceneId.empty())
     return nullptr;
   return _ss->findSceneById(sceneId);
@@ -1515,7 +1524,7 @@ bool PhOutlinerModel::runSceneTask(const std::string &sceneId,
     return true;
   }
 
-  PhScene *scene = sceneById(sceneId);
+  PhScene *scene = sceneByIdForFallback(sceneId);
   if (!scene)
     return false;
   task(*scene);
@@ -1570,22 +1579,27 @@ QString PhOutlinerModel::stableKeyForItem(const Item *item) const {
          item->objectId;
 }
 
-std::vector<std::string> PhOutlinerModel::orderedSceneNames() const {
-  std::vector<std::string> names =
-      _ss ? _ss->getSceneNames() : std::vector<std::string>{};
-  std::sort(names.begin(), names.end()); // base order: alphabetical
+std::vector<PhSceneInfo> PhOutlinerModel::orderedSceneInfos() const {
+  std::vector<PhSceneInfo> infos =
+      _ss ? _ss->getSceneInfos() : std::vector<PhSceneInfo>{};
+  std::sort(infos.begin(), infos.end(),
+            [](const PhSceneInfo &a, const PhSceneInfo &b) {
+              return a.name < b.name;
+            }); // base order: alphabetical
   if (_sceneOrderProvider) {
     // Stable ordering (e.g. viewport-tab order): known scenes follow the
     // provider's order; unknown ones keep their alphabetical tail.
     const std::vector<std::string> order = _sceneOrderProvider();
-    std::stable_sort(names.begin(), names.end(),
-                     [&order](const std::string &a, const std::string &b) {
-                       const auto ia = std::find(order.begin(), order.end(), a);
-                       const auto ib = std::find(order.begin(), order.end(), b);
+    std::stable_sort(infos.begin(), infos.end(),
+                     [&order](const PhSceneInfo &a, const PhSceneInfo &b) {
+                       const auto ia =
+                           std::find(order.begin(), order.end(), a.name);
+                       const auto ib =
+                           std::find(order.begin(), order.end(), b.name);
                        return ia < ib; // both-missing (end==end) keeps a<b tail
                      });
   }
-  return names;
+  return infos;
 }
 
 void PhOutlinerModel::build() {
@@ -1593,15 +1607,15 @@ void PhOutlinerModel::build() {
   _roots.clear();
   if (!_ss)
     return;
-  std::vector<std::string> names = orderedSceneNames();
-  for (const auto &rawName : names) {
-    QString name = QString::fromStdString(rawName);
-    const std::string sceneId = sceneIdForName(name);
+  std::vector<PhSceneInfo> scenes = orderedSceneInfos();
+  for (const auto &sceneInfo : scenes) {
+    QString name = QString::fromStdString(sceneInfo.name);
+    const std::string &sceneId = sceneInfo.id;
     if (!acceptsScene(sceneId, name))
       continue;
     auto directory = latestObjectDirectoryForSceneId(sceneId);
-    const bool runtimeOwned = runtimeForSceneId(sceneId) != nullptr;
-    Item *sceneItem = appendScene(name, sceneId);
+    const bool runtimeOwned = sceneInfo.hasRuntime;
+    Item *sceneItem = appendScene(sceneInfo);
     if (!buildDirectoryTree(sceneItem, directory.get()) && !runtimeOwned) {
       if (auto *root = rootNode3d(sceneId)) {
         appendNode3dChildren(sceneItem, root, directory.get());
@@ -1703,11 +1717,10 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
     return acceptedAny;
   };
 
-  std::vector<std::string> names = orderedSceneNames();
-  for (const auto &rawName : names) {
-    const QString name = QString::fromStdString(rawName);
-    const std::string sceneId = sceneIdForName(name);
-    PhScene *scene = sceneById(sceneId);
+  std::vector<PhSceneInfo> scenes = orderedSceneInfos();
+  for (const auto &sceneInfo : scenes) {
+    const QString name = QString::fromStdString(sceneInfo.name);
+    const std::string &sceneId = sceneInfo.id;
     if (!acceptsScene(sceneId, name))
       continue;
 
@@ -1718,14 +1731,14 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
     sceneItem.displayName = QFileInfo(name).completeBaseName().isEmpty()
                                 ? name
                                 : QFileInfo(name).completeBaseName();
-    sceneItem.objectType = sceneTypeName(scene);
+    sceneItem.objectType = sceneTypeName(sceneInfo.type);
     sceneItem.sceneType = sceneItem.objectType;
-    sceneItem.sceneState = sceneStateName(scene);
+    sceneItem.sceneState = sceneStateName(sceneInfo.state);
     const size_t before = signature.size();
     append(sceneItem);
     bool acceptedChild = false;
     auto directory = latestObjectDirectoryForSceneId(sceneId);
-    const bool runtimeOwned = runtimeForSceneId(sceneId) != nullptr;
+    const bool runtimeOwned = sceneInfo.hasRuntime;
 
     auto walkDirectory = [&](const auto &self, const std::string &parentId,
                              ItemKind kind, const Item &parentItem) -> bool {
@@ -1770,15 +1783,12 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
                directory->rootObjectKind == PhSceneObjectKind::GraphNode) {
       acceptedChild =
           walkDirectory(walkDirectory, {}, ItemKind::GraphNode, sceneItem);
-    } else if (!runtimeOwned && (rootNode3d(sceneId) != nullptr)) {
-      auto *root = rootNode3d(sceneId);
+    } else if (auto *root = !runtimeOwned ? rootNode3d(sceneId) : nullptr) {
       acceptedChild = walkNode3d(walkNode3d, root, sceneItem, directory.get());
-    } else if (!runtimeOwned && (rootNode2d(sceneId) != nullptr)) {
-      auto *root2d = rootNode2d(sceneId);
+    } else if (auto *root2d = !runtimeOwned ? rootNode2d(sceneId) : nullptr) {
       acceptedChild =
           walkNode2d(walkNode2d, root2d, sceneItem, directory.get());
-    } else if (!runtimeOwned && (graphScene(sceneId) != nullptr)) {
-      auto *graph = graphScene(sceneId);
+    } else if (auto *graph = !runtimeOwned ? graphScene(sceneId) : nullptr) {
       for (auto *node : graph->getNodes()) {
         Item item;
         item.kind = ItemKind::GraphNode;
@@ -1828,6 +1838,11 @@ void PhOutlinerModel::applyObjectDirectory(
 void PhOutlinerModel::refreshItemDirectory() {
   std::unordered_map<std::string, std::shared_ptr<const PhSceneObjectDirectory>>
       directories;
+  std::unordered_map<std::string, PhSceneInfo> sceneInfos;
+  if (_ss) {
+    for (auto info : _ss->getSceneInfos())
+      sceneInfos.emplace(info.id, std::move(info));
+  }
 
   for (auto &owned : _items) {
     Item *item = owned.get();
@@ -1835,9 +1850,13 @@ void PhOutlinerModel::refreshItemDirectory() {
       continue;
 
     const std::string sceneId = sceneIdForItem(item);
-    PhScene *scene = sceneById(sceneId);
-    item->sceneType = sceneTypeName(scene);
-    item->sceneState = sceneStateName(scene);
+    const auto sceneInfoIt = sceneInfos.find(sceneId);
+    item->sceneType = sceneInfoIt != sceneInfos.end()
+                          ? sceneTypeName(sceneInfoIt->second.type)
+                          : "Custom";
+    item->sceneState = sceneInfoIt != sceneInfos.end()
+                           ? sceneStateName(sceneInfoIt->second.state)
+                           : "Stopped";
 
     if (item->kind == ItemKind::Scene) {
       item->displayName =
@@ -1922,18 +1941,18 @@ void PhOutlinerModel::eraseDetachedItems(const std::vector<Item *> &items) {
 }
 
 PhOutlinerModel::Item *
-PhOutlinerModel::appendScene(const QString &name, const std::string &sceneId) {
-  PhScene *scene = sceneById(sceneId);
+PhOutlinerModel::appendScene(const PhSceneInfo &sceneInfo) {
+  const QString name = QString::fromStdString(sceneInfo.name);
   auto item = std::make_unique<Item>();
   item->kind = ItemKind::Scene;
   item->sceneName = name;
   item->displayName = QFileInfo(name).completeBaseName().isEmpty()
                           ? name
                           : QFileInfo(name).completeBaseName();
-  item->objectType = sceneTypeName(scene);
+  item->objectType = sceneTypeName(sceneInfo.type);
   item->sceneType = item->objectType;
-  item->sceneState = sceneStateName(scene);
-  item->sceneId = sceneId;
+  item->sceneState = sceneStateName(sceneInfo.state);
+  item->sceneId = sceneInfo.id;
   Item *raw = appendItem(std::move(item));
   _roots.push_back(raw);
   return raw;
@@ -2074,24 +2093,27 @@ bool PhOutlinerModel::isVisibleNode2d(PhNode2d *node) const {
 }
 
 PhNode3d *PhOutlinerModel::rootNode3d(const std::string &sceneId) const {
-  PhScene *scene = sceneById(sceneId);
-  return scene && scene->getSceneType() == PhScene::SceneType::Scene3D
-             ? static_cast<PhScene3d *>(scene)->getRootNode()
-             : nullptr;
+  auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
+  if (!sceneType || *sceneType != PhScene::SceneType::Scene3D)
+    return nullptr;
+  PhScene *scene = sceneByIdForFallback(sceneId);
+  return scene ? static_cast<PhScene3d *>(scene)->getRootNode() : nullptr;
 }
 
 PhNode2d *PhOutlinerModel::rootNode2d(const std::string &sceneId) const {
-  PhScene *scene = sceneById(sceneId);
-  return scene && scene->getSceneType() == PhScene::SceneType::Scene2D
-             ? static_cast<PhScene2d *>(scene)->getRootNode()
-             : nullptr;
+  auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
+  if (!sceneType || *sceneType != PhScene::SceneType::Scene2D)
+    return nullptr;
+  PhScene *scene = sceneByIdForFallback(sceneId);
+  return scene ? static_cast<PhScene2d *>(scene)->getRootNode() : nullptr;
 }
 
 PhGraphScene *PhOutlinerModel::graphScene(const std::string &sceneId) const {
-  PhScene *scene = sceneById(sceneId);
-  return scene && scene->getSceneType() == PhScene::SceneType::SceneGraph
-             ? static_cast<PhGraphScene *>(scene)
-             : nullptr;
+  auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
+  if (!sceneType || *sceneType != PhScene::SceneType::SceneGraph)
+    return nullptr;
+  PhScene *scene = sceneByIdForFallback(sceneId);
+  return scene ? static_cast<PhGraphScene *>(scene) : nullptr;
 }
 
 PhOutlinerModel::Item *

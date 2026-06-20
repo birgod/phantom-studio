@@ -411,7 +411,7 @@ private:
                                 PhVariant value, std::function<void()> refresh);
   void finishEdit(bool refreshAfterCommit);
   bool hasSceneId(const std::string &sceneId) const;
-  PhScene *sceneById(const std::string &sceneId) const;
+  PhScene *sceneByIdForFallback(const std::string &sceneId) const;
   std::string sceneIdForCurrentEdit() const;
   std::string sceneIdForTarget(PhObject *target) const;
   PhNode3d *resolveNode3dById(const std::string &sceneId,

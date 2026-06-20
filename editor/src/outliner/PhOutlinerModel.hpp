@@ -21,6 +21,7 @@ class PhNode2d;
 class PhNode3d;
 class PhResourceServer;
 class PhScene;
+struct PhSceneInfo;
 struct PhSceneObjectDirectory;
 struct PhSceneObjectDirectoryEntry;
 class PhSceneRuntime;
@@ -225,7 +226,7 @@ private:
   std::string sceneIdForItem(const Item *item) const;
   std::string targetSceneId(const QModelIndex &index) const;
   bool hasSceneId(const std::string &sceneId) const;
-  PhScene *sceneById(const std::string &sceneId) const;
+  PhScene *sceneByIdForFallback(const std::string &sceneId) const;
   Item *targetItemForNodeParent(const QModelIndex &index) const;
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;
@@ -239,10 +240,10 @@ private:
   bool isVisibleNode2d(PhNode2d *node) const;
   QString stableKeyForItem(const Item *item) const;
   void build();
-  // Scene registration keys in display order (alphabetical, then reordered by
+  // Scene registration DTOs in display order (alphabetical, then reordered by
   // the scene-order provider when one is set). Shared by build() and the
   // change-detection signature so a reorder is picked up.
-  std::vector<std::string> orderedSceneNames() const;
+  std::vector<PhSceneInfo> orderedSceneInfos() const;
   // Granular tree sync: builds the wanted tree into scratch storage and
   // reconciles the live tree toward it by stable key, emitting row
   // insert/remove/move instead of a full reset (a reset collapses the QML
@@ -263,7 +264,7 @@ private:
   Item *appendItem(std::unique_ptr<Item> item);
   std::vector<Item *> detachItemTree(Item *item);
   void eraseDetachedItems(const std::vector<Item *> &items);
-  Item *appendScene(const QString &name, const std::string &sceneId);
+  Item *appendScene(const PhSceneInfo &sceneInfo);
   bool buildDirectoryTree(Item *sceneItem,
                           const PhSceneObjectDirectory *directory);
   bool appendDirectoryChildren(Item *parent,

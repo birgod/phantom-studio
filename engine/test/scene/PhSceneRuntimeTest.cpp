@@ -380,10 +380,17 @@ TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
   auto runtime = server.getRuntimeForSceneId(scene->getId());
 
   ASSERT_TRUE(runtime);
-  EXPECT_EQ(runtime, server.getRuntime("main"));
+  EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->getId()));
   EXPECT_EQ(server.getSceneId("main"), scene->getId());
   EXPECT_EQ(server.getSceneId("missing-scene-name"), "");
   EXPECT_EQ(server.getSceneId({}), "");
+  auto infos = server.getSceneInfos();
+  ASSERT_EQ(infos.size(), 1u);
+  EXPECT_EQ(infos[0].name, "main");
+  EXPECT_EQ(infos[0].id, scene->getId());
+  EXPECT_EQ(infos[0].type, PhScene::SceneType::Custom);
+  EXPECT_EQ(infos[0].state, PhScene::SceneState::Stopped);
+  EXPECT_TRUE(infos[0].hasRuntime);
   EXPECT_TRUE(server.hasSceneId(scene->getId()));
   EXPECT_FALSE(server.hasSceneId("missing-scene-id"));
   EXPECT_FALSE(server.hasSceneId({}));
@@ -393,6 +400,16 @@ TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
   EXPECT_EQ(*server.getSceneTypeForId(scene->getId()),
             PhScene::SceneType::Custom);
   EXPECT_EQ(server.getSceneTypeForId("missing-scene-id"), std::nullopt);
+  ASSERT_TRUE(server.getSceneStateForId(scene->getId()).has_value());
+  EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
+            PhScene::SceneState::Stopped);
+  runtime->start();
+  EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
+            PhScene::SceneState::Running);
+  runtime->pause();
+  EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
+            PhScene::SceneState::Paused);
+  EXPECT_EQ(server.getSceneStateForId("missing-scene-id"), std::nullopt);
 }
 
 TEST(PhSceneServerTest, FindsSceneById) {
@@ -420,7 +437,7 @@ TEST(PhSceneServerTest, FindsRegisteredSceneObjectById) {
 
   ASSERT_TRUE(lookup);
   EXPECT_EQ(lookup.scene, scene.get());
-  EXPECT_EQ(lookup.runtime, server.getRuntime("directory"));
+  EXPECT_EQ(lookup.runtime, server.getRuntimeForSceneId(scene->getId()));
   EXPECT_EQ(lookup.object, &scene->object);
   EXPECT_FALSE(server.findObject("missing-object-id"));
 }
@@ -432,7 +449,7 @@ TEST(PhSceneServerTest, FindsThreadedSceneObjectByDirectoryOnly) {
   auto scene = std::make_shared<DirectoryScene>();
   const std::string objectId = scene->object.getId();
   ASSERT_TRUE(server.registerScene("directory", scene));
-  auto runtime = server.getRuntime("directory");
+  auto runtime = server.getRuntimeForSceneId(scene->getId());
   ASSERT_TRUE(runtime);
   runtime->setThreaded(true);
 

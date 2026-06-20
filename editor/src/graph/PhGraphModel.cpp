@@ -497,13 +497,13 @@ GraphTargetOptions buildTargetOptions() {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   if (!ss)
     return out;
-  for (const auto &sceneName : ss->getSceneNames()) {
+  for (const auto &sceneInfo : ss->getSceneInfos()) {
     // Scene is registered by asset path; show a friendly file name instead.
-    const QString rawName = QString::fromStdString(sceneName);
+    const QString rawName = QString::fromStdString(sceneInfo.name);
     const QString base = QFileInfo(rawName).completeBaseName();
     const QString prefix = base.isEmpty() ? rawName : base;
 
-    auto runtime = ss->getRuntime(sceneName);
+    auto runtime = ss->getRuntimeForSceneId(sceneInfo.id);
     if (!runtime)
       continue;
     auto directory = runtime->latestObjectDirectory();

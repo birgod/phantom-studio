@@ -772,7 +772,7 @@ std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
 std::shared_ptr<PhSceneRuntime>
 PhMainWindow::runtimeForPath(const QString &assetPath) const {
   if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
-    return ss->getRuntime(assetPath.toStdString());
+    return ss->getRuntimeForSceneId(sceneIdForPath(assetPath));
   return nullptr;
 }
 

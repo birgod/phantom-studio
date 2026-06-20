@@ -325,7 +325,7 @@ void PhPropertyModel::applySceneObjectProperty(const std::string &sceneId,
     return;
   }
 
-  PhScene *scene = sceneById(sceneId);
+  PhScene *scene = sceneByIdForFallback(sceneId);
   if (!scene)
     return;
   auto *object = findSceneObjectById(*scene, objectId);
@@ -336,7 +336,8 @@ void PhPropertyModel::applySceneObjectProperty(const std::string &sceneId,
     refresh();
 }
 
-PhScene *PhPropertyModel::sceneById(const std::string &sceneId) const {
+PhScene *
+PhPropertyModel::sceneByIdForFallback(const std::string &sceneId) const {
   if (sceneId.empty())
     return nullptr;
   auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
@@ -366,7 +367,7 @@ PhNode3d *PhPropertyModel::resolveNode3dById(const std::string &sceneId,
     return node;
   }
 
-  auto *scene = sceneById(sceneId);
+  auto *scene = sceneByIdForFallback(sceneId);
   if (!scene)
     return nullptr;
   return findSceneNodeById<PhNode3d>(*scene, nodeId);
@@ -388,7 +389,7 @@ PhNode2d *PhPropertyModel::resolveNode2dById(const std::string &sceneId,
     return node;
   }
 
-  auto *scene = sceneById(sceneId);
+  auto *scene = sceneByIdForFallback(sceneId);
   if (!scene)
     return nullptr;
   return findSceneNodeById<PhNode2d>(*scene, nodeId);
@@ -411,7 +412,7 @@ PhPropertyModel::resolveObjectById(const std::string &sceneId,
     return object;
   }
 
-  auto *scene = sceneById(sceneId);
+  auto *scene = sceneByIdForFallback(sceneId);
   if (!scene)
     return nullptr;
   return findSceneObjectById(*scene, objectId);
@@ -485,7 +486,7 @@ void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
     return;
   }
 
-  PhScene *scene = sceneById(sceneId);
+  PhScene *scene = sceneByIdForFallback(sceneId);
   if (!scene)
     return;
   task(*scene);
@@ -520,7 +521,7 @@ void PhPropertyModel::postSceneLifecycleTask(
     return;
   }
 
-  PhScene *scene = sceneById(sceneId);
+  PhScene *scene = sceneByIdForFallback(sceneId);
   if (!scene)
     return;
   task(*scene);
@@ -848,8 +849,8 @@ void PhPropertyModel::refreshObjectPortValues() {
 }
 
 void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
-  auto *scene = sceneById(_sceneId);
-  if (!scene) {
+  const std::string sceneId = _sceneId;
+  if (!hasSceneId(sceneId)) {
     _sceneNameSnapshot.clear();
     _sceneRunningSnapshot = false;
     _scenePausedSnapshot = false;
@@ -859,8 +860,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
     return;
   }
 
-  const std::string sceneId = _sceneId;
-  if (auto runtime = runtimeForSceneId(_sceneId)) {
+  if (auto runtime = runtimeForSceneId(sceneId)) {
     if (!runtime->isThreaded()) {
       SceneSnapshot snapshot;
       runtime->runTaskSync([&snapshot](PhScene &scene) {
@@ -893,6 +893,17 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
           },
           Qt::QueuedConnection);
     });
+    return;
+  }
+
+  auto *scene = sceneByIdForFallback(sceneId);
+  if (!scene) {
+    _sceneNameSnapshot.clear();
+    _sceneRunningSnapshot = false;
+    _scenePausedSnapshot = false;
+    _scenePropertiesSnapshot.clear();
+    if (emitChanged)
+      emit sceneChanged();
     return;
   }
 
@@ -1306,21 +1317,15 @@ QString PhPropertyModel::headerColor() const {
 }
 
 QString PhPropertyModel::headerSceneName() const {
-  PhScene *scene = nullptr;
   switch (headerKind()) {
   case HeaderKind::Node3d:
-    scene = sceneById(_sceneId);
-    break;
   case HeaderKind::Node2d:
-    scene = sceneById(_sceneId);
-    break;
   case HeaderKind::Object:
-    scene = sceneById(_sceneId);
-    break;
+    return _sceneNameSnapshot;
   default:
     break;
   }
-  return scene ? QString::fromStdString(scene->getName()) : QString();
+  return {};
 }
 
 QString PhPropertyModel::headerTypeName() const {
@@ -2092,12 +2097,12 @@ std::vector<SceneObjectRef> collectSceneObjectRefs() {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   if (!ss)
     return out;
-  for (const auto &sceneName : ss->getSceneNames()) {
+  for (const auto &sceneInfo : ss->getSceneInfos()) {
     // Scenes are registered by asset path; show a friendly file name instead.
-    const QString rawName = QString::fromStdString(sceneName);
+    const QString rawName = QString::fromStdString(sceneInfo.name);
     const QString base = QFileInfo(rawName).completeBaseName();
     const QString prefix = base.isEmpty() ? rawName : base;
-    auto runtime = ss->getRuntime(sceneName);
+    auto runtime = ss->getRuntimeForSceneId(sceneInfo.id);
     if (!runtime)
       continue;
     auto directory = runtime->latestObjectDirectory();
@@ -2132,8 +2137,8 @@ QVariantList objectEditablePropertyNames(const std::string &targetId) {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   if (!ss)
     return out;
-  for (const auto &sceneName : ss->getSceneNames()) {
-    auto runtime = ss->getRuntime(sceneName);
+  for (const auto &sceneInfo : ss->getSceneInfos()) {
+    auto runtime = ss->getRuntimeForSceneId(sceneInfo.id);
     if (!runtime)
       continue;
     auto directory = runtime->latestObjectDirectory();
@@ -2199,6 +2204,18 @@ std::string objectRefTargetId(const PhSceneObjectDirectoryEntry &entry,
     }
   }
   return {};
+}
+
+const PhSceneResourceReference *
+resourceReferenceFor(const PhSceneObjectDirectoryEntry &entry,
+                     std::string_view propertyName, int elementIndex = -1) {
+  const auto it = std::find_if(
+      entry.resourceReferences.begin(), entry.resourceReferences.end(),
+      [propertyName, elementIndex](const PhSceneResourceReference &ref) {
+        return ref.propertyName == propertyName &&
+               ref.elementIndex == elementIndex;
+      });
+  return it == entry.resourceReferences.end() ? nullptr : &*it;
 }
 
 // Single reflection-driven property builder shared by every inspectable object
@@ -2380,8 +2397,10 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
       pm["typeName"] = QString("ref");
       pm["refTypeName"] =
           QString::fromStdString(prop->getMetadata("refType").toString());
-      auto sharedPtr = val.getObjectRef();
-      if (sharedPtr) {
+      if (const auto *ref = resourceReferenceFor(entry, prop->getName())) {
+        pm["value"] = QString::fromStdString(ref->resourceId);
+        pm["valueName"] = QString::fromStdString(ref->resourceName);
+      } else if (auto sharedPtr = val.getObjectRef()) {
         auto *obj = static_cast<PhObject *>(sharedPtr.get());
         const std::string &id = obj->getId();
         const std::string &name = obj->getName();
@@ -2838,13 +2857,13 @@ QVariantList PhPropertyModel::sceneProperties() const {
 
 void PhPropertyModel::setSceneProperty(const QString &name,
                                        const QVariant &value) {
-  auto *scene = sceneById(_sceneId);
-  if (!scene)
+  const std::string sceneId = _sceneId;
+  if (!hasSceneId(sceneId))
     return;
 
-  if (auto runtime = runtimeForSceneId(_sceneId)) {
+  if (auto runtime = runtimeForSceneId(sceneId)) {
     const uint64_t sessionId =
-        _sceneEditSessionActive && _sceneEditSessionSceneId == _sceneId
+        _sceneEditSessionActive && _sceneEditSessionSceneId == sceneId
             ? _sceneEditSessionId
             : 0;
     runtime->postPropertyEdit(
@@ -2865,6 +2884,10 @@ void PhPropertyModel::setSceneProperty(const QString &name,
                                     [this] { refreshSceneSnapshot(true); });
     return;
   }
+
+  auto *scene = sceneByIdForFallback(sceneId);
+  if (!scene)
+    return;
 
   PhVariant phValue;
   auto *prop = phResolveAndConvert(scene, name.toStdString(), value, phValue);

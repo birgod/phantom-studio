@@ -516,7 +516,7 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   auto *targetPtr = target.get();
   targetScene->getRootNode()->addChild(targetPtr);
   ASSERT_TRUE(server->registerScene("target-2d", targetScene));
-  auto targetRuntime = server->getRuntime("target-2d");
+  auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
   EXPECT_FLOAT_EQ(target->rotation(), 0.0f);
 
@@ -544,7 +544,7 @@ TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
   const std::string targetId = targetPtr->getId();
   targetScene->getRootNode()->addChild(targetPtr);
   ASSERT_TRUE(server->registerScene("threaded-target-2d", targetScene));
-  auto targetRuntime = server->getRuntime("threaded-target-2d");
+  auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
   targetRuntime->setThreaded(true);
   targetRuntime->start();
@@ -590,7 +590,7 @@ TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
   source->setRotation(30.0f);
   targetScene->getRootNode()->addChild(sourcePtr);
   ASSERT_TRUE(server->registerScene("threaded-source-2d", targetScene));
-  auto targetRuntime = server->getRuntime("threaded-source-2d");
+  auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
   targetRuntime->setThreaded(true);
   targetRuntime->start();
@@ -619,7 +619,7 @@ TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
   targetScene->getRootNode()->addChild(sourcePtr);
   targetScene->getRootNode()->addChild(destPtr);
   ASSERT_TRUE(server->registerScene("bridge-2d", targetScene));
-  auto targetRuntime = server->getRuntime("bridge-2d");
+  auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
   source->setRotation(30.0f);
 
@@ -653,7 +653,7 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   auto *targetPtr = target.get();
   targetScene->getRootNode()->addChild(targetPtr);
   ASSERT_TRUE(server->registerScene("target-3d", targetScene));
-  auto targetRuntime = server->getRuntime("target-3d");
+  auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
 
   PhGraphScene scene;

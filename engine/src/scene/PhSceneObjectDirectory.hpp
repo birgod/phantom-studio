@@ -10,6 +10,14 @@
 class PhObject;
 class PhScene;
 
+struct PH_API PhSceneResourceReference {
+  std::string propertyName;
+  std::string refTypeName;
+  std::string resourceId;
+  std::string resourceName;
+  int elementIndex = -1;
+};
+
 struct PH_API PhSceneObjectDirectoryEntry {
   std::string id;
   std::string parentId;
@@ -19,6 +27,7 @@ struct PH_API PhSceneObjectDirectoryEntry {
   std::string tag;
   std::vector<std::string> editableProperties;
   std::unordered_map<std::string, PhVariant> propertyValues;
+  std::vector<PhSceneResourceReference> resourceReferences;
   int siblingIndex = -1;
   bool active = true;
   bool hiddenInHierarchy = false;

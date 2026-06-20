@@ -1,6 +1,8 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhGpuCommandBuffer.hpp>
+#include <PhMesh3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
 #include <PhReflection.hpp>
@@ -8,6 +10,7 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhUnlitMaterial3d.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -722,6 +725,45 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   ASSERT_EQ(allComponents.size(), 2u);
   EXPECT_EQ(allComponents[0], visibleComponentEntry);
   EXPECT_EQ(allComponents[1], editorComponentEntry);
+}
+
+TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
+  PhScene3d scene;
+  auto *node = new PhNode3d("ResourceNode");
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  auto mesh = std::make_shared<PhMesh3d>();
+  auto materialA = std::make_shared<PhUnlitMaterial3d>();
+  auto materialB = std::make_shared<PhUnlitMaterial3d>();
+  mesh->setName("Mesh Resource");
+  mesh->setId("mesh-resource");
+  materialA->setName("Material A");
+  materialA->setId("material-a");
+  materialB->setId("material-b");
+  renderer->setMesh(PhSharedRef<PhMesh3d>(mesh));
+  renderer->setMaterials({materialA, nullptr, materialB});
+  node->addComponent(renderer);
+  scene.getRootNode()->addChild(node);
+
+  const auto directory = buildSceneObjectDirectory(scene);
+  const auto *entry = directory.findObject(renderer->getId());
+
+  ASSERT_NE(entry, nullptr);
+  ASSERT_EQ(entry->resourceReferences.size(), 3u);
+
+  const auto hasRef = [&](const std::string &property, int index,
+                          const std::string &id,
+                          const std::string &name) {
+    return std::any_of(
+        entry->resourceReferences.begin(), entry->resourceReferences.end(),
+        [&](const PhSceneResourceReference &ref) {
+          return ref.propertyName == property && ref.elementIndex == index &&
+                 ref.resourceId == id && ref.resourceName == name;
+        });
+  };
+
+  EXPECT_TRUE(hasRef("mesh", -1, "mesh-resource", "Mesh Resource"));
+  EXPECT_TRUE(hasRef("materials", 0, "material-a", "Material A"));
+  EXPECT_TRUE(hasRef("materials", 2, "material-b", "material-b"));
 }
 
 // ============================================================================
