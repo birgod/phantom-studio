@@ -205,6 +205,14 @@ QString PhAssetBrowserModel::currentPath() const {
   return _currentNode ? _currentNode->absolutePath : QString{};
 }
 
+void PhAssetBrowserModel::setSearchText(const QString &text) {
+  if (_searchText == text)
+    return;
+  _searchText = text;
+  emit searchTextChanged();
+  refresh(); // rebuild + prune to matches
+}
+
 void PhAssetBrowserModel::navigateUp() {
   if (!_currentNode || !_currentNode->parent)
     return;
@@ -405,6 +413,8 @@ void PhAssetBrowserModel::refresh() {
   _rootNode->isDirectory = true;
   _rootNode->assetType = "directory";
   buildTree(_rootNode.get());
+  if (!_searchText.isEmpty())
+    pruneForSearch(_rootNode.get());
 
   _currentNode = savedPath.isEmpty() ? nullptr : findNode(savedPath);
   if (!_currentNode)
@@ -477,6 +487,22 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
   }
 
   sortChildren(node);
+}
+
+bool PhAssetBrowserModel::pruneForSearch(AssetNode *node) {
+  const bool selfMatch =
+      node->name.contains(_searchText, Qt::CaseInsensitive);
+  // A matching folder/container keeps all of its contents browsable.
+  if (selfMatch && node->isDirectory)
+    return true;
+  auto &ch = node->children;
+  for (auto it = ch.begin(); it != ch.end();) {
+    if (pruneForSearch(it->get()))
+      ++it;
+    else
+      it = ch.erase(it);
+  }
+  return selfMatch || !ch.empty();
 }
 
 void PhAssetBrowserModel::buildSceneContainerChildren(

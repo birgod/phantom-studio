@@ -15,6 +15,10 @@ class PhAssetBrowserModel : public QAbstractListModel {
       QString rootPath READ rootPath WRITE setRootPath NOTIFY rootPathChanged)
   Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
   Q_PROPERTY(int selectedRow READ selectedRow NOTIFY selectedRowChanged)
+  // Case-insensitive name filter. Non-empty prunes the whole tree to matches +
+  // their ancestor folders (project-wide), like the outliner's search.
+  Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY
+                 searchTextChanged)
   // Persisted asset-view slider position (0 = tree, 1 = large grid). Stored in
   // QSettings so the chosen layout survives restarts.
   Q_PROPERTY(double viewZoom READ viewZoom WRITE setViewZoom NOTIFY
@@ -63,6 +67,8 @@ public:
   void setRootPath(const QString &path);
   QString currentPath() const;
   int selectedRow() const { return _selectedRow; }
+  QString searchText() const { return _searchText; }
+  void setSearchText(const QString &text);
   double viewZoom() const { return _viewZoom; }
   void setViewZoom(double zoom);
   int sortKey() const { return _sortKey; }
@@ -153,6 +159,7 @@ signals:
   void rootPathChanged();
   void currentPathChanged();
   void selectedRowChanged();
+  void searchTextChanged();
   void viewZoomChanged();
   void sortChanged();
   // The asset tree was rebuilt (refresh()); the companion tree model must
@@ -195,6 +202,9 @@ private:
   // with `row` (grid view).
   void populateContextMenu(class QMenu &menu, int row, const QString &treePath);
   void buildTree(AssetNode *node);
+  // Prune the built tree to nodes matching _searchText (keeping ancestors of
+  // matches). Returns whether `node` survives. No-op when the search is empty.
+  bool pruneForSearch(AssetNode *node);
   // Sort a directory node's children by the current key, folders always first.
   void sortChildren(AssetNode *node);
   // Re-sort the whole tree in place and reset the views (no disk rescan).
@@ -210,6 +220,7 @@ private:
   std::unique_ptr<AssetNode> _rootNode;
   AssetNode *_currentNode = nullptr;
   int _selectedRow = -1;
+  QString _searchText;
   double _viewZoom = 1.0;
   int _sortKey = SortName;
   bool _sortAscending = true;

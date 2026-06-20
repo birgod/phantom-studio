@@ -47,6 +47,12 @@ Rectangle {
     // the freshly rebuilt rows, not the stale pre-reset ones.
     Component.onCompleted: assetTreeModel.modelReset.connect(() => assetPanel.restoreTreeExpansion())
 
+    Timer {
+        id: searchDebounce
+        interval: 150
+        onTriggered: assetModel.searchText = searchField.text
+    }
+
     // Path of the row right-clicked in the tree, and the row currently being
     // inline-renamed there ("" = none).
     property string selectedTreePath: ""
@@ -106,14 +112,19 @@ Rectangle {
         _restoringTree = true
         if (assetTree.forceLayout)
             assetTree.forceLayout()
+        // While searching, reveal every match by expanding all folders;
+        // otherwise restore only the user's saved expansion (by path).
+        var searching = assetModel.searchText.length > 0
         var changed = true
         var guard = 0
-        while (changed && guard < 64) {
+        while (changed && guard < 128) {
             changed = false
             guard += 1
             for (var row = 0; row < assetTree.rows; ++row) {
+                if (assetTree.isExpanded(row))
+                    continue
                 var p = assetTreeModel.pathAt(assetTree.index(row, 0))
-                if (p && expandedPaths[p] && !assetTree.isExpanded(row)) {
+                if (searching || (p && expandedPaths[p])) {
                     assetTree.expand(row)
                     assetTree.forceLayout()
                     changed = true
@@ -263,9 +274,24 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "Assets"; color: "#cccccc"; font.pixelSize: 12; font.bold: true }
-            Text { text: assetModel.currentPath; color: "#555555"; font.pixelSize: 10
-                   elide: Text.ElideLeft; Layout.fillWidth: true }
+            PhTextField {
+                id: searchField
+                Layout.fillWidth: true
+                implicitHeight: 24
+                placeholderText: "Search"
+                rightPadding: 24
+                // Debounced: each keystroke restarts the timer; the model
+                // rebuild (which prunes to matches) runs once typing settles.
+                onTextChanged: searchDebounce.restart()
+                Image {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 14; height: 14; smooth: true
+                    sourceSize.width: 14; sourceSize.height: 14
+                    source: "image://phicon/search?color=%23777777"
+                }
+            }
         }
 
         Item {
