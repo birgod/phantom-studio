@@ -383,7 +383,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(_assetModel, &PhAssetBrowserModel::assetSelected, this,
           [this](const QString &path) {
             if (auto it = _sceneEntries.find(path); it != _sceneEntries.end()) {
-              _propertyModel->setScene(it->second.scene.get());
+              _propertyModel->setSceneId(
+                  it->second.scene ? it->second.scene->getId() : std::string{});
               return;
             }
             _propertyModel->setResourceFromAssetPath(path);
@@ -841,7 +842,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     _outlinerModel->setActiveSceneName(assetPath);
     _outlinerModel->refresh();
-    _propertyModel->setScene(scenePtr);
+    _propertyModel->setSceneId(scenePtr->getId());
     persistOpenScenes();
     return;
   }
@@ -885,7 +886,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *graphModel = new PhGraphModel(qw);
     graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
-    graphModel->setScene(scenePtr);
+    graphModel->setSceneId(scenePtr->getId());
     graphModel->setSelectionModel(_selection);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
@@ -916,7 +917,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // Show the graph scene (incl. unified playback controls) in the Inspector.
     _outlinerModel->setActiveSceneName(assetPath);
     _outlinerModel->refresh();
-    _propertyModel->setScene(scenePtr);
+    _propertyModel->setSceneId(scenePtr->getId());
     persistOpenScenes();
     return;
   }
@@ -1017,7 +1018,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   _outlinerModel->setActiveSceneName(assetPath);
   _outlinerModel->refresh();
-  _propertyModel->setScene(scenePtr);
+  _propertyModel->setSceneId(scenePtr->getId());
   persistOpenScenes();
 }
 
@@ -1108,17 +1109,19 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhSceneView *>())
           view->clearScene();
-      // Graph docks keep a PhGraphModel holding the scene; clear it too, else a
-      // bound QML expression re-reads getNodes() on the freed scene.
+      // Graph docks keep a PhGraphModel bound to this scene id; clear it before
+      // unregistering so queued refreshes do not resolve a closing scene.
       if (auto *graphModel = qw->findChild<PhGraphModel *>())
-        graphModel->setScene(nullptr);
+        graphModel->setSceneId({});
     }
 
     // Drop model references to the scene while it is still alive; otherwise the
     // models keep dangling pointers and crash on the next dataChanged.
     _selection->clearForSceneId(closing ? closing->getId() : std::string{});
-    if (_propertyModel->isInspectingScene(closing)) {
-      _propertyModel->setScene(nullptr);
+    const std::string closingSceneId =
+        closing ? closing->getId() : std::string{};
+    if (_propertyModel->isInspectingSceneId(closingSceneId)) {
+      _propertyModel->setSceneId({});
     }
     if (_activeView == it->second.view)
       _activeView = nullptr;
@@ -1187,7 +1190,7 @@ void PhMainWindow::moveSceneInOrder(const QString &sourcePath,
 void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   auto clearScene = [this]() {
     _outlinerModel->setActiveSceneName({});
-    _propertyModel->setScene(nullptr);
+    _propertyModel->setSceneId({});
     _activeView = nullptr;
   };
 
@@ -1208,7 +1211,7 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
     auto *scene = entry.scene.get();
     _outlinerModel->setActiveSceneName(path);
     _outlinerModel->refresh();
-    _propertyModel->setScene(scene);
+    _propertyModel->setSceneId(scene ? scene->getId() : std::string{});
 
     if (!entry.view) {
       if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
@@ -1238,7 +1241,7 @@ void PhMainWindow::clearAllScenes() {
   _sceneEntries.clear();
 
   _selection->clear();
-  _propertyModel->setScene(nullptr);
+  _propertyModel->setSceneId({});
   _activeView = nullptr;
 
   for (auto &[path, entry] : entries) {
@@ -1247,7 +1250,7 @@ void PhMainWindow::clearAllScenes() {
         if (auto *view = root->findChild<PhSceneView *>())
           view->clearScene();
       if (auto *graphModel = qw->findChild<PhGraphModel *>())
-        graphModel->setScene(nullptr);
+        graphModel->setSceneId({});
     }
     if (ss)
       ss->unregisterScene(path.toStdString());

@@ -31,7 +31,7 @@ public:
   explicit PhGraphModel(QObject *parent = nullptr);
   ~PhGraphModel() override;
 
-  void setScene(PhGraphScene *scene);
+  void setSceneId(const std::string &sceneId);
   void setCommandServer(PhCommandServer *cs);
   // Shared selection hub: canvas picks are reported to it and the canvas
   // highlight reflects its current selection.

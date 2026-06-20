@@ -69,8 +69,8 @@ PhGraphModel::~PhGraphModel() {
     _cs->removeHistoryChangedCallback(_historyCallbackId);
 }
 
-void PhGraphModel::setScene(PhGraphScene *scene) {
-  const std::string nextSceneId = scene ? scene->getId() : std::string{};
+void PhGraphModel::setSceneId(const std::string &sceneId) {
+  const std::string nextSceneId = sceneId;
   if (_sceneId == nextSceneId)
     return;
   finishPropertyEdit(false);

@@ -379,6 +379,27 @@ PhNode2d *PhPropertyModel::resolveNode2dById(const std::string &sceneId,
   return findSceneNodeById<PhNode2d>(*scene, nodeId);
 }
 
+PhObject *
+PhPropertyModel::resolveObjectById(const std::string &sceneId,
+                                   const std::string &objectId) const {
+  auto *scene = sceneById(sceneId);
+  if (!scene || objectId.empty())
+    return nullptr;
+
+  if (auto runtime = runtimeForScene(scene)) {
+    if (runtime->isThreaded())
+      return nullptr;
+
+    PhObject *object = nullptr;
+    runtime->runTaskSync([objectId, &object](PhScene &runtimeScene) {
+      object = findSceneObjectById(runtimeScene, objectId);
+    });
+    return object;
+  }
+
+  return findSceneObjectById(*scene, objectId);
+}
+
 PhScene *PhPropertyModel::sceneForCurrentEdit() const {
   if (!_nodeId.empty())
     return sceneById(_sceneId);
@@ -397,8 +418,6 @@ PhScene *PhPropertyModel::sceneForTarget(PhObject *target) const {
   if (auto *scene = dynamic_cast<PhScene *>(target))
     if (scene->getId() == _sceneId)
       return sceneById(_sceneId);
-  if (target == _object)
-    return sceneById(_sceneId);
   if (auto *node = dynamic_cast<PhNode3d *>(target))
     return node->getScene();
   if (auto *node = dynamic_cast<PhNode2d *>(target))
@@ -745,9 +764,8 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
     return;
   }
 
-  if (!_object)
-    return;
-  ObjectSnapshot snapshot = buildObjectSnapshot(_object);
+  ObjectSnapshot snapshot =
+      buildObjectSnapshot(resolveObjectById(_sceneId, objectId));
   _objectNameSnapshot = std::move(snapshot.name);
   _objectTypeNameSnapshot = std::move(snapshot.typeName);
   _objectPropertiesSnapshot = std::move(snapshot.properties);
@@ -799,9 +817,8 @@ void PhPropertyModel::refreshObjectPortValues() {
     return;
   }
 
-  if (!_object)
-    return;
-  QVariantMap values = buildObjectPortValues(_object);
+  QVariantMap values =
+      buildObjectPortValues(resolveObjectById(_sceneId, objectId));
   if (_objectPortValuesSnapshot == values)
     return;
   _objectPortValuesSnapshot = std::move(values);
@@ -874,16 +891,15 @@ void PhPropertyModel::setNodeId(const std::string &sceneId,
   // Clearing an already-clear axis is a no-op: never stomp a sibling inspector
   // that a preceding setX() in the same selection update just set.
   if (_sceneId == nextSceneId && _nodeId == nextNodeId && _node2dId.empty() &&
-      !_resource && !_object)
+      !_resource && _objectId.empty())
     return;
   finishEdit(false);
   clearResourcePropertyChangeConnection();
   const bool hadNode2d = !_node2dId.empty();
   const bool hadResource = _resource != nullptr;
   const bool hadScene = !_sceneId.empty();
-  const bool hadObject = _object != nullptr;
+  const bool hadObject = !_objectId.empty();
   _resource.reset();
-  _object = nullptr;
   _nodeId = nextNodeId;
   _node2dId.clear();
   _objectId.clear();
@@ -1015,7 +1031,8 @@ void PhPropertyModel::scheduleResourceRefresh(uint64_t revision) {
 
 void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   if (_resource == resource &&
-      (!resource || (_nodeId.empty() && _node2dId.empty() && !_object))) {
+      (!resource ||
+       (_nodeId.empty() && _node2dId.empty() && _objectId.empty()))) {
     return;
   }
 
@@ -1024,9 +1041,8 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   const bool hadNode = !_nodeId.empty();
   const bool hadNode2d = !_node2dId.empty();
   const bool hadScene = !_sceneId.empty();
-  const bool hadObject = _object != nullptr;
+  const bool hadObject = !_objectId.empty();
 
-  _object = nullptr;
   _nodeId.clear();
   _node2dId.clear();
   _objectId.clear();
@@ -1082,10 +1098,11 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
       assetPath; // setResource() cleared it; restore for header
 }
 
-void PhPropertyModel::setScene(PhScene *scene) {
-  const std::string nextSceneId = scene ? scene->getId() : std::string{};
+void PhPropertyModel::setSceneId(const std::string &sceneId) {
+  const std::string nextSceneId =
+      !sceneId.empty() && sceneById(sceneId) ? sceneId : std::string{};
   if (_sceneId == nextSceneId && _nodeId.empty() && _node2dId.empty() &&
-      !_resource && !_object) {
+      !_resource && _objectId.empty()) {
     refreshSceneSnapshot(false);
     emit sceneChanged();
     return;
@@ -1095,9 +1112,8 @@ void PhPropertyModel::setScene(PhScene *scene) {
   const bool hadNode = !_nodeId.empty();
   const bool hadNode2d = !_node2dId.empty();
   const bool hadResource = _resource != nullptr;
-  const bool hadObject = _object != nullptr;
+  const bool hadObject = !_objectId.empty();
   _resource.reset();
-  _object = nullptr;
   _nodeId.clear();
   _node2dId.clear();
   _objectId.clear();
@@ -1121,14 +1137,18 @@ QString PhPropertyModel::sceneName() const {
   return !_sceneId.empty() ? _sceneNameSnapshot : QString();
 }
 
-bool PhPropertyModel::isInspectingScene(const PhScene *scene) const {
-  return scene && scene->getId() == _sceneId;
+bool PhPropertyModel::isInspectingSceneId(const std::string &sceneId) const {
+  return !sceneId.empty() && sceneId == _sceneId;
 }
 
-void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
+void PhPropertyModel::setObjectId(const std::string &sceneId,
+                                  const std::string &objectId) {
   const std::string nextSceneId =
-      object && ownerScene ? ownerScene->getId() : std::string{};
-  if (_object == object && _sceneId == nextSceneId)
+      !objectId.empty() && sceneById(sceneId) ? sceneId : std::string{};
+  const std::string nextObjectId =
+      !nextSceneId.empty() ? objectId : std::string{};
+  if (_sceneId == nextSceneId && _objectId == nextObjectId && _nodeId.empty() &&
+      _node2dId.empty() && !_resource)
     return;
   finishEdit(false);
   // Generic object selection is exclusive with every other inspector,
@@ -1141,10 +1161,9 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
   if (hadResource)
     clearResourcePropertyChangeConnection();
   _resource.reset();
-  _object = object;
   _nodeId.clear();
   _node2dId.clear();
-  _objectId = _object ? _object->getId() : std::string{};
+  _objectId = nextObjectId;
   _sceneId = nextSceneId;
   refreshComponentSnapshots(false);
   refreshObjectSnapshot(false);
@@ -1163,29 +1182,6 @@ void PhPropertyModel::setObject(PhObject *object, PhScene *ownerScene) {
 void PhPropertyModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   using Kind = PhSelectionModel::Kind;
-  auto resolveSelectionScene = [&selection]() -> PhScene * {
-    if (!selection.sceneId.empty()) {
-      if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
-        if (auto *scene = ss->findSceneById(selection.sceneId))
-          return scene;
-    }
-    return nullptr;
-  };
-  PhScene *scene = resolveSelectionScene();
-  auto resolveSceneSelectionObject = [this, &selection, scene]() -> PhObject * {
-    if (!scene || selection.objectId.empty())
-      return nullptr;
-    PhObject *object = nullptr;
-    if (auto runtime = runtimeForScene(scene)) {
-      const std::string objectId = selection.objectId;
-      runtime->runTaskSync([objectId, &object](PhScene &scene) {
-        object = findSceneObjectById(scene, objectId);
-      });
-      return object;
-    }
-    return findSceneObjectById(*scene, selection.objectId);
-  };
-
   switch (selection.kind) {
   case Kind::Node3d:
     setNodeId(selection.sceneId, selection.objectId);
@@ -1194,13 +1190,13 @@ void PhPropertyModel::setSelection(
     setNode2dId(selection.sceneId, selection.objectId);
     return;
   case Kind::GraphNode:
-    setObject(resolveSceneSelectionObject(), scene);
+    setObjectId(selection.sceneId, selection.objectId);
     return;
   case Kind::Scene:
-    setScene(scene);
+    setSceneId(selection.sceneId);
     return;
   case Kind::None:
-    setScene(nullptr);
+    setSceneId({});
     return;
   }
 }
@@ -1530,13 +1526,14 @@ void PhPropertyModel::setObjectProperty(const QString &name,
     return;
   }
 
-  if (!_object)
+  auto *object = resolveObjectById(_sceneId, _objectId);
+  if (!object)
     return;
   PhVariant phValue;
-  auto *prop = phResolveAndConvert(_object, name.toStdString(), value, phValue);
+  auto *prop = phResolveAndConvert(object, name.toStdString(), value, phValue);
   if (!prop)
     return;
-  applyProperty(_object, name.toStdString(), phValue);
+  applyProperty(object, name.toStdString(), phValue);
   refreshObjectSnapshot(true);
 }
 
@@ -3660,16 +3657,15 @@ void PhPropertyModel::setNode2dId(const std::string &sceneId,
       !nodeId.empty() && sceneById(sceneId) ? sceneId : std::string{};
   const std::string nextNodeId = !nextSceneId.empty() ? nodeId : std::string{};
   if (_sceneId == nextSceneId && _node2dId == nextNodeId && _nodeId.empty() &&
-      !_resource && !_object)
+      !_resource && _objectId.empty())
     return;
   finishEdit(false);
   clearResourcePropertyChangeConnection();
   const bool hadNode = !_nodeId.empty();
   const bool hadResource = _resource != nullptr;
   const bool hadScene = !_sceneId.empty();
-  const bool hadObject = _object != nullptr;
+  const bool hadObject = !_objectId.empty();
   _resource.reset();
-  _object = nullptr;
   _nodeId.clear();
   _node2dId = nextNodeId;
   _objectId.clear();

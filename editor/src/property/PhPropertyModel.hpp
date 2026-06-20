@@ -172,7 +172,7 @@ public:
 
   // Generic object inspector: shows a reflected object's own properties (used
   // for graph node selection). Coexists with the scene section.
-  void setObject(PhObject *object, PhScene *ownerScene = nullptr);
+  void setObjectId(const std::string &sceneId, const std::string &objectId);
   bool hasObject() const { return !_objectId.empty(); }
   QString objectName() const;
   // Raw stored name (empty when unset; objectName() falls back to the type
@@ -187,9 +187,9 @@ public:
   Q_INVOKABLE void setObjectProperty(const QString &name,
                                      const QVariant &value);
 
-  void setScene(PhScene *scene);
+  void setSceneId(const std::string &sceneId);
   bool hasScene() const { return !_sceneId.empty(); }
-  bool isInspectingScene(const PhScene *scene) const;
+  bool isInspectingSceneId(const std::string &sceneId) const;
   QString sceneName() const;
   QVariantList sceneProperties() const;
   Q_INVOKABLE void setSceneProperty(const QString &name, const QVariant &value);
@@ -417,6 +417,8 @@ private:
                               const std::string &nodeId) const;
   PhNode2d *resolveNode2dById(const std::string &sceneId,
                               const std::string &nodeId) const;
+  PhObject *resolveObjectById(const std::string &sceneId,
+                              const std::string &objectId) const;
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
@@ -457,7 +459,6 @@ private:
   bool _sceneEditSessionActive = false;
 
   std::shared_ptr<PhResource> _resource;
-  PhObject *_object = nullptr;
   QString _resourceAssetPath; // source asset path of _resource (header)
   std::string _nodeId;
   std::string _node2dId;
