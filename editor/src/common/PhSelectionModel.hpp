@@ -42,8 +42,8 @@ public:
 
   void select(Selection selection);
   void selectSceneId(const std::string &sceneId);
-  bool selectById(Kind kind, const std::string &objectId,
-                  const std::string &sceneId);
+  bool selectObjectId(Kind kind, const std::string &objectId,
+                      const std::string &sceneId);
   void clear() { select({}); }
   // Drop the selection if it belongs to a scene being closed, so reflectors
   // never dereference freed objects.

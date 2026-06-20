@@ -18,12 +18,10 @@ void PhSelectionModel::selectSceneId(const std::string &sceneId) {
   select(Selection{Kind::Scene, {}, sceneId});
 }
 
-bool PhSelectionModel::selectById(Kind kind, const std::string &objectId,
-                                  const std::string &sceneId) {
-  if (kind == Kind::Scene) {
-    selectSceneId(sceneId);
-    return !sceneId.empty();
-  }
+bool PhSelectionModel::selectObjectId(Kind kind, const std::string &objectId,
+                                      const std::string &sceneId) {
+  if (kind == Kind::Scene || kind == Kind::None)
+    return false;
   if (objectId.empty())
     return false;
   select(Selection{kind, objectId, sceneId});

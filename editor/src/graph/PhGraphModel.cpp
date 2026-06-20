@@ -387,8 +387,8 @@ void PhGraphModel::selectNode(const QString &id) {
               if (!guard || !selection)
                 return;
               if (found) {
-                if (selection->selectById(PhSelectionModel::Kind::GraphNode,
-                                          nodeId, sceneId)) {
+                if (selection->selectObjectId(PhSelectionModel::Kind::GraphNode,
+                                              nodeId, sceneId)) {
                   return;
                 }
               }

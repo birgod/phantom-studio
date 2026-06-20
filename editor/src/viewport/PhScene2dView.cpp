@@ -335,8 +335,8 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
             [view, selection, hitId] {
               if (!view || !selection)
                 return;
-              if (!selection->selectById(PhSelectionModel::Kind::Node2d, hitId,
-                                         view->baseSceneId()))
+              if (!selection->selectObjectId(PhSelectionModel::Kind::Node2d,
+                                             hitId, view->baseSceneId()))
                 selection->selectSceneId(view->baseSceneId());
             },
             Qt::QueuedConnection);
@@ -472,8 +472,8 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
           if (!view)
             return;
           if (selection)
-            selection->selectById(PhSelectionModel::Kind::Node2d, insertedId,
-                                  view->baseSceneId());
+            selection->selectObjectId(PhSelectionModel::Kind::Node2d,
+                                      insertedId, view->baseSceneId());
           else
             view->setSelectedNodeId(insertedId);
           view->update();

@@ -321,8 +321,8 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
           [view, selection, hitId] {
             if (!view || !selection)
               return;
-            if (!selection->selectById(PhSelectionModel::Kind::Node3d, hitId,
-                                       view->baseSceneId()))
+            if (!selection->selectObjectId(PhSelectionModel::Kind::Node3d,
+                                           hitId, view->baseSceneId()))
               selection->selectSceneId(view->baseSceneId());
           },
           Qt::QueuedConnection);

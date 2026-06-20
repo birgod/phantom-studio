@@ -222,10 +222,18 @@ private:
   QModelIndex indexFromItem(const Item *item) const;
   QModelIndex indexFromObjectId(const QString &objectId) const;
   QModelIndex indexFromSceneId(const std::string &sceneId) const;
+  std::string sceneIdForItem(const Item *item) const;
+  std::string targetSceneId(const QModelIndex &index) const;
+  PhScene *sceneById(const std::string &sceneId) const;
   PhScene *sceneForItem(const Item *item) const;
   PhScene *targetScene(const QModelIndex &index) const;
   Item *targetItemForNodeParent(const QModelIndex &index) const;
+  std::shared_ptr<PhSceneRuntime>
+  runtimeForSceneId(const std::string &sceneId) const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
+  bool runSceneTask(const std::string &sceneId,
+                    std::function<void(PhScene &)> task,
+                    bool refreshWhenThreaded = true);
   bool runSceneTask(PhScene *scene, std::function<void(PhScene &)> task,
                     bool refreshWhenThreaded = true);
 
@@ -276,6 +284,7 @@ private:
   PhNode2d *rootNode2d(PhScene *scene) const;
   PhGraphScene *graphScene(PhScene *scene) const;
   PhScene *activeScene() const;
+  std::string sceneIdForName(const QString &name) const;
 
   QModelIndex addNode3d(PhScene *scene, const std::string &parentId,
                         const QString &name);
@@ -292,6 +301,7 @@ private:
   QString _searchText;
   SceneFilter _sceneFilter = SceneFilter::AllScenes;
   QString _activeSceneName;
+  std::string _activeSceneId;
   QSet<QString> _expandedKeys;
   std::vector<QString> _lastSignature;
   std::vector<std::unique_ptr<Item>> _items;
