@@ -19,6 +19,12 @@ class PhAssetBrowserModel : public QAbstractListModel {
   // QSettings so the chosen layout survives restarts.
   Q_PROPERTY(double viewZoom READ viewZoom WRITE setViewZoom NOTIFY
                  viewZoomChanged)
+  // Persisted sort: criterion + direction. Folders are always grouped first,
+  // regardless of either (matches Unity/Unreal/Godot).
+  Q_PROPERTY(
+      int sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
+  Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY
+                 sortChanged)
 
 public:
   enum Roles {
@@ -31,6 +37,9 @@ public:
     ThumbnailUrlRole,
   };
 
+  enum SortKey { SortName = 0, SortType, SortDate };
+  Q_ENUM(SortKey)
+
   struct AssetNode {
     QString name;
     QString absolutePath;
@@ -40,6 +49,7 @@ public:
     QString typeName; // raw reflected type name (empty for non-assets)
     QString thumbnailUrl;
     bool isLoaded = false;
+    qint64 modifiedMs = 0; // file mtime, for date sorting (0 for virtual nodes)
     AssetNode *parent = nullptr;
     std::vector<std::unique_ptr<AssetNode>> children;
   };
@@ -55,6 +65,10 @@ public:
   int selectedRow() const { return _selectedRow; }
   double viewZoom() const { return _viewZoom; }
   void setViewZoom(double zoom);
+  int sortKey() const { return _sortKey; }
+  void setSortKey(int key);
+  bool sortAscending() const { return _sortAscending; }
+  void setSortAscending(bool ascending);
 
   // Read-only access to the full asset tree for the companion tree model. The
   // pointer is owned here and is invalidated on every refresh() — the tree
@@ -133,12 +147,14 @@ public:
   // clipped by the QQuickWidget panel. `row` is -1 for the empty area.
   Q_INVOKABLE void showContextMenu(int row);
   Q_INVOKABLE void showCreateAssetMenu(const QString &destDir = {});
+  Q_INVOKABLE void showSortMenu();
 
 signals:
   void rootPathChanged();
   void currentPathChanged();
   void selectedRowChanged();
   void viewZoomChanged();
+  void sortChanged();
   // The asset tree was rebuilt (refresh()); the companion tree model must
   // reset, as every AssetNode pointer it holds is now dangling.
   void treeRebuilt();
@@ -179,6 +195,10 @@ private:
   // with `row` (grid view).
   void populateContextMenu(class QMenu &menu, int row, const QString &treePath);
   void buildTree(AssetNode *node);
+  // Sort a directory node's children by the current key, folders always first.
+  void sortChildren(AssetNode *node);
+  // Re-sort the whole tree in place and reset the views (no disk rescan).
+  void resort();
   void buildSceneContainerChildren(AssetNode *assetNode,
                                    const std::string &assetId);
   QString ensureThumbnail(const PhAsset &asset) const;
@@ -191,4 +211,6 @@ private:
   AssetNode *_currentNode = nullptr;
   int _selectedRow = -1;
   double _viewZoom = 1.0;
+  int _sortKey = SortName;
+  bool _sortAscending = true;
 };

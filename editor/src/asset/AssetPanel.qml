@@ -779,6 +779,16 @@ Rectangle {
                 onClicked: assetModel.importFileInteractive()
             }
 
+            // Sort: shows the current criterion + direction, opens the menu.
+            PhToolButton {
+                readonly property var keyNames: ["Name", "Type", "Date"]
+                text: (keyNames[assetModel.sortKey] ?? "Name")
+                      + (assetModel.sortAscending ? "  ↑" : "  ↓")
+                font.pixelSize: 10; implicitHeight: 22
+                ToolTip.text: "Sort"; ToolTip.visible: hovered; ToolTip.delay: 500
+                onClicked: assetModel.showSortMenu()
+            }
+
             Item { Layout.fillWidth: true }
 
             Image {

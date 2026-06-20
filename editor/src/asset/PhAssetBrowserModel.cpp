@@ -1,5 +1,6 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
+#include <QAction>
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
@@ -12,6 +13,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QCursor>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -28,9 +30,11 @@
 
 PhAssetBrowserModel::PhAssetBrowserModel(QObject *parent)
     : QAbstractListModel(parent) {
-  _viewZoom = QSettings("PhantomStudio", "PhantomStudio")
-                  .value("assetViewZoom", 1.0)
-                  .toDouble();
+  QSettings s("PhantomStudio", "PhantomStudio");
+  _viewZoom = s.value("assetViewZoom", 1.0).toDouble();
+  _sortKey = std::clamp(s.value("assetSortKey", int{SortName}).toInt(),
+                        int{SortName}, int{SortDate});
+  _sortAscending = s.value("assetSortAscending", true).toBool();
 }
 
 void PhAssetBrowserModel::setViewZoom(double zoom) {
@@ -40,6 +44,73 @@ void PhAssetBrowserModel::setViewZoom(double zoom) {
   _viewZoom = zoom;
   QSettings("PhantomStudio", "PhantomStudio").setValue("assetViewZoom", zoom);
   emit viewZoomChanged();
+}
+
+void PhAssetBrowserModel::setSortKey(int key) {
+  key = std::clamp(key, int{SortName}, int{SortDate});
+  if (_sortKey == key)
+    return;
+  _sortKey = key;
+  QSettings("PhantomStudio", "PhantomStudio").setValue("assetSortKey", key);
+  emit sortChanged();
+  resort();
+}
+
+void PhAssetBrowserModel::setSortAscending(bool ascending) {
+  if (_sortAscending == ascending)
+    return;
+  _sortAscending = ascending;
+  QSettings("PhantomStudio", "PhantomStudio")
+      .setValue("assetSortAscending", ascending);
+  emit sortChanged();
+  resort();
+}
+
+void PhAssetBrowserModel::sortChildren(AssetNode *node) {
+  auto less = [this](const std::unique_ptr<AssetNode> &a,
+                     const std::unique_ptr<AssetNode> &b) {
+    // Real folders always group above everything else, in both directions.
+    const bool af = a->assetType == "directory";
+    const bool bf = b->assetType == "directory";
+    if (af != bf)
+      return af;
+    int c = 0;
+    switch (_sortKey) {
+    case SortType:
+      c = QString::compare(a->assetType, b->assetType, Qt::CaseInsensitive);
+      break;
+    case SortDate:
+      c = a->modifiedMs < b->modifiedMs ? -1
+                                        : (a->modifiedMs > b->modifiedMs ? 1 : 0);
+      break;
+    default:
+      break;
+    }
+    if (c == 0)
+      c = QString::localeAwareCompare(a->name, b->name);
+    return _sortAscending ? c < 0 : c > 0;
+  };
+  std::stable_sort(node->children.begin(), node->children.end(), less);
+}
+
+void PhAssetBrowserModel::resort() {
+  if (!_rootNode)
+    return;
+  beginResetModel();
+  std::function<void(AssetNode *)> rec = [&](AssetNode *n) {
+    // Only re-sort levels populated from the filesystem; a scene container's
+    // virtual children keep their natural mesh/material/texture grouping.
+    if (n->assetType == "directory")
+      sortChildren(n);
+    for (auto &c : n->children)
+      rec(c.get());
+  };
+  rec(_rootNode.get());
+  endResetModel();
+  emit treeRebuilt();
+  _selectedRow = -1;
+  emit selectedRowChanged();
+  emit assetSelected({});
 }
 
 void PhAssetBrowserModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
@@ -366,6 +437,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
     auto child = std::make_unique<AssetNode>();
     child->absolutePath = fi.absoluteFilePath();
     child->isDirectory = fi.isDir();
+    child->modifiedMs = fi.lastModified().toMSecsSinceEpoch();
     child->parent = node;
 
     if (fi.isDir()) {
@@ -403,6 +475,8 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
 
     node->children.push_back(std::move(child));
   }
+
+  sortChildren(node);
 }
 
 void PhAssetBrowserModel::buildSceneContainerChildren(
@@ -971,6 +1045,33 @@ void PhAssetBrowserModel::showContextMenu(int row) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   QMenu menu(parent);
   populateContextMenu(menu, row, {});
+  menu.exec(QCursor::pos());
+}
+
+void PhAssetBrowserModel::showSortMenu() {
+  auto *parent = qobject_cast<QWidget *>(this->parent());
+  QMenu menu(parent);
+
+  auto addKey = [&](const QString &label, int key) {
+    QAction *a = menu.addAction(label);
+    a->setCheckable(true);
+    a->setChecked(_sortKey == key);
+    connect(a, &QAction::triggered, this, [this, key] { setSortKey(key); });
+  };
+  addKey(tr("Name"), SortName);
+  addKey(tr("Type"), SortType);
+  addKey(tr("Date Modified"), SortDate);
+
+  menu.addSeparator();
+  QAction *asc = menu.addAction(tr("Ascending"));
+  asc->setCheckable(true);
+  asc->setChecked(_sortAscending);
+  connect(asc, &QAction::triggered, this, [this] { setSortAscending(true); });
+  QAction *desc = menu.addAction(tr("Descending"));
+  desc->setCheckable(true);
+  desc->setChecked(!_sortAscending);
+  connect(desc, &QAction::triggered, this, [this] { setSortAscending(false); });
+
   menu.exec(QCursor::pos());
 }
 
