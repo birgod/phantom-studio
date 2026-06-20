@@ -225,19 +225,14 @@ private:
   std::string sceneIdForItem(const Item *item) const;
   std::string targetSceneId(const QModelIndex &index) const;
   PhScene *sceneById(const std::string &sceneId) const;
-  PhScene *sceneForItem(const Item *item) const;
-  PhScene *targetScene(const QModelIndex &index) const;
   Item *targetItemForNodeParent(const QModelIndex &index) const;
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;
-  std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
   bool runSceneTask(const std::string &sceneId,
                     std::function<void(PhScene &)> task,
                     bool refreshWhenThreaded = true);
-  bool runSceneTask(PhScene *scene, std::function<void(PhScene &)> task,
-                    bool refreshWhenThreaded = true);
 
-  bool acceptsScene(const QString &name, PhScene *scene) const;
+  bool acceptsScene(const std::string &sceneId, const QString &name) const;
   bool itemMatchesSearch(const Item *item) const;
   bool isVisibleNode(PhNode3d *node) const;
   bool isVisibleNode2d(PhNode2d *node) const;
@@ -259,7 +254,7 @@ private:
   std::vector<QString> buildSignature() const;
   std::vector<QString> buildLiveSignature() const;
   std::shared_ptr<const PhSceneObjectDirectory>
-  latestObjectDirectoryForScene(PhScene *scene) const;
+  latestObjectDirectoryForSceneId(const std::string &sceneId) const;
   void applyObjectDirectory(Item *item,
                             const PhSceneObjectDirectory *directory) const;
   void refreshItemDirectory();
@@ -267,7 +262,7 @@ private:
   Item *appendItem(std::unique_ptr<Item> item);
   std::vector<Item *> detachItemTree(Item *item);
   void eraseDetachedItems(const std::vector<Item *> &items);
-  Item *appendScene(const QString &name, PhScene *scene);
+  Item *appendScene(const QString &name, const std::string &sceneId);
   bool buildDirectoryTree(Item *sceneItem,
                           const PhSceneObjectDirectory *directory);
   bool appendDirectoryChildren(Item *parent,
@@ -280,15 +275,14 @@ private:
   void appendGraphNodes(Item *parent, PhGraphScene *scene,
                         const PhSceneObjectDirectory *directory);
 
-  PhNode3d *rootNode3d(PhScene *scene) const;
-  PhNode2d *rootNode2d(PhScene *scene) const;
-  PhGraphScene *graphScene(PhScene *scene) const;
-  PhScene *activeScene() const;
+  PhNode3d *rootNode3d(const std::string &sceneId) const;
+  PhNode2d *rootNode2d(const std::string &sceneId) const;
+  PhGraphScene *graphScene(const std::string &sceneId) const;
   std::string sceneIdForName(const QString &name) const;
 
-  QModelIndex addNode3d(PhScene *scene, const std::string &parentId,
+  QModelIndex addNode3d(const std::string &sceneId, const std::string &parentId,
                         const QString &name);
-  QModelIndex addNode2d(PhScene *scene, const std::string &parentId,
+  QModelIndex addNode2d(const std::string &sceneId, const std::string &parentId,
                         const QString &name);
 
   std::function<std::vector<std::string>()> _sceneOrderProvider;
