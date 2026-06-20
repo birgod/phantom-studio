@@ -406,13 +406,13 @@ private:
   // Route a property write through the active edit gesture (live apply) or
   // emit a single command when no gesture is active.
   void applyProperty(PhObject *target, std::string name, PhVariant value);
-  void applySceneObjectProperty(PhScene *scene, const std::string &objectId,
-                                std::string name, PhVariant value,
-                                std::function<void()> refresh);
+  void applySceneObjectProperty(const std::string &sceneId,
+                                const std::string &objectId, std::string name,
+                                PhVariant value, std::function<void()> refresh);
   void finishEdit(bool refreshAfterCommit);
   PhScene *sceneById(const std::string &sceneId) const;
-  PhScene *sceneForCurrentEdit() const;
-  PhScene *sceneForTarget(PhObject *target) const;
+  std::string sceneIdForCurrentEdit() const;
+  std::string sceneIdForTarget(PhObject *target) const;
   PhNode3d *resolveNode3dById(const std::string &sceneId,
                               const std::string &nodeId) const;
   PhNode2d *resolveNode2dById(const std::string &sceneId,
@@ -421,11 +421,10 @@ private:
                               const std::string &objectId) const;
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;
-  std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
-  void postSceneMutationTask(PhScene *scene,
+  void postSceneMutationTask(const std::string &sceneId,
                              std::function<void(PhScene &)> task,
                              std::function<void()> refresh);
-  void postSceneLifecycleTask(PhScene *scene,
+  void postSceneLifecycleTask(const std::string &sceneId,
                               std::function<void(PhScene &)> task);
   void refreshAfterRuntimePropertyEdit(
       const std::shared_ptr<PhSceneRuntime> &runtime,
