@@ -140,11 +140,10 @@ void queueResourceRuntimeUpdate(PhResource *resource,
                                 PhResourceServer *server) {
   if (!resource)
     return;
-  resource->markDirty();
   if (auto *rs = server
                      ? server
                      : PhEngine::getInstance().getSubsystem<PhResourceServer>())
-    rs->requestReload(resource->getId());
+    rs->queueReload(*resource);
 }
 
 } // namespace

@@ -266,8 +266,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
 
   // Process resource lifecycle work at this safe point, under the GPU render
   // mutex so no runtime renders a half-finalized or half-reloaded resource.
-  // Editor resource definition edits enqueue via
-  // PhResourceServer::requestReload.
+  // Editor resource definition edits enqueue via PhResourceServer::queueReload.
   if (auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>()) {
     std::lock_guard gpuLock(runtimeGpuRenderMutex());
     rs->processRuntimeSafePoint();

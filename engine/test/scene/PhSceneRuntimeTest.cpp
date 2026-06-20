@@ -522,20 +522,78 @@ TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
   axis.gaxis.value = 32767;
   ASSERT_TRUE(SDL_PushEvent(&axis));
 
+  SDL_Event joyAxis{};
+  joyAxis.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
+  joyAxis.jaxis.timestamp = 13;
+  joyAxis.jaxis.which = 7;
+  joyAxis.jaxis.axis = 2;
+  joyAxis.jaxis.value = -32768;
+  ASSERT_TRUE(SDL_PushEvent(&joyAxis));
+
+  SDL_Event joyHat{};
+  joyHat.type = SDL_EVENT_JOYSTICK_HAT_MOTION;
+  joyHat.jhat.timestamp = 14;
+  joyHat.jhat.which = 7;
+  joyHat.jhat.hat = 1;
+  joyHat.jhat.value = SDL_HAT_RIGHTUP;
+  ASSERT_TRUE(SDL_PushEvent(&joyHat));
+
+  SDL_Event joyButton{};
+  joyButton.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
+  joyButton.jbutton.timestamp = 15;
+  joyButton.jbutton.which = 7;
+  joyButton.jbutton.button = 3;
+  joyButton.jbutton.down = true;
+  ASSERT_TRUE(SDL_PushEvent(&joyButton));
+
+  SDL_Event joyDevice{};
+  joyDevice.type = SDL_EVENT_JOYSTICK_ADDED;
+  joyDevice.jdevice.timestamp = 16;
+  joyDevice.jdevice.which = 7;
+  ASSERT_TRUE(SDL_PushEvent(&joyDevice));
+
   server.pollEvents(PhEventPollMode::InputDevicesOnly);
 
   std::vector<PhEventEnvelope> events;
   queue.drain(
       [&events](const PhEventEnvelope &event) { events.push_back(event); });
 
-  ASSERT_EQ(events.size(), 1);
-  EXPECT_EQ(events.front().source, PhEventSource::SDL);
-  ASSERT_TRUE(std::holds_alternative<PhInputAxisEvent>(events.front().event));
-  const auto &input = std::get<PhInputAxisEvent>(events.front().event);
-  EXPECT_EQ(input.deviceType, PhInputDeviceType::Gamepad);
-  EXPECT_EQ(input.deviceId, 42u);
-  EXPECT_EQ(input.axis, 1);
-  EXPECT_FLOAT_EQ(input.value, 1.0f);
+  ASSERT_EQ(events.size(), 5);
+  for (const auto &event : events)
+    EXPECT_EQ(event.source, PhEventSource::SDL);
+
+  ASSERT_TRUE(std::holds_alternative<PhInputAxisEvent>(events[0].event));
+  const auto &gamepadAxis = std::get<PhInputAxisEvent>(events[0].event);
+  EXPECT_EQ(gamepadAxis.deviceType, PhInputDeviceType::Gamepad);
+  EXPECT_EQ(gamepadAxis.deviceId, 42u);
+  EXPECT_EQ(gamepadAxis.axis, 1);
+  EXPECT_FLOAT_EQ(gamepadAxis.value, 1.0f);
+
+  ASSERT_TRUE(std::holds_alternative<PhInputAxisEvent>(events[1].event));
+  const auto &joystickAxis = std::get<PhInputAxisEvent>(events[1].event);
+  EXPECT_EQ(joystickAxis.deviceType, PhInputDeviceType::Joystick);
+  EXPECT_EQ(joystickAxis.deviceId, 7u);
+  EXPECT_EQ(joystickAxis.axis, 2);
+  EXPECT_FLOAT_EQ(joystickAxis.value, -1.0f);
+
+  ASSERT_TRUE(std::holds_alternative<PhInputHatEvent>(events[2].event));
+  const auto &joystickHat = std::get<PhInputHatEvent>(events[2].event);
+  EXPECT_EQ(joystickHat.deviceId, 7u);
+  EXPECT_EQ(joystickHat.hat, 1);
+  EXPECT_EQ(joystickHat.value, SDL_HAT_RIGHTUP);
+
+  ASSERT_TRUE(std::holds_alternative<PhInputButtonEvent>(events[3].event));
+  const auto &joystickButton = std::get<PhInputButtonEvent>(events[3].event);
+  EXPECT_EQ(joystickButton.deviceType, PhInputDeviceType::Joystick);
+  EXPECT_EQ(joystickButton.deviceId, 7u);
+  EXPECT_EQ(joystickButton.button, 3);
+  EXPECT_TRUE(joystickButton.pressed);
+
+  ASSERT_TRUE(std::holds_alternative<PhInputDeviceEvent>(events[4].event));
+  const auto &joystickDevice = std::get<PhInputDeviceEvent>(events[4].event);
+  EXPECT_EQ(joystickDevice.deviceType, PhInputDeviceType::Joystick);
+  EXPECT_EQ(joystickDevice.deviceId, 7u);
+  EXPECT_EQ(joystickDevice.action, PhInputDeviceEvent::Action::Added);
 
   SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
   SDL_QuitSubSystem(SDL_INIT_EVENTS);

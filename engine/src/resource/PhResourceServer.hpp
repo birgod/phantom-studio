@@ -54,14 +54,15 @@ public:
   void processPendingLoads();
 
   // Queue a resource definition change for reload. Thread-safe; the queued
-  // reload is applied later by a scene runtime at its safe point. This is the
+  // reload is processed later by a scene runtime at its safe point. This is the
   // boundary an editor uses instead of mutating a live resource directly.
-  void requestReload(const std::string &id);
+  void queueReload(const std::string &id);
+  void queueReload(PhResource &resource);
 
   // Drain the reload queue and reload the affected cached resources on the
   // calling thread. Invoked by a scene runtime inside its step ordering so the
   // reload is mutually excluded with render/update.
-  void applyPendingReloads();
+  void processQueuedReloads();
 
   // Runtime safe point for resource lifecycle work. Finalizes async resources
   // that require the owner thread, then applies queued definition reloads.

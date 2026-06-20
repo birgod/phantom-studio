@@ -529,18 +529,40 @@ TEST(PhResourceServerTest, ReloadQueueDrainsOnApply) {
   auto r = server.create<TestResource>("reload-id");
   ASSERT_NE(r, nullptr);
   EXPECT_EQ(r->loadCallCount, 1);
+  EXPECT_FALSE(r->isDirty());
 
   // Requesting a reload does not touch the live resource yet.
-  server.requestReload("reload-id");
+  server.queueReload("reload-id");
   EXPECT_EQ(r->loadCallCount, 1);
+  EXPECT_TRUE(r->isDirty());
 
   // The safe point applies it.
-  server.applyPendingReloads();
+  server.processQueuedReloads();
   EXPECT_EQ(r->unloadCallCount, 1);
   EXPECT_EQ(r->loadCallCount, 2);
 
   // Queue is drained: a second apply is a no-op.
-  server.applyPendingReloads();
+  server.processQueuedReloads();
+  EXPECT_EQ(r->loadCallCount, 2);
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, QueueReloadResourceMarksDirty) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto r = server.create<TestResource>("resource-reload");
+  ASSERT_NE(r, nullptr);
+  EXPECT_FALSE(r->isDirty());
+
+  server.queueReload(*r);
+
+  EXPECT_TRUE(r->isDirty());
+  EXPECT_EQ(r->loadCallCount, 1);
+
+  server.processQueuedReloads();
+  EXPECT_EQ(r->unloadCallCount, 1);
   EXPECT_EQ(r->loadCallCount, 2);
 
   server.finalize();
@@ -550,8 +572,8 @@ TEST(PhResourceServerTest, ReloadRequestForUnknownIdIsIgnored) {
   PhResourceServer server;
   server.initialize();
 
-  server.requestReload("missing-id");
-  server.applyPendingReloads(); // must not throw
+  server.queueReload("missing-id");
+  server.processQueuedReloads(); // must not throw
 
   server.finalize();
 }
@@ -574,7 +596,7 @@ TEST(PhResourceServerTest, RuntimeSafePointFinalizesLoadsAndAppliesReloads) {
   ASSERT_TRUE(finalizing->bgLoadCalled.load());
   ASSERT_FALSE(finalizing->isReady());
 
-  server.requestReload("safe-point-reload");
+  server.queueReload("safe-point-reload");
   server.processRuntimeSafePoint();
 
   EXPECT_TRUE(finalizing->mainFinalizeCalled.load());
@@ -602,13 +624,13 @@ TEST(PhResourceServerTest, ReloadRequestWaitsForPendingAsyncLoad) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   ASSERT_TRUE(resource->loadStarted.load());
 
-  server.requestReload("pending-reload");
-  server.applyPendingReloads();
+  server.queueReload("pending-reload");
+  server.processQueuedReloads();
   EXPECT_EQ(resource->reloadCallCount.load(), 0);
 
   server.waitAll();
   EXPECT_TRUE(resource->isReady());
-  server.applyPendingReloads();
+  server.processQueuedReloads();
   EXPECT_EQ(resource->reloadCallCount.load(), 1);
 
   server.finalize();

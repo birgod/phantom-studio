@@ -232,14 +232,21 @@ void PhResourceServer::processPendingLoads() {
   }
 }
 
-void PhResourceServer::requestReload(const std::string &id) {
+void PhResourceServer::queueReload(const std::string &id) {
   if (id.empty())
     return;
+  if (auto resource = getById(id))
+    resource->markDirty();
   std::lock_guard lock(_impl->reloadMutex);
   _impl->pendingReloads.insert(id);
 }
 
-void PhResourceServer::applyPendingReloads() {
+void PhResourceServer::queueReload(PhResource &resource) {
+  resource.markDirty();
+  queueReload(resource.getId());
+}
+
+void PhResourceServer::processQueuedReloads() {
   std::unordered_set<std::string> ids;
   {
     std::lock_guard lock(_impl->reloadMutex);
@@ -267,7 +274,7 @@ void PhResourceServer::applyPendingReloads() {
 
 void PhResourceServer::processRuntimeSafePoint() {
   processPendingLoads();
-  applyPendingReloads();
+  processQueuedReloads();
 }
 
 void PhResourceServer::destroy(const std::string &id) {
@@ -332,8 +339,10 @@ PH_REGISTRATION {
       .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("processPendingLoads", &PhResourceServer::processPendingLoads)
-      .method("requestReload", &PhResourceServer::requestReload)
-      .method("applyPendingReloads", &PhResourceServer::applyPendingReloads)
+      .method("queueReload",
+              static_cast<void (PhResourceServer::*)(const std::string &)>(
+                  &PhResourceServer::queueReload))
+      .method("processQueuedReloads", &PhResourceServer::processQueuedReloads)
       .method("processRuntimeSafePoint",
               &PhResourceServer::processRuntimeSafePoint)
       .method("waitAll", &PhResourceServer::waitAll);
