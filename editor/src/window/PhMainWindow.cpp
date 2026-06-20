@@ -234,7 +234,12 @@ void deleteDetachedNode(PhNode3d *node) {
 PhNode3d *createEditorCameraNode() {
   auto *camNode = new PhNode3d(kEditorCameraName);
   camNode->setFlags(kEditorCameraFlags);
-  camNode->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
+  // Look down at the origin from a diagonal vantage point. The position keeps a
+  // norm of 5 (the same distance the controller's initTarget assumes) so the
+  // orbit pivot still lands exactly on the origin.
+  constexpr float kEditorCameraDistance = 5.0f;
+  const PhVector3f dir = PhVector3f(1.0f, 1.0f, -1.0f).normalized();
+  camNode->transform().setPosition(dir * kEditorCameraDistance);
   camNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
   auto cam = std::make_shared<PhCameraComponent3d>();
   cam->setFlag(PhComponentFlag::EditorOnly);
