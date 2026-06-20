@@ -4,8 +4,120 @@ import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
+    id: assetPanel
     color: "#1e1e1e"
     enabled: editorState.projectOpen
+
+    // ── View-morph state ──────────────────────────────────────────────────────
+    // A single slider (assetModel.viewZoom, persisted) morphs the content area
+    // between a project-wide expandable tree (left) and a large-thumbnail grid
+    // of the current folder (right). The two ends show different data sets, so
+    // the *view type* switches at a threshold while row/cell sizes interpolate
+    // continuously, making the transition feel like one motion.
+    readonly property real zoom: assetModel.viewZoom
+    readonly property real treeThreshold: 0.12
+    readonly property bool gridMode: zoom >= treeThreshold
+    readonly property real gridT: gridMode ? (zoom - treeThreshold) / (1.0 - treeThreshold) : 0
+    readonly property real treeT: gridMode ? 1.0 : (treeThreshold > 0 ? zoom / treeThreshold : 1.0)
+    function lerp(a, b, t) { return a + (b - a) * t }
+
+    readonly property int cellW: Math.round(lerp(64, 130, gridT))
+    readonly property int cellH: Math.round(cellW * 0.86)
+    readonly property int treeRowH: Math.round(lerp(22, 30, treeT))
+
+    // Hand keyboard focus to whichever view the slider just revealed, so arrow
+    // keys work after a mode switch without needing a click first.
+    onGridModeChanged: {
+        if (gridMode)
+            assetGrid.forceActiveFocus()
+        else
+            assetTree.forceActiveFocus()
+    }
+
+    // Path of the row right-clicked in the tree, and the row currently being
+    // inline-renamed there ("" = none).
+    property string selectedTreePath: ""
+    property string renamingPath: ""
+    property bool committingTreeRename: false
+
+    function commitTreeRename(path, newName) {
+        if (committingTreeRename)
+            return
+        committingTreeRename = true
+        renamingPath = ""
+        if (newName.trim().length > 0)
+            assetModel.renameByPath(path, newName.trim())
+        committingTreeRename = false
+    }
+
+    // Move the tree's keyboard cursor to `row`, mirror the selection onto the
+    // grid (folders navigate, assets select), and scroll it into view.
+    function selectTreeRow(row) {
+        if (row < 0 || row >= assetTree.rows)
+            return
+        var idx = assetTree.index(row, 0)
+        treeSel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
+        var path = assetTreeModel.pathAt(idx)
+        selectedTreePath = path
+        assetTree.positionViewAtRow(row, TableView.Contain)
+        if (assetTreeModel.isDirAt(idx))
+            assetModel.navigateToPath(path)
+        else
+            assetModel.selectByPath(path)
+    }
+
+    // ── Shared icon/color helpers (used by both the grid and tree delegates) ──
+    function swatchColor(m) {
+        var t = m.assetType
+        var kind = assetModel.sceneKind(m.typeName ?? "")
+        if (t === "parent")                   return "#3a3a3a"
+        if (t === "scene3d")                  return "#4ec9b0"
+        if (m.isDirectory)                    return "#569cd6"
+        if (t === "mesh3d")                   return "#7aa2f7"
+        if (t === "prefab")                   return "#b5cea8"
+        if (assetModel.isTextureType(t))      return "#ce9178"
+        if (t === "font")                     return "#d7ba7d"
+        if (kind === "3D")                    return "#569cd6"
+        if (kind === "2D")                    return "#4ec9b0"
+        if (kind === "Graph")                 return "#c586c0"
+        if (assetModel.isSceneType(t))        return "#dcdcaa"
+        if (t === "material")                 return "#f0a070"
+        if (t === "shader")                   return "#c586c0"
+        return "#666666"
+    }
+
+    function iconName(m) {
+        var t = m.assetType
+        var kind = assetModel.sceneKind(m.typeName ?? "")
+        if (t === "parent")                          return "folder-up"
+        if (t === "font")                            return "typography"
+        if (assetModel.isTextureType(t))             return "photo"
+        if (t === "scene3d")                         return "package"
+        if (t === "mesh3d")                          return "vector-triangle"
+        if (t === "material")                        return "sphere"
+        if (m.isDirectory)                           return "folder"
+        if (kind === "3D")                           return "cube"
+        if (kind === "2D")                           return "square"
+        if (kind === "Graph")                        return "binary-tree"
+        return ""
+    }
+
+    function iconColorArg(m) {
+        return m.assetType === "parent" ? "%23888888" : "%23ffffff"
+    }
+
+    function badgeText(m) {
+        if (m.assetType === "prefab")            return "PRE"
+        if (assetModel.isSceneType(m.assetType)) return "SCN"
+        if (m.assetType === "shader")            return "SHD"
+        return "FILE"
+    }
+
+    // Plain folders and the ".." parent entry are not draggable; assets and
+    // scene3d containers are.
+    function isDraggable(m) {
+        return m.assetType !== "parent" && (!m.isDirectory || m.assetType === "scene3d")
+    }
 
     // Opaque cover while no project is open.
     Rectangle {
@@ -24,13 +136,16 @@ Rectangle {
             assetGrid.positionViewAtIndex(row, GridView.Contain)
             assetGrid.renamingRow = row
         }
+        function onRenameRequestedPath(path) {
+            assetPanel.renamingPath = path
+        }
     }
 
     // ── Error toast ───────────────────────────────────────────────────────────
     Rectangle {
         id: errorToast
         z: 100
-        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 12 }
+        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 40 }
         width: Math.min(parent.width - 24, errorText.implicitWidth + 24)
         height: errorText.implicitHeight + 16; radius: 6
         color: "#c0392b"; opacity: 0; visible: opacity > 0
@@ -56,22 +171,305 @@ Rectangle {
             Text { text: "Assets"; color: "#cccccc"; font.pixelSize: 12; font.bold: true }
             Text { text: assetModel.currentPath; color: "#555555"; font.pixelSize: 10
                    elide: Text.ElideLeft; Layout.fillWidth: true }
-            PhToolButton { text: "+"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
-                onClicked: assetModel.showCreateAssetMenu()
-            }
-            PhToolButton { text: "↓"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
-                ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500
-                onClicked: assetModel.importFileInteractive()
-            }
         }
 
         Item {
             Layout.fillWidth: true; Layout.fillHeight: true
 
+            // ── Tree view (slider left of threshold) ──────────────────────────
+            TreeView {
+                id: assetTree
+                anchors.fill: parent
+                visible: !assetPanel.gridMode
+                model: assetTreeModel
+                clip: true
+                reuseItems: true
+                // Drive arrow keys ourselves: Up/Down move the cursor, Left/
+                // Right collapse/expand, Enter opens (mirrors the outliner).
+                keyNavigationEnabled: false
+
+                selectionModel: ItemSelectionModel {
+                    id: treeSel
+                    model: assetTreeModel
+                }
+
+                Keys.onPressed: (event) => {
+                    var row = assetTree.currentRow
+                    // Nothing focused yet: first arrow/Enter lands on row 0.
+                    if (row < 0) {
+                        switch (event.key) {
+                        case Qt.Key_Down:
+                        case Qt.Key_Up:
+                        case Qt.Key_Right:
+                        case Qt.Key_Left:
+                        case Qt.Key_Return:
+                        case Qt.Key_Enter:
+                            assetPanel.selectTreeRow(0)
+                            event.accepted = true
+                            return
+                        default:
+                            return
+                        }
+                    }
+                    var idx = assetTree.index(row, 0)
+                    var isDir = assetTreeModel.isDirAt(idx)
+                    var isOpen = assetTree.isExpanded(row)
+                    switch (event.key) {
+                    case Qt.Key_Down:
+                        assetPanel.selectTreeRow(row + 1)
+                        event.accepted = true
+                        break
+                    case Qt.Key_Up:
+                        assetPanel.selectTreeRow(row - 1)
+                        event.accepted = true
+                        break
+                    case Qt.Key_Right:
+                        // Collapsed folder -> expand; expanded -> step into the
+                        // first child (the next visible row).
+                        if (isDir && !isOpen)
+                            assetTree.expand(row)
+                        else if (isDir && isOpen)
+                            assetPanel.selectTreeRow(row + 1)
+                        event.accepted = true
+                        break
+                    case Qt.Key_Left:
+                        // Expanded folder -> collapse; otherwise jump to parent.
+                        if (isDir && isOpen) {
+                            assetTree.collapse(row)
+                        } else {
+                            var prow = assetTree.rowAtIndex(assetTreeModel.parentOf(idx))
+                            if (prow >= 0)
+                                assetPanel.selectTreeRow(prow)
+                        }
+                        event.accepted = true
+                        break
+                    case Qt.Key_Return:
+                    case Qt.Key_Enter:
+                        if (isDir)
+                            assetTree.toggleExpanded(row)
+                        else
+                            assetModel.openOrActivatePath(assetTreeModel.pathAt(idx))
+                        event.accepted = true
+                        break
+                    }
+                }
+
+                delegate: Item {
+                    id: treeDelegate
+                    implicitWidth: assetTree.width
+                    implicitHeight: assetPanel.treeRowH
+                    required property TreeView treeView
+                    required property bool expanded
+                    required property bool hasChildren
+                    required property int depth
+                    required property int row
+                    readonly property var nodeIndex: treeView.index(row, 0)
+                    readonly property bool selected: assetPanel.selectedTreePath === (model.filePath ?? "")
+                    readonly property bool isRenaming: assetPanel.renamingPath === (model.filePath ?? "")
+                                                       && model.assetType !== "parent"
+                    readonly property int iconPx: Math.round(assetPanel.treeRowH * 0.62)
+
+                    Drag.active: treeMouse.isDragging
+                    Drag.dragType: Drag.Automatic
+                    Drag.mimeData: ({ "application/x-phantom-dragitem":
+                        editor.makeAssetDrag(model.filePath ?? "", model.typeName ?? "") })
+                    Drag.hotSpot.x: width / 2
+                    Drag.hotSpot.y: height / 2
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: selected ? "#094771"
+                             : treeMouse.containsMouse ? "#2a2d2e" : "transparent"
+                    }
+
+                    // Expand/collapse chevron.
+                    Image {
+                        id: chevron
+                        x: 4 + depth * 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 12; height: 12
+                        visible: hasChildren
+                        smooth: true
+                        sourceSize.width: 12; sourceSize.height: 12
+                        source: "image://phicon/"
+                                + (expanded ? "chevron-down" : "chevron-right")
+                                + "?color=%23999999"
+                    }
+
+                    // Type swatch + icon (mirrors the grid's swatch, scaled down).
+                    Rectangle {
+                        id: treeSwatch
+                        x: 20 + depth * 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: treeDelegate.iconPx + 6
+                        height: treeDelegate.iconPx + 4
+                        radius: 3
+                        color: assetPanel.swatchColor(model)
+                        clip: true
+                        Image {
+                            anchors.fill: parent
+                            source: model.thumbnailUrl ?? ""
+                            visible: source.toString().length > 0
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            cache: true
+                        }
+                        Image {
+                            anchors.centerIn: parent
+                            visible: (model.thumbnailUrl ?? "").length === 0
+                                     && assetPanel.iconName(model) !== ""
+                            smooth: true
+                            sourceSize.width: treeDelegate.iconPx
+                            sourceSize.height: treeDelegate.iconPx
+                            source: "image://phicon/" + assetPanel.iconName(model)
+                                    + "?color=" + assetPanel.iconColorArg(model)
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: (model.thumbnailUrl ?? "").length === 0
+                                     && assetPanel.iconName(model) === ""
+                            text: assetPanel.badgeText(model)
+                            color: "#1e1e1e"; font.pixelSize: 7; font.bold: true
+                        }
+                    }
+
+                    Loader {
+                        anchors.left: treeSwatch.right
+                        anchors.leftMargin: 6
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: parent.height
+                        sourceComponent: treeDelegate.isRenaming ? treeRenameField : treeNameLabel
+
+                        Component {
+                            id: treeNameLabel
+                            Text {
+                                text: model.fileName ?? ""
+                                color: model.isLoaded ? "#4ec9b0" : "#cccccc"
+                                font.pixelSize: 12
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Component {
+                            id: treeRenameField
+                            PhTextField {
+                                text: model.fileName ?? ""
+                                font.pixelSize: 12
+                                color: "#cccccc"
+                                implicitHeight: 20
+                                leftPadding: 3
+                                background: Rectangle { color: "#3c3c3c"; radius: 2 }
+                                Component.onCompleted: { selectAll(); forceActiveFocus() }
+                                onEditingFinished: assetPanel.commitTreeRename(model.filePath ?? "", text)
+                                Keys.onEscapePressed: assetPanel.renamingPath = ""
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        id: treeMouse
+                        anchors.fill: parent
+                        enabled: !treeDelegate.isRenaming
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        hoverEnabled: true
+                        property point pressPos
+                        property bool isDragging: false
+
+                        onPressed: (mouse) => {
+                            pressPos = Qt.point(mouse.x, mouse.y)
+                            isDragging = false
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (pressed && !isDragging && assetPanel.isDraggable(model)) {
+                                var dx = mouse.x - pressPos.x
+                                var dy = mouse.y - pressPos.y
+                                if (dx * dx + dy * dy > 64)
+                                    isDragging = true
+                            }
+                        }
+                        onReleased: { isDragging = false }
+                        onClicked: (mouse) => {
+                            assetTree.forceActiveFocus()
+                            assetPanel.selectedTreePath = model.filePath ?? ""
+                            treeSel.setCurrentIndex(nodeIndex, ItemSelectionModel.ClearAndSelect)
+                            if (mouse.button === Qt.RightButton) {
+                                assetModel.showContextMenuForPath(
+                                    model.assetType === "parent" ? "" : (model.filePath ?? ""))
+                                return
+                            }
+                            if (model.isDirectory)
+                                assetModel.navigateToPath(model.filePath ?? "")
+                            else
+                                assetModel.selectByPath(model.filePath ?? "")
+                        }
+                        onDoubleClicked: (mouse) => {
+                            if (mouse.button !== Qt.LeftButton)
+                                return
+                            if (hasChildren)
+                                treeView.toggleExpanded(row)
+                            if (model.isDirectory)
+                                return
+                            if (assetModel.isSceneType(model.assetType))
+                                assetModel.activateByPath(model.filePath ?? "")
+                            else if (model.assetType !== "scene3d")
+                                assetModel.openByPath(model.filePath ?? "")
+                        }
+                    }
+
+                    // Chevron hit area (toggles without selecting).
+                    MouseArea {
+                        z: 2
+                        x: chevron.x
+                        width: chevron.width + 8
+                        height: parent.height
+                        visible: hasChildren
+                        enabled: hasChildren
+                        onClicked: treeView.toggleExpanded(row)
+                    }
+                }
+            }
+
+            // ── Grid view (slider at/above threshold) ─────────────────────────
             GridView {
                 id: assetGrid
                 anchors.fill: parent
-                model: assetModel; cellWidth: 80; cellHeight: 68; clip: true
+                visible: assetPanel.gridMode
+                model: assetModel
+                cellWidth: assetPanel.cellW; cellHeight: assetPanel.cellH; clip: true
+                focus: true
+
+                // Keyboard cursor ring (distinct from the asset-selection
+                // border, so folders are reachable by arrow keys too). Only
+                // shown while the grid has focus.
+                highlightFollowsCurrentItem: true
+                highlightMoveDuration: 0
+                highlight: Rectangle {
+                    visible: assetGrid.activeFocus
+                    color: "transparent"; radius: 3
+                    border.color: "#4ec9b0"; border.width: 1
+                }
+
+                Keys.onPressed: (event) => {
+                    switch (event.key) {
+                    case Qt.Key_Up:    assetGrid.moveCurrentIndexUp();    break
+                    case Qt.Key_Down:  assetGrid.moveCurrentIndexDown();  break
+                    case Qt.Key_Left:  assetGrid.moveCurrentIndexLeft();  break
+                    case Qt.Key_Right: assetGrid.moveCurrentIndexRight(); break
+                    case Qt.Key_Return:
+                    case Qt.Key_Enter:
+                        if (assetGrid.currentIndex >= 0)
+                            assetModel.activateRow(assetGrid.currentIndex)
+                        event.accepted = true
+                        return
+                    default:
+                        return
+                    }
+                    event.accepted = true
+                    if (assetGrid.currentIndex >= 0)
+                        assetModel.selectAsset(assetGrid.currentIndex)
+                }
 
                 property int renamingRow: -1
                 // renameItem() resets the model, which steals focus from the
@@ -91,7 +489,7 @@ Rectangle {
 
                 delegate: Rectangle {
                     id: assetDelegate
-                    width: 76; height: 64
+                    width: assetPanel.cellW - 4; height: assetPanel.cellH - 4
                     color: (assetModel.selectedRow === index && !model.isDirectory) ? "#1a3a4a"
                          : rma.containsMouse ? "#2a2d2e" : "transparent"
                     border.color: (assetModel.selectedRow === index && !model.isDirectory) ? "#4ec9b0" : "transparent"
@@ -101,21 +499,7 @@ Rectangle {
                     readonly property bool isRenaming: assetGrid.renamingRow === index
                                                        && model.assetType !== "parent"
                     readonly property string displayName: model.fileName ?? ""
-                    // "3D" | "2D" | "Graph" | "" — drives the scene icons,
-                    // shared with the outliner badges. Uses the raw reflected
-                    // type name (assetType is the coarse display category).
-                    readonly property string sceneKind:
-                        assetModel.sceneKind(model.typeName ?? "")
-                    readonly property bool isFont: model.assetType === "font"
-                    readonly property bool isTexture: assetModel.isTextureType(model.assetType)
-                    readonly property bool isModel: model.assetType === "scene3d"
-                    readonly property bool isMesh: model.assetType === "mesh3d"
-                    readonly property bool isMaterial: model.assetType === "material"
-                    readonly property bool isParent: model.assetType === "parent"
-                    // Model containers are navigable (isDirectory) but should
-                    // not present as plain folders.
-                    readonly property bool isFolder: model.isDirectory === true
-                                                     && !isModel && !isParent
+                    readonly property string icon: assetPanel.iconName(model)
 
                     Drag.active: rma.isDragging
                     Drag.dragType: Drag.Automatic
@@ -131,20 +515,10 @@ Rectangle {
                         anchors.centerIn: parent; spacing: 3
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: 44; height: 36; radius: 3
-                            color: isParent                                      ? "#3a3a3a"
-                                 : isModel                                       ? "#4ec9b0"
-                                 : model.isDirectory                             ? "#569cd6"
-                                 : model.assetType === "mesh3d"                  ? "#7aa2f7"
-                                 : model.assetType === "prefab"                  ? "#b5cea8"
-                                 : assetModel.isTextureType(model.assetType)    ? "#ce9178"
-                                 : isFont                                       ? "#d7ba7d"
-                                 : sceneKind === "3D"                           ? "#569cd6"
-                                 : sceneKind === "2D"                           ? "#4ec9b0"
-                                 : sceneKind === "Graph"                        ? "#c586c0"
-                                 : assetModel.isSceneType(model.assetType)      ? "#dcdcaa"
-                                 : model.assetType === "material"               ? "#f0a070"
-                                 : model.assetType === "shader"                 ? "#c586c0" : "#666666"
+                            width: Math.round(assetPanel.cellW * 0.56)
+                            height: Math.round(assetPanel.cellH * 0.55)
+                            radius: 3
+                            color: assetPanel.swatchColor(model)
                             clip: true
                             Image {
                                 anchors.fill: parent
@@ -158,30 +532,18 @@ Rectangle {
                             // (shared with the outliner's scene icons).
                             Image {
                                 anchors.centerIn: parent
-                                visible: (sceneKind !== "" || isFont || isTexture || isModel
-                                          || isMesh || isMaterial || isFolder || isParent)
+                                visible: assetDelegate.icon !== ""
                                          && (model.thumbnailUrl ?? "").length === 0
                                 smooth: true
-                                sourceSize: Qt.size(20, 20)
-                                source: isParent  ? "image://phicon/folder-up?color=%23888888"
-                                      : isFont    ? "image://phicon/typography?color=%23ffffff"
-                                      : isTexture ? "image://phicon/photo?color=%23ffffff"
-                                      : isModel   ? "image://phicon/package?color=%23ffffff"
-                                      : isMesh    ? "image://phicon/vector-triangle?color=%23ffffff"
-                                      : isMaterial ? "image://phicon/sphere?color=%23ffffff"
-                                      : isFolder  ? "image://phicon/folder?color=%23ffffff"
-                                      : sceneKind === "" ? ""
-                                      : "image://phicon/" + (sceneKind === "3D" ? "cube"
-                                                           : sceneKind === "2D" ? "square"
-                                                           : "binary-tree") + "?color=%23ffffff"
+                                sourceSize.width: Math.round(assetPanel.cellW * 0.26)
+                                sourceSize.height: Math.round(assetPanel.cellW * 0.26)
+                                source: "image://phicon/" + assetDelegate.icon
+                                        + "?color=" + assetPanel.iconColorArg(model)
                             }
                             Text { anchors.centerIn: parent
-                                   visible: (model.thumbnailUrl ?? "").length === 0 && sceneKind === ""
-                                            && !isFont && !isTexture && !isModel && !isMesh
-                                            && !isMaterial && !isFolder && !isParent
-                                   text: model.assetType === "prefab"               ? "PRE"
-                                       : assetModel.isSceneType(model.assetType)   ? "SCN"
-                                       : model.assetType === "shader"              ? "SHD" : "FILE"
+                                   visible: (model.thumbnailUrl ?? "").length === 0
+                                            && assetDelegate.icon === ""
+                                   text: assetPanel.badgeText(model)
                                    color: "#1e1e1e"
                                    font.pixelSize: 8; font.bold: true }
                         }
@@ -189,15 +551,16 @@ Rectangle {
                         // ── Inline rename editor / label ──────────────────────
                         Loader {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: 68
+                            width: assetPanel.cellW - 8
                             sourceComponent: isRenaming ? renameField : nameLabel
 
                             Component {
                                 id: nameLabel
                                 Text {
-                                    width: 68; text: assetDelegate.displayName
+                                    width: assetPanel.cellW - 8; text: assetDelegate.displayName
                                     color: model.isLoaded ? "#4ec9b0" : "#999999"
-                                    font.pixelSize: 10; elide: Text.ElideMiddle
+                                    font.pixelSize: Math.round(assetPanel.lerp(9, 11, assetPanel.gridT))
+                                    elide: Text.ElideMiddle
                                     horizontalAlignment: Text.AlignHCenter
                                 }
                             }
@@ -205,7 +568,7 @@ Rectangle {
                             Component {
                                 id: renameField
                                 PhTextField {
-                                    width: 68
+                                    width: assetPanel.cellW - 8
                                     text: assetDelegate.displayName
                                     font.pixelSize: 10
                                     color: "#cccccc"
@@ -229,11 +592,7 @@ Rectangle {
                             isDragging = false
                         }
                         onPositionChanged: (mouse) => {
-                            // Any asset is draggable; only plain folders and the
-                            // ".." parent entry are not.
-                            if (pressed && !isDragging
-                                    && model.assetType !== "parent"
-                                    && (!model.isDirectory || model.assetType === "scene3d")) {
+                            if (pressed && !isDragging && assetPanel.isDraggable(model)) {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y
                                 if (dx * dx + dy * dy > 64)
@@ -243,6 +602,8 @@ Rectangle {
                         onReleased: { isDragging = false }
 
                         onClicked: (mouse) => {
+                            assetGrid.forceActiveFocus()
+                            assetGrid.currentIndex = index
                             if (assetGrid.renamingRow >= 0) {
                                 assetGrid.renamingRow = -1
                                 return
@@ -295,6 +656,44 @@ Rectangle {
                     text: "Drop to import"; color: "#4ec9b0"
                     font.pixelSize: 14; font.bold: true
                 }
+            }
+        }
+
+        // ── Bottom toolbar: create / import + view-morph slider ───────────────
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+
+            PhToolButton { text: "+"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
+                ToolTip.text: "New asset..."; ToolTip.visible: hovered; ToolTip.delay: 500
+                onClicked: assetModel.showCreateAssetMenu()
+            }
+            PhToolButton { text: "↓"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
+                ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500
+                onClicked: assetModel.importFileInteractive()
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Image {
+                width: 14; height: 14; smooth: true
+                sourceSize.width: 14; sourceSize.height: 14
+                opacity: assetPanel.gridMode ? 0.5 : 1.0
+                source: "image://phicon/sitemap?color=%23cccccc"
+            }
+            Slider {
+                id: zoomSlider
+                Layout.preferredWidth: 120
+                implicitHeight: 22
+                from: 0.0; to: 1.0
+                value: assetModel.viewZoom
+                onMoved: assetModel.viewZoom = value
+            }
+            Image {
+                width: 14; height: 14; smooth: true
+                sourceSize.width: 14; sourceSize.height: 14
+                opacity: assetPanel.gridMode ? 1.0 : 0.5
+                source: "image://phicon/layout-board-split?color=%23cccccc"
             }
         }
     }

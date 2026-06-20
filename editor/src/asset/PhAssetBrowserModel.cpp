@@ -21,11 +21,26 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QQmlEngine>
+#include <QSettings>
 #include <QUrl>
 #include <QWidget>
+#include <algorithm>
 
 PhAssetBrowserModel::PhAssetBrowserModel(QObject *parent)
-    : QAbstractListModel(parent) {}
+    : QAbstractListModel(parent) {
+  _viewZoom = QSettings("PhantomStudio", "PhantomStudio")
+                  .value("assetViewZoom", 1.0)
+                  .toDouble();
+}
+
+void PhAssetBrowserModel::setViewZoom(double zoom) {
+  zoom = std::clamp(zoom, 0.0, 1.0);
+  if (qFuzzyCompare(_viewZoom, zoom))
+    return;
+  _viewZoom = zoom;
+  QSettings("PhantomStudio", "PhantomStudio").setValue("assetViewZoom", zoom);
+  emit viewZoomChanged();
+}
 
 void PhAssetBrowserModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
 void PhAssetBrowserModel::setAssetServer(PhAssetServer *as) { _as = as; }
@@ -178,6 +193,110 @@ void PhAssetBrowserModel::selectAsset(int row) {
   emit assetSelected(n.absolutePath);
 }
 
+int PhAssetBrowserModel::rowForPath(const QString &absolutePath) const {
+  if (!_currentNode)
+    return -1;
+  const int offset = parentOffset();
+  for (size_t i = 0; i < _currentNode->children.size(); ++i)
+    if (_currentNode->children[i]->absolutePath == absolutePath)
+      return static_cast<int>(i) + offset;
+  return -1;
+}
+
+void PhAssetBrowserModel::navigateToPath(const QString &dirPath) {
+  AssetNode *node = findNode(dirPath);
+  if (!node || !node->isDirectory || node == _currentNode)
+    return;
+  beginResetModel();
+  _currentNode = node;
+  endResetModel();
+  emit currentPathChanged();
+  _selectedRow = -1;
+  emit selectedRowChanged();
+  emit assetSelected({});
+}
+
+void PhAssetBrowserModel::selectByPath(const QString &assetPath) {
+  AssetNode *node = findNode(assetPath);
+  if (!node)
+    return;
+  // Mirror the grid onto the asset's folder, then select it there so the
+  // inspector and selectedRow highlight stay consistent with the tree click.
+  if (node->parent)
+    navigateToPath(node->parent->absolutePath);
+  const int row = rowForPath(assetPath);
+  if (row >= 0)
+    selectAsset(row);
+  else
+    emit assetSelected(assetPath);
+}
+
+void PhAssetBrowserModel::activateByPath(const QString &assetPath) {
+  AssetNode *node = findNode(assetPath);
+  if (!node || node->isDirectory)
+    return;
+  emit sceneAssetActivated(node->absolutePath);
+}
+
+void PhAssetBrowserModel::openByPath(const QString &assetPath) {
+  openAsset(assetPath);
+}
+
+void PhAssetBrowserModel::openOrActivatePath(const QString &assetPath) {
+  AssetNode *node = findNode(assetPath);
+  if (!node || node->isDirectory)
+    return;
+  if (isSceneType(node->typeName))
+    emit sceneAssetActivated(node->absolutePath);
+  else
+    openAsset(node->absolutePath);
+}
+
+void PhAssetBrowserModel::activateRow(int row) {
+  const int offset = parentOffset();
+  if (row == 0 && offset == 1) {
+    navigateUp();
+    return;
+  }
+  const int childRow = row - offset;
+  if (!_currentNode || childRow < 0 ||
+      childRow >= static_cast<int>(_currentNode->children.size()))
+    return;
+  const AssetNode &n = *_currentNode->children[childRow];
+  if (n.isDirectory)
+    navigateInto(row);
+  else if (isSceneType(n.typeName))
+    emit sceneAssetActivated(n.absolutePath);
+  else
+    openAsset(n.absolutePath);
+}
+
+void PhAssetBrowserModel::renameByPath(const QString &assetPath,
+                                       const QString &name) {
+  AssetNode *node = findNode(assetPath);
+  if (!node)
+    return;
+  if (node->parent)
+    navigateToPath(node->parent->absolutePath);
+  const int row = rowForPath(assetPath);
+  if (row >= 0)
+    renameItem(row, name);
+}
+
+void PhAssetBrowserModel::showContextMenuForPath(const QString &path) {
+  AssetNode *node = path.isEmpty() ? nullptr : findNode(path);
+  if (!node) {
+    showContextMenu(-1);
+    return;
+  }
+  if (node->parent)
+    navigateToPath(node->parent->absolutePath);
+  auto *parent = qobject_cast<QWidget *>(this->parent());
+  QMenu menu(parent);
+  populateContextMenu(menu, rowForPath(path), path);
+  menu.exec(QCursor::pos());
+}
+
 void PhAssetBrowserModel::refresh() {
   if (_rootPath.isEmpty())
     return;
@@ -203,6 +322,7 @@ void PhAssetBrowserModel::refresh() {
     _currentNode = _rootNode.get();
 
   endResetModel();
+  emit treeRebuilt();
   emit currentPathChanged();
   _selectedRow = -1;
   emit selectedRowChanged();
@@ -725,10 +845,8 @@ void PhAssetBrowserModel::importFileInteractive() {
   importWithDialog(urls);
 }
 
-void PhAssetBrowserModel::showContextMenu(int row) {
-  auto *parent = qobject_cast<QWidget *>(this->parent());
-  QMenu menu(parent);
-
+void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
+                                              const QString &treePath) {
   menu.addAction(tr("Import File..."), this,
                  [this] { importFileInteractive(); });
   menu.addSeparator();
@@ -741,11 +859,21 @@ void PhAssetBrowserModel::showContextMenu(int row) {
 
   if (row >= parentOffset()) {
     menu.addSeparator();
-    menu.addAction(tr("Rename"), this,
-                   [this, row] { emit renameRequested(row); });
+    menu.addAction(tr("Rename"), this, [this, row, treePath] {
+      if (treePath.isEmpty())
+        emit renameRequested(row);
+      else
+        emit renameRequestedPath(treePath);
+    });
     menu.addAction(tr("Delete"), this,
                    [this, row] { deleteItemInteractive(row); });
   }
+}
+
+void PhAssetBrowserModel::showContextMenu(int row) {
+  auto *parent = qobject_cast<QWidget *>(this->parent());
+  QMenu menu(parent);
+  populateContextMenu(menu, row, {});
   menu.exec(QCursor::pos());
 }
 

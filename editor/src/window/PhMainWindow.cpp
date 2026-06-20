@@ -1,5 +1,6 @@
 #include "PhMainWindow.hpp"
 #include "PhAssetBrowserModel.hpp"
+#include "PhAssetTreeModel.hpp"
 #include "PhCommandHistoryModel.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorConfigBackend.hpp"
@@ -361,6 +362,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   PhLogger::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);
+  _assetTreeModel = new PhAssetTreeModel(_assetModel, this);
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
   _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
@@ -571,7 +573,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                       {{"propertyModel", _propertyModel}});
 
   auto *assetDock = createPanelDock("Assets", "qrc:/src/asset/AssetPanel.qml",
-                                    {{"assetModel", _assetModel}});
+                                    {{"assetModel", _assetModel},
+                                     {"assetTreeModel", _assetTreeModel}});
   if (auto *qw = qobject_cast<QQuickWidget *>(assetDock->widget()))
     qw->setAcceptDrops(true);
 

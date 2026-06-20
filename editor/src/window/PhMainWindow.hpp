@@ -20,6 +20,7 @@ class PhSelectionModel;
 class PhOutlinerModel;
 class PhPropertyModel;
 class PhAssetBrowserModel;
+class PhAssetTreeModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
 class PhEditorState;
@@ -133,6 +134,7 @@ private:
   PhPropertyModel *_propertyModel = nullptr;
   PhSelectionModel *_selection = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
+  PhAssetTreeModel *_assetTreeModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
   PhCommandHistoryModel *_historyModel = nullptr;
   PhEditorState *_editorState = nullptr;

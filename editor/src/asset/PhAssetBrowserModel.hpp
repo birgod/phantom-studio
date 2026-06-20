@@ -15,6 +15,10 @@ class PhAssetBrowserModel : public QAbstractListModel {
       QString rootPath READ rootPath WRITE setRootPath NOTIFY rootPathChanged)
   Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
   Q_PROPERTY(int selectedRow READ selectedRow NOTIFY selectedRowChanged)
+  // Persisted asset-view slider position (0 = tree, 1 = large grid). Stored in
+  // QSettings so the chosen layout survives restarts.
+  Q_PROPERTY(double viewZoom READ viewZoom WRITE setViewZoom NOTIFY
+                 viewZoomChanged)
 
 public:
   enum Roles {
@@ -49,6 +53,13 @@ public:
   void setRootPath(const QString &path);
   QString currentPath() const;
   int selectedRow() const { return _selectedRow; }
+  double viewZoom() const { return _viewZoom; }
+  void setViewZoom(double zoom);
+
+  // Read-only access to the full asset tree for the companion tree model. The
+  // pointer is owned here and is invalidated on every refresh() — the tree
+  // model must reset on treeRebuilt() and never cache child pointers across it.
+  const AssetNode *rootNode() const { return _rootNode.get(); }
 
   int rowCount(const QModelIndex &parent = QModelIndex()) const override;
   QVariant data(const QModelIndex &index,
@@ -59,6 +70,22 @@ public:
   Q_INVOKABLE void navigateInto(int row);
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void selectAsset(int row);
+  // Grid keyboard activation (Enter): folder -> navigate in, scene -> activate,
+  // otherwise open. Mirrors the grid double-click dispatch.
+  Q_INVOKABLE void activateRow(int row);
+
+  // Path-based variants used by the tree view, which addresses items by
+  // absolute path rather than by row in the current folder. Each resolves the
+  // path to the current folder + row and reuses the row-based logic above.
+  Q_INVOKABLE void navigateToPath(const QString &dirPath);
+  Q_INVOKABLE void selectByPath(const QString &assetPath);
+  Q_INVOKABLE void activateByPath(const QString &assetPath);
+  Q_INVOKABLE void openByPath(const QString &assetPath);
+  // Tree keyboard/double-click activation for a non-folder: scene -> activate,
+  // otherwise open.
+  Q_INVOKABLE void openOrActivatePath(const QString &assetPath);
+  Q_INVOKABLE void renameByPath(const QString &assetPath, const QString &name);
+  Q_INVOKABLE void showContextMenuForPath(const QString &path);
 
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
@@ -98,10 +125,17 @@ signals:
   void rootPathChanged();
   void currentPathChanged();
   void selectedRowChanged();
+  void viewZoomChanged();
+  // The asset tree was rebuilt (refresh()); the companion tree model must
+  // reset, as every AssetNode pointer it holds is now dangling.
+  void treeRebuilt();
   void assetSelected(const QString &path);
   void importFailed(const QString &message);
   void sceneAssetActivated(const QString &assetPath);
   void renameRequested(int row);
+  // Tree-view rename trigger: the inline editor there is addressed by path, not
+  // by the grid's current-folder row.
+  void renameRequestedPath(const QString &path);
   void assetRenamed(const QString &oldPath, const QString &newPath);
 
 private:
@@ -113,6 +147,13 @@ private:
   int rowForChildName(const QString &name) const;
 
   int parentOffset() const;
+  // Row (parent offset included) of the child in the current folder whose
+  // absolute path matches, or -1. Used by the path-based tree helpers.
+  int rowForPath(const QString &absolutePath) const;
+  // Build the shared asset context menu. `treePath` non-empty routes the Rename
+  // action through renameRequestedPath (tree view); empty uses renameRequested
+  // with `row` (grid view).
+  void populateContextMenu(class QMenu &menu, int row, const QString &treePath);
   void buildTree(AssetNode *node);
   void buildSceneContainerChildren(AssetNode *assetNode,
                                    const std::string &assetId);
@@ -125,4 +166,5 @@ private:
   std::unique_ptr<AssetNode> _rootNode;
   AssetNode *_currentNode = nullptr;
   int _selectedRow = -1;
+  double _viewZoom = 1.0;
 };

@@ -1,0 +1,117 @@
+#include "PhAssetTreeModel.hpp"
+#include <QCoreApplication>
+#include <QQmlEngine>
+
+PhAssetTreeModel::PhAssetTreeModel(PhAssetBrowserModel *source, QObject *parent)
+    : QAbstractItemModel(parent), _source(source) {
+  if (_source)
+    connect(_source, &PhAssetBrowserModel::treeRebuilt, this, [this] {
+      beginResetModel();
+      endResetModel();
+    });
+}
+
+const PhAssetTreeModel::AssetNode *
+PhAssetTreeModel::nodeFromIndex(const QModelIndex &index) const {
+  if (index.isValid())
+    return static_cast<const AssetNode *>(index.internalPointer());
+  return _source ? _source->rootNode() : nullptr;
+}
+
+QModelIndex PhAssetTreeModel::index(int row, int column,
+                                    const QModelIndex &parent) const {
+  if (column != 0 || row < 0)
+    return {};
+  const AssetNode *parentNode = nodeFromIndex(parent);
+  if (!parentNode || row >= static_cast<int>(parentNode->children.size()))
+    return {};
+  return createIndex(row, column, parentNode->children[row].get());
+}
+
+QModelIndex PhAssetTreeModel::parent(const QModelIndex &child) const {
+  if (!child.isValid())
+    return {};
+  const auto *node = static_cast<const AssetNode *>(child.internalPointer());
+  const AssetNode *parentNode = node ? node->parent : nullptr;
+  const AssetNode *root = _source ? _source->rootNode() : nullptr;
+  if (!parentNode || parentNode == root)
+    return {};
+
+  // Row of parentNode within its own parent's child list.
+  const AssetNode *grandParent = parentNode->parent;
+  if (!grandParent)
+    return {};
+  for (size_t i = 0; i < grandParent->children.size(); ++i)
+    if (grandParent->children[i].get() == parentNode)
+      return createIndex(static_cast<int>(i), 0,
+                         const_cast<AssetNode *>(parentNode));
+  return {};
+}
+
+int PhAssetTreeModel::rowCount(const QModelIndex &parent) const {
+  if (parent.column() > 0)
+    return 0;
+  const AssetNode *node = nodeFromIndex(parent);
+  return node ? static_cast<int>(node->children.size()) : 0;
+}
+
+int PhAssetTreeModel::columnCount(const QModelIndex &) const { return 1; }
+
+QVariant PhAssetTreeModel::data(const QModelIndex &index, int role) const {
+  const auto *node = static_cast<const AssetNode *>(index.internalPointer());
+  if (!node)
+    return {};
+  switch (role) {
+  case Qt::DisplayRole:
+  case PhAssetBrowserModel::NameRole:
+    return node->name;
+  case PhAssetBrowserModel::PathRole:
+    return node->absolutePath;
+  case PhAssetBrowserModel::IsDirectoryRole:
+    return node->isDirectory;
+  case PhAssetBrowserModel::IsLoadedRole:
+    return node->isLoaded;
+  case PhAssetBrowserModel::AssetTypeRole:
+    return node->assetType;
+  case PhAssetBrowserModel::TypeNameRole:
+    return node->typeName;
+  case PhAssetBrowserModel::ThumbnailUrlRole:
+    return node->thumbnailUrl;
+  default:
+    return {};
+  }
+}
+
+QString PhAssetTreeModel::pathAt(const QModelIndex &index) const {
+  const auto *node = static_cast<const AssetNode *>(index.internalPointer());
+  return node ? node->absolutePath : QString{};
+}
+
+bool PhAssetTreeModel::isDirAt(const QModelIndex &index) const {
+  const auto *node = static_cast<const AssetNode *>(index.internalPointer());
+  return node && node->isDirectory;
+}
+
+QModelIndex PhAssetTreeModel::parentOf(const QModelIndex &index) const {
+  return parent(index);
+}
+
+QHash<int, QByteArray> PhAssetTreeModel::roleNames() const {
+  // Mirror the list model's role names so the tree delegate can reuse the same
+  // icon/color expressions as the grid delegate.
+  return {
+      {PhAssetBrowserModel::NameRole, "fileName"},
+      {PhAssetBrowserModel::PathRole, "filePath"},
+      {PhAssetBrowserModel::IsDirectoryRole, "isDirectory"},
+      {PhAssetBrowserModel::IsLoadedRole, "isLoaded"},
+      {PhAssetBrowserModel::AssetTypeRole, "assetType"},
+      {PhAssetBrowserModel::TypeNameRole, "typeName"},
+      {PhAssetBrowserModel::ThumbnailUrlRole, "thumbnailUrl"},
+  };
+}
+
+static void registerQmlTypes_PhAssetTreeModel() {
+  qmlRegisterUncreatableType<PhAssetTreeModel>(
+      "Phantom", 1, 0, "PhAssetTreeModel", "Created by engine");
+}
+Q_COREAPP_STARTUP_FUNCTION(registerQmlTypes_PhAssetTreeModel)

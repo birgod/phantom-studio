@@ -1,0 +1,42 @@
+#pragma once
+
+#include "PhAssetBrowserModel.hpp"
+#include <QAbstractItemModel>
+
+// Read-only tree view over the asset hierarchy owned by PhAssetBrowserModel.
+// It does not scan the disk or build any data of its own: it walks the same
+// AssetNode tree the list model already constructs, so directory scanning,
+// thumbnails and scene-container expansion are shared. It resets whenever the
+// source rebuilds (treeRebuilt) because the AssetNode pointers it references
+// are invalidated on every refresh().
+class PhAssetTreeModel : public QAbstractItemModel {
+  Q_OBJECT
+
+public:
+  explicit PhAssetTreeModel(PhAssetBrowserModel *source,
+                            QObject *parent = nullptr);
+
+  QModelIndex index(int row, int column,
+                    const QModelIndex &parent = QModelIndex()) const override;
+  QModelIndex parent(const QModelIndex &child) const override;
+  int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+  int columnCount(const QModelIndex &parent = QModelIndex()) const override;
+  QVariant data(const QModelIndex &index,
+                int role = Qt::DisplayRole) const override;
+  QHash<int, QByteArray> roleNames() const override;
+
+  // Lightweight accessors for keyboard navigation, which addresses rows by
+  // QModelIndex (from TreeView.index(row, 0)) rather than by delegate.
+  Q_INVOKABLE QString pathAt(const QModelIndex &index) const;
+  Q_INVOKABLE bool isDirAt(const QModelIndex &index) const;
+  // Parent index for keyboard Left-to-parent navigation (QObject::parent would
+  // shadow the QAbstractItemModel override from QML).
+  Q_INVOKABLE QModelIndex parentOf(const QModelIndex &index) const;
+
+private:
+  using AssetNode = PhAssetBrowserModel::AssetNode;
+
+  const AssetNode *nodeFromIndex(const QModelIndex &index) const;
+
+  PhAssetBrowserModel *_source = nullptr;
+};
