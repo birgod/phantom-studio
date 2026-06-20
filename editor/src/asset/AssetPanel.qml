@@ -25,13 +25,18 @@ Rectangle {
     readonly property int cellH: Math.round(cellW * 0.86)
     readonly property int treeRowH: Math.round(lerp(22, 30, treeT))
 
-    // Hand keyboard focus to whichever view the slider just revealed, so arrow
-    // keys work after a mode switch without needing a click first.
+    // On a mode switch, hand keyboard focus to the revealed view so arrow keys
+    // work without a click first. Entering grid mode also syncs the grid's
+    // folder to the current tree selection (the one place the grid follows the
+    // tree — see selectTreeRow).
     onGridModeChanged: {
-        if (gridMode)
+        if (gridMode) {
+            if (selectedTreePath.length > 0)
+                assetModel.revealPath(selectedTreePath)
             assetGrid.forceActiveFocus()
-        else
+        } else {
             assetTree.forceActiveFocus()
+        }
     }
 
     // Path of the row right-clicked in the tree, and the row currently being
@@ -50,8 +55,11 @@ Rectangle {
         committingTreeRename = false
     }
 
-    // Move the tree's keyboard cursor to `row`, mirror the selection onto the
-    // grid (folders navigate, assets select), and scroll it into view.
+    // Move the tree's keyboard cursor to `row` and scroll it into view. Uses a
+    // lightweight inspector-only selection — it must NOT navigate the grid's
+    // list model here, or the resulting model reset corrupts the tree's own
+    // row tracking during rapid arrow navigation. The grid is synced to the
+    // tree selection lazily, when the slider crosses into grid mode.
     function selectTreeRow(row) {
         if (row < 0 || row >= assetTree.rows)
             return
@@ -60,10 +68,7 @@ Rectangle {
         var path = assetTreeModel.pathAt(idx)
         selectedTreePath = path
         assetTree.positionViewAtRow(row, TableView.Contain)
-        if (assetTreeModel.isDirAt(idx))
-            assetModel.navigateToPath(path)
-        else
-            assetModel.selectByPath(path)
+        assetModel.previewSelectPath(path)
     }
 
     // ── Shared icon/color helpers (used by both the grid and tree delegates) ──
@@ -399,10 +404,8 @@ Rectangle {
                                     model.assetType === "parent" ? "" : (model.filePath ?? ""))
                                 return
                             }
-                            if (model.isDirectory)
-                                assetModel.navigateToPath(model.filePath ?? "")
-                            else
-                                assetModel.selectByPath(model.filePath ?? "")
+                            // Light selection only; the grid follows on slide.
+                            assetModel.previewSelectPath(model.filePath ?? "")
                         }
                         onDoubleClicked: (mouse) => {
                             if (mouse.button !== Qt.LeftButton)

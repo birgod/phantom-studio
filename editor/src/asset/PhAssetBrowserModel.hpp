@@ -79,6 +79,13 @@ public:
   // path to the current folder + row and reuses the row-based logic above.
   Q_INVOKABLE void navigateToPath(const QString &dirPath);
   Q_INVOKABLE void selectByPath(const QString &assetPath);
+  // Lightweight tree selection: drives the inspector via assetSelected without
+  // resetting the grid's list model, so rapid arrow-key navigation over folders
+  // never thrashes (and corrupts) the tree's own row state.
+  Q_INVOKABLE void previewSelectPath(const QString &path);
+  // Sync the grid's current folder to a tree path (folder -> into it, asset ->
+  // its folder + select). Called once when the slider crosses into grid mode.
+  Q_INVOKABLE void revealPath(const QString &path);
   Q_INVOKABLE void activateByPath(const QString &assetPath);
   Q_INVOKABLE void openByPath(const QString &assetPath);
   // Tree keyboard/double-click activation for a non-folder: scene -> activate,

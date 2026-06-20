@@ -231,6 +231,24 @@ void PhAssetBrowserModel::selectByPath(const QString &assetPath) {
     emit assetSelected(assetPath);
 }
 
+void PhAssetBrowserModel::previewSelectPath(const QString &path) {
+  AssetNode *node = path.isEmpty() ? nullptr : findNode(path);
+  // Folders/containers clear the asset inspector; assets show in it. No model
+  // reset here — that is what made arrow-navigation over folders unstable.
+  emit assetSelected(node && !node->isDirectory ? node->absolutePath
+                                                : QString{});
+}
+
+void PhAssetBrowserModel::revealPath(const QString &path) {
+  AssetNode *node = path.isEmpty() ? nullptr : findNode(path);
+  if (!node)
+    return;
+  if (node->isDirectory)
+    navigateToPath(path);
+  else
+    selectByPath(path);
+}
+
 void PhAssetBrowserModel::activateByPath(const QString &assetPath) {
   AssetNode *node = findNode(assetPath);
   if (!node || node->isDirectory)
