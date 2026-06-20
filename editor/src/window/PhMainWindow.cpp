@@ -1118,8 +1118,6 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
     // models keep dangling pointers and crash on the next dataChanged.
     _selection->clearForSceneId(closing ? closing->getId() : std::string{});
     if (_propertyModel->isInspectingScene(closing)) {
-      _propertyModel->setNode(nullptr);
-      _propertyModel->setNode2d(nullptr);
       _propertyModel->setScene(nullptr);
     }
     if (_activeView == it->second.view)
@@ -1190,8 +1188,6 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
   auto clearScene = [this]() {
     _outlinerModel->setActiveSceneName({});
     _propertyModel->setScene(nullptr);
-    _propertyModel->setNode(nullptr);
-    _propertyModel->setNode2d(nullptr);
     _activeView = nullptr;
   };
 
@@ -1242,8 +1238,6 @@ void PhMainWindow::clearAllScenes() {
   _sceneEntries.clear();
 
   _selection->clear();
-  _propertyModel->setNode(nullptr);
-  _propertyModel->setNode2d(nullptr);
   _propertyModel->setScene(nullptr);
   _activeView = nullptr;
 

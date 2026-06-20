@@ -152,12 +152,12 @@ public:
   void setResourceServer(PhResourceServer *rs);
   void setCommandServer(PhCommandServer *cs);
 
-  void setNode(PhNode3d *node);
+  void setNodeId(const std::string &sceneId, const std::string &nodeId);
   quintptr nodeKey() const;
   qulonglong revision() const { return _revision; }
   bool hasNode() const { return !_nodeId.empty(); }
 
-  void setNode2d(PhNode2d *node);
+  void setNode2dId(const std::string &sceneId, const std::string &nodeId);
   bool hasNode2d() const { return !_node2dId.empty(); }
   quintptr nodeKey2d() const;
 
@@ -370,18 +370,12 @@ private:
   // refresh the active channel, so one path covers all node kinds.
   void applyHeaderProperty(std::string name, PhVariant value);
 
-  void clearNodePropertyChangeConnection();
-  void attachNodePropertyChangeConnection();
-  void clearNode2dPropertyChangeConnection();
-  void attachNode2dPropertyChangeConnection();
   void clearResourcePropertyChangeConnection();
   void attachResourcePropertyChangeConnection();
   void refreshFromNodeChange(uint64_t revision);
   void refreshFromLocalEdit();
-  void scheduleNodeRefresh(uint64_t revision);
   void refreshFromNode2dChange(uint64_t revision);
   void refreshFromLocalEdit2d();
-  void scheduleNode2dRefresh(uint64_t revision);
   void refreshFromResourceChange(uint64_t revision);
   void refreshFromResourceLocalEdit();
   void scheduleResourceRefresh(uint64_t revision);
@@ -419,6 +413,10 @@ private:
   PhScene *sceneById(const std::string &sceneId) const;
   PhScene *sceneForCurrentEdit() const;
   PhScene *sceneForTarget(PhObject *target) const;
+  PhNode3d *resolveNode3dById(const std::string &sceneId,
+                              const std::string &nodeId) const;
+  PhNode2d *resolveNode2dById(const std::string &sceneId,
+                              const std::string &nodeId) const;
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene(PhScene *scene) const;
@@ -458,10 +456,6 @@ private:
   uint64_t _sceneEditSessionId = 0;
   bool _sceneEditSessionActive = false;
 
-  PhNode3d *_node = nullptr;
-  PhScene *_nodeScene = nullptr;
-  PhNode2d *_node2d = nullptr;
-  PhScene *_node2dScene = nullptr;
   std::shared_ptr<PhResource> _resource;
   PhObject *_object = nullptr;
   QString _resourceAssetPath; // source asset path of _resource (header)
@@ -499,13 +493,9 @@ private:
   QVariantList _scenePropertiesSnapshot;
   QVariantList _componentsSnapshot;
   QVariantList _components2dSnapshot;
-  uint64_t _nodePropertyChangeConnectionId = 0;
-  uint64_t _node2dPropertyChangeConnectionId = 0;
   uint64_t _resourcePropertyChangeConnectionId = 0;
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;
-  bool _nodeRefreshPending = false;
-  bool _node2dRefreshPending = false;
   bool _resourceRefreshPending = false;
   // True between beginEdit()/endEdit(): suppresses panel rebuilds mid-gesture.
   bool _editGestureActive = false;
