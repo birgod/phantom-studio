@@ -224,6 +224,7 @@ private:
   QModelIndex indexFromSceneId(const std::string &sceneId) const;
   std::string sceneIdForItem(const Item *item) const;
   std::string targetSceneId(const QModelIndex &index) const;
+  bool hasSceneId(const std::string &sceneId) const;
   PhScene *sceneById(const std::string &sceneId) const;
   Item *targetItemForNodeParent(const QModelIndex &index) const;
   std::shared_ptr<PhSceneRuntime>

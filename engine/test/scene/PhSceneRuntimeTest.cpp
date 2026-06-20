@@ -381,6 +381,12 @@ TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
 
   ASSERT_TRUE(runtime);
   EXPECT_EQ(runtime, server.getRuntime("main"));
+  EXPECT_EQ(server.getSceneId("main"), scene->getId());
+  EXPECT_EQ(server.getSceneId("missing-scene-name"), "");
+  EXPECT_EQ(server.getSceneId({}), "");
+  EXPECT_TRUE(server.hasSceneId(scene->getId()));
+  EXPECT_FALSE(server.hasSceneId("missing-scene-id"));
+  EXPECT_FALSE(server.hasSceneId({}));
   EXPECT_EQ(server.getRuntimeForSceneId("missing-scene-id"), nullptr);
   EXPECT_EQ(server.getRuntimeForSceneId({}), nullptr);
   ASSERT_TRUE(server.getSceneTypeForId(scene->getId()).has_value());

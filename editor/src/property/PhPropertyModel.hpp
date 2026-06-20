@@ -410,6 +410,7 @@ private:
                                 const std::string &objectId, std::string name,
                                 PhVariant value, std::function<void()> refresh);
   void finishEdit(bool refreshAfterCommit);
+  bool hasSceneId(const std::string &sceneId) const;
   PhScene *sceneById(const std::string &sceneId) const;
   std::string sceneIdForCurrentEdit() const;
   std::string sceneIdForTarget(PhObject *target) const;

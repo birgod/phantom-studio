@@ -301,8 +301,7 @@ void PhPropertyModel::applySceneObjectProperty(const std::string &sceneId,
                                                std::string name,
                                                PhVariant value,
                                                std::function<void()> refresh) {
-  PhScene *scene = sceneById(sceneId);
-  if (!scene || objectId.empty())
+  if (objectId.empty() || !hasSceneId(sceneId))
     return;
 
   if (auto runtime = runtimeForSceneId(sceneId)) {
@@ -326,6 +325,9 @@ void PhPropertyModel::applySceneObjectProperty(const std::string &sceneId,
     return;
   }
 
+  PhScene *scene = sceneById(sceneId);
+  if (!scene)
+    return;
   auto *object = findSceneObjectById(*scene, objectId);
   if (!object)
     return;
@@ -341,10 +343,16 @@ PhScene *PhPropertyModel::sceneById(const std::string &sceneId) const {
   return sceneServer ? sceneServer->findSceneById(sceneId) : nullptr;
 }
 
+bool PhPropertyModel::hasSceneId(const std::string &sceneId) const {
+  if (sceneId.empty())
+    return false;
+  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  return sceneServer && sceneServer->hasSceneId(sceneId);
+}
+
 PhNode3d *PhPropertyModel::resolveNode3dById(const std::string &sceneId,
                                              const std::string &nodeId) const {
-  auto *scene = sceneById(sceneId);
-  if (!scene || nodeId.empty())
+  if (nodeId.empty() || !hasSceneId(sceneId))
     return nullptr;
 
   if (auto runtime = runtimeForSceneId(sceneId)) {
@@ -358,13 +366,15 @@ PhNode3d *PhPropertyModel::resolveNode3dById(const std::string &sceneId,
     return node;
   }
 
+  auto *scene = sceneById(sceneId);
+  if (!scene)
+    return nullptr;
   return findSceneNodeById<PhNode3d>(*scene, nodeId);
 }
 
 PhNode2d *PhPropertyModel::resolveNode2dById(const std::string &sceneId,
                                              const std::string &nodeId) const {
-  auto *scene = sceneById(sceneId);
-  if (!scene || nodeId.empty())
+  if (nodeId.empty() || !hasSceneId(sceneId))
     return nullptr;
 
   if (auto runtime = runtimeForSceneId(sceneId)) {
@@ -378,14 +388,16 @@ PhNode2d *PhPropertyModel::resolveNode2dById(const std::string &sceneId,
     return node;
   }
 
+  auto *scene = sceneById(sceneId);
+  if (!scene)
+    return nullptr;
   return findSceneNodeById<PhNode2d>(*scene, nodeId);
 }
 
 PhObject *
 PhPropertyModel::resolveObjectById(const std::string &sceneId,
                                    const std::string &objectId) const {
-  auto *scene = sceneById(sceneId);
-  if (!scene || objectId.empty())
+  if (objectId.empty() || !hasSceneId(sceneId))
     return nullptr;
 
   if (auto runtime = runtimeForSceneId(sceneId)) {
@@ -399,18 +411,21 @@ PhPropertyModel::resolveObjectById(const std::string &sceneId,
     return object;
   }
 
+  auto *scene = sceneById(sceneId);
+  if (!scene)
+    return nullptr;
   return findSceneObjectById(*scene, objectId);
 }
 
 std::string PhPropertyModel::sceneIdForCurrentEdit() const {
   if (!_nodeId.empty())
-    return sceneById(_sceneId) ? _sceneId : std::string{};
+    return hasSceneId(_sceneId) ? _sceneId : std::string{};
   if (!_node2dId.empty())
-    return sceneById(_sceneId) ? _sceneId : std::string{};
+    return hasSceneId(_sceneId) ? _sceneId : std::string{};
   if (!_objectId.empty())
-    return sceneById(_sceneId) ? _sceneId : std::string{};
+    return hasSceneId(_sceneId) ? _sceneId : std::string{};
   if (!_sceneId.empty())
-    return sceneById(_sceneId) ? _sceneId : std::string{};
+    return hasSceneId(_sceneId) ? _sceneId : std::string{};
   return {};
 }
 
@@ -444,8 +459,7 @@ PhPropertyModel::runtimeForSceneId(const std::string &sceneId) const {
 void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
                                             std::function<void(PhScene &)> task,
                                             std::function<void()> refresh) {
-  PhScene *scene = sceneById(sceneId);
-  if (!scene || !task)
+  if (!hasSceneId(sceneId) || !task)
     return;
 
   if (auto runtime = runtimeForSceneId(sceneId)) {
@@ -471,6 +485,9 @@ void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
     return;
   }
 
+  PhScene *scene = sceneById(sceneId);
+  if (!scene)
+    return;
   task(*scene);
   if (refresh)
     refresh();
@@ -478,8 +495,7 @@ void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
 
 void PhPropertyModel::postSceneLifecycleTask(
     const std::string &sceneId, std::function<void(PhScene &)> task) {
-  PhScene *scene = sceneById(sceneId);
-  if (!scene || !task)
+  if (!hasSceneId(sceneId) || !task)
     return;
 
   if (auto runtime = runtimeForSceneId(sceneId)) {
@@ -504,6 +520,9 @@ void PhPropertyModel::postSceneLifecycleTask(
     return;
   }
 
+  PhScene *scene = sceneById(sceneId);
+  if (!scene)
+    return;
   task(*scene);
   refreshSceneSnapshot(true);
 }
@@ -889,7 +908,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
 void PhPropertyModel::setNodeId(const std::string &sceneId,
                                 const std::string &nodeId) {
   const std::string nextSceneId =
-      !nodeId.empty() && sceneById(sceneId) ? sceneId : std::string{};
+      !nodeId.empty() && hasSceneId(sceneId) ? sceneId : std::string{};
   const std::string nextNodeId = !nextSceneId.empty() ? nodeId : std::string{};
   // Clearing an already-clear axis is a no-op: never stomp a sibling inspector
   // that a preceding setX() in the same selection update just set.
@@ -1104,7 +1123,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
 
 void PhPropertyModel::setSceneId(const std::string &sceneId) {
   const std::string nextSceneId =
-      !sceneId.empty() && sceneById(sceneId) ? sceneId : std::string{};
+      !sceneId.empty() && hasSceneId(sceneId) ? sceneId : std::string{};
   if (_sceneId == nextSceneId && _nodeId.empty() && _node2dId.empty() &&
       !_resource && _objectId.empty()) {
     refreshSceneSnapshot(false);
@@ -1148,7 +1167,7 @@ bool PhPropertyModel::isInspectingSceneId(const std::string &sceneId) const {
 void PhPropertyModel::setObjectId(const std::string &sceneId,
                                   const std::string &objectId) {
   const std::string nextSceneId =
-      !objectId.empty() && sceneById(sceneId) ? sceneId : std::string{};
+      !objectId.empty() && hasSceneId(sceneId) ? sceneId : std::string{};
   const std::string nextObjectId =
       !nextSceneId.empty() ? objectId : std::string{};
   if (_sceneId == nextSceneId && _objectId == nextObjectId && _nodeId.empty() &&
@@ -1550,8 +1569,7 @@ bool PhPropertyModel::scenePaused() const {
 }
 
 void PhPropertyModel::startScene() {
-  auto *scene = sceneById(_sceneId);
-  if (!scene)
+  if (!hasSceneId(_sceneId))
     return;
 
   if (_scenePausedSnapshot) {
@@ -1569,8 +1587,7 @@ void PhPropertyModel::startScene() {
 }
 
 void PhPropertyModel::stopScene() {
-  auto *scene = sceneById(_sceneId);
-  if (!scene)
+  if (!hasSceneId(_sceneId))
     return;
   if (auto runtime = runtimeForSceneId(_sceneId)) {
     runtime->stop();
@@ -1582,8 +1599,7 @@ void PhPropertyModel::stopScene() {
 }
 
 void PhPropertyModel::pauseScene() {
-  auto *scene = sceneById(_sceneId);
-  if (!scene)
+  if (!hasSceneId(_sceneId))
     return;
 
   if (_sceneRunningSnapshot && !_scenePausedSnapshot) {
@@ -1604,7 +1620,8 @@ void PhPropertyModel::pauseScene() {
 }
 
 void PhPropertyModel::stepScene() {
-  auto *scene = sceneById(_sceneId);
+  if (!hasSceneId(_sceneId))
+    return;
   postSceneLifecycleTask(_sceneId, [](PhScene &scene) { scene.step(); });
 }
 
@@ -1679,7 +1696,7 @@ float PhPropertyModel::posX() const {
   return !_nodeId.empty() ? _nodePositionSnapshot.x() : 0.0f;
 }
 void PhPropertyModel::setPosX(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   auto pos = _nodePositionSnapshot;
   const PhVector3f newPos(v, pos.y(), pos.z());
@@ -1690,7 +1707,7 @@ float PhPropertyModel::posY() const {
   return !_nodeId.empty() ? _nodePositionSnapshot.y() : 0.0f;
 }
 void PhPropertyModel::setPosY(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   auto pos = _nodePositionSnapshot;
   const PhVector3f newPos(pos.x(), v, pos.z());
@@ -1701,7 +1718,7 @@ float PhPropertyModel::posZ() const {
   return !_nodeId.empty() ? _nodePositionSnapshot.z() : 0.0f;
 }
 void PhPropertyModel::setPosZ(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   auto pos = _nodePositionSnapshot;
   const PhVector3f newPos(pos.x(), pos.y(), v);
@@ -1713,7 +1730,7 @@ float PhPropertyModel::scaleX() const {
   return !_nodeId.empty() ? _nodeScaleSnapshot.x() : 1.0f;
 }
 void PhPropertyModel::setScaleX(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   auto s = _nodeScaleSnapshot;
   const PhVector3f newScale(v, s.y(), s.z());
@@ -1724,7 +1741,7 @@ float PhPropertyModel::scaleY() const {
   return !_nodeId.empty() ? _nodeScaleSnapshot.y() : 1.0f;
 }
 void PhPropertyModel::setScaleY(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   auto s = _nodeScaleSnapshot;
   const PhVector3f newScale(s.x(), v, s.z());
@@ -1735,7 +1752,7 @@ float PhPropertyModel::scaleZ() const {
   return !_nodeId.empty() ? _nodeScaleSnapshot.z() : 1.0f;
 }
 void PhPropertyModel::setScaleZ(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   auto s = _nodeScaleSnapshot;
   const PhVector3f newScale(s.x(), s.y(), v);
@@ -1815,7 +1832,7 @@ float PhPropertyModel::rotX() const {
   return _cachedRotX;
 }
 void PhPropertyModel::setRotX(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   if (!_rotCacheValid)
     refreshRotCache();
@@ -1833,7 +1850,7 @@ float PhPropertyModel::rotY() const {
   return _cachedRotY;
 }
 void PhPropertyModel::setRotY(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   if (!_rotCacheValid)
     refreshRotCache();
@@ -1851,7 +1868,7 @@ float PhPropertyModel::rotZ() const {
   return _cachedRotZ;
 }
 void PhPropertyModel::setRotZ(float v) {
-  if (_nodeId.empty() || !sceneById(_sceneId))
+  if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   if (!_rotCacheValid)
     refreshRotCache();
@@ -2907,7 +2924,7 @@ void PhPropertyModel::addComponent(const QString &typeName) {
   if (!comp)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     const std::string nodeId = _nodeId;
     auto *commandServer = _cs;
     postSceneMutationTask(
@@ -2942,7 +2959,7 @@ void PhPropertyModel::removeComponentAt(int idx) {
   if (idx < 0)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     const std::string nodeId = _nodeId;
     auto *commandServer = _cs;
     const auto componentIndex = static_cast<size_t>(idx);
@@ -3299,7 +3316,7 @@ void PhPropertyModel::setComponentRefListElement(int componentIndex,
       return;
   }
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _nodeId;
       runtime->postPropertyEdit(
@@ -3338,7 +3355,7 @@ void PhPropertyModel::setComponentRefListElementFromAsset(
   if (!resource)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _nodeId;
       runtime->postPropertyEdit(
@@ -3378,7 +3395,7 @@ void PhPropertyModel::applyComponentListEdit(
   if (_nodeId.empty())
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _nodeId;
       runtime->postPropertyEdit(
@@ -3448,7 +3465,7 @@ void PhPropertyModel::setRefProperty(int componentIndex,
   if (!objectId.isEmpty() && !resource)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _nodeId;
       runtime->postPropertyEdit(
@@ -3484,7 +3501,7 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
   if (!resource)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _nodeId;
       runtime->postPropertyEdit(
@@ -3530,7 +3547,7 @@ void PhPropertyModel::setRefProperty2d(int componentIndex,
   if (!objectId.isEmpty() && !resource)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _node2dId;
       runtime->postPropertyEdit(
@@ -3566,7 +3583,7 @@ void PhPropertyModel::setRefPropertyFromAsset2d(int componentIndex,
   if (!resource)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _node2dId;
       runtime->postPropertyEdit(
@@ -3600,7 +3617,7 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
   if (_nodeId.empty())
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _nodeId;
       const std::string sceneId = _sceneId;
@@ -3655,7 +3672,7 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
 void PhPropertyModel::setNode2dId(const std::string &sceneId,
                                   const std::string &nodeId) {
   const std::string nextSceneId =
-      !nodeId.empty() && sceneById(sceneId) ? sceneId : std::string{};
+      !nodeId.empty() && hasSceneId(sceneId) ? sceneId : std::string{};
   const std::string nextNodeId = !nextSceneId.empty() ? nodeId : std::string{};
   if (_sceneId == nextSceneId && _node2dId == nextNodeId && _nodeId.empty() &&
       !_resource && _objectId.empty())
@@ -3709,7 +3726,7 @@ float PhPropertyModel::posX2d() const {
   return !_node2dId.empty() ? _node2dPositionSnapshot.x() : 0.0f;
 }
 void PhPropertyModel::setPosX2d(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "position",
                            phWrap(PhVector2f(v, _node2dPositionSnapshot.y())),
@@ -3719,7 +3736,7 @@ float PhPropertyModel::posY2d() const {
   return !_node2dId.empty() ? _node2dPositionSnapshot.y() : 0.0f;
 }
 void PhPropertyModel::setPosY2d(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "position",
                            phWrap(PhVector2f(_node2dPositionSnapshot.x(), v)),
@@ -3729,7 +3746,7 @@ float PhPropertyModel::rot2d() const {
   return !_node2dId.empty() ? _node2dRotationSnapshot : 0.0f;
 }
 void PhPropertyModel::setRot2d(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "rotation", PhVariant(v),
                            [this] { refreshFromLocalEdit2d(); });
@@ -3738,7 +3755,7 @@ float PhPropertyModel::scaleX2d() const {
   return !_node2dId.empty() ? _node2dScaleSnapshot.x() : 1.0f;
 }
 void PhPropertyModel::setScaleX2d(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "scale",
                            phWrap(PhVector2f(v, _node2dScaleSnapshot.y())),
@@ -3748,7 +3765,7 @@ float PhPropertyModel::scaleY2d() const {
   return !_node2dId.empty() ? _node2dScaleSnapshot.y() : 1.0f;
 }
 void PhPropertyModel::setScaleY2d(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "scale",
                            phWrap(PhVector2f(_node2dScaleSnapshot.x(), v)),
@@ -3758,7 +3775,7 @@ float PhPropertyModel::sizeW() const {
   return !_node2dId.empty() ? _node2dSizeSnapshot.x() : 0.0f;
 }
 void PhPropertyModel::setSizeW(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "size",
                            phWrap(PhVector2f(v, _node2dSizeSnapshot.y())),
@@ -3768,7 +3785,7 @@ float PhPropertyModel::sizeH() const {
   return !_node2dId.empty() ? _node2dSizeSnapshot.y() : 0.0f;
 }
 void PhPropertyModel::setSizeH(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "size",
                            phWrap(PhVector2f(_node2dSizeSnapshot.x(), v)),
@@ -3778,7 +3795,7 @@ float PhPropertyModel::pivotX() const {
   return !_node2dId.empty() ? _node2dPivotSnapshot.x() : 0.5f;
 }
 void PhPropertyModel::setPivotX(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "pivot",
                            phWrap(PhVector2f(v, _node2dPivotSnapshot.y())),
@@ -3788,7 +3805,7 @@ float PhPropertyModel::pivotY() const {
   return !_node2dId.empty() ? _node2dPivotSnapshot.y() : 0.5f;
 }
 void PhPropertyModel::setPivotY(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "pivot",
                            phWrap(PhVector2f(_node2dPivotSnapshot.x(), v)),
@@ -3798,7 +3815,7 @@ float PhPropertyModel::opacity2d() const {
   return !_node2dId.empty() ? _node2dOpacitySnapshot : 1.0f;
 }
 void PhPropertyModel::setOpacity2d(float v) {
-  if (_node2dId.empty() || !sceneById(_sceneId))
+  if (_node2dId.empty() || !hasSceneId(_sceneId))
     return;
   applySceneObjectProperty(_sceneId, _node2dId, "opacity", PhVariant(v),
                            [this] { refreshFromLocalEdit2d(); });
@@ -3826,7 +3843,7 @@ void PhPropertyModel::addComponent2d(const QString &typeName) {
   if (!comp)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     const std::string nodeId = _node2dId;
     auto *commandServer = _cs;
     postSceneMutationTask(
@@ -3861,7 +3878,7 @@ void PhPropertyModel::removeComponent2dAt(int idx) {
   if (idx < 0)
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     const std::string nodeId = _node2dId;
     auto *commandServer = _cs;
     const auto componentIndex = static_cast<size_t>(idx);
@@ -3904,7 +3921,7 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
   if (_node2dId.empty())
     return;
 
-  if (sceneById(_sceneId)) {
+  if (hasSceneId(_sceneId)) {
     if (auto runtime = runtimeForSceneId(_sceneId)) {
       const std::string nodeId = _node2dId;
       const std::string sceneId = _sceneId;

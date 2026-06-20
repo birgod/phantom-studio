@@ -78,6 +78,17 @@ PhSceneServer::getRuntimeForSceneId(const std::string &sceneId) const {
   return nullptr;
 }
 
+std::string PhSceneServer::getSceneId(const std::string &name) const {
+  if (name.empty())
+    return {};
+
+  std::shared_lock lock(_impl->mutex);
+  auto it = _impl->entries.find(name);
+  return it != _impl->entries.end() && it->second.scene
+             ? it->second.scene->getId()
+             : std::string{};
+}
+
 PhScene *PhSceneServer::getScene(const std::string &name) const {
   std::shared_lock lock(_impl->mutex);
   auto it = _impl->entries.find(name);
@@ -93,6 +104,17 @@ PhScene *PhSceneServer::findSceneById(const std::string &sceneId) const {
     if (entry.scene && entry.scene->getId() == sceneId)
       return entry.scene.get();
   return nullptr;
+}
+
+bool PhSceneServer::hasSceneId(const std::string &sceneId) const {
+  if (sceneId.empty())
+    return false;
+
+  std::shared_lock lock(_impl->mutex);
+  for (const auto &[_, entry] : _impl->entries)
+    if (entry.scene && entry.scene->getId() == sceneId)
+      return true;
+  return false;
 }
 
 std::optional<PhScene::SceneType>

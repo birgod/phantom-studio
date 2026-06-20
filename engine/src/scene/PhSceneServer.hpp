@@ -46,8 +46,10 @@ public:
   std::shared_ptr<PhSceneRuntime> getRuntime(const std::string &name) const;
   std::shared_ptr<PhSceneRuntime>
   getRuntimeForSceneId(const std::string &sceneId) const;
+  std::string getSceneId(const std::string &name) const;
   PhScene *getScene(const std::string &name) const;
   PhScene *findSceneById(const std::string &sceneId) const;
+  bool hasSceneId(const std::string &sceneId) const;
   std::optional<PhScene::SceneType>
   getSceneTypeForId(const std::string &sceneId) const;
   PhSceneObjectLookup findObject(const std::string &objectId) const;

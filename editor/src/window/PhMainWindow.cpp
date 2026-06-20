@@ -759,6 +759,11 @@ void PhMainWindow::activateSceneForId(const std::string &sceneId) {
 }
 
 std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
+  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
+    std::string sceneId = ss->getSceneId(assetPath.toStdString());
+    if (!sceneId.empty())
+      return sceneId;
+  }
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
     return it->second.scene ? it->second.scene->getId() : std::string{};
   return {};
