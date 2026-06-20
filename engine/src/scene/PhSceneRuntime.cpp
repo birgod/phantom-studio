@@ -334,7 +334,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   publishObjectDirectory();
 }
 
-void PhSceneRuntime::tick() {
+void PhSceneRuntime::update() {
   if (_impl->threaded.load(std::memory_order_acquire))
     return;
   if (!_impl->scene)
@@ -357,6 +357,8 @@ void PhSceneRuntime::tick() {
 
   stepRuntime(frameTime);
 }
+
+void PhSceneRuntime::flush() { update(); }
 
 void PhSceneRuntime::postEvent(PhEventEnvelope event) {
   _impl->eventQueue.enqueue(std::move(event));
@@ -393,7 +395,7 @@ bool PhSceneRuntime::runTaskSync(Task task) {
   }
 
   postTask(std::move(task));
-  tick();
+  flush();
   return true;
 }
 

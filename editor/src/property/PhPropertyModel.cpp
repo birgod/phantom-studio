@@ -158,7 +158,7 @@ PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
     connect(this, sig, this, &PhPropertyModel::headerChanged);
 
   // Live port-value repaint for a selected graph node: re-reads dataflow
-  // values each tick and emits objectPortValuesChanged only on change, so the
+  // values on a timer and emits objectPortValuesChanged only on change, so the
   // Inputs/Outputs columns track the running scene without a panel rebuild.
   // Runs only while a graph node (with ports) is selected.
   _objectPortTimer = new QTimer(this);
@@ -198,7 +198,7 @@ void PhPropertyModel::beginEdit() {
       const bool threaded = runtime->isThreaded();
       runtime->beginPropertyEdit(_sceneEditSessionId);
       if (!threaded)
-        runtime->tick();
+        runtime->flush();
       return;
     }
   }
@@ -235,11 +235,11 @@ void PhPropertyModel::finishEdit(bool refreshAfterCommit) {
                   Qt::QueuedConnection);
           });
         } else {
-          runtime->tick();
+          runtime->flush();
           refreshSelection();
         }
       } else if (!threaded) {
-        runtime->tick();
+        runtime->flush();
       }
       return;
     }
@@ -275,7 +275,7 @@ void PhPropertyModel::applyProperty(PhObject *target, std::string name,
                   Qt::QueuedConnection);
           });
         } else {
-          runtime->tick();
+          runtime->flush();
         }
         return;
       }
@@ -283,10 +283,12 @@ void PhPropertyModel::applyProperty(PhObject *target, std::string name,
   }
 
   if (dynamic_cast<PhResource *>(target)) {
+    auto *resourceServer = _rs;
     _editSession.apply(_cs, target, std::move(name), std::move(value),
-                       [](PhObject *object) {
+                       [resourceServer](PhObject *object) {
                          ::queueResourceRuntimeUpdate(
-                             dynamic_cast<PhResource *>(object), nullptr);
+                             dynamic_cast<PhResource *>(object),
+                             resourceServer);
                        });
     return;
   }
@@ -463,7 +465,7 @@ void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
             Qt::QueuedConnection);
     });
     if (!threaded) {
-      runtime->tick();
+      runtime->flush();
       if (refresh)
         refresh();
     }
@@ -497,7 +499,7 @@ void PhPropertyModel::postSceneLifecycleTask(
                 Qt::QueuedConnection);
         });
     if (!threaded) {
-      runtime->tick();
+      runtime->flush();
       refreshSceneSnapshot(true);
     }
     return;
@@ -527,7 +529,7 @@ void PhPropertyModel::refreshAfterRuntimePropertyEdit(
     return;
   }
 
-  runtime->tick();
+  runtime->flush();
   if (nonThreadedRefresh)
     nonThreadedRefresh();
 }
@@ -1006,8 +1008,9 @@ void PhPropertyModel::refreshFromResourceChange(uint64_t revision) {
   emit revisionChanged();
 }
 
-void PhPropertyModel::refreshFromResourceLocalEdit() {
-  queueResourceRuntimeUpdate(_resource.get());
+void PhPropertyModel::refreshFromResourceLocalEdit(bool queueRuntimeUpdate) {
+  if (queueRuntimeUpdate)
+    queueResourceRuntimeUpdate(_resource.get());
   const uint64_t objectRevision =
       _resource ? _resource->getPropertyRevision() : 0;
   refreshFromResourceChange(std::max(_revision + 1, objectRevision));
@@ -1646,7 +1649,7 @@ void PhPropertyModel::setResourceProperty(const QString &name,
   if (!prop)
     return;
   applyProperty(_resource.get(), name.toStdString(), phValue);
-  refreshFromResourceLocalEdit();
+  refreshFromResourceLocalEdit(false);
 }
 
 void PhPropertyModel::setResourceRefProperty(const QString &name,
@@ -2766,7 +2769,7 @@ QVariantList portInfoList(const std::vector<PhGraphPort *> &ports) {
 }
 
 // Live {portId: formatted value} for every port of a graph node (empty for
-// non-graph objects). Read each tick to drive the panel's value column.
+// non-graph objects). Read by the repaint timer to drive the value column.
 QVariantMap buildObjectPortValues(PhObject *object) {
   QVariantMap out;
   auto *node = dynamic_cast<PhGraphNode *>(object);

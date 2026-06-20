@@ -1,5 +1,6 @@
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
+#include <PhCommandServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
@@ -11,6 +12,7 @@
 #include <PhResource.hpp>
 #include <PhResourceRef.hpp>
 #include <PhResourceServer.hpp>
+#include <PhSetPropertyCommand.hpp>
 #include <PhUnlitMaterial3d.hpp>
 #include <algorithm>
 #include <atomic>
@@ -37,6 +39,10 @@ protected:
   void onEnable() override { ++enableCallCount; }
   void onDisable() override { ++disableCallCount; }
 };
+
+PH_REGISTRATION {
+  PhType<TestResource>("TestResource").base_class<PhResource>();
+}
 
 TEST(PhRenderTextureTest, DefaultsToTransparentClearColor) {
   PhRenderTexture texture;
@@ -564,6 +570,43 @@ TEST(PhResourceServerTest, QueueReloadResourceMarksDirty) {
   server.processQueuedReloads();
   EXPECT_EQ(r->unloadCallCount, 1);
   EXPECT_EQ(r->loadCallCount, 2);
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, CommandAfterApplyCanQueueReloadOnUndoRedo) {
+  PhResourceServer server;
+  server.initialize();
+  PhCommandServer commands;
+
+  auto r = server.create<TestResource>("command-reload");
+  ASSERT_NE(r, nullptr);
+  EXPECT_EQ(r->loadCallCount, 1);
+
+  auto afterApply = [&server](PhObject *object) {
+    auto *resource = dynamic_cast<PhResource *>(object);
+    ASSERT_NE(resource, nullptr);
+    server.queueReload(*resource);
+  };
+
+  commands.execute(std::make_unique<PhSetPropertyCommand>(
+      r.get(), "size", PhVariant(static_cast<size_t>(64)), 0, afterApply));
+  server.processQueuedReloads();
+  EXPECT_EQ(r->getSize(), 64u);
+  EXPECT_EQ(r->unloadCallCount, 1);
+  EXPECT_EQ(r->loadCallCount, 2);
+
+  commands.undo();
+  server.processQueuedReloads();
+  EXPECT_EQ(r->getSize(), 0u);
+  EXPECT_EQ(r->unloadCallCount, 2);
+  EXPECT_EQ(r->loadCallCount, 3);
+
+  commands.redo();
+  server.processQueuedReloads();
+  EXPECT_EQ(r->getSize(), 64u);
+  EXPECT_EQ(r->unloadCallCount, 3);
+  EXPECT_EQ(r->loadCallCount, 4);
 
   server.finalize();
 }

@@ -356,7 +356,7 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
                                       Qt::QueuedConnection);
         });
       } else {
-        runtime->tick();
+        runtime->flush();
       }
       return;
     }
@@ -1508,7 +1508,7 @@ bool PhOutlinerModel::runSceneTask(const std::string &sceneId,
       return false;
     }
     runtime->postTask(std::move(task));
-    runtime->tick();
+    runtime->flush();
     return true;
   }
 

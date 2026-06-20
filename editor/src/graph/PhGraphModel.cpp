@@ -52,8 +52,8 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
   // Always-on value repaint: while the scene runs (started from the
   // Inspector), emit the lightweight portValuesChanged so QML refreshes live
   // port values without rebuilding the canvas — a full graphChanged rebuild
-  // every tick would destroy in-progress edits and drags. Evaluation itself is
-  // driven by the engine tick on the scene loop.
+  // every repaint would destroy in-progress edits and drags. Evaluation itself
+  // is driven by runtime update on the scene loop.
   _refreshTimer = new QTimer(this);
   _refreshTimer->setInterval(33);
   connect(_refreshTimer, &QTimer::timeout, this, [this]() {
@@ -145,11 +145,11 @@ void PhGraphModel::finishPropertyEdit(bool refreshAfterCommit) {
                                       Qt::QueuedConnection);
         });
       } else {
-        runtime->tick();
+        runtime->flush();
         refresh();
       }
     } else if (!threaded) {
-      runtime->tick();
+      runtime->flush();
     }
   }
 }
@@ -178,7 +178,7 @@ bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
       return false;
     }
     runtime->postTask(std::move(wrapped));
-    runtime->tick();
+    runtime->flush();
     return true;
   }
 
@@ -218,11 +218,11 @@ bool PhGraphModel::applyGraphPropertyEdit(
                                       Qt::QueuedConnection);
         });
       } else {
-        runtime->tick();
+        runtime->flush();
         refresh();
       }
     } else if (!threaded) {
-      runtime->tick();
+      runtime->flush();
     }
     return !threaded;
   }
@@ -800,7 +800,7 @@ void PhGraphModel::beginEdit() {
     const bool threaded = runtime->isThreaded();
     runtime->beginPropertyEdit(_propertyEditSessionId);
     if (!threaded)
-      runtime->tick();
+      runtime->flush();
   }
 }
 

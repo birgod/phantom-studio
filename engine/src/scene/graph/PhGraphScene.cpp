@@ -229,7 +229,7 @@ void PhGraphScene::onSceneStop() {
 void PhGraphScene::onSceneUpdate(double deltaTime) {
   for (const auto &n : _impl->nodes)
     n->update(deltaTime);
-  // While the scene is running, the loop drives dataflow evaluation each tick
+  // While the scene is running, the loop drives dataflow evaluation each update
   // (PhScene::update only reaches here in the Running state). Editing happens
   // in the Stopped state, where process() is instead invoked explicitly.
   process();

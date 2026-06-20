@@ -56,7 +56,7 @@ struct PH_API PhScenePropertyEdit {
  * The first migration stage remains GPU-free. Render outputs will be owned here
  * once viewport rendering moves off the Qt render thread.
  *
- * Advance the scene either by calling tick() from an external loop
+ * Advance the scene either by calling update() from an external loop
  * (non-threaded) or by enabling a background update thread via setThreaded().
  */
 class PH_API PhSceneRuntime {
@@ -83,7 +83,11 @@ public:
   void resume();
 
   // Advance one frame for non-threaded use. No-op when threaded.
-  void tick();
+  void update();
+
+  // Drain queued runtime work once for synchronous callers. This is the editor
+  // safe point for non-threaded runtimes; threaded runtimes drain themselves.
+  void flush();
 
   void postEvent(PhEventEnvelope event);
   void postTask(Task task);

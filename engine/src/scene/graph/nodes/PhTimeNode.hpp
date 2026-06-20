@@ -5,7 +5,7 @@
 #include <memory>
 
 // Source node: outputs elapsed seconds since the scene started, accumulating
-// each update tick (advances on Play and on a paused Step).
+// each update step (advances on Play and on a paused Step).
 class PH_API PhTimeNode : public PhGraphNode {
 private:
   struct Impl;

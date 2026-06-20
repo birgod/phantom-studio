@@ -105,7 +105,7 @@ TEST(PhSceneRuntimeTest, ProcessesEventsInFifoOrderWhileStopped) {
 
   runtime.postEvent(keyEvent(10, 1));
   runtime.postEvent(keyEvent(11, 2));
-  runtime.tick();
+  runtime.update();
 
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{10, 11}));
   EXPECT_EQ(scene->keys, (std::vector<uint32_t>{1, 2}));
@@ -119,7 +119,7 @@ TEST(PhSceneRuntimeTest, ProcessesEventsWhilePaused) {
   runtime.start();
   runtime.pause();
   runtime.postEvent(keyEvent(20, 3));
-  runtime.tick();
+  runtime.update();
 
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{20}));
   EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Paused);
@@ -159,10 +159,24 @@ TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
 
   runtime.postTask([&order](PhScene &) { order.push_back(1); });
   runtime.postTask([&order](PhScene &) { order.push_back(2); });
-  runtime.tick();
+  runtime.update();
 
   EXPECT_EQ(order, (std::vector<int>{1, 2}));
   EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+}
+
+TEST(PhSceneRuntimeTest, FlushProcessesQueuedRuntimeWork) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+
+  runtime.postTask([](PhScene &scene) {
+    static_cast<DirectoryScene &>(scene).object.setName("Flushed");
+  });
+  runtime.flush();
+
+  EXPECT_EQ(scene->object.getName(), "Flushed");
+  EXPECT_TRUE(
+      directoryContainsName(runtime.latestObjectDirectory(), "Flushed"));
 }
 
 TEST(PhSceneRuntimeTest, RunTaskSyncProcessesNonThreadedRuntime) {
@@ -206,7 +220,7 @@ TEST(PhSceneRuntimeTest, ProcessesTasksBeforeEventsWithinFrame) {
   runtime.postTask([](PhScene &scene) {
     static_cast<RuntimeOrderScene &>(scene).taskRan = true;
   });
-  runtime.tick();
+  runtime.update();
 
   EXPECT_TRUE(scene->eventSawTask);
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{40}));
@@ -222,7 +236,7 @@ TEST(PhSceneRuntimeTest, PublishesObjectDirectoryAfterTasks) {
   runtime.postTask([](PhScene &scene) {
     static_cast<DirectoryScene &>(scene).object.setName("Updated");
   });
-  runtime.tick();
+  runtime.update();
 
   EXPECT_TRUE(
       directoryContainsName(runtime.latestObjectDirectory(), "Updated"));
@@ -241,7 +255,7 @@ TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesWithinRuntimeTaskOrder) {
   runtime.applyPropertyEdit(sessionId, PhRef<PhObject>(&scene->object), "name",
                             PhVariant(std::string("Second")), &commands);
   runtime.endPropertyEdit(sessionId, &commands);
-  runtime.tick();
+  runtime.update();
 
   EXPECT_EQ(scene->object.getName(), "Second");
   ASSERT_TRUE(commands.canUndo());
@@ -268,7 +282,7 @@ TEST(PhSceneRuntimeTest, PostPropertyEditResolvesTargetInsideRuntimeTask) {
                                    PhVariant(std::string("RuntimeResolved"))};
       },
       &commands);
-  runtime.tick();
+  runtime.update();
 
   EXPECT_EQ(scene->object.getName(), "RuntimeResolved");
   ASSERT_TRUE(commands.canUndo());

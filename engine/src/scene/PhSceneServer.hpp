@@ -68,5 +68,5 @@ public:
   void pauseAllScenes();
   void resumeAllScenes();
 
-  void tickAll();
+  void updateRuntimes();
 };

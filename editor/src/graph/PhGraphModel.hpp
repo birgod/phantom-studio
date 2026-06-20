@@ -42,7 +42,7 @@ public:
   //   params:[{name,kind,value,(options)}]}; Connection: {id,from,to}.
   Q_INVOKABLE QVariantList nodes() const;
   Q_INVOKABLE QVariantList connections() const;
-  // Live dataflow values: {portId: formatted value}. Refreshed each tick via
+  // Live dataflow values: {portId: formatted value}. Refreshed each update via
   // portValuesChanged while the scene runs (no canvas rebuild).
   Q_INVOKABLE QVariantMap portValues() const;
   Q_INVOKABLE QStringList nodeCatalog() const;
@@ -111,7 +111,7 @@ private:
   QVariantList _targetCandidatesSnapshot;
   QVariantMap _targetPropertyOptionsSnapshot;
   std::size_t _historyCallbackId = 0;
-  // Repaints the canvas each tick while the scene is running so live port
+  // Repaints the canvas on a timer while the scene is running so live port
   // values are visible (evaluation itself is driven by the engine loop).
   QTimer *_refreshTimer = nullptr;
 };

@@ -206,7 +206,7 @@ void PhEngine::update(PhEventPollMode eventPollMode) {
   if (auto *rs = getSubsystem<PhResourceServer>())
     rs->processRuntimeSafePoint();
   if (auto *ss = getSubsystem<PhSceneServer>())
-    ss->tickAll();
+    ss->updateRuntimes();
 }
 
 size_t PhEngine::getSubsystemCount() const {

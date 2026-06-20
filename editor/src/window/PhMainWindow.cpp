@@ -1015,9 +1015,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   PhVector3f camPos = defaultEditorCameraPosition();
   PhVector3f camTarget = kDefaultEditorCameraTarget;
   bool hasSavedCam = false;
-  if (const auto *saved = savedViewFor(assetPath); saved && saved->kind == "3d") {
-    camPos = PhVector3f(saved->position[0], saved->position[1],
-                        saved->position[2]);
+  if (const auto *saved = savedViewFor(assetPath);
+      saved && saved->kind == "3d") {
+    camPos =
+        PhVector3f(saved->position[0], saved->position[1], saved->position[2]);
     camTarget =
         PhVector3f(saved->target[0], saved->target[1], saved->target[2]);
     hasSavedCam = true;
@@ -1025,16 +1026,17 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   std::string cameraNodeId;
   if (sceneRuntime) {
-    sceneRuntime->postTask([&cameraNodeId, camPos, camTarget](PhScene &taskScene) {
-      if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
-        return;
-      auto *editorCameraNode = ensureSingleEditorCamera(
-          static_cast<PhScene3d &>(taskScene), camPos, camTarget);
-      ensureSingleEditorGrid(static_cast<PhScene3d &>(taskScene));
-      cameraNodeId =
-          editorCameraNode ? editorCameraNode->getId() : std::string{};
-    });
-    sceneRuntime->tick();
+    sceneRuntime->postTask(
+        [&cameraNodeId, camPos, camTarget](PhScene &taskScene) {
+          if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
+            return;
+          auto *editorCameraNode = ensureSingleEditorCamera(
+              static_cast<PhScene3d &>(taskScene), camPos, camTarget);
+          ensureSingleEditorGrid(static_cast<PhScene3d &>(taskScene));
+          cameraNodeId =
+              editorCameraNode ? editorCameraNode->getId() : std::string{};
+        });
+    sceneRuntime->flush();
     // Restore the saved running state (persisted via autoStart on save). New
     // scenes default to OFF: setAutoStart(false) above is not overwritten when
     // there is no .scene file to load.

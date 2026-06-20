@@ -108,7 +108,7 @@ class PhPropertyModel : public QObject {
   // shown read-only above the editable properties.
   Q_PROPERTY(QVariantList objectInputs READ objectInputs NOTIFY objectChanged)
   Q_PROPERTY(QVariantList objectOutputs READ objectOutputs NOTIFY objectChanged)
-  // Live dataflow values keyed by port id, refreshed each tick while a graph
+  // Live dataflow values keyed by port id, refreshed each update while a graph
   // node is selected (the panel rebinds the value column without a full
   // objectChanged rebuild, mirroring the graph canvas).
   Q_PROPERTY(QVariantMap objectPortValues READ objectPortValues NOTIFY
@@ -377,7 +377,7 @@ private:
   void refreshFromNode2dChange(uint64_t revision);
   void refreshFromLocalEdit2d();
   void refreshFromResourceChange(uint64_t revision);
-  void refreshFromResourceLocalEdit();
+  void refreshFromResourceLocalEdit(bool queueRuntimeUpdate = true);
   void scheduleResourceRefresh(uint64_t revision);
   void queueResourceRuntimeUpdate(PhResource *resource);
   void refreshRotCache() const;

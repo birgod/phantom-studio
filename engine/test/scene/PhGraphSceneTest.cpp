@@ -453,12 +453,12 @@ TEST(PhGraphDataflowTest, RunsOnSceneUpdateWhileRunning) {
   scene.update(0.016);
   EXPECT_FALSE(math->getOutputs()[0]->value().isValid());
 
-  // Running: the loop tick drives dataflow without an explicit process().
+  // Running: the loop update drives dataflow without an explicit process().
   scene.start();
   scene.update(0.016);
   EXPECT_DOUBLE_EQ(math->getOutputs()[0]->value().toReal(), 5.0);
 
-  // Live edits flow on the next tick.
+  // Live edits flow on the next update.
   a->setValue(10.0);
   scene.update(0.016);
   EXPECT_DOUBLE_EQ(math->getOutputs()[0]->value().toReal(), 13.0);
@@ -532,7 +532,7 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
 
   scene.process();
-  targetRuntime->tick();
+  targetRuntime->update();
   EXPECT_FLOAT_EQ(target->rotation(), 45.0f); // graph drove another scene
 }
 
@@ -636,13 +636,13 @@ TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
   scene.connect(gp->getOutputs()[0], sp->getInputs()[0]);
 
   scene.process();
-  targetRuntime->tick();
+  targetRuntime->update();
   EXPECT_FLOAT_EQ(dest->rotation(), 30.0f);
 
   // Live: changing the source propagates on the next evaluation.
   source->setRotation(75.0f);
   scene.process();
-  targetRuntime->tick();
+  targetRuntime->update();
   EXPECT_FLOAT_EQ(dest->rotation(), 75.0f);
 }
 
@@ -679,7 +679,7 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
 
   scene.process();
-  targetRuntime->tick();
+  targetRuntime->update();
 
   EXPECT_FLOAT_EQ(target->transform().scale().x(), 2.0f);
   EXPECT_FLOAT_EQ(target->transform().scale().y(), 3.0f);

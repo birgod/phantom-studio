@@ -107,7 +107,7 @@ bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task) {
   }
 
   _runtime->postTask(std::move(guardedTask));
-  _runtime->tick();
+  _runtime->flush();
   return true;
 }
 

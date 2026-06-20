@@ -251,10 +251,10 @@ void PhSceneServer::resumeAllScenes() {
   }
 }
 
-void PhSceneServer::tickAll() {
+void PhSceneServer::updateRuntimes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
     if (entry.runtime)
-      entry.runtime->tick();
+      entry.runtime->update();
   }
 }
