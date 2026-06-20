@@ -1485,7 +1485,7 @@ PhScene *PhOutlinerModel::sceneById(const std::string &sceneId) const {
 
 std::shared_ptr<PhSceneRuntime>
 PhOutlinerModel::runtimeForSceneId(const std::string &sceneId) const {
-  return _ss ? _ss->getRuntimeForScene(sceneById(sceneId)) : nullptr;
+  return _ss ? _ss->getRuntimeForSceneId(sceneId) : nullptr;
 }
 
 bool PhOutlinerModel::runSceneTask(const std::string &sceneId,

@@ -105,8 +105,6 @@ public:
   latestFrame(uint64_t viewportId) const;
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory() const;
 
-  PhScene *getScene() const;
-
   void setThreaded(bool threaded);
   bool isThreaded() const;
 

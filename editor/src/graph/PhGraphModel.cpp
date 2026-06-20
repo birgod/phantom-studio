@@ -100,7 +100,17 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
 
 void PhGraphModel::refresh() { rebuildSnapshots(true); }
 
-PhGraphScene *PhGraphModel::currentScene() const {
+bool PhGraphModel::hasCurrentGraphScene() const {
+  if (_sceneId.empty())
+    return false;
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!ss)
+    return false;
+  auto type = ss->getSceneTypeForId(_sceneId);
+  return type && *type == PhScene::SceneType::SceneGraph;
+}
+
+PhGraphScene *PhGraphModel::currentGraphSceneForFallback() const {
   if (_sceneId.empty())
     return nullptr;
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
@@ -119,8 +129,7 @@ PhGraphModel::runtimeForSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return nullptr;
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  auto *scene = ss ? ss->findSceneById(sceneId) : nullptr;
-  return ss ? ss->getRuntimeForScene(scene) : nullptr;
+  return ss ? ss->getRuntimeForSceneId(sceneId) : nullptr;
 }
 
 void PhGraphModel::finishPropertyEdit(bool refreshAfterCommit) {
@@ -156,8 +165,7 @@ void PhGraphModel::finishPropertyEdit(bool refreshAfterCommit) {
 
 bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
                                 bool refreshWhenThreaded) {
-  auto *scene = currentScene();
-  if (!scene || !task)
+  if (!hasCurrentGraphScene() || !task)
     return false;
 
   auto wrapped = [task = std::move(task)](PhScene &scene) {
@@ -182,14 +190,16 @@ bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
     return true;
   }
 
+  auto *scene = currentGraphSceneForFallback();
+  if (!scene)
+    return false;
   task(*scene);
   return true;
 }
 
 bool PhGraphModel::applyGraphPropertyEdit(
     std::function<std::optional<PhScenePropertyEdit>(PhGraphScene &)> make) {
-  auto *scene = currentScene();
-  if (!scene || !make)
+  if (!hasCurrentGraphScene() || !make)
     return false;
 
   const uint64_t sessionId =
@@ -250,8 +260,7 @@ void PhGraphModel::rebuildTargetSnapshots() {
 }
 
 void PhGraphModel::rebuildSnapshots(bool emitChanged) {
-  auto *scene = currentScene();
-  if (!scene) {
+  if (!hasCurrentGraphScene()) {
     _nodesSnapshot.clear();
     _connectionsSnapshot.clear();
     _portValuesSnapshot.clear();
@@ -309,13 +318,24 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     return;
   }
 
+  auto *scene = currentGraphSceneForFallback();
+  if (!scene) {
+    _nodesSnapshot.clear();
+    _connectionsSnapshot.clear();
+    _portValuesSnapshot.clear();
+    _targetCandidatesSnapshot.clear();
+    _targetPropertyOptionsSnapshot.clear();
+    if (emitChanged)
+      emit graphChanged();
+    return;
+  }
+
   apply(buildNodeSnapshot(*scene, targetOptions),
         buildConnectionSnapshot(*scene), buildPortValuesSnapshot(*scene));
 }
 
 void PhGraphModel::rebuildPortValues() {
-  auto *scene = currentScene();
-  if (!scene) {
+  if (!hasCurrentGraphScene()) {
     _portValuesSnapshot.clear();
     emit portValuesChanged();
     return;
@@ -341,6 +361,13 @@ void PhGraphModel::rebuildPortValues() {
           },
           Qt::QueuedConnection);
     });
+    return;
+  }
+
+  auto *scene = currentGraphSceneForFallback();
+  if (!scene) {
+    _portValuesSnapshot.clear();
+    emit portValuesChanged();
     return;
   }
 
@@ -698,7 +725,7 @@ QStringList PhGraphModel::nodeCatalog() const {
 }
 
 QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
-  if (!currentScene())
+  if (!hasCurrentGraphScene())
     return {};
 
   std::shared_ptr<PhGraphNode> node;
@@ -735,7 +762,7 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
 }
 
 void PhGraphModel::removeNode(const QString &id) {
-  if (!currentScene())
+  if (!hasCurrentGraphScene())
     return;
   const std::string nodeId = id.toStdString();
   const bool synchronized =
@@ -753,7 +780,7 @@ void PhGraphModel::removeNode(const QString &id) {
 }
 
 void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
-  if (!currentScene())
+  if (!hasCurrentGraphScene())
     return;
   const std::string nodeId = id.toStdString();
   const auto position = std::make_shared<PhVector2f>(static_cast<float>(x),
@@ -771,7 +798,7 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
 
 void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value) {
-  if (!currentScene())
+  if (!hasCurrentGraphScene())
     return;
   const std::string nodeId = id.toStdString();
   const std::string propertyName = name.toStdString();
@@ -791,7 +818,7 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
 }
 
 void PhGraphModel::beginEdit() {
-  if (!currentScene())
+  if (!hasCurrentGraphScene())
     return;
   if (auto runtime = runtimeForScene()) {
     _propertyEditSceneId = _sceneId;
@@ -807,7 +834,7 @@ void PhGraphModel::beginEdit() {
 void PhGraphModel::endEdit() { finishPropertyEdit(true); }
 
 void PhGraphModel::process() {
-  if (!currentScene())
+  if (!hasCurrentGraphScene())
     return;
   const bool synchronized =
       runSceneTask([](PhGraphScene &scene) { scene.process(); });
@@ -817,7 +844,7 @@ void PhGraphModel::process() {
 
 bool PhGraphModel::connectPorts(const QString &fromPortId,
                                 const QString &toPortId) {
-  if (!currentScene())
+  if (!hasCurrentGraphScene())
     return false;
   const std::string fromId = fromPortId.toStdString();
   const std::string toId = toPortId.toStdString();
@@ -842,7 +869,7 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
 }
 
 void PhGraphModel::removeConnection(const QString &id) {
-  if (!currentScene())
+  if (!hasCurrentGraphScene())
     return;
   const std::string connectionId = id.toStdString();
   const bool synchronized =

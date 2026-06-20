@@ -370,21 +370,23 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimePublishesObjectDirectory) {
   EXPECT_NE(collectThread, callerThread);
 }
 
-TEST(PhSceneServerTest, ResolvesRuntimeByScenePointer) {
+TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
   PhSceneServer server;
   ASSERT_TRUE(server.initialize());
 
   auto scene = std::make_shared<RecordingScene>();
   ASSERT_TRUE(server.registerScene("main", scene));
 
-  auto runtime = server.getRuntimeForScene(scene.get());
+  auto runtime = server.getRuntimeForSceneId(scene->getId());
 
   ASSERT_TRUE(runtime);
-  EXPECT_EQ(runtime->getScene(), scene.get());
-  EXPECT_EQ(server.getRuntimeForScene(nullptr), nullptr);
-
-  RecordingScene unregisteredScene;
-  EXPECT_EQ(server.getRuntimeForScene(&unregisteredScene), nullptr);
+  EXPECT_EQ(runtime, server.getRuntime("main"));
+  EXPECT_EQ(server.getRuntimeForSceneId("missing-scene-id"), nullptr);
+  EXPECT_EQ(server.getRuntimeForSceneId({}), nullptr);
+  ASSERT_TRUE(server.getSceneTypeForId(scene->getId()).has_value());
+  EXPECT_EQ(*server.getSceneTypeForId(scene->getId()),
+            PhScene::SceneType::Custom);
+  EXPECT_EQ(server.getSceneTypeForId("missing-scene-id"), std::nullopt);
 }
 
 TEST(PhSceneServerTest, FindsSceneById) {
@@ -412,8 +414,7 @@ TEST(PhSceneServerTest, FindsRegisteredSceneObjectById) {
 
   ASSERT_TRUE(lookup);
   EXPECT_EQ(lookup.scene, scene.get());
-  ASSERT_TRUE(lookup.runtime);
-  EXPECT_EQ(lookup.runtime->getScene(), scene.get());
+  EXPECT_EQ(lookup.runtime, server.getRuntime("directory"));
   EXPECT_EQ(lookup.object, &scene->object);
   EXPECT_FALSE(server.findObject("missing-object-id"));
 }

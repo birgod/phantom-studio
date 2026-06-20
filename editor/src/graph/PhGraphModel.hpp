@@ -85,7 +85,8 @@ signals:
 private:
   // Mirror the hub's selection onto the canvas highlight.
   void reflectSelection(const PhSelectionModel::Selection &selection);
-  PhGraphScene *currentScene() const;
+  bool hasCurrentGraphScene() const;
+  PhGraphScene *currentGraphSceneForFallback() const;
   std::shared_ptr<PhSceneRuntime> runtimeForScene() const;
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;

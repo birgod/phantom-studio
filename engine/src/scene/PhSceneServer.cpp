@@ -67,13 +67,13 @@ PhSceneServer::getRuntime(const std::string &name) const {
 }
 
 std::shared_ptr<PhSceneRuntime>
-PhSceneServer::getRuntimeForScene(const PhScene *scene) const {
-  if (!scene)
+PhSceneServer::getRuntimeForSceneId(const std::string &sceneId) const {
+  if (sceneId.empty())
     return nullptr;
 
   std::shared_lock lock(_impl->mutex);
   for (const auto &[_, entry] : _impl->entries)
-    if (entry.scene.get() == scene)
+    if (entry.scene && entry.scene->getId() == sceneId)
       return entry.runtime;
   return nullptr;
 }
@@ -93,6 +93,18 @@ PhScene *PhSceneServer::findSceneById(const std::string &sceneId) const {
     if (entry.scene && entry.scene->getId() == sceneId)
       return entry.scene.get();
   return nullptr;
+}
+
+std::optional<PhScene::SceneType>
+PhSceneServer::getSceneTypeForId(const std::string &sceneId) const {
+  if (sceneId.empty())
+    return std::nullopt;
+
+  std::shared_lock lock(_impl->mutex);
+  for (const auto &[_, entry] : _impl->entries)
+    if (entry.scene && entry.scene->getId() == sceneId)
+      return entry.scene->getSceneType();
+  return std::nullopt;
 }
 
 PhSceneObjectLookup

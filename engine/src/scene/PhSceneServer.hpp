@@ -2,12 +2,13 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
+#include "PhScene.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
-class PhScene;
 class PhSceneRuntime;
 
 struct PH_API PhSceneObjectLookup {
@@ -44,9 +45,11 @@ public:
 
   std::shared_ptr<PhSceneRuntime> getRuntime(const std::string &name) const;
   std::shared_ptr<PhSceneRuntime>
-  getRuntimeForScene(const PhScene *scene) const;
+  getRuntimeForSceneId(const std::string &sceneId) const;
   PhScene *getScene(const std::string &name) const;
   PhScene *findSceneById(const std::string &sceneId) const;
+  std::optional<PhScene::SceneType>
+  getSceneTypeForId(const std::string &sceneId) const;
   PhSceneObjectLookup findObject(const std::string &objectId) const;
 
   bool hasScene(const std::string &name) const;

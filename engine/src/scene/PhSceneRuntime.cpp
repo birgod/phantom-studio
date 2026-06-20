@@ -157,8 +157,6 @@ void PhSceneRuntime::resume() {
   }
 }
 
-PhScene *PhSceneRuntime::getScene() const { return _impl->scene.get(); }
-
 void PhSceneRuntime::setThreaded(bool threaded) {
   if (_impl->started.load(std::memory_order_acquire))
     return;

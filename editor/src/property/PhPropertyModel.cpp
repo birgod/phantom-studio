@@ -438,8 +438,7 @@ std::string PhPropertyModel::sceneIdForTarget(PhObject *target) const {
 std::shared_ptr<PhSceneRuntime>
 PhPropertyModel::runtimeForSceneId(const std::string &sceneId) const {
   auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  return sceneServer ? sceneServer->getRuntimeForScene(sceneById(sceneId))
-                     : nullptr;
+  return sceneServer ? sceneServer->getRuntimeForSceneId(sceneId) : nullptr;
 }
 
 void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
