@@ -178,8 +178,9 @@ float PhScene2dView::viewZoom() const { return _viewZoom; }
 QPointF PhScene2dView::viewOffset() const { return _viewOffset; }
 
 void PhScene2dView::resetView() {
+  const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
-  postSceneTask([view](PhScene &scene) {
+  postSceneTask([view, sceneId](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -191,8 +192,8 @@ void PhScene2dView::resetView() {
     if (view)
       QMetaObject::invokeMethod(
           view,
-          [view, zoom, offset, canvasWidth, canvasHeight] {
-            if (!view)
+          [view, sceneId, zoom, offset, canvasWidth, canvasHeight] {
+            if (!view || view->baseSceneId() != sceneId)
               return;
             view->_viewZoom = zoom;
             view->_viewOffset = offset;
@@ -230,8 +231,9 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
   if (fitView)
     _pendingViewFit = false;
 
+  const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
-  postSceneTask([view, w, h, fitView](PhScene &scene) {
+  postSceneTask([view, sceneId, w, h, fitView](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -245,8 +247,8 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
     if (fitted && view)
       QMetaObject::invokeMethod(
           view,
-          [view] {
-            if (view)
+          [view, sceneId] {
+            if (view && view->baseSceneId() == sceneId)
               emit view->viewChanged();
           },
           Qt::QueuedConnection);
@@ -281,8 +283,9 @@ void PhScene2dView::onHoverMoved(float x, float y) {
 
   auto gizmo = _gizmoComponent;
   const std::string selectedId = _selectedObjectId;
+  const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
-  postSceneTask([view, gizmo, selectedId, x, y](PhScene &scene) {
+  postSceneTask([view, gizmo, selectedId, sceneId, x, y](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -304,8 +307,8 @@ void PhScene2dView::onHoverMoved(float x, float y) {
     if (view)
       QMetaObject::invokeMethod(
           view,
-          [view, cursor] {
-            if (!view)
+          [view, sceneId, cursor] {
+            if (!view || view->baseSceneId() != sceneId)
               return;
             view->setCursor(toQtCursor(cursor));
             view->update();
@@ -319,9 +322,11 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
   // Shift/Alt+Left pans the view; don't let it change the selection
   if (!consumed && event.button == PhMouseButtonEvent::Button::Left &&
       !(event.modifiers & (PhModShift | PhModAlt)) && _selection) {
+    const std::string sceneId = baseSceneId();
     QPointer<PhScene2dView> view(this);
     QPointer<PhSelectionModel> selection(_selection);
-    postSceneTask([view, selection, x = event.x, y = event.y](PhScene &scene) {
+    postSceneTask([view, selection, sceneId, x = event.x,
+                   y = event.y](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -332,12 +337,12 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
       if (view && selection)
         QMetaObject::invokeMethod(
             view,
-            [view, selection, hitId] {
-              if (!view || !selection)
+            [view, selection, sceneId, hitId] {
+              if (!view || view->baseSceneId() != sceneId || !selection)
                 return;
               if (!selection->selectObjectId(PhSelectionModel::Kind::Node2d,
-                                             hitId, view->baseSceneId()))
-                selection->selectSceneId(view->baseSceneId());
+                                             hitId, sceneId))
+                selection->selectSceneId(sceneId);
             },
             Qt::QueuedConnection);
     });
@@ -377,8 +382,9 @@ void PhScene2dView::doInvalidateSceneGraph() { _sceneNode = nullptr; }
 void PhScene2dView::refreshViewState(bool notify) {
   if (!_hasScene2d)
     return;
+  const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
-  postSceneTask([view, notify](PhScene &scene) {
+  postSceneTask([view, sceneId, notify](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -390,8 +396,8 @@ void PhScene2dView::refreshViewState(bool notify) {
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, notify, zoom, offset, canvasWidth, canvasHeight] {
-          if (!view)
+        [view, sceneId, notify, zoom, offset, canvasWidth, canvasHeight] {
+          if (!view || view->baseSceneId() != sceneId)
             return;
           const bool changed = view->_viewZoom != zoom ||
                                view->_viewOffset != offset ||
@@ -443,11 +449,12 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(
       std::unique_ptr<PhNode2d>(node));
   auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
 
   // New nodes go to the top of the scene's children (index 0).
-  runSceneTask([view, selection, cs, nodeBox, name](PhScene &scene) {
+  runSceneTask([view, selection, cs, nodeBox, sceneId, name](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -468,12 +475,12 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, selection, insertedId] {
-          if (!view)
+        [view, selection, sceneId, insertedId] {
+          if (!view || view->baseSceneId() != sceneId)
             return;
           if (selection)
             selection->selectObjectId(PhSelectionModel::Kind::Node2d,
-                                      insertedId, view->baseSceneId());
+                                      insertedId, sceneId);
           else
             view->setSelectedNodeId(insertedId);
           view->update();

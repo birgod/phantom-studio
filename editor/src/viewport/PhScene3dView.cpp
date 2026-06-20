@@ -79,11 +79,12 @@ void PhScene3dView::setCameraNodeId(std::string objectId) {
     if (!_cameraComponent)
       _cameraComponent = std::make_shared<PhCameraControllerComponent3d>();
     auto controller = _cameraComponent;
+    const std::string sceneId = baseSceneId();
     QPointer<PhScene3dView> view(this);
     const std::string cameraNodeId = _cameraNodeId;
     const uint32_t viewportWidth = static_cast<uint32_t>(width());
     const uint32_t viewportHeight = static_cast<uint32_t>(height());
-    runSceneTask([view, controller, cameraNodeId, viewportWidth,
+    runSceneTask([view, controller, sceneId, cameraNodeId, viewportWidth,
                   viewportHeight](PhScene &scene) {
       auto *cameraNode = findNode3dById(&scene, cameraNodeId);
       if (!cameraNode)
@@ -97,8 +98,9 @@ void PhScene3dView::setCameraNodeId(std::string objectId) {
       if (view)
         QMetaObject::invokeMethod(
             view,
-            [view, cameraNodeId, cameraComponentId] {
-              if (!view || view->_cameraNodeId != cameraNodeId)
+            [view, sceneId, cameraNodeId, cameraComponentId] {
+              if (!view || view->baseSceneId() != sceneId ||
+                  view->_cameraNodeId != cameraNodeId)
                 return;
               view->_cameraComponentId = cameraComponentId;
               view->updateRuntimeRenderRequest();
@@ -255,15 +257,16 @@ void PhScene3dView::onHoverLeft() {
 
 void PhScene3dView::onHoverMoved(float /*x*/, float /*y*/) {
   auto gizmo = _gizmoComponent;
+  const std::string sceneId = baseSceneId();
   QPointer<PhScene3dView> view(this);
-  postSceneTask([view, gizmo](PhScene &) {
+  postSceneTask([view, gizmo, sceneId](PhScene &) {
     const PhCursorShape cursor =
         gizmo ? gizmo->desiredCursor() : PhCursorShape::Default;
     if (view)
       QMetaObject::invokeMethod(
           view,
-          [view, cursor] {
-            if (view)
+          [view, sceneId, cursor] {
+            if (view && view->baseSceneId() == sceneId)
               view->setCursor(toQtCursor(cursor));
           },
           Qt::QueuedConnection);
@@ -299,10 +302,11 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   const std::string cameraNodeId = _cameraNodeId;
   const uint32_t viewportWidth = static_cast<uint32_t>(width());
   const uint32_t viewportHeight = static_cast<uint32_t>(height());
+  const std::string sceneId = baseSceneId();
   QPointer<PhScene3dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
-  postSceneTask([view, selection, cameraNodeId, x = event.x, y = event.y,
-                 viewportWidth, viewportHeight](PhScene &scene) {
+  postSceneTask([view, selection, cameraNodeId, sceneId, x = event.x,
+                 y = event.y, viewportWidth, viewportHeight](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene3D)
       return;
     auto *cameraNode = findNode3dById(&scene, cameraNodeId);
@@ -318,12 +322,12 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
     if (view && selection)
       QMetaObject::invokeMethod(
           view,
-          [view, selection, hitId] {
-            if (!view || !selection)
+          [view, selection, sceneId, hitId] {
+            if (!view || view->baseSceneId() != sceneId || !selection)
               return;
             if (!selection->selectObjectId(PhSelectionModel::Kind::Node3d,
-                                           hitId, view->baseSceneId()))
-              selection->selectSceneId(view->baseSceneId());
+                                           hitId, sceneId))
+              selection->selectSceneId(sceneId);
           },
           Qt::QueuedConnection);
   });

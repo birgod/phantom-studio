@@ -390,8 +390,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(_assetModel, &PhAssetBrowserModel::assetSelected, this,
           [this](const QString &path) {
             if (auto it = _sceneEntries.find(path); it != _sceneEntries.end()) {
-              _propertyModel->setSceneId(
-                  it->second.scene ? it->second.scene->getId() : std::string{});
+              _propertyModel->setSceneId(sceneIdForPath(path));
               return;
             }
             _propertyModel->setResourceFromAssetPath(path);
@@ -577,9 +576,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       createPanelDock("Properties", "qrc:/src/property/PropertiesPanel.qml",
                       {{"propertyModel", _propertyModel}});
 
-  auto *assetDock = createPanelDock("Assets", "qrc:/src/asset/AssetPanel.qml",
-                                    {{"assetModel", _assetModel},
-                                     {"assetTreeModel", _assetTreeModel}});
+  auto *assetDock = createPanelDock(
+      "Assets", "qrc:/src/asset/AssetPanel.qml",
+      {{"assetModel", _assetModel}, {"assetTreeModel", _assetTreeModel}});
   if (auto *qw = qobject_cast<QQuickWidget *>(assetDock->widget()))
     qw->setAcceptDrops(true);
 
@@ -741,10 +740,23 @@ void PhMainWindow::activateSceneForId(const std::string &sceneId) {
   if (sceneId.empty())
     return;
   for (auto &[path, entry] : _sceneEntries)
-    if (entry.scene && entry.scene->getId() == sceneId) {
+    if (sceneIdForPath(path) == sceneId) {
       openSceneAsset(path); // raises the existing tab (or reopens the dock)
       return;
     }
+}
+
+std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
+  if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
+    return it->second.scene ? it->second.scene->getId() : std::string{};
+  return {};
+}
+
+std::shared_ptr<PhSceneRuntime>
+PhMainWindow::runtimeForPath(const QString &assetPath) const {
+  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+    return ss->getRuntime(assetPath.toStdString());
+  return nullptr;
 }
 
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
@@ -782,7 +794,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     std::shared_ptr<PhSceneRuntime> sceneRuntime;
     if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
       ss->registerScene(assetPath.toStdString(), scene);
-      sceneRuntime = ss->getRuntime(assetPath.toStdString());
+      sceneRuntime = runtimeForPath(assetPath);
     }
     // Restore the saved running state (persisted via autoStart on save). New
     // scenes default to OFF: setAutoStart(false) above is not overwritten when
@@ -810,7 +822,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     applyDockIcon(dock, "square");
     dock->setWidget(qw);
 
-    PhScene2d *scenePtr = scene.get();
+    const std::string sceneId = scene->getId();
 
     SceneEntry entry;
     entry.scene = std::move(scene);
@@ -818,12 +830,11 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     _sceneEntries.emplace(assetPath, std::move(entry));
     noteSceneOpened(assetPath);
 
-    auto applyScene = [this, qw, scenePtr, assetPath]() {
+    auto applyScene = [this, qw, sceneId, assetPath]() {
       if (auto *root = qw->rootObject())
         if (auto *view = root->findChild<PhScene2dView *>()) {
-          if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
-            view->setRuntime(ss->getRuntime(assetPath.toStdString()));
-          view->setSceneId(scenePtr->getId());
+          view->setRuntime(runtimeForPath(assetPath));
+          view->setSceneId(sceneId);
           view->setSelectionModel(_selection);
           if (auto it = _sceneEntries.find(assetPath);
               it != _sceneEntries.end()) {
@@ -850,7 +861,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     _outlinerModel->setActiveSceneName(assetPath);
     _outlinerModel->refresh();
-    _propertyModel->setSceneId(scenePtr->getId());
+    _propertyModel->setSceneId(sceneId);
     persistOpenScenes();
     return;
   }
@@ -873,7 +884,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     std::shared_ptr<PhSceneRuntime> sceneRuntime;
     if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
       ss->registerScene(assetPath.toStdString(), scene);
-      sceneRuntime = ss->getRuntime(assetPath.toStdString());
+      sceneRuntime = runtimeForPath(assetPath);
     }
 
     auto *dock = _dockManager->createDockWidget(sceneName);
@@ -890,11 +901,12 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // Keyboard shortcuts (zoom, delete) need the widget to take focus.
     qw->setFocusPolicy(Qt::StrongFocus);
 
-    PhGraphScene *scenePtr = scene.get();
+    const std::string sceneId = scene->getId();
+    const bool shouldAutoStart = scene->autoStart();
 
     auto *graphModel = new PhGraphModel(qw);
     graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
-    graphModel->setSceneId(scenePtr->getId());
+    graphModel->setSceneId(sceneId);
     graphModel->setSelectionModel(_selection);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
@@ -915,17 +927,19 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     dock->setAsCurrentTab();
 
     // Restore the saved running state (persisted via autoStart on save).
-    if (scenePtr->autoStart()) {
+    if (shouldAutoStart) {
       if (sceneRuntime)
         sceneRuntime->start();
-      else
-        scenePtr->start();
+      else if (auto it = _sceneEntries.find(assetPath);
+               it != _sceneEntries.end())
+        if (auto *registeredScene = it->second.scene.get())
+          registeredScene->start();
     }
 
     // Show the graph scene (incl. unified playback controls) in the Inspector.
     _outlinerModel->setActiveSceneName(assetPath);
     _outlinerModel->refresh();
-    _propertyModel->setSceneId(scenePtr->getId());
+    _propertyModel->setSceneId(sceneId);
     persistOpenScenes();
     return;
   }
@@ -946,7 +960,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   std::shared_ptr<PhSceneRuntime> sceneRuntime;
   if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
     ss->registerScene(assetPath.toStdString(), scene);
-    sceneRuntime = ss->getRuntime(assetPath.toStdString());
+    sceneRuntime = runtimeForPath(assetPath);
   }
 
   std::string cameraNodeId;
@@ -988,7 +1002,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel.qml"));
   dock->setWidget(qw);
 
-  PhScene3d *scenePtr = scene.get();
+  const std::string sceneId = scene->getId();
 
   SceneEntry entry;
   entry.scene = std::move(scene);
@@ -996,12 +1010,11 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   _sceneEntries.emplace(assetPath, std::move(entry));
   noteSceneOpened(assetPath);
 
-  auto applyScene = [this, qw, scenePtr, cameraNodeId, assetPath]() {
+  auto applyScene = [this, qw, sceneId, cameraNodeId, assetPath]() {
     if (auto *root = qw->rootObject())
       if (auto *view = root->findChild<PhScene3dView *>()) {
-        if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
-          view->setRuntime(ss->getRuntime(assetPath.toStdString()));
-        view->setSceneId(scenePtr->getId());
+        view->setRuntime(runtimeForPath(assetPath));
+        view->setSceneId(sceneId);
         view->setCameraNodeId(cameraNodeId);
         view->setSelectionModel(_selection);
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
@@ -1026,7 +1039,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   _outlinerModel->setActiveSceneName(assetPath);
   _outlinerModel->refresh();
-  _propertyModel->setSceneId(scenePtr->getId());
+  _propertyModel->setSceneId(sceneId);
   persistOpenScenes();
 }
 
@@ -1058,8 +1071,6 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
     ss->unregisterScene(oldPath.toStdString());
     ss->registerScene(newPath.toStdString(), it->second.scene);
-    if (it->second.view)
-      it->second.view->setRuntime(ss->getRuntime(newPath.toStdString()));
   }
 
   // Update the viewport tab title.
@@ -1076,6 +1087,9 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   SceneEntry entry = std::move(it->second);
   _sceneEntries.erase(it);
   _sceneEntries.emplace(newPath, std::move(entry));
+  if (auto renamed = _sceneEntries.find(newPath);
+      renamed != _sceneEntries.end() && renamed->second.view)
+    renamed->second.view->setRuntime(runtimeForPath(newPath));
 
   // Substitute in place in the open-order list so the scene keeps its slot.
   if (int i = _sceneOpenOrder.indexOf(oldPath); i >= 0)
@@ -1111,7 +1125,7 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
 
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
-    PhScene *closing = it->second.scene.get();
+    const std::string closingSceneId = sceneIdForPath(assetPath);
 
     if (auto *qw = qobject_cast<QQuickWidget *>(it->second.dock->widget())) {
       if (auto *root = qw->rootObject())
@@ -1123,11 +1137,9 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
         graphModel->setSceneId({});
     }
 
-    // Drop model references to the scene while it is still alive; otherwise the
-    // models keep dangling pointers and crash on the next dataChanged.
-    _selection->clearForSceneId(closing ? closing->getId() : std::string{});
-    const std::string closingSceneId =
-        closing ? closing->getId() : std::string{};
+    // Drop model references while the scene is still registered; refresh paths
+    // resolve through sceneId and should not survive the unregister below.
+    _selection->clearForSceneId(closingSceneId);
     if (_propertyModel->isInspectingSceneId(closingSceneId)) {
       _propertyModel->setSceneId({});
     }
@@ -1140,8 +1152,8 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
     _sceneOpenOrder.removeAll(assetPath);
   }
 
-  // The outliner caches raw scene/node pointers; rebuild now that the scene is
-  // gone so no stale entry survives into the next data() query.
+  // Rebuild now that the scene registration is gone so no stale id/directory
+  // entry survives into the next data() query.
   _outlinerModel->rebuild();
 
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
@@ -1216,10 +1228,9 @@ void PhMainWindow::onViewportAreaCurrentChanged(int index) {
     if (entry.dock != dock)
       continue;
 
-    auto *scene = entry.scene.get();
     _outlinerModel->setActiveSceneName(path);
     _outlinerModel->refresh();
-    _propertyModel->setSceneId(scene ? scene->getId() : std::string{});
+    _propertyModel->setSceneId(sceneIdForPath(path));
 
     if (!entry.view) {
       if (auto *qw = qobject_cast<QQuickWidget *>(entry.dock->widget()))
@@ -1414,11 +1425,9 @@ void PhMainWindow::saveProject() {
         continue;
       const std::string dest = PhAssetServer::resolveSource(*asset);
       bool savedViaRuntime = false;
-      if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
-        if (auto runtime = ss->getRuntime(assetPath.toStdString())) {
-          savedViaRuntime = runtime->runTaskSync(
-              [dest](PhScene &scene) { saveSceneToFile(scene, dest); });
-        }
+      if (auto runtime = runtimeForPath(assetPath)) {
+        savedViaRuntime = runtime->runTaskSync(
+            [dest](PhScene &scene) { saveSceneToFile(scene, dest); });
       }
       if (!savedViaRuntime)
         saveSceneToFile(*entry.scene, dest);

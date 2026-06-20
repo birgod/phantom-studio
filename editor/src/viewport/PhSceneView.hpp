@@ -30,9 +30,7 @@ public:
 
   // Smoothed viewport render rate (frames the Qt render thread pushes per
   // second), measured from the interval between handleBeforeRendering() calls.
-  float renderFps() const {
-    return _renderFps.load(std::memory_order_relaxed);
-  }
+  float renderFps() const { return _renderFps.load(std::memory_order_relaxed); }
 
 signals:
   void renderFpsChanged();

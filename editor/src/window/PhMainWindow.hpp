@@ -15,6 +15,7 @@ class QMenu;
 class QStyle;
 class QTimer;
 class PhScene;
+class PhSceneRuntime;
 class PhSceneView;
 class PhSelectionModel;
 class PhOutlinerModel;
@@ -77,6 +78,9 @@ private:
   void applyProjectToUi();
   void applyInitialPanelSizes();
   void clearAllScenes();
+  std::string sceneIdForPath(const QString &assetPath) const;
+  std::shared_ptr<PhSceneRuntime>
+  runtimeForPath(const QString &assetPath) const;
 
   // Re-apply the non-native (Fusion) style to every dock splitter so the QSS
   // handle colour takes effect — the native macOS style paints handles as a

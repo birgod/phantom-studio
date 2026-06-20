@@ -12,7 +12,17 @@
 
 namespace {
 std::atomic<uint64_t> nextViewportId{1};
+
+std::function<void(PhScene &)>
+sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
+  return [sceneId = std::move(sceneId),
+          task = std::move(task)](PhScene &scene) mutable {
+    if (sceneId.empty() || scene.getId() != sceneId)
+      return;
+    task(scene);
+  };
 }
+} // namespace
 
 bool PhSceneView::hasGpuDevice() {
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -81,27 +91,28 @@ void PhSceneView::setRuntime(std::shared_ptr<PhSceneRuntime> runtime) {
 }
 
 void PhSceneView::postSceneTask(std::function<void(PhScene &)> task) {
-  if (_runtime)
-    _runtime->postTask(std::move(task));
+  if (!_runtime || _sceneId.empty() || !task)
+    return;
+  _runtime->postTask(sceneIdGuardedTask(_sceneId, std::move(task)));
 }
 
 bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task) {
-  if (!task)
+  if (!_runtime || _sceneId.empty() || !task)
     return false;
-  if (_runtime) {
-    if (_runtime->isThreaded()) {
-      _runtime->postTask(std::move(task));
-      return false;
-    }
-    _runtime->postTask(std::move(task));
-    _runtime->tick();
-    return true;
+
+  auto guardedTask = sceneIdGuardedTask(_sceneId, std::move(task));
+  if (_runtime->isThreaded()) {
+    _runtime->postTask(std::move(guardedTask));
+    return false;
   }
-  return false;
+
+  _runtime->postTask(std::move(guardedTask));
+  _runtime->tick();
+  return true;
 }
 
 void PhSceneView::setRuntimeRenderRequest(PhSceneRenderRequest request) {
-  if (!_runtime)
+  if (!_runtime || _sceneId.empty())
     return;
   request.viewportId = _viewportId;
   _runtime->setRenderRequest(std::move(request));
@@ -130,11 +141,14 @@ void PhSceneView::postViewportEvent(PhEvent event,
           },
       .event = std::move(event),
   };
+  const std::string sceneId = _sceneId;
   QPointer<PhSceneView> view(this);
   _runtime->postTask(
-      [view, envelope = std::move(envelope),
+      [view, sceneId = std::move(sceneId), envelope = std::move(envelope),
        completion = std::move(completion)](PhScene &scene) mutable {
-        const bool consumed = scene.dispatchEvent(envelope);
+        bool consumed = false;
+        if (scene.getId() == sceneId)
+          consumed = scene.dispatchEvent(envelope);
         if (!completion || !view)
           return;
         QMetaObject::invokeMethod(
