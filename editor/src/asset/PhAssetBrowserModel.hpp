@@ -116,17 +116,23 @@ public:
   Q_INVOKABLE bool deleteItem(int row);
   Q_INVOKABLE bool renameItem(int row, const QString &newName);
 
-  // Interactive variants: prompt with a native dialog centered on the main
-  // window, then perform the action. Used by the asset browser context menu.
-  Q_INVOKABLE void createAssetInteractive(const QString &typeName);
-  Q_INVOKABLE void createFolderInteractive();
+  // Interactive create: no dialog — creates immediately then drops into inline
+  // rename. `destDir` is the target folder (empty = the current folder); items
+  // are always created into a folder, so the caller resolves a selected asset
+  // to its containing folder (see createDirForPath).
+  Q_INVOKABLE void createAssetInteractive(const QString &typeName,
+                                          const QString &destDir = {});
+  Q_INVOKABLE void createFolderInteractive(const QString &destDir = {});
   Q_INVOKABLE void deleteItemInteractive(int row);
   Q_INVOKABLE void importFileInteractive();
+  // Containing-folder path for a create initiated from `path` (folder -> itself,
+  // asset/container child -> nearest real folder, empty -> current folder).
+  Q_INVOKABLE QString createDirForPath(const QString &path) const;
 
   // Native context menus, shown at the global cursor position so they are not
   // clipped by the QQuickWidget panel. `row` is -1 for the empty area.
   Q_INVOKABLE void showContextMenu(int row);
-  Q_INVOKABLE void showCreateAssetMenu();
+  Q_INVOKABLE void showCreateAssetMenu(const QString &destDir = {});
 
 signals:
   void rootPathChanged();
@@ -143,6 +149,10 @@ signals:
   // Tree-view rename trigger: the inline editor there is addressed by path, not
   // by the grid's current-folder row.
   void renameRequestedPath(const QString &path);
+  // A new asset/folder was just created. `row` addresses it in the current grid
+  // folder; `path` is its absolute path for the tree. The panel routes the
+  // inline rename to whichever view is visible.
+  void createdItem(const QString &path, int row);
   void assetRenamed(const QString &oldPath, const QString &newPath);
 
 private:
@@ -152,6 +162,13 @@ private:
   // GridView row (parent offset included) of the child asset with this base
   // name in the current folder, or -1. Used to focus a new/renamed asset.
   int rowForChildName(const QString &name) const;
+  // Same, but for a sub-folder (directories are skipped by rowForChildName).
+  int rowForChildDir(const QString &name) const;
+  // Collision-free folder name in the current folder, auto-numbered like
+  // uniqueAssetBaseName ("New Folder" -> "New Folder 1"). `excludePath` is the
+  // folder being renamed, so its own name doesn't count as taken.
+  QString uniqueFolderName(const QString &baseName,
+                           const QString &excludePath = {}) const;
 
   int parentOffset() const;
   // Row (parent offset included) of the child in the current folder whose

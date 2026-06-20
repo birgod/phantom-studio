@@ -32,6 +32,9 @@ public:
   // Parent index for keyboard Left-to-parent navigation (QObject::parent would
   // shadow the QAbstractItemModel override from QML).
   Q_INVOKABLE QModelIndex parentOf(const QModelIndex &index) const;
+  // Index for an absolute path, so a freshly created item can be revealed
+  // (expandToIndex) and inline-renamed in the tree.
+  Q_INVOKABLE QModelIndex indexForPath(const QString &path) const;
 
 private:
   using AssetNode = PhAssetBrowserModel::AssetNode;

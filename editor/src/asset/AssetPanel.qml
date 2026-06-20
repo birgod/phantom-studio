@@ -35,9 +35,17 @@ Rectangle {
                 assetModel.revealPath(selectedTreePath)
             assetGrid.forceActiveFocus()
         } else {
+            // The tree may have been reset while hidden; re-apply its shape now
+            // that it lays out again.
+            restoreTreeExpansion()
             assetTree.forceActiveFocus()
         }
     }
+
+    // Re-apply expansion after every model reset (refresh). Connected here —
+    // after the TreeView's own internal reset handler — so we restore against
+    // the freshly rebuilt rows, not the stale pre-reset ones.
+    Component.onCompleted: assetTreeModel.modelReset.connect(() => assetPanel.restoreTreeExpansion())
 
     // Path of the row right-clicked in the tree, and the row currently being
     // inline-renamed there ("" = none).
@@ -69,6 +77,77 @@ Rectangle {
         selectedTreePath = path
         assetTree.positionViewAtRow(row, TableView.Contain)
         assetModel.previewSelectPath(path)
+    }
+
+    // ── Expansion persistence across model resets ─────────────────────────────
+    // Folders are tracked by absolute path (stable across refresh) so a rename/
+    // create/delete/import — each of which rebuilds the model — keeps the tree's
+    // open/closed shape instead of collapsing it. Mirrors the outliner's
+    // stable-key restore.
+    property var expandedPaths: ({})
+    property bool _restoringTree: false
+
+    function rememberExpanded(row, open) {
+        var p = assetTreeModel.pathAt(assetTree.index(row, 0))
+        if (!p)
+            return
+        if (open)
+            expandedPaths[p] = true
+        else
+            delete expandedPaths[p]
+    }
+
+    // Re-expand every row whose path was open, then restore the selected row.
+    // Expanding shifts later rows but TreeView.rows lags until forceLayout, so
+    // we loop until no further row needs expanding (same approach as outliner).
+    function restoreTreeExpansion() {
+        if (_restoringTree)
+            return
+        _restoringTree = true
+        if (assetTree.forceLayout)
+            assetTree.forceLayout()
+        var changed = true
+        var guard = 0
+        while (changed && guard < 64) {
+            changed = false
+            guard += 1
+            for (var row = 0; row < assetTree.rows; ++row) {
+                var p = assetTreeModel.pathAt(assetTree.index(row, 0))
+                if (p && expandedPaths[p] && !assetTree.isExpanded(row)) {
+                    assetTree.expand(row)
+                    assetTree.forceLayout()
+                    changed = true
+                }
+            }
+        }
+        // Reselect the previously current row so keyboard nav continues from it.
+        if (selectedTreePath.length > 0) {
+            for (var r = 0; r < assetTree.rows; ++r) {
+                if (assetTreeModel.pathAt(assetTree.index(r, 0)) === selectedTreePath) {
+                    treeSel.setCurrentIndex(assetTree.index(r, 0),
+                                            ItemSelectionModel.ClearAndSelect)
+                    break
+                }
+            }
+        }
+        _restoringTree = false
+    }
+
+    // Expand a path's ancestors and select it, so a just-created item (possibly
+    // inside a collapsed folder) becomes visible for inline rename.
+    function revealInTree(path) {
+        var idx = assetTreeModel.indexForPath(path)
+        if (!idx.valid)
+            return
+        assetTree.expandToIndex(idx)
+        if (assetTree.forceLayout)
+            assetTree.forceLayout()
+        var row = assetTree.rowAtIndex(idx)
+        if (row >= 0) {
+            selectedTreePath = path
+            treeSel.setCurrentIndex(idx, ItemSelectionModel.ClearAndSelect)
+            assetTree.positionViewAtRow(row, TableView.Contain)
+        }
     }
 
     // ── Shared icon/color helpers (used by both the grid and tree delegates) ──
@@ -142,7 +221,18 @@ Rectangle {
             assetGrid.renamingRow = row
         }
         function onRenameRequestedPath(path) {
+            assetPanel.revealInTree(path)
             assetPanel.renamingPath = path
+        }
+        // New item: inline-rename it in whichever view is showing.
+        function onCreatedItem(path, row) {
+            if (assetPanel.gridMode) {
+                assetGrid.positionViewAtIndex(row, GridView.Contain)
+                assetGrid.renamingRow = row
+            } else {
+                assetPanel.revealInTree(path)
+                assetPanel.renamingPath = path
+            }
         }
     }
 
@@ -196,6 +286,16 @@ Rectangle {
                 selectionModel: ItemSelectionModel {
                     id: treeSel
                     model: assetTreeModel
+                }
+
+                // Track expansion by path (skip our own restore passes).
+                onExpanded: (row) => {
+                    if (!assetPanel._restoringTree)
+                        assetPanel.rememberExpanded(row, true)
+                }
+                onCollapsed: (row) => {
+                    if (!assetPanel._restoringTree)
+                        assetPanel.rememberExpanded(row, false)
                 }
 
                 Keys.onPressed: (event) => {
@@ -669,7 +769,10 @@ Rectangle {
 
             PhToolButton { text: "+"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
                 ToolTip.text: "New asset..."; ToolTip.visible: hovered; ToolTip.delay: 500
-                onClicked: assetModel.showCreateAssetMenu()
+                // In tree mode create into the selected folder (or the selected
+                // asset's folder); in grid mode use the displayed folder.
+                onClicked: assetModel.showCreateAssetMenu(
+                               assetPanel.gridMode ? "" : assetPanel.selectedTreePath)
             }
             PhToolButton { text: "↓"; font.pixelSize: 12; implicitWidth: 22; implicitHeight: 22
                 ToolTip.text: "Import file..."; ToolTip.visible: hovered; ToolTip.delay: 500

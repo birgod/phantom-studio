@@ -724,6 +724,35 @@ int PhAssetBrowserModel::rowForChildName(const QString &name) const {
   return -1;
 }
 
+int PhAssetBrowserModel::rowForChildDir(const QString &name) const {
+  if (!_currentNode)
+    return -1;
+  for (size_t i = 0; i < _currentNode->children.size(); ++i)
+    if (_currentNode->children[i]->isDirectory &&
+        _currentNode->children[i]->name == name)
+      return static_cast<int>(i) + parentOffset();
+  return -1;
+}
+
+QString PhAssetBrowserModel::uniqueFolderName(const QString &baseName,
+                                              const QString &excludePath) const {
+  if (!_currentNode)
+    return baseName;
+  QDir dir(_currentNode->absolutePath);
+  const QString excludeName =
+      excludePath.isEmpty() ? QString{} : QFileInfo(excludePath).fileName();
+  auto taken = [&](const QString &name) {
+    return dir.exists(name) && name != excludeName;
+  };
+  if (!taken(baseName))
+    return baseName;
+  for (int n = 1;; ++n) {
+    const QString candidate = baseName + " " + QString::number(n);
+    if (!taken(candidate))
+      return candidate;
+  }
+}
+
 bool PhAssetBrowserModel::createFolder(const QString &folderName) {
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
@@ -787,9 +816,10 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
 
   const bool isDirectory = n.isDirectory;
   const QString oldPath = n.absolutePath;
-  // Auto-number assets on collision (folders keep the entered name).
+  // Auto-number on collision for both folders and assets, so an inline rename
+  // never fails on a duplicate (the folder keeps its own name when unchanged).
   const QString base =
-      isDirectory ? trimmed
+      isDirectory ? uniqueFolderName(trimmed, oldPath)
                   : QString::fromStdString(_as->uniqueAssetBaseName(
                         QFileInfo(oldPath).dir().absolutePath().toStdString(),
                         trimmed.toStdString(), oldPath.toStdString()));
@@ -811,7 +841,19 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
   return true;
 }
 
-void PhAssetBrowserModel::createAssetInteractive(const QString &typeName) {
+QString PhAssetBrowserModel::createDirForPath(const QString &path) const {
+  AssetNode *node = path.isEmpty() ? nullptr : findNode(path);
+  // Items are created into a real folder: a selected asset (or a virtual
+  // scene-container child) resolves up to its nearest plain directory.
+  while (node && !(node->isDirectory && node->assetType == "directory"))
+    node = node->parent;
+  return node ? node->absolutePath : QString{};
+}
+
+void PhAssetBrowserModel::createAssetInteractive(const QString &typeName,
+                                                 const QString &destDir) {
+  if (!destDir.isEmpty())
+    navigateToPath(destDir);
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return;
@@ -821,20 +863,33 @@ void PhAssetBrowserModel::createAssetInteractive(const QString &typeName) {
   const QString base = QString::fromStdString(_as->uniqueAssetBaseName(
       _currentNode->absolutePath.toStdString(),
       defaultAssetName(typeName).toStdString()));
+  const QString newPath =
+      QDir(_currentNode->absolutePath).filePath(base + ".asset");
   if (!createAsset(typeName, base + ".asset"))
     return;
   const int row = rowForChildName(base);
   if (row >= 0) {
     selectAsset(row);
-    emit renameRequested(row);
+    emit createdItem(newPath, row);
   }
 }
 
-void PhAssetBrowserModel::createFolderInteractive() {
-  const QString name = PhEditor::getInstance().promptText(
-      tr("New Folder"), tr("Folder name"), tr("NewFolder"));
-  if (!name.isEmpty())
-    createFolder(name);
+void PhAssetBrowserModel::createFolderInteractive(const QString &destDir) {
+  if (!destDir.isEmpty())
+    navigateToPath(destDir);
+  if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
+    emit importFailed("No project open.");
+    return;
+  }
+  // No dialog: create immediately with an auto-numbered default name, then drop
+  // straight into inline rename — same flow as createAssetInteractive.
+  const QString name = uniqueFolderName(tr("New Folder"));
+  const QString newPath = QDir(_currentNode->absolutePath).filePath(name);
+  if (!createFolder(name))
+    return;
+  const int row = rowForChildDir(name);
+  if (row >= 0)
+    emit createdItem(newPath, row);
 }
 
 void PhAssetBrowserModel::deleteItemInteractive(int row) {
@@ -865,15 +920,39 @@ void PhAssetBrowserModel::importFileInteractive() {
 
 void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
                                               const QString &treePath) {
+  // Create into the targeted folder (or the folder containing the targeted
+  // asset). Empty for the grid/empty-area menu -> the current folder.
+  const QString createDir = createDirForPath(treePath);
+
+  // "New Folder" only makes sense when the right-clicked target is itself a
+  // folder (subfolder) or the empty area / current folder — not when it's an
+  // asset, where it would just drop a sibling folder.
+  bool targetIsFolder;
+  if (!treePath.isEmpty()) {
+    AssetNode *n = findNode(treePath);
+    targetIsFolder = n && n->isDirectory && n->assetType == "directory";
+  } else if (row < parentOffset()) {
+    targetIsFolder = true; // empty area / ".." -> current folder context
+  } else {
+    const int childRow = row - parentOffset();
+    targetIsFolder =
+        _currentNode && childRow >= 0 &&
+        childRow < static_cast<int>(_currentNode->children.size()) &&
+        _currentNode->children[childRow]->isDirectory &&
+        _currentNode->children[childRow]->assetType == "directory";
+  }
+
   menu.addAction(tr("Import File..."), this,
                  [this] { importFileInteractive(); });
   menu.addSeparator();
   QMenu *create = menu.addMenu(tr("New Asset"));
   for (const QString &type : availableAssetTypes())
-    create->addAction(type, this,
-                      [this, type] { createAssetInteractive(type); });
-  menu.addAction(tr("New Folder..."), this,
-                 [this] { createFolderInteractive(); });
+    create->addAction(type, this, [this, type, createDir] {
+      createAssetInteractive(type, createDir);
+    });
+  if (targetIsFolder)
+    menu.addAction(tr("New Folder"), this,
+                   [this, createDir] { createFolderInteractive(createDir); });
 
   if (row >= parentOffset()) {
     menu.addSeparator();
@@ -895,11 +974,16 @@ void PhAssetBrowserModel::showContextMenu(int row) {
   menu.exec(QCursor::pos());
 }
 
-void PhAssetBrowserModel::showCreateAssetMenu() {
+void PhAssetBrowserModel::showCreateAssetMenu(const QString &destDir) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   QMenu menu(parent);
+  const QString dir = createDirForPath(destDir);
+  menu.addAction(tr("New Folder"), this,
+                 [this, dir] { createFolderInteractive(dir); });
+  menu.addSeparator();
   for (const QString &type : availableAssetTypes())
-    menu.addAction(type, this, [this, type] { createAssetInteractive(type); });
+    menu.addAction(type, this,
+                   [this, type, dir] { createAssetInteractive(type, dir); });
   menu.exec(QCursor::pos());
 }
 

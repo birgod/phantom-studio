@@ -1,6 +1,7 @@
 #include "PhAssetTreeModel.hpp"
 #include <QCoreApplication>
 #include <QQmlEngine>
+#include <functional>
 
 PhAssetTreeModel::PhAssetTreeModel(PhAssetBrowserModel *source, QObject *parent)
     : QAbstractItemModel(parent), _source(source) {
@@ -94,6 +95,30 @@ bool PhAssetTreeModel::isDirAt(const QModelIndex &index) const {
 
 QModelIndex PhAssetTreeModel::parentOf(const QModelIndex &index) const {
   return parent(index);
+}
+
+QModelIndex PhAssetTreeModel::indexForPath(const QString &path) const {
+  const AssetNode *root = _source ? _source->rootNode() : nullptr;
+  if (!root || path.isEmpty())
+    return {};
+  std::function<const AssetNode *(const AssetNode *)> find =
+      [&](const AssetNode *n) -> const AssetNode * {
+    if (n->absolutePath == path)
+      return n;
+    for (const auto &c : n->children)
+      if (const AssetNode *r = find(c.get()))
+        return r;
+    return nullptr;
+  };
+  const AssetNode *node = find(root);
+  if (!node || node == root || !node->parent)
+    return {};
+  const AssetNode *p = node->parent;
+  for (size_t i = 0; i < p->children.size(); ++i)
+    if (p->children[i].get() == node)
+      return createIndex(static_cast<int>(i), 0,
+                         const_cast<AssetNode *>(node));
+  return {};
 }
 
 QHash<int, QByteArray> PhAssetTreeModel::roleNames() const {
