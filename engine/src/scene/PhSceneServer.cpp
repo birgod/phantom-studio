@@ -1,7 +1,5 @@
 #include "PhSceneServer.hpp"
 #include "PhScene.hpp"
-#include "PhScene3d.hpp"
-#include "PhScene3dArchive.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include <mutex>
@@ -41,22 +39,6 @@ void PhSceneServer::finalize() {
     _impl->entries.clear();
   }
   _impl->initialized = false;
-}
-
-bool PhSceneServer::saveToFile(const std::string &name,
-                               const std::string &path) const {
-  std::shared_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(name);
-  if (it == _impl->entries.end()) {
-    return false;
-  }
-
-  auto *scene3d = dynamic_cast<PhScene3d *>(it->second.scene.get());
-  if (!scene3d) {
-    return false;
-  }
-
-  return PhScene3dArchive::saveToFile(*scene3d, path);
 }
 
 std::shared_ptr<PhSceneRuntime>
@@ -117,10 +99,10 @@ PhSceneServer::getSceneStateForId(const std::string &sceneId) const {
   return std::nullopt;
 }
 
-PhSceneObjectLookup
-PhSceneServer::findObject(const std::string &objectId) const {
+std::shared_ptr<PhSceneRuntime>
+PhSceneServer::findRuntimeForObject(const std::string &objectId) const {
   if (objectId.empty())
-    return {};
+    return nullptr;
 
   std::shared_lock lock(_impl->mutex);
   for (const auto &[_, entry] : _impl->entries) {
@@ -129,13 +111,13 @@ PhSceneServer::findObject(const std::string &objectId) const {
     if (entry.runtime && entry.runtime->isThreaded()) {
       auto directory = entry.runtime->latestObjectDirectory();
       if (directory && directory->findObject(objectId))
-        return {entry.scene.get(), entry.runtime, nullptr};
+        return entry.runtime;
       continue;
     }
     if (auto *object = entry.scene->findObjectById(objectId))
-      return {entry.scene.get(), entry.runtime, object};
+      return entry.runtime;
   }
-  return {};
+  return nullptr;
 }
 
 std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {

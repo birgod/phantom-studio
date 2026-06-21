@@ -506,7 +506,7 @@ TEST(PhSceneServerTest, RenameScenePreservesRuntimeAndLifecycleState) {
   EXPECT_FALSE(server.renameScene("new", "new"));
 }
 
-TEST(PhSceneServerTest, FindsRegisteredSceneObjectById) {
+TEST(PhSceneServerTest, FindsRegisteredSceneRuntimeForObjectId) {
   PhSceneServer server;
   ASSERT_TRUE(server.initialize());
 
@@ -514,16 +514,13 @@ TEST(PhSceneServerTest, FindsRegisteredSceneObjectById) {
   const std::string objectId = scene->object.getId();
   ASSERT_TRUE(server.registerScene("directory", scene));
 
-  auto lookup = server.findObject(objectId);
+  auto runtime = server.findRuntimeForObject(objectId);
 
-  ASSERT_TRUE(lookup);
-  EXPECT_EQ(lookup.scene, scene.get());
-  EXPECT_EQ(lookup.runtime, server.getRuntimeForSceneId(scene->getId()));
-  EXPECT_EQ(lookup.object, &scene->object);
-  EXPECT_FALSE(server.findObject("missing-object-id"));
+  EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->getId()));
+  EXPECT_EQ(server.findRuntimeForObject("missing-object-id"), nullptr);
 }
 
-TEST(PhSceneServerTest, FindsThreadedSceneObjectByDirectoryOnly) {
+TEST(PhSceneServerTest, FindsThreadedSceneRuntimeByDirectoryOnly) {
   PhSceneServer server;
   ASSERT_TRUE(server.initialize());
 
@@ -534,12 +531,9 @@ TEST(PhSceneServerTest, FindsThreadedSceneObjectByDirectoryOnly) {
   ASSERT_TRUE(runtime);
   runtime->setThreaded(true);
 
-  auto lookup = server.findObject(objectId);
+  auto foundRuntime = server.findRuntimeForObject(objectId);
 
-  ASSERT_TRUE(lookup);
-  EXPECT_EQ(lookup.scene, scene.get());
-  EXPECT_EQ(lookup.runtime, runtime);
-  EXPECT_EQ(lookup.object, nullptr);
+  EXPECT_EQ(foundRuntime, runtime);
 }
 
 TEST(PhEventServerTest, PostEventTargetsOnlyTheOwningMailbox) {

@@ -765,7 +765,7 @@ std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
       return sceneId;
   }
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
-    return it->second.scene ? it->second.scene->getId() : std::string{};
+    return it->second.sceneId;
   return {};
 }
 
@@ -787,6 +787,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   auto &engine = PhEngine::getInstance();
   auto *as = engine.getSubsystem<PhAssetServer>();
   auto *rs = engine.getSubsystem<PhResourceServer>();
+  auto *ss = engine.getSubsystem<PhSceneServer>();
+  if (!as || !ss)
+    return;
 
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
   if (!asset)
@@ -817,22 +820,15 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       scene->setViewZoom(saved->zoom);
     }
 
-    std::shared_ptr<PhSceneRuntime> sceneRuntime;
-    if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
-      ss->registerScene(assetPath.toStdString(), scene);
-      ss->loadScene(scene->getId());
-      sceneRuntime = runtimeForPath(assetPath);
-    } else {
-      scene->load();
-    }
+    ss->registerScene(assetPath.toStdString(), scene);
+    ss->loadScene(scene->getId());
+    std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
     // Restore the saved running state (persisted via autoStart on save). New
     // scenes default to OFF: setAutoStart(false) above is not overwritten when
     // there is no .scene file to load.
     if (scene->autoStart()) {
       if (sceneRuntime)
         sceneRuntime->start();
-      else
-        scene->start();
     }
 
     auto *dock = _dockManager->createDockWidget(sceneName);
@@ -854,7 +850,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     const std::string sceneId = scene->getId();
 
     SceneEntry entry;
-    entry.scene = std::move(scene);
+    entry.sceneId = sceneId;
+    entry.sceneType = PhScene::SceneType::Scene2D;
     entry.dock = dock;
     _sceneEntries.emplace(assetPath, std::move(entry));
     noteSceneOpened(assetPath);
@@ -913,14 +910,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // set the editor display name (asset basename) afterwards.
     scene->setName(sceneName.toStdString());
 
-    std::shared_ptr<PhSceneRuntime> sceneRuntime;
-    if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
-      ss->registerScene(assetPath.toStdString(), scene);
-      ss->loadScene(scene->getId());
-      sceneRuntime = runtimeForPath(assetPath);
-    } else {
-      scene->load();
-    }
+    ss->registerScene(assetPath.toStdString(), scene);
+    ss->loadScene(scene->getId());
+    std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
 
     auto *dock = _dockManager->createDockWidget(sceneName);
     // Layout save/restore matches docks by objectName; the title (basename)
@@ -973,7 +965,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
               });
 
     SceneEntry entry;
-    entry.scene = std::move(scene);
+    entry.sceneId = sceneId;
+    entry.sceneType = PhScene::SceneType::SceneGraph;
     entry.dock = dock;
     _sceneEntries.emplace(assetPath, std::move(entry));
     noteSceneOpened(assetPath);
@@ -988,10 +981,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     if (shouldAutoStart) {
       if (sceneRuntime)
         sceneRuntime->start();
-      else if (auto it = _sceneEntries.find(assetPath);
-               it != _sceneEntries.end())
-        if (auto *registeredScene = it->second.scene.get())
-          registeredScene->start();
     }
 
     // Show the graph scene (incl. unified playback controls) in the Inspector.
@@ -1015,14 +1004,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // set the editor display name (asset basename) afterwards.
   scene->setName(sceneName.toStdString());
 
-  std::shared_ptr<PhSceneRuntime> sceneRuntime;
-  if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
-    ss->registerScene(assetPath.toStdString(), scene);
-    ss->loadScene(scene->getId());
-    sceneRuntime = runtimeForPath(assetPath);
-  } else {
-    scene->load();
-  }
+  ss->registerScene(assetPath.toStdString(), scene);
+  ss->loadScene(scene->getId());
+  std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
 
   // Resolve the editor camera view to bake into the camera node: the persisted
   // per-scene view if one exists, otherwise the default diagonal framing.
@@ -1056,13 +1040,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // there is no .scene file to load.
     if (scene->autoStart())
       sceneRuntime->start();
-  } else {
-    auto *editorCameraNode =
-        ensureSingleEditorCamera(*scene, camPos, camTarget);
-    ensureSingleEditorGrid(*scene);
-    cameraNodeId = editorCameraNode ? editorCameraNode->getId() : std::string{};
-    if (scene->autoStart())
-      scene->start();
   }
 
   auto *dock = _dockManager->createDockWidget(sceneName);
@@ -1082,7 +1059,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   const std::string sceneId = scene->getId();
 
   SceneEntry entry;
-  entry.scene = std::move(scene);
+  entry.sceneId = sceneId;
+  entry.sceneType = PhScene::SceneType::Scene3D;
   entry.dock = dock;
   _sceneEntries.emplace(assetPath, std::move(entry));
   noteSceneOpened(assetPath);
@@ -1154,7 +1132,10 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   const QString newSceneName = QFileInfo(newPath).completeBaseName();
 
   // Update the scene's display name (shown in the Inspector breadcrumb).
-  it->second.scene->setName(newSceneName.toStdString());
+  if (auto runtime = runtimeForPath(oldPath))
+    runtime->runTaskSync([name = newSceneName.toStdString()](PhScene &scene) {
+      scene.setName(name);
+    });
 
   // Re-key the scene server registration so the outliner picks up the new name.
   if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
@@ -1520,19 +1501,14 @@ void PhMainWindow::saveProject() {
     as->saveInstanceAssets(engine.getSubsystem<PhResourceServer>());
   if (as) {
     for (auto &[assetPath, entry] : _sceneEntries) {
-      if (!entry.scene)
-        continue;
       const PhAsset *asset = as->getByPath(assetPath.toStdString());
       if (!asset || asset->source.empty())
         continue;
       const std::string dest = PhAssetServer::resolveSource(*asset);
-      bool savedViaRuntime = false;
       if (auto runtime = runtimeForPath(assetPath)) {
-        savedViaRuntime = runtime->runTaskSync(
+        runtime->runTaskSync(
             [dest](PhScene &scene) { saveSceneToFile(scene, dest); });
       }
-      if (!savedViaRuntime)
-        saveSceneToFile(*entry.scene, dest);
     }
   }
 
@@ -1718,7 +1694,7 @@ QQuickItem *graphWorldItem(ads::CDockWidget *dock) {
 
 void PhMainWindow::captureSceneViewState(const QString &assetPath) {
   auto it = _sceneEntries.find(assetPath);
-  if (it == _sceneEntries.end() || !it->second.scene)
+  if (it == _sceneEntries.end())
     return;
   const SceneEntry &entry = it->second;
   const std::string key = assetPath.toStdString();
@@ -1727,7 +1703,7 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
   state.scene = key;
   bool valid = false;
 
-  switch (entry.scene->getSceneType()) {
+  switch (entry.sceneType) {
   case PhScene::SceneType::Scene3D:
     if (auto *v = qobject_cast<PhScene3dView *>(entry.view))
       if (v->hasCameraState()) {
@@ -1740,10 +1716,12 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
       }
     break;
   case PhScene::SceneType::Scene2D:
-    if (auto *s2d = dynamic_cast<PhScene2d *>(entry.scene.get())) {
+    if (auto *v = qobject_cast<PhScene2dView *>(entry.view)) {
       state.kind = "2d";
-      state.offset = {s2d->getViewOffsetX(), s2d->getViewOffsetY()};
-      state.zoom = s2d->getViewZoom();
+      const QPointF offset = v->viewOffset();
+      state.offset = {static_cast<float>(offset.x()),
+                      static_cast<float>(offset.y())};
+      state.zoom = v->viewZoom();
       valid = true;
     }
     break;

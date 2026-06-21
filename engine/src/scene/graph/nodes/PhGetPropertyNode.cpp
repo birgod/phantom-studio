@@ -46,6 +46,16 @@ std::optional<PhVariant> readMirroredProperty(const PhSceneRuntime &runtime,
   return it->second;
 }
 
+std::optional<PhVariant> readRuntimeProperty(PhSceneRuntime &runtime,
+                                             const std::string &targetId,
+                                             const std::string &propertyName) {
+  std::optional<PhVariant> result;
+  runtime.runTaskSync([&](PhScene &scene) {
+    result = readObjectProperty(scene.findObjectById(targetId), propertyName);
+  });
+  return result;
+}
+
 std::optional<PhVariant> resolveGraphProperty(PhGraphNode &node,
                                               const std::string &targetId,
                                               const std::string &propertyName) {
@@ -57,10 +67,12 @@ std::optional<PhVariant> resolveGraphProperty(PhGraphNode &node,
   auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   if (!sceneServer)
     return std::nullopt;
-  auto lookup = sceneServer->findObject(targetId);
-  if (lookup.runtime && lookup.runtime->isThreaded())
-    return readMirroredProperty(*lookup.runtime, targetId, propertyName);
-  return readObjectProperty(lookup.object, propertyName);
+  auto runtime = sceneServer->findRuntimeForObject(targetId);
+  if (!runtime)
+    return std::nullopt;
+  if (runtime->isThreaded())
+    return readMirroredProperty(*runtime, targetId, propertyName);
+  return readRuntimeProperty(*runtime, targetId, propertyName);
 }
 } // namespace
 

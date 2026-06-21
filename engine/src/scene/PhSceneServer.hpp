@@ -11,16 +11,6 @@
 
 class PhSceneRuntime;
 
-struct PH_API PhSceneObjectLookup {
-  PhScene *scene = nullptr;
-  std::shared_ptr<PhSceneRuntime> runtime;
-  PhObject *object = nullptr;
-
-  explicit operator bool() const {
-    return scene != nullptr || runtime != nullptr || object != nullptr;
-  }
-};
-
 struct PH_API PhSceneInfo {
   std::string name;
   std::string id;
@@ -47,11 +37,6 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  /**
-   * @brief Serialize a registered scene back to a .scene file.
-   */
-  bool saveToFile(const std::string &name, const std::string &path) const;
-
   std::shared_ptr<PhSceneRuntime>
   getRuntimeForSceneId(const std::string &sceneId) const;
   std::string getSceneId(const std::string &name) const;
@@ -60,7 +45,8 @@ public:
   getSceneTypeForId(const std::string &sceneId) const;
   std::optional<PhScene::SceneState>
   getSceneStateForId(const std::string &sceneId) const;
-  PhSceneObjectLookup findObject(const std::string &objectId) const;
+  std::shared_ptr<PhSceneRuntime>
+  findRuntimeForObject(const std::string &objectId) const;
 
   std::vector<PhSceneInfo> getSceneInfos() const;
   size_t getSceneCount() const;

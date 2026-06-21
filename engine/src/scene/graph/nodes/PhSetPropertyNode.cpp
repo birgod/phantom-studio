@@ -85,26 +85,18 @@ void PhSetPropertyNode::process() {
   if (!sceneServer)
     return;
   const std::string targetId = _impl->targetId;
-  auto lookup = sceneServer->findObject(targetId);
-  if (!lookup)
+  auto runtime = sceneServer->findRuntimeForObject(targetId);
+  if (!runtime)
     return;
 
-  if (lookup.runtime) {
-    lookup.runtime->postPropertyEdit(
-        0,
-        [targetId, propertyName = _impl->property,
-         value](PhScene &scene) mutable -> std::optional<PhScenePropertyEdit> {
-          return makePropertyEdit(scene.findObjectById(targetId),
-                                  std::move(propertyName), std::move(value));
-        },
-        nullptr);
-    return;
-  }
-
-  if (auto edit =
-          makePropertyEdit(lookup.object, _impl->property, PhVariant(value)))
-    PhPropertyEditSession::applyDirect(edit->target.get(), edit->name,
-                                       std::move(edit->value));
+  runtime->postPropertyEdit(
+      0,
+      [targetId, propertyName = _impl->property,
+       value](PhScene &scene) mutable -> std::optional<PhScenePropertyEdit> {
+        return makePropertyEdit(scene.findObjectById(targetId),
+                                std::move(propertyName), std::move(value));
+      },
+      nullptr);
 }
 
 PH_REGISTRATION {

@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include "PhEditorConfig.hpp"
+#include <PhScene.hpp>
 #include <QList>
 #include <QMainWindow>
 #include <QString>
@@ -14,7 +15,6 @@
 class QMenu;
 class QStyle;
 class QTimer;
-class PhScene;
 class PhSceneRuntime;
 class PhSceneView;
 class PhSelectionModel;
@@ -160,7 +160,8 @@ private:
   PhSceneView *_activeView = nullptr;
 
   struct SceneEntry {
-    std::shared_ptr<PhScene> scene;
+    std::string sceneId;
+    PhScene::SceneType sceneType = PhScene::SceneType::Custom;
     ads::CDockWidget *dock = nullptr;
     PhSceneView *view = nullptr;
   };
