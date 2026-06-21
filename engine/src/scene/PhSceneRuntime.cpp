@@ -467,23 +467,6 @@ void PhSceneRuntime::postPropertyEdit(uint64_t sessionId,
   });
 }
 
-void PhSceneRuntime::applyPropertyEdit(uint64_t sessionId,
-                                       PhRef<PhObject> target, std::string name,
-                                       PhVariant value,
-                                       PhCommandServer *commandServer) {
-  postPropertyEdit(
-      sessionId,
-      [target = std::move(target), name = std::move(name),
-       value = std::move(value)](
-          PhScene &) mutable -> std::optional<PhScenePropertyEdit> {
-        if (!target.get())
-          return std::nullopt;
-        return PhScenePropertyEdit{std::move(target), std::move(name),
-                                   std::move(value)};
-      },
-      commandServer);
-}
-
 void PhSceneRuntime::endPropertyEdit(uint64_t sessionId,
                                      PhCommandServer *commandServer) {
   if (sessionId == 0)

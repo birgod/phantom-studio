@@ -105,9 +105,6 @@ public:
   void beginPropertyEdit(uint64_t sessionId);
   void postPropertyEdit(uint64_t sessionId, PropertyEditBuilder builder,
                         PhCommandServer *commandServer);
-  void applyPropertyEdit(uint64_t sessionId, PhRef<PhObject> target,
-                         std::string name, PhVariant value,
-                         PhCommandServer *commandServer);
   void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
   void setRenderRequest(PhSceneRenderRequest request);
   void removeRenderRequest(uint64_t viewportId);

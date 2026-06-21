@@ -249,20 +249,14 @@ void PhPropertyModel::finishEdit(bool refreshAfterCommit) {
     _editSession.end(_cs);
 }
 
-void PhPropertyModel::applyProperty(PhObject *target, std::string name,
-                                    PhVariant value) {
-  if (dynamic_cast<PhResource *>(target)) {
-    auto *resourceServer = _rs;
-    _editSession.apply(_cs, target, std::move(name), std::move(value),
-                       [resourceServer](PhObject *object) {
-                         ::queueResourceRuntimeUpdate(
-                             dynamic_cast<PhResource *>(object),
-                             resourceServer);
-                       });
-    return;
-  }
-
-  _editSession.apply(_cs, target, std::move(name), std::move(value));
+void PhPropertyModel::applyResourceProperty(PhObject *target, std::string name,
+                                            PhVariant value) {
+  auto *resourceServer = _rs;
+  _editSession.apply(_cs, target, std::move(name), std::move(value),
+                     [resourceServer](PhObject *object) {
+                       ::queueResourceRuntimeUpdate(
+                           dynamic_cast<PhResource *>(object), resourceServer);
+                     });
 }
 
 void PhPropertyModel::applySceneObjectProperty(const std::string &sceneId,
@@ -1523,7 +1517,7 @@ void PhPropertyModel::setResourceProperty(const QString &name,
       phResolveAndConvert(_resource.get(), name.toStdString(), value, phValue);
   if (!prop)
     return;
-  applyProperty(_resource.get(), name.toStdString(), phValue);
+  applyResourceProperty(_resource.get(), name.toStdString(), phValue);
   refreshFromResourceLocalEdit(false);
 }
 
@@ -2922,8 +2916,8 @@ bool PhPropertyModel::assignRefProperty(PhObject *comp, const QString &propName,
       makeRefPropertyEdit(comp, propName.toStdString(), resource, "refType");
   if (!edit)
     return false;
-  applyProperty(edit->target.get(), std::move(edit->name),
-                std::move(edit->value));
+  applyResourceProperty(edit->target.get(), std::move(edit->name),
+                        std::move(edit->value));
   return true;
 }
 
@@ -3130,8 +3124,8 @@ bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
       makeRefPropertyEdit(comp, propName.toStdString(), resource, "refType");
   if (!edit)
     return false;
-  applyProperty(edit->target.get(), std::move(edit->name),
-                std::move(edit->value));
+  applyResourceProperty(edit->target.get(), std::move(edit->name),
+                        std::move(edit->value));
   return true;
 }
 

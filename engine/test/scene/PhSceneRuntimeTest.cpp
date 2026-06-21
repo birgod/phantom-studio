@@ -337,12 +337,19 @@ TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesWithinRuntimeTaskOrder) {
   PhCommandServer commands;
   ASSERT_TRUE(commands.initialize());
 
+  auto setNameEdit = [](std::string value) {
+    return [value = std::move(value)](
+               PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
+      auto &directoryScene = static_cast<DirectoryScene &>(runtimeScene);
+      return PhScenePropertyEdit{PhRef<PhObject>(&directoryScene.object),
+                                 "name", PhVariant(value)};
+    };
+  };
+
   constexpr uint64_t sessionId = 42;
   runtime.beginPropertyEdit(sessionId);
-  runtime.applyPropertyEdit(sessionId, PhRef<PhObject>(&scene->object), "name",
-                            PhVariant(std::string("First")), &commands);
-  runtime.applyPropertyEdit(sessionId, PhRef<PhObject>(&scene->object), "name",
-                            PhVariant(std::string("Second")), &commands);
+  runtime.postPropertyEdit(sessionId, setNameEdit("First"), &commands);
+  runtime.postPropertyEdit(sessionId, setNameEdit("Second"), &commands);
   runtime.endPropertyEdit(sessionId, &commands);
   runtime.update();
 

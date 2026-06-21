@@ -403,9 +403,11 @@ private:
   void syncObjectPortTimer();
   void refreshSceneSnapshot(bool emitChanged);
 
-  // Route a property write through the active edit gesture (live apply) or
-  // emit a single command when no gesture is active.
-  void applyProperty(PhObject *target, std::string name, PhVariant value);
+  // Route a Resource-owned property write through the active edit gesture (live
+  // apply) or emit a single command when no gesture is active. Scene-owned
+  // writes go through applySceneObjectProperty() / the runtime instead.
+  void applyResourceProperty(PhObject *target, std::string name,
+                             PhVariant value);
   void applySceneObjectProperty(const std::string &sceneId,
                                 const std::string &objectId, std::string name,
                                 PhVariant value, std::function<void()> refresh);
