@@ -427,8 +427,8 @@ private:
       const std::shared_ptr<PhSceneRuntime> &runtime,
       std::function<void()> nonThreadedRefresh);
 
-  // Shared ref-assignment cores for the 3D/2D component wrappers. Return
-  // whether a write was applied (the wrapper then refreshes its node).
+  // Shared ref-assignment cores for the Resource ref setters. Return whether a
+  // write was applied (the caller then refreshes the resource).
   bool assignRefProperty(PhObject *comp, const QString &propName,
                          const QString &objectId);
   bool assignRefPropertyFromAsset(PhObject *comp, const QString &propName,
@@ -438,13 +438,9 @@ private:
   // fragment targets a container subresource (opened + published on demand);
   // a plain path targets the asset's own resource.
   std::shared_ptr<PhResource> resolveAssetResource(const QString &assetPath);
-  // Replace element `index` of a refElement-list property with `resource`
-  // (null clears the slot). Applies the whole list through the command system.
-  bool assignRefListElement(PhObject *comp, const QString &propName, int index,
-                            std::shared_ptr<PhResource> resource);
   // Shared driver for whole-list mutations on a 3D component (append/remove/
-  // scalar-edit): routes through the scene runtime when present, else applies
-  // directly. `make` builds the edit from the resolved component on each side.
+  // scalar-edit): routes through the owning scene runtime. `make` builds the
+  // edit from the component resolved inside the runtime task.
   void applyComponentListEdit(
       int componentIndex, const QString &propName,
       std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make);

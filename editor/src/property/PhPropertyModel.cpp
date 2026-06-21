@@ -1421,16 +1421,6 @@ void PhPropertyModel::setObjectProperty(const QString &name,
                                     [this] { refreshObjectSnapshot(true); });
     return;
   }
-
-  auto *object = resolveObjectById(_sceneId, _objectId);
-  if (!object)
-    return;
-  PhVariant phValue;
-  auto *prop = phResolveAndConvert(object, name.toStdString(), value, phValue);
-  if (!prop)
-    return;
-  applyProperty(object, name.toStdString(), phValue);
-  refreshObjectSnapshot(true);
 }
 
 bool PhPropertyModel::sceneRunning() const {
@@ -2818,15 +2808,6 @@ void PhPropertyModel::addComponent(const QString &typeName) {
         [this] { refreshFromLocalEdit(); });
     return;
   }
-
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
-  if (!node)
-    return;
-  if (_cs)
-    _cs->execute(std::make_unique<PhAddComponentCommand<PhNode3d>>(node, comp));
-  else
-    node->addComponent(comp);
-  refreshFromLocalEdit();
 }
 
 void PhPropertyModel::removeComponentAt(int idx) {
@@ -2857,19 +2838,6 @@ void PhPropertyModel::removeComponentAt(int idx) {
         [this] { refreshFromLocalEdit(); });
     return;
   }
-
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
-  if (!node)
-    return;
-  auto comps = node->getAllComponents();
-  if (idx >= static_cast<int>(comps.size()))
-    return;
-  if (_cs)
-    _cs->execute(std::make_unique<PhRemoveComponentCommand<PhNode3d>>(
-        node, static_cast<size_t>(idx)));
-  else
-    node->removeComponent(comps[idx]);
-  refreshFromLocalEdit();
 }
 
 QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
@@ -3167,18 +3135,6 @@ bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
   return true;
 }
 
-bool PhPropertyModel::assignRefListElement(
-    PhObject *comp, const QString &propName, int index,
-    std::shared_ptr<PhResource> resource) {
-  auto edit = makeRefListElementEdit(comp, propName.toStdString(), index,
-                                     std::move(resource));
-  if (!edit)
-    return false;
-  applyProperty(edit->target.get(), std::move(edit->name),
-                std::move(edit->value));
-  return true;
-}
-
 void PhPropertyModel::setComponentRefListElement(int componentIndex,
                                                  const QString &propName,
                                                  int index,
@@ -3211,15 +3167,6 @@ void PhPropertyModel::setComponentRefListElement(int componentIndex,
       return;
     }
   }
-
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
-  if (!node)
-    return;
-  auto *comp = getComp(node, componentIndex);
-  if (!comp)
-    return;
-  if (assignRefListElement(comp, propName, index, resource))
-    refreshFromLocalEdit();
 }
 
 void PhPropertyModel::setComponentRefListElementFromAsset(
@@ -3250,21 +3197,12 @@ void PhPropertyModel::setComponentRefListElementFromAsset(
       return;
     }
   }
-
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
-  if (!node)
-    return;
-  auto *comp = getComp(node, componentIndex);
-  if (!comp)
-    return;
-  if (assignRefListElement(comp, propName, index, resource))
-    refreshFromLocalEdit();
 }
 
 // Shared driver for whole-list mutations (append/remove/scalar-edit) on a 3D
-// component. Routes through the scene runtime when one owns the node, else
-// applies directly; `make` builds the edit from the resolved component on
-// whichever side runs. Mirrors the per-slot ref-list edit paths above.
+// component. Routes through the owning scene runtime; `make` builds the edit
+// from the component resolved inside the runtime task. Mirrors the per-slot
+// ref-list edit paths above.
 void PhPropertyModel::applyComponentListEdit(
     int componentIndex, const QString &propName,
     std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make) {
@@ -3288,19 +3226,6 @@ void PhPropertyModel::applyComponentListEdit(
       return;
     }
   }
-
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
-  if (!node)
-    return;
-  auto *comp = getComp(node, componentIndex);
-  if (!comp)
-    return;
-  auto edit = make(comp);
-  if (!edit)
-    return;
-  applyProperty(edit->target.get(), std::move(edit->name),
-                std::move(edit->value));
-  refreshFromLocalEdit();
 }
 
 void PhPropertyModel::appendComponentListElement(int componentIndex,
@@ -3360,12 +3285,6 @@ void PhPropertyModel::setRefProperty(int componentIndex,
       return;
     }
   }
-
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
-  if (!node)
-    return;
-  if (assignRefProperty(getComp(node, componentIndex), propName, objectId))
-    refreshFromLocalEdit();
 }
 
 void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
@@ -3396,13 +3315,6 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
       return;
     }
   }
-
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
-  if (!node)
-    return;
-  if (assignRefPropertyFromAsset(getComp(node, componentIndex), propName,
-                                 assetPath))
-    refreshFromLocalEdit();
 }
 
 static PhComponent2d *getComp2d(PhNode2d *node, int idx) {
@@ -3442,12 +3354,6 @@ void PhPropertyModel::setRefProperty2d(int componentIndex,
       return;
     }
   }
-
-  auto *node = resolveNode2dById(_sceneId, _node2dId);
-  if (!node)
-    return;
-  if (assignRefProperty(getComp2d(node, componentIndex), propName, objectId))
-    refreshFromLocalEdit2d();
 }
 
 void PhPropertyModel::setRefPropertyFromAsset2d(int componentIndex,
@@ -3478,13 +3384,6 @@ void PhPropertyModel::setRefPropertyFromAsset2d(int componentIndex,
       return;
     }
   }
-
-  auto *node = resolveNode2dById(_sceneId, _node2dId);
-  if (!node)
-    return;
-  if (assignRefPropertyFromAsset(getComp2d(node, componentIndex), propName,
-                                 assetPath))
-    refreshFromLocalEdit2d();
 }
 
 void PhPropertyModel::setComponentProperty(int componentIndex,
@@ -3525,20 +3424,6 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
       return;
     }
   }
-
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
-  if (!node)
-    return;
-  auto *comp = getComp(node, componentIndex);
-  if (!comp)
-    return;
-  PhVariant phValue;
-  auto *prop = phResolveAndConvert(comp, name.toStdString(), value, phValue);
-  if (!prop)
-    return;
-
-  applyProperty(comp, name.toStdString(), phValue);
-  refreshFromLocalEdit();
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -3737,15 +3622,6 @@ void PhPropertyModel::addComponent2d(const QString &typeName) {
         [this] { refreshFromLocalEdit2d(); });
     return;
   }
-
-  auto *node = resolveNode2dById(_sceneId, _node2dId);
-  if (!node)
-    return;
-  if (_cs)
-    _cs->execute(std::make_unique<PhAddComponentCommand<PhNode2d>>(node, comp));
-  else
-    node->addComponent(comp);
-  refreshFromLocalEdit2d();
 }
 
 void PhPropertyModel::removeComponent2dAt(int idx) {
@@ -3776,19 +3652,6 @@ void PhPropertyModel::removeComponent2dAt(int idx) {
         [this] { refreshFromLocalEdit2d(); });
     return;
   }
-
-  auto *node = resolveNode2dById(_sceneId, _node2dId);
-  if (!node)
-    return;
-  auto comps = node->getAllComponents();
-  if (idx >= static_cast<int>(comps.size()))
-    return;
-  if (_cs)
-    _cs->execute(std::make_unique<PhRemoveComponentCommand<PhNode2d>>(
-        node, static_cast<size_t>(idx)));
-  else
-    node->removeComponent(comps[idx]);
-  refreshFromLocalEdit2d();
 }
 
 void PhPropertyModel::setComponent2dProperty(int componentIndex,
@@ -3829,21 +3692,6 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
       return;
     }
   }
-
-  auto *node = resolveNode2dById(_sceneId, _node2dId);
-  if (!node)
-    return;
-  auto comps = node->getAllComponents();
-  if (componentIndex < 0 || componentIndex >= static_cast<int>(comps.size()))
-    return;
-  auto *comp = comps[componentIndex];
-
-  PhVariant phValue;
-  auto *prop = phResolveAndConvert(comp, name.toStdString(), value, phValue);
-  if (!prop)
-    return;
-  applyProperty(comp, name.toStdString(), phValue);
-  refreshFromLocalEdit2d();
 }
 
 static void registerQmlTypes_PhPropertyModel() {
