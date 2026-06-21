@@ -296,62 +296,37 @@ bool PhPropertyModel::hasSceneId(const std::string &sceneId) const {
   return sceneServer && sceneServer->hasSceneId(sceneId);
 }
 
-PhNode3d *PhPropertyModel::resolveNode3dById(const std::string &sceneId,
-                                             const std::string &nodeId) const {
-  if (nodeId.empty() || !hasSceneId(sceneId))
+template <class T>
+T *PhPropertyModel::resolveSceneObjectById(const std::string &sceneId,
+                                           const std::string &id) const {
+  if (id.empty() || !hasSceneId(sceneId))
     return nullptr;
 
-  if (auto runtime = runtimeForSceneId(sceneId)) {
-    if (runtime->isThreaded())
-      return nullptr;
+  auto runtime = runtimeForSceneId(sceneId);
+  if (!runtime || runtime->isThreaded())
+    return nullptr;
 
-    PhNode3d *node = nullptr;
-    runtime->runTaskSync([nodeId, &node](PhScene &runtimeScene) {
-      node = findSceneNodeById<PhNode3d>(runtimeScene, nodeId);
-    });
-    return node;
-  }
+  T *result = nullptr;
+  runtime->runTaskSync([&result, &id](PhScene &runtimeScene) {
+    result = findSceneNodeById<T>(runtimeScene, id);
+  });
+  return result;
+}
 
-  return nullptr;
+PhNode3d *PhPropertyModel::resolveNode3dById(const std::string &sceneId,
+                                             const std::string &nodeId) const {
+  return resolveSceneObjectById<PhNode3d>(sceneId, nodeId);
 }
 
 PhNode2d *PhPropertyModel::resolveNode2dById(const std::string &sceneId,
                                              const std::string &nodeId) const {
-  if (nodeId.empty() || !hasSceneId(sceneId))
-    return nullptr;
-
-  if (auto runtime = runtimeForSceneId(sceneId)) {
-    if (runtime->isThreaded())
-      return nullptr;
-
-    PhNode2d *node = nullptr;
-    runtime->runTaskSync([nodeId, &node](PhScene &runtimeScene) {
-      node = findSceneNodeById<PhNode2d>(runtimeScene, nodeId);
-    });
-    return node;
-  }
-
-  return nullptr;
+  return resolveSceneObjectById<PhNode2d>(sceneId, nodeId);
 }
 
 PhObject *
 PhPropertyModel::resolveObjectById(const std::string &sceneId,
                                    const std::string &objectId) const {
-  if (objectId.empty() || !hasSceneId(sceneId))
-    return nullptr;
-
-  if (auto runtime = runtimeForSceneId(sceneId)) {
-    if (runtime->isThreaded())
-      return nullptr;
-
-    PhObject *object = nullptr;
-    runtime->runTaskSync([objectId, &object](PhScene &runtimeScene) {
-      object = findSceneObjectById(runtimeScene, objectId);
-    });
-    return object;
-  }
-
-  return nullptr;
+  return resolveSceneObjectById<PhObject>(sceneId, objectId);
 }
 
 std::string PhPropertyModel::sceneIdForCurrentEdit() const {
@@ -487,53 +462,55 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
   }
 
   const std::string nodeId = _nodeId;
-  if (auto runtime = runtimeForSceneId(_sceneId);
-      runtime && runtime->isThreaded()) {
+  auto apply = [this](Node3dSnapshot snapshot) {
+    _nodeNameSnapshot = std::move(snapshot.name);
+    _nodeTagSnapshot = std::move(snapshot.tag);
+    _nodeActiveSnapshot = snapshot.active;
+    _nodePositionSnapshot = snapshot.position;
+    _nodeScaleSnapshot = snapshot.scale;
+    _nodeRotationSnapshot = snapshot.rotation;
+    _rotCacheValid = false;
+    _componentsSnapshot = std::move(snapshot.components);
+  };
+
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (runtime) {
+    // Primary source for both threaded and non-threaded runtimes: the published
+    // object directory mirror.
     if (auto directory = runtime->latestObjectDirectory()) {
       if (auto snapshot = buildNode3dSnapshot(*directory, nodeId)) {
-        _nodeNameSnapshot = std::move(snapshot->name);
-        _nodeTagSnapshot = std::move(snapshot->tag);
-        _nodeActiveSnapshot = snapshot->active;
-        _nodePositionSnapshot = snapshot->position;
-        _nodeScaleSnapshot = snapshot->scale;
-        _nodeRotationSnapshot = snapshot->rotation;
-        _rotCacheValid = false;
-        _componentsSnapshot = std::move(snapshot->components);
+        apply(std::move(*snapshot));
         if (emitChanged)
           emitNodeChanged();
         return;
       }
     }
 
-    QPointer<PhPropertyModel> guard(this);
-    runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
-      QVariantList components = buildComponentSnapshot(
-          findSceneNodeById<PhNode3d>(runtimeScene, nodeId));
-      if (!guard)
-        return;
-      QMetaObject::invokeMethod(
-          guard,
-          [guard, nodeId, components = std::move(components)]() mutable {
-            if (!guard || guard->_nodeId != nodeId)
-              return;
-            guard->_componentsSnapshot = std::move(components);
-            guard->emitNodeChanged();
-          },
-          Qt::QueuedConnection);
-    });
-    return;
+    // Directory has not published this node yet. Threaded runtimes resolve the
+    // component list in a runtime task and refresh asynchronously.
+    if (runtime->isThreaded()) {
+      QPointer<PhPropertyModel> guard(this);
+      runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
+        QVariantList components = buildComponentSnapshot(
+            findSceneNodeById<PhNode3d>(runtimeScene, nodeId));
+        if (!guard)
+          return;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, nodeId, components = std::move(components)]() mutable {
+              if (!guard || guard->_nodeId != nodeId)
+                return;
+              guard->_componentsSnapshot = std::move(components);
+              guard->emitNodeChanged();
+            },
+            Qt::QueuedConnection);
+      });
+      return;
+    }
   }
 
-  Node3dSnapshot snapshot =
-      buildNode3dSnapshot(resolveNode3dById(_sceneId, nodeId));
-  _nodeNameSnapshot = std::move(snapshot.name);
-  _nodeTagSnapshot = std::move(snapshot.tag);
-  _nodeActiveSnapshot = snapshot.active;
-  _nodePositionSnapshot = snapshot.position;
-  _nodeScaleSnapshot = snapshot.scale;
-  _nodeRotationSnapshot = snapshot.rotation;
-  _rotCacheValid = false;
-  _componentsSnapshot = std::move(snapshot.components);
+  // Non-threaded fallback: resolve synchronously inside a runtime task.
+  apply(buildNode3dSnapshot(resolveNode3dById(_sceneId, nodeId)));
   if (emitChanged)
     emitNodeChanged();
 }
@@ -560,57 +537,57 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
   }
 
   const std::string nodeId = _node2dId;
-  if (auto runtime = runtimeForSceneId(_sceneId);
-      runtime && runtime->isThreaded()) {
+  auto apply = [this](Node2dSnapshot snapshot) {
+    _node2dNameSnapshot = std::move(snapshot.name);
+    _node2dTagSnapshot = std::move(snapshot.tag);
+    _node2dActiveSnapshot = snapshot.active;
+    _node2dPositionSnapshot = snapshot.position;
+    _node2dRotationSnapshot = snapshot.rotation;
+    _node2dScaleSnapshot = snapshot.scale;
+    _node2dSizeSnapshot = snapshot.size;
+    _node2dPivotSnapshot = snapshot.pivot;
+    _node2dOpacitySnapshot = snapshot.opacity;
+    _components2dSnapshot = std::move(snapshot.components);
+  };
+
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (runtime) {
+    // Primary source for both threaded and non-threaded runtimes: the published
+    // object directory mirror.
     if (auto directory = runtime->latestObjectDirectory()) {
       if (auto snapshot = buildNode2dSnapshot(*directory, nodeId)) {
-        _node2dNameSnapshot = std::move(snapshot->name);
-        _node2dTagSnapshot = std::move(snapshot->tag);
-        _node2dActiveSnapshot = snapshot->active;
-        _node2dPositionSnapshot = snapshot->position;
-        _node2dRotationSnapshot = snapshot->rotation;
-        _node2dScaleSnapshot = snapshot->scale;
-        _node2dSizeSnapshot = snapshot->size;
-        _node2dPivotSnapshot = snapshot->pivot;
-        _node2dOpacitySnapshot = snapshot->opacity;
-        _components2dSnapshot = std::move(snapshot->components);
+        apply(std::move(*snapshot));
         if (emitChanged)
           emitNode2dChanged();
         return;
       }
     }
 
-    QPointer<PhPropertyModel> guard(this);
-    runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
-      QVariantList components = buildComponent2dSnapshot(
-          findSceneNodeById<PhNode2d>(runtimeScene, nodeId));
-      if (!guard)
-        return;
-      QMetaObject::invokeMethod(
-          guard,
-          [guard, nodeId, components = std::move(components)]() mutable {
-            if (!guard || guard->_node2dId != nodeId)
-              return;
-            guard->_components2dSnapshot = std::move(components);
-            guard->emitNode2dChanged();
-          },
-          Qt::QueuedConnection);
-    });
-    return;
+    // Directory has not published this node yet. Threaded runtimes resolve the
+    // component list in a runtime task and refresh asynchronously.
+    if (runtime->isThreaded()) {
+      QPointer<PhPropertyModel> guard(this);
+      runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
+        QVariantList components = buildComponent2dSnapshot(
+            findSceneNodeById<PhNode2d>(runtimeScene, nodeId));
+        if (!guard)
+          return;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, nodeId, components = std::move(components)]() mutable {
+              if (!guard || guard->_node2dId != nodeId)
+                return;
+              guard->_components2dSnapshot = std::move(components);
+              guard->emitNode2dChanged();
+            },
+            Qt::QueuedConnection);
+      });
+      return;
+    }
   }
 
-  Node2dSnapshot snapshot =
-      buildNode2dSnapshot(resolveNode2dById(_sceneId, nodeId));
-  _node2dNameSnapshot = std::move(snapshot.name);
-  _node2dTagSnapshot = std::move(snapshot.tag);
-  _node2dActiveSnapshot = snapshot.active;
-  _node2dPositionSnapshot = snapshot.position;
-  _node2dRotationSnapshot = snapshot.rotation;
-  _node2dScaleSnapshot = snapshot.scale;
-  _node2dSizeSnapshot = snapshot.size;
-  _node2dPivotSnapshot = snapshot.pivot;
-  _node2dOpacitySnapshot = snapshot.opacity;
-  _components2dSnapshot = std::move(snapshot.components);
+  // Non-threaded fallback: resolve synchronously inside a runtime task.
+  apply(buildNode2dSnapshot(resolveNode2dById(_sceneId, nodeId)));
   if (emitChanged)
     emitNode2dChanged();
 }

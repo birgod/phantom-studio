@@ -414,6 +414,12 @@ private:
   void finishEdit(bool refreshAfterCommit);
   bool hasSceneId(const std::string &sceneId) const;
   std::string sceneIdForCurrentEdit() const;
+  // Synchronously resolve a scene-local object id to a raw pointer. Only valid
+  // for non-threaded runtimes (returns null when threaded) and used for the
+  // immediate snapshot / revision reads. Callers use the typed wrappers below.
+  template <class T>
+  T *resolveSceneObjectById(const std::string &sceneId,
+                            const std::string &id) const;
   PhNode3d *resolveNode3dById(const std::string &sceneId,
                               const std::string &nodeId) const;
   PhNode2d *resolveNode2dById(const std::string &sceneId,
