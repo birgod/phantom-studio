@@ -12,7 +12,6 @@
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhObject.hpp>
-#include <PhPropertyEditSession.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
@@ -110,16 +109,6 @@ bool PhGraphModel::hasCurrentGraphScene() const {
   return type && *type == PhScene::SceneType::SceneGraph;
 }
 
-PhGraphScene *PhGraphModel::currentGraphSceneForFallback() const {
-  if (_sceneId.empty())
-    return nullptr;
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  auto *scene = ss ? ss->findSceneById(_sceneId) : nullptr;
-  if (!scene || scene->getSceneType() != PhScene::SceneType::SceneGraph)
-    return nullptr;
-  return static_cast<PhGraphScene *>(scene);
-}
-
 std::shared_ptr<PhSceneRuntime> PhGraphModel::runtimeForScene() const {
   return runtimeForSceneId(_sceneId);
 }
@@ -189,12 +178,7 @@ bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
     runtime->flush();
     return true;
   }
-
-  auto *scene = currentGraphSceneForFallback();
-  if (!scene)
-    return false;
-  task(*scene);
-  return true;
+  return false;
 }
 
 bool PhGraphModel::applyGraphPropertyEdit(
@@ -237,20 +221,7 @@ bool PhGraphModel::applyGraphPropertyEdit(
     return !threaded;
   }
 
-  const bool synchronized = runSceneTask(
-      [make = std::move(make),
-       commandServer = _cs](PhGraphScene &scene) mutable {
-        auto edit = make(scene);
-        if (!edit || !edit->target.get())
-          return;
-        PhPropertyEditSession session;
-        session.apply(commandServer, edit->target.get(), std::move(edit->name),
-                      std::move(edit->value));
-      },
-      false);
-  if (synchronized)
-    refresh();
-  return synchronized;
+  return false;
 }
 
 void PhGraphModel::rebuildTargetSnapshots() {
@@ -285,7 +256,24 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     emit portValuesChanged();
   };
 
-  if (auto runtime = runtimeForScene(); runtime && runtime->isThreaded()) {
+  if (auto runtime = runtimeForScene()) {
+    if (!runtime->isThreaded()) {
+      QVariantList nodes;
+      QVariantList connections;
+      QVariantMap portValues;
+      runtime->runTaskSync([&nodes, &connections, &portValues,
+                            targetOptions](PhScene &scene) mutable {
+        if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+          return;
+        auto &graph = static_cast<PhGraphScene &>(scene);
+        nodes = buildNodeSnapshot(graph, targetOptions);
+        connections = buildConnectionSnapshot(graph);
+        portValues = buildPortValuesSnapshot(graph);
+      });
+      apply(std::move(nodes), std::move(connections), std::move(portValues));
+      return;
+    }
+
     QPointer<PhGraphModel> guard(this);
     const std::string sceneId = _sceneId;
     runtime->postTask(
@@ -318,20 +306,13 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     return;
   }
 
-  auto *scene = currentGraphSceneForFallback();
-  if (!scene) {
-    _nodesSnapshot.clear();
-    _connectionsSnapshot.clear();
-    _portValuesSnapshot.clear();
-    _targetCandidatesSnapshot.clear();
-    _targetPropertyOptionsSnapshot.clear();
-    if (emitChanged)
-      emit graphChanged();
-    return;
-  }
-
-  apply(buildNodeSnapshot(*scene, targetOptions),
-        buildConnectionSnapshot(*scene), buildPortValuesSnapshot(*scene));
+  _nodesSnapshot.clear();
+  _connectionsSnapshot.clear();
+  _portValuesSnapshot.clear();
+  _targetCandidatesSnapshot.clear();
+  _targetPropertyOptionsSnapshot.clear();
+  if (emitChanged)
+    emit graphChanged();
 }
 
 void PhGraphModel::rebuildPortValues() {
@@ -341,7 +322,19 @@ void PhGraphModel::rebuildPortValues() {
     return;
   }
 
-  if (auto runtime = runtimeForScene(); runtime && runtime->isThreaded()) {
+  if (auto runtime = runtimeForScene()) {
+    if (!runtime->isThreaded()) {
+      QVariantMap values;
+      runtime->runTaskSync([&values](PhScene &scene) {
+        if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+          return;
+        values = buildPortValuesSnapshot(static_cast<PhGraphScene &>(scene));
+      });
+      _portValuesSnapshot = std::move(values);
+      emit portValuesChanged();
+      return;
+    }
+
     QPointer<PhGraphModel> guard(this);
     const std::string sceneId = _sceneId;
     runtime->postTask([guard, sceneId](PhScene &scene) {
@@ -364,14 +357,7 @@ void PhGraphModel::rebuildPortValues() {
     return;
   }
 
-  auto *scene = currentGraphSceneForFallback();
-  if (!scene) {
-    _portValuesSnapshot.clear();
-    emit portValuesChanged();
-    return;
-  }
-
-  _portValuesSnapshot = buildPortValuesSnapshot(*scene);
+  _portValuesSnapshot.clear();
   emit portValuesChanged();
 }
 

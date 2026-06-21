@@ -82,17 +82,6 @@ std::string PhSceneServer::getSceneId(const std::string &name) const {
              : std::string{};
 }
 
-PhScene *PhSceneServer::findSceneById(const std::string &sceneId) const {
-  if (sceneId.empty())
-    return nullptr;
-
-  std::shared_lock lock(_impl->mutex);
-  for (const auto &[_, entry] : _impl->entries)
-    if (entry.scene && entry.scene->getId() == sceneId)
-      return entry.scene.get();
-  return nullptr;
-}
-
 bool PhSceneServer::hasSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return false;

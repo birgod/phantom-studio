@@ -226,7 +226,6 @@ private:
   std::string sceneIdForItem(const Item *item) const;
   std::string targetSceneId(const QModelIndex &index) const;
   bool hasSceneId(const std::string &sceneId) const;
-  PhScene *sceneByIdForFallback(const std::string &sceneId) const;
   Item *targetItemForNodeParent(const QModelIndex &index) const;
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;
@@ -236,8 +235,6 @@ private:
 
   bool acceptsScene(const std::string &sceneId, const QString &name) const;
   bool itemMatchesSearch(const Item *item) const;
-  bool isVisibleNode(PhNode3d *node) const;
-  bool isVisibleNode2d(PhNode2d *node) const;
   QString stableKeyForItem(const Item *item) const;
   void build();
   // Scene registration DTOs in display order (alphabetical, then reordered by
@@ -270,16 +267,6 @@ private:
   bool appendDirectoryChildren(Item *parent,
                                const PhSceneObjectDirectory *directory,
                                const std::string &parentId, ItemKind kind);
-  void appendNode3dChildren(Item *parent, PhNode3d *node,
-                            const PhSceneObjectDirectory *directory);
-  void appendNode2dChildren(Item *parent, PhNode2d *node,
-                            const PhSceneObjectDirectory *directory);
-  void appendGraphNodes(Item *parent, PhGraphScene *scene,
-                        const PhSceneObjectDirectory *directory);
-
-  PhNode3d *rootNode3d(const std::string &sceneId) const;
-  PhNode2d *rootNode2d(const std::string &sceneId) const;
-  PhGraphScene *graphScene(const std::string &sceneId) const;
   std::string sceneIdForName(const QString &name) const;
 
   QModelIndex addNode3d(const std::string &sceneId, const std::string &parentId,

@@ -324,24 +324,6 @@ void PhPropertyModel::applySceneObjectProperty(const std::string &sceneId,
     refreshAfterRuntimePropertyEdit(runtime, std::move(refresh));
     return;
   }
-
-  PhScene *scene = sceneByIdForFallback(sceneId);
-  if (!scene)
-    return;
-  auto *object = findSceneObjectById(*scene, objectId);
-  if (!object)
-    return;
-  applyProperty(object, std::move(name), std::move(value));
-  if (refresh)
-    refresh();
-}
-
-PhScene *
-PhPropertyModel::sceneByIdForFallback(const std::string &sceneId) const {
-  if (sceneId.empty())
-    return nullptr;
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  return sceneServer ? sceneServer->findSceneById(sceneId) : nullptr;
 }
 
 bool PhPropertyModel::hasSceneId(const std::string &sceneId) const {
@@ -367,10 +349,7 @@ PhNode3d *PhPropertyModel::resolveNode3dById(const std::string &sceneId,
     return node;
   }
 
-  auto *scene = sceneByIdForFallback(sceneId);
-  if (!scene)
-    return nullptr;
-  return findSceneNodeById<PhNode3d>(*scene, nodeId);
+  return nullptr;
 }
 
 PhNode2d *PhPropertyModel::resolveNode2dById(const std::string &sceneId,
@@ -389,10 +368,7 @@ PhNode2d *PhPropertyModel::resolveNode2dById(const std::string &sceneId,
     return node;
   }
 
-  auto *scene = sceneByIdForFallback(sceneId);
-  if (!scene)
-    return nullptr;
-  return findSceneNodeById<PhNode2d>(*scene, nodeId);
+  return nullptr;
 }
 
 PhObject *
@@ -412,10 +388,7 @@ PhPropertyModel::resolveObjectById(const std::string &sceneId,
     return object;
   }
 
-  auto *scene = sceneByIdForFallback(sceneId);
-  if (!scene)
-    return nullptr;
-  return findSceneObjectById(*scene, objectId);
+  return nullptr;
 }
 
 std::string PhPropertyModel::sceneIdForCurrentEdit() const {
@@ -485,13 +458,6 @@ void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
     }
     return;
   }
-
-  PhScene *scene = sceneByIdForFallback(sceneId);
-  if (!scene)
-    return;
-  task(*scene);
-  if (refresh)
-    refresh();
 }
 
 void PhPropertyModel::refreshAfterRuntimePropertyEdit(
@@ -862,22 +828,10 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
     return;
   }
 
-  auto *scene = sceneByIdForFallback(sceneId);
-  if (!scene) {
-    _sceneNameSnapshot.clear();
-    _sceneRunningSnapshot = false;
-    _scenePausedSnapshot = false;
-    _scenePropertiesSnapshot.clear();
-    if (emitChanged)
-      emit sceneChanged();
-    return;
-  }
-
-  SceneSnapshot snapshot = buildSceneSnapshot(scene);
-  _sceneNameSnapshot = std::move(snapshot.name);
-  _sceneRunningSnapshot = snapshot.running;
-  _scenePausedSnapshot = snapshot.paused;
-  _scenePropertiesSnapshot = std::move(snapshot.properties);
+  _sceneNameSnapshot.clear();
+  _sceneRunningSnapshot = false;
+  _scenePausedSnapshot = false;
+  _scenePropertiesSnapshot.clear();
   if (emitChanged)
     emit sceneChanged();
 }
@@ -2846,17 +2800,6 @@ void PhPropertyModel::setSceneProperty(const QString &name,
                                     [this] { refreshSceneSnapshot(true); });
     return;
   }
-
-  auto *scene = sceneByIdForFallback(sceneId);
-  if (!scene)
-    return;
-
-  PhVariant phValue;
-  auto *prop = phResolveAndConvert(scene, name.toStdString(), value, phValue);
-  if (!prop)
-    return;
-  applyProperty(scene, name.toStdString(), phValue);
-  refreshSceneSnapshot(true);
 }
 
 QVariantMap PhPropertyModel::positionMeta() const {
