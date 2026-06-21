@@ -31,6 +31,8 @@ void PhScene::load() {
 void PhScene::unload() {
   if (!_impl->loaded)
     return;
+  if (_impl->sceneState != SceneState::Stopped)
+    stop();
   onSceneUnload();
   _impl->loaded = false;
 }

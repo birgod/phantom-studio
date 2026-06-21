@@ -5,7 +5,6 @@
 #include "PhEventServer.hpp"
 #include "PhNode3d.hpp"
 #include "PhPropertyEditSession.hpp"
-#include "PhResourceServer.hpp"
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
 #include "PhScene2dRenderer.hpp"
@@ -135,6 +134,14 @@ void PhSceneRuntime::stop() {
   publishObjectDirectory();
 }
 
+void PhSceneRuntime::load() {
+  runTaskSync([](PhScene &scene) { scene.load(); });
+}
+
+void PhSceneRuntime::unload() {
+  runTaskSync([](PhScene &scene) { scene.unload(); });
+}
+
 void PhSceneRuntime::pause() {
   if (!_impl->scene)
     return;
@@ -262,14 +269,6 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     }
   }
 
-  // Process resource lifecycle work at this safe point, under the GPU render
-  // mutex so no runtime renders a half-finalized or half-reloaded resource.
-  // Editor resource definition edits enqueue via PhResourceServer::queueReload.
-  if (auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>()) {
-    std::lock_guard gpuLock(runtimeGpuRenderMutex());
-    rs->processRuntimeSafePoint();
-  }
-
   std::vector<PhSceneRenderRequest> requests;
   {
     std::lock_guard lock(_impl->renderMutex);
@@ -378,8 +377,9 @@ bool PhSceneRuntime::runTaskSync(Task task) {
   if (threaded && started) {
     auto done = std::make_shared<std::promise<void>>();
     auto future = done->get_future();
-    postTask([task = std::move(task), done](PhScene &scene) mutable {
+    postTask([this, task = std::move(task), done](PhScene &scene) mutable {
       task(scene);
+      publishObjectDirectory();
       done->set_value();
     });
     future.wait();

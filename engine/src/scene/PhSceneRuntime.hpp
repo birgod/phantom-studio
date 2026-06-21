@@ -79,6 +79,8 @@ public:
 
   void start();
   void stop();
+  void load();
+  void unload();
   void pause();
   void resume();
 

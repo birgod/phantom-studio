@@ -494,40 +494,6 @@ void PhPropertyModel::postSceneMutationTask(const std::string &sceneId,
     refresh();
 }
 
-void PhPropertyModel::postSceneLifecycleTask(
-    const std::string &sceneId, std::function<void(PhScene &)> task) {
-  if (!hasSceneId(sceneId) || !task)
-    return;
-
-  if (auto runtime = runtimeForSceneId(sceneId)) {
-    QPointer<PhPropertyModel> guard(this);
-    const bool threaded = runtime->isThreaded();
-    runtime->postTask(
-        [task = std::move(task), guard, threaded](PhScene &runtimeScene) {
-          task(runtimeScene);
-          if (threaded && guard)
-            QMetaObject::invokeMethod(
-                guard,
-                [guard]() {
-                  if (guard)
-                    guard->refreshSceneSnapshot(true);
-                },
-                Qt::QueuedConnection);
-        });
-    if (!threaded) {
-      runtime->flush();
-      refreshSceneSnapshot(true);
-    }
-    return;
-  }
-
-  PhScene *scene = sceneByIdForFallback(sceneId);
-  if (!scene)
-    return;
-  task(*scene);
-  refreshSceneSnapshot(true);
-}
-
 void PhPropertyModel::refreshAfterRuntimePropertyEdit(
     const std::shared_ptr<PhSceneRuntime> &runtime,
     std::function<void()> nonThreadedRefresh) {
@@ -1577,57 +1543,53 @@ void PhPropertyModel::startScene() {
   if (!hasSceneId(_sceneId))
     return;
 
-  if (_scenePausedSnapshot) {
-    postSceneLifecycleTask(_sceneId, [](PhScene &scene) { scene.resume(); });
+  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!sceneServer)
     return;
-  }
 
-  if (auto runtime = runtimeForSceneId(_sceneId)) {
-    runtime->start();
+  if (_scenePausedSnapshot) {
+    sceneServer->resumeScene(_sceneId);
     refreshSceneSnapshot(true);
     return;
   }
 
-  postSceneLifecycleTask(_sceneId, [](PhScene &scene) { scene.start(); });
+  if (sceneServer->startScene(_sceneId))
+    refreshSceneSnapshot(true);
 }
 
 void PhPropertyModel::stopScene() {
   if (!hasSceneId(_sceneId))
     return;
-  if (auto runtime = runtimeForSceneId(_sceneId)) {
-    runtime->stop();
-    refreshSceneSnapshot(true);
-    return;
-  }
 
-  postSceneLifecycleTask(_sceneId, [](PhScene &scene) { scene.stop(); });
+  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (sceneServer && sceneServer->stopScene(_sceneId))
+    refreshSceneSnapshot(true);
 }
 
 void PhPropertyModel::pauseScene() {
   if (!hasSceneId(_sceneId))
     return;
 
+  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (!sceneServer)
+    return;
+
   if (_sceneRunningSnapshot && !_scenePausedSnapshot) {
-    if (auto runtime = runtimeForSceneId(_sceneId)) {
-      runtime->pause();
+    if (sceneServer->pauseScene(_sceneId))
       refreshSceneSnapshot(true);
-    } else {
-      postSceneLifecycleTask(_sceneId, [](PhScene &scene) { scene.pause(); });
-    }
   } else if (_scenePausedSnapshot) {
-    if (auto runtime = runtimeForSceneId(_sceneId)) {
-      runtime->resume();
+    if (sceneServer->resumeScene(_sceneId))
       refreshSceneSnapshot(true);
-    } else {
-      postSceneLifecycleTask(_sceneId, [](PhScene &scene) { scene.resume(); });
-    }
   }
 }
 
 void PhPropertyModel::stepScene() {
   if (!hasSceneId(_sceneId))
     return;
-  postSceneLifecycleTask(_sceneId, [](PhScene &scene) { scene.step(); });
+
+  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (sceneServer && sceneServer->stepScene(_sceneId))
+    refreshSceneSnapshot(true);
 }
 
 // sceneProperties() and setSceneProperty() are defined below the anonymous

@@ -1,8 +1,8 @@
 #include "PhSceneObjectDirectory.hpp"
 
-#include "PhContainerInfo.hpp"
 #include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
+#include "PhContainerInfo.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphScene.hpp"
 #include "PhNode2d.hpp"
@@ -100,10 +100,9 @@ resourceReferences(const PhObject &object) {
     if (!containerPtr)
       continue;
     auto *containerType = PhTypeRegistry::getType(&value.getTypeInfo());
-    auto *containerInfo =
-        containerType && containerType->isContainer()
-            ? containerType->getContainerInfo()
-            : nullptr;
+    auto *containerInfo = containerType && containerType->isContainer()
+                              ? containerType->getContainerInfo()
+                              : nullptr;
     if (!containerInfo)
       continue;
 
@@ -111,10 +110,10 @@ resourceReferences(const PhObject &object) {
         property->getMetadata("refElement").toString();
     const size_t count = containerInfo->getSize(containerPtr);
     for (size_t index = 0; index < count; ++index) {
-      appendResourceReference(out, name, refTypeName,
-                              containerInfo->getAt(containerPtr, index)
-                                  .getObjectRef(),
-                              static_cast<int>(index));
+      appendResourceReference(
+          out, name, refTypeName,
+          containerInfo->getAt(containerPtr, index).getObjectRef(),
+          static_cast<int>(index));
     }
   }
   return out;

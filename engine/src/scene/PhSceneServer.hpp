@@ -26,6 +26,7 @@ struct PH_API PhSceneInfo {
   std::string id;
   PhScene::SceneType type = PhScene::SceneType::Custom;
   PhScene::SceneState state = PhScene::SceneState::Stopped;
+  bool loaded = false;
   bool hasRuntime = false;
 };
 
@@ -67,6 +68,15 @@ public:
 
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);
   bool unregisterScene(const std::string &name);
+  bool renameScene(const std::string &oldName, const std::string &newName);
+
+  bool loadScene(const std::string &sceneId);
+  bool unloadScene(const std::string &sceneId);
+  bool startScene(const std::string &sceneId);
+  bool stopScene(const std::string &sceneId);
+  bool pauseScene(const std::string &sceneId);
+  bool resumeScene(const std::string &sceneId);
+  bool stepScene(const std::string &sceneId);
 
   void loadAllScenes();
   void unloadAllScenes();

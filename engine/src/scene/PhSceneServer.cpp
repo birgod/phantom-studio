@@ -161,6 +161,7 @@ std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
         .id = entry.scene->getId(),
         .type = entry.scene->getSceneType(),
         .state = entry.scene->getSceneState(),
+        .loaded = entry.scene->isLoaded(),
         .hasRuntime = entry.runtime != nullptr,
     });
   }
@@ -178,13 +179,12 @@ bool PhSceneServer::registerScene(const std::string &name,
     return false;
   }
 
-  auto runtime = std::make_shared<PhSceneRuntime>(scene);
-
   std::unique_lock lock(_impl->mutex);
   if (_impl->entries.contains(name)) {
     return false;
   }
 
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
   _impl->entries[name] = {scene, runtime};
   return true;
 }
@@ -196,12 +196,148 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
     return false;
   }
 
-  if (it->second.runtime) {
-    it->second.runtime->stop();
-  }
+  if (it->second.runtime)
+    it->second.runtime->unload();
+  else if (it->second.scene)
+    it->second.scene->unload();
 
   _impl->entries.erase(it);
   return true;
+}
+
+bool PhSceneServer::renameScene(const std::string &oldName,
+                                const std::string &newName) {
+  if (oldName.empty() || newName.empty() || oldName == newName)
+    return false;
+
+  std::unique_lock lock(_impl->mutex);
+  auto it = _impl->entries.find(oldName);
+  if (it == _impl->entries.end() || _impl->entries.contains(newName))
+    return false;
+
+  auto entry = std::move(it->second);
+  _impl->entries.erase(it);
+  _impl->entries.emplace(newName, std::move(entry));
+  return true;
+}
+
+bool PhSceneServer::loadScene(const std::string &sceneId) {
+  if (sceneId.empty())
+    return false;
+
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (!entry.scene || entry.scene->getId() != sceneId)
+      continue;
+    if (entry.runtime)
+      entry.runtime->load();
+    else
+      entry.scene->load();
+    return true;
+  }
+  return false;
+}
+
+bool PhSceneServer::unloadScene(const std::string &sceneId) {
+  if (sceneId.empty())
+    return false;
+
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (!entry.scene || entry.scene->getId() != sceneId)
+      continue;
+    if (entry.runtime)
+      entry.runtime->unload();
+    else
+      entry.scene->unload();
+    return true;
+  }
+  return false;
+}
+
+bool PhSceneServer::startScene(const std::string &sceneId) {
+  if (sceneId.empty())
+    return false;
+
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (!entry.scene || entry.scene->getId() != sceneId)
+      continue;
+    if (entry.runtime)
+      entry.runtime->start();
+    else
+      entry.scene->start();
+    return true;
+  }
+  return false;
+}
+
+bool PhSceneServer::stopScene(const std::string &sceneId) {
+  if (sceneId.empty())
+    return false;
+
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (!entry.scene || entry.scene->getId() != sceneId)
+      continue;
+    if (entry.runtime)
+      entry.runtime->stop();
+    else
+      entry.scene->stop();
+    return true;
+  }
+  return false;
+}
+
+bool PhSceneServer::pauseScene(const std::string &sceneId) {
+  if (sceneId.empty())
+    return false;
+
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (!entry.scene || entry.scene->getId() != sceneId)
+      continue;
+    if (entry.runtime)
+      entry.runtime->pause();
+    else
+      entry.scene->pause();
+    return true;
+  }
+  return false;
+}
+
+bool PhSceneServer::resumeScene(const std::string &sceneId) {
+  if (sceneId.empty())
+    return false;
+
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (!entry.scene || entry.scene->getId() != sceneId)
+      continue;
+    if (entry.runtime)
+      entry.runtime->resume();
+    else
+      entry.scene->resume();
+    return true;
+  }
+  return false;
+}
+
+bool PhSceneServer::stepScene(const std::string &sceneId) {
+  if (sceneId.empty())
+    return false;
+
+  std::shared_lock lock(_impl->mutex);
+  for (auto &[_, entry] : _impl->entries) {
+    if (!entry.scene || entry.scene->getId() != sceneId)
+      continue;
+    if (entry.runtime)
+      entry.runtime->runTaskSync([](PhScene &scene) { scene.step(); });
+    else
+      entry.scene->step();
+    return true;
+  }
+  return false;
 }
 
 void PhSceneServer::startAllScenes() {
@@ -224,7 +360,9 @@ void PhSceneServer::stopAllScenes() {
 void PhSceneServer::loadAllScenes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.scene)
+    if (entry.runtime)
+      entry.runtime->load();
+    else if (entry.scene)
       entry.scene->load();
   }
 }
@@ -232,7 +370,9 @@ void PhSceneServer::loadAllScenes() {
 void PhSceneServer::unloadAllScenes() {
   std::shared_lock lock(_impl->mutex);
   for (auto &[_, entry] : _impl->entries) {
-    if (entry.scene)
+    if (entry.runtime)
+      entry.runtime->unload();
+    else if (entry.scene)
       entry.scene->unload();
   }
 }

@@ -425,8 +425,6 @@ private:
   void postSceneMutationTask(const std::string &sceneId,
                              std::function<void(PhScene &)> task,
                              std::function<void()> refresh);
-  void postSceneLifecycleTask(const std::string &sceneId,
-                              std::function<void(PhScene &)> task);
   void refreshAfterRuntimePropertyEdit(
       const std::shared_ptr<PhSceneRuntime> &runtime,
       std::function<void()> nonThreadedRefresh);

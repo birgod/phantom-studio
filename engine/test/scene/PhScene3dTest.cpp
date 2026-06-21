@@ -5,9 +5,9 @@
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
-#include <PhReflection.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneObjectDirectory.hpp>
+#include <PhSceneRuntime.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhUnlitMaterial3d.hpp>
@@ -277,6 +277,26 @@ TEST(PhScene3dTest, DestructorStopsAndUnloadsRunningScene) {
 
   scene.reset();
 
+  EXPECT_EQ(comp->stopCount, 1);
+  EXPECT_EQ(comp->unloadCount, 1);
+  EXPECT_FALSE(comp->isStarted());
+  EXPECT_FALSE(comp->isLoaded());
+}
+
+TEST(PhScene3dTest, UnloadStopsRunningScene) {
+  PhScene3d scene;
+  auto *node = new PhNode3d("Owned");
+  auto comp = std::make_shared<CounterComponent>();
+  node->addComponent(comp);
+  scene.getRootNode()->addChild(node);
+
+  scene.start();
+  ASSERT_EQ(comp->loadCount, 1);
+  ASSERT_EQ(comp->startCount, 1);
+
+  scene.unload();
+
+  EXPECT_EQ(scene.getSceneState(), PhScene::SceneState::Stopped);
   EXPECT_EQ(comp->stopCount, 1);
   EXPECT_EQ(comp->unloadCount, 1);
   EXPECT_FALSE(comp->isStarted());
@@ -728,7 +748,7 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
 }
 
 TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
-  PhScene3d scene;
+  auto scene = std::make_shared<PhScene3d>();
   auto *node = new PhNode3d("ResourceNode");
   auto renderer = std::make_shared<PhMeshRendererComponent3d>();
   auto mesh = std::make_shared<PhMesh3d>();
@@ -740,19 +760,18 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   materialA->setId("material-a");
   materialB->setId("material-b");
   renderer->setMesh(PhSharedRef<PhMesh3d>(mesh));
-  renderer->setMaterials({materialA, nullptr, materialB});
+  renderer->setMaterials({materialA, materialA, nullptr, materialB});
   node->addComponent(renderer);
-  scene.getRootNode()->addChild(node);
+  scene->getRootNode()->addChild(node);
 
-  const auto directory = buildSceneObjectDirectory(scene);
+  const auto directory = buildSceneObjectDirectory(*scene);
   const auto *entry = directory.findObject(renderer->getId());
 
   ASSERT_NE(entry, nullptr);
-  ASSERT_EQ(entry->resourceReferences.size(), 3u);
+  ASSERT_EQ(entry->resourceReferences.size(), 4u);
 
   const auto hasRef = [&](const std::string &property, int index,
-                          const std::string &id,
-                          const std::string &name) {
+                          const std::string &id, const std::string &name) {
     return std::any_of(
         entry->resourceReferences.begin(), entry->resourceReferences.end(),
         [&](const PhSceneResourceReference &ref) {
@@ -763,7 +782,15 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
 
   EXPECT_TRUE(hasRef("mesh", -1, "mesh-resource", "Mesh Resource"));
   EXPECT_TRUE(hasRef("materials", 0, "material-a", "Material A"));
-  EXPECT_TRUE(hasRef("materials", 2, "material-b", "material-b"));
+  EXPECT_TRUE(hasRef("materials", 1, "material-a", "Material A"));
+  EXPECT_TRUE(hasRef("materials", 3, "material-b", "material-b"));
+
+  PhSceneRuntime runtime(scene);
+  const auto runtimeDirectory = runtime.latestObjectDirectory();
+  ASSERT_NE(runtimeDirectory, nullptr);
+  const auto *runtimeEntry = runtimeDirectory->findObject(renderer->getId());
+  ASSERT_NE(runtimeEntry, nullptr);
+  EXPECT_EQ(runtimeEntry->resourceReferences.size(), 4u);
 }
 
 // ============================================================================

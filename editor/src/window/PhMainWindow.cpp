@@ -820,7 +820,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     std::shared_ptr<PhSceneRuntime> sceneRuntime;
     if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
       ss->registerScene(assetPath.toStdString(), scene);
+      ss->loadScene(scene->getId());
       sceneRuntime = runtimeForPath(assetPath);
+    } else {
+      scene->load();
     }
     // Restore the saved running state (persisted via autoStart on save). New
     // scenes default to OFF: setAutoStart(false) above is not overwritten when
@@ -913,7 +916,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     std::shared_ptr<PhSceneRuntime> sceneRuntime;
     if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
       ss->registerScene(assetPath.toStdString(), scene);
+      ss->loadScene(scene->getId());
       sceneRuntime = runtimeForPath(assetPath);
+    } else {
+      scene->load();
     }
 
     auto *dock = _dockManager->createDockWidget(sceneName);
@@ -1012,7 +1018,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   std::shared_ptr<PhSceneRuntime> sceneRuntime;
   if (auto *ss = engine.getSubsystem<PhSceneServer>()) {
     ss->registerScene(assetPath.toStdString(), scene);
+    ss->loadScene(scene->getId());
     sceneRuntime = runtimeForPath(assetPath);
+  } else {
+    scene->load();
   }
 
   // Resolve the editor camera view to bake into the camera node: the persisted
@@ -1149,8 +1158,7 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
 
   // Re-key the scene server registration so the outliner picks up the new name.
   if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
-    ss->unregisterScene(oldPath.toStdString());
-    ss->registerScene(newPath.toStdString(), it->second.scene);
+    ss->renameScene(oldPath.toStdString(), newPath.toStdString());
   }
 
   // Update the viewport tab title.

@@ -51,6 +51,25 @@ public:
   }
 };
 
+class LifecycleScene : public RecordingScene {
+public:
+  int loadCount = 0;
+  int unloadCount = 0;
+  int startCount = 0;
+  int stopCount = 0;
+  int pauseCount = 0;
+  int resumeCount = 0;
+  int updateCount = 0;
+
+  void onSceneLoad() override { ++loadCount; }
+  void onSceneUnload() override { ++unloadCount; }
+  void onSceneStart() override { ++startCount; }
+  void onSceneStop() override { ++stopCount; }
+  void onScenePause() override { ++pauseCount; }
+  void onSceneResume() override { ++resumeCount; }
+  void onSceneUpdate(double) override { ++updateCount; }
+};
+
 class DirectoryScene : public PhScene {
 public:
   DirectoryScene() : PhScene(SceneType::Custom) { object.setName("Initial"); }
@@ -390,6 +409,7 @@ TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
   EXPECT_EQ(infos[0].id, scene->getId());
   EXPECT_EQ(infos[0].type, PhScene::SceneType::Custom);
   EXPECT_EQ(infos[0].state, PhScene::SceneState::Stopped);
+  EXPECT_FALSE(infos[0].loaded);
   EXPECT_TRUE(infos[0].hasRuntime);
   EXPECT_TRUE(server.hasSceneId(scene->getId()));
   EXPECT_FALSE(server.hasSceneId("missing-scene-id"));
@@ -403,13 +423,87 @@ TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
   ASSERT_TRUE(server.getSceneStateForId(scene->getId()).has_value());
   EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
             PhScene::SceneState::Stopped);
+  runtime->load();
+  infos = server.getSceneInfos();
+  ASSERT_EQ(infos.size(), 1u);
+  EXPECT_TRUE(infos[0].loaded);
   runtime->start();
   EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
             PhScene::SceneState::Running);
   runtime->pause();
   EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
             PhScene::SceneState::Paused);
+  runtime->unload();
+  infos = server.getSceneInfos();
+  ASSERT_EQ(infos.size(), 1u);
+  EXPECT_FALSE(infos[0].loaded);
+  EXPECT_EQ(infos[0].state, PhScene::SceneState::Stopped);
   EXPECT_EQ(server.getSceneStateForId("missing-scene-id"), std::nullopt);
+}
+
+TEST(PhSceneServerTest, RunsLifecycleBySceneId) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<LifecycleScene>();
+  const std::string sceneId = scene->getId();
+  ASSERT_TRUE(server.registerScene("main", scene));
+
+  EXPECT_FALSE(server.loadScene({}));
+  EXPECT_FALSE(server.loadScene("missing-scene-id"));
+
+  EXPECT_TRUE(server.loadScene(sceneId));
+  EXPECT_TRUE(scene->isLoaded());
+  EXPECT_EQ(scene->loadCount, 1);
+
+  EXPECT_TRUE(server.startScene(sceneId));
+  EXPECT_TRUE(scene->isRunning());
+  EXPECT_EQ(scene->startCount, 1);
+
+  EXPECT_TRUE(server.pauseScene(sceneId));
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Paused);
+  EXPECT_EQ(scene->pauseCount, 1);
+
+  EXPECT_TRUE(server.resumeScene(sceneId));
+  EXPECT_TRUE(scene->isRunning());
+  EXPECT_EQ(scene->resumeCount, 1);
+
+  EXPECT_TRUE(server.stepScene(sceneId));
+  EXPECT_EQ(scene->updateCount, 1);
+
+  EXPECT_TRUE(server.unloadScene(sceneId));
+  EXPECT_FALSE(scene->isLoaded());
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene->stopCount, 1);
+  EXPECT_EQ(scene->unloadCount, 1);
+
+  EXPECT_FALSE(server.unloadScene("missing-scene-id"));
+}
+
+TEST(PhSceneServerTest, RenameScenePreservesRuntimeAndLifecycleState) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<LifecycleScene>();
+  const std::string sceneId = scene->getId();
+  ASSERT_TRUE(server.registerScene("old", scene));
+  auto runtime = server.getRuntimeForSceneId(sceneId);
+  ASSERT_TRUE(runtime);
+
+  ASSERT_TRUE(server.loadScene(sceneId));
+  ASSERT_TRUE(server.startScene(sceneId));
+
+  EXPECT_TRUE(server.renameScene("old", "new"));
+  EXPECT_EQ(server.getSceneId("old"), "");
+  EXPECT_EQ(server.getSceneId("new"), sceneId);
+  EXPECT_EQ(server.getRuntimeForSceneId(sceneId), runtime);
+  EXPECT_TRUE(scene->isLoaded());
+  EXPECT_TRUE(scene->isRunning());
+  EXPECT_EQ(scene->unloadCount, 0);
+  EXPECT_EQ(scene->stopCount, 0);
+
+  EXPECT_FALSE(server.renameScene("missing", "other"));
+  EXPECT_FALSE(server.renameScene("new", "new"));
 }
 
 TEST(PhSceneServerTest, FindsSceneById) {

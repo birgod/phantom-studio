@@ -80,10 +80,10 @@ QString sceneTypeName(PhScene::SceneType type) {
   return "Custom";
 }
 
-QString sceneStateName(PhScene::SceneState state) {
+QString sceneStateName(PhScene::SceneState state, bool loaded) {
   switch (state) {
   case PhScene::SceneState::Stopped:
-    return "Stopped";
+    return loaded ? "Loaded" : "Stopped";
   case PhScene::SceneState::Running:
     return "Running";
   case PhScene::SceneState::Paused:
@@ -1039,26 +1039,16 @@ void PhOutlinerModel::startScene(const QModelIndex &index) {
     sceneItem = sceneItem->parent;
   // Stopped -> start; paused -> resume (mirrors the inspector playback bar).
   if (sceneItem && sceneItem->sceneState == "Paused") {
-    if (auto runtime = runtimeForSceneId(sceneId))
-      runtime->resume();
-    else
-      runSceneTask(sceneId, [](PhScene &s) { s.resume(); });
-  } else if (auto runtime = runtimeForSceneId(sceneId)) {
-    runtime->start();
-  } else {
-    runSceneTask(sceneId, [](PhScene &s) { s.start(); });
-  }
+    _ss->resumeScene(sceneId);
+  } else
+    _ss->startScene(sceneId);
   refresh();
 }
 
 void PhOutlinerModel::stopScene(const QModelIndex &index) {
   const std::string sceneId = targetSceneId(index);
-  if (!hasSceneId(sceneId))
+  if (!_ss || !_ss->stopScene(sceneId))
     return;
-  if (auto runtime = runtimeForSceneId(sceneId))
-    runtime->stop();
-  else
-    runSceneTask(sceneId, [](PhScene &s) { s.stop(); });
   refresh();
 }
 
@@ -1071,24 +1061,17 @@ void PhOutlinerModel::pauseScene(const QModelIndex &index) {
     sceneItem = sceneItem->parent;
   const QString state = sceneItem ? sceneItem->sceneState : QString{};
   if (state == "Running") {
-    if (auto runtime = runtimeForSceneId(sceneId))
-      runtime->pause();
-    else
-      runSceneTask(sceneId, [](PhScene &s) { s.pause(); });
+    _ss->pauseScene(sceneId);
   } else if (state == "Paused") {
-    if (auto runtime = runtimeForSceneId(sceneId))
-      runtime->resume();
-    else
-      runSceneTask(sceneId, [](PhScene &s) { s.resume(); });
+    _ss->resumeScene(sceneId);
   }
   refresh();
 }
 
 void PhOutlinerModel::stepScene(const QModelIndex &index) {
   const std::string sceneId = targetSceneId(index);
-  if (!hasSceneId(sceneId))
+  if (!_ss || !_ss->stepScene(sceneId))
     return;
-  runSceneTask(sceneId, [](PhScene &s) { s.step(); });
   refresh();
 }
 
@@ -1733,7 +1716,7 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
                                 : QFileInfo(name).completeBaseName();
     sceneItem.objectType = sceneTypeName(sceneInfo.type);
     sceneItem.sceneType = sceneItem.objectType;
-    sceneItem.sceneState = sceneStateName(sceneInfo.state);
+    sceneItem.sceneState = sceneStateName(sceneInfo.state, sceneInfo.loaded);
     const size_t before = signature.size();
     append(sceneItem);
     bool acceptedChild = false;
@@ -1855,7 +1838,8 @@ void PhOutlinerModel::refreshItemDirectory() {
                           ? sceneTypeName(sceneInfoIt->second.type)
                           : "Custom";
     item->sceneState = sceneInfoIt != sceneInfos.end()
-                           ? sceneStateName(sceneInfoIt->second.state)
+                           ? sceneStateName(sceneInfoIt->second.state,
+                                            sceneInfoIt->second.loaded)
                            : "Stopped";
 
     if (item->kind == ItemKind::Scene) {
@@ -1951,7 +1935,7 @@ PhOutlinerModel::appendScene(const PhSceneInfo &sceneInfo) {
                           : QFileInfo(name).completeBaseName();
   item->objectType = sceneTypeName(sceneInfo.type);
   item->sceneType = item->objectType;
-  item->sceneState = sceneStateName(sceneInfo.state);
+  item->sceneState = sceneStateName(sceneInfo.state, sceneInfo.loaded);
   item->sceneId = sceneInfo.id;
   Item *raw = appendItem(std::move(item));
   _roots.push_back(raw);
