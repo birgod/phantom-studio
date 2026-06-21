@@ -70,6 +70,8 @@ struct PhSceneRuntime::Impl {
   std::vector<Control> pendingControls;
 
   std::unique_ptr<std::thread> thread;
+  mutable std::mutex threadIdentityMutex;
+  std::thread::id runtimeThreadId;
   std::atomic<bool> shouldStop{false};
   std::atomic<bool> threaded{false};
   std::atomic<bool> started{false};
@@ -79,6 +81,8 @@ struct PhSceneRuntime::Impl {
 
   mutable std::mutex renderMutex;
   std::unordered_map<uint64_t, RuntimeViewportRenderState> renderStates;
+  mutable std::mutex lifecycleMutex;
+  PhSceneLifecycleSnapshot lifecycleSnapshot;
   mutable std::mutex objectDirectoryMutex;
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory;
 
@@ -92,6 +96,7 @@ PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
   if (_impl->scene)
     if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
       es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
+  refreshLifecycleSnapshot();
   publishObjectDirectory();
 }
 
@@ -114,6 +119,7 @@ void PhSceneRuntime::start() {
         std::make_unique<std::thread>([this]() { this->loopThread(); });
   } else {
     _impl->scene->start();
+    refreshLifecycleSnapshot();
     publishObjectDirectory();
   }
 }
@@ -131,6 +137,7 @@ void PhSceneRuntime::stop() {
   if (_impl->scene &&
       _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
     _impl->scene->stop();
+  refreshLifecycleSnapshot();
   publishObjectDirectory();
 }
 
@@ -150,6 +157,7 @@ void PhSceneRuntime::pause() {
     _impl->pendingControls.push_back(Impl::Control::Pause);
   } else {
     _impl->scene->pause();
+    refreshLifecycleSnapshot();
   }
 }
 
@@ -161,6 +169,7 @@ void PhSceneRuntime::resume() {
     _impl->pendingControls.push_back(Impl::Control::Resume);
   } else {
     _impl->scene->resume();
+    refreshLifecycleSnapshot();
   }
 }
 
@@ -187,9 +196,15 @@ float PhSceneRuntime::getCurrentFPS() const {
 }
 
 void PhSceneRuntime::loopThread() {
+  {
+    std::lock_guard lock(_impl->threadIdentityMutex);
+    _impl->runtimeThreadId = std::this_thread::get_id();
+  }
+
   const uint64_t frequency = SDL_GetPerformanceFrequency();
   uint64_t lastTime = SDL_GetPerformanceCounter();
   _impl->scene->start();
+  refreshLifecycleSnapshot();
 
   while (!_impl->shouldStop.load(std::memory_order_acquire)) {
     const uint64_t now = SDL_GetPerformanceCounter();
@@ -228,6 +243,12 @@ void PhSceneRuntime::loopThread() {
 
   if (_impl->scene->getSceneState() != PhScene::SceneState::Stopped)
     _impl->scene->stop();
+  refreshLifecycleSnapshot();
+
+  {
+    std::lock_guard lock(_impl->threadIdentityMutex);
+    _impl->runtimeThreadId = {};
+  }
 }
 
 void PhSceneRuntime::stepRuntime(double frameTime) {
@@ -328,6 +349,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   }
 
   _impl->scene->flushPendingDeletions();
+  refreshLifecycleSnapshot();
   publishObjectDirectory();
 }
 
@@ -375,10 +397,23 @@ bool PhSceneRuntime::runTaskSync(Task task) {
   const bool threaded = _impl->threaded.load(std::memory_order_acquire);
   const bool started = _impl->started.load(std::memory_order_acquire);
   if (threaded && started) {
+    bool onRuntimeThread = false;
+    {
+      std::lock_guard lock(_impl->threadIdentityMutex);
+      onRuntimeThread = _impl->runtimeThreadId == std::this_thread::get_id();
+    }
+    if (onRuntimeThread) {
+      task(*_impl->scene);
+      refreshLifecycleSnapshot();
+      publishObjectDirectory();
+      return true;
+    }
+
     auto done = std::make_shared<std::promise<void>>();
     auto future = done->get_future();
     postTask([this, task = std::move(task), done](PhScene &scene) mutable {
       task(scene);
+      refreshLifecycleSnapshot();
       publishObjectDirectory();
       done->set_value();
     });
@@ -388,6 +423,7 @@ bool PhSceneRuntime::runTaskSync(Task task) {
 
   if (threaded) {
     task(*_impl->scene);
+    refreshLifecycleSnapshot();
     publishObjectDirectory();
     return true;
   }
@@ -486,6 +522,24 @@ std::shared_ptr<const PhSceneObjectDirectory>
 PhSceneRuntime::latestObjectDirectory() const {
   std::lock_guard lock(_impl->objectDirectoryMutex);
   return _impl->latestObjectDirectory;
+}
+
+PhSceneLifecycleSnapshot PhSceneRuntime::lifecycleSnapshot() const {
+  std::lock_guard lock(_impl->lifecycleMutex);
+  return _impl->lifecycleSnapshot;
+}
+
+void PhSceneRuntime::refreshLifecycleSnapshot() {
+  PhSceneLifecycleSnapshot snapshot;
+  if (_impl->scene) {
+    snapshot.sceneId = _impl->scene->getId();
+    snapshot.sceneType = _impl->scene->getSceneType();
+    snapshot.sceneState = _impl->scene->getSceneState();
+    snapshot.loaded = _impl->scene->isLoaded();
+    snapshot.autoStart = _impl->scene->autoStart();
+  }
+  std::lock_guard lock(_impl->lifecycleMutex);
+  _impl->lifecycleSnapshot = std::move(snapshot);
 }
 
 void PhSceneRuntime::publishObjectDirectory() {

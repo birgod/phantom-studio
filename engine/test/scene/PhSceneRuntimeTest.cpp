@@ -231,6 +231,76 @@ TEST(PhSceneRuntimeTest, RunTaskSyncWaitsForThreadedRuntime) {
   EXPECT_EQ(scene->object.getName(), "ThreadedSync");
 }
 
+TEST(PhSceneRuntimeTest, RunTaskSyncRunsInlineOnRuntimeThread) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+
+  std::mutex mutex;
+  std::condition_variable cv;
+  bool completed = false;
+  bool nestedRan = false;
+  std::thread::id outerThread;
+  std::thread::id nestedThread;
+
+  runtime.start();
+  runtime.postTask([&](PhScene &) {
+    outerThread = std::this_thread::get_id();
+    nestedRan = runtime.runTaskSync([&](PhScene &scene) {
+      nestedThread = std::this_thread::get_id();
+      static_cast<DirectoryScene &>(scene).object.setName("NestedSync");
+    });
+    {
+      std::lock_guard lock(mutex);
+      completed = true;
+    }
+    cv.notify_all();
+  });
+
+  {
+    std::unique_lock lock(mutex);
+    ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(2),
+                            [&completed] { return completed; }));
+  }
+  runtime.stop();
+
+  EXPECT_TRUE(nestedRan);
+  EXPECT_EQ(nestedThread, outerThread);
+  EXPECT_EQ(scene->object.getName(), "NestedSync");
+}
+
+TEST(PhSceneRuntimeTest, PublishesLifecycleSnapshotAtSafePoints) {
+  auto scene = std::make_shared<LifecycleScene>();
+  scene->setAutoStart(false);
+  PhSceneRuntime runtime(scene);
+
+  auto snapshot = runtime.lifecycleSnapshot();
+  EXPECT_EQ(snapshot.sceneId, scene->getId());
+  EXPECT_EQ(snapshot.sceneType, PhScene::SceneType::Custom);
+  EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Stopped);
+  EXPECT_FALSE(snapshot.loaded);
+  EXPECT_FALSE(snapshot.autoStart);
+
+  runtime.load();
+  snapshot = runtime.lifecycleSnapshot();
+  EXPECT_TRUE(snapshot.loaded);
+  EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Stopped);
+
+  runtime.start();
+  snapshot = runtime.lifecycleSnapshot();
+  EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Running);
+
+  runtime.pause();
+  snapshot = runtime.lifecycleSnapshot();
+  EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Paused);
+
+  runtime.unload();
+  snapshot = runtime.lifecycleSnapshot();
+  EXPECT_FALSE(snapshot.loaded);
+  EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Stopped);
+}
+
 TEST(PhSceneRuntimeTest, ProcessesTasksBeforeEventsWithinFrame) {
   auto scene = std::make_shared<RuntimeOrderScene>();
   PhSceneRuntime runtime(scene);
@@ -480,6 +550,52 @@ TEST(PhSceneServerTest, RunsLifecycleBySceneId) {
   EXPECT_FALSE(server.unloadScene("missing-scene-id"));
 }
 
+TEST(PhSceneServerTest, RunsBulkLifecycleThroughRuntimes) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto autoScene = std::make_shared<LifecycleScene>();
+  auto manualScene = std::make_shared<LifecycleScene>();
+  manualScene->setAutoStart(false);
+  ASSERT_TRUE(server.registerScene("auto", autoScene));
+  ASSERT_TRUE(server.registerScene("manual", manualScene));
+
+  server.loadAllScenes();
+  EXPECT_TRUE(autoScene->isLoaded());
+  EXPECT_TRUE(manualScene->isLoaded());
+  EXPECT_EQ(autoScene->loadCount, 1);
+  EXPECT_EQ(manualScene->loadCount, 1);
+
+  server.startAllScenes();
+  EXPECT_TRUE(autoScene->isRunning());
+  EXPECT_EQ(manualScene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(autoScene->startCount, 1);
+  EXPECT_EQ(manualScene->startCount, 0);
+
+  ASSERT_TRUE(server.startScene(manualScene->getId()));
+  server.pauseAllScenes();
+  EXPECT_EQ(autoScene->getSceneState(), PhScene::SceneState::Paused);
+  EXPECT_EQ(manualScene->getSceneState(), PhScene::SceneState::Paused);
+
+  server.resumeAllScenes();
+  EXPECT_TRUE(autoScene->isRunning());
+  EXPECT_TRUE(manualScene->isRunning());
+
+  server.updateRuntimes();
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  server.updateRuntimes();
+  EXPECT_GE(autoScene->updateCount, 1);
+  EXPECT_GE(manualScene->updateCount, 1);
+
+  server.stopAllScenes();
+  EXPECT_EQ(autoScene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(manualScene->getSceneState(), PhScene::SceneState::Stopped);
+
+  server.unloadAllScenes();
+  EXPECT_FALSE(autoScene->isLoaded());
+  EXPECT_FALSE(manualScene->isLoaded());
+}
+
 TEST(PhSceneServerTest, RenameScenePreservesRuntimeAndLifecycleState) {
   PhSceneServer server;
   ASSERT_TRUE(server.initialize());
@@ -513,10 +629,20 @@ TEST(PhSceneServerTest, FindsRegisteredSceneRuntimeForObjectId) {
   auto scene = std::make_shared<DirectoryScene>();
   const std::string objectId = scene->object.getId();
   ASSERT_TRUE(server.registerScene("directory", scene));
+  {
+    std::lock_guard lock(scene->collectMutex);
+    scene->collectThread = {};
+  }
 
   auto runtime = server.findRuntimeForObject(objectId);
+  std::thread::id collectThread;
+  {
+    std::lock_guard lock(scene->collectMutex);
+    collectThread = scene->collectThread;
+  }
 
   EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->getId()));
+  EXPECT_EQ(collectThread, std::thread::id{});
   EXPECT_EQ(server.findRuntimeForObject("missing-object-id"), nullptr);
 }
 

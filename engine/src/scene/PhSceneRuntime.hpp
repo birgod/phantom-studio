@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhEvent.hpp"
 #include "PhRef.hpp"
+#include "PhScene.hpp"
 #include "PhVariant.hpp"
 #include <cstdint>
 #include <functional>
@@ -14,7 +15,6 @@
 
 class PhCommandServer;
 class PhObject;
-class PhScene;
 struct PhSceneObjectDirectory;
 
 struct PH_API PhSceneRenderRequest {
@@ -44,6 +44,14 @@ struct PH_API PhScenePropertyEdit {
   PhRef<PhObject> target;
   std::string name;
   PhVariant value;
+};
+
+struct PH_API PhSceneLifecycleSnapshot {
+  std::string sceneId;
+  PhScene::SceneType sceneType = PhScene::SceneType::Custom;
+  PhScene::SceneState sceneState = PhScene::SceneState::Stopped;
+  bool loaded = false;
+  bool autoStart = false;
 };
 
 /**
@@ -106,6 +114,7 @@ public:
   std::shared_ptr<const PhSceneRenderFrame>
   latestFrame(uint64_t viewportId) const;
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory() const;
+  PhSceneLifecycleSnapshot lifecycleSnapshot() const;
 
   void setThreaded(bool threaded);
   bool isThreaded() const;
@@ -117,5 +126,6 @@ public:
 private:
   void loopThread();
   void stepRuntime(double frameTime);
+  void refreshLifecycleSnapshot();
   void publishObjectDirectory();
 };
