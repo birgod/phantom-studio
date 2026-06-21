@@ -412,7 +412,6 @@ private:
   void finishEdit(bool refreshAfterCommit);
   bool hasSceneId(const std::string &sceneId) const;
   std::string sceneIdForCurrentEdit() const;
-  std::string sceneIdForTarget(PhObject *target) const;
   PhNode3d *resolveNode3dById(const std::string &sceneId,
                               const std::string &nodeId) const;
   PhNode2d *resolveNode2dById(const std::string &sceneId,

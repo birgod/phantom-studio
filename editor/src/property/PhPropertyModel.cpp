@@ -251,37 +251,6 @@ void PhPropertyModel::finishEdit(bool refreshAfterCommit) {
 
 void PhPropertyModel::applyProperty(PhObject *target, std::string name,
                                     PhVariant value) {
-  if (target) {
-    const std::string sceneId = sceneIdForTarget(target);
-    if (!sceneId.empty()) {
-      if (auto runtime = runtimeForSceneId(sceneId)) {
-        const bool threaded = runtime->isThreaded();
-        const uint64_t sessionId =
-            _sceneEditSessionActive && _sceneEditSessionSceneId == sceneId
-                ? _sceneEditSessionId
-                : 0;
-        runtime->applyPropertyEdit(sessionId, PhRef<PhObject>(target),
-                                   std::move(name), std::move(value), _cs);
-        if (threaded) {
-          QPointer<PhPropertyModel> guard(this);
-          runtime->postTask([guard](PhScene &) {
-            if (guard)
-              QMetaObject::invokeMethod(
-                  guard,
-                  [guard]() {
-                    if (guard)
-                      guard->refreshSelection();
-                  },
-                  Qt::QueuedConnection);
-          });
-        } else {
-          runtime->flush();
-        }
-        return;
-      }
-    }
-  }
-
   if (dynamic_cast<PhResource *>(target)) {
     auto *resourceServer = _rs;
     _editSession.apply(_cs, target, std::move(name), std::move(value),
@@ -400,27 +369,6 @@ std::string PhPropertyModel::sceneIdForCurrentEdit() const {
     return hasSceneId(_sceneId) ? _sceneId : std::string{};
   if (!_sceneId.empty())
     return hasSceneId(_sceneId) ? _sceneId : std::string{};
-  return {};
-}
-
-std::string PhPropertyModel::sceneIdForTarget(PhObject *target) const {
-  if (!target)
-    return {};
-  if (auto *scene = dynamic_cast<PhScene *>(target))
-    if (scene->getId() == _sceneId)
-      return _sceneId;
-  if (auto *node = dynamic_cast<PhNode3d *>(target))
-    return node->getScene() ? node->getScene()->getId() : std::string{};
-  if (auto *node = dynamic_cast<PhNode2d *>(target))
-    return node->getScene() ? node->getScene()->getId() : std::string{};
-  if (auto *component = dynamic_cast<PhComponent3d *>(target))
-    return component->getNode() && component->getNode()->getScene()
-               ? component->getNode()->getScene()->getId()
-               : std::string{};
-  if (auto *component = dynamic_cast<PhComponent2d *>(target))
-    return component->getNode() && component->getNode()->getScene()
-               ? component->getNode()->getScene()->getId()
-               : std::string{};
   return {};
 }
 
