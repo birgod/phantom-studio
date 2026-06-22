@@ -6,15 +6,22 @@ Rectangle {
 
     PhScene3dView { id: scene3dView; anchors.fill: parent }
 
-    // FPS readout (viewport render rate)
+    // FPS readout (scene runtime update rate). Polled every frame so the latest
+    // instantaneous rate is shown, to verify the scene loop holds its target.
     Text {
+        id: fpsText
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: 6
         z: 1
-        text: scene3dView.renderFps.toFixed(0) + " FPS"
+        property real fps: 0
+        text: fps.toFixed(2) + " FPS"
         color: "#888899"
         font.pixelSize: 11
+    }
+    FrameAnimation {
+        running: true
+        onTriggered: fpsText.fps = scene3dView.sceneFps
     }
 
     // Gizmo mode toolbar (T / R / S)

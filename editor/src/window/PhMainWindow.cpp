@@ -74,8 +74,10 @@
 #include <QWidget>
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "DockAreaWidget.h"
@@ -86,6 +88,22 @@
 #include "ads_globals.h"
 
 namespace {
+
+// Opt-in to per-scene threaded runtimes for verification. Off by default so the
+// editor keeps its non-threaded behavior; set PH_SCENE_THREADED=1 to run each
+// opened scene on its own runtime thread. Must be applied before start().
+bool sceneThreadingEnabled() {
+  static const bool enabled = [] {
+    const char *v = std::getenv("PH_SCENE_THREADED");
+    return v && std::string_view(v) == "1";
+  }();
+  return enabled;
+}
+
+void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
+  if (runtime && sceneThreadingEnabled())
+    runtime->setThreaded(true);
+}
 
 // OBS-style panel chrome painted on top of an ADS dock area: the area stays
 // rectangular (tiles cleanly), and the content is inset by a padding and given
@@ -823,6 +841,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     ss->registerScene(assetPath.toStdString(), scene);
     ss->loadScene(scene->getId());
     std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
+    applySceneThreadingPolicy(sceneRuntime);
     // Restore the saved running state (persisted via autoStart on save). New
     // scenes default to OFF: setAutoStart(false) above is not overwritten when
     // there is no .scene file to load.
@@ -913,6 +932,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     ss->registerScene(assetPath.toStdString(), scene);
     ss->loadScene(scene->getId());
     std::shared_ptr<PhSceneRuntime> sceneRuntime = runtimeForPath(assetPath);
+    applySceneThreadingPolicy(sceneRuntime);
 
     auto *dock = _dockManager->createDockWidget(sceneName);
     // Layout save/restore matches docks by objectName; the title (basename)
@@ -1035,6 +1055,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
               editorCameraNode ? editorCameraNode->getId() : std::string{};
         });
     sceneRuntime->flush();
+    // Threading is applied after the synchronous editor-camera setup above so
+    // that flush() still drains it on the calling thread.
+    applySceneThreadingPolicy(sceneRuntime);
     // Restore the saved running state (persisted via autoStart on save). New
     // scenes default to OFF: setAutoStart(false) above is not overwritten when
     // there is no .scene file to load.

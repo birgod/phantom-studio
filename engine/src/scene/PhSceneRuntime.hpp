@@ -121,6 +121,13 @@ public:
   float getCurrentFPS() const;
 
 private:
+  // Play-state transitions. The threaded loop stays running independent of
+  // these so an opened-but-stopped scene still renders; controls are queued for
+  // the runtime thread (threaded) or applied inline (non-threaded).
+  enum class Control { Start, Stop, Pause, Resume };
+  bool postControl(Control control);
+  void applyControl(Control control);
+
   void loopThread();
   void stepRuntime(double frameTime);
   void refreshLifecycleSnapshot();

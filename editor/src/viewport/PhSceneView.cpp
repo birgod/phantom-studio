@@ -100,13 +100,11 @@ bool PhSceneView::runSceneTask(std::function<void(PhScene &)> task) {
   if (!_runtime || _sceneId.empty() || !task)
     return false;
 
-  auto guardedTask = sceneIdGuardedTask(_sceneId, std::move(task));
-  if (_runtime->isThreaded()) {
-    _runtime->postTask(std::move(guardedTask));
+  _runtime->postTask(sceneIdGuardedTask(_sceneId, std::move(task)));
+  // Threaded runtimes drain themselves; non-threaded callers need an immediate
+  // safe-point drain to keep the existing synchronous behavior.
+  if (_runtime->isThreaded())
     return false;
-  }
-
-  _runtime->postTask(std::move(guardedTask));
   _runtime->flush();
   return true;
 }
@@ -200,6 +198,12 @@ void PhSceneView::sampleRenderFps() {
   const float smoothed = prev > 0.0f ? prev * 0.6f + windowed * 0.4f : windowed;
   _renderFps.store(smoothed, std::memory_order_relaxed);
   emit renderFpsChanged();
+  // The runtime owns the scene rate; just re-notify so QML re-reads it.
+  emit sceneFpsChanged();
+}
+
+float PhSceneView::sceneFps() const {
+  return _runtime ? _runtime->getCurrentFPS() : 0.0f;
 }
 
 QSGNode *PhSceneView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {

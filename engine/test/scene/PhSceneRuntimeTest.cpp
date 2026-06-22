@@ -153,7 +153,7 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsEventDispatch) {
   runtime.setTargetFPS(240.0f);
 
   const auto callerThread = std::this_thread::get_id();
-  runtime.start();
+  // setThreaded spins the loop; events dispatch on it regardless of play state.
   runtime.postEvent(keyEvent(30, 4));
 
   {
@@ -164,7 +164,7 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsEventDispatch) {
         }));
   }
 
-  runtime.stop();
+  runtime.setThreaded(false); // join the loop thread
 
   EXPECT_NE(scene->eventThread, callerThread);
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{30}));
@@ -301,6 +301,78 @@ TEST(PhSceneRuntimeTest, PublishesLifecycleSnapshotAtSafePoints) {
   EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Stopped);
 }
 
+TEST(PhSceneRuntimeTest, RunsLifecycleTransitionsOnThreadedRuntime) {
+  auto scene = std::make_shared<LifecycleScene>();
+  scene->setAutoStart(false);
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+
+  // The lifecycle snapshot is republished at each step's safe point, so poll it
+  // rather than assuming a control takes effect on the caller thread.
+  auto waitForState = [&runtime](PhScene::SceneState state) {
+    for (int i = 0; i < 400; ++i) {
+      if (runtime.lifecycleSnapshot().sceneState == state)
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  };
+
+  runtime.start();
+  EXPECT_TRUE(waitForState(PhScene::SceneState::Running));
+
+  runtime.pause();
+  EXPECT_TRUE(waitForState(PhScene::SceneState::Paused));
+
+  runtime.resume();
+  EXPECT_TRUE(waitForState(PhScene::SceneState::Running));
+
+  runtime.stop();
+  EXPECT_TRUE(waitForState(PhScene::SceneState::Stopped));
+
+  // Join the loop so the transition counters are safe to read.
+  runtime.setThreaded(false);
+  EXPECT_EQ(scene->startCount, 1);
+  EXPECT_EQ(scene->pauseCount, 1);
+  EXPECT_EQ(scene->resumeCount, 1);
+  EXPECT_EQ(scene->stopCount, 1);
+}
+
+TEST(PhSceneRuntimeTest, RunsLoadUnloadOnThreadedRuntime) {
+  auto scene = std::make_shared<LifecycleScene>();
+  scene->setAutoStart(false);
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+  runtime.start();
+
+  // start() auto-loads the scene on the loop thread before running. load() and
+  // unload() use runTaskSync, so they execute on that thread and refresh the
+  // snapshot before returning — a deterministic checkpoint without polling.
+  runtime.runTaskSync([](PhScene &) {});
+  {
+    auto snapshot = runtime.lifecycleSnapshot();
+    EXPECT_TRUE(snapshot.loaded);
+    EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Running);
+  }
+
+  // unload() on the runtime thread stops the running scene first, then unloads.
+  runtime.unload();
+  {
+    auto snapshot = runtime.lifecycleSnapshot();
+    EXPECT_FALSE(snapshot.loaded);
+    EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Stopped);
+  }
+
+  runtime.setThreaded(false); // join the loop before reading counters
+
+  EXPECT_EQ(scene->loadCount, 1); // auto-loaded once by start()
+  EXPECT_EQ(scene->startCount, 1);
+  EXPECT_EQ(scene->stopCount, 1); // unload() stopped the running scene
+  EXPECT_EQ(scene->unloadCount, 1);
+}
+
 TEST(PhSceneRuntimeTest, ProcessesTasksBeforeEventsWithinFrame) {
   auto scene = std::make_shared<RuntimeOrderScene>();
   PhSceneRuntime runtime(scene);
@@ -310,6 +382,33 @@ TEST(PhSceneRuntimeTest, ProcessesTasksBeforeEventsWithinFrame) {
     static_cast<RuntimeOrderScene &>(scene).taskRan = true;
   });
   runtime.update();
+
+  EXPECT_TRUE(scene->eventSawTask);
+  EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{40}));
+}
+
+TEST(PhSceneRuntimeTest, ProcessesTasksBeforeEventsOnThreadedRuntime) {
+  auto scene = std::make_shared<RuntimeOrderScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+  runtime.start();
+
+  // Posted task first, then the event: each frame drains tasks before events,
+  // so the event handler must observe the task as already run.
+  runtime.postTask([](PhScene &scene) {
+    static_cast<RuntimeOrderScene &>(scene).taskRan = true;
+  });
+  runtime.postEvent(keyEvent(40, 5));
+
+  {
+    std::unique_lock lock(scene->mutex);
+    ASSERT_TRUE(
+        scene->eventCv.wait_for(lock, std::chrono::seconds(2), [&scene] {
+          return !scene->sequences.empty();
+        }));
+  }
+  runtime.stop();
 
   EXPECT_TRUE(scene->eventSawTask);
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{40}));
@@ -388,6 +487,80 @@ TEST(PhSceneRuntimeTest, PostPropertyEditResolvesTargetInsideRuntimeTask) {
 
   commands.redo();
   EXPECT_EQ(scene->object.getName(), "RuntimeResolved");
+}
+
+TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesUnderThreadedRuntime) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+  PhCommandServer commands;
+  ASSERT_TRUE(commands.initialize());
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+  runtime.start();
+
+  auto setNameEdit = [](std::string value) {
+    return [value = std::move(value)](
+               PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
+      auto &directoryScene = static_cast<DirectoryScene &>(runtimeScene);
+      return PhScenePropertyEdit{PhRef<PhObject>(&directoryScene.object),
+                                 "name", PhVariant(value)};
+    };
+  };
+
+  constexpr uint64_t sessionId = 7;
+  runtime.beginPropertyEdit(sessionId);
+  runtime.postPropertyEdit(sessionId, setNameEdit("First"), &commands);
+  runtime.postPropertyEdit(sessionId, setNameEdit("Second"), &commands);
+  runtime.endPropertyEdit(sessionId, &commands);
+
+  // FIFO drain: runTaskSync completes only after the queued edits above run on
+  // the runtime thread, giving a deterministic checkpoint without sleeping.
+  runtime.runTaskSync([](PhScene &) {});
+  runtime.stop();
+
+  EXPECT_EQ(scene->object.getName(), "Second");
+  ASSERT_TRUE(commands.canUndo());
+
+  commands.undo();
+  EXPECT_EQ(scene->object.getName(), "Initial");
+
+  commands.redo();
+  EXPECT_EQ(scene->object.getName(), "Second");
+}
+
+TEST(PhSceneRuntimeTest, DiscretePropertyEditUnderThreadedRuntimeIsUndoable) {
+  auto scene = std::make_shared<DirectoryScene>();
+  PhSceneRuntime runtime(scene);
+  PhCommandServer commands;
+  ASSERT_TRUE(commands.initialize());
+  runtime.setThreaded(true);
+  runtime.setTargetFPS(240.0f);
+  runtime.start();
+
+  // sessionId 0 => discrete edit: a single command emitted from the runtime
+  // thread, with no surrounding begin/end gesture.
+  runtime.postPropertyEdit(
+      0,
+      [](PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
+        auto &directoryScene = static_cast<DirectoryScene &>(runtimeScene);
+        return PhScenePropertyEdit{PhRef<PhObject>(&directoryScene.object),
+                                   "name",
+                                   PhVariant(std::string("ThreadedDiscrete"))};
+      },
+      &commands);
+
+  // FIFO drain: the edit above is enqueued before this sync task.
+  runtime.runTaskSync([](PhScene &) {});
+  runtime.stop();
+
+  EXPECT_EQ(scene->object.getName(), "ThreadedDiscrete");
+  ASSERT_TRUE(commands.canUndo());
+
+  commands.undo();
+  EXPECT_EQ(scene->object.getName(), "Initial");
+
+  commands.redo();
+  EXPECT_EQ(scene->object.getName(), "ThreadedDiscrete");
 }
 
 TEST(PhSceneRuntimeTest, StopStopsSceneStartedOutsideRuntime) {

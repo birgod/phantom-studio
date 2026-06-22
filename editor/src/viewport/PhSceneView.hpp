@@ -17,6 +17,7 @@ class QTimer;
 class PhSceneView : public QQuickItem {
   Q_OBJECT
   Q_PROPERTY(float renderFps READ renderFps NOTIFY renderFpsChanged)
+  Q_PROPERTY(float sceneFps READ sceneFps NOTIFY sceneFpsChanged)
 
 public:
   explicit PhSceneView(QQuickItem *parent = nullptr);
@@ -32,8 +33,13 @@ public:
   // second), measured from the interval between handleBeforeRendering() calls.
   float renderFps() const { return _renderFps.load(std::memory_order_relaxed); }
 
+  // Scene update rate reported by the owning runtime (the runtime-thread loop
+  // rate when threaded, or the engine tick rate when non-threaded).
+  float sceneFps() const;
+
 signals:
   void renderFpsChanged();
+  void sceneFpsChanged();
 
 protected:
   bool isTextureProvider() const override { return true; }

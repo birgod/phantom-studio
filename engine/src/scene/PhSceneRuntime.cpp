@@ -58,8 +58,10 @@ T *findSceneObjectById(PhScene &scene, const std::string &id) {
 } // namespace
 
 struct PhSceneRuntime::Impl {
-  enum class Control { Pause, Resume };
-
+  // The threaded loop is kept running by `threaded`/`loopRunning`, independent
+  // of scene play state, so an opened-but-stopped scene still renders and
+  // processes editor work. Play-state changes ride PhSceneRuntime::Control
+  // through here.
   std::shared_ptr<PhScene> scene;
   PhEventQueue eventQueue;
   std::mutex taskMutex;
@@ -74,7 +76,7 @@ struct PhSceneRuntime::Impl {
   std::thread::id runtimeThreadId;
   std::atomic<bool> shouldStop{false};
   std::atomic<bool> threaded{false};
-  std::atomic<bool> started{false};
+  std::atomic<bool> loopRunning{false};
 
   std::atomic<float> targetFPS{60.0f};
   std::atomic<float> currentFPS{0.0f};
@@ -101,45 +103,52 @@ PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
 }
 
 PhSceneRuntime::~PhSceneRuntime() {
-  stop();
+  setThreaded(false); // join the loop thread if running
+  if (_impl->scene &&
+      _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
+    _impl->scene->stop();
   if (_impl->scene)
     if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
       es->unregisterQueue(_impl->scene.get(), &_impl->eventQueue);
 }
 
-void PhSceneRuntime::start() {
+// Queue a play-state control for a threaded runtime, or apply it inline for a
+// non-threaded one. Returns true when the control was applied inline.
+bool PhSceneRuntime::postControl(Control control) {
   if (!_impl->scene)
-    return;
-  if (_impl->started.exchange(true, std::memory_order_acq_rel))
-    return;
-
+    return false;
   if (_impl->threaded.load(std::memory_order_acquire)) {
-    _impl->shouldStop.store(false, std::memory_order_release);
-    _impl->thread =
-        std::make_unique<std::thread>([this]() { this->loopThread(); });
-  } else {
-    _impl->scene->start();
-    refreshLifecycleSnapshot();
-    publishObjectDirectory();
+    std::lock_guard lock(_impl->controlMutex);
+    _impl->pendingControls.push_back(control);
+    return false;
   }
-}
-
-void PhSceneRuntime::stop() {
-  const bool wasStarted =
-      _impl->started.exchange(false, std::memory_order_acq_rel);
-
-  if (wasStarted && _impl->thread && _impl->thread->joinable()) {
-    _impl->shouldStop.store(true, std::memory_order_release);
-    _impl->thread->join();
-    _impl->thread.reset();
-  }
-
-  if (_impl->scene &&
-      _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
-    _impl->scene->stop();
+  applyControl(control);
   refreshLifecycleSnapshot();
   publishObjectDirectory();
+  return true;
 }
+
+void PhSceneRuntime::applyControl(Control control) {
+  switch (control) {
+  case Control::Start:
+    _impl->scene->start();
+    break;
+  case Control::Stop:
+    if (_impl->scene->getSceneState() != PhScene::SceneState::Stopped)
+      _impl->scene->stop();
+    break;
+  case Control::Pause:
+    _impl->scene->pause();
+    break;
+  case Control::Resume:
+    _impl->scene->resume();
+    break;
+  }
+}
+
+void PhSceneRuntime::start() { postControl(Control::Start); }
+
+void PhSceneRuntime::stop() { postControl(Control::Stop); }
 
 void PhSceneRuntime::load() {
   runTaskSync([](PhScene &scene) { scene.load(); });
@@ -149,34 +158,34 @@ void PhSceneRuntime::unload() {
   runTaskSync([](PhScene &scene) { scene.unload(); });
 }
 
-void PhSceneRuntime::pause() {
-  if (!_impl->scene)
-    return;
-  if (_impl->threaded.load(std::memory_order_acquire)) {
-    std::lock_guard lock(_impl->controlMutex);
-    _impl->pendingControls.push_back(Impl::Control::Pause);
-  } else {
-    _impl->scene->pause();
-    refreshLifecycleSnapshot();
-  }
-}
+void PhSceneRuntime::pause() { postControl(Control::Pause); }
 
-void PhSceneRuntime::resume() {
-  if (!_impl->scene)
-    return;
-  if (_impl->threaded.load(std::memory_order_acquire)) {
-    std::lock_guard lock(_impl->controlMutex);
-    _impl->pendingControls.push_back(Impl::Control::Resume);
-  } else {
-    _impl->scene->resume();
-    refreshLifecycleSnapshot();
-  }
-}
+void PhSceneRuntime::resume() { postControl(Control::Resume); }
 
 void PhSceneRuntime::setThreaded(bool threaded) {
-  if (_impl->started.load(std::memory_order_acquire))
+  const bool current = _impl->threaded.load(std::memory_order_acquire);
+  if (current == threaded)
     return;
-  _impl->threaded.store(threaded, std::memory_order_release);
+
+  if (threaded) {
+    if (!_impl->scene)
+      return;
+    // Spin the loop thread now; it runs continuously (render + editor work)
+    // regardless of scene play state until threading is turned off.
+    _impl->threaded.store(true, std::memory_order_release);
+    _impl->shouldStop.store(false, std::memory_order_release);
+    _impl->loopRunning.store(true, std::memory_order_release);
+    _impl->thread =
+        std::make_unique<std::thread>([this]() { this->loopThread(); });
+  } else {
+    if (_impl->thread && _impl->thread->joinable()) {
+      _impl->shouldStop.store(true, std::memory_order_release);
+      _impl->thread->join();
+      _impl->thread.reset();
+    }
+    _impl->loopRunning.store(false, std::memory_order_release);
+    _impl->threaded.store(false, std::memory_order_release);
+  }
 }
 
 bool PhSceneRuntime::isThreaded() const {
@@ -203,7 +212,8 @@ void PhSceneRuntime::loopThread() {
 
   const uint64_t frequency = SDL_GetPerformanceFrequency();
   uint64_t lastTime = SDL_GetPerformanceCounter();
-  _impl->scene->start();
+  // The loop does not start the scene: play state is driven by Control entries
+  // (start/stop/pause/resume) so an opened scene renders while still Stopped.
   refreshLifecycleSnapshot();
 
   while (!_impl->shouldStop.load(std::memory_order_acquire)) {
@@ -241,8 +251,8 @@ void PhSceneRuntime::loopThread() {
                               std::memory_order_relaxed);
   }
 
-  if (_impl->scene->getSceneState() != PhScene::SceneState::Stopped)
-    _impl->scene->stop();
+  // Loop teardown leaves the scene's play state intact (decoupled from the
+  // thread); the owner stops/unloads the scene explicitly.
   refreshLifecycleSnapshot();
 
   {
@@ -254,17 +264,13 @@ void PhSceneRuntime::loopThread() {
 void PhSceneRuntime::stepRuntime(double frameTime) {
   constexpr double fixedDt = 1.0 / 60.0;
 
-  std::vector<Impl::Control> controls;
+  std::vector<Control> controls;
   {
     std::lock_guard lock(_impl->controlMutex);
     controls.swap(_impl->pendingControls);
   }
-  for (const auto control : controls) {
-    if (control == Impl::Control::Pause)
-      _impl->scene->pause();
-    else
-      _impl->scene->resume();
-  }
+  for (const auto control : controls)
+    applyControl(control);
 
   {
     std::lock_guard lock(_impl->taskMutex);
@@ -373,11 +379,22 @@ void PhSceneRuntime::update() {
   _impl->tickLastTime = now;
   if (frameTime > 0.25)
     frameTime = 0.25;
+  if (frameTime > 0.0)
+    _impl->currentFPS.store(static_cast<float>(1.0 / frameTime),
+                            std::memory_order_relaxed);
 
   stepRuntime(frameTime);
 }
 
-void PhSceneRuntime::flush() { update(); }
+void PhSceneRuntime::flush() {
+  // Drain queued work at a safe point without advancing simulation time or the
+  // frame-rate measurement; threaded runtimes drain themselves on their loop.
+  if (_impl->threaded.load(std::memory_order_acquire))
+    return;
+  if (!_impl->scene)
+    return;
+  stepRuntime(0.0);
+}
 
 void PhSceneRuntime::postEvent(PhEventEnvelope event) {
   _impl->eventQueue.enqueue(std::move(event));
@@ -395,8 +412,8 @@ bool PhSceneRuntime::runTaskSync(Task task) {
     return false;
 
   const bool threaded = _impl->threaded.load(std::memory_order_acquire);
-  const bool started = _impl->started.load(std::memory_order_acquire);
-  if (threaded && started) {
+  const bool loopRunning = _impl->loopRunning.load(std::memory_order_acquire);
+  if (threaded && loopRunning) {
     bool onRuntimeThread = false;
     {
       std::lock_guard lock(_impl->threadIdentityMutex);
