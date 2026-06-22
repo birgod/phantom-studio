@@ -32,4 +32,8 @@ public:
   // every component through this interface, so it needs no per-type knowledge.
   virtual void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {}
   virtual void updateTextures() {}
+
+  // Whether this component shows live streaming content (video / webcam), so the
+  // owning scene must keep redrawing even while stopped.
+  virtual bool hasLiveContent() const { return false; }
 };

@@ -33,7 +33,19 @@ struct RuntimeViewportRenderState {
   PhScene3dRenderer renderer3d;
   std::shared_ptr<const PhSceneRenderFrame> latestFrame;
   uint64_t nextFrameIndex = 1;
+  PhSceneRenderRequest lastRenderedRequest;
+  bool hasRenderedFrame = false;
 };
+
+// Whether two requests would produce the same image, so an unchanged static
+// scene can reuse its last frame instead of re-rendering + reading back.
+bool sameRenderOutput(const PhSceneRenderRequest &a,
+                      const PhSceneRenderRequest &b) {
+  return a.width == b.width && a.height == b.height &&
+         a.clearColor == b.clearColor && a.cameraId == b.cameraId &&
+         a.editorView == b.editorView &&
+         a.selectedObjectIds == b.selectedObjectIds;
+}
 
 std::shared_ptr<const PhSceneRenderFrame>
 makeFrame(const PhSceneRenderRequest &request, uint64_t frameIndex,
@@ -276,16 +288,26 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     std::lock_guard lock(_impl->taskMutex);
     _impl->pendingTasks.swap(_impl->processingTasks);
   }
+  const bool tasksRan = !_impl->processingTasks.empty();
   for (auto &task : _impl->processingTasks)
     if (task)
       task(*_impl->scene);
   _impl->processingTasks.clear();
 
-  _impl->eventQueue.drain(
-      [this](const PhEventEnvelope &e) { _impl->scene->onSceneEvent(e); });
+  bool eventsRan = false;
+  _impl->eventQueue.drain([this, &eventsRan](const PhEventEnvelope &e) {
+    eventsRan = true;
+    _impl->scene->onSceneEvent(e);
+  });
 
   const bool running =
       _impl->scene->getSceneState() == PhScene::SceneState::Running;
+
+  // A static, idle scene need not re-render: only redraw when it is animating
+  // (running), holds live streaming content (video/webcam), or something may
+  // have changed it this step (controls/tasks/events).
+  const bool sceneMaybeDirty = running || !controls.empty() || tasksRan ||
+                               eventsRan || _impl->scene->hasLiveContent();
   if (!running) {
     _impl->tickAccumulator = 0.0;
   } else {
@@ -309,22 +331,27 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     if (request.viewportId == 0 || request.width <= 0 || request.height <= 0)
       continue;
 
-    std::shared_ptr<const PhSceneRenderFrame> frame;
-    uint64_t frameIndex = 0;
-    {
-      std::lock_guard lock(_impl->renderMutex);
-      std::lock_guard gpuLock(runtimeGpuRenderMutex());
-      auto &state = _impl->renderStates[request.viewportId];
-      frameIndex = state.nextFrameIndex++;
+    std::lock_guard lock(_impl->renderMutex);
+    auto &state = _impl->renderStates[request.viewportId];
 
+    // Skip re-rendering a static scene whose output cannot have changed.
+    if (state.hasRenderedFrame && !sceneMaybeDirty &&
+        sameRenderOutput(state.lastRenderedRequest, request))
+      continue;
+
+    const uint64_t frameIndex = state.nextFrameIndex++;
+    const PhImage *image = nullptr;
+
+    // Hold the shared GPU lock only around the GPU work; the CPU frame copy
+    // below runs outside it so other runtimes are not blocked by the memcpy.
+    {
+      std::lock_guard gpuLock(runtimeGpuRenderMutex());
       if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
         scene2d->updateTextures();
         state.renderer2d.setSize(request.width, request.height);
         state.renderer2d.setClearColor(scene2d->getClearColor());
-        if (state.renderer2d.render(*scene2d)) {
-          if (const PhImage *image = state.renderer2d.image())
-            frame = makeFrame(request, frameIndex, *image);
-        }
+        if (state.renderer2d.render(*scene2d))
+          image = state.renderer2d.image();
       } else if (auto *scene3d =
                      dynamic_cast<PhScene3d *>(_impl->scene.get())) {
         auto *camera = findSceneObjectById<PhCameraComponent3d>(
@@ -342,15 +369,16 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
                               ? state.renderer3d.renderEditor(*scene3d, *camera,
                                                               selectedNodes)
                               : state.renderer3d.render(*scene3d);
-          if (ok) {
-            if (const PhImage *image = state.renderer3d.image())
-              frame = makeFrame(request, frameIndex, *image);
-          }
+          if (ok)
+            image = state.renderer3d.image();
         }
       }
+    }
 
-      if (frame)
-        state.latestFrame = frame;
+    if (image) {
+      state.latestFrame = makeFrame(request, frameIndex, *image);
+      state.lastRenderedRequest = request;
+      state.hasRenderedFrame = true;
     }
   }
 

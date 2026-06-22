@@ -161,6 +161,22 @@ void PhScene2d::updateTextures() {
       comp->updateTextures();
 }
 
+static bool nodeHasLiveContent(const PhNode2d *node) {
+  if (!node)
+    return false;
+  for (auto *comp : node->getAllComponents())
+    if (comp && comp->hasLiveContent())
+      return true;
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    if (nodeHasLiveContent(node->getChild(i)))
+      return true;
+  return false;
+}
+
+bool PhScene2d::hasLiveContent() const {
+  return nodeHasLiveContent(getRootNode());
+}
+
 // ---------------------------------------------------------------------------
 // Canvas GPU texture
 // ---------------------------------------------------------------------------

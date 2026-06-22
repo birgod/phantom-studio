@@ -39,6 +39,7 @@ public:
   const PhNode2d *getRootNode() const;
 
   void updateTextures();
+  bool hasLiveContent() const override;
 
   // Canvas GPU texture (Sampler | ColorTarget). Created lazily, recreated on
   // resize.

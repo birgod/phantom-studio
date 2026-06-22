@@ -38,6 +38,7 @@ public:
   bool isFlipVertical() const;
 
   void updateTextures() override;
+  bool hasLiveContent() const override;
   void render2d(PhGpuCommandBuffer &commandBuffer,
                 const PhMatrix4f &orthoProjection) override;
 

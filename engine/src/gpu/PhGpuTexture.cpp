@@ -97,6 +97,10 @@ struct PhGpuTexture::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUTexture *texture = nullptr;
   PhGpuTextureDesc desc;
+  // Cached readback transfer buffer, reused across download() calls and only
+  // recreated when the required size changes.
+  SDL_GPUTransferBuffer *downloadBuffer = nullptr;
+  uint32_t downloadBufferSize = 0;
 };
 
 PhGpuTexture::PhGpuTexture() : _impl(std::make_unique<Impl>()) {}
@@ -107,6 +111,11 @@ PhGpuTexture::PhGpuTexture(PhGpuTexture &&) noexcept = default;
 PhGpuTexture &PhGpuTexture::operator=(PhGpuTexture &&) noexcept = default;
 
 void PhGpuTexture::destroy() {
+  if (_impl->downloadBuffer && _impl->device) {
+    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
+    _impl->downloadBuffer = nullptr;
+    _impl->downloadBufferSize = 0;
+  }
   if (_impl->texture && _impl->device) {
     SDL_ReleaseGPUTexture(_impl->device, _impl->texture);
     _impl->texture = nullptr;
@@ -304,15 +313,25 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
 
-  SDL_GPUTransferBufferCreateInfo transferInfo{};
-  transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-  transferInfo.size = _impl->desc.width * _impl->desc.height * 4;
+  const uint32_t size = _impl->desc.width * _impl->desc.height * 4;
 
-  SDL_GPUTransferBuffer *transferBuffer =
-      SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
-
-  if (!transferBuffer)
-    return false;
+  // Reuse the cached download buffer; recreate it only when the size changes.
+  if (_impl->downloadBuffer && _impl->downloadBufferSize != size) {
+    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
+    _impl->downloadBuffer = nullptr;
+    _impl->downloadBufferSize = 0;
+  }
+  if (!_impl->downloadBuffer) {
+    SDL_GPUTransferBufferCreateInfo transferInfo{};
+    transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    transferInfo.size = size;
+    _impl->downloadBuffer =
+        SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+    if (!_impl->downloadBuffer)
+      return false;
+    _impl->downloadBufferSize = size;
+  }
+  SDL_GPUTransferBuffer *transferBuffer = _impl->downloadBuffer;
 
   SDL_GPUTextureTransferInfo transferDst{};
   transferDst.transfer_buffer = transferBuffer;
@@ -330,34 +349,29 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   textureRegion.layer = 0;
 
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
-  if (!copyPass) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+  if (!copyPass)
     return false;
-  }
 
   SDL_DownloadFromGPUTexture(copyPass, &textureRegion, &transferDst);
 
   SDL_EndGPUCopyPass(copyPass);
 
-  bool submitResult = SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
-  if (!submitResult) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+  // Wait on a fence for just this submission instead of stalling the whole
+  // device (SDL_WaitForGPUIdle), so unrelated GPU work is not blocked.
+  SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
+  if (!fence)
     return false;
-  }
-
-  SDL_WaitForGPUIdle(_impl->device);
+  SDL_WaitForGPUFences(_impl->device, true, &fence, 1);
+  SDL_ReleaseGPUFence(_impl->device, fence);
 
   void *mappedData =
       SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
-  if (!mappedData) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+  if (!mappedData)
     return false;
-  }
 
-  std::memcpy(destination, mappedData, transferInfo.size);
+  std::memcpy(destination, mappedData, size);
 
   SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
-  SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
 
   commandBuffer.invalidate();
 

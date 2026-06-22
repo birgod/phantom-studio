@@ -242,6 +242,10 @@ void PhSpriteRendererComponent2d::updateTextures() {
     _impl->texture->update();
 }
 
+bool PhSpriteRendererComponent2d::hasLiveContent() const {
+  return _impl->texture && _impl->texture->isLive();
+}
+
 void PhSpriteRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
                                            const PhMatrix4f &ortho) {
   if (!ensurePipeline())

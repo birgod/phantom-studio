@@ -49,6 +49,11 @@ public:
   // Override in streaming textures (e.g. PhWebCamTexture) to upload new data.
   virtual void update();
 
+  // Whether this texture streams new content over time (video / webcam), so a
+  // scene owning it must keep redrawing even while stopped. Static textures
+  // return false.
+  virtual bool isLive() const { return false; }
+
 protected:
   void onEnable() override;
   void onDisable() override;

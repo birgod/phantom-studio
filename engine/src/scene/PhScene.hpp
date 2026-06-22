@@ -60,6 +60,11 @@ public:
   virtual std::vector<PhObject *> collectObjects() const;
   PhObject *findObjectById(std::string_view id) const;
 
+  // Whether the scene holds live streaming content (video / webcam) that keeps
+  // changing without an explicit edit, so a runtime must keep redrawing it even
+  // while stopped. Default false; overridden by scene types that can hold it.
+  virtual bool hasLiveContent() const { return false; }
+
   bool isRunning() const;
   void setRunning(bool running);
 
