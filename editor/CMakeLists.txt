@@ -19,7 +19,7 @@ if(USE_CONAN)
 endif()
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets Svg REQUIRED)
+find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets Svg QuickPrivate REQUIRED)
 
 file(GLOB_RECURSE INCLUDES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
@@ -65,6 +65,8 @@ target_include_directories(PhEditor
 )
 
 target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Svg)
+# QSGPlainTexture (in-place viewport texture updates) lives in Quick private API.
+target_link_libraries(PhEditor PRIVATE Qt6::QuickPrivate)
 target_link_libraries(PhEditor PUBLIC PhEngine)
 target_link_libraries(PhEditor PRIVATE qtadvanceddocking-qt6)
 

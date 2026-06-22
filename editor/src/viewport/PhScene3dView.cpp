@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QtQuick/private/qsgplaintexture_p.h>
 #include <vector>
 
 namespace {
@@ -35,7 +36,9 @@ private:
   QQuickItem *_item;
   QQuickWindow *_window;
 
-  QSGTexture *_qsgTexture = nullptr;
+  // Reused across frames: the same GPU texture is kept and only its pixels are
+  // re-uploaded, avoiding a per-frame texture alloc/free that jitters present.
+  QSGPlainTexture *_plainTexture = nullptr;
   uint64_t _frameIndex = 0;
   // Kept alive so the QImage below can wrap its pixels without a deep copy
   // until the next frame replaces it (the GPU upload completes before then).
@@ -446,7 +449,7 @@ PhScene3dView::PhScene3dViewNode::PhScene3dViewNode(QQuickItem *item)
   _window = item->window();
 }
 
-PhScene3dView::PhScene3dViewNode::~PhScene3dViewNode() { delete _qsgTexture; }
+PhScene3dView::PhScene3dViewNode::~PhScene3dViewNode() { delete _plainTexture; }
 
 QSGTexture *PhScene3dView::PhScene3dViewNode::texture() const {
   return QSGSimpleTextureNode::texture();
@@ -461,14 +464,19 @@ void PhScene3dView::PhScene3dViewNode::sync() {
     _frame = frame;
     QImage qimg(_frame->rgba.data(), _frame->width, _frame->height,
                 _frame->width * 4, QImage::Format_RGBA8888);
-    delete _qsgTexture;
-    _qsgTexture =
-        _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
-    setTexture(_qsgTexture);
-    setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
-    setFiltering(QSGTexture::Linear);
+    if (!_plainTexture) {
+      _plainTexture = new QSGPlainTexture();
+      setTexture(_plainTexture);
+      setTextureCoordinatesTransform(QSGSimpleTextureNode::NoTransform);
+      setFiltering(QSGTexture::Linear);
+    }
+    // Re-upload into the existing GPU texture (recreated only if the size
+    // changes), instead of allocating a fresh texture every frame.
+    _plainTexture->setHasAlphaChannel(false);
+    _plainTexture->setImage(qimg);
+    markDirty(QSGNode::DirtyMaterial);
     _frameIndex = frame->frameIndex;
-  } else if (!_qsgTexture && _window) {
+  } else if (!_plainTexture) {
     // No engine frame has arrived yet. A QSGSimpleTextureNode with a null
     // texture makes the renderer call updateSampledImage() with no image, which
     // on the D3D12 RHI backend fails to build a pipeline and wedges the scene
@@ -476,8 +484,9 @@ void PhScene3dView::PhScene3dViewNode::sync() {
     // node is always renderable; it is replaced the moment a real frame lands.
     QImage placeholder(1, 1, QImage::Format_RGBA8888);
     placeholder.fill(Qt::transparent);
-    _qsgTexture = _window->createTextureFromImage(placeholder);
-    setTexture(_qsgTexture);
+    _plainTexture = new QSGPlainTexture();
+    _plainTexture->setImage(placeholder);
+    setTexture(_plainTexture);
     setFiltering(QSGTexture::Linear);
   }
   setRect(_item->boundingRect());
