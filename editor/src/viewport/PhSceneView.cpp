@@ -57,9 +57,8 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
   connect(this, &QQuickItem::windowChanged, this,
           &PhSceneView::handleWindowChanged);
 
-  // Frames are counted on the render thread; sample the count on a fixed window
-  // here to produce a stable, properly averaged rate.
-  _lastSampleTime = std::chrono::steady_clock::now();
+  // renderFps is measured per-frame on the render thread; this timer only
+  // drives hidden-view detection (frame count) and refreshes the QML bindings.
   _fpsTimer = new QTimer(this);
   _fpsTimer->setInterval(500);
   connect(_fpsTimer, &QTimer::timeout, this, &PhSceneView::sampleRenderFps);
@@ -113,7 +112,21 @@ void PhSceneView::setRuntimeRenderRequest(PhSceneRenderRequest request) {
   if (!_runtime || _sceneId.empty())
     return;
   request.viewportId = _viewportId;
+  // A hidden view must not drive scene rendering, regardless of what the
+  // derived viewport requests.
+  if (!_renderingActive)
+    request.enabled = false;
   _runtime->setRenderRequest(std::move(request));
+}
+
+void PhSceneView::setRenderingActive(bool active) {
+  if (_renderingActive == active)
+    return;
+  _renderingActive = active;
+  // Re-send the request so it is disabled (paused) or restored (resumed); the
+  // derived view rebuilds the real request, which setRuntimeRenderRequest
+  // gates.
+  refreshRenderRequest();
 }
 
 std::shared_ptr<const PhSceneRenderFrame>
@@ -177,28 +190,33 @@ void PhSceneView::handleBeforeRendering() {
     return;
   onPreRender();
   doRender();
+
+  // Instantaneous present rate: 1 / interval since the previous frame, stored
+  // raw so the readout shows the latest frame rather than a smoothed average.
+  const auto now = std::chrono::steady_clock::now();
+  if (_lastRenderTime.time_since_epoch().count() != 0) {
+    const double dt =
+        std::chrono::duration<double>(now - _lastRenderTime).count();
+    if (dt > 0.0)
+      _renderFps.store(static_cast<float>(1.0 / dt), std::memory_order_relaxed);
+  }
+  _lastRenderTime = now;
+
   _frameCount.fetch_add(1, std::memory_order_relaxed);
   update();
   window()->update();
 }
 
 void PhSceneView::sampleRenderFps() {
-  const auto now = std::chrono::steady_clock::now();
-  const double elapsed =
-      std::chrono::duration<double>(now - _lastSampleTime).count();
-  _lastSampleTime = now;
-
   const uint32_t frames = _frameCount.exchange(0, std::memory_order_relaxed);
-  if (elapsed <= 0.0)
-    return;
 
-  const float windowed = static_cast<float>(frames / elapsed);
-  // Light smoothing across windows to settle the last displayed digit.
-  const float prev = _renderFps.load(std::memory_order_relaxed);
-  const float smoothed = prev > 0.0f ? prev * 0.6f + windowed * 0.4f : windowed;
-  _renderFps.store(smoothed, std::memory_order_relaxed);
+  // No frames presented this window => the view is hidden (e.g. tabbed behind),
+  // so pause its scene rendering; resume as soon as Qt presents it again.
+  setRenderingActive(frames > 0);
+
+  // renderFps is updated per-frame in handleBeforeRendering; just refresh the
+  // QML bindings (scene rate is owned by the runtime and read on demand).
   emit renderFpsChanged();
-  // The runtime owns the scene rate; just re-notify so QML re-reads it.
   emit sceneFpsChanged();
 }
 

@@ -383,8 +383,14 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   }
 
   _impl->scene->flushPendingDeletions();
-  refreshLifecycleSnapshot();
-  publishObjectDirectory();
+
+  // Republish the lifecycle snapshot and object directory only when the scene
+  // may have changed this step. An idle, static scene would otherwise rebuild a
+  // full reflected directory DTO every frame for no reason.
+  if (sceneMaybeDirty) {
+    refreshLifecycleSnapshot();
+    publishObjectDirectory();
+  }
 }
 
 void PhSceneRuntime::update() {

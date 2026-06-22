@@ -6,22 +6,26 @@ Rectangle {
 
     PhScene3dView { id: scene3dView; anchors.fill: parent }
 
-    // FPS readout (scene runtime update rate). Polled every frame so the latest
-    // instantaneous rate is shown, to verify the scene loop holds its target.
+    // FPS readout "scene (viewport)": scene = runtime update rate, viewport =
+    // Qt present rate. Polled every frame so the latest values are shown.
     Text {
         id: fpsText
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: 6
         z: 1
-        property real fps: 0
-        text: fps.toFixed(2) + " FPS"
+        property real sceneFps: 0
+        property real viewFps: 0
+        text: sceneFps.toFixed(2) + " (" + viewFps.toFixed(2) + ") FPS"
         color: "#888899"
         font.pixelSize: 11
     }
     FrameAnimation {
         running: true
-        onTriggered: fpsText.fps = scene3dView.sceneFps
+        onTriggered: {
+            fpsText.sceneFps = scene3dView.sceneFps
+            fpsText.viewFps = scene3dView.renderFps
+        }
     }
 
     // Gizmo mode toolbar (T / R / S)

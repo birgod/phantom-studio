@@ -29,8 +29,8 @@ public:
   bool hasScene() const { return !_sceneId.empty(); }
   uint64_t viewportId() const { return _viewportId; }
 
-  // Smoothed viewport render rate (frames the Qt render thread pushes per
-  // second), measured from the interval between handleBeforeRendering() calls.
+  // Latest instantaneous viewport present rate (1 / interval between
+  // handleBeforeRendering() calls), updated every frame without smoothing.
   float renderFps() const { return _renderFps.load(std::memory_order_relaxed); }
 
   // Scene update rate reported by the owning runtime (the runtime-thread loop
@@ -80,6 +80,9 @@ protected:
   void setRuntimeRenderRequest(PhSceneRenderRequest request);
   std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;
   virtual void onRuntimeChanged() {}
+  // Re-send the current render request; called when rendering resumes so a
+  // viewport that was paused (hidden) starts producing frames again.
+  virtual void refreshRenderRequest() {}
 
 private slots:
   void handleWindowChanged(QQuickWindow *window);
@@ -93,18 +96,26 @@ private:
   void releaseResources() override final;
   // Computes a time-windowed average from the frames counted since the last
   // sample, then emits renderFpsChanged(). Runs on the GUI thread (timer).
+  // Also pauses/resumes the runtime render request based on whether Qt is still
+  // presenting this view (no frames in a window => hidden => stop rendering
+  // it).
   void sampleRenderFps();
+  // Gate the runtime render request on whether the view is actually displayed.
+  void setRenderingActive(bool active);
 
   std::string _sceneId;
   std::shared_ptr<PhSceneRuntime> _runtime;
   uint64_t _viewportId = 0;
 
+  // Whether the view is currently displayed; when false its runtime render
+  // request is disabled so the scene thread skips rendering + readback for it.
+  bool _renderingActive = true;
   // Incremented on the Qt render thread, drained on the GUI thread.
   std::atomic<uint32_t> _frameCount{0};
-  // Smoothed result, written/read on the GUI thread.
+  // Latest instantaneous present rate, written on the render thread.
   std::atomic<float> _renderFps{0.0f};
-  // GUI-thread bookkeeping for the sampling window.
-  std::chrono::steady_clock::time_point _lastSampleTime{};
+  // Render-thread timestamp of the previous frame, for the instantaneous rate.
+  std::chrono::steady_clock::time_point _lastRenderTime{};
   // GUI-thread timer that samples the rate and refreshes QML bindings.
   QTimer *_fpsTimer = nullptr;
 };

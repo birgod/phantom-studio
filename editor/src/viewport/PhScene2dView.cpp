@@ -54,6 +54,9 @@ private:
   QQuickWindow *_window;
   QSGTexture *_qsgTexture = nullptr;
   uint64_t _frameIndex = 0;
+  // Kept alive so the QImage below can wrap its pixels without a deep copy
+  // until the next frame replaces it (the GPU upload completes before then).
+  std::shared_ptr<const PhSceneRenderFrame> _frame;
 };
 
 // ---------------------------------------------------------------------------
@@ -505,11 +508,14 @@ void PhScene2dView::PhScene2dViewNode::sync(const QRectF &viewportRect) {
   auto *view = static_cast<PhScene2dView *>(_item);
   auto frame = view ? view->latestRuntimeFrame() : nullptr;
   if (frame && frame->isValid() && frame->frameIndex != _frameIndex) {
-    QImage qimg(frame->rgba.data(), frame->width, frame->height,
-                frame->width * 4, QImage::Format_RGBA8888);
+    // Retain the frame so the QImage can reference its pixels without a deep
+    // copy; the texture's upload completes before _frame is replaced next sync.
+    _frame = frame;
+    QImage qimg(_frame->rgba.data(), _frame->width, _frame->height,
+                _frame->width * 4, QImage::Format_RGBA8888);
     delete _qsgTexture;
-    _qsgTexture = _window->createTextureFromImage(
-        qimg.copy(), QQuickWindow::TextureIsOpaque);
+    _qsgTexture =
+        _window->createTextureFromImage(qimg, QQuickWindow::TextureIsOpaque);
     setTexture(_qsgTexture);
     setFiltering(QSGTexture::Linear);
     _frameIndex = frame->frameIndex;

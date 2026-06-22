@@ -97,10 +97,21 @@ struct PhGpuTexture::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUTexture *texture = nullptr;
   PhGpuTextureDesc desc;
-  // Cached readback transfer buffer, reused across download() calls and only
-  // recreated when the required size changes.
-  SDL_GPUTransferBuffer *downloadBuffer = nullptr;
-  uint32_t downloadBufferSize = 0;
+
+  // Double-buffered, pipelined readback: each download() submits the current
+  // frame's copy without waiting and returns the *previous* frame's pixels (its
+  // GPU copy is finished by now, so the fence wait is essentially free). This
+  // keeps the GPU->CPU stall off the render loop's critical path at a cost of
+  // one frame of latency. A slot's `fence` is non-null while its readback is in
+  // flight; the two slots ping-pong so a slot being read is never the one being
+  // written.
+  struct DownloadSlot {
+    SDL_GPUTransferBuffer *buffer = nullptr;
+    uint32_t size = 0;
+    SDL_GPUFence *fence = nullptr;
+  };
+  DownloadSlot downloadSlots[2];
+  int downloadIndex = 0;
 };
 
 PhGpuTexture::PhGpuTexture() : _impl(std::make_unique<Impl>()) {}
@@ -111,10 +122,14 @@ PhGpuTexture::PhGpuTexture(PhGpuTexture &&) noexcept = default;
 PhGpuTexture &PhGpuTexture::operator=(PhGpuTexture &&) noexcept = default;
 
 void PhGpuTexture::destroy() {
-  if (_impl->downloadBuffer && _impl->device) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
-    _impl->downloadBuffer = nullptr;
-    _impl->downloadBufferSize = 0;
+  if (_impl->device) {
+    for (auto &slot : _impl->downloadSlots) {
+      if (slot.fence)
+        SDL_ReleaseGPUFence(_impl->device, slot.fence);
+      if (slot.buffer)
+        SDL_ReleaseGPUTransferBuffer(_impl->device, slot.buffer);
+      slot = {};
+    }
   }
   if (_impl->texture && _impl->device) {
     SDL_ReleaseGPUTexture(_impl->device, _impl->texture);
@@ -315,26 +330,25 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
 
   const uint32_t size = _impl->desc.width * _impl->desc.height * 4;
 
-  // Reuse the cached download buffer; recreate it only when the size changes.
-  if (_impl->downloadBuffer && _impl->downloadBufferSize != size) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
-    _impl->downloadBuffer = nullptr;
-    _impl->downloadBufferSize = 0;
+  // --- Submit this frame's readback into the current slot (no wait) ---
+  Impl::DownloadSlot &cur = _impl->downloadSlots[_impl->downloadIndex];
+  if (cur.buffer && cur.size != size) {
+    SDL_ReleaseGPUTransferBuffer(_impl->device, cur.buffer);
+    cur.buffer = nullptr;
+    cur.size = 0;
   }
-  if (!_impl->downloadBuffer) {
+  if (!cur.buffer) {
     SDL_GPUTransferBufferCreateInfo transferInfo{};
     transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
     transferInfo.size = size;
-    _impl->downloadBuffer =
-        SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
-    if (!_impl->downloadBuffer)
+    cur.buffer = SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+    if (!cur.buffer)
       return false;
-    _impl->downloadBufferSize = size;
+    cur.size = size;
   }
-  SDL_GPUTransferBuffer *transferBuffer = _impl->downloadBuffer;
 
   SDL_GPUTextureTransferInfo transferDst{};
-  transferDst.transfer_buffer = transferBuffer;
+  transferDst.transfer_buffer = cur.buffer;
   transferDst.offset = 0;
 
   SDL_GPUTextureRegion textureRegion{};
@@ -351,31 +365,36 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
   if (!copyPass)
     return false;
-
   SDL_DownloadFromGPUTexture(copyPass, &textureRegion, &transferDst);
-
   SDL_EndGPUCopyPass(copyPass);
 
-  // Wait on a fence for just this submission instead of stalling the whole
-  // device (SDL_WaitForGPUIdle), so unrelated GPU work is not blocked.
   SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
   if (!fence)
     return false;
-  SDL_WaitForGPUFences(_impl->device, true, &fence, 1);
-  SDL_ReleaseGPUFence(_impl->device, fence);
-
-  void *mappedData =
-      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
-  if (!mappedData)
-    return false;
-
-  std::memcpy(destination, mappedData, size);
-
-  SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
-
+  cur.fence = fence;
   commandBuffer.invalidate();
 
-  return true;
+  // --- Resolve the previous frame's readback (its copy is already done, so the
+  // fence wait is essentially free) into `destination` ---
+  Impl::DownloadSlot &prev = _impl->downloadSlots[1 - _impl->downloadIndex];
+  bool filled = false;
+  if (prev.fence) {
+    SDL_WaitForGPUFences(_impl->device, true, &prev.fence, 1);
+    SDL_ReleaseGPUFence(_impl->device, prev.fence);
+    prev.fence = nullptr;
+    // Skip a stale slot whose size no longer matches (e.g. after a resize).
+    if (prev.buffer && prev.size == size) {
+      if (void *mapped =
+              SDL_MapGPUTransferBuffer(_impl->device, prev.buffer, false)) {
+        std::memcpy(destination, mapped, size);
+        SDL_UnmapGPUTransferBuffer(_impl->device, prev.buffer);
+        filled = true;
+      }
+    }
+  }
+
+  _impl->downloadIndex = 1 - _impl->downloadIndex;
+  return filled;
 }
 
 void *PhGpuTexture::nativeTexture() const { return _impl->texture; }

@@ -89,13 +89,13 @@
 
 namespace {
 
-// Opt-in to per-scene threaded runtimes for verification. Off by default so the
-// editor keeps its non-threaded behavior; set PH_SCENE_THREADED=1 to run each
-// opened scene on its own runtime thread. Must be applied before start().
+// Per-scene threaded runtimes are the default: each opened scene runs on its own
+// runtime thread. Set PH_SCENE_THREADED=0 to opt out (fall back to driving the
+// scenes from the editor frame loop). Must be applied before start().
 bool sceneThreadingEnabled() {
   static const bool enabled = [] {
     const char *v = std::getenv("PH_SCENE_THREADED");
-    return v && std::string_view(v) == "1";
+    return !(v && std::string_view(v) == "0");
   }();
   return enabled;
 }
