@@ -431,6 +431,10 @@ void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
                 guard->refreshObjectSnapshot(true);
               if (!guard->_nodeId.empty() || !guard->_node2dId.empty())
                 guard->refreshSelection();
+              // Scene-level properties (e.g. frame rate) edited via undo/redo
+              // must re-sync too, so their fields mirror the restored value.
+              if (!guard->_sceneId.empty())
+                guard->refreshSceneSnapshot(true);
             },
             Qt::QueuedConnection);
     });
@@ -2390,7 +2394,10 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*target));
   if (!typeInfo)
     return nullptr;
-  auto *prop = typeInfo->getProperty(name);
+  // findProperty walks base classes (e.g. frameRate on the PhScene base of a
+  // PhScene3d) and adjusts the object pointer for the resolving type.
+  void *resolved = target;
+  auto *prop = typeInfo->findProperty(name, target, &resolved);
   if (!prop || prop->isReadOnly())
     return nullptr;
   auto *propType = prop->getType();
@@ -2398,7 +2405,7 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
     out = static_cast<int64_t>(value.toLongLong());
     return prop;
   }
-  if (!phVariantFromQVariant(prop->getValue(target), value, out))
+  if (!phVariantFromQVariant(prop->getValue(resolved), value, out))
     return nullptr;
   return prop;
 }

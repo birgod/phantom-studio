@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhEvent.hpp"
+#include "PhFrameRate.hpp"
 #include "PhObject.hpp"
 #include <cstdint>
 #include <memory>
@@ -70,6 +71,13 @@ public:
 
   bool autoStart() const;
   void setAutoStart(bool autoStart);
+
+  PhFrameRate frameRate() const;
+  void setFrameRate(PhFrameRate frameRate);
+  float customFrameRate() const;
+  void setCustomFrameRate(float fps);
+  // Resolved playback rate in frames-per-second, honoring Fps_Custom.
+  float resolvedFps() const;
 
 protected:
   virtual void onSceneLoad();

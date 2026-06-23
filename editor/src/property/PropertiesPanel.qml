@@ -132,7 +132,12 @@ Rectangle {
         // follow directly.
 
         Repeater {
-            model: propertyModel.hasScene ? propertyModel.sceneProperties : []
+            // Scene-level properties belong to the scene itself: only show them
+            // when nothing more specific (node / object / resource) is selected.
+            model: (propertyModel.hasScene && !propertyModel.hasObject &&
+                    !propertyModel.hasNode && !propertyModel.hasNode2d &&
+                    !propertyModel.hasResource)
+                   ? propertyModel.sceneProperties : []
             delegate: PropertyField {
                 prop: modelData
                 revisionKey: propertyModel.revision

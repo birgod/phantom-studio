@@ -116,8 +116,8 @@ public:
   void setThreaded(bool threaded);
   bool isThreaded() const;
 
-  void setTargetFPS(float fps);
-  float getTargetFPS() const;
+  // Measured loop rate. The target rate is owned by the scene (resolvedFps),
+  // read on the runtime thread each step.
   float getCurrentFPS() const;
 
 private:

@@ -90,7 +90,6 @@ struct PhSceneRuntime::Impl {
   std::atomic<bool> threaded{false};
   std::atomic<bool> loopRunning{false};
 
-  std::atomic<float> targetFPS{60.0f};
   std::atomic<float> currentFPS{0.0f};
 
   mutable std::mutex renderMutex;
@@ -204,14 +203,6 @@ bool PhSceneRuntime::isThreaded() const {
   return _impl->threaded.load(std::memory_order_acquire);
 }
 
-void PhSceneRuntime::setTargetFPS(float fps) {
-  _impl->targetFPS.store(fps, std::memory_order_release);
-}
-
-float PhSceneRuntime::getTargetFPS() const {
-  return _impl->targetFPS.load(std::memory_order_acquire);
-}
-
 float PhSceneRuntime::getCurrentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
@@ -242,7 +233,9 @@ void PhSceneRuntime::loopThread() {
     // high-resolution wait: SDL_Delay(ms) truncates to whole milliseconds and
     // snaps to the OS scheduler granularity, so e.g. a 16.6ms frame degrades to
     // ~15.6ms/jitter. SDL_DelayPrecise hits the target without that rounding.
-    const float target = _impl->targetFPS.load(std::memory_order_relaxed);
+    // The target rate is owned by the scene; reading it here (on the runtime
+    // thread) is safe and picks up property edits applied in stepRuntime.
+    const float target = _impl->scene->resolvedFps();
     if (target > 0.0f) {
       const uint64_t targetTicks = static_cast<uint64_t>(
           static_cast<double>(frequency) / static_cast<double>(target));
@@ -274,8 +267,6 @@ void PhSceneRuntime::loopThread() {
 }
 
 void PhSceneRuntime::stepRuntime(double frameTime) {
-  constexpr double fixedDt = 1.0 / 60.0;
-
   std::vector<Control> controls;
   {
     std::lock_guard lock(_impl->controlMutex);
@@ -311,6 +302,10 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   if (!running) {
     _impl->tickAccumulator = 0.0;
   } else {
+    // One simulation step per scene frame; derived after draining tasks so a
+    // frame-rate edit applied this step takes effect immediately.
+    const float fps = _impl->scene->resolvedFps();
+    const double fixedDt = fps > 0.0f ? 1.0 / fps : 1.0 / 60.0;
     _impl->tickAccumulator += frameTime;
     while (_impl->tickAccumulator >= fixedDt) {
       _impl->scene->update(fixedDt);

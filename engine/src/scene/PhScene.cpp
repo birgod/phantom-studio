@@ -7,6 +7,8 @@ struct PhScene::Impl {
   SceneState sceneState = SceneState::Stopped;
   bool loaded = false;
   bool autoStart = true;
+  PhFrameRate frameRate = PhFrameRate::Fps_60;
+  float customFrameRate = 60.0f;
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
 };
@@ -117,6 +119,21 @@ void PhScene::setRunning(bool running) {
 bool PhScene::autoStart() const { return _impl->autoStart; }
 
 void PhScene::setAutoStart(bool autoStart) { _impl->autoStart = autoStart; }
+
+PhFrameRate PhScene::frameRate() const { return _impl->frameRate; }
+
+void PhScene::setFrameRate(PhFrameRate frameRate) {
+  _impl->frameRate = frameRate;
+}
+
+float PhScene::customFrameRate() const { return _impl->customFrameRate; }
+
+void PhScene::setCustomFrameRate(float fps) { _impl->customFrameRate = fps; }
+
+float PhScene::resolvedFps() const {
+  return phFrameRateToFps(_impl->frameRate, _impl->customFrameRate);
+}
+
 void PhScene::onSceneLoad() {}
 void PhScene::onSceneUnload() {}
 void PhScene::onSceneStart() {}
@@ -156,5 +173,8 @@ PH_REGISTRATION {
   PhType<PhScene>("PhScene")
       .base_class<PhObject>()
       .property("autoStart", &PhScene::autoStart, &PhScene::setAutoStart)
-      .property_meta("editorVisible", false);
+      .property_meta("editorVisible", false)
+      .property("frameRate", &PhScene::frameRate, &PhScene::setFrameRate)
+      .property("customFrameRate", &PhScene::customFrameRate,
+                &PhScene::setCustomFrameRate);
 }
