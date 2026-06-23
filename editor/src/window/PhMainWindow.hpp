@@ -113,6 +113,8 @@ private:
   void setupLayoutButton();
   void populateLayoutMenu(QMenu *menu);
   void applyLayoutState(const QByteArray &state);
+  // Strip duplicate dock entries from a serialized layout before restoring it.
+  static QByteArray sanitizeLayoutState(const QByteArray &state);
   void saveLayoutTemplate();
   // Re-resolve _viewportArea after restoreState recreates the dock areas.
   void rebindViewportArea();

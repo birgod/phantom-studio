@@ -72,6 +72,8 @@
 #include <QVBoxLayout>
 #include <QVariant>
 #include <QWidget>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -1254,8 +1256,19 @@ void PhMainWindow::onSceneDockClosed(const QString &assetPath) {
 
     if (ss)
       ss->unregisterScene(assetPath.toStdString());
+
+    // Remove the dock from the manager, not just hide it. A closed-but-retained
+    // dock keeps its objectName (the asset path) registered, so reopening the
+    // scene creates a second dock with the same name. saveState() then writes
+    // duplicate <Widget> entries and restoreState() later places the single
+    // live dock multiple times, desyncing the area's tab bar and crashing.
+    // deleteDockWidget() removes it now (object deletion is deferred) so the
+    // layout captured by the persistOpenScenes() below stays clean.
+    auto *closingDock = it->second.dock;
     _sceneEntries.erase(it);
     _sceneOpenOrder.removeAll(assetPath);
+    if (closingDock)
+      closingDock->deleteDockWidget();
   }
 
   // Rebuild now that the scene registration is gone so no stale id/directory
@@ -1379,8 +1392,10 @@ void PhMainWindow::clearAllScenes() {
     }
     if (ss)
       ss->unregisterScene(path.toStdString());
+    // Delete, don't just close: a retained closed dock would linger in the
+    // manager and pollute the next project's serialized layout.
     if (entry.dock)
-      entry.dock->closeDockWidget();
+      entry.dock->deleteDockWidget();
   }
   _outlinerModel->setActiveSceneName({});
   _outlinerModel->rebuild();
@@ -1894,7 +1909,7 @@ void PhMainWindow::applyLayoutState(const QByteArray &state) {
     return;
 
   _restoringLayout = true;
-  _dockManager->restoreState(state);
+  _dockManager->restoreState(sanitizeLayoutState(state));
   rebindViewportArea();
 
   // Scene docks unknown to the captured layout were closed by restoreState;
@@ -1908,6 +1923,45 @@ void PhMainWindow::applyLayoutState(const QByteArray &state) {
 
   onViewportAreaCurrentChanged(_viewportArea ? _viewportArea->currentIndex()
                                              : -1);
+}
+
+QByteArray PhMainWindow::sanitizeLayoutState(const QByteArray &state) {
+  // ADS restoreState() accepts raw XML (sniffed via "<?xml") or compressed
+  // state; uncompress so we can inspect and rewrite the dock tree.
+  QByteArray xml = state.startsWith("<?xml") ? state : qUncompress(state);
+  if (xml.isEmpty())
+    return state;
+
+  // Drop duplicate <Widget> entries that share an objectName. Older sessions
+  // could serialize the same scene dock more than once (a closed dock used to
+  // linger in the manager, so reopening created a second dock with the same
+  // name). ADS re-parents the single live dock for each occurrence, which
+  // desyncs the area's tab bar and crashes on the next insertion. Keep the
+  // first occurrence; applyLayoutState()'s re-dock pass re-shows it if it was
+  // the closed one. Empty areas left behind are dropped by ADS on restore.
+  QXmlStreamReader reader(xml);
+  QByteArray out;
+  QXmlStreamWriter writer(&out);
+  QSet<QString> seen;
+  bool changed = false;
+  while (!reader.atEnd()) {
+    const auto token = reader.readNext();
+    if (token == QXmlStreamReader::StartElement &&
+        reader.name() == QLatin1String("Widget")) {
+      const QString name = reader.attributes().value("Name").toString();
+      if (seen.contains(name)) {
+        reader.skipCurrentElement();
+        changed = true;
+        continue;
+      }
+      seen.insert(name);
+    }
+    writer.writeCurrentToken(reader);
+  }
+
+  if (reader.hasError() || !changed)
+    return state;
+  return out;
 }
 
 void PhMainWindow::rebindViewportArea() {
