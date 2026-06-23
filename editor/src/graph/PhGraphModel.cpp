@@ -113,6 +113,11 @@ std::shared_ptr<PhSceneRuntime> PhGraphModel::runtimeForScene() const {
   return runtimeForSceneId(_sceneId);
 }
 
+float PhGraphModel::sceneFps() const {
+  auto runtime = runtimeForScene();
+  return runtime ? runtime->getCurrentFPS() : 0.0f;
+}
+
 std::shared_ptr<PhSceneRuntime>
 PhGraphModel::runtimeForSceneId(const std::string &sceneId) const {
   if (sceneId.empty())

@@ -68,6 +68,10 @@ public:
 
   Q_INVOKABLE void refresh();
 
+  // Runtime update rate of the bound scene (0 when none). The graph has no
+  // rendered viewport, so only this scene-side FPS is exposed.
+  Q_INVOKABLE float sceneFps() const;
+
   // Canvas picked a node (empty id clears): reported to the selection hub.
   Q_INVOKABLE void selectNode(const QString &id);
 

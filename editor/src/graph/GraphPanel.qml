@@ -654,4 +654,22 @@ Rectangle {
         text: "Right-click to add a node"
         color: "#5a5a5a"; font.pixelSize: 14
     }
+
+    // FPS readout: graph has no rendered viewport, so only the scene (runtime
+    // update rate) is shown. Polled every frame for the latest value.
+    Text {
+        id: fpsText
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 6
+        z: 1
+        property real sceneFps: 0
+        text: sceneFps.toFixed(2) + " FPS"
+        color: "#888899"
+        font.pixelSize: 11
+    }
+    FrameAnimation {
+        running: true
+        onTriggered: fpsText.sceneFps = graphModel ? graphModel.sceneFps() : 0
+    }
 }
