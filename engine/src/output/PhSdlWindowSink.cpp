@@ -96,11 +96,21 @@ bool PhSdlWindowSink::open() {
   if (_impl->fullscreen)
     _impl->window.setFullscreen(true);
 
-  if (!gs->getDevice()->claimWindow(_impl->window.nativeWindow())) {
+  auto *device = gs->getDevice();
+  if (!device->claimWindow(_impl->window.nativeWindow())) {
     _impl->window.destroy();
     return false;
   }
   _impl->claimed = true;
+
+  // Decouple this output's present from the display refresh: with the default
+  // vsync, the present cadence beats against the scene render rate and causes
+  // periodic frame hitches. Mailbox (tear-free triple buffer) is preferred;
+  // fall back to Immediate, else leave vsync.
+  if (!device->setSwapchainPresentMode(_impl->window.nativeWindow(),
+                                       PhGpuDevice::PresentMode::Mailbox))
+    device->setSwapchainPresentMode(_impl->window.nativeWindow(),
+                                    PhGpuDevice::PresentMode::Immediate);
   SDL_AddEventWatch(eventWatch, &_impl->watch);
   return true;
 }

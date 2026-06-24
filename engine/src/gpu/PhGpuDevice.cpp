@@ -161,6 +161,29 @@ void PhGpuDevice::releaseWindow(void *nativeWindow) {
                                  static_cast<SDL_Window *>(nativeWindow));
 }
 
+bool PhGpuDevice::setSwapchainPresentMode(void *nativeWindow,
+                                          PresentMode mode) {
+  if (!_impl->device || !nativeWindow)
+    return false;
+  auto *window = static_cast<SDL_Window *>(nativeWindow);
+  SDL_GPUPresentMode sdlMode = SDL_GPU_PRESENTMODE_VSYNC;
+  switch (mode) {
+  case PresentMode::Mailbox:
+    sdlMode = SDL_GPU_PRESENTMODE_MAILBOX;
+    break;
+  case PresentMode::Immediate:
+    sdlMode = SDL_GPU_PRESENTMODE_IMMEDIATE;
+    break;
+  case PresentMode::Vsync:
+    sdlMode = SDL_GPU_PRESENTMODE_VSYNC;
+    break;
+  }
+  if (!SDL_WindowSupportsGPUPresentMode(_impl->device, window, sdlMode))
+    return false;
+  return SDL_SetGPUSwapchainParameters(
+      _impl->device, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, sdlMode);
+}
+
 PhGpuTextureFormat
 PhGpuDevice::getSwapchainTextureFormat(void *nativeWindow) const {
   if (!_impl->device || !nativeWindow)

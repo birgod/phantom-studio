@@ -54,6 +54,14 @@ public:
   void releaseWindow(void *nativeWindow);
   PhGpuTextureFormat getSwapchainTextureFormat(void *nativeWindow) const;
 
+  // Swapchain present mode for a claimed window. Vsync (the default) paces
+  // present to the display refresh; Mailbox/Immediate decouple it (useful for a
+  // secondary output window so its vsync cadence doesn't beat against the scene
+  // render rate). Returns false when the mode is unsupported (swapchain
+  // unchanged), so the caller can fall back.
+  enum class PresentMode { Vsync, Mailbox, Immediate };
+  bool setSwapchainPresentMode(void *nativeWindow, PresentMode mode);
+
   // Get native device handle (for debugging)
   void *nativeDevice() const;
 
