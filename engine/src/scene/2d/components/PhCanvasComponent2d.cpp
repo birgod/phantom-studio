@@ -5,6 +5,7 @@
 #include "PhGpuSampler.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhImage.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
@@ -39,6 +40,24 @@ PhGpuTexture *PhCanvasComponent2d::getGpuTexture() const {
 }
 PhGpuSampler *PhCanvasComponent2d::getGpuSampler() const {
   return _impl->sampler.get();
+}
+
+bool PhCanvasComponent2d::renderToImage(PhImage &out) {
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+  auto cb = gs->getDevice()->acquireCommandBuffer();
+  if (!cb || !cb->isValid())
+    return false;
+  if (!render(*cb)) // renders content into the master texture (+ mipmaps)
+    return false;
+  if (!_impl->texture)
+    return false;
+  const int w = _impl->width, h = _impl->height;
+  if (out.width() != w || out.height() != h ||
+      out.format() != PhImage::Format::RGBA8)
+    out.resize(w, h, PhImage::Format::RGBA8);
+  return _impl->texture->download(*cb, out.data()); // submits + waits
 }
 
 void PhCanvasComponent2d::onStop() {

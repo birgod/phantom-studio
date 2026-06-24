@@ -97,6 +97,9 @@ struct PhGpuTexture::Impl {
   SDL_GPUDevice *device = nullptr;
   SDL_GPUTexture *texture = nullptr;
   PhGpuTextureDesc desc;
+  // When true the texture is owned elsewhere (e.g. a swapchain image) and must
+  // not be released by destroy().
+  bool borrowed = false;
 
   // Cached readback transfer buffer, reused across download() calls and only
   // recreated when the required size changes.
@@ -117,10 +120,11 @@ void PhGpuTexture::destroy() {
     _impl->downloadBuffer = nullptr;
     _impl->downloadBufferSize = 0;
   }
-  if (_impl->texture && _impl->device) {
+  if (_impl->texture && _impl->device && !_impl->borrowed) {
     SDL_ReleaseGPUTexture(_impl->device, _impl->texture);
-    _impl->texture = nullptr;
   }
+  _impl->texture = nullptr;
+  _impl->borrowed = false;
   _impl->device = nullptr;
 }
 
@@ -202,10 +206,20 @@ void PhGpuTexture::initInternal(void *device, void *texture,
   _impl->device = static_cast<SDL_GPUDevice *>(device);
   _impl->texture = static_cast<SDL_GPUTexture *>(texture);
   _impl->desc = desc;
+  _impl->borrowed = false;
+}
+
+void PhGpuTexture::initBorrowed(void *device, void *texture,
+                                const PhGpuTextureDesc &desc) {
+  destroy();
+  _impl->device = static_cast<SDL_GPUDevice *>(device);
+  _impl->texture = static_cast<SDL_GPUTexture *>(texture);
+  _impl->desc = desc;
+  _impl->borrowed = true;
 }
 
 bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
-                                   const PhImage &image) {
+                                   const PhImage &image, bool cycle) {
   if (!_impl->device || !_impl->texture)
     return false;
 
@@ -294,7 +308,7 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
     return false;
   }
 
-  SDL_UploadToGPUTexture(copyPass, &transferSrc, &textureRegion, false);
+  SDL_UploadToGPUTexture(copyPass, &transferSrc, &textureRegion, cycle);
 
   SDL_EndGPUCopyPass(copyPass);
 

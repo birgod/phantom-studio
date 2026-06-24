@@ -9,6 +9,19 @@
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 
+namespace {
+PhGpuTextureFormat fromSdlTextureFormat(SDL_GPUTextureFormat format) {
+  switch (format) {
+  case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:
+    return PhGpuTextureFormat::RGBA8;
+  case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM:
+    return PhGpuTextureFormat::BGRA8;
+  default:
+    return PhGpuTextureFormat::BGRA8;
+  }
+}
+} // namespace
+
 struct PhGpuDevice::Impl {
   SDL_GPUDevice *device = nullptr;
   bool initialized = false;
@@ -128,6 +141,32 @@ std::unique_ptr<PhGpuCommandBuffer> PhGpuDevice::acquireCommandBuffer() {
   cmdBuffer->initInternal(_impl->device, sdlCmdBuffer);
 
   return cmdBuffer;
+}
+
+bool PhGpuDevice::claimWindow(void *nativeWindow) {
+  if (!_impl->device || !nativeWindow)
+    return false;
+  if (!SDL_ClaimWindowForGPUDevice(_impl->device,
+                                   static_cast<SDL_Window *>(nativeWindow))) {
+    PH_LOG_ERROR("SDL_ClaimWindowForGPUDevice failed: {}", SDL_GetError());
+    return false;
+  }
+  return true;
+}
+
+void PhGpuDevice::releaseWindow(void *nativeWindow) {
+  if (!_impl->device || !nativeWindow)
+    return;
+  SDL_ReleaseWindowFromGPUDevice(_impl->device,
+                                 static_cast<SDL_Window *>(nativeWindow));
+}
+
+PhGpuTextureFormat
+PhGpuDevice::getSwapchainTextureFormat(void *nativeWindow) const {
+  if (!_impl->device || !nativeWindow)
+    return PhGpuTextureFormat::Unknown;
+  return fromSdlTextureFormat(SDL_GetGPUSwapchainTextureFormat(
+      _impl->device, static_cast<SDL_Window *>(nativeWindow)));
 }
 
 void *PhGpuDevice::nativeDevice() const { return _impl->device; }

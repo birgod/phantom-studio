@@ -9,6 +9,7 @@
 #include "PhIconProvider.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhOutlinerModel.hpp"
+#include "PhOutputModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
 #include "PhScene2dView.hpp"
@@ -387,6 +388,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel = new PhPropertyModel(this);
   _logModel = new PhLogPanelModel(this);
   _historyModel = new PhCommandHistoryModel(this);
+  _outputModel = new PhOutputModel(this);
   _editorState = new PhEditorState(this);
   connect(_editorState, &PhEditorState::newProjectRequested, this,
           &PhMainWindow::newProject);
@@ -622,6 +624,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       createPanelDock("History", "qrc:/src/history/CommandHistoryPanel.qml",
                       {{"historyModel", _historyModel}});
 
+  auto *outputDock =
+      createPanelDock("Output", "qrc:/src/output/OutputPanel.qml",
+                      {{"outputModel", _outputModel}});
+
   _viewportArea =
       _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
   _dockManager->addDockWidget(ads::LeftDockWidgetArea, hierarchyDock,
@@ -633,11 +639,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, logDock, assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, historyDock,
                               assetsArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, outputDock,
+                              assetsArea);
   // Tabbing raises the last added dock; the browser is the everyday tab.
   assetDock->setAsCurrentTab();
 
   _panelDocks = {hierarchyDock, propertiesDock, assetDock, logDock,
-                 historyDock};
+                 historyDock,   outputDock};
   _outlinerDock = hierarchyDock;
   _assetsDock = assetDock;
   setupWindowMenu();
@@ -1620,6 +1628,7 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
     return;
   }
 
+  _outputModel->clearAll(); // close the previous project's output windows
   clearAllScenes();
 
   _phantomTomlPath = phantomTomlPath;
@@ -1702,6 +1711,8 @@ void PhMainWindow::persistOpenScenes() {
   _editorConfig.scenes.expanded.clear();
   for (const QString &key : _outlinerModel->expandedKeys())
     _editorConfig.scenes.expanded.push_back(key.toStdString());
+
+  _editorConfig.outputs = _outputModel->states();
 
   // Refresh editor views (camera / pan-zoom) for currently-open scenes,
   // preserving saved views of scenes that aren't open right now so reopening
@@ -1822,6 +1833,10 @@ void PhMainWindow::restoreOpenScenes() {
       }
   }
   _outlinerModel->setExpandedKeys(expandedKeys);
+
+  // Recreate saved canvas outputs now that their scenes are registered.
+  _outputModel->restoreOutputs(_editorConfig.outputs);
+
   _suspendScenePersist = false;
 
   // Re-persist once: prunes scenes whose assets no longer exist.

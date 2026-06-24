@@ -90,6 +90,25 @@ const std::string &PhWindow::title() const { return _impl->title; }
 
 bool PhWindow::isVisible() const { return _impl->visible; }
 
+void PhWindow::setFullscreen(bool enabled) {
+  if (_impl->window)
+    SDL_SetWindowFullscreen(_impl->window, enabled);
+}
+
+bool PhWindow::isFullscreen() const {
+  return _impl->window &&
+         (SDL_GetWindowFlags(_impl->window) & SDL_WINDOW_FULLSCREEN) != 0;
+}
+
+void PhWindow::moveToDisplay(uint32_t displayId) {
+  if (!_impl->window)
+    return;
+  const int pos = static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(displayId));
+  SDL_SetWindowPosition(_impl->window, pos, pos);
+}
+
+void *PhWindow::nativeWindow() const { return _impl->window; }
+
 PH_REGISTRATION {
   PhType<PhWindow>("PhWindow")
       .constructor<>()

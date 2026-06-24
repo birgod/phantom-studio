@@ -9,6 +9,7 @@
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhDeleteNodeCommand.hpp>
+#include <PhDisplay.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
@@ -18,6 +19,7 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
+#include <PhOutputServer.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhResourceServer.hpp>
@@ -29,6 +31,7 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSdlWindowSink.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -1397,6 +1400,52 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
   if (canSavePrefab(index))
     menu.addAction(tr("Save as Prefab"), this,
                    [this, index] { emit requestSavePrefab(index); });
+
+  // Canvas nodes can be sent to a video output window (per display).
+  if (item && item->kind == ItemKind::Node2d) {
+    const std::string sceneId = sceneIdForName(item->sceneName);
+    const std::string canvasId = item->objectId.toStdString();
+    bool isCanvas = false;
+    if (auto dir = latestObjectDirectoryForSceneId(sceneId)) {
+      for (const auto *comp :
+           dir->childObjects(canvasId, PhSceneObjectKind::Component2d, true))
+        if (comp->typeName == "PhCanvasComponent2d") {
+          isCanvas = true;
+          break;
+        }
+    }
+    if (isCanvas) {
+      if (!menu.isEmpty())
+        menu.addSeparator();
+      QMenu *out = menu.addMenu(tr("Output to Window"));
+      const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+      auto addDisplayItems = [&](QMenu *target, bool fullscreen) {
+        for (const auto &d : displays) {
+          const QString label = QString::fromStdString(d.name) +
+                                QString(" (%1×%2)").arg(d.width).arg(d.height) +
+                                (d.primary ? tr(" — primary") : QString());
+          const uint32_t displayId = d.id;
+          target->addAction(
+              label, this, [sceneId, canvasId, displayId, fullscreen] {
+                auto *outputs =
+                    PhEngine::getInstance().getSubsystem<PhOutputServer>();
+                if (!outputs)
+                  return;
+                auto sink = std::make_unique<PhSdlWindowSink>(
+                    1280, 720, "Phantom Canvas Output");
+                sink->setTargetDisplay(displayId);
+                sink->setFullscreen(fullscreen);
+                outputs->addOutput(sceneId, canvasId, std::move(sink));
+              });
+        }
+      };
+      addDisplayItems(out, false);
+      if (!displays.empty()) {
+        QMenu *fs = out->addMenu(tr("Fullscreen"));
+        addDisplayItems(fs, true);
+      }
+    }
+  }
 
   if (isScene) {
     if (!menu.isEmpty())

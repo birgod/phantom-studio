@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhGpuTexture.hpp"
 #include <memory>
 #include <string>
 
@@ -45,6 +46,13 @@ public:
 
   // Command buffer
   std::unique_ptr<PhGpuCommandBuffer> acquireCommandBuffer();
+
+  // Window swapchain (native SDL_Window*, e.g. PhWindow::nativeWindow()).
+  // Claim before acquiring its swapchain texture; release before the window is
+  // destroyed.
+  bool claimWindow(void *nativeWindow);
+  void releaseWindow(void *nativeWindow);
+  PhGpuTextureFormat getSwapchainTextureFormat(void *nativeWindow) const;
 
   // Get native device handle (for debugging)
   void *nativeDevice() const;

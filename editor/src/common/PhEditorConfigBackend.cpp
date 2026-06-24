@@ -76,6 +76,30 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
       }
     }
 
+    if (auto *arr = tbl["outputs"].as_array()) {
+      cfg.outputs.clear();
+      for (auto &el : *arr)
+        if (auto *t = el.as_table()) {
+          PhCanvasOutputState o;
+          if (auto v = (*t)["scene"].value<std::string>())
+            o.scene = *v;
+          if (auto v = (*t)["canvas"].value<std::string>())
+            o.canvasId = *v;
+          if (auto v = (*t)["sink"].value<std::string>())
+            o.sink = *v;
+          if (auto v = (*t)["display"].value<int64_t>())
+            o.display = static_cast<uint32_t>(*v);
+          if (auto v = (*t)["fullscreen"].value<bool>())
+            o.fullscreen = *v;
+          if (auto v = (*t)["width"].value<int64_t>())
+            o.width = static_cast<int>(*v);
+          if (auto v = (*t)["height"].value<int64_t>())
+            o.height = static_cast<int>(*v);
+          if (!o.scene.empty() && !o.canvasId.empty())
+            cfg.outputs.push_back(std::move(o));
+        }
+    }
+
     if (auto *layout = tbl["layout"].as_table()) {
       if (auto v = (*layout)["current"].value<std::string>())
         cfg.layout.current = *v;
@@ -125,9 +149,9 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
   for (const auto &view : cfg.scenes.views) {
     toml::table t{{"scene", view.scene}, {"kind", view.kind}};
     if (view.kind == "3d") {
-      t.insert_or_assign("position", toml::array{view.position[0],
-                                                 view.position[1],
-                                                 view.position[2]});
+      t.insert_or_assign(
+          "position",
+          toml::array{view.position[0], view.position[1], view.position[2]});
       t.insert_or_assign("target", toml::array{view.target[0], view.target[1],
                                                view.target[2]});
     } else {
@@ -141,6 +165,17 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
                                    {"active", cfg.scenes.active},
                                    {"expanded", std::move(expandedKeys)},
                                    {"views", std::move(sceneViews)}});
+
+  toml::array outputs;
+  for (const auto &o : cfg.outputs)
+    outputs.push_back(toml::table{{"scene", o.scene},
+                                  {"canvas", o.canvasId},
+                                  {"sink", o.sink},
+                                  {"display", static_cast<int64_t>(o.display)},
+                                  {"fullscreen", o.fullscreen},
+                                  {"width", o.width},
+                                  {"height", o.height}});
+  tbl.insert_or_assign("outputs", std::move(outputs));
 
   toml::array layoutTemplates;
   for (const auto &t : cfg.layout.templates)

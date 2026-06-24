@@ -8,6 +8,7 @@
 class PhGpuCommandBuffer;
 class PhGpuTexture;
 class PhGpuSampler;
+class PhImage;
 
 // Marks its owning node as a 2D canvas (artboard). The node's size() is the
 // canvas resolution and its transform places the canvas in scene space. The
@@ -39,6 +40,10 @@ public:
   // Master frame texture/sampler (valid after a successful render()).
   PhGpuTexture *getGpuTexture() const;
   PhGpuSampler *getGpuSampler() const;
+
+  // Render the canvas and read its master texture back into `out` (RGBA8,
+  // canvas native size). For video output sinks. Must run on the GPU thread.
+  bool renderToImage(PhImage &out);
 
   void onStop() override;
 

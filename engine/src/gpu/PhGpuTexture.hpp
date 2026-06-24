@@ -127,9 +127,12 @@ public:
   uint32_t mipLevels() const;
   PhGpuSampleCount sampleCount() const;
 
-  // Upload texture data from PhImage
-  // Note: This uses the command buffer to upload the data
-  bool uploadFromImage(PhGpuCommandBuffer &commandBuffer, const PhImage &image);
+  // Upload texture data from PhImage.
+  // Note: This uses the command buffer to upload the data.
+  // `cycle` requests a fresh backing so the write does not clobber an in-flight
+  // read of this texture (needed when re-uploading without waiting for idle).
+  bool uploadFromImage(PhGpuCommandBuffer &commandBuffer, const PhImage &image,
+                       bool cycle = false);
 
   // Download texture data to CPU memory
   // Note: This submits the command buffer internally and waits for completion
@@ -141,6 +144,9 @@ public:
 private:
   // Internal initialization (called by PhGpuDevice)
   void initInternal(void *device, void *texture, const PhGpuTextureDesc &desc);
+  // Wrap a texture owned elsewhere (e.g. a swapchain texture). destroy() will
+  // not release it.
+  void initBorrowed(void *device, void *texture, const PhGpuTextureDesc &desc);
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

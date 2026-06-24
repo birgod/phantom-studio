@@ -26,6 +26,10 @@ struct PH_API PhSceneRenderRequest {
   std::vector<std::string> selectedObjectIds;
   bool editorView = true;
   bool enabled = true;
+  // When set, the frame is the raw master texture of this 2D canvas node
+  // (no editor compositing / pan-zoom), at the canvas's native resolution.
+  // Used by video output sinks; width/height are ignored for sizing.
+  std::string canvasId;
 };
 
 struct PH_API PhSceneRenderFrame {

@@ -29,10 +29,19 @@ public:
   void show();
   void hide();
 
+  // Borderless fullscreen on the window's current display.
+  void setFullscreen(bool enabled);
+  bool isFullscreen() const;
+  // Center the window on the given display (SDL_DisplayID; 0 = primary).
+  void moveToDisplay(uint32_t displayId);
+
   int width() const;
   int height() const;
   const std::string &title() const;
   bool isVisible() const;
+
+  // Native SDL_Window* (for GPU swapchain claim / interop). Null when invalid.
+  void *nativeWindow() const;
 
 private:
   struct Impl;

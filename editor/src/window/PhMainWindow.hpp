@@ -24,6 +24,7 @@ class PhAssetBrowserModel;
 class PhAssetTreeModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
+class PhOutputModel;
 class PhEditorState;
 namespace ads {
 class CDockManager;
@@ -149,6 +150,7 @@ private:
   PhAssetTreeModel *_assetTreeModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
   PhCommandHistoryModel *_historyModel = nullptr;
+  PhOutputModel *_outputModel = nullptr;
   PhEditorState *_editorState = nullptr;
 
   PhEditorConfig _editorConfig;

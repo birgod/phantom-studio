@@ -1,8 +1,11 @@
 #include "PhSceneRuntime.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhCanvasComponent2d.hpp"
 #include "PhEngine.hpp"
 #include "PhEventQueue.hpp"
 #include "PhEventServer.hpp"
+#include "PhImage.hpp"
+#include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
@@ -44,7 +47,7 @@ bool sameRenderOutput(const PhSceneRenderRequest &a,
   return a.width == b.width && a.height == b.height &&
          a.clearColor == b.clearColor && a.cameraId == b.cameraId &&
          a.editorView == b.editorView &&
-         a.selectedObjectIds == b.selectedObjectIds;
+         a.selectedObjectIds == b.selectedObjectIds && a.canvasId == b.canvasId;
 }
 
 std::shared_ptr<const PhSceneRenderFrame>
@@ -323,7 +326,11 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   }
 
   for (const auto &request : requests) {
-    if (request.viewportId == 0 || request.width <= 0 || request.height <= 0)
+    // Canvas-output requests size from the canvas itself, so they ignore the
+    // request's width/height (which a viewport request requires to be > 0).
+    const bool canvasOutput = !request.canvasId.empty();
+    if (request.viewportId == 0 ||
+        (!canvasOutput && (request.width <= 0 || request.height <= 0)))
       continue;
 
     std::lock_guard lock(_impl->renderMutex);
@@ -336,6 +343,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
 
     const uint64_t frameIndex = state.nextFrameIndex++;
     const PhImage *image = nullptr;
+    PhImage canvasImage;
 
     // Hold the shared GPU lock only around the GPU work; the CPU frame copy
     // below runs outside it so other runtimes are not blocked by the memcpy.
@@ -343,10 +351,22 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
       std::lock_guard gpuLock(runtimeGpuRenderMutex());
       if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
         scene2d->updateTextures();
-        state.renderer2d.setSize(request.width, request.height);
-        state.renderer2d.setClearColor(scene2d->getClearColor());
-        if (state.renderer2d.render(*scene2d))
-          image = state.renderer2d.image();
+        if (!request.canvasId.empty()) {
+          // Raw canvas output: read back the canvas master texture directly.
+          for (auto *node : scene2d->getCanvases()) {
+            if (node->getId() != request.canvasId)
+              continue;
+            if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
+              if (canvas->renderToImage(canvasImage))
+                image = &canvasImage;
+            break;
+          }
+        } else {
+          state.renderer2d.setSize(request.width, request.height);
+          state.renderer2d.setClearColor(scene2d->getClearColor());
+          if (state.renderer2d.render(*scene2d))
+            image = state.renderer2d.image();
+        }
       } else if (auto *scene3d =
                      dynamic_cast<PhScene3d *>(_impl->scene.get())) {
         auto *camera = findSceneObjectById<PhCameraComponent3d>(

@@ -10,6 +10,7 @@
 #include "PhFontSystem.hpp"
 #include "PhGpuServer.hpp"
 #include "PhLogger.hpp"
+#include "PhOutputServer.hpp"
 #include "PhPluginServer.hpp"
 #include "PhProjectConfig.hpp"
 #include "PhReflection.hpp"
@@ -53,6 +54,7 @@ struct PhEngine::Impl {
     addIfExists(std::type_index(typeid(PhAssetServer)));
     addIfExists(std::type_index(typeid(PhAssetInstancer)));
     addIfExists(std::type_index(typeid(PhSceneServer)));
+    addIfExists(std::type_index(typeid(PhOutputServer)));
     addIfExists(std::type_index(typeid(PhScriptingServer)));
     addIfExists(std::type_index(typeid(PhPluginServer)));
 
@@ -106,6 +108,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhAssetServer>());
   registerSubsystem(std::make_unique<PhAssetInstancer>());
   registerSubsystem(std::make_unique<PhSceneServer>());
+  registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
   registerSubsystem(std::make_unique<PhPluginServer>());
 
@@ -207,6 +210,9 @@ void PhEngine::update(PhEventPollMode eventPollMode) {
     rs->processRuntimeSafePoint();
   if (auto *ss = getSubsystem<PhSceneServer>())
     ss->updateRuntimes();
+  // Present canvas outputs on the main thread (SDL window requirement).
+  if (auto *os = getSubsystem<PhOutputServer>())
+    os->present();
 }
 
 size_t PhEngine::getSubsystemCount() const {

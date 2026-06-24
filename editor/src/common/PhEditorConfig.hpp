@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -32,8 +33,9 @@ struct PhPanelsConfig {
 struct PhScenesConfig {
   std::vector<std::string> open; // asset paths, in viewport tab order
   std::string active;
-  std::vector<std::string> expanded;      // outliner stable keys
-  std::vector<PhSceneViewState> views;    // editor view (camera/pan/zoom) per scene
+  std::vector<std::string> expanded; // outliner stable keys
+  std::vector<PhSceneViewState>
+      views; // editor view (camera/pan/zoom) per scene
 };
 
 struct PhLayoutTemplateConfig {
@@ -46,10 +48,23 @@ struct PhLayoutConfig {
   std::vector<PhLayoutTemplateConfig> templates;
 };
 
+// A persisted canvas video output, keyed by scene asset path + canvas node id
+// (both stable across save/load). Restored after its scene reopens.
+struct PhCanvasOutputState {
+  std::string scene;           // asset path
+  std::string canvasId;        // stable canvas node id
+  std::string sink = "window"; // sink type
+  uint32_t display = 0;        // SDL_DisplayID (0 = default)
+  bool fullscreen = false;
+  int width = 1280;
+  int height = 720;
+};
+
 struct PhEditorConfig {
   std::string theme = "dark";
   PhViewportConfig viewport;
   PhPanelsConfig panels;
   PhScenesConfig scenes;
   PhLayoutConfig layout;
+  std::vector<PhCanvasOutputState> outputs;
 };

@@ -64,6 +64,20 @@ public:
 
   bool isValid() const;
 
+  // Acquire the swapchain texture of a claimed window (native SDL_Window*) as a
+  // borrowed color target for this command buffer. Presents on submit().
+  // With `wait` true, blocks until a texture is available; otherwise returns
+  // false when none is ready this frame (e.g. the window is minimized).
+  bool acquireSwapchainTexture(void *nativeWindow, PhGpuTexture &outTexture,
+                               uint32_t &width, uint32_t &height,
+                               bool wait = true);
+
+  // Blit (scaled, filtered) `src` into a sub-rectangle of `dst`, clearing the
+  // rest of `dst` to `clearColor` (letterbox). `src` needs Sampler usage, `dst`
+  // ColorTarget. Must be called outside a render pass.
+  void blitTexture(PhGpuTexture &src, PhGpuTexture &dst, int dstX, int dstY,
+                   int dstW, int dstH, const PhColor &clearColor);
+
   // Render pass
   bool beginRenderPass(
       const PhGpuColorTargetInfo *colorTargets, uint32_t colorTargetCount,
@@ -102,8 +116,10 @@ public:
                    uint32_t firstIndex = 0, int32_t vertexOffset = 0,
                    uint32_t firstInstance = 0);
 
-  // Submit command buffer (waits for GPU to finish)
-  bool submit();
+  // Submit the command buffer. By default waits for the GPU to go idle (simple
+  // and safe for CPU-readback paths). Pass false for present-only paths (e.g.
+  // swapchain output) to avoid a per-submit full-device stall.
+  bool submit(bool waitForIdle = true);
 
   // Invalidate the command buffer (for internal use after submission)
   void invalidate();

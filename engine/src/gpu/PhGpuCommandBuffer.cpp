@@ -25,6 +25,69 @@ bool PhGpuCommandBuffer::isValid() const {
   return _impl->commandBuffer != nullptr;
 }
 
+bool PhGpuCommandBuffer::acquireSwapchainTexture(void *nativeWindow,
+                                                 PhGpuTexture &outTexture,
+                                                 uint32_t &width,
+                                                 uint32_t &height, bool wait) {
+  width = 0;
+  height = 0;
+  if (!_impl->commandBuffer || !nativeWindow)
+    return false;
+
+  auto *window = static_cast<SDL_Window *>(nativeWindow);
+  SDL_GPUTexture *texture = nullptr;
+  Uint32 w = 0, h = 0;
+  const bool ok = wait ? SDL_WaitAndAcquireGPUSwapchainTexture(
+                             _impl->commandBuffer, window, &texture, &w, &h)
+                       : SDL_AcquireGPUSwapchainTexture(
+                             _impl->commandBuffer, window, &texture, &w, &h);
+  if (!ok || !texture)
+    return false;
+
+  PhGpuTextureDesc desc;
+  desc.type = PhGpuTextureType::Texture2D;
+  desc.usage = PhGpuTextureUsage::ColorTarget;
+  desc.width = w;
+  desc.height = h;
+  desc.mipLevels = 1;
+  switch (SDL_GetGPUSwapchainTextureFormat(_impl->device, window)) {
+  case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:
+    desc.format = PhGpuTextureFormat::RGBA8;
+    break;
+  default:
+    desc.format = PhGpuTextureFormat::BGRA8;
+    break;
+  }
+
+  outTexture.initBorrowed(_impl->device, texture, desc);
+  width = w;
+  height = h;
+  return true;
+}
+
+void PhGpuCommandBuffer::blitTexture(PhGpuTexture &src, PhGpuTexture &dst,
+                                     int dstX, int dstY, int dstW, int dstH,
+                                     const PhColor &clearColor) {
+  if (!_impl->commandBuffer || _impl->renderPass)
+    return;
+  if (!src.isValid() || !dst.isValid())
+    return;
+
+  SDL_GPUBlitInfo info{};
+  info.source.texture = static_cast<SDL_GPUTexture *>(src.nativeTexture());
+  info.source.w = src.width();
+  info.source.h = src.height();
+  info.destination.texture = static_cast<SDL_GPUTexture *>(dst.nativeTexture());
+  info.destination.x = static_cast<Uint32>(dstX);
+  info.destination.y = static_cast<Uint32>(dstY);
+  info.destination.w = static_cast<Uint32>(dstW);
+  info.destination.h = static_cast<Uint32>(dstH);
+  info.load_op = SDL_GPU_LOADOP_CLEAR;
+  info.clear_color = {clearColor.r, clearColor.g, clearColor.b, clearColor.a};
+  info.filter = SDL_GPU_FILTER_LINEAR;
+  SDL_BlitGPUTexture(_impl->commandBuffer, &info);
+}
+
 bool PhGpuCommandBuffer::beginRenderPass(
     const PhGpuColorTargetInfo *colorTargets, uint32_t colorTargetCount,
     const PhGpuDepthStencilTargetInfo *depthStencilTarget) {
@@ -237,13 +300,14 @@ void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
                                firstIndex, vertexOffset, firstInstance);
 }
 
-bool PhGpuCommandBuffer::submit() {
+bool PhGpuCommandBuffer::submit(bool waitForIdle) {
   if (!_impl->commandBuffer)
     return false;
 
   bool result = SDL_SubmitGPUCommandBuffer(_impl->commandBuffer);
 
-  SDL_WaitForGPUIdle(_impl->device);
+  if (waitForIdle)
+    SDL_WaitForGPUIdle(_impl->device);
 
   invalidate();
 
