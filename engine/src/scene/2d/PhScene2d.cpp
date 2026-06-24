@@ -29,6 +29,10 @@ struct PhScene2d::Impl {
   std::vector<PhComponent2d *> priorityHandlers;
 
   PhNode2d *hoverNode = nullptr;
+
+  // Bumped once per runtime step so a canvas renders its master only once even
+  // when several requests (viewport + outputs) consume it that step.
+  uint64_t renderEpoch = 0;
 };
 
 PhScene2d::PhScene2d()
@@ -176,6 +180,9 @@ void PhScene2d::updateTextures() {
     for (auto *comp : node->getAllComponents())
       comp->updateTextures();
 }
+
+void PhScene2d::beginRenderEpoch() { ++_impl->renderEpoch; }
+uint64_t PhScene2d::renderEpoch() const { return _impl->renderEpoch; }
 
 static bool nodeHasLiveContent(const PhNode2d *node) {
   if (!node)

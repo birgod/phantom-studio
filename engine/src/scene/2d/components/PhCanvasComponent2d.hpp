@@ -45,6 +45,12 @@ public:
   // canvas native size). For video output sinks. Must run on the GPU thread.
   bool renderToImage(PhImage &out);
 
+  // Render the canvas and return its master texture directly (zero-copy output
+  // path: no readback). The texture is shared so it stays alive while a
+  // main-thread sink presents it. Outputs the canvas size. Returns null on
+  // failure. Must run under the runtime GPU render lock.
+  std::shared_ptr<PhGpuTexture> renderToTexture(int &outWidth, int &outHeight);
+
   void onStop() override;
 
 private:

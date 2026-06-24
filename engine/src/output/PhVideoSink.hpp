@@ -1,14 +1,30 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <cstdint>
 #include <string>
 
 class PhImage;
+class PhGpuTexture;
 
 struct PhVideoSinkCaps {
-  // The sink consumes a CPU RGBA frame (PhGpuTexture readback boundary). GPU
-  // texture sharing is a future optimization.
+  // The sink consumes a CPU RGBA frame (PhGpuTexture readback boundary).
   bool acceptsCpuFrame = true;
+  // The sink consumes the canvas GPU texture directly (zero-copy: no download /
+  // upload roundtrip). Preferred when both the source and sink share the device
+  // (e.g. the SDL window sink). CPU sinks (NDI / DeckLink) leave this false.
+  bool acceptsGpuTexture = false;
+};
+
+// Generic creation parameters passed to a sink factory. Sinks read the fields
+// they care about (a window sink uses display/fullscreen/size; a stream sink
+// would use the title as its stream name).
+struct PhVideoSinkParams {
+  std::string title = "Phantom Output";
+  uint32_t display = 0; // SDL_DisplayID (sinks that target a screen)
+  bool fullscreen = false;
+  int width = 1280;
+  int height = 720;
 };
 
 // A video output target for a canvas frame: an SDL window now, NDI / DeckLink
@@ -25,6 +41,13 @@ public:
 
   // Present one canvas frame (RGBA8). Called on the main thread.
   virtual void presentCpu(const PhImage &frame) {}
+
+  // Present the canvas GPU texture directly (zero-copy). Only called when
+  // caps().acceptsGpuTexture is set. The texture is the canvas master frame
+  // (RGBA8, Sampler usage); it is kept alive for the call by the published GPU
+  // frame, and SDL_GPU synchronizes the runtime thread's write against this
+  // read. Runs on the main thread.
+  virtual void presentGpu(PhGpuTexture &texture) {}
 
   // True once the sink wants to be torn down (e.g. its window was closed).
   virtual bool closeRequested() const { return false; }

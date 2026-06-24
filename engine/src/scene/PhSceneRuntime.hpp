@@ -15,6 +15,7 @@
 
 class PhCommandServer;
 class PhObject;
+class PhGpuTexture;
 struct PhSceneObjectDirectory;
 
 struct PH_API PhSceneRenderRequest {
@@ -30,6 +31,9 @@ struct PH_API PhSceneRenderRequest {
   // (no editor compositing / pan-zoom), at the canvas's native resolution.
   // Used by video output sinks; width/height are ignored for sizing.
   std::string canvasId;
+  // For a canvas request, publish the canvas GPU texture directly (zero-copy)
+  // instead of reading it back to a CPU frame. Consumed by GPU-capable sinks.
+  bool gpuFrame = false;
 };
 
 struct PH_API PhSceneRenderFrame {
@@ -41,6 +45,21 @@ struct PH_API PhSceneRenderFrame {
 
   bool isValid() const {
     return viewportId != 0 && width > 0 && height > 0 && !rgba.empty();
+  }
+};
+
+// A canvas master frame kept on the GPU (zero-copy output path). The texture is
+// owned by the canvas component and shared here so it stays alive while the
+// output present blits it on the main thread.
+struct PH_API PhSceneRenderGpuFrame {
+  uint64_t viewportId = 0;
+  uint64_t frameIndex = 0;
+  int width = 0;
+  int height = 0;
+  std::shared_ptr<PhGpuTexture> texture;
+
+  bool isValid() const {
+    return viewportId != 0 && width > 0 && height > 0 && texture != nullptr;
   }
 };
 
@@ -114,6 +133,8 @@ public:
   void removeRenderRequest(uint64_t viewportId);
   std::shared_ptr<const PhSceneRenderFrame>
   latestFrame(uint64_t viewportId) const;
+  std::shared_ptr<const PhSceneRenderGpuFrame>
+  latestGpuFrame(uint64_t viewportId) const;
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory() const;
   PhSceneLifecycleSnapshot lifecycleSnapshot() const;
 

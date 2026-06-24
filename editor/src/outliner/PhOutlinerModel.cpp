@@ -31,7 +31,6 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhSdlWindowSink.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -1431,11 +1430,11 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
                     PhEngine::getInstance().getSubsystem<PhOutputServer>();
                 if (!outputs)
                   return;
-                auto sink = std::make_unique<PhSdlWindowSink>(
-                    1280, 720, "Phantom Canvas Output");
-                sink->setTargetDisplay(displayId);
-                sink->setFullscreen(fullscreen);
-                outputs->addOutput(sceneId, canvasId, std::move(sink));
+                PhVideoSinkParams params;
+                params.title = "Phantom Canvas Output";
+                params.display = displayId;
+                params.fullscreen = fullscreen;
+                outputs->addOutput(sceneId, canvasId, "window", params);
               });
         }
       };

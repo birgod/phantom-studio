@@ -25,6 +25,24 @@ bool eventWatch(void *userdata, SDL_Event *event) {
     watch->requested.store(true, std::memory_order_relaxed);
   return true; // keep the event in the queue
 }
+
+// Aspect-fit a src texture (sw×sh) into the dst swapchain (dw×dh), letterboxing
+// the remainder, and record the blit on the command buffer.
+void blitFit(PhGpuCommandBuffer &cb, PhGpuTexture &src, PhGpuTexture &dst,
+             int srcW, int srcH, uint32_t dstW, uint32_t dstH) {
+  if (srcW <= 0 || srcH <= 0 || dstW == 0 || dstH == 0)
+    return;
+  const float srcAspect = static_cast<float>(srcW) / static_cast<float>(srcH);
+  const float dstAspect = static_cast<float>(dstW) / static_cast<float>(dstH);
+  int w = static_cast<int>(dstW), h = static_cast<int>(dstH);
+  if (srcAspect > dstAspect)
+    h = static_cast<int>(static_cast<float>(dstW) / srcAspect);
+  else
+    w = static_cast<int>(static_cast<float>(dstH) * srcAspect);
+  const int x = (static_cast<int>(dstW) - w) / 2;
+  const int y = (static_cast<int>(dstH) - h) / 2;
+  cb.blitTexture(src, dst, x, y, w, h, PhColor{0.0f, 0.0f, 0.0f, 1.0f});
+}
 } // namespace
 
 struct PhSdlWindowSink::Impl {
@@ -154,18 +172,31 @@ void PhSdlWindowSink::presentCpu(const PhImage &frame) {
     return;
   }
 
-  // Aspect-fit the frame into the swapchain (letterbox the remainder).
-  const float srcAspect = static_cast<float>(fw) / static_cast<float>(fh);
-  const float dstAspect = static_cast<float>(sw) / static_cast<float>(sh);
-  int dw = static_cast<int>(sw), dh = static_cast<int>(sh);
-  if (srcAspect > dstAspect)
-    dh = static_cast<int>(static_cast<float>(sw) / srcAspect);
-  else
-    dw = static_cast<int>(static_cast<float>(sh) * srcAspect);
-  const int dx = (static_cast<int>(sw) - dw) / 2;
-  const int dy = (static_cast<int>(sh) - dh) / 2;
+  blitFit(*cb, *_impl->uploadTexture, swapchain, fw, fh, sw, sh);
+  cb->submit(/*waitForIdle=*/false); // presents without stalling the device
+}
 
-  cb->blitTexture(*_impl->uploadTexture, swapchain, dx, dy, dw, dh,
-                  PhColor{0.0f, 0.0f, 0.0f, 1.0f});
+void PhSdlWindowSink::presentGpu(PhGpuTexture &texture) {
+  if (!_impl->claimed || !texture.isValid())
+    return;
+  blitToSwapchain(texture);
+}
+
+void PhSdlWindowSink::blitToSwapchain(PhGpuTexture &texture) {
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return;
+  auto cb = gs->getDevice()->acquireCommandBuffer();
+  if (!cb || !cb->isValid())
+    return;
+
+  PhGpuTexture swapchain;
+  uint32_t sw = 0, sh = 0;
+  if (!cb->acquireSwapchainTexture(_impl->window.nativeWindow(), swapchain, sw,
+                                   sh, /*wait=*/false))
+    return; // nothing to present this frame (e.g. minimized)
+
+  blitFit(*cb, texture, swapchain, static_cast<int>(texture.width()),
+          static_cast<int>(texture.height()), sw, sh);
   cb->submit(/*waitForIdle=*/false); // presents without stalling the device
 }

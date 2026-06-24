@@ -6,7 +6,6 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhSdlWindowSink.hpp>
 #include <QCursor>
 #include <QMenu>
 #include <QTimer>
@@ -120,12 +119,15 @@ void PhOutputModel::refresh() {
 
 void PhOutputModel::showAddMenu() {
   auto *parentWidget = qobject_cast<QWidget *>(QObject::parent());
+  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
   QMenu menu(parentWidget);
 
   const std::vector<CanvasEntry> canvases = collectCanvases();
   const std::vector<PhDisplayInfo> displays = PhDisplay::list();
+  const std::vector<PhVideoSinkTypeInfo> sinkTypes =
+      outputs ? outputs->getSinkTypes() : std::vector<PhVideoSinkTypeInfo>{};
 
-  if (canvases.empty()) {
+  if (canvases.empty() || sinkTypes.empty()) {
     menu.addAction(tr("No canvas available"))->setEnabled(false);
     menu.exec(QCursor::pos());
     return;
@@ -135,35 +137,56 @@ void PhOutputModel::showAddMenu() {
     QMenu *canvasMenu = menu.addMenu(c.sceneName + " / " + c.canvasName);
     const QString sceneId = c.sceneId;
     const QString canvasId = c.canvasId;
-    auto addDisplays = [&](QMenu *target, bool fullscreen) {
-      for (const auto &d : displays) {
-        const QString label = QString::fromStdString(d.name) +
-                              QString(" (%1×%2)").arg(d.width).arg(d.height) +
-                              (d.primary ? tr(" — primary") : QString());
-        const quint32 displayId = d.id;
-        target->addAction(
-            label, this, [this, sceneId, canvasId, displayId, fullscreen] {
-              addWindowOutput(sceneId, canvasId, displayId, fullscreen);
-            });
+
+    for (const auto &type : sinkTypes) {
+      const QString sinkType = QString::fromStdString(type.type);
+      // With a single sink type, list its targets directly under the canvas;
+      // with several, group them under the sink's name.
+      QMenu *host =
+          sinkTypes.size() > 1
+              ? canvasMenu->addMenu(QString::fromStdString(type.displayName))
+              : canvasMenu;
+
+      if (type.usesDisplay) {
+        auto addDisplays = [&](QMenu *target, bool fullscreen) {
+          for (const auto &d : displays) {
+            const QString label =
+                QString::fromStdString(d.name) +
+                QString(" (%1×%2)").arg(d.width).arg(d.height) +
+                (d.primary ? tr(" — primary") : QString());
+            const quint32 displayId = d.id;
+            target->addAction(
+                label, this,
+                [this, sceneId, canvasId, sinkType, displayId, fullscreen] {
+                  addOutputFromMenu(sceneId, canvasId, sinkType, displayId,
+                                    fullscreen);
+                });
+          }
+        };
+        addDisplays(host, false);
+        if (!displays.empty())
+          addDisplays(host->addMenu(tr("Fullscreen")), true);
+      } else {
+        host->addAction(QString::fromStdString(type.displayName), this,
+                        [this, sceneId, canvasId, sinkType] {
+                          addOutputFromMenu(sceneId, canvasId, sinkType, 0,
+                                            false);
+                        });
       }
-    };
-    addDisplays(canvasMenu, false);
-    if (!displays.empty()) {
-      QMenu *fs = canvasMenu->addMenu(tr("Fullscreen"));
-      addDisplays(fs, true);
     }
   }
 
   menu.exec(QCursor::pos());
 }
 
-void PhOutputModel::addWindowOutput(const QString &sceneId,
-                                    const QString &canvasId, quint32 displayId,
-                                    bool fullscreen) {
+void PhOutputModel::addOutputFromMenu(const QString &sceneId,
+                                      const QString &canvasId,
+                                      const QString &sinkType,
+                                      quint32 displayId, bool fullscreen) {
   PhCanvasOutputState state;
   state.scene = assetPathForSceneId(sceneId.toStdString()).toStdString();
   state.canvasId = canvasId.toStdString();
-  state.sink = "window";
+  state.sink = sinkType.toStdString();
   state.display = displayId;
   state.fullscreen = fullscreen;
   if (state.scene.empty())
@@ -181,12 +204,14 @@ uint64_t PhOutputModel::createOutput(const PhCanvasOutputState &state) {
   if (sceneId.empty())
     return 0;
 
-  auto sink = std::make_unique<PhSdlWindowSink>(state.width, state.height,
-                                                "Phantom Canvas Output");
-  sink->setTargetDisplay(state.display);
-  sink->setFullscreen(state.fullscreen);
+  PhVideoSinkParams params;
+  params.title = "Phantom Canvas Output";
+  params.display = state.display;
+  params.fullscreen = state.fullscreen;
+  params.width = state.width;
+  params.height = state.height;
   const uint64_t id =
-      outputs->addOutput(sceneId, state.canvasId, std::move(sink));
+      outputs->addOutput(sceneId, state.canvasId, state.sink, params);
   if (id != 0)
     _active.emplace_back(id, state);
   return id;

@@ -37,6 +37,12 @@ struct PhGpuColorTargetInfo {
   // When set, `texture` is an MSAA target that is resolved into this
   // single-sample texture at the end of the pass (store_op = RESOLVE).
   PhGpuTexture *resolveTexture = nullptr;
+  // Request a fresh backing for `texture` (and `resolveTexture`) so this write
+  // does not wait for an in-flight read of the previous contents. Used for a
+  // sampled render target consumed across threads/frames (e.g. a canvas master
+  // texture presented to a window) to avoid write-after-read GPU stalls.
+  bool cycle = false;
+  bool cycleResolveTexture = false;
 };
 
 // Depth stencil target info for render pass

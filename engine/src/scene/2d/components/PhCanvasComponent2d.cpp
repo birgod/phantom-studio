@@ -8,18 +8,23 @@
 #include "PhImage.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
+#include "PhScene2d.hpp"
 #include <algorithm>
 #include <bit>
 
 struct PhCanvasComponent2d::Impl {
   PhColor backgroundColor{0.0f, 0.0f, 0.0f, 1.0f};
 
-  // Master frame render target (Sampler | ColorTarget, node-sized).
-  std::unique_ptr<PhGpuTexture> texture;     // resolved, sampled
+  // Master frame render target (Sampler | ColorTarget, node-sized). Shared so
+  // the zero-copy output path can keep it alive while a sink presents it.
+  std::shared_ptr<PhGpuTexture> texture;     // resolved, sampled
   std::unique_ptr<PhGpuTexture> msaaTexture; // MSAA render target
   std::unique_ptr<PhGpuSampler> sampler;
   int width = 0;
   int height = 0;
+
+  // Scene render epoch the master was last rendered at (per-step dedupe).
+  uint64_t renderedEpoch = 0;
 };
 
 PhCanvasComponent2d::PhCanvasComponent2d() : _impl(std::make_unique<Impl>()) {}
@@ -58,6 +63,24 @@ bool PhCanvasComponent2d::renderToImage(PhImage &out) {
       out.format() != PhImage::Format::RGBA8)
     out.resize(w, h, PhImage::Format::RGBA8);
   return _impl->texture->download(*cb, out.data()); // submits + waits
+}
+
+std::shared_ptr<PhGpuTexture>
+PhCanvasComponent2d::renderToTexture(int &outWidth, int &outHeight) {
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return nullptr;
+  auto cb = gs->getDevice()->acquireCommandBuffer();
+  if (!cb || !cb->isValid())
+    return nullptr;
+  if (!render(*cb) || !_impl->texture)
+    return nullptr;
+  // Present-only path: the texture write is consumed by a later main-thread
+  // blit, which SDL serializes against this submission, so no wait is needed.
+  cb->submit(/*waitForIdle=*/false);
+  outWidth = _impl->width;
+  outHeight = _impl->height;
+  return _impl->texture;
 }
 
 void PhCanvasComponent2d::onStop() {
@@ -157,6 +180,15 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
   if (!node)
     return false;
 
+  // Render the master at most once per runtime step: the editor compositor and
+  // any window output share it, and the scene state is fixed across a step. A
+  // later consumer reuses the already-rendered master (SDL orders its read
+  // after that write). Falls back to rendering when not driven by a runtime.
+  auto *scene = dynamic_cast<PhScene2d *>(node->getScene());
+  if (scene && _impl->texture && _impl->texture->isValid() &&
+      _impl->renderedEpoch == scene->renderEpoch())
+    return true;
+
   const PhVector2f sz = node->size();
   const int w = static_cast<int>(sz.x());
   const int h = static_cast<int>(sz.y());
@@ -175,6 +207,13 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
   colorTarget.clearColor = _impl->backgroundColor;
   colorTarget.clear = true;
   colorTarget.store = true;
+  // Cycle the master (resolve) texture: a window output reads last frame's
+  // master on the main thread while this renders the next one, so a fresh
+  // backing avoids stalling this write on that in-flight read (write-after-read
+  // backpressure that periodically dipped scene FPS). cycle also covers the
+  // non-MSAA case where the master is the color target itself.
+  colorTarget.cycle = true;
+  colorTarget.cycleResolveTexture = true;
 
   if (!cb.beginRenderPass(&colorTarget, 1, nullptr))
     return false;
@@ -206,6 +245,8 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
   cb.endRenderPass();
 
   cb.generateMipmaps(*_impl->texture);
+  if (scene)
+    _impl->renderedEpoch = scene->renderEpoch();
   return true;
 }
 

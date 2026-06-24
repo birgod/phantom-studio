@@ -36,8 +36,9 @@ signals:
   void outputsChanged();
 
 private:
-  void addWindowOutput(const QString &sceneId, const QString &canvasId,
-                       quint32 displayId, bool fullscreen);
+  void addOutputFromMenu(const QString &sceneId, const QString &canvasId,
+                         const QString &sinkType, quint32 displayId,
+                         bool fullscreen);
   // Create a live output from a descriptor (resolving the scene by asset path).
   uint64_t createOutput(const PhCanvasOutputState &state);
 

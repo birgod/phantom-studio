@@ -28,10 +28,17 @@ public:
   void setTargetDisplay(uint32_t displayId);
   void setFullscreen(bool fullscreen);
 
-  PhVideoSinkCaps caps() const override { return {.acceptsCpuFrame = true}; }
+  PhVideoSinkCaps caps() const override {
+    return {.acceptsCpuFrame = true, .acceptsGpuTexture = true};
+  }
   bool open() override;
   void close() override;
   void presentCpu(const PhImage &frame) override;
+  void presentGpu(PhGpuTexture &texture) override;
   bool closeRequested() const override;
   std::string describe() const override;
+
+private:
+  // Blit a Sampler texture aspect-fit into the window swapchain and present.
+  void blitToSwapchain(PhGpuTexture &texture);
 };

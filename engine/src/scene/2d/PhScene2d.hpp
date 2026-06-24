@@ -5,6 +5,7 @@
 #include "PhMatrix.hpp"
 #include "PhScene.hpp"
 #include "PhVector.hpp"
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -44,6 +45,12 @@ public:
 
   void updateTextures();
   bool hasLiveContent() const override;
+
+  // Render epoch: bumped once per runtime step. Canvases render their master
+  // texture at most once per epoch so multiple consumers in a step (editor
+  // compositor + window output) share one render instead of re-rendering it.
+  void beginRenderEpoch();
+  uint64_t renderEpoch() const;
 
   // Viewport ortho: maps scene world coords → NDC accounting for zoom/pan.
   PhMatrix4f computeOrtho() const;

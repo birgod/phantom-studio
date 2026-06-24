@@ -35,6 +35,7 @@ struct RuntimeViewportRenderState {
   PhScene2dRenderer renderer2d;
   PhScene3dRenderer renderer3d;
   std::shared_ptr<const PhSceneRenderFrame> latestFrame;
+  std::shared_ptr<const PhSceneRenderGpuFrame> latestGpuFrame;
   uint64_t nextFrameIndex = 1;
   PhSceneRenderRequest lastRenderedRequest;
   bool hasRenderedFrame = false;
@@ -47,7 +48,8 @@ bool sameRenderOutput(const PhSceneRenderRequest &a,
   return a.width == b.width && a.height == b.height &&
          a.clearColor == b.clearColor && a.cameraId == b.cameraId &&
          a.editorView == b.editorView &&
-         a.selectedObjectIds == b.selectedObjectIds && a.canvasId == b.canvasId;
+         a.selectedObjectIds == b.selectedObjectIds &&
+         a.canvasId == b.canvasId && a.gpuFrame == b.gpuFrame;
 }
 
 std::shared_ptr<const PhSceneRenderFrame>
@@ -325,6 +327,12 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
         requests.push_back(state.request);
   }
 
+  // New render epoch: scene state is now fixed for this step, so each canvas
+  // renders its master once and the requests below (viewport + outputs) share
+  // it instead of re-rendering.
+  if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get()))
+    scene2d->beginRenderEpoch();
+
   for (const auto &request : requests) {
     // Canvas-output requests size from the canvas itself, so they ignore the
     // request's width/height (which a viewport request requires to be > 0).
@@ -344,6 +352,8 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     const uint64_t frameIndex = state.nextFrameIndex++;
     const PhImage *image = nullptr;
     PhImage canvasImage;
+    std::shared_ptr<PhGpuTexture> canvasGpuTexture;
+    int canvasGpuWidth = 0, canvasGpuHeight = 0;
 
     // Hold the shared GPU lock only around the GPU work; the CPU frame copy
     // below runs outside it so other runtimes are not blocked by the memcpy.
@@ -352,13 +362,19 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
       if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
         scene2d->updateTextures();
         if (!request.canvasId.empty()) {
-          // Raw canvas output: read back the canvas master texture directly.
+          // Raw canvas output. For a GPU sink, render the master texture and
+          // share it directly (zero-copy); otherwise read it back to a CPU
+          // frame.
           for (auto *node : scene2d->getCanvases()) {
             if (node->getId() != request.canvasId)
               continue;
-            if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
-              if (canvas->renderToImage(canvasImage))
+            if (auto *canvas = node->getComponent<PhCanvasComponent2d>()) {
+              if (request.gpuFrame)
+                canvasGpuTexture =
+                    canvas->renderToTexture(canvasGpuWidth, canvasGpuHeight);
+              else if (canvas->renderToImage(canvasImage))
                 image = &canvasImage;
+            }
             break;
           }
         } else {
@@ -390,7 +406,17 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
       }
     }
 
-    if (image) {
+    if (canvasGpuTexture) {
+      auto frame = std::make_shared<PhSceneRenderGpuFrame>();
+      frame->viewportId = request.viewportId;
+      frame->frameIndex = frameIndex;
+      frame->width = canvasGpuWidth;
+      frame->height = canvasGpuHeight;
+      frame->texture = std::move(canvasGpuTexture);
+      state.latestGpuFrame = std::move(frame);
+      state.lastRenderedRequest = request;
+      state.hasRenderedFrame = true;
+    } else if (image) {
       state.latestFrame = makeFrame(request, frameIndex, *image);
       state.lastRenderedRequest = request;
       state.hasRenderedFrame = true;
@@ -565,6 +591,13 @@ PhSceneRuntime::latestFrame(uint64_t viewportId) const {
   std::lock_guard lock(_impl->renderMutex);
   auto it = _impl->renderStates.find(viewportId);
   return it != _impl->renderStates.end() ? it->second.latestFrame : nullptr;
+}
+
+std::shared_ptr<const PhSceneRenderGpuFrame>
+PhSceneRuntime::latestGpuFrame(uint64_t viewportId) const {
+  std::lock_guard lock(_impl->renderMutex);
+  auto it = _impl->renderStates.find(viewportId);
+  return it != _impl->renderStates.end() ? it->second.latestGpuFrame : nullptr;
 }
 
 std::shared_ptr<const PhSceneObjectDirectory>
