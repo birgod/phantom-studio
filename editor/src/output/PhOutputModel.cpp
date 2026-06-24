@@ -108,6 +108,19 @@ void PhOutputModel::refresh() {
     QVariantMap row;
     row["id"] = static_cast<qulonglong>(info.id);
     row["label"] = canvas + "  —  " + QString::fromStdString(info.description);
+    // Current crop from the live descriptor (whole canvas when not tracked).
+    auto desc = std::find_if(_active.begin(), _active.end(),
+                             [&](const auto &p) { return p.first == info.id; });
+    const PhCanvasOutputState s =
+        desc != _active.end() ? desc->second : PhCanvasOutputState{};
+    row["cropX"] = s.cropX;
+    row["cropY"] = s.cropY;
+    row["cropW"] = s.cropW;
+    row["cropH"] = s.cropH;
+    row["dstX"] = s.dstX;
+    row["dstY"] = s.dstY;
+    row["dstW"] = s.dstW;
+    row["dstH"] = s.dstH;
     rows.push_back(row);
   }
 
@@ -210,6 +223,14 @@ uint64_t PhOutputModel::createOutput(const PhCanvasOutputState &state) {
   params.fullscreen = state.fullscreen;
   params.width = state.width;
   params.height = state.height;
+  params.cropX = state.cropX;
+  params.cropY = state.cropY;
+  params.cropW = state.cropW;
+  params.cropH = state.cropH;
+  params.dstX = state.dstX;
+  params.dstY = state.dstY;
+  params.dstW = state.dstW;
+  params.dstH = state.dstH;
   const uint64_t id =
       outputs->addOutput(sceneId, state.canvasId, state.sink, params);
   if (id != 0)
@@ -220,6 +241,39 @@ uint64_t PhOutputModel::createOutput(const PhCanvasOutputState &state) {
 void PhOutputModel::removeOutput(quint64 id) {
   if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
     outputs->removeOutput(id);
+  refresh();
+}
+
+void PhOutputModel::setCrop(quint64 id, double x, double y, double w,
+                            double h) {
+  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+    outputs->setOutputCrop(id, static_cast<float>(x), static_cast<float>(y),
+                           static_cast<float>(w), static_cast<float>(h));
+  // Mirror into the descriptor so the crop is saved with the project.
+  for (auto &[outId, state] : _active)
+    if (outId == id) {
+      state.cropX = static_cast<float>(x);
+      state.cropY = static_cast<float>(y);
+      state.cropW = static_cast<float>(w);
+      state.cropH = static_cast<float>(h);
+      break;
+    }
+  refresh();
+}
+
+void PhOutputModel::setDstRect(quint64 id, double x, double y, double w,
+                               double h) {
+  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+    outputs->setOutputDstRect(id, static_cast<float>(x), static_cast<float>(y),
+                              static_cast<float>(w), static_cast<float>(h));
+  for (auto &[outId, state] : _active)
+    if (outId == id) {
+      state.dstX = static_cast<float>(x);
+      state.dstY = static_cast<float>(y);
+      state.dstW = static_cast<float>(w);
+      state.dstH = static_cast<float>(h);
+      break;
+    }
   refresh();
 }
 

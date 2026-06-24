@@ -95,6 +95,22 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
             o.width = static_cast<int>(*v);
           if (auto v = (*t)["height"].value<int64_t>())
             o.height = static_cast<int>(*v);
+          if (auto v = (*t)["cropX"].value<double>())
+            o.cropX = static_cast<float>(*v);
+          if (auto v = (*t)["cropY"].value<double>())
+            o.cropY = static_cast<float>(*v);
+          if (auto v = (*t)["cropW"].value<double>())
+            o.cropW = static_cast<float>(*v);
+          if (auto v = (*t)["cropH"].value<double>())
+            o.cropH = static_cast<float>(*v);
+          if (auto v = (*t)["dstX"].value<double>())
+            o.dstX = static_cast<float>(*v);
+          if (auto v = (*t)["dstY"].value<double>())
+            o.dstY = static_cast<float>(*v);
+          if (auto v = (*t)["dstW"].value<double>())
+            o.dstW = static_cast<float>(*v);
+          if (auto v = (*t)["dstH"].value<double>())
+            o.dstH = static_cast<float>(*v);
           if (!o.scene.empty() && !o.canvasId.empty())
             cfg.outputs.push_back(std::move(o));
         }
@@ -167,14 +183,31 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
                                    {"views", std::move(sceneViews)}});
 
   toml::array outputs;
-  for (const auto &o : cfg.outputs)
-    outputs.push_back(toml::table{{"scene", o.scene},
-                                  {"canvas", o.canvasId},
-                                  {"sink", o.sink},
-                                  {"display", static_cast<int64_t>(o.display)},
-                                  {"fullscreen", o.fullscreen},
-                                  {"width", o.width},
-                                  {"height", o.height}});
+  for (const auto &o : cfg.outputs) {
+    toml::table t{{"scene", o.scene},
+                  {"canvas", o.canvasId},
+                  {"sink", o.sink},
+                  {"display", static_cast<int64_t>(o.display)},
+                  {"fullscreen", o.fullscreen},
+                  {"width", o.width},
+                  {"height", o.height}};
+    // Persist a crop only when it isn't the whole canvas.
+    if (o.cropX != 0.0f || o.cropY != 0.0f || o.cropW != 1.0f ||
+        o.cropH != 1.0f) {
+      t.insert_or_assign("cropX", o.cropX);
+      t.insert_or_assign("cropY", o.cropY);
+      t.insert_or_assign("cropW", o.cropW);
+      t.insert_or_assign("cropH", o.cropH);
+    }
+    // Persist a placement only when it isn't the whole window.
+    if (o.dstX != 0.0f || o.dstY != 0.0f || o.dstW != 1.0f || o.dstH != 1.0f) {
+      t.insert_or_assign("dstX", o.dstX);
+      t.insert_or_assign("dstY", o.dstY);
+      t.insert_or_assign("dstW", o.dstW);
+      t.insert_or_assign("dstH", o.dstH);
+    }
+    outputs.push_back(std::move(t));
+  }
   tbl.insert_or_assign("outputs", std::move(outputs));
 
   toml::array layoutTemplates;

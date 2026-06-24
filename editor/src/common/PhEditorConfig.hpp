@@ -58,6 +58,18 @@ struct PhCanvasOutputState {
   bool fullscreen = false;
   int width = 1280;
   int height = 720;
+  // Normalized source crop of the canvas to present, in 0..1 (video-wall
+  // tiling). Default = whole canvas.
+  float cropX = 0.0f;
+  float cropY = 0.0f;
+  float cropW = 1.0f;
+  float cropH = 1.0f;
+  // Normalized placement within the (display-shared) window, in 0..1.
+  // Default = whole window.
+  float dstX = 0.0f;
+  float dstY = 0.0f;
+  float dstW = 1.0f;
+  float dstH = 1.0f;
 };
 
 struct PhEditorConfig {

@@ -26,6 +26,8 @@ struct PhVideoSinkTypeInfo {
 using PhVideoSinkFactory =
     std::function<std::unique_ptr<PhVideoSink>(const PhVideoSinkParams &)>;
 
+class PhCompositeWindow;
+
 // Routes canvas frames to video output sinks (SDL window now, NDI / DeckLink
 // later). Each output binds a canvas {sceneId, canvasId} to a sink; the runtime
 // renders that canvas's master texture to a frame and the server presents it.
@@ -56,6 +58,11 @@ public:
   uint64_t addOutput(const std::string &sceneId, const std::string &canvasId,
                      const std::string &sinkType,
                      const PhVideoSinkParams &params);
+  // Update an output's normalized source crop live (0..1). No-op for unknown
+  // ids or sinks that don't present a sub-region.
+  void setOutputCrop(uint64_t outputId, float x, float y, float w, float h);
+  // Update an output's normalized placement within its window live (0..1).
+  void setOutputDstRect(uint64_t outputId, float x, float y, float w, float h);
   void removeOutput(uint64_t outputId);
   void clear();
   size_t outputCount() const;
@@ -63,4 +70,11 @@ public:
 
   // Present the latest frame of every output's canvas. Main thread.
   void present();
+
+private:
+  // Find/create the per-display composite window for a layer; null on failure.
+  PhCompositeWindow *ensureWindow(const PhVideoSinkParams &params,
+                                  uint32_t key);
+  // Destroy composite windows no output references anymore.
+  void pruneWindows();
 };

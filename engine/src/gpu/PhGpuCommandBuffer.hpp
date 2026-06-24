@@ -78,11 +78,16 @@ public:
                                uint32_t &width, uint32_t &height,
                                bool wait = true);
 
-  // Blit (scaled, filtered) `src` into a sub-rectangle of `dst`, clearing the
-  // rest of `dst` to `clearColor` (letterbox). `src` needs Sampler usage, `dst`
-  // ColorTarget. Must be called outside a render pass.
+  // Blit (scaled, filtered) a source sub-rect of `src` into a sub-rectangle of
+  // `dst`. With `clearDst` true, the rest of `dst` is cleared to `clearColor`
+  // (letterbox); with false, `dst` is preserved (LOAD) so several blits can
+  // composite into one target. A source rect with srcW/srcH <= 0 (the default)
+  // means the whole source. `src` needs Sampler usage, `dst` ColorTarget. Must
+  // be called outside a render pass.
   void blitTexture(PhGpuTexture &src, PhGpuTexture &dst, int dstX, int dstY,
-                   int dstW, int dstH, const PhColor &clearColor);
+                   int dstW, int dstH, const PhColor &clearColor, int srcX = 0,
+                   int srcY = 0, int srcW = 0, int srcH = 0,
+                   bool clearDst = true);
 
   // Render pass
   bool beginRenderPass(

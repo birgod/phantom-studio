@@ -67,22 +67,29 @@ bool PhGpuCommandBuffer::acquireSwapchainTexture(void *nativeWindow,
 
 void PhGpuCommandBuffer::blitTexture(PhGpuTexture &src, PhGpuTexture &dst,
                                      int dstX, int dstY, int dstW, int dstH,
-                                     const PhColor &clearColor) {
+                                     const PhColor &clearColor, int srcX,
+                                     int srcY, int srcW, int srcH,
+                                     bool clearDst) {
   if (!_impl->commandBuffer || _impl->renderPass)
     return;
   if (!src.isValid() || !dst.isValid())
     return;
 
+  // A non-positive source size means "whole source".
+  const bool fullSrc = srcW <= 0 || srcH <= 0;
+
   SDL_GPUBlitInfo info{};
   info.source.texture = static_cast<SDL_GPUTexture *>(src.nativeTexture());
-  info.source.w = src.width();
-  info.source.h = src.height();
+  info.source.x = fullSrc ? 0 : static_cast<Uint32>(srcX);
+  info.source.y = fullSrc ? 0 : static_cast<Uint32>(srcY);
+  info.source.w = fullSrc ? src.width() : static_cast<Uint32>(srcW);
+  info.source.h = fullSrc ? src.height() : static_cast<Uint32>(srcH);
   info.destination.texture = static_cast<SDL_GPUTexture *>(dst.nativeTexture());
   info.destination.x = static_cast<Uint32>(dstX);
   info.destination.y = static_cast<Uint32>(dstY);
   info.destination.w = static_cast<Uint32>(dstW);
   info.destination.h = static_cast<Uint32>(dstH);
-  info.load_op = SDL_GPU_LOADOP_CLEAR;
+  info.load_op = clearDst ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
   info.clear_color = {clearColor.r, clearColor.g, clearColor.b, clearColor.a};
   info.filter = SDL_GPU_FILTER_LINEAR;
   SDL_BlitGPUTexture(_impl->commandBuffer, &info);

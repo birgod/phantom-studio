@@ -25,6 +25,20 @@ struct PhVideoSinkParams {
   bool fullscreen = false;
   int width = 1280;
   int height = 720;
+  // Normalized source crop of the canvas to present, in 0..1 (x, y, w, h).
+  // Default = whole canvas. For video-wall tiling, each output shows a
+  // sub-region of one shared canvas.
+  float cropX = 0.0f;
+  float cropY = 0.0f;
+  float cropW = 1.0f;
+  float cropH = 1.0f;
+  // Normalized placement of this canvas within its (display-shared) window, in
+  // 0..1 (x, y, w, h). Default = whole window. Outputs to the same display
+  // composite into one window, each at its dst rect.
+  float dstX = 0.0f;
+  float dstY = 0.0f;
+  float dstW = 1.0f;
+  float dstH = 1.0f;
 };
 
 // A video output target for a canvas frame: an SDL window now, NDI / DeckLink
@@ -38,6 +52,11 @@ public:
   // Acquire resources (window, swapchain, ...). Called on the main thread.
   virtual bool open() = 0;
   virtual void close() = 0;
+
+  // Normalized source crop of the canvas to present, in 0..1 (x, y, w, h);
+  // default = whole canvas. Sinks that present a sub-region (e.g. video-wall
+  // tiling) honor it; others ignore it. Safe to change live between presents.
+  virtual void setCrop(float x, float y, float w, float h) {}
 
   // Present one canvas frame (RGBA8). Called on the main thread.
   virtual void presentCpu(const PhImage &frame) {}

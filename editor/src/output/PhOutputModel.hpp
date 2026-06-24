@@ -24,6 +24,11 @@ public:
   // Native menu: open 2D-scene canvas -> display (windowed) / Fullscreen.
   Q_INVOKABLE void showAddMenu();
   Q_INVOKABLE void removeOutput(quint64 id);
+  // Live-update an output's normalized source crop (0..1) and persist it.
+  Q_INVOKABLE void setCrop(quint64 id, double x, double y, double w, double h);
+  // Live-update an output's normalized window placement (0..1) and persist it.
+  Q_INVOKABLE void setDstRect(quint64 id, double x, double y, double w,
+                              double h);
   Q_INVOKABLE void clearAll();
   Q_INVOKABLE void refresh();
 
