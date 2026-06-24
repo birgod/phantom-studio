@@ -8,7 +8,11 @@
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhScene2d.hpp>
+#include <PhSetPropertyCommand.hpp>
+#include <PhWarp2d.hpp>
+#include <PhWarpComponent2d.hpp>
 #include <QCoreApplication>
 #include <QImage>
 #include <QMouseEvent>
@@ -16,6 +20,7 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QtQuick/private/qsgplaintexture_p.h>
+#include <functional>
 
 namespace {
 PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
@@ -101,35 +106,11 @@ void PhScene2dView::setSelectedNodeId(std::string objectId) {
   if (_selectedObjectId == objectId)
     return;
 
-  if (_gizmoComponent && _hasScene2d) {
-    auto gizmo = _gizmoComponent;
-    const std::string selectedId = _selectedObjectId;
-    runSceneTask([gizmo, selectedId](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
-        return;
-      auto &scene2d = static_cast<PhScene2d &>(scene);
-      scene2d.removePriorityEventHandler(gizmo.get());
-      if (auto *selected = findNode2dById(&scene2d, selectedId))
-        selected->removeComponent(gizmo.get());
-    });
-  }
-
+  detachOverlays(_selectedObjectId);
   _selectedObjectId = std::move(objectId);
+  attachOverlay(_selectedObjectId);
+  refreshWarpState();
 
-  if (!_selectedObjectId.empty() && _hasScene2d) {
-    if (!_gizmoComponent)
-      _gizmoComponent = std::make_shared<PhGizmoComponent2d>();
-    auto gizmo = _gizmoComponent;
-    const std::string selectedId = _selectedObjectId;
-    runSceneTask([gizmo, selectedId](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
-        return;
-      auto &scene2d = static_cast<PhScene2d &>(scene);
-      if (auto *selected = findNode2dById(&scene2d, selectedId))
-        selected->addComponent(gizmo);
-      scene2d.addPriorityEventHandler(gizmo.get());
-    });
-  }
   // The selected node shows the gizmo instead of the hover highlight
   if (_hasScene2d) {
     const std::string selectedId = _selectedObjectId;
@@ -144,6 +125,151 @@ void PhScene2dView::setSelectedNodeId(std::string objectId) {
   }
   updateRuntimeRenderRequest();
   update();
+}
+
+void PhScene2dView::detachOverlays(const std::string &nodeId) {
+  if (!_hasScene2d)
+    return;
+  auto gizmo = _gizmoComponent;
+  auto warp = _warpEditComponent;
+  runSceneTask([gizmo, warp, nodeId](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    auto *node = findNode2dById(&scene2d, nodeId);
+    if (gizmo) {
+      scene2d.removePriorityEventHandler(gizmo.get());
+      if (node)
+        node->removeComponent(gizmo.get());
+    }
+    if (warp) {
+      scene2d.removePriorityEventHandler(warp.get());
+      if (node)
+        node->removeComponent(warp.get());
+    }
+  });
+}
+
+void PhScene2dView::attachOverlay(const std::string &nodeId) {
+  if (nodeId.empty() || !_hasScene2d)
+    return;
+  if (_toolMode == 1) {
+    if (!_warpEditComponent)
+      _warpEditComponent = std::make_shared<PhWarpEditComponent2d>();
+    auto warp = _warpEditComponent;
+    runSceneTask([warp, nodeId](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      if (auto *node = findNode2dById(&scene2d, nodeId))
+        node->addComponent(warp);
+      scene2d.addPriorityEventHandler(warp.get());
+    });
+    return;
+  }
+  if (!_gizmoComponent)
+    _gizmoComponent = std::make_shared<PhGizmoComponent2d>();
+  auto gizmo = _gizmoComponent;
+  runSceneTask([gizmo, nodeId](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    if (auto *node = findNode2dById(&scene2d, nodeId))
+      node->addComponent(gizmo);
+    scene2d.addPriorityEventHandler(gizmo.get());
+  });
+}
+
+void PhScene2dView::setToolMode(int mode) {
+  if (mode == _toolMode)
+    return;
+  detachOverlays(_selectedObjectId);
+  _toolMode = mode;
+  attachOverlay(_selectedObjectId);
+  emit toolModeChanged();
+  refreshWarpState();
+  updateRuntimeRenderRequest();
+  update();
+}
+
+void PhScene2dView::refreshWarpState() {
+  if (!_hasScene2d) {
+    if (!_warpState.isEmpty()) {
+      _warpState.clear();
+      emit warpStateChanged();
+    }
+    return;
+  }
+  const std::string sceneId = baseSceneId();
+  const std::string nodeId = _selectedObjectId;
+  QPointer<PhScene2dView> view(this);
+  postSceneTask([view, sceneId, nodeId](PhScene &scene) {
+    QVariantMap state;
+    if (auto *node = findNode2dById(&scene, nodeId)) {
+      if (auto *comp = node->getComponent<PhWarpComponent2d>()) {
+        const PhWarp2d &w = comp->warp();
+        state["hasWarp"] = true;
+        state["mode"] = static_cast<int>(w.mode());
+        state["cols"] = w.gridCols();
+        state["rows"] = w.gridRows();
+        state["interpolation"] = static_cast<int>(w.interpolation());
+      }
+    }
+    if (state.isEmpty())
+      state["hasWarp"] = false;
+    if (!view)
+      return;
+    QMetaObject::invokeMethod(
+        view,
+        [view, sceneId, state] {
+          if (!view || view->baseSceneId() != sceneId)
+            return;
+          view->_warpState = state;
+          emit view->warpStateChanged();
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+void PhScene2dView::editWarp(std::function<void(PhWarpComponent2d &)> edit) {
+  if (!_hasScene2d || _selectedObjectId.empty())
+    return;
+  const std::string nodeId = _selectedObjectId;
+  QPointer<PhScene2dView> view(this);
+  runSceneTask([view, nodeId, edit = std::move(edit)](PhScene &scene) {
+    auto *node = findNode2dById(&scene, nodeId);
+    auto *comp = node ? node->getComponent<PhWarpComponent2d>() : nullptr;
+    if (!comp)
+      return;
+    auto wrap = [](const PhWarp2d &w) {
+      return PhVariant(std::make_shared<PhWarp2d>(w));
+    };
+    const PhVariant oldV = wrap(comp->getWarp());
+    edit(*comp);
+    const PhVariant newV = wrap(comp->getWarp());
+    auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+    if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
+      cs->execute(
+          std::make_unique<PhSetPropertyCommand>(comp, "warp", oldV, newV));
+  });
+  refreshWarpState();
+  update();
+}
+
+void PhScene2dView::setWarpMode(int mode) {
+  editWarp([mode](PhWarpComponent2d &c) {
+    c.setWarpMode(static_cast<PhWarpMode>(mode));
+  });
+}
+
+void PhScene2dView::setWarpGrid(int cols, int rows) {
+  editWarp([cols, rows](PhWarpComponent2d &c) { c.setWarpGrid(cols, rows); });
+}
+
+void PhScene2dView::setWarpInterpolation(int interpolation) {
+  editWarp([interpolation](PhWarpComponent2d &c) {
+    c.setWarpInterpolation(static_cast<PhSplineInterpolation>(interpolation));
+  });
 }
 
 void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
@@ -269,19 +395,21 @@ void PhScene2dView::onHoverMoved(float x, float y) {
   if (!_hasScene2d)
     return;
 
-  auto gizmo = _gizmoComponent;
+  auto gizmo = _toolMode == 0 ? _gizmoComponent : nullptr;
+  auto warp = _toolMode == 1 ? _warpEditComponent : nullptr;
   const std::string selectedId = _selectedObjectId;
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
-  postSceneTask([view, gizmo, selectedId, sceneId, x, y](PhScene &scene) {
+  postSceneTask([view, gizmo, warp, selectedId, sceneId, x, y](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     PhNode2d *hit = nullptr;
-    const bool gizmoBusy =
-        gizmo && (gizmo->isDragging() ||
-                  gizmo->getHighlightHandle() != GizmoHandle2d::None);
-    if (!gizmoBusy)
+    const bool overlayBusy =
+        (gizmo && (gizmo->isDragging() ||
+                   gizmo->getHighlightHandle() != GizmoHandle2d::None)) ||
+        (warp && warp->isDragging());
+    if (!overlayBusy)
       hit =
           scene2d.pickNode(scene2d.viewportToWorld(x, y),
                            static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
@@ -290,8 +418,9 @@ void PhScene2dView::onHoverMoved(float x, float y) {
     if (hit != scene2d.getHoverNode())
       scene2d.setHoverNode(hit);
 
-    const PhCursorShape cursor =
-        gizmo ? gizmo->desiredCursor() : PhCursorShape::Default;
+    const PhCursorShape cursor = gizmo  ? gizmo->desiredCursor()
+                                 : warp ? warp->desiredCursor()
+                                        : PhCursorShape::Default;
     if (view)
       QMetaObject::invokeMethod(
           view,

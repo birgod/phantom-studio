@@ -820,8 +820,8 @@ static void clipStripePoly(std::vector<PhVector2f> &poly, float c, float sign) {
   poly = std::move(out);
 }
 
-void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
-                                const PhMatrix4f &ortho) {
+void PhGizmoComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
+                                       const PhMatrix4f &ortho) {
   auto *node = getNode();
   if (!node)
     return;

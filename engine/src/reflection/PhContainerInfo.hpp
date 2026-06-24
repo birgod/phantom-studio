@@ -13,6 +13,14 @@ class PhVariant;
 
 enum class PhContainerType : uint8_t { Sequential, Associative, Set };
 
+// A reflected value object stored directly in a container (e.g. PhVector2f,
+// PhSplineKnot2f). PhVariant only holds objects by pointer, so these elements
+// are boxed into a shared_ptr on read and copied back out on write.
+template <typename T>
+concept PhContainerValueObject =
+    std::is_class_v<T> && !std::is_same_v<T, std::string> &&
+    !PhTypeTraits::AnyPointer<T> && !PhTypeTraits::SharedPointer<T>;
+
 template <typename T>
 concept SequentialContainer = requires(T t) {
   { t.begin() } -> std::input_or_output_iterator;
@@ -141,11 +149,17 @@ PhContainerInfo PhContainerInfo::createSequential() {
       return PhVariant();
 
     if constexpr (requires { container[index]; }) {
-      return PhVariant(container[index]);
+      if constexpr (PhContainerValueObject<ValueType>)
+        return PhVariant(std::make_shared<ValueType>(container[index]));
+      else
+        return PhVariant(container[index]);
     } else {
       auto it = container.begin();
       std::ranges::advance(it, index);
-      return PhVariant(*it);
+      if constexpr (PhContainerValueObject<ValueType>)
+        return PhVariant(std::make_shared<ValueType>(*it));
+      else
+        return PhVariant(*it);
     }
   });
 
@@ -161,6 +175,9 @@ PhContainerInfo PhContainerInfo::createSequential() {
         std::ranges::advance(it, index);
         *it = std::move(element);
       }
+    } else if constexpr (PhContainerValueObject<ValueType>) {
+      if (auto element = value.getAs<ValueType>())
+        container[index] = *element;
     } else if constexpr (requires {
                            container[index] = value.getValue<ValueType>();
                          }) {
@@ -177,6 +194,9 @@ PhContainerInfo PhContainerInfo::createSequential() {
     if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
       using E = PhTypeTraits::pointer_element_type_t<ValueType>;
       container.push_back(value.getAs<E>());
+    } else if constexpr (PhContainerValueObject<ValueType>) {
+      if (auto element = value.getAs<ValueType>())
+        container.push_back(*element);
     } else if constexpr (requires {
                            container.push_back(value.getValue<ValueType>());
                          }) {
@@ -199,7 +219,10 @@ PhContainerInfo PhContainerInfo::createSequential() {
     std::vector<PhVariant> result;
     result.reserve(container.size());
     for (const auto &item : container) {
-      result.push_back(PhVariant(item));
+      if constexpr (PhContainerValueObject<ValueType>)
+        result.push_back(PhVariant(std::make_shared<ValueType>(item)));
+      else
+        result.push_back(PhVariant(item));
     }
     return result;
   });
@@ -232,7 +255,10 @@ PhContainerInfo PhContainerInfo::createAssociative() {
     auto it = container.find(key.getValue<KeyType>());
     if (it == container.end())
       return PhVariant();
-    return PhVariant(it->second);
+    if constexpr (PhContainerValueObject<MappedType>)
+      return PhVariant(std::make_shared<MappedType>(it->second));
+    else
+      return PhVariant(it->second);
   });
 
   info.setSetValue([](void *ptr, const PhVariant &key, const PhVariant &value) {
@@ -241,6 +267,9 @@ PhContainerInfo PhContainerInfo::createAssociative() {
     if constexpr (PhTypeTraits::SharedPointer<MappedType>) {
       using E = PhTypeTraits::pointer_element_type_t<MappedType>;
       container[key.getValue<KeyType>()] = value.getAs<E>();
+    } else if constexpr (PhContainerValueObject<MappedType>) {
+      if (auto element = value.getAs<MappedType>())
+        container[key.getValue<KeyType>()] = *element;
     } else if constexpr (requires { value.getValue<MappedType>(); }) {
       container[key.getValue<KeyType>()] = value.getValue<MappedType>();
     }

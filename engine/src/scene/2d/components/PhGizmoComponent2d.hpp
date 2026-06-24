@@ -40,7 +40,7 @@ public:
   GizmoHandle2d getHighlightHandle() const;
   PhCursorShape desiredCursor() const;
 
-  void render(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho);
+  void renderOverlay(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
   bool onEvent(const PhEvent &event) override;
 
 protected:

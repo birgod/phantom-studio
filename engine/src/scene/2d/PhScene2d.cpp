@@ -2,7 +2,6 @@
 #include "PhCanvasComponent2d.hpp"
 #include "PhComponent2d.hpp"
 #include "PhEvent.hpp"
-#include "PhGizmoComponent2d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
@@ -234,10 +233,9 @@ PhVector2f PhScene2d::viewportToWorld(float x, float y) const {
 
 void PhScene2d::renderOverlays(PhGpuCommandBuffer &cb,
                                const PhMatrix4f &ortho) {
-  for (auto *h : _impl->priorityHandlers) {
-    if (auto *gizmo = dynamic_cast<PhGizmoComponent2d *>(h))
-      gizmo->render(cb, ortho);
-  }
+  for (auto *h : _impl->priorityHandlers)
+    if (h && h->isEnabled())
+      h->renderOverlay(cb, ortho);
 }
 
 PhNode2d *PhScene2d::pickNode(const PhVector2f &canvasPos,
