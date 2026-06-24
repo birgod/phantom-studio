@@ -1616,6 +1616,19 @@ void PhMainWindow::saveProjectAs() {
 }
 
 void PhMainWindow::loadProject(const QString &phantomTomlPath) {
+  // The switch tears down the viewport QQuickWidgets and re-lays out ADS docks.
+  // That is unsafe to run synchronously from within an event handler: the
+  // welcome screen's recent-project click is delivered while its QQuickWidget
+  // still holds the pointer grab, and tearing the docks down here leaves the
+  // QtQuick pointer delivery dereferencing a freed QQuickItem on the pending
+  // mouse release. Defer to a clean stack so the in-flight event finishes first
+  // (mirrors the deferred dock-close in setupWindowMenu).
+  QTimer::singleShot(0, this, [this, phantomTomlPath] {
+    performLoadProject(phantomTomlPath);
+  });
+}
+
+void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // Capture the outgoing project's session (incl. final layout) before the
   // engine switches roots — project:// would already resolve into the new one.
   persistOpenScenes();

@@ -75,7 +75,10 @@ private:
   // also makes it the active scene via onViewportAreaCurrentChanged).
   void activateSceneForId(const std::string &sceneId);
   void rebuildWindowMenu();
+  // Schedules the project switch on a clean stack (see definition); the actual
+  // teardown + reload runs in performLoadProject.
   void loadProject(const QString &phantomTomlPath);
+  void performLoadProject(const QString &phantomTomlPath);
   void applyProjectToUi();
   void applyInitialPanelSizes();
   void clearAllScenes();
