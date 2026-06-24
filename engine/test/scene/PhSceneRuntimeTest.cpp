@@ -150,7 +150,8 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsEventDispatch) {
   auto scene = std::make_shared<RecordingScene>();
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
 
   const auto callerThread = std::this_thread::get_id();
   // setThreaded spins the loop; events dispatch on it regardless of play state.
@@ -215,7 +216,8 @@ TEST(PhSceneRuntimeTest, RunTaskSyncWaitsForThreadedRuntime) {
   auto scene = std::make_shared<DirectoryScene>();
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
 
   const auto callerThread = std::this_thread::get_id();
   std::thread::id taskThread;
@@ -235,7 +237,8 @@ TEST(PhSceneRuntimeTest, RunTaskSyncRunsInlineOnRuntimeThread) {
   auto scene = std::make_shared<DirectoryScene>();
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
 
   std::mutex mutex;
   std::condition_variable cv;
@@ -306,7 +309,8 @@ TEST(PhSceneRuntimeTest, RunsLifecycleTransitionsOnThreadedRuntime) {
   scene->setAutoStart(false);
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
 
   // The lifecycle snapshot is republished at each step's safe point, so poll it
   // rather than assuming a control takes effect on the caller thread.
@@ -344,7 +348,8 @@ TEST(PhSceneRuntimeTest, RunsLoadUnloadOnThreadedRuntime) {
   scene->setAutoStart(false);
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
   runtime.start();
 
   // start() auto-loads the scene on the loop thread before running. load() and
@@ -391,7 +396,8 @@ TEST(PhSceneRuntimeTest, ProcessesTasksBeforeEventsOnThreadedRuntime) {
   auto scene = std::make_shared<RuntimeOrderScene>();
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
   runtime.start();
 
   // Posted task first, then the event: each frame drains tasks before events,
@@ -495,7 +501,8 @@ TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesUnderThreadedRuntime) {
   PhCommandServer commands;
   ASSERT_TRUE(commands.initialize());
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
   runtime.start();
 
   auto setNameEdit = [](std::string value) {
@@ -534,7 +541,8 @@ TEST(PhSceneRuntimeTest, DiscretePropertyEditUnderThreadedRuntimeIsUndoable) {
   PhCommandServer commands;
   ASSERT_TRUE(commands.initialize());
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
   runtime.start();
 
   // sessionId 0 => discrete edit: a single command emitted from the runtime
@@ -579,7 +587,8 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsTaskExecution) {
   auto scene = std::make_shared<RecordingScene>();
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
   std::mutex mutex;
   std::condition_variable cv;
   std::thread::id taskThread;
@@ -610,7 +619,8 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimePublishesObjectDirectory) {
   auto scene = std::make_shared<DirectoryScene>();
   PhSceneRuntime runtime(scene);
   runtime.setThreaded(true);
-  runtime.setTargetFPS(240.0f);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
 
   const auto callerThread = std::this_thread::get_id();
   runtime.start();
