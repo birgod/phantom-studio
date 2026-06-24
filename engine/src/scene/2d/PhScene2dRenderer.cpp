@@ -1,5 +1,6 @@
 #include "PhScene2dRenderer.hpp"
 #include "PhByteArray.hpp"
+#include "PhCanvasComponent2d.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -204,9 +205,11 @@ struct CanvasCompositor {
     cb.drawIndexed(6, 1, 0, 0, 0);
   }
 
-  // Draw a textured rect using the given MVP.
+  // Draw a textured rect using the given MVP. `opacity` fades the result via
+  // the tint alpha (the shader computes texColor * tint).
   void drawTextured(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
-                    PhGpuTexture &tex, PhGpuSampler &sampler) {
+                    PhGpuTexture &tex, PhGpuSampler &sampler,
+                    float opacity = 1.0f) {
     if (!ensurePipeline())
       return;
 
@@ -225,7 +228,7 @@ struct CanvasCompositor {
     fu.tint[0] = 1.0f;
     fu.tint[1] = 1.0f;
     fu.tint[2] = 1.0f;
-    fu.tint[3] = 1.0f;
+    fu.tint[3] = opacity;
     fu.flags[0] = 1; // sample texture
     cb.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
@@ -349,15 +352,13 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
   if (!commandBuffer || !commandBuffer->isValid())
     return false;
 
-  // Pass 1: render all sprites into the canvas GPU texture (transparent clear)
-  if (!scene.renderToCanvas(*commandBuffer))
-    return false;
+  // Pass 1: render each canvas's content subtree into its own master texture.
+  const std::vector<PhNode2d *> canvases = scene.getCanvases();
+  for (auto *canvasNode : canvases)
+    if (auto *canvas = canvasNode->getComponent<PhCanvasComponent2d>())
+      canvas->render(*commandBuffer);
 
-  // Rebuild the canvas mip chain for clean minification when zoomed out
-  if (auto *canvas = scene.getCanvasGpuTexture())
-    commandBuffer->generateMipmaps(*canvas);
-
-  // Pass 2: composite into viewport render target
+  // Pass 2: composite the canvases into the viewport render target.
   PhGpuColorTargetInfo colorTarget;
   if (_impl->msaaTarget) {
     colorTarget.texture = _impl->msaaTarget.get();
@@ -374,39 +375,34 @@ bool PhScene2dRenderer::render(PhScene2d &scene) {
 
   commandBuffer->setViewport({0.0f, 0.0f, static_cast<float>(_impl->width),
                               static_cast<float>(_impl->height)});
+  commandBuffer->setScissor({0, 0, _impl->width, _impl->height});
 
-  // Viewport ortho: maps canvas coords → NDC with current zoom/pan
+  // Viewport ortho: maps scene world coords → NDC with current zoom/pan
   PhMatrix4f ortho = scene.computeOrtho();
 
-  // Model matrix: Scale(cw, ch) — unit quad spans the entire canvas area
-  float cw = static_cast<float>(scene.getCanvasWidth());
-  float ch = static_cast<float>(scene.getCanvasHeight());
-  PhMatrix4f canvasModel = PhMatrix4f::Identity();
-  canvasModel(0, 0) = cw;
-  canvasModel(1, 1) = ch;
-  PhMatrix4f mvp = ortho * canvasModel;
+  for (auto *canvasNode : canvases) {
+    auto *canvas = canvasNode->getComponent<PhCanvasComponent2d>();
+    if (!canvas)
+      continue;
+    // Unit quad → the canvas rect (size/pivot) placed by the node's transform.
+    // The master texture already includes the canvas background (cleared to it),
+    // so a single textured draw suffices.
+    const PhMatrix4f mvp = ortho * canvasNode->getRenderMatrix();
+    auto *tex = canvas->getGpuTexture();
+    auto *sampler = canvas->getGpuSampler();
+    if (tex && tex->isValid() && sampler && sampler->isValid())
+      _impl->compositor.drawTextured(*commandBuffer, mvp, *tex, *sampler,
+                                     canvasNode->opacity());
+  }
 
-  // Step 1: solid black background at canvas bounds
-  commandBuffer->setScissor({0, 0, _impl->width, _impl->height});
-  _impl->compositor.drawSolid(*commandBuffer, mvp,
-                              PhColor{0.0f, 0.0f, 0.0f, 1.0f});
-
-  // Step 2: canvas texture (RGBA, alpha-blended over the black base)
-  auto *canvasTex = scene.getCanvasGpuTexture();
-  auto *canvasSampler = scene.getCanvasGpuSampler();
-  if (canvasTex && canvasTex->isValid() && canvasSampler &&
-      canvasSampler->isValid())
-    _impl->compositor.drawTextured(*commandBuffer, mvp, *canvasTex,
-                                   *canvasSampler);
-
-  // Step 3: hover highlight outline (under the selection gizmo)
+  // Hover highlight outline (under the selection gizmo)
   if (PhNode2d *hover = scene.getHoverNode();
       hover && hover->isActiveInHierarchy())
     drawHoverOutline(_impl->hoverBatch, *commandBuffer, *hover, ortho,
                      static_cast<float>(_impl->width),
                      static_cast<float>(_impl->height));
 
-  // Step 4: gizmo overlays — same viewport ortho, no canvas scissor
+  // Gizmo overlays — same viewport ortho, no canvas scissor
   scene.renderOverlays(*commandBuffer, ortho);
 
   commandBuffer->endRenderPass();

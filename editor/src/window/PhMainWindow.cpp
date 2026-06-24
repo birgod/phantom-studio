@@ -17,6 +17,7 @@
 #include "PhSelectionModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
+#include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
 #include <PhConfigBackend.hpp>
 #include <PhEngine.hpp>
@@ -91,9 +92,9 @@
 
 namespace {
 
-// Per-scene threaded runtimes are the default: each opened scene runs on its own
-// runtime thread. Set PH_SCENE_THREADED=0 to opt out (fall back to driving the
-// scenes from the editor frame loop). Must be applied before start().
+// Per-scene threaded runtimes are the default: each opened scene runs on its
+// own runtime thread. Set PH_SCENE_THREADED=0 to opt out (fall back to driving
+// the scenes from the editor frame loop). Must be applied before start().
 bool sceneThreadingEnabled() {
   static const bool enabled = [] {
     const char *v = std::getenv("PH_SCENE_THREADED");
@@ -826,6 +827,15 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         QString::fromStdString(PhAssetServer::resolveSource(*asset));
     if (sourcePath2d.endsWith(".scene") && QFileInfo::exists(sourcePath2d))
       PhScene2dArchive::loadFromFile(*scene, sourcePath2d.toStdString(), as);
+
+    // A fresh scene (no file, or a file with no canvas) needs at least one
+    // canvas to host content.
+    if (scene->getCanvases().empty()) {
+      auto *canvasNode = new PhNode2d("Canvas");
+      canvasNode->setSize({1920.0f, 1080.0f});
+      canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
+      scene->getRootNode()->addChild(canvasNode);
+    }
 
     // After load: the archive's reflection pass overwrites the scene name, so
     // set the editor display name (asset basename) afterwards.

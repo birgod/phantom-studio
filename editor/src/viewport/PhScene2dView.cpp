@@ -2,6 +2,7 @@
 #include "PhDragItem.hpp"
 #include "PhInputTranslator.hpp"
 #include <PhAssetInstancer.hpp>
+#include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
@@ -17,17 +18,6 @@
 #include <QtQuick/private/qsgplaintexture_p.h>
 
 namespace {
-PhVector2f sceneViewportToCanvas(const PhScene2d &scene, float x, float y) {
-  const float vpCx = static_cast<float>(scene.getViewportWidth()) * 0.5f;
-  const float vpCy = static_cast<float>(scene.getViewportHeight()) * 0.5f;
-  const float zoom = scene.getViewZoom();
-  const float canvasX = (x - vpCx - scene.getViewOffsetX()) / zoom +
-                        static_cast<float>(scene.getCanvasWidth()) * 0.5f;
-  const float canvasY = -((y - vpCy - scene.getViewOffsetY()) / zoom) +
-                        static_cast<float>(scene.getCanvasHeight()) * 0.5f;
-  return {canvasX, canvasY};
-}
-
 PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
   if (!scene || scene->getSceneType() != PhScene::SceneType::Scene2D ||
       id.empty())
@@ -85,8 +75,6 @@ void PhScene2dView::setSceneId(std::string sceneId) {
     _selectedObjectId.clear();
     _viewZoom = 1.0f;
     _viewOffset = QPointF(0.0, 0.0);
-    _canvasWidth = 1920;
-    _canvasHeight = 1080;
   }
   PhSceneView::setSceneId(std::move(sceneId));
 
@@ -190,21 +178,17 @@ void PhScene2dView::resetView() {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
-    scene2d.fitViewToCanvas();
+    scene2d.fitView();
     const float zoom = scene2d.getViewZoom();
     const QPointF offset(scene2d.getViewOffsetX(), scene2d.getViewOffsetY());
-    const int canvasWidth = scene2d.getCanvasWidth();
-    const int canvasHeight = scene2d.getCanvasHeight();
     if (view)
       QMetaObject::invokeMethod(
           view,
-          [view, sceneId, zoom, offset, canvasWidth, canvasHeight] {
+          [view, sceneId, zoom, offset] {
             if (!view || view->baseSceneId() != sceneId)
               return;
             view->_viewZoom = zoom;
             view->_viewOffset = offset;
-            view->_canvasWidth = canvasWidth;
-            view->_canvasHeight = canvasHeight;
             emit view->viewChanged();
             view->update();
           },
@@ -212,7 +196,7 @@ void PhScene2dView::resetView() {
   });
 }
 
-QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
+QPointF PhScene2dView::viewportToWorld(const QPointF &vp) const {
   float vpCx = static_cast<float>(width()) * 0.5f;
   float vpCy = static_cast<float>(height()) * 0.5f;
   float z = _viewZoom;
@@ -220,11 +204,9 @@ QPointF PhScene2dView::viewportToCanvas(const QPointF &vp) const {
     z = 1.0f;
   const float ox = static_cast<float>(_viewOffset.x());
   const float oy = static_cast<float>(_viewOffset.y());
-  float cx = (static_cast<float>(vp.x()) - vpCx - ox) / z +
-             static_cast<float>(_canvasWidth) * 0.5f;
-  float cy = -((static_cast<float>(vp.y()) - vpCy - oy) / z) +
-             static_cast<float>(_canvasHeight) * 0.5f;
-  return {static_cast<qreal>(cx), static_cast<qreal>(cy)};
+  float wx = (static_cast<float>(vp.x()) - vpCx - ox) / z;
+  float wy = -((static_cast<float>(vp.y()) - vpCy - oy) / z);
+  return {static_cast<qreal>(wx), static_cast<qreal>(wy)};
 }
 
 // ---------------------------------------------------------------------------
@@ -247,7 +229,7 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
     bool fitted = false;
     if (fitView && scene2d.getViewZoom() == 1.0f &&
         scene2d.getViewOffsetX() == 0.0f && scene2d.getViewOffsetY() == 0.0f) {
-      scene2d.fitViewToCanvas();
+      scene2d.fitView();
       fitted = true;
     }
     if (fitted && view)
@@ -301,7 +283,7 @@ void PhScene2dView::onHoverMoved(float x, float y) {
                   gizmo->getHighlightHandle() != GizmoHandle2d::None);
     if (!gizmoBusy)
       hit =
-          scene2d.pickNode(sceneViewportToCanvas(scene2d, x, y),
+          scene2d.pickNode(scene2d.viewportToWorld(x, y),
                            static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
     if (hit && hit->getId() == selectedId)
       hit = nullptr;
@@ -337,7 +319,7 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
         return;
       auto &scene2d = static_cast<PhScene2d &>(scene);
       PhNode2d *hit =
-          scene2d.pickNode(sceneViewportToCanvas(scene2d, x, y),
+          scene2d.pickNode(scene2d.viewportToWorld(x, y),
                            static_cast<uint32_t>(PhNode2dFlag::NotSelectable));
       const std::string hitId = hit ? hit->getId() : std::string{};
       if (view && selection)
@@ -396,23 +378,17 @@ void PhScene2dView::refreshViewState(bool notify) {
     auto &scene2d = static_cast<PhScene2d &>(scene);
     const float zoom = scene2d.getViewZoom();
     const QPointF offset(scene2d.getViewOffsetX(), scene2d.getViewOffsetY());
-    const int canvasWidth = scene2d.getCanvasWidth();
-    const int canvasHeight = scene2d.getCanvasHeight();
     if (!view)
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, sceneId, notify, zoom, offset, canvasWidth, canvasHeight] {
+        [view, sceneId, notify, zoom, offset] {
           if (!view || view->baseSceneId() != sceneId)
             return;
-          const bool changed = view->_viewZoom != zoom ||
-                               view->_viewOffset != offset ||
-                               view->_canvasWidth != canvasWidth ||
-                               view->_canvasHeight != canvasHeight;
+          const bool changed =
+              view->_viewZoom != zoom || view->_viewOffset != offset;
           view->_viewZoom = zoom;
           view->_viewOffset = offset;
-          view->_canvasWidth = canvasWidth;
-          view->_canvasHeight = canvasHeight;
           if (notify || changed)
             emit view->viewChanged();
         },
@@ -444,10 +420,8 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   if (!instancer)
     return;
 
-  const QPointF canvasPos = viewportToCanvas(QPointF(vpX, vpY));
-  const PhVector2f position(static_cast<float>(canvasPos.x()),
-                            static_cast<float>(canvasPos.y()));
-  PhNode2d *node = instancer->instantiate2d(item.toPayload(), &position);
+  const QPointF worldPos = viewportToWorld(QPointF(vpX, vpY));
+  PhNode2d *node = instancer->instantiate2d(item.toPayload(), nullptr);
   if (!node)
     return;
 
@@ -456,11 +430,16 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
       std::unique_ptr<PhNode2d>(node));
   auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
   const std::string sceneId = baseSceneId();
+  const PhVector2f world(static_cast<float>(worldPos.x()),
+                         static_cast<float>(worldPos.y()));
   QPointer<PhScene2dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
 
-  // New nodes go to the top of the scene's children (index 0).
-  runSceneTask([view, selection, cs, nodeBox, sceneId, name](PhScene &scene) {
+  // New nodes go to the top of the target's children (index 0). A canvas drops
+  // at the scene root; other content drops into the canvas under the cursor
+  // (else the first canvas), positioned in that canvas's local frame.
+  runSceneTask([view, selection, cs, nodeBox, sceneId, name,
+                world](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -469,11 +448,32 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
       return;
     auto *inserted = nodeBox->get();
     const std::string insertedId = inserted->getId();
+
+    PhNode2d *parent = root;
+    if (!inserted->getComponent<PhCanvasComponent2d>()) {
+      const auto canvases = scene2d.getCanvases();
+      for (auto *c : canvases)
+        if (c->containsPoint(world)) {
+          parent = c;
+          break;
+        }
+      if (parent == root && !canvases.empty())
+        parent = canvases.front();
+    }
+
+    PhVector2f localPos = world;
+    if (parent != root) {
+      const PhMatrix4f inv = parent->getWorldMatrix().inverse();
+      localPos = {inv(0, 0) * world.x() + inv(0, 1) * world.y() + inv(0, 3),
+                  inv(1, 0) * world.x() + inv(1, 1) * world.y() + inv(1, 3)};
+    }
+    inserted->setPosition(localPos);
+
     if (cs) {
       cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-          root, std::move(*nodeBox), "Add " + name, 0));
+          parent, std::move(*nodeBox), "Add " + name, 0));
     } else {
-      root->insertChild(nodeBox->release(), 0);
+      parent->insertChild(nodeBox->release(), 0);
     }
     if (scene.getSceneState() == PhScene::SceneState::Running)
       inserted->start();

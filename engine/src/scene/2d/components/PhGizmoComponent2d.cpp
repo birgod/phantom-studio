@@ -1,4 +1,5 @@
 #include "PhGizmoComponent2d.hpp"
+#include "PhCanvasComponent2d.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -153,17 +154,13 @@ void PhGizmoComponent2d::onStop() { invalidateGpu(); }
 // ---------------------------------------------------------------------------
 // Coordinate helpers
 // ---------------------------------------------------------------------------
+// "Canvas space" here is the scene world frame (== the parent frame of a node
+// parented to the scene root).
 PhVector2f PhGizmoComponent2d::viewportToCanvas(float vpX, float vpY) const {
   auto *s = static_cast<PhScene2d *>(getNode()->getScene());
   if (!s)
     return {};
-  float vpCx = s->getViewportWidth() * 0.5f;
-  float vpCy = s->getViewportHeight() * 0.5f;
-  float z = s->getViewZoom();
-  float ox = s->getViewOffsetX(), oy = s->getViewOffsetY();
-  float cx = (vpX - vpCx - ox) / z + s->getCanvasWidth() * 0.5f;
-  float cy = -((vpY - vpCy - oy) / z) + s->getCanvasHeight() * 0.5f;
-  return {cx, cy};
+  return s->viewportToWorld(vpX, vpY);
 }
 
 PhVector2f PhGizmoComponent2d::canvasToViewport(float cx, float cy) const {
@@ -174,10 +171,8 @@ PhVector2f PhGizmoComponent2d::canvasToViewport(float cx, float cy) const {
   float vpCy = s->getViewportHeight() * 0.5f;
   float z = s->getViewZoom();
   float ox = s->getViewOffsetX(), oy = s->getViewOffsetY();
-  float cw2 = s->getCanvasWidth() * 0.5f;
-  float ch2 = s->getCanvasHeight() * 0.5f;
-  float vx = (cx - cw2) * z + vpCx + ox;
-  float vy = -(cy - ch2) * z + vpCy + oy;
+  float vx = cx * z + vpCx + ox;
+  float vy = -cy * z + vpCy + oy;
   return {vx, vy};
 }
 
@@ -196,6 +191,35 @@ PhVector2f PhGizmoComponent2d::rotateLocal(float lx, float ly,
 static PhVector2f transformPoint2d(const PhMatrix4f &m, const PhVector2f &p) {
   return {m(0, 0) * p.x() + m(0, 1) * p.y() + m(0, 3),
           m(1, 0) * p.x() + m(1, 1) * p.y() + m(1, 3)};
+}
+
+bool PhGizmoComponent2d::containingCanvasBounds(PhVector2f &min,
+                                                PhVector2f &max) const {
+  PhNode2d *canvas = nullptr;
+  for (auto *n = getNode() ? getNode()->getParent() : nullptr; n;
+       n = n->getParent()) {
+    if (n->getComponent<PhCanvasComponent2d>()) {
+      canvas = n;
+      break;
+    }
+  }
+  if (!canvas)
+    return false;
+
+  const auto &sz = canvas->size();
+  const auto &piv = canvas->pivot();
+  const float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
+  const float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
+  const PhMatrix4f w = canvas->getWorldMatrix();
+  const PhVector2f corners[4] = {
+      transformPoint2d(w, {l, t}), transformPoint2d(w, {r, t}),
+      transformPoint2d(w, {r, b}), transformPoint2d(w, {l, b})};
+  min = max = corners[0];
+  for (const auto &c : corners) {
+    min = {std::min(min.x(), c.x()), std::min(min.y(), c.y())};
+    max = {std::max(max.x(), c.x()), std::max(max.y(), c.y())};
+  }
+  return true;
 }
 
 PhMatrix4f PhGizmoComponent2d::parentWorldMatrix() const {
@@ -536,23 +560,22 @@ bool PhGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
     break;
   }
   case DragMode2d::Resize: {
-    // Snap the dragged point to the canvas edges
+    // Snap the dragged point to the containing canvas edges
     auto *s = static_cast<PhScene2d *>(node->getScene());
-    if (s) {
+    PhVector2f cmin, cmax;
+    if (s && containingCanvasBounds(cmin, cmax)) {
       float z = std::max(s->getViewZoom(), 1e-4f);
       float threshold = kSnapThresholdPx / z;
-      float cw = static_cast<float>(s->getCanvasWidth());
-      float ch = static_cast<float>(s->getCanvasHeight());
       auto canvas = localToCanvas(local);
       float cx = canvas.x(), cy = canvas.y();
-      if (std::abs(cx) <= threshold)
-        cx = 0.0f;
-      else if (std::abs(cx - cw) <= threshold)
-        cx = cw;
-      if (std::abs(cy) <= threshold)
-        cy = 0.0f;
-      else if (std::abs(cy - ch) <= threshold)
-        cy = ch;
+      if (std::abs(cx - cmin.x()) <= threshold)
+        cx = cmin.x();
+      else if (std::abs(cx - cmax.x()) <= threshold)
+        cx = cmax.x();
+      if (std::abs(cy - cmin.y()) <= threshold)
+        cy = cmin.y();
+      else if (std::abs(cy - cmax.y()) <= threshold)
+        cy = cmax.y();
       local = canvasToLocal({cx, cy});
     }
     // Corner handles keep the aspect ratio unless Shift is held
@@ -565,16 +588,17 @@ bool PhGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   return true;
 }
 
-// Snap the node's canvas-space bounding box to the canvas edges while moving.
+// Snap the node's world-space bounding box to the containing canvas edges.
 void PhGizmoComponent2d::snapMoveToCanvasEdges() {
   auto *node = getNode();
   auto *s = static_cast<PhScene2d *>(node->getScene());
   if (!s)
     return;
+  PhVector2f cmin, cmax;
+  if (!containingCanvasBounds(cmin, cmax))
+    return;
   float z = std::max(s->getViewZoom(), 1e-4f);
   float threshold = kMoveSnapThresholdPx / z;
-  float cw = static_cast<float>(s->getCanvasWidth());
-  float ch = static_cast<float>(s->getCanvasHeight());
 
   const auto &sz = node->size();
   const auto &piv = node->pivot();
@@ -603,8 +627,8 @@ void PhGizmoComponent2d::snapMoveToCanvasEdges() {
       best = dB;
     return best;
   };
-  float dx = pick(-minX, cw - maxX);
-  float dy = pick(-minY, ch - maxY);
+  float dx = pick(cmin.x() - minX, cmax.x() - maxX);
+  float dy = pick(cmin.y() - minY, cmax.y() - maxY);
   if (dx == 0.0f && dy == 0.0f)
     return;
 
@@ -677,7 +701,9 @@ void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
 
     // Snap the corner onto a canvas edge by adjusting the uniform factor:
     // plain point snapping would be overridden by the aspect constraint.
-    if (auto *s = static_cast<PhScene2d *>(node->getScene())) {
+    PhVector2f cmin, cmax;
+    if (auto *s = static_cast<PhScene2d *>(node->getScene());
+        s && containingCanvasBounds(cmin, cmax)) {
       float sx = (_impl->resizeHandle == GizmoHandle2d::TL ||
                   _impl->resizeHandle == GizmoHandle2d::BL)
                      ? -1.0f
@@ -706,10 +732,10 @@ void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
           best = f;
         }
       };
-      consider(fixedC.x(), dirC.x(), 0.0f);
-      consider(fixedC.x(), dirC.x(), static_cast<float>(s->getCanvasWidth()));
-      consider(fixedC.y(), dirC.y(), 0.0f);
-      consider(fixedC.y(), dirC.y(), static_cast<float>(s->getCanvasHeight()));
+      consider(fixedC.x(), dirC.x(), cmin.x());
+      consider(fixedC.x(), dirC.x(), cmax.x());
+      consider(fixedC.y(), dirC.y(), cmin.y());
+      consider(fixedC.y(), dirC.y(), cmax.y());
       factor = best;
     }
 
@@ -830,7 +856,8 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
   stripes.clear();
   PhGpuScissor stripeScissors[4];
   size_t stripeScissorCount = 0;
-  {
+  PhVector2f canvasMin, canvasMax;
+  if (containingCanvasBounds(canvasMin, canvasMax)) {
     const auto &pos = node->position();
     const auto &sz = node->size();
     const auto &sc = node->scale();
@@ -840,8 +867,6 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
     float l = -piv.x() * ex, r = (1 - piv.x()) * ex;
     float t = -piv.y() * ey, b = (1 - piv.y()) * ey;
 
-    float cw = static_cast<float>(s->getCanvasWidth());
-    float ch = static_cast<float>(s->getCanvasHeight());
     PhMatrix4f parentWorld = parentWorldMatrix();
     auto toCanvas = [&](const PhVector2f &lp) -> PhVector3f {
       auto rv = rotateLocal(lp.x(), lp.y(), rot);
@@ -878,8 +903,8 @@ void PhGizmoComponent2d::render(PhGpuCommandBuffer &cb,
 
     // Scissor bands covering the outside-canvas region (the canvas rect is
     // axis-aligned in viewport space, so the cut is exact).
-    auto tl = canvasToViewport(0.0f, ch);
-    auto br = canvasToViewport(cw, 0.0f);
+    auto tl = canvasToViewport(canvasMin.x(), canvasMax.y());
+    auto br = canvasToViewport(canvasMax.x(), canvasMin.y());
     int w = static_cast<int>(vpW), h = static_cast<int>(vpH);
     int x0 = std::clamp(static_cast<int>(std::lround(tl.x())), 0, w);
     int x1 = std::clamp(static_cast<int>(std::lround(br.x())), 0, w);

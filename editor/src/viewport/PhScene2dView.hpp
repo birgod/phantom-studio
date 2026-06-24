@@ -56,7 +56,7 @@ protected:
   void doInvalidateSceneGraph() override;
 
 private:
-  QPointF viewportToCanvas(const QPointF &vp) const;
+  QPointF viewportToWorld(const QPointF &vp) const;
   void setSelectedNodeId(std::string objectId);
   void reflectSelection(const PhSelectionModel::Selection &selection);
   void refreshViewState(bool notify = true);
@@ -71,8 +71,6 @@ private:
   bool _pendingViewFit = false;
   float _viewZoom = 1.0f;
   QPointF _viewOffset{0.0, 0.0};
-  int _canvasWidth = 1920;
-  int _canvasHeight = 1080;
 
   std::shared_ptr<PhGizmoComponent2d> _gizmoComponent;
   std::shared_ptr<PhCanvasControllerComponent2d> _canvasController;

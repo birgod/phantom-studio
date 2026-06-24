@@ -4,6 +4,7 @@
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
+#include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
@@ -631,15 +632,24 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
         runSceneTask(sceneId, [cs = _cs, nodeBox, name](PhScene &taskScene) {
           if (taskScene.getSceneType() != PhScene::SceneType::Scene2D)
             return;
-          auto *root = static_cast<PhScene2d &>(taskScene).getRootNode();
+          auto &scene2d = static_cast<PhScene2d &>(taskScene);
+          auto *root = scene2d.getRootNode();
           if (!root || !*nodeBox)
             return;
           auto *inserted = nodeBox->get();
+          // Canvases live at the scene root; other content goes into the first
+          // canvas so it is rendered.
+          PhNode2d *parent = root;
+          if (!inserted->getComponent<PhCanvasComponent2d>()) {
+            const auto canvases = scene2d.getCanvases();
+            if (!canvases.empty())
+              parent = canvases.front();
+          }
           if (cs) {
             cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-                root, std::move(*nodeBox), "Add " + name, 0));
+                parent, std::move(*nodeBox), "Add " + name, 0));
           } else {
-            root->insertChild(nodeBox->release(), 0);
+            parent->insertChild(nodeBox->release(), 0);
           }
           if (taskScene.getSceneState() == PhScene::SceneState::Running)
             inserted->start();
@@ -1396,7 +1406,8 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
       // ADS tab switching (and onSceneDockClosed teardown) synchronously, which
       // corrupts the in-flight menu unwind and frees a tab still in use. The
       // tab-close button works precisely because it runs outside that loop.
-      QTimer::singleShot(0, this, [this, path] { emit requestCloseScene(path); });
+      QTimer::singleShot(0, this,
+                         [this, path] { emit requestCloseScene(path); });
     });
   }
 

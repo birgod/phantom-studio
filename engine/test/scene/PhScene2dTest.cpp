@@ -50,13 +50,13 @@ struct GizmoFixture {
   std::shared_ptr<PhGizmoComponent2d> gizmo;
 
   GizmoFixture() {
-    scene.setCanvasSize(1000, 1000);
     scene.setViewportSize(1000, 1000);
     scene.setViewZoom(1.0f);
     scene.setViewOffset(0.0f, 0.0f);
 
+    // World origin maps to the viewport center (500, 500).
     node = new PhNode2d("Selected");
-    node->setPosition({500.0f, 500.0f});
+    node->setPosition({0.0f, 0.0f});
     node->setSize({100.0f, 100.0f});
     scene.getRootNode()->addChild(node);
 
@@ -131,11 +131,10 @@ TEST(PhGizmoComponent2dTest, ResizeCursorTracksNodeRotation) {
 
 TEST(PhGizmoComponent2dTest, ResizeCursorTracksParentRotation) {
   PhScene2d scene;
-  scene.setCanvasSize(1000, 1000);
   scene.setViewportSize(1000, 1000);
 
   auto *parent = new PhNode2d("Parent");
-  parent->setPosition({500.0f, 500.0f});
+  parent->setPosition({0.0f, 0.0f});
   parent->setRotation(90.0f);
   scene.getRootNode()->addChild(parent);
 

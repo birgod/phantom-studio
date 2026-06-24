@@ -35,6 +35,7 @@
 #include <QCursor>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QJSValue>
 #include <QMenu>
 #include <QMetaObject>
 #include <QPointer>
@@ -111,6 +112,17 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
                            PhVariant &outValue);
 PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
                                     const QVariant &value, PhVariant &out);
+
+// QML hands scalar/object property values across as a QJSValue wrapped in a
+// QVariant. QJSValue belongs to the QML/V4 engine and is not thread-safe: any
+// later toMap()/toList() reenters V4, so doing it on a runtime worker thread
+// races the engine and crashes. Resolve it to a plain QVariant here, on the
+// calling (GUI) thread, before the value is shipped to the runtime.
+QVariant phPlainQmlValue(const QVariant &value) {
+  if (value.userType() == qMetaTypeId<QJSValue>())
+    return value.value<QJSValue>().toVariant();
+  return value;
+}
 
 PhObject *findSceneObjectById(PhScene &scene, const std::string &id) {
   return scene.findObjectById(id);
@@ -1378,7 +1390,7 @@ void PhPropertyModel::setObjectProperty(const QString &name,
     runtime->postPropertyEdit(
         sessionId,
         [objectId, propertyName = name.toStdString(),
-         value](PhScene &runtimeScene) mutable
+         value = phPlainQmlValue(value)](PhScene &runtimeScene) mutable
             -> std::optional<PhScenePropertyEdit> {
           auto *object = findSceneObjectById(runtimeScene, objectId);
           if (!object)
@@ -2701,7 +2713,7 @@ void PhPropertyModel::setSceneProperty(const QString &name,
     runtime->postPropertyEdit(
         sessionId,
         [propertyName = name.toStdString(),
-         value](PhScene &runtimeScene) mutable
+         value = phPlainQmlValue(value)](PhScene &runtimeScene) mutable
             -> std::optional<PhScenePropertyEdit> {
           PhVariant phValue;
           auto *prop =
@@ -3230,7 +3242,8 @@ void PhPropertyModel::setComponentListElementValue(int componentIndex,
                                                    const QVariant &value) {
   applyComponentListEdit(
       componentIndex, propName,
-      [pn = propName.toStdString(), index, value](PhObject *comp) {
+      [pn = propName.toStdString(), index,
+       value = phPlainQmlValue(value)](PhObject *comp) {
         return makeListValueEdit(comp, pn, index, value);
       });
 }
@@ -3381,7 +3394,7 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
       runtime->postPropertyEdit(
           sessionId,
           [nodeId, componentIndex, propertyName = name.toStdString(),
-           value](PhScene &runtimeScene) mutable
+           value = phPlainQmlValue(value)](PhScene &runtimeScene) mutable
               -> std::optional<PhScenePropertyEdit> {
             auto *comp =
                 getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
@@ -3649,7 +3662,7 @@ void PhPropertyModel::setComponent2dProperty(int componentIndex,
       runtime->postPropertyEdit(
           sessionId,
           [nodeId, componentIndex, propertyName = name.toStdString(),
-           value](PhScene &runtimeScene) mutable
+           value = phPlainQmlValue(value)](PhScene &runtimeScene) mutable
               -> std::optional<PhScenePropertyEdit> {
             auto *comp =
                 getComp2d(findSceneNodeById<PhNode2d>(runtimeScene, nodeId),

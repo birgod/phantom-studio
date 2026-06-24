@@ -1,0 +1,47 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhComponent2d.hpp"
+#include <memory>
+
+class PhGpuCommandBuffer;
+class PhGpuTexture;
+class PhGpuSampler;
+
+// Marks its owning node as a 2D canvas (artboard). The node's size() is the
+// canvas resolution and its transform places the canvas in scene space. The
+// canvas owns a GPU texture (its "master frame"): the node's content subtree is
+// rendered into it in canvas-local coordinates, independent of where the canvas
+// sits in the scene. Consumers (editor viewport overview, external windows)
+// present that texture.
+class PH_API PhCanvasComponent2d : public PhComponent2d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhCanvasComponent2d();
+  ~PhCanvasComponent2d() override;
+
+  PhCanvasComponent2d(const PhCanvasComponent2d &) = delete;
+  PhCanvasComponent2d &operator=(const PhCanvasComponent2d &) = delete;
+
+  void setBackgroundColor(const PhColor &color);
+  PhColor getBackgroundColor() const;
+
+  // Render the canvas content subtree into the owned GPU texture (transparent
+  // clear, canvas-local ortho). Regenerates the mip chain. Recreates the
+  // texture when the node size changes. Returns false when the GPU is
+  // unavailable or the node has zero size.
+  bool render(PhGpuCommandBuffer &cb);
+
+  // Master frame texture/sampler (valid after a successful render()).
+  PhGpuTexture *getGpuTexture() const;
+  PhGpuSampler *getGpuSampler() const;
+
+  void onStop() override;
+
+private:
+  bool ensureGpu(int width, int height);
+};

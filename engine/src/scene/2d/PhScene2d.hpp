@@ -28,39 +28,31 @@ public:
   PhScene2d(PhScene2d &&) = delete;
   PhScene2d &operator=(PhScene2d &&) = delete;
 
-  void setCanvasSize(int width, int height);
-  int getCanvasWidth() const;
-  int getCanvasHeight() const;
-
+  // Scene "void" background, shown behind all canvases in the viewport.
   void setClearColor(const PhColor &color);
   PhColor getClearColor() const;
 
   PhNode2d *getRootNode();
   const PhNode2d *getRootNode() const;
 
+  // Top-level canvas nodes (root children carrying a PhCanvasComponent2d), in
+  // hierarchy order.
+  std::vector<PhNode2d *> getCanvases() const;
+  // World-space AABB enclosing all canvas rects: {minX, minY, maxX, maxY}.
+  // Returns false when there are no canvases.
+  bool computeCanvasesBounds(PhVector2f &min, PhVector2f &max) const;
+
   void updateTextures();
   bool hasLiveContent() const override;
 
-  // Canvas GPU texture (Sampler | ColorTarget). Created lazily, recreated on
-  // resize.
-  bool ensureCanvasGpu();
-  PhGpuTexture *getCanvasGpuTexture() const;
-  PhGpuSampler *getCanvasGpuSampler() const;
-
-  // Viewport-space ortho: maps canvas coords → NDC accounting for zoom/pan.
+  // Viewport ortho: maps scene world coords → NDC accounting for zoom/pan.
   PhMatrix4f computeOrtho() const;
 
-  // Render sprites into the owned canvas GPU texture (transparent clear).
-  bool renderToCanvas(PhGpuCommandBuffer &cb);
+  // Map a viewport pixel (top-left origin) to scene world coordinates.
+  PhVector2f viewportToWorld(float x, float y) const;
 
-  // Render gizmo/tool overlays into the current render pass (no canvas clip).
+  // Render gizmo/tool overlays into the current render pass (world ortho).
   void renderOverlays(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho);
-
-  // Render sprites into the current render pass with the given ortho.
-  void renderSprites(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho);
-
-  // Legacy: sprites + overlays in one pass (used by onSceneRender).
-  void renderScene(PhGpuCommandBuffer &commandBuffer);
 
   // Synchronous dispatch: priority handlers first, then tree traversal.
   bool dispatchEvent(const PhEvent &event) override;
@@ -80,9 +72,9 @@ public:
   void setHoverNode(PhNode2d *node);
   PhNode2d *getHoverNode() const;
 
-  // Fit the canvas into the viewport at the given coverage (e.g. 0.9 =
-  // canvas spans 90% of the viewport), centered.
-  void fitViewToCanvas(float coverage = 0.9f);
+  // Fit all canvases into the viewport at the given coverage (e.g. 0.9 =
+  // canvases span 90% of the viewport), centered.
+  void fitView(float coverage = 0.9f);
 
   // Viewport transform state (maintained by PhCanvasControllerComponent2d).
   void setViewZoom(float zoom);
@@ -105,7 +97,6 @@ protected:
   void onSceneStop() override;
   void onSceneUpdate(double deltaTime) override;
   void onSceneEvent(const PhEvent &event) override;
-  void onSceneRender(PhGpuCommandBuffer &commandBuffer) override;
 
 private:
   // Flatten the subtree into back-to-front draw order: each node is emitted
