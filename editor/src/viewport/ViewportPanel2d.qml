@@ -226,6 +226,11 @@ Rectangle {
                         checked: scene2dView.warpState.interpolation === 2
                         onTapped: scene2dView.setWarpInterpolation(2)
                     }
+                    ToolBtn {
+                        label: "Mono"
+                        checked: scene2dView.warpState.interpolation === 3
+                        onTapped: scene2dView.setWarpInterpolation(3)
+                    }
                 }
             }
         }

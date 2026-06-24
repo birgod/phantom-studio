@@ -2,13 +2,17 @@
 
 #include "PhVector.hpp"
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 // Shared spline used across 2D image warping, the curve editor and 3D paths.
 // The evaluation method is selected per-spline by an enum so the same control
 // data can be reinterpreted without changing its storage; switching method
 // recomputes Bezier handles to preserve the visible shape.
-enum class PhSplineInterpolation { Linear, Bezier, CatmullRom };
+// Monotone is Fritsch-Carlson monotone cubic interpolation: a Hermite spline
+// whose per-component knot tangents are limited so the curve never overshoots
+// between knots (no wiggle on monotone data).
+enum class PhSplineInterpolation { Linear, Bezier, CatmullRom, Monotone };
 
 // One control point. inTangent / outTangent are offsets relative to position
 // and are only consulted by Bezier; Linear ignores them and CatmullRom derives
@@ -62,6 +66,9 @@ private:
   // Tangent used by Catmull-Rom (and to seed Bezier handles): the centred
   // difference of the neighbouring knots, with reflected phantom endpoints.
   V catmullTangent(int i) const;
+  // Per-knot Fritsch-Carlson monotone tangents (one V per knot), computed
+  // independently per component over unit parameter spacing.
+  std::vector<V> monotoneTangents() const;
   const Knot &knotAt(int i) const;
 
   std::vector<Knot> _knots;
@@ -103,6 +110,47 @@ template <typename V> V PhSpline<V>::catmullTangent(int i) const {
   return (next - prev) * 0.5f;
 }
 
+template <typename V> std::vector<V> PhSpline<V>::monotoneTangents() const {
+  const int n = static_cast<int>(_knots.size());
+  std::vector<V> m(static_cast<size_t>(std::max(n, 0)), V{});
+  if (n < 2)
+    return m;
+  constexpr int D = V::SizeAtCompileTime;
+
+  // Each component is treated as a 1D function over unit-spaced parameters and
+  // limited independently (Fritsch-Carlson), so no axis can overshoot.
+  for (int d = 0; d < D; ++d) {
+    std::vector<float> delta(n - 1);
+    for (int i = 0; i < n - 1; ++i)
+      delta[i] = _knots[i + 1].position[d] - _knots[i].position[d];
+
+    std::vector<float> t(n);
+    t[0] = delta[0];
+    t[n - 1] = delta[n - 2];
+    for (int i = 1; i < n - 1; ++i)
+      t[i] = (delta[i - 1] + delta[i]) * 0.5f;
+
+    for (int i = 0; i < n - 1; ++i) {
+      if (delta[i] == 0.0f) {
+        t[i] = 0.0f;
+        t[i + 1] = 0.0f;
+        continue;
+      }
+      const float a = t[i] / delta[i];
+      const float b = t[i + 1] / delta[i];
+      const float s = a * a + b * b;
+      if (s > 9.0f) {
+        const float tau = 3.0f / std::sqrt(s);
+        t[i] = tau * a * delta[i];
+        t[i + 1] = tau * b * delta[i];
+      }
+    }
+    for (int i = 0; i < n; ++i)
+      m[i][d] = t[i];
+  }
+  return m;
+}
+
 template <typename V> int PhSpline<V>::segmentCount() const {
   const int n = static_cast<int>(_knots.size());
   if (n < 2)
@@ -132,9 +180,17 @@ template <typename V> V PhSpline<V>::evaluateSegment(int seg, float t) const {
            c1 * (3.0f * u * t * t) + p1 * (t * t * t);
   }
 
-  case PhSplineInterpolation::CatmullRom: {
-    const V m0 = catmullTangent(seg);
-    const V m1 = catmullTangent(seg + 1);
+  case PhSplineInterpolation::CatmullRom:
+  case PhSplineInterpolation::Monotone: {
+    V m0, m1;
+    if (_interp == PhSplineInterpolation::Monotone) {
+      const std::vector<V> m = monotoneTangents();
+      m0 = m[std::min<int>(seg, n - 1)];
+      m1 = m[std::min<int>(seg + 1, n - 1)];
+    } else {
+      m0 = catmullTangent(seg);
+      m1 = catmullTangent(seg + 1);
+    }
     const float t2 = t * t;
     const float t3 = t2 * t;
     // Hermite basis.
@@ -165,9 +221,17 @@ template <typename V> V PhSpline<V>::tangentSegment(int seg, float t) const {
            (p1 - c1) * (3.0f * t * t);
   }
 
-  case PhSplineInterpolation::CatmullRom: {
-    const V m0 = catmullTangent(seg);
-    const V m1 = catmullTangent(seg + 1);
+  case PhSplineInterpolation::CatmullRom:
+  case PhSplineInterpolation::Monotone: {
+    V m0, m1;
+    if (_interp == PhSplineInterpolation::Monotone) {
+      const std::vector<V> m = monotoneTangents();
+      m0 = m[std::min<int>(seg, n - 1)];
+      m1 = m[std::min<int>(seg + 1, n - 1)];
+    } else {
+      m0 = catmullTangent(seg);
+      m1 = catmullTangent(seg + 1);
+    }
     const float t2 = t * t;
     return p0 * (6.0f * t2 - 6.0f * t) + m0 * (3.0f * t2 - 4.0f * t + 1.0f) +
            p1 * (-6.0f * t2 + 6.0f * t) + m1 * (3.0f * t2 - 2.0f * t);

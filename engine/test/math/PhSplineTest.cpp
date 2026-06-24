@@ -62,6 +62,40 @@ TEST(PhSplineTest, InterpolationSwitchPreservesShape) {
   }
 }
 
+// Monotone cubic must not overshoot: on monotonically increasing data the
+// interpolated curve stays monotone (no wiggle), unlike Catmull-Rom.
+TEST(PhSplineTest, MonotoneNoOvershoot) {
+  PhSpline2f s;
+  s.setInterpolation(PhSplineInterpolation::Monotone);
+  // y increases monotonically but with a sharp step that makes Catmull-Rom
+  // overshoot below the previous value.
+  s.addPoint(PhVector2f(0.0f, 0.0f));
+  s.addPoint(PhVector2f(1.0f, 0.0f));
+  s.addPoint(PhVector2f(2.0f, 1.0f));
+  s.addPoint(PhVector2f(3.0f, 1.0f));
+
+  float prevY = -1.0f;
+  for (int i = 0; i <= 200; ++i) {
+    const float y = s.evaluate(static_cast<float>(i) / 200.0f).y();
+    EXPECT_GE(y, prevY - 1e-4f); // non-decreasing
+    EXPECT_LE(y, 1.0f + 1e-4f);  // never exceeds the data range
+    EXPECT_GE(y, -1e-4f);
+    prevY = y;
+  }
+}
+
+TEST(PhSplineTest, MonotonePassesThroughKnots) {
+  PhSpline2f s;
+  s.setInterpolation(PhSplineInterpolation::Monotone);
+  s.addPoint(PhVector2f(0.0f, 0.0f));
+  s.addPoint(PhVector2f(1.0f, 2.0f));
+  s.addPoint(PhVector2f(2.0f, 3.0f));
+  for (int seg = 0; seg < s.segmentCount(); ++seg) {
+    expectVecNear(s.evaluateSegment(seg, 0.0f), s.knots()[seg].position);
+    expectVecNear(s.evaluateSegment(seg, 1.0f), s.knots()[seg + 1].position);
+  }
+}
+
 TEST(PhSplineTest, EmptyAndSingle) {
   PhSpline2f empty;
   EXPECT_EQ(empty.segmentCount(), 0);

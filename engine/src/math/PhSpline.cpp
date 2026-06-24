@@ -5,7 +5,8 @@ PH_REGISTRATION {
   PhEnum<PhSplineInterpolation>("PhSplineInterpolation")
       .value("Linear", PhSplineInterpolation::Linear)
       .value("Bezier", PhSplineInterpolation::Bezier)
-      .value("CatmullRom", PhSplineInterpolation::CatmullRom);
+      .value("CatmullRom", PhSplineInterpolation::CatmullRom)
+      .value("Monotone", PhSplineInterpolation::Monotone);
 }
 
 PH_REGISTRATION {
