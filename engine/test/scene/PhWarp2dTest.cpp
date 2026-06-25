@@ -2,8 +2,36 @@
 #include "PhReflection.hpp"
 #include "PhSerializer.hpp"
 #include "PhTypeRegistry.hpp"
+#include "PhVariant.hpp"
 #include "PhWarpComponent2d.hpp"
 #include <gtest/gtest.h>
+#include <memory>
+
+// Simulates exactly what the inspector commit does: resolve a property by name
+// and setValue with the PhVariant the property model would build (enum ->
+// int64, PhVector2i -> shared_ptr).
+TEST(PhWarp2dTest, ReflectionApplyLikeInspector) {
+  PhWarpComponent2d comp;
+  auto *ti = PhTypeRegistry::getType<PhWarpComponent2d>();
+  ASSERT_NE(ti, nullptr);
+
+  auto *modeProp = ti->getProperty("warpMode");
+  ASSERT_NE(modeProp, nullptr);
+  modeProp->setValue(&comp, PhVariant(static_cast<int64_t>(PhWarpMode::Warp)));
+  EXPECT_EQ(comp.getWarpMode(), PhWarpMode::Warp);
+
+  auto *interpProp = ti->getProperty("interpolation");
+  ASSERT_NE(interpProp, nullptr);
+  interpProp->setValue(
+      &comp, PhVariant(static_cast<int64_t>(PhSplineInterpolation::Monotone)));
+  EXPECT_EQ(comp.getWarpInterpolation(), PhSplineInterpolation::Monotone);
+
+  auto *gridProp = ti->getProperty("grid");
+  ASSERT_NE(gridProp, nullptr);
+  gridProp->setValue(&comp, PhVariant(std::make_shared<PhVector2i>(5, 4)));
+  EXPECT_EQ(comp.getGrid().x(), 5);
+  EXPECT_EQ(comp.getGrid().y(), 4);
+}
 
 namespace {
 void expectVecNear(const PhVector2f &a, const PhVector2f &b,
@@ -74,6 +102,24 @@ TEST(PhWarp2dTest, ModeSwitchKeepsCorners) {
   expectVecNear(w.evaluate(0.0f, 0.0f), tl, 1e-3f);
 }
 
+// Corrupt/legacy data where the grid dimensions disagree with the control
+// point count is repaired to a clean identity grid.
+TEST(PhWarp2dTest, EnsureConsistentRepairsMismatch) {
+  PhWarp2d w;
+  w.setMode(PhWarpMode::Warp); // 3x3 => 9 points
+  w.setControlPoints(std::vector<PhVector2f>(16));
+  ASSERT_NE(w.controlPoints().size(),
+            static_cast<size_t>(w.gridCols()) * w.gridRows());
+
+  w.ensureConsistent();
+  EXPECT_EQ(w.controlPoints().size(),
+            static_cast<size_t>(w.gridCols()) * w.gridRows());
+  // Already consistent: a second call is a no-op.
+  w.ensureConsistent();
+  EXPECT_EQ(w.controlPoints().size(),
+            static_cast<size_t>(w.gridCols()) * w.gridRows());
+}
+
 TEST(PhWarp2dTest, BuildMeshCounts) {
   PhWarp2d w;
   w.setMode(PhWarpMode::Warp);
@@ -92,14 +138,13 @@ TEST(PhWarp2dTest, BuildMeshCounts) {
 TEST(PhWarp2dTest, ComponentFlatPropertiesAndSerialization) {
   PhWarpComponent2d comp;
   comp.setWarpMode(PhWarpMode::Warp);
-  comp.setGridColumns(4);
-  comp.setGridRows(3);
+  comp.setGrid(PhVector2i(4, 3));
   comp.setWarpInterpolation(PhSplineInterpolation::Monotone);
   comp.setTessellation(10);
 
   EXPECT_EQ(comp.getWarpMode(), PhWarpMode::Warp);
-  EXPECT_EQ(comp.getGridColumns(), 4);
-  EXPECT_EQ(comp.getGridRows(), 3);
+  EXPECT_EQ(comp.getGrid().x(), 4);
+  EXPECT_EQ(comp.getGrid().y(), 3);
   EXPECT_EQ(comp.getWarpInterpolation(), PhSplineInterpolation::Monotone);
   EXPECT_EQ(comp.getTessellation(), 10);
 
@@ -111,15 +156,14 @@ TEST(PhWarp2dTest, ComponentFlatPropertiesAndSerialization) {
   // keys are absent (the data is persisted by the nested `warp` object, which
   // carries its own mode/interpolation/grid fields).
   EXPECT_EQ(toml.find("warpMode"), std::string::npos);
-  EXPECT_EQ(toml.find("gridColumns"), std::string::npos);
   EXPECT_NE(toml.find("warp"), std::string::npos);
 
   PhWarpComponent2d dst;
   ASSERT_TRUE(PhSerializer::deserializeFromString(&dst, ti, toml,
                                                   PhSerializer::Format::TOML));
   EXPECT_EQ(dst.getWarpMode(), PhWarpMode::Warp);
-  EXPECT_EQ(dst.getGridColumns(), 4);
-  EXPECT_EQ(dst.getGridRows(), 3);
+  EXPECT_EQ(dst.getGrid().x(), 4);
+  EXPECT_EQ(dst.getGrid().y(), 3);
   EXPECT_EQ(dst.getWarpInterpolation(), PhSplineInterpolation::Monotone);
   EXPECT_EQ(dst.getTessellation(), 10);
 }

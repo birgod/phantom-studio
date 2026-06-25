@@ -28,8 +28,12 @@ RowLayout {
         root.opened()
         var options = []
         for (var i = 0; i < count; ++i) options.push(textAt(i))
-        var idx = editor.showChoiceMenu(options, currentIndex)
-        if (idx >= 0) { currentIndex = idx; root.activated(idx) }
+        // Non-blocking: the result arrives via callback on a later event-loop
+        // turn, so no nested loop runs inside this click handler (which is what
+        // let the field be destroyed mid-handler and crash).
+        editor.showChoiceMenu(options, currentIndex, function(idx) {
+            if (idx >= 0) { root.currentIndex = idx; root.activated(idx) }
+        })
     }
 
     Layout.fillWidth: true; spacing: 2

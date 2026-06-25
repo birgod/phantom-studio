@@ -85,6 +85,9 @@ RowLayout {
         case "PhVector2f": return vec2Editor
         case "PhVector3f": return vec3Editor
         case "PhVector4f": return vec4Editor
+        case "PhVector2i": return vec2iEditor
+        case "PhVector3i": return vec3iEditor
+        case "PhVector4i": return vec4iEditor
         }
         return null
     }
@@ -101,6 +104,10 @@ RowLayout {
                                       + (v?.z ?? 0).toFixed(3) + ")"
         case "PhVector4f": return "(" + (v?.x ?? 0).toFixed(3) + ", " + (v?.y ?? 0).toFixed(3) + ", "
                                       + (v?.z ?? 0).toFixed(3) + ", " + (v?.w ?? 0).toFixed(3) + ")"
+        case "PhVector2i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ")"
+        case "PhVector3i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ", " + (v?.z ?? 0) + ")"
+        case "PhVector4i": return "(" + (v?.x ?? 0) + ", " + (v?.y ?? 0) + ", "
+                                      + (v?.z ?? 0) + ", " + (v?.w ?? 0) + ")"
         case "PhColor": return "(" + (v?.r ?? 1).toFixed(2) + ", " + (v?.g ?? 1).toFixed(2) + ", "
                                    + (v?.b ?? 1).toFixed(2) + ", " + (v?.a ?? 1).toFixed(2) + ")"
         case "ref": return prop.valueName ?? "None"
@@ -182,12 +189,15 @@ RowLayout {
             onEditEnd: field.editEnd()
         } }
 
+    // Each channel commits only itself; the C++ side keeps the other channels
+    // at the property's current live value, so a stale prop.value cannot reset
+    // the unchanged axes.
     Component { id: vec2Editor
         PhVec2Field {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
-            onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0}) }
-            onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny}) }
+            onXCommit: nx => field.doCommit({x: nx})
+            onYCommit: ny => field.doCommit({y: ny})
             onEditBegin: field.editBegin()
             onEditEnd: field.editEnd()
         } }
@@ -196,9 +206,9 @@ RowLayout {
         PhVec3Field {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0
-            onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0, z: v.z ?? 0}) }
-            onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny, z: v.z ?? 0}) }
-            onZCommit: nz => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: nz}) }
+            onXCommit: nx => field.doCommit({x: nx})
+            onYCommit: ny => field.doCommit({y: ny})
+            onZCommit: nz => field.doCommit({z: nz})
             onEditBegin: field.editBegin()
             onEditEnd: field.editEnd()
         } }
@@ -207,10 +217,48 @@ RowLayout {
         PhVec4Field {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 0
-            onXCommit: nx => { var v = prop.value ?? {}; field.doCommit({x: nx, y: v.y ?? 0, z: v.z ?? 0, w: v.w ?? 0}) }
-            onYCommit: ny => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: ny, z: v.z ?? 0, w: v.w ?? 0}) }
-            onZCommit: nz => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: nz, w: v.w ?? 0}) }
-            onWCommit: nw => { var v = prop.value ?? {}; field.doCommit({x: v.x ?? 0, y: v.y ?? 0, z: v.z ?? 0, w: nw}) }
+            onXCommit: nx => field.doCommit({x: nx})
+            onYCommit: ny => field.doCommit({y: ny})
+            onZCommit: nz => field.doCommit({z: nz})
+            onWCommit: nw => field.doCommit({w: nw})
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
+
+    // Integer vectors: reuse the float channel rows with whole-number display
+    // and a unit step; commits are rounded so the int property stays exact.
+    Component { id: vec2iEditor
+        PhVec2Field {
+            decimals: 0; step: 1
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
+            onXCommit: nx => field.doCommit({x: Math.round(nx)})
+            onYCommit: ny => field.doCommit({y: Math.round(ny)})
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
+
+    Component { id: vec3iEditor
+        PhVec3Field {
+            decimals: 0; step: 1
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0
+            onXCommit: nx => field.doCommit({x: Math.round(nx)})
+            onYCommit: ny => field.doCommit({y: Math.round(ny)})
+            onZCommit: nz => field.doCommit({z: Math.round(nz)})
+            onEditBegin: field.editBegin()
+            onEditEnd: field.editEnd()
+        } }
+
+    Component { id: vec4iEditor
+        PhVec4Field {
+            decimals: 0; step: 1
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0; vw: prop.value?.w ?? 0
+            onXCommit: nx => field.doCommit({x: Math.round(nx)})
+            onYCommit: ny => field.doCommit({y: Math.round(ny)})
+            onZCommit: nz => field.doCommit({z: Math.round(nz)})
+            onWCommit: nw => field.doCommit({w: Math.round(nw)})
             onEditBegin: field.editBegin()
             onEditEnd: field.editEnd()
         } }

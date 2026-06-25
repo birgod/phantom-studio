@@ -1752,6 +1752,12 @@ QString scalarElementKind(const std::type_info *t) {
     return "PhVector3f";
   if (*t == typeid(PhVector4f))
     return "PhVector4f";
+  if (*t == typeid(PhVector2i))
+    return "PhVector2i";
+  if (*t == typeid(PhVector3i))
+    return "PhVector3i";
+  if (*t == typeid(PhVector4i))
+    return "PhVector4i";
   return {};
 }
 
@@ -1776,6 +1782,12 @@ PhVariant defaultElementVariant(const QString &kind,
     return PhVariant(std::make_shared<PhVector3f>());
   if (kind == "PhVector4f")
     return PhVariant(std::make_shared<PhVector4f>());
+  if (kind == "PhVector2i")
+    return PhVariant(std::make_shared<PhVector2i>());
+  if (kind == "PhVector3i")
+    return PhVariant(std::make_shared<PhVector3i>());
+  if (kind == "PhVector4i")
+    return PhVariant(std::make_shared<PhVector4i>());
   // Reference / unknown element: an empty (null) slot of the element type.
   return PhVariant::fromSharedPtr(std::shared_ptr<void>(),
                                   elemTi ? elemTi : &typeid(PhResource));
@@ -1811,6 +1823,12 @@ QString phVariantTypeName(const PhVariant &v) {
       return "PhVector3f";
     if (ti == typeid(PhVector4f))
       return "PhVector4f";
+    if (ti == typeid(PhVector2i))
+      return "PhVector2i";
+    if (ti == typeid(PhVector3i))
+      return "PhVector3i";
+    if (ti == typeid(PhVector4i))
+      return "PhVector4i";
     return "object";
   }
   default:
@@ -1884,6 +1902,33 @@ QVariant phVariantToQVariant(const PhVariant &v) {
     }
     if (ti == typeid(PhVector4f)) {
       if (auto ptr = v.getAs<PhVector4f>()) {
+        QVariantMap m;
+        m["x"] = ptr->x();
+        m["y"] = ptr->y();
+        m["z"] = ptr->z();
+        m["w"] = ptr->w();
+        return m;
+      }
+    }
+    if (ti == typeid(PhVector2i)) {
+      if (auto ptr = v.getAs<PhVector2i>()) {
+        QVariantMap m;
+        m["x"] = ptr->x();
+        m["y"] = ptr->y();
+        return m;
+      }
+    }
+    if (ti == typeid(PhVector3i)) {
+      if (auto ptr = v.getAs<PhVector3i>()) {
+        QVariantMap m;
+        m["x"] = ptr->x();
+        m["y"] = ptr->y();
+        m["z"] = ptr->z();
+        return m;
+      }
+    }
+    if (ti == typeid(PhVector4i)) {
+      if (auto ptr = v.getAs<PhVector4i>()) {
         QVariantMap m;
         m["x"] = ptr->x();
         m["y"] = ptr->y();
@@ -2363,21 +2408,67 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
           map.contains("a") ? map.value("a").toFloat() : 1.0f);
       return true;
     }
+    // Vectors merge per-channel: an edit map may carry only the changed
+    // channel(s), so any missing channel keeps the property's current live
+    // value (read here on the runtime thread) rather than collapsing to 0.
     if (ti == typeid(PhVector2f)) {
-      outValue = std::make_shared<PhVector2f>(map.value("x").toFloat(),
-                                              map.value("y").toFloat());
+      PhVector2f c;
+      if (auto p = current.getAs<PhVector2f>())
+        c = *p;
+      outValue = std::make_shared<PhVector2f>(
+          map.contains("x") ? map.value("x").toFloat() : c.x(),
+          map.contains("y") ? map.value("y").toFloat() : c.y());
       return true;
     }
     if (ti == typeid(PhVector3f)) {
-      outValue = std::make_shared<PhVector3f>(map.value("x").toFloat(),
-                                              map.value("y").toFloat(),
-                                              map.value("z").toFloat());
+      PhVector3f c;
+      if (auto p = current.getAs<PhVector3f>())
+        c = *p;
+      outValue = std::make_shared<PhVector3f>(
+          map.contains("x") ? map.value("x").toFloat() : c.x(),
+          map.contains("y") ? map.value("y").toFloat() : c.y(),
+          map.contains("z") ? map.value("z").toFloat() : c.z());
       return true;
     }
     if (ti == typeid(PhVector4f)) {
+      PhVector4f c;
+      if (auto p = current.getAs<PhVector4f>())
+        c = *p;
       outValue = std::make_shared<PhVector4f>(
-          map.value("x").toFloat(), map.value("y").toFloat(),
-          map.value("z").toFloat(), map.value("w").toFloat());
+          map.contains("x") ? map.value("x").toFloat() : c.x(),
+          map.contains("y") ? map.value("y").toFloat() : c.y(),
+          map.contains("z") ? map.value("z").toFloat() : c.z(),
+          map.contains("w") ? map.value("w").toFloat() : c.w());
+      return true;
+    }
+    if (ti == typeid(PhVector2i)) {
+      PhVector2i c;
+      if (auto p = current.getAs<PhVector2i>())
+        c = *p;
+      outValue = std::make_shared<PhVector2i>(
+          map.contains("x") ? map.value("x").toInt() : c.x(),
+          map.contains("y") ? map.value("y").toInt() : c.y());
+      return true;
+    }
+    if (ti == typeid(PhVector3i)) {
+      PhVector3i c;
+      if (auto p = current.getAs<PhVector3i>())
+        c = *p;
+      outValue = std::make_shared<PhVector3i>(
+          map.contains("x") ? map.value("x").toInt() : c.x(),
+          map.contains("y") ? map.value("y").toInt() : c.y(),
+          map.contains("z") ? map.value("z").toInt() : c.z());
+      return true;
+    }
+    if (ti == typeid(PhVector4i)) {
+      PhVector4i c;
+      if (auto p = current.getAs<PhVector4i>())
+        c = *p;
+      outValue = std::make_shared<PhVector4i>(
+          map.contains("x") ? map.value("x").toInt() : c.x(),
+          map.contains("y") ? map.value("y").toInt() : c.y(),
+          map.contains("z") ? map.value("z").toInt() : c.z(),
+          map.contains("w") ? map.value("w").toInt() : c.w());
       return true;
     }
     return false;
@@ -3240,12 +3331,11 @@ void PhPropertyModel::setComponentListElementValue(int componentIndex,
                                                    const QString &propName,
                                                    int index,
                                                    const QVariant &value) {
-  applyComponentListEdit(
-      componentIndex, propName,
-      [pn = propName.toStdString(), index,
-       value = phPlainQmlValue(value)](PhObject *comp) {
-        return makeListValueEdit(comp, pn, index, value);
-      });
+  applyComponentListEdit(componentIndex, propName,
+                         [pn = propName.toStdString(), index,
+                          value = phPlainQmlValue(value)](PhObject *comp) {
+                           return makeListValueEdit(comp, pn, index, value);
+                         });
 }
 
 void PhPropertyModel::setRefProperty(int componentIndex,

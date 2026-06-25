@@ -66,3 +66,50 @@ PH_REGISTRATION {
       .method("normalize", &PhVector4f::normalize)
       .method("lerp", &PhVector4f::lerp);
 }
+
+// Integer vectors carry only data (used e.g. for grid sizes), so they expose
+// their components but none of the floating-point geometry methods.
+PH_REGISTRATION {
+  PhType<PhVector2i>("PhVector2i")
+      .constructor<>()
+      .constructor<int, int>()
+      .property(
+          "x", [](const PhVector2i &v) { return v.x(); },
+          [](PhVector2i &v, int val) { v.x() = val; })
+      .property(
+          "y", [](const PhVector2i &v) { return v.y(); },
+          [](PhVector2i &v, int val) { v.y() = val; });
+}
+
+PH_REGISTRATION {
+  PhType<PhVector3i>("PhVector3i")
+      .constructor<>()
+      .constructor<int, int, int>()
+      .property(
+          "x", [](const PhVector3i &v) { return v.x(); },
+          [](PhVector3i &v, int val) { v.x() = val; })
+      .property(
+          "y", [](const PhVector3i &v) { return v.y(); },
+          [](PhVector3i &v, int val) { v.y() = val; })
+      .property(
+          "z", [](const PhVector3i &v) { return v.z(); },
+          [](PhVector3i &v, int val) { v.z() = val; });
+}
+
+PH_REGISTRATION {
+  PhType<PhVector4i>("PhVector4i")
+      .constructor<>()
+      .constructor<int, int, int, int>()
+      .property(
+          "x", [](const PhVector4i &v) { return v.x(); },
+          [](PhVector4i &v, int val) { v.x() = val; })
+      .property(
+          "y", [](const PhVector4i &v) { return v.y(); },
+          [](PhVector4i &v, int val) { v.y() = val; })
+      .property(
+          "z", [](const PhVector4i &v) { return v.z(); },
+          [](PhVector4i &v, int val) { v.z() = val; })
+      .property(
+          "w", [](const PhVector4i &v) { return v.w(); },
+          [](PhVector4i &v, int val) { v.w() = val; });
+}

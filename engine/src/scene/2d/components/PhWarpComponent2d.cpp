@@ -127,13 +127,9 @@ PhWarpMode PhWarpComponent2d::getWarpMode() const { return _impl->warp.mode(); }
 PhSplineInterpolation PhWarpComponent2d::getWarpInterpolation() const {
   return _impl->warp.interpolation();
 }
-int PhWarpComponent2d::getGridColumns() const { return _impl->warp.gridCols(); }
-int PhWarpComponent2d::getGridRows() const { return _impl->warp.gridRows(); }
-void PhWarpComponent2d::setGridColumns(int cols) {
-  setWarpGrid(cols, _impl->warp.gridRows());
-}
-void PhWarpComponent2d::setGridRows(int rows) {
-  setWarpGrid(_impl->warp.gridCols(), rows);
+PhVector2i PhWarpComponent2d::getGrid() const { return _impl->warp.grid(); }
+void PhWarpComponent2d::setGrid(const PhVector2i &grid) {
+  setWarpGrid(grid.x(), grid.y());
 }
 int PhWarpComponent2d::getTessellation() const {
   return _impl->warp.tessellation();
@@ -262,6 +258,10 @@ bool PhWarpComponent2d::rebuildMesh() {
     return false;
   auto *device = gs->getDevice();
 
+  // Repair legacy/desynced data (grid dims vs control-point count) before it
+  // reaches the mesh or the editor overlay.
+  _impl->warp.ensureConsistent();
+
   PhWarpMesh mesh = _impl->warp.buildMesh();
   if (mesh.empty())
     return false;
@@ -377,7 +377,10 @@ void PhWarpComponent2d::render2d(PhGpuCommandBuffer &cb,
   cb.drawIndexed(_impl->indexCount, 1, 0, 0, 0);
 }
 
-void PhWarpComponent2d::onLoad() { _impl->texture.setActive(true); }
+void PhWarpComponent2d::onLoad() {
+  _impl->texture.setActive(true);
+  _impl->warp.ensureConsistent();
+}
 void PhWarpComponent2d::onUnload() { _impl->texture.setActive(false); }
 void PhWarpComponent2d::onStart() { _impl->meshDirty = true; }
 
@@ -420,12 +423,8 @@ PH_REGISTRATION {
       .property("interpolation", &PhWarpComponent2d::getWarpInterpolation,
                 &PhWarpComponent2d::setWarpInterpolation)
       .property_meta("transient", true)
-      .property("gridColumns", &PhWarpComponent2d::getGridColumns,
-                &PhWarpComponent2d::setGridColumns)
-      .property_meta("transient", true)
-      .property_meta("min", 2)
-      .property("gridRows", &PhWarpComponent2d::getGridRows,
-                &PhWarpComponent2d::setGridRows)
+      .property("grid", &PhWarpComponent2d::getGrid,
+                &PhWarpComponent2d::setGrid)
       .property_meta("transient", true)
       .property_meta("min", 2)
       .property("tessellation", &PhWarpComponent2d::getTessellation,

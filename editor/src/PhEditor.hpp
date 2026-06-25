@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QJSValue>
 #include <QList>
 #include <QObject>
 #include <QPair>
@@ -57,7 +58,8 @@ public:
 
   // Native QDialog hosting a QML form (see PhUserDialog), centered on the host.
   // Returns the form's `result` map, or an empty map on cancel.
-  Q_INVOKABLE QVariantMap openDialog(const QString &qmlUrl, const QString &title,
+  Q_INVOKABLE QVariantMap openDialog(const QString &qmlUrl,
+                                     const QString &title,
                                      const QVariantMap &props = {});
   QVariantMap openDialog(const QString &qmlUrl, const QString &title,
                          const QVariantMap &props,
@@ -87,9 +89,12 @@ public:
   Q_INVOKABLE void showEditMenu(QObject *field);
 
   // Native choice menu at the cursor (used by PhComboField — QML popups clip
-  // and misposition inside QQuickWidget). Returns the chosen index, or -1.
-  Q_INVOKABLE int showChoiceMenu(const QStringList &options,
-                                 int currentIndex = -1);
+  // and misposition inside QQuickWidget). Non-blocking: the menu is popped up
+  // and `callback(index)` is invoked asynchronously with the chosen index (or
+  // -1 if dismissed). Avoids the nested event loop of QMenu::exec(), which
+  // could delete the invoking field mid-handler and abort.
+  Q_INVOKABLE void showChoiceMenu(const QStringList &options, int currentIndex,
+                                  const QJSValue &callback);
 
   // ── Drag & drop ────────────────────────────────────────────────────────
   // A single MIME type carries a JSON descriptor of whatever is being dragged;

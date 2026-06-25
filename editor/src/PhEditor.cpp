@@ -76,9 +76,10 @@ QVariantMap PhEditor::openDialog(const QString &qmlUrl, const QString &title,
   return PhUserDialog::open(hostWidget(), qmlUrl, title, props);
 }
 
-QVariantMap PhEditor::openDialog(
-    const QString &qmlUrl, const QString &title, const QVariantMap &props,
-    const QList<QPair<QString, QObject *>> &objectProps) {
+QVariantMap
+PhEditor::openDialog(const QString &qmlUrl, const QString &title,
+                     const QVariantMap &props,
+                     const QList<QPair<QString, QObject *>> &objectProps) {
   return PhUserDialog::open(hostWidget(), qmlUrl, title, props, objectProps);
 }
 
@@ -129,10 +130,22 @@ QVariant PhEditor::pickColor(const QColor &initial, const QString &title) {
   return color.isValid() ? QVariant(color) : QVariant();
 }
 
-int PhEditor::showChoiceMenu(const QStringList &options, int currentIndex) {
-  QMenu menu(hostWidget());
+void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
+                              const QJSValue &callback) {
+  auto invoke = [callback](int index) mutable {
+    if (callback.isCallable())
+      callback.call(QJSValueList{QJSValue(index)});
+  };
+  if (options.isEmpty()) {
+    invoke(-1);
+    return;
+  }
+
+  // Owned by hostWidget so it is cleaned up if the editor shuts down; deleted
+  // on close otherwise.
+  auto *menu = new QMenu(hostWidget());
   for (int i = 0; i < options.size(); ++i) {
-    QAction *act = menu.addAction(options.at(i));
+    QAction *act = menu->addAction(options.at(i));
     act->setData(i);
     // Mark the current item in bold (a checkbox reads as a toggle, not a pick).
     if (i == currentIndex) {
@@ -141,8 +154,24 @@ int PhEditor::showChoiceMenu(const QStringList &options, int currentIndex) {
       act->setFont(font);
     }
   }
-  QAction *chosen = menu.exec(QCursor::pos());
-  return chosen ? chosen->data().toInt() : -1;
+
+  auto chosen = std::make_shared<int>(-1);
+  QObject::connect(menu, &QMenu::triggered, menu,
+                   [chosen](QAction *act) { *chosen = act->data().toInt(); });
+  // popup() returns immediately (no nested event loop). Deliver the result on a
+  // later event-loop turn so it never runs inside the field's click handler /
+  // the menu's own teardown, which is what crashed when the field got rebuilt.
+  // `aboutToHide` can fire before `triggered`, so read *chosen inside the
+  // queued lambda (after both have run) rather than capturing it here as still
+  // -1.
+  QObject::connect(menu, &QMenu::aboutToHide, this,
+                   [this, menu, chosen, invoke]() mutable {
+                     QMetaObject::invokeMethod(
+                         this, [invoke, chosen]() mutable { invoke(*chosen); },
+                         Qt::QueuedConnection);
+                     menu->deleteLater();
+                   });
+  menu->popup(QCursor::pos());
 }
 
 void PhEditor::showEditMenu(QObject *field) {
@@ -154,27 +183,32 @@ void PhEditor::showEditMenu(QObject *field) {
   const bool readOnly = field->property("readOnly").toBool();
   const bool canPaste = field->property("canPaste").toBool();
 
-  QMenu menu(hostWidget());
+  // Non-blocking popup (not exec()) for the same reason as showChoiceMenu: a
+  // nested event loop here could rebuild and delete the invoking field mid-
+  // handler. Action handlers use `field` as the connection context, so they are
+  // dropped automatically if the field is gone by the time one fires.
+  auto *menu = new QMenu(hostWidget());
 
-  QAction *cut = menu.addAction(tr("Cut"));
+  QAction *cut = menu->addAction(tr("Cut"));
   cut->setEnabled(hasSelection && !readOnly);
   connect(cut, &QAction::triggered, field,
           [field] { QMetaObject::invokeMethod(field, "cut"); });
 
-  QAction *copy = menu.addAction(tr("Copy"));
+  QAction *copy = menu->addAction(tr("Copy"));
   copy->setEnabled(hasSelection);
   connect(copy, &QAction::triggered, field,
           [field] { QMetaObject::invokeMethod(field, "copy"); });
 
-  QAction *paste = menu.addAction(tr("Paste"));
+  QAction *paste = menu->addAction(tr("Paste"));
   paste->setEnabled(canPaste && !readOnly);
   connect(paste, &QAction::triggered, field,
           [field] { QMetaObject::invokeMethod(field, "paste"); });
 
-  menu.addSeparator();
-  QAction *selectAll = menu.addAction(tr("Select All"));
+  menu->addSeparator();
+  QAction *selectAll = menu->addAction(tr("Select All"));
   connect(selectAll, &QAction::triggered, field,
           [field] { QMetaObject::invokeMethod(field, "selectAll"); });
 
-  menu.exec(QCursor::pos());
+  connect(menu, &QMenu::aboutToHide, menu, [menu] { menu->deleteLater(); });
+  menu->popup(QCursor::pos());
 }

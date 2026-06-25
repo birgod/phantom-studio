@@ -75,8 +75,15 @@ void PhWarp2d::setControlPoints(std::vector<PhVector2f> points) {
   _controlPoints = std::move(points);
 }
 
-void PhWarp2d::setGridColsRaw(int cols) { _cols = cols < 2 ? 2 : cols; }
-void PhWarp2d::setGridRowsRaw(int rows) { _rows = rows < 2 ? 2 : rows; }
+void PhWarp2d::ensureConsistent() {
+  if (_controlPoints.size() != static_cast<size_t>(_cols) * _rows)
+    initIdentityGrid();
+}
+
+void PhWarp2d::setGridRaw(const PhVector2i &grid) {
+  _cols = grid.x() < 2 ? 2 : grid.x();
+  _rows = grid.y() < 2 ? 2 : grid.y();
+}
 
 PhVector2f PhWarp2d::evaluate(float u, float v) const {
   if (_controlPoints.size() != static_cast<size_t>(_cols) * _rows)
@@ -131,6 +138,11 @@ void PhWarp2d::setMode(PhWarpMode mode) {
   if (mode == PhWarpMode::Keystone) {
     // Collapse to the four corners, preserving them.
     setGrid(2, 2);
+  } else {
+    // A free warp needs interior control points to be distinguishable from
+    // keystone and for the spline interpolation to have any effect; promote a
+    // bare 2x2 corner grid to a usable 3x3 (preserving the current shape).
+    setGrid(_cols < 3 ? 3 : _cols, _rows < 3 ? 3 : _rows);
   }
   _mode = mode;
 }
@@ -196,12 +208,8 @@ PH_REGISTRATION {
           "tessellation", [](const PhWarp2d &w) { return w.tessellation(); },
           [](PhWarp2d &w, int v) { w.setTessellation(v); })
       .property(
-          "gridCols", [](const PhWarp2d &w) { return w.gridCols(); },
-          [](PhWarp2d &w, int v) { w.setGridColsRaw(v); })
-      .property_meta("editorVisible", false)
-      .property(
-          "gridRows", [](const PhWarp2d &w) { return w.gridRows(); },
-          [](PhWarp2d &w, int v) { w.setGridRowsRaw(v); })
+          "grid", [](const PhWarp2d &w) { return w.grid(); },
+          [](PhWarp2d &w, const PhVector2i &v) { w.setGridRaw(v); })
       .property_meta("editorVisible", false)
       .property("controlPoints", &PhWarp2d::getControlPoints,
                 &PhWarp2d::setControlPoints)

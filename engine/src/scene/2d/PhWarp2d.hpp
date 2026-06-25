@@ -36,9 +36,12 @@ public:
 
   int gridCols() const { return _cols; }
   int gridRows() const { return _rows; }
+  // Grid resolution as a single (columns, rows) value.
+  PhVector2i grid() const { return PhVector2i(_cols, _rows); }
   // Resamples the existing deformation onto a new grid resolution so the
   // visible shape is retained. Clamped to >= 2 on each axis.
   void setGrid(int cols, int rows);
+  void setGrid(const PhVector2i &grid) { setGrid(grid.x(), grid.y()); }
 
   const std::vector<PhVector2f> &controlPoints() const {
     return _controlPoints;
@@ -57,11 +60,15 @@ public:
   void setTessellation(int t) { _tessellation = t < 1 ? 1 : t; }
 
   // Raw grid dimension restore for serialization (no resample).
-  void setGridColsRaw(int cols);
-  void setGridRowsRaw(int rows);
+  void setGridRaw(const PhVector2i &grid);
 
   // Resets to an identity grid covering the unit square at the given size.
   void reset(int cols = 2, int rows = 2);
+
+  // Repairs a control grid whose point count no longer matches cols*rows
+  // (e.g. legacy/partial deserialized data) by rebuilding a clean identity
+  // grid at the current dimensions. No-op when already consistent.
+  void ensureConsistent();
 
   // Evaluates the deformed position at rest coordinate (u,v) in [0,1]^2.
   PhVector2f evaluate(float u, float v) const;

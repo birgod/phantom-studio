@@ -52,10 +52,8 @@ public:
   // properties (the warp object itself carries the data + serialization).
   PhWarpMode getWarpMode() const;
   PhSplineInterpolation getWarpInterpolation() const;
-  int getGridColumns() const;
-  int getGridRows() const;
-  void setGridColumns(int cols);
-  void setGridRows(int rows);
+  PhVector2i getGrid() const;
+  void setGrid(const PhVector2i &grid);
   int getTessellation() const;
   void setTessellation(int tessellation);
 
