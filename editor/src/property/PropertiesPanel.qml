@@ -49,9 +49,12 @@ Rectangle {
                     color: "#cccccc"; font.pixelSize: 11; font.bold: true
                     elide: Text.ElideRight
                 }
-                // Scene playback controls, top-right of the inspector header.
+                // Scene playback controls, shown only when the scene itself is
+                // inspected (not a node / object / resource inside it).
                 PhPlaybackBar {
-                    visible: propertyModel.hasScene
+                    visible: propertyModel.hasScene && !propertyModel.hasObject &&
+                             !propertyModel.hasNode && !propertyModel.hasNode2d &&
+                             !propertyModel.hasResource
                     running: propertyModel.sceneRunning
                     paused: propertyModel.scenePaused
                     onPlayPauseClicked: propertyModel.sceneRunning
