@@ -13,6 +13,24 @@ Rectangle {
             // Deletion handled via hierarchy panel; viewport just needs focus
         }
 
+        // Arrow keys nudge the warp tool's selected control points; Shift = fine.
+        Keys.onPressed: (event) => {
+            if (scene2dView.toolMode !== 1)
+                return
+            var fine = (event.modifiers & Qt.ShiftModifier) !== 0
+            if (event.key === Qt.Key_Left)
+                scene2dView.nudgeWarp(-1, 0, fine)
+            else if (event.key === Qt.Key_Right)
+                scene2dView.nudgeWarp(1, 0, fine)
+            else if (event.key === Qt.Key_Up)
+                scene2dView.nudgeWarp(0, 1, fine)
+            else if (event.key === Qt.Key_Down)
+                scene2dView.nudgeWarp(0, -1, fine)
+            else
+                return
+            event.accepted = true
+        }
+
         DropArea {
             anchors.fill: parent
             keys: [editor.dragKey]

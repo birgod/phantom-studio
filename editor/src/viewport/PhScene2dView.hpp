@@ -42,6 +42,10 @@ public:
   Q_INVOKABLE void dropItem(const QString &descriptor, qreal viewportX,
                             qreal viewportY);
 
+  // Arrow-key nudge of the warp tool's selected control points. dirX/dirY are
+  // -1/0/1 in screen orientation (up = +screen); fine uses a smaller step.
+  Q_INVOKABLE void nudgeWarp(int dirX, int dirY, bool fine);
+
 signals:
   void viewChanged();
   void toolModeChanged();

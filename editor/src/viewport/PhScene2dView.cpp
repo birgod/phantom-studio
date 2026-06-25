@@ -185,6 +185,21 @@ void PhScene2dView::setToolMode(int mode) {
   update();
 }
 
+void PhScene2dView::nudgeWarp(int dirX, int dirY, bool fine) {
+  if (_toolMode != 1 || !_warpEditComponent)
+    return;
+  // World y is up, so a screen-up arrow (+dirY) maps to +world y.
+  const float step = fine ? 0.1f : 1.0f;
+  const float wx = static_cast<float>(dirX) * step;
+  const float wy = static_cast<float>(dirY) * step;
+  auto warp = _warpEditComponent;
+  runSceneTask([warp, wx, wy](PhScene &scene) {
+    if (scene.getSceneType() == PhScene::SceneType::Scene2D)
+      warp->nudgeSelection(wx, wy);
+  });
+  update();
+}
+
 void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
   if (_selection == selection)
     return;
