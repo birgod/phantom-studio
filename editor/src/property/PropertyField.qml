@@ -37,8 +37,17 @@ RowLayout {
     property var commitListRemove: null        // function(name, index)
 
     readonly property string pName: prop.name ?? ""
-    // Optional friendlier display name; falls back to the raw property name.
-    readonly property string pLabel: prop.label ?? pName
+    // Friendly display name: split camelCase / letter-digit boundaries and
+    // capitalize, e.g. "frameRate" -> "Frame Rate".
+    readonly property string pLabel: humanizeName(prop.label ?? pName)
+
+    function humanizeName(s) {
+        if (!s)
+            return ""
+        var out = s.replace(/([a-z])([A-Z])/g, "$1 $2")
+                   .replace(/([A-Za-z])([0-9])/g, "$1 $2")
+        return out.charAt(0).toUpperCase() + out.slice(1)
+    }
     readonly property string pType: prop.typeName ?? ""
     readonly property bool pReadonly: prop.readonly ?? false
     readonly property var pMeta: prop.meta ?? {}
