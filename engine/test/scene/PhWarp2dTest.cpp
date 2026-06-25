@@ -2,6 +2,7 @@
 #include "PhReflection.hpp"
 #include "PhSerializer.hpp"
 #include "PhTypeRegistry.hpp"
+#include "PhWarpComponent2d.hpp"
 #include <gtest/gtest.h>
 
 namespace {
@@ -84,6 +85,43 @@ TEST(PhWarp2dTest, BuildMeshCounts) {
   EXPECT_EQ(mesh.positions.size(), static_cast<size_t>(nu * nv));
   EXPECT_EQ(mesh.uvs.size(), mesh.positions.size());
   EXPECT_EQ(mesh.indices.size(), static_cast<size_t>((nu - 1) * (nv - 1) * 6));
+}
+
+// The component exposes flat inspector properties that forward to the warp;
+// they are transient (only the `warp` object is serialized).
+TEST(PhWarp2dTest, ComponentFlatPropertiesAndSerialization) {
+  PhWarpComponent2d comp;
+  comp.setWarpMode(PhWarpMode::Warp);
+  comp.setGridColumns(4);
+  comp.setGridRows(3);
+  comp.setWarpInterpolation(PhSplineInterpolation::Monotone);
+  comp.setTessellation(10);
+
+  EXPECT_EQ(comp.getWarpMode(), PhWarpMode::Warp);
+  EXPECT_EQ(comp.getGridColumns(), 4);
+  EXPECT_EQ(comp.getGridRows(), 3);
+  EXPECT_EQ(comp.getWarpInterpolation(), PhSplineInterpolation::Monotone);
+  EXPECT_EQ(comp.getTessellation(), 10);
+
+  auto *ti = PhTypeRegistry::getType<PhWarpComponent2d>();
+  ASSERT_NE(ti, nullptr);
+  const std::string toml =
+      PhSerializer::serializeToString(&comp, ti, PhSerializer::Format::TOML);
+  // The component's flat forwarding props are transient: their component-level
+  // keys are absent (the data is persisted by the nested `warp` object, which
+  // carries its own mode/interpolation/grid fields).
+  EXPECT_EQ(toml.find("warpMode"), std::string::npos);
+  EXPECT_EQ(toml.find("gridColumns"), std::string::npos);
+  EXPECT_NE(toml.find("warp"), std::string::npos);
+
+  PhWarpComponent2d dst;
+  ASSERT_TRUE(PhSerializer::deserializeFromString(&dst, ti, toml,
+                                                  PhSerializer::Format::TOML));
+  EXPECT_EQ(dst.getWarpMode(), PhWarpMode::Warp);
+  EXPECT_EQ(dst.getGridColumns(), 4);
+  EXPECT_EQ(dst.getGridRows(), 3);
+  EXPECT_EQ(dst.getWarpInterpolation(), PhSplineInterpolation::Monotone);
+  EXPECT_EQ(dst.getTessellation(), 10);
 }
 
 // End-to-end reflection serialization: exercises the value-object container

@@ -48,6 +48,17 @@ public:
   void setWarpInterpolation(PhSplineInterpolation interp);
   void setControlPoint(int col, int row, const PhVector2f &p);
 
+  // Flat accessors mirroring the warp's fields, exposed as inspector
+  // properties (the warp object itself carries the data + serialization).
+  PhWarpMode getWarpMode() const;
+  PhSplineInterpolation getWarpInterpolation() const;
+  int getGridColumns() const;
+  int getGridRows() const;
+  void setGridColumns(int cols);
+  void setGridRows(int rows);
+  int getTessellation() const;
+  void setTessellation(int tessellation);
+
   void updateTextures() override;
   bool hasLiveContent() const override;
   void render2d(PhGpuCommandBuffer &commandBuffer,

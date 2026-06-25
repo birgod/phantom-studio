@@ -123,6 +123,29 @@ void PhWarpComponent2d::setControlPoint(int col, int row, const PhVector2f &p) {
   notifyPropertyChanged("warp");
 }
 
+PhWarpMode PhWarpComponent2d::getWarpMode() const { return _impl->warp.mode(); }
+PhSplineInterpolation PhWarpComponent2d::getWarpInterpolation() const {
+  return _impl->warp.interpolation();
+}
+int PhWarpComponent2d::getGridColumns() const { return _impl->warp.gridCols(); }
+int PhWarpComponent2d::getGridRows() const { return _impl->warp.gridRows(); }
+void PhWarpComponent2d::setGridColumns(int cols) {
+  setWarpGrid(cols, _impl->warp.gridRows());
+}
+void PhWarpComponent2d::setGridRows(int rows) {
+  setWarpGrid(_impl->warp.gridCols(), rows);
+}
+int PhWarpComponent2d::getTessellation() const {
+  return _impl->warp.tessellation();
+}
+void PhWarpComponent2d::setTessellation(int tessellation) {
+  if (_impl->warp.tessellation() == tessellation)
+    return;
+  _impl->warp.setTessellation(tessellation);
+  _impl->meshDirty = true;
+  notifyPropertyChanged("warp");
+}
+
 bool PhWarpComponent2d::ensureDefaultTexture() {
   if (_impl->defaultTexture && _impl->defaultTexture->isValid())
     return true;
@@ -389,6 +412,29 @@ PH_REGISTRATION {
           "flipVertical",
           [](const PhWarpComponent2d &w) { return w.isFlipVertical(); },
           [](PhWarpComponent2d &w, bool v) { w.setFlipVertical(v); })
+      // Flat warp settings shown in the inspector (enum dropdowns / ints). The
+      // data lives in the `warp` object below, so these are not serialized.
+      .property("warpMode", &PhWarpComponent2d::getWarpMode,
+                &PhWarpComponent2d::setWarpMode)
+      .property_meta("transient", true)
+      .property("interpolation", &PhWarpComponent2d::getWarpInterpolation,
+                &PhWarpComponent2d::setWarpInterpolation)
+      .property_meta("transient", true)
+      .property("gridColumns", &PhWarpComponent2d::getGridColumns,
+                &PhWarpComponent2d::setGridColumns)
+      .property_meta("transient", true)
+      .property_meta("min", 2)
+      .property("gridRows", &PhWarpComponent2d::getGridRows,
+                &PhWarpComponent2d::setGridRows)
+      .property_meta("transient", true)
+      .property_meta("min", 2)
+      .property("tessellation", &PhWarpComponent2d::getTessellation,
+                &PhWarpComponent2d::setTessellation)
+      .property_meta("transient", true)
+      .property_meta("min", 1)
+      // The warp value carries the control grid + persistence; edited via the
+      // viewport handles, not a raw inspector row.
       .property("warp", &PhWarpComponent2d::getWarp,
-                &PhWarpComponent2d::setWarp);
+                &PhWarpComponent2d::setWarp)
+      .property_meta("editorVisible", false);
 }

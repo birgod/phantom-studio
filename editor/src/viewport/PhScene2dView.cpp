@@ -8,11 +8,7 @@
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
 #include <PhNode2d.hpp>
-#include <PhReflectionArchive.hpp>
 #include <PhScene2d.hpp>
-#include <PhSetPropertyCommand.hpp>
-#include <PhWarp2d.hpp>
-#include <PhWarpComponent2d.hpp>
 #include <QCoreApplication>
 #include <QImage>
 #include <QMouseEvent>
@@ -20,7 +16,6 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QtQuick/private/qsgplaintexture_p.h>
-#include <functional>
 
 namespace {
 PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
@@ -109,7 +104,6 @@ void PhScene2dView::setSelectedNodeId(std::string objectId) {
   detachOverlays(_selectedObjectId);
   _selectedObjectId = std::move(objectId);
   attachOverlay(_selectedObjectId);
-  refreshWarpState();
 
   // The selected node shows the gizmo instead of the hover highlight
   if (_hasScene2d) {
@@ -187,89 +181,8 @@ void PhScene2dView::setToolMode(int mode) {
   _toolMode = mode;
   attachOverlay(_selectedObjectId);
   emit toolModeChanged();
-  refreshWarpState();
   updateRuntimeRenderRequest();
   update();
-}
-
-void PhScene2dView::refreshWarpState() {
-  if (!_hasScene2d) {
-    if (!_warpState.isEmpty()) {
-      _warpState.clear();
-      emit warpStateChanged();
-    }
-    return;
-  }
-  const std::string sceneId = baseSceneId();
-  const std::string nodeId = _selectedObjectId;
-  QPointer<PhScene2dView> view(this);
-  postSceneTask([view, sceneId, nodeId](PhScene &scene) {
-    QVariantMap state;
-    if (auto *node = findNode2dById(&scene, nodeId)) {
-      if (auto *comp = node->getComponent<PhWarpComponent2d>()) {
-        const PhWarp2d &w = comp->warp();
-        state["hasWarp"] = true;
-        state["mode"] = static_cast<int>(w.mode());
-        state["cols"] = w.gridCols();
-        state["rows"] = w.gridRows();
-        state["interpolation"] = static_cast<int>(w.interpolation());
-      }
-    }
-    if (state.isEmpty())
-      state["hasWarp"] = false;
-    if (!view)
-      return;
-    QMetaObject::invokeMethod(
-        view,
-        [view, sceneId, state] {
-          if (!view || view->baseSceneId() != sceneId)
-            return;
-          view->_warpState = state;
-          emit view->warpStateChanged();
-        },
-        Qt::QueuedConnection);
-  });
-}
-
-void PhScene2dView::editWarp(std::function<void(PhWarpComponent2d &)> edit) {
-  if (!_hasScene2d || _selectedObjectId.empty())
-    return;
-  const std::string nodeId = _selectedObjectId;
-  QPointer<PhScene2dView> view(this);
-  runSceneTask([view, nodeId, edit = std::move(edit)](PhScene &scene) {
-    auto *node = findNode2dById(&scene, nodeId);
-    auto *comp = node ? node->getComponent<PhWarpComponent2d>() : nullptr;
-    if (!comp)
-      return;
-    auto wrap = [](const PhWarp2d &w) {
-      return PhVariant(std::make_shared<PhWarp2d>(w));
-    };
-    const PhVariant oldV = wrap(comp->getWarp());
-    edit(*comp);
-    const PhVariant newV = wrap(comp->getWarp());
-    auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
-    if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
-      cs->execute(
-          std::make_unique<PhSetPropertyCommand>(comp, "warp", oldV, newV));
-  });
-  refreshWarpState();
-  update();
-}
-
-void PhScene2dView::setWarpMode(int mode) {
-  editWarp([mode](PhWarpComponent2d &c) {
-    c.setWarpMode(static_cast<PhWarpMode>(mode));
-  });
-}
-
-void PhScene2dView::setWarpGrid(int cols, int rows) {
-  editWarp([cols, rows](PhWarpComponent2d &c) { c.setWarpGrid(cols, rows); });
-}
-
-void PhScene2dView::setWarpInterpolation(int interpolation) {
-  editWarp([interpolation](PhWarpComponent2d &c) {
-    c.setWarpInterpolation(static_cast<PhSplineInterpolation>(interpolation));
-  });
 }
 
 void PhScene2dView::setSelectionModel(PhSelectionModel *selection) {
