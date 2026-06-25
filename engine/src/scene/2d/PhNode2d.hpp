@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhMatrix.hpp"
+#include "PhRect.hpp"
 #include "PhSceneObject.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
@@ -55,6 +56,12 @@ public:
   PhMatrix4f getWorldMatrix() const;
   // Full matrix for drawing this node's quad: world frame * size * -pivot.
   PhMatrix4f getRenderMatrix() const;
+  // Local-space rect (size/pivot), in this node's own frame: origin at
+  // -pivot*size, extent = size.
+  PhRectf localBounds() const;
+  // Axis-aligned canvas-space rect enclosing the local bounds after the world
+  // frame transform.
+  PhRectf worldBounds() const;
   // True when the canvas-space point lies inside this node's bounds
   // (the size/pivot rect placed by the world frame).
   bool containsPoint(const PhVector2f &canvasPos) const;

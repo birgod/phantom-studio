@@ -5,8 +5,10 @@
 #include "PhCursor.hpp"
 #include "PhEvent.hpp"
 #include "PhMatrix.hpp"
+#include "PhRect.hpp"
 #include "PhVector.hpp"
 #include <memory>
+#include <optional>
 
 class PhGpuCommandBuffer;
 
@@ -79,5 +81,5 @@ private:
   void applyResize(float canvasMouseX, float canvasMouseY, bool keepAspect);
   void snapMoveToCanvasEdges();
   // World-space AABB of the canvas containing the gizmo's node, if any.
-  bool containingCanvasBounds(PhVector2f &min, PhVector2f &max) const;
+  std::optional<PhRectf> containingCanvasBounds() const;
 };

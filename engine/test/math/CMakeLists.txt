@@ -4,6 +4,7 @@ add_executable(PhQuaternionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhQuaternionTest.cpp
 add_executable(PhTransformTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTransformTest.cpp)
 add_executable(PhRandomTest ${CMAKE_CURRENT_SOURCE_DIR}/PhRandomTest.cpp)
 add_executable(PhSplineTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSplineTest.cpp)
+add_executable(PhRectTest ${CMAKE_CURRENT_SOURCE_DIR}/PhRectTest.cpp)
 
 target_link_libraries(PhMatrixTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhVectorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -11,6 +12,7 @@ target_link_libraries(PhQuaternionTest PRIVATE PhEngine GTest::gtest GTest::gtes
 target_link_libraries(PhTransformTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhRandomTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhSplineTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhRectTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhMatrixTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -48,9 +50,16 @@ set_target_properties(PhSplineTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+set_target_properties(PhRectTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 ph_gtest_discover_tests(PhMatrixTest)
 ph_gtest_discover_tests(PhVectorTest)
 ph_gtest_discover_tests(PhQuaternionTest)
 ph_gtest_discover_tests(PhTransformTest)
 ph_gtest_discover_tests(PhRandomTest)
 ph_gtest_discover_tests(PhSplineTest)
+ph_gtest_discover_tests(PhRectTest)

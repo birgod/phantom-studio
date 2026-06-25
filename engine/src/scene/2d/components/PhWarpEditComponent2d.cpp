@@ -120,42 +120,23 @@ PhVector2f PhWarpEditComponent2d::viewportToLocal(float vpX, float vpY) const {
   return transformPoint2d(node->getRenderMatrix().inverse(), world);
 }
 
-bool PhWarpEditComponent2d::containingCanvasBounds(PhVector2f &min,
-                                                   PhVector2f &max) const {
-  PhNode2d *canvas = nullptr;
+std::optional<PhRectf> PhWarpEditComponent2d::containingCanvasBounds() const {
   for (auto *n = getNode() ? getNode()->getParent() : nullptr; n;
        n = n->getParent()) {
-    if (n->getComponent<PhCanvasComponent2d>()) {
-      canvas = n;
-      break;
-    }
+    if (n->getComponent<PhCanvasComponent2d>())
+      return n->worldBounds();
   }
-  if (!canvas)
-    return false;
-
-  const auto &sz = canvas->size();
-  const auto &piv = canvas->pivot();
-  const float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
-  const float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
-  const PhMatrix4f w = canvas->getWorldMatrix();
-  const PhVector2f corners[4] = {
-      transformPoint2d(w, {l, t}), transformPoint2d(w, {r, t}),
-      transformPoint2d(w, {r, b}), transformPoint2d(w, {l, b})};
-  min = max = corners[0];
-  for (const auto &c : corners) {
-    min = {std::min(min.x(), c.x()), std::min(min.y(), c.y())};
-    max = {std::max(max.x(), c.x()), std::max(max.y(), c.y())};
-  }
-  return true;
+  return std::nullopt;
 }
 
 PhVector2f PhWarpEditComponent2d::snapLocalToCanvas(const PhVector2f &local,
                                                     bool disableSnap) const {
   auto *node = getNode();
   auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
-  PhVector2f cmin, cmax;
-  if (disableSnap || !s || !containingCanvasBounds(cmin, cmax))
+  auto bounds = disableSnap || !s ? std::nullopt : containingCanvasBounds();
+  if (!bounds)
     return local;
+  const PhVector2f cmin = bounds->min(), cmax = bounds->max();
 
   const float z = std::max(s->getViewZoom(), 1e-4f);
   const float threshold = kSnapThresholdPx / z;

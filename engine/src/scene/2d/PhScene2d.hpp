@@ -3,10 +3,12 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhMatrix.hpp"
+#include "PhRect.hpp"
 #include "PhScene.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class PhNode2d;
@@ -39,9 +41,9 @@ public:
   // Top-level canvas nodes (root children carrying a PhCanvasComponent2d), in
   // hierarchy order.
   std::vector<PhNode2d *> getCanvases() const;
-  // World-space AABB enclosing all canvas rects: {minX, minY, maxX, maxY}.
-  // Returns false when there are no canvases.
-  bool computeCanvasesBounds(PhVector2f &min, PhVector2f &max) const;
+  // World-space AABB enclosing all canvas rects. Empty when there are no
+  // canvases.
+  std::optional<PhRectf> canvasesBounds() const;
 
   void updateTextures();
   bool hasLiveContent() const override;

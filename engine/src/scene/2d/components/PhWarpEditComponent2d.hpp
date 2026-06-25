@@ -5,9 +5,11 @@
 #include "PhCursor.hpp"
 #include "PhEvent.hpp"
 #include "PhMatrix.hpp"
+#include "PhRect.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 class PhGpuCommandBuffer;
 class PhWarpComponent2d;
@@ -57,7 +59,7 @@ private:
   int hitTest(const PhVector2f &vpMouse) const;
 
   // World-space AABB of the containing canvas, if any.
-  bool containingCanvasBounds(PhVector2f &min, PhVector2f &max) const;
+  std::optional<PhRectf> containingCanvasBounds() const;
   // Snaps a local point to the canvas edges (per axis) within a pixel
   // threshold; returns it unchanged when Alt disables snapping or no canvas.
   PhVector2f snapLocalToCanvas(const PhVector2f &local, bool disableSnap) const;

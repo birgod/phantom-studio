@@ -193,33 +193,13 @@ static PhVector2f transformPoint2d(const PhMatrix4f &m, const PhVector2f &p) {
           m(1, 0) * p.x() + m(1, 1) * p.y() + m(1, 3)};
 }
 
-bool PhGizmoComponent2d::containingCanvasBounds(PhVector2f &min,
-                                                PhVector2f &max) const {
-  PhNode2d *canvas = nullptr;
+std::optional<PhRectf> PhGizmoComponent2d::containingCanvasBounds() const {
   for (auto *n = getNode() ? getNode()->getParent() : nullptr; n;
        n = n->getParent()) {
-    if (n->getComponent<PhCanvasComponent2d>()) {
-      canvas = n;
-      break;
-    }
+    if (n->getComponent<PhCanvasComponent2d>())
+      return n->worldBounds();
   }
-  if (!canvas)
-    return false;
-
-  const auto &sz = canvas->size();
-  const auto &piv = canvas->pivot();
-  const float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
-  const float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
-  const PhMatrix4f w = canvas->getWorldMatrix();
-  const PhVector2f corners[4] = {
-      transformPoint2d(w, {l, t}), transformPoint2d(w, {r, t}),
-      transformPoint2d(w, {r, b}), transformPoint2d(w, {l, b})};
-  min = max = corners[0];
-  for (const auto &c : corners) {
-    min = {std::min(min.x(), c.x()), std::min(min.y(), c.y())};
-    max = {std::max(max.x(), c.x()), std::max(max.y(), c.y())};
-  }
-  return true;
+  return std::nullopt;
 }
 
 PhMatrix4f PhGizmoComponent2d::parentWorldMatrix() const {
@@ -562,8 +542,8 @@ bool PhGizmoComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   case DragMode2d::Resize: {
     // Snap the dragged point to the containing canvas edges
     auto *s = static_cast<PhScene2d *>(node->getScene());
-    PhVector2f cmin, cmax;
-    if (s && containingCanvasBounds(cmin, cmax)) {
+    if (auto bounds = s ? containingCanvasBounds() : std::nullopt) {
+      const PhVector2f cmin = bounds->min(), cmax = bounds->max();
       float z = std::max(s->getViewZoom(), 1e-4f);
       float threshold = kSnapThresholdPx / z;
       auto canvas = localToCanvas(local);
@@ -594,28 +574,16 @@ void PhGizmoComponent2d::snapMoveToCanvasEdges() {
   auto *s = static_cast<PhScene2d *>(node->getScene());
   if (!s)
     return;
-  PhVector2f cmin, cmax;
-  if (!containingCanvasBounds(cmin, cmax))
+  auto bounds = containingCanvasBounds();
+  if (!bounds)
     return;
+  const PhVector2f cmin = bounds->min(), cmax = bounds->max();
   float z = std::max(s->getViewZoom(), 1e-4f);
   float threshold = kMoveSnapThresholdPx / z;
 
-  const auto &sz = node->size();
-  const auto &piv = node->pivot();
-  float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
-  float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
-  PhMatrix4f world = node->getWorldMatrix();
-  const PhVector2f corners[4] = {
-      transformPoint2d(world, {l, t}), transformPoint2d(world, {r, t}),
-      transformPoint2d(world, {r, b}), transformPoint2d(world, {l, b})};
-  float minX = corners[0].x(), maxX = minX;
-  float minY = corners[0].y(), maxY = minY;
-  for (const auto &c : corners) {
-    minX = std::min(minX, c.x());
-    maxX = std::max(maxX, c.x());
-    minY = std::min(minY, c.y());
-    maxY = std::max(maxY, c.y());
-  }
+  const PhRectf nb = node->worldBounds();
+  const float minX = nb.min().x(), maxX = nb.max().x();
+  const float minY = nb.min().y(), maxY = nb.max().y();
 
   // Closest in-threshold edge per axis wins
   auto pick = [&](float dA, float dB) {
@@ -701,9 +669,9 @@ void PhGizmoComponent2d::applyResize(float mx, float my, bool keepAspect) {
 
     // Snap the corner onto a canvas edge by adjusting the uniform factor:
     // plain point snapping would be overridden by the aspect constraint.
-    PhVector2f cmin, cmax;
     if (auto *s = static_cast<PhScene2d *>(node->getScene());
-        s && containingCanvasBounds(cmin, cmax)) {
+        auto bounds = s ? containingCanvasBounds() : std::nullopt) {
+      const PhVector2f cmin = bounds->min(), cmax = bounds->max();
       float sx = (_impl->resizeHandle == GizmoHandle2d::TL ||
                   _impl->resizeHandle == GizmoHandle2d::BL)
                      ? -1.0f
@@ -856,8 +824,9 @@ void PhGizmoComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
   stripes.clear();
   PhGpuScissor stripeScissors[4];
   size_t stripeScissorCount = 0;
-  PhVector2f canvasMin, canvasMax;
-  if (containingCanvasBounds(canvasMin, canvasMax)) {
+  if (auto canvasBounds = containingCanvasBounds()) {
+    const PhVector2f canvasMin = canvasBounds->min();
+    const PhVector2f canvasMax = canvasBounds->max();
     const auto &pos = node->position();
     const auto &sz = node->size();
     const auto &sc = node->scale();

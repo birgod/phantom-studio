@@ -61,30 +61,13 @@ std::vector<PhNode2d *> PhScene2d::getCanvases() const {
   return out;
 }
 
-bool PhScene2d::computeCanvasesBounds(PhVector2f &min, PhVector2f &max) const {
-  bool any = false;
+std::optional<PhRectf> PhScene2d::canvasesBounds() const {
+  std::optional<PhRectf> bounds;
   for (auto *canvas : getCanvases()) {
-    const auto &sz = canvas->size();
-    const auto &piv = canvas->pivot();
-    const float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
-    const float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
-    const PhMatrix4f w = canvas->getWorldMatrix();
-    auto xf = [&](float x, float y) -> PhVector2f {
-      return {w(0, 0) * x + w(0, 1) * y + w(0, 3),
-              w(1, 0) * x + w(1, 1) * y + w(1, 3)};
-    };
-    const PhVector2f corners[4] = {xf(l, t), xf(r, t), xf(r, b), xf(l, b)};
-    for (const auto &c : corners) {
-      if (!any) {
-        min = max = c;
-        any = true;
-      } else {
-        min = {std::min(min.x(), c.x()), std::min(min.y(), c.y())};
-        max = {std::max(max.x(), c.x()), std::max(max.y(), c.y())};
-      }
-    }
+    const PhRectf wb = canvas->worldBounds();
+    bounds = bounds ? bounds->merged(wb) : wb;
   }
-  return any;
+  return bounds;
 }
 
 void PhScene2d::fitView(float coverage) {
@@ -92,13 +75,13 @@ void PhScene2d::fitView(float coverage) {
   float vh = static_cast<float>(_impl->viewportHeight);
   if (vw <= 0 || vh <= 0)
     return;
-  PhVector2f min, max;
-  if (!computeCanvasesBounds(min, max))
+  const auto bounds = canvasesBounds();
+  if (!bounds)
     return;
-  const float bw = std::max(max.x() - min.x(), 1.0f);
-  const float bh = std::max(max.y() - min.y(), 1.0f);
-  const float cx = (min.x() + max.x()) * 0.5f;
-  const float cy = (min.y() + max.y()) * 0.5f;
+  const float bw = std::max(bounds->width(), 1.0f);
+  const float bh = std::max(bounds->height(), 1.0f);
+  const float cx = bounds->center().x();
+  const float cy = bounds->center().y();
   const float zoom = std::min(vw / bw, vh / bh) * coverage;
   _impl->viewZoom = zoom;
   // Center the bounds: world point (cx,cy) maps to the viewport center.

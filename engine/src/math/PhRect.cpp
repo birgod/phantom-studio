@@ -1,0 +1,29 @@
+#include "PhRect.hpp"
+#include "PhReflection.hpp"
+
+PH_REGISTRATION {
+  PhType<PhRectf>("PhRectf")
+      .constructor<>()
+      .constructor<float, float, float, float>()
+      .property(
+          "position", [](const PhRectf &r) { return r.position; },
+          [](PhRectf &r, const PhVector2f &v) { r.position = v; })
+      .property(
+          "size", [](const PhRectf &r) { return r.size; },
+          [](PhRectf &r, const PhVector2f &v) { r.size = v; })
+      .method("center", &PhRectf::center)
+      .method("area", &PhRectf::area)
+      .method("isEmpty", &PhRectf::isEmpty);
+}
+
+PH_REGISTRATION {
+  PhType<PhRecti>("PhRecti")
+      .constructor<>()
+      .constructor<int, int, int, int>()
+      .property(
+          "position", [](const PhRecti &r) { return r.position; },
+          [](PhRecti &r, const PhVector2i &v) { r.position = v; })
+      .property(
+          "size", [](const PhRecti &r) { return r.size; },
+          [](PhRecti &r, const PhVector2i &v) { r.size = v; });
+}

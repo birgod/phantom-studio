@@ -147,14 +147,33 @@ PhMatrix4f PhNode2d::getRenderMatrix() const {
   return getWorldMatrix() * PhMatrix4f(geom.matrix());
 }
 
-bool PhNode2d::containsPoint(const PhVector2f &canvasPos) const {
-  PhMatrix4f inv = getWorldMatrix().inverse();
-  float lx = inv(0, 0) * canvasPos.x() + inv(0, 1) * canvasPos.y() + inv(0, 3);
-  float ly = inv(1, 0) * canvasPos.x() + inv(1, 1) * canvasPos.y() + inv(1, 3);
+PhRectf PhNode2d::localBounds() const {
   const auto &sz = _impl->size;
   const auto &piv = _impl->pivot;
-  return lx >= -piv.x() * sz.x() && lx <= (1 - piv.x()) * sz.x() &&
-         ly >= -piv.y() * sz.y() && ly <= (1 - piv.y()) * sz.y();
+  return PhRectf(-piv.x() * sz.x(), -piv.y() * sz.y(), sz.x(), sz.y());
+}
+
+PhRectf PhNode2d::worldBounds() const {
+  const PhRectf local = localBounds();
+  const PhMatrix4f w = getWorldMatrix();
+  auto xf = [&](float x, float y) -> PhVector2f {
+    return {w(0, 0) * x + w(0, 1) * y + w(0, 3),
+            w(1, 0) * x + w(1, 1) * y + w(1, 3)};
+  };
+  const PhVector2f tl = local.min(), br = local.max();
+  PhRectf bounds(xf(tl.x(), tl.y()), PhVector2f(0.0f, 0.0f));
+  bounds.expand(xf(br.x(), tl.y()));
+  bounds.expand(xf(br.x(), br.y()));
+  bounds.expand(xf(tl.x(), br.y()));
+  return bounds;
+}
+
+bool PhNode2d::containsPoint(const PhVector2f &canvasPos) const {
+  PhMatrix4f inv = getWorldMatrix().inverse();
+  PhVector2f local(
+      inv(0, 0) * canvasPos.x() + inv(0, 1) * canvasPos.y() + inv(0, 3),
+      inv(1, 0) * canvasPos.x() + inv(1, 1) * canvasPos.y() + inv(1, 3));
+  return localBounds().contains(local);
 }
 
 void PhNode2d::setParent(PhNode2d *parent) {
