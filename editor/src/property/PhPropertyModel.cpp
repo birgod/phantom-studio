@@ -124,6 +124,38 @@ QVariant phPlainQmlValue(const QVariant &value) {
   return value;
 }
 
+// Convert a reflected type name into a human-friendly label, e.g.
+// "PhTextRendererComponent2d" -> "Text Renderer". Strips the "Ph" prefix and
+// the trailing "Component"/"2d"/"3d" suffixes, then splits camelCase words.
+QString phDisplayTypeName(const QString &typeName) {
+  QString s = typeName;
+  if (s.startsWith("Ph"))
+    s.remove(0, 2);
+  for (const QString &suffix :
+       {QStringLiteral("Component2d"), QStringLiteral("Component3d"),
+        QStringLiteral("Component"), QStringLiteral("2d"),
+        QStringLiteral("3d")}) {
+    if (s.endsWith(suffix)) {
+      s.chop(suffix.size());
+      break;
+    }
+  }
+  // Insert spaces at lower->upper and letter->digit boundaries.
+  QString out;
+  for (int i = 0; i < s.size(); ++i) {
+    const QChar c = s[i];
+    if (i > 0) {
+      const QChar p = s[i - 1];
+      const bool boundary = (p.isLower() && c.isUpper()) ||
+                            (p.isLetter() && c.isDigit());
+      if (boundary)
+        out += ' ';
+    }
+    out += c;
+  }
+  return out.isEmpty() ? typeName : out;
+}
+
 PhObject *findSceneObjectById(PhScene &scene, const std::string &id) {
   return scene.findObjectById(id);
 }
@@ -2527,7 +2559,8 @@ QVariantList buildComponentSnapshot(PhNode3d *node) {
     QVariantMap m;
     m["index"] = i;
     m["enabled"] = comp->isEnabled();
-    m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName())
+    m["type"] = typeInfo ? phDisplayTypeName(
+                               QString::fromStdString(typeInfo->getName()))
                          : QString("Unknown");
     m["properties"] = phReflectedProperties(comp);
 
@@ -2548,7 +2581,8 @@ QVariantList buildComponent2dSnapshot(PhNode2d *node) {
     auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
     QVariantMap m;
     m["index"] = i;
-    m["type"] = typeInfo ? QString::fromStdString(typeInfo->getName())
+    m["type"] = typeInfo ? phDisplayTypeName(
+                               QString::fromStdString(typeInfo->getName()))
                          : QString("Unknown");
     m["properties"] = QVariant::fromValue(phReflectedProperties(comp));
 
@@ -2570,8 +2604,9 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
     m["enabled"] = entry->active;
-    m["type"] = QString::fromStdString(
-        entry->typeName.empty() ? std::string("Unknown") : entry->typeName);
+    m["type"] = entry->typeName.empty()
+                    ? QString("Unknown")
+                    : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["properties"] = phReflectedProperties(*entry);
     list.append(m);
   }
@@ -2590,8 +2625,9 @@ QVariantList buildComponent2dSnapshot(const PhSceneObjectDirectory &directory,
     QVariantMap m;
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
-    m["type"] = QString::fromStdString(
-        entry->typeName.empty() ? std::string("Unknown") : entry->typeName);
+    m["type"] = entry->typeName.empty()
+                    ? QString("Unknown")
+                    : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["properties"] = QVariant::fromValue(phReflectedProperties(*entry));
     list.append(m);
   }
@@ -2849,7 +2885,8 @@ void PhPropertyModel::showAddComponentMenu() {
   auto *parentWidget = qobject_cast<QWidget *>(parent());
   QMenu menu(parentWidget);
   for (const QString &type : componentTypes())
-    menu.addAction(type, this, [this, type] { addComponent(type); });
+    menu.addAction(phDisplayTypeName(type), this,
+                   [this, type] { addComponent(type); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }
@@ -2858,7 +2895,8 @@ void PhPropertyModel::showAddComponentMenu2d() {
   auto *parentWidget = qobject_cast<QWidget *>(parent());
   QMenu menu(parentWidget);
   for (const QString &type : componentTypes2d())
-    menu.addAction(type, this, [this, type] { addComponent2d(type); });
+    menu.addAction(phDisplayTypeName(type), this,
+                   [this, type] { addComponent2d(type); });
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }

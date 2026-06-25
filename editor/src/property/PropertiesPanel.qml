@@ -238,7 +238,7 @@ Rectangle {
 
         Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: "#2d2d2d"
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Transform 2D"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
+                   leftPadding: 8; text: "Transform"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
 
         PhVec2Field { visible: propertyModel.hasNode2d
             label: "Position"; decimals: 1; step: 1.0
