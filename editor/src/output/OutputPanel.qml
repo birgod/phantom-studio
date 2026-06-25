@@ -4,8 +4,18 @@ import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
+    id: panel
     color: "#1e1e1e"
     enabled: editorState.projectOpen
+
+    // Expansion state kept by output id so it survives delegate rebuilds (the
+    // polling refresh reassigns the model, recreating rows).
+    property var expandedSet: ({})
+    function setExpanded(id, on) {
+        var s = Object.assign({}, expandedSet)
+        if (on) s[id] = true; else delete s[id]
+        expandedSet = s
+    }
 
     // Opaque cover while no project is open.
     Rectangle {
@@ -15,6 +25,15 @@ Rectangle {
         color: "#1e1e1e"
         Text { anchors.centerIn: parent; text: "No project open"
                color: "#555555"; font.pixelSize: 11 }
+    }
+
+    // Slider numeric row for output params. While dragging the handle or typing,
+    // disable the ListView flick so the panel scroll never steals the edit.
+    component OutSlider: PhFloatField {
+        slider: true
+        decimals: 3; step: 0.01
+        onEditBegin: { list.interactive = false; outputModel.beginEdit() }
+        onEditEnd: { list.interactive = true; outputModel.endEdit() }
     }
 
     ColumnLayout {
@@ -64,16 +83,30 @@ Rectangle {
                 property real dy: 0
                 property real dw: 1
                 property real dh: 1
-                property bool expanded: false
+                // Edge blend: per-edge width (0..1, 0 = off) + ramp gamma.
+                property real bl: 0
+                property real br: 0
+                property real bt: 0
+                property real bb: 0
+                property real bgl: 2.2
+                property real bgr: 2.2
+                property real bgt: 2.2
+                property real bgb: 2.2
+                property bool expanded: panel.expandedSet[modelData.id] === true
                 property var rowId: modelData.id
                 function seed() {
                     cx = modelData.cropX; cy = modelData.cropY
                     cw = modelData.cropW; ch = modelData.cropH
                     dx = modelData.dstX; dy = modelData.dstY
                     dw = modelData.dstW; dh = modelData.dstH
+                    bl = modelData.blendL; br = modelData.blendR
+                    bt = modelData.blendT; bb = modelData.blendB
+                    bgl = modelData.blendGammaL; bgr = modelData.blendGammaR
+                    bgt = modelData.blendGammaT; bgb = modelData.blendGammaB
                 }
                 function applyCrop() { outputModel.setCrop(modelData.id, cx, cy, cw, ch) }
                 function applyDst() { outputModel.setDstRect(modelData.id, dx, dy, dw, dh) }
+                function applyBlend() { outputModel.setBlend(modelData.id, bl, br, bt, bb, bgl, bgr, bgt, bgb) }
                 onRowIdChanged: seed()
                 Component.onCompleted: seed()
 
@@ -103,9 +136,9 @@ Rectangle {
                         }
 
                         PhToolButton {
-                            text: row.expanded ? "Crop ▾" : "Crop ▸"
+                            text: row.expanded ? "Edit ▾" : "Edit ▸"
                             implicitWidth: 52; implicitHeight: 20
-                            onClicked: row.expanded = !row.expanded
+                            onClicked: panel.setExpanded(row.modelData.id, !row.expanded)
                         }
 
                         PhToolButton {
@@ -125,24 +158,20 @@ Rectangle {
                             text: "Placement in window (0..1)"
                             color: "#888888"; font.pixelSize: 10
                         }
-                        PhFloatField {
+                        OutSlider {
                             label: "X"; value: row.dx; min: 0; max: 1
-                            decimals: 3; step: 0.01
                             onCommit: (v) => { row.dx = v; row.applyDst() }
                         }
-                        PhFloatField {
+                        OutSlider {
                             label: "Y"; value: row.dy; min: 0; max: 1
-                            decimals: 3; step: 0.01
                             onCommit: (v) => { row.dy = v; row.applyDst() }
                         }
-                        PhFloatField {
+                        OutSlider {
                             label: "W"; value: row.dw; min: 0; max: 1
-                            decimals: 3; step: 0.01
                             onCommit: (v) => { row.dw = v; row.applyDst() }
                         }
-                        PhFloatField {
+                        OutSlider {
                             label: "H"; value: row.dh; min: 0; max: 1
-                            decimals: 3; step: 0.01
                             onCommit: (v) => { row.dh = v; row.applyDst() }
                         }
 
@@ -150,25 +179,67 @@ Rectangle {
                             text: "Source crop (0..1)"
                             color: "#888888"; font.pixelSize: 10
                         }
-                        PhFloatField {
+                        OutSlider {
                             label: "X"; value: row.cx; min: 0; max: 1
-                            decimals: 3; step: 0.01
                             onCommit: (v) => { row.cx = v; row.applyCrop() }
                         }
-                        PhFloatField {
+                        OutSlider {
                             label: "Y"; value: row.cy; min: 0; max: 1
-                            decimals: 3; step: 0.01
                             onCommit: (v) => { row.cy = v; row.applyCrop() }
                         }
-                        PhFloatField {
+                        OutSlider {
                             label: "W"; value: row.cw; min: 0; max: 1
-                            decimals: 3; step: 0.01
                             onCommit: (v) => { row.cw = v; row.applyCrop() }
                         }
-                        PhFloatField {
+                        OutSlider {
                             label: "H"; value: row.ch; min: 0; max: 1
-                            decimals: 3; step: 0.01
                             onCommit: (v) => { row.ch = v; row.applyCrop() }
+                        }
+
+                        Text {
+                            text: "Edge blend width (0..1, 0 = off)"
+                            color: "#888888"; font.pixelSize: 10
+                        }
+                        OutSlider {
+                            label: "L"; value: row.bl; min: 0; max: 1
+                            onCommit: (v) => { row.bl = v; row.applyBlend() }
+                        }
+                        OutSlider {
+                            label: "R"; value: row.br; min: 0; max: 1
+                            onCommit: (v) => { row.br = v; row.applyBlend() }
+                        }
+                        OutSlider {
+                            label: "T"; value: row.bt; min: 0; max: 1
+                            onCommit: (v) => { row.bt = v; row.applyBlend() }
+                        }
+                        OutSlider {
+                            label: "B"; value: row.bb; min: 0; max: 1
+                            onCommit: (v) => { row.bb = v; row.applyBlend() }
+                        }
+
+                        Text {
+                            text: "Edge blend gamma"
+                            color: "#888888"; font.pixelSize: 10
+                        }
+                        OutSlider {
+                            label: "L"; value: row.bgl; min: 0.1; max: 4
+                            decimals: 2; step: 0.1
+                            onCommit: (v) => { row.bgl = v; row.applyBlend() }
+                        }
+                        OutSlider {
+                            label: "R"; value: row.bgr; min: 0.1; max: 4
+                            decimals: 2; step: 0.1
+                            onCommit: (v) => { row.bgr = v; row.applyBlend() }
+                        }
+                        OutSlider {
+                            label: "T"; value: row.bgt; min: 0.1; max: 4
+                            decimals: 2; step: 0.1
+                            onCommit: (v) => { row.bgt = v; row.applyBlend() }
+                        }
+                        OutSlider {
+                            label: "B"; value: row.bgb; min: 0.1; max: 4
+                            decimals: 2; step: 0.1
+                            onCommit: (v) => { row.bgb = v; row.applyBlend() }
                         }
                     }
                 }

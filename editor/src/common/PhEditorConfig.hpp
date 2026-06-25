@@ -70,6 +70,16 @@ struct PhCanvasOutputState {
   float dstY = 0.0f;
   float dstW = 1.0f;
   float dstH = 1.0f;
+  // Soft-edge blend per edge (L/R/T/B): width (normalized 0..1; 0 = off) and
+  // ramp gamma. Default off.
+  float blendL = 0.0f;
+  float blendR = 0.0f;
+  float blendT = 0.0f;
+  float blendB = 0.0f;
+  float blendGammaL = 2.2f;
+  float blendGammaR = 2.2f;
+  float blendGammaT = 2.2f;
+  float blendGammaB = 2.2f;
 };
 
 struct PhEditorConfig {

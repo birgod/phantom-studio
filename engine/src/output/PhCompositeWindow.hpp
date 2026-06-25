@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhEdgeBlend.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -14,6 +15,7 @@ struct PhCompositeLayer {
   PhGpuTexture *texture = nullptr;
   float srcX = 0.0f, srcY = 0.0f, srcW = 1.0f, srcH = 1.0f;
   float dstX = 0.0f, dstY = 0.0f, dstW = 1.0f, dstH = 1.0f;
+  PhEdgeBlend blend; // soft-edge blend, applied per layer at present
 };
 
 // One SDL window that composites several canvas layers into its swapchain:

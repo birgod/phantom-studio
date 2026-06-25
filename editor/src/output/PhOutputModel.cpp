@@ -81,7 +81,18 @@ PhOutputModel::PhOutputModel(QObject *parent) : QObject(parent) {
   refresh();
 }
 
+void PhOutputModel::beginEdit() { _editing = true; }
+
+void PhOutputModel::endEdit() {
+  _editing = false;
+  refresh(); // resync rows to the values committed during the gesture
+}
+
 void PhOutputModel::refresh() {
+  // A live edit gesture owns the rows; rebuilding the model now would destroy
+  // the delegate being dragged and interrupt the edit.
+  if (_editing)
+    return;
   auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
   if (!outputs)
     return;
@@ -101,6 +112,10 @@ void PhOutputModel::refresh() {
     canvasLabels[c.canvasId.toStdString()] = c.sceneName + " / " + c.canvasName;
 
   QVariantList rows;
+  // Structural signature (ids + labels): only a change here warrants rebuilding
+  // the ListView. Value-only edits update rows silently so the scroll position
+  // and per-row expansion survive (a model reassignment would reset both).
+  QString signature;
   for (const auto &info : live) {
     auto it = canvasLabels.find(info.canvasId);
     const QString canvas =
@@ -108,6 +123,7 @@ void PhOutputModel::refresh() {
     QVariantMap row;
     row["id"] = static_cast<qulonglong>(info.id);
     row["label"] = canvas + "  —  " + QString::fromStdString(info.description);
+    signature += QString::number(info.id) + '|' + row["label"].toString() + ';';
     // Current crop from the live descriptor (whole canvas when not tracked).
     auto desc = std::find_if(_active.begin(), _active.end(),
                              [&](const auto &p) { return p.first == info.id; });
@@ -121,11 +137,20 @@ void PhOutputModel::refresh() {
     row["dstY"] = s.dstY;
     row["dstW"] = s.dstW;
     row["dstH"] = s.dstH;
+    row["blendL"] = s.blendL;
+    row["blendR"] = s.blendR;
+    row["blendT"] = s.blendT;
+    row["blendB"] = s.blendB;
+    row["blendGammaL"] = s.blendGammaL;
+    row["blendGammaR"] = s.blendGammaR;
+    row["blendGammaT"] = s.blendGammaT;
+    row["blendGammaB"] = s.blendGammaB;
     rows.push_back(row);
   }
 
-  if (rows != _outputs) {
-    _outputs = std::move(rows);
+  _outputs = std::move(rows); // keep values current for the next structural emit
+  if (signature != _signature) {
+    _signature = signature;
     emit outputsChanged();
   }
 }
@@ -231,6 +256,14 @@ uint64_t PhOutputModel::createOutput(const PhCanvasOutputState &state) {
   params.dstY = state.dstY;
   params.dstW = state.dstW;
   params.dstH = state.dstH;
+  params.blend.widthL = state.blendL;
+  params.blend.widthR = state.blendR;
+  params.blend.widthT = state.blendT;
+  params.blend.widthB = state.blendB;
+  params.blend.gammaL = state.blendGammaL;
+  params.blend.gammaR = state.blendGammaR;
+  params.blend.gammaT = state.blendGammaT;
+  params.blend.gammaB = state.blendGammaB;
   const uint64_t id =
       outputs->addOutput(sceneId, state.canvasId, state.sink, params);
   if (id != 0)
@@ -258,7 +291,6 @@ void PhOutputModel::setCrop(quint64 id, double x, double y, double w,
       state.cropH = static_cast<float>(h);
       break;
     }
-  refresh();
 }
 
 void PhOutputModel::setDstRect(quint64 id, double x, double y, double w,
@@ -274,7 +306,34 @@ void PhOutputModel::setDstRect(quint64 id, double x, double y, double w,
       state.dstH = static_cast<float>(h);
       break;
     }
-  refresh();
+}
+
+void PhOutputModel::setBlend(quint64 id, double l, double r, double t, double b,
+                             double gl, double gr, double gt, double gb) {
+  PhEdgeBlend blend;
+  blend.widthL = static_cast<float>(l);
+  blend.widthR = static_cast<float>(r);
+  blend.widthT = static_cast<float>(t);
+  blend.widthB = static_cast<float>(b);
+  blend.gammaL = static_cast<float>(gl);
+  blend.gammaR = static_cast<float>(gr);
+  blend.gammaT = static_cast<float>(gt);
+  blend.gammaB = static_cast<float>(gb);
+  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+    outputs->setOutputBlend(id, blend);
+  // Mirror into the descriptor so the blend is saved with the project.
+  for (auto &[outId, state] : _active)
+    if (outId == id) {
+      state.blendL = blend.widthL;
+      state.blendR = blend.widthR;
+      state.blendT = blend.widthT;
+      state.blendB = blend.widthB;
+      state.blendGammaL = blend.gammaL;
+      state.blendGammaR = blend.gammaR;
+      state.blendGammaT = blend.gammaT;
+      state.blendGammaB = blend.gammaB;
+      break;
+    }
 }
 
 void PhOutputModel::clearAll() {

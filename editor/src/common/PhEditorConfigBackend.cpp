@@ -111,6 +111,22 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
             o.dstW = static_cast<float>(*v);
           if (auto v = (*t)["dstH"].value<double>())
             o.dstH = static_cast<float>(*v);
+          if (auto v = (*t)["blendL"].value<double>())
+            o.blendL = static_cast<float>(*v);
+          if (auto v = (*t)["blendR"].value<double>())
+            o.blendR = static_cast<float>(*v);
+          if (auto v = (*t)["blendT"].value<double>())
+            o.blendT = static_cast<float>(*v);
+          if (auto v = (*t)["blendB"].value<double>())
+            o.blendB = static_cast<float>(*v);
+          if (auto v = (*t)["blendGammaL"].value<double>())
+            o.blendGammaL = static_cast<float>(*v);
+          if (auto v = (*t)["blendGammaR"].value<double>())
+            o.blendGammaR = static_cast<float>(*v);
+          if (auto v = (*t)["blendGammaT"].value<double>())
+            o.blendGammaT = static_cast<float>(*v);
+          if (auto v = (*t)["blendGammaB"].value<double>())
+            o.blendGammaB = static_cast<float>(*v);
           if (!o.scene.empty() && !o.canvasId.empty())
             cfg.outputs.push_back(std::move(o));
         }
@@ -205,6 +221,18 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
       t.insert_or_assign("dstY", o.dstY);
       t.insert_or_assign("dstW", o.dstW);
       t.insert_or_assign("dstH", o.dstH);
+    }
+    // Persist edge blend only when at least one edge is enabled.
+    if (o.blendL != 0.0f || o.blendR != 0.0f || o.blendT != 0.0f ||
+        o.blendB != 0.0f) {
+      t.insert_or_assign("blendL", o.blendL);
+      t.insert_or_assign("blendR", o.blendR);
+      t.insert_or_assign("blendT", o.blendT);
+      t.insert_or_assign("blendB", o.blendB);
+      t.insert_or_assign("blendGammaL", o.blendGammaL);
+      t.insert_or_assign("blendGammaR", o.blendGammaR);
+      t.insert_or_assign("blendGammaT", o.blendGammaT);
+      t.insert_or_assign("blendGammaB", o.blendGammaB);
     }
     outputs.push_back(std::move(t));
   }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhEdgeBlend.hpp"
 #include <cstdint>
 #include <string>
 
@@ -39,6 +40,8 @@ struct PhVideoSinkParams {
   float dstY = 0.0f;
   float dstW = 1.0f;
   float dstH = 1.0f;
+  // Soft-edge blend applied at present (multi-projector overlap). Default off.
+  PhEdgeBlend blend;
 };
 
 // A video output target for a canvas frame: an SDL window now, NDI / DeckLink

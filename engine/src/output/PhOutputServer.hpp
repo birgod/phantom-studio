@@ -63,6 +63,8 @@ public:
   void setOutputCrop(uint64_t outputId, float x, float y, float w, float h);
   // Update an output's normalized placement within its window live (0..1).
   void setOutputDstRect(uint64_t outputId, float x, float y, float w, float h);
+  // Update an output's soft-edge blend live. No-op for non-window outputs.
+  void setOutputBlend(uint64_t outputId, const PhEdgeBlend &blend);
   void removeOutput(uint64_t outputId);
   void clear();
   size_t outputCount() const;

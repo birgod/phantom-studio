@@ -29,6 +29,7 @@ struct Output {
       0; // target display id; outputs sharing it share a window
   float srcX = 0.0f, srcY = 0.0f, srcW = 1.0f, srcH = 1.0f; // crop
   float dstX = 0.0f, dstY = 0.0f, dstW = 1.0f, dstH = 1.0f; // placement
+  PhEdgeBlend blend;                                        // soft-edge blend
 
   // Generic sink (NDI/DeckLink, future); when set this is not a window layer.
   std::unique_ptr<PhVideoSink> sink;
@@ -196,6 +197,7 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
   output.dstY = params.dstY;
   output.dstW = params.dstW;
   output.dstH = params.dstH;
+  output.blend = params.blend;
   addCanvasRenderRequest(*runtime, output.viewportId, canvasId, /*gpu=*/true);
   _impl->outputs.push_back(std::move(output));
   return _impl->outputs.back().id;
@@ -225,6 +227,15 @@ void PhOutputServer::setOutputDstRect(uint64_t outputId, float x, float y,
       o.dstY = y;
       o.dstW = w;
       o.dstH = h;
+      return;
+    }
+}
+
+void PhOutputServer::setOutputBlend(uint64_t outputId,
+                                    const PhEdgeBlend &blend) {
+  for (auto &o : _impl->outputs)
+    if (o.id == outputId && o.isWindowLayer()) {
+      o.blend = blend;
       return;
     }
 }
@@ -346,6 +357,7 @@ void PhOutputServer::present() {
       layer.dstY = o.dstY;
       layer.dstW = o.dstW;
       layer.dstH = o.dstH;
+      layer.blend = o.blend;
       layers.push_back(layer);
     }
     if (changed && !layers.empty())
