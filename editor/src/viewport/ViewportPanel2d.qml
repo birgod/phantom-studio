@@ -9,25 +9,30 @@ Rectangle {
         anchors.fill: parent
         focus: true
 
-        Keys.onDeletePressed: {
-            // Deletion handled via hierarchy panel; viewport just needs focus
+        Keys.onDeletePressed: (event) => {
+            // Mask tool: Delete removes the selected outline points. Otherwise
+            // deletion is handled via the hierarchy panel.
+            if (scene2dView.toolMode === 2) {
+                scene2dView.deleteMaskSelection()
+                event.accepted = true
+            }
         }
 
-        // Arrow keys nudge the warp tool's selected control points; Shift = fine.
+        // Arrow keys nudge the active tool's selected points; Shift = fine.
         Keys.onPressed: (event) => {
-            if (scene2dView.toolMode !== 1)
+            if (scene2dView.toolMode !== 1 && scene2dView.toolMode !== 2)
                 return
             var fine = (event.modifiers & Qt.ShiftModifier) !== 0
-            if (event.key === Qt.Key_Left)
-                scene2dView.nudgeWarp(-1, 0, fine)
-            else if (event.key === Qt.Key_Right)
-                scene2dView.nudgeWarp(1, 0, fine)
-            else if (event.key === Qt.Key_Up)
-                scene2dView.nudgeWarp(0, 1, fine)
-            else if (event.key === Qt.Key_Down)
-                scene2dView.nudgeWarp(0, -1, fine)
+            var dx = 0, dy = 0
+            if (event.key === Qt.Key_Left) dx = -1
+            else if (event.key === Qt.Key_Right) dx = 1
+            else if (event.key === Qt.Key_Up) dy = 1
+            else if (event.key === Qt.Key_Down) dy = -1
+            else return
+            if (scene2dView.toolMode === 1)
+                scene2dView.nudgeWarp(dx, dy, fine)
             else
-                return
+                scene2dView.nudgeMask(dx, dy, fine)
             event.accepted = true
         }
 
@@ -161,6 +166,11 @@ Rectangle {
                 label: "Warp"
                 checked: scene2dView.toolMode === 1
                 onTapped: scene2dView.toolMode = 1
+            }
+            ToolBtn {
+                label: "Mask"
+                checked: scene2dView.toolMode === 2
+                onTapped: scene2dView.toolMode = 2
             }
         }
         // Warp parameters (mode / interpolation / grid / tessellation) now live

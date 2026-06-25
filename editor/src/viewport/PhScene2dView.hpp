@@ -4,6 +4,7 @@
 #include "PhSelectionModel.hpp"
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhGizmoComponent2d.hpp>
+#include <PhMaskEditComponent2d.hpp>
 #include <PhWarpEditComponent2d.hpp>
 #include <QPointF>
 #include <QSGSimpleTextureNode>
@@ -17,7 +18,7 @@ class PhScene2dView : public PhSceneView {
   QML_NAMED_ELEMENT(PhScene2dView)
   Q_PROPERTY(float viewZoom READ viewZoom NOTIFY viewChanged)
   Q_PROPERTY(QPointF viewOffset READ viewOffset NOTIFY viewChanged)
-  // 0 = Transform (gizmo), 1 = Warp (warp control-point editing).
+  // 0 = Transform (gizmo), 1 = Warp, 2 = Mask (polygon outline editing).
   Q_PROPERTY(
       int toolMode READ toolMode WRITE setToolMode NOTIFY toolModeChanged)
 
@@ -45,6 +46,9 @@ public:
   // Arrow-key nudge of the warp tool's selected control points. dirX/dirY are
   // -1/0/1 in screen orientation (up = +screen); fine uses a smaller step.
   Q_INVOKABLE void nudgeWarp(int dirX, int dirY, bool fine);
+  // Mask tool: arrow-key nudge of the selected outline points, and Delete.
+  Q_INVOKABLE void nudgeMask(int dirX, int dirY, bool fine);
+  Q_INVOKABLE void deleteMaskSelection();
 
 signals:
   void viewChanged();
@@ -92,5 +96,6 @@ private:
 
   std::shared_ptr<PhGizmoComponent2d> _gizmoComponent;
   std::shared_ptr<PhWarpEditComponent2d> _warpEditComponent;
+  std::shared_ptr<PhMaskEditComponent2d> _maskEditComponent;
   std::shared_ptr<PhCanvasControllerComponent2d> _canvasController;
 };

@@ -1,0 +1,73 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhSpline.hpp"
+#include "PhVector.hpp"
+#include <cstdint>
+#include <vector>
+
+// CPU triangle mesh of a filled polygon shape. Positions are in node-local
+// space; `alphas` is the per-vertex feather weight (1 in the solid interior,
+// ramping to 0 across the soft edge skirt). The renderer multiplies the fill
+// colour's alpha by it.
+struct PhMaskMesh {
+  std::vector<PhVector2f> positions;
+  std::vector<float> alphas;
+  std::vector<uint32_t> indices;
+
+  bool empty() const { return indices.empty(); }
+};
+
+// Reusable polygon shape: a closed outline (straight polygon or curved via the
+// shared spline) with a soft edge fade. Drawn as a filled surface (MadMapper-
+// style) — the fill colour lives on the component. Headless and reflection-
+// serialisable; the renderer consumes buildMesh().
+class PH_API PhMask2d {
+public:
+  PhMask2d();
+
+  // Soft edge width in local units (0 = hard edge). The feather extends outward
+  // from the outline.
+  float fadeWidth() const { return _fadeWidth; }
+  void setFadeWidth(float w) { _fadeWidth = w < 0.0f ? 0.0f : w; }
+
+  PhSplineInterpolation interpolation() const {
+    return _outline.interpolation();
+  }
+  void setInterpolation(PhSplineInterpolation i) {
+    _outline.setInterpolation(i);
+  }
+
+  // Polyline subdivisions per spline segment (curved outlines).
+  int tessellation() const { return _tessellation; }
+  void setTessellation(int t) { _tessellation = t < 1 ? 1 : t; }
+
+  // Outline control points (closed), in local space.
+  std::vector<PhVector2f> getPoints() const;
+  void setPoints(std::vector<PhVector2f> pts);
+  size_t pointCount() const { return _outline.knotCount(); }
+  PhVector2f point(int i) const;
+  void setPoint(int i, const PhVector2f &p);
+  void addPoint(const PhVector2f &p);
+  void insertPoint(int i, const PhVector2f &p);
+  void removePoint(int i);
+
+  // Full knot storage (preserves Bezier tangents) for serialization.
+  std::vector<PhSplineKnot2f> getKnots() const { return _outline.getKnots(); }
+  void setKnots(std::vector<PhSplineKnot2f> k);
+
+  // Sampled closed contour (polyline) for tessellation and overlay drawing.
+  std::vector<PhVector2f> contour() const;
+
+  // Triangulated filled interior (libtess2, non-zero winding) plus an outward
+  // feather skirt when fadeWidth > 0. Empty for < 3 points.
+  PhMaskMesh buildMesh() const;
+
+  // Reset to a default centred quad inset within the unit square.
+  void reset();
+
+private:
+  PhSpline2f _outline;
+  float _fadeWidth = 0.0f;
+  int _tessellation = 16;
+};

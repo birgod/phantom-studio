@@ -1,0 +1,23 @@
+// Solid fill colour modulated by the per-vertex feather alpha; composited over
+// the canvas content with standard alpha blending.
+cbuffer TintBlock : register(b0, space3)
+{
+    float4 tint; // fill colour (rgb) + opacity (a)
+};
+
+struct Input
+{
+    float alpha : TEXCOORD0;
+};
+
+float4 main(Input input) : SV_Target
+{
+    // Smoothstep the linear feather ramp so its slope is zero where it meets the
+    // solid interior (alpha 1) and the outer rim (alpha 0): no visible kink /
+    // Mach band at the fade boundaries.
+    float feather = smoothstep(0.0, 1.0, input.alpha);
+    float a = tint.a * feather;
+    if (a < 0.001)
+        discard;
+    return float4(tint.rgb, a);
+}

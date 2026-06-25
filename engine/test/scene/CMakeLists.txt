@@ -42,6 +42,16 @@ set_target_properties(PhWarp2dTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhMask2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMask2dTest.cpp)
+
+target_link_libraries(PhMask2dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMask2dTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 add_executable(PhSceneRuntimeTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneRuntimeTest.cpp
 )
@@ -63,4 +73,5 @@ ph_gtest_discover_tests(PhScene3dTest)
 ph_gtest_discover_tests(PhGraphSceneTest)
 ph_gtest_discover_tests(PhScene2dTest)
 ph_gtest_discover_tests(PhWarp2dTest)
+ph_gtest_discover_tests(PhMask2dTest)
 ph_gtest_discover_tests(PhSceneRuntimeTest)

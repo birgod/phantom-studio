@@ -126,7 +126,8 @@ void PhScene2dView::detachOverlays(const std::string &nodeId) {
     return;
   auto gizmo = _gizmoComponent;
   auto warp = _warpEditComponent;
-  runSceneTask([gizmo, warp, nodeId](PhScene &scene) {
+  auto mask = _maskEditComponent;
+  runSceneTask([gizmo, warp, mask, nodeId](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -140,6 +141,11 @@ void PhScene2dView::detachOverlays(const std::string &nodeId) {
       scene2d.removePriorityEventHandler(warp.get());
       if (node)
         node->removeComponent(warp.get());
+    }
+    if (mask) {
+      scene2d.removePriorityEventHandler(mask.get());
+      if (node)
+        node->removeComponent(mask.get());
     }
   });
 }
@@ -158,6 +164,20 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
       if (auto *node = findNode2dById(&scene2d, nodeId))
         node->addComponent(warp);
       scene2d.addPriorityEventHandler(warp.get());
+    });
+    return;
+  }
+  if (_toolMode == 2) {
+    if (!_maskEditComponent)
+      _maskEditComponent = std::make_shared<PhMaskEditComponent2d>();
+    auto mask = _maskEditComponent;
+    runSceneTask([mask, nodeId](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      if (auto *node = findNode2dById(&scene2d, nodeId))
+        node->addComponent(mask);
+      scene2d.addPriorityEventHandler(mask.get());
     });
     return;
   }
@@ -196,6 +216,31 @@ void PhScene2dView::nudgeWarp(int dirX, int dirY, bool fine) {
   runSceneTask([warp, wx, wy](PhScene &scene) {
     if (scene.getSceneType() == PhScene::SceneType::Scene2D)
       warp->nudgeSelection(wx, wy);
+  });
+  update();
+}
+
+void PhScene2dView::nudgeMask(int dirX, int dirY, bool fine) {
+  if (_toolMode != 2 || !_maskEditComponent)
+    return;
+  const float step = fine ? 0.1f : 1.0f;
+  const float wx = static_cast<float>(dirX) * step;
+  const float wy = static_cast<float>(dirY) * step;
+  auto mask = _maskEditComponent;
+  runSceneTask([mask, wx, wy](PhScene &scene) {
+    if (scene.getSceneType() == PhScene::SceneType::Scene2D)
+      mask->nudgeSelection(wx, wy);
+  });
+  update();
+}
+
+void PhScene2dView::deleteMaskSelection() {
+  if (_toolMode != 2 || !_maskEditComponent)
+    return;
+  auto mask = _maskEditComponent;
+  runSceneTask([mask](PhScene &scene) {
+    if (scene.getSceneType() == PhScene::SceneType::Scene2D)
+      mask->removeSelection();
   });
   update();
 }
