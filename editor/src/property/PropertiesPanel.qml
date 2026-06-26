@@ -17,10 +17,17 @@ Rectangle {
                color: "#555555"; font.pixelSize: 11 }
     }
 
-    ColumnLayout {
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        anchors.margins: 8
-        spacing: 4
+    ScrollView {
+        id: propScroll
+        anchors.fill: parent
+        clip: true
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+        ColumnLayout {
+            x: 8; y: 8
+            width: propScroll.availableWidth - 16
+            spacing: 4
 
         Text { visible: !propertyModel.hasHeader
                text: "No selection"; color: "#555555"; font.pixelSize: 11 }
@@ -489,6 +496,7 @@ Rectangle {
             onClicked: propertyModel.showAddComponentMenu()
         }
 
-        Item { Layout.fillHeight: true }
+            Item { Layout.preferredHeight: 8 }
+        }
     }
 }
