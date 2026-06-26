@@ -30,7 +30,7 @@ find_package(pugixml REQUIRED CONFIG)
 find_package(freetype REQUIRED CONFIG)
 find_package(Fontconfig REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
-find_package(OpenSSL REQUIRED)
+find_package(MbedTLS REQUIRED CONFIG)
 find_package(httplib REQUIRED CONFIG)
 
 # Shader compiler selection. Shaders are authored in HLSL (the SDL GPU canonical
@@ -275,8 +275,9 @@ target_link_libraries(PhEngine
         Fontconfig::Fontconfig
         avbridge
         httplib::httplib
-        OpenSSL::SSL
-        OpenSSL::Crypto
+        MbedTLS::mbedtls
+        MbedTLS::mbedx509
+        MbedTLS::mbedcrypto
         $<$<BOOL:${LIBDECOR_LIBRARY}>:${LIBDECOR_LIBRARY}>
         $<$<PLATFORM_ID:Windows>:ws2_32>
 )

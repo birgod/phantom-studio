@@ -3,13 +3,16 @@
 #include "PhIpAddress.hpp"
 #include "PhTcpSocket.hpp"
 
-#include <openssl/evp.h>
-#include <openssl/rand.h>
-#include <openssl/ssl.h>
+#include <mbedtls/base64.h>
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/sha1.h>
+#include <mbedtls/ssl.h>
+#include <mbedtls/x509_crt.h>
 
-#include <array>
 #include <cctype>
 #include <cstring>
+#include <mutex>
 
 namespace {
 
@@ -73,22 +76,22 @@ bool parseUrl(const std::string &url, WsUrl &out) {
 }
 
 std::string base64(const uint8_t *data, size_t size) {
-  std::string out(4 * ((size + 2) / 3), '\0');
-  const int len = EVP_EncodeBlock(reinterpret_cast<uint8_t *>(out.data()), data,
-                                  static_cast<int>(size));
-  out.resize(len < 0 ? 0 : static_cast<size_t>(len));
+  size_t needed = 0;
+  mbedtls_base64_encode(nullptr, 0, &needed, data, size);
+  std::string out(needed, '\0');
+  size_t written = 0;
+  if (mbedtls_base64_encode(reinterpret_cast<uint8_t *>(out.data()), out.size(),
+                            &written, data, size) != 0) {
+    return {};
+  }
+  out.resize(written);
   return out;
 }
 
 std::string sha1Base64(const std::string &in) {
-  std::array<uint8_t, EVP_MAX_MD_SIZE> md{};
-  unsigned int mdLen = 0;
-  EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-  EVP_DigestInit_ex(ctx, EVP_sha1(), nullptr);
-  EVP_DigestUpdate(ctx, in.data(), in.size());
-  EVP_DigestFinal_ex(ctx, md.data(), &mdLen);
-  EVP_MD_CTX_free(ctx);
-  return base64(md.data(), mdLen);
+  uint8_t md[20] = {};
+  mbedtls_sha1(reinterpret_cast<const uint8_t *>(in.data()), in.size(), md);
+  return base64(md, sizeof(md));
 }
 
 std::string extractHeader(const std::string &raw, const std::string &lowerName) {
@@ -124,8 +127,20 @@ std::string extractHeader(const std::string &raw, const std::string &lowerName) 
 
 struct PhWebSocket::Impl {
   std::unique_ptr<PhTcpSocket> socket;
-  SSL_CTX *ctx = nullptr;
-  SSL *ssl = nullptr;
+
+  // TLS (mbedTLS) state, used only for wss://.
+  bool tls = false;
+  mbedtls_ssl_context ssl;
+  mbedtls_ssl_config conf;
+  mbedtls_x509_crt cacert;
+
+  // RNG for the handshake key and per-frame masking key.
+  mbedtls_entropy_context entropy;
+  mbedtls_ctr_drbg_context drbg;
+  bool rngReady = false;
+
+  std::mutex writeMutex; // serialize all outbound frames (and masking RNG)
+
   bool isClient = true;
   bool connected = false;
   bool verifyPeer = true;
@@ -133,30 +148,116 @@ struct PhWebSocket::Impl {
 
   ~Impl() { teardown(); }
 
-  void teardown() {
-    if (ssl) {
-      SSL_shutdown(ssl);
-      SSL_free(ssl);
-      ssl = nullptr;
+  bool initRng() {
+    if (rngReady) {
+      return true;
     }
-    if (ctx) {
-      SSL_CTX_free(ctx);
-      ctx = nullptr;
+    mbedtls_entropy_init(&entropy);
+    mbedtls_ctr_drbg_init(&drbg);
+    rngReady = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
+                                     nullptr, 0) == 0;
+    return rngReady;
+  }
+
+  void randomBytes(uint8_t *out, size_t len) {
+    mbedtls_ctr_drbg_random(&drbg, out, len);
+  }
+
+  void teardown() {
+    if (tls) {
+      mbedtls_ssl_close_notify(&ssl);
+      mbedtls_ssl_free(&ssl);
+      mbedtls_ssl_config_free(&conf);
+      mbedtls_x509_crt_free(&cacert);
+      tls = false;
+    }
+    if (rngReady) {
+      mbedtls_ctr_drbg_free(&drbg);
+      mbedtls_entropy_free(&entropy);
+      rngReady = false;
     }
     socket.reset();
     connected = false;
   }
 
+  static int bioSend(void *ctx, const unsigned char *buf, size_t len) {
+    auto *s = static_cast<PhTcpSocket *>(ctx);
+    const long n = s->send(buf, len);
+    if (n >= 0) {
+      return static_cast<int>(n);
+    }
+    return s->lastError() == PhSocket::Error::WouldBlock
+               ? MBEDTLS_ERR_SSL_WANT_WRITE
+               : -1;
+  }
+
+  static int bioRecv(void *ctx, unsigned char *buf, size_t len) {
+    auto *s = static_cast<PhTcpSocket *>(ctx);
+    const long n = s->receive(buf, len);
+    if (n > 0) {
+      return static_cast<int>(n);
+    }
+    if (n == 0) {
+      return -1; // peer closed
+    }
+    return s->lastError() == PhSocket::Error::WouldBlock
+               ? MBEDTLS_ERR_SSL_WANT_READ
+               : -1;
+  }
+
+  bool startTls(const std::string &host) {
+    mbedtls_ssl_init(&ssl);
+    mbedtls_ssl_config_init(&conf);
+    mbedtls_x509_crt_init(&cacert);
+    tls = true;
+
+    if (mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT,
+                                    MBEDTLS_SSL_TRANSPORT_STREAM,
+                                    MBEDTLS_SSL_PRESET_DEFAULT) != 0) {
+      return false;
+    }
+    if (verifyPeer && !caCertPath.empty()) {
+      if (mbedtls_x509_crt_parse_file(&cacert, caCertPath.c_str()) != 0) {
+        return false;
+      }
+      mbedtls_ssl_conf_ca_chain(&conf, &cacert, nullptr);
+      mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+    } else {
+      mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
+    }
+    mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
+    if (mbedtls_ssl_setup(&ssl, &conf) != 0) {
+      return false;
+    }
+    mbedtls_ssl_set_hostname(&ssl, host.c_str());
+    mbedtls_ssl_set_bio(&ssl, socket.get(), bioSend, bioRecv, nullptr);
+
+    int ret;
+    while ((ret = mbedtls_ssl_handshake(&ssl)) != 0) {
+      if (ret != MBEDTLS_ERR_SSL_WANT_READ &&
+          ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
+        return false;
+      }
+    }
+    if (verifyPeer && mbedtls_ssl_get_verify_result(&ssl) != 0) {
+      return false;
+    }
+    return true;
+  }
+
   long readRaw(void *buf, size_t n) {
-    if (ssl) {
-      return SSL_read(ssl, buf, static_cast<int>(n));
+    if (tls) {
+      const int r = mbedtls_ssl_read(&ssl, static_cast<unsigned char *>(buf), n);
+      return r > 0 ? r : -1;
     }
     return socket ? socket->receive(buf, n) : -1;
   }
 
   long writeRaw(const void *buf, size_t n) {
-    if (ssl) {
-      return SSL_write(ssl, buf, static_cast<int>(n));
+    if (tls) {
+      const int r =
+          mbedtls_ssl_write(&ssl, static_cast<const unsigned char *>(buf), n);
+      return r > 0 ? r : -1;
     }
     return socket ? socket->send(buf, n) : -1;
   }
@@ -187,7 +288,6 @@ struct PhWebSocket::Impl {
     return true;
   }
 
-  // Read raw HTTP headers up to the terminating blank line.
   std::string readHandshake() {
     std::string buf;
     char c = 0;
@@ -204,37 +304,9 @@ struct PhWebSocket::Impl {
     return buf;
   }
 
-  bool startTls(const std::string &host) {
-    ctx = SSL_CTX_new(TLS_client_method());
-    if (!ctx) {
-      return false;
-    }
-    if (verifyPeer) {
-      SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nullptr);
-      if (!caCertPath.empty()) {
-        SSL_CTX_load_verify_locations(ctx, caCertPath.c_str(), nullptr);
-      } else {
-        SSL_CTX_set_default_verify_paths(ctx);
-      }
-    }
-    ssl = SSL_new(ctx);
-    if (!ssl) {
-      return false;
-    }
-    SSL_set_fd(ssl, static_cast<int>(socket->handle()));
-    SSL_set_tlsext_host_name(ssl, host.c_str());
-    if (SSL_connect(ssl) != 1) {
-      return false;
-    }
-    if (verifyPeer && SSL_get_verify_result(ssl) != X509_V_OK) {
-      return false;
-    }
-    return true;
-  }
-
   bool clientHandshake(const WsUrl &u, const PhWebSocket::Headers &headers) {
     uint8_t raw[16];
-    RAND_bytes(raw, sizeof(raw));
+    randomBytes(raw, sizeof(raw));
     const std::string key = base64(raw, sizeof(raw));
 
     std::string req = "GET " + u.path + " HTTP/1.1\r\n";
@@ -280,6 +352,8 @@ struct PhWebSocket::Impl {
   }
 
   bool sendFrame(uint8_t opcode, const void *payload, size_t len) {
+    std::lock_guard<std::mutex> lock(writeMutex);
+
     std::string frame;
     frame.push_back(static_cast<char>(0x80 | opcode)); // FIN + opcode
 
@@ -300,7 +374,7 @@ struct PhWebSocket::Impl {
 
     uint8_t key[4] = {0, 0, 0, 0};
     if (mask) {
-      RAND_bytes(key, 4);
+      randomBytes(key, 4);
       frame.append(reinterpret_cast<char *>(key), 4);
     }
 
@@ -388,6 +462,9 @@ bool PhWebSocket::connect(const std::string &url, const Headers &headers) {
   if (!parseUrl(url, u)) {
     return false;
   }
+  if (!_impl->initRng()) {
+    return false;
+  }
 
   PhEndpoint endpoint;
   if (auto literal = PhIpAddress::fromString(u.host)) {
@@ -416,6 +493,9 @@ bool PhWebSocket::connect(const std::string &url, const Headers &headers) {
 }
 
 bool PhWebSocket::accept(std::unique_ptr<PhTcpSocket> socket) {
+  if (!_impl->initRng()) {
+    return false;
+  }
   _impl->socket = std::move(socket);
   _impl->isClient = false;
   if (!_impl->serverHandshake()) {
