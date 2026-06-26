@@ -60,6 +60,16 @@ Rectangle {
         rev++
     }
 
+    // Friendly display name: split camelCase / letter-digit boundaries and
+    // capitalize, e.g. "frameRate" -> "Frame Rate". Matches PropertyField.
+    function humanizeName(s) {
+        if (!s)
+            return ""
+        var out = s.replace(/([a-z])([A-Z])/g, "$1 $2")
+                   .replace(/([A-Za-z])([0-9])/g, "$1 $2")
+        return out.charAt(0).toUpperCase() + out.slice(1)
+    }
+
     function nodeX(id, fallback) { return (id in live && live[id].x !== undefined) ? live[id].x : fallback }
     function nodeY(id, fallback) { return (id in live && live[id].y !== undefined) ? live[id].y : fallback }
     function nodeW(id, fallback) { return (id in live && live[id].w !== undefined) ? live[id].w : fallback }
@@ -440,7 +450,7 @@ Rectangle {
                             height: root.paramRowH
                             spacing: 4
                             Text {
-                                text: modelData.label ?? modelData.name
+                                text: root.humanizeName(modelData.label ?? modelData.name)
                                 color: "#bdbdbd"; font.pixelSize: 10
                                 width: 46; elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
@@ -572,7 +582,7 @@ Rectangle {
                         Text {
                             anchors.left: parent.left; anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            text: parent.modelData.name
+                            text: root.humanizeName(parent.modelData.name)
                             color: "#bdbdbd"; font.pixelSize: 11
                         }
                     }
@@ -617,8 +627,8 @@ Rectangle {
                             text: {
                                 var v = root.portVals[parent.modelData.id]
                                 if (v === undefined) v = parent.modelData.value
-                                return v ? parent.modelData.name + " = " + v
-                                         : parent.modelData.name
+                                var label = root.humanizeName(parent.modelData.name)
+                                return v ? label + " = " + v : label
                             }
                             color: "#bdbdbd"; font.pixelSize: 11
                         }

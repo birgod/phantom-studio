@@ -4,8 +4,19 @@ import "../common/controls"
 import QtQuick.Layouts
 
 Rectangle {
+    id: root
     color: "#252526"; clip: true
     enabled: editorState.projectOpen
+
+    // Friendly display name: split camelCase / letter-digit boundaries and
+    // capitalize, e.g. "frameRate" -> "Frame Rate". Matches PropertyField.
+    function humanizeName(s) {
+        if (!s)
+            return ""
+        var out = s.replace(/([a-z])([A-Z])/g, "$1 $2")
+                   .replace(/([A-Za-z])([0-9])/g, "$1 $2")
+        return out.charAt(0).toUpperCase() + out.slice(1)
+    }
 
     // Opaque cover while no project is open.
     Rectangle {
@@ -193,7 +204,7 @@ Rectangle {
             model: propertyModel.hasObject ? propertyModel.objectInputs : []
             delegate: RowLayout {
                 Layout.fillWidth: true; spacing: 6
-                Text { text: modelData.name ?? ""; color: "#cccccc"; font.pixelSize: 11
+                Text { text: root.humanizeName(modelData.name ?? ""); color: "#cccccc"; font.pixelSize: 11
                        Layout.preferredWidth: 80; elide: Text.ElideRight }
                 Text { text: modelData.dataType ?? ""; color: "#808080"; font.pixelSize: 10 }
                 Item { Layout.fillWidth: true }
@@ -215,7 +226,7 @@ Rectangle {
             model: propertyModel.hasObject ? propertyModel.objectOutputs : []
             delegate: RowLayout {
                 Layout.fillWidth: true; spacing: 6
-                Text { text: modelData.name ?? ""; color: "#cccccc"; font.pixelSize: 11
+                Text { text: root.humanizeName(modelData.name ?? ""); color: "#cccccc"; font.pixelSize: 11
                        Layout.preferredWidth: 80; elide: Text.ElideRight }
                 Text { text: modelData.dataType ?? ""; color: "#808080"; font.pixelSize: 10 }
                 Item { Layout.fillWidth: true }
