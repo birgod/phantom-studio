@@ -10,6 +10,7 @@
 #include "PhFontSystem.hpp"
 #include "PhGpuServer.hpp"
 #include "PhLogger.hpp"
+#include "PhNetworkServer.hpp"
 #include "PhOutputServer.hpp"
 #include "PhPluginServer.hpp"
 #include "PhProjectConfig.hpp"
@@ -49,6 +50,7 @@ struct PhEngine::Impl {
 
     addIfExists(std::type_index(typeid(PhEventServer)));
     addIfExists(std::type_index(typeid(PhCommandServer)));
+    addIfExists(std::type_index(typeid(PhNetworkServer)));
     addIfExists(std::type_index(typeid(PhGpuServer)));
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhAssetServer)));
@@ -102,6 +104,7 @@ bool PhEngine::initialize() {
 
   registerSubsystem(std::make_unique<PhEventServer>());
   registerSubsystem(std::make_unique<PhCommandServer>());
+  registerSubsystem(std::make_unique<PhNetworkServer>());
   registerSubsystem(std::make_unique<PhGpuServer>());
   registerSubsystem(std::make_unique<PhAudioServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
