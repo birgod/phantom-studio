@@ -7,6 +7,7 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhUdpReceiveNode.hpp"
+#include "PhUdpSendNode.hpp"
 #include "PhUdpSocket.hpp"
 #include "PhVariant.hpp"
 #include <atomic>
@@ -150,4 +151,95 @@ TEST(PhUdpReceiveNode, OutputsReceivedPacket) {
 
   node.stop();
   server.finalize();
+}
+
+TEST(PhUdpSendNode, SendsOnChange) {
+  PhUdpSocket receiver;
+  ASSERT_TRUE(receiver.bind(PhEndpoint(PhIpAddress::loopback(), 0)));
+  receiver.setBlocking(false);
+  const uint16_t port = receiver.localEndpoint().port();
+
+  PhUdpSendNode node;
+  node.setAddress("127.0.0.1");
+  node.setPort(port);
+  node.start();
+
+  auto feed = [&](const std::string &s) {
+    node.getInputs().front()->setValue(PhVariant(s));
+    node.process();
+  };
+  auto waitRecv = [&](std::string &out) -> bool {
+    for (int i = 0; i < 100; ++i) {
+      char buf[64];
+      PhEndpoint from;
+      const long n = receiver.receiveFrom(buf, sizeof(buf), from);
+      if (n > 0) {
+        out.assign(buf, static_cast<size_t>(n));
+        return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  };
+  auto drainOne = [&](std::string &out) -> bool {
+    char buf[64];
+    PhEndpoint from;
+    const long n = receiver.receiveFrom(buf, sizeof(buf), from);
+    if (n > 0) {
+      out.assign(buf, static_cast<size_t>(n));
+      return true;
+    }
+    return false;
+  };
+
+  std::string got;
+  feed("hello");
+  ASSERT_TRUE(waitRecv(got));
+  EXPECT_EQ(got, "hello");
+
+  // Unchanged value is not resent.
+  feed("hello");
+  feed("hello");
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  std::string none;
+  EXPECT_FALSE(drainOne(none));
+
+  // A new value is sent.
+  feed("world");
+  ASSERT_TRUE(waitRecv(got));
+  EXPECT_EQ(got, "world");
+
+  node.stop();
+}
+
+TEST(PhUdpSendNode, EveryFrameWhenChangeDisabled) {
+  PhUdpSocket receiver;
+  ASSERT_TRUE(receiver.bind(PhEndpoint(PhIpAddress::loopback(), 0)));
+  receiver.setBlocking(false);
+  const uint16_t port = receiver.localEndpoint().port();
+
+  PhUdpSendNode node;
+  node.setAddress("127.0.0.1");
+  node.setPort(port);
+  node.setSendOnChange(false);
+  node.start();
+
+  for (int i = 0; i < 3; ++i) {
+    node.getInputs().front()->setValue(PhVariant(std::string("x")));
+    node.process();
+  }
+
+  int received = 0;
+  for (int i = 0; i < 100 && received < 3; ++i) {
+    char buf[64];
+    PhEndpoint from;
+    if (receiver.receiveFrom(buf, sizeof(buf), from) > 0) {
+      ++received;
+    } else {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+  EXPECT_EQ(received, 3);
+
+  node.stop();
 }

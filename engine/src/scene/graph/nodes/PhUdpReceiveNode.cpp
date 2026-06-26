@@ -9,7 +9,7 @@
 #include <string>
 
 struct PhUdpReceiveNode::Impl {
-  int port = 0;
+  int port = 9000;
   PhNetworkServer *injected = nullptr;
 
   std::mutex mutex;
