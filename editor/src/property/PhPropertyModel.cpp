@@ -162,6 +162,11 @@ QString phDisplayTypeName(const QString &typeName) {
   return out.isEmpty() ? typeName : out;
 }
 
+// Strip the engine's "Ph" prefix for display, e.g. "PhNode2d" -> "Node2d".
+QString phStripTypePrefix(const QString &typeName) {
+  return typeName.startsWith("Ph") ? typeName.mid(2) : typeName;
+}
+
 PhObject *findSceneObjectById(PhScene &scene, const std::string &id) {
   return scene.findObjectById(id);
 }
@@ -1248,7 +1253,7 @@ QString PhPropertyModel::headerSceneName() const {
   case HeaderKind::Node3d:
   case HeaderKind::Node2d:
   case HeaderKind::Object:
-    return _sceneNameSnapshot;
+    return phStripTypePrefix(_sceneNameSnapshot);
   default:
     break;
   }
@@ -1258,15 +1263,15 @@ QString PhPropertyModel::headerSceneName() const {
 QString PhPropertyModel::headerTypeName() const {
   switch (headerKind()) {
   case HeaderKind::Node3d:
-    return "3D Node";
+    return phStripTypePrefix("PhNode3d");
   case HeaderKind::Node2d:
-    return "2D Node";
+    return phStripTypePrefix("PhNode2d");
   case HeaderKind::Object:
-    return objectTypeName();
+    return phStripTypePrefix(objectTypeName());
   case HeaderKind::Resource:
-    return resourceTypeName();
+    return phStripTypePrefix(resourceTypeName());
   case HeaderKind::Scene:
-    return sceneName();
+    return phStripTypePrefix(sceneName());
   case HeaderKind::None:
     return {};
   }
