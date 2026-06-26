@@ -1,0 +1,87 @@
+#include "PhEndpoint.hpp"
+#include "PhHttpClient.hpp"
+#include "PhHttpServer.hpp"
+#include "PhHttpSseSink.hpp"
+#include "PhIpAddress.hpp"
+#include <gtest/gtest.h>
+#include <string>
+
+namespace {
+
+std::string loopbackUrl(uint16_t port) {
+  return "http://127.0.0.1:" + std::to_string(port);
+}
+
+class HttpServerFixture : public ::testing::Test {
+protected:
+  PhHttpServer server;
+
+  void SetUp() override {
+    server.get("/hello", [](const PhHttpServer::Request &,
+                            PhHttpServer::Reply &reply) {
+      reply.set(200, "world", "text/plain");
+    });
+    server.post("/echo", [](const PhHttpServer::Request &req,
+                            PhHttpServer::Reply &reply) {
+      reply.set(200, req.body, "application/octet-stream");
+    });
+    server.sse("/events", [](PhHttpSseSink &sink) {
+      for (int i = 0; i < 3; ++i) {
+        if (!sink.send("tick-" + std::to_string(i))) {
+          break;
+        }
+      }
+    });
+    ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+    ASSERT_NE(server.port(), 0);
+  }
+
+  void TearDown() override { server.stop(); }
+};
+
+TEST_F(HttpServerFixture, GetReturnsBody) {
+  PhHttpClient client(loopbackUrl(server.port()));
+  client.setReadTimeout(5);
+  auto res = client.get("/hello");
+  EXPECT_EQ(res.status, 200);
+  EXPECT_TRUE(res.ok());
+  EXPECT_EQ(res.body, "world");
+}
+
+TEST_F(HttpServerFixture, PostEchoesBody) {
+  PhHttpClient client(loopbackUrl(server.port()));
+  client.setReadTimeout(5);
+  auto res = client.post("/echo", "ping", "text/plain");
+  EXPECT_EQ(res.status, 200);
+  EXPECT_EQ(res.body, "ping");
+}
+
+TEST_F(HttpServerFixture, NotFoundReturns404) {
+  PhHttpClient client(loopbackUrl(server.port()));
+  client.setReadTimeout(5);
+  auto res = client.get("/missing");
+  EXPECT_EQ(res.status, 404);
+  EXPECT_FALSE(res.ok());
+}
+
+TEST_F(HttpServerFixture, SseStreamsEvents) {
+  PhHttpClient client(loopbackUrl(server.port()));
+  client.setReadTimeout(5);
+
+  std::string collected;
+  const int status = client.getStream(
+      "/events", [&](const char *data, size_t len) {
+        collected.append(data, len);
+        return true;
+      });
+
+  EXPECT_EQ(status, 200);
+  int count = 0;
+  for (size_t pos = collected.find("data: "); pos != std::string::npos;
+       pos = collected.find("data: ", pos + 1)) {
+    ++count;
+  }
+  EXPECT_EQ(count, 3);
+}
+
+} // namespace

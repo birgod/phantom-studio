@@ -30,6 +30,8 @@ find_package(pugixml REQUIRED CONFIG)
 find_package(freetype REQUIRED CONFIG)
 find_package(Fontconfig REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
+find_package(OpenSSL REQUIRED)
+find_package(httplib REQUIRED CONFIG)
 
 # Shader compiler selection. Shaders are authored in HLSL (the SDL GPU canonical
 # form). Windows (DXIL) and Linux (SPIR-V) only need the standalone `dxc` CLI, so
@@ -229,6 +231,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/config>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/asset>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/os>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/network>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/output>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/command>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/operation>
@@ -271,7 +274,11 @@ target_link_libraries(PhEngine
         Freetype::Freetype
         Fontconfig::Fontconfig
         avbridge
+        httplib::httplib
+        OpenSSL::SSL
+        OpenSSL::Crypto
         $<$<BOOL:${LIBDECOR_LIBRARY}>:${LIBDECOR_LIBRARY}>
+        $<$<PLATFORM_ID:Windows>:ws2_32>
 )
 
 # Platform-specific DLL settings

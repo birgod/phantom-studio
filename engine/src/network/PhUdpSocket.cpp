@@ -1,0 +1,111 @@
+#include "PhUdpSocket.hpp"
+#include "PhSocketPlatform.hpp"
+
+PhUdpSocket::PhUdpSocket() = default;
+
+bool PhUdpSocket::open(PhIpAddress::Family family) {
+  phnet::ensureInit();
+  const int af = family == PhIpAddress::Family::IPv6 ? AF_INET6 : AF_INET;
+  const phnet::native_t s = ::socket(af, SOCK_DGRAM, IPPROTO_UDP);
+  if (s == phnet::kInvalid) {
+    setLastErrorFromSystem();
+    return false;
+  }
+  adopt(phnet::fromNative(s));
+  return true;
+}
+
+bool PhUdpSocket::bind(const PhEndpoint &endpoint) {
+  if (!endpoint.isValid()) {
+    return false;
+  }
+  if (!isOpen() && !open(endpoint.address().family())) {
+    return false;
+  }
+  setReuseAddress(true);
+
+  sockaddr_storage ss;
+  socklen_t len = 0;
+  if (!phnet::toSockaddr(endpoint, ss, len)) {
+    return false;
+  }
+  if (::bind(phnet::toNative(_handle), reinterpret_cast<sockaddr *>(&ss), len) !=
+      0) {
+    setLastErrorFromSystem();
+    return false;
+  }
+  _lastError = Error::None;
+  return true;
+}
+
+long PhUdpSocket::sendTo(const void *data, size_t size, const PhEndpoint &to) {
+  if (!isOpen() && !open(to.address().family())) {
+    return -1;
+  }
+  sockaddr_storage ss;
+  socklen_t len = 0;
+  if (!phnet::toSockaddr(to, ss, len)) {
+    return -1;
+  }
+#ifdef PH_PLATFORM_WINDOWS
+  const int n = ::sendto(phnet::toNative(_handle),
+                         reinterpret_cast<const char *>(data),
+                         static_cast<int>(size), 0,
+                         reinterpret_cast<sockaddr *>(&ss), len);
+#else
+  const ssize_t n = ::sendto(phnet::toNative(_handle), data, size, 0,
+                             reinterpret_cast<sockaddr *>(&ss), len);
+#endif
+  if (n < 0) {
+    setLastErrorFromSystem();
+    return -1;
+  }
+  _lastError = Error::None;
+  return static_cast<long>(n);
+}
+
+long PhUdpSocket::receiveFrom(void *buffer, size_t size, PhEndpoint &from) {
+  if (!isOpen()) {
+    return -1;
+  }
+  sockaddr_storage ss;
+  socklen_t len = sizeof(ss);
+#ifdef PH_PLATFORM_WINDOWS
+  const int n = ::recvfrom(phnet::toNative(_handle),
+                           reinterpret_cast<char *>(buffer),
+                           static_cast<int>(size), 0,
+                           reinterpret_cast<sockaddr *>(&ss), &len);
+#else
+  const ssize_t n = ::recvfrom(phnet::toNative(_handle), buffer, size, 0,
+                               reinterpret_cast<sockaddr *>(&ss), &len);
+#endif
+  if (n < 0) {
+    setLastErrorFromSystem();
+    return -1;
+  }
+  from = phnet::fromSockaddr(reinterpret_cast<sockaddr *>(&ss));
+  _lastError = Error::None;
+  return static_cast<long>(n);
+}
+
+bool PhUdpSocket::setBroadcast(bool enable) {
+  if (!isOpen()) {
+    return false;
+  }
+  const int v = enable ? 1 : 0;
+  return setsockopt(phnet::toNative(_handle), SOL_SOCKET, SO_BROADCAST,
+                    reinterpret_cast<const char *>(&v), sizeof(v)) == 0;
+}
+
+PhEndpoint PhUdpSocket::localEndpoint() const {
+  if (!isOpen()) {
+    return {};
+  }
+  sockaddr_storage ss;
+  socklen_t len = sizeof(ss);
+  if (getsockname(phnet::toNative(_handle), reinterpret_cast<sockaddr *>(&ss),
+                  &len) != 0) {
+    return {};
+  }
+  return phnet::fromSockaddr(reinterpret_cast<sockaddr *>(&ss));
+}

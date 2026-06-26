@@ -1,0 +1,87 @@
+#include "PhEndpoint.hpp"
+#include "PhIpAddress.hpp"
+#include "PhSocketPoller.hpp"
+#include "PhTcpListener.hpp"
+#include "PhTcpSocket.hpp"
+#include "PhUdpSocket.hpp"
+#include <gtest/gtest.h>
+
+TEST(PhIpAddress, ParseIPv4) {
+  auto a = PhIpAddress::fromString("127.0.0.1");
+  ASSERT_TRUE(a.has_value());
+  EXPECT_EQ(a->family(), PhIpAddress::Family::IPv4);
+  EXPECT_EQ(a->toString(), "127.0.0.1");
+}
+
+TEST(PhIpAddress, ParseIPv6) {
+  auto a = PhIpAddress::fromString("::1");
+  ASSERT_TRUE(a.has_value());
+  EXPECT_EQ(a->family(), PhIpAddress::Family::IPv6);
+  EXPECT_EQ(a->toString(), "::1");
+}
+
+TEST(PhIpAddress, RejectsInvalid) {
+  EXPECT_FALSE(PhIpAddress::fromString("not.an.ip").has_value());
+}
+
+TEST(PhTcpSocket, LoopbackSendReceive) {
+  PhTcpListener listener;
+  ASSERT_TRUE(listener.listen(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const uint16_t port = listener.localEndpoint().port();
+  ASSERT_NE(port, 0);
+
+  PhTcpSocket client;
+  ASSERT_TRUE(client.connect(PhEndpoint(PhIpAddress::loopback(), port)));
+
+  auto server = listener.accept();
+  ASSERT_NE(server, nullptr);
+
+  const char msg[] = "hello";
+  ASSERT_TRUE(client.sendAll(msg, sizeof(msg)));
+
+  char buf[16] = {};
+  const long n = server->receive(buf, sizeof(buf));
+  ASSERT_EQ(n, static_cast<long>(sizeof(msg)));
+  EXPECT_STREQ(buf, "hello");
+}
+
+TEST(PhUdpSocket, LoopbackSendReceive) {
+  PhUdpSocket receiver;
+  ASSERT_TRUE(receiver.bind(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const uint16_t port = receiver.localEndpoint().port();
+  ASSERT_NE(port, 0);
+
+  PhUdpSocket sender;
+  const char msg[] = "ping";
+  const PhEndpoint to(PhIpAddress::loopback(), port);
+  ASSERT_EQ(sender.sendTo(msg, sizeof(msg), to), static_cast<long>(sizeof(msg)));
+
+  char buf[16] = {};
+  PhEndpoint from;
+  const long n = receiver.receiveFrom(buf, sizeof(buf), from);
+  ASSERT_EQ(n, static_cast<long>(sizeof(msg)));
+  EXPECT_STREQ(buf, "ping");
+}
+
+TEST(PhSocketPoller, DetectsReadable) {
+  PhTcpListener listener;
+  ASSERT_TRUE(listener.listen(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const uint16_t port = listener.localEndpoint().port();
+
+  PhTcpSocket client;
+  ASSERT_TRUE(client.connect(PhEndpoint(PhIpAddress::loopback(), port)));
+  auto server = listener.accept();
+  ASSERT_NE(server, nullptr);
+
+  const char msg[] = "x";
+  ASSERT_TRUE(client.sendAll(msg, sizeof(msg)));
+
+  PhSocketPoller poller;
+  poller.add(*server, PhSocketPoller::Read);
+
+  std::vector<PhSocketPoller::Entry> ready;
+  const int r = poller.poll(1000, ready);
+  ASSERT_GE(r, 1);
+  ASSERT_EQ(ready.size(), 1u);
+  EXPECT_TRUE(ready[0].events & PhSocketPoller::Read);
+}

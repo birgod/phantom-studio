@@ -1,0 +1,63 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhEndpoint.hpp"
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+class PhHttpSseSink;
+
+// A threaded HTTP/HTTPS server. Routes are registered before start(); the
+// listen loop runs on a background thread. Backed by cpp-httplib.
+class PH_API PhHttpServer {
+public:
+  struct Request {
+    std::string method;
+    std::string path;
+    std::string body;
+    std::unordered_map<std::string, std::string> headers;
+    std::unordered_map<std::string, std::string> params; // query parameters
+
+    std::string header(const std::string &key) const;
+    std::string param(const std::string &key) const;
+  };
+
+  struct Reply {
+    int status = 200;
+    std::string body;
+    std::string contentType = "text/plain";
+
+    void set(int status, std::string body, std::string contentType = "text/plain");
+  };
+
+  using Handler = std::function<void(const Request &, Reply &)>;
+  using SseHandler = std::function<void(PhHttpSseSink &)>;
+
+  PhHttpServer();
+  ~PhHttpServer();
+
+  PhHttpServer(const PhHttpServer &) = delete;
+  PhHttpServer &operator=(const PhHttpServer &) = delete;
+
+  void get(const std::string &pattern, Handler handler);
+  void post(const std::string &pattern, Handler handler);
+  void put(const std::string &pattern, Handler handler);
+  void del(const std::string &pattern, Handler handler);
+  void sse(const std::string &pattern, SseHandler handler);
+
+  // Serve over HTTPS. Must be called before start().
+  bool enableTls(const std::string &certPath, const std::string &keyPath);
+
+  // Bind and start the listen loop on a background thread. Returns once bound.
+  bool start(const PhEndpoint &endpoint);
+  void stop();
+  bool isRunning() const;
+  uint16_t port() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};
