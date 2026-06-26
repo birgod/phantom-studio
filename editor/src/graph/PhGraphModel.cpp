@@ -635,8 +635,13 @@ QVariantList nodeParams(PhGraphNode *node,
       for (const auto &[label, _] : enumInfo->getValues())
         options.append(QString::fromStdString(label));
       pm["options"] = options;
-    } else if (v.isReal() || v.isInteger()) {
+    } else if (v.isInteger()) {
       pm["kind"] = "number";
+      pm["integer"] = true;
+      pm["value"] = static_cast<int>(v.toInteger());
+    } else if (v.isReal()) {
+      pm["kind"] = "number";
+      pm["integer"] = false;
       pm["value"] = v.toReal();
     } else if (v.isBool()) {
       pm["kind"] = "bool";

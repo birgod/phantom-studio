@@ -1,11 +1,14 @@
 #include "PhNetworkServer.hpp"
+#include "PhIpAddress.hpp"
 #include "PhLogger.hpp"
 #include "PhSocketPlatform.hpp"
 #include "PhSocketPoller.hpp"
 #include "PhThread.hpp"
+#include "PhUdpSocket.hpp"
 
-#include <condition_variable>
+#include <atomic>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -17,20 +20,37 @@ struct PhNetworkServer::Impl {
   };
 
   std::mutex mutex;
-  std::condition_variable cv;
   std::unordered_map<PhSocket::Handle, Entry> entries;
   PhThread thread;
-  bool running = false;
+  std::atomic<bool> running{false};
+
+  // Self-wake: a loopback UDP socket kept in the poll set. Writing to it makes
+  // the blocking poll() return at once, so config changes and shutdown take
+  // effect immediately rather than after a poll timeout. (WSAPoll only accepts
+  // sockets, so this uses UDP rather than a pipe for cross-platform parity.)
+  std::unique_ptr<PhUdpSocket> wake;
+  PhEndpoint wakeAddress;
+  PhUdpSocket waker;
+
+  struct UdpBinding {
+    std::unique_ptr<PhUdpSocket> socket;
+    std::unordered_map<UdpSubscription, DatagramCallback> subscribers;
+  };
+  std::mutex udpMutex;
+  std::unordered_map<uint16_t, UdpBinding> udpBindings;
+  std::unordered_map<UdpSubscription, uint16_t> subToPort;
+  std::atomic<uint64_t> nextSubscription{1};
+
+  void signalWake() {
+    const char byte = 0;
+    waker.sendTo(&byte, 1, wakeAddress);
+  }
 
   void run() {
-    while (true) {
+    while (running.load()) {
       std::vector<std::pair<PhSocket::Handle, Entry>> snapshot;
       {
-        std::unique_lock<std::mutex> lock(mutex);
-        cv.wait(lock, [this] { return !running || !entries.empty(); });
-        if (!running) {
-          return;
-        }
+        std::lock_guard<std::mutex> lock(mutex);
         snapshot.assign(entries.begin(), entries.end());
       }
 
@@ -38,12 +58,22 @@ struct PhNetworkServer::Impl {
       for (const auto &[handle, entry] : snapshot) {
         poller.add(handle, entry.events);
       }
+      const PhSocket::Handle wakeHandle = wake->handle();
+      poller.add(wakeHandle, PhSocketPoller::Read);
+
       std::vector<PhSocketPoller::Entry> ready;
-      if (poller.poll(200, ready) <= 0) {
+      if (poller.poll(-1, ready) <= 0) {
         continue;
       }
 
       for (const auto &r : ready) {
+        if (r.handle == wakeHandle) {
+          char drain[64];
+          PhEndpoint from;
+          while (wake->receiveFrom(drain, sizeof(drain), from) > 0) {
+          }
+          continue;
+        }
         for (const auto &[handle, entry] : snapshot) {
           if (handle == r.handle) {
             if (entry.callback) {
@@ -62,6 +92,16 @@ PhNetworkServer::~PhNetworkServer() { finalize(); }
 
 bool PhNetworkServer::initialize() {
   phnet::ensureInit();
+
+  _impl->wake = std::make_unique<PhUdpSocket>();
+  if (!_impl->wake->bind(PhEndpoint(PhIpAddress::loopback(), 0))) {
+    _impl->wake.reset();
+    return false;
+  }
+  _impl->wake->setBlocking(false);
+  _impl->wakeAddress = _impl->wake->localEndpoint();
+  _impl->waker.open();
+
   _impl->running = true;
   _impl->thread.start([this] { _impl->run(); });
   PH_LOG_INFO("PhNetworkServer initialized");
@@ -69,30 +109,111 @@ bool PhNetworkServer::initialize() {
 }
 
 void PhNetworkServer::finalize() {
-  {
-    std::lock_guard<std::mutex> lock(_impl->mutex);
-    if (!_impl->running) {
-      return;
-    }
-    _impl->running = false;
-    _impl->cv.notify_all();
+  if (!_impl->running.exchange(false)) {
+    return;
   }
+  _impl->signalWake();
   if (_impl->thread.joinable()) {
     _impl->thread.join();
   }
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  _impl->entries.clear();
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    _impl->entries.clear();
+  }
+  {
+    std::lock_guard<std::mutex> lock(_impl->udpMutex);
+    _impl->udpBindings.clear();
+    _impl->subToPort.clear();
+  }
+  _impl->wake.reset();
   PH_LOG_INFO("PhNetworkServer finalized");
 }
 
 void PhNetworkServer::watch(PhSocket::Handle handle, uint32_t events,
                             ReadyCallback callback) {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  _impl->entries[handle] = {events, std::move(callback)};
-  _impl->cv.notify_all();
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    _impl->entries[handle] = {events, std::move(callback)};
+  }
+  _impl->signalWake();
 }
 
 void PhNetworkServer::unwatch(PhSocket::Handle handle) {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  _impl->entries.erase(handle);
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    _impl->entries.erase(handle);
+  }
+  _impl->signalWake();
+}
+
+PhNetworkServer::UdpSubscription
+PhNetworkServer::subscribeUdp(uint16_t port, DatagramCallback callback) {
+  std::lock_guard<std::mutex> lock(_impl->udpMutex);
+  auto &binding = _impl->udpBindings[port];
+  if (!binding.socket) {
+    auto socket = std::make_unique<PhUdpSocket>();
+    if (!socket->bind(PhEndpoint(PhIpAddress::any(), port))) {
+      _impl->udpBindings.erase(port);
+      return 0;
+    }
+    socket->setBlocking(false);
+    const PhSocket::Handle handle = socket->handle();
+    binding.socket = std::move(socket);
+    watch(handle, PhSocketPoller::Read, [this, port](uint32_t) { drainUdp(port); });
+  }
+  const UdpSubscription id = _impl->nextSubscription++;
+  binding.subscribers[id] = std::move(callback);
+  _impl->subToPort[id] = port;
+  return id;
+}
+
+void PhNetworkServer::unsubscribeUdp(UdpSubscription subscription) {
+  PhSocket::Handle toUnwatch = PhSocket::InvalidHandle;
+  {
+    std::lock_guard<std::mutex> lock(_impl->udpMutex);
+    auto portIt = _impl->subToPort.find(subscription);
+    if (portIt == _impl->subToPort.end()) {
+      return;
+    }
+    const uint16_t port = portIt->second;
+    _impl->subToPort.erase(portIt);
+
+    auto bindingIt = _impl->udpBindings.find(port);
+    if (bindingIt == _impl->udpBindings.end()) {
+      return;
+    }
+    bindingIt->second.subscribers.erase(subscription);
+    if (bindingIt->second.subscribers.empty()) {
+      if (bindingIt->second.socket) {
+        toUnwatch = bindingIt->second.socket->handle();
+      }
+      _impl->udpBindings.erase(bindingIt);
+    }
+  }
+  if (toUnwatch != PhSocket::InvalidHandle) {
+    unwatch(toUnwatch);
+  }
+}
+
+void PhNetworkServer::drainUdp(uint16_t port) {
+  // Runs on the network thread. Holds udpMutex across dispatch so a subscriber
+  // cannot be torn down mid-callback; callbacks must therefore be short and must
+  // not call (un)subscribe.
+  std::lock_guard<std::mutex> lock(_impl->udpMutex);
+  auto it = _impl->udpBindings.find(port);
+  if (it == _impl->udpBindings.end() || !it->second.socket) {
+    return;
+  }
+  PhUdpSocket *socket = it->second.socket.get();
+  char buffer[65536];
+  PhEndpoint from;
+  long n;
+  while ((n = socket->receiveFrom(buffer, sizeof(buffer), from)) > 0) {
+    const std::string data(buffer, static_cast<size_t>(n));
+    for (auto &[id, callback] : it->second.subscribers) {
+      if (callback) {
+        callback(data, from);
+      }
+    }
+  }
 }

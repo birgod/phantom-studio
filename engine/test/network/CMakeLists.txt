@@ -69,3 +69,15 @@ set_target_properties(PhNetworkServerTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhNetworkServerTest)
+
+add_executable(PhUdpNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhUdpNodeTest.cpp)
+
+target_link_libraries(PhUdpNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhUdpNodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhUdpNodeTest)

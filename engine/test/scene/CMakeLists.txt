@@ -18,6 +18,16 @@ set_target_properties(PhGraphSceneTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhLogNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLogNodeTest.cpp)
+
+target_link_libraries(PhLogNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhLogNodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 add_executable(PhScene2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScene2dTest.cpp)
 
 target_link_libraries(PhScene2dTest PRIVATE
@@ -71,6 +81,7 @@ set_target_properties(PhSceneRuntimeTest PROPERTIES
 
 ph_gtest_discover_tests(PhScene3dTest)
 ph_gtest_discover_tests(PhGraphSceneTest)
+ph_gtest_discover_tests(PhLogNodeTest)
 ph_gtest_discover_tests(PhScene2dTest)
 ph_gtest_discover_tests(PhWarp2dTest)
 ph_gtest_discover_tests(PhMask2dTest)

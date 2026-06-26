@@ -459,7 +459,8 @@ Rectangle {
                                 visible: modelData.kind === "number"
                                 width: parent.width - 50
                                 anchors.verticalCenter: parent.verticalCenter
-                                step: 0.1
+                                integer: modelData.integer === true
+                                step: modelData.integer === true ? 1 : 0.1
                                 value: modelData.kind === "number" ? Number(modelData.value) : 0
                                 onCommit: v => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, v)

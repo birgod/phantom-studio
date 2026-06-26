@@ -1,11 +1,13 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhEndpoint.hpp"
 #include "PhSocket.hpp"
 #include "PhSubsystem.hpp"
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 
 // Engine subsystem for networking. Owns platform network init and a background
 // poller that delivers socket-readiness callbacks, so UDP listeners and accept
@@ -25,7 +27,20 @@ public:
   void watch(PhSocket::Handle handle, uint32_t events, ReadyCallback callback);
   void unwatch(PhSocket::Handle handle);
 
+  // Shared UDP reception. The socket for a port is bound once and fanned out to
+  // every subscriber, so multiple scenes can receive from the same port.
+  // Returns 0 on bind failure. Callbacks run on the network thread and must be
+  // short and must not call (un)subscribe.
+  using DatagramCallback =
+      std::function<void(const std::string &data, const PhEndpoint &from)>;
+  using UdpSubscription = uint64_t;
+
+  UdpSubscription subscribeUdp(uint16_t port, DatagramCallback callback);
+  void unsubscribeUdp(UdpSubscription subscription);
+
 private:
+  void drainUdp(uint16_t port);
+
   struct Impl;
   std::unique_ptr<Impl> _impl;
 };
