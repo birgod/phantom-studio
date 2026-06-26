@@ -1,4 +1,5 @@
 #include "PhComponent2d.hpp"
+#include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 
 struct PhComponent2d::Impl {
@@ -11,6 +12,12 @@ PhComponent2d::~PhComponent2d() = default;
 
 PhNode2d *PhComponent2d::getNode() const { return _impl->node; }
 void PhComponent2d::setNode(PhNode2d *node) { _impl->node = node; }
+
+bool PhComponent2d::isLockedInHierarchy() const {
+  if (isLocked())
+    return true;
+  return _impl->node && _impl->node->isLockedInHierarchy();
+}
 
 void PhComponent2d::setFlag(PhComponentFlag flag, bool enabled) {
   if (enabled)

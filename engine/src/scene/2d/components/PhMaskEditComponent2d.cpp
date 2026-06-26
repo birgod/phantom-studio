@@ -199,6 +199,9 @@ void PhMaskEditComponent2d::commitMask(const PhMask2d &before,
 }
 
 bool PhMaskEditComponent2d::onEvent(const PhEvent &event) {
+  // A locked node cannot be edited via the overlay handles.
+  if (auto *node = getNode(); node && node->isLockedInHierarchy())
+    return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);
   if (auto *e = std::get_if<PhMouseMoveEvent>(&event))

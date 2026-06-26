@@ -312,9 +312,14 @@ QVariant PhOutlinerModel::data(const QModelIndex &index, int role) const {
     return !_activeSceneId.empty() ? item->sceneId == _activeSceneId
                                    : item->sceneName == _activeSceneName;
   case MovableRole:
-    return item->kind == ItemKind::Node3d || item->kind == ItemKind::Node2d;
+    return (item->kind == ItemKind::Node3d || item->kind == ItemKind::Node2d) &&
+           !item->lockedInHierarchy;
   case EditableRole:
-    return item->kind != ItemKind::Scene;
+    return item->kind != ItemKind::Scene && !item->lockedInHierarchy;
+  case LockedRole:
+    return item->locked;
+  case LockedInHierarchyRole:
+    return item->lockedInHierarchy;
   case StableKeyRole:
     return item->key;
   default:
@@ -348,14 +353,18 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
           },
           _cs);
       if (threaded) {
+        // Notify only after the queued edit has applied, so dependent views
+        // (Inspector, children inheriting a lock) read fresh state.
         QPointer<PhOutlinerModel> guard(this);
         runtime->postTask([guard](PhScene &) {
           if (guard)
-            QMetaObject::invokeMethod(guard, &PhOutlinerModel::refreshData,
+            QMetaObject::invokeMethod(guard,
+                                      &PhOutlinerModel::notifyObjectEdited,
                                       Qt::QueuedConnection);
         });
       } else {
         runtime->flush();
+        notifyObjectEdited();
       }
       return;
     }
@@ -368,21 +377,34 @@ bool PhOutlinerModel::setData(const QModelIndex &index, const QVariant &value,
                                   std::move(propertyName),
                                   std::move(propertyValue));
     });
+    notifyObjectEdited();
   };
+
+  // Lock toggle is always allowed (otherwise a locked object could never be
+  // unlocked); every other edit is rejected while locked.
+  if (role == LockedRole) {
+    const bool locked = value.toBool();
+    item->locked = locked;
+    emit dataChanged(index, index, {role, LockedInHierarchyRole});
+    postObjectPropertyEdit("locked", PhVariant(locked));
+    return true;
+  }
+  if (item->lockedInHierarchy)
+    return false;
 
   if (role == Qt::EditRole || role == NameRole) {
     const std::string name = value.toString().toStdString();
-    postObjectPropertyEdit("name", PhVariant(name));
     item->displayName = value.toString();
     emit dataChanged(index, index, {role, Qt::DisplayRole, NameRole});
+    postObjectPropertyEdit("name", PhVariant(name));
     return true;
   }
   if (role == ActiveRole &&
       (item->kind == ItemKind::Node3d || item->kind == ItemKind::Node2d)) {
     const bool active = value.toBool();
-    postObjectPropertyEdit("active", PhVariant(active));
     item->active = active;
     emit dataChanged(index, index, {role});
+    postObjectPropertyEdit("active", PhVariant(active));
     return true;
   }
   return false;
@@ -393,7 +415,7 @@ Qt::ItemFlags PhOutlinerModel::flags(const QModelIndex &index) const {
   if (!item)
     return Qt::NoItemFlags;
   auto flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
-  if (item->kind != ItemKind::Scene)
+  if (item->kind != ItemKind::Scene && !item->lockedInHierarchy)
     flags |= Qt::ItemIsEditable;
   return flags;
 }
@@ -404,7 +426,9 @@ QHash<int, QByteArray> PhOutlinerModel::roleNames() const {
           {ItemKindRole, "itemKind"},       {ObjectTypeRole, "objectType"},
           {SceneTypeRole, "sceneType"},     {SceneStateRole, "sceneState"},
           {ActiveSceneRole, "activeScene"}, {MovableRole, "movable"},
-          {EditableRole, "editable"},       {StableKeyRole, "stableKey"}};
+          {EditableRole, "editable"},       {LockedRole, "locked"},
+          {LockedInHierarchyRole, "lockedInHierarchy"},
+          {StableKeyRole, "stableKey"}};
 }
 
 QModelIndex PhOutlinerModel::addNode(const QModelIndex &parentIndex,
@@ -789,6 +813,9 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
   auto *item = itemFromIndex(index);
   if (!item || item->kind == ItemKind::Scene || item->objectId.isEmpty())
     return;
+  // A locked object (or one under a locked ancestor) cannot be deleted.
+  if (item->lockedInHierarchy)
+    return;
 
   // The node is about to be deleted; drop it from the shared selection so no
   // reflector keeps a dangling pointer.
@@ -915,6 +942,10 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
       sourceItem->objectId.isEmpty())
     return {};
 
+  // Cannot move a locked object, nor move anything into a locked parent.
+  if (sourceItem->lockedInHierarchy || parentItem->lockedInHierarchy)
+    return {};
+
   for (auto *current = parentItem; current; current = current->parent)
     if (current == sourceItem)
       return {};
@@ -1036,7 +1067,7 @@ bool PhOutlinerModel::canCreateChild(const QModelIndex &index) const {
 
 bool PhOutlinerModel::canDelete(const QModelIndex &index) const {
   auto *item = itemFromIndex(index);
-  return item && item->kind != ItemKind::Scene;
+  return item && item->kind != ItemKind::Scene && !item->lockedInHierarchy;
 }
 
 bool PhOutlinerModel::canSavePrefab(const QModelIndex &index) const {
@@ -1245,6 +1276,11 @@ void PhOutlinerModel::refreshData() {
   emitDataChangedForVisible();
 }
 
+void PhOutlinerModel::notifyObjectEdited() {
+  refreshData();
+  emit objectEdited();
+}
+
 void PhOutlinerModel::rebuild() { syncTree(); }
 
 void PhOutlinerModel::syncTree() {
@@ -1329,6 +1365,8 @@ void PhOutlinerModel::reconcileChildren(
     kept->sceneState = want->sceneState;
     kept->tag = want->tag;
     kept->active = want->active;
+    kept->locked = want->locked;
+    kept->lockedInHierarchy = want->lockedInHierarchy;
     kept->sceneId = want->sceneId;
     reconcileChildren(kept, want->children, scratch);
   }
@@ -1729,6 +1767,8 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
         item.sceneState = parentItem.sceneState;
         item.tag = QString::fromStdString(entry->tag);
         item.active = entry->active;
+        item.locked = entry->locked;
+        item.lockedInHierarchy = entry->lockedInHierarchy;
         const size_t childBefore = signature.size();
         append(item);
         const bool acceptedChild = kind == ItemKind::GraphNode
@@ -1782,6 +1822,8 @@ void PhOutlinerModel::applyObjectDirectory(
   item->objectType = QString::fromStdString(entry->typeName);
   item->active = entry->active;
   item->tag = QString::fromStdString(entry->tag);
+  item->locked = entry->locked;
+  item->lockedInHierarchy = entry->lockedInHierarchy;
 }
 
 void PhOutlinerModel::refreshItemDirectory() {
@@ -1840,7 +1882,8 @@ void PhOutlinerModel::emitDataChangedForVisible() {
                        {Qt::DisplayRole, NameRole, ActiveRole, TagRole,
                         ItemKindRole, ObjectTypeRole, SceneTypeRole,
                         SceneStateRole, ActiveSceneRole, MovableRole,
-                        EditableRole, StableKeyRole});
+                        EditableRole, LockedRole, LockedInHierarchyRole,
+                        StableKeyRole});
     for (int row = 0; row < count; ++row)
       self(self, index(row, 0, parent));
   };

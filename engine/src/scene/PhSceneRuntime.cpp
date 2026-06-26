@@ -535,17 +535,27 @@ void PhSceneRuntime::beginPropertyEdit(uint64_t sessionId) {
 
 void PhSceneRuntime::postPropertyEdit(uint64_t sessionId,
                                       PropertyEditBuilder builder,
-                                      PhCommandServer *commandServer) {
+                                      PhCommandServer *commandServer,
+                                      bool enforceLock) {
   if (!builder)
     return;
-  postTask([this, sessionId, builder = std::move(builder),
-            commandServer](PhScene &scene) mutable {
+  postTask([this, sessionId, builder = std::move(builder), commandServer,
+            enforceLock](PhScene &scene) mutable {
     auto edit = builder(scene);
     if (!edit)
       return;
     auto *resolvedTarget = edit->target.get();
     if (!resolvedTarget)
       return;
+
+    // Edit lock: reject editor-driven property edits on locked objects. The
+    // "locked" property itself is always allowed so unlock is never trapped.
+    // Runtime/graph-driven edits (enforceLock=false) bypass the lock.
+    if (enforceLock && edit->name != "locked") {
+      if (auto *so = dynamic_cast<PhSceneObject *>(resolvedTarget);
+          so && so->isLockedInHierarchy())
+        return;
+    }
 
     if (sessionId != 0) {
       _impl->propertyEditSessions[sessionId].apply(

@@ -96,7 +96,7 @@ void PhSetPropertyNode::process() {
         return makePropertyEdit(scene.findObjectById(targetId),
                                 std::move(propertyName), std::move(value));
       },
-      nullptr);
+      nullptr, /*enforceLock=*/false);
 }
 
 PH_REGISTRATION {

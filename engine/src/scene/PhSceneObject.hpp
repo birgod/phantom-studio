@@ -29,6 +29,15 @@ public:
   bool isEnabled() const;
   void setEnabled(bool enabled);
 
+  // Edit lock. When locked the object rejects editor-driven mutations
+  // (property edits, structural changes) but keeps running: runtime/update
+  // driven changes are not affected. Persisted state.
+  bool isLocked() const;
+  void setLocked(bool locked);
+  // Effective lock: true when this object or an ancestor (node parent chain /
+  // owning node) is locked.
+  virtual bool isLockedInHierarchy() const;
+
   bool isLoaded() const;
   bool isStarted() const;
 

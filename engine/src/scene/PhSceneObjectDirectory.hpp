@@ -31,6 +31,8 @@ struct PH_API PhSceneObjectDirectoryEntry {
   int siblingIndex = -1;
   bool active = true;
   bool hiddenInHierarchy = false;
+  bool locked = false;            // self lock
+  bool lockedInHierarchy = false; // self or ancestor locked
 };
 
 struct PH_API PhSceneObjectKind {

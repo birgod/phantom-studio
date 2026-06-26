@@ -48,6 +48,8 @@ public:
     ActiveSceneRole,
     MovableRole,
     EditableRole,
+    LockedRole,
+    LockedInHierarchyRole,
     StableKeyRole,
   };
   Q_ENUM(Roles)
@@ -181,6 +183,9 @@ signals:
   void searchTextChanged();
   void sceneFilterChanged();
   void activeSceneNameChanged();
+  // A row property (name/active/lock) was edited here, so other views of the
+  // same object (e.g. the Inspector) should refresh.
+  void objectEdited();
 
   void requestCreateEmpty(const QModelIndex &parent);
   void requestCreatePreset(const QString &presetId, const QModelIndex &parent);
@@ -209,6 +214,8 @@ private:
     QString sceneState;
     QString tag;
     bool active = true;
+    bool locked = false;
+    bool lockedInHierarchy = false;
     Item *parent = nullptr;
     std::vector<Item *> children;
     // Stable key cached at build time: reconciliation must never dereference
@@ -257,6 +264,9 @@ private:
   void applyObjectDirectory(Item *item,
                             const PhSceneObjectDirectory *directory) const;
   void refreshItemDirectory();
+  // Re-pull the tree from the directory and tell other views to refresh. Runs
+  // after an edit has actually applied so they read fresh state.
+  void notifyObjectEdited();
   void emitDataChangedForVisible();
   Item *appendItem(std::unique_ptr<Item> item);
   std::vector<Item *> detachItemTree(Item *item);

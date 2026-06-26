@@ -25,6 +25,8 @@ public:
   PhNode2d *getNode() const;
   virtual void setNode(PhNode2d *node);
 
+  bool isLockedInHierarchy() const override;
+
   void setFlag(PhComponentFlag flag, bool enabled = true);
   bool hasFlag(PhComponentFlag flag) const;
 

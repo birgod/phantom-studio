@@ -455,6 +455,14 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   });
   connect(_propertyModel, &PhPropertyModel::sceneChanged, this,
           [this]() { _outlinerModel->refreshData(); });
+  // Inspector edits (lock/active/name/...) must mirror into the Outliner, and
+  // Outliner edits back into the Inspector, so both views of one object agree.
+  for (auto sig : {&PhPropertyModel::nodeChanged, &PhPropertyModel::node2dChanged,
+                   &PhPropertyModel::objectChanged})
+    connect(_propertyModel, sig, this,
+            [this]() { _outlinerModel->refreshData(); });
+  connect(_outlinerModel, &PhOutlinerModel::objectEdited, this,
+          [this]() { _propertyModel->refreshSelection(); });
 
   // Undo/Redo shortcuts
   auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);

@@ -363,6 +363,14 @@ bool PhNode2d::isActiveInHierarchy() const {
   return true;
 }
 
+bool PhNode2d::isLockedInHierarchy() const {
+  if (isLocked())
+    return true;
+  if (_impl->parent)
+    return _impl->parent->isLockedInHierarchy();
+  return false;
+}
+
 void PhNode2d::setTag(const std::string &tag) { _impl->tag = tag; }
 const std::string &PhNode2d::getTag() const { return _impl->tag; }
 void PhNode2d::setFlags(uint32_t flags) { _impl->flags = flags; }

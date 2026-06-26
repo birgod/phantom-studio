@@ -137,6 +137,11 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(bool headerHasActive READ headerHasActive NOTIFY headerChanged)
   Q_PROPERTY(bool headerActive READ headerActive WRITE setHeaderActive NOTIFY
                  headerChanged)
+  Q_PROPERTY(bool headerLocked READ headerLocked WRITE setHeaderLocked NOTIFY
+                 headerChanged)
+  Q_PROPERTY(bool headerHasLock READ headerHasLock NOTIFY headerChanged)
+  Q_PROPERTY(
+      bool headerLockInherited READ headerLockInherited NOTIFY headerChanged)
   Q_PROPERTY(bool headerHasTag READ headerHasTag NOTIFY headerChanged)
   Q_PROPERTY(
       QString headerTag READ headerTag WRITE setHeaderTag NOTIFY headerChanged)
@@ -331,6 +336,10 @@ public:
   bool headerNameEditable() const;
   bool headerHasActive() const;
   bool headerActive() const;
+  bool headerLocked() const;
+  bool headerHasLock() const;
+  bool headerLockInherited() const;
+  void setHeaderLocked(bool locked);
   void setHeaderActive(bool active);
   bool headerHasTag() const;
   QString headerTag() const;
@@ -374,6 +383,10 @@ private:
   void attachResourcePropertyChangeConnection();
   void refreshFromNodeChange(uint64_t revision);
   void refreshFromLocalEdit();
+  // Read the just-toggled lock straight from the live scene object so the
+  // pending state resolves deterministically, regardless of directory-publish
+  // timing.
+  void confirmHeaderLockFromRuntime();
   void refreshFromNode2dChange(uint64_t revision);
   void refreshFromLocalEdit2d();
   void refreshFromResourceChange(uint64_t revision);
@@ -467,12 +480,20 @@ private:
   QString _nodeNameSnapshot;
   QString _nodeTagSnapshot;
   bool _nodeActiveSnapshot = false;
+  bool _nodeLockedSnapshot = false;     // effective
+  bool _nodeSelfLockedSnapshot = false; // own flag
+  // Locked value the user just requested; holds until the (lagging) directory
+  // snapshot confirms it, so an in-flight stale read can't revert the toggle.
+  std::optional<bool> _nodeLockPending;
   PhVector3f _nodePositionSnapshot = PhVector3f(0.0f, 0.0f, 0.0f);
   PhVector3f _nodeScaleSnapshot = PhVector3f(1.0f, 1.0f, 1.0f);
   PhQuaternionf _nodeRotationSnapshot = PhQuaternionf::Identity();
   QString _node2dNameSnapshot;
   QString _node2dTagSnapshot;
   bool _node2dActiveSnapshot = false;
+  bool _node2dLockedSnapshot = false;
+  bool _node2dSelfLockedSnapshot = false;
+  std::optional<bool> _node2dLockPending;
   PhVector2f _node2dPositionSnapshot = PhVector2f(0.0f, 0.0f);
   float _node2dRotationSnapshot = 0.0f;
   PhVector2f _node2dScaleSnapshot = PhVector2f(1.0f, 1.0f);
@@ -481,6 +502,8 @@ private:
   float _node2dOpacitySnapshot = 1.0f;
   QString _objectNameSnapshot;
   QString _objectTypeNameSnapshot;
+  bool _objectLockedSnapshot = false;
+  bool _objectSelfLockedSnapshot = false;
   QVariantList _objectPropertiesSnapshot;
   uint64_t _objectRevision = 0;
   QVariantList _objectInputsSnapshot;

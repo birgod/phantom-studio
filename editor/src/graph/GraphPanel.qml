@@ -292,6 +292,7 @@ Rectangle {
                 id: nodeRect
                 required property var modelData
                 property string nodeId: modelData.id
+                readonly property bool locked: modelData.locked === true
 
                 // Make this node the current selection. Called from nodeBody and
                 // from each param editor (whose controls consume the press, so
@@ -311,6 +312,8 @@ Rectangle {
                 height: root.nodeHeight(modelData)
                 radius: 6
                 color: "#2d2d30"
+                border.width: locked ? 1 : 0
+                border.color: "#e0b050"
 
                 // Bottom layer covering the whole node: press anywhere to
                 // select, drag empty areas to move. Param editors, ports and the
@@ -342,6 +345,9 @@ Rectangle {
                             graphModel.showNodeMenu(nodeRect.nodeId)
                             return
                         }
+                        // Locked nodes can be selected but not dragged.
+                        if (nodeRect.locked)
+                            return
                         var w = world.mapFromItem(nodeBody, m.x, m.y)
                         grabDX = w.x - root.nodeX(nodeRect.nodeId, modelData.x)
                         grabDY = w.y - root.nodeY(nodeRect.nodeId, modelData.y)
@@ -381,9 +387,19 @@ Rectangle {
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                         height: parent.radius; color: parent.color
                     }
+                    // Edit-lock indicator (toggled from the Outliner / Inspector).
+                    Image {
+                        visible: nodeRect.locked
+                        anchors.right: parent.right; anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 13; height: 13; smooth: true
+                        sourceSize.width: 13; sourceSize.height: 13
+                        source: "image://phicon/lock?color=%23e0b050"
+                    }
                     Row {
                         anchors.left: parent.left; anchors.leftMargin: 8
-                        anchors.right: parent.right; anchors.rightMargin: 8
+                        anchors.right: parent.right
+                        anchors.rightMargin: nodeRect.locked ? 24 : 8
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 5
                         Text {
@@ -415,6 +431,7 @@ Rectangle {
                     y: root.headerH + root.paramTopPad
                     width: parent.width - 16
                     spacing: 0
+                    enabled: !nodeRect.locked
                     Repeater {
                         model: nodeRect.modelData.params || []
                         delegate: Row {

@@ -96,6 +96,7 @@ public:
   void setActive(bool active);
   bool isActive() const;
   bool isActiveInHierarchy() const;
+  bool isLockedInHierarchy() const override;
 
   // Tags / flags
   void setTag(const std::string &tag);

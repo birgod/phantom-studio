@@ -66,6 +66,7 @@ public:
   void setActive(bool active);
   bool isActive() const;
   bool isActiveInHierarchy() const;
+  bool isLockedInHierarchy() const override;
 
   void setTag(const std::string &tag);
   const std::string &getTag() const;

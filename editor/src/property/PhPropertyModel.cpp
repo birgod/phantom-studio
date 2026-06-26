@@ -58,6 +58,8 @@ struct Node3dSnapshot {
   QString name;
   QString tag;
   bool active = false;
+  bool locked = false;     // effective (self or ancestor)
+  bool selfLocked = false; // this node's own lock flag
   PhVector3f position = PhVector3f(0.0f, 0.0f, 0.0f);
   PhVector3f scale = PhVector3f(1.0f, 1.0f, 1.0f);
   PhQuaternionf rotation = PhQuaternionf::Identity();
@@ -68,6 +70,8 @@ struct Node2dSnapshot {
   QString name;
   QString tag;
   bool active = false;
+  bool locked = false;     // effective (self or ancestor)
+  bool selfLocked = false; // this node's own lock flag
   PhVector2f position = PhVector2f(0.0f, 0.0f);
   float rotation = 0.0f;
   PhVector2f scale = PhVector2f(1.0f, 1.0f);
@@ -80,6 +84,8 @@ struct Node2dSnapshot {
 struct ObjectSnapshot {
   QString name;
   QString typeName = QString("Object");
+  bool locked = false;     // effective
+  bool selfLocked = false; // own flag
   QVariantList properties;
   QVariantList inputs;  // graph-node input ports (name/dataType/value)
   QVariantList outputs; // graph-node output ports (name/dataType/value)
@@ -495,6 +501,8 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     _nodeNameSnapshot.clear();
     _nodeTagSnapshot.clear();
     _nodeActiveSnapshot = false;
+    _nodeLockedSnapshot = false;
+    _nodeSelfLockedSnapshot = false;
     _nodePositionSnapshot = PhVector3f(0.0f, 0.0f, 0.0f);
     _nodeScaleSnapshot = PhVector3f(1.0f, 1.0f, 1.0f);
     _nodeRotationSnapshot = PhQuaternionf::Identity();
@@ -514,6 +522,16 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     _nodeNameSnapshot = std::move(snapshot.name);
     _nodeTagSnapshot = std::move(snapshot.tag);
     _nodeActiveSnapshot = snapshot.active;
+    // Keep the optimistic lock value until the directory catches up, so a
+    // lagging snapshot can't revert a just-applied toggle.
+    if (_nodeLockPending) {
+      if (snapshot.locked == *_nodeLockPending)
+        _nodeLockPending.reset();
+      else
+        snapshot.locked = *_nodeLockPending;
+    }
+    _nodeLockedSnapshot = snapshot.locked;
+    _nodeSelfLockedSnapshot = snapshot.selfLocked;
     _nodePositionSnapshot = snapshot.position;
     _nodeScaleSnapshot = snapshot.scale;
     _nodeRotationSnapshot = snapshot.rotation;
@@ -568,6 +586,8 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
     _node2dNameSnapshot.clear();
     _node2dTagSnapshot.clear();
     _node2dActiveSnapshot = false;
+    _node2dLockedSnapshot = false;
+    _node2dSelfLockedSnapshot = false;
     _node2dPositionSnapshot = PhVector2f(0.0f, 0.0f);
     _node2dRotationSnapshot = 0.0f;
     _node2dScaleSnapshot = PhVector2f(1.0f, 1.0f);
@@ -589,6 +609,14 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
     _node2dNameSnapshot = std::move(snapshot.name);
     _node2dTagSnapshot = std::move(snapshot.tag);
     _node2dActiveSnapshot = snapshot.active;
+    if (_node2dLockPending) {
+      if (snapshot.locked == *_node2dLockPending)
+        _node2dLockPending.reset();
+      else
+        snapshot.locked = *_node2dLockPending;
+    }
+    _node2dLockedSnapshot = snapshot.locked;
+    _node2dSelfLockedSnapshot = snapshot.selfLocked;
     _node2dPositionSnapshot = snapshot.position;
     _node2dRotationSnapshot = snapshot.rotation;
     _node2dScaleSnapshot = snapshot.scale;
@@ -644,6 +672,8 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
   if (_objectId.empty()) {
     _objectNameSnapshot.clear();
     _objectTypeNameSnapshot.clear();
+    _objectLockedSnapshot = false;
+    _objectSelfLockedSnapshot = false;
     _objectPropertiesSnapshot.clear();
     _objectInputsSnapshot.clear();
     _objectOutputsSnapshot.clear();
@@ -674,6 +704,8 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
               return;
             guard->_objectNameSnapshot = std::move(snapshot.name);
             guard->_objectTypeNameSnapshot = std::move(snapshot.typeName);
+            guard->_objectLockedSnapshot = snapshot.locked;
+            guard->_objectSelfLockedSnapshot = snapshot.selfLocked;
             guard->_objectPropertiesSnapshot = std::move(snapshot.properties);
             guard->_objectInputsSnapshot = std::move(snapshot.inputs);
             guard->_objectOutputsSnapshot = std::move(snapshot.outputs);
@@ -690,6 +722,8 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
       buildObjectSnapshot(resolveObjectById(_sceneId, objectId));
   _objectNameSnapshot = std::move(snapshot.name);
   _objectTypeNameSnapshot = std::move(snapshot.typeName);
+  _objectLockedSnapshot = snapshot.locked;
+  _objectSelfLockedSnapshot = snapshot.selfLocked;
   _objectPropertiesSnapshot = std::move(snapshot.properties);
   _objectInputsSnapshot = std::move(snapshot.inputs);
   _objectOutputsSnapshot = std::move(snapshot.outputs);
@@ -825,6 +859,8 @@ void PhPropertyModel::setNodeId(const std::string &sceneId,
   _objectId.clear();
   _sceneId = nextSceneId;
   _rotCacheValid = false;
+  _nodeLockPending.reset();
+  _node2dLockPending.reset();
   auto *node = resolveNode3dById(nextSceneId, nextNodeId);
   _revision = node ? node->getPropertyRevision() : 0;
   _pendingRevision = _revision;
@@ -1040,6 +1076,8 @@ void PhPropertyModel::setSceneId(const std::string &sceneId) {
   _objectId.clear();
   _sceneId = nextSceneId;
   _rotCacheValid = false;
+  _nodeLockPending.reset();
+  _node2dLockPending.reset();
   refreshComponentSnapshots(false);
   refreshObjectSnapshot(false);
   refreshSceneSnapshot(false);
@@ -1086,6 +1124,8 @@ void PhPropertyModel::setObjectId(const std::string &sceneId,
   _node2dId.clear();
   _objectId = nextObjectId;
   _sceneId = nextSceneId;
+  _nodeLockPending.reset();
+  _node2dLockPending.reset();
   refreshComponentSnapshots(false);
   refreshObjectSnapshot(false);
   refreshSceneSnapshot(false);
@@ -1278,11 +1318,26 @@ void PhPropertyModel::setHeaderName(const QString &name) {
 }
 
 bool PhPropertyModel::headerNameEditable() const {
+  if (headerLocked())
+    return false;
   switch (headerKind()) {
   case HeaderKind::Node3d:
   case HeaderKind::Node2d:
   case HeaderKind::Object:
     return true;
+  default:
+    return false;
+  }
+}
+
+bool PhPropertyModel::headerLocked() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return !_nodeId.empty() && _nodeLockedSnapshot;
+  case HeaderKind::Node2d:
+    return !_node2dId.empty() && _node2dLockedSnapshot;
+  case HeaderKind::Object:
+    return !_objectId.empty() && _objectLockedSnapshot;
   default:
     return false;
   }
@@ -1306,6 +1361,110 @@ bool PhPropertyModel::headerActive() const {
 
 void PhPropertyModel::setHeaderActive(bool active) {
   applyHeaderProperty("active", PhVariant(active));
+}
+
+bool PhPropertyModel::headerHasLock() const {
+  const auto k = headerKind();
+  return k == HeaderKind::Node3d || k == HeaderKind::Node2d ||
+         k == HeaderKind::Object;
+}
+
+bool PhPropertyModel::headerLockInherited() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return !_nodeId.empty() && _nodeLockedSnapshot && !_nodeSelfLockedSnapshot;
+  case HeaderKind::Node2d:
+    return !_node2dId.empty() && _node2dLockedSnapshot &&
+           !_node2dSelfLockedSnapshot;
+  case HeaderKind::Object:
+    return !_objectId.empty() && _objectLockedSnapshot &&
+           !_objectSelfLockedSnapshot;
+  default:
+    return false;
+  }
+}
+
+void PhPropertyModel::setHeaderLocked(bool locked) {
+  // An inherited lock can only be cleared on the locking ancestor.
+  if (headerLockInherited())
+    return;
+  // Optimistically reflect the new state so rapid toggles read the requested
+  // value (not the stale snapshot from before the async edit applies). The
+  // post-edit refresh confirms it.
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    _nodeLockedSnapshot = locked;
+    _nodeLockPending = locked;
+    break;
+  case HeaderKind::Node2d:
+    _node2dLockedSnapshot = locked;
+    _node2dLockPending = locked;
+    break;
+  case HeaderKind::Object:
+    // Objects read straight from the live scene object (no directory lag), so
+    // optimistic update + the post-edit refresh is enough; no pending needed.
+    _objectLockedSnapshot = locked;
+    _objectSelfLockedSnapshot = locked;
+    break;
+  default:
+    break;
+  }
+  emit headerChanged();
+  applyHeaderProperty("locked", PhVariant(locked));
+  confirmHeaderLockFromRuntime();
+}
+
+void PhPropertyModel::confirmHeaderLockFromRuntime() {
+  const HeaderKind kind = headerKind();
+  if (kind != HeaderKind::Node3d && kind != HeaderKind::Node2d)
+    return;
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!runtime)
+    return;
+  const bool is3d = kind == HeaderKind::Node3d;
+  const std::string nodeId = is3d ? _nodeId : _node2dId;
+  QPointer<PhPropertyModel> guard(this);
+  runtime->postTask([guard, nodeId, is3d](PhScene &scene) {
+    bool effective = false;
+    bool self = false;
+    bool found = false;
+    if (is3d) {
+      if (auto *n = findSceneNodeById<PhNode3d>(scene, nodeId)) {
+        effective = n->isLockedInHierarchy();
+        self = n->isLocked();
+        found = true;
+      }
+    } else {
+      if (auto *n = findSceneNodeById<PhNode2d>(scene, nodeId)) {
+        effective = n->isLockedInHierarchy();
+        self = n->isLocked();
+        found = true;
+      }
+    }
+    if (!found || !guard)
+      return;
+    QMetaObject::invokeMethod(
+        guard,
+        [guard, nodeId, is3d, effective, self]() {
+          if (!guard)
+            return;
+          if (is3d) {
+            if (guard->_nodeId != nodeId)
+              return;
+            guard->_nodeLockedSnapshot = effective;
+            guard->_nodeSelfLockedSnapshot = self;
+            guard->_nodeLockPending.reset();
+          } else {
+            if (guard->_node2dId != nodeId)
+              return;
+            guard->_node2dLockedSnapshot = effective;
+            guard->_node2dSelfLockedSnapshot = self;
+            guard->_node2dLockPending.reset();
+          }
+          guard->refreshHeader();
+        },
+        Qt::QueuedConnection);
+  });
 }
 
 bool PhPropertyModel::headerHasTag() const {
@@ -1347,6 +1506,9 @@ void PhPropertyModel::refreshSelection() {
     refreshComponent2dSnapshot(false);
     emitNode2dChanged();
   }
+  // The published directory lags an external lock change (e.g. from the
+  // Outliner) by a frame, so confirm it straight from the live object.
+  confirmHeaderLockFromRuntime();
   if (!_objectId.empty()) {
     refreshObjectSnapshot(false);
     emit objectChanged();
@@ -2642,6 +2804,8 @@ Node3dSnapshot buildNode3dSnapshot(PhNode3d *node) {
   snapshot.name = QString::fromStdString(node->getName());
   snapshot.tag = QString::fromStdString(node->getTag());
   snapshot.active = node->isActive();
+  snapshot.locked = node->isLockedInHierarchy();
+  snapshot.selfLocked = node->isLocked();
   snapshot.position = node->transform().position();
   snapshot.scale = node->transform().scale();
   snapshot.rotation = node->transform().rotation();
@@ -2688,6 +2852,8 @@ buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
   snapshot.name = QString::fromStdString(entry->name);
   snapshot.tag = QString::fromStdString(entry->tag);
   snapshot.active = entry->active;
+  snapshot.locked = entry->lockedInHierarchy;
+  snapshot.selfLocked = entry->locked;
   if (auto value = directoryObjectValue<PhVector3f>(*entry, "position"))
     snapshot.position = *value;
   if (auto value = directoryObjectValue<PhVector3f>(*entry, "scale"))
@@ -2706,6 +2872,8 @@ Node2dSnapshot buildNode2dSnapshot(PhNode2d *node) {
   snapshot.name = QString::fromStdString(node->getName());
   snapshot.tag = QString::fromStdString(node->getTag());
   snapshot.active = node->isActive();
+  snapshot.locked = node->isLockedInHierarchy();
+  snapshot.selfLocked = node->isLocked();
   snapshot.position = node->position();
   snapshot.rotation = node->rotation();
   snapshot.scale = node->scale();
@@ -2727,6 +2895,8 @@ buildNode2dSnapshot(const PhSceneObjectDirectory &directory,
   snapshot.name = QString::fromStdString(entry->name);
   snapshot.tag = QString::fromStdString(entry->tag);
   snapshot.active = entry->active;
+  snapshot.locked = entry->lockedInHierarchy;
+  snapshot.selfLocked = entry->locked;
   if (auto value = directoryObjectValue<PhVector2f>(*entry, "position"))
     snapshot.position = *value;
   if (auto value = directoryFloatValue(*entry, "rotation"))
@@ -2798,6 +2968,10 @@ ObjectSnapshot buildObjectSnapshot(PhObject *object) {
   auto *typeInfo = PhTypeRegistry::getType(&typeid(*object));
   snapshot.typeName = typeInfo ? QString::fromStdString(typeInfo->getName())
                                : QString("Object");
+  if (auto *so = dynamic_cast<PhSceneObject *>(object)) {
+    snapshot.locked = so->isLockedInHierarchy();
+    snapshot.selfLocked = so->isLocked();
+  }
   snapshot.properties = phReflectedProperties(object);
   if (auto *node = dynamic_cast<PhGraphNode *>(object)) {
     snapshot.inputs = portInfoList(node->getInputs());
@@ -3569,6 +3743,8 @@ void PhPropertyModel::setNode2dId(const std::string &sceneId,
   _objectId.clear();
   _sceneId = nextSceneId;
   _rotCacheValid = false;
+  _nodeLockPending.reset();
+  _node2dLockPending.reset();
   auto *node = resolveNode2dById(nextSceneId, nextNodeId);
   _revision = node ? node->getPropertyRevision() : 0;
   _pendingRevision = _revision;

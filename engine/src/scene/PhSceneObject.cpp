@@ -4,6 +4,7 @@
 
 struct PhSceneObject::Impl {
   std::atomic<bool> enabled{true};
+  std::atomic<bool> locked{false};
   bool loaded = false;
   bool started = false;
 };
@@ -37,6 +38,18 @@ void PhSceneObject::setEnabled(bool enabled) {
     onDisable();
   }
 }
+
+bool PhSceneObject::isLocked() const {
+  return _impl->locked.load(std::memory_order_acquire);
+}
+
+void PhSceneObject::setLocked(bool locked) {
+  const bool old = _impl->locked.exchange(locked, std::memory_order_acq_rel);
+  if (old != locked)
+    notifyPropertyChanged("locked");
+}
+
+bool PhSceneObject::isLockedInHierarchy() const { return isLocked(); }
 
 bool PhSceneObject::isLoaded() const { return _impl->loaded; }
 
@@ -115,6 +128,8 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .property("enabled", &PhSceneObject::isEnabled,
                 &PhSceneObject::setEnabled)
+      .property("locked", &PhSceneObject::isLocked, &PhSceneObject::setLocked)
+      .property_meta("editorVisible", false)
       .readonly_property("loaded", &PhSceneObject::isLoaded)
       .property_meta("editorVisible", false)
       .readonly_property("started", &PhSceneObject::isStarted)

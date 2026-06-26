@@ -25,6 +25,12 @@ void PhComponent3d::setNode(PhNode3d *node) {
   notifyPropertyChanged("node");
 }
 
+bool PhComponent3d::isLockedInHierarchy() const {
+  if (isLocked())
+    return true;
+  return _impl->node && _impl->node->isLockedInHierarchy();
+}
+
 void PhComponent3d::setFlag(PhComponentFlag flag, bool enabled) {
   if (enabled)
     _impl->flags |= static_cast<uint32_t>(flag);

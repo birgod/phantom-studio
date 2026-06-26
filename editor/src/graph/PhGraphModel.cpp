@@ -429,11 +429,32 @@ void PhGraphModel::reflectSelection(
 
 void PhGraphModel::showNodeMenu(const QString &id) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
+  bool locked = false;
+  for (const auto &v : _nodesSnapshot) {
+    const auto m = v.toMap();
+    if (m.value("id").toString() == id) {
+      locked = m.value("locked").toBool();
+      break;
+    }
+  }
   QMenu menu(parent);
-  menu.addAction(tr("Delete Node"), this, [this, id] {
+  menu.addAction(locked ? tr("Unlock") : tr("Lock"), this, [this, id, locked] {
+    const std::string nodeId = id.toStdString();
+    applyGraphPropertyEdit(
+        [nodeId, locked](PhGraphScene &scene)
+            -> std::optional<PhScenePropertyEdit> {
+          auto *node = scene.findNode(nodeId);
+          if (!node)
+            return std::nullopt;
+          return PhScenePropertyEdit{PhRef<PhObject>(node), "locked",
+                                     PhVariant(!locked)};
+        });
+  });
+  QAction *del = menu.addAction(tr("Delete Node"), this, [this, id] {
     removeNode(id);
     selectNode("");
   });
+  del->setEnabled(!locked);
   menu.exec(QCursor::pos());
 }
 
@@ -664,6 +685,7 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene,
     m["x"] = n->position().x();
     m["y"] = n->position().y();
     m["width"] = n->width();
+    m["locked"] = n->isLockedInHierarchy();
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
     m["params"] = nodeParams(n, targetOptions);
@@ -759,7 +781,7 @@ void PhGraphModel::removeNode(const QString &id) {
   const bool synchronized =
       runSceneTask([cs = _cs, nodeId](PhGraphScene &scene) {
         auto *node = scene.findNode(nodeId);
-        if (!node)
+        if (!node || node->isLockedInHierarchy())
           return;
         if (cs)
           cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(&scene, node));
@@ -845,6 +867,10 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
     auto *to = scene.findPort(toId);
     if (!from || !to)
       return;
+    // Cannot rewire a locked node.
+    for (auto *p : {from, to})
+      if (auto *n = p->getNode(); n && n->isLockedInHierarchy())
+        return;
     if (from->isInput() && to->isOutput())
       std::swap(from, to);
     if (!scene.canConnect(from, to))
@@ -868,6 +894,11 @@ void PhGraphModel::removeConnection(const QString &id) {
         for (auto *connection : scene.getConnections()) {
           if (connection->getId() != connectionId)
             continue;
+          // Cannot remove a connection touching a locked node.
+          for (auto *p : {connection->fromPort(), connection->toPort()})
+            if (auto *n = p ? p->getNode() : nullptr;
+                n && n->isLockedInHierarchy())
+              return;
           if (cs)
             cs->execute(
                 std::make_unique<PhDisconnectGraphCommand>(&scene, connection));

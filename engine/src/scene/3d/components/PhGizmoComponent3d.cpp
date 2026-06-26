@@ -239,6 +239,9 @@ PhGizmoComponent3d::computeRay(float screenX, float screenY) const {
 // Event handling
 // ---------------------------------------------------------------------------
 bool PhGizmoComponent3d::onEvent(const PhEvent &event) {
+  // A locked node cannot be transformed via the gizmo.
+  if (auto *node = getNode(); node && node->isLockedInHierarchy())
+    return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);
   if (auto *e = std::get_if<PhMouseMoveEvent>(&event))

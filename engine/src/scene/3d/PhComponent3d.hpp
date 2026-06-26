@@ -69,6 +69,8 @@ public:
   PhNode3d *getNode() const;
   void setNode(PhNode3d *node);
 
+  bool isLockedInHierarchy() const override;
+
   void setFlag(PhComponentFlag flag, bool enabled = true);
   bool hasFlag(PhComponentFlag flag) const;
 

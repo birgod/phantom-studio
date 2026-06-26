@@ -347,6 +347,12 @@ Rectangle {
                     // Only spatial nodes carry an active/inactive toggle.
                     readonly property bool hasActiveToggle: model.itemKind === "node3d"
                                                          || model.itemKind === "node2d"
+                    // Every scene object can be edit-locked; scenes cannot.
+                    readonly property bool hasLockToggle: !isScene
+                    readonly property bool lockedSelf: model.locked === true
+                    readonly property bool lockedHier: model.lockedInHierarchy === true
+                    // Locked through a parent: shown but not directly togglable.
+                    readonly property bool inheritedLock: lockedHier && !lockedSelf
 
                     function dropMode(y) {
                         if (y < implicitHeight * 0.15)
@@ -469,6 +475,40 @@ Rectangle {
                                                     : outlinerModel.startScene(nodeIndex)
                         onStopClicked: outlinerModel.stopScene(nodeIndex)
                         onStepClicked: outlinerModel.stepScene(nodeIndex)
+                    }
+
+                    // Lock toggle: flips the object's edit lock through the
+                    // model. Inherited locks are shown but cannot be toggled
+                    // here (unlock the locking ancestor instead).
+                    MouseArea {
+                        id: lockToggle
+                        z: 20
+                        anchors.right: parent.right
+                        anchors.rightMargin: 26
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 20
+                        height: parent.height
+                        visible: hasLockToggle
+                        enabled: hasLockToggle && !inheritedLock
+                        hoverEnabled: true
+                        opacity: (containsMouse || nodeMouse.containsMouse
+                                  || lockedHier) ? 1.0 : 0.0
+                        onClicked: model.locked = !model.locked
+                        Image {
+                            anchors.centerIn: parent
+                            width: 14
+                            height: 14
+                            smooth: true
+                            sourceSize.width: 14
+                            sourceSize.height: 14
+                            source: "image://phicon/"
+                                    + (lockedHier ? "lock" : "lock-open")
+                                    + "?color=" + (inheritedLock
+                                        ? "%23666666"
+                                        : (lockedSelf
+                                            ? "%23e0b050"
+                                            : (lockToggle.containsMouse ? "%23ffffff" : "%23999999")))
+                        }
                     }
 
                     // Eye toggle: flips the node's `active` property through the

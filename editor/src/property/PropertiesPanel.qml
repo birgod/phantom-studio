@@ -65,8 +65,30 @@ Rectangle {
                 }
                 PhBoolField {
                     visible: propertyModel.headerHasActive
+                    enabled: !propertyModel.headerLocked
                     checked: propertyModel.headerActive
                     onToggled: propertyModel.headerActive = checked
+                }
+                // Edit-lock toggle. Always interactive so a locked object can
+                // be unlocked from the inspector.
+                Image {
+                    visible: propertyModel.headerHasLock
+                    Layout.preferredWidth: 16; Layout.preferredHeight: 16
+                    sourceSize.width: 16; sourceSize.height: 16
+                    smooth: true
+                    source: "image://phicon/"
+                            + (propertyModel.headerLocked ? "lock" : "lock-open")
+                            + "?color=" + (propertyModel.headerLockInherited
+                                ? "%23666666"
+                                : (propertyModel.headerLocked
+                                    ? "%23e0b050" : "%23999999"))
+                    MouseArea {
+                        anchors.fill: parent
+                        // Inherited locks are cleared on the locking ancestor.
+                        enabled: !propertyModel.headerLockInherited
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: propertyModel.headerLocked = !propertyModel.headerLocked
+                    }
                 }
             }
 
@@ -96,12 +118,14 @@ Rectangle {
                 Text { text: "Tag"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 40 }
                 PhTextField {
                     Layout.fillWidth: true
+                    enabled: !propertyModel.headerLocked
                     readonly property string modelTag: propertyModel.headerTag
                     onModelTagChanged: if (!activeFocus) text = modelTag
                     Component.onCompleted: text = modelTag
                     font.pixelSize: 11; color: "#cccccc"; leftPadding: 4; implicitHeight: 24
                     background: Rectangle { color: "#3c3c3c"; radius: 2 }
-                    onEditingFinished: propertyModel.headerTag = text
+                    onEditingFinished: if (!propertyModel.headerLocked)
+                                           propertyModel.headerTag = text
                 }
             }
 
@@ -206,6 +230,7 @@ Rectangle {
         Repeater {
             model: propertyModel.hasObject ? propertyModel.objectProperties : []
             delegate: PropertyField {
+                enabled: !propertyModel.headerLocked
                 prop: modelData
                 // Object rows have no per-node property revision; the object
                 // snapshot counter drives imperative value re-sync instead.
@@ -244,6 +269,7 @@ Rectangle {
                    leftPadding: 8; text: "Transform"; color: "#569cd6"; font.pixelSize: 11; font.bold: true } }
 
         PhVec2Field { visible: propertyModel.hasNode2d
+            enabled: !propertyModel.headerLocked
             label: "Position"; decimals: 1; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.posX2d; vy: propertyModel.posY2d
@@ -252,6 +278,7 @@ Rectangle {
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         PhFloatField { visible: propertyModel.hasNode2d
+            enabled: !propertyModel.headerLocked
             label: "Rotation"; decimals: 2; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             value: propertyModel.rot2d
@@ -259,6 +286,7 @@ Rectangle {
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         PhVec2Field { visible: propertyModel.hasNode2d
+            enabled: !propertyModel.headerLocked
             label: "Scale"; decimals: 3; step: 0.01
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
@@ -267,6 +295,7 @@ Rectangle {
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         PhVec2Field { visible: propertyModel.hasNode2d
+            enabled: !propertyModel.headerLocked
             label: "Size"; decimals: 1; step: 1.0
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.sizeW; vy: propertyModel.sizeH
@@ -275,6 +304,7 @@ Rectangle {
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         PhVec2Field { visible: propertyModel.hasNode2d
+            enabled: !propertyModel.headerLocked
             label: "Pivot"; decimals: 3; step: 0.01
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
             vx: propertyModel.pivotX; vy: propertyModel.pivotY
@@ -283,6 +313,7 @@ Rectangle {
             onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
         }
         PhFloatField { visible: propertyModel.hasNode2d
+            enabled: !propertyModel.headerLocked
             label: "Opacity"
             slider: true; min: 0; max: 1; step: 0.01
             syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
@@ -313,6 +344,7 @@ Rectangle {
                         PhToolButton {
                             text: "x"; font.pixelSize: 8
                             implicitWidth: 18; implicitHeight: 18
+                            enabled: !propertyModel.headerLocked
                             onClicked: propertyModel.removeComponent2dAt(modelData.index)
                         }
                     }
@@ -320,6 +352,7 @@ Rectangle {
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
+                            enabled: !propertyModel.headerLocked
                             prop: modelData
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey2d
@@ -337,6 +370,7 @@ Rectangle {
 
         PhButton {
             visible: propertyModel.hasNode2d; text: "Add Component"
+            enabled: !propertyModel.headerLocked
             Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
             onClicked: propertyModel.showAddComponentMenu2d()
         }
@@ -350,6 +384,7 @@ Rectangle {
 
         // Position
         PhVec3Field { visible: propertyModel.hasNode
+            enabled: !propertyModel.headerLocked
             label: "Position"
             decimals: propertyModel.positionMeta.decimals ?? 3
             step:     propertyModel.positionMeta.step     ?? 0.1
@@ -363,6 +398,7 @@ Rectangle {
 
         // Rotation
         PhVec3Field { visible: propertyModel.hasNode
+            enabled: !propertyModel.headerLocked
             label: "Rotation"
             decimals: propertyModel.rotationMeta.decimals ?? 2
             step:     propertyModel.rotationMeta.step     ?? 1.0
@@ -376,6 +412,7 @@ Rectangle {
 
         // Scale
         PhVec3Field { visible: propertyModel.hasNode
+            enabled: !propertyModel.headerLocked
             label: "Scale"
             decimals: propertyModel.scaleMeta.decimals ?? 3
             step:     propertyModel.scaleMeta.step     ?? 0.01
@@ -414,6 +451,7 @@ Rectangle {
                         PhToolButton {
                             text: "x"; font.pixelSize: 8
                             implicitWidth: 18; implicitHeight: 18
+                            enabled: !propertyModel.headerLocked
                             onClicked: propertyModel.removeComponentAt(modelData.index)
                         }
                     }
@@ -422,6 +460,7 @@ Rectangle {
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
+                            enabled: !propertyModel.headerLocked
                             prop: modelData
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey
@@ -445,6 +484,7 @@ Rectangle {
         // Add Component button
         PhButton {
             visible: propertyModel.hasNode; text: "Add Component"
+            enabled: !propertyModel.headerLocked
             Layout.fillWidth: true; font.pixelSize: 9; implicitHeight: 22
             onClicked: propertyModel.showAddComponentMenu()
         }

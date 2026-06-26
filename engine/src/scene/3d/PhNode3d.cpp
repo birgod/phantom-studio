@@ -435,6 +435,15 @@ bool PhNode3d::isActiveInHierarchy() const {
   return true;
 }
 
+bool PhNode3d::isLockedInHierarchy() const {
+  for (const PhNode3d *current = this; current; current = current->getParent()) {
+    if (current->isLocked()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void PhNode3d::setTag(const std::string &tag) {
   if (_impl->tag == tag) {
     return;

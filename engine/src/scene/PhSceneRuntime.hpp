@@ -126,8 +126,11 @@ public:
   void postTask(Task task);
   bool runTaskSync(Task task);
   void beginPropertyEdit(uint64_t sessionId);
+  // enforceLock gates the edit on the target's edit-lock. Editor-driven edits
+  // pass true; runtime/graph-driven edits (e.g. Set Property node) pass false,
+  // since the lock only blocks editing from the editor.
   void postPropertyEdit(uint64_t sessionId, PropertyEditBuilder builder,
-                        PhCommandServer *commandServer);
+                        PhCommandServer *commandServer, bool enforceLock = true);
   void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
   void setRenderRequest(PhSceneRenderRequest request);
   void removeRenderRequest(uint64_t viewportId);

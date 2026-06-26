@@ -177,6 +177,10 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.editableProperties = editablePropertyNames(object);
   entry.propertyValues = mirroredPropertyValues(object);
   entry.resourceReferences = resourceReferences(object);
+  if (auto *so = dynamic_cast<const PhSceneObject *>(&object)) {
+    entry.locked = so->isLocked();
+    entry.lockedInHierarchy = so->isLockedInHierarchy();
+  }
   if (auto *node = dynamic_cast<const PhNode3d *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Node3d;
     if (auto *parent = node->getParent())
