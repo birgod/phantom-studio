@@ -105,6 +105,17 @@ bool PhSocket::setReuseAddress(bool enable) {
                     reinterpret_cast<const char *>(&v), sizeof(v)) == 0;
 }
 
+void PhSocket::shutdown() {
+  if (_handle == InvalidHandle) {
+    return;
+  }
+#ifdef PH_PLATFORM_WINDOWS
+  ::shutdown(phnet::toNative(_handle), SD_BOTH);
+#else
+  ::shutdown(phnet::toNative(_handle), SHUT_RDWR);
+#endif
+}
+
 bool PhSocket::setNoDelay(bool enable) {
   if (_handle == InvalidHandle) {
     return false;

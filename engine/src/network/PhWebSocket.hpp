@@ -54,6 +54,9 @@ public:
 
   void close(uint16_t code = 1000, const std::string &reason = {});
 
+  // Interrupt a blocking receive() from another thread (does not free state).
+  void shutdown();
+
   // Underlying socket handle, for PhSocketPoller integration.
   PhSocket::Handle handle() const;
 

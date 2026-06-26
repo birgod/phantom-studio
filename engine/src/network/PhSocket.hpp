@@ -38,6 +38,10 @@ public:
   bool setReuseAddress(bool enable);
   bool setNoDelay(bool enable); // TCP_NODELAY
 
+  // Disable further send/receive. Unblocks another thread blocked in recv()/
+  // accept() on this socket (used to interrupt blocking I/O on shutdown).
+  void shutdown();
+
   Error lastError() const { return _lastError; }
 
 protected:

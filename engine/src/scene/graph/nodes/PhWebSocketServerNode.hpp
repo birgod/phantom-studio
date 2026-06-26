@@ -1,0 +1,30 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhGraphNode.hpp"
+#include <memory>
+#include <string>
+
+// Listens for a WebSocket connection on a port and exchanges text messages:
+// outputs the latest received message on "data" and sends the "data" input (on
+// change). Handles a single connection (a new client replaces the previous).
+class PH_API PhWebSocketServerNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhWebSocketServerNode();
+  ~PhWebSocketServerNode() override;
+
+  int port() const;
+  void setPort(int port);
+  bool sendOnChange() const;
+  void setSendOnChange(bool enable);
+
+  void process() override;
+
+protected:
+  void onStart() override;
+  void onStop() override;
+};

@@ -575,6 +575,12 @@ void PhWebSocket::close(uint16_t code, const std::string &reason) {
   }
 }
 
+void PhWebSocket::shutdown() {
+  if (_impl && _impl->socket) {
+    _impl->socket->shutdown();
+  }
+}
+
 PhSocket::Handle PhWebSocket::handle() const {
   return _impl && _impl->socket ? _impl->socket->handle()
                                 : PhSocket::InvalidHandle;
