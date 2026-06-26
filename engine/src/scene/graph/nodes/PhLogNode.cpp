@@ -24,6 +24,10 @@ std::string valueToString(const PhVariant &v) {
 
 struct PhLogNode::Impl {
   PhVariant lastValue;
+  std::string lastLogged;
+  bool hasLogged = false;
+  bool logOnChange = true;
+  size_t logCount = 0;
 };
 
 PhLogNode::PhLogNode() : _impl(std::make_unique<Impl>()) {
@@ -38,15 +42,41 @@ std::string PhLogNode::lastValueString() const {
   return valueToString(_impl->lastValue);
 }
 
+bool PhLogNode::logOnChange() const { return _impl->logOnChange; }
+void PhLogNode::setLogOnChange(bool enable) {
+  if (_impl->logOnChange == enable)
+    return;
+  _impl->logOnChange = enable;
+  notifyPropertyChanged("logOnChange");
+}
+
+size_t PhLogNode::logCount() const { return _impl->logCount; }
+
+void PhLogNode::onStart() {
+  _impl->hasLogged = false;
+  _impl->lastLogged.clear();
+  _impl->logCount = 0;
+}
+
 void PhLogNode::process() {
   auto ins = getInputs();
   if (ins.empty())
     return;
-  auto value = ins.front()->value();
+  const auto value = ins.front()->value();
   if (!value.isValid())
     return;
+
+  const std::string str = valueToString(value);
+  if (str.empty())
+    return; // nothing has arrived yet / empty payload
+  if (_impl->logOnChange && _impl->hasLogged && str == _impl->lastLogged)
+    return; // unchanged since the last logged value
+
   _impl->lastValue = value;
-  PH_LOG_INFO("[Graph] {} = {}", getName(), valueToString(_impl->lastValue));
+  _impl->lastLogged = str;
+  _impl->hasLogged = true;
+  ++_impl->logCount;
+  PH_LOG_INFO("[Graph] {} = {}", getName(), str);
   notifyPropertyChanged("lastValue");
 }
 
@@ -54,5 +84,8 @@ PH_REGISTRATION {
   PhType<PhLogNode>("PhLogNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .property(
+          "logOnChange", [](const PhLogNode &n) { return n.logOnChange(); },
+          [](PhLogNode &n, bool v) { n.setLogOnChange(v); })
       .readonly_property("lastValue", &PhLogNode::lastValueString);
 }

@@ -3,10 +3,13 @@
 #include "PhApi.hpp"
 #include "PhGraphNode.hpp"
 #include "PhVariant.hpp"
+#include <cstddef>
 #include <memory>
 #include <string>
 
-// Sink node: captures and logs the value arriving on its single input.
+// Sink node: logs the value arriving on its single input. By default it logs
+// only when the value changes (empty/unchanged frames are skipped) so a sticky
+// per-frame source such as a UDP node does not spam the log.
 class PH_API PhLogNode : public PhGraphNode {
 private:
   struct Impl;
@@ -19,5 +22,15 @@ public:
   const PhVariant &lastValue() const;
   std::string lastValueString() const;
 
+  // When true (default) log only on change; when false log every frame.
+  bool logOnChange() const;
+  void setLogOnChange(bool enable);
+
+  // Number of lines actually logged since the last start.
+  size_t logCount() const;
+
   void process() override;
+
+protected:
+  void onStart() override;
 };
