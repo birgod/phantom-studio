@@ -125,7 +125,8 @@ RowLayout {
         return v !== undefined && v !== null ? String(v) : ""
     }
 
-    Text { text: pLabel; color: "#777777"; font.pixelSize: 10; Layout.preferredWidth: 72 }
+    Text { text: pLabel; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60
+           elide: Text.ElideRight }
     Loader {
         Layout.fillWidth: true
         sourceComponent: field.editorFor()
