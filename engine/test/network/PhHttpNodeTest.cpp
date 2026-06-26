@@ -1,0 +1,114 @@
+#include "PhEndpoint.hpp"
+#include "PhGraphPort.hpp"
+#include "PhHttpRequestNode.hpp"
+#include "PhHttpServer.hpp"
+#include "PhIpAddress.hpp"
+#include "PhVariant.hpp"
+#include <chrono>
+#include <gtest/gtest.h>
+#include <string>
+#include <thread>
+
+namespace {
+
+int statusOf(PhGraphNode &node) {
+  auto outs = node.getOutputs();
+  return (outs.size() > 0 && outs[0]->value().isInteger())
+             ? static_cast<int>(outs[0]->value().toInteger())
+             : -1;
+}
+
+std::string responseOf(PhGraphNode &node) {
+  auto outs = node.getOutputs();
+  return (outs.size() > 1 && outs[1]->value().isString())
+             ? outs[1]->value().toString()
+             : std::string();
+}
+
+struct HttpFixture : ::testing::Test {
+  PhHttpServer server;
+  std::string base;
+
+  void SetUp() override {
+    server.get("/hello", [](const PhHttpServer::Request &,
+                            PhHttpServer::Reply &reply) {
+      reply.set(200, "world", "text/plain");
+    });
+    server.post("/echo", [](const PhHttpServer::Request &req,
+                            PhHttpServer::Reply &reply) {
+      reply.set(200, req.body, "text/plain");
+    });
+    ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+    base = "http://127.0.0.1:" + std::to_string(server.port());
+  }
+
+  void TearDown() override { server.stop(); }
+};
+
+} // namespace
+
+TEST_F(HttpFixture, GetReturnsResponse) {
+  PhHttpRequestNode node;
+  node.setUrl(base + "/hello");
+  node.start();
+
+  node.getInputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
+
+  int status = -1;
+  std::string body;
+  for (int i = 0; i < 300; ++i) {
+    node.process();
+    status = statusOf(node);
+    body = responseOf(node);
+    if (status == 200 && body == "world") {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(status, 200);
+  EXPECT_EQ(body, "world");
+
+  node.stop();
+}
+
+TEST_F(HttpFixture, PostSendsBody) {
+  PhHttpRequestNode node;
+  node.setUrl(base + "/echo");
+  node.setMethod(PhHttpRequestNode::Method::Post);
+  node.start();
+
+  node.getInputs()[1]->setValue(PhVariant(std::string("ping")));  // body
+  node.getInputs()[0]->setValue(PhVariant(std::string("go")));    // trigger
+
+  int status = -1;
+  std::string body;
+  for (int i = 0; i < 300; ++i) {
+    node.process();
+    status = statusOf(node);
+    body = responseOf(node);
+    if (status == 200 && body == "ping") {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(status, 200);
+  EXPECT_EQ(body, "ping");
+
+  node.stop();
+}
+
+TEST_F(HttpFixture, NoTriggerNoRequest) {
+  PhHttpRequestNode node;
+  node.setUrl(base + "/hello");
+  node.start();
+
+  // Never set the trigger input: no request should be made.
+  for (int i = 0; i < 5; ++i) {
+    node.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_EQ(statusOf(node), 0);
+  EXPECT_EQ(responseOf(node), "");
+
+  node.stop();
+}
