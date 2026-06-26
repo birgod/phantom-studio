@@ -21,3 +21,39 @@ set_target_properties(PhHttpTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhHttpTest)
+
+add_executable(PhWebSocketTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWebSocketTest.cpp)
+
+target_link_libraries(PhWebSocketTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhWebSocketTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhWebSocketTest)
+
+add_executable(PhJsonRpcTest ${CMAKE_CURRENT_SOURCE_DIR}/PhJsonRpcTest.cpp)
+
+target_link_libraries(PhJsonRpcTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhJsonRpcTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhJsonRpcTest)
+
+add_executable(PhReflectionRpcTest ${CMAKE_CURRENT_SOURCE_DIR}/PhReflectionRpcTest.cpp)
+
+target_link_libraries(PhReflectionRpcTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhReflectionRpcTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhReflectionRpcTest)

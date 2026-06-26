@@ -1,0 +1,243 @@
+#include "PhJsonRpcPeer.hpp"
+#include "PhThread.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <unordered_map>
+
+using Json = PhJsonRpcPeer::Json;
+
+namespace {
+
+Json makeError(const Json &id, int code, const std::string &message,
+               const Json &data = Json()) {
+  Json error = {{"code", code}, {"message", message}};
+  if (!data.is_null()) {
+    error["data"] = data;
+  }
+  return {{"jsonrpc", "2.0"}, {"id", id}, {"error", error}};
+}
+
+} // namespace
+
+struct PhJsonRpcPeer::Impl {
+  struct Pending {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool done = false;
+    CallResult result;
+  };
+
+  std::unique_ptr<PhRpcTransport> transport;
+  PhThread reader;
+  std::atomic<bool> running{false};
+  std::atomic<uint64_t> nextId{1};
+
+  std::mutex handlersMutex;
+  std::unordered_map<std::string, MethodHandler> methods;
+  std::unordered_map<std::string, NotificationHandler> notifications;
+
+  std::mutex pendingMutex;
+  std::unordered_map<uint64_t, std::shared_ptr<Pending>> pending;
+
+  void readLoop() {
+    std::string message;
+    while (transport->receive(message)) {
+      dispatch(message);
+    }
+    failAllPending(kTransportError, "transport closed");
+  }
+
+  void dispatch(const std::string &message) {
+    Json j = Json::parse(message, nullptr, false);
+    if (j.is_discarded() || !j.is_object()) {
+      transport->send(makeError(nullptr, kParseError, "Parse error").dump());
+      return;
+    }
+
+    const bool hasMethod = j.contains("method") && j["method"].is_string();
+    const bool hasId = j.contains("id") && !j["id"].is_null();
+
+    if (hasMethod) {
+      const std::string method = j["method"].get<std::string>();
+      const Json params = j.value("params", Json());
+      if (hasId) {
+        handleRequest(j["id"], method, params);
+      } else {
+        handleNotification(method, params);
+      }
+    } else if (j.contains("id")) {
+      handleResponse(j);
+    }
+  }
+
+  void handleRequest(const Json &id, const std::string &method,
+                     const Json &params) {
+    MethodHandler handler;
+    {
+      std::lock_guard<std::mutex> lock(handlersMutex);
+      auto it = methods.find(method);
+      if (it != methods.end()) {
+        handler = it->second;
+      }
+    }
+    if (!handler) {
+      transport->send(
+          makeError(id, kMethodNotFound, "Method not found: " + method).dump());
+      return;
+    }
+    try {
+      Json result = handler(params);
+      Json response = {{"jsonrpc", "2.0"}, {"id", id}, {"result", result}};
+      transport->send(response.dump());
+    } catch (const Error &e) {
+      transport->send(makeError(id, e.code, e.message, e.data).dump());
+    } catch (const std::exception &e) {
+      transport->send(makeError(id, kInternalError, e.what()).dump());
+    }
+  }
+
+  void handleNotification(const std::string &method, const Json &params) {
+    NotificationHandler handler;
+    {
+      std::lock_guard<std::mutex> lock(handlersMutex);
+      auto it = notifications.find(method);
+      if (it != notifications.end()) {
+        handler = it->second;
+      }
+    }
+    if (handler) {
+      try {
+        handler(params);
+      } catch (...) {
+        // Notifications carry no response; swallow handler errors.
+      }
+    }
+  }
+
+  void handleResponse(const Json &j) {
+    if (!j["id"].is_number_unsigned()) {
+      return;
+    }
+    const uint64_t id = j["id"].get<uint64_t>();
+    std::shared_ptr<Pending> p;
+    {
+      std::lock_guard<std::mutex> lock(pendingMutex);
+      auto it = pending.find(id);
+      if (it == pending.end()) {
+        return;
+      }
+      p = it->second;
+      pending.erase(it);
+    }
+    {
+      std::lock_guard<std::mutex> lock(p->mutex);
+      if (j.contains("error")) {
+        const Json &error = j["error"];
+        p->result.ok = false;
+        p->result.errorCode = error.value("code", kInternalError);
+        p->result.errorMessage = error.value("message", std::string());
+        p->result.errorData = error.value("data", Json());
+      } else {
+        p->result.ok = true;
+        p->result.result = j.value("result", Json());
+      }
+      p->done = true;
+    }
+    p->cv.notify_one();
+  }
+
+  void failAllPending(int code, const std::string &message) {
+    std::unordered_map<uint64_t, std::shared_ptr<Pending>> snapshot;
+    {
+      std::lock_guard<std::mutex> lock(pendingMutex);
+      snapshot.swap(pending);
+    }
+    for (auto &[id, p] : snapshot) {
+      std::lock_guard<std::mutex> lock(p->mutex);
+      p->result.ok = false;
+      p->result.errorCode = code;
+      p->result.errorMessage = message;
+      p->done = true;
+      p->cv.notify_one();
+    }
+  }
+};
+
+PhJsonRpcPeer::PhJsonRpcPeer(std::unique_ptr<PhRpcTransport> transport)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->transport = std::move(transport);
+}
+
+PhJsonRpcPeer::~PhJsonRpcPeer() { stop(); }
+
+void PhJsonRpcPeer::setMethod(const std::string &name, MethodHandler handler) {
+  std::lock_guard<std::mutex> lock(_impl->handlersMutex);
+  _impl->methods[name] = std::move(handler);
+}
+
+void PhJsonRpcPeer::setNotification(const std::string &name,
+                                    NotificationHandler handler) {
+  std::lock_guard<std::mutex> lock(_impl->handlersMutex);
+  _impl->notifications[name] = std::move(handler);
+}
+
+void PhJsonRpcPeer::start() {
+  if (_impl->running.exchange(true)) {
+    return;
+  }
+  _impl->reader.start([this] { _impl->readLoop(); });
+}
+
+void PhJsonRpcPeer::stop() {
+  if (!_impl->running.exchange(false)) {
+    return;
+  }
+  _impl->transport->close();
+  if (_impl->reader.joinable()) {
+    _impl->reader.join();
+  }
+}
+
+PhJsonRpcPeer::CallResult PhJsonRpcPeer::call(const std::string &method,
+                                              const Json &params,
+                                              int timeoutMs) {
+  const uint64_t id = _impl->nextId++;
+  Json request = {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}};
+  if (!params.is_null()) {
+    request["params"] = params;
+  }
+
+  auto pending = std::make_shared<Impl::Pending>();
+  {
+    std::lock_guard<std::mutex> lock(_impl->pendingMutex);
+    _impl->pending[id] = pending;
+  }
+
+  if (!_impl->transport->send(request.dump())) {
+    std::lock_guard<std::mutex> lock(_impl->pendingMutex);
+    _impl->pending.erase(id);
+    return {false, Json(), kTransportError, "send failed", Json()};
+  }
+
+  std::unique_lock<std::mutex> lock(pending->mutex);
+  if (!pending->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                            [&] { return pending->done; })) {
+    lock.unlock();
+    std::lock_guard<std::mutex> plock(_impl->pendingMutex);
+    _impl->pending.erase(id);
+    return {false, Json(), kTimeout, "call timed out", Json()};
+  }
+  return pending->result;
+}
+
+void PhJsonRpcPeer::notify(const std::string &method, const Json &params) {
+  Json request = {{"jsonrpc", "2.0"}, {"method", method}};
+  if (!params.is_null()) {
+    request["params"] = params;
+  }
+  _impl->transport->send(request.dump());
+}
