@@ -479,6 +479,16 @@ Rectangle {
                                 onEditingFinished: graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, text)
                             }
+                            PhPathField {
+                                visible: modelData.kind === "path"
+                                width: parent.width - 50
+                                anchors.verticalCenter: parent.verticalCenter
+                                mode: modelData.pathMode ?? "open"
+                                filter: modelData.pathFilter ?? ""
+                                value: modelData.kind === "path" ? (modelData.value ?? "") : ""
+                                onCommit: path => { nodeRect.selectSelf(); graphModel.setNodeProperty(
+                                    nodeRect.nodeId, modelData.name, path) }
+                            }
                             PhComboField {
                                 visible: modelData.kind === "enum"
                                 width: parent.width - 50

@@ -66,5 +66,7 @@ PH_REGISTRATION {
       .property(
           "path", [](const PhImageSaveNode &n) { return n.path(); },
           [](PhImageSaveNode &n, const std::string &v) { n.setPath(v); })
-      .property_meta("widget", "path");
+      .property_meta("widget", "path")
+      .property_meta("pathMode", "save")
+      .property_meta("pathFilter", "Images (*.png *.jpg *.jpeg)");
 }

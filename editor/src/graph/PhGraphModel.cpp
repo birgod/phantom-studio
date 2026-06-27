@@ -683,8 +683,22 @@ QVariantList nodeParams(PhGraphNode *node,
       pm["kind"] = "bool";
       pm["value"] = v.toBool();
     } else if (v.isString()) {
-      pm["kind"] = "string";
       pm["value"] = QString::fromStdString(v.toString());
+      // File-path properties get a browse field instead of a plain text edit.
+      if (prop->hasMetadata("widget") &&
+          prop->getMetadata("widget").toString() == "path") {
+        pm["kind"] = "path";
+        pm["pathMode"] = prop->hasMetadata("pathMode")
+                             ? QString::fromStdString(
+                                   prop->getMetadata("pathMode").toString())
+                             : QStringLiteral("open");
+        pm["pathFilter"] = prop->hasMetadata("pathFilter")
+                               ? QString::fromStdString(
+                                     prop->getMetadata("pathFilter").toString())
+                               : QString();
+      } else {
+        pm["kind"] = "string";
+      }
     } else {
       continue;
     }
