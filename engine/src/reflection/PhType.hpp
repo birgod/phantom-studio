@@ -165,8 +165,11 @@ private:
           rawSet(obj, *ptr);
       };
     } else if constexpr (std::is_enum_v<D>) {
+      // Archived enums round-trip through TOML/JSON as integers whose variant
+      // width need not match int64 (the getter stores the underlying type, e.g.
+      // int). Coerce instead of demanding an exact int64 alternative.
       return [rawSet](void *obj, const PhVariant &v) {
-        rawSet(obj, static_cast<D>(v.toInt64()));
+        rawSet(obj, static_cast<D>(v.toInteger()));
       };
     } else if constexpr (std::is_class_v<D> && !std::is_same_v<D, std::string>) {
       return [rawSet](void *obj, const PhVariant &v) {
