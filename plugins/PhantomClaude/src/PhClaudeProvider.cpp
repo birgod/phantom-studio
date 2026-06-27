@@ -6,10 +6,63 @@
 namespace {
 constexpr const char *kDefaultModel = "claude-sonnet-4-6";
 constexpr const char *kAnthropicVersion = "2023-06-01";
+
+using Json = nlohmann::json;
+
+// Translate the provider-neutral history into Anthropic's messages array,
+// grouping consecutive tool results into one user message of tool_result
+// blocks, and expanding assistant tool calls into tool_use blocks.
+Json buildMessages(const PhAiRequest &request, std::string &system) {
+  Json messages = Json::array();
+  Json pendingToolResults = Json::array();
+
+  auto flush = [&] {
+    if (!pendingToolResults.empty()) {
+      messages.push_back({{"role", "user"}, {"content", pendingToolResults}});
+      pendingToolResults = Json::array();
+    }
+  };
+
+  for (const auto &m : request.messages) {
+    if (m.role == PhAiRole::System) {
+      if (!system.empty())
+        system += "\n";
+      system += m.content;
+      continue;
+    }
+    if (m.role == PhAiRole::Tool) {
+      pendingToolResults.push_back({{"type", "tool_result"},
+                                    {"tool_use_id", m.toolCallId},
+                                    {"content", m.content}});
+      continue;
+    }
+
+    flush();
+
+    if (m.role == PhAiRole::Assistant && m.toolCalls.is_array() &&
+        !m.toolCalls.empty()) {
+      Json content = Json::array();
+      if (!m.content.empty())
+        content.push_back({{"type", "text"}, {"text", m.content}});
+      for (const auto &call : m.toolCalls)
+        content.push_back({{"type", "tool_use"},
+                           {"id", call.value("id", std::string())},
+                           {"name", call.value("name", std::string())},
+                           {"input", call.value("arguments", Json::object())}});
+      messages.push_back({{"role", "assistant"}, {"content", content}});
+    } else {
+      const char *role = m.role == PhAiRole::Assistant ? "assistant" : "user";
+      messages.push_back({{"role", role}, {"content", m.content}});
+    }
+  }
+
+  flush();
+  return messages;
+}
+
 } // namespace
 
 PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
-  using Json = nlohmann::json;
   PhAiResponse out;
 
   const char *key = std::getenv("ANTHROPIC_API_KEY");
@@ -18,26 +71,25 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
     return out;
   }
 
+  std::string system;
   Json body;
   body["model"] = request.model.empty() ? kDefaultModel : request.model;
   body["max_tokens"] = request.maxTokens > 0 ? request.maxTokens : 1024;
   body["temperature"] = request.temperature;
-
-  Json messages = Json::array();
-  std::string system;
-  for (const auto &m : request.messages) {
-    if (m.role == PhAiRole::System) {
-      if (!system.empty())
-        system += "\n";
-      system += m.content;
-      continue;
-    }
-    const char *role = m.role == PhAiRole::Assistant ? "assistant" : "user";
-    messages.push_back({{"role", role}, {"content", m.content}});
-  }
+  body["messages"] = buildMessages(request, system);
   if (!system.empty())
     body["system"] = system;
-  body["messages"] = messages;
+
+  if (!request.tools.empty()) {
+    Json tools = Json::array();
+    for (const auto &spec : request.tools)
+      tools.push_back({{"name", spec.name},
+                       {"description", spec.description},
+                       {"input_schema", spec.inputSchema.is_object()
+                                            ? spec.inputSchema
+                                            : Json{{"type", "object"}}}});
+    body["tools"] = tools;
+  }
 
   PhHttpClient client("https://api.anthropic.com");
   client.setConnectionTimeout(10);
@@ -59,14 +111,24 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   }
 
   std::string text;
+  Json toolCalls = Json::array();
   if (j.contains("content") && j["content"].is_array())
-    for (const auto &block : j["content"])
-      if (block.value("type", std::string()) == "text")
+    for (const auto &block : j["content"]) {
+      const std::string type = block.value("type", std::string());
+      if (type == "text")
         text += block.value("text", std::string());
+      else if (type == "tool_use")
+        toolCalls.push_back(
+            {{"id", block.value("id", std::string())},
+             {"name", block.value("name", std::string())},
+             {"arguments", block.value("input", Json::object())}});
+    }
 
   out.ok = true;
   out.message.role = PhAiRole::Assistant;
   out.message.content = text;
+  if (!toolCalls.empty())
+    out.message.toolCalls = toolCalls;
   if (j.contains("usage")) {
     out.promptTokens = j["usage"].value("input_tokens", 0);
     out.completionTokens = j["usage"].value("output_tokens", 0);

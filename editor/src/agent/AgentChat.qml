@@ -1,0 +1,137 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Rectangle {
+    id: root
+
+    property bool expanded: false
+    signal expand()
+    signal collapse()
+
+    // Collapsed: exactly the menu bar color so the bar disappears into it.
+    // Expanded: panel look with a frame.
+    color: root.expanded ? "#252526" : menuBarColor
+    border.color: "#3c3c3c"
+    border.width: root.expanded ? 1 : 0
+
+    function openUp() {
+        if (!root.expanded) {
+            root.expanded = true
+            root.expand()
+        }
+    }
+    function closeDown() {
+        root.expanded = false
+        input.focus = false
+        root.collapse()
+    }
+
+    Connections {
+        target: agentModel
+        function onUserMessage(t) { root.openUp(); convo.append({ "kind": "user", "body": t }); listView.positionViewAtEnd() }
+        function onAssistantText(t) { convo.append({ "kind": "assistant", "body": t }); listView.positionViewAtEnd() }
+        function onToolCall(name, args) { convo.append({ "kind": "tool", "body": name, "ok": true, "pending": true }); listView.positionViewAtEnd() }
+        function onToolResult(name, result, isError) { convo.append({ "kind": "toolresult", "body": name, "ok": !isError, "pending": false }); listView.positionViewAtEnd() }
+        function onTurnError(m) { convo.append({ "kind": "error", "body": m }); listView.positionViewAtEnd() }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 4
+        spacing: 6
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 22
+            spacing: 6
+
+            Text { text: "✨"; color: "#c8a6ff"; font.pixelSize: 13 }
+
+            TextField {
+                id: input
+                Layout.fillWidth: true
+                Layout.preferredHeight: 22
+                placeholderText: "Ask the agent to edit the scene…"
+                color: "#e6e6e6"
+                font.pixelSize: 12
+                enabled: !agentModel.busy
+                background: Rectangle { color: "#3c3c3c"; border.color: "#4a4a4a"; radius: 4 }
+                onActiveFocusChanged: if (activeFocus) root.openUp()
+                onAccepted: {
+                    if (text.trim().length > 0) {
+                        agentModel.send(text)
+                        text = ""
+                    }
+                }
+                Keys.onEscapePressed: root.closeDown()
+            }
+
+            BusyIndicator {
+                running: agentModel.busy
+                visible: agentModel.busy
+                implicitWidth: 20; implicitHeight: 20
+            }
+
+            ToolButton {
+                id: closeButton
+                visible: root.expanded
+                onClicked: root.closeDown()
+                contentItem: Text { text: "✕"; color: "#9da0a3"; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                background: Rectangle { color: closeButton.hovered ? "#3a3a3a" : "transparent"; radius: 4 }
+            }
+        }
+
+        ListView {
+            id: listView
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.expanded
+            clip: true
+            spacing: 8
+            model: ListModel { id: convo }
+
+            delegate: Column {
+                width: ListView.view.width
+                spacing: 2
+
+                Rectangle {
+                    visible: model.kind === "user"
+                    anchors.right: parent.right
+                    width: Math.min(implicitWidth, parent.width * 0.85)
+                    implicitWidth: uText.implicitWidth + 18
+                    height: uText.implicitHeight + 12
+                    color: "#0e639c"
+                    radius: 9
+                    Text { id: uText; anchors.centerIn: parent; width: parent.width - 18
+                        text: model.body; color: "#ffffff"; font.pixelSize: 12; wrapMode: Text.Wrap }
+                }
+
+                Text {
+                    visible: model.kind === "assistant"
+                    width: parent.width
+                    text: model.body; color: "#d4d4d4"; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.2
+                }
+
+                Rectangle {
+                    visible: model.kind === "tool" || model.kind === "toolresult"
+                    width: row.implicitWidth + 16
+                    height: 22
+                    color: "#2d2d30"; border.color: "#3c3c3c"; radius: 5
+                    Row {
+                        id: row; anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: 8; spacing: 6
+                        Text { text: model.kind === "tool" ? "⚙" : (model.ok ? "✓" : "✗")
+                            color: model.kind === "toolresult" ? (model.ok ? "#6a9955" : "#f48771") : "#858585"; font.pixelSize: 12 }
+                        Text { text: model.body; color: "#9cdcfe"; font.pixelSize: 11; font.family: "monospace" }
+                    }
+                }
+
+                Text {
+                    visible: model.kind === "error"
+                    width: parent.width
+                    text: model.body; color: "#f48771"; font.pixelSize: 12; wrapMode: Text.Wrap
+                }
+            }
+        }
+    }
+}

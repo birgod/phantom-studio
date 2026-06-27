@@ -1,0 +1,105 @@
+#include "PhAgentSession.hpp"
+#include "PhAiProvider.hpp"
+#include "PhAiServer.hpp"
+#include "PhAiTypes.hpp"
+#include "PhToolCatalog.hpp"
+#include <gtest/gtest.h>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+
+namespace {
+
+// Requests one tool call on the first turn, then replies with final text once
+// it sees the tool result in the history.
+class MockToolProvider : public PhAiProvider {
+public:
+  int calls = 0;
+  bool sawToolResult = false;
+  bool sawToolSpec = false;
+
+  std::string name() const override { return "mocktool"; }
+  Kind kind() const override { return Kind::Api; }
+  bool supportsTools() const override { return true; }
+
+  PhAiResponse complete(const PhAiRequest &request) override {
+    ++calls;
+    sawToolSpec = sawToolSpec || !request.tools.empty();
+    for (const auto &m : request.messages)
+      if (m.role == PhAiRole::Tool)
+        sawToolResult = true;
+
+    PhAiResponse r;
+    r.ok = true;
+    r.message.role = PhAiRole::Assistant;
+    if (calls == 1) {
+      nlohmann::json args;
+      args["text"] = "hi";
+      nlohmann::json call;
+      call["id"] = "t1";
+      call["name"] = "mock_echo";
+      call["arguments"] = args;
+      r.message.toolCalls = nlohmann::json::array();
+      r.message.toolCalls.push_back(call);
+    } else {
+      r.message.content = "done";
+    }
+    return r;
+  }
+};
+
+} // namespace
+
+TEST(PhAgentSession, ToolUseLoop) {
+  PhAiServer server;
+  PhToolCatalog catalog;
+  auto mock = std::make_shared<MockToolProvider>();
+  server.registerProvider(mock);
+  catalog.add({"mock_echo", "Echo the text back.",
+               nlohmann::json{{"type", "object"}}, [](const nlohmann::json &a) {
+                 nlohmann::json o;
+                 o["echoed"] = a.value("text", std::string());
+                 return o;
+               }});
+
+  PhAgentSession session(server, catalog);
+
+  std::vector<PhAgentEvent::Type> types;
+  std::string toolCalled, finalText;
+  nlohmann::json toolResult;
+  session.runTurn("please echo hi", [&](const PhAgentEvent &e) {
+    types.push_back(e.type);
+    if (e.type == PhAgentEvent::Type::AssistantText)
+      finalText = e.text;
+    if (e.type == PhAgentEvent::Type::ToolCall)
+      toolCalled = e.toolName;
+    if (e.type == PhAgentEvent::Type::ToolResult)
+      toolResult = e.toolResult;
+  });
+
+  EXPECT_EQ(toolCalled, "mock_echo");
+  EXPECT_EQ(toolResult.value("echoed", std::string()), "hi");
+  EXPECT_EQ(finalText, "done");
+  EXPECT_EQ(mock->calls, 2);
+  EXPECT_TRUE(mock->sawToolResult); // the tool result was fed back to the model
+  EXPECT_TRUE(mock->sawToolSpec);   // catalog tools were offered
+  ASSERT_FALSE(types.empty());
+  EXPECT_EQ(types.back(), PhAgentEvent::Type::Done);
+}
+
+TEST(PhAgentSession, ErrorsWithoutProvider) {
+  PhAiServer server;
+  PhToolCatalog catalog;
+  PhAgentSession session(server, catalog);
+
+  PhAgentEvent::Type last = PhAgentEvent::Type::Done;
+  bool got = false;
+  session.runTurn("hello", [&](const PhAgentEvent &e) {
+    last = e.type;
+    got = true;
+  });
+
+  EXPECT_TRUE(got);
+  EXPECT_EQ(last, PhAgentEvent::Type::Error);
+}

@@ -16,6 +16,10 @@
 class QMenu;
 class QStyle;
 class QTimer;
+class QQuickWidget;
+class QPropertyAnimation;
+class QResizeEvent;
+class PhAgentModel;
 class PhSceneRuntime;
 class PhSceneView;
 class PhSelectionModel;
@@ -57,6 +61,7 @@ public:
 protected:
   void showEvent(QShowEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
 
 private slots:
   void newProject();
@@ -72,10 +77,14 @@ private slots:
   void renameSceneByPath(const QString &assetPath, const QString &newName);
   void moveSceneInOrder(const QString &sourcePath, const QString &targetPath,
                         bool after);
+  void onAgentExpandRequested();
+  void onAgentCollapseRequested();
 
 private:
   void setupMenuBar();
   void setupWindowMenu();
+  void setupAgentOverlay();
+  void layoutAgentOverlay(bool animate);
   // Raise the viewport dock of the scene owning an outliner selection (which
   // also makes it the active scene via onViewportAreaCurrentChanged).
   void activateSceneForId(const std::string &sceneId);
@@ -139,6 +148,11 @@ private:
 
 private:
   ads::CDockManager *_dockManager = nullptr;
+
+  PhAgentModel *_agentModel = nullptr;
+  QQuickWidget *_agentOverlay = nullptr;
+  QPropertyAnimation *_agentAnim = nullptr;
+  bool _agentExpanded = false;
   QStyle *_splitterStyle = nullptr; // Fusion, shared by all dock splitters
   ads::CDockAreaWidget *_viewportArea =
       nullptr; // center area holding scene docks

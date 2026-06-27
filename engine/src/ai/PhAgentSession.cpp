@@ -1,0 +1,152 @@
+#include "PhAgentSession.hpp"
+#include "PhAiProvider.hpp"
+#include "PhAiServer.hpp"
+#include "PhToolCatalog.hpp"
+#include <exception>
+#include <utility>
+
+struct PhAgentSession::Impl {
+  PhAiServer &server;
+  PhToolCatalog &catalog;
+  std::string providerName; // empty = default
+  std::string model;
+  std::string systemPrompt;
+  int maxIterations = 8;
+  std::vector<PhAiMessage> history;
+
+  Impl(PhAiServer &s, PhToolCatalog &c) : server(s), catalog(c) {}
+
+  std::vector<PhAiToolSpec> toolSpecs() const {
+    std::vector<PhAiToolSpec> specs;
+    for (const auto &tool : catalog.listJson()) {
+      PhAiToolSpec spec;
+      spec.name = tool.value("name", std::string());
+      spec.description = tool.value("description", std::string());
+      spec.inputSchema = tool.value("inputSchema", nlohmann::json::object());
+      specs.push_back(std::move(spec));
+    }
+    return specs;
+  }
+};
+
+PhAgentSession::PhAgentSession(PhAiServer &server, PhToolCatalog &catalog)
+    : _impl(std::make_unique<Impl>(server, catalog)) {}
+
+PhAgentSession::~PhAgentSession() = default;
+
+void PhAgentSession::setProvider(const std::string &name) {
+  _impl->providerName = name;
+}
+void PhAgentSession::setModel(const std::string &model) {
+  _impl->model = model;
+}
+void PhAgentSession::setSystemPrompt(const std::string &prompt) {
+  _impl->systemPrompt = prompt;
+}
+void PhAgentSession::setMaxIterations(int iterations) {
+  if (iterations > 0)
+    _impl->maxIterations = iterations;
+}
+
+void PhAgentSession::clear() { _impl->history.clear(); }
+
+const std::vector<PhAiMessage> &PhAgentSession::history() const {
+  return _impl->history;
+}
+
+void PhAgentSession::runTurn(const std::string &userMessage,
+                             const EventCallback &callback) {
+  auto emit = [&](PhAgentEvent event) {
+    if (callback)
+      callback(event);
+  };
+
+  PhAiProvider *provider = _impl->providerName.empty()
+                               ? _impl->server.getDefaultProvider()
+                               : _impl->server.getProvider(_impl->providerName);
+  if (!provider) {
+    PhAgentEvent e;
+    e.type = PhAgentEvent::Type::Error;
+    e.text = "no AI provider configured";
+    emit(e);
+    return;
+  }
+
+  _impl->history.push_back({PhAiRole::User, userMessage});
+
+  const auto tools = _impl->toolSpecs();
+
+  for (int iter = 0; iter < _impl->maxIterations; ++iter) {
+    PhAiRequest request;
+    request.model = _impl->model;
+    request.messages = _impl->history;
+    request.tools = tools;
+    if (!_impl->systemPrompt.empty())
+      request.messages.insert(request.messages.begin(),
+                              {PhAiRole::System, _impl->systemPrompt});
+
+    const PhAiResponse response = provider->complete(request);
+    if (!response.ok) {
+      PhAgentEvent e;
+      e.type = PhAgentEvent::Type::Error;
+      e.text = response.errorMessage.empty() ? "request failed"
+                                             : response.errorMessage;
+      emit(e);
+      return;
+    }
+
+    _impl->history.push_back(response.message);
+
+    if (!response.message.content.empty()) {
+      PhAgentEvent e;
+      e.type = PhAgentEvent::Type::AssistantText;
+      e.text = response.message.content;
+      emit(e);
+    }
+
+    const nlohmann::json &calls = response.message.toolCalls;
+    if (!calls.is_array() || calls.empty()) {
+      PhAgentEvent e;
+      e.type = PhAgentEvent::Type::Done;
+      emit(e);
+      return;
+    }
+
+    for (const auto &call : calls) {
+      const std::string name = call.value("name", std::string());
+      const nlohmann::json args =
+          call.value("arguments", nlohmann::json::object());
+      const std::string id = call.value("id", std::string());
+
+      PhAgentEvent callEvent;
+      callEvent.type = PhAgentEvent::Type::ToolCall;
+      callEvent.toolName = name;
+      callEvent.toolArgs = args;
+      emit(callEvent);
+
+      PhAiMessage toolResult;
+      toolResult.role = PhAiRole::Tool;
+      toolResult.toolCallId = id;
+
+      PhAgentEvent resultEvent;
+      resultEvent.type = PhAgentEvent::Type::ToolResult;
+      resultEvent.toolName = name;
+      try {
+        const nlohmann::json result = _impl->catalog.call(name, args);
+        toolResult.content = result.dump();
+        resultEvent.toolResult = result;
+      } catch (const std::exception &e) {
+        toolResult.content = std::string("error: ") + e.what();
+        resultEvent.toolResult = e.what();
+        resultEvent.toolError = true;
+      }
+      emit(resultEvent);
+      _impl->history.push_back(std::move(toolResult));
+    }
+  }
+
+  PhAgentEvent e;
+  e.type = PhAgentEvent::Type::Error;
+  e.text = "agent stopped: reached max iterations";
+  emit(e);
+}
