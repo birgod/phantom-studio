@@ -1,8 +1,20 @@
-# Ignore everything in this directory
+# Ignore everything in this directory by default, so third-party plugins can be
+# dropped here for development without polluting the main repo.
 *
 
-# But whitelist these specific directories and files
+# Whitelist this file and the shared plugin build glue.
 !.gitignore
 !CMakeLists.txt
+
+# Whitelist plugins that ship with the main repo: track their whole source tree.
+# Both lines are required per directory — "!Dir/" re-includes the directory so
+# git descends into it, and "!Dir/**" re-includes its contents (the leading "*"
+# would otherwise re-ignore everything underneath).
 !PhantomPython/
-!PhantomTest/
+!PhantomPython/**
+!PhantomOpenCV/
+!PhantomOpenCV/**
+
+# Re-ignore conan-generated files that land in plugin source dirs (a later
+# pattern overrides the whitelist above).
+CMakeUserPresets.json
