@@ -1,0 +1,41 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhObject.hpp"
+#include "PhSubsystem.hpp"
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhAiProvider;
+
+// Registry of AI providers. Plugins register their backends here (mirroring
+// PhScriptingServer.registerLanguage); the editor agent and graph nodes resolve
+// a provider by name or use the default. Headless-capable.
+class PH_API PhAiServer : public PhSubsystem, public PhObject {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhAiServer();
+  ~PhAiServer() override;
+
+  PhAiServer(const PhAiServer &) = delete;
+  PhAiServer &operator=(const PhAiServer &) = delete;
+  PhAiServer(PhAiServer &&) = delete;
+  PhAiServer &operator=(PhAiServer &&) = delete;
+
+  bool initialize() override;
+  void finalize() override;
+
+  void registerProvider(const std::shared_ptr<PhAiProvider> &provider);
+  void unregisterProvider(const std::string &name);
+  bool hasProvider(const std::string &name) const;
+  PhAiProvider *getProvider(const std::string &name) const;
+  std::vector<std::string> getProviderNames() const;
+
+  // The first registered provider is the default; override explicitly here.
+  void setDefaultProvider(const std::string &name);
+  PhAiProvider *getDefaultProvider() const;
+};

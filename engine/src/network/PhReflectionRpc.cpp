@@ -76,7 +76,8 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
   return v;
 }
 
-std::vector<PhVariant> argsFromJson(const Json &params, const PhMethodInfo &info) {
+std::vector<PhVariant> argsFromJson(const Json &params,
+                                    const PhMethodInfo &info) {
   std::vector<PhVariant> args;
   if (params.contains("args") && params["args"].is_array()) {
     for (const auto &arg : params["args"]) {
@@ -207,65 +208,72 @@ PhVariant PhReflectionRpc::fromJson(const Json &value) {
     return PhVariant(value.get<std::string>());
   }
   if (value.is_object() && value.contains("$ref")) {
-    PhObject *object = PhObjectRegistry::resolve(value["$ref"].get<std::string>());
+    PhObject *object =
+        PhObjectRegistry::resolve(value["$ref"].get<std::string>());
     return object ? PhVariant(object) : PhVariant(nullptr);
   }
   return PhVariant();
 }
 
+Json PhReflectionRpc::callMethod(const Json &params) {
+  if (params.contains("object")) {
+    return callOnObject(params);
+  }
+  if (params.contains("type")) {
+    return callOnType(params);
+  }
+  throw Error{PhJsonRpcPeer::kInvalidParams, "missing 'object' or 'type'", {}};
+}
+
+Json PhReflectionRpc::getProperty(const Json &params) {
+  void *adjusted = nullptr;
+  PhPropertyInfo *prop = resolveProperty(params, adjusted);
+  return toJson(prop->getValue(adjusted));
+}
+
+Json PhReflectionRpc::setProperty(const Json &params) {
+  void *adjusted = nullptr;
+  PhPropertyInfo *prop = resolveProperty(params, adjusted);
+  return prop->setValue(adjusted, fromJson(params.at("value")));
+}
+
+Json PhReflectionRpc::describe(const Json &params) {
+  const std::string typeName = params.at("type").get<std::string>();
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  if (!type) {
+    throw Error{PhJsonRpcPeer::kInvalidParams, "unknown type: " + typeName, {}};
+  }
+  Json methods = Json::array();
+  for (size_t i = 0; i < type->getMethodCount(); ++i) {
+    const PhMethodInfo *method = type->getMethodAt(i);
+    methods.push_back({{"name", method->getName()},
+                       {"params", method->getParameterTypes().size()},
+                       {"static", method->isStatic()},
+                       {"const", method->isConst()}});
+  }
+  Json properties = Json::array();
+  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    const PhPropertyInfo *prop = type->getPropertyAt(i);
+    properties.push_back(
+        {{"name", prop->getName()}, {"readOnly", prop->isReadOnly()}});
+  }
+  return Json{{"name", type->getName()},
+              {"methods", methods},
+              {"properties", properties}};
+}
+
+Json PhReflectionRpc::listTypes(const Json &) {
+  Json names = Json::array();
+  for (auto *type : PhTypeRegistry::getAllTypes()) {
+    names.push_back(type->getName());
+  }
+  return names;
+}
+
 void PhReflectionRpc::install(PhJsonRpcPeer &peer) {
-  peer.setMethod("reflect.call", [](const Json &params) -> Json {
-    if (params.contains("object")) {
-      return callOnObject(params);
-    }
-    if (params.contains("type")) {
-      return callOnType(params);
-    }
-    throw Error{PhJsonRpcPeer::kInvalidParams, "missing 'object' or 'type'", {}};
-  });
-
-  peer.setMethod("reflect.get", [](const Json &params) -> Json {
-    void *adjusted = nullptr;
-    PhPropertyInfo *prop = resolveProperty(params, adjusted);
-    return toJson(prop->getValue(adjusted));
-  });
-
-  peer.setMethod("reflect.set", [](const Json &params) -> Json {
-    void *adjusted = nullptr;
-    PhPropertyInfo *prop = resolveProperty(params, adjusted);
-    return prop->setValue(adjusted, fromJson(params.at("value")));
-  });
-
-  peer.setMethod("reflect.describe", [](const Json &params) -> Json {
-    const std::string typeName = params.at("type").get<std::string>();
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-    if (!type) {
-      throw Error{PhJsonRpcPeer::kInvalidParams, "unknown type: " + typeName, {}};
-    }
-    Json methods = Json::array();
-    for (size_t i = 0; i < type->getMethodCount(); ++i) {
-      const PhMethodInfo *method = type->getMethodAt(i);
-      methods.push_back({{"name", method->getName()},
-                         {"params", method->getParameterTypes().size()},
-                         {"static", method->isStatic()},
-                         {"const", method->isConst()}});
-    }
-    Json properties = Json::array();
-    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
-      const PhPropertyInfo *prop = type->getPropertyAt(i);
-      properties.push_back(
-          {{"name", prop->getName()}, {"readOnly", prop->isReadOnly()}});
-    }
-    return Json{{"name", type->getName()},
-                {"methods", methods},
-                {"properties", properties}};
-  });
-
-  peer.setMethod("reflect.listTypes", [](const Json &) -> Json {
-    Json names = Json::array();
-    for (auto *type : PhTypeRegistry::getAllTypes()) {
-      names.push_back(type->getName());
-    }
-    return names;
-  });
+  peer.setMethod("reflect.call", &PhReflectionRpc::callMethod);
+  peer.setMethod("reflect.get", &PhReflectionRpc::getProperty);
+  peer.setMethod("reflect.set", &PhReflectionRpc::setProperty);
+  peer.setMethod("reflect.describe", &PhReflectionRpc::describe);
+  peer.setMethod("reflect.listTypes", &PhReflectionRpc::listTypes);
 }

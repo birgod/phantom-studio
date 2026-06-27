@@ -1,8 +1,10 @@
 #include "PhEngine.hpp"
+#include "PhAiServer.hpp"
 #include "PhAssetInstancer.hpp"
 #include "PhAssetServer.hpp"
 #include "PhAudioServer.hpp"
 #include "PhCommandServer.hpp"
+#include "PhMcpServer.hpp"
 #include "PhConfigBackend.hpp"
 #include "PhEventServer.hpp"
 #include "PhFile.hpp"
@@ -58,6 +60,8 @@ struct PhEngine::Impl {
     addIfExists(std::type_index(typeid(PhSceneServer)));
     addIfExists(std::type_index(typeid(PhOutputServer)));
     addIfExists(std::type_index(typeid(PhScriptingServer)));
+    addIfExists(std::type_index(typeid(PhAiServer)));
+    addIfExists(std::type_index(typeid(PhMcpServer)));
     addIfExists(std::type_index(typeid(PhPluginServer)));
 
     for (const auto &[typeIdx, server] : servers) {
@@ -113,6 +117,8 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhSceneServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
+  registerSubsystem(std::make_unique<PhAiServer>());
+  registerSubsystem(std::make_unique<PhMcpServer>());
   registerSubsystem(std::make_unique<PhPluginServer>());
 
   auto pluginServer = getSubsystem<PhPluginServer>();

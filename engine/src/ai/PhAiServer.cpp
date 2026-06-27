@@ -1,0 +1,74 @@
+#include "PhAiServer.hpp"
+#include "PhAiProvider.hpp"
+#include <unordered_map>
+
+struct PhAiServer::Impl {
+  std::unordered_map<std::string, std::shared_ptr<PhAiProvider>> providers;
+  std::string defaultProvider;
+  bool initialized = false;
+};
+
+PhAiServer::PhAiServer() : _impl(std::make_unique<Impl>()) {}
+
+PhAiServer::~PhAiServer() = default;
+
+bool PhAiServer::initialize() {
+  if (_impl->initialized)
+    return false;
+  _impl->initialized = true;
+  return true;
+}
+
+void PhAiServer::finalize() {
+  if (!_impl->initialized)
+    return;
+  _impl->providers.clear();
+  _impl->defaultProvider.clear();
+  _impl->initialized = false;
+}
+
+void PhAiServer::registerProvider(
+    const std::shared_ptr<PhAiProvider> &provider) {
+  if (!provider)
+    return;
+  const std::string name = provider->name();
+  if (name.empty() || _impl->providers.contains(name))
+    return;
+  _impl->providers[name] = provider;
+  if (_impl->defaultProvider.empty())
+    _impl->defaultProvider = name;
+}
+
+void PhAiServer::unregisterProvider(const std::string &name) {
+  _impl->providers.erase(name);
+  if (_impl->defaultProvider == name)
+    _impl->defaultProvider = _impl->providers.empty()
+                                 ? std::string()
+                                 : _impl->providers.begin()->first;
+}
+
+bool PhAiServer::hasProvider(const std::string &name) const {
+  return _impl->providers.contains(name);
+}
+
+PhAiProvider *PhAiServer::getProvider(const std::string &name) const {
+  auto it = _impl->providers.find(name);
+  return it == _impl->providers.end() ? nullptr : it->second.get();
+}
+
+std::vector<std::string> PhAiServer::getProviderNames() const {
+  std::vector<std::string> names;
+  names.reserve(_impl->providers.size());
+  for (const auto &[name, provider] : _impl->providers)
+    names.push_back(name);
+  return names;
+}
+
+void PhAiServer::setDefaultProvider(const std::string &name) {
+  if (_impl->providers.contains(name))
+    _impl->defaultProvider = name;
+}
+
+PhAiProvider *PhAiServer::getDefaultProvider() const {
+  return getProvider(_impl->defaultProvider);
+}

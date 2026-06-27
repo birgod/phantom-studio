@@ -1,0 +1,48 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+
+// Provider-neutral AI data types shared across the AI subsystem, graph nodes,
+// and provider plugins. Kept JSON-friendly for transport and serialization.
+
+enum class PhAiRole { System, User, Assistant, Tool };
+
+PH_API const char *phAiRoleName(PhAiRole role);
+PH_API PhAiRole phAiRoleFromName(const std::string &name);
+
+// One conversation turn. toolCalls carries assistant-requested tool uses;
+// toolCallId is set on Tool-result turns that answer them.
+struct PhAiMessage {
+  PhAiRole role = PhAiRole::User;
+  std::string content;
+  nlohmann::json toolCalls; // [{ id, name, arguments }]
+  std::string toolCallId;
+};
+
+// A tool the model may call. inputSchema is a JSON Schema object.
+struct PhAiToolSpec {
+  std::string name;
+  std::string description;
+  nlohmann::json inputSchema;
+};
+
+// A completion request handed to a provider.
+struct PhAiRequest {
+  std::string model;
+  std::vector<PhAiMessage> messages;
+  std::vector<PhAiToolSpec> tools;
+  float temperature = 1.0f;
+  int maxTokens = 0; // 0 = provider default
+};
+
+// A provider's reply.
+struct PhAiResponse {
+  bool ok = false;
+  PhAiMessage message; // assistant turn (may contain toolCalls)
+  std::string errorMessage;
+  int promptTokens = 0;
+  int completionTokens = 0;
+};

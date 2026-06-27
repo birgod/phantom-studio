@@ -1,0 +1,51 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <functional>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+
+// A registry of callable tools, expressed in MCP shape (name + description +
+// JSON-Schema input). The single tool surface shared by the MCP server (for
+// external AI tools) and in-process agent sessions / graph nodes. Handlers may
+// throw to signal execution failure.
+class PH_API PhToolCatalog {
+public:
+  using Json = nlohmann::json;
+  using Handler = std::function<Json(const Json &args)>;
+
+  struct Tool {
+    std::string name;
+    std::string description;
+    Json inputSchema; // JSON Schema object
+    Handler handler;
+  };
+
+  PhToolCatalog();
+  ~PhToolCatalog();
+
+  void add(Tool tool);
+  bool remove(const std::string &name);
+  bool has(const std::string &name) const;
+  const Tool *find(const std::string &name) const;
+  std::vector<std::string> names() const;
+  size_t size() const;
+
+  // MCP tools/list payload: [{ name, description, inputSchema }, ...].
+  Json listJson() const;
+
+  // Run a tool's handler. Throws std::out_of_range if the tool is unknown and
+  // propagates any exception the handler throws.
+  Json call(const std::string &name, const Json &args) const;
+
+  // Register the reflection-backed generic tools (engine_list_types,
+  // engine_describe_type, object_get, object_set, object_call) that let an AI
+  // introspect and drive any reflected, id-addressable object.
+  void installReflectionTools();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};
