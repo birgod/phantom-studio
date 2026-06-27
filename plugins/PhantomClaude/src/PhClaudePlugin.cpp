@@ -1,0 +1,39 @@
+#include "PhClaudePlugin.hpp"
+#include "PhClaudeProvider.hpp"
+#include <PhAiServer.hpp>
+#include <PhEngine.hpp>
+#include <PhReflection.hpp>
+
+struct PhClaudePlugin::Impl {
+  bool initialized = false;
+};
+
+PhClaudePlugin::PhClaudePlugin() : _impl(std::make_unique<Impl>()) {}
+
+PhClaudePlugin::~PhClaudePlugin() = default;
+
+bool PhClaudePlugin::initialize() {
+  if (_impl->initialized)
+    return false;
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
+    server->registerProvider(std::make_shared<PhClaudeProvider>());
+  _impl->initialized = true;
+  return true;
+}
+
+void PhClaudePlugin::finalize() {
+  if (!_impl->initialized)
+    return;
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
+    server->unregisterProvider("claude");
+  _impl->initialized = false;
+}
+
+PH_REGISTRATION {
+  PhType<PhClaudePlugin>("PhClaudePlugin")
+      .constructor<>()
+      .base_class<PhPlugin>()
+      .base_class<PhObject>()
+      .method("initialize", &PhClaudePlugin::initialize)
+      .method("finalize", &PhClaudePlugin::finalize);
+}

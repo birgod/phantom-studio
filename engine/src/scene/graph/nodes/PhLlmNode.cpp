@@ -105,10 +105,9 @@ void PhLlmNode::runJob() {
                                ? server->getDefaultProvider()
                                : server->getProvider(_impl->jobProvider);
   if (!provider) {
-    _impl->resultError =
-        "AI provider not found: " +
-        (_impl->jobProvider.empty() ? std::string("<default>")
-                                    : _impl->jobProvider);
+    _impl->resultError = "AI provider not found: " +
+                         (_impl->jobProvider.empty() ? std::string("<default>")
+                                                     : _impl->jobProvider);
     return;
   }
 
@@ -124,8 +123,8 @@ void PhLlmNode::runJob() {
   if (response.ok)
     _impl->resultText = response.message.content;
   else
-    _impl->resultError =
-        response.errorMessage.empty() ? "request failed" : response.errorMessage;
+    _impl->resultError = response.errorMessage.empty() ? "request failed"
+                                                       : response.errorMessage;
 }
 
 void PhLlmNode::publishResult() {
