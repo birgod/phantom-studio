@@ -24,6 +24,13 @@ void pngReadFromMemory(png_structp png, png_bytep outBytes,
   reader->offset += byteCountToRead;
 }
 
+void pngWriteToMemory(png_structp png, png_bytep data, png_size_t length) {
+  auto *out = static_cast<PhByteArray *>(png_get_io_ptr(png));
+  out->append(static_cast<const uint8_t *>(data), length);
+}
+
+void pngFlushMemory(png_structp) {}
+
 } // namespace
 
 bool PhPngCodec::canDecode(const uint8_t *header, size_t headerSize,
@@ -115,5 +122,73 @@ bool PhPngCodec::decode(const uint8_t *data, size_t size,
 
   png_read_image(png, rowPointers.data());
   png_destroy_read_struct(&png, &info, nullptr);
+  return true;
+}
+
+bool PhPngCodec::canEncode(const char *ext) const {
+  if (!ext) {
+    return false;
+  }
+  std::string e = ext;
+  for (char &c : e) {
+    c = static_cast<char>(tolower(c));
+  }
+  return e == "png";
+}
+
+bool PhPngCodec::encode(const PhImageEncodeInput &in, PhByteArray &out,
+                        const PhImageEncodeParams & /*params*/) const {
+  if (!in.data || in.width <= 0 || in.height <= 0) {
+    return false;
+  }
+
+  int colorType = 0;
+  switch (in.channels) {
+  case 1:
+    colorType = PNG_COLOR_TYPE_GRAY;
+    break;
+  case 3:
+    colorType = PNG_COLOR_TYPE_RGB;
+    break;
+  case 4:
+    colorType = PNG_COLOR_TYPE_RGBA;
+    break;
+  default:
+    return false;
+  }
+
+  png_structp png =
+      png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+  if (!png) {
+    return false;
+  }
+  png_infop info = png_create_info_struct(png);
+  if (!info) {
+    png_destroy_write_struct(&png, nullptr);
+    return false;
+  }
+
+  if (setjmp(png_jmpbuf(png))) {
+    png_destroy_write_struct(&png, &info);
+    return false;
+  }
+
+  out.clear();
+  png_set_write_fn(png, &out, pngWriteToMemory, pngFlushMemory);
+  png_set_IHDR(png, info, static_cast<png_uint_32>(in.width),
+               static_cast<png_uint_32>(in.height), 8, colorType,
+               PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
+               PNG_FILTER_TYPE_DEFAULT);
+  png_write_info(png, info);
+
+  const size_t rowBytes = static_cast<size_t>(in.width) * in.channels;
+  std::vector<png_bytep> rowPointers(static_cast<size_t>(in.height));
+  for (int y = 0; y < in.height; ++y) {
+    rowPointers[static_cast<size_t>(y)] =
+        const_cast<png_bytep>(in.data + static_cast<size_t>(y) * rowBytes);
+  }
+  png_write_image(png, rowPointers.data());
+  png_write_end(png, nullptr);
+  png_destroy_write_struct(&png, &info);
   return true;
 }

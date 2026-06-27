@@ -25,4 +25,7 @@ public:
   // Returns the last-registered codec that can handle the given data/extension.
   PhImageCodecInterface *findCodec(const uint8_t *header, size_t headerSize,
                                    const char *ext) const;
+
+  // Returns the last-registered codec that can encode the given extension.
+  PhImageCodecInterface *findEncoder(const char *ext) const;
 };

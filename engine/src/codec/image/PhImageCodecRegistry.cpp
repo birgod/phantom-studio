@@ -47,3 +47,14 @@ PhImageCodecInterface *PhImageCodecRegistry::findCodec(const uint8_t *header,
   }
   return nullptr;
 }
+
+PhImageCodecInterface *
+PhImageCodecRegistry::findEncoder(const char *ext) const {
+  std::shared_lock lock(_impl->mutex);
+  for (auto it = _impl->codecs.rbegin(); it != _impl->codecs.rend(); ++it) {
+    if ((*it)->canEncode(ext)) {
+      return it->get();
+    }
+  }
+  return nullptr;
+}

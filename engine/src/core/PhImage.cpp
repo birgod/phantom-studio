@@ -5,6 +5,62 @@
 #include "PhReflection.hpp"
 #include <cstring>
 
+int phChannelCount(PhPixelFormat format) {
+  switch (format) {
+  case PhPixelFormat::R8:
+  case PhPixelFormat::R16F:
+  case PhPixelFormat::R32F:
+    return 1;
+  case PhPixelFormat::RG8:
+    return 2;
+  case PhPixelFormat::RGB8:
+  case PhPixelFormat::BGR8:
+    return 3;
+  case PhPixelFormat::RGBA8:
+  case PhPixelFormat::BGRA8:
+  case PhPixelFormat::RGBA16F:
+  case PhPixelFormat::RGBA32F:
+    return 4;
+  default:
+    return 0;
+  }
+}
+
+int phBytesPerChannel(PhPixelFormat format) {
+  switch (format) {
+  case PhPixelFormat::R16F:
+  case PhPixelFormat::RGBA16F:
+    return 2;
+  case PhPixelFormat::R32F:
+  case PhPixelFormat::RGBA32F:
+    return 4;
+  case PhPixelFormat::Unknown:
+    return 0;
+  default:
+    return 1;
+  }
+}
+
+int phBytesPerPixel(PhPixelFormat format) {
+  return phChannelCount(format) * phBytesPerChannel(format);
+}
+
+bool phIsFloatFormat(PhPixelFormat format) {
+  return phBytesPerChannel(format) > 1;
+}
+
+bool phHasAlpha(PhPixelFormat format) {
+  switch (format) {
+  case PhPixelFormat::RGBA8:
+  case PhPixelFormat::BGRA8:
+  case PhPixelFormat::RGBA16F:
+  case PhPixelFormat::RGBA32F:
+    return true;
+  default:
+    return false;
+  }
+}
+
 struct PhImage::Impl {
   PhByteArray pixelData;
   int width = 0;
@@ -24,7 +80,7 @@ PhImage::PhImage(int width, int height, Format format)
   _impl->height = height;
   _impl->format = format;
 
-  size_t size = width * height * static_cast<int>(format);
+  size_t size = static_cast<size_t>(width) * height * phBytesPerPixel(format);
   _impl->pixelData.resize(size);
   _impl->pixelData.fill(0);
 }
@@ -45,8 +101,8 @@ PhImage &PhImage::operator=(PhImage &&) noexcept = default;
 int PhImage::width() const { return _impl->width; }
 int PhImage::height() const { return _impl->height; }
 PhImage::Format PhImage::format() const { return _impl->format; }
-int PhImage::channels() const { return static_cast<int>(_impl->format); }
-int PhImage::bytesPerPixel() const { return channels(); }
+int PhImage::channels() const { return phChannelCount(_impl->format); }
+int PhImage::bytesPerPixel() const { return phBytesPerPixel(_impl->format); }
 
 size_t PhImage::totalBytes() const {
   return static_cast<size_t>(_impl->width) * _impl->height * bytesPerPixel();
@@ -156,6 +212,55 @@ bool PhImage::applyResult(PhImageDecodeResult &&result) {
   return true;
 }
 
+bool PhImage::encode(const char *ext, PhByteArray &out,
+                     const PhImageEncodeParams &params) const {
+  if (!ext || !isValid()) {
+    return false;
+  }
+
+  // Encoders consume 8-bit RGB-ordered channels; reject float/swapped formats.
+  const int channels = phChannelCount(_impl->format);
+  if (phBytesPerChannel(_impl->format) != 1 ||
+      (channels != 1 && channels != 3 && channels != 4)) {
+    return false;
+  }
+
+  std::string lower = ext;
+  for (char &c : lower) {
+    c = static_cast<char>(tolower(c));
+  }
+
+  auto *codec = PhImageCodecRegistry::getInstance().findEncoder(lower.c_str());
+  if (!codec) {
+    return false;
+  }
+
+  PhImageEncodeInput in;
+  in.data = _impl->pixelData.data();
+  in.width = _impl->width;
+  in.height = _impl->height;
+  in.channels = channels;
+  return codec->encode(in, out, params);
+}
+
+bool PhImage::save(const char *filepath,
+                   const PhImageEncodeParams &params) const {
+  if (!filepath) {
+    return false;
+  }
+
+  PhByteArray encoded;
+  if (!encode(extractExtension(filepath).c_str(), encoded, params)) {
+    return false;
+  }
+
+  PhFile file(filepath);
+  if (!file.open(PhFile::WriteOnly)) {
+    return false;
+  }
+  return file.write(encoded.data(), encoded.size());
+}
+
 void PhImage::resize(int width, int height, Format format) {
   if (width <= 0 || height <= 0 || format == Format::Unknown) {
     clear();
@@ -171,7 +276,7 @@ void PhImage::resize(int width, int height, Format format) {
   _impl->height = height;
   _impl->format = format;
 
-  size_t size = static_cast<size_t>(width) * height * static_cast<int>(format);
+  size_t size = static_cast<size_t>(width) * height * phBytesPerPixel(format);
   _impl->pixelData.resize(size);
   _impl->pixelData.fill(0);
 }
@@ -307,10 +412,17 @@ PH_REGISTRATION {
       .constructor<int, int, PhImage::Format>()
       .constructor<const char *>()
       .begin_enum<PhImage::Format>("Format")
-      .value("Unknown", PhImage::Format::Unknown)
-      .value("R8", PhImage::Format::R8)
-      .value("RGB8", PhImage::Format::RGB8)
-      .value("RGBA8", PhImage::Format::RGBA8)
+      .value("Unknown", PhPixelFormat::Unknown)
+      .value("R8", PhPixelFormat::R8)
+      .value("RG8", PhPixelFormat::RG8)
+      .value("RGB8", PhPixelFormat::RGB8)
+      .value("RGBA8", PhPixelFormat::RGBA8)
+      .value("BGR8", PhPixelFormat::BGR8)
+      .value("BGRA8", PhPixelFormat::BGRA8)
+      .value("R16F", PhPixelFormat::R16F)
+      .value("RGBA16F", PhPixelFormat::RGBA16F)
+      .value("R32F", PhPixelFormat::R32F)
+      .value("RGBA32F", PhPixelFormat::RGBA32F)
       .end_enum()
       .readonly_property("width", &PhImage::width)
       .readonly_property("height", &PhImage::height)
@@ -328,6 +440,7 @@ PH_REGISTRATION {
                           &PhImage::fill))
       .method("getPixel", &PhImage::getPixel)
       .method("setPixel", &PhImage::setPixel)
+      .method("save", &PhImage::save)
       .method("clear", &PhImage::clear)
       .static_method("createSolid", &PhImage::createSolid);
 }

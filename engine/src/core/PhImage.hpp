@@ -4,9 +4,41 @@
 #include "PhColor.hpp"
 #include "PhImageCodec.hpp"
 
+// CPU-side pixel format. Channel count and byte sizes are derived through the
+// helper functions below rather than encoded in the enum value, so float and
+// channel-swapped formats can coexist with the original 8-bit set. The leading
+// values intentionally match the historical {Unknown,R8,RGB8,RGBA8} layout.
+enum class PhPixelFormat : uint8_t {
+  Unknown = 0,
+  // 8-bit unorm
+  R8 = 1,
+  RG8 = 2,
+  RGB8 = 3,
+  RGBA8 = 4,
+  // 8-bit, channel-swapped (OpenCV native ordering)
+  BGR8,
+  BGRA8,
+  // 16-bit float
+  R16F,
+  RGBA16F,
+  // 32-bit float (ML tensor interchange)
+  R32F,
+  RGBA32F,
+};
+
+PH_API int phChannelCount(PhPixelFormat format);
+PH_API int phBytesPerChannel(PhPixelFormat format);
+PH_API int phBytesPerPixel(PhPixelFormat format);
+PH_API bool phIsFloatFormat(PhPixelFormat format);
+PH_API bool phHasAlpha(PhPixelFormat format);
+
+// CPU image: a shared, format-tagged pixel buffer. Passed between graph nodes
+// and plugins as shared_ptr<const PhImage>; immutability there is by
+// convention.
 class PH_API PhImage {
 public:
-  enum class Format { Unknown = 0, R8 = 1, RGB8 = 3, RGBA8 = 4 };
+  // Alias kept for existing call sites; the canonical name is PhPixelFormat.
+  using Format = PhPixelFormat;
 
 private:
   struct Impl;
@@ -14,7 +46,7 @@ private:
 
 public:
   PhImage();
-  PhImage(int width, int height, Format format);
+  PhImage(int width, int height, PhPixelFormat format);
   explicit PhImage(const char *filepath);
   PhImage(const uint8_t *data, size_t size);
   ~PhImage();
@@ -27,7 +59,7 @@ public:
   // Image properties
   int width() const;
   int height() const;
-  Format format() const;
+  PhPixelFormat format() const;
   int channels() const;
   int bytesPerPixel() const;
   size_t totalBytes() const;
@@ -42,13 +74,18 @@ public:
   bool load(const uint8_t *data, size_t size,
             const PhImageDecodeParams &params = {});
 
+  // Encoding (format inferred from extension, e.g. "png" / "jpg").
+  bool encode(const char *ext, PhByteArray &out,
+              const PhImageEncodeParams &params = {}) const;
+  bool save(const char *filepath, const PhImageEncodeParams &params = {}) const;
+
   // Modification
-  void resize(int width, int height, Format format);
+  void resize(int width, int height, PhPixelFormat format);
   void fill(const PhColor &color);
   void fill(uint8_t r, uint8_t g = 0, uint8_t b = 0, uint8_t a = 255);
   void clear();
 
-  // Pixel access
+  // Pixel access (8-bit unorm formats; float formats return/ignore).
   PhColor getPixel(int x, int y) const;
   void setPixel(int x, int y, const PhColor &color);
 

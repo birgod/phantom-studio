@@ -7,12 +7,21 @@
 #include <unordered_map>
 
 using PhImageDecodeParams = std::unordered_map<std::string, PhVariant>;
+using PhImageEncodeParams = std::unordered_map<std::string, PhVariant>;
 
 struct PhImageDecodeResult {
   PhByteArray data;
   int width = 0;
   int height = 0;
   int channels = 0;
+};
+
+// Tightly-packed source pixels handed to an encoder.
+struct PhImageEncodeInput {
+  const uint8_t *data = nullptr;
+  int width = 0;
+  int height = 0;
+  int channels = 0; // 1, 3 or 4
 };
 
 class PhImageCodecInterface {
@@ -29,4 +38,13 @@ public:
   virtual bool decode(const uint8_t *data, size_t size,
                       PhImageDecodeResult &out,
                       const PhImageDecodeParams &params = {}) const = 0;
+
+  // Encoding is optional; codecs that support it override both. ext is the
+  // lowercase extension without dot.
+  virtual bool canEncode(const char *ext) const { return false; }
+
+  virtual bool encode(const PhImageEncodeInput &in, PhByteArray &out,
+                      const PhImageEncodeParams &params = {}) const {
+    return false;
+  }
 };
