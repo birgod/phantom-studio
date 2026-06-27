@@ -7,6 +7,8 @@
 #include <PhImageResizeNode.hpp>
 #include <PhImageTexture.hpp>
 #include <PhImageToTextureNode.hpp>
+#include <PhVideoFrameNode.hpp>
+#include <PhWebCamImageNode.hpp>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
@@ -132,6 +134,30 @@ TEST(PhImageGraphTest, LoadToTextureNodeBridges) {
   EXPECT_EQ(tex->getImage()->height(), 4);
 
   std::filesystem::remove(path);
+}
+
+TEST(PhImageGraphTest, VideoFrameNodeNoPlayerIsSafe) {
+  PhGraphScene scene;
+  auto *video = static_cast<PhVideoFrameNode *>(
+      scene.addNode(std::make_shared<PhVideoFrameNode>()));
+  auto *preview = static_cast<PhImagePreviewNode *>(
+      scene.addNode(std::make_shared<PhImagePreviewNode>()));
+  scene.connect(video->getOutputs()[0], preview->getInputs()[0]);
+  scene.process();
+
+  EXPECT_FALSE(preview->hasImage());
+  EXPECT_FALSE(video->getOutputs()[1]->value().toBool());   // playing
+  EXPECT_EQ(video->getOutputs()[2]->value().toDouble(), 0); // position
+}
+
+TEST(PhImageGraphTest, WebCamImageNodeNoCameraIsSafe) {
+  PhGraphScene scene;
+  auto *cam = static_cast<PhWebCamImageNode *>(
+      scene.addNode(std::make_shared<PhWebCamImageNode>()));
+  scene.process();
+
+  EXPECT_EQ(cam->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
+  EXPECT_FALSE(cam->getOutputs()[1]->value().toBool()); // capturing
 }
 
 TEST(PhImageGraphTest, BadPathYieldsNoImage) {

@@ -55,6 +55,11 @@ public:
   bool isCapturing() const;
   bool hasPermission() const;
 
+  // Latest captured frame as a CPU image copy (thread-safe), independent of GPU
+  // upload. Lets a node graph consume the camera without a display. Null until
+  // a frame has been captured.
+  std::shared_ptr<PhImage> acquireFrame() const;
+
   // Upload latest captured frame to GPU.
   // Called automatically each frame by PhSpriteRendererComponent2d.
   void prepareGpuResources() override;

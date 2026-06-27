@@ -248,6 +248,17 @@ bool PhWebCamTexture::hasPermission() const {
   return _impl->permissionGranted.load();
 }
 
+std::shared_ptr<PhImage> PhWebCamTexture::acquireFrame() const {
+  std::lock_guard lock(_impl->frameMutex);
+  if (!_impl->pendingBuffer || !_impl->pendingBuffer->isValid())
+    return nullptr;
+  const PhImage &src = *_impl->pendingBuffer;
+  auto copy =
+      std::make_shared<PhImage>(src.width(), src.height(), src.format());
+  std::memcpy(copy->data(), src.data(), src.totalBytes());
+  return copy;
+}
+
 void PhWebCamTexture::prepareGpuResources() {
   if (_impl->uploadBuffer)
     uploadImageToGpu(*_impl->uploadBuffer);
