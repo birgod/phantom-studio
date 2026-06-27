@@ -3,10 +3,6 @@
 #include <string>
 #include <vector>
 
-struct PhRenderConfig {
-  bool vsync = false;
-};
-
 struct PhResourceServerConfig {
   std::string root = "data";
   bool hot_reload = false;
@@ -19,7 +15,6 @@ struct PhSceneServerConfig {
 struct PhEngineConfig {
   PhSceneServerConfig scene_server;
   PhResourceServerConfig resource_server;
-  PhRenderConfig render;
 };
 
 struct PhPluginConfig {

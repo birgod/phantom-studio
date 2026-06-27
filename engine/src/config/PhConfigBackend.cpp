@@ -106,11 +106,6 @@ bool PhConfigBackend::loadEngine(PhEngineConfig &cfg, const std::string &path) {
         cfg.resource_server.hot_reload = *v;
     }
 
-    if (auto *render = tbl["render"].as_table()) {
-      if (auto v = (*render)["vsync"].value<bool>())
-        cfg.render.vsync = *v;
-    }
-
     return true;
   } catch (...) {
     return false;
@@ -131,8 +126,6 @@ bool PhConfigBackend::saveEngine(const PhEngineConfig &cfg,
       "resource_server",
       toml::table{{"root", cfg.resource_server.root},
                   {"hot_reload", cfg.resource_server.hot_reload}});
-
-  tbl.insert_or_assign("render", toml::table{{"vsync", cfg.render.vsync}});
 
   return writeTable(tbl, path);
 }
