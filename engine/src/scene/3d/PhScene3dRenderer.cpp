@@ -150,6 +150,9 @@ bool PhScene3dRenderer::renderImpl(
 
   // Render cameras with a target texture before the viewport pass.
   scene.renderTargetTextures(*commandBuffer);
+  scene.renderProjectorDepthMaps(*commandBuffer,
+                                 selectedNodes ? PhScene3dRenderMode::Editor
+                                               : PhScene3dRenderMode::Runtime);
 
   // Selection outline: rasterize selected silhouettes into the mask before the
   // viewport pass; composited after it (below).

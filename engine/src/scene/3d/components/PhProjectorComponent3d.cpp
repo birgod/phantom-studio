@@ -1,5 +1,10 @@
 #include "PhProjectorComponent3d.hpp"
+#include "PhEngine.hpp"
+#include "PhGpuDevice.hpp"
 #include "PhGpuPrimitiveBatch.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhNode3d.hpp"
 #include "PhProjection3d.hpp"
 #include "PhReflection.hpp"
@@ -166,6 +171,13 @@ struct PhProjectorComponent3d::Impl {
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float opacity = 1.0f;
+  float angleFadeStart = 0.05f;
+  float angleFadeEnd = 0.25f;
+  float occlusionBias = 0.001f;
+  int occlusionMapSize = 1024;
+  std::unique_ptr<PhGpuTexture> occlusionColorTarget;
+  std::unique_ptr<PhGpuTexture> occlusionDepthTarget;
+  std::unique_ptr<PhGpuSampler> occlusionDepthSampler;
   bool active = false;
 };
 
@@ -324,6 +336,116 @@ void PhProjectorComponent3d::setOpacity(float opacity) {
 
 float PhProjectorComponent3d::getOpacity() const { return _impl->opacity; }
 
+void PhProjectorComponent3d::setAngleFadeStart(float angleFadeStart) {
+  if (_impl->angleFadeStart == angleFadeStart)
+    return;
+  _impl->angleFadeStart = angleFadeStart;
+  notifyPropertyChanged("angleFadeStart");
+}
+
+float PhProjectorComponent3d::getAngleFadeStart() const {
+  return _impl->angleFadeStart;
+}
+
+void PhProjectorComponent3d::setAngleFadeEnd(float angleFadeEnd) {
+  if (_impl->angleFadeEnd == angleFadeEnd)
+    return;
+  _impl->angleFadeEnd = angleFadeEnd;
+  notifyPropertyChanged("angleFadeEnd");
+}
+
+float PhProjectorComponent3d::getAngleFadeEnd() const {
+  return _impl->angleFadeEnd;
+}
+
+void PhProjectorComponent3d::setOcclusionBias(float bias) {
+  if (_impl->occlusionBias == bias)
+    return;
+  _impl->occlusionBias = bias;
+  notifyPropertyChanged("occlusionBias");
+}
+
+float PhProjectorComponent3d::getOcclusionBias() const {
+  return _impl->occlusionBias;
+}
+
+void PhProjectorComponent3d::setOcclusionMapSize(int size) {
+  if (_impl->occlusionMapSize == size)
+    return;
+  _impl->occlusionMapSize = size;
+  _impl->occlusionColorTarget.reset();
+  _impl->occlusionDepthTarget.reset();
+  _impl->occlusionDepthSampler.reset();
+  notifyPropertyChanged("occlusionMapSize");
+}
+
+int PhProjectorComponent3d::getOcclusionMapSize() const {
+  return _impl->occlusionMapSize;
+}
+
+bool PhProjectorComponent3d::prepareOcclusionResources() {
+  if (_impl->occlusionMapSize <= 0)
+    return false;
+
+  const uint32_t size = static_cast<uint32_t>(_impl->occlusionMapSize);
+  const bool matches =
+      _impl->occlusionColorTarget && _impl->occlusionColorTarget->isValid() &&
+      _impl->occlusionColorTarget->width() == size &&
+      _impl->occlusionColorTarget->height() == size &&
+      _impl->occlusionDepthTarget && _impl->occlusionDepthTarget->isValid() &&
+      _impl->occlusionDepthTarget->width() == size &&
+      _impl->occlusionDepthTarget->height() == size &&
+      _impl->occlusionDepthSampler && _impl->occlusionDepthSampler->isValid();
+  if (matches)
+    return true;
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+  auto *device = gs->getDevice();
+
+  auto color = device->newTexture();
+  color->setType(PhGpuTextureType::Texture2D);
+  color->setFormat(PhGpuTextureFormat::R8);
+  color->setUsage(PhGpuTextureUsage::ColorTarget);
+  color->setSize(size, size);
+  color->setMipLevels(1);
+  if (!color->create())
+    return false;
+
+  auto depth = device->newTexture();
+  depth->setType(PhGpuTextureType::Texture2D);
+  depth->setFormat(PhGpuTextureFormat::D32F);
+  depth->setUsage(PhGpuTextureUsage::DepthStencilTarget |
+                  PhGpuTextureUsage::Sampler);
+  depth->setSize(size, size);
+  depth->setMipLevels(1);
+  if (!depth->create())
+    return false;
+
+  auto sampler = device->newSampler();
+  sampler->setMinFilter(PhGpuSamplerFilter::Nearest);
+  sampler->setMagFilter(PhGpuSamplerFilter::Nearest);
+  sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+  sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+  sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+  if (!sampler->create())
+    return false;
+
+  _impl->occlusionColorTarget = std::move(color);
+  _impl->occlusionDepthTarget = std::move(depth);
+  _impl->occlusionDepthSampler = std::move(sampler);
+  return true;
+}
+
+PhGpuTexture *PhProjectorComponent3d::getOcclusionColorTarget() const {
+  return _impl->occlusionColorTarget.get();
+}
+
+PhGpuTexture *PhProjectorComponent3d::getOcclusionDepthTarget() const {
+  return _impl->occlusionDepthTarget.get();
+}
+
 bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
   auto *texture = _impl->texture.get();
   if (!getNode() || !texture)
@@ -333,12 +455,21 @@ bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
       !texture->getGpuSampler())
     return false;
 
+  const PhMatrix4f world = getNode()->getWorldMatrix();
   out.viewProjection = getViewProjectionMatrix();
+  out.position = {world(0, 3), world(1, 3), world(2, 3)};
   out.color = _impl->color;
   out.intensity = _impl->intensity;
   out.opacity = _impl->opacity;
+  out.angleFadeStart = _impl->angleFadeStart;
+  out.angleFadeEnd = _impl->angleFadeEnd;
+  out.occlusionBias = _impl->occlusionBias;
   out.texture = texture->getGpuTexture();
   out.sampler = texture->getGpuSampler();
+  out.occlusionDepthTexture = _impl->occlusionDepthTarget.get();
+  out.occlusionDepthSampler = _impl->occlusionDepthSampler.get();
+  if (!out.occlusionDepthTexture || !out.occlusionDepthSampler)
+    return false;
   return true;
 }
 
@@ -425,5 +556,25 @@ PH_REGISTRATION {
                 &PhProjectorComponent3d::setOpacity)
       .property_meta("step", 0.01f)
       .property_meta("min", 0.0f)
-      .property_meta("max", 1.0f);
+      .property_meta("max", 1.0f)
+      .property("angleFadeStart", &PhProjectorComponent3d::getAngleFadeStart,
+                &PhProjectorComponent3d::setAngleFadeStart)
+      .property_meta("step", 0.01f)
+      .property_meta("min", -1.0f)
+      .property_meta("max", 1.0f)
+      .property("angleFadeEnd", &PhProjectorComponent3d::getAngleFadeEnd,
+                &PhProjectorComponent3d::setAngleFadeEnd)
+      .property_meta("step", 0.01f)
+      .property_meta("min", -1.0f)
+      .property_meta("max", 1.0f)
+      .property("occlusionBias", &PhProjectorComponent3d::getOcclusionBias,
+                &PhProjectorComponent3d::setOcclusionBias)
+      .property_meta("step", 0.0001f)
+      .property_meta("min", 0.0f)
+      .property("occlusionMapSize",
+                &PhProjectorComponent3d::getOcclusionMapSize,
+                &PhProjectorComponent3d::setOcclusionMapSize)
+      .property_meta("step", 128)
+      .property_meta("min", 64)
+      .property_meta("max", 4096);
 }

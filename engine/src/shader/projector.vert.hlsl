@@ -16,6 +16,8 @@ struct Input
 struct Output
 {
     float4 projectorClip : TEXCOORD0;
+    float3 worldPosition : TEXCOORD1;
+    float3 worldNormal : TEXCOORD2;
     float4 position : SV_Position;
 };
 
@@ -26,6 +28,8 @@ Output main(Input input)
 
     Output output;
     output.projectorClip = mul(projectorViewProjection, worldPosition);
+    output.worldPosition = worldPosition.xyz;
+    output.worldNormal = mul((float3x3)model, input.normal);
     output.position = mul(mvp, localPosition);
     return output;
 }

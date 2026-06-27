@@ -27,11 +27,19 @@ struct ProjectorTransformBlock {
 static_assert(sizeof(ProjectorTransformBlock) == 192,
               "ProjectorTransformBlock must be 192 bytes");
 
+struct ProjectorDepthTransformBlock {
+  float mvp[16];
+};
+static_assert(sizeof(ProjectorDepthTransformBlock) == 64,
+              "ProjectorDepthTransformBlock must be 64 bytes");
+
 struct ProjectorBlock {
   float color[4];
   float params[4];
+  float position[4];
+  float occlusion[4];
 };
-static_assert(sizeof(ProjectorBlock) == 32, "ProjectorBlock must be 32 bytes");
+static_assert(sizeof(ProjectorBlock) == 64, "ProjectorBlock must be 64 bytes");
 
 namespace {
 
@@ -105,6 +113,8 @@ float raycastMeshLocal(const PhMesh3d &mesh, const PhVector3f &origin,
 struct ProjectorPipelineCache {
   std::unique_ptr<PhGpuShader> shader;
   std::shared_ptr<PhGpuPipeline> pipeline;
+  std::unique_ptr<PhGpuShader> depthShader;
+  std::shared_ptr<PhGpuPipeline> depthPipeline;
 };
 
 ProjectorPipelineCache &projectorPipelineCache() {
@@ -128,7 +138,7 @@ bool ensureProjectorPipeline() {
     return false;
 
   shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(1);
+  shader->setFragmentSamplerCount(2);
   shader->setFragmentUniformBufferCount(1);
   if (!shader->create() || !shader->isValid())
     return false;
@@ -178,6 +188,63 @@ bool ensureProjectorPipeline() {
   return true;
 }
 
+bool ensureProjectorDepthPipeline() {
+  auto &cache = projectorPipelineCache();
+  if (cache.depthPipeline && cache.depthPipeline->isValid())
+    return true;
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+  auto *device = gs->getDevice();
+
+  auto shader = device->newShader();
+  if (!shader->loadVertexBytecodeFromFile(
+          "exe://shader/projector_depth.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile(
+          "exe://shader/projector_depth.frag.spv"))
+    return false;
+
+  shader->setVertexUniformBufferCount(1);
+  shader->setFragmentSamplerCount(0);
+  shader->setFragmentUniformBufferCount(0);
+  if (!shader->create() || !shader->isValid())
+    return false;
+
+  auto pipeline = device->newPipeline();
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+  desc.colorAttachmentCount = 1;
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::R8);
+  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = true;
+  desc.depthCompareOp = PhGpuCompareOp::Less;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+
+  PhGpuVertexBinding vb;
+  vb.binding = 0;
+  vb.stride = sizeof(PhMesh3d::Vertex);
+  vb.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vb);
+
+  PhGpuVertexAttribute position;
+  position.location = 0;
+  position.binding = 0;
+  position.format = PhGpuVertexFormat::Float3;
+  position.offset = offsetof(PhMesh3d::Vertex, position);
+  desc.vertexAttributes.push_back(position);
+
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create())
+    return false;
+
+  cache.depthShader = std::move(shader);
+  cache.depthPipeline = std::move(pipeline);
+  return true;
+}
+
 void bindProjectorPass(PhGpuCommandBuffer &commandBuffer,
                        const PhMaterialRenderContext &materialContext,
                        const PhProjectorRenderData &projector) {
@@ -199,9 +266,18 @@ void bindProjectorPass(PhGpuCommandBuffer &commandBuffer,
   pb.color[3] = projector.color.a;
   pb.params[0] = projector.intensity;
   pb.params[1] = projector.opacity;
+  pb.params[2] = projector.angleFadeStart;
+  pb.params[3] = projector.angleFadeEnd;
+  pb.position[0] = projector.position.x();
+  pb.position[1] = projector.position.y();
+  pb.position[2] = projector.position.z();
+  pb.position[3] = 1.0f;
+  pb.occlusion[0] = projector.occlusionBias;
   PhByteArray pbData(reinterpret_cast<const uint8_t *>(&pb), sizeof(pb));
   commandBuffer.pushFragmentUniformData(0, pbData);
   commandBuffer.bindFragmentSampler(0, *projector.texture, *projector.sampler);
+  commandBuffer.bindFragmentSampler(1, *projector.occlusionDepthTexture,
+                                    *projector.occlusionDepthSampler);
 }
 
 } // namespace
@@ -344,6 +420,42 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
         commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
                                   sub.vertexOffset, 0);
     }
+  }
+}
+
+void PhMeshRendererComponent3d::renderDepth3d(
+    const PhDepthRender3dContext &context) {
+  if (!_impl->mesh || !ensureProjectorDepthPipeline()) {
+    return;
+  }
+
+  auto *vb = _impl->mesh->getVertexBuffer();
+  auto *ib = _impl->mesh->getIndexBuffer();
+  if (!vb || !ib) {
+    return;
+  }
+
+  const PhMatrix4f modelMatrix =
+      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
+  ProjectorDepthTransformBlock tb{};
+  const PhMatrix4f mvp = context.viewProjection * modelMatrix;
+  std::memcpy(tb.mvp, mvp.data(), sizeof(tb.mvp));
+  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
+
+  auto &cache = projectorPipelineCache();
+  auto &commandBuffer = context.commandBuffer;
+  commandBuffer.bindGraphicsPipeline(*cache.depthPipeline);
+  commandBuffer.pushVertexUniformData(0, tbData);
+  commandBuffer.bindVertexBuffer(0, *vb, 0);
+  commandBuffer.bindIndexBuffer(*ib, 0, false);
+
+  const auto &subMeshes = _impl->mesh->getSubMeshes();
+  if (subMeshes.empty()) {
+    commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
+  } else {
+    for (const auto &sub : subMeshes)
+      commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
+                                sub.vertexOffset, 0);
   }
 }
 

@@ -21,11 +21,23 @@ enum class PhRender3dMode { Runtime, Editor };
 
 struct PhProjectorRenderData {
   PhMatrix4f viewProjection;
+  PhVector3f position = PhVector3f(0.0f, 0.0f, 0.0f);
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float opacity = 1.0f;
+  float angleFadeStart = 0.05f;
+  float angleFadeEnd = 0.25f;
+  float occlusionBias = 0.001f;
   PhGpuTexture *texture = nullptr;
   PhGpuSampler *sampler = nullptr;
+  PhGpuTexture *occlusionDepthTexture = nullptr;
+  PhGpuSampler *occlusionDepthSampler = nullptr;
+};
+
+struct PhDepthRender3dContext {
+  PhGpuCommandBuffer &commandBuffer;
+  PhMatrix4f viewProjection;
+  PhRender3dMode mode = PhRender3dMode::Runtime;
 };
 
 // Context for PhComponent3d::render3d. Bundles the command buffer and the
@@ -94,6 +106,8 @@ public:
   // Drawable components (mesh, grid, text, ...) override this. The scene drives
   // every component through this interface, so it needs no per-type knowledge.
   virtual void render3d(const PhRender3dContext &context) {}
+
+  virtual void renderDepth3d(const PhDepthRender3dContext &context) {}
 
   // Editor-only visualization (gizmos, camera frustums, light shapes). Called
   // only in the editor render mode, after geometry, so components can append to

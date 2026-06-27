@@ -60,6 +60,8 @@ public:
   // Render all cameras that have a target texture into their textures.
   // Must be called outside any active render pass (it opens its own passes).
   void renderTargetTextures(PhGpuCommandBuffer &commandBuffer);
+  void renderProjectorDepthMaps(PhGpuCommandBuffer &commandBuffer,
+                                PhScene3dRenderMode mode);
 
   // Synchronously dispatch event through the scene node tree.
   // Phase 1: priority handlers (registered via addPriorityEventHandler) are
@@ -101,6 +103,9 @@ private:
                   const PhVector3f &cameraPosition, PhScene3dRenderMode mode,
                   uint32_t viewportWidth, uint32_t viewportHeight,
                   const std::vector<PhProjectorRenderData> *projectors);
+  void renderDepthNode(PhNode3d *node, const PhDepthRender3dContext &context);
+  void renderProjectorDepthMapsLocked(PhGpuCommandBuffer &commandBuffer,
+                                      PhScene3dRenderMode mode);
 
   void renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                          PhCameraComponent3d &camera,

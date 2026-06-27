@@ -579,6 +579,20 @@ TEST(PhProjectorComponent3dTest, UsesSharedProjectionMath) {
   EXPECT_NEAR(farClip.z() / farClip.w(), 1.0f, 1e-5f);
 }
 
+TEST(PhProjectorComponent3dTest, StoresProjectionMaskControls) {
+  PhProjectorComponent3d projector;
+
+  projector.setAngleFadeStart(0.2f);
+  projector.setAngleFadeEnd(0.6f);
+  projector.setOcclusionBias(0.005f);
+  projector.setOcclusionMapSize(512);
+
+  EXPECT_FLOAT_EQ(projector.getAngleFadeStart(), 0.2f);
+  EXPECT_FLOAT_EQ(projector.getAngleFadeEnd(), 0.6f);
+  EXPECT_FLOAT_EQ(projector.getOcclusionBias(), 0.005f);
+  EXPECT_EQ(projector.getOcclusionMapSize(), 512);
+}
+
 TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {
   PhScene3d scene;
 

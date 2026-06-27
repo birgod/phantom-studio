@@ -38,6 +38,7 @@ public:
   std::shared_ptr<PhMaterial3d> getMaterialAt(uint32_t slotIndex) const;
 
   void render3d(const PhRender3dContext &context) override;
+  void renderDepth3d(const PhDepthRender3dContext &context) override;
 
   // Editor pick: AABB broad phase then triangle raycast in local space.
   float pick(const PhPickContext &context) const override;

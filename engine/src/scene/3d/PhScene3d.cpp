@@ -61,6 +61,27 @@ void collectProjectors(PhNode3d *node, PhScene3dRenderMode mode,
     collectProjectors(node->getChild(i), mode, out);
 }
 
+void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
+                                std::vector<PhProjectorComponent3d *> &out) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  if (mode == PhScene3dRenderMode::Runtime &&
+      node->hasFlag(PhNodeFlag::EditorOnly))
+    return;
+
+  for (auto *projector : node->getComponents<PhProjectorComponent3d>()) {
+    if (!projector || !projector->isEnabled())
+      continue;
+    if (mode == PhScene3dRenderMode::Runtime &&
+        projector->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
+    out.push_back(projector);
+  }
+
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    collectProjectorComponents(node->getChild(i), mode, out);
+}
+
 } // namespace
 
 PhScene3d::PhScene3d()
@@ -184,6 +205,50 @@ void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
   renderScene(commandBuffer);
 }
 
+void PhScene3d::renderProjectorDepthMaps(PhGpuCommandBuffer &commandBuffer,
+                                         PhScene3dRenderMode mode) {
+  std::lock_guard<std::mutex> lock(_impl->renderMutex);
+  renderProjectorDepthMapsLocked(commandBuffer, mode);
+}
+
+void PhScene3d::renderProjectorDepthMapsLocked(
+    PhGpuCommandBuffer &commandBuffer, PhScene3dRenderMode mode) {
+  std::vector<PhProjectorComponent3d *> projectors;
+  collectProjectorComponents(getRootNode(), mode, projectors);
+
+  for (auto *projector : projectors) {
+    if (!projector || !projector->prepareOcclusionResources())
+      continue;
+
+    auto *color = projector->getOcclusionColorTarget();
+    auto *depth = projector->getOcclusionDepthTarget();
+    if (!color || !color->isValid() || !depth || !depth->isValid())
+      continue;
+
+    PhGpuColorTargetInfo colorInfo;
+    colorInfo.texture = color;
+    colorInfo.clearColor = PhColor::Transparent;
+    colorInfo.clear = true;
+    colorInfo.store = false;
+
+    PhGpuDepthStencilTargetInfo depthInfo;
+    depthInfo.texture = depth;
+    depthInfo.clearDepth = 1.0f;
+    depthInfo.clearDepthEnabled = true;
+    depthInfo.storeDepth = true;
+
+    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
+      continue;
+
+    PhDepthRender3dContext ctx{
+        commandBuffer, projector->getViewProjectionMatrix(),
+        mode == PhScene3dRenderMode::Editor ? PhRender3dMode::Editor
+                                            : PhRender3dMode::Runtime};
+    renderDepthNode(getRootNode(), ctx);
+    commandBuffer.endRenderPass();
+  }
+}
+
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             PhCameraComponent3d &camera,
                             PhScene3dRenderMode mode, uint32_t viewportWidth,
@@ -277,6 +342,8 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     depthInfo.clearDepthEnabled = true;
     depthInfo.storeDepth = false;
 
+    renderProjectorDepthMapsLocked(commandBuffer, PhScene3dRenderMode::Runtime);
+
     if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
       continue;
     PhMatrix4f viewProjection = cam->getViewProjectionMatrix();
@@ -321,6 +388,24 @@ void PhScene3d::renderNode(
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition,
                mode, viewportWidth, viewportHeight, projectors);
+}
+
+void PhScene3d::renderDepthNode(PhNode3d *node,
+                                const PhDepthRender3dContext &context) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  if (context.mode == PhRender3dMode::Runtime &&
+      node->hasFlag(PhNodeFlag::EditorOnly))
+    return;
+
+  for (auto *c : node->getAllComponents())
+    if (c && c->isEnabled() &&
+        (context.mode == PhRender3dMode::Editor ||
+         !c->hasFlag(PhComponentFlag::EditorOnly)))
+      c->renderDepth3d(context);
+
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    renderDepthNode(node->getChild(i), context);
 }
 
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,

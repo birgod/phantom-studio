@@ -9,6 +9,7 @@
 #include <memory>
 
 class PhTexture;
+class PhGpuTexture;
 
 class PH_API PhProjectorComponent3d : public PhComponent3d {
 public:
@@ -65,6 +66,22 @@ public:
 
   void setOpacity(float opacity);
   float getOpacity() const;
+
+  void setAngleFadeStart(float angleFadeStart);
+  float getAngleFadeStart() const;
+
+  void setAngleFadeEnd(float angleFadeEnd);
+  float getAngleFadeEnd() const;
+
+  void setOcclusionBias(float bias);
+  float getOcclusionBias() const;
+
+  void setOcclusionMapSize(int size);
+  int getOcclusionMapSize() const;
+
+  bool prepareOcclusionResources();
+  PhGpuTexture *getOcclusionColorTarget() const;
+  PhGpuTexture *getOcclusionDepthTarget() const;
 
   bool getRenderData(PhProjectorRenderData &out);
 
