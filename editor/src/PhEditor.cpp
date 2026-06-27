@@ -1,6 +1,8 @@
 #include "PhEditor.hpp"
+#include "PhMainWindow.hpp"
 #include "PhUserDialog.hpp"
 
+#include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 
 #include <QAction>
@@ -14,11 +16,65 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
+#include <QTimer>
 #include <QWidget>
 
 PhEditor &PhEditor::getInstance() {
   static PhEditor editor;
   return editor;
+}
+
+PhEditor::~PhEditor() { finalize(); }
+
+void PhEditor::configureQtQuickGraphicsApi() {
+#if defined(Q_OS_MACOS)
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::MetalRhi);
+#elif defined(Q_OS_WIN)
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D12);
+#else
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::VulkanRhi);
+#endif
+}
+
+bool PhEditor::initialize() {
+  if (_initialized)
+    return true;
+
+  _mainWindow = std::make_unique<PhMainWindow>();
+  setHost(_mainWindow.get());
+
+  _engineUpdateTimer = std::make_unique<QTimer>();
+  _engineUpdateTimer->setTimerType(Qt::PreciseTimer);
+  QObject::connect(_engineUpdateTimer.get(), &QTimer::timeout, this, [] {
+    PhEngine::getInstance().update(PhEventPollMode::InputDevicesOnly);
+  });
+  _engineUpdateTimer->start(1);
+
+  _initialized = true;
+  return true;
+}
+
+void PhEditor::finalize() {
+  if (!_initialized && !_mainWindow && !_engineUpdateTimer)
+    return;
+
+  if (_engineUpdateTimer) {
+    _engineUpdateTimer->stop();
+    _engineUpdateTimer.reset();
+  }
+
+  setHost(nullptr);
+  _mainWindow.reset();
+  _initialized = false;
+}
+
+void PhEditor::show() {
+  if (!_initialized)
+    initialize();
+  if (_mainWindow)
+    _mainWindow->showMaximized();
 }
 
 // ── Drag & drop ─────────────────────────────────────────────────────────────

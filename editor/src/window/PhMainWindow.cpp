@@ -686,9 +686,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   refreshEditorState();
 
-  // Attach as the editor host now that the dock manager exists: this sets the
-  // window-server parent and flushes any panels plugins registered earlier.
-  PhEditor::getInstance().setHost(this);
+  // PhEditor attaches this window as host after construction, once the dock
+  // manager exists and plugin-contributed panels can be realized.
 }
 
 void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
@@ -721,8 +720,6 @@ PhMainWindow::~PhMainWindow() {
   // Dock teardown emits `closed` per scene; don't let that clobber the
   // persisted session.
   _suspendScenePersist = true;
-
-  PhEditor::getInstance().setHost(nullptr);
 
   // Explicitly destroy the dock manager (and its QQuickWidget/QML engines)
   // before the model objects are destroyed.  Without this, Qt's LIFO

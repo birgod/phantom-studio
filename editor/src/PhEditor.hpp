@@ -8,8 +8,11 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <memory>
 #include <vector>
 
+class PhMainWindow;
+class QTimer;
 class QWidget;
 
 // A dockable view contributed to the editor (e.g. by a plugin). Mirrors the
@@ -47,6 +50,13 @@ class PhEditor : public QObject {
 
 public:
   static PhEditor &getInstance();
+
+  static void configureQtQuickGraphicsApi();
+
+  bool initialize();
+  void finalize();
+  bool isInitialized() const { return _initialized; }
+  void show();
 
   void setHost(PhEditorHost *host);
   PhEditorHost *host() const { return _host; }
@@ -114,9 +124,13 @@ public:
 
 private:
   PhEditor() = default;
+  ~PhEditor() override;
 
   QWidget *hostWidget() const;
 
+  bool _initialized = false;
+  std::unique_ptr<PhMainWindow> _mainWindow;
+  std::unique_ptr<QTimer> _engineUpdateTimer;
   PhEditorHost *_host = nullptr;
   std::vector<PhPanelDescriptor> _pendingPanels;
 };
