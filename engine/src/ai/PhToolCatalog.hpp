@@ -45,6 +45,11 @@ public:
   // introspect and drive any reflected, id-addressable object.
   void installReflectionTools();
 
+  // Register the scene discovery tools (scene_list, scene_objects) that let an
+  // AI enumerate the open scenes and their object trees via the engine's
+  // PhSceneServer and the readonly per-scene object directory snapshot.
+  void installSceneTools();
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

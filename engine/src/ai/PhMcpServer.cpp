@@ -111,6 +111,7 @@ bool PhMcpServer::initialize() {
   if (_impl->initialized)
     return false;
   _impl->catalog.installReflectionTools();
+  _impl->catalog.installSceneTools();
   _impl->initialized = true;
   return true;
 }
