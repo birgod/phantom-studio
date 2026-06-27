@@ -161,6 +161,7 @@ bool ensureProjectorPipeline() {
   desc.sampleCount = gs->getMsaaSampleCount();
   desc.depthTestEnable = true;
   desc.depthWriteEnable = false;
+  desc.depthCompareOp = PhGpuCompareOp::LessOrEqual;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
   desc.blendEnable = true;
   desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;

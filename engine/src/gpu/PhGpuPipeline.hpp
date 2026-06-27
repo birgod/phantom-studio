@@ -70,6 +70,17 @@ enum class PhGpuBlendFactor : uint8_t {
 // Blend operation
 enum class PhGpuBlendOp : uint8_t { Add, Subtract, ReverseSubtract, Min, Max };
 
+enum class PhGpuCompareOp : uint8_t {
+  Never,
+  Less,
+  Equal,
+  LessOrEqual,
+  Greater,
+  NotEqual,
+  GreaterOrEqual,
+  Always
+};
+
 // Color component flags
 enum class PhGpuColorComponent : uint8_t {
   None = 0,
@@ -105,6 +116,7 @@ struct PhGpuGraphicsPipelineDesc {
   // Depth/Stencil
   bool depthTestEnable = false;
   bool depthWriteEnable = false;
+  PhGpuCompareOp depthCompareOp = PhGpuCompareOp::Less;
   PhGpuTextureFormat depthAttachmentFormat = PhGpuTextureFormat::Unknown;
 
   // Blending

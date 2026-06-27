@@ -145,6 +145,29 @@ SDL_GPUBlendOp convertBlendOp(PhGpuBlendOp op) {
   }
 }
 
+SDL_GPUCompareOp convertCompareOp(PhGpuCompareOp op) {
+  switch (op) {
+  case PhGpuCompareOp::Never:
+    return SDL_GPU_COMPAREOP_NEVER;
+  case PhGpuCompareOp::Less:
+    return SDL_GPU_COMPAREOP_LESS;
+  case PhGpuCompareOp::Equal:
+    return SDL_GPU_COMPAREOP_EQUAL;
+  case PhGpuCompareOp::LessOrEqual:
+    return SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+  case PhGpuCompareOp::Greater:
+    return SDL_GPU_COMPAREOP_GREATER;
+  case PhGpuCompareOp::NotEqual:
+    return SDL_GPU_COMPAREOP_NOT_EQUAL;
+  case PhGpuCompareOp::GreaterOrEqual:
+    return SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
+  case PhGpuCompareOp::Always:
+    return SDL_GPU_COMPAREOP_ALWAYS;
+  default:
+    return SDL_GPU_COMPAREOP_LESS;
+  }
+}
+
 SDL_GPUColorComponentFlags convertColorWriteMask(PhGpuColorComponent mask) {
   SDL_GPUColorComponentFlags flags = 0;
   uint8_t m = static_cast<uint8_t>(mask);
@@ -296,7 +319,7 @@ bool PhGpuPipeline::create() {
     SDL_GPUDepthStencilState depthState{};
     depthState.enable_depth_test = _impl->desc.depthTestEnable;
     depthState.enable_depth_write = _impl->desc.depthWriteEnable;
-    depthState.compare_op = SDL_GPU_COMPAREOP_LESS;
+    depthState.compare_op = convertCompareOp(_impl->desc.depthCompareOp);
     createInfo.depth_stencil_state = depthState;
   } else {
     createInfo.target_info.has_depth_stencil_target = false;
