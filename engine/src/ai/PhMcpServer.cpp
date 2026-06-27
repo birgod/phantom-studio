@@ -4,6 +4,7 @@
 #include "PhJsonRpcPeer.hpp"
 #include "PhStdioTransport.hpp"
 #include "PhToolCatalog.hpp"
+#include <algorithm>
 #include <exception>
 
 namespace {
@@ -27,7 +28,17 @@ struct PhMcpServer::Impl {
   std::function<void(std::function<void()>)> dispatcher =
       [](const std::function<void()> &task) { task(); };
 
+  std::string authToken;                  // empty = no HTTP auth
+  std::vector<std::string> toolAllowlist; // empty = all tools allowed
+
   bool initialized = false;
+
+  bool toolAllowed(const std::string &name) const {
+    if (toolAllowlist.empty())
+      return true;
+    return std::find(toolAllowlist.begin(), toolAllowlist.end(), name) !=
+           toolAllowlist.end();
+  }
 
   void installProtocol(PhJsonRpcPeer &p) {
     using Json = PhJsonRpcPeer::Json;
@@ -48,12 +59,19 @@ struct PhMcpServer::Impl {
     p.setMethod("ping", [](const Json &) -> Json { return Json::object(); });
 
     p.setMethod("tools/list", [this](const Json &) -> Json {
-      return Json{{"tools", catalog.listJson()}};
+      Json all = catalog.listJson();
+      if (toolAllowlist.empty())
+        return Json{{"tools", all}};
+      Json filtered = Json::array();
+      for (auto &tool : all)
+        if (toolAllowed(tool.value("name", std::string())))
+          filtered.push_back(tool);
+      return Json{{"tools", filtered}};
     });
 
     p.setMethod("tools/call", [this](const Json &params) -> Json {
       const std::string name = params.value("name", std::string());
-      if (!catalog.has(name)) {
+      if (!catalog.has(name) || !toolAllowed(name)) {
         throw Error{
             PhJsonRpcPeer::kMethodNotFound, "unknown tool: " + name, {}};
       }
@@ -137,6 +155,14 @@ void PhMcpServer::setDispatcher(
     _impl->dispatcher = std::move(dispatcher);
 }
 
+void PhMcpServer::setAuthToken(const std::string &token) {
+  _impl->authToken = token;
+}
+
+void PhMcpServer::setToolAllowlist(const std::vector<std::string> &tools) {
+  _impl->toolAllowlist = tools;
+}
+
 void PhMcpServer::serve(std::unique_ptr<PhRpcTransport> transport) {
   _impl->stopStream();
   _impl->streamPeer = std::make_unique<PhJsonRpcPeer>(std::move(transport));
@@ -155,6 +181,11 @@ bool PhMcpServer::serveHttp(uint16_t port, const std::string &host) {
   _impl->httpServer = std::make_unique<PhHttpServer>();
   _impl->httpServer->post(
       "/mcp", [this](const PhHttpServer::Request &req, PhHttpServer::Reply &r) {
+        if (!_impl->authToken.empty() &&
+            req.header("Authorization") != "Bearer " + _impl->authToken) {
+          r.set(401, "{\"error\":\"unauthorized\"}", "application/json");
+          return;
+        }
         const std::string response = _impl->httpPeer->handleMessage(req.body);
         // Notifications produce no response body.
         r.set(response.empty() ? 202 : 200, response, "application/json");

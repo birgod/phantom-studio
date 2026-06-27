@@ -35,6 +35,8 @@ struct PhPanelsConfig {
 struct PhMcpConfig {
   bool enabled = true;
   uint16_t port = 8765;
+  std::string token;              // empty = no auth (localhost only)
+  std::vector<std::string> tools; // empty = expose all tools
 };
 
 struct PhScenesConfig {

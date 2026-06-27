@@ -2118,6 +2118,8 @@ void PhMainWindow::applyMcpConfig() {
         qApp, [task = std::move(task)]() { task(); },
         Qt::BlockingQueuedConnection);
   });
+  mcp->setAuthToken(cfg.token);
+  mcp->setToolAllowlist(cfg.tools);
 
   if (mcp->serveHttp(cfg.port)) {
     _mcpServedPort = mcp->httpPort();

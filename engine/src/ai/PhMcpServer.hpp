@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhToolCatalog;
 class PhRpcTransport;
@@ -32,6 +33,14 @@ public:
   PhToolCatalog &catalog();
 
   void setServerInfo(const std::string &name, const std::string &version);
+
+  // Require `Authorization: Bearer <token>` on HTTP requests. Empty (default)
+  // disables auth (rely on the localhost bind). No effect on stdio.
+  void setAuthToken(const std::string &token);
+
+  // Restrict which tools are listed and callable. Empty (default) exposes all
+  // registered tools. Applies to every transport.
+  void setToolAllowlist(const std::vector<std::string> &tools);
 
   // Set how tool handlers are executed. The editor passes a dispatcher that
   // marshals the call onto its GUI/runtime thread (and blocks until done) so

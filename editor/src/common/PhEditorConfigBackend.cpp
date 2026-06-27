@@ -37,6 +37,14 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
         cfg.mcp.enabled = *v;
       if (auto v = (*mcp)["port"].value<int64_t>())
         cfg.mcp.port = static_cast<uint16_t>(*v);
+      if (auto v = (*mcp)["token"].value<std::string>())
+        cfg.mcp.token = *v;
+      if (auto *arr = (*mcp)["tools"].as_array()) {
+        cfg.mcp.tools.clear();
+        for (auto &el : *arr)
+          if (auto v = el.value<std::string>())
+            cfg.mcp.tools.push_back(*v);
+      }
     }
 
     if (auto *scenes = tbl["scenes"].as_table()) {
@@ -178,9 +186,14 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
                             {"resource_browser", cfg.panels.resource_browser},
                             {"node_graph", cfg.panels.node_graph}});
 
-  tbl.insert_or_assign(
-      "mcp", toml::table{{"enabled", cfg.mcp.enabled},
-                         {"port", static_cast<int64_t>(cfg.mcp.port)}});
+  toml::array mcpTools;
+  for (const auto &t : cfg.mcp.tools)
+    mcpTools.push_back(t);
+  tbl.insert_or_assign("mcp",
+                       toml::table{{"enabled", cfg.mcp.enabled},
+                                   {"port", static_cast<int64_t>(cfg.mcp.port)},
+                                   {"token", cfg.mcp.token},
+                                   {"tools", std::move(mcpTools)}});
 
   toml::array openScenes;
   for (const auto &s : cfg.scenes.open)

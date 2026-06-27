@@ -1,4 +1,5 @@
 #include "PhHttpClient.hpp"
+#include "PhJsonRpcPeer.hpp"
 #include "PhMcpServer.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhObject.hpp"
@@ -121,6 +122,45 @@ TEST_F(McpHttpFixture, DispatcherRunsToolOnDesignatedThread) {
        {"params", {{"name", "thread_probe"}, {"arguments", Json::object()}}}});
   ASSERT_TRUE(res.contains("result")) << res.dump();
   EXPECT_EQ(toolThread, dispatchThread);
+}
+
+TEST_F(McpHttpFixture, AuthTokenEnforced) {
+  server.setAuthToken("secret");
+  PhHttpClient client(loopbackUrl(server.httpPort()));
+  const std::string body = R"({"jsonrpc":"2.0","id":1,"method":"ping"})";
+
+  auto unauth = client.post("/mcp", body, "application/json");
+  EXPECT_EQ(unauth.status, 401);
+
+  auto wrong = client.post("/mcp", body, "application/json",
+                           {{"Authorization", "Bearer nope"}});
+  EXPECT_EQ(wrong.status, 401);
+
+  auto ok = client.post("/mcp", body, "application/json",
+                        {{"Authorization", "Bearer secret"}});
+  EXPECT_EQ(ok.status, 200);
+}
+
+TEST_F(McpHttpFixture, ToolAllowlistFilters) {
+  server.setToolAllowlist({"scene_list"});
+
+  Json list = rpc({{"jsonrpc", "2.0"},
+                   {"id", 1},
+                   {"method", "tools/list"},
+                   {"params", {}}});
+  ASSERT_TRUE(list.contains("result")) << list.dump();
+  EXPECT_EQ(list["result"]["tools"].size(), 1u);
+  EXPECT_EQ(list["result"]["tools"][0]["name"], "scene_list");
+
+  // A registered-but-disallowed tool is rejected as unknown.
+  Json call = rpc({{"jsonrpc", "2.0"},
+                   {"id", 2},
+                   {"method", "tools/call"},
+                   {"params",
+                    {{"name", "object_get"},
+                     {"arguments", {{"object", "x"}, {"property", "y"}}}}}});
+  ASSERT_TRUE(call.contains("error")) << call.dump();
+  EXPECT_EQ(call["error"]["code"].get<int>(), PhJsonRpcPeer::kMethodNotFound);
 }
 
 TEST_F(McpHttpFixture, NotificationGetsNoResultBody) {
