@@ -9,6 +9,7 @@
 #include <PhImageTexture.hpp>
 #include <PhImageToBase64Node.hpp>
 #include <PhImageToTextureNode.hpp>
+#include <PhTextureSourceNode.hpp>
 #include <PhValueNode.hpp>
 #include <PhVideoFrameNode.hpp>
 #include <PhWebCamImageNode.hpp>
@@ -218,6 +219,35 @@ TEST(PhImageGraphTest, SaveWritesFileOnTrigger) {
 
   std::filesystem::remove(srcPath);
   std::filesystem::remove(outPath);
+}
+
+TEST(PhImageGraphTest, TextureSourceEmitsResourceImage) {
+  auto tex = std::make_shared<PhImageTexture>();
+  auto img = std::make_shared<PhImage>(11, 7, PhPixelFormat::RGBA8);
+  img->fill(5, 6, 7, 255);
+  tex->setImage(img);
+
+  PhGraphScene scene;
+  auto *source = static_cast<PhTextureSourceNode *>(
+      scene.addNode(std::make_shared<PhTextureSourceNode>()));
+  auto *preview = static_cast<PhImagePreviewNode *>(
+      scene.addNode(std::make_shared<PhImagePreviewNode>()));
+  source->setTexture(PhSharedRef<PhTexture>(tex));
+
+  scene.connect(source->getOutputs()[0], preview->getInputs()[0]);
+  scene.process();
+
+  ASSERT_TRUE(preview->hasImage());
+  EXPECT_EQ(preview->imageWidth(), 11);
+  EXPECT_EQ(preview->imageHeight(), 7);
+}
+
+TEST(PhImageGraphTest, TextureSourceNoTextureIsSafe) {
+  PhGraphScene scene;
+  auto *source = static_cast<PhTextureSourceNode *>(
+      scene.addNode(std::make_shared<PhTextureSourceNode>()));
+  scene.process();
+  EXPECT_EQ(source->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
 }
 
 TEST(PhImageGraphTest, BadPathYieldsNoImage) {
