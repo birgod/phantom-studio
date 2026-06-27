@@ -42,6 +42,10 @@ void PhVideoTexture::prepareGpuResources() {
   }
 }
 
+std::shared_ptr<PhImage> PhVideoTexture::acquireImage() const {
+  return _impl->uploaded;
+}
+
 void PhVideoTexture::update() {
   if (!_impl->player)
     return;

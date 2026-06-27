@@ -654,8 +654,11 @@ QVariantList nodeParams(PhGraphNode *node,
   for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
     auto *prop = ti->getPropertyAt(i);
     const std::string name = prop->getName();
-    if (prop->isReadOnly() || name == "position" || name == "width" ||
-        name == "id" || name == "name")
+    // getPropertyAt is own-properties only, so the node's editor-layout fields
+    // (position/width) from PhGraphNode are never iterated here; only skip a
+    // node's own identity fields. (A node's own "width", e.g. Image Resize, is
+    // a real parameter and must show.)
+    if (prop->isReadOnly() || name == "id" || name == "name")
       continue;
 
     // Resource references (PhSharedRef<T>, e.g. a texture): a resource picker.

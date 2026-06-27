@@ -59,6 +59,9 @@ public:
   // upload. Lets a node graph consume the camera without a display. Null until
   // a frame has been captured.
   std::shared_ptr<PhImage> acquireFrame() const;
+  std::shared_ptr<PhImage> acquireImage() const override {
+    return acquireFrame();
+  }
 
   // Upload latest captured frame to GPU.
   // Called automatically each frame by PhSpriteRendererComponent2d.

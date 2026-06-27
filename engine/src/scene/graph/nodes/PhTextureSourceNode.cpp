@@ -1,9 +1,9 @@
 #include "PhTextureSourceNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
-#include "PhImageTexture.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include "PhTexture.hpp"
 
 struct PhTextureSourceNode::Impl {
   PhResourceRef<PhTexture> texture;
@@ -31,9 +31,8 @@ void PhTextureSourceNode::onLoad() { _impl->texture.setActive(true); }
 void PhTextureSourceNode::onUnload() { _impl->texture.setActive(false); }
 
 void PhTextureSourceNode::process() {
-  std::shared_ptr<PhImage> image;
-  if (auto *tex = dynamic_cast<PhImageTexture *>(_impl->texture.get()))
-    image = tex->getImage();
+  auto *tex = _impl->texture.get();
+  std::shared_ptr<PhImage> image = tex ? tex->acquireImage() : nullptr;
 
   auto outs = getOutputs();
   if (!outs.empty())

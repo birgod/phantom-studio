@@ -54,14 +54,19 @@ public:
   // return false.
   virtual bool isLive() const { return false; }
 
+  // Current pixels as a CPU image, for consumers that process on the CPU (e.g.
+  // a node graph). Texture types backed by a CPU image override this; GPU-only
+  // targets (render textures) return null until async readback exists.
+  virtual std::shared_ptr<PhImage> acquireImage() const { return nullptr; }
+
 protected:
   void onEnable() override;
   void onDisable() override;
 
   bool uploadImageToGpu(const PhImage &image);
 
-  // Create a GPU color target (ColorTarget|Sampler) + sampler owned by the base.
-  // Used by render targets (e.g. PhRenderTexture). No image upload.
+  // Create a GPU color target (ColorTarget|Sampler) + sampler owned by the
+  // base. Used by render targets (e.g. PhRenderTexture). No image upload.
   bool createColorTarget(int width, int height, PhGpuTextureFormat format);
 
   void markGpuDirty();
