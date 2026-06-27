@@ -1,11 +1,26 @@
 #include "PhToolCatalog.hpp"
+#include "PhAddGraphNodeCommand.hpp"
+#include "PhCommandServer.hpp"
+#include "PhConnectGraphCommand.hpp"
 #include "PhEngine.hpp"
+#include "PhGraphNode.hpp"
+#include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
 #include "PhJsonRpcPeer.hpp"
+#include "PhObjectRegistry.hpp"
+#include "PhPropertyEditSession.hpp"
 #include "PhReflectionRpc.hpp"
+#include "PhRemoveGraphNodeCommand.hpp"
 #include "PhScene.hpp"
+#include "PhSceneObject.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include "PhVariant.hpp"
+#include <exception>
+#include <memory>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -89,6 +104,84 @@ PhToolCatalog::Json objectSchema(std::vector<const char *> required) {
   return Json{{"type", "object"}, {"properties", props}, {"required", req}};
 }
 
+PhSceneServer *sceneServer() {
+  return PhEngine::getInstance().getSubsystem<PhSceneServer>();
+}
+
+// Run a reflection helper on the thread that owns the params' "object": when
+// the object belongs to a scene runtime, execute synchronously on that
+// runtime's thread; otherwise inline. Keeps live-scene access on the owning
+// thread, since editor runtimes run their scene on a dedicated loop thread.
+PhToolCatalog::Json
+runReflection(const PhToolCatalog::Json &params,
+              PhReflectionRpc::Json (*fn)(const PhReflectionRpc::Json &)) {
+  std::shared_ptr<PhSceneRuntime> runtime;
+  if (auto *server = sceneServer()) {
+    const std::string objectId = params.value("object", std::string());
+    if (!objectId.empty())
+      runtime = server->findRuntimeForObject(objectId);
+  }
+  if (!runtime)
+    return reflect([&] { return fn(params); });
+
+  PhToolCatalog::Json result;
+  std::exception_ptr error;
+  runtime->runTaskSync([&](PhScene &) {
+    try {
+      result = fn(params);
+    } catch (...) {
+      error = std::current_exception();
+    }
+  });
+  if (error) {
+    try {
+      std::rethrow_exception(error);
+    } catch (const PhJsonRpcPeer::Error &e) {
+      throw std::runtime_error(e.message);
+    }
+  }
+  return result;
+}
+
+// Set a property as one undoable step. For a scene object the edit runs on the
+// owning runtime thread and is recorded in the command history via
+// PhPropertyEditSession (honoring the edit-lock); otherwise it falls back to a
+// direct reflection set (no undo).
+PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
+  const std::string objectId = args.value("object", std::string());
+  std::shared_ptr<PhSceneRuntime> runtime;
+  if (auto *server = sceneServer(); server && !objectId.empty())
+    runtime = server->findRuntimeForObject(objectId);
+  if (!runtime)
+    return reflect([&] { return PhReflectionRpc::setProperty(args); });
+
+  const std::string propName = args.at("property").get<std::string>();
+  const PhVariant value = PhReflectionRpc::fromJson(args.at("value"));
+  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+
+  bool applied = false;
+  bool locked = false;
+  runtime->runTaskSync([&](PhScene &) {
+    PhObject *target = PhObjectRegistry::resolve(objectId);
+    if (!target)
+      return;
+    if (propName != "locked")
+      if (auto *so = dynamic_cast<PhSceneObject *>(target);
+          so && so->isLockedInHierarchy()) {
+        locked = true;
+        return;
+      }
+    PhPropertyEditSession session;
+    session.apply(commands, target, propName, value);
+    applied = true;
+  });
+  if (locked)
+    throw std::runtime_error("object is locked: " + objectId);
+  if (!applied)
+    throw std::runtime_error("object not found: " + objectId);
+  return true;
+}
+
 } // namespace
 
 void PhToolCatalog::installReflectionTools() {
@@ -106,19 +199,19 @@ void PhToolCatalog::installReflectionTools() {
 
   add({"object_get", "Get a property value from a live object addressed by id.",
        objectSchema({"object", "property"}), [](const Json &args) {
-         return reflect([&] { return PhReflectionRpc::getProperty(args); });
+         return runReflection(args, &PhReflectionRpc::getProperty);
        }});
 
-  add({"object_set", "Set a property on a live object addressed by id.",
+  add({"object_set",
+       "Set a property on a live object addressed by id (undoable for scene "
+       "objects).",
        [] {
          Json schema = objectSchema({"object", "property"});
          schema["properties"]["value"] = Json::object();
          schema["required"].push_back("value");
          return schema;
        }(),
-       [](const Json &args) {
-         return reflect([&] { return PhReflectionRpc::setProperty(args); });
-       }});
+       [](const Json &args) { return setProperty(args); }});
 
   add({"object_call",
        "Invoke a reflected method on a live object (by id) or static method on "
@@ -131,7 +224,7 @@ void PhToolCatalog::installReflectionTools() {
          return schema;
        }(),
        [](const Json &args) {
-         return reflect([&] { return PhReflectionRpc::callMethod(args); });
+         return runReflection(args, &PhReflectionRpc::callMethod);
        }});
 }
 
@@ -181,8 +274,27 @@ PhToolCatalog::Json entryToJson(const PhSceneObjectDirectoryEntry &e) {
               {"properties", props}};
 }
 
-PhSceneServer *sceneServer() {
-  return PhEngine::getInstance().getSubsystem<PhSceneServer>();
+// Pick a port by name, or the first one when name is empty.
+PhGraphPort *pickPort(const std::vector<PhGraphPort *> &ports,
+                      const std::string &name) {
+  if (ports.empty())
+    return nullptr;
+  if (name.empty())
+    return ports.front();
+  for (auto *p : ports)
+    if (p->getName() == name)
+      return p;
+  return nullptr;
+}
+
+std::string portNames(const std::vector<PhGraphPort *> &ports) {
+  std::string s;
+  for (auto *p : ports) {
+    if (!s.empty())
+      s += ", ";
+    s += p->getName();
+  }
+  return s;
 }
 
 } // namespace
@@ -208,8 +320,7 @@ void PhToolCatalog::installSceneTools() {
   add({"scene_objects",
        "List a scene's object tree (id, parentId, name, kind, type, current "
        "properties). Params: { scene: <sceneId> }.",
-       objectSchema({"scene"}),
-       [](const Json &args) -> Json {
+       objectSchema({"scene"}), [](const Json &args) -> Json {
          auto *server = sceneServer();
          if (!server)
            throw std::runtime_error("scene server unavailable");
@@ -223,7 +334,184 @@ void PhToolCatalog::installSceneTools() {
          Json objects = Json::array();
          for (const auto &entry : directory->objects)
            objects.push_back(entryToJson(entry));
-         return Json{{"rootId", directory->rootObjectId},
-                     {"objects", objects}};
+         return Json{{"rootId", directory->rootObjectId}, {"objects", objects}};
+       }});
+
+  add({"scene_create_node",
+       "Create a graph node of the given reflected type in a graph scene "
+       "(undoable). Params: { scene: <sceneId>, type: <PhGraphNode subtype>, "
+       "x?, y? }. Returns the new node id.",
+       [] {
+         Json schema = objectSchema({"scene", "type"});
+         schema["properties"]["x"] = {{"type", "number"}};
+         schema["properties"]["y"] = {{"type", "number"}};
+         return schema;
+       }(),
+       [](const Json &args) -> Json {
+         auto *server = sceneServer();
+         if (!server)
+           throw std::runtime_error("scene server unavailable");
+         const std::string sceneId = args.at("scene").get<std::string>();
+         const std::string typeName = args.at("type").get<std::string>();
+
+         auto runtime = server->getRuntimeForSceneId(sceneId);
+         if (!runtime)
+           throw std::runtime_error("no runtime for scene: " + sceneId);
+         if (server->getSceneTypeForId(sceneId) !=
+             PhScene::SceneType::SceneGraph)
+           throw std::runtime_error("not a graph scene: " + sceneId);
+
+         std::shared_ptr<PhGraphNode> node;
+         if (PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName)) {
+           PhVariant v = ti->create(std::vector<PhVariant>{});
+           if (auto sp = v.getObjectRef())
+             node = std::static_pointer_cast<PhGraphNode>(sp);
+         }
+         if (!node)
+           throw std::runtime_error("unknown graph node type: " + typeName);
+
+         // Base nodes ship without ports; give a connectable default pair.
+         if (node->getAllPorts().empty()) {
+           node->addInput("in");
+           node->addOutput("out");
+         }
+         node->setPosition({static_cast<float>(args.value("x", 0.0)),
+                            static_cast<float>(args.value("y", 0.0))});
+
+         const std::string nodeId = node->getId();
+         auto *commands =
+             PhEngine::getInstance().getSubsystem<PhCommandServer>();
+         runtime->runTaskSync([commands, node](PhScene &scene) {
+           if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+             return;
+           auto &graph = static_cast<PhGraphScene &>(scene);
+           if (commands)
+             commands->execute(
+                 std::make_unique<PhAddGraphNodeCommand>(&graph, node));
+           else
+             graph.addNode(node);
+         });
+         return Json{{"id", nodeId}, {"type", typeName}};
+       }});
+
+  add({"scene_connect_nodes",
+       "Connect an output port of one graph node to an input port of another "
+       "(undoable). Params: { scene, from: <nodeId>, to: <nodeId>, fromPort?, "
+       "toPort? }. Ports default to the node's first output/input.",
+       [] {
+         Json schema = objectSchema({"scene", "from", "to"});
+         schema["properties"]["fromPort"] = {{"type", "string"}};
+         schema["properties"]["toPort"] = {{"type", "string"}};
+         return schema;
+       }(),
+       [](const Json &args) -> Json {
+         auto *server = sceneServer();
+         if (!server)
+           throw std::runtime_error("scene server unavailable");
+         const std::string sceneId = args.at("scene").get<std::string>();
+         auto runtime = server->getRuntimeForSceneId(sceneId);
+         if (!runtime)
+           throw std::runtime_error("no runtime for scene: " + sceneId);
+         if (server->getSceneTypeForId(sceneId) !=
+             PhScene::SceneType::SceneGraph)
+           throw std::runtime_error("not a graph scene: " + sceneId);
+
+         const std::string fromId = args.at("from").get<std::string>();
+         const std::string toId = args.at("to").get<std::string>();
+         const std::string fromPortName = args.value("fromPort", std::string());
+         const std::string toPortName = args.value("toPort", std::string());
+         auto *commands =
+             PhEngine::getInstance().getSubsystem<PhCommandServer>();
+
+         std::string error, outName, inName;
+         runtime->runTaskSync([&](PhScene &scene) {
+           if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+             return;
+           auto &graph = static_cast<PhGraphScene &>(scene);
+           auto *fromNode = graph.findNode(fromId);
+           auto *toNode = graph.findNode(toId);
+           if (!fromNode) {
+             error = "from node not found: " + fromId;
+             return;
+           }
+           if (!toNode) {
+             error = "to node not found: " + toId;
+             return;
+           }
+           auto *fromPort = pickPort(fromNode->getOutputs(), fromPortName);
+           if (!fromPort) {
+             error = "output port not found; available: " +
+                     portNames(fromNode->getOutputs());
+             return;
+           }
+           auto *toPort = pickPort(toNode->getInputs(), toPortName);
+           if (!toPort) {
+             error = "input port not found; available: " +
+                     portNames(toNode->getInputs());
+             return;
+           }
+           if (!graph.canConnect(fromPort, toPort)) {
+             error = "ports cannot be connected (type/direction mismatch)";
+             return;
+           }
+           outName = fromPort->getName();
+           inName = toPort->getName();
+           if (commands)
+             commands->execute(std::make_unique<PhConnectGraphCommand>(
+                 &graph, fromPort, toPort));
+           else
+             graph.connect(fromPort, toPort);
+         });
+         if (!error.empty())
+           throw std::runtime_error(error);
+         return Json{{"from", fromId},
+                     {"fromPort", outName},
+                     {"to", toId},
+                     {"toPort", inName}};
+       }});
+
+  add({"scene_delete_node",
+       "Remove a node from a graph scene (undoable). Params: { scene, node: "
+       "<nodeId> }.",
+       objectSchema({"scene", "node"}), [](const Json &args) -> Json {
+         auto *server = sceneServer();
+         if (!server)
+           throw std::runtime_error("scene server unavailable");
+         const std::string sceneId = args.at("scene").get<std::string>();
+         auto runtime = server->getRuntimeForSceneId(sceneId);
+         if (!runtime)
+           throw std::runtime_error("no runtime for scene: " + sceneId);
+         if (server->getSceneTypeForId(sceneId) !=
+             PhScene::SceneType::SceneGraph)
+           throw std::runtime_error("not a graph scene: " + sceneId);
+
+         const std::string nodeId = args.at("node").get<std::string>();
+         auto *commands =
+             PhEngine::getInstance().getSubsystem<PhCommandServer>();
+
+         bool found = false, locked = false;
+         runtime->runTaskSync([&](PhScene &scene) {
+           if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+             return;
+           auto &graph = static_cast<PhGraphScene &>(scene);
+           auto *node = graph.findNode(nodeId);
+           if (!node)
+             return;
+           found = true;
+           if (node->isLockedInHierarchy()) {
+             locked = true;
+             return;
+           }
+           if (commands)
+             commands->execute(
+                 std::make_unique<PhRemoveGraphNodeCommand>(&graph, node));
+           else
+             graph.removeNode(node);
+         });
+         if (locked)
+           throw std::runtime_error("node is locked: " + nodeId);
+         if (!found)
+           throw std::runtime_error("node not found: " + nodeId);
+         return true;
        }});
 }
