@@ -2,9 +2,6 @@
 #include "PhGraphPort.hpp"
 #include "PhHttpClient.hpp"
 #include "PhReflection.hpp"
-#include <chrono>
-#include <cstdint>
-#include <future>
 #include <string>
 #include <utility>
 
@@ -26,14 +23,22 @@ std::pair<std::string, std::string> splitUrl(const std::string &url) {
 } // namespace
 
 struct PhHttpRequestNode::Impl {
+  // Authoring properties (graph thread).
   std::string url = "http://127.0.0.1:8080/";
   Method method = Method::Get;
   std::string contentType = "application/json";
 
-  std::string lastTrigger;
-  bool hasTrigger = false;
+  // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
+  std::string jobUrl;
+  Method jobMethod = Method::Get;
+  std::string jobBody;
+  std::string jobContentType;
 
-  std::future<PhHttpClient::Response> pending;
+  // Result written by runJob(), moved to published fields in publishResult().
+  int resultStatus = 0;
+  std::string resultBody;
+
+  // Published outputs (graph thread), emitted every tick.
   int status = 0;
   std::string response;
 };
@@ -79,78 +84,55 @@ void PhHttpRequestNode::setContentType(const std::string &contentType) {
   notifyPropertyChanged("contentType");
 }
 
-void PhHttpRequestNode::onStart() {
-  _impl->hasTrigger = false;
-  _impl->lastTrigger.clear();
+void PhHttpRequestNode::onAsyncReset() {
   _impl->status = 0;
   _impl->response.clear();
-  _impl->pending = {};
 }
 
-void PhHttpRequestNode::onStop() {
-  if (_impl->pending.valid()) {
-    _impl->pending.wait();
-  }
-  _impl->pending = {};
-}
-
-void PhHttpRequestNode::process() {
-  // Collect a completed request.
-  if (_impl->pending.valid() &&
-      _impl->pending.wait_for(std::chrono::seconds(0)) ==
-          std::future_status::ready) {
-    const auto result = _impl->pending.get();
-    _impl->status = result.status;
-    _impl->response = result.body;
-  }
-
+bool PhHttpRequestNode::prepareJob() {
   auto ins = getInputs();
   const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
-  const std::string body = ins.size() > 1 ? ins[1]->value().toString() : "";
+  if (!detectTrigger(triggerValue))
+    return false;
 
-  // Fire on a change of the trigger input (skipping the initial empty value),
-  // and only when no request is in flight.
-  bool fire = false;
-  if (triggerValue.isValid()) {
-    const std::string trigger = triggerValue.toString();
-    if (!_impl->hasTrigger || trigger != _impl->lastTrigger) {
-      fire = _impl->hasTrigger || !trigger.empty();
-      _impl->lastTrigger = trigger;
-      _impl->hasTrigger = true;
-    }
-  }
+  // Snapshot inputs/properties for the worker thread.
+  _impl->jobUrl = _impl->url;
+  _impl->jobMethod = _impl->method;
+  _impl->jobContentType = _impl->contentType;
+  _impl->jobBody = ins.size() > 1 ? ins[1]->value().toString() : "";
+  return true;
+}
 
-  if (fire && !_impl->pending.valid()) {
-    const std::string url = _impl->url;
-    const Method method = _impl->method;
-    const std::string contentType = _impl->contentType;
-    _impl->pending =
-        std::async(std::launch::async,
-                   [url, method, body, contentType]() -> PhHttpClient::Response {
-                     const auto [base, path] = splitUrl(url);
-                     PhHttpClient client(base);
-                     client.setConnectionTimeout(5);
-                     client.setReadTimeout(10);
-                     if (method == Method::Post) {
-                       return client.post(path, body, contentType);
-                     }
-                     return client.get(path);
-                   });
-  }
+void PhHttpRequestNode::runJob() {
+  const auto [base, path] = splitUrl(_impl->jobUrl);
+  PhHttpClient client(base);
+  client.setConnectionTimeout(5);
+  client.setReadTimeout(10);
+  const PhHttpClient::Response result =
+      _impl->jobMethod == Method::Post
+          ? client.post(path, _impl->jobBody, _impl->jobContentType)
+          : client.get(path);
+  _impl->resultStatus = result.status;
+  _impl->resultBody = result.body;
+}
 
+void PhHttpRequestNode::publishResult() {
+  _impl->status = _impl->resultStatus;
+  _impl->response = _impl->resultBody;
+}
+
+void PhHttpRequestNode::onProcessTick() {
   auto outs = getOutputs();
-  if (outs.size() > 0) {
+  if (outs.size() > 0)
     outs[0]->setValue(PhVariant(_impl->status));
-  }
-  if (outs.size() > 1) {
+  if (outs.size() > 1)
     outs[1]->setValue(PhVariant(_impl->response));
-  }
 }
 
 PH_REGISTRATION {
   PhType<PhHttpRequestNode>("PhHttpRequestNode")
       .constructor<>()
-      .base_class<PhGraphNode>()
+      .base_class<PhAsyncGraphNode>()
       .begin_enum<PhHttpRequestNode::Method>("HttpMethod")
       .value("GET", PhHttpRequestNode::Method::Get)
       .value("POST", PhHttpRequestNode::Method::Post)
