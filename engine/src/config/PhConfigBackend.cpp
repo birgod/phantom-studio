@@ -99,13 +99,6 @@ bool PhConfigBackend::loadEngine(PhEngineConfig &cfg, const std::string &path) {
       }
     }
 
-    if (auto *rs = tbl["resource_server"].as_table()) {
-      if (auto v = (*rs)["root"].value<std::string>())
-        cfg.resource_server.root = *v;
-      if (auto v = (*rs)["hot_reload"].value<bool>())
-        cfg.resource_server.hot_reload = *v;
-    }
-
     return true;
   } catch (...) {
     return false;
@@ -121,11 +114,6 @@ bool PhConfigBackend::saveEngine(const PhEngineConfig &cfg,
     startupArr.push_back(s);
   tbl.insert_or_assign("scene_server",
                        toml::table{{"startup_scenes", std::move(startupArr)}});
-
-  tbl.insert_or_assign(
-      "resource_server",
-      toml::table{{"root", cfg.resource_server.root},
-                  {"hot_reload", cfg.resource_server.hot_reload}});
 
   return writeTable(tbl, path);
 }

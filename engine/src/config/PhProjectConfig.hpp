@@ -3,18 +3,12 @@
 #include <string>
 #include <vector>
 
-struct PhResourceServerConfig {
-  std::string root = "data";
-  bool hot_reload = false;
-};
-
 struct PhSceneServerConfig {
   std::vector<std::string> startup_scenes;
 };
 
 struct PhEngineConfig {
   PhSceneServerConfig scene_server;
-  PhResourceServerConfig resource_server;
 };
 
 struct PhPluginConfig {
