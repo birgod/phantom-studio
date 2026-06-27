@@ -33,7 +33,8 @@ public:
 
   void setMaterials(std::vector<std::shared_ptr<PhMaterial3d>> materials);
   std::vector<std::shared_ptr<PhMaterial3d>> getMaterials() const;
-  void setMaterialAt(uint32_t slotIndex, std::shared_ptr<PhMaterial3d> material);
+  void setMaterialAt(uint32_t slotIndex,
+                     std::shared_ptr<PhMaterial3d> material);
   std::shared_ptr<PhMaterial3d> getMaterialAt(uint32_t slotIndex) const;
 
   void render3d(const PhRender3dContext &context) override;
@@ -46,6 +47,9 @@ public:
 
   void setReceiveShadows(bool receiveShadows);
   bool getReceiveShadows() const;
+
+  void setReceiveProjectors(bool receiveProjectors);
+  bool getReceiveProjectors() const;
 
 protected:
   void onLoad() override;

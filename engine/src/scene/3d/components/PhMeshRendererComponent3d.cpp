@@ -1,13 +1,37 @@
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhAABB.hpp"
+#include "PhByteArray.hpp"
 #include "PhComponent3d.hpp"
+#include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
+#include "PhGpuPipeline.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
+#include "PhGpuShader.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhMaterial3d.hpp"
 #include "PhMesh3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include <cmath>
+#include <cstddef>
+#include <cstring>
+
+struct ProjectorTransformBlock {
+  float mvp[16];
+  float model[16];
+  float projectorViewProjection[16];
+};
+static_assert(sizeof(ProjectorTransformBlock) == 192,
+              "ProjectorTransformBlock must be 192 bytes");
+
+struct ProjectorBlock {
+  float color[4];
+  float params[4];
+};
+static_assert(sizeof(ProjectorBlock) == 32, "ProjectorBlock must be 32 bytes");
 
 namespace {
 
@@ -78,6 +102,107 @@ float raycastMeshLocal(const PhMesh3d &mesh, const PhVector3f &origin,
   return best;
 }
 
+struct ProjectorPipelineCache {
+  std::unique_ptr<PhGpuShader> shader;
+  std::shared_ptr<PhGpuPipeline> pipeline;
+};
+
+ProjectorPipelineCache &projectorPipelineCache() {
+  static ProjectorPipelineCache cache;
+  return cache;
+}
+
+bool ensureProjectorPipeline() {
+  auto &cache = projectorPipelineCache();
+  if (cache.pipeline && cache.pipeline->isValid())
+    return true;
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+  auto *device = gs->getDevice();
+
+  auto shader = device->newShader();
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/projector.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile("exe://shader/projector.frag.spv"))
+    return false;
+
+  shader->setVertexUniformBufferCount(1);
+  shader->setFragmentSamplerCount(1);
+  shader->setFragmentUniformBufferCount(1);
+  if (!shader->create() || !shader->isValid())
+    return false;
+
+  auto pipeline = device->newPipeline();
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+  PhGpuVertexBinding vb;
+  vb.binding = 0;
+  vb.stride = sizeof(PhMesh3d::Vertex);
+  vb.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vb);
+
+  auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
+    PhGpuVertexAttribute a;
+    a.location = loc;
+    a.binding = 0;
+    a.format = fmt;
+    a.offset = off;
+    desc.vertexAttributes.push_back(a);
+  };
+  addAttr(0, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
+  addAttr(1, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
+  addAttr(2, PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
+  addAttr(3, PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
+
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.sampleCount = gs->getMsaaSampleCount();
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = false;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+  desc.blendEnable = true;
+  desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+  desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+  desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create())
+    return false;
+
+  cache.shader = std::move(shader);
+  cache.pipeline = std::move(pipeline);
+  return true;
+}
+
+void bindProjectorPass(PhGpuCommandBuffer &commandBuffer,
+                       const PhMaterialRenderContext &materialContext,
+                       const PhProjectorRenderData &projector) {
+  auto &cache = projectorPipelineCache();
+  commandBuffer.bindGraphicsPipeline(*cache.pipeline);
+
+  ProjectorTransformBlock tb{};
+  std::memcpy(tb.mvp, materialContext.mvp.data(), sizeof(tb.mvp));
+  std::memcpy(tb.model, materialContext.modelMatrix.data(), sizeof(tb.model));
+  std::memcpy(tb.projectorViewProjection, projector.viewProjection.data(),
+              sizeof(tb.projectorViewProjection));
+  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
+  commandBuffer.pushVertexUniformData(0, tbData);
+
+  ProjectorBlock pb{};
+  pb.color[0] = projector.color.r;
+  pb.color[1] = projector.color.g;
+  pb.color[2] = projector.color.b;
+  pb.color[3] = projector.color.a;
+  pb.params[0] = projector.intensity;
+  pb.params[1] = projector.opacity;
+  PhByteArray pbData(reinterpret_cast<const uint8_t *>(&pb), sizeof(pb));
+  commandBuffer.pushFragmentUniformData(0, pbData);
+  commandBuffer.bindFragmentSampler(0, *projector.texture, *projector.sampler);
+}
+
 } // namespace
 
 struct PhMeshRendererComponent3d::Impl {
@@ -87,6 +212,7 @@ struct PhMeshRendererComponent3d::Impl {
 
   bool castShadows = true;
   bool receiveShadows = true;
+  bool receiveProjectors = true;
 };
 
 PhMeshRendererComponent3d::PhMeshRendererComponent3d()
@@ -168,29 +294,24 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     return;
   }
 
-  const auto &subMeshes = _impl->mesh->getSubMeshes();
+  commandBuffer.bindVertexBuffer(0, *vb, 0);
+  commandBuffer.bindIndexBuffer(*ib, 0, false);
 
+  const auto &subMeshes = _impl->mesh->getSubMeshes();
   if (subMeshes.empty()) {
-    // One submesh-less mesh: each material slot is a render layer drawn over the
-    // whole mesh (Unity-style). With a single material this is one draw; extra
-    // slots add overlay passes (e.g. base + outline) in slot order.
-    if (_impl->materials.empty()) {
-      return;
-    }
-    commandBuffer.bindVertexBuffer(0, *vb, 0);
-    commandBuffer.bindIndexBuffer(*ib, 0, false);
+    // One submesh-less mesh: each material slot is a render layer drawn over
+    // the whole mesh (Unity-style). With a single material this is one draw;
+    // extra slots add overlay passes (e.g. base + outline) in slot order.
     for (auto &slot : _impl->materials) {
       auto *mat = slot.get();
-      // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on an
-      // indexed draw with no pipeline bound.
+      // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on
+      // an indexed draw with no pipeline bound.
       if (!mat || !mat->bind(commandBuffer, ctx)) {
         continue;
       }
       commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
     }
   } else {
-    commandBuffer.bindVertexBuffer(0, *vb, 0);
-    commandBuffer.bindIndexBuffer(*ib, 0, false);
     for (const auto &sub : subMeshes) {
       uint32_t slotIdx = sub.materialSlotIndex;
       auto *mat = (slotIdx < _impl->materials.size())
@@ -204,6 +325,23 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       }
       commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
                                 sub.vertexOffset, 0);
+    }
+  }
+
+  if (!_impl->receiveProjectors || !context.projectors ||
+      context.projectors->empty() || !ensureProjectorPipeline())
+    return;
+
+  for (const auto &projector : *context.projectors) {
+    if (!projector.texture || !projector.sampler)
+      continue;
+    bindProjectorPass(commandBuffer, ctx, projector);
+    if (subMeshes.empty()) {
+      commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
+    } else {
+      for (const auto &sub : subMeshes)
+        commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
+                                  sub.vertexOffset, 0);
     }
   }
 }
@@ -259,6 +397,18 @@ bool PhMeshRendererComponent3d::getReceiveShadows() const {
   return _impl->receiveShadows;
 }
 
+void PhMeshRendererComponent3d::setReceiveProjectors(bool receiveProjectors) {
+  if (_impl->receiveProjectors == receiveProjectors) {
+    return;
+  }
+  _impl->receiveProjectors = receiveProjectors;
+  notifyPropertyChanged("receiveProjectors");
+}
+
+bool PhMeshRendererComponent3d::getReceiveProjectors() const {
+  return _impl->receiveProjectors;
+}
+
 PH_REGISTRATION {
   PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
       .constructor<>()
@@ -275,6 +425,14 @@ PH_REGISTRATION {
             return m.getReceiveShadows();
           },
           [](PhMeshRendererComponent3d &m, bool v) { m.setReceiveShadows(v); })
+      .property(
+          "receiveProjectors",
+          [](const PhMeshRendererComponent3d &m) {
+            return m.getReceiveProjectors();
+          },
+          [](PhMeshRendererComponent3d &m, bool v) {
+            m.setReceiveProjectors(v);
+          })
       // Mesh + materials are stored as resource references (ids), resolved on
       // load. Imported model parts are published into the ResourceServer with
       // stable ids, so these edit as ordinary object references in the

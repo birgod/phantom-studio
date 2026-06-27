@@ -1,19 +1,32 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhColor.hpp"
 #include "PhMatrix.hpp"
 #include "PhSceneObject.hpp"
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
 #include <memory>
+#include <vector>
 
 class PhNode3d;
 class PhGpuCommandBuffer;
 class PhGpuPrimitiveBatch;
+class PhGpuSampler;
+class PhGpuTexture;
 
 // Which pass render3d is being driven from. Lets components branch on context
 // (e.g. draw editor-only helpers) without the scene needing per-type knowledge.
 enum class PhRender3dMode { Runtime, Editor };
+
+struct PhProjectorRenderData {
+  PhMatrix4f viewProjection;
+  PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float intensity = 1.0f;
+  float opacity = 1.0f;
+  PhGpuTexture *texture = nullptr;
+  PhGpuSampler *sampler = nullptr;
+};
 
 // Context for PhComponent3d::render3d. Bundles the command buffer and the
 // frame/view data so the signature stays stable as more is added. (The gizmo's
@@ -26,6 +39,7 @@ struct PhRender3dContext {
   PhRender3dMode mode = PhRender3dMode::Runtime;
   float viewportWidth = 0.0f;
   float viewportHeight = 0.0f;
+  const std::vector<PhProjectorRenderData> *projectors = nullptr;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append

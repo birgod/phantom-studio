@@ -1,10 +1,13 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhGpuCommandBuffer.hpp>
+#include <PhImageTexture.hpp>
 #include <PhMesh3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
+#include <PhProjection3d.hpp>
+#include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
@@ -549,6 +552,33 @@ TEST(PhCameraComponent3dTest,
   EXPECT_NEAR(farClip.z(), 1.0f, 1e-5f);
 }
 
+TEST(PhProjection3dTest, MatchesCameraPerspectiveProjection) {
+  PhProjection3d projectionData;
+  projectionData.setPerspective(45.0f, 16.0f / 9.0f, 0.25f, 250.0f);
+  projectionData.setLensShift({0.1f, -0.2f});
+
+  PhCameraComponent3d camera;
+  camera.setPerspective(45.0f, 16.0f / 9.0f, 0.25f, 250.0f);
+  camera.setLensShift({0.1f, -0.2f});
+
+  EXPECT_TRUE(
+      projectionData.getMatrix().isApprox(camera.getProjectionMatrix()));
+}
+
+TEST(PhProjectorComponent3dTest, UsesSharedProjectionMath) {
+  PhProjectorComponent3d projector;
+  projector.setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+
+  PhMatrix4f projection = projector.getProjectionMatrix();
+  PhVector4f nearClip =
+      PhVector4f(projection * PhVector4f(0.0f, 0.0f, -0.1f, 1.0f));
+  PhVector4f farClip =
+      PhVector4f(projection * PhVector4f(0.0f, 0.0f, -100.0f, 1.0f));
+
+  EXPECT_NEAR(nearClip.z() / nearClip.w(), 0.0f, 1e-5f);
+  EXPECT_NEAR(farClip.z() / farClip.w(), 1.0f, 1e-5f);
+}
+
 TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {
   PhScene3d scene;
 
@@ -584,6 +614,24 @@ TEST(PhScene3dTest, CameraVisualizationPickingRespectsNotSelectable) {
   EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600,
                            static_cast<uint32_t>(PhNodeFlag::NotSelectable)),
             nullptr);
+}
+
+TEST(PhScene3dTest, PickNodeSelectsProjectorVisualization) {
+  PhScene3d scene;
+
+  PhNode3d viewNode("ViewCamera");
+  viewNode.transform().setPosition({0.0f, 0.0f, -5.0f});
+  viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
+  auto viewCamera = std::make_shared<PhCameraComponent3d>();
+  viewCamera->setPerspective(60.0f, 4.0f / 3.0f, 0.1f, 100.0f);
+  viewNode.addComponent(viewCamera);
+
+  auto *projectorNode = new PhNode3d("Projector");
+  projectorNode->addComponent(std::make_shared<PhProjectorComponent3d>());
+  scene.getRootNode()->addChild(projectorNode);
+
+  EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600),
+            projectorNode);
 }
 
 TEST(PhScene3dTest, RuntimeCameraRejectsEditorOnlyCamera) {
@@ -751,21 +799,28 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   auto scene = std::make_shared<PhScene3d>();
   auto *node = new PhNode3d("ResourceNode");
   auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  auto projector = std::make_shared<PhProjectorComponent3d>();
   auto mesh = std::make_shared<PhMesh3d>();
   auto materialA = std::make_shared<PhUnlitMaterial3d>();
   auto materialB = std::make_shared<PhUnlitMaterial3d>();
+  auto texture = std::make_shared<PhImageTexture>();
   mesh->setName("Mesh Resource");
   mesh->setId("mesh-resource");
   materialA->setName("Material A");
   materialA->setId("material-a");
   materialB->setId("material-b");
+  texture->setName("Projector Texture");
+  texture->setId("projector-texture");
   renderer->setMesh(PhSharedRef<PhMesh3d>(mesh));
   renderer->setMaterials({materialA, materialA, nullptr, materialB});
+  projector->setTexture(PhSharedRef<PhTexture>(texture));
   node->addComponent(renderer);
+  node->addComponent(projector);
   scene->getRootNode()->addChild(node);
 
   const auto directory = buildSceneObjectDirectory(*scene);
   const auto *entry = directory.findObject(renderer->getId());
+  const auto *projectorEntry = directory.findObject(projector->getId());
 
   ASSERT_NE(entry, nullptr);
   ASSERT_EQ(entry->resourceReferences.size(), 4u);
@@ -785,12 +840,24 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   EXPECT_TRUE(hasRef("materials", 1, "material-a", "Material A"));
   EXPECT_TRUE(hasRef("materials", 3, "material-b", "material-b"));
 
+  ASSERT_NE(projectorEntry, nullptr);
+  ASSERT_EQ(projectorEntry->resourceReferences.size(), 1u);
+  EXPECT_EQ(projectorEntry->resourceReferences[0].propertyName, "texture");
+  EXPECT_EQ(projectorEntry->resourceReferences[0].resourceId,
+            "projector-texture");
+  EXPECT_EQ(projectorEntry->resourceReferences[0].resourceName,
+            "Projector Texture");
+
   PhSceneRuntime runtime(scene);
   const auto runtimeDirectory = runtime.latestObjectDirectory();
   ASSERT_NE(runtimeDirectory, nullptr);
   const auto *runtimeEntry = runtimeDirectory->findObject(renderer->getId());
   ASSERT_NE(runtimeEntry, nullptr);
   EXPECT_EQ(runtimeEntry->resourceReferences.size(), 4u);
+  const auto *runtimeProjectorEntry =
+      runtimeDirectory->findObject(projector->getId());
+  ASSERT_NE(runtimeProjectorEntry, nullptr);
+  ASSERT_EQ(runtimeProjectorEntry->resourceReferences.size(), 1u);
 }
 
 // ============================================================================
@@ -802,14 +869,20 @@ TEST(PhNodePresetRegistryTest, EnumeratesTaggedComponentTypes) {
   auto presets = PhNodePresetRegistry::presets(base);
 
   const PhNodePreset *camera = nullptr;
+  const PhNodePreset *projector = nullptr;
   for (const auto &preset : presets) {
     if (preset.componentTypeName == "PhCameraComponent3d")
       camera = &preset;
+    else if (preset.componentTypeName == "PhProjectorComponent3d")
+      projector = &preset;
   }
 
   ASSERT_NE(camera, nullptr);
   EXPECT_EQ(camera->displayName, "Camera");
   EXPECT_EQ(camera->category, "Rendering");
+  ASSERT_NE(projector, nullptr);
+  EXPECT_EQ(projector->displayName, "Projector");
+  EXPECT_EQ(projector->category, "Rendering");
 }
 
 TEST(PhNodePresetRegistryTest, UntaggedComponentsAreExcluded) {

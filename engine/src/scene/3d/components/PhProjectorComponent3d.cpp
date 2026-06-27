@@ -1,0 +1,429 @@
+#include "PhProjectorComponent3d.hpp"
+#include "PhGpuPrimitiveBatch.hpp"
+#include "PhNode3d.hpp"
+#include "PhProjection3d.hpp"
+#include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
+#include "PhTexture.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <numbers>
+
+namespace {
+
+constexpr float PROJECTOR_GIZMO_WIDTH_PX = 2.0f;
+constexpr float PROJECTOR_PICK_RADIUS_PX = 8.0f;
+const PhColor PROJECTOR_COLOR{0.3f, 0.9f, 1.0f, 1.0f};
+const PhColor PROJECTOR_SELECTED_COLOR{1.0f, 0.6f, 0.1f, 1.0f};
+
+PhProjection3d::Type
+toProjectionType(PhProjectorComponent3d::ProjectionType type) {
+  return type == PhProjectorComponent3d::ProjectionType::Orthographic
+             ? PhProjection3d::Type::Orthographic
+             : PhProjection3d::Type::Perspective;
+}
+
+PhProjectorComponent3d::ProjectionType
+toProjectorProjectionType(PhProjection3d::Type type) {
+  return type == PhProjection3d::Type::Orthographic
+             ? PhProjectorComponent3d::ProjectionType::Orthographic
+             : PhProjectorComponent3d::ProjectionType::Perspective;
+}
+
+struct ProjectionVisualization {
+  PhVector3f origin;
+  std::array<PhVector3f, 4> corners;
+  std::array<PhVector3f, 3> marker;
+};
+
+PhVector3f transformPoint(const PhMatrix4f &matrix, const PhVector3f &point) {
+  const PhVector4f transformed(
+      matrix * PhVector4f(point.x(), point.y(), point.z(), 1.0f));
+  return {transformed.x(), transformed.y(), transformed.z()};
+}
+
+PhVector3f visualizationAxis(const PhMatrix4f &matrix, int column) {
+  return PhVector3f(matrix(0, column), matrix(1, column), matrix(2, column))
+      .normalized();
+}
+
+bool buildProjectionVisualization(const PhProjectorComponent3d &projector,
+                                  ProjectionVisualization &visualization) {
+  if (!projector.getNode())
+    return false;
+
+  constexpr float DISPLAY_DEPTH = 1.0f;
+  constexpr float MARKER_HALF_WIDTH = 0.25f;
+  constexpr float MARKER_BASE_OFFSET = 0.025f;
+  constexpr float MARKER_HEIGHT = 0.3f;
+
+  const PhMatrix4f world = projector.getNode()->getWorldMatrix();
+  const float fovRadians =
+      projector.getFieldOfView() * (std::numbers::pi_v<float> / 180.0f);
+  const float halfHeight = std::tan(fovRadians * 0.5f) * DISPLAY_DEPTH;
+  const float halfWidth = halfHeight * projector.getAspectRatio();
+  const PhVector2f lensShift = projector.getLensShift();
+  const float shiftX = lensShift.x() * halfWidth;
+  const float shiftY = lensShift.y() * halfHeight;
+
+  visualization.origin = transformPoint(world, {0.0f, 0.0f, 0.0f});
+  visualization.corners = {
+      transformPoint(world,
+                     {-halfWidth + shiftX, halfHeight + shiftY, DISPLAY_DEPTH}),
+      transformPoint(world,
+                     {halfWidth + shiftX, halfHeight + shiftY, DISPLAY_DEPTH}),
+      transformPoint(world,
+                     {halfWidth + shiftX, -halfHeight + shiftY, DISPLAY_DEPTH}),
+      transformPoint(
+          world, {-halfWidth + shiftX, -halfHeight + shiftY, DISPLAY_DEPTH}),
+  };
+
+  const PhVector3f topCenter =
+      (visualization.corners[0] + visualization.corners[1]) * 0.5f;
+  const PhVector3f right = visualizationAxis(world, 0);
+  const PhVector3f up = visualizationAxis(world, 1);
+  visualization.marker = {
+      topCenter + right * MARKER_HALF_WIDTH + up * MARKER_BASE_OFFSET,
+      topCenter + up * MARKER_HEIGHT,
+      topCenter - right * MARKER_HALF_WIDTH + up * MARKER_BASE_OFFSET,
+  };
+  return true;
+}
+
+bool projectToScreen(const PhVector3f &point, const PhMatrix4f &viewProjection,
+                     float viewportWidth, float viewportHeight,
+                     PhVector2f &screen) {
+  const PhVector4f clip(viewProjection *
+                        PhVector4f(point.x(), point.y(), point.z(), 1.0f));
+  if (clip.w() <= 1e-6f)
+    return false;
+
+  const float ndcZ = clip.z() / clip.w();
+  if (ndcZ < 0.0f || ndcZ > 1.0f)
+    return false;
+
+  const float ndcX = clip.x() / clip.w();
+  const float ndcY = clip.y() / clip.w();
+  screen = {(ndcX * 0.5f + 0.5f) * viewportWidth,
+            (0.5f - ndcY * 0.5f) * viewportHeight};
+  return true;
+}
+
+float visualizationHitDistance(const ProjectionVisualization &visualization,
+                               const PhVector2f &cursor,
+                               const PhMatrix4f &viewProjection,
+                               float viewportWidth, float viewportHeight,
+                               const PhVector3f &rayOrigin,
+                               const PhVector3f &rayDirection) {
+  float bestT = -1.0f;
+  const float radiusSquared =
+      PROJECTOR_PICK_RADIUS_PX * PROJECTOR_PICK_RADIUS_PX;
+
+  auto testSegment = [&](const PhVector3f &a, const PhVector3f &b) {
+    PhVector2f screenA;
+    PhVector2f screenB;
+    if (!projectToScreen(a, viewProjection, viewportWidth, viewportHeight,
+                         screenA) ||
+        !projectToScreen(b, viewProjection, viewportWidth, viewportHeight,
+                         screenB))
+      return;
+
+    const PhVector2f delta = screenB - screenA;
+    const float lengthSquared = delta.squaredNorm();
+    const float u =
+        lengthSquared > 1e-6f
+            ? std::clamp((cursor - screenA).dot(delta) / lengthSquared, 0.0f,
+                         1.0f)
+            : 0.0f;
+    const PhVector2f closest = screenA + delta * u;
+    if ((cursor - closest).squaredNorm() > radiusSquared)
+      return;
+
+    const PhVector3f worldPoint = a + (b - a) * u;
+    const float t = (worldPoint - rayOrigin).dot(rayDirection);
+    if (t > 0.0f && (bestT < 0.0f || t < bestT))
+      bestT = t;
+  };
+
+  for (size_t i = 0; i < visualization.corners.size(); ++i) {
+    testSegment(visualization.origin, visualization.corners[i]);
+    testSegment(visualization.corners[i],
+                visualization.corners[(i + 1) % visualization.corners.size()]);
+  }
+  for (size_t i = 0; i < visualization.marker.size(); ++i)
+    testSegment(visualization.marker[i],
+                visualization.marker[(i + 1) % visualization.marker.size()]);
+
+  return bestT;
+}
+
+} // namespace
+
+struct PhProjectorComponent3d::Impl {
+  PhProjection3d projection;
+  PhResourceRef<PhTexture> texture;
+  PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float intensity = 1.0f;
+  float opacity = 1.0f;
+  bool active = false;
+};
+
+PhProjectorComponent3d::PhProjectorComponent3d()
+    : _impl(std::make_unique<Impl>()) {}
+
+PhProjectorComponent3d::~PhProjectorComponent3d() = default;
+
+void PhProjectorComponent3d::setPerspective(float fieldOfView,
+                                            float aspectRatio, float nearPlane,
+                                            float farPlane) {
+  if (_impl->projection.getType() == PhProjection3d::Type::Perspective &&
+      _impl->projection.getFieldOfView() == fieldOfView &&
+      _impl->projection.getAspectRatio() == aspectRatio &&
+      _impl->projection.getNearPlane() == nearPlane &&
+      _impl->projection.getFarPlane() == farPlane)
+    return;
+  _impl->projection.setPerspective(fieldOfView, aspectRatio, nearPlane,
+                                   farPlane);
+  notifyPropertyChanged("projection");
+}
+
+void PhProjectorComponent3d::setOrthographic(float left, float right,
+                                             float bottom, float top,
+                                             float nearPlane, float farPlane) {
+  if (_impl->projection.getType() == PhProjection3d::Type::Orthographic &&
+      _impl->projection.getOrthographicLeft() == left &&
+      _impl->projection.getOrthographicRight() == right &&
+      _impl->projection.getOrthographicBottom() == bottom &&
+      _impl->projection.getOrthographicTop() == top &&
+      _impl->projection.getNearPlane() == nearPlane &&
+      _impl->projection.getFarPlane() == farPlane)
+    return;
+  _impl->projection.setOrthographic(left, right, bottom, top, nearPlane,
+                                    farPlane);
+  notifyPropertyChanged("projection");
+}
+
+void PhProjectorComponent3d::setProjectionType(ProjectionType type) {
+  if (_impl->projection.getType() == toProjectionType(type))
+    return;
+  _impl->projection.setType(toProjectionType(type));
+  notifyPropertyChanged("projectionType");
+}
+
+PhProjectorComponent3d::ProjectionType
+PhProjectorComponent3d::getProjectionType() const {
+  return toProjectorProjectionType(_impl->projection.getType());
+}
+
+PhMatrix4f PhProjectorComponent3d::getProjectionMatrix() const {
+  return _impl->projection.getMatrix();
+}
+
+PhMatrix4f PhProjectorComponent3d::getViewMatrix() const {
+  if (!getNode())
+    return PhMatrix4f::Identity();
+  return PhProjection3d::getGpuViewMatrix(getNode()->getWorldMatrix());
+}
+
+PhMatrix4f PhProjectorComponent3d::getViewProjectionMatrix() const {
+  return getProjectionMatrix() * getViewMatrix();
+}
+
+void PhProjectorComponent3d::setFieldOfView(float fieldOfView) {
+  if (_impl->projection.getFieldOfView() == fieldOfView)
+    return;
+  _impl->projection.setFieldOfView(fieldOfView);
+  notifyPropertyChanged("fieldOfView");
+}
+
+float PhProjectorComponent3d::getFieldOfView() const {
+  return _impl->projection.getFieldOfView();
+}
+
+void PhProjectorComponent3d::setAspectRatio(float aspectRatio) {
+  if (_impl->projection.getAspectRatio() == aspectRatio)
+    return;
+  _impl->projection.setAspectRatio(aspectRatio);
+  notifyPropertyChanged("aspectRatio");
+}
+
+float PhProjectorComponent3d::getAspectRatio() const {
+  return _impl->projection.getAspectRatio();
+}
+
+void PhProjectorComponent3d::setNearPlane(float nearPlane) {
+  if (_impl->projection.getNearPlane() == nearPlane)
+    return;
+  _impl->projection.setNearPlane(nearPlane);
+  notifyPropertyChanged("nearPlane");
+}
+
+float PhProjectorComponent3d::getNearPlane() const {
+  return _impl->projection.getNearPlane();
+}
+
+void PhProjectorComponent3d::setFarPlane(float farPlane) {
+  if (_impl->projection.getFarPlane() == farPlane)
+    return;
+  _impl->projection.setFarPlane(farPlane);
+  notifyPropertyChanged("farPlane");
+}
+
+float PhProjectorComponent3d::getFarPlane() const {
+  return _impl->projection.getFarPlane();
+}
+
+void PhProjectorComponent3d::setLensShift(const PhVector2f &shift) {
+  if (_impl->projection.getLensShift() == shift)
+    return;
+  _impl->projection.setLensShift(shift);
+  notifyPropertyChanged("lensShift");
+}
+
+PhVector2f PhProjectorComponent3d::getLensShift() const {
+  return _impl->projection.getLensShift();
+}
+
+void PhProjectorComponent3d::setTexture(PhSharedRef<PhTexture> texture) {
+  if (_impl->texture.shared() == texture.shared())
+    return;
+  _impl->texture.set(texture.shared());
+  _impl->texture.setActive(_impl->active);
+  notifyPropertyChanged("texture");
+}
+
+PhSharedRef<PhTexture> PhProjectorComponent3d::getTexture() const {
+  return _impl->texture.shared();
+}
+
+void PhProjectorComponent3d::setColor(const PhColor &color) {
+  if (_impl->color == color)
+    return;
+  _impl->color = color;
+  notifyPropertyChanged("color");
+}
+
+PhColor PhProjectorComponent3d::getColor() const { return _impl->color; }
+
+void PhProjectorComponent3d::setIntensity(float intensity) {
+  if (_impl->intensity == intensity)
+    return;
+  _impl->intensity = intensity;
+  notifyPropertyChanged("intensity");
+}
+
+float PhProjectorComponent3d::getIntensity() const { return _impl->intensity; }
+
+void PhProjectorComponent3d::setOpacity(float opacity) {
+  if (_impl->opacity == opacity)
+    return;
+  _impl->opacity = opacity;
+  notifyPropertyChanged("opacity");
+}
+
+float PhProjectorComponent3d::getOpacity() const { return _impl->opacity; }
+
+bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
+  auto *texture = _impl->texture.get();
+  if (!getNode() || !texture)
+    return false;
+
+  if (!texture->isGpuReady() || !texture->getGpuTexture() ||
+      !texture->getGpuSampler())
+    return false;
+
+  out.viewProjection = getViewProjectionMatrix();
+  out.color = _impl->color;
+  out.intensity = _impl->intensity;
+  out.opacity = _impl->opacity;
+  out.texture = texture->getGpuTexture();
+  out.sampler = texture->getGpuSampler();
+  return true;
+}
+
+void PhProjectorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
+  ProjectionVisualization visualization;
+  if (!buildProjectionVisualization(*this, visualization))
+    return;
+
+  const PhColor &color =
+      context.selected ? PROJECTOR_SELECTED_COLOR : PROJECTOR_COLOR;
+  context.batch.addFrustum(visualization.origin, visualization.corners.data(),
+                           PROJECTOR_GIZMO_WIDTH_PX, color);
+
+  const uint16_t indices[3] = {0, 1, 2};
+  context.batch.addTriangles(visualization.marker.data(),
+                             visualization.marker.size(), indices, 3, color);
+}
+
+float PhProjectorComponent3d::pick(const PhPickContext &context) const {
+  ProjectionVisualization visualization;
+  if (!buildProjectionVisualization(*this, visualization))
+    return -1.0f;
+  return visualizationHitDistance(visualization, context.cursor,
+                                  context.viewProjection, context.viewportWidth,
+                                  context.viewportHeight, context.rayOrigin,
+                                  context.rayDirection);
+}
+
+void PhProjectorComponent3d::onLoad() {
+  _impl->active = true;
+  _impl->texture.setActive(true);
+}
+
+void PhProjectorComponent3d::onUnload() {
+  _impl->active = false;
+  _impl->texture.setActive(false);
+}
+
+void PhProjectorComponent3d::onUpdate(double deltaTime) {
+  (void)deltaTime;
+  if (_impl->texture)
+    _impl->texture->update();
+}
+
+PH_REGISTRATION {
+  PhType<PhProjectorComponent3d>("PhProjectorComponent3d")
+      .constructor<>()
+      .base_class<PhComponent3d>()
+      .type_meta("nodePreset", "Projector")
+      .type_meta("presetCategory", "Rendering")
+      .begin_enum<PhProjectorComponent3d::ProjectionType>("ProjectionType")
+      .value("Perspective", PhProjectorComponent3d::ProjectionType::Perspective)
+      .value("Orthographic",
+             PhProjectorComponent3d::ProjectionType::Orthographic)
+      .end_enum()
+      .property("projectionType", &PhProjectorComponent3d::getProjectionType,
+                &PhProjectorComponent3d::setProjectionType)
+      .property("fieldOfView", &PhProjectorComponent3d::getFieldOfView,
+                &PhProjectorComponent3d::setFieldOfView)
+      .property_meta("step", 1.0f)
+      .property_meta("min", 1.0f)
+      .property_meta("max", 179.0f)
+      .property_meta("widget", "slider")
+      .property("nearPlane", &PhProjectorComponent3d::getNearPlane,
+                &PhProjectorComponent3d::setNearPlane)
+      .property_meta("step", 0.1f)
+      .property_meta("min", 0.001f)
+      .property("farPlane", &PhProjectorComponent3d::getFarPlane,
+                &PhProjectorComponent3d::setFarPlane)
+      .property_meta("step", 0.1f)
+      .property_meta("min", 0.1f)
+      .property("lensShift", &PhProjectorComponent3d::getLensShift,
+                &PhProjectorComponent3d::setLensShift)
+      .property_meta("step", 0.01f)
+      .property("texture", &PhProjectorComponent3d::getTexture,
+                &PhProjectorComponent3d::setTexture)
+      .property("color", &PhProjectorComponent3d::getColor,
+                &PhProjectorComponent3d::setColor)
+      .property("intensity", &PhProjectorComponent3d::getIntensity,
+                &PhProjectorComponent3d::setIntensity)
+      .property_meta("step", 0.1f)
+      .property_meta("min", 0.0f)
+      .property("opacity", &PhProjectorComponent3d::getOpacity,
+                &PhProjectorComponent3d::setOpacity)
+      .property_meta("step", 0.01f)
+      .property_meta("min", 0.0f)
+      .property_meta("max", 1.0f);
+}

@@ -9,6 +9,7 @@
 #include "PhGridRendererComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhProjectorComponent3d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTexture.hpp"
 #include <algorithm>
@@ -33,6 +34,34 @@ struct PhScene3d::Impl {
   std::mutex renderMutex;
   std::vector<std::unique_ptr<PhNode3d>> pendingDestroyNodes;
 };
+
+namespace {
+
+void collectProjectors(PhNode3d *node, PhScene3dRenderMode mode,
+                       std::vector<PhProjectorRenderData> &out) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  if (mode == PhScene3dRenderMode::Runtime &&
+      node->hasFlag(PhNodeFlag::EditorOnly))
+    return;
+
+  for (auto *projector : node->getComponents<PhProjectorComponent3d>()) {
+    if (!projector || !projector->isEnabled())
+      continue;
+    if (mode == PhScene3dRenderMode::Runtime &&
+        projector->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
+
+    PhProjectorRenderData data;
+    if (projector->getRenderData(data))
+      out.push_back(data);
+  }
+
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    collectProjectors(node->getChild(i), mode, out);
+}
+
+} // namespace
 
 PhScene3d::PhScene3d()
     : PhScene(SceneType::Scene3D), _impl(std::make_unique<Impl>()) {
@@ -165,9 +194,11 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
   PhMatrix4f viewInv = camera.getViewMatrix().inverse();
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+  std::vector<PhProjectorRenderData> projectors;
+  collectProjectors(getRootNode(), mode, projectors);
 
   renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode,
-             viewportWidth, viewportHeight);
+             viewportWidth, viewportHeight, &projectors);
 
   if (mode == PhScene3dRenderMode::Editor)
     renderEditorItems(commandBuffer, camera, viewProjection, cameraPos,
@@ -251,17 +282,20 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     PhMatrix4f viewProjection = cam->getViewProjectionMatrix();
     PhMatrix4f viewInv = cam->getViewMatrix().inverse();
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+    std::vector<PhProjectorRenderData> projectors;
+    collectProjectors(getRootNode(), PhScene3dRenderMode::Runtime, projectors);
     renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
-               PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight());
+               PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight(),
+               &projectors);
     commandBuffer.endRenderPass();
   }
 }
 
-void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
-                           const PhMatrix4f &viewProjection,
-                           const PhVector3f &cameraPosition,
-                           PhScene3dRenderMode mode, uint32_t viewportWidth,
-                           uint32_t viewportHeight) {
+void PhScene3d::renderNode(
+    PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
+    const PhMatrix4f &viewProjection, const PhVector3f &cameraPosition,
+    PhScene3dRenderMode mode, uint32_t viewportWidth, uint32_t viewportHeight,
+    const std::vector<PhProjectorRenderData> *projectors) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
@@ -275,7 +309,8 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                             ? PhRender3dMode::Editor
                             : PhRender3dMode::Runtime,
                         static_cast<float>(viewportWidth),
-                        static_cast<float>(viewportHeight)};
+                        static_cast<float>(viewportHeight),
+                        projectors};
 
   for (auto *c : node->getAllComponents())
     if (c && c->isEnabled() &&
@@ -285,7 +320,7 @@ void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition,
-               mode, viewportWidth, viewportHeight);
+               mode, viewportWidth, viewportHeight, projectors);
 }
 
 PhNode3d *PhScene3d::pickNode(float screenX, float screenY,

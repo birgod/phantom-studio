@@ -2,6 +2,7 @@
 #include "PhComponent3d.hpp"
 #include "PhGpuPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
+#include "PhProjection3d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTexture.hpp"
 #include <algorithm>
@@ -11,16 +12,24 @@
 
 namespace {
 
-PhMatrix4f cameraToGpuViewSpace() {
-  PhMatrix4f m = PhMatrix4f::Identity();
-  m(2, 2) = -1.0f;
-  return m;
-}
-
 constexpr float CAMERA_GIZMO_WIDTH_PX = 2.0f;
 constexpr float CAMERA_PICK_RADIUS_PX = 8.0f;
 const PhColor CAMERA_COLOR{1.0f, 1.0f, 1.0f, 1.0f};
 const PhColor CAMERA_SELECTED_COLOR{1.0f, 0.6f, 0.1f, 1.0f};
+
+PhProjection3d::Type
+toProjectionType(PhCameraComponent3d::ProjectionType type) {
+  return type == PhCameraComponent3d::ProjectionType::Orthographic
+             ? PhProjection3d::Type::Orthographic
+             : PhProjection3d::Type::Perspective;
+}
+
+PhCameraComponent3d::ProjectionType
+toCameraProjectionType(PhProjection3d::Type type) {
+  return type == PhProjection3d::Type::Orthographic
+             ? PhCameraComponent3d::ProjectionType::Orthographic
+             : PhCameraComponent3d::ProjectionType::Perspective;
+}
 
 // Wireframe shape of the camera frustum plus a triangular "up" marker, used by
 // both the editor gizmo and the viewport pick. Built in world space.
@@ -71,8 +80,8 @@ bool buildCameraVisualization(const PhCameraComponent3d &camera,
                      {halfWidth + shiftX, halfHeight + shiftY, DISPLAY_DEPTH}),
       transformPoint(world,
                      {halfWidth + shiftX, -halfHeight + shiftY, DISPLAY_DEPTH}),
-      transformPoint(world,
-                     {-halfWidth + shiftX, -halfHeight + shiftY, DISPLAY_DEPTH}),
+      transformPoint(
+          world, {-halfWidth + shiftX, -halfHeight + shiftY, DISPLAY_DEPTH}),
   };
 
   const PhVector3f topCenter =
@@ -184,22 +193,7 @@ float cameraVisualizationHitDistance(const CameraVisualization &visualization,
 } // namespace
 
 struct PhCameraComponent3d::Impl {
-  ProjectionType projectionType = ProjectionType::Perspective;
-
-  // Perspective parameters
-  float fov = 60.0f;
-  float aspectRatio = 16.0f / 9.0f;
-  float nearPlane = 0.1f;
-  float farPlane = 1000.0f;
-
-  // Orthographic parameters
-  float orthoLeft = -10.0f;
-  float orthoRight = 10.0f;
-  float orthoBottom = -10.0f;
-  float orthoTop = 10.0f;
-
-  // Lens shift (off-axis projection), in fractions of the frame half-extent.
-  PhVector2f lensShift = PhVector2f(0.0f, 0.0f);
+  PhProjection3d projection;
 
   // Viewport (normalized 0-1)
   PhVector4f viewport = PhVector4f(0.0f, 0.0f, 1.0f, 1.0f);
@@ -209,73 +203,57 @@ struct PhCameraComponent3d::Impl {
 
   // Render target (null = main viewport)
   PhSharedRef<PhRenderTexture> targetTexture;
-
-  // Matrices
-  PhMatrix4f projectionMatrix;
-  bool projectionDirty = true;
 };
 
-PhCameraComponent3d::PhCameraComponent3d() : _impl(std::make_unique<Impl>()) {
-  updateProjectionMatrix();
-}
+PhCameraComponent3d::PhCameraComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhCameraComponent3d::~PhCameraComponent3d() = default;
 
 void PhCameraComponent3d::setPerspective(float fov, float aspectRatio,
                                          float nearPlane, float farPlane) {
-  if (_impl->projectionType == ProjectionType::Perspective &&
-      _impl->fov == fov && _impl->aspectRatio == aspectRatio &&
-      _impl->nearPlane == nearPlane && _impl->farPlane == farPlane) {
+  if (_impl->projection.getType() == PhProjection3d::Type::Perspective &&
+      _impl->projection.getFieldOfView() == fov &&
+      _impl->projection.getAspectRatio() == aspectRatio &&
+      _impl->projection.getNearPlane() == nearPlane &&
+      _impl->projection.getFarPlane() == farPlane) {
     return;
   }
-  _impl->projectionType = ProjectionType::Perspective;
-  _impl->fov = fov;
-  _impl->aspectRatio = aspectRatio;
-  _impl->nearPlane = nearPlane;
-  _impl->farPlane = farPlane;
-  _impl->projectionDirty = true;
+  _impl->projection.setPerspective(fov, aspectRatio, nearPlane, farPlane);
   notifyPropertyChanged("projection");
 }
 
 void PhCameraComponent3d::setOrthographic(float left, float right, float bottom,
                                           float top, float nearPlane,
                                           float farPlane) {
-  if (_impl->projectionType == ProjectionType::Orthographic &&
-      _impl->orthoLeft == left && _impl->orthoRight == right &&
-      _impl->orthoBottom == bottom && _impl->orthoTop == top &&
-      _impl->nearPlane == nearPlane && _impl->farPlane == farPlane) {
+  if (_impl->projection.getType() == PhProjection3d::Type::Orthographic &&
+      _impl->projection.getOrthographicLeft() == left &&
+      _impl->projection.getOrthographicRight() == right &&
+      _impl->projection.getOrthographicBottom() == bottom &&
+      _impl->projection.getOrthographicTop() == top &&
+      _impl->projection.getNearPlane() == nearPlane &&
+      _impl->projection.getFarPlane() == farPlane) {
     return;
   }
-  _impl->projectionType = ProjectionType::Orthographic;
-  _impl->orthoLeft = left;
-  _impl->orthoRight = right;
-  _impl->orthoBottom = bottom;
-  _impl->orthoTop = top;
-  _impl->nearPlane = nearPlane;
-  _impl->farPlane = farPlane;
-  _impl->projectionDirty = true;
+  _impl->projection.setOrthographic(left, right, bottom, top, nearPlane,
+                                    farPlane);
   notifyPropertyChanged("projection");
 }
 
 PhCameraComponent3d::ProjectionType
 PhCameraComponent3d::getProjectionType() const {
-  return _impl->projectionType;
+  return toCameraProjectionType(_impl->projection.getType());
 }
 
 void PhCameraComponent3d::setProjectionType(ProjectionType type) {
-  if (_impl->projectionType == type) {
+  if (_impl->projection.getType() == toProjectionType(type)) {
     return;
   }
-  _impl->projectionType = type;
-  _impl->projectionDirty = true;
+  _impl->projection.setType(toProjectionType(type));
   notifyPropertyChanged("projectionType");
 }
 
 PhMatrix4f PhCameraComponent3d::getProjectionMatrix() const {
-  if (_impl->projectionDirty) {
-    const_cast<PhCameraComponent3d *>(this)->updateProjectionMatrix();
-  }
-  return _impl->projectionMatrix;
+  return _impl->projection.getMatrix();
 }
 
 PhMatrix4f PhCameraComponent3d::getViewMatrix() const {
@@ -283,10 +261,7 @@ PhMatrix4f PhCameraComponent3d::getViewMatrix() const {
     return PhMatrix4f::Identity();
   }
 
-  // Engine/world transforms use +Z as forward. The projection matrices below
-  // use GPU view space with the camera looking down -Z and depth in [0, 1].
-  PhMatrix4f worldMatrix = getNode()->getWorldMatrix();
-  return cameraToGpuViewSpace() * worldMatrix.inverse();
+  return PhProjection3d::getGpuViewMatrix(getNode()->getWorldMatrix());
 }
 
 PhMatrix4f PhCameraComponent3d::getViewProjectionMatrix() const {
@@ -294,63 +269,64 @@ PhMatrix4f PhCameraComponent3d::getViewProjectionMatrix() const {
 }
 
 void PhCameraComponent3d::setFieldOfView(float fov) {
-  if (_impl->fov == fov) {
+  if (_impl->projection.getFieldOfView() == fov) {
     return;
   }
-  _impl->fov = fov;
-  if (_impl->projectionType == ProjectionType::Perspective) {
-    _impl->projectionDirty = true;
-  }
+  _impl->projection.setFieldOfView(fov);
   notifyPropertyChanged("fieldOfView");
 }
 
-float PhCameraComponent3d::getFieldOfView() const { return _impl->fov; }
+float PhCameraComponent3d::getFieldOfView() const {
+  return _impl->projection.getFieldOfView();
+}
 
 void PhCameraComponent3d::setAspectRatio(float aspectRatio) {
-  if (_impl->aspectRatio == aspectRatio) {
+  if (_impl->projection.getAspectRatio() == aspectRatio) {
     return;
   }
-  _impl->aspectRatio = aspectRatio;
-  if (_impl->projectionType == ProjectionType::Perspective) {
-    _impl->projectionDirty = true;
-  }
+  _impl->projection.setAspectRatio(aspectRatio);
   notifyPropertyChanged("aspectRatio");
 }
 
-float PhCameraComponent3d::getAspectRatio() const { return _impl->aspectRatio; }
+float PhCameraComponent3d::getAspectRatio() const {
+  return _impl->projection.getAspectRatio();
+}
 
 void PhCameraComponent3d::setNearPlane(float nearPlane) {
-  if (_impl->nearPlane == nearPlane) {
+  if (_impl->projection.getNearPlane() == nearPlane) {
     return;
   }
-  _impl->nearPlane = nearPlane;
-  _impl->projectionDirty = true;
+  _impl->projection.setNearPlane(nearPlane);
   notifyPropertyChanged("nearPlane");
 }
 
-float PhCameraComponent3d::getNearPlane() const { return _impl->nearPlane; }
+float PhCameraComponent3d::getNearPlane() const {
+  return _impl->projection.getNearPlane();
+}
 
 void PhCameraComponent3d::setFarPlane(float farPlane) {
-  if (_impl->farPlane == farPlane) {
+  if (_impl->projection.getFarPlane() == farPlane) {
     return;
   }
-  _impl->farPlane = farPlane;
-  _impl->projectionDirty = true;
+  _impl->projection.setFarPlane(farPlane);
   notifyPropertyChanged("farPlane");
 }
 
-float PhCameraComponent3d::getFarPlane() const { return _impl->farPlane; }
+float PhCameraComponent3d::getFarPlane() const {
+  return _impl->projection.getFarPlane();
+}
 
 void PhCameraComponent3d::setLensShift(const PhVector2f &shift) {
-  if (_impl->lensShift == shift) {
+  if (_impl->projection.getLensShift() == shift) {
     return;
   }
-  _impl->lensShift = shift;
-  _impl->projectionDirty = true;
+  _impl->projection.setLensShift(shift);
   notifyPropertyChanged("lensShift");
 }
 
-PhVector2f PhCameraComponent3d::getLensShift() const { return _impl->lensShift; }
+PhVector2f PhCameraComponent3d::getLensShift() const {
+  return _impl->projection.getLensShift();
+}
 
 void PhCameraComponent3d::setViewport(float x, float y, float width,
                                       float height) {
@@ -412,12 +388,7 @@ float PhCameraComponent3d::pick(const PhPickContext &context) const {
       context.rayDirection);
 }
 
-void PhCameraComponent3d::onUpdate(double deltaTime) {
-  // Update projection if needed
-  if (_impl->projectionDirty) {
-    updateProjectionMatrix();
-  }
-}
+void PhCameraComponent3d::onUpdate(double deltaTime) { (void)deltaTime; }
 
 PH_REGISTRATION {
   PhType<PhCameraComponent3d>("PhCameraComponent3d")
@@ -454,7 +425,9 @@ PH_REGISTRATION {
       .property(
           "lensShift",
           [](const PhCameraComponent3d &c) { return c.getLensShift(); },
-          [](PhCameraComponent3d &c, const PhVector2f &v) { c.setLensShift(v); })
+          [](PhCameraComponent3d &c, const PhVector2f &v) {
+            c.setLensShift(v);
+          })
       .property_meta("step", 0.01f)
       .readonly_property(
           "aspectRatio",
@@ -465,42 +438,4 @@ PH_REGISTRATION {
           [](PhCameraComponent3d &c, bool v) { c.setCullingEnabled(v); })
       .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
                 &PhCameraComponent3d::setTargetTexture);
-}
-
-void PhCameraComponent3d::updateProjectionMatrix() {
-  if (_impl->projectionType == ProjectionType::Perspective) {
-    float fovRad = _impl->fov * (std::numbers::pi_v<float> / 180.0f);
-    float tanHalfFov = std::tan(fovRad / 2.0f);
-
-    _impl->projectionMatrix = PhMatrix4f::Zero();
-    _impl->projectionMatrix(0, 0) = 1.0f / (_impl->aspectRatio * tanHalfFov);
-    _impl->projectionMatrix(1, 1) = 1.0f / tanHalfFov;
-    // GPU view space: -Z forward, depth [0,1].
-    _impl->projectionMatrix(2, 2) =
-        -_impl->farPlane / (_impl->farPlane - _impl->nearPlane);
-    _impl->projectionMatrix(2, 3) = -(_impl->farPlane * _impl->nearPlane) /
-                                    (_impl->farPlane - _impl->nearPlane);
-    _impl->projectionMatrix(3, 2) = -1.0f;
-    // Lens shift: off-axis term added to clip x/y. With -Z forward this moves
-    // the frustum centre by lensShift * frame-half-extent toward +x/+y.
-    _impl->projectionMatrix(0, 2) = _impl->lensShift.x();
-    _impl->projectionMatrix(1, 2) = _impl->lensShift.y();
-  } else {
-    // Orthographic projection matrix
-    float width = _impl->orthoRight - _impl->orthoLeft;
-    float height = _impl->orthoTop - _impl->orthoBottom;
-    float depth = _impl->farPlane - _impl->nearPlane;
-
-    _impl->projectionMatrix = PhMatrix4f::Identity();
-    _impl->projectionMatrix(0, 0) = 2.0f / width;
-    _impl->projectionMatrix(1, 1) = 2.0f / height;
-    _impl->projectionMatrix(2, 2) = -1.0f / depth;
-    _impl->projectionMatrix(0, 3) =
-        -(_impl->orthoRight + _impl->orthoLeft) / width - _impl->lensShift.x();
-    _impl->projectionMatrix(1, 3) =
-        -(_impl->orthoTop + _impl->orthoBottom) / height - _impl->lensShift.y();
-    _impl->projectionMatrix(2, 3) = -_impl->nearPlane / depth;
-  }
-
-  _impl->projectionDirty = false;
 }

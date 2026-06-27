@@ -73,7 +73,4 @@ public:
 
 protected:
   void onUpdate(double deltaTime) override;
-
-private:
-  void updateProjectionMatrix();
 };

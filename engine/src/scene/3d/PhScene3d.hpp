@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhMatrix.hpp"
 #include "PhScene.hpp"
@@ -13,7 +14,6 @@ class PhNode3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhGpuCommandBuffer;
-class PhComponent3d;
 
 enum class PhScene3dRenderMode {
   Runtime,
@@ -99,7 +99,8 @@ private:
   void renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
                   const PhMatrix4f &viewProjection,
                   const PhVector3f &cameraPosition, PhScene3dRenderMode mode,
-                  uint32_t viewportWidth, uint32_t viewportHeight);
+                  uint32_t viewportWidth, uint32_t viewportHeight,
+                  const std::vector<PhProjectorRenderData> *projectors);
 
   void renderEditorItems(PhGpuCommandBuffer &commandBuffer,
                          PhCameraComponent3d &camera,
