@@ -59,6 +59,7 @@ PH_REGISTRATION {
   PhType<PhCompareNode>("PhCompareNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Math")
       .begin_enum<PhCompareNode::Operation>("CompareOperation")
       .value("Greater", PhCompareNode::Operation::Greater)
       .value("Less", PhCompareNode::Operation::Less)

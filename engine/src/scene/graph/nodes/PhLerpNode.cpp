@@ -21,5 +21,8 @@ void PhLerpNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhLerpNode>("PhLerpNode").constructor<>().base_class<PhGraphNode>();
+  PhType<PhLerpNode>("PhLerpNode")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .type_meta("category", "Math");
 }

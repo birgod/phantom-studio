@@ -32,6 +32,8 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <QWidget>
+#include <algorithm>
+#include <map>
 #include <memory>
 #include <optional>
 
@@ -46,6 +48,7 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene,
                                const GraphTargetOptions &targetOptions);
 QVariantMap buildPortValuesSnapshot(PhGraphScene &scene);
 QVariantList buildConnectionSnapshot(PhGraphScene &scene);
+QString nodeTypeLabel(const QString &typeName);
 } // namespace
 
 PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
@@ -462,10 +465,40 @@ void PhGraphModel::showNodeMenu(const QString &id) {
 void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   QMenu menu(parent);
-  for (const QString &type : nodeCatalog())
-    menu.addAction(tr("Add %1").arg(type), this, [this, type, worldX, worldY] {
-      addNode(type, worldX, worldY);
-    });
+
+  // Group node types into submenus by their reflected "category" metadata
+  // (nodes/plugins self-declare via type_meta("category", ...)). Uncategorized
+  // types fall into "Other".
+  std::map<QString, QStringList> byCategory;
+  for (const QString &type : nodeCatalog()) {
+    QString category = QStringLiteral("Other");
+    if (auto *ti = PhTypeRegistry::getTypeByName(type.toStdString()))
+      if (ti->hasMetadata("category"))
+        category =
+            QString::fromStdString(ti->getMetadata("category").toString());
+    byCategory[category].append(type);
+  }
+
+  // Render alphabetically, but keep the catch-all "Other" submenu last.
+  auto appendCategory = [&](const QString &category, QStringList types) {
+    std::sort(
+        types.begin(), types.end(), [](const QString &a, const QString &b) {
+          return nodeTypeLabel(a).localeAwareCompare(nodeTypeLabel(b)) < 0;
+        });
+    QMenu *sub = menu.addMenu(category);
+    for (const QString &type : types)
+      sub->addAction(nodeTypeLabel(type), this, [this, type, worldX, worldY] {
+        addNode(type, worldX, worldY);
+      });
+  };
+
+  for (auto &[category, types] : byCategory)
+    if (category != QStringLiteral("Other"))
+      appendCategory(category, types);
+  if (auto it = byCategory.find(QStringLiteral("Other"));
+      it != byCategory.end())
+    appendCategory(it->first, it->second);
+
   menu.exec(QCursor::pos());
 }
 

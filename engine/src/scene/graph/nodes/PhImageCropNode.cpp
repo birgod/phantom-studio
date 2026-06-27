@@ -68,6 +68,7 @@ PH_REGISTRATION {
   PhType<PhImageCropNode>("PhImageCropNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Image")
       .property(
           "x", [](const PhImageCropNode &n) { return n.x(); },
           [](PhImageCropNode &n, int v) { n.setX(v); })

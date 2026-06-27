@@ -53,6 +53,7 @@ PH_REGISTRATION {
   PhType<PhWebCamImageNode>("PhWebCamImageNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Image")
       .property("camera", &PhWebCamImageNode::camera,
                 &PhWebCamImageNode::setCamera);
 }

@@ -41,6 +41,7 @@ PH_REGISTRATION {
   PhType<PhImagePreviewNode>("PhImagePreviewNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Image")
       .readonly_property("imageWidth", &PhImagePreviewNode::imageWidth)
       .readonly_property("imageHeight", &PhImagePreviewNode::imageHeight)
       .readonly_property("hasImage", &PhImagePreviewNode::hasImage);

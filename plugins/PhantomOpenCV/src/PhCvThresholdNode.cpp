@@ -68,6 +68,7 @@ PH_REGISTRATION {
   PhType<PhCvThresholdNode>("PhCvThresholdNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "OpenCV")
       .property(
           "threshold", [](const PhCvThresholdNode &n) { return n.threshold(); },
           [](PhCvThresholdNode &n, double v) { n.setThreshold(v); })

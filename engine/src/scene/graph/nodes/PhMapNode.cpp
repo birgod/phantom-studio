@@ -53,6 +53,7 @@ PH_REGISTRATION {
   PhType<PhMapNode>("PhMapNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Math")
       .property(
           "inMin", [](const PhMapNode &n) { return n.inMin(); },
           [](PhMapNode &n, double v) { n.setInMin(v); })

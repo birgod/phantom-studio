@@ -80,6 +80,7 @@ PH_REGISTRATION {
   PhType<PhVideoFrameNode>("PhVideoFrameNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Image")
       .property("player", &PhVideoFrameNode::player,
                 &PhVideoFrameNode::setPlayer)
       .property(

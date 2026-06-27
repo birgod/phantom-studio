@@ -108,6 +108,7 @@ PH_REGISTRATION {
   PhType<PhUdpSendNode>("PhUdpSendNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Network")
       .property(
           "address", [](const PhUdpSendNode &n) { return n.address(); },
           [](PhUdpSendNode &n, const std::string &v) { n.setAddress(v); })
@@ -115,6 +116,7 @@ PH_REGISTRATION {
           "port", [](const PhUdpSendNode &n) { return n.port(); },
           [](PhUdpSendNode &n, int v) { n.setPort(v); })
       .property(
-          "sendOnChange", [](const PhUdpSendNode &n) { return n.sendOnChange(); },
+          "sendOnChange",
+          [](const PhUdpSendNode &n) { return n.sendOnChange(); },
           [](PhUdpSendNode &n, bool v) { n.setSendOnChange(v); });
 }

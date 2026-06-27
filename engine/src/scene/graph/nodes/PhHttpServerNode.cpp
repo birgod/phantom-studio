@@ -112,7 +112,9 @@ void PhHttpServerNode::onStart() {
 
   _impl->server = std::make_unique<PhHttpServer>();
   auto handler = [this](const PhHttpServer::Request &req,
-                        PhHttpServer::Reply &reply) { _impl->handle(req, reply); };
+                        PhHttpServer::Reply &reply) {
+    _impl->handle(req, reply);
+  };
   _impl->server->get(_impl->path, handler);
   _impl->server->post(_impl->path, handler);
   _impl->server->put(_impl->path, handler);
@@ -140,7 +142,8 @@ void PhHttpServerNode::process() {
   std::string method;
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
-    _impl->effectiveResponse = override.empty() ? _impl->responseBody : override;
+    _impl->effectiveResponse =
+        override.empty() ? _impl->responseBody : override;
     body = _impl->requestBody;
     path = _impl->requestPath;
     method = _impl->requestMethod;
@@ -162,6 +165,7 @@ PH_REGISTRATION {
   PhType<PhHttpServerNode>("PhHttpServerNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Network")
       .property(
           "port", [](const PhHttpServerNode &n) { return n.port(); },
           [](PhHttpServerNode &n, int v) { n.setPort(v); })

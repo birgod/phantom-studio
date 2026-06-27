@@ -133,6 +133,7 @@ PH_REGISTRATION {
   PhType<PhHttpRequestNode>("PhHttpRequestNode")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
+      .type_meta("category", "Network")
       .begin_enum<PhHttpRequestNode::Method>("HttpMethod")
       .value("GET", PhHttpRequestNode::Method::Get)
       .value("POST", PhHttpRequestNode::Method::Post)

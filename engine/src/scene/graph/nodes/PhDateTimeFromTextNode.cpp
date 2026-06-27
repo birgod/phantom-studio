@@ -47,7 +47,10 @@ PH_REGISTRATION {
   PhType<PhDateTimeFromTextNode>("PhDateTimeFromTextNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Time")
       .property(
           "text", [](const PhDateTimeFromTextNode &n) { return n.text(); },
-          [](PhDateTimeFromTextNode &n, const std::string &v) { n.setText(v); });
+          [](PhDateTimeFromTextNode &n, const std::string &v) {
+            n.setText(v);
+          });
 }

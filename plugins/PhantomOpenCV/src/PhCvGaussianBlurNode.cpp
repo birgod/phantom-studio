@@ -60,6 +60,7 @@ PH_REGISTRATION {
   PhType<PhCvGaussianBlurNode>("PhCvGaussianBlurNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "OpenCV")
       .property(
           "kernelSize",
           [](const PhCvGaussianBlurNode &n) { return n.kernelSize(); },

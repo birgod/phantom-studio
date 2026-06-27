@@ -55,6 +55,7 @@ PH_REGISTRATION {
   PhType<PhImageBlendNode>("PhImageBlendNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Image")
       .begin_enum<PhImageOps::BlendMode>("BlendMode")
       .value("Normal", PhImageOps::BlendMode::Normal)
       .value("Add", PhImageOps::BlendMode::Add)

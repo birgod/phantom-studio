@@ -23,7 +23,8 @@ struct PhWebSocketClientNode::Impl {
   bool hasSent = false;
 };
 
-PhWebSocketClientNode::PhWebSocketClientNode() : _impl(std::make_unique<Impl>()) {
+PhWebSocketClientNode::PhWebSocketClientNode()
+    : _impl(std::make_unique<Impl>()) {
   setName("WebSocket Client");
   addInput("data", "string");
   addOutput("data", "string");
@@ -110,6 +111,7 @@ PH_REGISTRATION {
   PhType<PhWebSocketClientNode>("PhWebSocketClientNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Network")
       .property(
           "url", [](const PhWebSocketClientNode &n) { return n.url(); },
           [](PhWebSocketClientNode &n, const std::string &v) { n.setUrl(v); })

@@ -78,6 +78,7 @@ PH_REGISTRATION {
   PhType<PhImageToBase64Node>("PhImageToBase64Node")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Image")
       .begin_enum<PhImageToBase64Node::Format>("Base64Format")
       .value("PNG", PhImageToBase64Node::Format::Png)
       .value("JPEG", PhImageToBase64Node::Format::Jpeg)

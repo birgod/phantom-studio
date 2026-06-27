@@ -63,7 +63,8 @@ struct PhWebSocketServerNode::Impl {
   }
 };
 
-PhWebSocketServerNode::PhWebSocketServerNode() : _impl(std::make_unique<Impl>()) {
+PhWebSocketServerNode::PhWebSocketServerNode()
+    : _impl(std::make_unique<Impl>()) {
   setName("WebSocket Server");
   addInput("data", "string");
   addOutput("data", "string");
@@ -166,6 +167,7 @@ PH_REGISTRATION {
   PhType<PhWebSocketServerNode>("PhWebSocketServerNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Network")
       .property(
           "port", [](const PhWebSocketServerNode &n) { return n.port(); },
           [](PhWebSocketServerNode &n, int v) { n.setPort(v); })

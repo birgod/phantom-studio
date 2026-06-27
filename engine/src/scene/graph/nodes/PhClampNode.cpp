@@ -41,6 +41,7 @@ PH_REGISTRATION {
   PhType<PhClampNode>("PhClampNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Math")
       .property(
           "min", [](const PhClampNode &n) { return n.minValue(); },
           [](PhClampNode &n, double v) { n.setMinValue(v); })

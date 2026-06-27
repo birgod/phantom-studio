@@ -51,6 +51,7 @@ PH_REGISTRATION {
   PhType<PhMathNode>("PhMathNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Math")
       .begin_enum<PhMathNode::Operation>("MathOperation")
       .value("Add", PhMathNode::Operation::Add)
       .value("Subtract", PhMathNode::Operation::Subtract)

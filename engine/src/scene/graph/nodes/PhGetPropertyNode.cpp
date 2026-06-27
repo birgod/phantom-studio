@@ -111,6 +111,7 @@ PH_REGISTRATION {
   PhType<PhGetPropertyNode>("PhGetPropertyNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Scene")
       .property(
           "targetId", [](const PhGetPropertyNode &n) { return n.targetId(); },
           [](PhGetPropertyNode &n, const std::string &v) { n.setTargetId(v); })

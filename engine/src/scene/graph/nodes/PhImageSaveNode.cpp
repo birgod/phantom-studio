@@ -62,6 +62,7 @@ PH_REGISTRATION {
   PhType<PhImageSaveNode>("PhImageSaveNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Image")
       .property(
           "path", [](const PhImageSaveNode &n) { return n.path(); },
           [](PhImageSaveNode &n, const std::string &v) { n.setPath(v); })

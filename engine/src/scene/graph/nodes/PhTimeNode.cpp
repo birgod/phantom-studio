@@ -29,5 +29,6 @@ PH_REGISTRATION {
   PhType<PhTimeNode>("PhTimeNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Time")
       .readonly_property("time", &PhTimeNode::time);
 }

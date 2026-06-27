@@ -20,5 +20,8 @@ void PhDateTimeNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhDateTimeNode>("PhDateTimeNode").constructor<>().base_class<PhGraphNode>();
+  PhType<PhDateTimeNode>("PhDateTimeNode")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .type_meta("category", "Time");
 }

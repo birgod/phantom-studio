@@ -85,7 +85,8 @@ void PhTcpServerNode::onStart() {
     _impl->listener = std::move(listener);
     handle = _impl->listener->handle();
   }
-  server->watch(handle, PhSocketPoller::Read, [this](uint32_t) { onAcceptable(); });
+  server->watch(handle, PhSocketPoller::Read,
+                [this](uint32_t) { onAcceptable(); });
 }
 
 void PhTcpServerNode::onAcceptable() {
@@ -154,6 +155,7 @@ PH_REGISTRATION {
   PhType<PhTcpServerNode>("PhTcpServerNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Network")
       .property(
           "port", [](const PhTcpServerNode &n) { return n.port(); },
           [](PhTcpServerNode &n, int v) { n.setPort(v); })

@@ -84,6 +84,7 @@ PH_REGISTRATION {
   PhType<PhLogNode>("PhLogNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Debug")
       .property(
           "logOnChange", [](const PhLogNode &n) { return n.logOnChange(); },
           [](PhLogNode &n, bool v) { n.setLogOnChange(v); })

@@ -32,6 +32,7 @@ PH_REGISTRATION {
   PhType<PhValueNode>("PhValueNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Math")
       .property(
           "value", [](const PhValueNode &n) { return n.value(); },
           [](PhValueNode &n, double v) { n.setValue(v); });

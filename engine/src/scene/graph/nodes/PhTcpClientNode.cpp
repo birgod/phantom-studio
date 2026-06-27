@@ -138,6 +138,7 @@ PH_REGISTRATION {
   PhType<PhTcpClientNode>("PhTcpClientNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Network")
       .property(
           "address", [](const PhTcpClientNode &n) { return n.address(); },
           [](PhTcpClientNode &n, const std::string &v) { n.setAddress(v); })

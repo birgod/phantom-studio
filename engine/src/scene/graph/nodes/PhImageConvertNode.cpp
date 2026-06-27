@@ -38,6 +38,7 @@ PH_REGISTRATION {
   PhType<PhImageConvertNode>("PhImageConvertNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Image")
       .begin_enum<PhPixelFormat>("ConvertFormat")
       .value("R8", PhPixelFormat::R8)
       .value("RGB8", PhPixelFormat::RGB8)

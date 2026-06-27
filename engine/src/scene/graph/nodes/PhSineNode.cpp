@@ -32,14 +32,14 @@ void PhSineNode::process() {
   auto outs = getOutputs();
   const double x = ins.empty() ? 0.0 : ins.front()->value().toReal();
   if (!outs.empty())
-    outs.front()->setValue(_impl->amplitude *
-                           std::sin(_impl->frequency * x));
+    outs.front()->setValue(_impl->amplitude * std::sin(_impl->frequency * x));
 }
 
 PH_REGISTRATION {
   PhType<PhSineNode>("PhSineNode")
       .constructor<>()
       .base_class<PhGraphNode>()
+      .type_meta("category", "Math")
       .property(
           "amplitude", [](const PhSineNode &n) { return n.amplitude(); },
           [](PhSineNode &n, double v) { n.setAmplitude(v); })
