@@ -28,7 +28,15 @@ public:
   void setImage(std::shared_ptr<PhImage> image);
   std::shared_ptr<PhImage> getImage() const;
 
+  // Thread-safe live push: store a new frame from any thread; the owner thread
+  // swaps it in and re-uploads to the GPU during update(). Turns this texture
+  // "live" so a scene keeps redrawing while stopped. Used to drive a texture
+  // from a node graph (PhImageToTextureNode) or other producers.
+  void pushImage(std::shared_ptr<PhImage> image);
+
   void prepareGpuResources() override;
+  void update() override;
+  bool isLive() const override;
 
 protected:
   void onLoad() override;

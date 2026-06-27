@@ -1,10 +1,17 @@
 #include "PhImageTexture.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
+#include <mutex>
 
 struct PhImageTexture::Impl {
   std::string sourcePath;
   std::shared_ptr<PhImage> image;
+
+  // Live push: written from a producer thread, consumed in update().
+  std::mutex pushMutex;
+  std::shared_ptr<PhImage> pending;
+  bool hasPending = false;
+  bool live = false;
 };
 
 PhImageTexture::PhImageTexture() : _impl(std::make_unique<Impl>()) {}
@@ -55,12 +62,37 @@ void PhImageTexture::onReload() {
   onLoad();
 }
 
+void PhImageTexture::pushImage(std::shared_ptr<PhImage> image) {
+  std::lock_guard lock(_impl->pushMutex);
+  _impl->pending = std::move(image);
+  _impl->hasPending = true;
+  _impl->live = true;
+}
+
 void PhImageTexture::prepareGpuResources() {
   if (!_impl->image)
     onLoad();
   if (_impl->image)
     uploadImageToGpu(*_impl->image);
 }
+
+void PhImageTexture::update() {
+  std::shared_ptr<PhImage> frame;
+  {
+    std::lock_guard lock(_impl->pushMutex);
+    if (!_impl->hasPending)
+      return;
+    frame = std::move(_impl->pending);
+    _impl->pending.reset();
+    _impl->hasPending = false;
+  }
+  // Swap on the owner thread, then upload (no-op without a GPU device).
+  _impl->image = std::move(frame);
+  if (_impl->image)
+    uploadImageToGpu(*_impl->image);
+}
+
+bool PhImageTexture::isLive() const { return _impl->live; }
 
 void PhImageTexture::onEnable() { prepareGpuResources(); }
 
