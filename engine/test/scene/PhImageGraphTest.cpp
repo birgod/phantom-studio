@@ -5,8 +5,11 @@
 #include <PhImageLoadNode.hpp>
 #include <PhImagePreviewNode.hpp>
 #include <PhImageResizeNode.hpp>
+#include <PhImageSaveNode.hpp>
 #include <PhImageTexture.hpp>
+#include <PhImageToBase64Node.hpp>
 #include <PhImageToTextureNode.hpp>
+#include <PhValueNode.hpp>
 #include <PhVideoFrameNode.hpp>
 #include <PhWebCamImageNode.hpp>
 #include <filesystem>
@@ -158,6 +161,63 @@ TEST(PhImageGraphTest, WebCamImageNodeNoCameraIsSafe) {
 
   EXPECT_EQ(cam->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
   EXPECT_FALSE(cam->getOutputs()[1]->value().toBool()); // capturing
+}
+
+TEST(PhImageGraphTest, ToBase64Encodes) {
+  const std::string path = writeTempImage(8, 8);
+
+  PhGraphScene scene;
+  auto *load = static_cast<PhImageLoadNode *>(
+      scene.addNode(std::make_shared<PhImageLoadNode>()));
+  auto *b64 = static_cast<PhImageToBase64Node *>(
+      scene.addNode(std::make_shared<PhImageToBase64Node>()));
+  load->setPath(path);
+
+  scene.connect(load->getOutputs()[0], b64->getInputs()[0]);
+  scene.process();
+
+  const std::string base64 = b64->getOutputs()[0]->value().toString();
+  const std::string mediaType = b64->getOutputs()[1]->value().toString();
+  const std::string dataUri = b64->getOutputs()[2]->value().toString();
+  EXPECT_FALSE(base64.empty());
+  EXPECT_EQ(mediaType, "image/png");
+  EXPECT_EQ(dataUri.rfind("data:image/png;base64,", 0), 0u);
+
+  std::filesystem::remove(path);
+}
+
+TEST(PhImageGraphTest, SaveWritesFileOnTrigger) {
+  const std::string srcPath = writeTempImage(6, 4);
+  const auto outPath =
+      (std::filesystem::temp_directory_path() / "ph_image_save_out.png")
+          .string();
+  std::filesystem::remove(outPath);
+
+  PhGraphScene scene;
+  auto *load = static_cast<PhImageLoadNode *>(
+      scene.addNode(std::make_shared<PhImageLoadNode>()));
+  auto *trigger = static_cast<PhValueNode *>(
+      scene.addNode(std::make_shared<PhValueNode>()));
+  auto *save = static_cast<PhImageSaveNode *>(
+      scene.addNode(std::make_shared<PhImageSaveNode>()));
+  load->setPath(srcPath);
+  trigger->setValue(1.0);
+  save->setPath(outPath);
+
+  scene.connect(load->getOutputs()[0], save->getInputs()[0]);
+  scene.connect(trigger->getOutputs()[0], save->getInputs()[1]);
+  scene.process();
+
+  EXPECT_TRUE(save->getOutputs()[0]->value().toBool());
+  EXPECT_TRUE(std::filesystem::exists(outPath));
+
+  // The written file is a valid, reloadable image.
+  PhImage reloaded(outPath.c_str());
+  EXPECT_TRUE(reloaded.isValid());
+  EXPECT_EQ(reloaded.width(), 6);
+
+  std::filesystem::remove(srcPath);
+  std::filesystem::remove(outPath);
 }
 
 TEST(PhImageGraphTest, BadPathYieldsNoImage) {
