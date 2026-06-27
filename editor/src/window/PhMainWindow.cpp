@@ -27,6 +27,7 @@
 #include <PhGraphScene.hpp>
 #include <PhGridRendererComponent3d.hpp>
 #include <PhLogger.hpp>
+#include <PhMcpServer.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhProjectConfig.hpp>
@@ -40,6 +41,7 @@
 #include <PhVector.hpp>
 #include <QAction>
 #include <QCloseEvent>
+#include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QEvent>
@@ -79,6 +81,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -457,8 +460,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           [this]() { _outlinerModel->refreshData(); });
   // Inspector edits (lock/active/name/...) must mirror into the Outliner, and
   // Outliner edits back into the Inspector, so both views of one object agree.
-  for (auto sig : {&PhPropertyModel::nodeChanged, &PhPropertyModel::node2dChanged,
-                   &PhPropertyModel::objectChanged})
+  for (auto sig :
+       {&PhPropertyModel::nodeChanged, &PhPropertyModel::node2dChanged,
+        &PhPropertyModel::objectChanged})
     connect(_propertyModel, sig, this,
             [this]() { _outlinerModel->refreshData(); });
   connect(_outlinerModel, &PhOutlinerModel::objectEdited, this,
@@ -652,8 +656,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Tabbing raises the last added dock; the browser is the everyday tab.
   assetDock->setAsCurrentTab();
 
-  _panelDocks = {hierarchyDock, propertiesDock, assetDock, logDock,
-                 historyDock,   outputDock};
+  _panelDocks = {hierarchyDock, propertiesDock, assetDock,
+                 logDock,       historyDock,    outputDock};
   _outlinerDock = hierarchyDock;
   _assetsDock = assetDock;
   setupWindowMenu();
@@ -686,6 +690,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   refreshEditorState();
 
+  // Host the MCP server so external AI tools can drive the editor. Uses the
+  // loaded project's config if a project auto-opened above, else defaults.
+  applyMcpConfig();
+
   // PhEditor attaches this window as host after construction, once the dock
   // manager exists and plugin-contributed panels can be realized.
 }
@@ -717,6 +725,11 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
 }
 
 PhMainWindow::~PhMainWindow() {
+  // Stop the MCP server first so no HTTP worker is blocked waiting on the GUI
+  // thread while we tear the window down.
+  if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
+    mcp->stop();
+
   // Dock teardown emits `closed` per scene; don't let that clobber the
   // persisted session.
   _suspendScenePersist = true;
@@ -1656,6 +1669,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // would otherwise leak the previous project's session into this one.
   _editorConfig = PhEditorConfig{};
   loadEditorConfig(QStringLiteral("project://editor.toml"));
+  applyMcpConfig();
 
   applyProjectToUi();
   restoreOpenScenes();
@@ -2078,6 +2092,40 @@ bool PhMainWindow::loadEditorConfig(const QString &path) {
 
 bool PhMainWindow::saveEditorConfig(const QString &path) const {
   return PhEditorConfigBackend::save(_editorConfig, path.toStdString());
+}
+
+void PhMainWindow::applyMcpConfig() {
+  auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>();
+  if (!mcp)
+    return;
+
+  const PhMcpConfig &cfg = _editorConfig.mcp;
+  if (!cfg.enabled) {
+    if (_mcpServedPort != 0) {
+      mcp->stop();
+      _mcpServedPort = 0;
+    }
+    return;
+  }
+
+  if (_mcpServedPort == cfg.port)
+    return; // already serving on the requested port
+
+  // Run tool handlers on the GUI thread (where the live scene is owned),
+  // blocking the HTTP worker until the call completes.
+  mcp->setDispatcher([](std::function<void()> task) {
+    QMetaObject::invokeMethod(
+        qApp, [task = std::move(task)]() { task(); },
+        Qt::BlockingQueuedConnection);
+  });
+
+  if (mcp->serveHttp(cfg.port)) {
+    _mcpServedPort = mcp->httpPort();
+    PH_LOG_INFO("MCP server: http://127.0.0.1:{}/mcp", _mcpServedPort);
+  } else {
+    _mcpServedPort = 0;
+    PH_LOG_ERROR("MCP server: failed to bind port {}", cfg.port);
+  }
 }
 
 ads::CDockWidget *

@@ -30,6 +30,13 @@ struct PhPanelsConfig {
   bool node_graph = true;
 };
 
+// Local MCP server the editor hosts so external AI tools (Claude Code etc.)
+// operate the live project over HTTP. Bound to loopback.
+struct PhMcpConfig {
+  bool enabled = true;
+  uint16_t port = 8765;
+};
+
 struct PhScenesConfig {
   std::vector<std::string> open; // asset paths, in viewport tab order
   std::string active;
@@ -86,6 +93,7 @@ struct PhEditorConfig {
   std::string theme = "dark";
   PhViewportConfig viewport;
   PhPanelsConfig panels;
+  PhMcpConfig mcp;
   PhScenesConfig scenes;
   PhLayoutConfig layout;
   std::vector<PhCanvasOutputState> outputs;

@@ -1,0 +1,134 @@
+#include "PhHttpClient.hpp"
+#include "PhMcpServer.hpp"
+#include "PhMethodInfo.hpp"
+#include "PhObject.hpp"
+#include "PhPropertyInfo.hpp"
+#include "PhToolCatalog.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include "PhVariant.hpp"
+#include <gtest/gtest.h>
+#include <memory>
+#include <mutex>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <thread>
+
+using Json = nlohmann::json;
+
+namespace {
+
+// A reflected, id-addressable object the MCP tools can drive over HTTP.
+class HttpWidget : public PhObject {
+public:
+  int value = 0;
+};
+
+void registerHttpWidget() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    PhTypeInfo *type = PhTypeRegistry::registerType<HttpWidget>("HttpWidget");
+    PhPropertyInfo value;
+    value.setName("value");
+    value.setGetter([](void *obj) {
+      return PhVariant(static_cast<HttpWidget *>(obj)->value);
+    });
+    value.setSetter([](void *obj, const PhVariant &v) {
+      static_cast<HttpWidget *>(obj)->value = v.toInt32();
+    });
+    type->addProperty(std::move(value));
+  });
+}
+
+std::string loopbackUrl(uint16_t port) {
+  return "http://127.0.0.1:" + std::to_string(port);
+}
+
+struct McpHttpFixture : ::testing::Test {
+  PhMcpServer server;
+  std::shared_ptr<HttpWidget> widget;
+
+  void SetUp() override {
+    registerHttpWidget();
+    server.initialize();
+    ASSERT_TRUE(server.serveHttp(0)); // ephemeral port
+    ASSERT_NE(server.httpPort(), 0);
+    widget = std::make_shared<HttpWidget>();
+  }
+
+  void TearDown() override { server.stop(); }
+
+  Json rpc(const Json &message) {
+    PhHttpClient client(loopbackUrl(server.httpPort()));
+    auto res = client.post("/mcp", message.dump(), "application/json");
+    EXPECT_EQ(res.status, 200) << res.body;
+    return Json::parse(res.body);
+  }
+};
+
+} // namespace
+
+TEST_F(McpHttpFixture, InitializeOverHttp) {
+  Json res = rpc({{"jsonrpc", "2.0"},
+                  {"id", 1},
+                  {"method", "initialize"},
+                  {"params", {{"protocolVersion", "2025-06-18"}}}});
+  ASSERT_TRUE(res.contains("result")) << res.dump();
+  EXPECT_EQ(res["result"]["serverInfo"]["name"], "PhantomStudio");
+}
+
+TEST_F(McpHttpFixture, ToolsListOverHttp) {
+  Json res = rpc({{"jsonrpc", "2.0"},
+                  {"id", 2},
+                  {"method", "tools/list"},
+                  {"params", {}}});
+  ASSERT_TRUE(res.contains("result")) << res.dump();
+  EXPECT_FALSE(res["result"]["tools"].empty());
+}
+
+TEST_F(McpHttpFixture, ToolsCallMutatesLiveObject) {
+  Json res = rpc({{"jsonrpc", "2.0"},
+                  {"id", 3},
+                  {"method", "tools/call"},
+                  {"params",
+                   {{"name", "object_set"},
+                    {"arguments",
+                     {{"object", widget->getId()},
+                      {"property", "value"},
+                      {"value", 99}}}}}});
+  ASSERT_TRUE(res.contains("result")) << res.dump();
+  EXPECT_FALSE(res["result"]["isError"].get<bool>());
+  EXPECT_EQ(widget->value, 99);
+}
+
+TEST_F(McpHttpFixture, DispatcherRunsToolOnDesignatedThread) {
+  std::thread::id toolThread;
+  std::thread::id dispatchThread;
+  server.setDispatcher([&](std::function<void()> task) {
+    dispatchThread = std::this_thread::get_id();
+    task(); // synchronous
+  });
+  server.catalog().add({"thread_probe", "Report the thread it runs on.",
+                        Json{{"type", "object"}}, [&](const Json &) {
+                          toolThread = std::this_thread::get_id();
+                          return Json{{"ok", true}};
+                        }});
+
+  Json res = rpc(
+      {{"jsonrpc", "2.0"},
+       {"id", 4},
+       {"method", "tools/call"},
+       {"params", {{"name", "thread_probe"}, {"arguments", Json::object()}}}});
+  ASSERT_TRUE(res.contains("result")) << res.dump();
+  EXPECT_EQ(toolThread, dispatchThread);
+}
+
+TEST_F(McpHttpFixture, NotificationGetsNoResultBody) {
+  PhHttpClient client(loopbackUrl(server.httpPort()));
+  auto res = client.post(
+      "/mcp",
+      Json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}.dump(),
+      "application/json");
+  EXPECT_EQ(res.status, 202);
+  EXPECT_TRUE(res.body.empty());
+}

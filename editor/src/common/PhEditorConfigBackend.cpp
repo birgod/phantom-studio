@@ -32,6 +32,13 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
         cfg.panels.node_graph = *v;
     }
 
+    if (auto *mcp = tbl["mcp"].as_table()) {
+      if (auto v = (*mcp)["enabled"].value<bool>())
+        cfg.mcp.enabled = *v;
+      if (auto v = (*mcp)["port"].value<int64_t>())
+        cfg.mcp.port = static_cast<uint16_t>(*v);
+    }
+
     if (auto *scenes = tbl["scenes"].as_table()) {
       if (auto *arr = (*scenes)["open"].as_array()) {
         cfg.scenes.open.clear();
@@ -170,6 +177,10 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
       "panels", toml::table{{"scene_tree", cfg.panels.scene_tree},
                             {"resource_browser", cfg.panels.resource_browser},
                             {"node_graph", cfg.panels.node_graph}});
+
+  tbl.insert_or_assign(
+      "mcp", toml::table{{"enabled", cfg.mcp.enabled},
+                         {"port", static_cast<int64_t>(cfg.mcp.port)}});
 
   toml::array openScenes;
   for (const auto &s : cfg.scenes.open)

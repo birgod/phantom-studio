@@ -46,16 +46,20 @@ struct PhJsonRpcPeer::Impl {
   void readLoop() {
     std::string message;
     while (transport->receive(message)) {
-      dispatch(message);
+      std::string response = process(message);
+      if (!response.empty()) {
+        transport->send(response);
+      }
     }
     failAllPending(kTransportError, "transport closed");
   }
 
-  void dispatch(const std::string &message) {
+  // Handle one inbound message and return the response to send back, or an
+  // empty string when there is none (notifications and inbound responses).
+  std::string process(const std::string &message) {
     Json j = Json::parse(message, nullptr, false);
     if (j.is_discarded() || !j.is_object()) {
-      transport->send(makeError(nullptr, kParseError, "Parse error").dump());
-      return;
+      return makeError(nullptr, kParseError, "Parse error").dump();
     }
 
     const bool hasMethod = j.contains("method") && j["method"].is_string();
@@ -65,17 +69,19 @@ struct PhJsonRpcPeer::Impl {
       const std::string method = j["method"].get<std::string>();
       const Json params = j.value("params", Json());
       if (hasId) {
-        handleRequest(j["id"], method, params);
-      } else {
-        handleNotification(method, params);
+        return handleRequest(j["id"], method, params);
       }
-    } else if (j.contains("id")) {
+      handleNotification(method, params);
+      return {};
+    }
+    if (j.contains("id")) {
       handleResponse(j);
     }
+    return {};
   }
 
-  void handleRequest(const Json &id, const std::string &method,
-                     const Json &params) {
+  std::string handleRequest(const Json &id, const std::string &method,
+                            const Json &params) {
     MethodHandler handler;
     {
       std::lock_guard<std::mutex> lock(handlersMutex);
@@ -85,18 +91,16 @@ struct PhJsonRpcPeer::Impl {
       }
     }
     if (!handler) {
-      transport->send(
-          makeError(id, kMethodNotFound, "Method not found: " + method).dump());
-      return;
+      return makeError(id, kMethodNotFound, "Method not found: " + method)
+          .dump();
     }
     try {
       Json result = handler(params);
-      Json response = {{"jsonrpc", "2.0"}, {"id", id}, {"result", result}};
-      transport->send(response.dump());
+      return Json{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}.dump();
     } catch (const Error &e) {
-      transport->send(makeError(id, e.code, e.message, e.data).dump());
+      return makeError(id, e.code, e.message, e.data).dump();
     } catch (const std::exception &e) {
-      transport->send(makeError(id, kInternalError, e.what()).dump());
+      return makeError(id, kInternalError, e.what()).dump();
     }
   }
 
@@ -167,6 +171,8 @@ struct PhJsonRpcPeer::Impl {
   }
 };
 
+PhJsonRpcPeer::PhJsonRpcPeer() : _impl(std::make_unique<Impl>()) {}
+
 PhJsonRpcPeer::PhJsonRpcPeer(std::unique_ptr<PhRpcTransport> transport)
     : _impl(std::make_unique<Impl>()) {
   _impl->transport = std::move(transport);
@@ -186,6 +192,9 @@ void PhJsonRpcPeer::setNotification(const std::string &name,
 }
 
 void PhJsonRpcPeer::start() {
+  if (!_impl->transport) {
+    return; // dispatch-only peer (e.g. HTTP); use handleMessage()
+  }
   if (_impl->running.exchange(true)) {
     return;
   }
@@ -196,7 +205,19 @@ void PhJsonRpcPeer::stop() {
   if (!_impl->running.exchange(false)) {
     return;
   }
-  _impl->transport->close();
+  if (_impl->transport) {
+    _impl->transport->close();
+  }
+  if (_impl->reader.joinable()) {
+    _impl->reader.join();
+  }
+}
+
+std::string PhJsonRpcPeer::handleMessage(const std::string &message) {
+  return _impl->process(message);
+}
+
+void PhJsonRpcPeer::wait() {
   if (_impl->reader.joinable()) {
     _impl->reader.join();
   }
@@ -205,6 +226,9 @@ void PhJsonRpcPeer::stop() {
 PhJsonRpcPeer::CallResult PhJsonRpcPeer::call(const std::string &method,
                                               const Json &params,
                                               int timeoutMs) {
+  if (!_impl->transport) {
+    return {false, Json(), kTransportError, "no transport", Json()};
+  }
   const uint64_t id = _impl->nextId++;
   Json request = {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}};
   if (!params.is_null()) {
@@ -235,6 +259,9 @@ PhJsonRpcPeer::CallResult PhJsonRpcPeer::call(const std::string &method,
 }
 
 void PhJsonRpcPeer::notify(const std::string &method, const Json &params) {
+  if (!_impl->transport) {
+    return;
+  }
   Json request = {{"jsonrpc", "2.0"}, {"method", method}};
   if (!params.is_null()) {
     request["params"] = params;

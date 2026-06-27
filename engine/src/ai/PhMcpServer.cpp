@@ -1,4 +1,6 @@
 #include "PhMcpServer.hpp"
+#include "PhHttpServer.hpp"
+#include "PhIpAddress.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhStdioTransport.hpp"
 #include "PhToolCatalog.hpp"
@@ -12,7 +14,19 @@ struct PhMcpServer::Impl {
   PhToolCatalog catalog;
   std::string serverName = "PhantomStudio";
   std::string serverVersion = "0.1.0";
-  std::unique_ptr<PhJsonRpcPeer> peer;
+
+  // Streaming transport session (stdio / in-memory): owns a reader loop.
+  std::unique_ptr<PhJsonRpcPeer> streamPeer;
+  // HTTP session: a dispatch-only peer driven per POST, behind an HTTP server.
+  std::unique_ptr<PhJsonRpcPeer> httpPeer;
+  std::unique_ptr<PhHttpServer> httpServer;
+
+  // How a tool's handler is executed. The default runs it inline on the
+  // dispatching thread; an editor marshals it onto its GUI/runtime thread so
+  // live-scene mutations stay on the owning thread. Must run synchronously.
+  std::function<void(std::function<void()>)> dispatcher =
+      [](const std::function<void()> &task) { task(); };
+
   bool initialized = false;
 
   void installProtocol(PhJsonRpcPeer &p) {
@@ -45,17 +59,47 @@ struct PhMcpServer::Impl {
       }
       const Json args =
           params.contains("arguments") ? params["arguments"] : Json::object();
+
+      // Run the tool through the dispatcher so it executes on the owning
+      // thread.
+      Json result;
+      std::exception_ptr error;
+      dispatcher([&] {
+        try {
+          result = catalog.call(name, args);
+        } catch (...) {
+          error = std::current_exception();
+        }
+      });
+
       // Tool execution failures are reported in-band (isError), not as protocol
       // errors, per MCP.
-      try {
-        Json result = catalog.call(name, args);
-        return Json{{"content", {{{"type", "text"}, {"text", result.dump()}}}},
-                    {"isError", false}};
-      } catch (const std::exception &e) {
-        return Json{{"content", {{{"type", "text"}, {"text", e.what()}}}},
-                    {"isError", true}};
+      if (error) {
+        try {
+          std::rethrow_exception(error);
+        } catch (const std::exception &e) {
+          return Json{{"content", {{{"type", "text"}, {"text", e.what()}}}},
+                      {"isError", true}};
+        }
       }
+      return Json{{"content", {{{"type", "text"}, {"text", result.dump()}}}},
+                  {"isError", false}};
     });
+  }
+
+  void stopHttp() {
+    if (httpServer) {
+      httpServer->stop();
+      httpServer.reset();
+    }
+    httpPeer.reset();
+  }
+
+  void stopStream() {
+    if (streamPeer) {
+      streamPeer->stop();
+      streamPeer.reset();
+    }
   }
 };
 
@@ -86,20 +130,58 @@ void PhMcpServer::setServerInfo(const std::string &name,
   _impl->serverVersion = version;
 }
 
+void PhMcpServer::setDispatcher(
+    std::function<void(std::function<void()>)> dispatcher) {
+  if (dispatcher)
+    _impl->dispatcher = std::move(dispatcher);
+}
+
 void PhMcpServer::serve(std::unique_ptr<PhRpcTransport> transport) {
-  stop();
-  _impl->peer = std::make_unique<PhJsonRpcPeer>(std::move(transport));
-  _impl->installProtocol(*_impl->peer);
-  _impl->peer->start();
+  _impl->stopStream();
+  _impl->streamPeer = std::make_unique<PhJsonRpcPeer>(std::move(transport));
+  _impl->installProtocol(*_impl->streamPeer);
+  _impl->streamPeer->start();
 }
 
 void PhMcpServer::serveStdio() { serve(std::make_unique<PhStdioTransport>()); }
 
-void PhMcpServer::stop() {
-  if (_impl->peer) {
-    _impl->peer->stop();
-    _impl->peer.reset();
+bool PhMcpServer::serveHttp(uint16_t port, const std::string &host) {
+  _impl->stopHttp();
+
+  _impl->httpPeer = std::make_unique<PhJsonRpcPeer>(); // dispatch-only
+  _impl->installProtocol(*_impl->httpPeer);
+
+  _impl->httpServer = std::make_unique<PhHttpServer>();
+  _impl->httpServer->post(
+      "/mcp", [this](const PhHttpServer::Request &req, PhHttpServer::Reply &r) {
+        const std::string response = _impl->httpPeer->handleMessage(req.body);
+        // Notifications produce no response body.
+        r.set(response.empty() ? 202 : 200, response, "application/json");
+      });
+
+  const PhIpAddress address =
+      PhIpAddress::fromString(host).value_or(PhIpAddress::loopback());
+  if (!_impl->httpServer->start(PhEndpoint(address, port))) {
+    _impl->stopHttp();
+    return false;
   }
+  return true;
 }
 
-bool PhMcpServer::isServing() const { return _impl->peer != nullptr; }
+void PhMcpServer::stop() {
+  _impl->stopStream();
+  _impl->stopHttp();
+}
+
+bool PhMcpServer::isServing() const {
+  return _impl->streamPeer != nullptr || _impl->httpServer != nullptr;
+}
+
+void PhMcpServer::wait() {
+  if (_impl->streamPeer)
+    _impl->streamPeer->wait();
+}
+
+uint16_t PhMcpServer::httpPort() const {
+  return _impl->httpServer ? _impl->httpServer->port() : 0;
+}

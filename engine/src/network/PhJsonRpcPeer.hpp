@@ -42,6 +42,10 @@ public:
   static constexpr int kTransportError = -32000;
   static constexpr int kTimeout = -32001;
 
+  // Dispatch-only peer with no transport: register handlers and drive it
+  // synchronously via handleMessage() (e.g. one HTTP POST = one message).
+  // start()/call()/notify() are no-ops without a transport.
+  PhJsonRpcPeer();
   explicit PhJsonRpcPeer(std::unique_ptr<PhRpcTransport> transport);
   ~PhJsonRpcPeer();
 
@@ -54,6 +58,16 @@ public:
 
   void start(); // begin the reader loop on a background thread
   void stop();
+
+  // Dispatch one inbound JSON-RPC message and return the response to send back,
+  // or an empty string when there is none (notifications / inbound responses).
+  // Transport-independent; used by request/response transports like HTTP.
+  std::string handleMessage(const std::string &message);
+
+  // Block until the reader loop exits on its own (the peer closed the
+  // transport, e.g. stdin EOF). Lets a stdio server keep its process alive
+  // until the client disconnects. Not safe to call concurrently with stop().
+  void wait();
 
   CallResult call(const std::string &method, const Json &params = Json(),
                   int timeoutMs = 5000);

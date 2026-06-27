@@ -8,6 +8,7 @@
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -41,6 +42,10 @@ public:
 
   bool loadEditorConfig(const QString &path);
   bool saveEditorConfig(const QString &path) const;
+
+  // Start/stop/rebind the editor-hosted MCP server to match _editorConfig.mcp.
+  // Tool execution is marshaled onto the GUI thread. Idempotent.
+  void applyMcpConfig();
 
   const PhEditorConfig &editorConfig() const { return _editorConfig; }
   QString phantomTomlPath() const { return _phantomTomlPath; }
@@ -158,6 +163,7 @@ private:
 
   PhEditorConfig _editorConfig;
   QString _phantomTomlPath;
+  uint16_t _mcpServedPort = 0; // 0 = MCP server not currently serving
   bool _suspendScenePersist = false;
   bool _restoringLayout = false;
   QTimer *_persistTimer = nullptr; // debounces schedulePersist()

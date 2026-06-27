@@ -2,6 +2,8 @@
 
 #include "PhApi.hpp"
 #include "PhSubsystem.hpp"
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -31,11 +33,29 @@ public:
 
   void setServerInfo(const std::string &name, const std::string &version);
 
+  // Set how tool handlers are executed. The editor passes a dispatcher that
+  // marshals the call onto its GUI/runtime thread (and blocks until done) so
+  // live-scene mutations stay on the owning thread. Default runs inline. The
+  // dispatcher must run the task synchronously before returning.
+  void setDispatcher(std::function<void(std::function<void()>)> dispatcher);
+
   // Begin serving MCP over a transport (takes ownership); starts the reader
-  // loop on a background thread. Replaces any current session.
+  // loop on a background thread. Replaces any current stream session.
   void serve(std::unique_ptr<PhRpcTransport> transport);
   // Convenience: serve MCP over stdin/stdout (for being launched as a child).
   void serveStdio();
+  // Serve MCP over HTTP (Streamable HTTP, POST /mcp). Hosts the server inside a
+  // live process (e.g. the editor) so external tools operate the open project.
+  // Returns false if the port could not be bound. Independent of serve().
+  bool serveHttp(uint16_t port, const std::string &host = "127.0.0.1");
   void stop();
   bool isServing() const;
+
+  // The bound HTTP port (resolves an ephemeral port 0 to the actual one), or 0
+  // when not serving over HTTP.
+  uint16_t httpPort() const;
+
+  // Block the calling thread until the served transport closes (client
+  // disconnect / stdin EOF). No-op if not serving.
+  void wait();
 };

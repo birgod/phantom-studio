@@ -88,7 +88,8 @@ private:
   }
 
   // Build a getter function from a raw accessor callable (void* -> PropType).
-  // ByRef=true: class types returned via fromReference instead of shared_ptr copy.
+  // ByRef=true: class types returned via fromReference instead of shared_ptr
+  // copy.
   template <typename PropType, bool ByRef = false>
   static std::function<PhVariant(void *)> makeGetter(auto rawGet) {
     using D = std::decay_t<PropType>;
@@ -103,9 +104,8 @@ private:
           return PhVariant(rawGet(obj).get());
         };
       } else {
-        return [rawGet](void *obj) -> PhVariant {
-          return PhVariant(rawGet(obj));
-        };
+        return
+            [rawGet](void *obj) -> PhVariant { return PhVariant(rawGet(obj)); };
       }
     } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
       return [rawGet](void *obj) -> PhVariant {
@@ -115,7 +115,8 @@ private:
       return [rawGet](void *obj) -> PhVariant {
         return PhVariant(static_cast<std::underlying_type_t<D>>(rawGet(obj)));
       };
-    } else if constexpr (std::is_class_v<D> && !std::is_same_v<D, std::string>) {
+    } else if constexpr (std::is_class_v<D> &&
+                         !std::is_same_v<D, std::string>) {
       if constexpr (ByRef) {
         return [rawGet](void *obj) -> PhVariant {
           return PhVariant::fromReference(rawGet(obj));
@@ -126,11 +127,13 @@ private:
         };
       }
     } else {
-      return [rawGet](void *obj) -> PhVariant { return PhVariant(rawGet(obj)); };
+      return
+          [rawGet](void *obj) -> PhVariant { return PhVariant(rawGet(obj)); };
     }
   }
 
-  // Build a setter function from a raw mutator callable (void*, PropType) -> void.
+  // Build a setter function from a raw mutator callable (void*, PropType) ->
+  // void.
   template <typename PropType>
   static std::function<void(void *, const PhVariant &)>
   makeSetter(auto rawSet) {
@@ -171,7 +174,8 @@ private:
       return [rawSet](void *obj, const PhVariant &v) {
         rawSet(obj, static_cast<D>(v.toInteger()));
       };
-    } else if constexpr (std::is_class_v<D> && !std::is_same_v<D, std::string>) {
+    } else if constexpr (std::is_class_v<D> &&
+                         !std::is_same_v<D, std::string>) {
       return [rawSet](void *obj, const PhVariant &v) {
         if (const auto *rawPtr = static_cast<const D *>(v.getRawPtr())) {
           rawSet(obj, *rawPtr);
@@ -346,14 +350,15 @@ public:
     return EnumBuilder<E>(*this, name);
   }
 
-  // property(getter, setter) — const member function getter + member function setter
+  // property(getter, setter) — const member function getter + member function
+  // setter
   template <typename GetterType, typename SetterType>
   PhType &property(std::string_view name, GetterType (T::*getter)() const,
                    void (T::*setter)(SetterType)) {
     using D = std::decay_t<GetterType>;
-    static_assert(
-        std::is_same_v<D, std::decay_t<SetterType>>,
-        "Getter return type and setter parameter type must match after cv/ref.");
+    static_assert(std::is_same_v<D, std::decay_t<SetterType>>,
+                  "Getter return type and setter parameter type must match "
+                  "after cv/ref.");
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
@@ -364,16 +369,17 @@ public:
                    PhTypeTraits::PhRefPointer<D> ||
                    PhTypeTraits::PhWeakRefPointer<D>)) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
-      propInfo.addMetadata("refType",
-                           PhVariant(PhTypeTraits::typeNameOf<E>()));
+      propInfo.addMetadata("refType", PhVariant(PhTypeTraits::typeNameOf<E>()));
     }
 
-    propInfo.setGetter(makeGetter<D>(
-        [getter](void *obj) { return (static_cast<const T *>(obj)->*getter)(); }));
+    propInfo.setGetter(makeGetter<D>([getter](void *obj) {
+      return (static_cast<const T *>(obj)->*getter)();
+    }));
 
     if (setter) {
-      propInfo.setSetter(makeSetter<D>(
-          [setter](void *obj, const D &val) { (static_cast<T *>(obj)->*setter)(val); }));
+      propInfo.setSetter(makeSetter<D>([setter](void *obj, const D &val) {
+        (static_cast<T *>(obj)->*setter)(val);
+      }));
     }
 
     _typeInfo->addProperty(std::move(propInfo));
@@ -394,25 +400,23 @@ public:
                    PhTypeTraits::PhRefPointer<D> ||
                    PhTypeTraits::PhWeakRefPointer<D>)) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
-      propInfo.addMetadata("refType",
-                           PhVariant(PhTypeTraits::typeNameOf<E>()));
+      propInfo.addMetadata("refType", PhVariant(PhTypeTraits::typeNameOf<E>()));
     }
 
     // Class members returned by reference for in-place mutation.
-    constexpr bool byRef =
-        std::is_class_v<D> && !std::is_same_v<D, std::string> &&
-        !PhTypeTraits::AnyPointer<D> && !SequentialContainer<D> &&
-        !AssociativeContainer<D>;
+    constexpr bool byRef = std::is_class_v<D> &&
+                           !std::is_same_v<D, std::string> &&
+                           !PhTypeTraits::AnyPointer<D> &&
+                           !SequentialContainer<D> && !AssociativeContainer<D>;
 
-    propInfo.setGetter(makeGetter<D, byRef>(
-        [memberPtr](void *obj) -> decltype(auto) {
+    propInfo.setGetter(
+        makeGetter<D, byRef>([memberPtr](void *obj) -> decltype(auto) {
           return static_cast<T *>(obj)->*memberPtr;
         }));
 
-    propInfo.setSetter(makeSetter<D>(
-        [memberPtr](void *obj, const D &val) {
-          static_cast<T *>(obj)->*memberPtr = val;
-        }));
+    propInfo.setSetter(makeSetter<D>([memberPtr](void *obj, const D &val) {
+      static_cast<T *>(obj)->*memberPtr = val;
+    }));
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
@@ -433,12 +437,12 @@ public:
                    PhTypeTraits::PhRefPointer<D> ||
                    PhTypeTraits::PhWeakRefPointer<D>)) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
-      propInfo.addMetadata("refType",
-                           PhVariant(PhTypeTraits::typeNameOf<E>()));
+      propInfo.addMetadata("refType", PhVariant(PhTypeTraits::typeNameOf<E>()));
     }
 
-    propInfo.setGetter(makeGetter<D>(
-        [getter](void *obj) { return (static_cast<const T *>(obj)->*getter)(); }));
+    propInfo.setGetter(makeGetter<D>([getter](void *obj) {
+      return (static_cast<const T *>(obj)->*getter)();
+    }));
 
     _typeInfo->addProperty(std::move(propInfo));
     return *this;
@@ -534,11 +538,11 @@ public:
           {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
     }
 
-    methodInfo.setInvoke([methodPtr](void *obj, PhVariant *args,
-                                     size_t) -> PhVariant {
-      return invokeHelper<false, RetType, Args...>(
-          obj, methodPtr, args, std::index_sequence_for<Args...>{});
-    });
+    methodInfo.setInvoke(
+        [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
+          return invokeHelper<false, RetType, Args...>(
+              obj, methodPtr, args, std::index_sequence_for<Args...>{});
+        });
 
     _typeInfo->addMethod(std::move(methodInfo));
     return *this;
@@ -679,9 +683,10 @@ public:
   // Callbacks are delivered as const void* pointing to the event; cast to
   // const EventType* in the receiving binding layer.
   template <typename EventType>
-  PhType &signal(std::string_view name,
-                 uint64_t (T::*connectFn)(std::function<void(const EventType &)>),
-                 void (T::*disconnectFn)(uint64_t)) {
+  PhType &
+  signal(std::string_view name,
+         uint64_t (T::*connectFn)(std::function<void(const EventType &)>),
+         void (T::*disconnectFn)(uint64_t)) {
     PhSignalInfo signalInfo;
     signalInfo.setName(std::string(name));
     signalInfo.setEventType(&typeid(EventType));
