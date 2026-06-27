@@ -90,11 +90,6 @@ bool PhConfigBackend::loadEngine(PhEngineConfig &cfg, const std::string &path) {
     if (!readTable(tbl, path))
       return false;
 
-    if (auto *engine = tbl["engine"].as_table()) {
-      if (auto v = (*engine)["target_fps"].value<int64_t>())
-        cfg.target_fps = static_cast<int>(*v);
-    }
-
     if (auto *ss = tbl["scene_server"].as_table()) {
       cfg.scene_server.startup_scenes.clear();
       if (auto *arr = (*ss)["startup_scenes"].as_array()) {
@@ -125,10 +120,6 @@ bool PhConfigBackend::loadEngine(PhEngineConfig &cfg, const std::string &path) {
 bool PhConfigBackend::saveEngine(const PhEngineConfig &cfg,
                                  const std::string &path) {
   toml::table tbl;
-
-  tbl.insert_or_assign(
-      "engine",
-      toml::table{{"target_fps", static_cast<int64_t>(cfg.target_fps)}});
 
   toml::array startupArr;
   for (const auto &s : cfg.scene_server.startup_scenes)

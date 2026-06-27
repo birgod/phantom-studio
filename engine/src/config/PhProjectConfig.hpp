@@ -17,7 +17,6 @@ struct PhSceneServerConfig {
 };
 
 struct PhEngineConfig {
-  int target_fps = 60;
   PhSceneServerConfig scene_server;
   PhResourceServerConfig resource_server;
   PhRenderConfig render;
