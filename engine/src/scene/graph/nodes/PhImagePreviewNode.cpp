@@ -1,0 +1,47 @@
+#include "PhImagePreviewNode.hpp"
+#include "PhGraphPort.hpp"
+#include "PhImage.hpp"
+#include "PhReflection.hpp"
+
+struct PhImagePreviewNode::Impl {
+  std::shared_ptr<PhImage> image;
+};
+
+PhImagePreviewNode::PhImagePreviewNode() : _impl(std::make_unique<Impl>()) {
+  setName("Image Preview");
+  addInput("image", "image");
+}
+
+PhImagePreviewNode::~PhImagePreviewNode() = default;
+
+std::shared_ptr<PhImage> PhImagePreviewNode::image() const {
+  return _impl->image;
+}
+
+int PhImagePreviewNode::imageWidth() const {
+  return _impl->image ? _impl->image->width() : 0;
+}
+
+int PhImagePreviewNode::imageHeight() const {
+  return _impl->image ? _impl->image->height() : 0;
+}
+
+bool PhImagePreviewNode::hasImage() const { return _impl->image != nullptr; }
+
+void PhImagePreviewNode::onStart() { _impl->image.reset(); }
+
+void PhImagePreviewNode::onStop() { _impl->image.reset(); }
+
+void PhImagePreviewNode::process() {
+  auto ins = getInputs();
+  _impl->image = ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
+}
+
+PH_REGISTRATION {
+  PhType<PhImagePreviewNode>("PhImagePreviewNode")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .readonly_property("imageWidth", &PhImagePreviewNode::imageWidth)
+      .readonly_property("imageHeight", &PhImagePreviewNode::imageHeight)
+      .readonly_property("hasImage", &PhImagePreviewNode::hasImage);
+}

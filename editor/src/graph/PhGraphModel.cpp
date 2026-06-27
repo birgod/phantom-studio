@@ -11,6 +11,7 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhImage.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRef.hpp>
@@ -441,8 +442,8 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   menu.addAction(locked ? tr("Unlock") : tr("Lock"), this, [this, id, locked] {
     const std::string nodeId = id.toStdString();
     applyGraphPropertyEdit(
-        [nodeId, locked](PhGraphScene &scene)
-            -> std::optional<PhScenePropertyEdit> {
+        [nodeId,
+         locked](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
           auto *node = scene.findNode(nodeId);
           if (!node)
             return std::nullopt;
@@ -485,6 +486,8 @@ QString formatPortValue(const PhVariant &v) {
              QString::number(vec2->y(), 'g', 4));
   if (auto dt = v.getAs<PhDateTime>())
     return QString::fromStdString(dt->toIso8601());
+  if (auto img = v.getAs<PhImage>())
+    return QStringLiteral("image %1x%2").arg(img->width()).arg(img->height());
   return QString::fromStdString(v.toString());
 }
 
@@ -894,24 +897,23 @@ void PhGraphModel::removeConnection(const QString &id) {
   if (!hasCurrentGraphScene())
     return;
   const std::string connectionId = id.toStdString();
-  const bool synchronized =
-      runSceneTask([cs = _cs, connectionId](PhGraphScene &scene) {
-        for (auto *connection : scene.getConnections()) {
-          if (connection->getId() != connectionId)
-            continue;
-          // Cannot remove a connection touching a locked node.
-          for (auto *p : {connection->fromPort(), connection->toPort()})
-            if (auto *n = p ? p->getNode() : nullptr;
-                n && n->isLockedInHierarchy())
-              return;
-          if (cs)
-            cs->execute(
-                std::make_unique<PhDisconnectGraphCommand>(&scene, connection));
-          else
-            scene.removeConnection(connection);
+  const bool synchronized = runSceneTask([cs = _cs,
+                                          connectionId](PhGraphScene &scene) {
+    for (auto *connection : scene.getConnections()) {
+      if (connection->getId() != connectionId)
+        continue;
+      // Cannot remove a connection touching a locked node.
+      for (auto *p : {connection->fromPort(), connection->toPort()})
+        if (auto *n = p ? p->getNode() : nullptr; n && n->isLockedInHierarchy())
           return;
-        }
-      });
+      if (cs)
+        cs->execute(
+            std::make_unique<PhDisconnectGraphCommand>(&scene, connection));
+      else
+        scene.removeConnection(connection);
+      return;
+    }
+  });
   if (synchronized)
     refresh();
 }
