@@ -1,0 +1,78 @@
+#include "PhAiProvider.hpp"
+#include "PhAiServer.hpp"
+#include "PhAiTypes.hpp"
+#include "PhEngine.hpp"
+#include "PhGraphPort.hpp"
+#include "PhLlmNode.hpp"
+#include "PhVariant.hpp"
+#include <gtest/gtest.h>
+#include <memory>
+#include <string>
+#include <thread>
+
+namespace {
+
+// A provider that echoes the last user message; no network involved.
+class MockProvider : public PhAiProvider {
+public:
+  std::string name() const override { return "mock"; }
+  Kind kind() const override { return Kind::Api; }
+  PhAiResponse complete(const PhAiRequest &request) override {
+    std::string prompt;
+    for (const auto &m : request.messages)
+      if (m.role == PhAiRole::User)
+        prompt = m.content;
+    PhAiResponse r;
+    r.ok = true;
+    r.message.role = PhAiRole::Assistant;
+    r.message.content = "echo:" + prompt;
+    return r;
+  }
+};
+
+PhAiServer *ensureAiServer() {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhAiServer>())
+    engine.registerSubsystem(std::make_unique<PhAiServer>());
+  return engine.getSubsystem<PhAiServer>();
+}
+
+// Drive the async node until it publishes an output (or give up).
+std::string driveUntilResponse(PhLlmNode &node) {
+  for (int i = 0; i < 200000; ++i) {
+    node.process();
+    const std::string out = node.getOutputs()[0]->value().toString();
+    if (!out.empty())
+      return out;
+    std::this_thread::yield();
+  }
+  return {};
+}
+
+} // namespace
+
+TEST(PhLlmNode, CompletesViaDefaultProvider) {
+  auto *server = ensureAiServer();
+  server->registerProvider(std::make_shared<MockProvider>());
+
+  PhLlmNode node;
+  node.getInputs()[0]->setValue(PhVariant(std::string("hello")));
+
+  EXPECT_EQ(driveUntilResponse(node), "echo:hello");
+}
+
+TEST(PhLlmNode, ReportsErrorWhenProviderMissing) {
+  ensureAiServer(); // present but no provider named "nope"
+
+  PhLlmNode node;
+  node.setProvider("nope");
+  node.getInputs()[0]->setValue(PhVariant(std::string("hi")));
+
+  std::string error;
+  for (int i = 0; i < 200000 && error.empty(); ++i) {
+    node.process();
+    error = node.getOutputs()[1]->value().toString();
+    std::this_thread::yield();
+  }
+  EXPECT_NE(error.find("provider not found"), std::string::npos);
+}
