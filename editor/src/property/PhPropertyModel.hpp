@@ -191,6 +191,10 @@ public:
   QVariantMap objectPortValues() const;
   Q_INVOKABLE void setObjectProperty(const QString &name,
                                      const QVariant &value);
+  // Assign a resource reference (refType property, e.g. a texture) on the
+  // inspected scene object by resolving the picked resource id.
+  Q_INVOKABLE void setObjectRefProperty(const QString &name,
+                                        const QString &objectId);
 
   void setSceneId(const std::string &sceneId);
   bool hasScene() const { return !_sceneId.empty(); }

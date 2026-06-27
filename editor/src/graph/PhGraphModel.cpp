@@ -16,6 +16,8 @@
 #include <PhPropertyInfo.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhResource.hpp>
+#include <PhResourceServer.hpp>
 #include <PhScene.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
@@ -604,6 +606,32 @@ bool makeGraphPropertyValue(PhPropertyInfo *prop, const QVariant &value,
   }
 }
 
+// Resources (already created in the ResourceServer) matching a refType, as
+// {id,name} entries for a resource-reference picker.
+QVariantList resourceCandidates(const std::string &typeName) {
+  QVariantList out;
+  auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  if (!rs)
+    return out;
+  auto *targetType = PhTypeRegistry::getTypeByName(typeName);
+  for (const auto &id : rs->getCreatedIds()) {
+    auto resource = rs->getById(id);
+    if (!resource)
+      continue;
+    auto *rt = PhTypeRegistry::getType(&typeid(*resource));
+    if (targetType && rt &&
+        (rt == targetType || rt->isDerivedFrom(targetType))) {
+      QVariantMap entry;
+      entry["id"] = QString::fromStdString(resource->getId());
+      const auto &nm = resource->getName();
+      entry["name"] =
+          QString::fromStdString(nm.empty() ? resource->getId() : nm);
+      out.append(entry);
+    }
+  }
+  return out;
+}
+
 // Editable reflected scalar/enum properties of a node's own type, minus the
 // ones the canvas handles directly (position) or that are identity (id/name).
 QVariantList nodeParams(PhGraphNode *node,
@@ -629,6 +657,28 @@ QVariantList nodeParams(PhGraphNode *node,
     if (prop->isReadOnly() || name == "position" || name == "width" ||
         name == "id" || name == "name")
       continue;
+
+    // Resource references (PhSharedRef<T>, e.g. a texture): a resource picker.
+    if (prop->hasMetadata("refType")) {
+      QVariantMap pm;
+      pm["name"] = QString::fromStdString(name);
+      pm["label"] = QString::fromStdString(name);
+      pm["kind"] = "resourceRef";
+      const std::string refType = prop->getMetadata("refType").toString();
+      pm["refTypeName"] = QString::fromStdString(refType);
+      if (auto shared = prop->getValue(node).getObjectRef()) {
+        auto *obj = static_cast<PhObject *>(shared.get());
+        pm["value"] = QString::fromStdString(obj->getId());
+        pm["valueName"] = QString::fromStdString(
+            obj->getName().empty() ? obj->getId() : obj->getName());
+      } else {
+        pm["value"] = QString();
+        pm["valueName"] = QStringLiteral("None");
+      }
+      pm["options"] = resourceCandidates(refType);
+      out.append(pm);
+      continue;
+    }
 
     // Cross-object references: a target object picker, and a picker for that
     // target's settable property.
@@ -882,6 +932,41 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
           return std::nullopt;
         return PhScenePropertyEdit{PhRef<PhObject>(node), propertyName,
                                    std::move(pv)};
+      });
+}
+
+void PhGraphModel::setNodeResourceProperty(const QString &id,
+                                           const QString &name,
+                                           const QString &resourceId) {
+  if (!hasCurrentGraphScene())
+    return;
+  // Resolve the picked resource up front (ResourceServer is shared); a cleared
+  // selection (empty id) assigns null.
+  auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  std::shared_ptr<PhResource> resource =
+      rs && !resourceId.isEmpty() ? rs->getById(resourceId.toStdString())
+                                  : nullptr;
+  if (!resourceId.isEmpty() && !resource)
+    return;
+
+  const std::string nodeId = id.toStdString();
+  const std::string propertyName = name.toStdString();
+  applyGraphPropertyEdit(
+      [nodeId, propertyName,
+       resource](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
+        auto *node = scene.findNode(nodeId);
+        auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
+        auto *prop = ti ? ti->getProperty(propertyName) : nullptr;
+        if (!prop || prop->isReadOnly())
+          return std::nullopt;
+        auto *propType = prop->getType();
+        const std::type_info *valueType =
+            propType ? &propType->getTypeInfo()
+                     : (resource ? &typeid(*resource) : nullptr);
+        return PhScenePropertyEdit{
+            PhRef<PhObject>(node), propertyName,
+            PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),
+                                     valueType)};
       });
 }
 

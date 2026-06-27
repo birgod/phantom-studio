@@ -152,8 +152,8 @@ QString phDisplayTypeName(const QString &typeName) {
     const QChar c = s[i];
     if (i > 0) {
       const QChar p = s[i - 1];
-      const bool boundary = (p.isLower() && c.isUpper()) ||
-                            (p.isLetter() && c.isDigit());
+      const bool boundary =
+          (p.isLower() && c.isUpper()) || (p.isLetter() && c.isDigit());
       if (boundary)
         out += ' ';
     }
@@ -2726,9 +2726,10 @@ QVariantList buildComponentSnapshot(PhNode3d *node) {
     QVariantMap m;
     m["index"] = i;
     m["enabled"] = comp->isEnabled();
-    m["type"] = typeInfo ? phDisplayTypeName(
-                               QString::fromStdString(typeInfo->getName()))
-                         : QString("Unknown");
+    m["type"] =
+        typeInfo
+            ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
+            : QString("Unknown");
     m["properties"] = phReflectedProperties(comp);
 
     list.append(m);
@@ -2748,9 +2749,10 @@ QVariantList buildComponent2dSnapshot(PhNode2d *node) {
     auto *typeInfo = PhTypeRegistry::getType(&typeid(*comp));
     QVariantMap m;
     m["index"] = i;
-    m["type"] = typeInfo ? phDisplayTypeName(
-                               QString::fromStdString(typeInfo->getName()))
-                         : QString("Unknown");
+    m["type"] =
+        typeInfo
+            ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
+            : QString("Unknown");
     m["properties"] = QVariant::fromValue(phReflectedProperties(comp));
 
     list.append(m);
@@ -2771,9 +2773,10 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
     m["enabled"] = entry->active;
-    m["type"] = entry->typeName.empty()
-                    ? QString("Unknown")
-                    : phDisplayTypeName(QString::fromStdString(entry->typeName));
+    m["type"] =
+        entry->typeName.empty()
+            ? QString("Unknown")
+            : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["properties"] = phReflectedProperties(*entry);
     list.append(m);
   }
@@ -2792,9 +2795,10 @@ QVariantList buildComponent2dSnapshot(const PhSceneObjectDirectory &directory,
     QVariantMap m;
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
-    m["type"] = entry->typeName.empty()
-                    ? QString("Unknown")
-                    : phDisplayTypeName(QString::fromStdString(entry->typeName));
+    m["type"] =
+        entry->typeName.empty()
+            ? QString("Unknown")
+            : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["properties"] = QVariant::fromValue(phReflectedProperties(*entry));
     list.append(m);
   }
@@ -3310,6 +3314,41 @@ makeRefPropertyEdit(PhObject *comp, std::string propName,
       PhRef<PhObject>(comp), std::move(propName),
       PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),
                                valueType)};
+}
+
+void PhPropertyModel::setObjectRefProperty(const QString &name,
+                                           const QString &objectId) {
+  if (_objectId.empty())
+    return;
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!runtime)
+    return;
+
+  // Resolve the picked resource on the GUI thread (may load an asset), then
+  // post an edit that assigns it to the object's refType property.
+  auto resource = resolveResourceById(objectId);
+  if (!objectId.isEmpty() && !resource)
+    return;
+
+  const std::string objectIdStr = _objectId;
+  const std::string sceneId = _sceneId;
+  const std::string propertyName = name.toStdString();
+  const uint64_t sessionId =
+      _sceneEditSessionActive && _sceneEditSessionSceneId == sceneId
+          ? _sceneEditSessionId
+          : 0;
+  runtime->postPropertyEdit(
+      sessionId,
+      [objectIdStr, propertyName,
+       resource](PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
+        auto *object = findSceneObjectById(runtimeScene, objectIdStr);
+        if (!object)
+          return std::nullopt;
+        return makeRefPropertyEdit(object, propertyName, resource, "refType");
+      },
+      _cs);
+  refreshAfterRuntimePropertyEdit(runtime,
+                                  [this] { refreshObjectSnapshot(true); });
 }
 
 static std::optional<PhScenePropertyEdit>

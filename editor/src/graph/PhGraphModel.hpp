@@ -52,6 +52,11 @@ public:
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
   Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value);
+  // Assign a resource reference (refType property, e.g. a texture) on a node by
+  // resolving the picked resource id.
+  Q_INVOKABLE void setNodeResourceProperty(const QString &id,
+                                           const QString &name,
+                                           const QString &resourceId);
   // Edit gesture: between beginEdit() and endEdit(), node property / position
   // edits apply live without rebuilding the graph; endEdit() emits a single
   // command for the whole gesture and one graphChanged.

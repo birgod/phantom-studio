@@ -257,7 +257,7 @@ Rectangle {
                 // Scene-object references (graph node target) are stored as a
                 // bare id, so committing the chosen id is a plain string set.
                 refCandidatesFor: t => propertyModel.getRefCandidates(t)
-                commitRef: (n, id) => propertyModel.setObjectProperty(n, id)
+                commitRef: (n, id) => propertyModel.setObjectRefProperty(n, id)
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
             }

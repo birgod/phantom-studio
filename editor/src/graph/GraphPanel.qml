@@ -542,6 +542,19 @@ Rectangle {
                                 onActivated: idx => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, modelData.options[idx])
                             }
+                            // Resource reference picker (e.g. a texture).
+                            PhObjectField {
+                                visible: modelData.kind === "resourceRef"
+                                width: parent.width - 50
+                                anchors.verticalCenter: parent.verticalCenter
+                                acceptDrops: false
+                                refTypeName: modelData.refTypeName ?? ""
+                                currentId: modelData.kind === "resourceRef" ? (modelData.value ?? "") : ""
+                                valueName: modelData.kind === "resourceRef" ? (modelData.valueName ?? "None") : "None"
+                                candidatesProvider: () => (modelData.options ?? [])
+                                onCommitId: id => { nodeRect.selectSelf(); graphModel.setNodeResourceProperty(
+                                    nodeRect.nodeId, modelData.name, id) }
+                            }
                         }
                     }
                 }
