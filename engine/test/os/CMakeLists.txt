@@ -21,3 +21,15 @@ set_target_properties(PhThreadTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhThreadTest)
+
+add_executable(PhProcessTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProcessTest.cpp)
+
+target_link_libraries(PhProcessTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhProcessTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhProcessTest)

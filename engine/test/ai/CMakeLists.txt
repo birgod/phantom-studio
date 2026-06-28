@@ -45,3 +45,27 @@ set_target_properties(PhAgentSessionTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhAgentSessionTest)
+
+add_executable(PhAgentNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAgentNodeTest.cpp)
+
+target_link_libraries(PhAgentNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhAgentNodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhAgentNodeTest)
+
+add_executable(PhCliAgentTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCliAgentTest.cpp)
+
+target_link_libraries(PhCliAgentTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhCliAgentTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhCliAgentTest)

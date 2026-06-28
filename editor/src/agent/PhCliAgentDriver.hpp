@@ -1,19 +1,18 @@
 #pragma once
 
-#include <QHash>
 #include <QObject>
 #include <QString>
 #include <memory>
+#include <thread>
 
 class QProcess;
-class QTemporaryFile;
+class PhCliAgent;
 
-// Drives a long-lived Claude Code CLI process as the chat backend. The process
-// is started once (stream-json over stdio) and reused across turns, so only the
-// first turn pays the startup + MCP handshake cost. Claude Code runs its own
-// agent loop and executes tools through Phantom's MCP server; this driver just
-// feeds user turns to stdin and maps the stream-json events to signals matching
-// PhAgentModel's, so the chat UI is unchanged.
+// Editor-side Claude Code chat backend. Turns are driven by the engine's
+// Qt-free PhCliAgent (single stream-json implementation, shared with graph
+// nodes) run on a worker thread, with events marshaled to signals matching
+// PhAgentModel's so the chat UI is unchanged. The interactive auth flow
+// (browser sign-in, paste-code) stays here since it is GUI-specific.
 class PhCliAgentDriver : public QObject {
   Q_OBJECT
 
@@ -24,10 +23,6 @@ public:
   bool busy() const { return _busy; }
   void setMcpUrl(const QString &url) { _mcpUrl = url; }
   void setModel(const QString &model) { _model = model; }
-  // false (default): use Claude Code's own login (subscription);
-  // ANTHROPIC_API_KEY is removed from the child env so a stale key can't shadow
-  // the login. true: pass the inherited ANTHROPIC_API_KEY through for API-key
-  // auth.
   void setUseApiKey(bool useApiKey) { _useApiKey = useApiKey; }
 
   void send(const QString &text);
@@ -50,17 +45,11 @@ signals:
   void loginFinished();
 
 private:
-  bool ensureProcess();
-  void teardown();
   void setBusy(bool busy);
-  void onStdout();
-  void handleLine(const QByteArray &line);
 
-  QProcess *_proc = nullptr;
+  std::unique_ptr<PhCliAgent> _agent; // engine-side turn driver
+  std::thread _worker;
   QProcess *_loginProc = nullptr;
-  std::unique_ptr<QTemporaryFile> _mcpConfig;
-  QByteArray _buffer;
-  QHash<QString, QString> _toolNames; // tool_use_id -> tool name
   QString _mcpUrl = "http://127.0.0.1:8765/mcp";
   QString _model;
   bool _busy = false;

@@ -1,0 +1,39 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+// Minimal, Qt-free child process with piped stdin/stdout, for driving CLI tools
+// (e.g. Claude Code) from headless engine code. Line-oriented and blocking by
+// design: meant to run on a worker thread (PhAsyncGraphNode), not the main
+// loop.
+class PH_API PhProcess {
+public:
+  using EnvVar = std::pair<std::string, std::string>;
+
+  PhProcess();
+  ~PhProcess();
+
+  PhProcess(const PhProcess &) = delete;
+  PhProcess &operator=(const PhProcess &) = delete;
+
+  // Start `program args...`. envSet adds/overrides variables; envUnset removes
+  // them from the child's inherited environment. Returns false on spawn error.
+  bool start(const std::string &program, const std::vector<std::string> &args,
+             const std::vector<EnvVar> &envSet = {},
+             const std::vector<std::string> &envUnset = {});
+
+  bool isRunning() const;
+  bool writeLine(const std::string &line); // appends '\n'
+  bool readLine(std::string &out);         // blocks; false on EOF/closed
+  void closeStdin();
+  void terminate(); // request graceful exit (SIGTERM)
+  int wait();       // wait for exit; returns exit code (-1 on error)
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};
