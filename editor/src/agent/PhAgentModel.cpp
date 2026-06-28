@@ -1,13 +1,18 @@
 #include "PhAgentModel.hpp"
 #include "PhCliAgentDriver.hpp"
 #include <PhAgentSession.hpp>
+#include <PhAiProvider.hpp>
 #include <PhAiServer.hpp>
 #include <PhEngine.hpp>
 #include <PhMcpServer.hpp>
 #include <PhToolCatalog.hpp>
 #include <QMetaObject>
 
-PhAgentModel::PhAgentModel(QObject *parent) : QObject(parent) {}
+PhAgentModel::PhAgentModel(QObject *parent) : QObject(parent) {
+  const QStringList names = backendNames();
+  if (!names.empty())
+    _backend = names.front();
+}
 
 PhAgentModel::~PhAgentModel() {
   // Unblock a worker that may be waiting on an approval decision before
@@ -67,7 +72,37 @@ void PhAgentModel::setBackend(const QString &backend) {
   if (_backend == backend)
     return;
   _backend = backend;
+  if (_cli)
+    configureCli();
   emit backendChanged();
+}
+
+QStringList PhAgentModel::backendNames() const {
+  QStringList names;
+  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
+  if (!server)
+    return names;
+  for (const auto &name : server->getProviderNames())
+    names.push_back(QString::fromStdString(name));
+  return names;
+}
+
+bool PhAgentModel::backendIsCli() const {
+  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
+  if (!server)
+    return false;
+  auto *provider = server->getProvider(_backend.toStdString());
+  return provider && provider->kind() == PhAiProvider::Kind::CliAgent;
+}
+
+bool PhAgentModel::backendNeedsAuthUi() const {
+  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
+  if (!server)
+    return false;
+  auto *provider = server->getProvider(_backend.toStdString());
+  return provider && provider->kind() == PhAiProvider::Kind::CliAgent &&
+         provider->cliConfig().authMode ==
+             PhCliAgentConfig::AuthMode::ClaudeCode;
 }
 
 void PhAgentModel::ensureCli() {
@@ -110,13 +145,24 @@ void PhAgentModel::ensureCli() {
   });
 }
 
-void PhAgentModel::checkAuth() {
+void PhAgentModel::configureCli() {
   ensureCli();
+  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
+  if (!server)
+    return;
+  auto *provider = server->getProvider(_backend.toStdString());
+  if (!provider || provider->kind() != PhAiProvider::Kind::CliAgent)
+    return;
+  _cli->setConfig(provider->cliConfig());
+}
+
+void PhAgentModel::checkAuth() {
+  configureCli();
   _cli->checkAuth();
 }
 
 void PhAgentModel::signIn() {
-  ensureCli();
+  configureCli();
   _cli->signIn();
 }
 
@@ -154,11 +200,18 @@ void PhAgentModel::send(const QString &text) {
   if (busy() || text.trimmed().isEmpty())
     return;
 
+  if (_backend.isEmpty()) {
+    const QStringList names = backendNames();
+    if (!names.empty()) {
+      _backend = names.front();
+      emit backendChanged();
+    }
+  }
+
   emit userMessage(text);
 
-  // Claude Code backend: delegate the whole turn to the persistent CLI agent.
-  if (_backend == "claude-code") {
-    ensureCli();
+  if (backendIsCli()) {
+    configureCli();
     _cli->send(text);
     return;
   }
@@ -172,6 +225,7 @@ void PhAgentModel::send(const QString &text) {
     _worker.join();
 
   setBusy(true);
+  _session->setProvider(_backend.toStdString());
 
   const std::string message = text.toStdString();
   _worker = std::thread([this, message] {

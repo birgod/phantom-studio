@@ -1,4 +1,5 @@
 #include "PhClaudeProvider.hpp"
+#include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
@@ -58,6 +59,13 @@ Json buildMessages(const PhAiRequest &request, std::string &system) {
 
   flush();
   return messages;
+}
+
+std::string lastUserText(const PhAiRequest &request) {
+  for (auto it = request.messages.rbegin(); it != request.messages.rend(); ++it)
+    if (it->role == PhAiRole::User)
+      return it->content;
+  return {};
 }
 
 } // namespace
@@ -133,5 +141,40 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
     out.promptTokens = j["usage"].value("input_tokens", 0);
     out.completionTokens = j["usage"].value("output_tokens", 0);
   }
+  return out;
+}
+
+PhCliAgentConfig PhClaudeCodeProvider::cliConfig() const {
+  PhCliAgentConfig config;
+  config.program = "claude";
+  config.protocol = PhCliAgentConfig::Protocol::ClaudeStreamJson;
+  config.authMode = PhCliAgentConfig::AuthMode::ClaudeCode;
+  config.useApiKey = false;
+  return config;
+}
+
+PhAiResponse PhClaudeCodeProvider::complete(const PhAiRequest &request) {
+  PhAiResponse out;
+  PhCliAgent agent;
+  agent.setConfig(cliConfig());
+  agent.setModel(request.model);
+
+  std::string responseText;
+  std::string errorText;
+  agent.runTurn(lastUserText(request), [&](const PhAgentEvent &event) {
+    if (event.type == PhAgentEvent::Type::AssistantText)
+      responseText += event.text;
+    else if (event.type == PhAgentEvent::Type::Error)
+      errorText = event.text;
+  });
+
+  if (!errorText.empty()) {
+    out.errorMessage = errorText;
+    return out;
+  }
+
+  out.ok = true;
+  out.message.role = PhAiRole::Assistant;
+  out.message.content = responseText;
   return out;
 }

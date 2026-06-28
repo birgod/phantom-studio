@@ -35,6 +35,7 @@ void PhCliAgentDriver::send(const QString &text) {
 
   if (!_agent)
     _agent = std::make_unique<PhCliAgent>();
+  _agent->setConfig(_config);
   _agent->setMcpUrl(_mcpUrl.toStdString());
   _agent->setModel(_model.toStdString());
   _agent->setUseApiKey(_useApiKey);
@@ -106,6 +107,10 @@ void PhCliAgentDriver::reset() {
 }
 
 void PhCliAgentDriver::checkAuth() {
+  if (_config.authMode != PhCliAgentConfig::AuthMode::ClaudeCode) {
+    emit authChanged(true, QString());
+    return;
+  }
   auto *p = new QProcess(this);
   connect(p, &QProcess::finished, this, [this, p](int, QProcess::ExitStatus) {
     const QJsonObject o =
@@ -115,13 +120,18 @@ void PhCliAgentDriver::checkAuth() {
     p->deleteLater();
   });
   connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError) {
-    emit authChanged(false, QStringLiteral("claude CLI not found"));
+    emit authChanged(false, QStringLiteral("CLI not found"));
     p->deleteLater();
   });
-  p->start("claude", {"auth", "status", "--json"});
+  p->start(QString::fromStdString(_config.program),
+           {"auth", "status", "--json"});
 }
 
 void PhCliAgentDriver::signIn() {
+  if (_config.authMode != PhCliAgentConfig::AuthMode::ClaudeCode) {
+    emit authChanged(true, QString());
+    return;
+  }
   _loginUrlOpened = false;
   if (_loginProc) {
     _loginProc->kill();
@@ -159,7 +169,8 @@ void PhCliAgentDriver::signIn() {
             }
           });
   // Use the subscription login (claude.ai); inherit the user's environment.
-  _loginProc->start("claude", {"auth", "login", "--claudeai"});
+  _loginProc->start(QString::fromStdString(_config.program),
+                    {"auth", "login", "--claudeai"});
 }
 
 void PhCliAgentDriver::submitLoginCode(const QString &code) {

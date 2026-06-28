@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <atomic>
 #include <condition_variable>
 #include <memory>
@@ -20,10 +21,15 @@ class PhAgentModel : public QObject {
   Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
   Q_PROPERTY(bool autoApprove READ autoApprove WRITE setAutoApprove NOTIFY
                  autoApproveChanged)
-  // "claude-code" (persistent CLI agent) or "claude-api" (in-engine loop).
   Q_PROPERTY(
       QString backend READ backend WRITE setBackend NOTIFY backendChanged)
-  // Claude Code login state (claude-code backend only).
+  Q_PROPERTY(
+      QStringList backendNames READ backendNames NOTIFY backendNamesChanged)
+  Q_PROPERTY(bool backendIsCli READ backendIsCli NOTIFY backendChanged)
+  Q_PROPERTY(
+      bool backendNeedsAuthUi READ backendNeedsAuthUi NOTIFY backendChanged)
+  // CLI login state. Providers choose whether the editor owns an auth flow or
+  // delegates auth failures to turnError.
   Q_PROPERTY(bool authenticated READ authenticated NOTIFY authenticatedChanged)
   Q_PROPERTY(bool awaitingLoginCode READ awaitingLoginCode NOTIFY
                  awaitingLoginCodeChanged)
@@ -37,6 +43,9 @@ public:
   void setAutoApprove(bool value);
   QString backend() const { return _backend; }
   void setBackend(const QString &backend);
+  QStringList backendNames() const;
+  bool backendIsCli() const;
+  bool backendNeedsAuthUi() const;
   bool authenticated() const { return _authenticated; }
   bool awaitingLoginCode() const { return _awaitingLoginCode; }
 
@@ -54,6 +63,7 @@ signals:
   void busyChanged();
   void autoApproveChanged();
   void backendChanged();
+  void backendNamesChanged();
   void authenticatedChanged();
   void awaitingLoginCodeChanged();
   void userMessage(const QString &text);
@@ -67,13 +77,14 @@ signals:
 private:
   bool ensureSession();
   void ensureCli();
+  void configureCli();
   void setBusy(bool busy);
   void resolveApproval(bool decision);
 
   std::unique_ptr<PhAgentSession> _session;
   std::thread _worker;
   PhCliAgentDriver *_cli = nullptr;
-  QString _backend = "claude-code";
+  QString _backend;
   bool _authenticated = true;
   bool _awaitingLoginCode = false;
   std::atomic<bool> _busy{false};

@@ -15,8 +15,10 @@ PhClaudePlugin::~PhClaudePlugin() = default;
 bool PhClaudePlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
     server->registerProvider(std::make_shared<PhClaudeProvider>());
+    server->registerProvider(std::make_shared<PhClaudeCodeProvider>());
+  }
   _impl->initialized = true;
   return true;
 }
@@ -24,8 +26,10 @@ bool PhClaudePlugin::initialize() {
 void PhClaudePlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
     server->unregisterProvider("claude");
+    server->unregisterProvider("claude-code");
+  }
   _impl->initialized = false;
 }
 

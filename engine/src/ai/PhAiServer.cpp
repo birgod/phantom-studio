@@ -4,6 +4,7 @@
 
 struct PhAiServer::Impl {
   std::unordered_map<std::string, std::shared_ptr<PhAiProvider>> providers;
+  std::vector<std::string> providerOrder;
   std::string defaultProvider;
   bool initialized = false;
 };
@@ -23,6 +24,7 @@ void PhAiServer::finalize() {
   if (!_impl->initialized)
     return;
   _impl->providers.clear();
+  _impl->providerOrder.clear();
   _impl->defaultProvider.clear();
   _impl->initialized = false;
 }
@@ -35,16 +37,17 @@ void PhAiServer::registerProvider(
   if (name.empty() || _impl->providers.contains(name))
     return;
   _impl->providers[name] = provider;
+  _impl->providerOrder.push_back(name);
   if (_impl->defaultProvider.empty())
     _impl->defaultProvider = name;
 }
 
 void PhAiServer::unregisterProvider(const std::string &name) {
   _impl->providers.erase(name);
+  std::erase(_impl->providerOrder, name);
   if (_impl->defaultProvider == name)
-    _impl->defaultProvider = _impl->providers.empty()
-                                 ? std::string()
-                                 : _impl->providers.begin()->first;
+    _impl->defaultProvider =
+        _impl->providerOrder.empty() ? std::string() : _impl->providerOrder[0];
 }
 
 bool PhAiServer::hasProvider(const std::string &name) const {
@@ -59,8 +62,20 @@ PhAiProvider *PhAiServer::getProvider(const std::string &name) const {
 std::vector<std::string> PhAiServer::getProviderNames() const {
   std::vector<std::string> names;
   names.reserve(_impl->providers.size());
-  for (const auto &[name, provider] : _impl->providers)
-    names.push_back(name);
+  for (const auto &name : _impl->providerOrder)
+    if (_impl->providers.contains(name))
+      names.push_back(name);
+  return names;
+}
+
+std::vector<std::string>
+PhAiServer::getProviderNames(PhAiProvider::Kind kind) const {
+  std::vector<std::string> names;
+  for (const auto &name : _impl->providerOrder) {
+    auto it = _impl->providers.find(name);
+    if (it != _impl->providers.end() && it->second->kind() == kind)
+      names.push_back(name);
+  }
   return names;
 }
 

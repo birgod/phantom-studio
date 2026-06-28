@@ -13,6 +13,14 @@ PhAgentEvent makeError(const std::string &text) {
   e.text = text;
   return e;
 }
+
+void appendDiagnosticLine(std::string &diagnostics, const std::string &line) {
+  if (line.empty() || diagnostics.size() > 4096)
+    return;
+  if (!diagnostics.empty())
+    diagnostics.push_back('\n');
+  diagnostics += line.substr(0, 1024);
+}
 } // namespace
 
 PhCliAgent::PhCliAgent() = default;
@@ -25,12 +33,25 @@ PhCliAgent::~PhCliAgent() {
   }
 }
 
+void PhCliAgent::setConfig(const PhCliAgentConfig &config) {
+  if (_config.program == config.program &&
+      _config.protocol == config.protocol &&
+      _config.authMode == config.authMode &&
+      _config.useApiKey == config.useApiKey)
+    return;
+  _config = config;
+  if (_config.program.empty())
+    _config.program = "claude";
+  _proc.reset();
+  _toolNames.clear();
+}
+
 void PhCliAgent::reset() {
   _proc.reset();
   _toolNames.clear();
 }
 
-bool PhCliAgent::ensureProcess() {
+bool PhCliAgent::ensureClaudeProcess() {
   if (_proc && _proc->isRunning())
     return true;
   _proc = std::make_unique<PhProcess>();
@@ -64,21 +85,36 @@ bool PhCliAgent::ensureProcess() {
   }
 
   std::vector<std::string> envUnset;
-  if (!_useApiKey)
+  if (!_config.useApiKey)
     envUnset.push_back("ANTHROPIC_API_KEY");
 
-  return _proc->start(_program, args, {}, envUnset);
+  return _proc->start(_config.program, args, {}, envUnset);
 }
 
 void PhCliAgent::runTurn(const std::string &userMessage,
                          const EventCallback &callback) {
+  if (_config.program.empty())
+    _config.program =
+        _config.protocol == PhCliAgentConfig::Protocol::CodexExecJson
+            ? "codex"
+            : "claude";
+  if (_config.protocol == PhCliAgentConfig::Protocol::CodexExecJson) {
+    runCodexTurn(userMessage, callback);
+    return;
+  }
+  runClaudeTurn(userMessage, callback);
+}
+
+void PhCliAgent::runClaudeTurn(const std::string &userMessage,
+                               const EventCallback &callback) {
   auto emit = [&](const PhAgentEvent &e) {
     if (callback)
       callback(e);
   };
 
-  if (!ensureProcess()) {
-    emit(makeError("failed to start Claude Code (is `claude` installed?)"));
+  if (!ensureClaudeProcess()) {
+    emit(makeError("failed to start CLI agent (is `" + _config.program +
+                   "` installed?)"));
     return;
   }
 
@@ -89,7 +125,7 @@ void PhCliAgent::runTurn(const std::string &userMessage,
         {"content",
          Json::array({{{"type", "text"}, {"text", userMessage}}})}}}};
   if (!_proc->writeLine(envelope.dump())) {
-    emit(makeError("failed to send message to Claude Code"));
+    emit(makeError("failed to send message to CLI agent"));
     return;
   }
 
@@ -140,7 +176,7 @@ void PhCliAgent::runTurn(const std::string &userMessage,
       const bool isError = j.value("is_error", false) ||
                            j.value("subtype", std::string()) != "success";
       if (isError)
-        emit(makeError(j.value("result", std::string("Claude Code error"))));
+        emit(makeError(j.value("result", std::string("CLI agent error"))));
       PhAgentEvent done;
       done.type = PhAgentEvent::Type::Done;
       emit(done);
@@ -148,5 +184,100 @@ void PhCliAgent::runTurn(const std::string &userMessage,
     }
   }
 
-  emit(makeError("Claude Code session ended unexpectedly"));
+  emit(makeError("CLI agent session ended unexpectedly"));
+}
+
+void PhCliAgent::runCodexTurn(const std::string &userMessage,
+                              const EventCallback &callback) {
+  auto emit = [&](const PhAgentEvent &e) {
+    if (callback)
+      callback(e);
+  };
+
+  _proc = std::make_unique<PhProcess>();
+  std::vector<std::string> args{"exec",
+                                "--json",
+                                "--sandbox",
+                                "workspace-write",
+                                "--ephemeral",
+                                "-c",
+                                "mcp_servers.phantom.url=\"" + _mcpUrl + "\"",
+                                "-c",
+                                "mcp_servers.phantom.enabled=true",
+                                "-c",
+                                "mcp_servers.phantom.default_tools_approval_"
+                                "mode=\"auto\""};
+  if (!_model.empty()) {
+    args.push_back("--model");
+    args.push_back(_model);
+  }
+  args.push_back(userMessage);
+
+  if (!_proc->start(_config.program, args)) {
+    emit(makeError("failed to start Codex (is `codex` installed?)"));
+    return;
+  }
+  _proc->closeStdin();
+
+  bool done = false;
+  std::string diagnostics;
+  std::string line;
+  while (_proc->readLine(line)) {
+    if (line.empty())
+      continue;
+    const Json j = Json::parse(line, nullptr, false);
+    if (j.is_discarded()) {
+      appendDiagnosticLine(diagnostics, line);
+      continue;
+    }
+
+    const std::string type = j.value("type", std::string());
+    const Json item = j.value("item", Json::object());
+    const std::string itemType = item.value("type", std::string());
+
+    if (type == "item.completed" && itemType == "agent_message") {
+      PhAgentEvent e;
+      e.type = PhAgentEvent::Type::AssistantText;
+      e.text = item.value("text", std::string());
+      if (!e.text.empty())
+        emit(e);
+    } else if ((type == "item.started" || type == "item.completed") &&
+               itemType.find("tool") != std::string::npos) {
+      PhAgentEvent e;
+      e.type = type == "item.started" ? PhAgentEvent::Type::ToolCall
+                                      : PhAgentEvent::Type::ToolResult;
+      e.toolName = item.value("name", item.value("tool_name", "tool"));
+      if (e.toolName == "tool" && item.contains("server"))
+        e.toolName = item.value("server", std::string()) + ".tool";
+      e.toolArgs = item.value("arguments",
+                              item.value("args", item.value("input", Json())));
+      e.toolResult = item.value(
+          "result", item.value("output", item.value("text", Json())));
+      e.toolError = item.value("is_error", false) ||
+                    item.value("status", std::string()) == "failed";
+      emit(e);
+    } else if (type == "turn.failed" || type == "error") {
+      emit(makeError(j.value("message", j.value("error", "Codex error"))));
+    } else if (type == "turn.completed") {
+      PhAgentEvent e;
+      e.type = PhAgentEvent::Type::Done;
+      emit(e);
+      done = true;
+    }
+  }
+
+  const int exitCode = _proc->wait();
+  _proc.reset();
+  if (exitCode != 0) {
+    std::string message = "Codex exited with code " + std::to_string(exitCode);
+    if (!diagnostics.empty())
+      message += ": " + diagnostics;
+    emit(makeError(message));
+    return;
+  }
+  if (!done) {
+    PhAgentEvent e;
+    e.type = PhAgentEvent::Type::Done;
+    emit(e);
+  }
 }

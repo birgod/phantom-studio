@@ -1,5 +1,6 @@
 #pragma once
 
+#include <PhAiProvider.hpp>
 #include <QObject>
 #include <QString>
 #include <memory>
@@ -23,6 +24,7 @@ public:
   bool busy() const { return _busy; }
   void setMcpUrl(const QString &url) { _mcpUrl = url; }
   void setModel(const QString &model) { _model = model; }
+  void setConfig(const PhCliAgentConfig &config) { _config = config; }
   void setUseApiKey(bool useApiKey) { _useApiKey = useApiKey; }
 
   void send(const QString &text);
@@ -52,6 +54,7 @@ private:
   QProcess *_loginProc = nullptr;
   QString _mcpUrl = "http://127.0.0.1:8765/mcp";
   QString _model;
+  PhCliAgentConfig _config;
   bool _busy = false;
   bool _useApiKey = false;
   bool _loginUrlOpened = false;

@@ -38,7 +38,7 @@ struct PhAgentNode::Impl {
   std::string error;
 
   // Persistent backends (one is used per the provider): keep context across
-  // triggers. PhAgentSession = in-engine API loop; PhCliAgent = Claude Code.
+  // triggers. PhAgentSession = in-engine API loop; PhCliAgent = CLI providers.
   std::unique_ptr<PhAgentSession> session;
   std::unique_ptr<PhCliAgent> cli;
 };
@@ -126,13 +126,20 @@ void PhAgentNode::runJob() {
       _impl->resultError = event.text;
   };
 
-  // Claude Code backend: delegate the whole turn to a persistent `claude`
-  // process that drives its own loop and uses Phantom's MCP tools.
-  if (_impl->jobProvider == "claude-code") {
+  PhAiProvider *provider = _impl->jobProvider.empty()
+                               ? server->getDefaultProvider()
+                               : server->getProvider(_impl->jobProvider);
+  if (!provider) {
+    _impl->resultError = "provider not found: " + _impl->jobProvider;
+    return;
+  }
+
+  if (provider->kind() == PhAiProvider::Kind::CliAgent) {
     if (mcp->httpPort() == 0)
       mcp->serveHttp(0); // ensure the subprocess has an MCP endpoint
     if (!_impl->cli)
       _impl->cli = std::make_unique<PhCliAgent>();
+    _impl->cli->setConfig(provider->cliConfig());
     _impl->cli->setMcpUrl(
         "http://127.0.0.1:" + std::to_string(mcp->httpPort()) + "/mcp");
     _impl->cli->setModel(_impl->jobModel);

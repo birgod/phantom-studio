@@ -1,0 +1,43 @@
+#include "PhOpenAIPlugin.hpp"
+#include "PhOpenAIProvider.hpp"
+#include <PhAiServer.hpp>
+#include <PhEngine.hpp>
+#include <PhReflection.hpp>
+
+struct PhOpenAIPlugin::Impl {
+  bool initialized = false;
+};
+
+PhOpenAIPlugin::PhOpenAIPlugin() : _impl(std::make_unique<Impl>()) {}
+
+PhOpenAIPlugin::~PhOpenAIPlugin() = default;
+
+bool PhOpenAIPlugin::initialize() {
+  if (_impl->initialized)
+    return false;
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+    server->registerProvider(std::make_shared<PhOpenAIProvider>());
+    server->registerProvider(std::make_shared<PhCodexProvider>());
+  }
+  _impl->initialized = true;
+  return true;
+}
+
+void PhOpenAIPlugin::finalize() {
+  if (!_impl->initialized)
+    return;
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+    server->unregisterProvider("openai");
+    server->unregisterProvider("codex");
+  }
+  _impl->initialized = false;
+}
+
+PH_REGISTRATION {
+  PhType<PhOpenAIPlugin>("PhOpenAIPlugin")
+      .constructor<>()
+      .base_class<PhPlugin>()
+      .base_class<PhObject>()
+      .method("initialize", &PhOpenAIPlugin::initialize)
+      .method("finalize", &PhOpenAIPlugin::finalize);
+}

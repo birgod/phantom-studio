@@ -300,6 +300,7 @@ bool PhProcess::start(const std::string &program,
     // Child.
     ::dup2(inPipe[0], STDIN_FILENO);
     ::dup2(outPipe[1], STDOUT_FILENO);
+    ::dup2(outPipe[1], STDERR_FILENO);
     ::close(inPipe[0]);
     ::close(inPipe[1]);
     ::close(outPipe[0]);

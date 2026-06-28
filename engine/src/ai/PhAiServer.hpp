@@ -1,13 +1,12 @@
 #pragma once
 
+#include "PhAiProvider.hpp"
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
 #include <string>
 #include <vector>
-
-class PhAiProvider;
 
 // Registry of AI providers. Plugins register their backends here (mirroring
 // PhScriptingServer.registerLanguage); the editor agent and graph nodes resolve
@@ -34,6 +33,7 @@ public:
   bool hasProvider(const std::string &name) const;
   PhAiProvider *getProvider(const std::string &name) const;
   std::vector<std::string> getProviderNames() const;
+  std::vector<std::string> getProviderNames(PhAiProvider::Kind kind) const;
 
   // The first registered provider is the default; override explicitly here.
   void setDefaultProvider(const std::string &name);

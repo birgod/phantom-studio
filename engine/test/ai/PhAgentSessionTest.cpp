@@ -140,3 +140,25 @@ TEST(PhAgentSession, ErrorsWithoutProvider) {
   EXPECT_TRUE(got);
   EXPECT_EQ(last, PhAgentEvent::Type::Error);
 }
+
+TEST(PhAiServer, PreservesProviderOrderAndFiltersKind) {
+  class MockApiProvider : public MockToolProvider {
+  public:
+    std::string name() const override { return "api"; }
+    Kind kind() const override { return Kind::Api; }
+  };
+  class MockCliProvider : public MockToolProvider {
+  public:
+    std::string name() const override { return "cli"; }
+    Kind kind() const override { return Kind::CliAgent; }
+  };
+
+  PhAiServer server;
+  server.registerProvider(std::make_shared<MockApiProvider>());
+  server.registerProvider(std::make_shared<MockCliProvider>());
+
+  EXPECT_EQ(server.getProviderNames(),
+            (std::vector<std::string>{"api", "cli"}));
+  EXPECT_EQ(server.getProviderNames(PhAiProvider::Kind::CliAgent),
+            (std::vector<std::string>{"cli"}));
+}

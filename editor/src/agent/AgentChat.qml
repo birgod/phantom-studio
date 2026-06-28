@@ -15,9 +15,16 @@ Rectangle {
     border.color: "#3c3c3c"
     border.width: root.expanded ? 1 : 0
 
-    property bool backendIsCli: agentModel.backend === "claude-code"
-    onExpandedChanged: if (expanded && backendIsCli) agentModel.checkAuth()
-    onBackendIsCliChanged: if (backendIsCli) agentModel.checkAuth()
+    property bool backendIsCli: agentModel.backendIsCli
+    property bool backendNeedsAuthUi: agentModel.backendNeedsAuthUi
+    onExpandedChanged: if (expanded && backendNeedsAuthUi) agentModel.checkAuth()
+    onBackendNeedsAuthUiChanged: if (backendNeedsAuthUi) agentModel.checkAuth()
+
+    function backendIndex(name) {
+        const names = agentModel.backendNames
+        const index = names.indexOf(name)
+        return index >= 0 ? index : 0
+    }
 
     function openUp() {
         if (!root.expanded) {
@@ -57,11 +64,11 @@ Rectangle {
                 id: input
                 Layout.fillWidth: true
                 Layout.preferredHeight: 22
-                placeholderText: (root.backendIsCli && !agentModel.authenticated)
+                placeholderText: (root.backendNeedsAuthUi && !agentModel.authenticated)
                     ? "Sign in to Claude to start…" : "Ask the agent to edit the scene…"
                 color: "#e6e6e6"
                 font.pixelSize: 12
-                enabled: !agentModel.busy && (!root.backendIsCli || agentModel.authenticated)
+                enabled: !agentModel.busy && (!root.backendNeedsAuthUi || agentModel.authenticated)
                 background: Rectangle { color: "#3c3c3c"; border.color: "#4a4a4a"; radius: 4 }
                 onActiveFocusChanged: if (activeFocus) root.openUp()
                 onAccepted: {
@@ -85,15 +92,15 @@ Rectangle {
                 Layout.preferredWidth: 116
                 Layout.preferredHeight: 22
                 font.pixelSize: 11
-                model: ["claude-code", "claude-api"]
-                currentIndex: agentModel.backend === "claude-api" ? 1 : 0
+                model: agentModel.backendNames
+                currentIndex: root.backendIndex(agentModel.backend)
                 onActivated: agentModel.backend = currentText
             }
 
             CheckBox {
                 id: autoApproveBox
-                // Approval gate only applies to the in-engine API backend.
-                visible: root.expanded && agentModel.backend === "claude-api"
+                // Approval gate only applies to the in-engine API backends.
+                visible: root.expanded && !root.backendIsCli
                 checked: agentModel.autoApprove
                 onToggled: agentModel.autoApprove = checked
                 contentItem: Text { text: "auto-approve"; color: "#9da0a3"; font.pixelSize: 11
@@ -112,7 +119,7 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: contentCol.implicitHeight + 16
-            visible: root.expanded && root.backendIsCli && (!agentModel.authenticated || agentModel.awaitingLoginCode)
+            visible: root.expanded && root.backendNeedsAuthUi && (!agentModel.authenticated || agentModel.awaitingLoginCode)
             color: "#3a2f1c"; border.color: "#7a5b1e"; radius: 5
             ColumnLayout {
                 id: contentCol
