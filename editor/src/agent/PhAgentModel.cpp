@@ -1,4 +1,5 @@
 #include "PhAgentModel.hpp"
+#include "PhCliAgentDriver.hpp"
 #include <PhAgentSession.hpp>
 #include <PhAiServer.hpp>
 #include <PhEngine.hpp>
@@ -58,6 +59,72 @@ bool PhAgentModel::ensureSession() {
   return true;
 }
 
+bool PhAgentModel::busy() const {
+  return _busy.load() || (_cli && _cli->busy());
+}
+
+void PhAgentModel::setBackend(const QString &backend) {
+  if (_backend == backend)
+    return;
+  _backend = backend;
+  emit backendChanged();
+}
+
+void PhAgentModel::ensureCli() {
+  if (_cli)
+    return;
+  _cli = new PhCliAgentDriver(this);
+  if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
+    _cli->setMcpUrl(QString("http://127.0.0.1:%1/mcp").arg(mcp->httpPort()));
+  // The CLI driver speaks the same events as this model; forward them through.
+  connect(_cli, &PhCliAgentDriver::assistantText, this,
+          &PhAgentModel::assistantText);
+  connect(_cli, &PhCliAgentDriver::toolCall, this, &PhAgentModel::toolCall);
+  connect(_cli, &PhCliAgentDriver::toolResult, this, &PhAgentModel::toolResult);
+  connect(_cli, &PhCliAgentDriver::turnError, this, &PhAgentModel::turnError);
+  connect(_cli, &PhCliAgentDriver::turnDone, this, &PhAgentModel::turnDone);
+  connect(_cli, &PhCliAgentDriver::busyChanged, this,
+          &PhAgentModel::busyChanged);
+  connect(_cli, &PhCliAgentDriver::authChanged, this,
+          [this](bool loggedIn, const QString &) {
+            if (_authenticated != loggedIn) {
+              _authenticated = loggedIn;
+              emit authenticatedChanged();
+            }
+            if (loggedIn && _awaitingLoginCode) {
+              _awaitingLoginCode = false;
+              emit awaitingLoginCodeChanged();
+            }
+          });
+  connect(_cli, &PhCliAgentDriver::loginCodeRequested, this, [this] {
+    if (!_awaitingLoginCode) {
+      _awaitingLoginCode = true;
+      emit awaitingLoginCodeChanged();
+    }
+  });
+  connect(_cli, &PhCliAgentDriver::loginFinished, this, [this] {
+    if (_awaitingLoginCode) {
+      _awaitingLoginCode = false;
+      emit awaitingLoginCodeChanged();
+    }
+  });
+}
+
+void PhAgentModel::checkAuth() {
+  ensureCli();
+  _cli->checkAuth();
+}
+
+void PhAgentModel::signIn() {
+  ensureCli();
+  _cli->signIn();
+}
+
+void PhAgentModel::submitLoginCode(const QString &code) {
+  if (_cli)
+    _cli->submitLoginCode(code);
+}
+
 void PhAgentModel::resolveApproval(bool decision) {
   {
     std::lock_guard<std::mutex> lock(_approvalMutex);
@@ -84,8 +151,19 @@ void PhAgentModel::setBusy(bool busy) {
 }
 
 void PhAgentModel::send(const QString &text) {
-  if (_busy.load() || text.trimmed().isEmpty())
+  if (busy() || text.trimmed().isEmpty())
     return;
+
+  emit userMessage(text);
+
+  // Claude Code backend: delegate the whole turn to the persistent CLI agent.
+  if (_backend == "claude-code") {
+    ensureCli();
+    _cli->send(text);
+    return;
+  }
+
+  // In-engine API loop backend.
   if (!ensureSession()) {
     emit turnError("AI subsystem unavailable");
     return;
@@ -93,7 +171,6 @@ void PhAgentModel::send(const QString &text) {
   if (_worker.joinable())
     _worker.join();
 
-  emit userMessage(text);
   setBusy(true);
 
   const std::string message = text.toStdString();
@@ -146,8 +223,10 @@ void PhAgentModel::send(const QString &text) {
 }
 
 void PhAgentModel::reset() {
-  if (_busy.load())
+  if (busy())
     return;
+  if (_cli)
+    _cli->reset();
   if (_session)
     _session->clear();
 }

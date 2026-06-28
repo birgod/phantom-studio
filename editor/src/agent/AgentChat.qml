@@ -15,6 +15,10 @@ Rectangle {
     border.color: "#3c3c3c"
     border.width: root.expanded ? 1 : 0
 
+    property bool backendIsCli: agentModel.backend === "claude-code"
+    onExpandedChanged: if (expanded && backendIsCli) agentModel.checkAuth()
+    onBackendIsCliChanged: if (backendIsCli) agentModel.checkAuth()
+
     function openUp() {
         if (!root.expanded) {
             root.expanded = true
@@ -53,10 +57,11 @@ Rectangle {
                 id: input
                 Layout.fillWidth: true
                 Layout.preferredHeight: 22
-                placeholderText: "Ask the agent to edit the scene…"
+                placeholderText: (root.backendIsCli && !agentModel.authenticated)
+                    ? "Sign in to Claude to start…" : "Ask the agent to edit the scene…"
                 color: "#e6e6e6"
                 font.pixelSize: 12
-                enabled: !agentModel.busy
+                enabled: !agentModel.busy && (!root.backendIsCli || agentModel.authenticated)
                 background: Rectangle { color: "#3c3c3c"; border.color: "#4a4a4a"; radius: 4 }
                 onActiveFocusChanged: if (activeFocus) root.openUp()
                 onAccepted: {
@@ -74,9 +79,21 @@ Rectangle {
                 implicitWidth: 20; implicitHeight: 20
             }
 
+            ComboBox {
+                id: backendBox
+                visible: root.expanded
+                Layout.preferredWidth: 116
+                Layout.preferredHeight: 22
+                font.pixelSize: 11
+                model: ["claude-code", "claude-api"]
+                currentIndex: agentModel.backend === "claude-api" ? 1 : 0
+                onActivated: agentModel.backend = currentText
+            }
+
             CheckBox {
                 id: autoApproveBox
-                visible: root.expanded
+                // Approval gate only applies to the in-engine API backend.
+                visible: root.expanded && agentModel.backend === "claude-api"
                 checked: agentModel.autoApprove
                 onToggled: agentModel.autoApprove = checked
                 contentItem: Text { text: "auto-approve"; color: "#9da0a3"; font.pixelSize: 11
@@ -89,6 +106,56 @@ Rectangle {
                 onClicked: root.closeDown()
                 contentItem: Text { text: "✕"; color: "#9da0a3"; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 background: Rectangle { color: closeButton.hovered ? "#3a3a3a" : "transparent"; radius: 4 }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: contentCol.implicitHeight + 16
+            visible: root.expanded && root.backendIsCli && (!agentModel.authenticated || agentModel.awaitingLoginCode)
+            color: "#3a2f1c"; border.color: "#7a5b1e"; radius: 5
+            ColumnLayout {
+                id: contentCol
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 8; spacing: 6
+
+                RowLayout {
+                    visible: !agentModel.awaitingLoginCode
+                    Layout.fillWidth: true
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap
+                        text: "Claude Code is not signed in."
+                        color: "#e9c46a"; font.pixelSize: 12
+                    }
+                    Button {
+                        text: "Sign in to Claude"; font.pixelSize: 11; padding: 5
+                        onClicked: agentModel.signIn()
+                    }
+                }
+
+                Text {
+                    visible: agentModel.awaitingLoginCode
+                    Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: "Authorize in your browser, then paste the code here:"
+                    color: "#e9c46a"; font.pixelSize: 12
+                }
+                RowLayout {
+                    visible: agentModel.awaitingLoginCode
+                    Layout.fillWidth: true; spacing: 6
+                    TextField {
+                        id: codeField
+                        Layout.fillWidth: true; Layout.preferredHeight: 24
+                        font.pixelSize: 11; color: "#e6e6e6"
+                        placeholderText: "Paste authorization code"
+                        background: Rectangle { color: "#3c3c3c"; border.color: "#4a4a4a"; radius: 4 }
+                        onAccepted: { agentModel.submitLoginCode(text); text = "" }
+                    }
+                    Button {
+                        text: "Submit"; font.pixelSize: 11; padding: 5
+                        onClicked: { agentModel.submitLoginCode(codeField.text); codeField.text = "" }
+                    }
+                }
             }
         }
 
