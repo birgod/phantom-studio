@@ -6,6 +6,8 @@
 #include <PhEngine.hpp>
 #include <PhMcpServer.hpp>
 #include <PhToolCatalog.hpp>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QMetaObject>
 
 PhAgentModel::PhAgentModel(QObject *parent) : QObject(parent) {
@@ -169,6 +171,11 @@ void PhAgentModel::signIn() {
 void PhAgentModel::submitLoginCode(const QString &code) {
   if (_cli)
     _cli->submitLoginCode(code);
+}
+
+void PhAgentModel::copyText(const QString &text) {
+  if (auto *clipboard = QGuiApplication::clipboard())
+    clipboard->setText(text);
 }
 
 void PhAgentModel::resolveApproval(bool decision) {

@@ -5,7 +5,7 @@
 #include <string>
 
 struct PhCliAgentConfig {
-  enum class Protocol { ClaudeStreamJson, CodexExecJson };
+  enum class Protocol { ClaudeStreamJson, CodexExecJson, AntigravityPrint };
   enum class AuthMode { None, ClaudeCode };
 
   std::string program;
@@ -15,9 +15,9 @@ struct PhCliAgentConfig {
 };
 
 // Abstract AI backend. Implemented by plugins: API providers (Claude / OpenAI /
-// Gemini / llama) and CLI agent providers (Claude Code / Codex / Gemini-cli).
-// Registered with PhAiServer. complete() is blocking; graph and editor callers
-// run it off-thread (PhAsyncGraphNode / agent sessions).
+// Gemini / llama) and CLI agent providers (Claude Code / Codex /
+// Antigravity). Registered with PhAiServer. complete() is blocking; graph and
+// editor callers run it off-thread (PhAsyncGraphNode / agent sessions).
 class PH_API PhAiProvider {
 public:
   enum class Kind { Api, CliAgent };

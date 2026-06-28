@@ -58,6 +58,7 @@ public:
   Q_INVOKABLE void checkAuth();
   Q_INVOKABLE void signIn();
   Q_INVOKABLE void submitLoginCode(const QString &code);
+  Q_INVOKABLE void copyText(const QString &text);
 
 signals:
   void busyChanged();

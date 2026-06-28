@@ -38,6 +38,41 @@ Rectangle {
         root.collapse()
     }
 
+    component CopyableText: TextEdit {
+        readOnly: true
+        selectByMouse: true
+        selectByKeyboard: true
+        persistentSelection: true
+        textFormat: TextEdit.PlainText
+        wrapMode: TextEdit.Wrap
+        activeFocusOnPress: true
+        cursorVisible: activeFocus
+        font.pixelSize: 12
+        color: "#d4d4d4"
+        height: contentHeight
+    }
+
+    component CopyButton: ToolButton {
+        id: copyButton
+        width: 22
+        height: 22
+        text: "⧉"
+        font.pixelSize: 12
+        ToolTip.visible: hovered
+        ToolTip.text: "Copy"
+        contentItem: Text {
+            text: copyButton.text
+            color: "#9da0a3"
+            font.pixelSize: copyButton.font.pixelSize
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            color: copyButton.hovered ? "#3a3a3a" : "transparent"
+            radius: 4
+        }
+    }
+
     Connections {
         target: agentModel
         function onUserMessage(t) { root.openUp(); convo.append({ "kind": "user", "body": t }); listView.positionViewAtEnd() }
@@ -187,14 +222,22 @@ Rectangle {
                     height: uText.implicitHeight + 12
                     color: "#0e639c"
                     radius: 9
-                    Text { id: uText; anchors.centerIn: parent; width: parent.width - 18
-                        text: model.body; color: "#ffffff"; font.pixelSize: 12; wrapMode: Text.Wrap }
+                    CopyableText { id: uText; anchors.centerIn: parent; width: parent.width - 18
+                        text: model.body; color: "#ffffff" }
                 }
 
-                Text {
+                Row {
                     visible: model.kind === "assistant"
                     width: parent.width
-                    text: model.body; color: "#d4d4d4"; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.2
+                    spacing: 4
+                    CopyableText {
+                        width: parent.width - copyAssistant.width - parent.spacing
+                        text: model.body
+                    }
+                    CopyButton {
+                        id: copyAssistant
+                        onClicked: agentModel.copyText(model.body)
+                    }
                 }
 
                 Rectangle {
@@ -210,10 +253,19 @@ Rectangle {
                     }
                 }
 
-                Text {
+                Row {
                     visible: model.kind === "error"
                     width: parent.width
-                    text: model.body; color: "#f48771"; font.pixelSize: 12; wrapMode: Text.Wrap
+                    spacing: 4
+                    CopyableText {
+                        width: parent.width - copyError.width - parent.spacing
+                        text: model.body
+                        color: "#f48771"
+                    }
+                    CopyButton {
+                        id: copyError
+                        onClicked: agentModel.copyText(model.body)
+                    }
                 }
 
                 Rectangle {
@@ -228,7 +280,7 @@ Rectangle {
                         anchors.margins: 8; spacing: 4
 
                         Text { text: "⚠ Approve  " + model.body + " ?"; color: "#e9c46a"; font.pixelSize: 12 }
-                        Text { visible: !model.resolved; width: parent.width; elide: Text.ElideRight
+                        CopyableText { visible: !model.resolved; width: parent.width
                             text: model.args; color: "#9cdcfe"; font.pixelSize: 10; font.family: "monospace" }
                         Row {
                             visible: !model.resolved; spacing: 6

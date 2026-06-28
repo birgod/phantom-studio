@@ -40,8 +40,14 @@ void PhCliAgent::setConfig(const PhCliAgentConfig &config) {
       _config.useApiKey == config.useApiKey)
     return;
   _config = config;
-  if (_config.program.empty())
-    _config.program = "claude";
+  if (_config.program.empty()) {
+    if (_config.protocol == PhCliAgentConfig::Protocol::CodexExecJson)
+      _config.program = "codex";
+    else if (_config.protocol == PhCliAgentConfig::Protocol::AntigravityPrint)
+      _config.program = "agy";
+    else
+      _config.program = "claude";
+  }
   _proc.reset();
   _toolNames.clear();
 }
@@ -95,11 +101,16 @@ void PhCliAgent::runTurn(const std::string &userMessage,
                          const EventCallback &callback) {
   if (_config.program.empty())
     _config.program =
-        _config.protocol == PhCliAgentConfig::Protocol::CodexExecJson
-            ? "codex"
+        _config.protocol == PhCliAgentConfig::Protocol::CodexExecJson ? "codex"
+        : _config.protocol == PhCliAgentConfig::Protocol::AntigravityPrint
+            ? "agy"
             : "claude";
   if (_config.protocol == PhCliAgentConfig::Protocol::CodexExecJson) {
     runCodexTurn(userMessage, callback);
+    return;
+  }
+  if (_config.protocol == PhCliAgentConfig::Protocol::AntigravityPrint) {
+    runAntigravityTurn(userMessage, callback);
     return;
   }
   runClaudeTurn(userMessage, callback);
@@ -280,4 +291,55 @@ void PhCliAgent::runCodexTurn(const std::string &userMessage,
     e.type = PhAgentEvent::Type::Done;
     emit(e);
   }
+}
+
+void PhCliAgent::runAntigravityTurn(const std::string &userMessage,
+                                    const EventCallback &callback) {
+  auto emit = [&](const PhAgentEvent &e) {
+    if (callback)
+      callback(e);
+  };
+
+  _proc = std::make_unique<PhProcess>();
+  std::vector<std::string> args{"--print", userMessage, "--print-timeout", "5m",
+                                "--dangerously-skip-permissions"};
+  if (!_model.empty()) {
+    args.push_back("--model");
+    args.push_back(_model);
+  }
+
+  if (!_proc->start(_config.program, args)) {
+    emit(makeError("failed to start Antigravity CLI (is `agy` installed?)"));
+    return;
+  }
+  _proc->closeStdin();
+
+  std::string text;
+  std::string line;
+  while (_proc->readLine(line)) {
+    if (!text.empty())
+      text.push_back('\n');
+    text += line;
+  }
+
+  const int exitCode = _proc->wait();
+  _proc.reset();
+  if (exitCode != 0) {
+    std::string message =
+        "Antigravity CLI exited with code " + std::to_string(exitCode);
+    if (!text.empty())
+      message += ": " + text;
+    emit(makeError(message));
+    return;
+  }
+
+  if (!text.empty()) {
+    PhAgentEvent e;
+    e.type = PhAgentEvent::Type::AssistantText;
+    e.text = text;
+    emit(e);
+  }
+  PhAgentEvent done;
+  done.type = PhAgentEvent::Type::Done;
+  emit(done);
 }

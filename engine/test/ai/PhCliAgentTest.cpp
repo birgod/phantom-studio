@@ -61,6 +61,19 @@ std::string writeFailingCodex() {
                             fs::perms::others_read);
   return path;
 }
+
+std::string writeFakeAntigravity() {
+  namespace fs = std::filesystem;
+  const std::string path =
+      (fs::temp_directory_path() / "ph-fake-antigravity.sh").string();
+  std::ofstream out(path);
+  out << "#!/bin/sh\n"
+         "printf '%s\\n' 'antigravity reply'\n";
+  out.close();
+  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
+                            fs::perms::others_read);
+  return path;
+}
 } // namespace
 
 TEST(PhCliAgent, ParsesStreamJsonTurn) {
@@ -117,6 +130,27 @@ TEST(PhCliAgent, ReportsCodexNonJsonErrorOutput) {
 
   EXPECT_NE(error.find("Codex exited with code 2"), std::string::npos);
   EXPECT_NE(error.find("unexpected argument"), std::string::npos);
+}
+
+TEST(PhCliAgent, ParsesAntigravityPrintTurn) {
+  PhCliAgent agent;
+  PhCliAgentConfig config;
+  config.protocol = PhCliAgentConfig::Protocol::AntigravityPrint;
+  config.program = "agy";
+  agent.setConfig(config);
+  agent.setProgram(writeFakeAntigravity());
+
+  std::string text;
+  bool done = false;
+  agent.runTurn("hi", [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::AssistantText)
+      text += e.text;
+    else if (e.type == PhAgentEvent::Type::Done)
+      done = true;
+  });
+
+  EXPECT_EQ(text, "antigravity reply");
+  EXPECT_TRUE(done);
 }
 
 #endif

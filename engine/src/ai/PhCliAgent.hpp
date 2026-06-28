@@ -10,9 +10,10 @@
 
 class PhProcess;
 
-// Engine-side, Qt-free CLI agent driver. Supports Claude Code stream-json and
-// Codex exec JSONL, reporting both through the same PhAgentEvent callback as
-// PhAgentSession. Meant to be called on a worker thread (PhAgentNode).
+// Engine-side, Qt-free CLI agent driver. Supports Claude Code stream-json,
+// Codex exec JSONL, and Antigravity print mode, reporting all through the same
+// PhAgentEvent callback as PhAgentSession. Meant to be called on a worker
+// thread (PhAgentNode).
 class PH_API PhCliAgent {
 public:
   using EventCallback = std::function<void(const PhAgentEvent &)>;
@@ -40,6 +41,8 @@ private:
                      const EventCallback &callback);
   void runCodexTurn(const std::string &userMessage,
                     const EventCallback &callback);
+  void runAntigravityTurn(const std::string &userMessage,
+                          const EventCallback &callback);
 
   std::unique_ptr<PhProcess> _proc;
   PhCliAgentConfig _config;
