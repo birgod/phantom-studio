@@ -45,7 +45,6 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
-#include <QEasingCurve>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -58,7 +57,6 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
-#include <QPropertyAnimation>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -218,6 +216,8 @@ QString dockIconName(const QString &title) {
     return "terminal-2";
   if (title == "History")
     return "history";
+  if (title == "Agent")
+    return "terminal-2";
   return {};
 }
 
@@ -644,6 +644,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *outputDock =
       createPanelDock("Output", "qrc:/src/output/OutputPanel.qml",
                       {{"outputModel", _outputModel}});
+  _agentModel = new PhAgentModel(this);
+  auto *agentDock = createPanelDock("Agent", "qrc:/src/agent/AgentPanel.qml",
+                                    {{"agentModel", _agentModel}});
 
   _viewportArea =
       _dockManager->addDockWidget(ads::CenterDockWidgetArea, _placeholderDock);
@@ -658,11 +661,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, outputDock,
                               assetsArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, agentDock, assetsArea);
   // Tabbing raises the last added dock; the browser is the everyday tab.
   assetDock->setAsCurrentTab();
 
-  _panelDocks = {hierarchyDock, propertiesDock, assetDock,
-                 logDock,       historyDock,    outputDock};
+  _panelDocks = {hierarchyDock, propertiesDock, assetDock, logDock,
+                 historyDock,   outputDock,     agentDock};
   _outlinerDock = hierarchyDock;
   _assetsDock = assetDock;
   setupWindowMenu();
@@ -698,10 +702,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Host the MCP server so external AI tools can drive the editor. Uses the
   // loaded project's config if a project auto-opened above, else defaults.
   applyMcpConfig();
-
-  // The in-editor agent chat (top-center input that expands into a
-  // conversation).
-  setupAgentOverlay();
 
   // PhEditor attaches this window as host after construction, once the dock
   // manager exists and plugin-contributed panels can be realized.
@@ -2103,74 +2103,8 @@ bool PhMainWindow::saveEditorConfig(const QString &path) const {
   return PhEditorConfigBackend::save(_editorConfig, path.toStdString());
 }
 
-void PhMainWindow::setupAgentOverlay() {
-  _agentModel = new PhAgentModel(this);
-
-  _agentOverlay = new QQuickWidget(this);
-  PhIconProvider::install(_agentOverlay->engine());
-  // QQuickWidget translucency is unreliable on the Vulkan RHI backend, so match
-  // the menu bar's exact color instead: the collapsed bar then blends in.
-  const QColor barColor = menuBar()
-                              ? menuBar()->palette().color(QPalette::Window)
-                              : QColor("#323233");
-  _agentOverlay->setClearColor(barColor);
-  _agentOverlay->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  _agentOverlay->rootContext()->setContextProperty("editor",
-                                                   &PhEditor::getInstance());
-  _agentOverlay->rootContext()->setContextProperty("agentModel", _agentModel);
-  _agentOverlay->rootContext()->setContextProperty("menuBarColor", barColor);
-  _agentOverlay->setSource(QUrl("qrc:/src/agent/AgentChat.qml"));
-
-  _agentAnim = new QPropertyAnimation(_agentOverlay, "geometry", this);
-  _agentAnim->setDuration(160);
-  _agentAnim->setEasingCurve(QEasingCurve::OutCubic);
-
-  if (QObject *root = _agentOverlay->rootObject()) {
-    connect(root, SIGNAL(expand()), this, SLOT(onAgentExpandRequested()));
-    connect(root, SIGNAL(collapse()), this, SLOT(onAgentCollapseRequested()));
-  }
-
-  _agentOverlay->raise();
-  layoutAgentOverlay(false);
-}
-
-void PhMainWindow::onAgentExpandRequested() {
-  _agentExpanded = true;
-  if (_agentOverlay)
-    _agentOverlay->raise();
-  layoutAgentOverlay(true);
-}
-
-void PhMainWindow::onAgentCollapseRequested() {
-  _agentExpanded = false;
-  layoutAgentOverlay(true);
-}
-
-void PhMainWindow::layoutAgentOverlay(bool animate) {
-  if (!_agentOverlay)
-    return;
-  const int w = qBound(280, width() - 80, 620);
-  const int x = (width() - w) / 2;
-  // Collapsed, the bar nests inside the menu bar row (same height, flush top).
-  int barH = menuBar() ? menuBar()->height() : 0;
-  if (barH <= 0)
-    barH = menuBar() ? menuBar()->sizeHint().height() : 28;
-  const int expandedH = qBound(160, height() - 80, 520);
-  const QRect target(x, 0, w, _agentExpanded ? expandedH : barH);
-
-  if (animate && _agentAnim) {
-    _agentAnim->stop();
-    _agentAnim->setStartValue(_agentOverlay->geometry());
-    _agentAnim->setEndValue(target);
-    _agentAnim->start();
-  } else {
-    _agentOverlay->setGeometry(target);
-  }
-}
-
 void PhMainWindow::resizeEvent(QResizeEvent *event) {
   QMainWindow::resizeEvent(event);
-  layoutAgentOverlay(false);
 }
 
 void PhMainWindow::applyMcpConfig() {

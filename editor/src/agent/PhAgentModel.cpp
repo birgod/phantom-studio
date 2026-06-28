@@ -111,8 +111,6 @@ void PhAgentModel::ensureCli() {
   if (_cli)
     return;
   _cli = new PhCliAgentDriver(this);
-  if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
-    _cli->setMcpUrl(QString("http://127.0.0.1:%1/mcp").arg(mcp->httpPort()));
   // The CLI driver speaks the same events as this model; forward them through.
   connect(_cli, &PhCliAgentDriver::assistantText, this,
           &PhAgentModel::assistantText);
@@ -149,6 +147,8 @@ void PhAgentModel::ensureCli() {
 
 void PhAgentModel::configureCli() {
   ensureCli();
+  if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
+    _cli->setMcpUrl(QString("http://127.0.0.1:%1/mcp").arg(mcp->httpPort()));
   auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
   if (!server)
     return;
