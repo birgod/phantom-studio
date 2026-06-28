@@ -13,6 +13,7 @@ struct PhAgentSession::Impl {
   std::string systemPrompt;
   int maxIterations = 8;
   std::vector<PhAiMessage> history;
+  ApprovalCallback approval;
 
   Impl(PhAiServer &s, PhToolCatalog &c) : server(s), catalog(c) {}
 
@@ -28,6 +29,12 @@ struct PhAgentSession::Impl {
     return specs;
   }
 };
+
+bool PhAgentSession::isReadOnlyTool(const std::string &toolName) {
+  return toolName == "scene_list" || toolName == "scene_objects" ||
+         toolName == "object_get" || toolName == "engine_list_types" ||
+         toolName == "engine_describe_type";
+}
 
 PhAgentSession::PhAgentSession(PhAiServer &server, PhToolCatalog &catalog)
     : _impl(std::make_unique<Impl>(server, catalog)) {}
@@ -46,6 +53,9 @@ void PhAgentSession::setSystemPrompt(const std::string &prompt) {
 void PhAgentSession::setMaxIterations(int iterations) {
   if (iterations > 0)
     _impl->maxIterations = iterations;
+}
+void PhAgentSession::setApprovalCallback(ApprovalCallback callback) {
+  _impl->approval = std::move(callback);
 }
 
 void PhAgentSession::clear() { _impl->history.clear(); }
@@ -131,6 +141,18 @@ void PhAgentSession::runTurn(const std::string &userMessage,
       PhAgentEvent resultEvent;
       resultEvent.type = PhAgentEvent::Type::ToolResult;
       resultEvent.toolName = name;
+
+      // Gate mutating tools behind user approval.
+      if (_impl->approval && !isReadOnlyTool(name) &&
+          !_impl->approval(name, args)) {
+        toolResult.content = "error: rejected by user";
+        resultEvent.toolResult = "rejected by user";
+        resultEvent.toolError = true;
+        emit(resultEvent);
+        _impl->history.push_back(std::move(toolResult));
+        continue;
+      }
+
       try {
         const nlohmann::json result = _impl->catalog.call(name, args);
         toolResult.content = result.dump();

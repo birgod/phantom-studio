@@ -32,6 +32,7 @@ Rectangle {
         function onUserMessage(t) { root.openUp(); convo.append({ "kind": "user", "body": t }); listView.positionViewAtEnd() }
         function onAssistantText(t) { convo.append({ "kind": "assistant", "body": t }); listView.positionViewAtEnd() }
         function onToolCall(name, args) { convo.append({ "kind": "tool", "body": name, "ok": true, "pending": true }); listView.positionViewAtEnd() }
+        function onApprovalRequested(name, args) { root.openUp(); convo.append({ "kind": "approval", "body": name, "args": args, "resolved": false, "accepted": false }); listView.positionViewAtEnd() }
         function onToolResult(name, result, isError) { convo.append({ "kind": "toolresult", "body": name, "ok": !isError, "pending": false }); listView.positionViewAtEnd() }
         function onTurnError(m) { convo.append({ "kind": "error", "body": m }); listView.positionViewAtEnd() }
     }
@@ -71,6 +72,15 @@ Rectangle {
                 running: agentModel.busy
                 visible: agentModel.busy
                 implicitWidth: 20; implicitHeight: 20
+            }
+
+            CheckBox {
+                id: autoApproveBox
+                visible: root.expanded
+                checked: agentModel.autoApprove
+                onToggled: agentModel.autoApprove = checked
+                contentItem: Text { text: "auto-approve"; color: "#9da0a3"; font.pixelSize: 11
+                    leftPadding: autoApproveBox.indicator.width + 4; verticalAlignment: Text.AlignVCenter }
             }
 
             ToolButton {
@@ -130,6 +140,37 @@ Rectangle {
                     visible: model.kind === "error"
                     width: parent.width
                     text: model.body; color: "#f48771"; font.pixelSize: 12; wrapMode: Text.Wrap
+                }
+
+                Rectangle {
+                    visible: model.kind === "approval"
+                    width: parent.width
+                    height: approvalCol.implicitHeight + 12
+                    color: "#3a2f1c"; border.color: "#7a5b1e"; radius: 5
+                    Column {
+                        id: approvalCol
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: 8; spacing: 4
+
+                        Text { text: "⚠ Approve  " + model.body + " ?"; color: "#e9c46a"; font.pixelSize: 12 }
+                        Text { visible: !model.resolved; width: parent.width; elide: Text.ElideRight
+                            text: model.args; color: "#9cdcfe"; font.pixelSize: 10; font.family: "monospace" }
+                        Row {
+                            visible: !model.resolved; spacing: 6
+                            Button {
+                                text: "Approve"; font.pixelSize: 11; padding: 4
+                                onClicked: { agentModel.approve(); convo.setProperty(index, "accepted", true); convo.setProperty(index, "resolved", true) }
+                            }
+                            Button {
+                                text: "Reject"; font.pixelSize: 11; padding: 4
+                                onClicked: { agentModel.reject(); convo.setProperty(index, "resolved", true) }
+                            }
+                        }
+                        Text { visible: model.resolved; font.pixelSize: 11
+                            text: model.accepted ? "approved" : "rejected"
+                            color: model.accepted ? "#6a9955" : "#f48771" }
+                    }
                 }
             }
         }

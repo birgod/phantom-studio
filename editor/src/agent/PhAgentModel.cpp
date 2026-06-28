@@ -9,6 +9,10 @@
 PhAgentModel::PhAgentModel(QObject *parent) : QObject(parent) {}
 
 PhAgentModel::~PhAgentModel() {
+  // Unblock a worker that may be waiting on an approval decision before
+  // joining.
+  _aborting.store(true);
+  _approvalCv.notify_all();
   if (_worker.joinable())
     _worker.join();
 }
@@ -27,7 +31,51 @@ bool PhAgentModel::ensureSession() {
       "Use the provided tools to inspect and edit the user's open scenes. "
       "Discover scenes with scene_list and objects with scene_objects before "
       "editing by id. Keep replies short.");
+
+  // Block a mutating tool until the user approves it (or auto-approve is on).
+  _session->setApprovalCallback([this](const std::string &name,
+                                       const nlohmann::json &args) -> bool {
+    if (_autoApprove.load())
+      return true;
+    {
+      std::lock_guard<std::mutex> lock(_approvalMutex);
+      _approvalDecision.reset();
+    }
+    const QString qname = QString::fromStdString(name);
+    const QString qargs = QString::fromStdString(args.dump());
+    QMetaObject::invokeMethod(
+        this, [this, qname, qargs] { emit approvalRequested(qname, qargs); },
+        Qt::QueuedConnection);
+
+    std::unique_lock<std::mutex> lock(_approvalMutex);
+    _approvalCv.wait(lock, [this] {
+      return _approvalDecision.has_value() || _aborting.load();
+    });
+    if (_aborting.load())
+      return false;
+    return _approvalDecision.value_or(false);
+  });
   return true;
+}
+
+void PhAgentModel::resolveApproval(bool decision) {
+  {
+    std::lock_guard<std::mutex> lock(_approvalMutex);
+    _approvalDecision = decision;
+  }
+  _approvalCv.notify_all();
+}
+
+void PhAgentModel::approve() { resolveApproval(true); }
+void PhAgentModel::reject() { resolveApproval(false); }
+
+void PhAgentModel::setAutoApprove(bool value) {
+  if (_autoApprove.exchange(value) == value)
+    return;
+  emit autoApproveChanged();
+  // Turning it on releases any pending approval.
+  if (value)
+    resolveApproval(true);
 }
 
 void PhAgentModel::setBusy(bool busy) {

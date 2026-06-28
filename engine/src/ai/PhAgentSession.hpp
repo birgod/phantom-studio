@@ -32,6 +32,13 @@ private:
 
 public:
   using EventCallback = std::function<void(const PhAgentEvent &)>;
+  // Asked before a mutating tool runs; return true to allow, false to reject.
+  // Called on the runTurn thread and may block until the user decides.
+  using ApprovalCallback = std::function<bool(const std::string &toolName,
+                                              const nlohmann::json &args)>;
+
+  // True for tools that only read state and never need approval.
+  static bool isReadOnlyTool(const std::string &toolName);
 
   PhAgentSession(PhAiServer &server, PhToolCatalog &catalog);
   ~PhAgentSession();
@@ -43,6 +50,9 @@ public:
   void setModel(const std::string &model);
   void setSystemPrompt(const std::string &prompt);
   void setMaxIterations(int iterations);
+
+  // Gate mutating tools behind user approval. Unset (default) runs all tools.
+  void setApprovalCallback(ApprovalCallback callback);
 
   void clear(); // reset conversation history
 

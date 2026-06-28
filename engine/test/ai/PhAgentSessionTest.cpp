@@ -88,6 +88,43 @@ TEST(PhAgentSession, ToolUseLoop) {
   EXPECT_EQ(types.back(), PhAgentEvent::Type::Done);
 }
 
+TEST(PhAgentSession, ApprovalRejectSkipsTool) {
+  PhAiServer server;
+  PhToolCatalog catalog;
+  server.registerProvider(std::make_shared<MockToolProvider>());
+  bool toolRan = false;
+  catalog.add({"mock_echo", "Echo the text back.",
+               nlohmann::json{{"type", "object"}}, [&](const nlohmann::json &) {
+                 toolRan = true;
+                 return nlohmann::json{{"ok", true}};
+               }});
+
+  PhAgentSession session(server, catalog);
+  std::string approvalAsked;
+  session.setApprovalCallback(
+      [&](const std::string &name, const nlohmann::json &) {
+        approvalAsked = name;
+        return false; // reject
+      });
+
+  bool sawRejected = false;
+  session.runTurn("do it", [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::ToolResult && e.toolError)
+      sawRejected = true;
+  });
+
+  EXPECT_EQ(approvalAsked, "mock_echo"); // approval was requested
+  EXPECT_FALSE(toolRan);                 // handler never executed
+  EXPECT_TRUE(sawRejected);              // rejection surfaced as a tool error
+}
+
+TEST(PhAgentSession, ReadOnlyToolsBypassApproval) {
+  EXPECT_TRUE(PhAgentSession::isReadOnlyTool("scene_objects"));
+  EXPECT_TRUE(PhAgentSession::isReadOnlyTool("object_get"));
+  EXPECT_FALSE(PhAgentSession::isReadOnlyTool("scene_create_node"));
+  EXPECT_FALSE(PhAgentSession::isReadOnlyTool("object_set"));
+}
+
 TEST(PhAgentSession, ErrorsWithoutProvider) {
   PhAiServer server;
   PhToolCatalog catalog;
