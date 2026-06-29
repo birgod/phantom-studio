@@ -1,8 +1,10 @@
 #include "PhGeminiProvider.hpp"
 #include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
+#include <PhProcess.hpp>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
+#include <vector>
 
 namespace {
 constexpr const char *kDefaultModel = "gemini-3.5-flash";
@@ -112,7 +114,42 @@ std::string lastUserText(const PhAiRequest &request) {
       return it->content;
   return {};
 }
+
+std::string trim(std::string text) {
+  while (!text.empty() && (text.back() == '\r' || text.back() == '\n' ||
+                           text.back() == ' ' || text.back() == '\t'))
+    text.pop_back();
+  size_t start = 0;
+  while (start < text.size() && (text[start] == ' ' || text[start] == '\t'))
+    ++start;
+  if (start > 0)
+    text.erase(0, start);
+  return text;
+}
+
+std::vector<std::string> readAntigravityModels(const std::string &program) {
+  PhProcess proc;
+  if (!proc.start(program.empty() ? "agy" : program, {"models"}))
+    return {};
+  proc.closeStdin();
+
+  std::vector<std::string> models;
+  std::string line;
+  while (proc.readLine(line)) {
+    line = trim(std::move(line));
+    if (!line.empty())
+      models.push_back(line);
+  }
+  const int exitCode = proc.wait();
+  return exitCode == 0 ? models : std::vector<std::string>{};
+}
 } // namespace
+
+std::string PhGeminiProvider::defaultModel() const { return kDefaultModel; }
+
+std::vector<std::string> PhGeminiProvider::modelNames() const {
+  return {kDefaultModel};
+}
 
 PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
   PhAiResponse out;
@@ -178,6 +215,14 @@ PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
     out.completionTokens = j["usage"].value("total_output_tokens", 0);
   }
   return out;
+}
+
+std::string PhAntigravityProvider::defaultModel() const { return {}; }
+
+std::vector<std::string> PhAntigravityProvider::modelNames() const {
+  std::vector<std::string> models = readAntigravityModels(cliConfig().program);
+  return models.empty() ? std::vector<std::string>{"Gemini 3.5 Flash (Medium)"}
+                        : std::move(models);
 }
 
 PhCliAgentConfig PhAntigravityProvider::cliConfig() const {

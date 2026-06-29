@@ -1,8 +1,11 @@
 #include "PhOpenAIProvider.hpp"
 #include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
+#include <PhProcess.hpp>
+#include <algorithm>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
+#include <vector>
 
 namespace {
 constexpr const char *kDefaultModel = "gpt-5.5";
@@ -110,7 +113,89 @@ std::string lastUserText(const PhAiRequest &request) {
       return it->content;
   return {};
 }
+
+std::vector<std::string> uniqueSortedModels(std::vector<std::string> models,
+                                            const std::string &fallback) {
+  if (!fallback.empty())
+    models.push_back(fallback);
+  std::sort(models.begin(), models.end());
+  models.erase(std::unique(models.begin(), models.end()), models.end());
+  return models;
+}
+
+std::vector<std::string> readCodexAppServerModels(const std::string &program) {
+  PhProcess proc;
+  if (!proc.start(program.empty() ? "codex" : program, {"app-server"}))
+    return {};
+
+  const Json initialize = {
+      {"jsonrpc", "2.0"},
+      {"id", 1},
+      {"method", "initialize"},
+      {"params",
+       {{"clientInfo", {{"name", "PhantomStudio"}, {"version", "0"}}},
+        {"protocolVersion", "2025-06-18"},
+        {"capabilities", Json::object()}}}};
+  const Json initialized = {{"jsonrpc", "2.0"},
+                            {"method", "initialized"},
+                            {"params", Json::object()}};
+  const Json list = {{"jsonrpc", "2.0"},
+                     {"id", 2},
+                     {"method", "model/list"},
+                     {"params", Json::object()}};
+
+  proc.writeLine(initialize.dump());
+  proc.writeLine(initialized.dump());
+  proc.writeLine(list.dump());
+
+  std::vector<std::string> models;
+  std::string line;
+  while (proc.readLine(line)) {
+    const Json j = Json::parse(line, nullptr, false);
+    if (j.is_discarded() || j.value("id", 0) != 2)
+      continue;
+    for (const auto &item :
+         j.value("result", Json::object()).value("data", Json::array())) {
+      if (item.value("hidden", false))
+        continue;
+      const std::string model = item.value("model", item.value("id", ""));
+      if (!model.empty())
+        models.push_back(model);
+    }
+    break;
+  }
+  proc.terminate();
+  return uniqueSortedModels(std::move(models), {});
+}
 } // namespace
+
+std::string PhOpenAIProvider::defaultModel() const { return kDefaultModel; }
+
+std::vector<std::string> PhOpenAIProvider::modelNames() const {
+  const char *key = std::getenv("OPENAI_API_KEY");
+  if (!key || !*key)
+    return {kDefaultModel};
+
+  PhHttpClient client("https://api.openai.com");
+  client.setConnectionTimeout(5);
+  client.setReadTimeout(20);
+  client.setBearerToken(key);
+  const PhHttpClient::Response resp = client.get("/v1/models");
+  if (!resp.ok())
+    return {kDefaultModel};
+
+  const Json j = Json::parse(resp.body, nullptr, false);
+  if (j.is_discarded())
+    return {kDefaultModel};
+
+  std::vector<std::string> models;
+  for (const auto &item : j.value("data", Json::array())) {
+    const std::string id = item.value("id", std::string());
+    if (!id.empty())
+      models.push_back(id);
+  }
+  return uniqueSortedModels(std::move(models), kDefaultModel);
+}
 
 PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
   PhAiResponse out;
@@ -166,6 +251,15 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
     out.completionTokens = j["usage"].value("output_tokens", 0);
   }
   return out;
+}
+
+std::string PhCodexProvider::defaultModel() const { return {}; }
+
+std::vector<std::string> PhCodexProvider::modelNames() const {
+  std::vector<std::string> models =
+      readCodexAppServerModels(cliConfig().program);
+  return models.empty() ? std::vector<std::string>{"gpt-5.5"}
+                        : std::move(models);
 }
 
 PhAiResponse PhCodexProvider::complete(const PhAiRequest &request) {

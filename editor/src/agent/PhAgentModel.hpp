@@ -25,6 +25,9 @@ class PhAgentModel : public QObject {
       QString backend READ backend WRITE setBackend NOTIFY backendChanged)
   Q_PROPERTY(
       QStringList backendNames READ backendNames NOTIFY backendNamesChanged)
+  Q_PROPERTY(QString model READ model WRITE setModel NOTIFY modelChanged)
+  Q_PROPERTY(QStringList modelNames READ modelNames NOTIFY modelNamesChanged)
+  Q_PROPERTY(bool modelLoading READ modelLoading NOTIFY modelLoadingChanged)
   Q_PROPERTY(bool backendIsCli READ backendIsCli NOTIFY backendChanged)
   Q_PROPERTY(
       bool backendNeedsAuthUi READ backendNeedsAuthUi NOTIFY backendChanged)
@@ -44,6 +47,10 @@ public:
   QString backend() const { return _backend; }
   void setBackend(const QString &backend);
   QStringList backendNames() const;
+  QString model() const { return _model; }
+  void setModel(const QString &model);
+  QStringList modelNames() const { return _modelNames; }
+  bool modelLoading() const { return _modelLoading.load(); }
   bool backendIsCli() const;
   bool backendNeedsAuthUi() const;
   bool authenticated() const { return _authenticated; }
@@ -51,6 +58,7 @@ public:
 
   Q_INVOKABLE void send(const QString &text);
   Q_INVOKABLE void reset();
+  Q_INVOKABLE void refreshModels();
   // Respond to the pending approvalRequested (from QML, on the GUI thread).
   Q_INVOKABLE void approve();
   Q_INVOKABLE void reject();
@@ -65,6 +73,9 @@ signals:
   void autoApproveChanged();
   void backendChanged();
   void backendNamesChanged();
+  void modelChanged();
+  void modelNamesChanged();
+  void modelLoadingChanged();
   void authenticatedChanged();
   void awaitingLoginCodeChanged();
   void userMessage(const QString &text);
@@ -84,12 +95,17 @@ private:
 
   std::unique_ptr<PhAgentSession> _session;
   std::thread _worker;
+  std::thread _modelWorker;
   PhCliAgentDriver *_cli = nullptr;
   QString _backend;
+  QString _model;
+  QStringList _modelNames;
   bool _authenticated = true;
   bool _awaitingLoginCode = false;
   std::atomic<bool> _busy{false};
   std::atomic<bool> _autoApprove{false};
+  std::atomic<bool> _modelLoading{false};
+  std::atomic<bool> _modelRefreshPending{false};
 
   std::mutex _approvalMutex;
   std::condition_variable _approvalCv;

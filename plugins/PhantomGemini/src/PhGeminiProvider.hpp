@@ -2,6 +2,7 @@
 
 #include <PhAiProvider.hpp>
 #include <string>
+#include <vector>
 
 // Gemini Interactions API provider. Talks to
 // https://generativelanguage.googleapis.com/v1beta/interactions over HTTPS
@@ -14,6 +15,8 @@ public:
   bool supportsTools() const override { return true; }
   bool supportsVision() const override { return true; }
   bool supportsStreaming() const override { return false; }
+  std::string defaultModel() const override;
+  std::vector<std::string> modelNames() const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
 };
@@ -28,6 +31,8 @@ public:
   bool supportsTools() const override { return false; }
   bool supportsVision() const override { return true; }
   bool supportsStreaming() const override { return false; }
+  std::string defaultModel() const override;
+  std::vector<std::string> modelNames() const override;
 
   PhCliAgentConfig cliConfig() const override;
   PhAiResponse complete(const PhAiRequest &request) override;

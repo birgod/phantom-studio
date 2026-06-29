@@ -3,6 +3,7 @@
 #include "PhAiTypes.hpp"
 #include "PhApi.hpp"
 #include <string>
+#include <vector>
 
 struct PhCliAgentConfig {
   enum class Protocol { ClaudeStreamJson, CodexExecJson, AntigravityPrint };
@@ -34,6 +35,12 @@ public:
   virtual bool supportsStreaming() const { return false; }
 
   virtual PhCliAgentConfig cliConfig() const { return {}; }
+  virtual std::string defaultModel() const { return {}; }
+  virtual std::vector<std::string> modelNames() const {
+    const std::string model = defaultModel();
+    return model.empty() ? std::vector<std::string>{}
+                         : std::vector<std::string>{model};
+  }
 
   // Blocking single-shot completion.
   virtual PhAiResponse complete(const PhAiRequest &request) = 0;

@@ -22,6 +22,12 @@ Rectangle {
         return index >= 0 ? index : 0
     }
 
+    function modelIndex(name) {
+        const names = agentModel.modelNames
+        const index = names.indexOf(name)
+        return index >= 0 ? index : -1
+    }
+
     function submitPrompt() {
         const prompt = input.text.trim()
         if (prompt.length === 0 || agentModel.busy)
@@ -113,12 +119,49 @@ Rectangle {
 
                 ComboBox {
                     id: backendBox
-                    Layout.preferredWidth: 150
+                    Layout.preferredWidth: 132
                     Layout.preferredHeight: 24
                     font.pixelSize: 11
                     model: agentModel.backendNames
                     currentIndex: root.backendIndex(agentModel.backend)
                     onActivated: agentModel.backend = currentText
+                }
+
+                ComboBox {
+                    id: modelBox
+                    Layout.preferredWidth: 180
+                    Layout.preferredHeight: 24
+                    enabled: !agentModel.modelLoading && count > 0
+                    font.pixelSize: 11
+                    model: agentModel.modelNames
+                    currentIndex: root.modelIndex(agentModel.model)
+                    displayText: agentModel.model.length > 0 ? agentModel.model : "Default"
+                    onActivated: agentModel.model = currentText
+                    ToolTip.visible: hovered
+                    ToolTip.text: agentModel.model.length > 0 ? agentModel.model : "CLI default"
+                }
+
+                ToolButton {
+                    id: refreshModelsButton
+                    Layout.preferredWidth: 52
+                    Layout.preferredHeight: 24
+                    enabled: !agentModel.modelLoading
+                    text: "Reload"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Refresh models"
+                    onClicked: agentModel.refreshModels()
+                    contentItem: Text {
+                        text: refreshModelsButton.text
+                        color: refreshModelsButton.enabled ? "#b4b8c2" : "#6a6a6a"
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: refreshModelsButton.hovered ? "#333333" : "transparent"
+                        border.color: "#3a3a3a"
+                        radius: 4
+                    }
                 }
 
                 CheckBox {
@@ -138,8 +181,8 @@ Rectangle {
                 Item { Layout.fillWidth: true }
 
                 BusyIndicator {
-                    running: agentModel.busy
-                    visible: agentModel.busy
+                    running: agentModel.busy || agentModel.modelLoading
+                    visible: running
                     implicitWidth: 22
                     implicitHeight: 22
                 }

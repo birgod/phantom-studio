@@ -2,6 +2,7 @@
 
 #include <PhAiProvider.hpp>
 #include <string>
+#include <vector>
 
 // OpenAI Responses API provider. Talks to https://api.openai.com/v1/responses
 // over HTTPS (no SDK). The API key is read from OPENAI_API_KEY.
@@ -13,6 +14,8 @@ public:
   bool supportsTools() const override { return true; }
   bool supportsVision() const override { return true; }
   bool supportsStreaming() const override { return false; }
+  std::string defaultModel() const override;
+  std::vector<std::string> modelNames() const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
 };
@@ -27,6 +30,8 @@ public:
   Kind kind() const override { return Kind::CliAgent; }
   bool supportsTools() const override { return true; }
   bool supportsStreaming() const override { return true; }
+  std::string defaultModel() const override;
+  std::vector<std::string> modelNames() const override;
 
   PhCliAgentConfig cliConfig() const override;
   PhAiResponse complete(const PhAiRequest &request) override;

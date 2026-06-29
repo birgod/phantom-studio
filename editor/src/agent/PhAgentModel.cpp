@@ -9,11 +9,37 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <algorithm>
+
+namespace {
+QStringList toQStringList(const std::vector<std::string> &models) {
+  QStringList out;
+  for (const auto &model : models) {
+    const QString q = QString::fromStdString(model);
+    if (!q.isEmpty() && !out.contains(q))
+      out.push_back(q);
+  }
+  out.sort(Qt::CaseInsensitive);
+  return out;
+}
+
+QString providerDefaultModel(const QString &backend) {
+  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
+  if (!server)
+    return {};
+  auto *provider = server->getProvider(backend.toStdString());
+  return provider ? QString::fromStdString(provider->defaultModel())
+                  : QString();
+}
+} // namespace
 
 PhAgentModel::PhAgentModel(QObject *parent) : QObject(parent) {
   const QStringList names = backendNames();
-  if (!names.empty())
+  if (!names.empty()) {
     _backend = names.front();
+    _model = providerDefaultModel(_backend);
+    refreshModels();
+  }
 }
 
 PhAgentModel::~PhAgentModel() {
@@ -23,6 +49,8 @@ PhAgentModel::~PhAgentModel() {
   _approvalCv.notify_all();
   if (_worker.joinable())
     _worker.join();
+  if (_modelWorker.joinable())
+    _modelWorker.join();
 }
 
 bool PhAgentModel::ensureSession() {
@@ -74,9 +102,11 @@ void PhAgentModel::setBackend(const QString &backend) {
   if (_backend == backend)
     return;
   _backend = backend;
+  setModel(providerDefaultModel(_backend));
   if (_cli)
     configureCli();
   emit backendChanged();
+  refreshModels();
 }
 
 QStringList PhAgentModel::backendNames() const {
@@ -87,6 +117,17 @@ QStringList PhAgentModel::backendNames() const {
   for (const auto &name : server->getProviderNames())
     names.push_back(QString::fromStdString(name));
   return names;
+}
+
+void PhAgentModel::setModel(const QString &model) {
+  if (_model == model)
+    return;
+  _model = model;
+  if (_cli)
+    _cli->setModel(_model);
+  if (_session)
+    _session->setModel(_model.toStdString());
+  emit modelChanged();
 }
 
 bool PhAgentModel::backendIsCli() const {
@@ -156,6 +197,7 @@ void PhAgentModel::configureCli() {
   if (!provider || provider->kind() != PhAiProvider::Kind::CliAgent)
     return;
   _cli->setConfig(provider->cliConfig());
+  _cli->setModel(_model);
 }
 
 void PhAgentModel::checkAuth() {
@@ -203,6 +245,53 @@ void PhAgentModel::setBusy(bool busy) {
     emit busyChanged();
 }
 
+void PhAgentModel::refreshModels() {
+  if (_backend.isEmpty())
+    return;
+  if (_modelLoading.exchange(true)) {
+    _modelRefreshPending.store(true);
+    return;
+  }
+  if (_modelWorker.joinable())
+    _modelWorker.join();
+
+  _modelRefreshPending.store(false);
+  emit modelLoadingChanged();
+
+  const QString backend = _backend;
+  const QString selectedModel = _model;
+  _modelWorker = std::thread([this, backend, selectedModel] {
+    QString defaultModel;
+    QStringList names;
+    if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+      if (auto *provider = server->getProvider(backend.toStdString())) {
+        defaultModel = QString::fromStdString(provider->defaultModel());
+        names = toQStringList(provider->modelNames());
+      }
+    }
+    if (!selectedModel.isEmpty() && !names.contains(selectedModel))
+      names.push_front(selectedModel);
+    if (!defaultModel.isEmpty() && !names.contains(defaultModel))
+      names.push_front(defaultModel);
+
+    QMetaObject::invokeMethod(
+        this,
+        [this, backend, defaultModel, names = std::move(names)] {
+          if (backend == _backend) {
+            _modelNames = names;
+            emit modelNamesChanged();
+            if (_model.isEmpty() && !defaultModel.isEmpty())
+              setModel(defaultModel);
+          }
+          _modelLoading.store(false);
+          emit modelLoadingChanged();
+          if (_modelRefreshPending.exchange(false))
+            refreshModels();
+        },
+        Qt::QueuedConnection);
+  });
+}
+
 void PhAgentModel::send(const QString &text) {
   if (busy() || text.trimmed().isEmpty())
     return;
@@ -233,6 +322,7 @@ void PhAgentModel::send(const QString &text) {
 
   setBusy(true);
   _session->setProvider(_backend.toStdString());
+  _session->setModel(_model.toStdString());
 
   const std::string message = text.toStdString();
   _worker = std::thread([this, message] {

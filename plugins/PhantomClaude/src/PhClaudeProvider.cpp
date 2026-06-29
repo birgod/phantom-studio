@@ -3,6 +3,7 @@
 #include <PhHttpClient.hpp>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
+#include <vector>
 
 namespace {
 constexpr const char *kDefaultModel = "claude-sonnet-4-6";
@@ -69,6 +70,12 @@ std::string lastUserText(const PhAiRequest &request) {
 }
 
 } // namespace
+
+std::string PhClaudeProvider::defaultModel() const { return kDefaultModel; }
+
+std::vector<std::string> PhClaudeProvider::modelNames() const {
+  return {kDefaultModel};
+}
 
 PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   PhAiResponse out;
@@ -142,6 +149,12 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
     out.completionTokens = j["usage"].value("output_tokens", 0);
   }
   return out;
+}
+
+std::string PhClaudeCodeProvider::defaultModel() const { return "sonnet"; }
+
+std::vector<std::string> PhClaudeCodeProvider::modelNames() const {
+  return {"sonnet", "opus", "haiku", "fable"};
 }
 
 PhCliAgentConfig PhClaudeCodeProvider::cliConfig() const {
