@@ -1,7 +1,10 @@
 #include "PhProcess.hpp"
 
 #if defined(_WIN32)
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <thread>
 #include <vector>
 #include <windows.h>
 
@@ -38,6 +41,8 @@ struct PhProcess::Impl {
   HANDLE outRead = nullptr; // read end of child's stdout
   PROCESS_INFORMATION pi{};
   bool started = false;
+  bool finished = false;
+  int exitCode = -1;
   std::string buf;
 
   ~Impl() {
@@ -60,7 +65,8 @@ PhProcess::~PhProcess() = default;
 bool PhProcess::start(const std::string &program,
                       const std::vector<std::string> &args,
                       const std::vector<EnvVar> &envSet,
-                      const std::vector<std::string> &envUnset) {
+                      const std::vector<std::string> &envUnset,
+                      const std::string &workingDirectory) {
   if (_impl->started)
     return false;
 
@@ -121,9 +127,10 @@ bool PhProcess::start(const std::string &program,
   std::vector<char> cmdMutable(cmd.begin(), cmd.end());
   cmdMutable.push_back('\0');
 
-  const BOOL ok =
-      CreateProcessA(nullptr, cmdMutable.data(), nullptr, nullptr, TRUE, 0,
-                     envBlock.data(), nullptr, &si, &_impl->pi);
+  const BOOL ok = CreateProcessA(
+      nullptr, cmdMutable.data(), nullptr, nullptr, TRUE, 0, envBlock.data(),
+      workingDirectory.empty() ? nullptr : workingDirectory.c_str(), &si,
+      &_impl->pi);
   // The child owns these ends now.
   CloseHandle(inRead);
   CloseHandle(outWrite);
@@ -139,9 +146,15 @@ bool PhProcess::start(const std::string &program,
 }
 
 bool PhProcess::isRunning() const {
-  if (!_impl->started)
+  if (!_impl->started || _impl->finished)
     return false;
-  return WaitForSingleObject(_impl->pi.hProcess, 0) == WAIT_TIMEOUT;
+  if (WaitForSingleObject(_impl->pi.hProcess, 0) == WAIT_TIMEOUT)
+    return true;
+  DWORD code = 0;
+  GetExitCodeProcess(_impl->pi.hProcess, &code);
+  _impl->exitCode = static_cast<int>(code);
+  _impl->finished = true;
+  return false;
 }
 
 bool PhProcess::writeLine(const std::string &line) {
@@ -187,6 +200,63 @@ bool PhProcess::readLine(std::string &out) {
   }
 }
 
+bool PhProcess::readLineFor(std::string &out,
+                            std::chrono::milliseconds timeout) {
+  if (!_impl->outRead)
+    return false;
+
+  auto popLine = [&]() -> bool {
+    const size_t nl = _impl->buf.find('\n');
+    if (nl == std::string::npos)
+      return false;
+    out = _impl->buf.substr(0, nl);
+    _impl->buf.erase(0, nl + 1);
+    return true;
+  };
+  if (popLine())
+    return true;
+
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  for (;;) {
+    DWORD available = 0;
+    if (!PeekNamedPipe(_impl->outRead, nullptr, 0, nullptr, &available,
+                       nullptr)) {
+      if (!_impl->buf.empty()) {
+        out.swap(_impl->buf);
+        _impl->buf.clear();
+        return true;
+      }
+      return false;
+    }
+
+    if (available > 0) {
+      char chunk[4096];
+      DWORD read = 0;
+      const DWORD want =
+          std::min<DWORD>(available, static_cast<DWORD>(sizeof(chunk)));
+      if (!ReadFile(_impl->outRead, chunk, want, &read, nullptr) || read == 0)
+        return false;
+      _impl->buf.append(chunk, read);
+      if (popLine())
+        return true;
+      continue;
+    }
+
+    if (!isRunning()) {
+      if (!_impl->buf.empty()) {
+        out.swap(_impl->buf);
+        _impl->buf.clear();
+        return true;
+      }
+      return false;
+    }
+
+    if (std::chrono::steady_clock::now() >= deadline)
+      return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
 void PhProcess::closeStdin() {
   if (_impl->inWrite) {
     CloseHandle(_impl->inWrite);
@@ -202,16 +272,44 @@ void PhProcess::terminate() {
 int PhProcess::wait() {
   if (!_impl->started)
     return -1;
+  if (_impl->finished)
+    return _impl->exitCode;
   WaitForSingleObject(_impl->pi.hProcess, INFINITE);
   DWORD code = 0;
   GetExitCodeProcess(_impl->pi.hProcess, &code);
-  return static_cast<int>(code);
+  _impl->exitCode = static_cast<int>(code);
+  _impl->finished = true;
+  return _impl->exitCode;
+}
+
+bool PhProcess::waitForFinished(std::chrono::milliseconds timeout,
+                                int &exitCode) {
+  if (!_impl->started)
+    return false;
+  if (_impl->finished) {
+    exitCode = _impl->exitCode;
+    return true;
+  }
+  const DWORD result = WaitForSingleObject(_impl->pi.hProcess,
+                                           static_cast<DWORD>(timeout.count()));
+  if (result != WAIT_OBJECT_0)
+    return false;
+  DWORD code = 0;
+  GetExitCodeProcess(_impl->pi.hProcess, &code);
+  _impl->exitCode = static_cast<int>(code);
+  _impl->finished = true;
+  exitCode = _impl->exitCode;
+  return true;
 }
 
 #else
+#include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstring>
+#include <sys/select.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -221,6 +319,8 @@ struct PhProcess::Impl {
   pid_t pid = -1;
   int inFd = -1;  // write end of child's stdin
   int outFd = -1; // read end of child's stdout
+  bool finished = false;
+  int exitCode = -1;
   std::string buf;
 
   ~Impl() {
@@ -242,7 +342,8 @@ PhProcess::~PhProcess() = default;
 bool PhProcess::start(const std::string &program,
                       const std::vector<std::string> &args,
                       const std::vector<EnvVar> &envSet,
-                      const std::vector<std::string> &envUnset) {
+                      const std::vector<std::string> &envUnset,
+                      const std::string &workingDirectory) {
   if (_impl->pid > 0)
     return false;
 
@@ -305,6 +406,8 @@ bool PhProcess::start(const std::string &program,
     ::close(inPipe[1]);
     ::close(outPipe[0]);
     ::close(outPipe[1]);
+    if (!workingDirectory.empty() && ::chdir(workingDirectory.c_str()) != 0)
+      ::_exit(126);
     environ = envp.data(); // async-signal-safe pointer swap
     ::execvp(program.c_str(), argv.data());
     ::_exit(127); // exec failed
@@ -322,8 +425,18 @@ bool PhProcess::start(const std::string &program,
 bool PhProcess::isRunning() const {
   if (_impl->pid <= 0)
     return false;
+  if (_impl->finished)
+    return false;
   int status = 0;
-  return ::waitpid(_impl->pid, &status, WNOHANG) == 0;
+  const pid_t result = ::waitpid(_impl->pid, &status, WNOHANG);
+  if (result == 0)
+    return true;
+  if (result == _impl->pid) {
+    _impl->exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    _impl->finished = true;
+    _impl->pid = -1;
+  }
+  return false;
 }
 
 bool PhProcess::writeLine(const std::string &line) {
@@ -369,6 +482,51 @@ bool PhProcess::readLine(std::string &out) {
   }
 }
 
+bool PhProcess::readLineFor(std::string &out,
+                            std::chrono::milliseconds timeout) {
+  if (_impl->outFd < 0)
+    return false;
+
+  auto popLine = [&]() -> bool {
+    const size_t nl = _impl->buf.find('\n');
+    if (nl == std::string::npos)
+      return false;
+    out = _impl->buf.substr(0, nl);
+    _impl->buf.erase(0, nl + 1);
+    return true;
+  };
+  if (popLine())
+    return true;
+
+  fd_set readSet;
+  FD_ZERO(&readSet);
+  FD_SET(_impl->outFd, &readSet);
+
+  const auto ms = timeout.count();
+  timeval tv{};
+  tv.tv_sec = static_cast<time_t>(ms / 1000);
+  tv.tv_usec = static_cast<suseconds_t>((ms % 1000) * 1000);
+
+  const int ready = ::select(_impl->outFd + 1, &readSet, nullptr, nullptr, &tv);
+  if (ready <= 0)
+    return false;
+
+  char chunk[4096];
+  const ssize_t n = ::read(_impl->outFd, chunk, sizeof(chunk));
+  if (n > 0) {
+    _impl->buf.append(chunk, static_cast<size_t>(n));
+    if (popLine())
+      return true;
+    return false;
+  }
+  if (n == 0 && !_impl->buf.empty()) {
+    out.swap(_impl->buf);
+    _impl->buf.clear();
+    return true;
+  }
+  return false;
+}
+
 void PhProcess::closeStdin() {
   if (_impl->inFd >= 0) {
     ::close(_impl->inFd);
@@ -382,13 +540,45 @@ void PhProcess::terminate() {
 }
 
 int PhProcess::wait() {
+  if (_impl->finished)
+    return _impl->exitCode;
   if (_impl->pid <= 0)
     return -1;
   int status = 0;
   if (::waitpid(_impl->pid, &status, 0) < 0)
     return -1;
   _impl->pid = -1;
-  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  _impl->exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  _impl->finished = true;
+  return _impl->exitCode;
+}
+
+bool PhProcess::waitForFinished(std::chrono::milliseconds timeout,
+                                int &exitCode) {
+  if (_impl->finished) {
+    exitCode = _impl->exitCode;
+    return true;
+  }
+  if (_impl->pid <= 0)
+    return false;
+
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  for (;;) {
+    int status = 0;
+    const pid_t result = ::waitpid(_impl->pid, &status, WNOHANG);
+    if (result == _impl->pid) {
+      _impl->pid = -1;
+      _impl->exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+      _impl->finished = true;
+      exitCode = _impl->exitCode;
+      return true;
+    }
+    if (result < 0)
+      return false;
+    if (std::chrono::steady_clock::now() >= deadline)
+      return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
 }
 
 #endif

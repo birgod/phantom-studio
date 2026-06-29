@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <chrono>
 #include <memory>
 #include <string>
 #include <utility>
@@ -24,14 +25,17 @@ public:
   // them from the child's inherited environment. Returns false on spawn error.
   bool start(const std::string &program, const std::vector<std::string> &args,
              const std::vector<EnvVar> &envSet = {},
-             const std::vector<std::string> &envUnset = {});
+             const std::vector<std::string> &envUnset = {},
+             const std::string &workingDirectory = {});
 
   bool isRunning() const;
   bool writeLine(const std::string &line); // appends '\n'
   bool readLine(std::string &out);         // blocks; false on EOF/closed
+  bool readLineFor(std::string &out, std::chrono::milliseconds timeout);
   void closeStdin();
   void terminate(); // request graceful exit (SIGTERM)
   int wait();       // wait for exit; returns exit code (-1 on error)
+  bool waitForFinished(std::chrono::milliseconds timeout, int &exitCode);
 
 private:
   struct Impl;
