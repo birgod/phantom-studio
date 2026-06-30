@@ -658,8 +658,16 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
     auto *node = dynamic_cast<PhNode3d *>(findObjectById(body.nodeId));
     if (!node)
       continue;
-    if (body.hasTransform)
-      node->transform() = body.localTransform;
+    if (body.hasTransform) {
+      if (body.transformIsWorld) {
+        PhMatrix4f localMatrix = body.worldTransform.toMatrix();
+        if (auto *parent = node->getParent())
+          localMatrix = parent->getWorldMatrix().inverse() * localMatrix;
+        node->transform() = PhTransformf(localMatrix);
+      } else {
+        node->transform() = body.localTransform;
+      }
+    }
     if (body.hasVelocity) {
       if (auto *rigidBody = node->getComponent<PhRigidBodyComponent3d>()) {
         if (body.bodyId.empty() || rigidBody->getId() == body.bodyId) {

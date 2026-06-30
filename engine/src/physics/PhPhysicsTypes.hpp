@@ -117,9 +117,11 @@ struct PH_API PhPhysicsBodyWriteBack {
   std::string bodyId;
   std::string nodeId;
   PhTransformf localTransform;
+  PhTransformf worldTransform;
   PhVector3f linearVelocity{0.0f, 0.0f, 0.0f};
   PhVector3f angularVelocity{0.0f, 0.0f, 0.0f};
   bool hasTransform = false;
+  bool transformIsWorld = false;
   bool hasVelocity = false;
 };
 
