@@ -11,7 +11,7 @@
 #include "PhNode3d.hpp"
 #include "PhProjectorComponent3d.hpp"
 #include "PhReflection.hpp"
-#include "PhRenderTexture.hpp"
+#include "PhRenderTextureResource.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>

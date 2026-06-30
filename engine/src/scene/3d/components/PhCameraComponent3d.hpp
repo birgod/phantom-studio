@@ -7,7 +7,7 @@
 #include "PhVector.hpp"
 #include <memory>
 
-class PhRenderTexture;
+class PhRenderTextureResource;
 
 class PH_API PhCameraComponent3d : public PhComponent3d {
 public:
@@ -64,8 +64,8 @@ public:
 
   // Render target. When set, this camera renders into the texture each frame
   // (like Unity's Camera.targetTexture). Null = renders to the main viewport.
-  void setTargetTexture(PhSharedRef<PhRenderTexture> texture);
-  PhSharedRef<PhRenderTexture> getTargetTexture() const;
+  void setTargetTexture(PhSharedRef<PhRenderTextureResource> texture);
+  PhSharedRef<PhRenderTextureResource> getTargetTexture() const;
 
   // Editor frustum + direction marker visualization and its screen-space pick.
   void renderGizmo(const PhEditorDrawContext &context) override;

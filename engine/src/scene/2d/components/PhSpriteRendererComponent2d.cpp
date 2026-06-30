@@ -13,7 +13,7 @@
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhTexture.hpp"
+#include "PhTextureResource.hpp"
 #include <cstring>
 
 struct SpriteVertex {
@@ -34,7 +34,7 @@ struct SpriteFragUniform {
 static_assert(sizeof(SpriteFragUniform) == 32);
 
 struct PhSpriteRendererComponent2d::Impl {
-  PhResourceRef<PhTexture> texture;
+  PhResourceRef<PhTextureResource> texture;
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
   bool flipH = false;
   bool flipV = false;
@@ -55,13 +55,14 @@ PhSpriteRendererComponent2d::PhSpriteRendererComponent2d()
 
 PhSpriteRendererComponent2d::~PhSpriteRendererComponent2d() = default;
 
-void PhSpriteRendererComponent2d::setTexture(PhSharedRef<PhTexture> texture) {
+void PhSpriteRendererComponent2d::setTexture(
+    PhSharedRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture.set(texture.shared());
   notifyPropertyChanged("texture");
 }
-PhSharedRef<PhTexture> PhSpriteRendererComponent2d::getTexture() const {
+PhSharedRef<PhTextureResource> PhSpriteRendererComponent2d::getTexture() const {
   return _impl->texture.shared();
 }
 

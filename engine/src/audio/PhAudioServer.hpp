@@ -47,7 +47,7 @@ public:
   void removeSource(PhAudioSource *source);
 
   // Fire-and-forget playback: the server owns the voice and drops it once it
-  // reports isFinished(). Used for short clips (PhAudioClip).
+  // reports isFinished(). Used for short clips (PhAudioClipResource).
   void playOneShot(std::shared_ptr<PhAudioSource> voice);
 
   bool isDeviceOpen() const;

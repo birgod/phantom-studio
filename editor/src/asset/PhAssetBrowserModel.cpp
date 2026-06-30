@@ -1,15 +1,15 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
-#include <QAction>
 #include <PhAssetServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
-#include <PhFont.hpp>
+#include <PhFontResource.hpp>
 #include <PhResourceServer.hpp>
-#include <PhSceneContainer3d.hpp>
-#include <PhTexture.hpp>
+#include <PhSceneContainer3dResource.hpp>
+#include <PhTextureResource.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <QAction>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QCursor>
@@ -27,6 +27,41 @@
 #include <QUrl>
 #include <QWidget>
 #include <algorithm>
+
+namespace {
+
+QString displayTypeName(QString typeName) {
+  if (typeName.startsWith("Ph"))
+    typeName.remove(0, 2);
+
+  for (const QString &suffix :
+       {QStringLiteral("Resource"), QStringLiteral("Component2d"),
+        QStringLiteral("Component3d"), QStringLiteral("Component"),
+        QStringLiteral("2d"), QStringLiteral("3d")}) {
+    if (typeName.endsWith(suffix)) {
+      typeName.chop(suffix.size());
+      if (suffix == QStringLiteral("Resource"))
+        continue;
+      break;
+    }
+  }
+
+  QString out;
+  for (int i = 0; i < typeName.size(); ++i) {
+    const QChar c = typeName[i];
+    if (i > 0) {
+      const QChar p = typeName[i - 1];
+      const bool boundary =
+          (p.isLower() && c.isUpper()) || (p.isLetter() && c.isDigit());
+      if (boundary)
+        out += ' ';
+    }
+    out += c;
+  }
+  return out.isEmpty() ? typeName : out;
+}
+
+} // namespace
 
 PhAssetBrowserModel::PhAssetBrowserModel(QObject *parent)
     : QAbstractListModel(parent) {
@@ -80,8 +115,9 @@ void PhAssetBrowserModel::sortChildren(AssetNode *node) {
       c = QString::compare(a->assetType, b->assetType, Qt::CaseInsensitive);
       break;
     case SortDate:
-      c = a->modifiedMs < b->modifiedMs ? -1
-                                        : (a->modifiedMs > b->modifiedMs ? 1 : 0);
+      c = a->modifiedMs < b->modifiedMs
+              ? -1
+              : (a->modifiedMs > b->modifiedMs ? 1 : 0);
       break;
     default:
       break;
@@ -490,8 +526,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
 }
 
 bool PhAssetBrowserModel::pruneForSearch(AssetNode *node) {
-  const bool selfMatch =
-      node->name.contains(_searchText, Qt::CaseInsensitive);
+  const bool selfMatch = node->name.contains(_searchText, Qt::CaseInsensitive);
   // A matching folder/container keeps all of its contents browsable.
   if (selfMatch && node->isDirectory)
     return true;
@@ -511,8 +546,8 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     return;
   }
 
-  auto sceneContainer =
-      std::dynamic_pointer_cast<PhSceneContainer3d>(_rs->getById(assetId));
+  auto sceneContainer = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      _rs->getById(assetId));
   if (!sceneContainer || !sceneContainer->isLoaded()) {
     return;
   }
@@ -715,7 +750,7 @@ bool PhAssetBrowserModel::isTextureType(const QString &typeName) const {
   if (typeName == "texture")
     return true;
   auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getType<PhTexture>();
+  auto *base = PhTypeRegistry::getType<PhTextureResource>();
   return ti && base && ti->isDerivedFrom(base);
 }
 
@@ -723,7 +758,7 @@ bool PhAssetBrowserModel::isSceneContainerType(const QString &typeName) const {
   if (typeName == "scene3d")
     return true;
   auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getType<PhSceneContainer3d>();
+  auto *base = PhTypeRegistry::getType<PhSceneContainer3dResource>();
   return ti && base && ti->isDerivedFrom(base);
 }
 
@@ -731,7 +766,7 @@ bool PhAssetBrowserModel::isFontType(const QString &typeName) const {
   if (typeName == "font")
     return true;
   auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getType<PhFont>();
+  auto *base = PhTypeRegistry::getType<PhFontResource>();
   return ti && base && ti->isDerivedFrom(base);
 }
 
@@ -739,8 +774,12 @@ bool PhAssetBrowserModel::isMaterialType(const QString &typeName) const {
   if (typeName == "material")
     return true;
   auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getTypeByName("PhMaterial3d");
+  auto *base = PhTypeRegistry::getTypeByName("PhMaterial3dResource");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
+
+QString PhAssetBrowserModel::displayTypeName(const QString &typeName) const {
+  return ::displayTypeName(typeName);
 }
 
 // Coarse UI category from a reflected (or legacy friendly) asset type name.
@@ -801,15 +840,7 @@ QString PhAssetBrowserModel::defaultAssetName(const QString &typeName) const {
     return kind.isEmpty() ? QStringLiteral("New Scene")
                           : QStringLiteral("New %1 Scene").arg(kind);
   }
-  // Strip the "Ph" prefix and split camelCase: "PhWebcamTexture" -> "Webcam
-  // Texture".
-  QString s = typeName.startsWith("Ph") ? typeName.mid(2) : typeName;
-  QString words;
-  for (int i = 0; i < s.size(); ++i) {
-    if (i > 0 && s[i].isUpper() && !s[i - 1].isUpper())
-      words += ' ';
-    words += s[i];
-  }
+  const QString words = displayTypeName(typeName);
   return QStringLiteral("New %1").arg(words.isEmpty() ? QStringLiteral("Asset")
                                                       : words);
 }
@@ -834,8 +865,9 @@ int PhAssetBrowserModel::rowForChildDir(const QString &name) const {
   return -1;
 }
 
-QString PhAssetBrowserModel::uniqueFolderName(const QString &baseName,
-                                              const QString &excludePath) const {
+QString
+PhAssetBrowserModel::uniqueFolderName(const QString &baseName,
+                                      const QString &excludePath) const {
   if (!_currentNode)
     return baseName;
   QDir dir(_currentNode->absolutePath);
@@ -926,9 +958,8 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
   const QString newPath = QFileInfo(oldPath).dir().filePath(base + ".asset");
 
   const bool ok =
-      isDirectory
-          ? _as->renameFolder(oldPath.toStdString(), base.toStdString())
-          : _as->renameAsset(oldPath.toStdString(), base.toStdString());
+      isDirectory ? _as->renameFolder(oldPath.toStdString(), base.toStdString())
+                  : _as->renameAsset(oldPath.toStdString(), base.toStdString());
   if (!ok) {
     emit importFailed("Failed to rename: " + n.name);
     refresh();
@@ -960,9 +991,9 @@ void PhAssetBrowserModel::createAssetInteractive(const QString &typeName,
   }
   // No dialog: create immediately with an auto-numbered friendly default name,
   // then drop straight into inline rename (Unity-style).
-  const QString base = QString::fromStdString(_as->uniqueAssetBaseName(
-      _currentNode->absolutePath.toStdString(),
-      defaultAssetName(typeName).toStdString()));
+  const QString base = QString::fromStdString(
+      _as->uniqueAssetBaseName(_currentNode->absolutePath.toStdString(),
+                               defaultAssetName(typeName).toStdString()));
   const QString newPath =
       QDir(_currentNode->absolutePath).filePath(base + ".asset");
   if (!createAsset(typeName, base + ".asset"))
@@ -1047,7 +1078,7 @@ void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
   menu.addSeparator();
   QMenu *create = menu.addMenu(tr("New Asset"));
   for (const QString &type : availableAssetTypes())
-    create->addAction(type, this, [this, type, createDir] {
+    create->addAction(displayTypeName(type), this, [this, type, createDir] {
       createAssetInteractive(type, createDir);
     });
   if (targetIsFolder)
@@ -1109,7 +1140,7 @@ void PhAssetBrowserModel::showCreateAssetMenu(const QString &destDir) {
                  [this, dir] { createFolderInteractive(dir); });
   menu.addSeparator();
   for (const QString &type : availableAssetTypes())
-    menu.addAction(type, this,
+    menu.addAction(displayTypeName(type), this,
                    [this, type, dir] { createAssetInteractive(type, dir); });
   menu.exec(QCursor::pos());
 }

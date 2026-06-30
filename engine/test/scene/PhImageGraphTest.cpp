@@ -6,7 +6,7 @@
 #include <PhImagePreviewNode.hpp>
 #include <PhImageResizeNode.hpp>
 #include <PhImageSaveNode.hpp>
-#include <PhImageTexture.hpp>
+#include <PhImageTextureResource.hpp>
 #include <PhImageToBase64Node.hpp>
 #include <PhImageToTextureNode.hpp>
 #include <PhTextureSourceNode.hpp>
@@ -101,7 +101,7 @@ TEST(PhImageGraphTest, LoadResizeConvertChain) {
 }
 
 TEST(PhImageGraphTest, ImageTextureLivePush) {
-  auto tex = std::make_shared<PhImageTexture>();
+  auto tex = std::make_shared<PhImageTextureResource>();
   EXPECT_FALSE(tex->isLive());
 
   auto img = std::make_shared<PhImage>(3, 2, PhPixelFormat::RGBA8);
@@ -119,7 +119,7 @@ TEST(PhImageGraphTest, ImageTextureLivePush) {
 TEST(PhImageGraphTest, LoadToTextureNodeBridges) {
   const std::string path = writeTempImage(9, 4);
 
-  auto tex = std::make_shared<PhImageTexture>();
+  auto tex = std::make_shared<PhImageTextureResource>();
 
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
@@ -127,7 +127,7 @@ TEST(PhImageGraphTest, LoadToTextureNodeBridges) {
   auto *toTex = static_cast<PhImageToTextureNode *>(
       scene.addNode(std::make_shared<PhImageToTextureNode>()));
   load->setPath(path);
-  toTex->setTexture(PhSharedRef<PhTexture>(tex));
+  toTex->setTexture(PhSharedRef<PhTextureResource>(tex));
 
   scene.connect(load->getOutputs()[0], toTex->getInputs()[0]);
   scene.process();
@@ -222,7 +222,7 @@ TEST(PhImageGraphTest, SaveWritesFileOnTrigger) {
 }
 
 TEST(PhImageGraphTest, TextureSourceEmitsResourceImage) {
-  auto tex = std::make_shared<PhImageTexture>();
+  auto tex = std::make_shared<PhImageTextureResource>();
   auto img = std::make_shared<PhImage>(11, 7, PhPixelFormat::RGBA8);
   img->fill(5, 6, 7, 255);
   tex->setImage(img);
@@ -232,7 +232,7 @@ TEST(PhImageGraphTest, TextureSourceEmitsResourceImage) {
       scene.addNode(std::make_shared<PhTextureSourceNode>()));
   auto *preview = static_cast<PhImagePreviewNode *>(
       scene.addNode(std::make_shared<PhImagePreviewNode>()));
-  source->setTexture(PhSharedRef<PhTexture>(tex));
+  source->setTexture(PhSharedRef<PhTextureResource>(tex));
 
   scene.connect(source->getOutputs()[0], preview->getInputs()[0]);
   scene.process();

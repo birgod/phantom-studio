@@ -4,7 +4,7 @@
 #include "PhNode3d.hpp"
 #include "PhProjection3d.hpp"
 #include "PhReflection.hpp"
-#include "PhRenderTexture.hpp"
+#include "PhRenderTextureResource.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -202,7 +202,7 @@ struct PhCameraComponent3d::Impl {
   bool cullingEnabled = true;
 
   // Render target (null = main viewport)
-  PhSharedRef<PhRenderTexture> targetTexture;
+  PhSharedRef<PhRenderTextureResource> targetTexture;
 };
 
 PhCameraComponent3d::PhCameraComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -353,12 +353,13 @@ bool PhCameraComponent3d::isCullingEnabled() const {
 }
 
 void PhCameraComponent3d::setTargetTexture(
-    PhSharedRef<PhRenderTexture> texture) {
+    PhSharedRef<PhRenderTextureResource> texture) {
   _impl->targetTexture = std::move(texture);
   notifyPropertyChanged("targetTexture");
 }
 
-PhSharedRef<PhRenderTexture> PhCameraComponent3d::getTargetTexture() const {
+PhSharedRef<PhRenderTextureResource>
+PhCameraComponent3d::getTargetTexture() const {
   return _impl->targetTexture;
 }
 

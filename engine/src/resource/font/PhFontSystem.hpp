@@ -13,8 +13,8 @@ struct PhFontFaceInfo {
 
 // Enumeration of OS-installed fonts. Backed by fontconfig (the approach Godot
 // and Unity use on Linux); the interface is platform-neutral so native backends
-// (DirectWrite/CoreText) can replace it later. Backs the PhSystemFont resource,
-// which references an installed face by family/style.
+// (DirectWrite/CoreText) can replace it later. Backs the PhSystemFontResource
+// resource, which references an installed face by family/style.
 namespace PhFontSystem {
 
 // Warm up fontconfig once, quietly. The Conan-bundled fontconfig is older than

@@ -3,18 +3,20 @@
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCameraComponent3d.hpp"
-#include "PhMesh3d.hpp"
+#include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
-#include "PhPbrMaterial3d.hpp"
+#include "PhPbrMaterial3dResource.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
-#include "PhSceneContainer3d.hpp"
+#include "PhSceneContainer3dResource.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <chrono>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <map>
 #include <vector>
@@ -381,7 +383,7 @@ TEST(PhReflectionArchiveTest, ValueEqualsComparesContainerElements) {
 
 // Associative container-of-references serializes as a {key: id} object and
 // reconnects through the resolver — the primitive behind named texture tables
-// like PhShaderMaterial3d.textures.
+// like PhShaderMaterial3dResource.textures.
 TEST(PhReflectionArchiveTest, ReferenceAssociativeContainerRoundtrip) {
   auto a = std::make_shared<RefTarget>();
   a->id = "texA";
@@ -425,7 +427,7 @@ TEST(PhReflectionArchiveTest, ReferenceAssociativeContainerRoundtrip) {
 TEST(PhAssetTest, ReflectionRoundtrip) {
   PhAsset src;
   src.id = "abc123";
-  src.typeName = "PhImageTexture";
+  src.typeName = "PhImageTextureResource";
   src.mode = "reference";
   src.source = "assets://tex.png";
   src.originalName = "tex.png";
@@ -439,19 +441,48 @@ TEST(PhAssetTest, ReflectionRoundtrip) {
   ASSERT_TRUE(PhSerializer::deserializeFromString(&dst, ti, toml,
                                                   PhSerializer::Format::TOML));
   EXPECT_EQ(dst.id, "abc123");
-  EXPECT_EQ(dst.typeName, "PhImageTexture");
+  EXPECT_EQ(dst.typeName, "PhImageTextureResource");
   EXPECT_EQ(dst.mode, "reference");
   EXPECT_EQ(dst.source, "assets://tex.png");
   EXPECT_EQ(dst.originalName, "tex.png");
 }
 
+TEST(PhAssetTest, LegacyResourceTypeLoadsAsResourceSuffixedType) {
+  namespace fs = std::filesystem;
+  const auto nonce =
+      std::chrono::steady_clock::now().time_since_epoch().count();
+  const fs::path dir =
+      fs::temp_directory_path() /
+      ("PhAssetTest_LegacyResourceType_" + std::to_string(nonce));
+  ASSERT_TRUE(fs::create_directories(dir));
+
+  const fs::path assetPath = dir / "legacy.asset";
+  PhAsset asset;
+  asset.id = "legacy-id";
+  asset.typeName = "PhImageTexture";
+  asset.mode = "reference";
+  asset.source = "assets://legacy.png";
+  asset.originalName = "legacy.png";
+  ASSERT_TRUE(asset.save(assetPath.string()));
+
+  PhAssetServer server;
+  ASSERT_TRUE(server.loadAsset(assetPath.string()));
+  const PhAsset *loaded = server.getByPath(assetPath.string());
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ(loaded->typeName, "PhImageTextureResource");
+
+  fs::remove_all(dir);
+}
+
 // Extension -> resource type is derived from type_meta("extensions"), not a
 // hardcoded table.
 TEST(PhAssetTest, ExtensionTypeFromReflectionMeta) {
-  EXPECT_EQ(PhAssetServer::typeForExtension("png"), "PhImageTexture");
-  EXPECT_EQ(PhAssetServer::typeForExtension("jpg"), "PhImageTexture");
-  EXPECT_EQ(PhAssetServer::typeForExtension("glb"), "PhSceneContainer3d");
-  EXPECT_EQ(PhAssetServer::typeForExtension("obj"), "PhSceneContainer3d");
+  EXPECT_EQ(PhAssetServer::typeForExtension("png"), "PhImageTextureResource");
+  EXPECT_EQ(PhAssetServer::typeForExtension("jpg"), "PhImageTextureResource");
+  EXPECT_EQ(PhAssetServer::typeForExtension("glb"),
+            "PhSceneContainer3dResource");
+  EXPECT_EQ(PhAssetServer::typeForExtension("obj"),
+            "PhSceneContainer3dResource");
   EXPECT_EQ(PhAssetServer::typeForExtension("xyz"), "file");
 }
 
@@ -462,11 +493,11 @@ TEST(PhSceneArchiveTest, ContainerPublishAndInstantiate) {
   PhResourceServer rs;
   rs.initialize();
 
-  auto container = std::make_shared<PhSceneContainer3d>();
+  auto container = std::make_shared<PhSceneContainer3dResource>();
   container->setId("owner123");
-  container->addMesh("m0", "mesh0", std::make_shared<PhMesh3d>());
+  container->addMesh("m0", "mesh0", std::make_shared<PhMesh3dResource>());
   container->addMaterial("mat0", "material0",
-                         std::make_shared<PhPbrMaterial3d>());
+                         std::make_shared<PhPbrMaterial3dResource>());
   container->addPrimitive({"p0", "m0", "mat0"});
 
   container->publishInto(rs);

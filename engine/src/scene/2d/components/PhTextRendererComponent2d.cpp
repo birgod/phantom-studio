@@ -1,7 +1,7 @@
 #include "PhTextRendererComponent2d.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
-#include "PhFont.hpp"
+#include "PhFontResource.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
@@ -11,7 +11,7 @@
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhImage.hpp"
-#include "PhImageTexture.hpp"
+#include "PhImageTextureResource.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
@@ -78,8 +78,8 @@ struct PhTextRendererComponent2d::Impl {
   PhTextLayout layout;
   PhVector2f contentSize{0.0f, 0.0f};
 
-  PhResourceRef<PhFont> font;
-  std::shared_ptr<PhImageTexture> atlas;
+  PhResourceRef<PhFontResource> font;
+  std::shared_ptr<PhImageTextureResource> atlas;
 
   std::unique_ptr<PhGpuShader> shader;
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
@@ -226,7 +226,7 @@ PhVector2f PhTextRendererComponent2d::getContentSize() const {
   return _impl->contentSize;
 }
 
-void PhTextRendererComponent2d::setFont(PhSharedRef<PhFont> font) {
+void PhTextRendererComponent2d::setFont(PhSharedRef<PhFontResource> font) {
   if (_impl->font.shared() == font.shared())
     return;
   _impl->font.set(font.shared());
@@ -235,7 +235,7 @@ void PhTextRendererComponent2d::setFont(PhSharedRef<PhFont> font) {
   updateLayout();
   notifyPropertyChanged("font");
 }
-PhSharedRef<PhFont> PhTextRendererComponent2d::getFont() const {
+PhSharedRef<PhFontResource> PhTextRendererComponent2d::getFont() const {
   return _impl->font.shared();
 }
 
@@ -443,7 +443,7 @@ void PhTextRendererComponent2d::rebuild() {
     return;
   }
 
-  PhFont &font = *_impl->font;
+  PhFontResource &font = *_impl->font;
   const PhTextLayout &layout = _impl->layout;
   if (layout.glyphs.empty()) {
     _impl->dirty = false;
@@ -554,7 +554,7 @@ void PhTextRendererComponent2d::rebuild() {
   }
 
   if (!_impl->atlas)
-    _impl->atlas = std::make_shared<PhImageTexture>();
+    _impl->atlas = std::make_shared<PhImageTextureResource>();
   _impl->atlas->setImage(std::make_shared<PhImage>(std::move(atlasImage)));
 
   // Build glyph quads in local pixel space (Y up, line-0 baseline at y = 0).

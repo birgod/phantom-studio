@@ -8,7 +8,7 @@
 #include "PhWarp2d.hpp"
 #include <memory>
 
-class PhTexture;
+class PhTextureResource;
 class PhGpuCommandBuffer;
 
 // Draws a source texture deformed by a PhWarp2d (keystone or spline warp).
@@ -26,8 +26,8 @@ public:
   PhWarpComponent2d(const PhWarpComponent2d &) = delete;
   PhWarpComponent2d &operator=(const PhWarpComponent2d &) = delete;
 
-  void setTexture(PhSharedRef<PhTexture> texture);
-  PhSharedRef<PhTexture> getTexture() const;
+  void setTexture(PhSharedRef<PhTextureResource> texture);
+  PhSharedRef<PhTextureResource> getTexture() const;
 
   void setTint(const PhColor &tint);
   PhColor getTint() const;

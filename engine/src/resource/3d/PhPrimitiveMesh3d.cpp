@@ -1,5 +1,5 @@
 #include "PhPrimitiveMesh3d.hpp"
-#include "PhMesh3d.hpp"
+#include "PhMesh3dResource.hpp"
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -10,7 +10,7 @@ namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 
-using Vertex = PhMesh3d::Vertex;
+using Vertex = PhMesh3dResource::Vertex;
 
 Vertex makeVertex(float px, float py, float pz, float nx, float ny, float nz,
                   float u, float v) {
@@ -22,9 +22,10 @@ Vertex makeVertex(float px, float py, float pz, float nx, float ny, float nz,
   return vertex;
 }
 
-std::shared_ptr<PhMesh3d> makeMesh(const std::vector<Vertex> &vertices,
-                                   const std::vector<uint32_t> &indices) {
-  auto mesh = std::make_shared<PhMesh3d>();
+std::shared_ptr<PhMesh3dResource>
+makeMesh(const std::vector<Vertex> &vertices,
+         const std::vector<uint32_t> &indices) {
+  auto mesh = std::make_shared<PhMesh3dResource>();
 
   mesh->setVertexData(
       PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
@@ -35,7 +36,7 @@ std::shared_ptr<PhMesh3d> makeMesh(const std::vector<Vertex> &vertices,
                   indices.size() * sizeof(uint32_t)),
       static_cast<uint32_t>(indices.size()));
 
-  PhMesh3d::PhSubMesh3d sub;
+  PhMesh3dResource::PhSubMesh3d sub;
   sub.firstIndex = 0;
   sub.indexCount = static_cast<uint32_t>(indices.size());
   sub.vertexOffset = 0;
@@ -68,7 +69,8 @@ void appendCap(std::vector<Vertex> &vertices, std::vector<uint32_t> &indices,
 
 } // namespace
 
-std::shared_ptr<PhMesh3d> createBox(float width, float height, float depth) {
+std::shared_ptr<PhMesh3dResource> createBox(float width, float height,
+                                            float depth) {
   const float x = width * 0.5f, y = height * 0.5f, z = depth * 0.5f;
 
   std::vector<Vertex> vertices;
@@ -105,7 +107,7 @@ std::shared_ptr<PhMesh3d> createBox(float width, float height, float depth) {
   return makeMesh(vertices, indices);
 }
 
-std::shared_ptr<PhMesh3d> createPlane(float width, float depth) {
+std::shared_ptr<PhMesh3dResource> createPlane(float width, float depth) {
   const float x = width * 0.5f, z = depth * 0.5f;
   const std::vector<Vertex> vertices = {
       makeVertex(-x, 0, -z, 0, 1, 0, 0, 0),
@@ -117,7 +119,8 @@ std::shared_ptr<PhMesh3d> createPlane(float width, float depth) {
   return makeMesh(vertices, indices);
 }
 
-std::shared_ptr<PhMesh3d> createSphere(float radius, int segments, int rings) {
+std::shared_ptr<PhMesh3dResource> createSphere(float radius, int segments,
+                                               int rings) {
   std::vector<Vertex> vertices;
   std::vector<uint32_t> indices;
   vertices.reserve((rings + 1) * (segments + 1));
@@ -143,8 +146,8 @@ std::shared_ptr<PhMesh3d> createSphere(float radius, int segments, int rings) {
   return makeMesh(vertices, indices);
 }
 
-std::shared_ptr<PhMesh3d> createCylinder(float radius, float height,
-                                         int segments) {
+std::shared_ptr<PhMesh3dResource> createCylinder(float radius, float height,
+                                                 int segments) {
   const float h = height * 0.5f;
   std::vector<Vertex> vertices;
   std::vector<uint32_t> indices;
@@ -166,7 +169,8 @@ std::shared_ptr<PhMesh3d> createCylinder(float radius, float height,
   return makeMesh(vertices, indices);
 }
 
-std::shared_ptr<PhMesh3d> createCone(float radius, float height, int segments) {
+std::shared_ptr<PhMesh3dResource> createCone(float radius, float height,
+                                             int segments) {
   const float h = height * 0.5f;
   std::vector<Vertex> vertices;
   std::vector<uint32_t> indices;
@@ -192,8 +196,8 @@ std::shared_ptr<PhMesh3d> createCone(float radius, float height, int segments) {
   return makeMesh(vertices, indices);
 }
 
-std::shared_ptr<PhMesh3d> createTorus(float radius, float tubeRadius,
-                                      int segments, int rings) {
+std::shared_ptr<PhMesh3dResource> createTorus(float radius, float tubeRadius,
+                                              int segments, int rings) {
   std::vector<Vertex> vertices;
   std::vector<uint32_t> indices;
   vertices.reserve((segments + 1) * (rings + 1));

@@ -1,0 +1,55 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhMatrix.hpp"
+#include "PhResource.hpp"
+#include "PhVector.hpp"
+
+class PhGpuCommandBuffer;
+
+// Per-draw render context passed to PhMaterial3dResource::bind()
+struct PhMaterialRenderContext {
+  PhMatrix4f mvp;
+  PhMatrix4f modelMatrix;
+  PhVector3f cameraPosition;
+  // Simple directional light — will migrate to scene lights later
+  PhVector3f lightDirection = PhVector3f(0.577f, -0.577f, 0.577f);
+  PhColor lightColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float lightIntensity = 3.0f;
+};
+
+class PH_API PhMaterial3dResource : public PhResource {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  enum class BlendMode { Opaque, Transparent, Additive };
+  enum class CullMode { Back, Front, None };
+
+  PhMaterial3dResource();
+  ~PhMaterial3dResource() override;
+
+  PhMaterial3dResource(const PhMaterial3dResource &) = delete;
+  PhMaterial3dResource &operator=(const PhMaterial3dResource &) = delete;
+
+  BlendMode getBlendMode() const;
+  void setBlendMode(BlendMode mode);
+  CullMode getCullMode() const;
+  void setCullMode(CullMode mode);
+  bool getDepthWrite() const;
+  void setDepthWrite(bool v);
+  bool getDepthTest() const;
+  void setDepthTest(bool v);
+
+  // Called once per draw: bind pipeline, push transforms, bind textures/params.
+  // Returns false when the pipeline is not ready (e.g. still loading); the
+  // caller must skip the draw to avoid issuing it with no pipeline bound.
+  virtual bool bind(PhGpuCommandBuffer &cb,
+                    const PhMaterialRenderContext &ctx) = 0;
+
+  // Called per-primitive: rebind only per-primitive resources (e.g. base color
+  // texture)
+  virtual void bindSubmesh(PhGpuCommandBuffer &cb) { (void)cb; }
+};

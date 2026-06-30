@@ -1,0 +1,402 @@
+#include "PhSceneContainer3dResource.hpp"
+#include "Ph3dCodecRegistry.hpp"
+#include "PhImage.hpp"
+#include "PhImageTextureResource.hpp"
+#include "PhMaterial3dResource.hpp"
+#include "PhMesh3dResource.hpp"
+#include "PhPbrMaterial3dResource.hpp"
+#include "PhReflection.hpp"
+#include "PhTextureResource.hpp"
+#include <cctype>
+#include <cstring>
+
+struct PhSceneContainer3dResource::Impl {
+  std::vector<MeshEntry> meshes;
+  std::vector<MaterialEntry> materials;
+  std::vector<TextureEntry> textures;
+  std::vector<CameraEntry> cameras;
+  std::vector<LightEntry> lights;
+  std::vector<Primitive> primitives;
+  std::vector<Node> nodes;
+  bool loaded = false;
+  bool gpuReady = false;
+};
+
+PhSceneContainer3dResource::PhSceneContainer3dResource()
+    : _impl(std::make_unique<Impl>()) {}
+
+PhSceneContainer3dResource::~PhSceneContainer3dResource() = default;
+
+bool PhSceneContainer3dResource::addMesh(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhMesh3dResource> mesh) {
+  if (id.empty() || !mesh) {
+    return false;
+  }
+  _impl->meshes.push_back({id, name, mesh});
+  addResource("mesh:" + id, name, "PhMesh3dResource", mesh);
+  return true;
+}
+
+bool PhSceneContainer3dResource::addMaterial(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhPbrMaterial3dResource> material) {
+  if (id.empty() || !material) {
+    return false;
+  }
+  _impl->materials.push_back({id, name, material});
+  addResource("mat:" + id, name, "PhPbrMaterial3dResource", material);
+  return true;
+}
+
+bool PhSceneContainer3dResource::addTexture(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhTextureResource> texture) {
+  if (id.empty() || !texture) {
+    return false;
+  }
+  _impl->textures.push_back({id, name, texture});
+  addResource("tex:" + id, name, "PhTextureResource", texture);
+  return true;
+}
+
+bool PhSceneContainer3dResource::addCamera(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhCameraComponent3d> camera) {
+  if (id.empty() || !camera) {
+    return false;
+  }
+  _impl->cameras.push_back({id, name, std::move(camera)});
+  markDirty();
+  incrementVersion();
+  return true;
+}
+
+bool PhSceneContainer3dResource::addLight(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhLightComponent3d> light) {
+  if (id.empty() || !light) {
+    return false;
+  }
+  _impl->lights.push_back({id, name, std::move(light)});
+  markDirty();
+  incrementVersion();
+  return true;
+}
+
+bool PhSceneContainer3dResource::addPrimitive(Primitive primitive) {
+  if (primitive.id.empty() || primitive.meshId.empty()) {
+    return false;
+  }
+  _impl->primitives.push_back(std::move(primitive));
+  markDirty();
+  incrementVersion();
+  return true;
+}
+
+bool PhSceneContainer3dResource::addNode(Node node) {
+  if (node.id.empty()) {
+    return false;
+  }
+  _impl->nodes.push_back(std::move(node));
+  markDirty();
+  incrementVersion();
+  return true;
+}
+
+bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
+  auto &codecRegistry = Ph3dCodecRegistry::getInstance();
+
+  std::string ext;
+  auto dot = filepath.rfind('.');
+  if (dot != std::string::npos) {
+    ext = filepath.substr(dot + 1);
+    for (char &c : ext) {
+      c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    }
+  }
+
+  auto *codec = codecRegistry.findCodec(ext.empty() ? nullptr : ext.c_str());
+  if (!codec)
+    return false;
+
+  Ph3dDecodeResult result;
+  if (!codec->decode(filepath, result)) {
+    return false;
+  }
+
+  return applyDecodeResult(std::move(result));
+}
+
+void PhSceneContainer3dResource::prepareGpuResources() {
+  if (!_impl->loaded || _impl->gpuReady) {
+    return;
+  }
+
+  for (auto &meshEntry : _impl->meshes) {
+    if (meshEntry.mesh) {
+      meshEntry.mesh->prepareGpuResources();
+    }
+  }
+  for (auto &textureEntry : _impl->textures) {
+    if (textureEntry.texture) {
+      textureEntry.texture->prepareGpuResources();
+    }
+  }
+
+  _impl->gpuReady = true;
+  clearDirty();
+  incrementVersion();
+}
+
+std::shared_ptr<PhMesh3dResource>
+PhSceneContainer3dResource::getMesh(const std::string &id) const {
+  for (const auto &entry : _impl->meshes) {
+    if (entry.id == id) {
+      return entry.mesh;
+    }
+  }
+  return nullptr;
+}
+
+std::shared_ptr<PhPbrMaterial3dResource>
+PhSceneContainer3dResource::getMaterial(const std::string &id) const {
+  for (const auto &entry : _impl->materials) {
+    if (entry.id == id) {
+      return entry.material;
+    }
+  }
+  return nullptr;
+}
+
+std::shared_ptr<PhTextureResource>
+PhSceneContainer3dResource::getTexture(const std::string &id) const {
+  for (const auto &entry : _impl->textures) {
+    if (entry.id == id) {
+      return entry.texture;
+    }
+  }
+  return nullptr;
+}
+
+const PhSceneContainer3dResource::Primitive *
+PhSceneContainer3dResource::getPrimitive(const std::string &id) const {
+  for (const auto &primitive : _impl->primitives) {
+    if (primitive.id == id) {
+      return &primitive;
+    }
+  }
+  return nullptr;
+}
+
+const PhSceneContainer3dResource::Node *
+PhSceneContainer3dResource::getNode(const std::string &id) const {
+  for (const auto &node : _impl->nodes) {
+    if (node.id == id) {
+      return &node;
+    }
+  }
+  return nullptr;
+}
+
+const std::vector<PhSceneContainer3dResource::MeshEntry> &
+PhSceneContainer3dResource::getMeshes() const {
+  return _impl->meshes;
+}
+
+const std::vector<PhSceneContainer3dResource::MaterialEntry> &
+PhSceneContainer3dResource::getMaterials() const {
+  return _impl->materials;
+}
+
+const std::vector<PhSceneContainer3dResource::TextureEntry> &
+PhSceneContainer3dResource::getTextures() const {
+  return _impl->textures;
+}
+
+const std::vector<PhSceneContainer3dResource::CameraEntry> &
+PhSceneContainer3dResource::getCameras() const {
+  return _impl->cameras;
+}
+
+const std::vector<PhSceneContainer3dResource::LightEntry> &
+PhSceneContainer3dResource::getLights() const {
+  return _impl->lights;
+}
+
+const std::vector<PhSceneContainer3dResource::Primitive> &
+PhSceneContainer3dResource::getPrimitives() const {
+  return _impl->primitives;
+}
+
+const std::vector<PhSceneContainer3dResource::Node> &
+PhSceneContainer3dResource::getNodes() const {
+  return _impl->nodes;
+}
+
+size_t PhSceneContainer3dResource::getMeshCount() const {
+  return _impl->meshes.size();
+}
+
+size_t PhSceneContainer3dResource::getMaterialCount() const {
+  return _impl->materials.size();
+}
+
+size_t PhSceneContainer3dResource::getTextureCount() const {
+  return _impl->textures.size();
+}
+
+size_t PhSceneContainer3dResource::getCameraCount() const {
+  return _impl->cameras.size();
+}
+
+size_t PhSceneContainer3dResource::getLightCount() const {
+  return _impl->lights.size();
+}
+
+size_t PhSceneContainer3dResource::getPrimitiveCount() const {
+  return _impl->primitives.size();
+}
+
+size_t PhSceneContainer3dResource::getNodeCount() const {
+  return _impl->nodes.size();
+}
+
+bool PhSceneContainer3dResource::isLoaded() const { return _impl->loaded; }
+
+bool PhSceneContainer3dResource::isGpuReady() const { return _impl->gpuReady; }
+
+void PhSceneContainer3dResource::clearSceneContents() {
+  _impl->meshes.clear();
+  _impl->materials.clear();
+  _impl->textures.clear();
+  _impl->cameras.clear();
+  _impl->lights.clear();
+  _impl->primitives.clear();
+  _impl->nodes.clear();
+  _impl->loaded = false;
+  _impl->gpuReady = false;
+  clearResources();
+}
+
+void PhSceneContainer3dResource::onEnable() {
+  if (isDirty() && _impl->loaded) {
+    prepareGpuResources();
+  }
+}
+
+void PhSceneContainer3dResource::onDisable() {}
+
+bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
+  clearSceneContents();
+
+  for (size_t i = 0; i < result.primitives.size(); ++i) {
+    auto &primitiveData = result.primitives[i];
+    const std::string index = std::to_string(i);
+    const std::string meshId = "meshes/" + index;
+    const std::string materialId = "materials/" + index;
+    const std::string primitiveId = "primitives/" + index;
+
+    auto mesh = std::make_shared<PhMesh3dResource>();
+    uint32_t vertexCount =
+        static_cast<uint32_t>(primitiveData.mesh.vertices.size());
+    std::vector<PhMesh3dResource::Vertex> vertices(vertexCount);
+    for (uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex) {
+      const auto &src = primitiveData.mesh.vertices[vertexIndex];
+      vertices[vertexIndex] = {src.position, src.normal, src.color,
+                               src.texCoord};
+    }
+    PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
+                           vertexCount * sizeof(PhMesh3dResource::Vertex));
+    mesh->setVertexData(vertexData, vertexCount);
+
+    uint32_t indexCount =
+        static_cast<uint32_t>(primitiveData.mesh.indices.size());
+    if (indexCount > 0) {
+      PhByteArray indexData(
+          reinterpret_cast<const uint8_t *>(primitiveData.mesh.indices.data()),
+          indexCount * sizeof(uint32_t));
+      mesh->setIndexData(indexData, indexCount);
+    }
+    const std::string meshName = primitiveData.mesh.name.empty()
+                                     ? "Mesh " + index
+                                     : primitiveData.mesh.name;
+    addMesh(meshId, meshName, mesh);
+
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(primitiveData.baseColor);
+    if (primitiveData.hasTexture) {
+      const auto &texData = primitiveData.texture;
+      PhImage::Format format = PhImage::Format::Unknown;
+      switch (texData.channels) {
+      case 1:
+        format = PhImage::Format::R8;
+        break;
+      case 3:
+        format = PhImage::Format::RGB8;
+        break;
+      case 4:
+        format = PhImage::Format::RGBA8;
+        break;
+      default:
+        break;
+      }
+
+      if (format != PhImage::Format::Unknown) {
+        auto image =
+            std::make_shared<PhImage>(texData.width, texData.height, format);
+        std::memcpy(image->data(), texData.data.data(), texData.data.size());
+
+        auto texture = std::make_shared<PhImageTextureResource>();
+        texture->setImage(image);
+        const std::string textureId = "textures/" + index;
+        const std::string textureName =
+            texData.name.empty() ? "Texture " + index : texData.name;
+        addTexture(textureId, textureName, texture);
+        material->setAlbedoMap(std::shared_ptr<PhTextureResource>(texture));
+      }
+    }
+    const std::string materialName = primitiveData.materialName.empty()
+                                         ? "Material " + index
+                                         : primitiveData.materialName;
+    addMaterial(materialId, materialName, material);
+    addPrimitive({primitiveId, meshId, materialId});
+  }
+
+  Node rootNode;
+  rootNode.id = "nodes/root";
+  rootNode.name = "Root";
+  for (const auto &primitive : _impl->primitives) {
+    rootNode.primitiveIds.push_back(primitive.id);
+  }
+  addNode(std::move(rootNode));
+
+  _impl->loaded = true;
+  prepareGpuResources();
+  return true;
+}
+
+bool PhSceneContainer3dResource::loadSource(const std::string &path) {
+  return loadFromFile(path);
+}
+
+PH_REGISTRATION {
+  PhType<PhSceneContainer3dResource>("PhSceneContainer3dResource")
+      .constructor<>()
+      .base_class<PhResourceContainer>()
+      .type_meta("extensions", "glb gltf fbx obj")
+      .type_meta("preload", false)
+      .method("loadFromFile", &PhSceneContainer3dResource::loadFromFile)
+      .method("prepareGpuResources",
+              &PhSceneContainer3dResource::prepareGpuResources)
+      .method("getMeshCount", &PhSceneContainer3dResource::getMeshCount)
+      .method("getMaterialCount", &PhSceneContainer3dResource::getMaterialCount)
+      .method("getTextureCount", &PhSceneContainer3dResource::getTextureCount)
+      .method("getCameraCount", &PhSceneContainer3dResource::getCameraCount)
+      .method("getLightCount", &PhSceneContainer3dResource::getLightCount)
+      .method("getPrimitiveCount",
+              &PhSceneContainer3dResource::getPrimitiveCount)
+      .method("getNodeCount", &PhSceneContainer3dResource::getNodeCount)
+      .readonly_property("isLoaded", &PhSceneContainer3dResource::isLoaded)
+      .readonly_property("isGpuReady", &PhSceneContainer3dResource::isGpuReady);
+}

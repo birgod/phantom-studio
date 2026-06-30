@@ -9,7 +9,7 @@
 #include "PhProjection3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhTexture.hpp"
+#include "PhTextureResource.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -167,7 +167,7 @@ float visualizationHitDistance(const ProjectionVisualization &visualization,
 
 struct PhProjectorComponent3d::Impl {
   PhProjection3d projection;
-  PhResourceRef<PhTexture> texture;
+  PhResourceRef<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float opacity = 1.0f;
@@ -297,7 +297,8 @@ PhVector2f PhProjectorComponent3d::getLensShift() const {
   return _impl->projection.getLensShift();
 }
 
-void PhProjectorComponent3d::setTexture(PhSharedRef<PhTexture> texture) {
+void PhProjectorComponent3d::setTexture(
+    PhSharedRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture.set(texture.shared());
@@ -305,7 +306,7 @@ void PhProjectorComponent3d::setTexture(PhSharedRef<PhTexture> texture) {
   notifyPropertyChanged("texture");
 }
 
-PhSharedRef<PhTexture> PhProjectorComponent3d::getTexture() const {
+PhSharedRef<PhTextureResource> PhProjectorComponent3d::getTexture() const {
   return _impl->texture.shared();
 }
 

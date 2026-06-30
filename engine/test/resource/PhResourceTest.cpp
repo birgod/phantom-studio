@@ -4,16 +4,16 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
-#include <PhImageTexture.hpp>
-#include <PhMediaPlayer.hpp>
-#include <PhPbrMaterial3d.hpp>
+#include <PhImageTextureResource.hpp>
+#include <PhMediaPlayerResource.hpp>
+#include <PhPbrMaterial3dResource.hpp>
 #include <PhReflection.hpp>
-#include <PhRenderTexture.hpp>
+#include <PhRenderTextureResource.hpp>
 #include <PhResource.hpp>
 #include <PhResourceRef.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSetPropertyCommand.hpp>
-#include <PhUnlitMaterial3d.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -45,7 +45,7 @@ PH_REGISTRATION {
 }
 
 TEST(PhRenderTextureTest, DefaultsToTransparentClearColor) {
-  PhRenderTexture texture;
+  PhRenderTextureResource texture;
 
   EXPECT_EQ(texture.getClearColor(), PhColor::Transparent);
 
@@ -293,7 +293,7 @@ TEST(PhResourceRefTest, InactiveSwapDoesNotEnableUntilActivated) {
 }
 
 TEST(PhMediaPlayerTest, AuthoringAndPlayingSettersNotify) {
-  PhMediaPlayer player;
+  PhMediaPlayerResource player;
   std::vector<std::string> changed;
   player.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
@@ -316,18 +316,18 @@ TEST(PhMediaPlayerTest, AuthoringAndPlayingSettersNotify) {
 }
 
 TEST(PhMaterial3dTest, ResourceDefinitionSettersNotify) {
-  PhPbrMaterial3d pbr;
+  PhPbrMaterial3dResource pbr;
   std::vector<std::string> changed;
   pbr.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 
-  auto texture = std::make_shared<PhImageTexture>();
+  auto texture = std::make_shared<PhImageTextureResource>();
   pbr.setBaseColor(PhColor::Red);
   pbr.setMetallic(0.25f);
   pbr.setRoughness(0.75f);
-  pbr.setEmissiveMap(
-      PhSharedRef<PhTexture>(std::static_pointer_cast<PhTexture>(texture)));
+  pbr.setEmissiveMap(PhSharedRef<PhTextureResource>(
+      std::static_pointer_cast<PhTextureResource>(texture)));
 
   EXPECT_NE(std::find(changed.begin(), changed.end(), "baseColor"),
             changed.end());
@@ -340,16 +340,16 @@ TEST(PhMaterial3dTest, ResourceDefinitionSettersNotify) {
 }
 
 TEST(PhMaterial3dTest, UnlitResourceDefinitionSettersNotify) {
-  PhUnlitMaterial3d material;
+  PhUnlitMaterial3dResource material;
   std::vector<std::string> changed;
   material.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 
-  auto texture = std::make_shared<PhImageTexture>();
+  auto texture = std::make_shared<PhImageTextureResource>();
   material.setBaseColor(PhColor::Blue);
-  material.setColorMap(
-      PhSharedRef<PhTexture>(std::static_pointer_cast<PhTexture>(texture)));
+  material.setColorMap(PhSharedRef<PhTextureResource>(
+      std::static_pointer_cast<PhTextureResource>(texture)));
 
   EXPECT_NE(std::find(changed.begin(), changed.end(), "baseColor"),
             changed.end());
@@ -358,7 +358,7 @@ TEST(PhMaterial3dTest, UnlitResourceDefinitionSettersNotify) {
 }
 
 TEST(PhImageTextureTest, DefinitionSettersNotify) {
-  PhImageTexture texture;
+  PhImageTextureResource texture;
   std::vector<std::string> changed;
   texture.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
@@ -374,7 +374,7 @@ TEST(PhImageTextureTest, DefinitionSettersNotify) {
 }
 
 TEST(PhImageTextureTest, ReloadReReadsSourceBackedImage) {
-  PhImageTexture tex;
+  PhImageTextureResource tex;
   tex.setSourcePath("/nonexistent-phantom-reload-test.png");
   tex.setImage(std::make_shared<PhImage>(4, 4, PhImage::Format::RGBA8));
   tex.load();
@@ -387,7 +387,7 @@ TEST(PhImageTextureTest, ReloadReReadsSourceBackedImage) {
 }
 
 TEST(PhImageTextureTest, ReloadKeepsImageWhenNotSourceBacked) {
-  PhImageTexture tex;
+  PhImageTextureResource tex;
   auto image = std::make_shared<PhImage>(2, 2, PhImage::Format::RGBA8);
   tex.setImage(image);
   tex.load();

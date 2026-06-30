@@ -5,7 +5,7 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhTexture;
+class PhTextureResource;
 
 // Bridges a graph image onto a GPU texture resource: pushes the incoming image
 // into the referenced texture, which re-uploads it on its owner's render
@@ -19,8 +19,8 @@ public:
   PhImageToTextureNode();
   ~PhImageToTextureNode() override;
 
-  PhSharedRef<PhTexture> texture() const;
-  void setTexture(PhSharedRef<PhTexture> texture);
+  PhSharedRef<PhTextureResource> texture() const;
+  void setTexture(PhSharedRef<PhTextureResource> texture);
 
   void process() override;
 };

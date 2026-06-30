@@ -9,7 +9,7 @@
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhLogger.hpp"
-#include "PhMesh3d.hpp"
+#include "PhMesh3dResource.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include <cstring>
@@ -28,7 +28,7 @@ static_assert(sizeof(OutlineBlock) == 32);
 
 struct MeshDraw {
   PhMatrix4f world;
-  PhMesh3d *mesh;
+  PhMesh3dResource *mesh;
 };
 
 void collectDraws(PhNode3d *node, std::vector<MeshDraw> &out) {
@@ -37,7 +37,7 @@ void collectDraws(PhNode3d *node, std::vector<MeshDraw> &out) {
   for (auto *mr : node->getComponents<PhMeshRendererComponent3d>()) {
     if (!mr || !mr->isEnabled())
       continue;
-    PhMesh3d *mesh = mr->getMesh().get();
+    PhMesh3dResource *mesh = mr->getMesh().get();
     if (!mesh || !mesh->getVertexBuffer() || !mesh->getIndexBuffer())
       continue;
     out.push_back({node->getWorldMatrix(), mesh});
@@ -146,9 +146,9 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
     desc.shader = shader.get();
     desc.topology = PhGpuPrimitiveTopology::TriangleList;
     desc.vertexBindings = {
-        {0, sizeof(PhMesh3d::Vertex), PhGpuVertexInputRate::Vertex}};
-    desc.vertexAttributes = {
-        {0, 0, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position)}};
+        {0, sizeof(PhMesh3dResource::Vertex), PhGpuVertexInputRate::Vertex}};
+    desc.vertexAttributes = {{0, 0, PhGpuVertexFormat::Float3,
+                              offsetof(PhMesh3dResource::Vertex, position)}};
     desc.colorAttachmentFormats = {PhGpuTextureFormat::R8};
     desc.sampleCount = PhGpuSampleCount::Count1;
 

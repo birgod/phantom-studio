@@ -1,8 +1,8 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhGpuCommandBuffer.hpp>
-#include <PhImageTexture.hpp>
-#include <PhMesh3d.hpp>
+#include <PhImageTextureResource.hpp>
+#include <PhMesh3dResource.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
@@ -13,7 +13,7 @@
 #include <PhSceneRuntime.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeRegistry.hpp>
-#include <PhUnlitMaterial3d.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -814,10 +814,10 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   auto *node = new PhNode3d("ResourceNode");
   auto renderer = std::make_shared<PhMeshRendererComponent3d>();
   auto projector = std::make_shared<PhProjectorComponent3d>();
-  auto mesh = std::make_shared<PhMesh3d>();
-  auto materialA = std::make_shared<PhUnlitMaterial3d>();
-  auto materialB = std::make_shared<PhUnlitMaterial3d>();
-  auto texture = std::make_shared<PhImageTexture>();
+  auto mesh = std::make_shared<PhMesh3dResource>();
+  auto materialA = std::make_shared<PhUnlitMaterial3dResource>();
+  auto materialB = std::make_shared<PhUnlitMaterial3dResource>();
+  auto texture = std::make_shared<PhImageTextureResource>();
   mesh->setName("Mesh Resource");
   mesh->setId("mesh-resource");
   materialA->setName("Material A");
@@ -825,9 +825,9 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   materialB->setId("material-b");
   texture->setName("Projector Texture");
   texture->setId("projector-texture");
-  renderer->setMesh(PhSharedRef<PhMesh3d>(mesh));
+  renderer->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
   renderer->setMaterials({materialA, materialA, nullptr, materialB});
-  projector->setTexture(PhSharedRef<PhTexture>(texture));
+  projector->setTexture(PhSharedRef<PhTextureResource>(texture));
   node->addComponent(renderer);
   node->addComponent(projector);
   scene->getRootNode()->addChild(node);

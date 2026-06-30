@@ -131,18 +131,20 @@ QVariant phPlainQmlValue(const QVariant &value) {
 }
 
 // Convert a reflected type name into a human-friendly label, e.g.
-// "PhTextRendererComponent2d" -> "Text Renderer". Strips the "Ph" prefix and
-// the trailing "Component"/"2d"/"3d" suffixes, then splits camelCase words.
+// "PhTextRendererComponent2d" -> "Text Renderer" and
+// "PhImageTextureResource" -> "Image Texture".
 QString phDisplayTypeName(const QString &typeName) {
   QString s = typeName;
   if (s.startsWith("Ph"))
     s.remove(0, 2);
   for (const QString &suffix :
-       {QStringLiteral("Component2d"), QStringLiteral("Component3d"),
-        QStringLiteral("Component"), QStringLiteral("2d"),
-        QStringLiteral("3d")}) {
+       {QStringLiteral("Resource"), QStringLiteral("Component2d"),
+        QStringLiteral("Component3d"), QStringLiteral("Component"),
+        QStringLiteral("2d"), QStringLiteral("3d")}) {
     if (s.endsWith(suffix)) {
       s.chop(suffix.size());
+      if (suffix == QStringLiteral("Resource"))
+        continue;
       break;
     }
   }
@@ -1269,7 +1271,7 @@ QString PhPropertyModel::headerTypeName() const {
   case HeaderKind::Object:
     return phStripTypePrefix(objectTypeName());
   case HeaderKind::Resource:
-    return phStripTypePrefix(resourceTypeName());
+    return phDisplayTypeName(resourceTypeName());
   case HeaderKind::Scene:
     return phStripTypePrefix(sceneName());
   case HeaderKind::None:
@@ -2194,9 +2196,9 @@ std::vector<SceneObjectRef> collectSceneObjectRefs() {
     if (!directory)
       continue;
     for (const auto &entry : directory->objects) {
-      const QString label = prefix + " / " +
-                            QString::fromStdString(entry.name) + " (" +
-                            QString::fromStdString(entry.typeName) + ")";
+      const QString label =
+          prefix + " / " + QString::fromStdString(entry.name) + " (" +
+          phDisplayTypeName(QString::fromStdString(entry.typeName)) + ")";
       out.push_back({entry.id, label.toStdString()});
     }
   }

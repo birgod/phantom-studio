@@ -5,7 +5,7 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhWebCamTexture;
+class PhWebCamTextureResource;
 
 // Source node: taps the latest captured frame of a referenced webcam texture as
 // a CPU image. Activates the camera while the graph is live, like a component
@@ -19,8 +19,8 @@ public:
   PhWebCamImageNode();
   ~PhWebCamImageNode() override;
 
-  PhSharedRef<PhWebCamTexture> camera() const;
-  void setCamera(PhSharedRef<PhWebCamTexture> camera);
+  PhSharedRef<PhWebCamTextureResource> camera() const;
+  void setCamera(PhSharedRef<PhWebCamTextureResource> camera);
 
   void process() override;
 

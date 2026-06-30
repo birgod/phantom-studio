@@ -10,8 +10,8 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhMaterial3d.hpp"
-#include "PhMesh3d.hpp"
+#include "PhMaterial3dResource.hpp"
+#include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
@@ -47,19 +47,20 @@ namespace {
 // positive hit distance along (origin, dir), or -1 if the ray misses. `dir` is
 // the local (un-normalized) ray direction, so the returned t matches the world
 // ray's t and stays comparable across nodes.
-float raycastMeshLocal(const PhMesh3d &mesh, const PhVector3f &origin,
+float raycastMeshLocal(const PhMesh3dResource &mesh, const PhVector3f &origin,
                        const PhVector3f &dir) {
   const uint8_t *vbytes = mesh.getVertexData().data();
   const uint8_t *ibytes = mesh.getIndexData().data();
   if (!vbytes || !ibytes)
     return -1.0f;
 
-  const size_t vstride = sizeof(PhMesh3d::Vertex);
+  const size_t vstride = sizeof(PhMesh3dResource::Vertex);
   const uint32_t vcount = mesh.getVertexCount();
   const uint32_t icount = mesh.getIndexCount();
   const uint32_t *indices = reinterpret_cast<const uint32_t *>(ibytes);
   auto pos = [&](uint32_t idx) -> PhVector3f {
-    return reinterpret_cast<const PhMesh3d::Vertex *>(vbytes + idx * vstride)
+    return reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes +
+                                                              idx * vstride)
         ->position;
   };
 
@@ -150,7 +151,7 @@ bool ensureProjectorPipeline() {
 
   PhGpuVertexBinding vb;
   vb.binding = 0;
-  vb.stride = sizeof(PhMesh3d::Vertex);
+  vb.stride = sizeof(PhMesh3dResource::Vertex);
   vb.inputRate = PhGpuVertexInputRate::Vertex;
   desc.vertexBindings.push_back(vb);
 
@@ -162,10 +163,14 @@ bool ensureProjectorPipeline() {
     a.offset = off;
     desc.vertexAttributes.push_back(a);
   };
-  addAttr(0, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
-  addAttr(1, PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
-  addAttr(2, PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
-  addAttr(3, PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
+  addAttr(0, PhGpuVertexFormat::Float3,
+          offsetof(PhMesh3dResource::Vertex, position));
+  addAttr(1, PhGpuVertexFormat::Float3,
+          offsetof(PhMesh3dResource::Vertex, normal));
+  addAttr(2, PhGpuVertexFormat::Float4,
+          offsetof(PhMesh3dResource::Vertex, color));
+  addAttr(3, PhGpuVertexFormat::Float2,
+          offsetof(PhMesh3dResource::Vertex, texCoord));
 
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
   desc.sampleCount = gs->getMsaaSampleCount();
@@ -225,7 +230,7 @@ bool ensureProjectorDepthPipeline() {
 
   PhGpuVertexBinding vb;
   vb.binding = 0;
-  vb.stride = sizeof(PhMesh3d::Vertex);
+  vb.stride = sizeof(PhMesh3dResource::Vertex);
   vb.inputRate = PhGpuVertexInputRate::Vertex;
   desc.vertexBindings.push_back(vb);
 
@@ -233,7 +238,7 @@ bool ensureProjectorDepthPipeline() {
   position.location = 0;
   position.binding = 0;
   position.format = PhGpuVertexFormat::Float3;
-  position.offset = offsetof(PhMesh3d::Vertex, position);
+  position.offset = offsetof(PhMesh3dResource::Vertex, position);
   desc.vertexAttributes.push_back(position);
 
   pipeline->setDescriptor(desc);
@@ -283,8 +288,8 @@ void bindProjectorPass(PhGpuCommandBuffer &commandBuffer,
 } // namespace
 
 struct PhMeshRendererComponent3d::Impl {
-  PhResourceRef<PhMesh3d> mesh;
-  std::vector<PhResourceRef<PhMaterial3d>> materials;
+  PhResourceRef<PhMesh3dResource> mesh;
+  std::vector<PhResourceRef<PhMaterial3dResource>> materials;
   bool active = false;
 
   bool castShadows = true;
@@ -297,7 +302,7 @@ PhMeshRendererComponent3d::PhMeshRendererComponent3d()
 
 PhMeshRendererComponent3d::~PhMeshRendererComponent3d() = default;
 
-void PhMeshRendererComponent3d::setMesh(PhSharedRef<PhMesh3d> mesh) {
+void PhMeshRendererComponent3d::setMesh(PhSharedRef<PhMesh3dResource> mesh) {
   if (_impl->mesh.get() == mesh.get()) {
     return;
   }
@@ -307,25 +312,25 @@ void PhMeshRendererComponent3d::setMesh(PhSharedRef<PhMesh3d> mesh) {
   notifyPropertyChanged("mesh");
 }
 
-PhSharedRef<PhMesh3d> PhMeshRendererComponent3d::getMesh() const {
+PhSharedRef<PhMesh3dResource> PhMeshRendererComponent3d::getMesh() const {
   return _impl->mesh.shared();
 }
 
 void PhMeshRendererComponent3d::setMaterials(
-    std::vector<std::shared_ptr<PhMaterial3d>> materials) {
+    std::vector<std::shared_ptr<PhMaterial3dResource>> materials) {
   _impl->materials.clear();
   _impl->materials.reserve(materials.size());
   for (auto &m : materials) {
-    PhResourceRef<PhMaterial3d> slot(std::move(m));
+    PhResourceRef<PhMaterial3dResource> slot(std::move(m));
     slot.setActive(_impl->active);
     _impl->materials.push_back(std::move(slot));
   }
   notifyPropertyChanged("materials");
 }
 
-std::vector<std::shared_ptr<PhMaterial3d>>
+std::vector<std::shared_ptr<PhMaterial3dResource>>
 PhMeshRendererComponent3d::getMaterials() const {
-  std::vector<std::shared_ptr<PhMaterial3d>> out;
+  std::vector<std::shared_ptr<PhMaterial3dResource>> out;
   out.reserve(_impl->materials.size());
   for (const auto &m : _impl->materials)
     out.push_back(m.shared());
@@ -333,7 +338,7 @@ PhMeshRendererComponent3d::getMaterials() const {
 }
 
 void PhMeshRendererComponent3d::setMaterialAt(
-    uint32_t slotIndex, std::shared_ptr<PhMaterial3d> material) {
+    uint32_t slotIndex, std::shared_ptr<PhMaterial3dResource> material) {
   if (slotIndex >= _impl->materials.size()) {
     _impl->materials.resize(slotIndex + 1);
   }
@@ -342,7 +347,7 @@ void PhMeshRendererComponent3d::setMaterialAt(
   notifyPropertyChanged("materials");
 }
 
-std::shared_ptr<PhMaterial3d>
+std::shared_ptr<PhMaterial3dResource>
 PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
   if (slotIndex >= _impl->materials.size()) {
     return nullptr;
@@ -462,7 +467,7 @@ void PhMeshRendererComponent3d::renderDepth3d(
 float PhMeshRendererComponent3d::pick(const PhPickContext &context) const {
   if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
     return -1.0f;
-  PhMesh3d *mesh = _impl->mesh.get();
+  PhMesh3dResource *mesh = _impl->mesh.get();
   if (!mesh)
     return -1.0f;
   const PhAABB &bounds = mesh->getLocalBounds();
@@ -554,7 +559,7 @@ PH_REGISTRATION {
                 &PhMeshRendererComponent3d::setMesh)
       .property("materials", &PhMeshRendererComponent3d::getMaterials,
                 &PhMeshRendererComponent3d::setMaterials)
-      .property_meta("refElement", "PhMaterial3d");
+      .property_meta("refElement", "PhMaterial3dResource");
 }
 
 void PhMeshRendererComponent3d::onLoad() {

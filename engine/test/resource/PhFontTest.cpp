@@ -1,4 +1,4 @@
-#include <PhFileFont.hpp>
+#include <PhFileFontResource.hpp>
 #include <PhImage.hpp>
 #include <PhTextLayout.hpp>
 #include <filesystem>
@@ -6,9 +6,9 @@
 
 namespace {
 
-// Find any usable TrueType font on the host. The PhFont foundation has no GPU
-// dependency, so the test only needs a valid .ttf to exercise face loading,
-// metrics, outlines, meshes and bitmap generation.
+// Find any usable TrueType font on the host. The PhFontResource foundation has
+// no GPU dependency, so the test only needs a valid .ttf to exercise face
+// loading, metrics, outlines, meshes and bitmap generation.
 std::string findFont() {
   const char *candidates[] = {
       "/usr/share/fonts/TTF/DejaVuSans.ttf",
@@ -42,7 +42,7 @@ protected:
     ASSERT_TRUE(_font.isFaceReady());
   }
   std::string _path;
-  PhFileFont _font;
+  PhFileFontResource _font;
 };
 
 TEST_F(PhFontTest, LoadsFaceAndMetrics) {

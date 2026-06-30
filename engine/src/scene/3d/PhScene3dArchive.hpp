@@ -8,7 +8,7 @@ class PhScene3d;
 class PhNode3d;
 class PhResourceServer;
 class PhAssetServer;
-class PhSceneContainer3d;
+class PhSceneContainer3dResource;
 
 // Reflection-driven (de)serialization of 3D scenes. All per-type data flows
 // through reflection; only the node-graph structure (transform / components /
@@ -28,7 +28,8 @@ public:
   // references the container's published sub-resources (mesh + material).
   // The container must already be published (PhAssetServer::openAsset) so its
   // sub-resources carry stable global ids that round-trip on save.
-  static PhNode3d *instantiateContainer(const PhSceneContainer3d &container);
+  static PhNode3d *
+  instantiateContainer(const PhSceneContainer3dResource &container);
 
   static PhArchive saveScene(const PhScene3d &scene);
   static bool loadScene(PhScene3d &scene, const PhArchive &node,

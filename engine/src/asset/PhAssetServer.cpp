@@ -3,15 +3,15 @@
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
-#include <PhImageTexture.hpp>
+#include <PhImageTextureResource.hpp>
 #include <PhObject.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhResource.hpp>
 #include <PhResourceContainer.hpp>
 #include <PhResourceServer.hpp>
-#include <PhSceneContainer3d.hpp>
-#include <PhTexture.hpp>
+#include <PhSceneContainer3dResource.hpp>
+#include <PhTextureResource.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
@@ -67,6 +67,23 @@ bool isSceneType(const std::string &typeName) {
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+}
+
+std::string canonicalAssetTypeName(const std::string &typeName) {
+  if (PhTypeRegistry::getTypeByName(typeName))
+    return typeName;
+  if (typeName.ends_with("Resource"))
+    return typeName;
+
+  const std::string candidate = typeName + "Resource";
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(candidate);
+  PhTypeInfo *resourceBase = PhTypeRegistry::getTypeByName("PhResource");
+  if (type && resourceBase &&
+      (type == resourceBase ||
+       PhTypeRegistry::isDerivedFrom(type, resourceBase)))
+    return candidate;
+
+  return typeName;
 }
 
 // Resolver backed by the resource/asset servers: refType ids are reconnected to
@@ -172,6 +189,7 @@ bool PhAssetServer::loadAsset(const std::string &assetPath) {
   PhAsset asset = PhAsset::load(canonical);
   if (!asset.isValid())
     return false;
+  asset.typeName = canonicalAssetTypeName(asset.typeName);
   return registerAsset(std::move(asset), canonical);
 }
 
@@ -230,10 +248,11 @@ std::vector<const PhAsset *> PhAssetServer::allAssets() const {
 
 std::vector<std::string>
 PhAssetServer::assetPathsOfType(const std::string &typeName) const {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(typeName);
+  const std::string canonicalType = canonicalAssetTypeName(typeName);
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName(canonicalType);
   std::vector<std::string> result;
   for (const auto &[path, asset] : _byPath) {
-    if (asset.typeName == typeName) {
+    if (asset.typeName == canonicalType) {
       result.push_back(path);
     } else if (base) {
       PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
@@ -310,15 +329,16 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
 
 bool PhAssetServer::createAsset(const std::string &typeName,
                                 const std::string &assetPath) {
+  const std::string canonicalType = canonicalAssetTypeName(typeName);
   PhAsset asset;
   asset.id = PhAsset::generateId();
-  asset.typeName = typeName;
+  asset.typeName = canonicalType;
   asset.mode = "internal";
   const fs::path resolvedAssetPath = PhFilePath::resolve(assetPath);
   asset.originalName =
       pathString(resolvedAssetPath.stem()); // base name, no ext
 
-  if (isSceneType(typeName)) {
+  if (isSceneType(canonicalType)) {
     const auto dataPath =
         fs::path(resolvedAssetPath).replace_extension(".scene");
     asset.source = makeAssetSourcePath(pathString(dataPath));

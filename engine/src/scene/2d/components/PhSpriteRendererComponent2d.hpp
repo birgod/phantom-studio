@@ -7,7 +7,7 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhTexture;
+class PhTextureResource;
 class PhGpuCommandBuffer;
 
 class PH_API PhSpriteRendererComponent2d : public PhComponent2d {
@@ -25,8 +25,8 @@ public:
 
   // Texture is a resource reference (refType): serialized by id and edited as
   // an object reference in the inspector, like other resource-backed props.
-  void setTexture(PhSharedRef<PhTexture> texture);
-  PhSharedRef<PhTexture> getTexture() const;
+  void setTexture(PhSharedRef<PhTextureResource> texture);
+  PhSharedRef<PhTextureResource> getTexture() const;
 
   void setTint(const PhColor &tint);
   PhColor getTint() const;

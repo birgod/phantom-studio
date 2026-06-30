@@ -1,9 +1,9 @@
 #include <PhComponent2d.hpp>
 #include <PhCursor.hpp>
 #include <PhEvent.hpp>
-#include <PhFileFont.hpp>
+#include <PhFileFontResource.hpp>
 #include <PhGizmoComponent2d.hpp>
-#include <PhImageTexture.hpp>
+#include <PhImageTextureResource.hpp>
 #include <PhNode2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
@@ -161,9 +161,9 @@ TEST(PhSpriteRendererComponent2dTest, ReferenceAndVisualEditsNotifyNode) {
     changed.push_back(event.propertyPath);
   });
 
-  auto texture = std::make_shared<PhImageTexture>();
-  sprite->setTexture(
-      PhSharedRef<PhTexture>(std::static_pointer_cast<PhTexture>(texture)));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  sprite->setTexture(PhSharedRef<PhTextureResource>(
+      std::static_pointer_cast<PhTextureResource>(texture)));
   sprite->setTint(PhColor::Red);
   sprite->setFlipHorizontal(true);
   sprite->setFlipVertical(true);
@@ -184,12 +184,13 @@ TEST(PhTextRendererComponent2dTest, ContentModeTracksTextLayoutSize) {
   if (fontPath.empty())
     GTEST_SKIP() << "no TrueType font available on host";
 
-  auto font = std::make_shared<PhFileFont>();
+  auto font = std::make_shared<PhFileFontResource>();
   font->setSourcePath(fontPath);
 
   PhNode2d node("Text");
   auto text = std::make_shared<PhTextRendererComponent2d>();
-  text->setFont(PhSharedRef<PhFont>(std::static_pointer_cast<PhFont>(font)));
+  text->setFont(PhSharedRef<PhFontResource>(
+      std::static_pointer_cast<PhFontResource>(font)));
   text->setFontSize(40);
   text->setText("Hello");
   node.addComponent(text);
@@ -214,12 +215,13 @@ TEST(PhTextRendererComponent2dTest, MultilineContentTracksLineSpacing) {
   if (fontPath.empty())
     GTEST_SKIP() << "no TrueType font available on host";
 
-  auto font = std::make_shared<PhFileFont>();
+  auto font = std::make_shared<PhFileFontResource>();
   font->setSourcePath(fontPath);
 
   PhNode2d node("Text");
   auto text = std::make_shared<PhTextRendererComponent2d>();
-  text->setFont(PhSharedRef<PhFont>(std::static_pointer_cast<PhFont>(font)));
+  text->setFont(PhSharedRef<PhFontResource>(
+      std::static_pointer_cast<PhFontResource>(font)));
   text->setText("One\nTwo");
   node.addComponent(text);
 
@@ -237,12 +239,13 @@ TEST(PhTextRendererComponent2dTest, ExternalResizeSwitchesToFixedMode) {
   if (fontPath.empty())
     GTEST_SKIP() << "no TrueType font available on host";
 
-  auto font = std::make_shared<PhFileFont>();
+  auto font = std::make_shared<PhFileFontResource>();
   font->setSourcePath(fontPath);
 
   PhNode2d node("Text");
   auto text = std::make_shared<PhTextRendererComponent2d>();
-  text->setFont(PhSharedRef<PhFont>(std::static_pointer_cast<PhFont>(font)));
+  text->setFont(PhSharedRef<PhFontResource>(
+      std::static_pointer_cast<PhFontResource>(font)));
   text->setText("Auto");
   node.addComponent(text);
 
@@ -414,12 +417,13 @@ TEST(PhTextRendererComponent2dTest,
   if (fontPath.empty())
     GTEST_SKIP() << "no TrueType font available on host";
 
-  auto font = std::make_shared<PhFileFont>();
+  auto font = std::make_shared<PhFileFontResource>();
   font->setSourcePath(fontPath);
 
   PhNode2d node("Text");
   auto text = std::make_shared<PhTextRendererComponent2d>();
-  text->setFont(PhSharedRef<PhFont>(std::static_pointer_cast<PhFont>(font)));
+  text->setFont(PhSharedRef<PhFontResource>(
+      std::static_pointer_cast<PhFontResource>(font)));
   text->setText("Short\nA much longer line");
   node.addComponent(text);
 

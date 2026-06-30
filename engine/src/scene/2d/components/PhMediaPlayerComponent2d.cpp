@@ -1,10 +1,10 @@
 #include "PhMediaPlayerComponent2d.hpp"
-#include "PhMediaPlayer.hpp"
+#include "PhMediaPlayerResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 
 struct PhMediaPlayerComponent2d::Impl {
-  PhResourceRef<PhMediaPlayer> player;
+  PhResourceRef<PhMediaPlayerResource> player;
   bool playOnStart = true;
 };
 
@@ -13,14 +13,15 @@ PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
 
 PhMediaPlayerComponent2d::~PhMediaPlayerComponent2d() = default;
 
-void PhMediaPlayerComponent2d::setPlayer(PhSharedRef<PhMediaPlayer> player) {
+void PhMediaPlayerComponent2d::setPlayer(
+    PhSharedRef<PhMediaPlayerResource> player) {
   if (_impl->player.shared() == player.shared())
     return;
   _impl->player.set(player.shared());
   notifyPropertyChanged("player");
 }
 
-PhSharedRef<PhMediaPlayer> PhMediaPlayerComponent2d::getPlayer() const {
+PhSharedRef<PhMediaPlayerResource> PhMediaPlayerComponent2d::getPlayer() const {
   return _impl->player.shared();
 }
 

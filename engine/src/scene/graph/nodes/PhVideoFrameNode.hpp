@@ -5,7 +5,7 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhMediaPlayer;
+class PhMediaPlayerResource;
 
 // Source node: taps the current decoded frame of a referenced media player as a
 // CPU image (plus playing/position). Drives the player's lifecycle like
@@ -19,8 +19,8 @@ public:
   PhVideoFrameNode();
   ~PhVideoFrameNode() override;
 
-  PhSharedRef<PhMediaPlayer> player() const;
-  void setPlayer(PhSharedRef<PhMediaPlayer> player);
+  PhSharedRef<PhMediaPlayerResource> player() const;
+  void setPlayer(PhSharedRef<PhMediaPlayerResource> player);
 
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);

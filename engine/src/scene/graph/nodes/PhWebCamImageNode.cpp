@@ -3,10 +3,10 @@
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhWebCamTexture.hpp"
+#include "PhWebCamTextureResource.hpp"
 
 struct PhWebCamImageNode::Impl {
-  PhResourceRef<PhWebCamTexture> camera;
+  PhResourceRef<PhWebCamTextureResource> camera;
   std::shared_ptr<PhImage> lastFrame;
 };
 
@@ -18,11 +18,11 @@ PhWebCamImageNode::PhWebCamImageNode() : _impl(std::make_unique<Impl>()) {
 
 PhWebCamImageNode::~PhWebCamImageNode() = default;
 
-PhSharedRef<PhWebCamTexture> PhWebCamImageNode::camera() const {
+PhSharedRef<PhWebCamTextureResource> PhWebCamImageNode::camera() const {
   return _impl->camera.shared();
 }
 
-void PhWebCamImageNode::setCamera(PhSharedRef<PhWebCamTexture> camera) {
+void PhWebCamImageNode::setCamera(PhSharedRef<PhWebCamTextureResource> camera) {
   if (_impl->camera.shared() == camera.shared())
     return;
   _impl->camera.set(camera.shared());

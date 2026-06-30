@@ -5,12 +5,13 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhTexture;
+class PhTextureResource;
 
 // Source node: emits the CPU image of a referenced texture resource onto the
 // graph, so an image added to the project's resources can be processed by image
-// nodes. Currently supports PhImageTexture (CPU-direct via getImage); GPU-only
-// textures (render targets) would need async readback and are not handled yet.
+// nodes. Currently supports PhImageTextureResource (CPU-direct via getImage);
+// GPU-only textures (render targets) would need async readback and are not
+// handled yet.
 class PH_API PhTextureSourceNode : public PhGraphNode {
 private:
   struct Impl;
@@ -20,8 +21,8 @@ public:
   PhTextureSourceNode();
   ~PhTextureSourceNode() override;
 
-  PhSharedRef<PhTexture> texture() const;
-  void setTexture(PhSharedRef<PhTexture> texture);
+  PhSharedRef<PhTextureResource> texture() const;
+  void setTexture(PhSharedRef<PhTextureResource> texture);
 
   void process() override;
 

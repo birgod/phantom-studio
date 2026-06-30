@@ -3,10 +3,10 @@
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhTexture.hpp"
+#include "PhTextureResource.hpp"
 
 struct PhTextureSourceNode::Impl {
-  PhResourceRef<PhTexture> texture;
+  PhResourceRef<PhTextureResource> texture;
 };
 
 PhTextureSourceNode::PhTextureSourceNode() : _impl(std::make_unique<Impl>()) {
@@ -16,11 +16,11 @@ PhTextureSourceNode::PhTextureSourceNode() : _impl(std::make_unique<Impl>()) {
 
 PhTextureSourceNode::~PhTextureSourceNode() = default;
 
-PhSharedRef<PhTexture> PhTextureSourceNode::texture() const {
+PhSharedRef<PhTextureResource> PhTextureSourceNode::texture() const {
   return _impl->texture.shared();
 }
 
-void PhTextureSourceNode::setTexture(PhSharedRef<PhTexture> texture) {
+void PhTextureSourceNode::setTexture(PhSharedRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture.set(texture.shared());

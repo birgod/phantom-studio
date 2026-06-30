@@ -1,12 +1,12 @@
 #include "PhVideoFrameNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
-#include "PhMediaPlayer.hpp"
+#include "PhMediaPlayerResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 
 struct PhVideoFrameNode::Impl {
-  PhResourceRef<PhMediaPlayer> player;
+  PhResourceRef<PhMediaPlayerResource> player;
   bool playOnStart = true;
   std::shared_ptr<PhImage> lastFrame;
 };
@@ -20,11 +20,11 @@ PhVideoFrameNode::PhVideoFrameNode() : _impl(std::make_unique<Impl>()) {
 
 PhVideoFrameNode::~PhVideoFrameNode() = default;
 
-PhSharedRef<PhMediaPlayer> PhVideoFrameNode::player() const {
+PhSharedRef<PhMediaPlayerResource> PhVideoFrameNode::player() const {
   return _impl->player.shared();
 }
 
-void PhVideoFrameNode::setPlayer(PhSharedRef<PhMediaPlayer> player) {
+void PhVideoFrameNode::setPlayer(PhSharedRef<PhMediaPlayerResource> player) {
   if (_impl->player.shared() == player.shared())
     return;
   _impl->player.set(player.shared());

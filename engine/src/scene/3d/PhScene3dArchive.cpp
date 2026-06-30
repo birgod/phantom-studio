@@ -4,17 +4,17 @@
 #include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
-#include "PhMaterial3d.hpp"
-#include "PhMesh3d.hpp"
+#include "PhMaterial3dResource.hpp"
+#include "PhMesh3dResource.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
-#include "PhPbrMaterial3d.hpp"
+#include "PhPbrMaterial3dResource.hpp"
 #include "PhRef.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
-#include "PhSceneContainer3d.hpp"
+#include "PhSceneContainer3dResource.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -116,19 +116,19 @@ namespace {
 // One MeshRenderer per primitive, referencing the container's published
 // mesh + material (which already carry stable global ids).
 std::shared_ptr<PhMeshRendererComponent3d>
-makePrimitiveRenderer(const PhSceneContainer3d &container,
-                      const PhSceneContainer3d::Primitive &prim) {
+makePrimitiveRenderer(const PhSceneContainer3dResource &container,
+                      const PhSceneContainer3dResource::Primitive &prim) {
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
-  mr->setMesh(PhSharedRef<PhMesh3d>(container.getMesh(prim.meshId)));
-  std::vector<std::shared_ptr<PhMaterial3d>> materials;
+  mr->setMesh(PhSharedRef<PhMesh3dResource>(container.getMesh(prim.meshId)));
+  std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
   if (auto mat = container.getMaterial(prim.materialId))
     materials.push_back(std::move(mat));
   mr->setMaterials(std::move(materials));
   return mr;
 }
 
-PhNode3d *buildContainerNode(const PhSceneContainer3d &container,
-                             const PhSceneContainer3d::Node &cnode) {
+PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
+                             const PhSceneContainer3dResource::Node &cnode) {
   auto *node = new PhNode3d(cnode.name);
   node->transform() = cnode.transform;
 
@@ -157,14 +157,14 @@ PhNode3d *buildContainerNode(const PhSceneContainer3d &container,
 
 } // namespace
 
-PhNode3d *
-PhScene3dArchive::instantiateContainer(const PhSceneContainer3d &container) {
+PhNode3d *PhScene3dArchive::instantiateContainer(
+    const PhSceneContainer3dResource &container) {
   const auto &nodes = container.getNodes();
   if (nodes.empty()) {
     // No explicit hierarchy: synthesize one node holding every primitive.
     if (container.getPrimitives().empty())
       return nullptr;
-    PhSceneContainer3d::Node synthetic;
+    PhSceneContainer3dResource::Node synthetic;
     synthetic.name = "Model";
     for (const auto &prim : container.getPrimitives())
       synthetic.primitiveIds.push_back(prim.id);
@@ -176,7 +176,7 @@ PhScene3dArchive::instantiateContainer(const PhSceneContainer3d &container) {
   for (const auto &n : nodes)
     for (const auto &c : n.childIds)
       childIds.insert(c);
-  std::vector<const PhSceneContainer3d::Node *> roots;
+  std::vector<const PhSceneContainer3dResource::Node *> roots;
   for (const auto &n : nodes)
     if (!childIds.contains(n.id))
       roots.push_back(&n);

@@ -8,7 +8,7 @@
 #include "PhVector.hpp"
 #include <memory>
 
-class PhTexture;
+class PhTextureResource;
 class PhGpuTexture;
 
 class PH_API PhProjectorComponent3d : public PhComponent3d {
@@ -55,8 +55,8 @@ public:
   void setLensShift(const PhVector2f &shift);
   PhVector2f getLensShift() const;
 
-  void setTexture(PhSharedRef<PhTexture> texture);
-  PhSharedRef<PhTexture> getTexture() const;
+  void setTexture(PhSharedRef<PhTextureResource> texture);
+  PhSharedRef<PhTextureResource> getTexture() const;
 
   void setColor(const PhColor &color);
   PhColor getColor() const;

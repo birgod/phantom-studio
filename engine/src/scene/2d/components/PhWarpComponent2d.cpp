@@ -13,7 +13,7 @@
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhTexture.hpp"
+#include "PhTextureResource.hpp"
 #include <cstring>
 
 namespace {
@@ -36,7 +36,7 @@ static_assert(sizeof(WarpFragUniform) == 32);
 } // namespace
 
 struct PhWarpComponent2d::Impl {
-  PhResourceRef<PhTexture> texture;
+  PhResourceRef<PhTextureResource> texture;
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
   bool flipH = false;
   bool flipV = false;
@@ -58,13 +58,13 @@ struct PhWarpComponent2d::Impl {
 PhWarpComponent2d::PhWarpComponent2d() : _impl(std::make_unique<Impl>()) {}
 PhWarpComponent2d::~PhWarpComponent2d() = default;
 
-void PhWarpComponent2d::setTexture(PhSharedRef<PhTexture> texture) {
+void PhWarpComponent2d::setTexture(PhSharedRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture.set(texture.shared());
   notifyPropertyChanged("texture");
 }
-PhSharedRef<PhTexture> PhWarpComponent2d::getTexture() const {
+PhSharedRef<PhTextureResource> PhWarpComponent2d::getTexture() const {
   return _impl->texture.shared();
 }
 

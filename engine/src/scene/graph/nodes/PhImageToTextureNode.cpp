@@ -1,11 +1,11 @@
 #include "PhImageToTextureNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
-#include "PhImageTexture.hpp"
+#include "PhImageTextureResource.hpp"
 #include "PhReflection.hpp"
 
 struct PhImageToTextureNode::Impl {
-  PhSharedRef<PhTexture> texture;
+  PhSharedRef<PhTextureResource> texture;
   PhImage *lastPushed = nullptr; // identity only; not dereferenced
 };
 
@@ -16,18 +16,18 @@ PhImageToTextureNode::PhImageToTextureNode() : _impl(std::make_unique<Impl>()) {
 
 PhImageToTextureNode::~PhImageToTextureNode() = default;
 
-PhSharedRef<PhTexture> PhImageToTextureNode::texture() const {
+PhSharedRef<PhTextureResource> PhImageToTextureNode::texture() const {
   return _impl->texture;
 }
 
-void PhImageToTextureNode::setTexture(PhSharedRef<PhTexture> texture) {
+void PhImageToTextureNode::setTexture(PhSharedRef<PhTextureResource> texture) {
   _impl->texture = std::move(texture);
   _impl->lastPushed = nullptr;
   notifyPropertyChanged("texture");
 }
 
 void PhImageToTextureNode::process() {
-  auto *target = dynamic_cast<PhImageTexture *>(_impl->texture.get());
+  auto *target = dynamic_cast<PhImageTextureResource *>(_impl->texture.get());
   if (!target)
     return;
 

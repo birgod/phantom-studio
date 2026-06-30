@@ -5,19 +5,19 @@
 #include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhImage.hpp"
-#include "PhMaterial3d.hpp"
-#include "PhMesh3d.hpp"
+#include "PhMaterial3dResource.hpp"
+#include "PhMesh3dResource.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
-#include "PhPbrMaterial3d.hpp"
+#include "PhPbrMaterial3dResource.hpp"
 #include "PhRef.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene2dArchive.hpp"
 #include "PhScene3dArchive.hpp"
-#include "PhSceneContainer3d.hpp"
+#include "PhSceneContainer3dResource.hpp"
 #include "PhSpriteRendererComponent2d.hpp"
-#include "PhTexture.hpp"
+#include "PhTextureResource.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <filesystem>
@@ -122,7 +122,7 @@ PhAssetInstancer::resolveResource(const PhDropPayload &payload) {
 // ---------------------------------------------------------------------------
 namespace {
 
-std::shared_ptr<PhSceneContainer3d>
+std::shared_ptr<PhSceneContainer3dResource>
 loadContainer(PhAssetInstancer &self, const std::string &assetPath) {
   auto *rs = self.resourceServer();
   if (!rs)
@@ -130,12 +130,12 @@ loadContainer(PhAssetInstancer &self, const std::string &assetPath) {
   if (auto *as = self.assetServer()) {
     if (const PhAsset *asset = as->getByPath(assetPath)) {
       as->openAsset(assetPath, rs);
-      return std::dynamic_pointer_cast<PhSceneContainer3d>(
+      return std::dynamic_pointer_cast<PhSceneContainer3dResource>(
           rs->getById(asset->id));
     }
   }
   // Headless fallback: load the file directly into the resource server.
-  auto container = rs->create<PhSceneContainer3d>(assetPath);
+  auto container = rs->create<PhSceneContainer3dResource>(assetPath);
   if (container && !container->isLoaded())
     container->loadFromFile(assetPath);
   if (container)
@@ -166,8 +166,9 @@ PhNode3d *PhAssetInstancer::instantiate3d(const PhDropPayload &payload) {
         continue;
       auto *node = new PhNode3d(baseName);
       auto mr = std::make_shared<PhMeshRendererComponent3d>();
-      mr->setMesh(PhSharedRef<PhMesh3d>(container->getMesh(prim.meshId)));
-      std::vector<std::shared_ptr<PhMaterial3d>> mats;
+      mr->setMesh(
+          PhSharedRef<PhMesh3dResource>(container->getMesh(prim.meshId)));
+      std::vector<std::shared_ptr<PhMaterial3dResource>> mats;
       if (auto m = container->getMaterial(prim.materialId))
         mats.push_back(std::move(m));
       mr->setMaterials(std::move(mats));
@@ -196,7 +197,7 @@ PhNode2d *PhAssetInstancer::instantiate2d(const PhDropPayload &payload,
       PhImage image;
       if (image.load(PhAssetServer::resolveSource(*asset).c_str()) &&
           image.isValid()) {
-        if (auto texture = std::dynamic_pointer_cast<PhTexture>(
+        if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(
                 resolveResource(payload))) {
           node = new PhNode2d(stemOf(payload.path));
           node->setSize(PhVector2f(static_cast<float>(image.width()),

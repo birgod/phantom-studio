@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-class PhMaterial3d;
+class PhMaterial3dResource;
 class PhGpuCommandBuffer;
-class PhMesh3d;
+class PhMesh3dResource;
 
 class PH_API PhMeshRendererComponent3d : public PhComponent3d {
 private:
@@ -28,14 +28,15 @@ public:
   PhMeshRendererComponent3d(PhMeshRendererComponent3d &&) = delete;
   PhMeshRendererComponent3d &operator=(PhMeshRendererComponent3d &&) = delete;
 
-  void setMesh(PhSharedRef<PhMesh3d> mesh);
-  PhSharedRef<PhMesh3d> getMesh() const;
+  void setMesh(PhSharedRef<PhMesh3dResource> mesh);
+  PhSharedRef<PhMesh3dResource> getMesh() const;
 
-  void setMaterials(std::vector<std::shared_ptr<PhMaterial3d>> materials);
-  std::vector<std::shared_ptr<PhMaterial3d>> getMaterials() const;
+  void
+  setMaterials(std::vector<std::shared_ptr<PhMaterial3dResource>> materials);
+  std::vector<std::shared_ptr<PhMaterial3dResource>> getMaterials() const;
   void setMaterialAt(uint32_t slotIndex,
-                     std::shared_ptr<PhMaterial3d> material);
-  std::shared_ptr<PhMaterial3d> getMaterialAt(uint32_t slotIndex) const;
+                     std::shared_ptr<PhMaterial3dResource> material);
+  std::shared_ptr<PhMaterial3dResource> getMaterialAt(uint32_t slotIndex) const;
 
   void render3d(const PhRender3dContext &context) override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;

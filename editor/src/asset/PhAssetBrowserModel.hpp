@@ -21,12 +21,11 @@ class PhAssetBrowserModel : public QAbstractListModel {
                  searchTextChanged)
   // Persisted asset-view slider position (0 = tree, 1 = large grid). Stored in
   // QSettings so the chosen layout survives restarts.
-  Q_PROPERTY(double viewZoom READ viewZoom WRITE setViewZoom NOTIFY
-                 viewZoomChanged)
+  Q_PROPERTY(
+      double viewZoom READ viewZoom WRITE setViewZoom NOTIFY viewZoomChanged)
   // Persisted sort: criterion + direction. Folders are always grouped first,
   // regardless of either (matches Unity/Unreal/Godot).
-  Q_PROPERTY(
-      int sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
+  Q_PROPERTY(int sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
   Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY
                  sortChanged)
 
@@ -127,6 +126,7 @@ public:
   Q_INVOKABLE bool isSceneContainerType(const QString &typeName) const;
   Q_INVOKABLE bool isFontType(const QString &typeName) const;
   Q_INVOKABLE bool isMaterialType(const QString &typeName) const;
+  Q_INVOKABLE QString displayTypeName(const QString &typeName) const;
   QString displayCategory(const QString &typeName) const;
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
@@ -145,8 +145,9 @@ public:
   Q_INVOKABLE void createFolderInteractive(const QString &destDir = {});
   Q_INVOKABLE void deleteItemInteractive(int row);
   Q_INVOKABLE void importFileInteractive();
-  // Containing-folder path for a create initiated from `path` (folder -> itself,
-  // asset/container child -> nearest real folder, empty -> current folder).
+  // Containing-folder path for a create initiated from `path` (folder ->
+  // itself, asset/container child -> nearest real folder, empty -> current
+  // folder).
   Q_INVOKABLE QString createDirForPath(const QString &path) const;
 
   // Native context menus, shown at the global cursor position so they are not
@@ -179,8 +180,9 @@ signals:
   void assetRenamed(const QString &oldPath, const QString &newPath);
 
 private:
-  // Friendly default for a freshly created asset, e.g. "PhWebcamTexture" ->
-  // "New Webcam Texture", scene types -> "New 3D Scene" / "New Graph".
+  // Friendly default for a freshly created asset, e.g.
+  // "PhWebcamTextureResource" -> "New Webcam Texture", scene types -> "New 3D
+  // Scene" / "New Graph".
   QString defaultAssetName(const QString &typeName) const;
   // GridView row (parent offset included) of the child asset with this base
   // name in the current folder, or -1. Used to focus a new/renamed asset.
