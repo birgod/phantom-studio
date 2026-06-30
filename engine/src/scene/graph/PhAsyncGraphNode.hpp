@@ -32,6 +32,7 @@ public:
   ~PhAsyncGraphNode() override;
 
   void process() final;
+  bool needsGraphTick() const override;
 
 protected:
   virtual bool prepareJob() = 0;

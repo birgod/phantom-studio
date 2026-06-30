@@ -66,4 +66,5 @@ public:
 
   // Execution hook (foundation: no-op). Override to evaluate the node.
   virtual void process();
+  virtual bool needsGraphTick() const;
 };

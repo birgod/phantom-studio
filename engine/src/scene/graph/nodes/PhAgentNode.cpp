@@ -45,6 +45,8 @@ struct PhAgentNode::Impl {
 
 PhAgentNode::PhAgentNode() : _impl(std::make_unique<Impl>()) {
   setName("Agent");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("prompt", "string");
   addOutput("response", "string");
   addOutput("error", "string");
@@ -95,10 +97,11 @@ void PhAgentNode::onAsyncReset() {
 
 bool PhAgentNode::prepareJob() {
   auto ins = getInputs();
-  const PhVariant promptValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
-  if (!detectTrigger(promptValue))
+  const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
+  if (!detectTrigger(triggerValue))
     return false;
 
+  const PhVariant promptValue = ins.size() > 1 ? ins[1]->value() : PhVariant();
   _impl->jobPrompt = promptValue.toString();
   _impl->jobProvider = _impl->provider;
   _impl->jobModel = _impl->model;

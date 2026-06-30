@@ -139,7 +139,8 @@ struct PhProcessNode::Impl {
 
 PhProcessNode::PhProcessNode() : _impl(std::make_unique<Impl>()) {
   setName("Process");
-  addInput("trigger", "any");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("stdin", "string");
   addOutput("running", "bool");
   addOutput("exitCode", "number");

@@ -137,6 +137,8 @@ void PhGraphNode::setGraph(PhGraphScene *graph) { _impl->graph = graph; }
 
 void PhGraphNode::process() {}
 
+bool PhGraphNode::needsGraphTick() const { return false; }
+
 PH_REGISTRATION {
   PhType<PhGraphNode>("PhGraphNode")
       .constructor<>()

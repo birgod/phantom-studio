@@ -45,14 +45,19 @@ TEST(PhAgentNode, RunsAutonomousTurn) {
   PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
       std::make_shared<MockAgentProvider>());
 
-  PhAgentNode node;
-  node.getInputs()[0]->setValue(PhVariant(std::string("set up the scene")));
+  {
+    PhAgentNode node;
+    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    node.getInputs()[1]->setValue(PhVariant(std::string("set up the scene")));
 
-  std::string response;
-  for (int i = 0; i < 200000 && response.empty(); ++i) {
-    node.process();
-    response = node.getOutputs()[0]->value().toString();
-    std::this_thread::yield();
+    std::string response;
+    for (int i = 0; i < 200000 && response.empty(); ++i) {
+      node.process();
+      response = node.getOutputs()[0]->value().toString();
+      std::this_thread::yield();
+    }
+    EXPECT_EQ(response, "agent done");
   }
-  EXPECT_EQ(response, "agent done");
+
+  PhEngine::getInstance().finalize();
 }

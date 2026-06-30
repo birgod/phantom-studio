@@ -144,12 +144,18 @@ bool PhEngine::initialize() {
 }
 
 void PhEngine::finalize() {
-  if (!_impl || !_impl->initialized)
+  if (!_impl || (!_impl->initialized && _impl->servers.empty()))
     return;
 
-  PH_LOG_INFO("PhEngine finalizing");
+  const bool wasInitialized = _impl->initialized;
+  if (wasInitialized)
+    PH_LOG_INFO("PhEngine finalizing");
 
-  stop();
+  if (wasInitialized)
+    stop();
+
+  if (_impl->initializationOrder.empty())
+    _impl->setupInitializationOrder();
 
   for (auto it = _impl->initializationOrder.rbegin();
        it != _impl->initializationOrder.rend(); ++it) {
@@ -162,8 +168,10 @@ void PhEngine::finalize() {
   _impl->initializationOrder.clear();
   _impl->initialized = false;
 
-  SDL_Quit();
-  PhLogger::finalize();
+  if (wasInitialized) {
+    SDL_Quit();
+    PhLogger::finalize();
+  }
 }
 
 void PhEngine::registerSubsystemInternal(std::type_index typeIdx,

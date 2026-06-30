@@ -10,6 +10,8 @@ void PhAsyncGraphNode::process() {
       _pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     _pending.get();
     publishResult();
+    onProcessTick();
+    return;
   }
 
   // Launch a new job only while idle.
@@ -18,6 +20,8 @@ void PhAsyncGraphNode::process() {
 
   onProcessTick();
 }
+
+bool PhAsyncGraphNode::needsGraphTick() const { return _pending.valid(); }
 
 bool PhAsyncGraphNode::detectTrigger(const PhVariant &value) {
   if (!value.isValid())

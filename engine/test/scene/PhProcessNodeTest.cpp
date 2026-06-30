@@ -1,5 +1,7 @@
 #include "PhProcessNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
+#include "PhTickNode.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <chrono>
@@ -33,6 +35,18 @@ bool waitForStatus(PhProcessNode &node, const std::string &expected) {
   return false;
 }
 
+bool waitForGraphStatus(PhGraphScene &scene, PhProcessNode &node,
+                        const std::string &expected) {
+  for (int i = 0; i < 300; ++i) {
+    scene.update(0.016);
+    auto outs = node.getOutputs();
+    if (outs.size() > 4 && outs[4]->value().toString() == expected)
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return false;
+}
+
 std::string outputOf(PhProcessNode &node) {
   auto outs = node.getOutputs();
   return outs.size() > 2 ? outs[2]->value().toString() : std::string();
@@ -52,6 +66,9 @@ bool timedOutOf(PhProcessNode &node) {
 
 TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   PhProcessNode node;
+  EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
+  ASSERT_FALSE(node.getInputs().empty());
+  EXPECT_TRUE(node.getInputs()[0]->isExec());
   const auto command = shellCommand("printf process-node");
   node.setProgram(command.program);
   node.setArguments(command.arguments);
@@ -65,6 +82,27 @@ TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   EXPECT_FALSE(timedOutOf(node));
 
   node.stop();
+}
+
+TEST(PhProcessNode, RunsFromGraphExecTrigger) {
+  PhGraphScene scene;
+  auto tick = std::make_shared<PhTickNode>();
+  auto process = std::make_shared<PhProcessNode>();
+  const auto command = shellCommand("printf graph-process");
+  process->setProgram(command.program);
+  process->setArguments(command.arguments);
+
+  auto *tickPtr = static_cast<PhTickNode *>(scene.addNode(tick));
+  auto *processPtr = static_cast<PhProcessNode *>(scene.addNode(process));
+  ASSERT_NE(scene.connect(tickPtr->getOutputs()[0], processPtr->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  ASSERT_TRUE(waitForGraphStatus(scene, *processPtr, "done"));
+  scene.stop();
+
+  EXPECT_EQ(exitCodeOf(*processPtr), 0);
+  EXPECT_EQ(outputOf(*processPtr), "graph-process\n");
 }
 
 TEST(PhProcessNode, SendsEnvironmentAndStdin) {

@@ -134,6 +134,9 @@ void PhGraphExecutor::update(PhGraphScene &scene,
       break;
     }
 
+    if (!shouldProcess && node->needsGraphTick())
+      shouldProcess = true;
+
     if (shouldProcess)
       node->process();
   }
