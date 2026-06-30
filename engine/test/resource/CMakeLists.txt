@@ -18,5 +18,16 @@ set_target_properties(PhFontTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhPointCloudTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPointCloudTest.cpp)
+
+target_link_libraries(PhPointCloudTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPointCloudTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 ph_gtest_discover_tests(PhResourceTest)
 ph_gtest_discover_tests(PhFontTest)
+ph_gtest_discover_tests(PhPointCloudTest)
