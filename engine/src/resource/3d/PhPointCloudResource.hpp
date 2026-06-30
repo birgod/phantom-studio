@@ -4,6 +4,7 @@
 #include "PhPointCloud.hpp"
 #include "PhResource.hpp"
 #include <memory>
+#include <string>
 
 class PhGpuBuffer;
 
@@ -31,6 +32,11 @@ public:
   void setPointCloud(PhPointCloud pointCloud);
   const PhPointCloud &getPointCloud() const;
 
+  void setSourcePath(const std::string &path);
+  const std::string &getSourcePath() const;
+  bool loadSource(const std::string &path) override;
+  bool saveSource(const std::string &path) const;
+
   uint32_t getPointCount() const;
   const PhAABB &getLocalBounds() const;
 
@@ -42,6 +48,8 @@ public:
   bool isGpuReady() const;
 
 protected:
+  void onLoad() override;
+  void onReload() override;
   void onEnable() override;
   void onDisable() override;
   void onUnload() override;

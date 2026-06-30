@@ -1,7 +1,41 @@
 #include <PhPointCloud.hpp>
+#include <PhPointCloudCodecRegistry.hpp>
 #include <PhPointCloudRendererComponent3d.hpp>
 #include <PhPointCloudResource.hpp>
 #include <gtest/gtest.h>
+
+namespace {
+
+class FakePointCloudCodec : public PhPointCloudCodecInterface {
+public:
+  static constexpr const char *CodecName = "fake-point-cloud";
+
+  const char *name() const override { return CodecName; }
+
+  bool canDecode(const char *ext) const override {
+    return ext && std::string(ext) == "fakepc";
+  }
+
+  bool decode(const std::string &, PhPointCloud &out,
+              const PhPointCloudCodecParams & = {}) const override {
+    out.setPoints({
+        {PhVector3f(2.0f, 0.0f, 0.0f), PhColor::White, 1.0f},
+        {PhVector3f(0.0f, 3.0f, 0.0f), PhColor::White, 2.0f},
+    });
+    return true;
+  }
+
+  bool canEncode(const char *ext) const override {
+    return ext && std::string(ext) == "fakepc";
+  }
+
+  bool encode(const std::string &, const PhPointCloud &cloud,
+              const PhPointCloudCodecParams & = {}) const override {
+    return cloud.isValid();
+  }
+};
+
+} // namespace
 
 TEST(PhPointCloudTest, SetPointsBuildsStandardSchemaAndBounds) {
   PhPointCloud cloud;
@@ -60,6 +94,22 @@ TEST(PhPointCloudResourceTest, SetPointCloudUpdatesCountAndDirtyState) {
   EXPECT_FALSE(resource.isGpuReady());
   ASSERT_TRUE(resource.getLocalBounds().isValid());
   EXPECT_FLOAT_EQ(resource.getLocalBounds().max.y(), 1.0f);
+}
+
+TEST(PhPointCloudResourceTest, LoadsAndSavesThroughCodecRegistry) {
+  auto &registry = PhPointCloudCodecRegistry::getInstance();
+  registry.registerCodec(std::make_shared<FakePointCloudCodec>());
+
+  PhPointCloudResource resource;
+  ASSERT_TRUE(resource.loadSource("sensor.fakepc"));
+  resource.load();
+
+  EXPECT_EQ(resource.getPointCount(), 2u);
+  EXPECT_TRUE(resource.getLocalBounds().isValid());
+  EXPECT_FLOAT_EQ(resource.getLocalBounds().max.y(), 3.0f);
+  EXPECT_TRUE(resource.saveSource("out.fakepc"));
+
+  registry.unregisterCodec(FakePointCloudCodec::CodecName);
 }
 
 TEST(PhPointCloudRendererComponent3dTest,

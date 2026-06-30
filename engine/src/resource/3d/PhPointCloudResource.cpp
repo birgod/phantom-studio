@@ -3,14 +3,35 @@
 #include "PhGpuBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
+#include "PhPointCloudCodecRegistry.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 
 static_assert(sizeof(PhPointCloudResource::GpuPoint) == 32);
 
+namespace {
+
+std::string extensionOf(const std::string &path) {
+  std::filesystem::path fsPath(path);
+  std::string ext = fsPath.extension().string();
+  if (!ext.empty() && ext.front() == '.') {
+    ext.erase(ext.begin());
+  }
+  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return ext;
+}
+
+} // namespace
+
 struct PhPointCloudResource::Impl {
   PhPointCloud pointCloud;
+  std::string sourcePath;
   PhByteArray gpuPointData;
   std::unique_ptr<PhGpuBuffer> pointBuffer;
   bool gpuReady = false;
@@ -42,6 +63,45 @@ void PhPointCloudResource::setPointCloud(PhPointCloud pointCloud) {
 
 const PhPointCloud &PhPointCloudResource::getPointCloud() const {
   return _impl->pointCloud;
+}
+
+void PhPointCloudResource::setSourcePath(const std::string &path) {
+  if (_impl->sourcePath == path) {
+    return;
+  }
+  _impl->sourcePath = path;
+  {
+    std::lock_guard lock(_impl->gpuMutex);
+    _impl->pointCloud.clear();
+    _impl->gpuPointData.clear();
+    if (_impl->pointBuffer) {
+      _impl->pointBuffer->destroy();
+      _impl->pointBuffer.reset();
+    }
+    _impl->gpuReady = false;
+  }
+  markDirty();
+  notifyPropertyChanged("sourcePath");
+  notifyPropertyChanged("pointCount");
+}
+
+const std::string &PhPointCloudResource::getSourcePath() const {
+  return _impl->sourcePath;
+}
+
+bool PhPointCloudResource::loadSource(const std::string &path) {
+  setSourcePath(path);
+  return true;
+}
+
+bool PhPointCloudResource::saveSource(const std::string &path) const {
+  const std::string ext = extensionOf(path);
+  auto *codec = PhPointCloudCodecRegistry::getInstance().findEncoder(
+      ext.empty() ? nullptr : ext.c_str());
+  if (!codec) {
+    return false;
+  }
+  return codec->encode(path, _impl->pointCloud);
 }
 
 uint32_t PhPointCloudResource::getPointCount() const {
@@ -128,6 +188,30 @@ PhGpuBuffer *PhPointCloudResource::getPointBuffer() const {
 
 bool PhPointCloudResource::isGpuReady() const { return _impl->gpuReady; }
 
+void PhPointCloudResource::onLoad() {
+  if (_impl->sourcePath.empty()) {
+    return;
+  }
+  const std::string ext = extensionOf(_impl->sourcePath);
+  auto *codec = PhPointCloudCodecRegistry::getInstance().findDecoder(
+      ext.empty() ? nullptr : ext.c_str());
+  if (!codec) {
+    return;
+  }
+
+  PhPointCloud pointCloud;
+  if (codec->decode(_impl->sourcePath, pointCloud)) {
+    setPointCloud(std::move(pointCloud));
+  }
+}
+
+void PhPointCloudResource::onReload() {
+  if (_impl->sourcePath.empty()) {
+    return;
+  }
+  onLoad();
+}
+
 void PhPointCloudResource::onEnable() {
   if (isDirty() && _impl->pointCloud.getPointCount() > 0) {
     prepareGpuResources();
@@ -150,10 +234,15 @@ PH_REGISTRATION {
   PhType<PhPointCloudResource>("PhPointCloudResource")
       .constructor<>()
       .base_class<PhResource>()
+      .type_meta("extensions", "pcd ply")
+      .property("sourcePath", &PhPointCloudResource::getSourcePath,
+                &PhPointCloudResource::setSourcePath)
+      .property_meta("widget", "path")
+      .property_meta("pathFilter", "Point Clouds (*.pcd *.ply)")
       .property("dynamic", &PhPointCloudResource::isDynamic,
                 &PhPointCloudResource::setDynamic)
       .readonly_property("pointCount", &PhPointCloudResource::getPointCount)
       .readonly_property("isGpuReady", &PhPointCloudResource::isGpuReady)
-      .method("prepareGpuResources",
-              &PhPointCloudResource::prepareGpuResources);
+      .method("prepareGpuResources", &PhPointCloudResource::prepareGpuResources)
+      .method("saveSource", &PhPointCloudResource::saveSource);
 }
