@@ -23,6 +23,7 @@ Rectangle {
     property var connData: []
     property var nodeById: ({})
     property var portMap: ({})
+    property var portById: ({})
     // Live port values ({portId: text}), refreshed per tick while the scene
     // runs — overrides the snapshot value without rebuilding delegates.
     property var portVals: ({})
@@ -45,16 +46,22 @@ Rectangle {
         connData = graphModel ? graphModel.connections() : []
         var byId = {}
         var pm = {}
+        var ports = {}
         for (var i = 0; i < nodeData.length; ++i) {
             var n = nodeData[i]
             byId[n.id] = n
-            for (var a = 0; a < n.inputs.length; ++a)
+            for (var a = 0; a < n.inputs.length; ++a) {
                 pm[n.inputs[a].id] = { nodeId: n.id, side: "in", index: a }
-            for (var b = 0; b < n.outputs.length; ++b)
+                ports[n.inputs[a].id] = n.inputs[a]
+            }
+            for (var b = 0; b < n.outputs.length; ++b) {
                 pm[n.outputs[b].id] = { nodeId: n.id, side: "out", index: b }
+                ports[n.outputs[b].id] = n.outputs[b]
+            }
         }
         nodeById = byId
         portMap = pm
+        portById = ports
         live = ({})
         portVals = ({})
         rev++
@@ -98,12 +105,77 @@ Rectangle {
         return { x: px, y: py }
     }
 
+    function normalizedDataType(port) {
+        if (!port || !port.dataType)
+            return "any"
+        return ("" + port.dataType).toLowerCase()
+    }
+
+    function portColor(port) {
+        if (!port)
+            return "#6a6d75"
+        if (port.kind === "exec")
+            return "#f2c14e"
+
+        var t = normalizedDataType(port)
+        if (t === "number" || t === "float" || t === "double" || t === "int")
+            return "#4fc1ff"
+        if (t === "bool" || t === "boolean")
+            return "#c586c0"
+        if (t === "string" || t === "text" || t === "path")
+            return "#6a9955"
+        if (t.indexOf("image") >= 0)
+            return "#d16dff"
+        if (t.indexOf("texture") >= 0)
+            return "#4ec9b0"
+        if (t.indexOf("vec") >= 0 || t.indexOf("vector") >= 0)
+            return "#9cdcfe"
+        if (t.indexOf("object") >= 0 || t.indexOf("ref") >= 0)
+            return "#b5cea8"
+        if (t === "any")
+            return "#8a8d94"
+        return "#d7ba7d"
+    }
+
+    function portIdColor(portId) {
+        return portColor(portById[portId])
+    }
+
+    function portsCompatible(fromId, toId) {
+        if (!fromId || !toId || fromId === toId)
+            return false
+        var a = portById[fromId]
+        var b = portById[toId]
+        var ap = portMap[fromId]
+        var bp = portMap[toId]
+        if (!a || !b || !ap || !bp)
+            return false
+        if (ap.nodeId === bp.nodeId || ap.side === bp.side)
+            return false
+        if (a.kind !== b.kind)
+            return false
+        if (a.kind === "exec")
+            return true
+        var at = normalizedDataType(a)
+        var bt = normalizedDataType(b)
+        return at === "any" || bt === "any" || at === bt
+    }
+
+    function linkPortState(portId) {
+        if (!linking)
+            return "idle"
+        if (portId === linkFromPort)
+            return "source"
+        return portsCompatible(linkFromPort, portId) ? "compatible" : "disabled"
+    }
+
     // Released a link drag at world point (wx,wy): connect to the nearest port.
     function finishLinkAt(wx, wy) {
         if (!linking) return
         var best = null, bestD = 18 * 18
         for (var key in portMap) {
             if (key === linkFromPort) continue
+            if (!portsCompatible(linkFromPort, key)) continue
             var c = portCenter(key)
             if (!c) continue
             var dx = c.x - wx, dy = c.y - wy
@@ -231,7 +303,7 @@ Rectangle {
                 preferredRendererType: Shape.CurveRenderer
 
                 ShapePath {
-                    strokeColor: "#9cdcfe"
+                    strokeColor: root.portIdColor(modelData.from)
                     strokeWidth: 2
                     fillColor: "transparent"
                     startX: conn.a ? conn.a.x : 0
@@ -287,7 +359,7 @@ Rectangle {
             preferredRendererType: Shape.CurveRenderer
             property var a: { root.rev; root.linking ? root.portCenter(root.linkFromPort) : null }
             ShapePath {
-                strokeColor: "#dcdcaa"; strokeWidth: 2; fillColor: "transparent"
+                strokeColor: root.portIdColor(root.linkFromPort); strokeWidth: 2; fillColor: "transparent"
                 startX: linkShape.a ? linkShape.a.x : 0
                 startY: linkShape.a ? linkShape.a.y : 0
                 PathLine { x: root.linkX; y: root.linkY }
@@ -576,6 +648,7 @@ Rectangle {
                     delegate: Item {
                         required property var modelData
                         required property int index
+                        readonly property string linkState: root.linkPortState(modelData.id)
                         width: 1; height: 1
                         x: 0
                         y: nodeRect.bodyTop + index * root.portRowH + root.portRowH / 2
@@ -583,7 +656,10 @@ Rectangle {
                             anchors.centerIn: parent
                             width: root.portRadius * 2; height: root.portRadius * 2
                             radius: root.portRadius
-                            color: "#4ec9b0"; border.color: "#1e1e1e"
+                            opacity: parent.linkState === "disabled" ? 0.35 : 1.0
+                            color: root.portColor(parent.modelData)
+                            border.color: parent.linkState === "compatible" ? "#ffffff" : "#1e1e1e"
+                            border.width: parent.linkState === "compatible" ? 2 : 1
                             MouseArea {
                                 anchors.fill: parent; anchors.margins: -4
                                 onPressed: {
@@ -618,6 +694,7 @@ Rectangle {
                     delegate: Item {
                         required property var modelData
                         required property int index
+                        readonly property string linkState: root.linkPortState(modelData.id)
                         width: 1; height: 1
                         x: nodeRect.width
                         y: nodeRect.bodyTop + index * root.portRowH + root.portRowH / 2
@@ -625,7 +702,10 @@ Rectangle {
                             anchors.centerIn: parent
                             width: root.portRadius * 2; height: root.portRadius * 2
                             radius: root.portRadius
-                            color: "#ce9178"; border.color: "#1e1e1e"
+                            opacity: parent.linkState === "disabled" ? 0.35 : 1.0
+                            color: root.portColor(parent.modelData)
+                            border.color: parent.linkState === "compatible" ? "#ffffff" : "#1e1e1e"
+                            border.width: parent.linkState === "compatible" ? 2 : 1
                             MouseArea {
                                 anchors.fill: parent; anchors.margins: -4
                                 onPressed: {
