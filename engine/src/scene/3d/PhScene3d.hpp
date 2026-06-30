@@ -5,6 +5,7 @@
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhMatrix.hpp"
+#include "PhPhysicsTypes.hpp"
 #include "PhScene.hpp"
 #include "PhVector.hpp"
 #include <memory>
@@ -48,6 +49,18 @@ public:
   void setAmbientLight(const PhColor &color);
   PhColor getAmbientLight() const;
 
+  void setPhysicsEnabled(bool enabled);
+  bool isPhysicsEnabled() const;
+
+  void setPhysicsBackendName(const std::string &name);
+  const std::string &getPhysicsBackendName() const;
+
+  void setPhysicsGravity(const PhVector3f &gravity);
+  PhVector3f getPhysicsGravity() const;
+
+  void setPhysicsSubsteps(int substeps);
+  int getPhysicsSubsteps() const;
+
   PhNode3d *getRootNode();
   const PhNode3d *getRootNode() const;
 
@@ -87,6 +100,9 @@ public:
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions() override;
   std::vector<PhObject *> collectObjects() const override;
+
+  PhPhysicsSceneSnapshot buildPhysicsSnapshot() const;
+  void applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack);
 
 protected:
   void onSceneLoad() override;

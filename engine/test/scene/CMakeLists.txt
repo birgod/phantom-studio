@@ -99,6 +99,16 @@ set_target_properties(PhSceneRuntimeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhPhysicsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPhysicsTest.cpp)
+
+target_link_libraries(PhPhysicsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPhysicsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 ph_gtest_discover_tests(PhScene3dTest)
 ph_gtest_discover_tests(PhGraphSceneTest)
 ph_gtest_discover_tests(PhLogNodeTest)
@@ -108,3 +118,4 @@ ph_gtest_discover_tests(PhScene2dTest)
 ph_gtest_discover_tests(PhWarp2dTest)
 ph_gtest_discover_tests(PhMask2dTest)
 ph_gtest_discover_tests(PhSceneRuntimeTest)
+ph_gtest_discover_tests(PhPhysicsTest)

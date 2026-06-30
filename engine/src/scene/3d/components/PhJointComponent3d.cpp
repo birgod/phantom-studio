@@ -1,0 +1,139 @@
+#include "PhJointComponent3d.hpp"
+#include "PhReflection.hpp"
+#include "PhRigidBodyComponent3d.hpp"
+#include <algorithm>
+
+struct PhJointComponent3d::Impl {
+  PhPhysicsJointType jointType = PhPhysicsJointType::Fixed;
+  PhRef<PhRigidBodyComponent3d> connectedBody;
+  PhVector3f anchor{0.0f, 0.0f, 0.0f};
+  PhVector3f axis{0.0f, 1.0f, 0.0f};
+  float lowerLimit = 0.0f;
+  float upperLimit = 0.0f;
+  bool motorEnabled = false;
+  float motorTarget = 0.0f;
+  float motorStrength = 0.0f;
+};
+
+PhJointComponent3d::PhJointComponent3d() : _impl(std::make_unique<Impl>()) {}
+
+PhJointComponent3d::~PhJointComponent3d() = default;
+
+PhPhysicsJointType PhJointComponent3d::getJointType() const {
+  return _impl->jointType;
+}
+
+void PhJointComponent3d::setJointType(PhPhysicsJointType type) {
+  if (_impl->jointType == type)
+    return;
+  _impl->jointType = type;
+  notifyPropertyChanged("jointType");
+}
+
+PhRef<PhRigidBodyComponent3d> PhJointComponent3d::getConnectedBody() const {
+  return _impl->connectedBody;
+}
+
+void PhJointComponent3d::setConnectedBody(PhRef<PhRigidBodyComponent3d> body) {
+  _impl->connectedBody = std::move(body);
+  notifyPropertyChanged("connectedBody");
+}
+
+PhVector3f PhJointComponent3d::getAnchor() const { return _impl->anchor; }
+
+void PhJointComponent3d::setAnchor(const PhVector3f &anchor) {
+  if (_impl->anchor == anchor)
+    return;
+  _impl->anchor = anchor;
+  notifyPropertyChanged("anchor");
+}
+
+PhVector3f PhJointComponent3d::getAxis() const { return _impl->axis; }
+
+void PhJointComponent3d::setAxis(const PhVector3f &axis) {
+  if (_impl->axis == axis)
+    return;
+  _impl->axis = axis;
+  notifyPropertyChanged("axis");
+}
+
+float PhJointComponent3d::getLowerLimit() const { return _impl->lowerLimit; }
+
+void PhJointComponent3d::setLowerLimit(float limit) {
+  if (_impl->lowerLimit == limit)
+    return;
+  _impl->lowerLimit = limit;
+  notifyPropertyChanged("lowerLimit");
+}
+
+float PhJointComponent3d::getUpperLimit() const { return _impl->upperLimit; }
+
+void PhJointComponent3d::setUpperLimit(float limit) {
+  if (_impl->upperLimit == limit)
+    return;
+  _impl->upperLimit = limit;
+  notifyPropertyChanged("upperLimit");
+}
+
+bool PhJointComponent3d::isMotorEnabled() const { return _impl->motorEnabled; }
+
+void PhJointComponent3d::setMotorEnabled(bool enabled) {
+  if (_impl->motorEnabled == enabled)
+    return;
+  _impl->motorEnabled = enabled;
+  notifyPropertyChanged("motorEnabled");
+}
+
+float PhJointComponent3d::getMotorTarget() const { return _impl->motorTarget; }
+
+void PhJointComponent3d::setMotorTarget(float target) {
+  if (_impl->motorTarget == target)
+    return;
+  _impl->motorTarget = target;
+  notifyPropertyChanged("motorTarget");
+}
+
+float PhJointComponent3d::getMotorStrength() const {
+  return _impl->motorStrength;
+}
+
+void PhJointComponent3d::setMotorStrength(float strength) {
+  strength = std::max(0.0f, strength);
+  if (_impl->motorStrength == strength)
+    return;
+  _impl->motorStrength = strength;
+  notifyPropertyChanged("motorStrength");
+}
+
+PH_REGISTRATION {
+  PhEnum<PhPhysicsJointType>("PhPhysicsJointType")
+      .value("Fixed", PhPhysicsJointType::Fixed)
+      .value("Hinge", PhPhysicsJointType::Hinge)
+      .value("Slider", PhPhysicsJointType::Slider)
+      .value("Ball", PhPhysicsJointType::Ball)
+      .value("Generic6Dof", PhPhysicsJointType::Generic6Dof);
+
+  PhType<PhJointComponent3d>("PhJointComponent3d")
+      .constructor<>()
+      .base_class<PhComponent3d>()
+      .type_meta("nodePreset", "Joint")
+      .type_meta("presetCategory", "Physics")
+      .property("jointType", &PhJointComponent3d::getJointType,
+                &PhJointComponent3d::setJointType)
+      .property("connectedBody", &PhJointComponent3d::getConnectedBody,
+                &PhJointComponent3d::setConnectedBody)
+      .property("anchor", &PhJointComponent3d::getAnchor,
+                &PhJointComponent3d::setAnchor)
+      .property("axis", &PhJointComponent3d::getAxis,
+                &PhJointComponent3d::setAxis)
+      .property("lowerLimit", &PhJointComponent3d::getLowerLimit,
+                &PhJointComponent3d::setLowerLimit)
+      .property("upperLimit", &PhJointComponent3d::getUpperLimit,
+                &PhJointComponent3d::setUpperLimit)
+      .property("motorEnabled", &PhJointComponent3d::isMotorEnabled,
+                &PhJointComponent3d::setMotorEnabled)
+      .property("motorTarget", &PhJointComponent3d::getMotorTarget,
+                &PhJointComponent3d::setMotorTarget)
+      .property("motorStrength", &PhJointComponent3d::getMotorStrength,
+                &PhJointComponent3d::setMotorStrength);
+}

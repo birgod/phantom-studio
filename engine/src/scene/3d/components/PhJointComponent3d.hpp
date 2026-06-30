@@ -1,0 +1,50 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhComponent3d.hpp"
+#include "PhPhysicsTypes.hpp"
+#include "PhRef.hpp"
+#include "PhVector.hpp"
+#include <memory>
+
+class PhRigidBodyComponent3d;
+
+class PH_API PhJointComponent3d : public PhComponent3d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhJointComponent3d();
+  ~PhJointComponent3d() override;
+
+  PhJointComponent3d(const PhJointComponent3d &) = delete;
+  PhJointComponent3d &operator=(const PhJointComponent3d &) = delete;
+
+  PhPhysicsJointType getJointType() const;
+  void setJointType(PhPhysicsJointType type);
+
+  PhRef<PhRigidBodyComponent3d> getConnectedBody() const;
+  void setConnectedBody(PhRef<PhRigidBodyComponent3d> body);
+
+  PhVector3f getAnchor() const;
+  void setAnchor(const PhVector3f &anchor);
+
+  PhVector3f getAxis() const;
+  void setAxis(const PhVector3f &axis);
+
+  float getLowerLimit() const;
+  void setLowerLimit(float limit);
+
+  float getUpperLimit() const;
+  void setUpperLimit(float limit);
+
+  bool isMotorEnabled() const;
+  void setMotorEnabled(bool enabled);
+
+  float getMotorTarget() const;
+  void setMotorTarget(float target);
+
+  float getMotorStrength() const;
+  void setMotorStrength(float strength);
+};

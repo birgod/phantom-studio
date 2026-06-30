@@ -1,5 +1,7 @@
 #include "PhScene3d.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhColliderComponent3d.hpp"
+#include "PhCollisionShapeResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhEvent.hpp"
@@ -7,16 +9,21 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhGridRendererComponent3d.hpp"
+#include "PhJointComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
+#include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
+#include "PhPhysicsMaterialResource.hpp"
 #include "PhProjectorComponent3d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
+#include "PhRigidBodyComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
 #include <mutex>
+#include <unordered_set>
 #include <vector>
 
 struct PhScene3d::Impl {
@@ -26,6 +33,10 @@ struct PhScene3d::Impl {
 
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
+  bool physicsEnabled = false;
+  std::string physicsBackendName;
+  PhVector3f physicsGravity{0.0f, -9.80665f, 0.0f};
+  int physicsSubsteps = 1;
 
   PhEditorOverlayRenderer overlayRenderer;
 
@@ -142,6 +153,47 @@ void PhScene3d::setAmbientLight(const PhColor &color) {
   _impl->ambientLight = color;
 }
 PhColor PhScene3d::getAmbientLight() const { return _impl->ambientLight; }
+
+void PhScene3d::setPhysicsEnabled(bool enabled) {
+  if (_impl->physicsEnabled == enabled)
+    return;
+  _impl->physicsEnabled = enabled;
+  notifyPropertyChanged("physicsEnabled");
+}
+
+bool PhScene3d::isPhysicsEnabled() const { return _impl->physicsEnabled; }
+
+void PhScene3d::setPhysicsBackendName(const std::string &name) {
+  if (_impl->physicsBackendName == name)
+    return;
+  _impl->physicsBackendName = name;
+  notifyPropertyChanged("physicsBackendName");
+}
+
+const std::string &PhScene3d::getPhysicsBackendName() const {
+  return _impl->physicsBackendName;
+}
+
+void PhScene3d::setPhysicsGravity(const PhVector3f &gravity) {
+  if (_impl->physicsGravity == gravity)
+    return;
+  _impl->physicsGravity = gravity;
+  notifyPropertyChanged("physicsGravity");
+}
+
+PhVector3f PhScene3d::getPhysicsGravity() const {
+  return _impl->physicsGravity;
+}
+
+void PhScene3d::setPhysicsSubsteps(int substeps) {
+  substeps = std::max(1, substeps);
+  if (_impl->physicsSubsteps == substeps)
+    return;
+  _impl->physicsSubsteps = substeps;
+  notifyPropertyChanged("physicsSubsteps");
+}
+
+int PhScene3d::getPhysicsSubsteps() const { return _impl->physicsSubsteps; }
 
 PhNode3d *PhScene3d::getRootNode() { return _impl->rootNode.get(); }
 const PhNode3d *PhScene3d::getRootNode() const { return _impl->rootNode.get(); }
@@ -493,6 +545,132 @@ std::vector<PhObject *> PhScene3d::collectObjects() const {
   return out;
 }
 
+PhPhysicsSceneSnapshot PhScene3d::buildPhysicsSnapshot() const {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = getId();
+  snapshot.world.gravity = getPhysicsGravity();
+  snapshot.world.substeps = getPhysicsSubsteps();
+
+  std::unordered_set<std::string> shapeIds;
+  std::unordered_set<std::string> materialIds;
+
+  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+    if (!node || !node->isActiveInHierarchy())
+      return;
+    if (node->hasFlag(PhNodeFlag::EditorOnly))
+      return;
+
+    auto *body = node->getComponent<PhRigidBodyComponent3d>();
+    if (body && body->isEnabled() &&
+        !body->hasFlag(PhComponentFlag::EditorOnly)) {
+      PhPhysicsBodyDesc desc;
+      desc.bodyId = body->getId();
+      desc.nodeId = node->getId();
+      desc.motion = body->getMotionType();
+      desc.localTransform = node->transform();
+      desc.worldTransform = PhTransformf(node->getWorldMatrix());
+      desc.linearVelocity = body->getLinearVelocity();
+      desc.angularVelocity = body->getAngularVelocity();
+      desc.mass = body->getMass();
+      desc.gravityScale = body->getGravityScale();
+      desc.linearDamping = body->getLinearDamping();
+      desc.angularDamping = body->getAngularDamping();
+      desc.lockFlags = body->getLockFlags();
+      snapshot.bodies.push_back(std::move(desc));
+    }
+
+    for (auto *collider : node->getComponents<PhColliderComponent3d>()) {
+      if (!collider || !collider->isEnabled() ||
+          collider->hasFlag(PhComponentFlag::EditorOnly))
+        continue;
+
+      PhPhysicsColliderDesc desc;
+      desc.colliderId = collider->getId();
+      desc.nodeId = node->getId();
+      desc.localTransform = collider->getLocalTransform();
+      desc.trigger = collider->isTrigger();
+      desc.layer = collider->getLayer();
+      desc.mask = collider->getMask();
+
+      if (auto shapeRef = collider->getShape(); auto *shape = shapeRef.get()) {
+        desc.shapeId = shape->getId();
+        if (shapeIds.insert(desc.shapeId).second) {
+          PhCollisionShapeDesc shapeDesc;
+          shapeDesc.shapeId = shape->getId();
+          shapeDesc.type = shape->getShapeType();
+          shapeDesc.halfExtents = shape->getHalfExtents();
+          shapeDesc.radius = shape->getRadius();
+          shapeDesc.height = shape->getHeight();
+          if (auto mesh = shape->getMesh(); mesh.get())
+            shapeDesc.meshId = mesh->getId();
+          snapshot.shapes.push_back(std::move(shapeDesc));
+        }
+      }
+
+      if (auto materialRef = collider->getMaterial();
+          auto *material = materialRef.get()) {
+        desc.materialId = material->getId();
+        if (materialIds.insert(desc.materialId).second) {
+          PhPhysicsMaterialDesc materialDesc;
+          materialDesc.materialId = material->getId();
+          materialDesc.friction = material->getFriction();
+          materialDesc.restitution = material->getRestitution();
+          materialDesc.density = material->getDensity();
+          snapshot.materials.push_back(std::move(materialDesc));
+        }
+      }
+
+      snapshot.colliders.push_back(std::move(desc));
+    }
+
+    for (auto *joint : node->getComponents<PhJointComponent3d>()) {
+      if (!joint || !joint->isEnabled() ||
+          joint->hasFlag(PhComponentFlag::EditorOnly) || !body)
+        continue;
+
+      PhPhysicsJointDesc desc;
+      desc.jointId = joint->getId();
+      desc.bodyId = body->getId();
+      if (auto connected = joint->getConnectedBody().get())
+        desc.connectedBodyId = connected->getId();
+      desc.type = joint->getJointType();
+      desc.anchor = joint->getAnchor();
+      desc.axis = joint->getAxis();
+      desc.lowerLimit = joint->getLowerLimit();
+      desc.upperLimit = joint->getUpperLimit();
+      desc.motorEnabled = joint->isMotorEnabled();
+      desc.motorTarget = joint->getMotorTarget();
+      desc.motorStrength = joint->getMotorStrength();
+      snapshot.joints.push_back(std::move(desc));
+    }
+
+    for (auto *child : node->getChildren())
+      walk(child);
+  };
+
+  for (auto *child : getRootNode()->getChildren())
+    walk(child);
+  return snapshot;
+}
+
+void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
+  for (const auto &body : writeBack.bodies) {
+    auto *node = dynamic_cast<PhNode3d *>(findObjectById(body.nodeId));
+    if (!node)
+      continue;
+    if (body.hasTransform)
+      node->transform() = body.localTransform;
+    if (body.hasVelocity) {
+      if (auto *rigidBody = node->getComponent<PhRigidBodyComponent3d>()) {
+        if (body.bodyId.empty() || rigidBody->getId() == body.bodyId) {
+          rigidBody->setLinearVelocity(body.linearVelocity);
+          rigidBody->setAngularVelocity(body.angularVelocity);
+        }
+      }
+    }
+  }
+}
+
 PH_REGISTRATION {
   PhType<PhScene3d>("PhScene3d")
       .constructor<>()
@@ -503,5 +681,13 @@ PH_REGISTRATION {
       .property(
           "ambientLight",
           [](const PhScene3d &s) { return s.getAmbientLight(); },
-          [](PhScene3d &s, const PhColor &v) { s.setAmbientLight(v); });
+          [](PhScene3d &s, const PhColor &v) { s.setAmbientLight(v); })
+      .property("physicsEnabled", &PhScene3d::isPhysicsEnabled,
+                &PhScene3d::setPhysicsEnabled)
+      .property("physicsBackendName", &PhScene3d::getPhysicsBackendName,
+                &PhScene3d::setPhysicsBackendName)
+      .property("physicsGravity", &PhScene3d::getPhysicsGravity,
+                &PhScene3d::setPhysicsGravity)
+      .property("physicsSubsteps", &PhScene3d::getPhysicsSubsteps,
+                &PhScene3d::setPhysicsSubsteps);
 }

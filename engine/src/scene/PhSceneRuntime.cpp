@@ -7,6 +7,8 @@
 #include "PhImage.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPhysicsServer.hpp"
+#include "PhPhysicsWorld.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
@@ -103,6 +105,8 @@ struct PhSceneRuntime::Impl {
   PhSceneLifecycleSnapshot lifecycleSnapshot;
   mutable std::mutex objectDirectoryMutex;
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory;
+  std::unique_ptr<PhPhysicsWorld> physicsWorld;
+  std::string physicsBackendName;
 
   uint64_t tickLastTime = 0;
   double tickAccumulator = 0.0;
@@ -314,6 +318,41 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     _impl->tickAccumulator += frameTime;
     while (_impl->tickAccumulator >= fixedDt) {
       _impl->scene->update(fixedDt);
+      if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get())) {
+        if (!scene3d->isPhysicsEnabled()) {
+          _impl->physicsWorld.reset();
+          _impl->physicsBackendName.clear();
+        } else if (auto *physicsServer = PhEngine::getInstance()
+                                             .getSubsystem<PhPhysicsServer>()) {
+          std::string backendName = scene3d->getPhysicsBackendName();
+          PhPhysicsProvider *provider =
+              backendName.empty() ? physicsServer->getDefaultProvider()
+                                  : physicsServer->getProvider(backendName);
+          if (provider) {
+            backendName = provider->name();
+            PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot();
+            if (!_impl->physicsWorld ||
+                _impl->physicsBackendName != backendName) {
+              _impl->physicsWorld = provider->createWorld(snapshot.world);
+              _impl->physicsBackendName = backendName;
+              if (_impl->physicsWorld)
+                _impl->physicsWorld->rebuild(snapshot);
+            } else {
+              _impl->physicsWorld->syncFromScene(snapshot);
+            }
+
+            if (_impl->physicsWorld) {
+              const int substeps = std::max(1, snapshot.world.substeps);
+              const double subDt = fixedDt / static_cast<double>(substeps);
+              for (int i = 0; i < substeps; ++i)
+                _impl->physicsWorld->step(subDt);
+              PhPhysicsWriteBack writeBack;
+              _impl->physicsWorld->writeBack(writeBack);
+              scene3d->applyPhysicsWriteBack(writeBack);
+            }
+          }
+        }
+      }
       _impl->tickAccumulator -= fixedDt;
     }
   }
