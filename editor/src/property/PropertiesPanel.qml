@@ -18,6 +18,38 @@ Rectangle {
         return out.charAt(0).toUpperCase() + out.slice(1)
     }
 
+    function normalizedDataType(port) {
+        if (!port || !port.dataType)
+            return "any"
+        return ("" + port.dataType).toLowerCase()
+    }
+
+    function portColor(port) {
+        if (!port)
+            return "#6a6d75"
+        if (port.kind === "exec")
+            return "#f2c14e"
+
+        var t = normalizedDataType(port)
+        if (t === "number" || t === "float" || t === "double" || t === "int")
+            return "#4fc1ff"
+        if (t === "bool" || t === "boolean")
+            return "#c586c0"
+        if (t === "string" || t === "text" || t === "path")
+            return "#6a9955"
+        if (t.indexOf("image") >= 0)
+            return "#d16dff"
+        if (t.indexOf("texture") >= 0)
+            return "#4ec9b0"
+        if (t.indexOf("vec") >= 0 || t.indexOf("vector") >= 0)
+            return "#9cdcfe"
+        if (t.indexOf("object") >= 0 || t.indexOf("ref") >= 0)
+            return "#b5cea8"
+        if (t === "any")
+            return "#8a8d94"
+        return "#d7ba7d"
+    }
+
     // Opaque cover while no project is open.
     Rectangle {
         anchors.fill: parent
@@ -204,8 +236,14 @@ Rectangle {
             model: propertyModel.hasObject ? propertyModel.objectInputs : []
             delegate: RowLayout {
                 Layout.fillWidth: true; spacing: 6
+                Rectangle {
+                    Layout.preferredWidth: 10; Layout.preferredHeight: 10
+                    radius: 5
+                    color: root.portColor(modelData)
+                    border.color: "#1e1e1e"; border.width: 1
+                }
                 Text { text: root.humanizeName(modelData.name ?? ""); color: "#cccccc"; font.pixelSize: 11
-                       Layout.preferredWidth: 80; elide: Text.ElideRight }
+                       Layout.preferredWidth: 70; elide: Text.ElideRight }
                 Text { text: modelData.dataType ?? ""; color: "#808080"; font.pixelSize: 10 }
                 Item { Layout.fillWidth: true }
                 // Live value (refreshed each tick) falling back to the snapshot.
@@ -226,8 +264,14 @@ Rectangle {
             model: propertyModel.hasObject ? propertyModel.objectOutputs : []
             delegate: RowLayout {
                 Layout.fillWidth: true; spacing: 6
+                Rectangle {
+                    Layout.preferredWidth: 10; Layout.preferredHeight: 10
+                    radius: 5
+                    color: root.portColor(modelData)
+                    border.color: "#1e1e1e"; border.width: 1
+                }
                 Text { text: root.humanizeName(modelData.name ?? ""); color: "#cccccc"; font.pixelSize: 11
-                       Layout.preferredWidth: 80; elide: Text.ElideRight }
+                       Layout.preferredWidth: 70; elide: Text.ElideRight }
                 Text { text: modelData.dataType ?? ""; color: "#808080"; font.pixelSize: 10 }
                 Item { Layout.fillWidth: true }
                 // Live value (refreshed each tick) falling back to the snapshot.

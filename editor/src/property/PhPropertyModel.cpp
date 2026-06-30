@@ -2949,6 +2949,7 @@ QVariantList portInfoList(const std::vector<PhGraphPort *> &ports) {
     m["id"] = QString::fromStdString(p->getId());
     m["name"] = QString::fromStdString(p->getName());
     m["dataType"] = QString::fromStdString(p->dataType());
+    m["kind"] = p->isExec() ? QStringLiteral("exec") : QStringLiteral("data");
     m["value"] = formatPortValue(p->value());
     out.append(m);
   }
