@@ -1,15 +1,17 @@
 #include "PhGraphScene.hpp"
 #include "PhGraphConnection.hpp"
+#include "PhGraphExecutor.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
-#include <unordered_map>
-#include <unordered_set>
 
 struct PhGraphScene::Impl {
   std::vector<std::shared_ptr<PhGraphNode>> nodes;
   std::vector<std::shared_ptr<PhGraphConnection>> connections;
+  PhGraphExecutor executor;
+  double sceneTime = 0.0;
+  uint64_t frameIndex = 0;
 };
 
 PhGraphScene::PhGraphScene()
@@ -88,6 +90,10 @@ bool PhGraphScene::canConnect(const PhGraphPort *from,
     return false;
   if (from->getNode() == to->getNode())
     return false;
+  if (from->kind() != to->kind())
+    return false;
+  if (from->isExec())
+    return true;
   if (from->dataType() != "any" && to->dataType() != "any" &&
       from->dataType() != to->dataType())
     return false;
@@ -156,51 +162,7 @@ void PhGraphScene::rebindConnections() {
   }
 }
 
-void PhGraphScene::process() {
-  // Kahn topological sort over node-level dependencies derived from
-  // output->input connections. Cyclic remainders are skipped.
-  std::unordered_map<PhGraphNode *, int> indegree;
-  std::unordered_map<PhGraphNode *, std::vector<PhGraphNode *>> downstream;
-  // Each input port is fed by the output port of the connection targeting it.
-  std::unordered_map<PhGraphPort *, PhGraphPort *> feeders;
-  for (const auto &n : _impl->nodes)
-    indegree[n.get()] = 0;
-
-  for (const auto &c : _impl->connections) {
-    auto *from = c->fromPort();
-    auto *to = c->toPort();
-    if (!from || !to)
-      continue;
-    feeders[to] = from;
-    auto *src = from->getNode();
-    auto *dst = to->getNode();
-    if (!src || !dst || src == dst)
-      continue;
-    downstream[src].push_back(dst);
-    ++indegree[dst];
-  }
-
-  std::vector<PhGraphNode *> ready;
-  for (auto &[node, deg] : indegree)
-    if (deg == 0)
-      ready.push_back(node);
-
-  std::unordered_set<PhGraphNode *> processed;
-  while (!ready.empty()) {
-    auto *node = ready.back();
-    ready.pop_back();
-    if (!processed.insert(node).second)
-      continue;
-    // Pull upstream outputs into this node's inputs before evaluating.
-    for (auto *in : node->getInputs())
-      if (auto it = feeders.find(in); it != feeders.end() && it->second)
-        in->setValue(it->second->value());
-    node->process();
-    for (auto *next : downstream[node])
-      if (--indegree[next] == 0)
-        ready.push_back(next);
-  }
-}
+void PhGraphScene::process() { _impl->executor.processAll(*this); }
 
 std::vector<PhObject *> PhGraphScene::collectObjects() const {
   std::vector<PhObject *> out;
@@ -219,20 +181,23 @@ void PhGraphScene::onSceneUnload() {
     n->unload();
 }
 void PhGraphScene::onSceneStart() {
+  _impl->executor.reset();
+  _impl->sceneTime = 0.0;
+  _impl->frameIndex = 0;
   for (const auto &n : _impl->nodes)
     n->start();
 }
 void PhGraphScene::onSceneStop() {
   for (const auto &n : _impl->nodes)
     n->stop();
+  _impl->executor.reset();
 }
 void PhGraphScene::onSceneUpdate(double deltaTime) {
   for (const auto &n : _impl->nodes)
     n->update(deltaTime);
-  // While the scene is running, the loop drives dataflow evaluation each update
-  // (PhScene::update only reaches here in the Running state). Editing happens
-  // in the Stopped state, where process() is instead invoked explicitly.
-  process();
+  _impl->sceneTime += deltaTime;
+  _impl->executor.update(*this, PhGraphFrameContext{deltaTime, _impl->sceneTime,
+                                                    _impl->frameIndex++});
 }
 
 PH_REGISTRATION {

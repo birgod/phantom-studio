@@ -7,6 +7,7 @@ struct PhGraphNode::Impl {
   PhGraphScene *graph = nullptr;
   PhVector2f position{0.0f, 0.0f};
   float width = 0.0f;
+  PhGraphExecutionPolicy executionPolicy = PhGraphExecutionPolicy::EveryFrame;
   std::vector<std::shared_ptr<PhGraphPort>> ports;
 };
 
@@ -41,22 +42,43 @@ void PhGraphNode::setWidth(float width) {
   notifyPropertyChanged("width");
 }
 
+PhGraphExecutionPolicy PhGraphNode::executionPolicy() const {
+  return _impl->executionPolicy;
+}
+void PhGraphNode::setExecutionPolicy(PhGraphExecutionPolicy policy) {
+  if (_impl->executionPolicy == policy)
+    return;
+  _impl->executionPolicy = policy;
+  notifyPropertyChanged("executionPolicy");
+}
+
 PhGraphPort *PhGraphNode::addInput(const std::string &name,
-                                   std::string dataType) {
-  auto port = std::make_shared<PhGraphPort>(
-      name, PhGraphPortDirection::Input, std::move(dataType));
+                                   std::string dataType, PhGraphPortKind kind) {
+  auto port = std::make_shared<PhGraphPort>(name, PhGraphPortDirection::Input,
+                                            std::move(dataType));
+  port->setKind(kind);
   auto *raw = port.get();
   addPort(std::move(port));
   return raw;
 }
 
 PhGraphPort *PhGraphNode::addOutput(const std::string &name,
-                                    std::string dataType) {
-  auto port = std::make_shared<PhGraphPort>(
-      name, PhGraphPortDirection::Output, std::move(dataType));
+                                    std::string dataType,
+                                    PhGraphPortKind kind) {
+  auto port = std::make_shared<PhGraphPort>(name, PhGraphPortDirection::Output,
+                                            std::move(dataType));
+  port->setKind(kind);
   auto *raw = port.get();
   addPort(std::move(port));
   return raw;
+}
+
+PhGraphPort *PhGraphNode::addExecInput(const std::string &name) {
+  return addInput(name, "exec", PhGraphPortKind::Exec);
+}
+
+PhGraphPort *PhGraphNode::addExecOutput(const std::string &name) {
+  return addOutput(name, "exec", PhGraphPortKind::Exec);
 }
 
 void PhGraphNode::addPort(std::shared_ptr<PhGraphPort> port) {
@@ -125,5 +147,13 @@ PH_REGISTRATION {
           [](PhGraphNode &n, const PhVector2f &v) { n.setPosition(v); })
       .property(
           "width", [](const PhGraphNode &n) { return n.width(); },
-          [](PhGraphNode &n, float v) { n.setWidth(v); });
+          [](PhGraphNode &n, float v) { n.setWidth(v); })
+      .property(
+          "executionPolicy",
+          [](const PhGraphNode &n) {
+            return static_cast<int>(n.executionPolicy());
+          },
+          [](PhGraphNode &n, int v) {
+            n.setExecutionPolicy(static_cast<PhGraphExecutionPolicy>(v));
+          });
 }

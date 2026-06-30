@@ -1,12 +1,37 @@
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 
+namespace {
+bool samePortValue(const PhVariant &a, const PhVariant &b) {
+  if (a.getValueType() != b.getValueType()) {
+    if (a.isNumeric() && b.isNumeric())
+      return a.toReal() == b.toReal();
+    return false;
+  }
+  if (!a.isValid() || a.isNull())
+    return true;
+  if (a.isBool())
+    return a.toBool() == b.toBool();
+  if (a.isNumeric())
+    return a.toReal() == b.toReal();
+  if (a.isString())
+    return a.toString() == b.toString();
+  if (a.isObjectRef())
+    return a.getObjectRef() == b.getObjectRef();
+  if (a.isRawRef())
+    return a.getRawPtr() == b.getRawPtr();
+  return false;
+}
+} // namespace
+
 struct PhGraphPort::Impl {
   PhGraphNode *node = nullptr;
   PhGraphPortDirection direction = PhGraphPortDirection::Input;
+  PhGraphPortKind kind = PhGraphPortKind::Data;
   std::string dataType = "any";
   bool allowsMultiple = false;
   PhVariant value;
+  uint64_t revision = 0;
 };
 
 PhGraphPort::PhGraphPort() : _impl(std::make_unique<Impl>()) {
@@ -45,6 +70,20 @@ void PhGraphPort::setDataType(const std::string &dataType) {
   notifyPropertyChanged("dataType");
 }
 
+PhGraphPortKind PhGraphPort::kind() const { return _impl->kind; }
+void PhGraphPort::setKind(PhGraphPortKind kind) {
+  if (_impl->kind == kind)
+    return;
+  _impl->kind = kind;
+  notifyPropertyChanged("kind");
+}
+bool PhGraphPort::isData() const {
+  return _impl->kind == PhGraphPortKind::Data;
+}
+bool PhGraphPort::isExec() const {
+  return _impl->kind == PhGraphPortKind::Exec;
+}
+
 bool PhGraphPort::allowsMultipleConnections() const {
   return _impl->allowsMultiple;
 }
@@ -59,7 +98,13 @@ PhGraphNode *PhGraphPort::getNode() const { return _impl->node; }
 void PhGraphPort::setNode(PhGraphNode *node) { _impl->node = node; }
 
 const PhVariant &PhGraphPort::value() const { return _impl->value; }
-void PhGraphPort::setValue(PhVariant value) { _impl->value = std::move(value); }
+void PhGraphPort::setValue(PhVariant value) {
+  if (samePortValue(_impl->value, value))
+    return;
+  _impl->value = std::move(value);
+  ++_impl->revision;
+}
+uint64_t PhGraphPort::revision() const { return _impl->revision; }
 
 PH_REGISTRATION {
   PhType<PhGraphPort>("PhGraphPort")
@@ -74,6 +119,12 @@ PH_REGISTRATION {
       .property(
           "dataType", [](const PhGraphPort &p) { return p.dataType(); },
           [](PhGraphPort &p, const std::string &v) { p.setDataType(v); })
+      .property(
+          "kind",
+          [](const PhGraphPort &p) { return static_cast<int>(p.kind()); },
+          [](PhGraphPort &p, int v) {
+            p.setKind(static_cast<PhGraphPortKind>(v));
+          })
       .property(
           "allowsMultiple",
           [](const PhGraphPort &p) { return p.allowsMultipleConnections(); },

@@ -27,6 +27,7 @@
 #include <PhSelectNode.hpp>
 #include <PhSetPropertyNode.hpp>
 #include <PhSineNode.hpp>
+#include <PhTickNode.hpp>
 #include <PhTimeNode.hpp>
 #include <PhValueNode.hpp>
 #include <PhVec3Node.hpp>
@@ -50,6 +51,41 @@ public:
   void process() override {
     if (sink)
       sink->push_back(tag);
+  }
+};
+
+class CountingGraphNode : public PhGraphNode {
+public:
+  int processCount = 0;
+
+  CountingGraphNode() {
+    addInput("in", "number");
+    addOutput("out", "number");
+  }
+
+  void process() override {
+    ++processCount;
+    auto inputs = getInputs();
+    auto outputs = getOutputs();
+    if (!inputs.empty() && !outputs.empty())
+      outputs.front()->setValue(inputs.front()->value());
+  }
+};
+
+class ExecCountingGraphNode : public PhGraphNode {
+public:
+  int processCount = 0;
+
+  ExecCountingGraphNode() {
+    addExecInput("in");
+    addOutput("count", "number");
+  }
+
+  void process() override {
+    ++processCount;
+    auto outputs = getOutputs();
+    if (!outputs.empty())
+      outputs.front()->setValue(processCount);
   }
 };
 
@@ -88,15 +124,30 @@ TEST(PhGraphNodeTest, AddPorts) {
   auto *a = node.addInput("a", "float");
   auto *b = node.addInput("b", "float");
   auto *out = node.addOutput("out", "float");
+  auto *exec = node.addExecOutput("tick");
 
   EXPECT_EQ(node.getInputs().size(), 2u);
-  EXPECT_EQ(node.getOutputs().size(), 1u);
-  EXPECT_EQ(node.getAllPorts().size(), 3u);
+  EXPECT_EQ(node.getOutputs().size(), 2u);
+  EXPECT_EQ(node.getAllPorts().size(), 4u);
   EXPECT_TRUE(a->isInput());
   EXPECT_TRUE(out->isOutput());
+  EXPECT_TRUE(out->isData());
+  EXPECT_TRUE(exec->isExec());
   EXPECT_EQ(b->dataType(), "float");
   EXPECT_EQ(node.findPort(a->getId()), a);
   EXPECT_EQ(a->getNode(), &node);
+}
+
+TEST(PhGraphNodeTest, PortRevisionTracksValueChanges) {
+  PhGraphNode node;
+  auto *out = node.addOutput("out", "number");
+  EXPECT_EQ(out->revision(), 0u);
+  out->setValue(1.0);
+  EXPECT_EQ(out->revision(), 1u);
+  out->setValue(1.0);
+  EXPECT_EQ(out->revision(), 1u);
+  out->setValue(2.0);
+  EXPECT_EQ(out->revision(), 2u);
 }
 
 TEST(PhGraphNodeTest, RemovePort) {
@@ -205,6 +256,17 @@ TEST(PhGraphSceneTest, TypeMismatchRejected) {
   auto *bin = b->addInput("in", "string");
   EXPECT_FALSE(scene.canConnect(aout, bin));
   EXPECT_EQ(scene.connect(aout, bin), nullptr);
+}
+
+TEST(PhGraphSceneTest, PortKindMismatchRejected) {
+  PhGraphScene scene;
+  auto *a = scene.addNode(std::make_shared<PhGraphNode>("A"));
+  auto *b = scene.addNode(std::make_shared<PhGraphNode>("B"));
+  auto *exec = a->addExecOutput("tick");
+  auto *data = b->addInput("in", "any");
+
+  EXPECT_FALSE(scene.canConnect(exec, data));
+  EXPECT_EQ(scene.connect(exec, data), nullptr);
 }
 
 TEST(PhGraphSceneTest, RemoveNodeDropsConnections) {
@@ -790,6 +852,54 @@ TEST(PhGraphDataflowTest, TimeSineChain) {
   scene.update(0.5);
   EXPECT_DOUBLE_EQ(t->time(), 1.0);
   EXPECT_NEAR(sp->getOutputs()[0]->value().toReal(), 2.0 * std::sin(1.0), 1e-9);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, OnInputChangedSkipsUnchangedInputs) {
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto counter = std::make_shared<CountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
+  value->setValue(1.0);
+
+  auto *vp = scene.addNode(value);
+  auto *cp = static_cast<CountingGraphNode *>(scene.addNode(counter));
+  scene.connect(vp->getOutputs()[0], cp->getInputs()[0]);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(cp->processCount, 1);
+  EXPECT_DOUBLE_EQ(cp->getOutputs()[0]->value().toReal(), 1.0);
+
+  scene.update(0.016);
+  EXPECT_EQ(cp->processCount, 1);
+
+  value->setValue(2.0);
+  scene.update(0.016);
+  EXPECT_EQ(cp->processCount, 2);
+  EXPECT_DOUBLE_EQ(cp->getOutputs()[0]->value().toReal(), 2.0);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, TickExecRunsOnExecuteNode) {
+  PhGraphScene scene;
+  auto tick = std::make_shared<PhTickNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *tp = static_cast<PhTickNode *>(scene.addNode(tick));
+  auto *cp = static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  scene.connect(tp->getOutputs()[0], cp->getInputs()[0]);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(tp->tickCount(), 1u);
+  EXPECT_EQ(cp->processCount, 1);
+
+  scene.update(0.016);
+  EXPECT_EQ(tp->tickCount(), 2u);
+  EXPECT_EQ(cp->processCount, 2);
+  EXPECT_DOUBLE_EQ(cp->getOutputs()[0]->value().toReal(), 2.0);
   scene.stop();
 }
 

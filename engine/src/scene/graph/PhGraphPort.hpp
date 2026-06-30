@@ -3,12 +3,14 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhVariant.hpp"
+#include <cstdint>
 #include <memory>
 #include <string>
 
 class PhGraphNode;
 
 enum class PhGraphPortDirection { Input, Output };
+enum class PhGraphPortKind { Data, Exec };
 
 // A typed connection point on a node. Identity (PhObject id) is stable across
 // save/load so connections can reference ports by id.
@@ -36,6 +38,11 @@ public:
   const std::string &dataType() const;
   void setDataType(const std::string &dataType);
 
+  PhGraphPortKind kind() const;
+  void setKind(PhGraphPortKind kind);
+  bool isData() const;
+  bool isExec() const;
+
   // Whether an input accepts multiple incoming connections. Single-value
   // inputs (the default) keep only the most recent connection.
   bool allowsMultipleConnections() const;
@@ -47,4 +54,5 @@ public:
   // Transient dataflow value (carried during process(); not serialized).
   const PhVariant &value() const;
   void setValue(PhVariant value);
+  uint64_t revision() const;
 };

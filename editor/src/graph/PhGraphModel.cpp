@@ -533,10 +533,25 @@ QVariantList portList(const std::vector<PhGraphPort *> &ports) {
     m["id"] = QString::fromStdString(p->getId());
     m["name"] = QString::fromStdString(p->getName());
     m["dataType"] = QString::fromStdString(p->dataType());
+    m["kind"] = p->isExec() ? QStringLiteral("exec") : QStringLiteral("data");
     m["value"] = formatPortValue(p->value());
     out.append(m);
   }
   return out;
+}
+
+QString executionPolicyName(PhGraphExecutionPolicy policy) {
+  switch (policy) {
+  case PhGraphExecutionPolicy::EveryFrame:
+    return QStringLiteral("everyFrame");
+  case PhGraphExecutionPolicy::OnInputChanged:
+    return QStringLiteral("onInputChanged");
+  case PhGraphExecutionPolicy::OnExecute:
+    return QStringLiteral("onExecute");
+  case PhGraphExecutionPolicy::Manual:
+    return QStringLiteral("manual");
+  }
+  return QStringLiteral("everyFrame");
 }
 
 // Addressable objects across all registered scenes for target pickers. This is
@@ -796,6 +811,7 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene,
     m["locked"] = n->isLockedInHierarchy();
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
+    m["executionPolicy"] = executionPolicyName(n->executionPolicy());
     m["params"] = nodeParams(n, targetOptions);
     out.append(m);
   }
