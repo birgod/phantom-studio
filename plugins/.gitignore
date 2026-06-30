@@ -22,6 +22,8 @@
 !PhantomGemini/**
 !PhantomJolt/
 !PhantomJolt/**
+!PhantomMujoco/
+!PhantomMujoco/**
 !PhantomPCL/
 !PhantomPCL/**
 
