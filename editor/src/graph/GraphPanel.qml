@@ -29,6 +29,7 @@ Rectangle {
     property var portVals: ({})
     property var previousPortVals: ({})
     property var pulsePorts: ({})
+    property var dataPulseConnections: ({})
     property int pulseSerial: 0
 
     // Live drag overrides (id -> {x,y}) and a revision counter that geometry
@@ -66,9 +67,9 @@ Rectangle {
         portMap = pm
         portById = ports
         live = ({})
-        portVals = ({})
-        previousPortVals = ({})
+        syncPortValues(graphModel ? graphModel.portValues() : ({}))
         pulsePorts = ({})
+        dataPulseConnections = ({})
         rev++
     }
 
@@ -202,23 +203,47 @@ Rectangle {
         return portColor(portById[portId])
     }
 
+    function syncPortValues(values) {
+        var next = values || ({})
+        previousPortVals = next
+        portVals = next
+    }
+
     function updatePortValues(values) {
         var next = values || ({})
         var pulses = {}
         var changed = false
         for (var key in next) {
             var port = portById[key]
-            if (!port || port.kind !== "exec")
+            var portMeta = portMap[key]
+            if (!port || !portMeta || portMeta.side !== "out")
                 continue
             if (previousPortVals[key] !== next[key]) {
-                pulses[key] = ++pulseSerial
-                changed = true
+                if (port.kind === "exec") {
+                    pulses[key] = ++pulseSerial
+                    changed = true
+                }
+            }
+        }
+        var dataPulses = {}
+        var dataChanged = false
+        for (var i = 0; i < connData.length; ++i) {
+            var c = connData[i]
+            var from = portById[c.from]
+            if (!from || from.kind === "exec")
+                continue
+            if (previousPortVals[c.from] !== next[c.from]
+                    || previousPortVals[c.to] !== next[c.to]) {
+                dataPulses[c.id] = ++pulseSerial
+                dataChanged = true
             }
         }
         previousPortVals = next
         portVals = next
         if (changed)
             pulsePorts = pulses
+        if (dataChanged)
+            dataPulseConnections = dataPulses
     }
 
     function portsCompatible(fromId, toId) {
@@ -381,10 +406,21 @@ Rectangle {
                 required property var modelData
                 property var a: { root.rev; root.portCenter(modelData.from) }
                 property var b: { root.rev; root.portCenter(modelData.to) }
-                property int pulseToken: root.pulsePorts[modelData.from] || 0
+                readonly property var fromPort: root.portById[modelData.from]
+                readonly property bool execLine:
+                    fromPort && fromPort.kind === "exec"
+                property int pulseToken:
+                    execLine ? (root.pulsePorts[modelData.from] || 0) : 0
+                property int dataPulseToken:
+                    execLine ? 0 : (root.dataPulseConnections[modelData.id] || 0)
                 property real pulseAlpha: 0
                 property real pulseProgress: 0
                 property bool pulseActive: false
+                property real dataPulseAlpha: 0
+                property real dataPulseProgress: 0
+                property bool dataPulseActive: false
+                readonly property color dataFlowColor:
+                    Qt.lighter(root.portIdColor(modelData.from), 1.55)
                 readonly property real lineDx:
                     (b ? b.x : 0) - (a ? a.x : 0)
                 readonly property real lineDy:
@@ -404,6 +440,16 @@ Rectangle {
                     pulseAlpha = 1.0
                     pulseActive = true
                     pulseHold.restart()
+                }
+                onDataPulseTokenChanged: {
+                    if (dataPulseToken <= 0)
+                        return
+                    dataPulseFade.stop()
+                    if (!dataPulseActive)
+                        dataPulseProgress = 0.0
+                    dataPulseAlpha = 0.52
+                    dataPulseActive = true
+                    dataPulseHold.restart()
                 }
 
                 NumberAnimation {
@@ -432,10 +478,39 @@ Rectangle {
                     repeat: false
                     onTriggered: pulseFade.restart()
                 }
+                NumberAnimation {
+                    id: dataPulse
+                    target: conn
+                    property: "dataPulseProgress"
+                    from: 0.0
+                    to: 1.0
+                    duration: 620
+                    loops: Animation.Infinite
+                    running: conn.dataPulseActive
+                    easing.type: Easing.Linear
+                }
+                NumberAnimation {
+                    id: dataPulseFade
+                    target: conn
+                    property: "dataPulseAlpha"
+                    to: 0.0
+                    duration: 240
+                    easing.type: Easing.OutQuad
+                    onFinished: conn.dataPulseActive = false
+                }
+                Timer {
+                    id: dataPulseHold
+                    interval: 150
+                    repeat: false
+                    onTriggered: dataPulseFade.restart()
+                }
 
                 ShapePath {
-                    strokeColor: root.portIdColor(modelData.from)
-                    strokeWidth: 2
+                    strokeColor: lineHover.hovered
+                                 ? Qt.lighter(root.portIdColor(modelData.from),
+                                              1.3)
+                                 : root.portIdColor(modelData.from)
+                    strokeWidth: lineHover.hovered ? 3 : 2
                     fillColor: "transparent"
                     startX: conn.a ? conn.a.x : 0
                     startY: conn.a ? conn.a.y : 0
@@ -444,12 +519,14 @@ Rectangle {
                         y: conn.b ? conn.b.y : 0
                     }
                 }
-
                 Item {
                     id: pulseFlow
-                    visible: conn.visible && conn.pulseAlpha > 0
+                    visible: conn.visible
+                             && (conn.execLine ? conn.pulseAlpha
+                                               : conn.dataPulseAlpha) > 0
                              && conn.lineLength > 1
-                    opacity: conn.pulseAlpha
+                    opacity: conn.execLine ? conn.pulseAlpha
+                                           : conn.dataPulseAlpha
                     x: conn.a ? conn.a.x : 0
                     y: conn.a ? conn.a.y : 0
                     width: conn.lineLength
@@ -459,8 +536,14 @@ Rectangle {
 
                     Rectangle {
                         readonly property real segmentWidth:
-                            Math.max(28, Math.min(72, conn.lineLength * 0.38))
-                        x: conn.lineLength * conn.pulseProgress
+                            conn.execLine
+                            ? Math.max(28, Math.min(72,
+                                                    conn.lineLength * 0.38))
+                            : Math.max(22, Math.min(58,
+                                                    conn.lineLength * 0.30))
+                        x: conn.lineLength * (conn.execLine
+                                               ? conn.pulseProgress
+                                               : conn.dataPulseProgress)
                            - segmentWidth * 0.5
                         y: -height / 2
                         width: segmentWidth
@@ -470,15 +553,25 @@ Rectangle {
                             orientation: Gradient.Horizontal
                             GradientStop {
                                 position: 0.0
-                                color: Qt.rgba(1.0, 0.95, 0.45, 0.0)
+                                color: conn.execLine
+                                       ? Qt.rgba(1.0, 0.95, 0.45, 0.0)
+                                       : Qt.rgba(conn.dataFlowColor.r,
+                                                 conn.dataFlowColor.g,
+                                                 conn.dataFlowColor.b, 0.0)
                             }
                             GradientStop {
                                 position: 0.5
-                                color: Qt.rgba(1.0, 0.98, 0.75, 1.0)
+                                color: conn.execLine
+                                       ? Qt.rgba(1.0, 0.98, 0.75, 1.0)
+                                       : conn.dataFlowColor
                             }
                             GradientStop {
                                 position: 1.0
-                                color: Qt.rgba(1.0, 0.95, 0.45, 0.0)
+                                color: conn.execLine
+                                       ? Qt.rgba(1.0, 0.95, 0.45, 0.0)
+                                       : Qt.rgba(conn.dataFlowColor.r,
+                                                 conn.dataFlowColor.g,
+                                                 conn.dataFlowColor.b, 0.0)
                             }
                         }
                     }
