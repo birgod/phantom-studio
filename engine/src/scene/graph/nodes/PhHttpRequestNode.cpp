@@ -2,6 +2,7 @@
 #include "PhGraphPort.hpp"
 #include "PhHttpClient.hpp"
 #include "PhReflection.hpp"
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -41,6 +42,7 @@ struct PhHttpRequestNode::Impl {
   // Published outputs (graph thread), emitted every tick.
   int status = 0;
   std::string response;
+  uint64_t donePulse = 0;
 };
 
 PhHttpRequestNode::PhHttpRequestNode() : _impl(std::make_unique<Impl>()) {
@@ -49,6 +51,7 @@ PhHttpRequestNode::PhHttpRequestNode() : _impl(std::make_unique<Impl>()) {
   addInput("body", "string");
   addOutput("status", "number");
   addOutput("response", "string");
+  addExecOutput("done");
 }
 
 PhHttpRequestNode::~PhHttpRequestNode() = default;
@@ -119,6 +122,7 @@ void PhHttpRequestNode::runJob() {
 void PhHttpRequestNode::publishResult() {
   _impl->status = _impl->resultStatus;
   _impl->response = _impl->resultBody;
+  ++_impl->donePulse;
 }
 
 void PhHttpRequestNode::onProcessTick() {
@@ -127,6 +131,8 @@ void PhHttpRequestNode::onProcessTick() {
     outs[0]->setValue(PhVariant(_impl->status));
   if (outs.size() > 1)
     outs[1]->setValue(PhVariant(_impl->response));
+  if (outs.size() > 2 && _impl->donePulse > 0)
+    outs[2]->setValue(_impl->donePulse);
 }
 
 PH_REGISTRATION {

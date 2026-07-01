@@ -5,6 +5,7 @@
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
+#include <cstdint>
 
 struct PhLlmNode::Impl {
   // Authoring properties (graph thread).
@@ -28,6 +29,7 @@ struct PhLlmNode::Impl {
   // Published outputs (graph thread), emitted every tick.
   std::string response;
   std::string error;
+  uint64_t donePulse = 0;
 };
 
 PhLlmNode::PhLlmNode() : _impl(std::make_unique<Impl>()) {
@@ -36,6 +38,7 @@ PhLlmNode::PhLlmNode() : _impl(std::make_unique<Impl>()) {
   addInput("system", "string");
   addOutput("response", "string");
   addOutput("error", "string");
+  addExecOutput("done");
 }
 
 PhLlmNode::~PhLlmNode() = default;
@@ -130,6 +133,7 @@ void PhLlmNode::runJob() {
 void PhLlmNode::publishResult() {
   _impl->response = _impl->resultText;
   _impl->error = _impl->resultError;
+  ++_impl->donePulse;
 }
 
 void PhLlmNode::onProcessTick() {
@@ -138,6 +142,8 @@ void PhLlmNode::onProcessTick() {
     outs[0]->setValue(PhVariant(_impl->response));
   if (outs.size() > 1)
     outs[1]->setValue(PhVariant(_impl->error));
+  if (outs.size() > 2 && _impl->donePulse > 0)
+    outs[2]->setValue(_impl->donePulse);
 }
 
 PH_REGISTRATION {

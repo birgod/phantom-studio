@@ -55,24 +55,38 @@ TEST(PhLlmNode, CompletesViaDefaultProvider) {
   auto *server = ensureAiServer();
   server->registerProvider(std::make_shared<MockProvider>());
 
-  PhLlmNode node;
-  node.getInputs()[0]->setValue(PhVariant(std::string("hello")));
+  {
+    PhLlmNode node;
+    node.getInputs()[0]->setValue(PhVariant(std::string("hello")));
 
-  EXPECT_EQ(driveUntilResponse(node), "echo:hello");
+    EXPECT_EQ(driveUntilResponse(node), "echo:hello");
+    ASSERT_GT(node.getOutputs().size(), 2u);
+    EXPECT_TRUE(node.getOutputs()[2]->isExec());
+    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+  }
+
+  PhEngine::getInstance().finalize();
 }
 
 TEST(PhLlmNode, ReportsErrorWhenProviderMissing) {
   ensureAiServer(); // present but no provider named "nope"
 
-  PhLlmNode node;
-  node.setProvider("nope");
-  node.getInputs()[0]->setValue(PhVariant(std::string("hi")));
+  {
+    PhLlmNode node;
+    node.setProvider("nope");
+    node.getInputs()[0]->setValue(PhVariant(std::string("hi")));
 
-  std::string error;
-  for (int i = 0; i < 200000 && error.empty(); ++i) {
-    node.process();
-    error = node.getOutputs()[1]->value().toString();
-    std::this_thread::yield();
+    std::string error;
+    for (int i = 0; i < 200000 && error.empty(); ++i) {
+      node.process();
+      error = node.getOutputs()[1]->value().toString();
+      std::this_thread::yield();
+    }
+    EXPECT_NE(error.find("provider not found"), std::string::npos);
+    ASSERT_GT(node.getOutputs().size(), 2u);
+    EXPECT_TRUE(node.getOutputs()[2]->isExec());
+    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
   }
-  EXPECT_NE(error.find("provider not found"), std::string::npos);
+
+  PhEngine::getInstance().finalize();
 }

@@ -30,10 +30,10 @@ struct HttpFixture : ::testing::Test {
   std::string base;
 
   void SetUp() override {
-    server.get("/hello", [](const PhHttpServer::Request &,
-                            PhHttpServer::Reply &reply) {
-      reply.set(200, "world", "text/plain");
-    });
+    server.get("/hello",
+               [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+                 reply.set(200, "world", "text/plain");
+               });
     server.post("/echo", [](const PhHttpServer::Request &req,
                             PhHttpServer::Reply &reply) {
       reply.set(200, req.body, "text/plain");
@@ -67,6 +67,9 @@ TEST_F(HttpFixture, GetReturnsResponse) {
   }
   EXPECT_EQ(status, 200);
   EXPECT_EQ(body, "world");
+  ASSERT_GT(node.getOutputs().size(), 2u);
+  EXPECT_TRUE(node.getOutputs()[2]->isExec());
+  EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
 
   node.stop();
 }
@@ -77,8 +80,8 @@ TEST_F(HttpFixture, PostSendsBody) {
   node.setMethod(PhHttpRequestNode::Method::Post);
   node.start();
 
-  node.getInputs()[1]->setValue(PhVariant(std::string("ping")));  // body
-  node.getInputs()[0]->setValue(PhVariant(std::string("go")));    // trigger
+  node.getInputs()[1]->setValue(PhVariant(std::string("ping"))); // body
+  node.getInputs()[0]->setValue(PhVariant(std::string("go")));   // trigger
 
   int status = -1;
   std::string body;
@@ -93,6 +96,9 @@ TEST_F(HttpFixture, PostSendsBody) {
   }
   EXPECT_EQ(status, 200);
   EXPECT_EQ(body, "ping");
+  ASSERT_GT(node.getOutputs().size(), 2u);
+  EXPECT_TRUE(node.getOutputs()[2]->isExec());
+  EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
 
   node.stop();
 }
