@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -135,6 +136,7 @@ struct PhProcessNode::Impl {
   bool running = false;
   bool timedOut = false;
   std::string status = "idle";
+  uint64_t donePulse = 0;
 };
 
 PhProcessNode::PhProcessNode() : _impl(std::make_unique<Impl>()) {
@@ -147,6 +149,7 @@ PhProcessNode::PhProcessNode() : _impl(std::make_unique<Impl>()) {
   addOutput("output", "string");
   addOutput("timedOut", "bool");
   addOutput("status", "string");
+  addExecOutput("done");
 }
 
 PhProcessNode::~PhProcessNode() = default;
@@ -309,6 +312,7 @@ void PhProcessNode::publishResult() {
   _impl->running = false;
   _impl->timedOut = _impl->resultTimedOut;
   _impl->status = std::move(_impl->resultStatus);
+  ++_impl->donePulse;
 }
 
 void PhProcessNode::onProcessTick() {
@@ -323,6 +327,8 @@ void PhProcessNode::onProcessTick() {
     outs[3]->setValue(_impl->timedOut);
   if (outs.size() > 4)
     outs[4]->setValue(_impl->status);
+  if (outs.size() > 5 && _impl->donePulse > 0)
+    outs[5]->setValue(_impl->donePulse);
 }
 
 PH_REGISTRATION {

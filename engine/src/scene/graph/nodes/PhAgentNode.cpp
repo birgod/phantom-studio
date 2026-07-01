@@ -6,6 +6,7 @@
 #include "PhGraphPort.hpp"
 #include "PhMcpServer.hpp"
 #include "PhReflection.hpp"
+#include <cstdint>
 
 namespace {
 constexpr const char *kDefaultSystemPrompt =
@@ -36,6 +37,7 @@ struct PhAgentNode::Impl {
   // Published outputs.
   std::string response;
   std::string error;
+  uint64_t donePulse = 0;
 
   // Persistent backends (one is used per the provider): keep context across
   // triggers. PhAgentSession = in-engine API loop; PhCliAgent = CLI providers.
@@ -50,6 +52,7 @@ PhAgentNode::PhAgentNode() : _impl(std::make_unique<Impl>()) {
   addInput("prompt", "string");
   addOutput("response", "string");
   addOutput("error", "string");
+  addExecOutput("done");
 }
 
 PhAgentNode::~PhAgentNode() = default;
@@ -162,6 +165,7 @@ void PhAgentNode::runJob() {
 void PhAgentNode::publishResult() {
   _impl->response = _impl->resultText;
   _impl->error = _impl->resultError;
+  ++_impl->donePulse;
 }
 
 void PhAgentNode::onProcessTick() {
@@ -170,6 +174,8 @@ void PhAgentNode::onProcessTick() {
     outs[0]->setValue(PhVariant(_impl->response));
   if (outs.size() > 1)
     outs[1]->setValue(PhVariant(_impl->error));
+  if (outs.size() > 2 && _impl->donePulse > 0)
+    outs[2]->setValue(_impl->donePulse);
 }
 
 PH_REGISTRATION {

@@ -29,6 +29,7 @@
 #include <PhSineNode.hpp>
 #include <PhTickNode.hpp>
 #include <PhTimeNode.hpp>
+#include <PhTimerNode.hpp>
 #include <PhValueNode.hpp>
 #include <PhVec3Node.hpp>
 #include <PhVector.hpp>
@@ -900,6 +901,36 @@ TEST(PhGraphDataflowTest, TickExecRunsOnExecuteNode) {
   EXPECT_EQ(tp->tickCount(), 2u);
   EXPECT_EQ(cp->processCount, 2);
   EXPECT_DOUBLE_EQ(cp->getOutputs()[0]->value().toReal(), 2.0);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, TimerExecRunsOnInterval) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  timer->setIntervalSeconds(0.5);
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *tp = static_cast<PhTimerNode *>(scene.addNode(timer));
+  auto *cp = static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  scene.connect(tp->getOutputs()[0], cp->getInputs()[0]);
+
+  scene.start();
+  scene.update(0.25);
+  EXPECT_EQ(tp->tickCount(), 0u);
+  EXPECT_EQ(cp->processCount, 0);
+
+  scene.update(0.25);
+  EXPECT_EQ(tp->tickCount(), 1u);
+  EXPECT_EQ(cp->processCount, 1);
+
+  scene.update(0.49);
+  EXPECT_EQ(tp->tickCount(), 1u);
+  EXPECT_EQ(cp->processCount, 1);
+
+  scene.update(0.01);
+  EXPECT_EQ(tp->tickCount(), 2u);
+  EXPECT_EQ(cp->processCount, 2);
   scene.stop();
 }
 

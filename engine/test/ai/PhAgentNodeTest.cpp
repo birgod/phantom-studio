@@ -57,6 +57,17 @@ TEST(PhAgentNode, RunsAutonomousTurn) {
       std::this_thread::yield();
     }
     EXPECT_EQ(response, "agent done");
+    ASSERT_GT(node.getOutputs().size(), 2u);
+    EXPECT_TRUE(node.getOutputs()[2]->isExec());
+    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+
+    node.getInputs()[0]->setValue(PhVariant(std::string("go-again")));
+    for (int i = 0; i < 200000 && node.getOutputs()[2]->value().toInteger() < 2;
+         ++i) {
+      node.process();
+      std::this_thread::yield();
+    }
+    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 2);
   }
 
   PhEngine::getInstance().finalize();

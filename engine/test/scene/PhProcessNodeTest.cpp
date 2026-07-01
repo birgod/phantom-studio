@@ -2,6 +2,7 @@
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
 #include "PhTickNode.hpp"
+#include "PhTimerNode.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <chrono>
@@ -10,6 +11,24 @@
 #include <thread>
 
 namespace {
+
+class ExecCounterNode : public PhGraphNode {
+public:
+  int count = 0;
+
+  ExecCounterNode() {
+    setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+    addExecInput("in");
+    addOutput("count", "number");
+  }
+
+  void process() override {
+    ++count;
+    auto outs = getOutputs();
+    if (!outs.empty())
+      outs.front()->setValue(count);
+  }
+};
 
 struct ProcessCommand {
   std::string program;
@@ -103,6 +122,41 @@ TEST(PhProcessNode, RunsFromGraphExecTrigger) {
 
   EXPECT_EQ(exitCodeOf(*processPtr), 0);
   EXPECT_EQ(outputOf(*processPtr), "graph-process\n");
+}
+
+TEST(PhProcessNode, DoneExecTriggersDownstreamNode) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  auto process = std::make_shared<PhProcessNode>();
+  auto counter = std::make_shared<ExecCounterNode>();
+  const auto command = shellCommand("printf done-chain");
+  timer->setIntervalSeconds(0.01);
+  process->setProgram(command.program);
+  process->setArguments(command.arguments);
+
+  auto *timerPtr = static_cast<PhTimerNode *>(scene.addNode(timer));
+  auto *processPtr = static_cast<PhProcessNode *>(scene.addNode(process));
+  auto *counterPtr = static_cast<ExecCounterNode *>(scene.addNode(counter));
+  ASSERT_NE(
+      scene.connect(timerPtr->getOutputs()[0], processPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_GT(processPtr->getOutputs().size(), 5u);
+  ASSERT_TRUE(processPtr->getOutputs()[5]->isExec());
+  ASSERT_NE(
+      scene.connect(processPtr->getOutputs()[5], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  for (int i = 0; i < 600 && counterPtr->count < 2; ++i) {
+    scene.update(0.01);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  scene.stop();
+
+  EXPECT_EQ(counterPtr->count, 2);
+  EXPECT_EQ(processPtr->getOutputs()[5]->value().toInteger(), 2);
+  EXPECT_EQ(exitCodeOf(*processPtr), 0);
+  EXPECT_EQ(outputOf(*processPtr), "done-chain\n");
 }
 
 TEST(PhProcessNode, SendsEnvironmentAndStdin) {
