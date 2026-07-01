@@ -48,6 +48,12 @@ void PhAsyncGraphNode::setTriggerPolicy(PhAsyncTriggerPolicy policy) {
   notifyPropertyChanged("triggerPolicy");
 }
 
+bool PhAsyncGraphNode::running() const { return _pending.valid(); }
+
+bool PhAsyncGraphNode::deferredTriggerPending() const {
+  return _hasDeferredTrigger;
+}
+
 bool PhAsyncGraphNode::detectTrigger(const PhVariant &value) {
   if (!value.isValid())
     return false;
@@ -119,5 +125,8 @@ PH_REGISTRATION {
           [](PhAsyncGraphNode &n, int v) {
             n.setTriggerPolicy(static_cast<PhAsyncTriggerPolicy>(v));
           })
-      .property_meta("enum", "AsyncTriggerPolicy");
+      .property_meta("enum", "AsyncTriggerPolicy")
+      .readonly_property("running", &PhAsyncGraphNode::running)
+      .readonly_property("deferredTriggerPending",
+                         &PhAsyncGraphNode::deferredTriggerPending);
 }

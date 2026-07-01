@@ -2,6 +2,7 @@
 #include "PhEnumInfo.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhPropertyInfo.hpp"
 #include "PhTickNode.hpp"
 #include "PhTimerNode.hpp"
 #include "PhTypeInfo.hpp"
@@ -207,6 +208,47 @@ TEST(PhProcessNode, TriggerWhileRunningRunsAgainAfterFinish) {
   EXPECT_EQ(outputOf(*processPtr), expectedOutput);
 }
 
+TEST(PhProcessNode, ReportsAsyncRunningAndDeferredTriggerState) {
+  PhProcessNode node;
+#if defined(_WIN32)
+  const auto command =
+      shellCommand("ping -n 2 127.0.0.1 >NUL & <nul set /p=state");
+#else
+  const auto command = shellCommand("sleep 0.05; printf state");
+#endif
+  node.setProgram(command.program);
+  node.setArguments(command.arguments);
+  node.start();
+
+  EXPECT_FALSE(node.running());
+  EXPECT_FALSE(node.deferredTriggerPending());
+
+  node.getInputs()[0]->setValue("first");
+  node.process();
+  EXPECT_TRUE(node.running());
+  EXPECT_FALSE(node.deferredTriggerPending());
+
+  node.getInputs()[0]->setValue("second");
+  node.process();
+  EXPECT_TRUE(node.running());
+  EXPECT_TRUE(node.deferredTriggerPending());
+
+  ASSERT_TRUE(waitForStatus(node, "done"));
+  EXPECT_FALSE(node.running());
+  EXPECT_TRUE(node.deferredTriggerPending());
+
+  node.process();
+  EXPECT_TRUE(node.running());
+  EXPECT_FALSE(node.deferredTriggerPending());
+
+  ASSERT_TRUE(waitForStatus(node, "done"));
+  EXPECT_FALSE(node.running());
+  EXPECT_FALSE(node.deferredTriggerPending());
+  EXPECT_EQ(donePulseOf(node), 2);
+
+  node.stop();
+}
+
 TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
   PhProcessNode node;
 #if defined(_WIN32)
@@ -295,4 +337,16 @@ TEST(PhProcessNode, RegistersForGraphCatalog) {
       static_cast<int64_t>(PhAsyncTriggerPolicy::IgnoreWhileRunning)));
   EXPECT_TRUE(policyEnum->isValid(
       static_cast<int64_t>(PhAsyncTriggerPolicy::RunAfterFinish)));
+
+  PhProcessNode node;
+  void *resolved = &node;
+  auto *runningProp = type->findProperty("running", &node, &resolved);
+  ASSERT_NE(runningProp, nullptr);
+  EXPECT_TRUE(runningProp->isReadOnly());
+
+  resolved = &node;
+  auto *deferredProp =
+      type->findProperty("deferredTriggerPending", &node, &resolved);
+  ASSERT_NE(deferredProp, nullptr);
+  EXPECT_TRUE(deferredProp->isReadOnly());
 }

@@ -43,6 +43,8 @@ public:
 
   PhAsyncTriggerPolicy triggerPolicy() const;
   void setTriggerPolicy(PhAsyncTriggerPolicy policy);
+  bool running() const;
+  bool deferredTriggerPending() const;
 
 protected:
   virtual bool prepareJob() = 0;
@@ -51,7 +53,7 @@ protected:
   virtual void onProcessTick() {}
   virtual void onAsyncReset() {}
 
-  bool isRunning() const { return _pending.valid(); }
+  bool isRunning() const { return running(); }
 
   // Common "trigger input" semantics: skip the initial empty value, then fire
   // on every change. Call from prepareJob() with the trigger port's value.
