@@ -4,12 +4,12 @@
 #include "PhThread.hpp"
 #include "PhWebSocket.hpp"
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <string>
 
 struct PhWebSocketClientNode::Impl {
   std::string url = "ws://127.0.0.1:9001";
-  bool sendOnChange = true;
 
   PhWebSocket ws;
   PhThread thread;
@@ -19,15 +19,23 @@ struct PhWebSocketClientNode::Impl {
   std::string received;
   bool hasReceived = false;
 
-  std::string lastSent; // graph-thread only
-  bool hasSent = false;
+  std::string lastTrigger;
+  bool hasTrigger = false;
+  bool success = false;
+  uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 };
 
 PhWebSocketClientNode::PhWebSocketClientNode()
     : _impl(std::make_unique<Impl>()) {
   setName("WebSocket Client");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("data", "string");
   addOutput("data", "string");
+  addOutput("success", "bool");
+  addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhWebSocketClientNode::~PhWebSocketClientNode() = default;
@@ -41,19 +49,11 @@ void PhWebSocketClientNode::setUrl(const std::string &url) {
   notifyPropertyChanged("url");
 }
 
-bool PhWebSocketClientNode::sendOnChange() const { return _impl->sendOnChange; }
-void PhWebSocketClientNode::setSendOnChange(bool enable) {
-  if (_impl->sendOnChange == enable) {
-    return;
-  }
-  _impl->sendOnChange = enable;
-  notifyPropertyChanged("sendOnChange");
-}
-
 void PhWebSocketClientNode::onStart() {
   _impl->hasReceived = false;
-  _impl->hasSent = false;
-  _impl->lastSent.clear();
+  _impl->hasTrigger = false;
+  _impl->lastTrigger.clear();
+  _impl->success = false;
   _impl->running = true;
 
   const std::string url = _impl->url;
@@ -82,18 +82,25 @@ void PhWebSocketClientNode::onStop() {
 
 void PhWebSocketClientNode::process() {
   auto ins = getInputs();
-  if (!ins.empty()) {
-    const auto value = ins.front()->value();
-    if (value.isValid()) {
-      const std::string data = value.toString();
-      if (!data.empty() &&
-          !(_impl->sendOnChange && _impl->hasSent && data == _impl->lastSent)) {
-        if (_impl->ws.sendText(data)) {
-          _impl->lastSent = data;
-          _impl->hasSent = true;
-        }
+  bool fire = false;
+  if (!ins.empty() && ins[0]->value().isValid()) {
+    const std::string trigger = ins[0]->value().toString();
+    if (!_impl->hasTrigger || trigger != _impl->lastTrigger) {
+      fire = _impl->hasTrigger || !trigger.empty();
+      _impl->lastTrigger = trigger;
+      _impl->hasTrigger = true;
+    }
+  }
+
+  if (fire) {
+    _impl->success = false;
+    if (ins.size() > 1 && ins[1]->value().isValid()) {
+      const std::string data = ins[1]->value().toString();
+      if (!data.empty()) {
+        _impl->success = _impl->ws.sendText(data);
       }
     }
+    publishSendResult();
   }
 
   std::string received;
@@ -107,6 +114,26 @@ void PhWebSocketClientNode::process() {
   }
 }
 
+bool PhWebSocketClientNode::needsGraphTick() const { return true; }
+
+void PhWebSocketClientNode::publishSendResult() {
+  ++_impl->donePulse;
+  if (!_impl->success) {
+    ++_impl->failedPulse;
+  }
+
+  auto outs = getOutputs();
+  if (outs.size() > 1) {
+    outs[1]->setValue(PhVariant(_impl->success));
+  }
+  if (outs.size() > 2) {
+    outs[2]->setValue(_impl->donePulse);
+  }
+  if (outs.size() > 3 && _impl->failedPulse > 0) {
+    outs[3]->setValue(_impl->failedPulse);
+  }
+}
+
 PH_REGISTRATION {
   PhType<PhWebSocketClientNode>("PhWebSocketClientNode")
       .constructor<>()
@@ -114,9 +141,5 @@ PH_REGISTRATION {
       .type_meta("category", "Network")
       .property(
           "url", [](const PhWebSocketClientNode &n) { return n.url(); },
-          [](PhWebSocketClientNode &n, const std::string &v) { n.setUrl(v); })
-      .property(
-          "sendOnChange",
-          [](const PhWebSocketClientNode &n) { return n.sendOnChange(); },
-          [](PhWebSocketClientNode &n, bool v) { n.setSendOnChange(v); });
+          [](PhWebSocketClientNode &n, const std::string &v) { n.setUrl(v); });
 }

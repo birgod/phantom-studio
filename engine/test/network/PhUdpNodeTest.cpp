@@ -73,16 +73,16 @@ TEST(PhNetworkServerUdp, MultiSubscriberSamePort) {
   std::mutex mutex;
   std::string dataA, dataB;
 
-  const auto subA = server.subscribeUdp(
-      port, [&](const std::string &d, const PhEndpoint &) {
+  const auto subA =
+      server.subscribeUdp(port, [&](const std::string &d, const PhEndpoint &) {
         {
           std::lock_guard<std::mutex> lock(mutex);
           dataA = d;
         }
         ++countA;
       });
-  const auto subB = server.subscribeUdp(
-      port, [&](const std::string &d, const PhEndpoint &) {
+  const auto subB =
+      server.subscribeUdp(port, [&](const std::string &d, const PhEndpoint &) {
         {
           std::lock_guard<std::mutex> lock(mutex);
           dataB = d;
@@ -153,19 +153,25 @@ TEST(PhUdpReceiveNode, OutputsReceivedPacket) {
   server.finalize();
 }
 
-TEST(PhUdpSendNode, SendsOnChange) {
+TEST(PhUdpSendNode, SendsWhenExecuted) {
   PhUdpSocket receiver;
   ASSERT_TRUE(receiver.bind(PhEndpoint(PhIpAddress::loopback(), 0)));
   receiver.setBlocking(false);
   const uint16_t port = receiver.localEndpoint().port();
 
   PhUdpSendNode node;
+  EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
+  ASSERT_GT(node.getInputs().size(), 1u);
+  EXPECT_TRUE(node.getInputs()[0]->isExec());
+  EXPECT_TRUE(node.getInputs()[1]->isData());
   node.setAddress("127.0.0.1");
   node.setPort(port);
   node.start();
 
+  int triggerPulse = 0;
   auto feed = [&](const std::string &s) {
-    node.getInputs().front()->setValue(PhVariant(s));
+    node.getInputs()[1]->setValue(PhVariant(s));
+    node.getInputs()[0]->setValue(PhVariant(std::to_string(++triggerPulse)));
     node.process();
   };
   auto waitRecv = [&](std::string &out) -> bool {
@@ -181,38 +187,30 @@ TEST(PhUdpSendNode, SendsOnChange) {
     }
     return false;
   };
-  auto drainOne = [&](std::string &out) -> bool {
-    char buf[64];
-    PhEndpoint from;
-    const long n = receiver.receiveFrom(buf, sizeof(buf), from);
-    if (n > 0) {
-      out.assign(buf, static_cast<size_t>(n));
-      return true;
-    }
-    return false;
-  };
-
   std::string got;
   feed("hello");
   ASSERT_TRUE(waitRecv(got));
   EXPECT_EQ(got, "hello");
+  ASSERT_GT(node.getOutputs().size(), 2u);
+  EXPECT_TRUE(node.getOutputs()[0]->value().toBool());
+  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_FALSE(node.getOutputs()[2]->value().isValid());
 
-  // Unchanged value is not resent.
+  // An explicit exec trigger sends again even when the payload is unchanged.
   feed("hello");
-  feed("hello");
-  std::this_thread::sleep_for(std::chrono::milliseconds(30));
-  std::string none;
-  EXPECT_FALSE(drainOne(none));
+  ASSERT_TRUE(waitRecv(got));
+  EXPECT_EQ(got, "hello");
+  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 2);
 
-  // A new value is sent.
   feed("world");
   ASSERT_TRUE(waitRecv(got));
   EXPECT_EQ(got, "world");
+  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 3);
 
   node.stop();
 }
 
-TEST(PhUdpSendNode, EveryFrameWhenChangeDisabled) {
+TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
   PhUdpSocket receiver;
   ASSERT_TRUE(receiver.bind(PhEndpoint(PhIpAddress::loopback(), 0)));
   receiver.setBlocking(false);
@@ -221,25 +219,16 @@ TEST(PhUdpSendNode, EveryFrameWhenChangeDisabled) {
   PhUdpSendNode node;
   node.setAddress("127.0.0.1");
   node.setPort(port);
-  node.setSendOnChange(false);
   node.start();
 
-  for (int i = 0; i < 3; ++i) {
-    node.getInputs().front()->setValue(PhVariant(std::string("x")));
-    node.process();
-  }
+  node.getInputs()[1]->setValue(PhVariant(std::string()));
+  node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+  node.process();
 
-  int received = 0;
-  for (int i = 0; i < 100 && received < 3; ++i) {
-    char buf[64];
-    PhEndpoint from;
-    if (receiver.receiveFrom(buf, sizeof(buf), from) > 0) {
-      ++received;
-    } else {
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-  }
-  EXPECT_EQ(received, 3);
+  ASSERT_GT(node.getOutputs().size(), 2u);
+  EXPECT_FALSE(node.getOutputs()[0]->value().toBool());
+  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
 
   node.stop();
 }

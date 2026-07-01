@@ -15,7 +15,6 @@
 
 struct PhTcpServerNode::Impl {
   int port = 9000;
-  bool sendOnChange = true;
 
   PhNetworkServer *injected = nullptr;
   PhNetworkServer *server = nullptr;
@@ -26,14 +25,22 @@ struct PhTcpServerNode::Impl {
   std::string received;
   bool hasReceived = false;
 
-  std::string lastSent; // graph-thread only
-  bool hasSent = false;
+  std::string lastTrigger;
+  bool hasTrigger = false;
+  bool success = false;
+  uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 };
 
 PhTcpServerNode::PhTcpServerNode() : _impl(std::make_unique<Impl>()) {
   setName("TCP Server");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("data", "string");
   addOutput("data", "string");
+  addOutput("success", "bool");
+  addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhTcpServerNode::~PhTcpServerNode() = default;
@@ -47,23 +54,15 @@ void PhTcpServerNode::setPort(int port) {
   notifyPropertyChanged("port");
 }
 
-bool PhTcpServerNode::sendOnChange() const { return _impl->sendOnChange; }
-void PhTcpServerNode::setSendOnChange(bool enable) {
-  if (_impl->sendOnChange == enable) {
-    return;
-  }
-  _impl->sendOnChange = enable;
-  notifyPropertyChanged("sendOnChange");
-}
-
 void PhTcpServerNode::setNetworkServer(PhNetworkServer *server) {
   _impl->injected = server;
 }
 
 void PhTcpServerNode::onStart() {
   _impl->hasReceived = false;
-  _impl->hasSent = false;
-  _impl->lastSent.clear();
+  _impl->hasTrigger = false;
+  _impl->lastTrigger.clear();
+  _impl->success = false;
 
   PhNetworkServer *server =
       _impl->injected ? _impl->injected
@@ -126,18 +125,25 @@ void PhTcpServerNode::onStop() {
 
 void PhTcpServerNode::process() {
   auto ins = getInputs();
-  if (!ins.empty()) {
-    const auto value = ins.front()->value();
-    if (value.isValid()) {
-      const std::string data = value.toString();
-      if (!data.empty() &&
-          !(_impl->sendOnChange && _impl->hasSent && data == _impl->lastSent)) {
-        if (_impl->stream.sendLine(data)) {
-          _impl->lastSent = data;
-          _impl->hasSent = true;
-        }
+  bool fire = false;
+  if (!ins.empty() && ins[0]->value().isValid()) {
+    const std::string trigger = ins[0]->value().toString();
+    if (!_impl->hasTrigger || trigger != _impl->lastTrigger) {
+      fire = _impl->hasTrigger || !trigger.empty();
+      _impl->lastTrigger = trigger;
+      _impl->hasTrigger = true;
+    }
+  }
+
+  if (fire) {
+    _impl->success = false;
+    if (ins.size() > 1 && ins[1]->value().isValid()) {
+      const std::string data = ins[1]->value().toString();
+      if (!data.empty()) {
+        _impl->success = _impl->stream.sendLine(data);
       }
     }
+    publishSendResult();
   }
 
   std::string received;
@@ -151,6 +157,26 @@ void PhTcpServerNode::process() {
   }
 }
 
+bool PhTcpServerNode::needsGraphTick() const { return true; }
+
+void PhTcpServerNode::publishSendResult() {
+  ++_impl->donePulse;
+  if (!_impl->success) {
+    ++_impl->failedPulse;
+  }
+
+  auto outs = getOutputs();
+  if (outs.size() > 1) {
+    outs[1]->setValue(PhVariant(_impl->success));
+  }
+  if (outs.size() > 2) {
+    outs[2]->setValue(_impl->donePulse);
+  }
+  if (outs.size() > 3 && _impl->failedPulse > 0) {
+    outs[3]->setValue(_impl->failedPulse);
+  }
+}
+
 PH_REGISTRATION {
   PhType<PhTcpServerNode>("PhTcpServerNode")
       .constructor<>()
@@ -158,9 +184,5 @@ PH_REGISTRATION {
       .type_meta("category", "Network")
       .property(
           "port", [](const PhTcpServerNode &n) { return n.port(); },
-          [](PhTcpServerNode &n, int v) { n.setPort(v); })
-      .property(
-          "sendOnChange",
-          [](const PhTcpServerNode &n) { return n.sendOnChange(); },
-          [](PhTcpServerNode &n, bool v) { n.setSendOnChange(v); });
+          [](PhTcpServerNode &n, int v) { n.setPort(v); });
 }

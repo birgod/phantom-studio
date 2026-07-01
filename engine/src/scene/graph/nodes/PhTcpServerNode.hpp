@@ -9,7 +9,8 @@ class PhNetworkServer;
 
 // Listens on a TCP port and exchanges newline-framed text with a connected
 // client: outputs the latest received line on "data" and sends the "data" input
-// (on change). Handles a single connection (a new client replaces the previous).
+// when executed. Handles a single connection (a new client replaces the
+// previous).
 class PH_API PhTcpServerNode : public PhGraphNode {
 private:
   struct Impl;
@@ -21,12 +22,11 @@ public:
 
   int port() const;
   void setPort(int port);
-  bool sendOnChange() const;
-  void setSendOnChange(bool enable);
 
   void setNetworkServer(PhNetworkServer *server);
 
   void process() override;
+  bool needsGraphTick() const override;
 
 protected:
   void onStart() override;
@@ -34,4 +34,5 @@ protected:
 
 private:
   void onAcceptable();
+  void publishSendResult();
 };

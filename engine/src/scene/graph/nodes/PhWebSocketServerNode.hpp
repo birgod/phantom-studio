@@ -6,8 +6,9 @@
 #include <string>
 
 // Listens for a WebSocket connection on a port and exchanges text messages:
-// outputs the latest received message on "data" and sends the "data" input (on
-// change). Handles a single connection (a new client replaces the previous).
+// outputs the latest received message on "data" and sends the "data" input
+// when executed. Handles a single connection (a new client replaces the
+// previous).
 class PH_API PhWebSocketServerNode : public PhGraphNode {
 private:
   struct Impl;
@@ -19,12 +20,14 @@ public:
 
   int port() const;
   void setPort(int port);
-  bool sendOnChange() const;
-  void setSendOnChange(bool enable);
 
   void process() override;
+  bool needsGraphTick() const override;
 
 protected:
   void onStart() override;
   void onStop() override;
+
+private:
+  void publishSendResult();
 };

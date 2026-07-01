@@ -15,7 +15,6 @@
 
 struct PhWebSocketServerNode::Impl {
   int port = 9001;
-  bool sendOnChange = true;
 
   PhTcpListener listener;
   uint16_t boundPort = 0;
@@ -27,8 +26,11 @@ struct PhWebSocketServerNode::Impl {
   std::string received;
   bool hasReceived = false;
 
-  std::string lastSent; // graph-thread only
-  bool hasSent = false;
+  std::string lastTrigger;
+  bool hasTrigger = false;
+  bool success = false;
+  uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 
   void serverLoop() {
     while (running.load()) {
@@ -66,8 +68,13 @@ struct PhWebSocketServerNode::Impl {
 PhWebSocketServerNode::PhWebSocketServerNode()
     : _impl(std::make_unique<Impl>()) {
   setName("WebSocket Server");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("data", "string");
   addOutput("data", "string");
+  addOutput("success", "bool");
+  addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhWebSocketServerNode::~PhWebSocketServerNode() = default;
@@ -81,19 +88,11 @@ void PhWebSocketServerNode::setPort(int port) {
   notifyPropertyChanged("port");
 }
 
-bool PhWebSocketServerNode::sendOnChange() const { return _impl->sendOnChange; }
-void PhWebSocketServerNode::setSendOnChange(bool enable) {
-  if (_impl->sendOnChange == enable) {
-    return;
-  }
-  _impl->sendOnChange = enable;
-  notifyPropertyChanged("sendOnChange");
-}
-
 void PhWebSocketServerNode::onStart() {
   _impl->hasReceived = false;
-  _impl->hasSent = false;
-  _impl->lastSent.clear();
+  _impl->hasTrigger = false;
+  _impl->lastTrigger.clear();
+  _impl->success = false;
 
   if (!_impl->listener.listen(
           PhEndpoint(PhIpAddress::any(), static_cast<uint16_t>(_impl->port)))) {
@@ -133,23 +132,30 @@ void PhWebSocketServerNode::onStop() {
 
 void PhWebSocketServerNode::process() {
   auto ins = getInputs();
-  if (!ins.empty()) {
-    const auto value = ins.front()->value();
-    if (value.isValid()) {
-      const std::string data = value.toString();
-      if (!data.empty() &&
-          !(_impl->sendOnChange && _impl->hasSent && data == _impl->lastSent)) {
+  bool fire = false;
+  if (!ins.empty() && ins[0]->value().isValid()) {
+    const std::string trigger = ins[0]->value().toString();
+    if (!_impl->hasTrigger || trigger != _impl->lastTrigger) {
+      fire = _impl->hasTrigger || !trigger.empty();
+      _impl->lastTrigger = trigger;
+      _impl->hasTrigger = true;
+    }
+  }
+
+  if (fire) {
+    _impl->success = false;
+    if (ins.size() > 1 && ins[1]->value().isValid()) {
+      const std::string data = ins[1]->value().toString();
+      if (!data.empty()) {
         std::shared_ptr<PhWebSocket> current;
         {
           std::lock_guard<std::mutex> lock(_impl->mutex);
           current = _impl->connection;
         }
-        if (current && current->sendText(data)) {
-          _impl->lastSent = data;
-          _impl->hasSent = true;
-        }
+        _impl->success = current && current->sendText(data);
       }
     }
+    publishSendResult();
   }
 
   std::string received;
@@ -163,6 +169,26 @@ void PhWebSocketServerNode::process() {
   }
 }
 
+bool PhWebSocketServerNode::needsGraphTick() const { return true; }
+
+void PhWebSocketServerNode::publishSendResult() {
+  ++_impl->donePulse;
+  if (!_impl->success) {
+    ++_impl->failedPulse;
+  }
+
+  auto outs = getOutputs();
+  if (outs.size() > 1) {
+    outs[1]->setValue(PhVariant(_impl->success));
+  }
+  if (outs.size() > 2) {
+    outs[2]->setValue(_impl->donePulse);
+  }
+  if (outs.size() > 3 && _impl->failedPulse > 0) {
+    outs[3]->setValue(_impl->failedPulse);
+  }
+}
+
 PH_REGISTRATION {
   PhType<PhWebSocketServerNode>("PhWebSocketServerNode")
       .constructor<>()
@@ -170,9 +196,5 @@ PH_REGISTRATION {
       .type_meta("category", "Network")
       .property(
           "port", [](const PhWebSocketServerNode &n) { return n.port(); },
-          [](PhWebSocketServerNode &n, int v) { n.setPort(v); })
-      .property(
-          "sendOnChange",
-          [](const PhWebSocketServerNode &n) { return n.sendOnChange(); },
-          [](PhWebSocketServerNode &n, bool v) { n.setSendOnChange(v); });
+          [](PhWebSocketServerNode &n, int v) { n.setPort(v); });
 }

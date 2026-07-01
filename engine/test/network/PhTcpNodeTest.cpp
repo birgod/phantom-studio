@@ -27,6 +27,12 @@ std::string outputOf(PhGraphNode &node) {
   return {};
 }
 
+void executeSend(PhGraphNode &node, const std::string &data,
+                 int &triggerPulse) {
+  node.getInputs()[1]->setValue(PhVariant(data));
+  node.getInputs()[0]->setValue(PhVariant(std::to_string(++triggerPulse)));
+}
+
 } // namespace
 
 TEST(PhTcpNodes, ClientServerRoundTrip) {
@@ -35,20 +41,29 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
   const uint16_t port = freeTcpPort();
 
   PhTcpServerNode server;
+  EXPECT_EQ(server.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
+  ASSERT_GT(server.getInputs().size(), 1u);
+  EXPECT_TRUE(server.getInputs()[0]->isExec());
+  EXPECT_TRUE(server.getInputs()[1]->isData());
   server.setNetworkServer(&net);
   server.setPort(port);
   server.start();
 
   PhTcpClientNode client;
+  EXPECT_EQ(client.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
+  ASSERT_GT(client.getInputs().size(), 1u);
+  EXPECT_TRUE(client.getInputs()[0]->isExec());
+  EXPECT_TRUE(client.getInputs()[1]->isData());
   client.setNetworkServer(&net);
   client.setAddress("127.0.0.1");
   client.setPort(port);
   client.start();
 
   // client -> server
+  int clientTriggerPulse = 0;
   std::string serverGot;
   for (int i = 0; i < 200 && serverGot != "hello"; ++i) {
-    client.getInputs().front()->setValue(PhVariant(std::string("hello")));
+    executeSend(client, "hello", clientTriggerPulse);
     client.process();
     server.process();
     serverGot = outputOf(server);
@@ -57,11 +72,15 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
     }
   }
   EXPECT_EQ(serverGot, "hello");
+  ASSERT_GT(client.getOutputs().size(), 3u);
+  EXPECT_TRUE(client.getOutputs()[1]->value().toBool());
+  EXPECT_GE(client.getOutputs()[2]->value().toInteger(), 1);
 
   // server -> client
+  int serverTriggerPulse = 0;
   std::string clientGot;
   for (int i = 0; i < 200 && clientGot != "reply"; ++i) {
-    server.getInputs().front()->setValue(PhVariant(std::string("reply")));
+    executeSend(server, "reply", serverTriggerPulse);
     server.process();
     client.process();
     clientGot = outputOf(client);
@@ -70,6 +89,9 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
     }
   }
   EXPECT_EQ(clientGot, "reply");
+  ASSERT_GT(server.getOutputs().size(), 3u);
+  EXPECT_TRUE(server.getOutputs()[1]->value().toBool());
+  EXPECT_GE(server.getOutputs()[2]->value().toInteger(), 1);
 
   client.stop();
   server.stop();
@@ -94,11 +116,12 @@ TEST(PhTcpNodes, MultiLineFraming) {
 
   // Distinct lines arrive as distinct messages; latest wins per process().
   const char *messages[] = {"one", "two", "three"};
+  int clientTriggerPulse = 0;
   std::string last;
   for (const char *msg : messages) {
     bool seen = false;
     for (int i = 0; i < 200 && !seen; ++i) {
-      client.getInputs().front()->setValue(PhVariant(std::string(msg)));
+      executeSend(client, msg, clientTriggerPulse);
       client.process();
       server.process();
       if (outputOf(server) == msg) {
@@ -127,10 +150,38 @@ TEST(PhTcpClientNode, NoServerDoesNotCrash) {
   client.setPort(1); // nothing listening
   client.start();    // connect fails, no connection
 
-  client.getInputs().front()->setValue(PhVariant(std::string("x")));
+  int clientTriggerPulse = 0;
+  executeSend(client, "x", clientTriggerPulse);
   client.process(); // must be a safe no-op
   EXPECT_EQ(outputOf(client), "");
+  ASSERT_GT(client.getOutputs().size(), 3u);
+  EXPECT_FALSE(client.getOutputs()[1]->value().toBool());
+  EXPECT_EQ(client.getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_EQ(client.getOutputs()[3]->value().toInteger(), 1);
 
   client.stop();
+  net.finalize();
+}
+
+TEST(PhTcpServerNode, NoClientDoesNotCrash) {
+  PhNetworkServer net;
+  ASSERT_TRUE(net.initialize());
+  const uint16_t port = freeTcpPort();
+
+  PhTcpServerNode server;
+  server.setNetworkServer(&net);
+  server.setPort(port);
+  server.start();
+
+  int serverTriggerPulse = 0;
+  executeSend(server, "x", serverTriggerPulse);
+  server.process(); // must be a safe no-op
+  EXPECT_EQ(outputOf(server), "");
+  ASSERT_GT(server.getOutputs().size(), 3u);
+  EXPECT_FALSE(server.getOutputs()[1]->value().toBool());
+  EXPECT_EQ(server.getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_EQ(server.getOutputs()[3]->value().toInteger(), 1);
+
+  server.stop();
   net.finalize();
 }

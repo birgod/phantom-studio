@@ -10,18 +10,23 @@
 struct PhUdpSendNode::Impl {
   std::string address = "127.0.0.1";
   int port = 9000;
-  bool sendOnChange = true;
 
   PhUdpSocket socket;
   PhEndpoint target;
   bool ready = false;
-  std::string lastSent;
-  bool hasSent = false;
+  bool success = false;
+  uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 };
 
 PhUdpSendNode::PhUdpSendNode() : _impl(std::make_unique<Impl>()) {
   setName("UDP Send");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("data", "string");
+  addOutput("success", "bool");
+  addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhUdpSendNode::~PhUdpSendNode() = default;
@@ -44,19 +49,9 @@ void PhUdpSendNode::setPort(int port) {
   notifyPropertyChanged("port");
 }
 
-bool PhUdpSendNode::sendOnChange() const { return _impl->sendOnChange; }
-void PhUdpSendNode::setSendOnChange(bool enable) {
-  if (_impl->sendOnChange == enable) {
-    return;
-  }
-  _impl->sendOnChange = enable;
-  notifyPropertyChanged("sendOnChange");
-}
-
 void PhUdpSendNode::onStart() {
   _impl->ready = false;
-  _impl->hasSent = false;
-  _impl->lastSent.clear();
+  _impl->success = false;
 
   PhIpAddress addr;
   if (auto literal = PhIpAddress::fromString(_impl->address)) {
@@ -81,27 +76,44 @@ void PhUdpSendNode::onStop() {
 }
 
 void PhUdpSendNode::process() {
+  _impl->success = false;
   if (!_impl->ready) {
+    publishResult();
     return;
   }
   auto ins = getInputs();
-  if (ins.empty()) {
+  if (ins.size() < 2) {
+    publishResult();
     return;
   }
-  const auto value = ins.front()->value();
+  const auto value = ins[1]->value();
   if (!value.isValid()) {
+    publishResult();
     return;
   }
   const std::string data = value.toString();
   if (data.empty()) {
-    return; // nothing to send yet / empty payload
+    publishResult();
+    return;
   }
-  if (_impl->sendOnChange && _impl->hasSent && data == _impl->lastSent) {
-    return; // unchanged since the last send
-  }
-  _impl->socket.sendTo(data.data(), data.size(), _impl->target);
-  _impl->lastSent = data;
-  _impl->hasSent = true;
+  _impl->success =
+      _impl->socket.sendTo(data.data(), data.size(), _impl->target) ==
+      static_cast<long>(data.size());
+  publishResult();
+}
+
+void PhUdpSendNode::publishResult() {
+  ++_impl->donePulse;
+  if (!_impl->success)
+    ++_impl->failedPulse;
+
+  auto outs = getOutputs();
+  if (!outs.empty())
+    outs[0]->setValue(PhVariant(_impl->success));
+  if (outs.size() > 1)
+    outs[1]->setValue(_impl->donePulse);
+  if (outs.size() > 2 && _impl->failedPulse > 0)
+    outs[2]->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {
@@ -114,9 +126,5 @@ PH_REGISTRATION {
           [](PhUdpSendNode &n, const std::string &v) { n.setAddress(v); })
       .property(
           "port", [](const PhUdpSendNode &n) { return n.port(); },
-          [](PhUdpSendNode &n, int v) { n.setPort(v); })
-      .property(
-          "sendOnChange",
-          [](const PhUdpSendNode &n) { return n.sendOnChange(); },
-          [](PhUdpSendNode &n, bool v) { n.setSendOnChange(v); });
+          [](PhUdpSendNode &n, int v) { n.setPort(v); });
 }
