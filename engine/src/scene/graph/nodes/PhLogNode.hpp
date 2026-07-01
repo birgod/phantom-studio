@@ -30,6 +30,7 @@ public:
   size_t logCount() const;
 
   void process() override;
+  bool needsGraphTick() const override;
 
 protected:
   void onStart() override;

@@ -1,7 +1,10 @@
-#include "PhGraphPort.hpp"
 #include "PhLogNode.hpp"
+#include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
+#include "PhValueNode.hpp"
 #include "PhVariant.hpp"
 #include <gtest/gtest.h>
+#include <memory>
 
 namespace {
 
@@ -14,6 +17,7 @@ void feed(PhLogNode &node, const PhVariant &value) {
 
 TEST(PhLogNode, LogsOnlyOnChange) {
   PhLogNode node;
+  EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
   node.start();
 
   // Empty payload (as a sticky source emits before data) is not logged.
@@ -35,6 +39,31 @@ TEST(PhLogNode, LogsOnlyOnChange) {
   EXPECT_EQ(node.lastValueString(), "packet-2");
 }
 
+TEST(PhLogNode, GraphUpdateLogsOnlyWhenInputChanges) {
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto log = std::make_shared<PhLogNode>();
+  value->setValue(1.0);
+
+  auto *vp = scene.addNode(value);
+  auto *lp = static_cast<PhLogNode *>(scene.addNode(log));
+  scene.connect(vp->getOutputs()[0], lp->getInputs()[0]);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(lp->logCount(), 1u);
+  EXPECT_DOUBLE_EQ(lp->lastValue().toReal(), 1.0);
+
+  scene.update(0.016);
+  EXPECT_EQ(lp->logCount(), 1u);
+
+  value->setValue(2.0);
+  scene.update(0.016);
+  EXPECT_EQ(lp->logCount(), 2u);
+  EXPECT_DOUBLE_EQ(lp->lastValue().toReal(), 2.0);
+  scene.stop();
+}
+
 TEST(PhLogNode, EveryFrameWhenChangeDisabled) {
   PhLogNode node;
   node.setLogOnChange(false);
@@ -48,6 +77,26 @@ TEST(PhLogNode, EveryFrameWhenChangeDisabled) {
   // Empty payloads are still skipped.
   feed(node, PhVariant(std::string()));
   EXPECT_EQ(node.logCount(), 3u);
+}
+
+TEST(PhLogNode, GraphUpdateLogsEveryFrameWhenChangeDisabled) {
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto log = std::make_shared<PhLogNode>();
+  value->setValue(1.0);
+  log->setLogOnChange(false);
+
+  auto *vp = scene.addNode(value);
+  auto *lp = static_cast<PhLogNode *>(scene.addNode(log));
+  scene.connect(vp->getOutputs()[0], lp->getInputs()[0]);
+
+  scene.start();
+  scene.update(0.016);
+  scene.update(0.016);
+  scene.update(0.016);
+  scene.stop();
+
+  EXPECT_EQ(lp->logCount(), 3u);
 }
 
 TEST(PhLogNode, StartResetsState) {

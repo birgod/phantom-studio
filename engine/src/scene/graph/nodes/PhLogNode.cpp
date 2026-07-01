@@ -32,6 +32,7 @@ struct PhLogNode::Impl {
 
 PhLogNode::PhLogNode() : _impl(std::make_unique<Impl>()) {
   setName("Log");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("in", "any");
 }
 
@@ -51,6 +52,8 @@ void PhLogNode::setLogOnChange(bool enable) {
 }
 
 size_t PhLogNode::logCount() const { return _impl->logCount; }
+
+bool PhLogNode::needsGraphTick() const { return !_impl->logOnChange; }
 
 void PhLogNode::onStart() {
   _impl->hasLogged = false;
