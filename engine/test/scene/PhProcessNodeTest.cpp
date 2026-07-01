@@ -1,4 +1,5 @@
 #include "PhProcessNode.hpp"
+#include "PhEnumInfo.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
 #include "PhTickNode.hpp"
@@ -79,6 +80,11 @@ int exitCodeOf(PhProcessNode &node) {
 bool timedOutOf(PhProcessNode &node) {
   auto outs = node.getOutputs();
   return outs.size() > 3 && outs[3]->value().toBool();
+}
+
+int donePulseOf(PhProcessNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 5 ? static_cast<int>(outs[5]->value().toInteger()) : 0;
 }
 
 } // namespace
@@ -201,6 +207,40 @@ TEST(PhProcessNode, TriggerWhileRunningRunsAgainAfterFinish) {
   EXPECT_EQ(outputOf(*processPtr), expectedOutput);
 }
 
+TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
+  PhProcessNode node;
+#if defined(_WIN32)
+  const auto command =
+      shellCommand("ping -n 2 127.0.0.1 >NUL & <nul set /p=ignore-busy");
+  const std::string expectedOutput = "ignore-busy";
+#else
+  const auto command = shellCommand("sleep 0.05; printf ignore-busy");
+  const std::string expectedOutput = "ignore-busy\n";
+#endif
+  node.setTriggerPolicy(PhAsyncTriggerPolicy::IgnoreWhileRunning);
+  node.setProgram(command.program);
+  node.setArguments(command.arguments);
+  node.start();
+
+  node.getInputs()[0]->setValue("first");
+  node.process();
+  node.getInputs()[0]->setValue("second");
+
+  ASSERT_TRUE(waitForStatus(node, "done"));
+  EXPECT_EQ(donePulseOf(node), 1);
+
+  for (int i = 0; i < 80; ++i) {
+    node.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+
+  EXPECT_EQ(donePulseOf(node), 1);
+  EXPECT_EQ(exitCodeOf(node), 0);
+  EXPECT_EQ(outputOf(node), expectedOutput);
+
+  node.stop();
+}
+
 TEST(PhProcessNode, SendsEnvironmentAndStdin) {
   PhProcessNode node;
 #if defined(_WIN32)
@@ -248,4 +288,11 @@ TEST(PhProcessNode, RegistersForGraphCatalog) {
   auto *type = PhTypeRegistry::getTypeByName("PhProcessNode");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->getConstructorCount(), 0u);
+
+  auto *policyEnum = PhTypeRegistry::getEnumInfoByName("AsyncTriggerPolicy");
+  ASSERT_NE(policyEnum, nullptr);
+  EXPECT_TRUE(policyEnum->isValid(
+      static_cast<int64_t>(PhAsyncTriggerPolicy::IgnoreWhileRunning)));
+  EXPECT_TRUE(policyEnum->isValid(
+      static_cast<int64_t>(PhAsyncTriggerPolicy::RunAfterFinish)));
 }

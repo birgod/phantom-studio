@@ -83,9 +83,6 @@ PhVariant PhAsyncGraphNode::currentTriggerValue() const {
 }
 
 void PhAsyncGraphNode::observeTriggerWhileRunning() {
-  if (_triggerPolicy != PhAsyncTriggerPolicy::RunAfterFinish)
-    return;
-
   const PhVariant value = currentTriggerValue();
   if (!value.isValid())
     return;
@@ -93,12 +90,27 @@ void PhAsyncGraphNode::observeTriggerWhileRunning() {
   const std::string trigger = value.toString();
   if (!_hasTrigger)
     return;
+
+  if (_triggerPolicy == PhAsyncTriggerPolicy::IgnoreWhileRunning) {
+    if (trigger != _lastTrigger)
+      _lastTrigger = trigger;
+    _hasDeferredTrigger = false;
+    return;
+  }
+
+  if (_triggerPolicy != PhAsyncTriggerPolicy::RunAfterFinish)
+    return;
+
   _hasDeferredTrigger = trigger != _lastTrigger;
 }
 
 PH_REGISTRATION {
   PhType<PhAsyncGraphNode>("PhAsyncGraphNode")
       .base_class<PhGraphNode>()
+      .begin_enum<PhAsyncTriggerPolicy>("AsyncTriggerPolicy")
+      .value("IgnoreWhileRunning", PhAsyncTriggerPolicy::IgnoreWhileRunning)
+      .value("RunAfterFinish", PhAsyncTriggerPolicy::RunAfterFinish)
+      .end_enum()
       .property(
           "triggerPolicy",
           [](const PhAsyncGraphNode &n) {
@@ -106,5 +118,6 @@ PH_REGISTRATION {
           },
           [](PhAsyncGraphNode &n, int v) {
             n.setTriggerPolicy(static_cast<PhAsyncTriggerPolicy>(v));
-          });
+          })
+      .property_meta("enum", "AsyncTriggerPolicy");
 }
