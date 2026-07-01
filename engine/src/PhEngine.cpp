@@ -151,6 +151,11 @@ void PhEngine::finalize() {
   if (wasInitialized)
     PH_LOG_INFO("PhEngine finalizing");
 
+  if (auto *ss = getSubsystem<PhSceneServer>()) {
+    ss->shutdownAllRuntimes();
+    ss->unloadAllScenes();
+  }
+
   if (wasInitialized)
     stop();
 
@@ -211,7 +216,7 @@ void PhEngine::stop() {
     return;
   _impl->running = false;
   if (auto *ss = getSubsystem<PhSceneServer>()) {
-    ss->stopAllScenes();
+    ss->shutdownAllRuntimes();
     ss->unloadAllScenes();
   }
   if (auto *rs = getSubsystem<PhResourceServer>()) {

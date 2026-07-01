@@ -786,6 +786,35 @@ TEST(PhSceneServerTest, RunsBulkLifecycleThroughRuntimes) {
   EXPECT_FALSE(manualScene->isLoaded());
 }
 
+TEST(PhSceneServerTest, ShutdownAllRuntimesJoinsThreadedScenes) {
+  PhSceneServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto scene = std::make_shared<LifecycleScene>();
+  ASSERT_TRUE(server.registerScene("threaded", scene));
+  auto runtime = server.getRuntimeForSceneId(scene->getId());
+  ASSERT_TRUE(runtime);
+  runtime->setThreaded(true);
+  scene->setFrameRate(PhFrameRate::Fps_Custom);
+  scene->setCustomFrameRate(240.0f);
+
+  ASSERT_TRUE(server.startScene(scene->getId()));
+  ASSERT_TRUE(runtime->runTaskSync([](PhScene &) {}));
+  ASSERT_TRUE(runtime->isThreaded());
+  EXPECT_EQ(runtime->lifecycleSnapshot().sceneState,
+            PhScene::SceneState::Running);
+
+  server.shutdownAllRuntimes();
+
+  EXPECT_FALSE(runtime->isThreaded());
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(runtime->lifecycleSnapshot().sceneState,
+            PhScene::SceneState::Stopped);
+
+  server.unloadAllScenes();
+  EXPECT_FALSE(scene->isLoaded());
+}
+
 TEST(PhSceneServerTest, RenameScenePreservesRuntimeAndLifecycleState) {
   PhSceneServer server;
   ASSERT_TRUE(server.initialize());

@@ -67,6 +67,7 @@ public:
   void unloadAllScenes();
   void startAllScenes();
   void stopAllScenes();
+  void shutdownAllRuntimes();
   void pauseAllScenes();
   void resumeAllScenes();
 

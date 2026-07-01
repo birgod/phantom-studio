@@ -682,6 +682,7 @@ TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
 
   const auto status = future.wait_for(std::chrono::seconds(2));
   targetRuntime->stop();
+  targetRuntime->setThreaded(false);
   ASSERT_EQ(status, std::future_status::ready);
   EXPECT_FLOAT_EQ(future.get(), 90.0f);
   ASSERT_GT(sp->getOutputs().size(), 2u);
@@ -711,6 +712,7 @@ TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
 
   scene.process();
   targetRuntime->stop();
+  targetRuntime->setThreaded(false);
 
   ASSERT_FALSE(gp->getOutputs().empty());
   ASSERT_TRUE(gp->getOutputs()[0]->value().isValid());

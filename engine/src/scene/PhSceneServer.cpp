@@ -33,7 +33,7 @@ void PhSceneServer::finalize() {
   if (!_impl->initialized) {
     return;
   }
-  stopAllScenes();
+  shutdownAllRuntimes();
   unloadAllScenes();
   {
     std::unique_lock lock(_impl->mutex);
@@ -300,6 +300,30 @@ void PhSceneServer::stopAllScenes() {
     runtime->stop();
 }
 
+void PhSceneServer::shutdownAllRuntimes() {
+  std::vector<std::shared_ptr<PhSceneRuntime>> runtimes;
+  {
+    std::shared_lock lock(_impl->mutex);
+    runtimes.reserve(_impl->entries.size());
+    for (const auto &[_, entry] : _impl->entries)
+      if (entry.runtime)
+        runtimes.push_back(entry.runtime);
+  }
+
+  auto stopIfRunning = [](const std::shared_ptr<PhSceneRuntime> &runtime) {
+    if (runtime &&
+        runtime->lifecycleSnapshot().sceneState != PhScene::SceneState::Stopped)
+      runtime->stop();
+  };
+
+  for (auto &runtime : runtimes)
+    stopIfRunning(runtime);
+  for (auto &runtime : runtimes)
+    runtime->setThreaded(false);
+  for (auto &runtime : runtimes)
+    stopIfRunning(runtime);
+}
+
 void PhSceneServer::loadAllScenes() {
   std::vector<std::shared_ptr<PhSceneRuntime>> runtimes;
   {
@@ -323,7 +347,8 @@ void PhSceneServer::unloadAllScenes() {
         runtimes.push_back(entry.runtime);
   }
   for (auto &runtime : runtimes)
-    runtime->unload();
+    if (runtime->lifecycleSnapshot().loaded)
+      runtime->unload();
 }
 
 void PhSceneServer::pauseAllScenes() {
