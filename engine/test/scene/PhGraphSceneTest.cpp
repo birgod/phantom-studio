@@ -4,6 +4,7 @@
 #include <PhCommandServer.hpp>
 #include <PhCompareNode.hpp>
 #include <PhConnectGraphCommand.hpp>
+#include <PhDelayNode.hpp>
 #include <PhDisconnectGraphCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhGetPropertyNode.hpp>
@@ -16,6 +17,7 @@
 #include <PhLogNode.hpp>
 #include <PhMapNode.hpp>
 #include <PhMathNode.hpp>
+#include <PhNextTickNode.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectRegistry.hpp>
@@ -84,6 +86,28 @@ public:
 
   void process() override {
     ++processCount;
+    auto outputs = getOutputs();
+    if (!outputs.empty())
+      outputs.front()->setValue(processCount);
+  }
+};
+
+class LimitedExecLoopNode : public PhGraphNode {
+public:
+  int processCount = 0;
+  int limit = 3;
+
+  LimitedExecLoopNode() {
+    setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+    auto *input = addExecInput("in");
+    input->setAllowsMultipleConnections(true);
+    addExecOutput("again");
+  }
+
+  void process() override {
+    ++processCount;
+    if (processCount >= limit)
+      return;
     auto outputs = getOutputs();
     if (!outputs.empty())
       outputs.front()->setValue(processCount);
@@ -234,13 +258,16 @@ TEST(PhGraphSceneTest, ConnectValidation) {
   auto *aout = a->addOutput("out", "float");
   auto *bin = b->addInput("in", "float");
   auto *bout = b->addOutput("out", "float");
+  auto *bexecOut = b->addExecOutput("again");
+  auto *bexecIn = b->addExecInput("exec");
 
   // output -> input is valid
   EXPECT_TRUE(scene.canConnect(aout, bin));
   // input -> output is invalid (but connect() normalizes order)
   EXPECT_FALSE(scene.canConnect(bin, aout));
-  // same node is invalid
+  // data edges on the same node are invalid, but exec self-loops are scheduled.
   EXPECT_FALSE(scene.canConnect(bout, bin));
+  EXPECT_TRUE(scene.canConnect(bexecOut, bexecIn));
 
   auto *c = scene.connect(bin, aout); // reversed args, should normalize
   ASSERT_NE(c, nullptr);
@@ -931,6 +958,99 @@ TEST(PhGraphDataflowTest, TimerExecRunsOnInterval) {
   scene.update(0.01);
   EXPECT_EQ(tp->tickCount(), 2u);
   EXPECT_EQ(cp->processCount, 2);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, ExecSelfLoopDefersToNextTick) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  auto loop = std::make_shared<LimitedExecLoopNode>();
+  timer->setIntervalSeconds(0.0);
+  timer->setRepeat(false);
+
+  auto *timerPtr = static_cast<PhTimerNode *>(scene.addNode(timer));
+  auto *loopPtr = static_cast<LimitedExecLoopNode *>(scene.addNode(loop));
+  ASSERT_NE(scene.connect(timerPtr->getOutputs()[0], loopPtr->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(loopPtr->getOutputs()[0], loopPtr->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(loopPtr->processCount, 1);
+
+  scene.update(0.016);
+  EXPECT_EQ(loopPtr->processCount, 2);
+
+  scene.update(0.016);
+  EXPECT_EQ(loopPtr->processCount, 3);
+
+  scene.update(0.016);
+  EXPECT_EQ(loopPtr->processCount, 3);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, NextTickNodeDelaysExecByOneUpdate) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  auto nextTick = std::make_shared<PhNextTickNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  timer->setIntervalSeconds(0.0);
+  timer->setRepeat(false);
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *timerPtr = static_cast<PhTimerNode *>(scene.addNode(timer));
+  auto *nextPtr = static_cast<PhNextTickNode *>(scene.addNode(nextTick));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(scene.connect(timerPtr->getOutputs()[0], nextPtr->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(nextPtr->getOutputs()[0], counterPtr->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(nextPtr->pulseCount(), 0u);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  scene.update(0.016);
+  EXPECT_EQ(nextPtr->pulseCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 1);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, DelayNodeEmitsAfterElapsedTime) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  auto delay = std::make_shared<PhDelayNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  timer->setIntervalSeconds(0.0);
+  timer->setRepeat(false);
+  delay->setDelaySeconds(0.5);
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *timerPtr = static_cast<PhTimerNode *>(scene.addNode(timer));
+  auto *delayPtr = static_cast<PhDelayNode *>(scene.addNode(delay));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(scene.connect(timerPtr->getOutputs()[0], delayPtr->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(
+      scene.connect(delayPtr->getOutputs()[0], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.update(0.1);
+  EXPECT_EQ(delayPtr->pulseCount(), 0u);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  scene.update(0.49);
+  EXPECT_EQ(delayPtr->pulseCount(), 0u);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  scene.update(0.01);
+  EXPECT_EQ(delayPtr->pulseCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 1);
   scene.stop();
 }
 

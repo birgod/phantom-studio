@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 
@@ -10,6 +11,10 @@ struct PhGraphFrameContext {
   double deltaTime = 0.0;
   double sceneTime = 0.0;
   uint64_t frameIndex = 0;
+};
+
+struct PhGraphExecutionLimits {
+  size_t maxExecEventsPerTick = 1024;
 };
 
 class PH_API PhGraphExecutor {
@@ -28,5 +33,7 @@ public:
 
   void processAll(PhGraphScene &scene);
   void update(PhGraphScene &scene, const PhGraphFrameContext &context);
+  PhGraphExecutionLimits executionLimits() const;
+  void setExecutionLimits(const PhGraphExecutionLimits &limits);
   void reset();
 };

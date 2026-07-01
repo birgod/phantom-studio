@@ -88,10 +88,10 @@ bool PhGraphScene::canConnect(const PhGraphPort *from,
     return false;
   if (!from->isOutput() || !to->isInput())
     return false;
-  if (from->getNode() == to->getNode())
-    return false;
   if (from->kind() != to->kind())
     return false;
+  if (from->getNode() == to->getNode())
+    return from->isExec();
   if (from->isExec())
     return true;
   if (from->dataType() != "any" && to->dataType() != "any" &&
