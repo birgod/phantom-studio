@@ -88,6 +88,11 @@ int donePulseOf(PhProcessNode &node) {
   return outs.size() > 5 ? static_cast<int>(outs[5]->value().toInteger()) : 0;
 }
 
+int failedPulseOf(PhProcessNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 6 ? static_cast<int>(outs[6]->value().toInteger()) : 0;
+}
+
 } // namespace
 
 TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
@@ -106,6 +111,9 @@ TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   EXPECT_EQ(exitCodeOf(node), 0);
   EXPECT_EQ(outputOf(node), "process-node\n");
   EXPECT_FALSE(timedOutOf(node));
+  ASSERT_GT(node.getOutputs().size(), 6u);
+  EXPECT_TRUE(node.getOutputs()[6]->isExec());
+  EXPECT_FALSE(node.getOutputs()[6]->value().isValid());
 
   node.stop();
 }
@@ -322,6 +330,8 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
 
   ASSERT_TRUE(waitForStatus(node, "timeout"));
   EXPECT_TRUE(timedOutOf(node));
+  EXPECT_EQ(donePulseOf(node), 1);
+  EXPECT_EQ(failedPulseOf(node), 1);
 
   node.stop();
 }

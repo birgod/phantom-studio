@@ -43,6 +43,7 @@ struct PhHttpRequestNode::Impl {
   int status = 0;
   std::string response;
   uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 };
 
 PhHttpRequestNode::PhHttpRequestNode() : _impl(std::make_unique<Impl>()) {
@@ -52,6 +53,7 @@ PhHttpRequestNode::PhHttpRequestNode() : _impl(std::make_unique<Impl>()) {
   addOutput("status", "number");
   addOutput("response", "string");
   addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhHttpRequestNode::~PhHttpRequestNode() = default;
@@ -123,6 +125,8 @@ void PhHttpRequestNode::publishResult() {
   _impl->status = _impl->resultStatus;
   _impl->response = _impl->resultBody;
   ++_impl->donePulse;
+  if (_impl->status < 200 || _impl->status >= 300)
+    ++_impl->failedPulse;
 }
 
 void PhHttpRequestNode::onProcessTick() {
@@ -133,6 +137,8 @@ void PhHttpRequestNode::onProcessTick() {
     outs[1]->setValue(PhVariant(_impl->response));
   if (outs.size() > 2 && _impl->donePulse > 0)
     outs[2]->setValue(_impl->donePulse);
+  if (outs.size() > 3 && _impl->failedPulse > 0)
+    outs[3]->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {

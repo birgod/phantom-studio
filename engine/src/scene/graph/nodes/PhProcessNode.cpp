@@ -137,6 +137,7 @@ struct PhProcessNode::Impl {
   bool timedOut = false;
   std::string status = "idle";
   uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 };
 
 PhProcessNode::PhProcessNode() : _impl(std::make_unique<Impl>()) {
@@ -150,6 +151,7 @@ PhProcessNode::PhProcessNode() : _impl(std::make_unique<Impl>()) {
   addOutput("timedOut", "bool");
   addOutput("status", "string");
   addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhProcessNode::~PhProcessNode() = default;
@@ -313,6 +315,8 @@ void PhProcessNode::publishResult() {
   _impl->timedOut = _impl->resultTimedOut;
   _impl->status = std::move(_impl->resultStatus);
   ++_impl->donePulse;
+  if (_impl->timedOut || _impl->status != "done" || _impl->exitCode != 0)
+    ++_impl->failedPulse;
 }
 
 void PhProcessNode::onProcessTick() {
@@ -329,6 +333,8 @@ void PhProcessNode::onProcessTick() {
     outs[4]->setValue(_impl->status);
   if (outs.size() > 5 && _impl->donePulse > 0)
     outs[5]->setValue(_impl->donePulse);
+  if (outs.size() > 6 && _impl->failedPulse > 0)
+    outs[6]->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {

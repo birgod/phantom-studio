@@ -30,6 +30,7 @@ struct PhLlmNode::Impl {
   std::string response;
   std::string error;
   uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 };
 
 PhLlmNode::PhLlmNode() : _impl(std::make_unique<Impl>()) {
@@ -39,6 +40,7 @@ PhLlmNode::PhLlmNode() : _impl(std::make_unique<Impl>()) {
   addOutput("response", "string");
   addOutput("error", "string");
   addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhLlmNode::~PhLlmNode() = default;
@@ -134,6 +136,8 @@ void PhLlmNode::publishResult() {
   _impl->response = _impl->resultText;
   _impl->error = _impl->resultError;
   ++_impl->donePulse;
+  if (!_impl->error.empty())
+    ++_impl->failedPulse;
 }
 
 void PhLlmNode::onProcessTick() {
@@ -144,6 +148,8 @@ void PhLlmNode::onProcessTick() {
     outs[1]->setValue(PhVariant(_impl->error));
   if (outs.size() > 2 && _impl->donePulse > 0)
     outs[2]->setValue(_impl->donePulse);
+  if (outs.size() > 3 && _impl->failedPulse > 0)
+    outs[3]->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {

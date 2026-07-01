@@ -63,6 +63,9 @@ TEST(PhLlmNode, CompletesViaDefaultProvider) {
     ASSERT_GT(node.getOutputs().size(), 2u);
     EXPECT_TRUE(node.getOutputs()[2]->isExec());
     EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+    ASSERT_GT(node.getOutputs().size(), 3u);
+    EXPECT_TRUE(node.getOutputs()[3]->isExec());
+    EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
   }
 
   PhEngine::getInstance().finalize();
@@ -86,6 +89,9 @@ TEST(PhLlmNode, ReportsErrorWhenProviderMissing) {
     ASSERT_GT(node.getOutputs().size(), 2u);
     EXPECT_TRUE(node.getOutputs()[2]->isExec());
     EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+    ASSERT_GT(node.getOutputs().size(), 3u);
+    EXPECT_TRUE(node.getOutputs()[3]->isExec());
+    EXPECT_EQ(node.getOutputs()[3]->value().toInteger(), 1);
   }
 
   PhEngine::getInstance().finalize();

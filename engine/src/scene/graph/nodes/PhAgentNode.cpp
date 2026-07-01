@@ -38,6 +38,7 @@ struct PhAgentNode::Impl {
   std::string response;
   std::string error;
   uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 
   // Persistent backends (one is used per the provider): keep context across
   // triggers. PhAgentSession = in-engine API loop; PhCliAgent = CLI providers.
@@ -53,6 +54,7 @@ PhAgentNode::PhAgentNode() : _impl(std::make_unique<Impl>()) {
   addOutput("response", "string");
   addOutput("error", "string");
   addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhAgentNode::~PhAgentNode() = default;
@@ -166,6 +168,8 @@ void PhAgentNode::publishResult() {
   _impl->response = _impl->resultText;
   _impl->error = _impl->resultError;
   ++_impl->donePulse;
+  if (!_impl->error.empty())
+    ++_impl->failedPulse;
 }
 
 void PhAgentNode::onProcessTick() {
@@ -176,6 +180,8 @@ void PhAgentNode::onProcessTick() {
     outs[1]->setValue(PhVariant(_impl->error));
   if (outs.size() > 2 && _impl->donePulse > 0)
     outs[2]->setValue(_impl->donePulse);
+  if (outs.size() > 3 && _impl->failedPulse > 0)
+    outs[3]->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {

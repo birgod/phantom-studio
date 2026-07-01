@@ -25,6 +25,16 @@ std::string responseOf(PhGraphNode &node) {
              : std::string();
 }
 
+int donePulseOf(PhGraphNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 2 ? static_cast<int>(outs[2]->value().toInteger()) : 0;
+}
+
+int failedPulseOf(PhGraphNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 3 ? static_cast<int>(outs[3]->value().toInteger()) : 0;
+}
+
 struct HttpFixture : ::testing::Test {
   PhHttpServer server;
   std::string base;
@@ -38,6 +48,10 @@ struct HttpFixture : ::testing::Test {
                             PhHttpServer::Reply &reply) {
       reply.set(200, req.body, "text/plain");
     });
+    server.get("/fail",
+               [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+                 reply.set(500, "fail", "text/plain");
+               });
     ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
     base = "http://127.0.0.1:" + std::to_string(server.port());
   }
@@ -69,7 +83,10 @@ TEST_F(HttpFixture, GetReturnsResponse) {
   EXPECT_EQ(body, "world");
   ASSERT_GT(node.getOutputs().size(), 2u);
   EXPECT_TRUE(node.getOutputs()[2]->isExec());
-  EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_EQ(donePulseOf(node), 1);
+  ASSERT_GT(node.getOutputs().size(), 3u);
+  EXPECT_TRUE(node.getOutputs()[3]->isExec());
+  EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
 
   node.stop();
 }
@@ -98,7 +115,39 @@ TEST_F(HttpFixture, PostSendsBody) {
   EXPECT_EQ(body, "ping");
   ASSERT_GT(node.getOutputs().size(), 2u);
   EXPECT_TRUE(node.getOutputs()[2]->isExec());
-  EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_EQ(donePulseOf(node), 1);
+  ASSERT_GT(node.getOutputs().size(), 3u);
+  EXPECT_TRUE(node.getOutputs()[3]->isExec());
+  EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
+
+  node.stop();
+}
+
+TEST_F(HttpFixture, FailedExecPulsesOnServerError) {
+  PhHttpRequestNode node;
+  node.setUrl(base + "/fail");
+  node.start();
+
+  node.getInputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
+
+  int status = -1;
+  std::string body;
+  for (int i = 0; i < 300; ++i) {
+    node.process();
+    status = statusOf(node);
+    body = responseOf(node);
+    if (status == 500 && body == "fail") {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(status, 500);
+  EXPECT_EQ(body, "fail");
+  ASSERT_GT(node.getOutputs().size(), 3u);
+  EXPECT_TRUE(node.getOutputs()[2]->isExec());
+  EXPECT_TRUE(node.getOutputs()[3]->isExec());
+  EXPECT_EQ(donePulseOf(node), 1);
+  EXPECT_EQ(failedPulseOf(node), 1);
 
   node.stop();
 }
