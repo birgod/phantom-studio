@@ -1192,6 +1192,7 @@ TEST(PhGraphDataflowTest, TypedNodeRoundTrip) {
   v->setValue(42.0);
   auto m = std::make_shared<PhMathNode>();
   m->setOperation(PhMathNode::Operation::Multiply);
+  m->setExecutionPolicy(PhGraphExecutionPolicy::Manual);
   auto *vp = scene.addNode(v);
   auto *mp = scene.addNode(m);
   scene.connect(vp->getOutputs()[0], mp->getInputs()[0]);
@@ -1205,7 +1206,9 @@ TEST(PhGraphDataflowTest, TypedNodeRoundTrip) {
   ASSERT_NE(lv, nullptr);
   ASSERT_NE(lm, nullptr);
   EXPECT_DOUBLE_EQ(lv->value(), 42.0);
+  EXPECT_EQ(lv->executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
   EXPECT_EQ(lm->operation(), PhMathNode::Operation::Multiply);
+  EXPECT_EQ(lm->executionPolicy(), PhGraphExecutionPolicy::Manual);
   EXPECT_EQ(loaded.getConnections().size(), 1u);
   EXPECT_TRUE(loaded.getConnections().front()->isValid());
 }

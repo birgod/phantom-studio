@@ -77,6 +77,36 @@ Rectangle {
         return out.charAt(0).toUpperCase() + out.slice(1)
     }
 
+    function executionPolicyTooltip(policy) {
+        if (policy === "onInputChanged")
+            return "On input changed"
+        if (policy === "onExecute")
+            return "On execute"
+        if (policy === "manual")
+            return "Manual"
+        return "Every frame"
+    }
+
+    function executionPolicyIcon(policy) {
+        if (policy === "onInputChanged")
+            return "delta"
+        if (policy === "onExecute")
+            return "bolt"
+        if (policy === "manual")
+            return "hand-click"
+        return "refresh"
+    }
+
+    function executionPolicyColor(policy) {
+        if (policy === "onInputChanged")
+            return "#4ec9b0"
+        if (policy === "onExecute")
+            return "#f2c14e"
+        if (policy === "manual")
+            return "#c586c0"
+        return "#569cd6"
+    }
+
     function nodeX(id, fallback) { return (id in live && live[id].x !== undefined) ? live[id].x : fallback }
     function nodeY(id, fallback) { return (id in live && live[id].y !== undefined) ? live[id].y : fallback }
     function nodeW(id, fallback) { return (id in live && live[id].w !== undefined) ? live[id].w : fallback }
@@ -484,13 +514,55 @@ Rectangle {
                         anchors.rightMargin: nodeRect.locked ? 24 : 8
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 5
+                        Rectangle {
+                            id: policyBadge
+                            readonly property color policyColor:
+                                root.executionPolicyColor(modelData.executionPolicy)
+                            width: 20
+                            height: 18
+                            radius: 3
+                            color: Qt.rgba(policyColor.r, policyColor.g,
+                                           policyColor.b, 0.14)
+                            border.color: policyColor
+                            border.width: 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            ToolTip.visible: policyHover.containsMouse
+                            ToolTip.delay: 450
+                            ToolTip.text:
+                                root.executionPolicyTooltip(modelData.executionPolicy)
+                            Image {
+                                anchors.centerIn: parent
+                                width: 12
+                                height: 12
+                                sourceSize.width: 12
+                                sourceSize.height: 12
+                                smooth: true
+                                source: "image://phicon/"
+                                        + root.executionPolicyIcon(
+                                            modelData.executionPolicy)
+                                        + "?color="
+                                        + encodeURIComponent(policyBadge.policyColor)
+                            }
+                            MouseArea {
+                                id: policyHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+                        }
                         Text {
                             text: modelData.name
                             color: "#dcdcdc"; font.pixelSize: 12; font.bold: true
                             elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, parent.width
-                                   - (typeLabel.visible ? typeLabel.implicitWidth + parent.spacing : 0))
+                            width: Math.min(implicitWidth,
+                                            Math.max(0, parent.width
+                                                - policyBadge.width
+                                                - parent.spacing
+                                                - (typeLabel.visible
+                                                   ? typeLabel.implicitWidth
+                                                     + parent.spacing
+                                                   : 0)))
                         }
                         // Renamed nodes lose the type hint from their name, so
                         // show the friendly type as a dim subtitle.
