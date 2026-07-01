@@ -1,6 +1,7 @@
 #include "PhGraphModel.hpp"
 
 #include <PhAddGraphNodeCommand.hpp>
+#include <PhBaseClassInfo.hpp>
 #include <PhCommandServer.hpp>
 #include <PhConnectGraphCommand.hpp>
 #include <PhDateTime.hpp>
@@ -38,6 +39,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <unordered_set>
 
 namespace {
 struct GraphTargetOptions {
@@ -649,6 +651,43 @@ QVariantList resourceCandidates(const std::string &typeName) {
 
 // Editable reflected scalar/enum properties of a node's own type, minus the
 // ones the canvas handles directly (position) or that are identity (id/name).
+struct NodeParamProperty {
+  PhPropertyInfo *property = nullptr;
+  void *object = nullptr;
+};
+
+bool skipGraphParamBase(PhTypeInfo *type) {
+  if (!type)
+    return true;
+  const std::string &name = type->getName();
+  return name == "PhGraphNode" || name == "PhSceneObject" || name == "PhObject";
+}
+
+void collectNodeParamProperties(PhTypeInfo *type, void *object,
+                                std::vector<NodeParamProperty> &out,
+                                std::unordered_set<std::string> &seen) {
+  if (!type || !object || skipGraphParamBase(type))
+    return;
+
+  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    auto *prop = type->getPropertyAt(i);
+    if (!prop)
+      continue;
+    const std::string name = prop->getName();
+    if (!seen.insert(name).second)
+      continue;
+    out.push_back({prop, object});
+  }
+
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+    auto *base = type->getBaseClassAt(i);
+    auto *baseType = base ? base->getType() : nullptr;
+    if (!base || !baseType || skipGraphParamBase(baseType))
+      continue;
+    collectNodeParamProperties(baseType, base->cast(object), out, seen);
+  }
+}
+
 QVariantList nodeParams(PhGraphNode *node,
                         const GraphTargetOptions &targetOptions) {
   QVariantList out;
@@ -656,23 +695,23 @@ QVariantList nodeParams(PhGraphNode *node,
   if (!ti)
     return out;
 
+  std::vector<NodeParamProperty> params;
+  std::unordered_set<std::string> seen;
+  collectNodeParamProperties(ti, node, params, seen);
+
   // Pre-scan the object-ref value (if any) so a "property" ref can list the
   // settable properties of the currently chosen target.
   std::string objectRefId;
-  for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
-    auto *prop = ti->getPropertyAt(i);
+  for (const auto &param : params) {
+    auto *prop = param.property;
     if (prop->hasMetadata("ref") &&
         prop->getMetadata("ref").toString() == "object")
-      objectRefId = prop->getValue(node).toString();
+      objectRefId = prop->getValue(param.object).toString();
   }
 
-  for (size_t i = 0; i < ti->getPropertyCount(); ++i) {
-    auto *prop = ti->getPropertyAt(i);
+  for (const auto &param : params) {
+    auto *prop = param.property;
     const std::string name = prop->getName();
-    // getPropertyAt is own-properties only, so the node's editor-layout fields
-    // (position/width) from PhGraphNode are never iterated here; only skip a
-    // node's own identity fields. (A node's own "width", e.g. Image Resize, is
-    // a real parameter and must show.)
     if (prop->isReadOnly() || name == "id" || name == "name")
       continue;
 
@@ -684,7 +723,7 @@ QVariantList nodeParams(PhGraphNode *node,
       pm["kind"] = "resourceRef";
       const std::string refType = prop->getMetadata("refType").toString();
       pm["refTypeName"] = QString::fromStdString(refType);
-      if (auto shared = prop->getValue(node).getObjectRef()) {
+      if (auto shared = prop->getValue(param.object).getObjectRef()) {
         auto *obj = static_cast<PhObject *>(shared.get());
         pm["value"] = QString::fromStdString(obj->getId());
         pm["valueName"] = QString::fromStdString(
@@ -710,7 +749,8 @@ QVariantList nodeParams(PhGraphNode *node,
       if (label.endsWith("Id"))
         label.chop(2);
       pm["label"] = label;
-      pm["value"] = QString::fromStdString(prop->getValue(node).toString());
+      pm["value"] =
+          QString::fromStdString(prop->getValue(param.object).toString());
       if (ref == "object") {
         pm["kind"] = "objectRef";
         pm["options"] = targetOptions.objectOptions;
@@ -728,7 +768,7 @@ QVariantList nodeParams(PhGraphNode *node,
     if (prop->hasMetadata("enum"))
       enumInfo = PhTypeRegistry::getEnumInfoByName(
           prop->getMetadata("enum").toString());
-    PhVariant v = prop->getValue(node);
+    PhVariant v = prop->getValue(param.object);
 
     QVariantMap pm;
     pm["name"] = QString::fromStdString(name);
@@ -939,19 +979,19 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
     return;
   const std::string nodeId = id.toStdString();
   const std::string propertyName = name.toStdString();
-  applyGraphPropertyEdit(
-      [nodeId, propertyName, value](
-          PhGraphScene &scene) mutable -> std::optional<PhScenePropertyEdit> {
-        auto *node = scene.findNode(nodeId);
-        auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
-        auto *prop = ti ? ti->getProperty(propertyName) : nullptr;
-        PhVariant pv;
-        if (!prop || prop->isReadOnly() ||
-            !makeGraphPropertyValue(prop, value, pv))
-          return std::nullopt;
-        return PhScenePropertyEdit{PhRef<PhObject>(node), propertyName,
-                                   std::move(pv)};
-      });
+  applyGraphPropertyEdit([nodeId, propertyName,
+                          value](PhGraphScene &scene) mutable
+                             -> std::optional<PhScenePropertyEdit> {
+    auto *node = scene.findNode(nodeId);
+    auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
+    void *resolved = node;
+    auto *prop = ti ? ti->findProperty(propertyName, node, &resolved) : nullptr;
+    PhVariant pv;
+    if (!prop || prop->isReadOnly() || !makeGraphPropertyValue(prop, value, pv))
+      return std::nullopt;
+    return PhScenePropertyEdit{PhRef<PhObject>(node), propertyName,
+                               std::move(pv)};
+  });
 }
 
 void PhGraphModel::setNodeResourceProperty(const QString &id,
@@ -970,23 +1010,23 @@ void PhGraphModel::setNodeResourceProperty(const QString &id,
 
   const std::string nodeId = id.toStdString();
   const std::string propertyName = name.toStdString();
-  applyGraphPropertyEdit(
-      [nodeId, propertyName,
-       resource](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
-        auto *node = scene.findNode(nodeId);
-        auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
-        auto *prop = ti ? ti->getProperty(propertyName) : nullptr;
-        if (!prop || prop->isReadOnly())
-          return std::nullopt;
-        auto *propType = prop->getType();
-        const std::type_info *valueType =
-            propType ? &propType->getTypeInfo()
-                     : (resource ? &typeid(*resource) : nullptr);
-        return PhScenePropertyEdit{
-            PhRef<PhObject>(node), propertyName,
-            PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),
-                                     valueType)};
-      });
+  applyGraphPropertyEdit([nodeId, propertyName, resource](PhGraphScene &scene)
+                             -> std::optional<PhScenePropertyEdit> {
+    auto *node = scene.findNode(nodeId);
+    auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
+    void *resolved = node;
+    auto *prop = ti ? ti->findProperty(propertyName, node, &resolved) : nullptr;
+    if (!prop || prop->isReadOnly())
+      return std::nullopt;
+    auto *propType = prop->getType();
+    const std::type_info *valueType =
+        propType ? &propType->getTypeInfo()
+                 : (resource ? &typeid(*resource) : nullptr);
+    return PhScenePropertyEdit{
+        PhRef<PhObject>(node), propertyName,
+        PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),
+                                 valueType)};
+  });
 }
 
 void PhGraphModel::beginEdit() {
