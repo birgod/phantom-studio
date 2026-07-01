@@ -31,6 +31,7 @@
 #include <PhLerpNode.hpp>
 #include <PhLlmNode.hpp>
 #include <PhLogNode.hpp>
+#include <PhManualTriggerNode.hpp>
 #include <PhMapNode.hpp>
 #include <PhMathNode.hpp>
 #include <PhNextTickNode.hpp>
@@ -592,6 +593,8 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
                                           "PhWebSocketClientNode");
   expectNodePolicy<PhWebSocketServerNode>(P::OnExecute,
                                           "PhWebSocketServerNode");
+
+  expectNodePolicy<PhManualTriggerNode>(P::Manual, "PhManualTriggerNode");
 
   expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "PhDateTimeNode");
   expectNodePolicy<PhGetPropertyNode>(P::EveryFrame, "PhGetPropertyNode");
@@ -1241,6 +1244,34 @@ TEST(PhGraphDataflowTest, ManualProcessNodePropagatesExecOutputs) {
   scene.processNode(sourcePtr);
   EXPECT_EQ(sourcePtr->processCount, 1);
   EXPECT_EQ(counterPtr->processCount, 1);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, ManualTriggerNodePulsesOnDemand) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(triggerPtr->pulseCount(), 0u);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(triggerPtr->pulseCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 1);
+
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(triggerPtr->pulseCount(), 2u);
+  EXPECT_EQ(counterPtr->processCount, 2);
   scene.stop();
 }
 

@@ -146,6 +146,8 @@ Rectangle {
 
     function paramsHeight(n) {
         var count = n.params ? n.params.length : 0
+        if (n.manualTrigger === true)
+            count += 1
         return count > 0 ? paramTopPad + count * paramRowH : 0
     }
 
@@ -856,6 +858,22 @@ Rectangle {
                     width: parent.width - 16
                     spacing: 0
                     enabled: !nodeRect.locked
+                    Item {
+                        visible: nodeRect.modelData.manualTrigger === true
+                        width: paramCol.width
+                        height: visible ? root.paramRowH : 0
+                        PhButton {
+                            text: "Trigger"
+                            width: 74
+                            height: 20
+                            anchors.centerIn: parent
+                            onClicked: {
+                                nodeRect.selectSelf()
+                                root.forceActiveFocus()
+                                graphModel.executeNode(nodeRect.nodeId)
+                            }
+                        }
+                    }
                     Repeater {
                         model: nodeRect.modelData.params || []
                         delegate: Row {

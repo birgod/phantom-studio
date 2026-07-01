@@ -544,6 +544,13 @@ QVariantList portList(const std::vector<PhGraphPort *> &ports) {
   return out;
 }
 
+bool hasExecOutput(const PhGraphNode &node) {
+  for (auto *port : node.getOutputs())
+    if (port && port->isExec())
+      return true;
+  return false;
+}
+
 QString executionPolicyName(PhGraphExecutionPolicy policy) {
   switch (policy) {
   case PhGraphExecutionPolicy::EveryFrame:
@@ -864,6 +871,9 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene,
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
     m["executionPolicy"] = executionPolicyName(n->executionPolicy());
+    m["manualTrigger"] =
+        n->executionPolicy() == PhGraphExecutionPolicy::Manual &&
+        hasExecOutput(*n);
     if (auto *asyncNode = dynamic_cast<PhAsyncGraphNode *>(n)) {
       m["asyncNode"] = true;
       m["asyncRunning"] = asyncNode->running();
