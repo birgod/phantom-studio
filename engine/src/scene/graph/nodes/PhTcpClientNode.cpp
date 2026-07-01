@@ -2,6 +2,7 @@
 #include "PhEndpoint.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphTriggerState.hpp"
 #include "PhIpAddress.hpp"
 #include "PhNetworkServer.hpp"
 #include "PhReflection.hpp"
@@ -22,8 +23,7 @@ struct PhTcpClientNode::Impl {
   std::string received;
   bool hasReceived = false;
 
-  std::string lastTrigger;
-  bool hasTrigger = false;
+  PhGraphTriggerState trigger;
   bool success = false;
   uint64_t donePulse = 0;
   uint64_t failedPulse = 0;
@@ -66,8 +66,7 @@ void PhTcpClientNode::setNetworkServer(PhNetworkServer *server) {
 
 void PhTcpClientNode::onStart() {
   _impl->hasReceived = false;
-  _impl->hasTrigger = false;
-  _impl->lastTrigger.clear();
+  _impl->trigger.reset();
   _impl->success = false;
 
   PhNetworkServer *server =
@@ -108,15 +107,7 @@ void PhTcpClientNode::onStop() {
 
 void PhTcpClientNode::process() {
   auto ins = getInputs();
-  bool fire = false;
-  if (!ins.empty() && ins[0]->value().isValid()) {
-    const std::string trigger = ins[0]->value().toString();
-    if (!_impl->hasTrigger || trigger != _impl->lastTrigger) {
-      fire = _impl->hasTrigger || !trigger.empty();
-      _impl->lastTrigger = trigger;
-      _impl->hasTrigger = true;
-    }
-  }
+  const bool fire = !ins.empty() && _impl->trigger.detect(ins[0]->value());
 
   if (fire) {
     _impl->success = false;

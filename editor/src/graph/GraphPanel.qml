@@ -27,6 +27,9 @@ Rectangle {
     // Live port values ({portId: text}), refreshed per tick while the scene
     // runs — overrides the snapshot value without rebuilding delegates.
     property var portVals: ({})
+    property var previousPortVals: ({})
+    property var pulsePorts: ({})
+    property int pulseSerial: 0
 
     // Live drag overrides (id -> {x,y}) and a revision counter that geometry
     // bindings depend on so they re-evaluate without rebuilding delegates.
@@ -64,6 +67,8 @@ Rectangle {
         portById = ports
         live = ({})
         portVals = ({})
+        previousPortVals = ({})
+        pulsePorts = ({})
         rev++
     }
 
@@ -105,6 +110,32 @@ Rectangle {
         if (policy === "manual")
             return "#c586c0"
         return "#569cd6"
+    }
+
+    function asyncStatusTooltip(n) {
+        var policy = n.asyncTriggerPolicy === "ignoreWhileRunning"
+                ? "Ignore while running" : "Run after finish"
+        if (n.asyncDeferredTriggerPending)
+            return "Async: queued trigger (" + policy + ")"
+        if (n.asyncRunning)
+            return "Async: running (" + policy + ")"
+        return "Async: idle (" + policy + ")"
+    }
+
+    function asyncStatusIcon(n) {
+        if (n.asyncDeferredTriggerPending)
+            return "repeat"
+        if (n.asyncRunning)
+            return "loader-2"
+        return "history"
+    }
+
+    function asyncStatusColor(n) {
+        if (n.asyncDeferredTriggerPending)
+            return "#f2c14e"
+        if (n.asyncRunning)
+            return "#569cd6"
+        return "#808080"
     }
 
     function nodeX(id, fallback) { return (id in live && live[id].x !== undefined) ? live[id].x : fallback }
@@ -171,6 +202,25 @@ Rectangle {
         return portColor(portById[portId])
     }
 
+    function updatePortValues(values) {
+        var next = values || ({})
+        var pulses = {}
+        var changed = false
+        for (var key in next) {
+            var port = portById[key]
+            if (!port || port.kind !== "exec")
+                continue
+            if (previousPortVals[key] !== next[key]) {
+                pulses[key] = ++pulseSerial
+                changed = true
+            }
+        }
+        previousPortVals = next
+        portVals = next
+        if (changed)
+            pulsePorts = pulses
+    }
+
     function portsCompatible(fromId, toId) {
         if (!fromId || !toId || fromId === toId)
             return false
@@ -221,7 +271,9 @@ Rectangle {
     Connections {
         target: graphModel
         function onGraphChanged() { root.rebuild() }
-        function onPortValuesChanged() { root.portVals = graphModel.portValues() }
+        function onPortValuesChanged() {
+            root.updatePortValues(graphModel.portValues())
+        }
         // Outliner (or another editor) selected a node: mirror the highlight.
         function onSelectionChanged(id) { root.selectedNodeId = id }
     }
@@ -329,8 +381,57 @@ Rectangle {
                 required property var modelData
                 property var a: { root.rev; root.portCenter(modelData.from) }
                 property var b: { root.rev; root.portCenter(modelData.to) }
+                property int pulseToken: root.pulsePorts[modelData.from] || 0
+                property real pulseAlpha: 0
+                property real pulseProgress: 0
+                property bool pulseActive: false
+                readonly property real lineDx:
+                    (b ? b.x : 0) - (a ? a.x : 0)
+                readonly property real lineDy:
+                    (b ? b.y : 0) - (a ? a.y : 0)
+                readonly property real lineLength:
+                    Math.hypot(lineDx, lineDy)
+                readonly property real lineAngle:
+                    Math.atan2(lineDy, lineDx) * 180 / Math.PI
                 visible: a !== null && b !== null
                 preferredRendererType: Shape.CurveRenderer
+                onPulseTokenChanged: {
+                    if (pulseToken <= 0)
+                        return
+                    pulseFade.stop()
+                    if (!pulseActive)
+                        pulseProgress = 0.0
+                    pulseAlpha = 1.0
+                    pulseActive = true
+                    pulseHold.restart()
+                }
+
+                NumberAnimation {
+                    id: pulse
+                    target: conn
+                    property: "pulseProgress"
+                    from: 0.0
+                    to: 1.0
+                    duration: 560
+                    loops: Animation.Infinite
+                    running: conn.pulseActive
+                    easing.type: Easing.Linear
+                }
+                NumberAnimation {
+                    id: pulseFade
+                    target: conn
+                    property: "pulseAlpha"
+                    to: 0.0
+                    duration: 260
+                    easing.type: Easing.OutQuad
+                    onFinished: conn.pulseActive = false
+                }
+                Timer {
+                    id: pulseHold
+                    interval: 130
+                    repeat: false
+                    onTriggered: pulseFade.restart()
+                }
 
                 ShapePath {
                     strokeColor: root.portIdColor(modelData.from)
@@ -344,6 +445,45 @@ Rectangle {
                     }
                 }
 
+                Item {
+                    id: pulseFlow
+                    visible: conn.visible && conn.pulseAlpha > 0
+                             && conn.lineLength > 1
+                    opacity: conn.pulseAlpha
+                    x: conn.a ? conn.a.x : 0
+                    y: conn.a ? conn.a.y : 0
+                    width: conn.lineLength
+                    height: 2
+                    rotation: conn.lineAngle
+                    transformOrigin: Item.Left
+
+                    Rectangle {
+                        readonly property real segmentWidth:
+                            Math.max(28, Math.min(72, conn.lineLength * 0.38))
+                        x: conn.lineLength * conn.pulseProgress
+                           - segmentWidth * 0.5
+                        y: -height / 2
+                        width: segmentWidth
+                        height: 2
+                        radius: height / 2
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop {
+                                position: 0.0
+                                color: Qt.rgba(1.0, 0.95, 0.45, 0.0)
+                            }
+                            GradientStop {
+                                position: 0.5
+                                color: Qt.rgba(1.0, 0.98, 0.75, 1.0)
+                            }
+                            GradientStop {
+                                position: 1.0
+                                color: Qt.rgba(1.0, 0.95, 0.45, 0.0)
+                            }
+                        }
+                    }
+                }
+
                 // Invisible hover strip along the segment so the delete handle
                 // only shows while the pointer is near the line.
                 Item {
@@ -351,12 +491,10 @@ Rectangle {
                     visible: conn.visible
                     readonly property real ax: conn.a ? conn.a.x : 0
                     readonly property real ay: conn.a ? conn.a.y : 0
-                    readonly property real dx: (conn.b ? conn.b.x : 0) - ax
-                    readonly property real dy: (conn.b ? conn.b.y : 0) - ay
                     x: ax; y: ay - height / 2
-                    width: Math.hypot(dx, dy); height: 14
+                    width: conn.lineLength; height: 14
                     transformOrigin: Item.Left
-                    rotation: Math.atan2(dy, dx) * 180 / Math.PI
+                    rotation: conn.lineAngle
                     HoverHandler { id: lineHover }
                 }
 
@@ -550,6 +688,41 @@ Rectangle {
                                 acceptedButtons: Qt.NoButton
                             }
                         }
+                        Rectangle {
+                            id: asyncBadge
+                            readonly property color statusColor:
+                                root.asyncStatusColor(modelData)
+                            visible: modelData.asyncNode === true
+                            width: 20
+                            height: 18
+                            radius: 3
+                            color: Qt.rgba(statusColor.r, statusColor.g,
+                                           statusColor.b, 0.14)
+                            border.color: statusColor
+                            border.width: 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            ToolTip.visible: asyncHover.containsMouse
+                            ToolTip.delay: 450
+                            ToolTip.text: root.asyncStatusTooltip(modelData)
+                            Image {
+                                anchors.centerIn: parent
+                                width: 12
+                                height: 12
+                                sourceSize.width: 12
+                                sourceSize.height: 12
+                                smooth: true
+                                source: "image://phicon/"
+                                        + root.asyncStatusIcon(modelData)
+                                        + "?color="
+                                        + encodeURIComponent(asyncBadge.statusColor)
+                            }
+                            MouseArea {
+                                id: asyncHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+                        }
                         Text {
                             text: modelData.name
                             color: "#dcdcdc"; font.pixelSize: 12; font.bold: true
@@ -559,6 +732,10 @@ Rectangle {
                                             Math.max(0, parent.width
                                                 - policyBadge.width
                                                 - parent.spacing
+                                                - (asyncBadge.visible
+                                                   ? asyncBadge.width
+                                                     + parent.spacing
+                                                   : 0)
                                                 - (typeLabel.visible
                                                    ? typeLabel.implicitWidth
                                                      + parent.spacing

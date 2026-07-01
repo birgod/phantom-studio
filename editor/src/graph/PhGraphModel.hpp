@@ -70,6 +70,7 @@ public:
   // Run/stop is unified in the Inspector (PhPropertyModel scene controls); this
   // model only repaints live values while the scene is running on the loop.
   Q_INVOKABLE void process();
+  Q_INVOKABLE void executeNode(const QString &id);
 
   Q_INVOKABLE void refresh();
 

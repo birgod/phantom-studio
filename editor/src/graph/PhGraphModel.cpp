@@ -1,6 +1,7 @@
 #include "PhGraphModel.hpp"
 
 #include <PhAddGraphNodeCommand.hpp>
+#include <PhAsyncGraphNode.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhCommandServer.hpp>
 #include <PhConnectGraphCommand.hpp>
@@ -446,6 +447,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
     }
   }
   QMenu menu(parent);
+  menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
   menu.addAction(locked ? tr("Unlock") : tr("Lock"), this, [this, id, locked] {
     const std::string nodeId = id.toStdString();
     applyGraphPropertyEdit(
@@ -554,6 +556,16 @@ QString executionPolicyName(PhGraphExecutionPolicy policy) {
     return QStringLiteral("manual");
   }
   return QStringLiteral("everyFrame");
+}
+
+QString asyncTriggerPolicyName(PhAsyncTriggerPolicy policy) {
+  switch (policy) {
+  case PhAsyncTriggerPolicy::IgnoreWhileRunning:
+    return QStringLiteral("ignoreWhileRunning");
+  case PhAsyncTriggerPolicy::RunAfterFinish:
+    return QStringLiteral("runAfterFinish");
+  }
+  return QStringLiteral("runAfterFinish");
 }
 
 // Addressable objects across all registered scenes for target pickers. This is
@@ -852,6 +864,18 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene,
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
     m["executionPolicy"] = executionPolicyName(n->executionPolicy());
+    if (auto *asyncNode = dynamic_cast<PhAsyncGraphNode *>(n)) {
+      m["asyncNode"] = true;
+      m["asyncRunning"] = asyncNode->running();
+      m["asyncDeferredTriggerPending"] = asyncNode->deferredTriggerPending();
+      m["asyncTriggerPolicy"] =
+          asyncTriggerPolicyName(asyncNode->triggerPolicy());
+    } else {
+      m["asyncNode"] = false;
+      m["asyncRunning"] = false;
+      m["asyncDeferredTriggerPending"] = false;
+      m["asyncTriggerPolicy"] = QString();
+    }
     m["params"] = nodeParams(n, targetOptions);
     out.append(m);
   }
@@ -1050,6 +1074,17 @@ void PhGraphModel::process() {
     return;
   const bool synchronized =
       runSceneTask([](PhGraphScene &scene) { scene.process(); });
+  if (synchronized)
+    refresh();
+}
+
+void PhGraphModel::executeNode(const QString &id) {
+  if (!hasCurrentGraphScene())
+    return;
+  const std::string nodeId = id.toStdString();
+  const bool synchronized = runSceneTask([nodeId](PhGraphScene &scene) {
+    scene.processNode(scene.findNode(nodeId));
+  });
   if (synchronized)
     refresh();
 }

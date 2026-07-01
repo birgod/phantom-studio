@@ -13,6 +13,7 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhGraphTriggerState.hpp>
 #include <PhLerpNode.hpp>
 #include <PhLogNode.hpp>
 #include <PhMapNode.hpp>
@@ -21,6 +22,7 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectRegistry.hpp>
+#include <PhProcessNode.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
@@ -82,6 +84,23 @@ public:
   ExecCountingGraphNode() {
     addExecInput("in");
     addOutput("count", "number");
+  }
+
+  void process() override {
+    ++processCount;
+    auto outputs = getOutputs();
+    if (!outputs.empty())
+      outputs.front()->setValue(processCount);
+  }
+};
+
+class ManualExecSourceNode : public PhGraphNode {
+public:
+  int processCount = 0;
+
+  ManualExecSourceNode() {
+    setExecutionPolicy(PhGraphExecutionPolicy::Manual);
+    addExecOutput("out");
   }
 
   void process() override {
@@ -1092,6 +1111,53 @@ TEST(PhGraphDataflowTest, ExecSelfLoopDefersToNextTick) {
   scene.stop();
 }
 
+TEST(PhGraphDataflowTest, ManualProcessNodePullsDataInputs) {
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto counter = std::make_shared<CountingGraphNode>();
+  value->setValue(7.0);
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::Manual);
+
+  auto *valuePtr = scene.addNode(value);
+  auto *counterPtr = static_cast<CountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(
+      scene.connect(valuePtr->getOutputs()[0], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  scene.processNode(counterPtr);
+  EXPECT_EQ(counterPtr->processCount, 1);
+  EXPECT_DOUBLE_EQ(counterPtr->getOutputs()[0]->value().toReal(), 7.0);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, ManualProcessNodePropagatesExecOutputs) {
+  PhGraphScene scene;
+  auto source = std::make_shared<ManualExecSourceNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *sourcePtr = static_cast<ManualExecSourceNode *>(scene.addNode(source));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(
+      scene.connect(sourcePtr->getOutputs()[0], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(sourcePtr->processCount, 0);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  scene.processNode(sourcePtr);
+  EXPECT_EQ(sourcePtr->processCount, 1);
+  EXPECT_EQ(counterPtr->processCount, 1);
+  scene.stop();
+}
+
 TEST(PhGraphDataflowTest, NextTickNodeDelaysExecByOneUpdate) {
   PhGraphScene scene;
   auto timer = std::make_shared<PhTimerNode>();
@@ -1213,4 +1279,43 @@ TEST(PhGraphDataflowTest, TypedNodeRoundTrip) {
   EXPECT_EQ(lm->executionPolicy(), PhGraphExecutionPolicy::Manual);
   EXPECT_EQ(loaded.getConnections().size(), 1u);
   EXPECT_TRUE(loaded.getConnections().front()->isValid());
+}
+
+TEST(PhGraphDataflowTest, AsyncTriggerPolicyRoundTrip) {
+  PhGraphScene scene;
+  auto process = std::make_shared<PhProcessNode>();
+  process->setTriggerPolicy(PhAsyncTriggerPolicy::IgnoreWhileRunning);
+  scene.addNode(process);
+
+  PhArchive archive = PhGraphArchive::saveScene(scene);
+  PhGraphScene loaded;
+  ASSERT_TRUE(PhGraphArchive::loadScene(loaded, archive));
+
+  auto *loadedProcess =
+      dynamic_cast<PhProcessNode *>(loaded.findNode(process->getId()));
+  ASSERT_NE(loadedProcess, nullptr);
+  EXPECT_EQ(loadedProcess->triggerPolicy(),
+            PhAsyncTriggerPolicy::IgnoreWhileRunning);
+}
+
+TEST(PhGraphTriggerStateTest, DetectsExecPulseEdges) {
+  PhGraphTriggerState trigger;
+
+  EXPECT_FALSE(trigger.detect(PhVariant()));
+  EXPECT_FALSE(trigger.observed());
+
+  EXPECT_FALSE(trigger.detect(PhVariant(std::string())));
+  EXPECT_TRUE(trigger.observed());
+
+  EXPECT_FALSE(trigger.detect(PhVariant(std::string())));
+  EXPECT_FALSE(trigger.changed(PhVariant(std::string())));
+  EXPECT_TRUE(trigger.changed(PhVariant(std::string("1"))));
+
+  EXPECT_TRUE(trigger.detect(PhVariant(std::string("1"))));
+  EXPECT_FALSE(trigger.detect(PhVariant(std::string("1"))));
+  EXPECT_TRUE(trigger.detect(PhVariant(std::string("2"))));
+
+  trigger.reset();
+  EXPECT_FALSE(trigger.observed());
+  EXPECT_TRUE(trigger.detect(PhVariant(std::string("go"))));
 }

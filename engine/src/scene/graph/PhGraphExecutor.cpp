@@ -238,6 +238,20 @@ void PhGraphExecutor::processAll(PhGraphScene &scene) {
   _impl->drainExecQueue(plan, ranNodes);
 }
 
+void PhGraphExecutor::processNode(PhGraphScene &scene, PhGraphNode *node) {
+  if (!node)
+    return;
+  const PhGraphPlan plan = buildPlan(scene);
+  _impl->carryDeferredExecEvents();
+  std::unordered_set<PhGraphNode *> ranNodes;
+  _impl->pullDataInputs(*node, plan);
+  node->process();
+  _impl->snapshotInputs(*node);
+  ranNodes.insert(node);
+  _impl->enqueueExecOutputs(*node, plan, ranNodes);
+  _impl->drainExecQueue(plan, ranNodes);
+}
+
 void PhGraphExecutor::update(PhGraphScene &scene,
                              const PhGraphFrameContext &context) {
   (void)context;

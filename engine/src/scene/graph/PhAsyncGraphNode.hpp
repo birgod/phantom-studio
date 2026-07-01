@@ -2,9 +2,9 @@
 
 #include "PhApi.hpp"
 #include "PhGraphNode.hpp"
+#include "PhGraphTriggerState.hpp"
 #include "PhVariant.hpp"
 #include <future>
-#include <string>
 
 enum class PhAsyncTriggerPolicy {
   IgnoreWhileRunning,
@@ -29,8 +29,7 @@ enum class PhAsyncTriggerPolicy {
 class PH_API PhAsyncGraphNode : public PhGraphNode {
 private:
   std::future<void> _pending;
-  std::string _lastTrigger;
-  bool _hasTrigger = false;
+  PhGraphTriggerState _trigger;
   bool _hasDeferredTrigger = false;
   PhAsyncTriggerPolicy _triggerPolicy = PhAsyncTriggerPolicy::RunAfterFinish;
 

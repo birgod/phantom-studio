@@ -1,5 +1,6 @@
 #include "PhWebSocketClientNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphTriggerState.hpp"
 #include "PhReflection.hpp"
 #include "PhThread.hpp"
 #include "PhWebSocket.hpp"
@@ -19,8 +20,7 @@ struct PhWebSocketClientNode::Impl {
   std::string received;
   bool hasReceived = false;
 
-  std::string lastTrigger;
-  bool hasTrigger = false;
+  PhGraphTriggerState trigger;
   bool success = false;
   uint64_t donePulse = 0;
   uint64_t failedPulse = 0;
@@ -51,8 +51,7 @@ void PhWebSocketClientNode::setUrl(const std::string &url) {
 
 void PhWebSocketClientNode::onStart() {
   _impl->hasReceived = false;
-  _impl->hasTrigger = false;
-  _impl->lastTrigger.clear();
+  _impl->trigger.reset();
   _impl->success = false;
   _impl->running = true;
 
@@ -82,15 +81,7 @@ void PhWebSocketClientNode::onStop() {
 
 void PhWebSocketClientNode::process() {
   auto ins = getInputs();
-  bool fire = false;
-  if (!ins.empty() && ins[0]->value().isValid()) {
-    const std::string trigger = ins[0]->value().toString();
-    if (!_impl->hasTrigger || trigger != _impl->lastTrigger) {
-      fire = _impl->hasTrigger || !trigger.empty();
-      _impl->lastTrigger = trigger;
-      _impl->hasTrigger = true;
-    }
-  }
+  const bool fire = !ins.empty() && _impl->trigger.detect(ins[0]->value());
 
   if (fire) {
     _impl->success = false;

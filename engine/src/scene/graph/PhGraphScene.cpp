@@ -164,6 +164,10 @@ void PhGraphScene::rebindConnections() {
 
 void PhGraphScene::process() { _impl->executor.processAll(*this); }
 
+void PhGraphScene::processNode(PhGraphNode *node) {
+  _impl->executor.processNode(*this, node);
+}
+
 std::vector<PhObject *> PhGraphScene::collectObjects() const {
   std::vector<PhObject *> out;
   out.reserve(_impl->nodes.size());

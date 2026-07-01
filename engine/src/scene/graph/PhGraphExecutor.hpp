@@ -6,6 +6,7 @@
 #include <memory>
 
 class PhGraphScene;
+class PhGraphNode;
 
 struct PhGraphFrameContext {
   double deltaTime = 0.0;
@@ -32,6 +33,7 @@ public:
   PhGraphExecutor &operator=(PhGraphExecutor &&) = delete;
 
   void processAll(PhGraphScene &scene);
+  void processNode(PhGraphScene &scene, PhGraphNode *node);
   void update(PhGraphScene &scene, const PhGraphFrameContext &context);
   PhGraphExecutionLimits executionLimits() const;
   void setExecutionLimits(const PhGraphExecutionLimits &limits);

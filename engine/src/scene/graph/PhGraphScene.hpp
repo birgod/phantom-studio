@@ -43,13 +43,15 @@ public:
   std::shared_ptr<PhGraphConnection> detachConnection(PhGraphConnection *conn);
   void removeConnection(PhGraphConnection *conn);
   std::vector<PhGraphConnection *> getConnections() const;
-  std::vector<PhGraphConnection *> connectionsForNode(const PhGraphNode *node) const;
+  std::vector<PhGraphConnection *>
+  connectionsForNode(const PhGraphNode *node) const;
 
   // Re-resolve connection endpoints to live ports (after load).
   void rebindConnections();
 
   // Evaluate nodes in dependency (topological) order.
   void process();
+  void processNode(PhGraphNode *node);
 
   std::vector<PhObject *> collectObjects() const override;
 

@@ -55,23 +55,13 @@ bool PhAsyncGraphNode::deferredTriggerPending() const {
 }
 
 bool PhAsyncGraphNode::detectTrigger(const PhVariant &value) {
-  if (!value.isValid())
-    return false;
-  const std::string t = value.toString();
-  bool fire = false;
-  if (!_hasTrigger || t != _lastTrigger) {
-    fire = _hasTrigger || !t.empty();
-    _lastTrigger = t;
-    _hasTrigger = true;
-  }
-  return fire;
+  return _trigger.detect(value);
 }
 
 void PhAsyncGraphNode::onStart() {
   waitForJob();
-  _hasTrigger = false;
+  _trigger.reset();
   _hasDeferredTrigger = false;
-  _lastTrigger.clear();
   onAsyncReset();
 }
 
@@ -90,16 +80,12 @@ PhVariant PhAsyncGraphNode::currentTriggerValue() const {
 
 void PhAsyncGraphNode::observeTriggerWhileRunning() {
   const PhVariant value = currentTriggerValue();
-  if (!value.isValid())
-    return;
-
-  const std::string trigger = value.toString();
-  if (!_hasTrigger)
+  if (!value.isValid() || !_trigger.observed())
     return;
 
   if (_triggerPolicy == PhAsyncTriggerPolicy::IgnoreWhileRunning) {
-    if (trigger != _lastTrigger)
-      _lastTrigger = trigger;
+    if (_trigger.changed(value))
+      _trigger.observe(value);
     _hasDeferredTrigger = false;
     return;
   }
@@ -107,7 +93,7 @@ void PhAsyncGraphNode::observeTriggerWhileRunning() {
   if (_triggerPolicy != PhAsyncTriggerPolicy::RunAfterFinish)
     return;
 
-  _hasDeferredTrigger = trigger != _lastTrigger;
+  _hasDeferredTrigger = _trigger.changed(value);
 }
 
 PH_REGISTRATION {
