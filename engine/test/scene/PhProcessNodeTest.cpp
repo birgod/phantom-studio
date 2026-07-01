@@ -159,6 +159,48 @@ TEST(PhProcessNode, DoneExecTriggersDownstreamNode) {
   EXPECT_EQ(outputOf(*processPtr), "done-chain\n");
 }
 
+TEST(PhProcessNode, TriggerWhileRunningRunsAgainAfterFinish) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  auto process = std::make_shared<PhProcessNode>();
+  auto counter = std::make_shared<ExecCounterNode>();
+#if defined(_WIN32)
+  const auto command =
+      shellCommand("ping -n 2 127.0.0.1 >NUL & <nul set /p=slow-chain");
+  const std::string expectedOutput = "slow-chain";
+#else
+  const auto command = shellCommand("sleep 0.05; printf slow-chain");
+  const std::string expectedOutput = "slow-chain\n";
+#endif
+  timer->setIntervalSeconds(0.01);
+  process->setProgram(command.program);
+  process->setArguments(command.arguments);
+
+  auto *timerPtr = static_cast<PhTimerNode *>(scene.addNode(timer));
+  auto *processPtr = static_cast<PhProcessNode *>(scene.addNode(process));
+  auto *counterPtr = static_cast<ExecCounterNode *>(scene.addNode(counter));
+  ASSERT_NE(
+      scene.connect(timerPtr->getOutputs()[0], processPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_GT(processPtr->getOutputs().size(), 5u);
+  ASSERT_NE(
+      scene.connect(processPtr->getOutputs()[5], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  for (int i = 0; i < 500 && counterPtr->count < 2; ++i) {
+    scene.update(0.01);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  scene.stop();
+
+  EXPECT_GE(timerPtr->tickCount(), 2u);
+  EXPECT_EQ(counterPtr->count, 2);
+  EXPECT_EQ(processPtr->getOutputs()[5]->value().toInteger(), 2);
+  EXPECT_EQ(exitCodeOf(*processPtr), 0);
+  EXPECT_EQ(outputOf(*processPtr), expectedOutput);
+}
+
 TEST(PhProcessNode, SendsEnvironmentAndStdin) {
   PhProcessNode node;
 #if defined(_WIN32)

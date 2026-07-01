@@ -1,4 +1,5 @@
 #include "PhAsyncGraphNode.hpp"
+#include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include <chrono>
 
@@ -8,20 +9,44 @@ void PhAsyncGraphNode::process() {
   // Collect a finished job (future.get() synchronizes runJob -> publishResult).
   if (_pending.valid() &&
       _pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    observeTriggerWhileRunning();
     _pending.get();
     publishResult();
     onProcessTick();
     return;
   }
 
+  if (_pending.valid()) {
+    observeTriggerWhileRunning();
+    onProcessTick();
+    return;
+  }
+
   // Launch a new job only while idle.
-  if (!_pending.valid() && prepareJob())
+  if (prepareJob()) {
+    _hasDeferredTrigger = false;
     _pending = std::async(std::launch::async, [this] { runJob(); });
+  } else if (_hasDeferredTrigger) {
+    _hasDeferredTrigger = false;
+  }
 
   onProcessTick();
 }
 
-bool PhAsyncGraphNode::needsGraphTick() const { return _pending.valid(); }
+bool PhAsyncGraphNode::needsGraphTick() const {
+  return _pending.valid() || _hasDeferredTrigger;
+}
+
+PhAsyncTriggerPolicy PhAsyncGraphNode::triggerPolicy() const {
+  return _triggerPolicy;
+}
+
+void PhAsyncGraphNode::setTriggerPolicy(PhAsyncTriggerPolicy policy) {
+  if (_triggerPolicy == policy)
+    return;
+  _triggerPolicy = policy;
+  notifyPropertyChanged("triggerPolicy");
+}
 
 bool PhAsyncGraphNode::detectTrigger(const PhVariant &value) {
   if (!value.isValid())
@@ -39,6 +64,7 @@ bool PhAsyncGraphNode::detectTrigger(const PhVariant &value) {
 void PhAsyncGraphNode::onStart() {
   waitForJob();
   _hasTrigger = false;
+  _hasDeferredTrigger = false;
   _lastTrigger.clear();
   onAsyncReset();
 }
@@ -51,6 +77,34 @@ void PhAsyncGraphNode::waitForJob() {
   _pending = {};
 }
 
+PhVariant PhAsyncGraphNode::currentTriggerValue() const {
+  auto inputs = getInputs();
+  return inputs.empty() ? PhVariant() : inputs.front()->value();
+}
+
+void PhAsyncGraphNode::observeTriggerWhileRunning() {
+  if (_triggerPolicy != PhAsyncTriggerPolicy::RunAfterFinish)
+    return;
+
+  const PhVariant value = currentTriggerValue();
+  if (!value.isValid())
+    return;
+
+  const std::string trigger = value.toString();
+  if (!_hasTrigger)
+    return;
+  _hasDeferredTrigger = trigger != _lastTrigger;
+}
+
 PH_REGISTRATION {
-  PhType<PhAsyncGraphNode>("PhAsyncGraphNode").base_class<PhGraphNode>();
+  PhType<PhAsyncGraphNode>("PhAsyncGraphNode")
+      .base_class<PhGraphNode>()
+      .property(
+          "triggerPolicy",
+          [](const PhAsyncGraphNode &n) {
+            return static_cast<int>(n.triggerPolicy());
+          },
+          [](PhAsyncGraphNode &n, int v) {
+            n.setTriggerPolicy(static_cast<PhAsyncTriggerPolicy>(v));
+          });
 }

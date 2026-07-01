@@ -6,6 +6,11 @@
 #include <future>
 #include <string>
 
+enum class PhAsyncTriggerPolicy {
+  IgnoreWhileRunning,
+  RunAfterFinish,
+};
+
 // Base for graph nodes whose work is slow (network, ML inference, AI APIs) and
 // must not block the per-frame process() pass. The job runs on a worker thread
 // via std::future; results are published back on the graph thread once ready.
@@ -26,6 +31,8 @@ private:
   std::future<void> _pending;
   std::string _lastTrigger;
   bool _hasTrigger = false;
+  bool _hasDeferredTrigger = false;
+  PhAsyncTriggerPolicy _triggerPolicy = PhAsyncTriggerPolicy::RunAfterFinish;
 
 public:
   using PhGraphNode::PhGraphNode;
@@ -33,6 +40,9 @@ public:
 
   void process() final;
   bool needsGraphTick() const override;
+
+  PhAsyncTriggerPolicy triggerPolicy() const;
+  void setTriggerPolicy(PhAsyncTriggerPolicy policy);
 
 protected:
   virtual bool prepareJob() = 0;
@@ -51,5 +61,7 @@ protected:
   void onStop() override;
 
 private:
+  PhVariant currentTriggerValue() const;
+  void observeTriggerWhileRunning();
   void waitForJob();
 };
