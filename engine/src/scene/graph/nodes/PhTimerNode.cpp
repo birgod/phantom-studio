@@ -15,6 +15,7 @@ struct PhTimerNode::Impl {
 
 PhTimerNode::PhTimerNode() : _impl(std::make_unique<Impl>()) {
   setName("Timer");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addExecOutput("tick");
 }
 

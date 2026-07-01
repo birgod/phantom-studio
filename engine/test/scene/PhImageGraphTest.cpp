@@ -41,6 +41,7 @@ TEST(PhImageGraphTest, LoadFlowsToPreview) {
   auto *preview = static_cast<PhImagePreviewNode *>(
       scene.addNode(std::make_shared<PhImagePreviewNode>()));
   load->setPath(path);
+  EXPECT_EQ(load->executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
 
   scene.connect(load->getOutputs()[0], preview->getInputs()[0]);
   scene.process();
@@ -147,6 +148,7 @@ TEST(PhImageGraphTest, VideoFrameNodeNoPlayerIsSafe) {
       scene.addNode(std::make_shared<PhVideoFrameNode>()));
   auto *preview = static_cast<PhImagePreviewNode *>(
       scene.addNode(std::make_shared<PhImagePreviewNode>()));
+  EXPECT_EQ(video->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
   scene.connect(video->getOutputs()[0], preview->getInputs()[0]);
   scene.process();
 
@@ -159,6 +161,7 @@ TEST(PhImageGraphTest, WebCamImageNodeNoCameraIsSafe) {
   PhGraphScene scene;
   auto *cam = static_cast<PhWebCamImageNode *>(
       scene.addNode(std::make_shared<PhWebCamImageNode>()));
+  EXPECT_EQ(cam->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
   scene.process();
 
   EXPECT_EQ(cam->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
@@ -271,6 +274,7 @@ TEST(PhImageGraphTest, TextureSourceEmitsResourceImage) {
   auto *preview = static_cast<PhImagePreviewNode *>(
       scene.addNode(std::make_shared<PhImagePreviewNode>()));
   source->setTexture(PhSharedRef<PhTextureResource>(tex));
+  EXPECT_EQ(source->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
 
   scene.connect(source->getOutputs()[0], preview->getInputs()[0]);
   scene.process();

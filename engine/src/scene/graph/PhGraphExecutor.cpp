@@ -108,7 +108,7 @@ struct PhGraphExecutor::Impl {
     auto [propertyIt, propertyInserted] =
         inputRevisions.emplace(propertyKey, propertyRevision);
     if (propertyInserted) {
-      changed = changed || propertyRevision != 0;
+      changed = true;
     } else if (propertyIt->second != propertyRevision) {
       changed = true;
       propertyIt->second = propertyRevision;
@@ -121,7 +121,7 @@ struct PhGraphExecutor::Impl {
       const uint64_t revision = input->revision();
       auto [it, inserted] = inputRevisions.emplace(input->getId(), revision);
       if (inserted) {
-        changed = changed || revision != 0;
+        changed = true;
       } else if (it->second != revision) {
         changed = true;
         it->second = revision;

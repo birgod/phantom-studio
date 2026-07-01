@@ -13,6 +13,7 @@ struct PhImageLoadNode::Impl {
 
 PhImageLoadNode::PhImageLoadNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Load");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addOutput("image", "image");
   addOutput("width", "number");
   addOutput("height", "number");

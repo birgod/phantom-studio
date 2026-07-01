@@ -9,6 +9,7 @@ struct PhValueNode::Impl {
 
 PhValueNode::PhValueNode() : _impl(std::make_unique<Impl>()) {
   setName("Value");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addOutput("out", "number");
 }
 

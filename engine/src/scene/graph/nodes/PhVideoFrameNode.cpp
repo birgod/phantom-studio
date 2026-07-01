@@ -13,6 +13,7 @@ struct PhVideoFrameNode::Impl {
 
 PhVideoFrameNode::PhVideoFrameNode() : _impl(std::make_unique<Impl>()) {
   setName("Video Frame");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("image", "image");
   addOutput("playing", "bool");
   addOutput("position", "number");

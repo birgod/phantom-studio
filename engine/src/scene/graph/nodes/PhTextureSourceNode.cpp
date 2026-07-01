@@ -11,6 +11,7 @@ struct PhTextureSourceNode::Impl {
 
 PhTextureSourceNode::PhTextureSourceNode() : _impl(std::make_unique<Impl>()) {
   setName("Texture Source");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("image", "image");
 }
 

@@ -8,6 +8,7 @@ struct PhTickNode::Impl {
 
 PhTickNode::PhTickNode() : _impl(std::make_unique<Impl>()) {
   setName("Tick");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addExecOutput("tick");
 }
 

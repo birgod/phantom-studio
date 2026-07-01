@@ -6,6 +6,7 @@
 
 PhDateTimeNode::PhDateTimeNode() {
   setName("DateTime");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("datetime", "datetime");
   addOutput("unix", "number");
 }

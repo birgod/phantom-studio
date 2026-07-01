@@ -962,6 +962,27 @@ TEST(PhGraphDataflowTest, OnInputChangedSkipsUnchangedInputs) {
   scene.stop();
 }
 
+TEST(PhGraphDataflowTest, OnInputChangedRunsOnceOnFirstObservation) {
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto counter = std::make_shared<CountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
+  EXPECT_EQ(value->executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
+
+  auto *vp = scene.addNode(value);
+  auto *cp = static_cast<CountingGraphNode *>(scene.addNode(counter));
+  scene.connect(vp->getOutputs()[0], cp->getInputs()[0]);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(cp->processCount, 1);
+  EXPECT_DOUBLE_EQ(cp->getOutputs()[0]->value().toReal(), 0.0);
+
+  scene.update(0.016);
+  EXPECT_EQ(cp->processCount, 1);
+  scene.stop();
+}
+
 TEST(PhGraphDataflowTest, OnInputChangedTracksNodePropertyChanges) {
   PhGraphScene scene;
   auto value = std::make_shared<PhValueNode>();

@@ -42,6 +42,7 @@ struct PhHttpServerNode::Impl {
 
 PhHttpServerNode::PhHttpServerNode() : _impl(std::make_unique<Impl>()) {
   setName("HTTP Server");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addInput("response", "string");
   addOutput("request", "string");
   addOutput("path", "string");

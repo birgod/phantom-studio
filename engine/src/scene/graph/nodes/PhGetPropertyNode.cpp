@@ -78,6 +78,7 @@ std::optional<PhVariant> resolveGraphProperty(PhGraphNode &node,
 
 PhGetPropertyNode::PhGetPropertyNode() : _impl(std::make_unique<Impl>()) {
   setName("Get Property");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("value", "any");
 }
 

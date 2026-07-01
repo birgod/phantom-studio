@@ -22,6 +22,7 @@ struct PhUdpReceiveNode::Impl {
 
 PhUdpReceiveNode::PhUdpReceiveNode() : _impl(std::make_unique<Impl>()) {
   setName("UDP Receive");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("data", "string");
   addOutput("from", "string");
 }

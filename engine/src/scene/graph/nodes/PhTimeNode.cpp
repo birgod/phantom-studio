@@ -8,6 +8,7 @@ struct PhTimeNode::Impl {
 
 PhTimeNode::PhTimeNode() : _impl(std::make_unique<Impl>()) {
   setName("Time");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("time", "number");
 }
 

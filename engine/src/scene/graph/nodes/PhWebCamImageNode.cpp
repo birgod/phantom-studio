@@ -12,6 +12,7 @@ struct PhWebCamImageNode::Impl {
 
 PhWebCamImageNode::PhWebCamImageNode() : _impl(std::make_unique<Impl>()) {
   setName("WebCam Image");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("image", "image");
   addOutput("capturing", "bool");
 }
