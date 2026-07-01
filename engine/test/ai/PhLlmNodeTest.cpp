@@ -57,7 +57,13 @@ TEST(PhLlmNode, CompletesViaDefaultProvider) {
 
   {
     PhLlmNode node;
-    node.getInputs()[0]->setValue(PhVariant(std::string("hello")));
+    EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
+    ASSERT_GT(node.getInputs().size(), 2u);
+    EXPECT_TRUE(node.getInputs()[0]->isExec());
+    EXPECT_TRUE(node.getInputs()[1]->isData());
+    EXPECT_TRUE(node.getInputs()[2]->isData());
+    node.getInputs()[1]->setValue(PhVariant(std::string("hello")));
+    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
 
     EXPECT_EQ(driveUntilResponse(node), "echo:hello");
     ASSERT_GT(node.getOutputs().size(), 2u);
@@ -77,7 +83,8 @@ TEST(PhLlmNode, ReportsErrorWhenProviderMissing) {
   {
     PhLlmNode node;
     node.setProvider("nope");
-    node.getInputs()[0]->setValue(PhVariant(std::string("hi")));
+    node.getInputs()[1]->setValue(PhVariant(std::string("hi")));
+    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
 
     std::string error;
     for (int i = 0; i < 200000 && error.empty(); ++i) {

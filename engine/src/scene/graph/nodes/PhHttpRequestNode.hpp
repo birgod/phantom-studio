@@ -5,9 +5,9 @@
 #include <memory>
 #include <string>
 
-// Performs an HTTP(S) request when its "trigger" input changes, asynchronously
-// (the blocking request runs off the graph thread). Inputs: "trigger" (fires on
-// change), "body" (POST payload). Outputs: "status" (int), "response" (body).
+// Performs an HTTP(S) request when executed. The blocking request runs off the
+// graph thread. Inputs: "trigger" (exec), "body" (POST payload). Outputs:
+// "status" (int), "response" (body), "done" and "failed" (exec).
 class PH_API PhHttpRequestNode : public PhAsyncGraphNode {
 private:
   struct Impl;

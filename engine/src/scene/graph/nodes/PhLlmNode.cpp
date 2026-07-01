@@ -35,6 +35,8 @@ struct PhLlmNode::Impl {
 
 PhLlmNode::PhLlmNode() : _impl(std::make_unique<Impl>()) {
   setName("LLM");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("prompt", "string");
   addInput("system", "string");
   addOutput("response", "string");
@@ -84,12 +86,12 @@ void PhLlmNode::onAsyncReset() {
 
 bool PhLlmNode::prepareJob() {
   auto ins = getInputs();
-  const PhVariant promptValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
-  if (!detectTrigger(promptValue))
+  const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
+  if (!detectTrigger(triggerValue))
     return false;
 
-  _impl->jobPrompt = promptValue.toString();
-  _impl->jobSystem = ins.size() > 1 ? ins[1]->value().toString() : "";
+  _impl->jobPrompt = ins.size() > 1 ? ins[1]->value().toString() : "";
+  _impl->jobSystem = ins.size() > 2 ? ins[2]->value().toString() : "";
   _impl->jobProvider = _impl->provider;
   _impl->jobModel = _impl->model;
   _impl->jobTemperature = _impl->temperature;

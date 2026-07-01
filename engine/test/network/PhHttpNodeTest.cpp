@@ -63,6 +63,10 @@ struct HttpFixture : ::testing::Test {
 
 TEST_F(HttpFixture, GetReturnsResponse) {
   PhHttpRequestNode node;
+  EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
+  ASSERT_GT(node.getInputs().size(), 1u);
+  EXPECT_TRUE(node.getInputs()[0]->isExec());
+  EXPECT_TRUE(node.getInputs()[1]->isData());
   node.setUrl(base + "/hello");
   node.start();
 
@@ -157,7 +161,7 @@ TEST_F(HttpFixture, NoTriggerNoRequest) {
   node.setUrl(base + "/hello");
   node.start();
 
-  // Never set the trigger input: no request should be made.
+  // Never execute the trigger input: no request should be made.
   for (int i = 0; i < 5; ++i) {
     node.process();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));

@@ -48,7 +48,8 @@ struct PhHttpRequestNode::Impl {
 
 PhHttpRequestNode::PhHttpRequestNode() : _impl(std::make_unique<Impl>()) {
   setName("HTTP Request");
-  addInput("trigger", "any");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("body", "string");
   addOutput("status", "number");
   addOutput("response", "string");

@@ -5,10 +5,10 @@
 #include <memory>
 #include <string>
 
-// Runs a prompt through an AI provider (resolved from PhAiServer) whenever its
-// "prompt" input changes. The blocking provider call runs off the graph thread
-// via PhAsyncGraphNode. Inputs: "prompt", "system". Outputs: "response" (the
-// assistant text) and "error".
+// Runs a prompt through an AI provider (resolved from PhAiServer) when
+// executed. The blocking provider call runs off the graph thread via
+// PhAsyncGraphNode. Inputs: "trigger" (exec), "prompt", "system". Outputs:
+// "response", "error", "done" and "failed" (exec).
 class PH_API PhLlmNode : public PhAsyncGraphNode {
 private:
   struct Impl;
