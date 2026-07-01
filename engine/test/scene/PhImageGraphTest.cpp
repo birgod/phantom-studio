@@ -10,6 +10,7 @@
 #include <PhImageToBase64Node.hpp>
 #include <PhImageToTextureNode.hpp>
 #include <PhTextureSourceNode.hpp>
+#include <PhTickNode.hpp>
 #include <PhValueNode.hpp>
 #include <PhVideoFrameNode.hpp>
 #include <PhWebCamImageNode.hpp>
@@ -197,19 +198,27 @@ TEST(PhImageGraphTest, SaveWritesFileOnTrigger) {
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
       scene.addNode(std::make_shared<PhImageLoadNode>()));
-  auto *trigger = static_cast<PhValueNode *>(
-      scene.addNode(std::make_shared<PhValueNode>()));
+  auto *trigger =
+      static_cast<PhTickNode *>(scene.addNode(std::make_shared<PhTickNode>()));
   auto *save = static_cast<PhImageSaveNode *>(
       scene.addNode(std::make_shared<PhImageSaveNode>()));
   load->setPath(srcPath);
-  trigger->setValue(1.0);
   save->setPath(outPath);
 
-  scene.connect(load->getOutputs()[0], save->getInputs()[0]);
-  scene.connect(trigger->getOutputs()[0], save->getInputs()[1]);
-  scene.process();
+  ASSERT_TRUE(save->getInputs()[0]->isExec());
+  ASSERT_TRUE(save->getInputs()[1]->isData());
+  scene.connect(trigger->getOutputs()[0], save->getInputs()[0]);
+  scene.connect(load->getOutputs()[0], save->getInputs()[1]);
+  scene.start();
+  scene.update(0.016);
+  scene.stop();
 
   EXPECT_TRUE(save->getOutputs()[0]->value().toBool());
+  ASSERT_GT(save->getOutputs().size(), 2u);
+  EXPECT_TRUE(save->getOutputs()[1]->isExec());
+  EXPECT_TRUE(save->getOutputs()[2]->isExec());
+  EXPECT_EQ(save->getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_FALSE(save->getOutputs()[2]->value().isValid());
   EXPECT_TRUE(std::filesystem::exists(outPath));
 
   // The written file is a valid, reloadable image.
@@ -218,6 +227,35 @@ TEST(PhImageGraphTest, SaveWritesFileOnTrigger) {
   EXPECT_EQ(reloaded.width(), 6);
 
   std::filesystem::remove(srcPath);
+  std::filesystem::remove(outPath);
+}
+
+TEST(PhImageGraphTest, SaveFailedExecPulsesOnMissingImage) {
+  const auto outPath =
+      (std::filesystem::temp_directory_path() / "ph_image_save_missing.png")
+          .string();
+  std::filesystem::remove(outPath);
+
+  PhGraphScene scene;
+  auto *trigger =
+      static_cast<PhTickNode *>(scene.addNode(std::make_shared<PhTickNode>()));
+  auto *save = static_cast<PhImageSaveNode *>(
+      scene.addNode(std::make_shared<PhImageSaveNode>()));
+  save->setPath(outPath);
+
+  scene.connect(trigger->getOutputs()[0], save->getInputs()[0]);
+  scene.start();
+  scene.update(0.016);
+  scene.stop();
+
+  EXPECT_FALSE(save->getOutputs()[0]->value().toBool());
+  ASSERT_GT(save->getOutputs().size(), 2u);
+  EXPECT_TRUE(save->getOutputs()[1]->isExec());
+  EXPECT_TRUE(save->getOutputs()[2]->isExec());
+  EXPECT_EQ(save->getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_EQ(save->getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_FALSE(std::filesystem::exists(outPath));
+
   std::filesystem::remove(outPath);
 }
 

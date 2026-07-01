@@ -2,18 +2,23 @@
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
+#include <cstdint>
 
 struct PhImageSaveNode::Impl {
   std::string path;
-  std::string lastTrigger;
-  bool hasTrigger = false;
+  bool success = false;
+  uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 };
 
 PhImageSaveNode::PhImageSaveNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Save");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("image", "image");
-  addInput("trigger", "any");
   addOutput("success", "bool");
+  addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhImageSaveNode::~PhImageSaveNode() = default;
@@ -26,36 +31,27 @@ void PhImageSaveNode::setPath(const std::string &path) {
   notifyPropertyChanged("path");
 }
 
-void PhImageSaveNode::onStart() {
-  _impl->hasTrigger = false;
-  _impl->lastTrigger.clear();
-}
+void PhImageSaveNode::onStart() { _impl->success = false; }
 
 void PhImageSaveNode::process() {
   auto ins = getInputs();
   auto outs = getOutputs();
 
-  // Fire on a change of the trigger input (skipping the initial empty value).
-  bool fire = false;
-  if (ins.size() > 1) {
-    const PhVariant &trig = ins[1]->value();
-    if (trig.isValid()) {
-      const std::string t = trig.toString();
-      if (!_impl->hasTrigger || t != _impl->lastTrigger) {
-        fire = _impl->hasTrigger || !t.empty();
-        _impl->lastTrigger = t;
-        _impl->hasTrigger = true;
-      }
-    }
+  _impl->success = false;
+  if (!_impl->path.empty() && ins.size() > 1) {
+    if (auto img = ins[1]->value().getAs<PhImage>())
+      _impl->success = img->save(_impl->path.c_str());
   }
+  ++_impl->donePulse;
+  if (!_impl->success)
+    ++_impl->failedPulse;
 
-  bool success = false;
-  if (fire && !_impl->path.empty()) {
-    if (auto img = ins[0]->value().getAs<PhImage>())
-      success = img->save(_impl->path.c_str());
-  }
   if (!outs.empty())
-    outs[0]->setValue(PhVariant(success));
+    outs[0]->setValue(PhVariant(_impl->success));
+  if (outs.size() > 1 && _impl->donePulse > 0)
+    outs[1]->setValue(_impl->donePulse);
+  if (outs.size() > 2 && _impl->failedPulse > 0)
+    outs[2]->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {
