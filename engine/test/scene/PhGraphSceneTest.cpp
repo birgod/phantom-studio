@@ -611,19 +611,28 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   EXPECT_FLOAT_EQ(target->rotation(), 0.0f);
 
   PhGraphScene scene;
+  auto tick = std::make_shared<PhTickNode>();
   auto value = std::make_shared<PhValueNode>();
   auto setter = std::make_shared<PhSetPropertyNode>();
   value->setValue(45.0);
   setter->setTargetId(targetPtr->getId());
   setter->setProperty("rotation");
 
+  auto *tp = scene.addNode(tick);
   auto *vp = scene.addNode(value);
   auto *sp = scene.addNode(setter);
-  scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(tp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(vp->getOutputs()[0], sp->getInputs()[1]);
 
-  scene.process();
+  scene.start();
+  scene.update(0.016);
+  scene.stop();
   targetRuntime->update();
   EXPECT_FLOAT_EQ(target->rotation(), 45.0f); // graph drove another scene
+  ASSERT_GT(sp->getOutputs().size(), 2u);
+  EXPECT_TRUE(sp->getOutputs()[0]->value().toBool());
+  EXPECT_EQ(sp->getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_FALSE(sp->getOutputs()[2]->value().isValid());
 }
 
 TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
@@ -640,17 +649,22 @@ TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
   targetRuntime->start();
 
   PhGraphScene scene;
+  auto tick = std::make_shared<PhTickNode>();
   auto value = std::make_shared<PhValueNode>();
   auto setter = std::make_shared<PhSetPropertyNode>();
   value->setValue(90.0);
   setter->setTargetId(targetId);
   setter->setProperty("rotation");
 
+  auto *tp = scene.addNode(tick);
   auto *vp = scene.addNode(value);
   auto *sp = scene.addNode(setter);
-  scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(tp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(vp->getOutputs()[0], sp->getInputs()[1]);
 
-  scene.process();
+  scene.start();
+  scene.update(0.016);
+  scene.stop();
 
   auto observed = std::make_shared<std::promise<float>>();
   auto future = observed->get_future();
@@ -670,6 +684,10 @@ TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
   targetRuntime->stop();
   ASSERT_EQ(status, std::future_status::ready);
   EXPECT_FLOAT_EQ(future.get(), 90.0f);
+  ASSERT_GT(sp->getOutputs().size(), 2u);
+  EXPECT_TRUE(sp->getOutputs()[0]->value().toBool());
+  EXPECT_EQ(sp->getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_FALSE(sp->getOutputs()[2]->value().isValid());
 }
 
 TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
@@ -715,6 +733,7 @@ TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
 
   PhGraphScene scene;
   auto getter = std::make_shared<PhGetPropertyNode>();
+  auto tick = std::make_shared<PhTickNode>();
   auto setter = std::make_shared<PhSetPropertyNode>();
   getter->setTargetId(sourcePtr->getId());
   getter->setProperty("rotation");
@@ -722,16 +741,20 @@ TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
   setter->setProperty("rotation");
 
   auto *gp = scene.addNode(getter);
+  auto *tp = scene.addNode(tick);
   auto *sp = scene.addNode(setter);
-  scene.connect(gp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(tp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(gp->getOutputs()[0], sp->getInputs()[1]);
 
-  scene.process();
+  scene.start();
+  scene.update(0.016);
   targetRuntime->update();
   EXPECT_FLOAT_EQ(dest->rotation(), 30.0f);
 
   // Live: changing the source propagates on the next evaluation.
   source->setRotation(75.0f);
-  scene.process();
+  scene.update(0.016);
+  scene.stop();
   targetRuntime->update();
   EXPECT_FLOAT_EQ(dest->rotation(), 75.0f);
 }
@@ -747,6 +770,7 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   ASSERT_TRUE(targetRuntime);
 
   PhGraphScene scene;
+  auto tick = std::make_shared<PhTickNode>();
   auto x = std::make_shared<PhValueNode>();
   auto y = std::make_shared<PhValueNode>();
   auto z = std::make_shared<PhValueNode>();
@@ -758,6 +782,7 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   setter->setTargetId(targetPtr->getId());
   setter->setProperty("scale");
 
+  auto *tp = scene.addNode(tick);
   auto *xp = scene.addNode(x);
   auto *yp = scene.addNode(y);
   auto *zp = scene.addNode(z);
@@ -766,14 +791,42 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   scene.connect(xp->getOutputs()[0], vp->getInputs()[0]);
   scene.connect(yp->getOutputs()[0], vp->getInputs()[1]);
   scene.connect(zp->getOutputs()[0], vp->getInputs()[2]);
-  scene.connect(vp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(tp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(vp->getOutputs()[0], sp->getInputs()[1]);
 
-  scene.process();
+  scene.start();
+  scene.update(0.016);
+  scene.stop();
   targetRuntime->update();
 
   EXPECT_FLOAT_EQ(target->transform().scale().x(), 2.0f);
   EXPECT_FLOAT_EQ(target->transform().scale().y(), 3.0f);
   EXPECT_FLOAT_EQ(target->transform().scale().z(), 4.0f);
+}
+
+TEST(PhGraphDataflowTest, SetPropertyFailedExecPulsesWhenTargetMissing) {
+  PhGraphScene scene;
+  auto tick = std::make_shared<PhTickNode>();
+  auto value = std::make_shared<PhValueNode>();
+  auto setter = std::make_shared<PhSetPropertyNode>();
+  value->setValue(123.0);
+  setter->setTargetId("missing-object");
+  setter->setProperty("rotation");
+
+  auto *tp = scene.addNode(tick);
+  auto *vp = scene.addNode(value);
+  auto *sp = scene.addNode(setter);
+  scene.connect(tp->getOutputs()[0], sp->getInputs()[0]);
+  scene.connect(vp->getOutputs()[0], sp->getInputs()[1]);
+
+  scene.start();
+  scene.update(0.016);
+  scene.stop();
+
+  ASSERT_GT(sp->getOutputs().size(), 2u);
+  EXPECT_FALSE(sp->getOutputs()[0]->value().toBool());
+  EXPECT_EQ(sp->getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_EQ(sp->getOutputs()[2]->value().toInteger(), 1);
 }
 
 TEST(PhGraphDataflowTest, SelectAndMapNodes) {

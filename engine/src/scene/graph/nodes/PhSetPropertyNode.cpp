@@ -11,10 +11,14 @@
 #include "PhSceneServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
+#include <cstdint>
 
 struct PhSetPropertyNode::Impl {
   std::string targetId;
   std::string property;
+  bool success = false;
+  uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
 };
 
 namespace {
@@ -44,7 +48,12 @@ makePropertyEdit(PhObject *target, std::string propertyName, PhVariant value) {
 
 PhSetPropertyNode::PhSetPropertyNode() : _impl(std::make_unique<Impl>()) {
   setName("Set Property");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
   addInput("value", "any");
+  addOutput("success", "bool");
+  addExecOutput("done");
+  addExecOutput("failed");
 }
 
 PhSetPropertyNode::~PhSetPropertyNode() = default;
@@ -65,29 +74,37 @@ void PhSetPropertyNode::setProperty(const std::string &name) {
 }
 
 void PhSetPropertyNode::process() {
-  if (_impl->targetId.empty() || _impl->property.empty())
-    return;
+  _impl->success = false;
   auto ins = getInputs();
-  if (ins.empty())
+  if (_impl->targetId.empty() || _impl->property.empty() || ins.size() < 2 ||
+      !ins[1]->value().isValid()) {
+    publishResult();
     return;
-  const PhVariant &value = ins.front()->value();
-  if (!value.isValid())
-    return;
+  }
+  const PhVariant &value = ins[1]->value();
 
   if (auto *target = resolveGraphLocalTarget(*this, _impl->targetId)) {
-    if (auto edit = makePropertyEdit(target, _impl->property, PhVariant(value)))
+    if (auto edit =
+            makePropertyEdit(target, _impl->property, PhVariant(value))) {
       PhPropertyEditSession::applyDirect(edit->target.get(), edit->name,
                                          std::move(edit->value));
+      _impl->success = true;
+    }
+    publishResult();
     return;
   }
 
   auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  if (!sceneServer)
+  if (!sceneServer) {
+    publishResult();
     return;
+  }
   const std::string targetId = _impl->targetId;
   auto runtime = sceneServer->findRuntimeForObject(targetId);
-  if (!runtime)
+  if (!runtime) {
+    publishResult();
     return;
+  }
 
   runtime->postPropertyEdit(
       0,
@@ -97,6 +114,22 @@ void PhSetPropertyNode::process() {
                                 std::move(propertyName), std::move(value));
       },
       nullptr, /*enforceLock=*/false);
+  _impl->success = true;
+  publishResult();
+}
+
+void PhSetPropertyNode::publishResult() {
+  ++_impl->donePulse;
+  if (!_impl->success)
+    ++_impl->failedPulse;
+
+  auto outs = getOutputs();
+  if (!outs.empty())
+    outs[0]->setValue(PhVariant(_impl->success));
+  if (outs.size() > 1)
+    outs[1]->setValue(_impl->donePulse);
+  if (outs.size() > 2 && _impl->failedPulse > 0)
+    outs[2]->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {

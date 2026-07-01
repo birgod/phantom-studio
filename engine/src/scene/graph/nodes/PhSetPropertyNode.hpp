@@ -23,4 +23,7 @@ public:
   void setProperty(const std::string &name);
 
   void process() override;
+
+private:
+  void publishResult();
 };
