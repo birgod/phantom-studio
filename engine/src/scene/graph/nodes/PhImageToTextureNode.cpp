@@ -11,6 +11,7 @@ struct PhImageToTextureNode::Impl {
 
 PhImageToTextureNode::PhImageToTextureNode() : _impl(std::make_unique<Impl>()) {
   setName("Image To Texture");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
 }
 

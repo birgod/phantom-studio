@@ -103,6 +103,17 @@ struct PhGraphExecutor::Impl {
 
   bool consumeInputChanges(PhGraphNode &node, PhGraphPortKind kind) {
     bool changed = false;
+    const std::string propertyKey = node.getId() + ":properties";
+    const uint64_t propertyRevision = node.getPropertyRevision();
+    auto [propertyIt, propertyInserted] =
+        inputRevisions.emplace(propertyKey, propertyRevision);
+    if (propertyInserted) {
+      changed = changed || propertyRevision != 0;
+    } else if (propertyIt->second != propertyRevision) {
+      changed = true;
+      propertyIt->second = propertyRevision;
+    }
+
     for (auto *input : node.getInputs()) {
       if (input->kind() != kind)
         continue;
@@ -110,7 +121,7 @@ struct PhGraphExecutor::Impl {
       const uint64_t revision = input->revision();
       auto [it, inserted] = inputRevisions.emplace(input->getId(), revision);
       if (inserted) {
-        changed = revision != 0;
+        changed = changed || revision != 0;
       } else if (it->second != revision) {
         changed = true;
         it->second = revision;

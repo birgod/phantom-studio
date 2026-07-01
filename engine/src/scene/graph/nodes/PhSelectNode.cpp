@@ -4,6 +4,7 @@
 
 PhSelectNode::PhSelectNode() {
   setName("Select");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("cond", "bool");
   addInput("a", "any");
   addInput("b", "any");

@@ -6,6 +6,7 @@
 
 PhVec2Node::PhVec2Node() {
   setName("Vec2");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("x", "number");
   addInput("y", "number");
   addOutput("vec", "vec2");

@@ -13,6 +13,7 @@ struct PhImageCropNode::Impl {
 
 PhImageCropNode::PhImageCropNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Crop");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
   addOutput("image", "image");
 }

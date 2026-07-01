@@ -8,6 +8,7 @@ struct PhCompareNode::Impl {
 
 PhCompareNode::PhCompareNode() : _impl(std::make_unique<Impl>()) {
   setName("Compare");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("a", "number");
   addInput("b", "number");
   addOutput("out", "bool");

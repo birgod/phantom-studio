@@ -11,6 +11,7 @@ struct PhImageResizeNode::Impl {
 
 PhImageResizeNode::PhImageResizeNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Resize");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
   addOutput("image", "image");
 }

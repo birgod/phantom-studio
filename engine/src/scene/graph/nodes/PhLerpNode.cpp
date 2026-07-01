@@ -4,6 +4,7 @@
 
 PhLerpNode::PhLerpNode() {
   setName("Lerp");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("a", "number");
   addInput("b", "number");
   addInput("t", "number");

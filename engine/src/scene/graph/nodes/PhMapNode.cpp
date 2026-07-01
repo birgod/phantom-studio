@@ -11,6 +11,7 @@ struct PhMapNode::Impl {
 
 PhMapNode::PhMapNode() : _impl(std::make_unique<Impl>()) {
   setName("Map");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("x", "number");
   addOutput("out", "number");
 }

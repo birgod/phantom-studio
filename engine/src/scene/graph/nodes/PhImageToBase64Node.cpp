@@ -25,6 +25,7 @@ struct PhImageToBase64Node::Impl {
 
 PhImageToBase64Node::PhImageToBase64Node() : _impl(std::make_unique<Impl>()) {
   setName("Image To Base64");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
   addOutput("base64", "string");
   addOutput("mediaType", "string");

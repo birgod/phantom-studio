@@ -9,6 +9,7 @@ struct PhImageConvertNode::Impl {
 
 PhImageConvertNode::PhImageConvertNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Convert");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
   addOutput("image", "image");
 }

@@ -11,6 +11,7 @@ struct PhImageBlendNode::Impl {
 
 PhImageBlendNode::PhImageBlendNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Blend");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("base", "image");
   addInput("over", "image");
   addOutput("image", "image");

@@ -8,6 +8,7 @@ struct PhMathNode::Impl {
 
 PhMathNode::PhMathNode() : _impl(std::make_unique<Impl>()) {
   setName("Math");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("a", "number");
   addInput("b", "number");
   addOutput("out", "number");

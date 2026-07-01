@@ -10,6 +10,7 @@ struct PhSineNode::Impl {
 
 PhSineNode::PhSineNode() : _impl(std::make_unique<Impl>()) {
   setName("Sine");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("x", "number");
   addOutput("out", "number");
 }

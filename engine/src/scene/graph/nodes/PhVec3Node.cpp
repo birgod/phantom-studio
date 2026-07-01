@@ -6,6 +6,7 @@
 
 PhVec3Node::PhVec3Node() {
   setName("Vec3");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("x", "number");
   addInput("y", "number");
   addInput("z", "number");

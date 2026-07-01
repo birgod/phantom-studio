@@ -9,6 +9,7 @@ struct PhImagePreviewNode::Impl {
 
 PhImagePreviewNode::PhImagePreviewNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Preview");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
 }
 

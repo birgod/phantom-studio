@@ -10,6 +10,7 @@ struct PhClampNode::Impl {
 
 PhClampNode::PhClampNode() : _impl(std::make_unique<Impl>()) {
   setName("Clamp");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("x", "number");
   addOutput("out", "number");
 }

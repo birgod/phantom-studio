@@ -11,6 +11,7 @@ struct PhDateTimeFromTextNode::Impl {
 PhDateTimeFromTextNode::PhDateTimeFromTextNode()
     : _impl(std::make_unique<Impl>()) {
   setName("DateTime From Text");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("text", "string");
   addOutput("datetime", "datetime");
   addOutput("unix", "number");
