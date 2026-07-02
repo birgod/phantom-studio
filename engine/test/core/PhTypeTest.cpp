@@ -245,6 +245,30 @@ public:
   void setFlags(int32_t f) { _flags = f; }
 };
 
+class TestDuplicateInnerEnumA {
+public:
+  enum class Mode { First = 0, Second = 1 };
+
+private:
+  Mode _mode = Mode::First;
+
+public:
+  Mode getMode() const { return _mode; }
+  void setMode(Mode mode) { _mode = mode; }
+};
+
+class TestDuplicateInnerEnumB {
+public:
+  enum class Mode { Alpha = 0, Beta = 1 };
+
+private:
+  Mode _mode = Mode::Alpha;
+
+public:
+  Mode getMode() const { return _mode; }
+  void setMode(Mode mode) { _mode = mode; }
+};
+
 enum class UnregisteredEnum { Value1 = 1, Value2 = 2 };
 
 // --- Registration ---
@@ -362,6 +386,24 @@ PH_REGISTRATION {
                 &TestClassWithEnum::setStatus)
       .property("flags", &TestClassWithEnum::getFlags,
                 &TestClassWithEnum::setFlags);
+
+  PhType<TestDuplicateInnerEnumA>("TestDuplicateInnerEnumA")
+      .constructor<>()
+      .begin_enum<TestDuplicateInnerEnumA::Mode>("Mode")
+      .value("First", TestDuplicateInnerEnumA::Mode::First)
+      .value("Second", TestDuplicateInnerEnumA::Mode::Second)
+      .end_enum()
+      .property("mode", &TestDuplicateInnerEnumA::getMode,
+                &TestDuplicateInnerEnumA::setMode);
+
+  PhType<TestDuplicateInnerEnumB>("TestDuplicateInnerEnumB")
+      .constructor<>()
+      .begin_enum<TestDuplicateInnerEnumB::Mode>("Mode")
+      .value("Alpha", TestDuplicateInnerEnumB::Mode::Alpha)
+      .value("Beta", TestDuplicateInnerEnumB::Mode::Beta)
+      .end_enum()
+      .property("mode", &TestDuplicateInnerEnumB::getMode,
+                &TestDuplicateInnerEnumB::setMode);
 }
 
 // --- Type name test types ---
@@ -1287,6 +1329,35 @@ TEST(PhEnumTest, InnerEnumRegistration) {
   EXPECT_EQ(enumInfo->getParentType(), typeInfo);
 }
 
+TEST(PhEnumTest, DuplicateInnerEnumNamesKeepTypeInfoAlive) {
+  auto *typeA = PhTypeRegistry::getType<TestDuplicateInnerEnumA>();
+  auto *typeB = PhTypeRegistry::getType<TestDuplicateInnerEnumB>();
+  ASSERT_NE(typeA, nullptr);
+  ASSERT_NE(typeB, nullptr);
+
+  auto *propA = typeA->getProperty("mode");
+  auto *propB = typeB->getProperty("mode");
+  ASSERT_NE(propA, nullptr);
+  ASSERT_NE(propB, nullptr);
+
+  auto *enumTypeA = propA->getType();
+  auto *enumTypeB = propB->getType();
+  ASSERT_NE(enumTypeA, nullptr);
+  ASSERT_NE(enumTypeB, nullptr);
+  EXPECT_NE(enumTypeA, enumTypeB);
+  ASSERT_TRUE(enumTypeA->isEnum());
+  ASSERT_TRUE(enumTypeB->isEnum());
+
+  auto *enumA = enumTypeA->getEnumInfo();
+  auto *enumB = enumTypeB->getEnumInfo();
+  ASSERT_NE(enumA, nullptr);
+  ASSERT_NE(enumB, nullptr);
+  EXPECT_EQ(enumA->getName(), "Mode");
+  EXPECT_EQ(enumB->getName(), "Mode");
+  EXPECT_EQ(enumA->toString(1), "Second");
+  EXPECT_EQ(enumB->toString(1), "Beta");
+}
+
 TEST(PhEnumTest, InnerEnumValues) {
   auto *typeInfo = PhTypeRegistry::getType<TestClassWithEnum>();
   ASSERT_NE(typeInfo, nullptr);
@@ -1605,10 +1676,11 @@ TEST(PhSignalInfoTest, ConnectReceivesEvent) {
   info.setEventType(&typeid(TestEvent));
 
   TestEmitter emitter;
-  info.setConnect([](void *obj, std::function<void(const void *)> cb) -> uint64_t {
-    return static_cast<TestEmitter *>(obj)->onEvent(
-        [cb](const TestEvent &e) { cb(&e); });
-  });
+  info.setConnect(
+      [](void *obj, std::function<void(const void *)> cb) -> uint64_t {
+        return static_cast<TestEmitter *>(obj)->onEvent(
+            [cb](const TestEvent &e) { cb(&e); });
+      });
   info.setDisconnect([](void *obj, uint64_t id) {
     static_cast<TestEmitter *>(obj)->disconnectEvent(id);
   });
@@ -1630,10 +1702,11 @@ TEST(PhSignalInfoTest, DisconnectStopsDelivery) {
   info.setEventType(&typeid(TestEvent));
 
   TestEmitter emitter;
-  info.setConnect([](void *obj, std::function<void(const void *)> cb) -> uint64_t {
-    return static_cast<TestEmitter *>(obj)->onEvent(
-        [cb](const TestEvent &e) { cb(&e); });
-  });
+  info.setConnect(
+      [](void *obj, std::function<void(const void *)> cb) -> uint64_t {
+        return static_cast<TestEmitter *>(obj)->onEvent(
+            [cb](const TestEvent &e) { cb(&e); });
+      });
   info.setDisconnect([](void *obj, uint64_t id) {
     static_cast<TestEmitter *>(obj)->disconnectEvent(id);
   });

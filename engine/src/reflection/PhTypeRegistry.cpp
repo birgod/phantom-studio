@@ -8,8 +8,8 @@
 #include <unordered_set>
 
 struct PhTypeRegistry::Impl {
-  std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> typesByName;
-  std::unordered_map<std::type_index, PhTypeInfo *> typesByIndex;
+  std::unordered_map<std::type_index, std::unique_ptr<PhTypeInfo>> typesByIndex;
+  std::unordered_map<std::string, PhTypeInfo *> typesByName;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> derivedTypes;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> baseTypes;
   std::unordered_map<std::type_index, std::unique_ptr<PhEnumInfo>> enumsByIndex;
@@ -33,14 +33,14 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
 
   if (auto it = registry._impl->typesByIndex.find(typeIndex);
       it != registry._impl->typesByIndex.end()) {
-    return it->second;
+    return it->second.get();
   }
 
   auto typeInfoObj = std::make_unique<PhTypeInfo>(name, typeInfo);
   auto *ptr = typeInfoObj.get();
 
-  registry._impl->typesByName[std::string(name)] = std::move(typeInfoObj);
-  registry._impl->typesByIndex[typeIndex] = ptr;
+  registry._impl->typesByIndex[typeIndex] = std::move(typeInfoObj);
+  registry._impl->typesByName.emplace(std::string(name), ptr);
 
   return ptr;
 }
@@ -51,7 +51,7 @@ PhTypeInfo *PhTypeRegistry::getType(const std::type_info *typeInfo) {
   std::shared_lock lock(registry._impl->mutex);
   if (auto it = registry._impl->typesByIndex.find(typeIndex);
       it != registry._impl->typesByIndex.end()) {
-    return it->second;
+    return it->second.get();
   }
   return nullptr;
 }
@@ -61,7 +61,7 @@ PhTypeInfo *PhTypeRegistry::getTypeByName(std::string_view name) {
   std::shared_lock lock(registry._impl->mutex);
   if (auto it = registry._impl->typesByName.find(std::string(name));
       it != registry._impl->typesByName.end()) {
-    return it->second.get();
+    return it->second;
   }
   return nullptr;
 }
@@ -70,8 +70,8 @@ std::vector<PhTypeInfo *> PhTypeRegistry::getAllTypes() {
   auto &registry = getInstance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhTypeInfo *> result;
-  result.reserve(registry._impl->typesByName.size());
-  for (const auto &[name, type] : registry._impl->typesByName) {
+  result.reserve(registry._impl->typesByIndex.size());
+  for (const auto &[index, type] : registry._impl->typesByIndex) {
     result.push_back(type.get());
   }
   return result;
@@ -93,7 +93,7 @@ bool PhTypeRegistry::isRegistered(std::string_view name) {
 size_t PhTypeRegistry::getTypeCount() {
   auto &registry = getInstance();
   std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->typesByName.size();
+  return registry._impl->typesByIndex.size();
 }
 
 namespace {
@@ -200,7 +200,7 @@ PhEnumInfo *PhTypeRegistry::registerEnum(const std::type_info *typeInfo,
   auto *ptr = enumInfo.get();
 
   registry._impl->enumsByIndex[typeIndex] = std::move(enumInfo);
-  registry._impl->enumsByName[std::string(name)] = ptr;
+  registry._impl->enumsByName.emplace(std::string(name), ptr);
 
   return ptr;
 }
@@ -230,9 +230,9 @@ std::vector<PhEnumInfo *> PhTypeRegistry::getAllEnums() {
   auto &registry = getInstance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhEnumInfo *> result;
-  result.reserve(registry._impl->enumsByName.size());
-  for (const auto &[name, info] : registry._impl->enumsByName) {
-    result.push_back(info);
+  result.reserve(registry._impl->enumsByIndex.size());
+  for (const auto &[index, info] : registry._impl->enumsByIndex) {
+    result.push_back(info.get());
   }
   return result;
 }
