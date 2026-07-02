@@ -7,7 +7,16 @@
 // Combines two numeric inputs (a, b) into one output via the selected op.
 class PH_API PhMathNode : public PhGraphNode {
 public:
-  enum class Operation { Add, Subtract, Multiply, Divide };
+  enum class Operation {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Modulo,
+    Power,
+    Min,
+    Max
+  };
 
 private:
   struct Impl;

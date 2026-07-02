@@ -1,0 +1,59 @@
+#include "PhGateNode.hpp"
+#include "PhGraphPort.hpp"
+#include "PhReflection.hpp"
+
+namespace {
+bool truthy(const PhVariant &value) {
+  if (value.isBool())
+    return value.toBool();
+  if (value.isNumeric())
+    return value.toReal() != 0.0;
+  return false;
+}
+} // namespace
+
+struct PhGateNode::Impl {
+  uint64_t pulseCount = 0;
+  uint64_t blockedCount = 0;
+};
+
+PhGateNode::PhGateNode() : _impl(std::make_unique<Impl>()) {
+  setName("Gate");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("in");
+  addInput("open", "bool")->setValue(true);
+  addExecOutput("out");
+}
+
+PhGateNode::~PhGateNode() = default;
+
+uint64_t PhGateNode::pulseCount() const { return _impl->pulseCount; }
+uint64_t PhGateNode::blockedCount() const { return _impl->blockedCount; }
+
+void PhGateNode::process() {
+  auto inputs = getInputs();
+  auto outputs = getOutputs();
+  if (inputs.size() < 2 || outputs.empty())
+    return;
+
+  if (!truthy(inputs[1]->value())) {
+    ++_impl->blockedCount;
+    return;
+  }
+
+  outputs.front()->setValue(++_impl->pulseCount);
+}
+
+void PhGateNode::onStart() {
+  _impl->pulseCount = 0;
+  _impl->blockedCount = 0;
+}
+
+PH_REGISTRATION {
+  PhType<PhGateNode>("PhGateNode")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .type_meta("category", "Flow")
+      .readonly_property("pulseCount", &PhGateNode::pulseCount)
+      .readonly_property("blockedCount", &PhGateNode::blockedCount);
+}

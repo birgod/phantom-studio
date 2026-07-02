@@ -1,9 +1,13 @@
 #include "PhCompareNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhMath.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <cmath>
 
 struct PhCompareNode::Impl {
   Operation operation = Operation::Greater;
+  double epsilon = 0.000001;
 };
 
 PhCompareNode::PhCompareNode() : _impl(std::make_unique<Impl>()) {
@@ -24,6 +28,15 @@ void PhCompareNode::setOperation(Operation operation) {
     return;
   _impl->operation = operation;
   notifyPropertyChanged("operation");
+}
+
+double PhCompareNode::epsilon() const { return _impl->epsilon; }
+void PhCompareNode::setEpsilon(double epsilon) {
+  epsilon = std::max(0.0, epsilon);
+  if (fuzzyEqual(_impl->epsilon, epsilon))
+    return;
+  _impl->epsilon = epsilon;
+  notifyPropertyChanged("epsilon");
 }
 
 void PhCompareNode::process() {
@@ -51,6 +64,12 @@ void PhCompareNode::process() {
   case Operation::NotEqual:
     r = a != b;
     break;
+  case Operation::ApproximatelyEqual:
+    r = std::abs(a - b) <= _impl->epsilon;
+    break;
+  case Operation::ApproximatelyNotEqual:
+    r = std::abs(a - b) > _impl->epsilon;
+    break;
   }
   if (!outs.empty())
     outs.front()->setValue(r);
@@ -68,6 +87,9 @@ PH_REGISTRATION {
       .value("LessEqual", PhCompareNode::Operation::LessEqual)
       .value("Equal", PhCompareNode::Operation::Equal)
       .value("NotEqual", PhCompareNode::Operation::NotEqual)
+      .value("ApproximatelyEqual", PhCompareNode::Operation::ApproximatelyEqual)
+      .value("ApproximatelyNotEqual",
+             PhCompareNode::Operation::ApproximatelyNotEqual)
       .end_enum()
       .property(
           "operation",
@@ -77,5 +99,8 @@ PH_REGISTRATION {
           [](PhCompareNode &n, int v) {
             n.setOperation(static_cast<PhCompareNode::Operation>(v));
           })
-      .property_meta("enum", "CompareOperation");
+      .property_meta("enum", "CompareOperation")
+      .property(
+          "epsilon", [](const PhCompareNode &n) { return n.epsilon(); },
+          [](PhCompareNode &n, double v) { n.setEpsilon(v); });
 }

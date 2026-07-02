@@ -10,6 +10,7 @@
 #include <PhDelayNode.hpp>
 #include <PhDisconnectGraphCommand.hpp>
 #include <PhEngine.hpp>
+#include <PhGateNode.hpp>
 #include <PhGetPropertyNode.hpp>
 #include <PhGraphArchive.hpp>
 #include <PhGraphConnection.hpp>
@@ -19,6 +20,7 @@
 #include <PhGraphTriggerState.hpp>
 #include <PhHttpRequestNode.hpp>
 #include <PhHttpServerNode.hpp>
+#include <PhIfNode.hpp>
 #include <PhImageBlendNode.hpp>
 #include <PhImageConvertNode.hpp>
 #include <PhImageCropNode.hpp>
@@ -45,6 +47,7 @@
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSelectNode.hpp>
+#include <PhSequenceNode.hpp>
 #include <PhSetPropertyNode.hpp>
 #include <PhSineNode.hpp>
 #include <PhTcpClientNode.hpp>
@@ -580,11 +583,14 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
 
   expectNodePolicy<PhAgentNode>(P::OnExecute, "PhAgentNode");
   expectNodePolicy<PhDelayNode>(P::OnExecute, "PhDelayNode");
+  expectNodePolicy<PhGateNode>(P::OnExecute, "PhGateNode");
   expectNodePolicy<PhHttpRequestNode>(P::OnExecute, "PhHttpRequestNode");
+  expectNodePolicy<PhIfNode>(P::OnExecute, "PhIfNode");
   expectNodePolicy<PhImageSaveNode>(P::OnExecute, "PhImageSaveNode");
   expectNodePolicy<PhLlmNode>(P::OnExecute, "PhLlmNode");
   expectNodePolicy<PhNextTickNode>(P::OnExecute, "PhNextTickNode");
   expectNodePolicy<PhProcessNode>(P::OnExecute, "PhProcessNode");
+  expectNodePolicy<PhSequenceNode>(P::OnExecute, "PhSequenceNode");
   expectNodePolicy<PhSetPropertyNode>(P::OnExecute, "PhSetPropertyNode");
   expectNodePolicy<PhTcpClientNode>(P::OnExecute, "PhTcpClientNode");
   expectNodePolicy<PhTcpServerNode>(P::OnExecute, "PhTcpServerNode");
@@ -632,6 +638,33 @@ TEST(PhGraphDataflowTest, MathOperations) {
   math->setOperation(PhMathNode::Operation::Divide);
   scene.process();
   EXPECT_DOUBLE_EQ(mp->getOutputs()[0]->value().toReal(), 2.5);
+}
+
+TEST(PhGraphDataflowTest, ExtendedMathOperations) {
+  PhMathNode math;
+  auto inputs = math.getInputs();
+  auto outputs = math.getOutputs();
+  ASSERT_EQ(inputs.size(), 2u);
+  ASSERT_EQ(outputs.size(), 1u);
+
+  inputs[0]->setValue(10.0);
+  inputs[1]->setValue(3.0);
+
+  math.setOperation(PhMathNode::Operation::Modulo);
+  math.process();
+  EXPECT_DOUBLE_EQ(outputs[0]->value().toReal(), 1.0);
+
+  math.setOperation(PhMathNode::Operation::Power);
+  math.process();
+  EXPECT_DOUBLE_EQ(outputs[0]->value().toReal(), 1000.0);
+
+  math.setOperation(PhMathNode::Operation::Min);
+  math.process();
+  EXPECT_DOUBLE_EQ(outputs[0]->value().toReal(), 3.0);
+
+  math.setOperation(PhMathNode::Operation::Max);
+  math.process();
+  EXPECT_DOUBLE_EQ(outputs[0]->value().toReal(), 10.0);
 }
 
 TEST(PhGraphDataflowTest, RunsOnSceneUpdateWhileRunning) {
@@ -1025,6 +1058,30 @@ TEST(PhGraphDataflowTest, ClampLerpCompareNodes) {
   EXPECT_TRUE(cmpp->getOutputs()[0]->value().toBool()); // 10 > 0.25
 }
 
+TEST(PhGraphDataflowTest, CompareNodeApproximateOperations) {
+  PhCompareNode cmp;
+  auto inputs = cmp.getInputs();
+  auto outputs = cmp.getOutputs();
+  ASSERT_EQ(inputs.size(), 2u);
+  ASSERT_EQ(outputs.size(), 1u);
+
+  inputs[0]->setValue(1.0);
+  inputs[1]->setValue(1.04);
+  cmp.setEpsilon(0.05);
+
+  cmp.setOperation(PhCompareNode::Operation::ApproximatelyEqual);
+  cmp.process();
+  EXPECT_TRUE(outputs[0]->value().toBool());
+
+  cmp.setOperation(PhCompareNode::Operation::ApproximatelyNotEqual);
+  cmp.process();
+  EXPECT_FALSE(outputs[0]->value().toBool());
+
+  cmp.setEpsilon(0.01);
+  cmp.process();
+  EXPECT_TRUE(outputs[0]->value().toBool());
+}
+
 TEST(PhGraphDataflowTest, TimeSineChain) {
   PhGraphScene scene;
   auto t = std::make_shared<PhTimeNode>();
@@ -1272,6 +1329,115 @@ TEST(PhGraphDataflowTest, ManualTriggerNodePulsesOnDemand) {
   scene.processNode(triggerPtr);
   EXPECT_EQ(triggerPtr->pulseCount(), 2u);
   EXPECT_EQ(counterPtr->processCount, 2);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, IfNodeBranchesExecByCondition) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto branch = std::make_shared<PhIfNode>();
+  auto trueCounter = std::make_shared<ExecCountingGraphNode>();
+  auto falseCounter = std::make_shared<ExecCountingGraphNode>();
+  trueCounter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  falseCounter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *branchPtr = static_cast<PhIfNode *>(scene.addNode(branch));
+  auto *truePtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(trueCounter));
+  auto *falsePtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(falseCounter));
+
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], branchPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(scene.connect(branchPtr->getOutputs()[0], truePtr->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(branchPtr->getOutputs()[1], falsePtr->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  branchPtr->getInputs()[1]->setValue(true);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(branchPtr->trueCount(), 1u);
+  EXPECT_EQ(branchPtr->falseCount(), 0u);
+  EXPECT_EQ(truePtr->processCount, 1);
+  EXPECT_EQ(falsePtr->processCount, 0);
+
+  branchPtr->getInputs()[1]->setValue(false);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(branchPtr->trueCount(), 1u);
+  EXPECT_EQ(branchPtr->falseCount(), 1u);
+  EXPECT_EQ(truePtr->processCount, 1);
+  EXPECT_EQ(falsePtr->processCount, 1);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, GateNodeBlocksOrPassesExec) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto gate = std::make_shared<PhGateNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *gatePtr = static_cast<PhGateNode *>(scene.addNode(gate));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(scene.connect(triggerPtr->getOutputs()[0], gatePtr->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(gatePtr->getOutputs()[0], counterPtr->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  gatePtr->getInputs()[1]->setValue(false);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(gatePtr->blockedCount(), 1u);
+  EXPECT_EQ(gatePtr->pulseCount(), 0u);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  gatePtr->getInputs()[1]->setValue(true);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(gatePtr->blockedCount(), 1u);
+  EXPECT_EQ(gatePtr->pulseCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 1);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, SequenceNodePulsesBothOutputs) {
+  PhGraphScene scene;
+  std::vector<int> order;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto sequence = std::make_shared<PhSequenceNode>();
+  auto first = std::make_shared<ProcessOrderNode>();
+  auto second = std::make_shared<ProcessOrderNode>();
+  first->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  first->sink = &order;
+  first->tag = 1;
+  first->addExecInput("in");
+  second->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  second->sink = &order;
+  second->tag = 2;
+  second->addExecInput("in");
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *sequencePtr = static_cast<PhSequenceNode *>(scene.addNode(sequence));
+  auto *firstPtr = static_cast<ProcessOrderNode *>(scene.addNode(first));
+  auto *secondPtr = static_cast<ProcessOrderNode *>(scene.addNode(second));
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], sequencePtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(sequencePtr->getOutputs()[0], firstPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(sequencePtr->getOutputs()[1], secondPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(sequencePtr->pulseCount(), 1u);
+  EXPECT_EQ(order, std::vector<int>({1, 2}));
   scene.stop();
 }
 

@@ -1,6 +1,8 @@
 #include "PhMathNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <cmath>
 
 struct PhMathNode::Impl {
   Operation operation = Operation::Add;
@@ -43,6 +45,18 @@ void PhMathNode::process() {
   case Operation::Divide:
     r = b != 0.0 ? a / b : 0.0;
     break;
+  case Operation::Modulo:
+    r = b != 0.0 ? std::fmod(a, b) : 0.0;
+    break;
+  case Operation::Power:
+    r = std::pow(a, b);
+    break;
+  case Operation::Min:
+    r = std::min(a, b);
+    break;
+  case Operation::Max:
+    r = std::max(a, b);
+    break;
   }
   if (!outs.empty())
     outs.front()->setValue(r);
@@ -58,6 +72,10 @@ PH_REGISTRATION {
       .value("Subtract", PhMathNode::Operation::Subtract)
       .value("Multiply", PhMathNode::Operation::Multiply)
       .value("Divide", PhMathNode::Operation::Divide)
+      .value("Modulo", PhMathNode::Operation::Modulo)
+      .value("Power", PhMathNode::Operation::Power)
+      .value("Min", PhMathNode::Operation::Min)
+      .value("Max", PhMathNode::Operation::Max)
       .end_enum()
       .property(
           "operation",
