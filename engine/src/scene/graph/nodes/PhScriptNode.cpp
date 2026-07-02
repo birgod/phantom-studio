@@ -2,12 +2,15 @@
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
+#include "PhScriptResource.hpp"
 #include "PhScriptingServer.hpp"
 #include <utility>
 
 struct PhScriptNode::Impl {
   std::string language = "python";
   std::string script;
+  PhResourceRef<PhScriptResource> scriptResource;
 
   std::string jobLanguage;
   std::string jobScript;
@@ -56,6 +59,17 @@ void PhScriptNode::setScript(const std::string &script) {
   notifyPropertyChanged("script");
 }
 
+PhSharedRef<PhScriptResource> PhScriptNode::scriptResource() const {
+  return _impl->scriptResource.shared();
+}
+
+void PhScriptNode::setScriptResource(PhSharedRef<PhScriptResource> resource) {
+  if (_impl->scriptResource.shared() == resource.shared())
+    return;
+  _impl->scriptResource.set(resource.shared());
+  notifyPropertyChanged("scriptResource");
+}
+
 void PhScriptNode::onAsyncReset() {
   _impl->running = false;
   _impl->success = false;
@@ -72,6 +86,17 @@ bool PhScriptNode::prepareJob() {
     return false;
 
   _impl->jobScript = _impl->script;
+  _impl->jobLanguage = _impl->language;
+
+  if (auto *resource = _impl->scriptResource.get()) {
+    if (!resource->isLoaded())
+      resource->load();
+    if (!resource->code().empty()) {
+      _impl->jobScript = resource->code();
+      _impl->jobLanguage = resource->language();
+    }
+  }
+
   if (ins.size() > 1 && ins[1]->value().isValid() &&
       !ins[1]->value().isNull()) {
     const std::string inputScript = ins[1]->value().toString();
@@ -79,7 +104,6 @@ bool PhScriptNode::prepareJob() {
       _impl->jobScript = inputScript;
   }
 
-  _impl->jobLanguage = _impl->language;
   if (ins.size() > 2 && ins[2]->value().isValid() &&
       !ins[2]->value().isNull()) {
     const std::string inputLanguage = ins[2]->value().toString();
@@ -95,6 +119,10 @@ bool PhScriptNode::prepareJob() {
   _impl->result = {};
   return true;
 }
+
+void PhScriptNode::onLoad() { _impl->scriptResource.setActive(true); }
+
+void PhScriptNode::onUnload() { _impl->scriptResource.setActive(false); }
 
 void PhScriptNode::runJob() {
   if (_impl->jobLanguage.empty()) {
@@ -154,5 +182,7 @@ PH_REGISTRATION {
           [](PhScriptNode &n, const std::string &v) { n.setLanguage(v); })
       .property(
           "script", [](const PhScriptNode &n) { return n.script(); },
-          [](PhScriptNode &n, const std::string &v) { n.setScript(v); });
+          [](PhScriptNode &n, const std::string &v) { n.setScript(v); })
+      .property("scriptResource", &PhScriptNode::scriptResource,
+                &PhScriptNode::setScriptResource);
 }

@@ -1,7 +1,12 @@
 #include "PhScriptNode.hpp"
 #include "PhEngine.hpp"
+#include "PhGraphArchive.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhResourceServer.hpp"
+#include "PhScriptComponent2d.hpp"
+#include "PhScriptComponent3d.hpp"
+#include "PhScriptResource.hpp"
 #include "PhScriptingLanguage.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhTickNode.hpp"
@@ -173,6 +178,44 @@ TEST_F(PhScriptNodeTest, InputCodeOverridesScriptProperty) {
   node.stop();
 }
 
+TEST_F(PhScriptNodeTest, ScriptResourceProvidesCodeAndLanguage) {
+  auto resource = std::make_shared<PhScriptResource>();
+  resource->setLanguage(language->getName());
+  resource->setCode("resource");
+
+  PhScriptNode node;
+  node.setScript("property");
+  node.setScriptResource(PhSharedRef<PhScriptResource>(resource));
+  node.start();
+
+  node.getInputs()[0]->setValue("go");
+
+  ASSERT_TRUE(waitForSuccess(node, true));
+  EXPECT_EQ(outputOf(node), "ran: resource");
+
+  node.stop();
+}
+
+TEST_F(PhScriptNodeTest, InputCodeOverridesScriptResource) {
+  auto resource = std::make_shared<PhScriptResource>();
+  resource->setLanguage(language->getName());
+  resource->setCode("resource");
+
+  PhScriptNode node;
+  node.setScriptResource(PhSharedRef<PhScriptResource>(resource));
+  node.start();
+
+  auto inputs = node.getInputs();
+  ASSERT_GT(inputs.size(), 1u);
+  inputs[1]->setValue("input");
+  inputs[0]->setValue("go");
+
+  ASSERT_TRUE(waitForSuccess(node, true));
+  EXPECT_EQ(outputOf(node), "ran: input");
+
+  node.stop();
+}
+
 TEST_F(PhScriptNodeTest, PublishesFailureResult) {
   PhScriptNode node;
   node.setLanguage(language->getName());
@@ -222,6 +265,78 @@ TEST_F(PhScriptNodeTest, DoneExecTriggersDownstreamNode) {
   EXPECT_EQ(outputOf(*scriptPtr), "ran: graph");
 }
 
+TEST_F(PhScriptNodeTest, ScriptResourceRoundTripsThroughGraphArchive) {
+  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  auto resource = resources->create<PhScriptResource>("script-node-resource");
+  ASSERT_NE(resource, nullptr);
+  resource->setLanguage(language->getName());
+  resource->setCode("archive");
+
+  PhGraphScene scene;
+  auto script = std::make_shared<PhScriptNode>();
+  script->setScriptResource(PhSharedRef<PhScriptResource>(resource));
+  const std::string nodeId = script->getId();
+  scene.addNode(script);
+
+  PhArchive archive = PhGraphArchive::saveScene(scene);
+  PhGraphScene loaded;
+  ASSERT_TRUE(PhGraphArchive::loadScene(loaded, archive));
+
+  auto *loadedScript = dynamic_cast<PhScriptNode *>(loaded.findNode(nodeId));
+  ASSERT_NE(loadedScript, nullptr);
+  ASSERT_TRUE(loadedScript->scriptResource());
+  EXPECT_EQ(loadedScript->scriptResource().get()->getId(),
+            "script-node-resource");
+}
+
+TEST_F(PhScriptNodeTest, ScriptComponent3dRunsOnStart) {
+  PhScriptComponent3d component;
+  component.setLanguage(language->getName());
+  component.setScript("component-start");
+
+  component.start();
+
+  EXPECT_TRUE(component.lastSuccess());
+  EXPECT_EQ(component.lastOutput(), "ran: component-start");
+
+  component.stop();
+}
+
+TEST_F(PhScriptNodeTest, ScriptComponent2dCanRunOnUpdateFromResource) {
+  auto resource = std::make_shared<PhScriptResource>();
+  resource->setLanguage(language->getName());
+  resource->setCode("component-update");
+
+  PhScriptComponent2d component;
+  component.setRunOnStart(false);
+  component.setRunOnUpdate(true);
+  component.setScriptResource(PhSharedRef<PhScriptResource>(resource));
+
+  component.start();
+  EXPECT_FALSE(component.lastSuccess());
+
+  component.update(0.016);
+
+  EXPECT_TRUE(component.lastSuccess());
+  EXPECT_EQ(component.lastOutput(), "ran: component-update");
+
+  component.stop();
+}
+
+TEST_F(PhScriptNodeTest, ScriptComponentManualExecuteReportsFailure) {
+  PhScriptComponent3d component;
+  component.setRunOnStart(false);
+  component.setLanguage(language->getName());
+  component.setScript("fail");
+
+  EXPECT_FALSE(component.execute());
+  EXPECT_FALSE(component.lastSuccess());
+  EXPECT_EQ(component.lastOutput(), "before failure");
+  EXPECT_EQ(component.lastError(), "error stream");
+  EXPECT_EQ(component.lastDiagnostic(), "requested failure");
+}
+
 TEST(PhScriptNode, RegistersForGraphCatalog) {
   auto *type = PhTypeRegistry::getTypeByName("PhScriptNode");
   ASSERT_NE(type, nullptr);
@@ -231,9 +346,19 @@ TEST(PhScriptNode, RegistersForGraphCatalog) {
   ASSERT_NE(languageProp, nullptr);
   auto *scriptProp = type->getProperty("script");
   ASSERT_NE(scriptProp, nullptr);
+  auto *resourceProp = type->getProperty("scriptResource");
+  ASSERT_NE(resourceProp, nullptr);
 
   PhScriptNode node;
   EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
   ASSERT_FALSE(node.getInputs().empty());
   EXPECT_TRUE(node.getInputs()[0]->isExec());
+
+  auto *component3dType = PhTypeRegistry::getTypeByName("PhScriptComponent3d");
+  ASSERT_NE(component3dType, nullptr);
+  EXPECT_NE(component3dType->getProperty("scriptResource"), nullptr);
+
+  auto *component2dType = PhTypeRegistry::getTypeByName("PhScriptComponent2d");
+  ASSERT_NE(component2dType, nullptr);
+  EXPECT_NE(component2dType->getProperty("runOnUpdate"), nullptr);
 }

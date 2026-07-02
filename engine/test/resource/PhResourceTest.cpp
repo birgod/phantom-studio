@@ -12,14 +12,35 @@
 #include <PhResource.hpp>
 #include <PhResourceRef.hpp>
 #include <PhResourceServer.hpp>
+#include <PhScriptResource.hpp>
 #include <PhSetPropertyCommand.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <thread>
+
+namespace {
+
+std::filesystem::path uniqueTempPath(const std::string &extension) {
+  static std::atomic<uint64_t> counter{0};
+  const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+  return std::filesystem::temp_directory_path() /
+         ("phantom-script-resource-" + std::to_string(now) + "-" +
+          std::to_string(counter.fetch_add(1, std::memory_order_relaxed)) +
+          extension);
+}
+
+void writeText(const std::filesystem::path &path, const std::string &text) {
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  ASSERT_TRUE(file.is_open());
+  file << text;
+}
+
+} // namespace
 
 // ============================================================================
 // Concrete resource for testing (no GPU dependency)
@@ -256,6 +277,55 @@ TEST(PhResourceTest, ReloadIsNoOpWhenNotLoaded) {
   EXPECT_EQ(r.loadCallCount, 0);
   EXPECT_EQ(r.unloadCallCount, 0);
   EXPECT_EQ(r.getVersion(), 0u);
+}
+
+TEST(PhScriptResourceTest, InlineCodeUpdatesSizeAndDirtyState) {
+  PhScriptResource script;
+
+  EXPECT_TRUE(script.empty());
+  script.setCode("print('hello')");
+
+  EXPECT_FALSE(script.empty());
+  EXPECT_EQ(script.code(), "print('hello')");
+  EXPECT_EQ(script.getSize(), std::string("print('hello')").size());
+  EXPECT_TRUE(script.isDirty());
+}
+
+TEST(PhScriptResourceTest, LoadSourceReadsTextAndInfersLanguage) {
+  const auto path = uniqueTempPath(".py");
+  writeText(path, "print('from file')\n");
+
+  PhScriptResource script;
+  EXPECT_TRUE(script.loadSource(PhFilePath::toUtf8(path)));
+  EXPECT_EQ(script.language(), "python");
+
+  script.load();
+
+  EXPECT_EQ(script.code(), "print('from file')\n");
+  EXPECT_EQ(script.getSize(), script.code().size());
+
+  std::filesystem::remove(path);
+}
+
+TEST(PhScriptResourceTest, ReloadRereadsSourceFile) {
+  const auto path = uniqueTempPath(".js");
+  writeText(path, "first");
+
+  PhScriptResource script;
+  script.loadSource(PhFilePath::toUtf8(path));
+  script.load();
+  EXPECT_EQ(script.language(), "javascript");
+  EXPECT_EQ(script.code(), "first");
+
+  writeText(path, "second");
+  const uint64_t version = script.getVersion();
+  script.reload();
+
+  EXPECT_EQ(script.code(), "second");
+  EXPECT_EQ(script.getVersion(), version + 1);
+  EXPECT_TRUE(script.isDirty());
+
+  std::filesystem::remove(path);
 }
 
 TEST(PhResourceRefTest, ActiveSwapTransfersEnableClaim) {

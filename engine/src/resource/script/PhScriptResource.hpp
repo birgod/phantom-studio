@@ -1,0 +1,38 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhResource.hpp"
+#include <string>
+
+class PH_API PhScriptResource : public PhResource {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhScriptResource();
+  ~PhScriptResource() override;
+
+  PhScriptResource(const PhScriptResource &) = delete;
+  PhScriptResource &operator=(const PhScriptResource &) = delete;
+  PhScriptResource(PhScriptResource &&) = delete;
+  PhScriptResource &operator=(PhScriptResource &&) = delete;
+
+  const std::string &language() const;
+  void setLanguage(const std::string &language);
+
+  const std::string &sourcePath() const;
+  void setSourcePath(const std::string &path);
+
+  const std::string &code() const;
+  void setCode(const std::string &code);
+  bool empty() const;
+
+  bool loadSource(const std::string &path) override;
+
+  static std::string inferLanguageForPath(const std::string &path);
+
+protected:
+  void onLoad() override;
+  void onReload() override;
+};

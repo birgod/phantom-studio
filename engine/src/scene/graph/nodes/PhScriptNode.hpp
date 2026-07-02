@@ -2,8 +2,11 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
+#include "PhRef.hpp"
 #include <memory>
 #include <string>
+
+class PhScriptResource;
 
 class PH_API PhScriptNode : public PhAsyncGraphNode {
 private:
@@ -18,6 +21,8 @@ public:
   void setLanguage(const std::string &language);
   const std::string &script() const;
   void setScript(const std::string &script);
+  PhSharedRef<PhScriptResource> scriptResource() const;
+  void setScriptResource(PhSharedRef<PhScriptResource> resource);
 
 protected:
   bool prepareJob() override;
@@ -25,4 +30,6 @@ protected:
   void publishResult() override;
   void onProcessTick() override;
   void onAsyncReset() override;
+  void onLoad() override;
+  void onUnload() override;
 };
