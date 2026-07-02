@@ -1,0 +1,158 @@
+#include "PhScene3dPreview.hpp"
+#include "PhAABB.hpp"
+#include "PhCameraComponent3d.hpp"
+#include "PhImage.hpp"
+#include "PhMesh3dResource.hpp"
+#include "PhMeshRendererComponent3d.hpp"
+#include "PhNode3d.hpp"
+#include "PhScene3d.hpp"
+#include "PhScene3dArchive.hpp"
+#include "PhScene3dRenderer.hpp"
+#include "PhSceneContainer3dResource.hpp"
+#include "PhSceneRuntime.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <mutex>
+#include <numbers>
+
+namespace {
+
+constexpr float kFovDegrees = 40.0f;
+constexpr float kPi = std::numbers::pi_v<float>;
+constexpr float kMaxPitch = kPi * 0.49f;
+
+void expandWorldBounds(PhNode3d *node, PhAABB &out) {
+  if (!node)
+    return;
+  for (auto *renderer : node->getComponents<PhMeshRendererComponent3d>()) {
+    PhMesh3dResource *mesh = renderer->getMesh().get();
+    if (!mesh)
+      continue;
+    const PhAABB &local = mesh->getLocalBounds();
+    if (!local.isValid())
+      continue;
+    const PhMatrix4f world = node->getWorldMatrix();
+    for (int i = 0; i < 8; ++i) {
+      const PhVector3f corner(i & 1 ? local.max.x() : local.min.x(),
+                              i & 2 ? local.max.y() : local.min.y(),
+                              i & 4 ? local.max.z() : local.min.z());
+      const PhVector4f p(world *
+                         PhVector4f(corner.x(), corner.y(), corner.z(), 1.0f));
+      out.expand(PhVector3f(p(0), p(1), p(2)));
+    }
+  }
+  for (auto *child : node->getChildren())
+    expandWorldBounds(child, out);
+}
+
+} // namespace
+
+struct PhScene3dPreview::Impl {
+  std::shared_ptr<PhSceneContainer3dResource> container;
+  std::unique_ptr<PhScene3d> scene;
+  PhNode3d *cameraNode = nullptr;
+  PhVector3f center = PhVector3f::Zero();
+  float distance = 1.0f;
+  float nearPlane = 0.01f;
+  float farPlane = 10.0f;
+  // Default 3/4 view direction (1, 0.75, 1).
+  float yaw = kPi * 0.25f;
+  float pitch = 0.4877f; // asin(0.75 / |(1, 0.75, 1)|)
+  PhScene3dRenderer renderer;
+
+  void applyOrbit() {
+    if (!cameraNode)
+      return;
+    const PhVector3f direction(std::cos(pitch) * std::sin(yaw), std::sin(pitch),
+                               std::cos(pitch) * std::cos(yaw));
+    cameraNode->transform().setPosition(center + direction * distance);
+    cameraNode->transform().lookAt(center);
+  }
+};
+
+PhScene3dPreview::PhScene3dPreview() : _impl(std::make_unique<Impl>()) {}
+
+PhScene3dPreview::~PhScene3dPreview() = default;
+
+bool PhScene3dPreview::open(const std::string &sourcePath) {
+  close();
+
+  // Private container: nothing is published into the shared resource server.
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  if (!container->loadFromFile(sourcePath))
+    return false;
+
+  PhNode3d *root = PhScene3dArchive::instantiateContainer(*container);
+  if (!root)
+    return false;
+
+  auto scene = std::make_unique<PhScene3d>();
+  scene->getRootNode()->addChild(root);
+
+  PhAABB bounds;
+  expandWorldBounds(root, bounds);
+  if (!bounds.isValid())
+    return false;
+
+  const float radius = std::max((bounds.max - bounds.min).norm() * 0.5f, 1e-3f);
+  constexpr float fovRadians = kFovDegrees * (kPi / 180.0f);
+  // Fit the bounding sphere in the vertical fov, with a little margin.
+  _impl->center = (bounds.min + bounds.max) * 0.5f;
+  _impl->distance = radius / std::sin(fovRadians * 0.5f) * 1.05f;
+  _impl->nearPlane =
+      std::max(_impl->distance - radius * 2.0f, _impl->distance * 0.01f);
+  _impl->farPlane = _impl->distance + radius * 4.0f;
+
+  auto *cameraNode = new PhNode3d("PreviewCamera");
+  scene->getRootNode()->addChild(cameraNode);
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  cameraNode->addComponent(camera);
+  camera->setPerspective(kFovDegrees, 1.0f, _impl->nearPlane, _impl->farPlane);
+  scene->setRuntimeCamera(camera.get());
+
+  _impl->container = std::move(container);
+  _impl->scene = std::move(scene);
+  _impl->cameraNode = cameraNode;
+  _impl->applyOrbit();
+  return true;
+}
+
+bool PhScene3dPreview::isOpen() const { return _impl->scene != nullptr; }
+
+void PhScene3dPreview::close() {
+  _impl->cameraNode = nullptr;
+  _impl->scene.reset();
+  _impl->container.reset();
+}
+
+void PhScene3dPreview::setOrbit(float yaw, float pitch) {
+  _impl->yaw = yaw;
+  _impl->pitch = std::clamp(pitch, -kMaxPitch, kMaxPitch);
+  _impl->applyOrbit();
+}
+
+float PhScene3dPreview::yaw() const { return _impl->yaw; }
+
+float PhScene3dPreview::pitch() const { return _impl->pitch; }
+
+std::shared_ptr<PhImage> PhScene3dPreview::render(int size) {
+  if (!isOpen() || size <= 0)
+    return nullptr;
+
+  std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+  if (_impl->renderer.width() != size || _impl->renderer.height() != size)
+    _impl->renderer.setSize(size, size);
+  _impl->renderer.setClearColor(PhColor::Transparent);
+  if (!_impl->renderer.render(*_impl->scene))
+    return nullptr;
+  const PhImage *frame = _impl->renderer.image();
+  if (!frame || !frame->isValid())
+    return nullptr;
+
+  // Deep copy: the renderer's image is overwritten by the next render.
+  auto out = std::make_shared<PhImage>(frame->width(), frame->height(),
+                                       frame->format());
+  std::memcpy(out->data(), frame->data(), frame->totalBytes());
+  return out;
+}

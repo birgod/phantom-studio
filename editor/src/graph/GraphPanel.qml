@@ -1125,7 +1125,9 @@ Rectangle {
                         anchors.margins: 2
                         source: root.nodePreviews[nodeRect.nodeId] ?? ""
                         fillMode: Image.PreserveAspectFit
-                        asynchronous: true
+                        // Synchronous: async loading blanks the item for a
+                        // frame on every live update, which reads as flicker.
+                        asynchronous: false
                         cache: false
                     }
                 }

@@ -2,11 +2,8 @@
 
 #include "PhThumbnailProvider.hpp"
 
-// Thumbnails for 3D scene containers (glb/gltf/fbx/obj): load the file into a
-// private container, instantiate its node hierarchy in a throwaway scene,
-// frame the world bounds with a 3/4-view camera and render offscreen. GPU work
-// is serialized with the runtime loop threads via
-// PhSceneRuntime::gpuRenderMutex(); everything else is private to the worker.
+// Thumbnails for 3D scene containers (glb/gltf/fbx/obj): one-shot render of a
+// PhScene3dPreview session at its default 3/4 view.
 class PH_API PhScene3dThumbnailProvider : public PhThumbnailProvider {
 private:
   struct Impl;

@@ -1,6 +1,8 @@
 #include "PhPropertyModel.hpp"
+#include "PhLiveImageProvider.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
+#include <PhAudioClipResource.hpp>
 #include <PhColor.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
@@ -13,6 +15,7 @@
 #include <PhGraphPort.hpp>
 #include <PhLogger.hpp>
 #include <PhMath.hpp>
+#include <PhMediaDecoder.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
 #include <PhObject.hpp>
@@ -22,6 +25,7 @@
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
+#include <PhScene3dPreview.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
@@ -237,6 +241,7 @@ PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
 PhPropertyModel::~PhPropertyModel() {
   finishEdit(false);
   clearResourcePropertyChangeConnection();
+  resetInteractivePreview();
 }
 
 void PhPropertyModel::emitNodeChanged() {
@@ -1076,6 +1081,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
 namespace {
 
 constexpr int kPreviewSize = 512;
+constexpr const char *kLivePreviewKey = "property/preview";
 
 QString versionedFileUrl(const QString &filePath) {
   if (filePath.isEmpty())
@@ -1097,6 +1103,8 @@ QString previewKindFor(const std::string &typeName) {
     return QStringLiteral("font");
   if (derivedFrom("PhAudioClipResource"))
     return QStringLiteral("audio");
+  if (derivedFrom("PhSceneContainer3dResource"))
+    return QStringLiteral("scene3d");
   return QStringLiteral("image");
 }
 
@@ -1127,7 +1135,8 @@ void PhPropertyModel::updatePreview() {
           QMetaObject::invokeMethod(
               self,
               [self, assetPath, path] {
-                if (!self || self->_previewAssetPath != assetPath)
+                if (!self || self->_previewAssetPath != assetPath ||
+                    self->_orbitPreview || self->_videoPlaying)
                   return;
                 self->_previewSource = versionedFileUrl(path);
                 emit self->previewChanged();
@@ -1136,14 +1145,112 @@ void PhPropertyModel::updatePreview() {
         });
     source = versionedFileUrl(QString::fromStdString(cached));
   }
+  // A live session (orbit / playing video) owns the source for the same
+  // selection; don't stomp it with the static thumbnail on header refreshes.
+  if (assetPath == _previewAssetPath && (_orbitPreview || _videoPlaying))
+    source = _previewSource;
   if (assetPath == _previewAssetPath && kind == _previewKind &&
       source == _previewSource && info == _previewInfo)
     return;
+  if (assetPath != _previewAssetPath)
+    resetInteractivePreview();
   _previewAssetPath = assetPath;
   _previewKind = kind;
   _previewSource = source;
   _previewInfo = info;
   emit previewChanged();
+}
+
+void PhPropertyModel::resetInteractivePreview() {
+  _orbitPreview.reset();
+  _videoDecoder.reset();
+  if (_videoTimer)
+    _videoTimer->stop();
+  _videoPlaying = false;
+  PhLiveImageProvider::unpublish(kLivePreviewKey);
+}
+
+void PhPropertyModel::orbitPreview(qreal dx, qreal dy) {
+  if (_previewKind != QStringLiteral("scene3d"))
+    return;
+  if (!_orbitPreview || !_orbitPreview->isOpen()) {
+    auto *as =
+        _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    const PhAsset *asset =
+        as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
+    if (!asset)
+      return;
+    auto preview = std::make_unique<PhScene3dPreview>();
+    if (!preview->open(PhAssetServer::resolveSource(*asset)))
+      return;
+    _orbitPreview = std::move(preview);
+  }
+  constexpr float sensitivity = 0.01f;
+  _orbitPreview->setOrbit(
+      _orbitPreview->yaw() - static_cast<float>(dx) * sensitivity,
+      _orbitPreview->pitch() + static_cast<float>(dy) * sensitivity);
+  if (auto frame = _orbitPreview->render(kPreviewSize)) {
+    PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
+    _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
+    emit previewChanged();
+  }
+}
+
+void PhPropertyModel::setVideoPreviewPlaying(bool playing) {
+  if (playing == _videoPlaying)
+    return;
+  if (playing) {
+    if (_previewKind != QStringLiteral("video"))
+      return;
+    if (!_videoDecoder) {
+      auto *as =
+          _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+      const PhAsset *asset =
+          as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
+      if (!asset)
+        return;
+      auto decoder = std::make_unique<PhMediaDecoder>();
+      if (!decoder->open(PhAssetServer::resolveSource(*asset), true, false) ||
+          !decoder->info().hasVideo)
+        return;
+      _videoDecoder = std::move(decoder);
+    }
+    if (!_videoTimer) {
+      _videoTimer = new QTimer(this);
+      connect(_videoTimer, &QTimer::timeout, this,
+              &PhPropertyModel::stepVideoPreview);
+    }
+    const double fps = _videoDecoder->info().frameRate;
+    _videoTimer->setInterval(fps > 1.0 ? static_cast<int>(1000.0 / fps) : 33);
+    _videoTimer->start();
+  } else if (_videoTimer) {
+    _videoTimer->stop();
+  }
+  _videoPlaying = playing;
+  emit previewChanged();
+}
+
+void PhPropertyModel::stepVideoPreview() {
+  if (!_videoDecoder)
+    return;
+  auto frame = _videoDecoder->readVideoFrame();
+  if (!frame) {
+    // Loop the preview.
+    _videoDecoder->seek(0.0);
+    frame = _videoDecoder->readVideoFrame();
+  }
+  if (!frame)
+    return;
+  PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
+  _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
+  emit previewChanged();
+}
+
+void PhPropertyModel::playAudioPreview() {
+  if (auto clip = std::dynamic_pointer_cast<PhAudioClipResource>(_resource)) {
+    clip->load();
+    clip->play();
+  }
 }
 
 void PhPropertyModel::setPreviewExpanded(bool expanded) {

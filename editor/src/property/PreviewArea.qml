@@ -14,7 +14,12 @@ Rectangle {
     clip: true
 
     function viewerFor(kind) {
-        // image / video / font / audio all show a static frame for now.
+        if (kind === "scene3d")
+            return orbitViewer
+        if (kind === "video")
+            return videoViewer
+        if (kind === "audio")
+            return audioViewer
         return imageViewer
     }
 
@@ -82,6 +87,101 @@ Rectangle {
                 visible: propertyModel.previewSource === ""
                 text: "Generating…"
                 color: "#555555"; font.pixelSize: 11
+            }
+        }
+    }
+
+    Component {
+        id: orbitViewer
+        Item {
+            Image {
+                anchors.fill: parent
+                source: propertyModel.previewSource
+                fillMode: Image.PreserveAspectFit
+                // Synchronous: an async load leaves the item blank for a frame
+                // on every source change, which reads as flicker while
+                // orbiting. The live provider only does a memcpy, so loading
+                // inline is cheap.
+                asynchronous: false
+                smooth: true
+                cache: false
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: propertyModel.previewSource === ""
+                text: "Generating…"
+                color: "#555555"; font.pixelSize: 11
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                property real lastX: 0
+                property real lastY: 0
+                onPressed: (m) => { lastX = m.x; lastY = m.y }
+                onPositionChanged: (m) => {
+                    propertyModel.orbitPreview(m.x - lastX, m.y - lastY)
+                    lastX = m.x
+                    lastY = m.y
+                }
+            }
+        }
+    }
+
+    Component {
+        id: videoViewer
+        Item {
+            Image {
+                anchors.fill: parent
+                source: propertyModel.previewSource
+                fillMode: Image.PreserveAspectFit
+                // Synchronous for the same reason as the orbit viewer: no
+                // blank frame between source changes during playback.
+                asynchronous: false
+                smooth: true
+                cache: false
+            }
+            Rectangle {
+                anchors { left: parent.left; bottom: parent.bottom; margins: 4 }
+                width: 26; height: 26; radius: 13
+                color: "#cc2d2d30"
+                Image {
+                    anchors.centerIn: parent
+                    sourceSize: Qt.size(14, 14)
+                    source: "image://phicon/"
+                            + (propertyModel.videoPreviewPlaying ? "player-pause" : "player-play")
+                            + "?color=%23dcdcdc"
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: propertyModel.setVideoPreviewPlaying(!propertyModel.videoPreviewPlaying)
+                }
+            }
+        }
+    }
+
+    Component {
+        id: audioViewer
+        Item {
+            Image {
+                anchors.fill: parent
+                source: propertyModel.previewSource
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                smooth: true
+            }
+            Rectangle {
+                anchors { left: parent.left; bottom: parent.bottom; margins: 4 }
+                width: 26; height: 26; radius: 13
+                color: "#cc2d2d30"
+                Image {
+                    anchors.centerIn: parent
+                    sourceSize: Qt.size(14, 14)
+                    source: "image://phicon/player-play?color=%23dcdcdc"
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: propertyModel.playAudioPreview()
+                }
             }
         }
     }

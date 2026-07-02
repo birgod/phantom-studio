@@ -26,6 +26,8 @@ class PhSceneRuntime;
 class PhAssetServer;
 class PhResourceServer;
 class PhCommandServer;
+class PhScene3dPreview;
+class PhMediaDecoder;
 class QTimer;
 
 class PhPropertyModel : public QObject {
@@ -158,6 +160,8 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QString previewInfo READ previewInfo NOTIFY previewChanged)
   Q_PROPERTY(bool previewExpanded READ previewExpanded WRITE setPreviewExpanded
                  NOTIFY previewExpandedChanged)
+  Q_PROPERTY(
+      bool videoPreviewPlaying READ videoPreviewPlaying NOTIFY previewChanged)
 
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
@@ -367,6 +371,15 @@ public:
   QString previewInfo() const { return _previewInfo; }
   bool previewExpanded() const { return _previewExpanded; }
   void setPreviewExpanded(bool expanded);
+  bool videoPreviewPlaying() const { return _videoPlaying; }
+
+  // Interactive preview (Unity-style footer). Orbit drags the 3D preview
+  // camera by pixel deltas; video plays through a private decoder publishing
+  // frames via PhLiveImageProvider; audio fires the loaded clip through the
+  // audio server.
+  Q_INVOKABLE void orbitPreview(qreal dx, qreal dy);
+  Q_INVOKABLE void setVideoPreviewPlaying(bool playing);
+  Q_INVOKABLE void playAudioPreview();
   // Re-emit the header signal when external state the header reads (e.g. the
   // owning scene's display name) changes without a selection change.
   void refreshHeader();
@@ -440,6 +453,9 @@ private:
   // Recompute the preview footer for the current selection; async thumbnail
   // results are applied via applyPreviewSource when they land.
   void updatePreview();
+  // Tear down orbit session / video playback when the selection moves on.
+  void resetInteractivePreview();
+  void stepVideoPreview();
 
   // Route a Resource-owned property write through the active edit gesture (live
   // apply) or emit a single command when no gesture is active. Scene-owned
@@ -503,6 +519,10 @@ private:
   QString _previewInfo;
   QString _previewAssetPath; // guards stale async thumbnail results
   bool _previewExpanded = true;
+  std::unique_ptr<PhScene3dPreview> _orbitPreview;
+  std::unique_ptr<PhMediaDecoder> _videoDecoder;
+  QTimer *_videoTimer = nullptr;
+  bool _videoPlaying = false;
   std::string _nodeId;
   std::string _node2dId;
   std::string _objectId;
