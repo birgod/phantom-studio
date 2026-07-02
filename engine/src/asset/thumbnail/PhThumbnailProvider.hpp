@@ -17,6 +17,11 @@ public:
 
   virtual bool canHandle(const std::string &typeName) const = 0;
 
+  // Main-thread providers touch shared engine state (e.g. resources owned by
+  // the editor thread); their jobs drain in PhThumbnailServer::update() on
+  // the engine update loop instead of the worker.
+  virtual bool needsMainThread() const { return false; }
+
   // sourcePath is the asset's resolved data file. `size` is the target box
   // edge, for providers that rasterize directly at target resolution.
   virtual std::shared_ptr<PhImage>

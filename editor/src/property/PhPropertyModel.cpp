@@ -14,6 +14,8 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhLogger.hpp>
+#include <PhMaterial3dPreview.hpp>
+#include <PhMaterial3dResource.hpp>
 #include <PhMath.hpp>
 #include <PhMediaDecoder.hpp>
 #include <PhNode3d.hpp>
@@ -1105,6 +1107,8 @@ QString previewKindFor(const std::string &typeName) {
     return QStringLiteral("audio");
   if (derivedFrom("PhSceneContainer3dResource"))
     return QStringLiteral("scene3d");
+  if (derivedFrom("PhMaterial3dResource"))
+    return QStringLiteral("material");
   return QStringLiteral("image");
 }
 
@@ -1114,6 +1118,10 @@ void PhPropertyModel::updatePreview() {
   QString kind, source, info;
   const QString assetPath =
       headerHasAssetPath() ? _resourceAssetPath : QString();
+  // Interactive sessions never survive a selection change; reset up front so
+  // no branch below can leave a stale orbit/video session running.
+  if (assetPath != _previewAssetPath)
+    resetInteractivePreview();
   auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
   auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
   const PhAsset *asset = (!assetPath.isEmpty() && as)
@@ -1126,6 +1134,26 @@ void PhPropertyModel::updatePreview() {
     if (sourceInfo.isFile())
       info = sourceInfo.fileName() + QStringLiteral("  •  ") +
              QLocale().formattedDataSize(sourceInfo.size());
+    if (kind == QStringLiteral("material")) {
+      // Live render of the inspected (possibly unsaved) material: this runs
+      // again on every resource edit via headerChanged, so the ball follows
+      // the sliders.
+      if (auto material =
+              std::dynamic_pointer_cast<PhMaterial3dResource>(_resource)) {
+        material->load();
+        if (!_materialPreview)
+          _materialPreview = std::make_unique<PhMaterial3dPreview>();
+        if (auto frame = _materialPreview->render(material, kPreviewSize)) {
+          PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
+          _previewAssetPath = assetPath;
+          _previewKind = kind;
+          _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
+          _previewInfo = info;
+          emit previewChanged();
+          return;
+        }
+      }
+    }
     QPointer<PhPropertyModel> self(this);
     const std::string cached = ts->requestThumbnail(
         *asset, kPreviewSize, [self, assetPath](const std::string &file) {
@@ -1152,8 +1180,6 @@ void PhPropertyModel::updatePreview() {
   if (assetPath == _previewAssetPath && kind == _previewKind &&
       source == _previewSource && info == _previewInfo)
     return;
-  if (assetPath != _previewAssetPath)
-    resetInteractivePreview();
   _previewAssetPath = assetPath;
   _previewKind = kind;
   _previewSource = source;

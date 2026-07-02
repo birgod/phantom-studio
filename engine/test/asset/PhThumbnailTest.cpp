@@ -3,6 +3,9 @@
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
+#include <PhMaterial3dPreview.hpp>
+#include <PhPbrMaterial3dResource.hpp>
+#include <PhThumbnailProvider.hpp>
 #include <PhThumbnailServer.hpp>
 #include <chrono>
 #include <filesystem>
@@ -101,6 +104,45 @@ TEST_F(PhThumbnailTest, RejectsUnsupportedTypes) {
   EXPECT_TRUE(_server.cachedPath(asset, 128).empty());
 }
 
+namespace {
+
+// Main-thread routing probe: canHandle by name, generate a solid frame.
+class TestMainThreadProvider : public PhThumbnailProvider {
+public:
+  bool canHandle(const std::string &typeName) const override {
+    return typeName == "TestMainThreadType";
+  }
+  bool needsMainThread() const override { return true; }
+  std::shared_ptr<PhImage> generate(const PhAsset &, const std::string &,
+                                    int size) override {
+    return PhImage::createSolid(size, size, PhColor(0.0f, 1.0f, 0.0f));
+  }
+};
+
+} // namespace
+
+TEST_F(PhThumbnailTest, MainThreadJobsDrainInUpdate) {
+  PhAsset asset = makeImageAsset(32, 32);
+  asset.typeName = "TestMainThreadType";
+  EXPECT_FALSE(_server.supportsType(asset.typeName));
+  _server.registerProvider(std::make_unique<TestMainThreadProvider>());
+  EXPECT_TRUE(_server.supportsType(asset.typeName));
+
+  std::string written;
+  EXPECT_TRUE(
+      _server
+          .requestThumbnail(asset, 64,
+                            [&](const std::string &path) { written = path; })
+          .empty());
+  // The job waits for the engine-loop pump, not the worker.
+  EXPECT_TRUE(written.empty());
+  _server.update();
+  ASSERT_FALSE(written.empty());
+  PhImage thumbnail(written.c_str());
+  EXPECT_TRUE(thumbnail.isValid());
+  EXPECT_EQ(_server.cachedPath(asset, 64), written);
+}
+
 // GPU smoke test: renders a unit cube .obj offscreen through the scene3d
 // provider. Skips when no GPU/display (engine init or the render fails).
 TEST(PhThumbnailScene3d, RendersObjCube) {
@@ -150,5 +192,30 @@ TEST(PhThumbnailScene3d, RendersObjCube) {
   EXPECT_GT(thumbnail.getPixel(64, 64).a, 0.5f);
 
   fs::remove_all(dir);
+  PhEngine::getInstance().finalize();
+}
+
+// GPU smoke test: renders a red PBR material on the preview sphere. Skips
+// when no GPU/display.
+TEST(PhThumbnailMaterial, RendersMaterialBall) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f));
+
+  PhMaterial3dPreview preview;
+  auto frame = preview.render(material, 128);
+  if (!frame) {
+    PhEngine::getInstance().finalize();
+    GTEST_SKIP() << "offscreen render unavailable";
+  }
+
+  EXPECT_EQ(frame->width(), 128);
+  // The sphere must cover the image center with opaque, reddish pixels.
+  const PhColor center = frame->getPixel(64, 64);
+  EXPECT_GT(center.a, 0.5f);
+  EXPECT_GT(center.r, center.b);
+
   PhEngine::getInstance().finalize();
 }

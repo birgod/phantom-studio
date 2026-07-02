@@ -1120,15 +1120,10 @@ Rectangle {
                     height: root.previewHeight(nodeRect.modelData) - 12
                     color: "#1e1e1e"
                     radius: 3
-                    Image {
+                    PhLiveImage {
                         anchors.fill: parent
                         anchors.margins: 2
                         source: root.nodePreviews[nodeRect.nodeId] ?? ""
-                        fillMode: Image.PreserveAspectFit
-                        // Synchronous: async loading blanks the item for a
-                        // frame on every live update, which reads as flicker.
-                        asynchronous: false
-                        cache: false
                     }
                 }
 

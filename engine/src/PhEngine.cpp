@@ -241,6 +241,9 @@ void PhEngine::update(PhEventPollMode eventPollMode) {
   // Present canvas outputs on the main thread (SDL window requirement).
   if (auto *os = getSubsystem<PhOutputServer>())
     os->present();
+  // Drain main-thread thumbnail jobs (GPU renders of shared resources).
+  if (auto *ts = getSubsystem<PhThumbnailServer>())
+    ts->update();
 }
 
 size_t PhEngine::getSubsystemCount() const {

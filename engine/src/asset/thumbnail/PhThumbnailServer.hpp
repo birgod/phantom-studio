@@ -29,6 +29,10 @@ public:
   bool initialize() override;
   void finalize() override;
 
+  // Engine update pump: runs at most one queued main-thread job (providers
+  // whose needsMainThread() is true, e.g. GPU renders of shared resources).
+  void update();
+
   void registerProvider(std::unique_ptr<PhThumbnailProvider> provider);
   bool supportsType(const std::string &typeName) const;
 

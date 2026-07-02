@@ -27,6 +27,7 @@ class PhAssetServer;
 class PhResourceServer;
 class PhCommandServer;
 class PhScene3dPreview;
+class PhMaterial3dPreview;
 class PhMediaDecoder;
 class QTimer;
 
@@ -520,6 +521,7 @@ private:
   QString _previewAssetPath; // guards stale async thumbnail results
   bool _previewExpanded = true;
   std::unique_ptr<PhScene3dPreview> _orbitPreview;
+  std::unique_ptr<PhMaterial3dPreview> _materialPreview;
   std::unique_ptr<PhMediaDecoder> _videoDecoder;
   QTimer *_videoTimer = nullptr;
   bool _videoPlaying = false;

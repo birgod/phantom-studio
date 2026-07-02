@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "../common/controls"
 
 // Unity-style preview footer for PropertiesPanel: collapsible, shown only for
 // previewable selections. The viewer component is resolved per previewKind so
@@ -20,6 +21,8 @@ Rectangle {
             return videoViewer
         if (kind === "audio")
             return audioViewer
+        if (kind === "material")
+            return liveViewer
         return imageViewer
     }
 
@@ -92,19 +95,27 @@ Rectangle {
     }
 
     Component {
-        id: orbitViewer
+        id: liveViewer
         Item {
-            Image {
+            PhLiveImage {
                 anchors.fill: parent
                 source: propertyModel.previewSource
-                fillMode: Image.PreserveAspectFit
-                // Synchronous: an async load leaves the item blank for a frame
-                // on every source change, which reads as flicker while
-                // orbiting. The live provider only does a memcpy, so loading
-                // inline is cheap.
-                asynchronous: false
-                smooth: true
-                cache: false
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: propertyModel.previewSource === ""
+                text: "Generating…"
+                color: "#555555"; font.pixelSize: 11
+            }
+        }
+    }
+
+    Component {
+        id: orbitViewer
+        Item {
+            PhLiveImage {
+                anchors.fill: parent
+                source: propertyModel.previewSource
             }
             Text {
                 anchors.centerIn: parent
@@ -130,15 +141,9 @@ Rectangle {
     Component {
         id: videoViewer
         Item {
-            Image {
+            PhLiveImage {
                 anchors.fill: parent
                 source: propertyModel.previewSource
-                fillMode: Image.PreserveAspectFit
-                // Synchronous for the same reason as the orbit viewer: no
-                // blank frame between source changes during playback.
-                asynchronous: false
-                smooth: true
-                cache: false
             }
             Rectangle {
                 anchors { left: parent.left; bottom: parent.bottom; margins: 4 }

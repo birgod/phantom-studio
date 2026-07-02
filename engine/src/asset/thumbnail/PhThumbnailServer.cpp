@@ -7,6 +7,7 @@
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
 #include "PhImageThumbnailProvider.hpp"
+#include "PhMaterialThumbnailProvider.hpp"
 #include "PhMediaThumbnailProvider.hpp"
 #include "PhScene3dThumbnailProvider.hpp"
 #include "PhThread.hpp"
@@ -75,6 +76,7 @@ struct PhThumbnailServer::Impl {
   std::mutex mutex;
   std::condition_variable condition;
   std::deque<Job> jobs;
+  std::deque<Job> mainThreadJobs;
   bool workerStarted = false;
   bool stopping = false;
 
@@ -130,6 +132,7 @@ bool PhThumbnailServer::initialize() {
   registerProvider(std::make_unique<PhFontThumbnailProvider>());
   registerProvider(std::make_unique<PhAudioThumbnailProvider>());
   registerProvider(std::make_unique<PhScene3dThumbnailProvider>());
+  registerProvider(std::make_unique<PhMaterialThumbnailProvider>());
   return true;
 }
 
@@ -140,6 +143,7 @@ void PhThumbnailServer::finalize() {
     std::lock_guard lock(_impl->mutex);
     _impl->stopping = true;
     _impl->jobs.clear();
+    _impl->mainThreadJobs.clear();
   }
   _impl->condition.notify_all();
   if (_impl->worker.joinable())
@@ -186,13 +190,16 @@ std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
     return {};
 
   std::lock_guard lock(_impl->mutex);
-  if (_impl->stopping || !_impl->findProvider(asset.typeName))
+  PhThumbnailProvider *provider = _impl->findProvider(asset.typeName);
+  if (_impl->stopping || !provider)
     return {};
-  for (auto &job : _impl->jobs) {
-    if (job.asset.id == asset.id && job.size == size) {
-      if (onReady)
-        job.callbacks.push_back(std::move(onReady));
-      return {};
+  for (auto *queue : {&_impl->jobs, &_impl->mainThreadJobs}) {
+    for (auto &job : *queue) {
+      if (job.asset.id == asset.id && job.size == size) {
+        if (onReady)
+          job.callbacks.push_back(std::move(onReady));
+        return {};
+      }
     }
   }
   Impl::Job job;
@@ -201,6 +208,12 @@ std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
   job.size = size;
   if (onReady)
     job.callbacks.push_back(std::move(onReady));
+  if (provider->needsMainThread()) {
+    // Drained by update() on the engine loop; shared-resource providers are
+    // not safe on the worker.
+    _impl->mainThreadJobs.push_back(std::move(job));
+    return {};
+  }
   _impl->jobs.push_back(std::move(job));
   if (!_impl->workerStarted) {
     _impl->workerStarted = true;
@@ -209,6 +222,21 @@ std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
   }
   _impl->condition.notify_one();
   return {};
+}
+
+void PhThumbnailServer::update() {
+  Impl::Job job;
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->stopping || _impl->mainThreadJobs.empty())
+      return;
+    job = std::move(_impl->mainThreadJobs.front());
+    _impl->mainThreadJobs.pop_front();
+  }
+  const std::string path = _impl->generateNow(job);
+  for (const auto &callback : job.callbacks)
+    if (callback)
+      callback(path);
 }
 
 void PhThumbnailServer::invalidate(const std::string &assetId) {
