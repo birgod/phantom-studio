@@ -1,0 +1,158 @@
+#include "PhScriptNode.hpp"
+#include "PhEngine.hpp"
+#include "PhGraphPort.hpp"
+#include "PhReflection.hpp"
+#include "PhScriptingServer.hpp"
+#include <utility>
+
+struct PhScriptNode::Impl {
+  std::string language = "python";
+  std::string script;
+
+  std::string jobLanguage;
+  std::string jobScript;
+
+  PhScriptResult result;
+
+  bool running = false;
+  bool success = false;
+  std::string output;
+  std::string error;
+  std::string diagnostic;
+  uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
+};
+
+PhScriptNode::PhScriptNode() : _impl(std::make_unique<Impl>()) {
+  setName("Script");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("trigger");
+  addInput("code", "string");
+  addInput("language", "string");
+  addOutput("running", "bool");
+  addOutput("success", "bool");
+  addOutput("output", "string");
+  addOutput("error", "string");
+  addOutput("diagnostic", "string");
+  addExecOutput("done");
+  addExecOutput("failed");
+}
+
+PhScriptNode::~PhScriptNode() = default;
+
+const std::string &PhScriptNode::language() const { return _impl->language; }
+void PhScriptNode::setLanguage(const std::string &language) {
+  if (_impl->language == language)
+    return;
+  _impl->language = language;
+  notifyPropertyChanged("language");
+}
+
+const std::string &PhScriptNode::script() const { return _impl->script; }
+void PhScriptNode::setScript(const std::string &script) {
+  if (_impl->script == script)
+    return;
+  _impl->script = script;
+  notifyPropertyChanged("script");
+}
+
+void PhScriptNode::onAsyncReset() {
+  _impl->running = false;
+  _impl->success = false;
+  _impl->output.clear();
+  _impl->error.clear();
+  _impl->diagnostic.clear();
+  _impl->result = {};
+}
+
+bool PhScriptNode::prepareJob() {
+  auto ins = getInputs();
+  const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
+  if (!detectTrigger(triggerValue))
+    return false;
+
+  _impl->jobScript = _impl->script;
+  if (ins.size() > 1 && ins[1]->value().isValid() &&
+      !ins[1]->value().isNull()) {
+    const std::string inputScript = ins[1]->value().toString();
+    if (!inputScript.empty())
+      _impl->jobScript = inputScript;
+  }
+
+  _impl->jobLanguage = _impl->language;
+  if (ins.size() > 2 && ins[2]->value().isValid() &&
+      !ins[2]->value().isNull()) {
+    const std::string inputLanguage = ins[2]->value().toString();
+    if (!inputLanguage.empty())
+      _impl->jobLanguage = inputLanguage;
+  }
+
+  _impl->running = true;
+  _impl->success = false;
+  _impl->output.clear();
+  _impl->error.clear();
+  _impl->diagnostic.clear();
+  _impl->result = {};
+  return true;
+}
+
+void PhScriptNode::runJob() {
+  if (_impl->jobLanguage.empty()) {
+    _impl->result = PhScriptResult::fail("No scripting language set");
+    return;
+  }
+  if (_impl->jobScript.empty()) {
+    _impl->result = PhScriptResult::fail("No script set");
+    return;
+  }
+
+  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!server) {
+    _impl->result = PhScriptResult::fail("PhScriptingServer is not available");
+    return;
+  }
+
+  _impl->result = server->runString(_impl->jobScript, _impl->jobLanguage);
+}
+
+void PhScriptNode::publishResult() {
+  _impl->running = false;
+  _impl->success = _impl->result.success;
+  _impl->output = std::move(_impl->result.output);
+  _impl->error = std::move(_impl->result.error);
+  _impl->diagnostic = std::move(_impl->result.diagnostic);
+  ++_impl->donePulse;
+  if (!_impl->success)
+    ++_impl->failedPulse;
+}
+
+void PhScriptNode::onProcessTick() {
+  auto outs = getOutputs();
+  if (outs.size() > 0)
+    outs[0]->setValue(_impl->running);
+  if (outs.size() > 1)
+    outs[1]->setValue(_impl->success);
+  if (outs.size() > 2)
+    outs[2]->setValue(_impl->output);
+  if (outs.size() > 3)
+    outs[3]->setValue(_impl->error);
+  if (outs.size() > 4)
+    outs[4]->setValue(_impl->diagnostic);
+  if (outs.size() > 5 && _impl->donePulse > 0)
+    outs[5]->setValue(_impl->donePulse);
+  if (outs.size() > 6 && _impl->failedPulse > 0)
+    outs[6]->setValue(_impl->failedPulse);
+}
+
+PH_REGISTRATION {
+  PhType<PhScriptNode>("PhScriptNode")
+      .constructor<>()
+      .base_class<PhAsyncGraphNode>()
+      .type_meta("category", "Scripting")
+      .property(
+          "language", [](const PhScriptNode &n) { return n.language(); },
+          [](PhScriptNode &n, const std::string &v) { n.setLanguage(v); })
+      .property(
+          "script", [](const PhScriptNode &n) { return n.script(); },
+          [](PhScriptNode &n, const std::string &v) { n.setScript(v); });
+}

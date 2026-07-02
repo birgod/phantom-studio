@@ -4,6 +4,7 @@
 #include <string>
 #include <unordered_set>
 
+struct PhScriptResult;
 class PhVariant;
 class PhTypeInfo;
 class PhEnumInfo;
@@ -12,6 +13,7 @@ class PhPythonBindings {
 public:
   static void initialize();
   static void finalize();
+  static PhScriptResult runString(const std::string &code);
   static void executeString(const std::string &code);
 
   static pybind11::object toPyObject(const PhVariant &var);

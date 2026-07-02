@@ -1,0 +1,239 @@
+#include "PhScriptNode.hpp"
+#include "PhEngine.hpp"
+#include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
+#include "PhScriptingLanguage.hpp"
+#include "PhScriptingServer.hpp"
+#include "PhTickNode.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include <chrono>
+#include <gtest/gtest.h>
+#include <memory>
+#include <string>
+#include <thread>
+
+namespace {
+
+class TestScriptLanguage : public PhScriptingLanguage {
+public:
+  const std::string &getName() override {
+    static const std::string name = "script-node-test";
+    return name;
+  }
+
+  const std::string &getExtension() override {
+    static const std::string extension = ".pst";
+    return extension;
+  }
+
+  PhScriptResult runString(const std::string &code) override {
+    if (code == "fail") {
+      PhScriptResult result = PhScriptResult::fail("requested failure");
+      result.output = "before failure";
+      result.error = "error stream";
+      return result;
+    }
+
+    PhScriptResult result = PhScriptResult::ok();
+    result.output = "ran: " + code;
+    return result;
+  }
+
+  void executeString(const std::string &code) override {
+    PhScriptResult result = runString(code);
+    if (!result.success)
+      throw std::runtime_error(result.diagnostic);
+  }
+
+  void executeFile(const std::string &path) override { (void)runString(path); }
+};
+
+class ExecCounterNode : public PhGraphNode {
+public:
+  int count = 0;
+
+  ExecCounterNode() {
+    setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+    addExecInput("in");
+  }
+
+  void process() override { ++count; }
+};
+
+class PhScriptNodeTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    if (!PhEngine::getInstance().initialize())
+      FAIL() << "Failed to initialize PhEngine";
+  }
+
+  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+
+  void SetUp() override {
+    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    ASSERT_NE(server, nullptr);
+    language = std::make_shared<TestScriptLanguage>();
+    server->registerLanguage(language);
+  }
+
+  void TearDown() override {
+    if (server)
+      server->unregisterLanguage(language->getName());
+    language.reset();
+  }
+
+  PhScriptingServer *server = nullptr;
+  std::shared_ptr<TestScriptLanguage> language;
+};
+
+bool waitForSuccess(PhScriptNode &node, bool expected) {
+  for (int i = 0; i < 300; ++i) {
+    node.process();
+    auto outs = node.getOutputs();
+    if (outs.size() > 1 && outs[1]->value().isValid() &&
+        outs[1]->value().toBool() == expected)
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return false;
+}
+
+bool waitForDone(PhScriptNode &node) {
+  for (int i = 0; i < 300; ++i) {
+    node.process();
+    auto outs = node.getOutputs();
+    if (outs.size() > 5 && outs[5]->value().isValid() &&
+        outs[5]->value().toInteger() > 0)
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return false;
+}
+
+std::string outputOf(PhScriptNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 2 ? outs[2]->value().toString() : std::string();
+}
+
+std::string errorOf(PhScriptNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 3 ? outs[3]->value().toString() : std::string();
+}
+
+std::string diagnosticOf(PhScriptNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 4 ? outs[4]->value().toString() : std::string();
+}
+
+int donePulseOf(PhScriptNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 5 ? static_cast<int>(outs[5]->value().toInteger()) : 0;
+}
+
+int failedPulseOf(PhScriptNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 6 ? static_cast<int>(outs[6]->value().toInteger()) : 0;
+}
+
+} // namespace
+
+TEST_F(PhScriptNodeTest, RunsScriptAndPublishesResult) {
+  PhScriptNode node;
+  node.setLanguage(language->getName());
+  node.setScript("hello");
+  node.start();
+
+  node.getInputs()[0]->setValue("go");
+
+  ASSERT_TRUE(waitForSuccess(node, true));
+  EXPECT_EQ(outputOf(node), "ran: hello");
+  EXPECT_TRUE(errorOf(node).empty());
+  EXPECT_TRUE(diagnosticOf(node).empty());
+  EXPECT_EQ(donePulseOf(node), 1);
+  EXPECT_EQ(failedPulseOf(node), 0);
+
+  node.stop();
+}
+
+TEST_F(PhScriptNodeTest, InputCodeOverridesScriptProperty) {
+  PhScriptNode node;
+  node.setLanguage(language->getName());
+  node.setScript("property");
+  node.start();
+
+  auto inputs = node.getInputs();
+  ASSERT_GT(inputs.size(), 1u);
+  inputs[1]->setValue("input");
+  inputs[0]->setValue("go");
+
+  ASSERT_TRUE(waitForSuccess(node, true));
+  EXPECT_EQ(outputOf(node), "ran: input");
+
+  node.stop();
+}
+
+TEST_F(PhScriptNodeTest, PublishesFailureResult) {
+  PhScriptNode node;
+  node.setLanguage(language->getName());
+  node.setScript("fail");
+  node.start();
+
+  node.getInputs()[0]->setValue("go");
+
+  ASSERT_TRUE(waitForDone(node));
+  EXPECT_FALSE(node.getOutputs()[1]->value().toBool());
+  EXPECT_EQ(outputOf(node), "before failure");
+  EXPECT_EQ(errorOf(node), "error stream");
+  EXPECT_EQ(diagnosticOf(node), "requested failure");
+  EXPECT_EQ(donePulseOf(node), 1);
+  EXPECT_EQ(failedPulseOf(node), 1);
+
+  node.stop();
+}
+
+TEST_F(PhScriptNodeTest, DoneExecTriggersDownstreamNode) {
+  PhGraphScene scene;
+  auto tick = std::make_shared<PhTickNode>();
+  auto script = std::make_shared<PhScriptNode>();
+  auto counter = std::make_shared<ExecCounterNode>();
+  script->setLanguage(language->getName());
+  script->setScript("graph");
+
+  auto *tickPtr = static_cast<PhTickNode *>(scene.addNode(tick));
+  auto *scriptPtr = static_cast<PhScriptNode *>(scene.addNode(script));
+  auto *counterPtr = static_cast<ExecCounterNode *>(scene.addNode(counter));
+
+  ASSERT_NE(scene.connect(tickPtr->getOutputs()[0], scriptPtr->getInputs()[0]),
+            nullptr);
+  ASSERT_GT(scriptPtr->getOutputs().size(), 5u);
+  ASSERT_NE(
+      scene.connect(scriptPtr->getOutputs()[5], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  for (int i = 0; i < 300 && counterPtr->count < 1; ++i) {
+    scene.update(0.016);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  scene.stop();
+
+  EXPECT_EQ(counterPtr->count, 1);
+  EXPECT_EQ(outputOf(*scriptPtr), "ran: graph");
+}
+
+TEST(PhScriptNode, RegistersForGraphCatalog) {
+  auto *type = PhTypeRegistry::getTypeByName("PhScriptNode");
+  ASSERT_NE(type, nullptr);
+  EXPECT_GT(type->getConstructorCount(), 0u);
+
+  auto *languageProp = type->getProperty("language");
+  ASSERT_NE(languageProp, nullptr);
+  auto *scriptProp = type->getProperty("script");
+  ASSERT_NE(scriptProp, nullptr);
+
+  PhScriptNode node;
+  EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
+  ASSERT_FALSE(node.getInputs().empty());
+  EXPECT_TRUE(node.getInputs()[0]->isExec());
+}

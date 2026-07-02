@@ -1,5 +1,6 @@
 #include "PhPythonBindings.hpp"
 #include <PhEnumInfo.hpp>
+#include <PhScriptTypes.hpp>
 #include <PhType.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -13,6 +14,56 @@
 
 namespace py = pybind11;
 using namespace py::literals;
+
+namespace {
+PyThreadState *g_mainThreadState = nullptr;
+
+struct PythonStreamCapture {
+  py::object sys = py::none();
+  py::object oldStdout = py::none();
+  py::object oldStderr = py::none();
+  py::object stdoutBuffer = py::none();
+  py::object stderrBuffer = py::none();
+  bool active = false;
+
+  void begin() {
+    sys = py::module_::import("sys");
+    py::object io = py::module_::import("io");
+
+    oldStdout = sys.attr("stdout");
+    oldStderr = sys.attr("stderr");
+    stdoutBuffer = io.attr("StringIO")();
+    stderrBuffer = io.attr("StringIO")();
+
+    sys.attr("stdout") = stdoutBuffer;
+    sys.attr("stderr") = stderrBuffer;
+    active = true;
+  }
+
+  std::string output() const {
+    if (stdoutBuffer.is_none())
+      return {};
+    return stdoutBuffer.attr("getvalue")().cast<std::string>();
+  }
+
+  std::string error() const {
+    if (stderrBuffer.is_none())
+      return {};
+    return stderrBuffer.attr("getvalue")().cast<std::string>();
+  }
+
+  void end() {
+    if (!active || sys.is_none())
+      return;
+
+    if (!oldStdout.is_none())
+      sys.attr("stdout") = oldStdout;
+    if (!oldStderr.is_none())
+      sys.attr("stderr") = oldStderr;
+    active = false;
+  }
+};
+} // namespace
 
 void PhPythonBindings::initialize() {
   if (Py_IsInitialized())
@@ -41,25 +92,65 @@ void PhPythonBindings::initialize() {
     initializeModule();
   } catch (const std::exception &) {
   }
+
+  g_mainThreadState = PyEval_SaveThread();
 }
 
 void PhPythonBindings::finalize() {
   if (!Py_IsInitialized())
     return;
 
+  if (g_mainThreadState) {
+    PyEval_RestoreThread(g_mainThreadState);
+    g_mainThreadState = nullptr;
+  }
+
   Py_Finalize();
 }
 
-void PhPythonBindings::executeString(const std::string &code) {
+PhScriptResult PhPythonBindings::runString(const std::string &code) {
   if (!Py_IsInitialized()) {
-    throw std::runtime_error("Python interpreter not initialized");
+    return PhScriptResult::fail("Python interpreter not initialized");
   }
 
+  py::gil_scoped_acquire gil;
+  PythonStreamCapture capture;
+
   try {
+    capture.begin();
     py::exec(code);
-  } catch (const py::error_already_set &) {
-    throw;
+    PhScriptResult result = PhScriptResult::ok();
+    result.output = capture.output();
+    result.error = capture.error();
+    capture.end();
+    return result;
+  } catch (const py::error_already_set &e) {
+    PhScriptResult result = PhScriptResult::fail(
+        std::string("Python execution failed: ") + e.what());
+    try {
+      result.output = capture.output();
+      result.error = capture.error();
+      capture.end();
+    } catch (...) {
+    }
+    return result;
+  } catch (const std::exception &e) {
+    PhScriptResult result = PhScriptResult::fail(
+        std::string("Python execution failed: ") + e.what());
+    try {
+      result.output = capture.output();
+      result.error = capture.error();
+      capture.end();
+    } catch (...) {
+    }
+    return result;
   }
+}
+
+void PhPythonBindings::executeString(const std::string &code) {
+  PhScriptResult result = runString(code);
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
 }
 
 py::object PhPythonBindings::toPyObject(const PhVariant &var) {

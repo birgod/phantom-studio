@@ -52,6 +52,7 @@
 #include <PhScene3d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhScriptNode.hpp>
 #include <PhSelectNode.hpp>
 #include <PhSequenceNode.hpp>
 #include <PhSetPropertyNode.hpp>
@@ -605,6 +606,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhOnceNode>(P::OnExecute, "PhOnceNode");
   expectNodePolicy<PhProcessNode>(P::OnExecute, "PhProcessNode");
   expectNodePolicy<PhRandomNode>(P::OnExecute, "PhRandomNode");
+  expectNodePolicy<PhScriptNode>(P::OnExecute, "PhScriptNode");
   expectNodePolicy<PhSequenceNode>(P::OnExecute, "PhSequenceNode");
   expectNodePolicy<PhSetPropertyNode>(P::OnExecute, "PhSetPropertyNode");
   expectNodePolicy<PhTcpClientNode>(P::OnExecute, "PhTcpClientNode");

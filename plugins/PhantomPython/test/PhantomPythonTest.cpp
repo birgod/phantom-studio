@@ -1,6 +1,26 @@
 #include <PhEngine.hpp>
+#include <PhScriptNode.hpp>
+#include <chrono>
 #include <gtest/gtest.h>
+#include <scripting/PhScriptTypes.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <thread>
+
+namespace {
+
+bool waitForDone(PhScriptNode &node) {
+  for (int i = 0; i < 300; ++i) {
+    node.process();
+    auto outs = node.getOutputs();
+    if (outs.size() > 5 && outs[5]->value().isValid() &&
+        outs[5]->value().toInteger() > 0)
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return false;
+}
+
+} // namespace
 
 class PhantomPythonTest : public ::testing::Test {
 protected:
@@ -76,4 +96,48 @@ for name in servers:
     print(f"✓ {name}")
 )",
                                  "python");
+}
+
+TEST_F(PhantomPythonTest, RunStringCapturesStdout) {
+  PhScriptResult result =
+      scriptingServer->runString("print('hello from python')", "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_NE(result.output.find("hello from python"), std::string::npos);
+  EXPECT_TRUE(result.error.empty());
+}
+
+TEST_F(PhantomPythonTest, RunStringCapturesFailureOutput) {
+  PhScriptResult result = scriptingServer->runString(R"(
+import sys
+print('before failure')
+print('warning stream', file=sys.stderr)
+raise RuntimeError('boom')
+)",
+                                                     "python");
+
+  EXPECT_FALSE(result.success);
+  EXPECT_NE(result.output.find("before failure"), std::string::npos);
+  EXPECT_NE(result.error.find("warning stream"), std::string::npos);
+  EXPECT_NE(result.diagnostic.find("boom"), std::string::npos);
+}
+
+TEST_F(PhantomPythonTest, ScriptNodeRunsPython) {
+  PhScriptNode node;
+  node.setLanguage("python");
+  node.setScript("print('hello from script node')");
+  node.start();
+
+  node.getInputs()[0]->setValue("go");
+
+  ASSERT_TRUE(waitForDone(node));
+  auto outs = node.getOutputs();
+  ASSERT_GT(outs.size(), 4u);
+  EXPECT_TRUE(outs[1]->value().toBool());
+  EXPECT_NE(outs[2]->value().toString().find("hello from script node"),
+            std::string::npos);
+  EXPECT_TRUE(outs[3]->value().toString().empty());
+  EXPECT_TRUE(outs[4]->value().toString().empty());
+
+  node.stop();
 }

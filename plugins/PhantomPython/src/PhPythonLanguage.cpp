@@ -33,13 +33,7 @@ const std::string &PhPythonLanguage::getName() { return _impl->languageName; }
 const std::string &PhPythonLanguage::getExtension() { return _impl->extension; }
 
 PhScriptResult PhPythonLanguage::runString(const std::string &code) {
-  try {
-    PhPythonBindings::executeString(code);
-    return PhScriptResult::ok();
-  } catch (const std::exception &e) {
-    return PhScriptResult::fail(std::string("Python execution failed: ") +
-                                e.what());
-  }
+  return PhPythonBindings::runString(code);
 }
 
 PhScriptResult PhPythonLanguage::runFile(const std::string &path) {
