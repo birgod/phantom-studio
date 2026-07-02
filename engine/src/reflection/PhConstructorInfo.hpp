@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhParameterInfo.hpp"
 #include <functional>
 #include <memory>
 #include <typeinfo>
@@ -27,6 +28,9 @@ public:
   PhVariant construct(PhVariant *args, size_t argCount) const;
 
   size_t getParameterCount() const;
+
+  const std::vector<PhParameterInfo> &getParameters() const;
+  void setParameters(std::vector<PhParameterInfo> parameters);
 
   const std::vector<const std::type_info *> &getParameterTypes() const;
   void setParameterTypes(const std::vector<const std::type_info *> &types);

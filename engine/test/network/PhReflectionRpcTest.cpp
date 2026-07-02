@@ -1,9 +1,9 @@
+#include "PhReflectionRpc.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMemoryTransport.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhObject.hpp"
 #include "PhPropertyInfo.hpp"
-#include "PhReflectionRpc.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -70,7 +70,8 @@ struct RpcFixture : ::testing::Test {
 } // namespace
 
 TEST_F(RpcFixture, CallMethod) {
-  Json params = {{"object", object->getId()}, {"method", "add"}, {"args", {2, 3}}};
+  Json params = {
+      {"object", object->getId()}, {"method", "add"}, {"args", {2, 3}}};
   auto res = client->call("reflect.call", params);
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(res.result.get<int>(), 5);
@@ -78,8 +79,8 @@ TEST_F(RpcFixture, CallMethod) {
 
 TEST_F(RpcFixture, GetProperty) {
   object->sum = 17;
-  auto res = client->call(
-      "reflect.get", {{"object", object->getId()}, {"property", "sum"}});
+  auto res = client->call("reflect.get",
+                          {{"object", object->getId()}, {"property", "sum"}});
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(res.result.get<int>(), 17);
 }
@@ -110,6 +111,9 @@ TEST_F(RpcFixture, Describe) {
     if (m["name"] == "add") {
       hasAdd = true;
       EXPECT_EQ(m["params"].get<int>(), 2);
+      ASSERT_EQ(m["parameters"].size(), 2);
+      EXPECT_EQ(m["parameters"][0]["type"], "int");
+      EXPECT_EQ(m["parameters"][1]["type"], "int");
     }
   }
   EXPECT_TRUE(hasAdd);

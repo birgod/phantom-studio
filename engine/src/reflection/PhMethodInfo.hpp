@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhParameterInfo.hpp"
 #include <functional>
 #include <memory>
 #include <span>
@@ -39,6 +40,10 @@ public:
 
   bool isStatic() const;
   void setStatic(bool isStatic);
+
+  size_t getParameterCount() const;
+  const std::vector<PhParameterInfo> &getParameters() const;
+  void setParameters(std::vector<PhParameterInfo> parameters);
 
   const std::vector<const std::type_info *> &getParameterTypes() const;
   void setParameterTypes(const std::vector<const std::type_info *> &types);

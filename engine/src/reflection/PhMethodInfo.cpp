@@ -1,16 +1,37 @@
 #include "PhMethodInfo.hpp"
 #include "PhVariant.hpp"
 #include <unordered_map>
+#include <utility>
 
 struct PhMethodInfo::Impl {
   std::string name;
   const std::type_info *returnType = nullptr;
   bool isConst = false;
   bool isStatic = false;
+  std::vector<PhParameterInfo> parameters;
   std::vector<const std::type_info *> parameterTypes;
   std::vector<PhVariant> defaultArguments;
   std::function<PhVariant(void *, PhVariant *, size_t)> invoke;
   std::unordered_map<std::string, PhVariant> metadata;
+
+  void rebuildParameterTypes() {
+    parameterTypes.clear();
+    parameterTypes.reserve(parameters.size());
+    for (const auto &parameter : parameters)
+      parameterTypes.push_back(parameter.getType());
+  }
+
+  void applyDefaultArguments() {
+    for (auto &parameter : parameters)
+      parameter.clearDefaultValue();
+
+    if (defaultArguments.empty() || defaultArguments.size() > parameters.size())
+      return;
+
+    const size_t start = parameters.size() - defaultArguments.size();
+    for (size_t i = 0; i < defaultArguments.size(); ++i)
+      parameters[start + i].setDefaultValue(defaultArguments[i]);
+  }
 };
 
 PhMethodInfo::PhMethodInfo() : _impl(std::make_unique<Impl>()) {}
@@ -82,6 +103,20 @@ void PhMethodInfo::setConst(bool isConst) { _impl->isConst = isConst; }
 bool PhMethodInfo::isStatic() const { return _impl->isStatic; }
 void PhMethodInfo::setStatic(bool isStatic) { _impl->isStatic = isStatic; }
 
+size_t PhMethodInfo::getParameterCount() const {
+  return _impl->parameters.size();
+}
+
+const std::vector<PhParameterInfo> &PhMethodInfo::getParameters() const {
+  return _impl->parameters;
+}
+
+void PhMethodInfo::setParameters(std::vector<PhParameterInfo> parameters) {
+  _impl->parameters = std::move(parameters);
+  _impl->rebuildParameterTypes();
+  _impl->applyDefaultArguments();
+}
+
 const std::vector<const std::type_info *> &
 PhMethodInfo::getParameterTypes() const {
   return _impl->parameterTypes;
@@ -89,6 +124,10 @@ PhMethodInfo::getParameterTypes() const {
 void PhMethodInfo::setParameterTypes(
     const std::vector<const std::type_info *> &types) {
   _impl->parameterTypes = types;
+  _impl->parameters.resize(types.size());
+  for (size_t i = 0; i < types.size(); ++i)
+    _impl->parameters[i].setType(types[i]);
+  _impl->applyDefaultArguments();
 }
 
 const std::vector<PhVariant> &PhMethodInfo::getDefaultArguments() const {
@@ -96,6 +135,7 @@ const std::vector<PhVariant> &PhMethodInfo::getDefaultArguments() const {
 }
 void PhMethodInfo::setDefaultArguments(const std::vector<PhVariant> &args) {
   _impl->defaultArguments = args;
+  _impl->applyDefaultArguments();
 }
 
 void PhMethodInfo::setInvoke(

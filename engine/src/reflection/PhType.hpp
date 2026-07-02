@@ -14,6 +14,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 // PhInstance<T> proxy class for convenient instance handling.
 template <typename T> class PhInstance {
@@ -212,6 +213,21 @@ private:
         ...);
   }
 
+  template <typename Arg> static PhParameterInfo makeParameterInfo() {
+    PhParameterInfo info;
+    info.setType(
+        &typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Arg>>));
+    return info;
+  }
+
+  template <typename... Args>
+  static std::vector<PhParameterInfo> makeParameterInfos() {
+    std::vector<PhParameterInfo> parameters;
+    parameters.reserve(sizeof...(Args));
+    (parameters.push_back(makeParameterInfo<Args>()), ...);
+    return parameters;
+  }
+
   template <typename TargetType>
   static decltype(auto) getArgumentFromVariant(const PhVariant &v) {
     using DecayedType = std::decay_t<TargetType>;
@@ -326,10 +342,7 @@ public:
   template <typename... Args> PhType &constructor() {
     PhConstructorInfo ctorInfo;
 
-    if constexpr (sizeof...(Args) > 0) {
-      ctorInfo.setParameterTypes(
-          {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
-    }
+    ctorInfo.setParameters(makeParameterInfos<Args...>());
 
     ctorInfo.setConstruct([](PhVariant *args, size_t) -> PhVariant {
       if constexpr (sizeof...(Args) == 0) {
@@ -533,10 +546,7 @@ public:
     methodInfo.setConst(false);
     methodInfo.setStatic(false);
 
-    if constexpr (sizeof...(Args) > 0) {
-      methodInfo.setParameterTypes(
-          {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
-    }
+    methodInfo.setParameters(makeParameterInfos<Args...>());
 
     methodInfo.setInvoke(
         [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
@@ -565,10 +575,7 @@ public:
     methodInfo.setConst(true);
     methodInfo.setStatic(false);
 
-    if constexpr (sizeof...(Args) > 0) {
-      methodInfo.setParameterTypes(
-          {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
-    }
+    methodInfo.setParameters(makeParameterInfos<Args...>());
 
     methodInfo.setInvoke(
         [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
@@ -596,10 +603,7 @@ public:
     methodInfo.setConst(false);
     methodInfo.setStatic(true);
 
-    if constexpr (sizeof...(Args) > 0) {
-      methodInfo.setParameterTypes(
-          {&typeid(PhTypeTraits::get_reflected_type_t<std::decay_t<Args>>)...});
-    }
+    methodInfo.setParameters(makeParameterInfos<Args...>());
 
     methodInfo.setInvoke(
         [funcPtr](void *, PhVariant *args, size_t) -> PhVariant {
@@ -711,6 +715,32 @@ public:
       auto *last = _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1);
       if (last)
         last->addMetadata(key, value);
+    }
+    return *this;
+  }
+
+  PhType &parameter_names(std::initializer_list<std::string_view> names) {
+    auto applyNames = [names](auto *callable) {
+      if (!callable)
+        return;
+      auto parameters = callable->getParameters();
+      size_t index = 0;
+      for (std::string_view name : names) {
+        if (index >= parameters.size())
+          break;
+        parameters[index].setName(std::string(name));
+        ++index;
+      }
+      callable->setParameters(std::move(parameters));
+    };
+
+    if (_typeInfo->getMethodCount() > 0) {
+      applyNames(_typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
+      return *this;
+    }
+    if (_typeInfo->getConstructorCount() > 0) {
+      applyNames(
+          _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1));
     }
     return *this;
   }

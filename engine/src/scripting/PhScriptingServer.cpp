@@ -48,41 +48,53 @@ void PhScriptingServer::unregisterLanguage(const std::string &languageName) {
   _impl->languageBackends.erase(languageName);
 }
 
-void PhScriptingServer::executeString(const std::string &code,
-                                      const std::string &languageName) {
+PhScriptResult PhScriptingServer::runString(const std::string &code,
+                                            const std::string &languageName) {
   auto it = _impl->languageBackends.find(languageName);
   if (it == _impl->languageBackends.end())
-    return;
+    return PhScriptResult::fail("Scripting language not registered: " +
+                                languageName);
 
   if (auto backend = it->second.lock()) {
-    backend->executeString(code);
-  } else {
-    _impl->languageBackends.erase(it);
+    return backend->runString(code);
   }
+  _impl->languageBackends.erase(it);
+  return PhScriptResult::fail("Scripting language expired: " + languageName);
 }
 
-void PhScriptingServer::executeFile(const std::string &path) {
+void PhScriptingServer::executeString(const std::string &code,
+                                      const std::string &languageName) {
+  (void)runString(code, languageName);
+}
+
+PhScriptResult PhScriptingServer::runFile(const std::string &path) {
   namespace fs = std::filesystem;
 
   const fs::path resolvedPath = PhFilePath::resolve(path);
   if (!fs::exists(resolvedPath))
-    return;
+    return PhScriptResult::fail("Script file not found: " + path);
 
   std::string extension = PhFilePath::toUtf8(resolvedPath.extension());
   std::string languageName = _impl->getLanguageForExtension(extension);
 
   if (languageName.empty())
-    return;
+    return PhScriptResult::fail("No scripting language for extension: " +
+                                extension);
 
   auto it = _impl->languageBackends.find(languageName);
   if (it == _impl->languageBackends.end())
-    return;
+    return PhScriptResult::fail("Scripting language not registered: " +
+                                languageName);
 
   if (auto backend = it->second.lock()) {
-    backend->executeFile(PhFilePath::toUtf8(resolvedPath));
-  } else {
-    _impl->languageBackends.erase(it);
+    return backend->runFile(PhFilePath::toUtf8(resolvedPath));
   }
+  _impl->languageBackends.erase(it);
+  return PhScriptResult::fail("Scripting language expired: " + languageName);
+}
+
+void PhScriptingServer::executeFile(const std::string &path) {
+  (void)runFile(path);
 }
 
 bool PhScriptingServer::hasLanguage(const std::string &languageName) const {
@@ -137,10 +149,19 @@ PH_REGISTRATION {
       .method("initialize", &PhScriptingServer::initialize)
       .method("finalize", &PhScriptingServer::finalize)
       .method("registerLanguage", &PhScriptingServer::registerLanguage)
+      .parameter_names({"backend"})
       .method("unregisterLanguage", &PhScriptingServer::unregisterLanguage)
+      .parameter_names({"languageName"})
+      .method("runString", &PhScriptingServer::runString)
+      .parameter_names({"code", "languageName"})
+      .method("runFile", &PhScriptingServer::runFile)
+      .parameter_names({"path"})
       .method("executeString", &PhScriptingServer::executeString)
+      .parameter_names({"code", "languageName"})
       .method("executeFile", &PhScriptingServer::executeFile)
+      .parameter_names({"path"})
       .method("hasLanguage", &PhScriptingServer::hasLanguage)
+      .parameter_names({"languageName"})
       .method("getRegisteredLanguages",
               &PhScriptingServer::getRegisteredLanguages);
 }

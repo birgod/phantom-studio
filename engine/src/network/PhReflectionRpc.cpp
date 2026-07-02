@@ -1,12 +1,15 @@
 #include "PhReflectionRpc.hpp"
 
+#include "PhConstructorInfo.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhObject.hpp"
 #include "PhObjectRegistry.hpp"
+#include "PhParameterInfo.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
+#include "PhTypeTraits.hpp"
 #include "PhVariant.hpp"
 
 #include <typeinfo>
@@ -156,6 +159,26 @@ PhPropertyInfo *resolveProperty(const Json &params, void *&adjusted) {
   return prop;
 }
 
+std::string reflectedTypeName(const std::type_info *type) {
+  if (!type)
+    return {};
+  if (auto *reflectedType = PhTypeRegistry::getType(type))
+    return reflectedType->getName();
+  return PhTypeTraits::demangle(type->name());
+}
+
+Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
+  Json result = Json::array();
+  for (const auto &parameter : parameters) {
+    Json item = {{"name", parameter.getName()},
+                 {"type", reflectedTypeName(parameter.getType())}};
+    if (parameter.hasDefaultValue())
+      item["default"] = PhReflectionRpc::toJson(parameter.getDefaultValue());
+    result.push_back(std::move(item));
+  }
+  return result;
+}
+
 } // namespace
 
 Json PhReflectionRpc::toJson(const PhVariant &value) {
@@ -246,10 +269,20 @@ Json PhReflectionRpc::describe(const Json &params) {
   Json methods = Json::array();
   for (size_t i = 0; i < type->getMethodCount(); ++i) {
     const PhMethodInfo *method = type->getMethodAt(i);
-    methods.push_back({{"name", method->getName()},
-                       {"params", method->getParameterTypes().size()},
-                       {"static", method->isStatic()},
-                       {"const", method->isConst()}});
+    methods.push_back(
+        {{"name", method->getName()},
+         {"params", method->getParameterCount()},
+         {"parameters", parametersJson(method->getParameters())},
+         {"returnType", reflectedTypeName(method->getReturnType())},
+         {"static", method->isStatic()},
+         {"const", method->isConst()}});
+  }
+  Json constructors = Json::array();
+  for (size_t i = 0; i < type->getConstructorCount(); ++i) {
+    const PhConstructorInfo *constructor = type->getConstructorAt(i);
+    constructors.push_back(
+        {{"params", constructor->getParameterCount()},
+         {"parameters", parametersJson(constructor->getParameters())}});
   }
   Json properties = Json::array();
   for (size_t i = 0; i < type->getPropertyCount(); ++i) {
@@ -258,6 +291,7 @@ Json PhReflectionRpc::describe(const Json &params) {
         {{"name", prop->getName()}, {"readOnly", prop->isReadOnly()}});
   }
   return Json{{"name", type->getName()},
+              {"constructors", constructors},
               {"methods", methods},
               {"properties", properties}};
 }

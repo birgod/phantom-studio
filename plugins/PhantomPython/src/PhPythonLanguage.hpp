@@ -23,6 +23,8 @@ public:
   // PhScriptingLanguage interface
   const std::string &getName() override;
   const std::string &getExtension() override;
+  PhScriptResult runString(const std::string &code) override;
+  PhScriptResult runFile(const std::string &path) override;
   void executeString(const std::string &code) override;
   void executeFile(const std::string &path) override;
 };

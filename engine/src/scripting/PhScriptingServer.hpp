@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
+#include "PhScriptTypes.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
 #include <string>
@@ -29,6 +30,9 @@ public:
 
   void registerLanguage(const std::shared_ptr<PhScriptingLanguage> &backend);
   void unregisterLanguage(const std::string &languageName);
+  PhScriptResult runString(const std::string &code,
+                           const std::string &languageName);
+  PhScriptResult runFile(const std::string &path);
   void executeString(const std::string &code, const std::string &languageName);
   void executeFile(const std::string &path);
   bool hasLanguage(const std::string &languageName) const;

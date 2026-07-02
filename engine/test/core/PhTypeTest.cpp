@@ -287,6 +287,7 @@ PH_REGISTRATION {
       .property("enabled", &TestClass::isEnabled, &TestClass::setEnabled)
       .readonly_property("readOnlySpeed", &TestClass::getSpeed)
       .method("calculate", &TestClass::calculate)
+      .parameter_names({"x", "y"})
       .method("voidMethod", &TestClass::voidMethod)
       .method("constMethod", &TestClass::constMethod)
       .static_method("staticMethod", &TestClass::staticMethod)
@@ -302,8 +303,10 @@ PH_REGISTRATION {
 
   PhType<DefaultArgClass>("DefaultArgClass")
       .constructor<int32_t, int32_t, const std::string &>()
+      .parameter_names({"v1", "v2", "v3"})
       .defaults({100, std::string("default")})
       .method("sum", &DefaultArgClass::sum)
+      .parameter_names({"a", "b", "c"})
       .defaults({10, 20});
 
   PhType<MySingleton>("MySingleton")
@@ -981,6 +984,47 @@ TEST(PhContainerMethodTest, MethodParameterTypeInfo) {
   const auto &paramTypes = method->getParameterTypes();
   ASSERT_EQ(paramTypes.size(), 1);
   EXPECT_EQ(*paramTypes[0], typeid(std::vector<int>));
+}
+
+TEST(PhTypeTest, MethodParameterInfoNamesAndDefaults) {
+  auto *type = PhTypeRegistry::getType<DefaultArgClass>();
+  ASSERT_NE(type, nullptr);
+
+  auto *method = type->getMethod("sum");
+  ASSERT_NE(method, nullptr);
+
+  const auto &parameters = method->getParameters();
+  ASSERT_EQ(parameters.size(), 3);
+  EXPECT_EQ(parameters[0].getName(), "a");
+  EXPECT_EQ(parameters[1].getName(), "b");
+  EXPECT_EQ(parameters[2].getName(), "c");
+  ASSERT_NE(parameters[0].getType(), nullptr);
+  EXPECT_EQ(*parameters[0].getType(), typeid(int32_t));
+  EXPECT_FALSE(parameters[0].hasDefaultValue());
+  ASSERT_TRUE(parameters[1].hasDefaultValue());
+  ASSERT_TRUE(parameters[2].hasDefaultValue());
+  EXPECT_EQ(parameters[1].getDefaultValue().toInt32(), 10);
+  EXPECT_EQ(parameters[2].getDefaultValue().toInt32(), 20);
+}
+
+TEST(PhTypeTest, ConstructorParameterInfoNamesAndDefaults) {
+  auto *type = PhTypeRegistry::getType<DefaultArgClass>();
+  ASSERT_NE(type, nullptr);
+
+  ASSERT_EQ(type->getConstructorCount(), 1);
+  const auto *constructor = type->getConstructorAt(0);
+  ASSERT_NE(constructor, nullptr);
+
+  const auto &parameters = constructor->getParameters();
+  ASSERT_EQ(parameters.size(), 3);
+  EXPECT_EQ(parameters[0].getName(), "v1");
+  EXPECT_EQ(parameters[1].getName(), "v2");
+  EXPECT_EQ(parameters[2].getName(), "v3");
+  EXPECT_FALSE(parameters[0].hasDefaultValue());
+  ASSERT_TRUE(parameters[1].hasDefaultValue());
+  ASSERT_TRUE(parameters[2].hasDefaultValue());
+  EXPECT_EQ(parameters[1].getDefaultValue().toInt32(), 100);
+  EXPECT_EQ(parameters[2].getDefaultValue().toString(), "default");
 }
 
 TEST(PhContainerMethodTest, MethodReturnTypeInfo) {

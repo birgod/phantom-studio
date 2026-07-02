@@ -32,17 +32,35 @@ const std::string &PhPythonLanguage::getName() { return _impl->languageName; }
 
 const std::string &PhPythonLanguage::getExtension() { return _impl->extension; }
 
-void PhPythonLanguage::executeString(const std::string &code) {
+PhScriptResult PhPythonLanguage::runString(const std::string &code) {
   try {
     PhPythonBindings::executeString(code);
-  } catch (const std::exception &) {
-    throw std::runtime_error("Python execution failed");
+    return PhScriptResult::ok();
+  } catch (const std::exception &e) {
+    return PhScriptResult::fail(std::string("Python execution failed: ") +
+                                e.what());
   }
 }
 
+PhScriptResult PhPythonLanguage::runFile(const std::string &path) {
+  try {
+    std::string code = _impl->readFile(path);
+    return runString(code);
+  } catch (const std::exception &e) {
+    return PhScriptResult::fail(e.what());
+  }
+}
+
+void PhPythonLanguage::executeString(const std::string &code) {
+  PhScriptResult result = runString(code);
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
+}
+
 void PhPythonLanguage::executeFile(const std::string &path) {
-  std::string code = _impl->readFile(path);
-  executeString(code);
+  PhScriptResult result = runFile(path);
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
 }
 
 PH_REGISTRATION {
@@ -52,6 +70,12 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .method("getName", &PhPythonLanguage::getName)
       .method("getExtension", &PhPythonLanguage::getExtension)
+      .method("runString", &PhPythonLanguage::runString)
+      .parameter_names({"code"})
+      .method("runFile", &PhPythonLanguage::runFile)
+      .parameter_names({"path"})
       .method("executeString", &PhPythonLanguage::executeString)
-      .method("executeFile", &PhPythonLanguage::executeFile);
+      .parameter_names({"code"})
+      .method("executeFile", &PhPythonLanguage::executeFile)
+      .parameter_names({"path"});
 }
