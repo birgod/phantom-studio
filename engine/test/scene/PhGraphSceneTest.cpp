@@ -1,6 +1,7 @@
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhAgentNode.hpp>
 #include <PhArchive.hpp>
+#include <PhBoolNode.hpp>
 #include <PhClampNode.hpp>
 #include <PhCommandServer.hpp>
 #include <PhCompareNode.hpp>
@@ -9,7 +10,9 @@
 #include <PhDateTimeNode.hpp>
 #include <PhDelayNode.hpp>
 #include <PhDisconnectGraphCommand.hpp>
+#include <PhDoNNode.hpp>
 #include <PhEngine.hpp>
+#include <PhFlipFlopNode.hpp>
 #include <PhGateNode.hpp>
 #include <PhGetPropertyNode.hpp>
 #include <PhGraphArchive.hpp>
@@ -40,7 +43,9 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectRegistry.hpp>
+#include <PhOnceNode.hpp>
 #include <PhProcessNode.hpp>
+#include <PhRandomNode.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
@@ -50,6 +55,7 @@
 #include <PhSequenceNode.hpp>
 #include <PhSetPropertyNode.hpp>
 #include <PhSineNode.hpp>
+#include <PhSwitchNode.hpp>
 #include <PhTcpClientNode.hpp>
 #include <PhTcpServerNode.hpp>
 #include <PhTextureSourceNode.hpp>
@@ -557,6 +563,7 @@ TEST(PhGraphDataflowTest, ValueMathLogChain) {
 TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   using P = PhGraphExecutionPolicy;
 
+  expectNodePolicy<PhBoolNode>(P::OnInputChanged, "PhBoolNode");
   expectNodePolicy<PhClampNode>(P::OnInputChanged, "PhClampNode");
   expectNodePolicy<PhCompareNode>(P::OnInputChanged, "PhCompareNode");
   expectNodePolicy<PhDateTimeFromTextNode>(P::OnInputChanged,
@@ -583,17 +590,22 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
 
   expectNodePolicy<PhAgentNode>(P::OnExecute, "PhAgentNode");
   expectNodePolicy<PhDelayNode>(P::OnExecute, "PhDelayNode");
+  expectNodePolicy<PhDoNNode>(P::OnExecute, "PhDoNNode");
+  expectNodePolicy<PhFlipFlopNode>(P::OnExecute, "PhFlipFlopNode");
   expectNodePolicy<PhGateNode>(P::OnExecute, "PhGateNode");
   expectNodePolicy<PhHttpRequestNode>(P::OnExecute, "PhHttpRequestNode");
   expectNodePolicy<PhIfNode>(P::OnExecute, "PhIfNode");
   expectNodePolicy<PhImageSaveNode>(P::OnExecute, "PhImageSaveNode");
   expectNodePolicy<PhLlmNode>(P::OnExecute, "PhLlmNode");
   expectNodePolicy<PhNextTickNode>(P::OnExecute, "PhNextTickNode");
+  expectNodePolicy<PhOnceNode>(P::OnExecute, "PhOnceNode");
   expectNodePolicy<PhProcessNode>(P::OnExecute, "PhProcessNode");
+  expectNodePolicy<PhRandomNode>(P::OnExecute, "PhRandomNode");
   expectNodePolicy<PhSequenceNode>(P::OnExecute, "PhSequenceNode");
   expectNodePolicy<PhSetPropertyNode>(P::OnExecute, "PhSetPropertyNode");
   expectNodePolicy<PhTcpClientNode>(P::OnExecute, "PhTcpClientNode");
   expectNodePolicy<PhTcpServerNode>(P::OnExecute, "PhTcpServerNode");
+  expectNodePolicy<PhSwitchNode>(P::OnExecute, "PhSwitchNode");
   expectNodePolicy<PhUdpSendNode>(P::OnExecute, "PhUdpSendNode");
   expectNodePolicy<PhWebSocketClientNode>(P::OnExecute,
                                           "PhWebSocketClientNode");
@@ -1082,6 +1094,33 @@ TEST(PhGraphDataflowTest, CompareNodeApproximateOperations) {
   EXPECT_TRUE(outputs[0]->value().toBool());
 }
 
+TEST(PhGraphDataflowTest, BoolNodeOperations) {
+  PhBoolNode logic;
+  auto inputs = logic.getInputs();
+  auto outputs = logic.getOutputs();
+  ASSERT_EQ(inputs.size(), 2u);
+  ASSERT_EQ(outputs.size(), 1u);
+
+  inputs[0]->setValue(true);
+  inputs[1]->setValue(false);
+
+  logic.setOperation(PhBoolNode::Operation::And);
+  logic.process();
+  EXPECT_FALSE(outputs[0]->value().toBool());
+
+  logic.setOperation(PhBoolNode::Operation::Or);
+  logic.process();
+  EXPECT_TRUE(outputs[0]->value().toBool());
+
+  logic.setOperation(PhBoolNode::Operation::Xor);
+  logic.process();
+  EXPECT_TRUE(outputs[0]->value().toBool());
+
+  logic.setOperation(PhBoolNode::Operation::Not);
+  logic.process();
+  EXPECT_FALSE(outputs[0]->value().toBool());
+}
+
 TEST(PhGraphDataflowTest, TimeSineChain) {
   PhGraphScene scene;
   auto t = std::make_shared<PhTimeNode>();
@@ -1438,6 +1477,191 @@ TEST(PhGraphDataflowTest, SequenceNodePulsesBothOutputs) {
   scene.processNode(triggerPtr);
   EXPECT_EQ(sequencePtr->pulseCount(), 1u);
   EXPECT_EQ(order, std::vector<int>({1, 2}));
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, OnceNodeBlocksUntilReset) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto reset = std::make_shared<PhManualTriggerNode>();
+  auto once = std::make_shared<PhOnceNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *resetPtr = static_cast<PhManualTriggerNode *>(scene.addNode(reset));
+  auto *oncePtr = static_cast<PhOnceNode *>(scene.addNode(once));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(scene.connect(triggerPtr->getOutputs()[0], oncePtr->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(resetPtr->getOutputs()[0], oncePtr->getInputs()[1]),
+            nullptr);
+  ASSERT_NE(scene.connect(oncePtr->getOutputs()[0], counterPtr->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  scene.processNode(triggerPtr);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(oncePtr->pulseCount(), 1u);
+  EXPECT_EQ(oncePtr->blockedCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 1);
+
+  scene.processNode(resetPtr);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(oncePtr->resetCount(), 1u);
+  EXPECT_EQ(oncePtr->pulseCount(), 2u);
+  EXPECT_EQ(counterPtr->processCount, 2);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, DoNNodeLimitsExecUntilReset) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto reset = std::make_shared<PhManualTriggerNode>();
+  auto doN = std::make_shared<PhDoNNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *resetPtr = static_cast<PhManualTriggerNode *>(scene.addNode(reset));
+  auto *doNPtr = static_cast<PhDoNNode *>(scene.addNode(doN));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  doNPtr->getInputs()[2]->setValue(int64_t(2));
+  ASSERT_NE(scene.connect(triggerPtr->getOutputs()[0], doNPtr->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(resetPtr->getOutputs()[0], doNPtr->getInputs()[1]),
+            nullptr);
+  ASSERT_NE(scene.connect(doNPtr->getOutputs()[0], counterPtr->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  scene.processNode(triggerPtr);
+  scene.processNode(triggerPtr);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(doNPtr->pulseCount(), 2u);
+  EXPECT_EQ(doNPtr->blockedCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 2);
+
+  scene.processNode(resetPtr);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(doNPtr->resetCount(), 1u);
+  EXPECT_EQ(doNPtr->pulseCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 3);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, FlipFlopNodeAlternatesOutputs) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto reset = std::make_shared<PhManualTriggerNode>();
+  auto flipFlop = std::make_shared<PhFlipFlopNode>();
+  auto aCounter = std::make_shared<ExecCountingGraphNode>();
+  auto bCounter = std::make_shared<ExecCountingGraphNode>();
+  aCounter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  bCounter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *resetPtr = static_cast<PhManualTriggerNode *>(scene.addNode(reset));
+  auto *flipFlopPtr = static_cast<PhFlipFlopNode *>(scene.addNode(flipFlop));
+  auto *aPtr = static_cast<ExecCountingGraphNode *>(scene.addNode(aCounter));
+  auto *bPtr = static_cast<ExecCountingGraphNode *>(scene.addNode(bCounter));
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], flipFlopPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(resetPtr->getOutputs()[0], flipFlopPtr->getInputs()[1]),
+      nullptr);
+  ASSERT_NE(scene.connect(flipFlopPtr->getOutputs()[0], aPtr->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(flipFlopPtr->getOutputs()[1], bPtr->getInputs()[0]),
+            nullptr);
+
+  scene.start();
+  scene.processNode(triggerPtr);
+  scene.processNode(triggerPtr);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(flipFlopPtr->aCount(), 2u);
+  EXPECT_EQ(flipFlopPtr->bCount(), 1u);
+  EXPECT_EQ(aPtr->processCount, 2);
+  EXPECT_EQ(bPtr->processCount, 1);
+
+  scene.processNode(resetPtr);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(flipFlopPtr->resetCount(), 1u);
+  EXPECT_EQ(flipFlopPtr->aCount(), 3u);
+  EXPECT_EQ(aPtr->processCount, 3);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, SwitchNodePulsesSelectedOutput) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto switchNode = std::make_shared<PhSwitchNode>();
+  auto selected = std::make_shared<ExecCountingGraphNode>();
+  auto clamped = std::make_shared<ExecCountingGraphNode>();
+  selected->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  clamped->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *switchPtr = static_cast<PhSwitchNode *>(scene.addNode(switchNode));
+  auto *selectedPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(selected));
+  auto *clampedPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(clamped));
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], switchPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(switchPtr->getOutputs()[2], selectedPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(switchPtr->getOutputs()[3], clampedPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  switchPtr->getInputs()[1]->setValue(int64_t(2));
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(switchPtr->lastIndex(), 2);
+  EXPECT_EQ(selectedPtr->processCount, 1);
+  EXPECT_EQ(clampedPtr->processCount, 0);
+
+  switchPtr->getInputs()[1]->setValue(int64_t(42));
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(switchPtr->lastIndex(), 3);
+  EXPECT_EQ(selectedPtr->processCount, 1);
+  EXPECT_EQ(clampedPtr->processCount, 1);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, RandomNodeOutputsValueAndExecPulse) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto random = std::make_shared<PhRandomNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *randomPtr = static_cast<PhRandomNode *>(scene.addNode(random));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  randomPtr->getInputs()[1]->setValue(5.0);
+  randomPtr->getInputs()[2]->setValue(6.0);
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], randomPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(randomPtr->getOutputs()[1], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.processNode(triggerPtr);
+  const double value = randomPtr->getOutputs()[0]->value().toReal();
+  EXPECT_GE(value, 5.0);
+  EXPECT_LE(value, 6.0);
+  EXPECT_EQ(randomPtr->pulseCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 1);
   scene.stop();
 }
 
