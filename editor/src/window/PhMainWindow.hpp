@@ -27,6 +27,7 @@ class PhAssetBrowserModel;
 class PhAssetTreeModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
+class PhConsoleModel;
 class PhOutputModel;
 class PhEditorState;
 namespace ads {
@@ -163,6 +164,7 @@ private:
   PhAssetTreeModel *_assetTreeModel = nullptr;
   PhLogPanelModel *_logModel = nullptr;
   PhCommandHistoryModel *_historyModel = nullptr;
+  PhConsoleModel *_consoleModel = nullptr;
   PhOutputModel *_outputModel = nullptr;
   PhEditorState *_editorState = nullptr;
 

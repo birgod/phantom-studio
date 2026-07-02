@@ -60,6 +60,7 @@ target_include_directories(PhEditor
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/asset>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/log>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/history>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/console>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/output>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/viewport>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/common>

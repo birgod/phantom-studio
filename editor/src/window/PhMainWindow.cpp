@@ -3,6 +3,7 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhAssetTreeModel.hpp"
 #include "PhCommandHistoryModel.hpp"
+#include "PhConsoleModel.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorConfigBackend.hpp"
 #include "PhEditorState.hpp"
@@ -218,6 +219,8 @@ QString dockIconName(const QString &title) {
     return "terminal-2";
   if (title == "History")
     return "history";
+  if (title == "Console")
+    return "terminal-2";
   if (title == "Agent")
     return "terminal-2";
   return {};
@@ -398,6 +401,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel = new PhPropertyModel(this);
   _logModel = new PhLogPanelModel(this);
   _historyModel = new PhCommandHistoryModel(this);
+  _consoleModel = new PhConsoleModel(this);
   _outputModel = new PhOutputModel(this);
   _editorState = new PhEditorState(this);
   connect(_editorState, &PhEditorState::newProjectRequested, this,
@@ -644,6 +648,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       createPanelDock("History", "qrc:/src/history/CommandHistoryPanel.qml",
                       {{"historyModel", _historyModel}});
 
+  auto *consoleDock =
+      createPanelDock("Console", "qrc:/src/console/ConsolePanel.qml",
+                      {{"consoleModel", _consoleModel}});
+
   auto *outputDock =
       createPanelDock("Output", "qrc:/src/output/OutputPanel.qml",
                       {{"outputModel", _outputModel}});
@@ -662,14 +670,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, logDock, assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, historyDock,
                               assetsArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, consoleDock,
+                              assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, outputDock,
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, agentDock, assetsArea);
   // Tabbing raises the last added dock; the browser is the everyday tab.
   assetDock->setAsCurrentTab();
 
-  _panelDocks = {hierarchyDock, propertiesDock, assetDock, logDock,
-                 historyDock,   outputDock,     agentDock};
+  _panelDocks = {hierarchyDock, propertiesDock, assetDock,  logDock,
+                 historyDock,   consoleDock,    outputDock, agentDock};
   _outlinerDock = hierarchyDock;
   _assetsDock = assetDock;
   setupWindowMenu();
