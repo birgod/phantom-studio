@@ -1,0 +1,149 @@
+#include <PhConsoleServer.hpp>
+#include <PhConsoleSession.hpp>
+#include <PhScriptingLanguage.hpp>
+#include <PhScriptingServer.hpp>
+#include <algorithm>
+#include <gtest/gtest.h>
+#include <memory>
+
+namespace {
+
+class ConsoleTestLanguage : public PhScriptingLanguage {
+public:
+  const std::string &getName() override { return _name; }
+  const std::string &getExtension() override { return _extension; }
+
+  void executeString(const std::string &code) override { lastCode = code; }
+  void executeFile(const std::string &path) override { lastPath = path; }
+
+  PhScriptResult runString(const std::string &code) override {
+    lastCode = code;
+    if (code == "fail") {
+      PhScriptResult result = PhScriptResult::fail("requested failure");
+      result.error = "stderr";
+      return result;
+    }
+
+    PhScriptResult result = PhScriptResult::ok();
+    result.output = "stdout:" + code;
+    return result;
+  }
+
+  std::string lastCode;
+  std::string lastPath;
+
+private:
+  std::string _name = "test";
+  std::string _extension = ".test";
+};
+
+struct ConsoleFixture {
+  PhScriptingServer server;
+  std::shared_ptr<ConsoleTestLanguage> language =
+      std::make_shared<ConsoleTestLanguage>();
+
+  ConsoleFixture() {
+    EXPECT_TRUE(server.initialize());
+    server.registerLanguage(language);
+  }
+};
+
+} // namespace
+
+TEST(PhConsoleSessionTest, SubmitStoresSuccessEntry) {
+  ConsoleFixture fixture;
+  PhConsoleSession session;
+  session.setScriptingServer(&fixture.server);
+  session.setLanguage("test");
+
+  PhConsoleEntry entry = session.submit("hello");
+
+  EXPECT_EQ(entry.sequence, 1u);
+  EXPECT_EQ(entry.language, "test");
+  EXPECT_EQ(entry.input, "hello");
+  EXPECT_TRUE(entry.success);
+  EXPECT_EQ(entry.output, "stdout:hello");
+  EXPECT_TRUE(entry.error.empty());
+  EXPECT_TRUE(entry.diagnostic.empty());
+  EXPECT_EQ(fixture.language->lastCode, "hello");
+
+  const auto entries = session.entries();
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries.front().output, "stdout:hello");
+  EXPECT_EQ(session.lastEntry().input, "hello");
+}
+
+TEST(PhConsoleSessionTest, SubmitStoresFailureEntry) {
+  ConsoleFixture fixture;
+  PhConsoleSession session;
+  session.setScriptingServer(&fixture.server);
+  session.setLanguage("test");
+
+  PhConsoleEntry entry = session.submit("fail");
+
+  EXPECT_EQ(entry.sequence, 1u);
+  EXPECT_FALSE(entry.success);
+  EXPECT_EQ(entry.error, "stderr");
+  EXPECT_EQ(entry.diagnostic, "requested failure");
+  EXPECT_EQ(session.lastEntry().diagnostic, "requested failure");
+}
+
+TEST(PhConsoleSessionTest, SubmitReportsMissingScriptingServer) {
+  PhConsoleSession session;
+  session.setLanguage("test");
+
+  PhConsoleEntry entry = session.submit("hello");
+
+  EXPECT_FALSE(entry.success);
+  EXPECT_NE(entry.diagnostic.find("PhScriptingServer"), std::string::npos);
+}
+
+TEST(PhConsoleSessionTest, MaxEntriesTrimsOldestEntries) {
+  ConsoleFixture fixture;
+  PhConsoleSession session;
+  session.setScriptingServer(&fixture.server);
+  session.setLanguage("test");
+  session.setMaxEntries(2);
+
+  session.submit("one");
+  session.submit("two");
+  session.submit("three");
+
+  const auto entries = session.entries();
+  ASSERT_EQ(entries.size(), 2u);
+  EXPECT_EQ(entries[0].sequence, 2u);
+  EXPECT_EQ(entries[0].input, "two");
+  EXPECT_EQ(entries[1].sequence, 3u);
+  EXPECT_EQ(entries[1].input, "three");
+
+  const PhConsoleSnapshot snapshot = session.snapshot();
+  EXPECT_EQ(snapshot.entries.size(), 2u);
+  EXPECT_EQ(snapshot.nextSequence, 4u);
+}
+
+TEST(PhConsoleServerTest, CreatesAndClosesSessions) {
+  PhConsoleServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto first = server.createSession("main");
+  auto duplicate = server.createSession("main");
+  auto generated = server.createSession("");
+
+  ASSERT_TRUE(first);
+  EXPECT_EQ(first, duplicate);
+  ASSERT_TRUE(generated);
+  EXPECT_NE(generated->getId(), "main");
+
+  EXPECT_EQ(server.getSession("main"), first);
+
+  auto ids = server.sessionIds();
+  ASSERT_EQ(ids.size(), 2u);
+  EXPECT_NE(std::find(ids.begin(), ids.end(), "main"), ids.end());
+
+  server.closeSession("main");
+  EXPECT_FALSE(server.getSession("main"));
+  EXPECT_EQ(server.sessionIds().size(), 1u);
+
+  server.closeAllSessions();
+  EXPECT_TRUE(server.sessionIds().empty());
+}

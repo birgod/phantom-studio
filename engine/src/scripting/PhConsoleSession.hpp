@@ -1,0 +1,44 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhConsoleTypes.hpp"
+#include "PhObject.hpp"
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhScriptingServer;
+
+class PH_API PhConsoleSession : public PhObject {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhConsoleSession();
+  ~PhConsoleSession() override;
+
+  PhConsoleSession(const PhConsoleSession &) = delete;
+  PhConsoleSession &operator=(const PhConsoleSession &) = delete;
+  PhConsoleSession(PhConsoleSession &&) = delete;
+  PhConsoleSession &operator=(PhConsoleSession &&) = delete;
+
+  const std::string &language() const;
+  void setLanguage(const std::string &language);
+
+  const std::string &prompt() const;
+  void setPrompt(const std::string &prompt);
+
+  size_t maxEntries() const;
+  void setMaxEntries(size_t maxEntries);
+
+  void setScriptingServer(PhScriptingServer *server);
+
+  PhConsoleEntry submit(const std::string &code);
+  void clear();
+
+  std::vector<PhConsoleEntry> entries() const;
+  PhConsoleEntry lastEntry() const;
+  PhConsoleSnapshot snapshot() const;
+};

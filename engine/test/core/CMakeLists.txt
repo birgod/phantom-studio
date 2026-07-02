@@ -5,6 +5,7 @@ add_executable(PhImageTest ${CMAKE_CURRENT_SOURCE_DIR}/PhImageTest.cpp)
 add_executable(PhImageOpsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhImageOpsTest.cpp)
 add_executable(PhBase64Test ${CMAKE_CURRENT_SOURCE_DIR}/PhBase64Test.cpp)
 add_executable(PhScriptingServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptingServerTest.cpp)
+add_executable(PhConsoleServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhConsoleServerTest.cpp)
 
 target_link_libraries(PhVariantTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhTypeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -13,6 +14,7 @@ target_link_libraries(PhImageTest PRIVATE PhEngine GTest::gtest GTest::gtest_mai
 target_link_libraries(PhImageOpsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhBase64Test PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhScriptingServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhConsoleServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhVariantTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -56,6 +58,12 @@ set_target_properties(PhScriptingServerTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+set_target_properties(PhConsoleServerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 ph_gtest_discover_tests(PhVariantTest)
 ph_gtest_discover_tests(PhTypeTest)
 ph_gtest_discover_tests(PhObjectTest)
@@ -63,3 +71,4 @@ ph_gtest_discover_tests(PhImageTest)
 ph_gtest_discover_tests(PhImageOpsTest)
 ph_gtest_discover_tests(PhBase64Test)
 ph_gtest_discover_tests(PhScriptingServerTest)
+ph_gtest_discover_tests(PhConsoleServerTest)

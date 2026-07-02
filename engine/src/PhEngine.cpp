@@ -5,6 +5,7 @@
 #include "PhAudioServer.hpp"
 #include "PhCommandServer.hpp"
 #include "PhConfigBackend.hpp"
+#include "PhConsoleServer.hpp"
 #include "PhEventServer.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
@@ -64,6 +65,7 @@ struct PhEngine::Impl {
     addIfExists(std::type_index(typeid(PhSceneServer)));
     addIfExists(std::type_index(typeid(PhOutputServer)));
     addIfExists(std::type_index(typeid(PhScriptingServer)));
+    addIfExists(std::type_index(typeid(PhConsoleServer)));
     addIfExists(std::type_index(typeid(PhAiServer)));
     addIfExists(std::type_index(typeid(PhMcpServer)));
     addIfExists(std::type_index(typeid(PhPluginServer)));
@@ -123,6 +125,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhSceneServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
+  registerSubsystem(std::make_unique<PhConsoleServer>());
   registerSubsystem(std::make_unique<PhAiServer>());
   registerSubsystem(std::make_unique<PhMcpServer>());
   registerSubsystem(std::make_unique<PhPluginServer>());

@@ -1,3 +1,5 @@
+#include <PhConsoleServer.hpp>
+#include <PhConsoleSession.hpp>
 #include <PhEngine.hpp>
 #include <PhScriptNode.hpp>
 #include <chrono>
@@ -120,6 +122,34 @@ raise RuntimeError('boom')
   EXPECT_NE(result.output.find("before failure"), std::string::npos);
   EXPECT_NE(result.error.find("warning stream"), std::string::npos);
   EXPECT_NE(result.diagnostic.find("boom"), std::string::npos);
+}
+
+TEST_F(PhantomPythonTest, ConsoleSessionRunsPython) {
+  auto *consoleServer = PhEngine::getInstance().getSubsystem<PhConsoleServer>();
+  ASSERT_NE(consoleServer, nullptr);
+
+  const std::string sessionId = "phantom-python-console-test";
+  consoleServer->closeSession(sessionId);
+  auto session = consoleServer->createSession(sessionId);
+  ASSERT_TRUE(session);
+  session->setLanguage("python");
+
+  PhConsoleEntry entry =
+      session->submit("__phantom_console_value = 6 * 7\n"
+                      "print(f'answer {__phantom_console_value}')");
+
+  ASSERT_TRUE(entry.success) << entry.diagnostic;
+  EXPECT_EQ(entry.language, "python");
+  EXPECT_NE(entry.output.find("answer 42"), std::string::npos);
+  EXPECT_TRUE(entry.error.empty());
+  EXPECT_TRUE(entry.diagnostic.empty());
+
+  PhConsoleEntry second = session->submit("print(__phantom_console_value)");
+  ASSERT_TRUE(second.success) << second.diagnostic;
+  EXPECT_NE(second.output.find("42"), std::string::npos);
+  EXPECT_EQ(session->entries().size(), 2u);
+
+  consoleServer->closeSession(sessionId);
 }
 
 TEST_F(PhantomPythonTest, ScriptNodeRunsPython) {

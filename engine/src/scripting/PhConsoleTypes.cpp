@@ -1,0 +1,19 @@
+#include "PhConsoleTypes.hpp"
+#include "PhReflection.hpp"
+
+PH_REGISTRATION {
+  PhType<PhConsoleEntry>("PhConsoleEntry")
+      .constructor<>()
+      .property("sequence", &PhConsoleEntry::sequence)
+      .property("language", &PhConsoleEntry::language)
+      .property("input", &PhConsoleEntry::input)
+      .property("success", &PhConsoleEntry::success)
+      .property("output", &PhConsoleEntry::output)
+      .property("error", &PhConsoleEntry::error)
+      .property("diagnostic", &PhConsoleEntry::diagnostic);
+
+  PhType<PhConsoleSnapshot>("PhConsoleSnapshot")
+      .constructor<>()
+      .property("entries", &PhConsoleSnapshot::entries)
+      .property("nextSequence", &PhConsoleSnapshot::nextSequence);
+}
