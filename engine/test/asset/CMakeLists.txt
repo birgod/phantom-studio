@@ -1,0 +1,11 @@
+add_executable(PhThumbnailTest ${CMAKE_CURRENT_SOURCE_DIR}/PhThumbnailTest.cpp)
+
+target_link_libraries(PhThumbnailTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhThumbnailTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhThumbnailTest)

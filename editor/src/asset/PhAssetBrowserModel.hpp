@@ -7,7 +7,8 @@
 
 class PhResourceServer;
 class PhAssetServer;
-class PhAsset;
+class PhThumbnailServer;
+struct PhAsset;
 
 class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
@@ -61,6 +62,7 @@ public:
 
   void setResourceServer(PhResourceServer *rs);
   void setAssetServer(PhAssetServer *as);
+  void setThumbnailServer(PhThumbnailServer *ts);
 
   QString rootPath() const;
   void setRootPath(const QString &path);
@@ -178,6 +180,9 @@ signals:
   // inline rename to whichever view is visible.
   void createdItem(const QString &path, int row);
   void assetRenamed(const QString &oldPath, const QString &newPath);
+  // An async thumbnail finished for the asset at this path; the node's
+  // thumbnailUrl is already updated (the tree model refreshes from it).
+  void thumbnailReady(const QString &path);
 
 private:
   // Friendly default for a freshly created asset, e.g.
@@ -213,11 +218,17 @@ private:
   void resort();
   void buildSceneContainerChildren(AssetNode *assetNode,
                                    const std::string &assetId);
-  QString ensureThumbnail(const PhAsset &asset) const;
+  // Cached-thumbnail URL when fresh; otherwise queues async generation and
+  // returns empty — applyThumbnail patches the node in when it lands.
+  QString ensureThumbnail(const PhAsset &asset, const QString &assetPath);
+  void applyThumbnail(const QString &assetPath, const QString &filePath);
   AssetNode *findNode(const QString &absolutePath) const;
+
+  static constexpr int kThumbnailSize = 128;
 
   PhResourceServer *_rs = nullptr;
   PhAssetServer *_as = nullptr;
+  PhThumbnailServer *_ts = nullptr;
   QString _rootPath;
   std::unique_ptr<AssetNode> _rootNode;
   AssetNode *_currentNode = nullptr;

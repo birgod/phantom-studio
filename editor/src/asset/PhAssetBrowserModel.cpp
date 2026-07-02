@@ -7,20 +7,19 @@
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhTextureResource.hpp>
+#include <PhThumbnailServer.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <QAction>
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QCursor>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QImage>
-#include <QImageReader>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QQmlEngine>
 #include <QSettings>
@@ -151,6 +150,9 @@ void PhAssetBrowserModel::resort() {
 
 void PhAssetBrowserModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
 void PhAssetBrowserModel::setAssetServer(PhAssetServer *as) { _as = as; }
+void PhAssetBrowserModel::setThumbnailServer(PhThumbnailServer *ts) {
+  _ts = ts;
+}
 
 int PhAssetBrowserModel::parentOffset() const {
   return (_currentNode && _currentNode->parent) ? 1 : 0;
@@ -503,8 +505,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         child->typeName = QString::fromStdString(asset->typeName);
         child->assetType = displayCategory(child->typeName);
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
-        if (isTextureType(child->assetType))
-          child->thumbnailUrl = ensureThumbnail(*asset);
+        child->thumbnailUrl = ensureThumbnail(*asset, child->absolutePath);
         if (child->assetType == "scene3d") {
           child->isDirectory = true;
           if (_as && _rs) {
@@ -580,42 +581,51 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
             "tex:" + QString::fromStdString(texture.id), "texture");
 }
 
-QString PhAssetBrowserModel::ensureThumbnail(const PhAsset &asset) const {
-  const QString source =
-      QString::fromStdString(PhAssetServer::resolveSource(asset));
-  const QFileInfo sourceInfo(source);
-  if (!sourceInfo.isFile())
+namespace {
+
+// Version query busts QML's image cache when a thumbnail is regenerated; the
+// file reader itself ignores it.
+QString thumbnailUrl(const QString &filePath) {
+  if (filePath.isEmpty())
     return {};
+  return QUrl::fromLocalFile(filePath).toString() + "?v=" +
+         QString::number(
+             QFileInfo(filePath).lastModified().toMSecsSinceEpoch());
+}
 
-  const QByteArray cacheKey = QCryptographicHash::hash(
-      QByteArray::fromStdString(asset.id), QCryptographicHash::Sha256);
-  const QString cacheDirectory =
-      QString::fromStdString(PhFilePath::resolveString("cache://thumbnails"));
-  const QString cachePath =
-      QDir(cacheDirectory)
-          .filePath(QString::fromLatin1(cacheKey.toHex()) +
-                    QStringLiteral(".png"));
-  const QFileInfo cacheInfo(cachePath);
-  if (cacheInfo.isFile() &&
-      cacheInfo.lastModified() >= sourceInfo.lastModified())
-    return QUrl::fromLocalFile(cachePath).toString();
+} // namespace
 
-  QImageReader reader(source);
-  reader.setAutoTransform(true);
-  const QSize sourceSize = reader.size();
-  if (sourceSize.isValid())
-    reader.setScaledSize(sourceSize.scaled(128, 128, Qt::KeepAspectRatio));
-
-  QImage image = reader.read();
-  if (image.isNull())
+QString PhAssetBrowserModel::ensureThumbnail(const PhAsset &asset,
+                                             const QString &assetPath) {
+  if (!_ts || !_ts->supportsType(asset.typeName))
     return {};
-  if (image.width() > 128 || image.height() > 128)
-    image =
-        image.scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+  QPointer<PhAssetBrowserModel> self(this);
+  const std::string cached = _ts->requestThumbnail(
+      asset, kThumbnailSize, [self, assetPath](const std::string &file) {
+        if (file.empty() || !self)
+          return;
+        const QString path = QString::fromStdString(file);
+        QMetaObject::invokeMethod(
+            self,
+            [self, assetPath, path] {
+              if (self)
+                self->applyThumbnail(assetPath, path);
+            },
+            Qt::QueuedConnection);
+      });
+  return thumbnailUrl(QString::fromStdString(cached));
+}
 
-  if (!QDir().mkpath(cacheDirectory) || !image.save(cachePath, "PNG"))
-    return {};
-  return QUrl::fromLocalFile(cachePath).toString();
+void PhAssetBrowserModel::applyThumbnail(const QString &assetPath,
+                                         const QString &filePath) {
+  AssetNode *node = findNode(assetPath);
+  if (!node)
+    return;
+  node->thumbnailUrl = thumbnailUrl(filePath);
+  const int row = rowForPath(assetPath);
+  if (row >= 0)
+    emit dataChanged(index(row), index(row), {ThumbnailUrlRole});
+  emit thumbnailReady(assetPath);
 }
 
 PhAssetBrowserModel::AssetNode *

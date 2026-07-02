@@ -1,0 +1,46 @@
+#pragma once
+
+#include <PhApi.hpp>
+#include <PhSubsystem.hpp>
+#include <functional>
+#include <memory>
+#include <string>
+
+class PhThumbnailProvider;
+struct PhAsset;
+
+// Lazily generates and caches small PNG previews of assets under
+// cache://thumbnails/v1/{assetId}_{size}.png. Generation runs on a worker
+// thread; a cached file is fresh while it is newer than the asset's source
+// file. Headless-safe: CPU only, no editor dependency.
+class PH_API PhThumbnailServer : public PhSubsystem {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  // Fired on the worker thread with the written PNG path (empty on failure).
+  // Callbacks queued at finalize() are dropped.
+  using Callback = std::function<void(const std::string &path)>;
+
+  PhThumbnailServer();
+  ~PhThumbnailServer() override;
+
+  bool initialize() override;
+  void finalize() override;
+
+  void registerProvider(std::unique_ptr<PhThumbnailProvider> provider);
+  bool supportsType(const std::string &typeName) const;
+
+  // Fresh cached PNG path for the asset, or empty. Any thread, never blocks.
+  std::string cachedPath(const PhAsset &asset, int size) const;
+
+  // cachedPath when fresh; otherwise queues generation (coalescing duplicate
+  // pending requests) and returns empty. onReady fires once the file is
+  // written.
+  std::string requestThumbnail(const PhAsset &asset, int size,
+                               Callback onReady = {});
+
+  // Drop cached thumbnails of this asset (all sizes).
+  void invalidate(const std::string &assetId);
+};

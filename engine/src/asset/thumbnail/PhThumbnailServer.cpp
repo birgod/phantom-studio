@@ -1,0 +1,219 @@
+#include "PhThumbnailServer.hpp"
+#include "PhAsset.hpp"
+#include "PhAssetServer.hpp"
+#include "PhFilePath.hpp"
+#include "PhFontThumbnailProvider.hpp"
+#include "PhImage.hpp"
+#include "PhImageOps.hpp"
+#include "PhImageThumbnailProvider.hpp"
+#include "PhMediaThumbnailProvider.hpp"
+#include "PhThread.hpp"
+#include "PhThumbnailProvider.hpp"
+#include <condition_variable>
+#include <deque>
+#include <filesystem>
+#include <mutex>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr const char *kCacheDir = "cache://thumbnails/v1";
+
+fs::path cacheFile(const std::string &assetId, int size) {
+  return PhFilePath::resolve(kCacheDir) /
+         PhFilePath::fromUtf8(assetId + "_" + std::to_string(size) + ".png");
+}
+
+bool isFresh(const fs::path &cachePath, const fs::path &sourcePath) {
+  std::error_code ec;
+  const auto cacheTime = fs::last_write_time(cachePath, ec);
+  if (ec)
+    return false;
+  const auto sourceTime = fs::last_write_time(sourcePath, ec);
+  if (ec)
+    return false;
+  return cacheTime >= sourceTime;
+}
+
+// Fit into a size x size box (never upscale) and normalize to a PNG-friendly
+// format.
+std::shared_ptr<PhImage> fitForEncode(std::shared_ptr<PhImage> image,
+                                      int size) {
+  if (!image || !image->isValid())
+    return nullptr;
+  const PhPixelFormat format = image->format();
+  if (format != PhPixelFormat::R8 && format != PhPixelFormat::RGB8 &&
+      format != PhPixelFormat::RGBA8)
+    image = PhImageOps::convert(*image, PhPixelFormat::RGBA8);
+  if (!image)
+    return nullptr;
+  const int w = image->width();
+  const int h = image->height();
+  if (w <= size && h <= size)
+    return image;
+  const int tw = w >= h ? size : std::max(1, w * size / h);
+  const int th = h >= w ? size : std::max(1, h * size / w);
+  return PhImageOps::resize(*image, tw, th);
+}
+
+} // namespace
+
+struct PhThumbnailServer::Impl {
+  struct Job {
+    PhAsset asset;
+    std::string sourcePath;
+    int size = 0;
+    std::vector<Callback> callbacks;
+  };
+
+  std::vector<std::unique_ptr<PhThumbnailProvider>> providers;
+  PhThread worker;
+  std::mutex mutex;
+  std::condition_variable condition;
+  std::deque<Job> jobs;
+  bool workerStarted = false;
+  bool stopping = false;
+
+  PhThumbnailProvider *findProvider(const std::string &typeName) const {
+    for (const auto &provider : providers)
+      if (provider->canHandle(typeName))
+        return provider.get();
+    return nullptr;
+  }
+
+  std::string generateNow(const Job &job) {
+    PhThumbnailProvider *provider = findProvider(job.asset.typeName);
+    if (!provider)
+      return {};
+    auto image = fitForEncode(
+        provider->generate(job.asset, job.sourcePath, job.size), job.size);
+    if (!image || !image->isValid())
+      return {};
+    const fs::path path = cacheFile(job.asset.id, job.size);
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    if (!image->save(PhFilePath::toUtf8(path).c_str()))
+      return {};
+    return PhFilePath::toUtf8(path);
+  }
+
+  void run() {
+    for (;;) {
+      Job job;
+      {
+        std::unique_lock lock(mutex);
+        condition.wait(lock, [this] { return stopping || !jobs.empty(); });
+        if (stopping)
+          return;
+        job = std::move(jobs.front());
+        jobs.pop_front();
+      }
+      const std::string path = generateNow(job);
+      for (const auto &callback : job.callbacks)
+        if (callback)
+          callback(path);
+    }
+  }
+};
+
+PhThumbnailServer::PhThumbnailServer() : _impl(std::make_unique<Impl>()) {}
+
+PhThumbnailServer::~PhThumbnailServer() { finalize(); }
+
+bool PhThumbnailServer::initialize() {
+  registerProvider(std::make_unique<PhImageThumbnailProvider>());
+  registerProvider(std::make_unique<PhMediaThumbnailProvider>());
+  registerProvider(std::make_unique<PhFontThumbnailProvider>());
+  return true;
+}
+
+void PhThumbnailServer::finalize() {
+  if (!_impl)
+    return;
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->stopping = true;
+    _impl->jobs.clear();
+  }
+  _impl->condition.notify_all();
+  if (_impl->worker.joinable())
+    _impl->worker.join();
+  _impl->workerStarted = false;
+  _impl->stopping = false;
+  _impl->providers.clear();
+}
+
+void PhThumbnailServer::registerProvider(
+    std::unique_ptr<PhThumbnailProvider> provider) {
+  if (!provider)
+    return;
+  std::lock_guard lock(_impl->mutex);
+  _impl->providers.push_back(std::move(provider));
+}
+
+bool PhThumbnailServer::supportsType(const std::string &typeName) const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->findProvider(typeName) != nullptr;
+}
+
+std::string PhThumbnailServer::cachedPath(const PhAsset &asset,
+                                          int size) const {
+  if (asset.id.empty())
+    return {};
+  const std::string source = PhAssetServer::resolveSource(asset);
+  if (source.empty())
+    return {};
+  const fs::path path = cacheFile(asset.id, size);
+  if (!isFresh(path, PhFilePath::fromUtf8(source)))
+    return {};
+  return PhFilePath::toUtf8(path);
+}
+
+std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
+                                                Callback onReady) {
+  const std::string cached = cachedPath(asset, size);
+  if (!cached.empty())
+    return cached;
+  const std::string source = PhAssetServer::resolveSource(asset);
+  std::error_code ec;
+  if (source.empty() || !fs::is_regular_file(PhFilePath::fromUtf8(source), ec))
+    return {};
+
+  std::lock_guard lock(_impl->mutex);
+  if (_impl->stopping || !_impl->findProvider(asset.typeName))
+    return {};
+  for (auto &job : _impl->jobs) {
+    if (job.asset.id == asset.id && job.size == size) {
+      if (onReady)
+        job.callbacks.push_back(std::move(onReady));
+      return {};
+    }
+  }
+  Impl::Job job;
+  job.asset = asset;
+  job.sourcePath = source;
+  job.size = size;
+  if (onReady)
+    job.callbacks.push_back(std::move(onReady));
+  _impl->jobs.push_back(std::move(job));
+  if (!_impl->workerStarted) {
+    _impl->workerStarted = true;
+    _impl->worker.start([this] { _impl->run(); });
+    _impl->worker.setName("PhThumbnail");
+  }
+  _impl->condition.notify_one();
+  return {};
+}
+
+void PhThumbnailServer::invalidate(const std::string &assetId) {
+  if (assetId.empty())
+    return;
+  const std::string prefix = assetId + "_";
+  std::error_code ec;
+  for (const auto &entry :
+       fs::directory_iterator(PhFilePath::resolve(kCacheDir), ec))
+    if (PhFilePath::toUtf8(entry.path().filename()).starts_with(prefix))
+      fs::remove(entry.path(), ec);
+}

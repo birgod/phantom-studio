@@ -5,11 +5,19 @@
 
 PhAssetTreeModel::PhAssetTreeModel(PhAssetBrowserModel *source, QObject *parent)
     : QAbstractItemModel(parent), _source(source) {
-  if (_source)
+  if (_source) {
     connect(_source, &PhAssetBrowserModel::treeRebuilt, this, [this] {
       beginResetModel();
       endResetModel();
     });
+    connect(_source, &PhAssetBrowserModel::thumbnailReady, this,
+            [this](const QString &path) {
+              const QModelIndex idx = indexForPath(path);
+              if (idx.isValid())
+                emit dataChanged(idx, idx,
+                                 {PhAssetBrowserModel::ThumbnailUrlRole});
+            });
+  }
 }
 
 const PhAssetTreeModel::AssetNode *

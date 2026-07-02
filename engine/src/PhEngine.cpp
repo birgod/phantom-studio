@@ -22,6 +22,7 @@
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
 #include "PhSubsystem.hpp"
+#include "PhThumbnailServer.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>
@@ -58,6 +59,7 @@ struct PhEngine::Impl {
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhAssetServer)));
     addIfExists(std::type_index(typeid(PhAssetInstancer)));
+    addIfExists(std::type_index(typeid(PhThumbnailServer)));
     addIfExists(std::type_index(typeid(PhPhysicsServer)));
     addIfExists(std::type_index(typeid(PhSceneServer)));
     addIfExists(std::type_index(typeid(PhOutputServer)));
@@ -116,6 +118,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
   registerSubsystem(std::make_unique<PhAssetInstancer>());
+  registerSubsystem(std::make_unique<PhThumbnailServer>());
   registerSubsystem(std::make_unique<PhPhysicsServer>());
   registerSubsystem(std::make_unique<PhSceneServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
