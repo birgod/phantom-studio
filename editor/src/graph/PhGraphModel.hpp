@@ -13,10 +13,14 @@
 
 #include "PhSelectionModel.hpp"
 #include <PhSceneRuntime.hpp>
+#include <QHash>
+#include <utility>
+#include <vector>
 
 class PhGraphScene;
 class PhGraphNode;
 class PhCommandServer;
+class PhImage;
 class PhSceneRuntime;
 class QTimer;
 
@@ -45,6 +49,9 @@ public:
   // Live dataflow values: {portId: formatted value}. Refreshed each update via
   // portValuesChanged while the scene runs (no canvas rebuild).
   Q_INVOKABLE QVariantMap portValues() const;
+  // Live node preview images: {nodeId: image://phlive URL}. Covers preview
+  // sink nodes (PhImagePreviewNode); refreshed on the port-value cadence.
+  Q_INVOKABLE QVariantMap nodePreviews() const;
   Q_INVOKABLE QStringList nodeCatalog() const;
 
   Q_INVOKABLE QString addNode(const QString &typeName, qreal x, qreal y);
@@ -89,6 +96,7 @@ public:
 signals:
   void graphChanged();
   void portValuesChanged();
+  void nodePreviewsChanged();
   // The canvas should mark this node id as selected (empty clears).
   void selectionChanged(const QString &id);
 
@@ -107,6 +115,12 @@ private:
   void rebuildTargetSnapshots();
   void rebuildSnapshots(bool emitChanged = true);
   void rebuildPortValues();
+  // Publish the latest preview frames to PhLiveImageProvider (skipping frames
+  // already published) and refresh the {nodeId: url} snapshot.
+  void applyNodePreviews(
+      const std::vector<std::pair<std::string, std::shared_ptr<const PhImage>>>
+          &frames);
+  void clearNodePreviews();
 
 private:
   std::string _sceneId;
@@ -118,6 +132,9 @@ private:
   QVariantList _nodesSnapshot;
   QVariantList _connectionsSnapshot;
   QVariantMap _portValuesSnapshot;
+  QVariantMap _nodePreviewsSnapshot;
+  // Live-provider key → identity of the frame last published under it.
+  QHash<QString, const void *> _publishedPreviews;
   QVariantList _targetCandidatesSnapshot;
   QVariantMap _targetPropertyOptionsSnapshot;
   std::size_t _historyCallbackId = 0;

@@ -1,4 +1,5 @@
 #include "PhGraphModel.hpp"
+#include "PhLiveImageProvider.hpp"
 
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhAsyncGraphNode.hpp>
@@ -14,6 +15,7 @@
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhImage.hpp>
+#include <PhImagePreviewNode.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRef.hpp>
@@ -54,6 +56,15 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene,
 QVariantMap buildPortValuesSnapshot(PhGraphScene &scene);
 QVariantList buildConnectionSnapshot(PhGraphScene &scene);
 QString nodeTypeLabel(const QString &typeName);
+
+using PhPreviewFrames =
+    std::vector<std::pair<std::string, std::shared_ptr<const PhImage>>>;
+PhPreviewFrames buildPreviewFrames(PhGraphScene &scene);
+
+QString previewKeyFor(const std::string &sceneId, const std::string &nodeId) {
+  return QStringLiteral("graph/%1/%2")
+      .arg(QString::fromStdString(sceneId), QString::fromStdString(nodeId));
+}
 } // namespace
 
 PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
@@ -73,6 +84,7 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
 
 PhGraphModel::~PhGraphModel() {
   finishPropertyEdit(false);
+  clearNodePreviews();
   if (_cs && _historyCallbackId)
     _cs->removeHistoryChangedCallback(_historyCallbackId);
 }
@@ -82,6 +94,7 @@ void PhGraphModel::setSceneId(const std::string &sceneId) {
   if (_sceneId == nextSceneId)
     return;
   finishPropertyEdit(false);
+  clearNodePreviews(); // keys embed the old scene id
   _sceneId = nextSceneId;
   _nodesSnapshot.clear();
   _connectionsSnapshot.clear();
@@ -333,19 +346,23 @@ void PhGraphModel::rebuildPortValues() {
   if (!hasCurrentGraphScene()) {
     _portValuesSnapshot.clear();
     emit portValuesChanged();
+    clearNodePreviews();
     return;
   }
 
   if (auto runtime = runtimeForScene()) {
     if (!runtime->isThreaded()) {
       QVariantMap values;
-      runtime->runTaskSync([&values](PhScene &scene) {
+      PhPreviewFrames frames;
+      runtime->runTaskSync([&values, &frames](PhScene &scene) {
         if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
           return;
         values = buildPortValuesSnapshot(static_cast<PhGraphScene &>(scene));
+        frames = buildPreviewFrames(static_cast<PhGraphScene &>(scene));
       });
       _portValuesSnapshot = std::move(values);
       emit portValuesChanged();
+      applyNodePreviews(frames);
       return;
     }
 
@@ -356,15 +373,19 @@ void PhGraphModel::rebuildPortValues() {
         return;
       QVariantMap values =
           buildPortValuesSnapshot(static_cast<PhGraphScene &>(scene));
+      PhPreviewFrames frames =
+          buildPreviewFrames(static_cast<PhGraphScene &>(scene));
       if (!guard)
         return;
       QMetaObject::invokeMethod(
           guard,
-          [guard, sceneId, values = std::move(values)]() mutable {
+          [guard, sceneId, values = std::move(values),
+           frames = std::move(frames)]() mutable {
             if (!guard || guard->_sceneId != sceneId)
               return;
             guard->_portValuesSnapshot = std::move(values);
             emit guard->portValuesChanged();
+            guard->applyNodePreviews(frames);
           },
           Qt::QueuedConnection);
     });
@@ -373,6 +394,40 @@ void PhGraphModel::rebuildPortValues() {
 
   _portValuesSnapshot.clear();
   emit portValuesChanged();
+  clearNodePreviews();
+}
+
+void PhGraphModel::applyNodePreviews(const PhPreviewFrames &frames) {
+  QVariantMap previews;
+  QHash<QString, const void *> published;
+  for (const auto &[nodeId, image] : frames) {
+    const QString key = previewKeyFor(_sceneId, nodeId);
+    const auto it = _publishedPreviews.constFind(key);
+    if (it == _publishedPreviews.constEnd() || it.value() != image.get())
+      PhLiveImageProvider::publish(key, image);
+    published[key] = image.get();
+    previews[QString::fromStdString(nodeId)] = PhLiveImageProvider::urlFor(key);
+  }
+  for (auto it = _publishedPreviews.constBegin();
+       it != _publishedPreviews.constEnd(); ++it)
+    if (!published.contains(it.key()))
+      PhLiveImageProvider::unpublish(it.key());
+  _publishedPreviews = std::move(published);
+  if (previews != _nodePreviewsSnapshot) {
+    _nodePreviewsSnapshot = std::move(previews);
+    emit nodePreviewsChanged();
+  }
+}
+
+void PhGraphModel::clearNodePreviews() {
+  for (auto it = _publishedPreviews.constBegin();
+       it != _publishedPreviews.constEnd(); ++it)
+    PhLiveImageProvider::unpublish(it.key());
+  _publishedPreviews.clear();
+  if (!_nodePreviewsSnapshot.isEmpty()) {
+    _nodePreviewsSnapshot.clear();
+    emit nodePreviewsChanged();
+  }
 }
 
 void PhGraphModel::setSelectionModel(PhSelectionModel *selection) {
@@ -903,6 +958,15 @@ QVariantMap buildPortValuesSnapshot(PhGraphScene &scene) {
   return out;
 }
 
+PhPreviewFrames buildPreviewFrames(PhGraphScene &scene) {
+  PhPreviewFrames out;
+  for (auto *n : scene.getNodes())
+    if (auto *preview = dynamic_cast<PhImagePreviewNode *>(n))
+      if (auto image = preview->image())
+        out.emplace_back(preview->getId(), std::move(image));
+  return out;
+}
+
 QVariantList buildConnectionSnapshot(PhGraphScene &scene) {
   QVariantList out;
   for (auto *c : scene.getConnections()) {
@@ -919,6 +983,8 @@ QVariantList buildConnectionSnapshot(PhGraphScene &scene) {
 QVariantList PhGraphModel::nodes() const { return _nodesSnapshot; }
 
 QVariantMap PhGraphModel::portValues() const { return _portValuesSnapshot; }
+
+QVariantMap PhGraphModel::nodePreviews() const { return _nodePreviewsSnapshot; }
 
 QVariantList PhGraphModel::connections() const { return _connectionsSnapshot; }
 

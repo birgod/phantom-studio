@@ -25,6 +25,7 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhThumbnailServer.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -36,10 +37,12 @@
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QJSValue>
+#include <QLocale>
 #include <QMenu>
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QSettings>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
@@ -213,6 +216,13 @@ PhPropertyModel::PhPropertyModel(QObject *parent) : QObject(parent) {
         &PhPropertyModel::objectChanged, &PhPropertyModel::resourceChanged,
         &PhPropertyModel::sceneChanged})
     connect(this, sig, this, &PhPropertyModel::headerChanged);
+
+  // The preview footer follows whatever the header shows.
+  connect(this, &PhPropertyModel::headerChanged, this,
+          &PhPropertyModel::updatePreview);
+  _previewExpanded = QSettings("PhantomStudio", "PhantomStudio")
+                         .value("propertyPreviewExpanded", true)
+                         .toBool();
 
   // Live port-value repaint for a selected graph node: re-reads dataflow
   // values on a timer and emits objectPortValuesChanged only on change, so the
@@ -1060,6 +1070,89 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
   setResource(rs->getById(asset->id));
   _resourceAssetPath =
       assetPath; // setResource() cleared it; restore for header
+  updatePreview();
+}
+
+namespace {
+
+constexpr int kPreviewSize = 512;
+
+QString versionedFileUrl(const QString &filePath) {
+  if (filePath.isEmpty())
+    return {};
+  return QUrl::fromLocalFile(filePath).toString() + "?v=" +
+         QString::number(
+             QFileInfo(filePath).lastModified().toMSecsSinceEpoch());
+}
+
+QString previewKindFor(const std::string &typeName) {
+  const auto derivedFrom = [&typeName](const char *baseName) {
+    PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
+    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
+    return ti && base && ti->isDerivedFrom(base);
+  };
+  if (derivedFrom("PhMediaSourceResource"))
+    return QStringLiteral("video");
+  if (derivedFrom("PhFileFontResource"))
+    return QStringLiteral("font");
+  if (derivedFrom("PhAudioClipResource"))
+    return QStringLiteral("audio");
+  return QStringLiteral("image");
+}
+
+} // namespace
+
+void PhPropertyModel::updatePreview() {
+  QString kind, source, info;
+  const QString assetPath =
+      headerHasAssetPath() ? _resourceAssetPath : QString();
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+  const PhAsset *asset = (!assetPath.isEmpty() && as)
+                             ? as->getByPath(assetPath.toStdString())
+                             : nullptr;
+  if (asset && ts && ts->supportsType(asset->typeName)) {
+    kind = previewKindFor(asset->typeName);
+    const QFileInfo sourceInfo(
+        QString::fromStdString(PhAssetServer::resolveSource(*asset)));
+    if (sourceInfo.isFile())
+      info = sourceInfo.fileName() + QStringLiteral("  •  ") +
+             QLocale().formattedDataSize(sourceInfo.size());
+    QPointer<PhPropertyModel> self(this);
+    const std::string cached = ts->requestThumbnail(
+        *asset, kPreviewSize, [self, assetPath](const std::string &file) {
+          if (file.empty() || !self)
+            return;
+          const QString path = QString::fromStdString(file);
+          QMetaObject::invokeMethod(
+              self,
+              [self, assetPath, path] {
+                if (!self || self->_previewAssetPath != assetPath)
+                  return;
+                self->_previewSource = versionedFileUrl(path);
+                emit self->previewChanged();
+              },
+              Qt::QueuedConnection);
+        });
+    source = versionedFileUrl(QString::fromStdString(cached));
+  }
+  if (assetPath == _previewAssetPath && kind == _previewKind &&
+      source == _previewSource && info == _previewInfo)
+    return;
+  _previewAssetPath = assetPath;
+  _previewKind = kind;
+  _previewSource = source;
+  _previewInfo = info;
+  emit previewChanged();
+}
+
+void PhPropertyModel::setPreviewExpanded(bool expanded) {
+  if (_previewExpanded == expanded)
+    return;
+  _previewExpanded = expanded;
+  QSettings("PhantomStudio", "PhantomStudio")
+      .setValue("propertyPreviewExpanded", expanded);
+  emit previewExpandedChanged();
 }
 
 void PhPropertyModel::setSceneId(const std::string &sceneId) {

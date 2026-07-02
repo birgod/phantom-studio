@@ -27,6 +27,9 @@ Rectangle {
     // Live port values ({portId: text}), refreshed per tick while the scene
     // runs — overrides the snapshot value without rebuilding delegates.
     property var portVals: ({})
+    // Live node preview images ({nodeId: image://phlive URL}); a node with an
+    // entry grows a preview strip below its ports.
+    property var nodePreviews: ({})
     property var previousPortVals: ({})
     property var pulsePorts: ({})
     property var dataPulseConnections: ({})
@@ -151,9 +154,14 @@ Rectangle {
         return count > 0 ? paramTopPad + count * paramRowH : 0
     }
 
+    function previewHeight(n) {
+        return nodePreviews[n.id] !== undefined ? 108 : 0
+    }
+
     function nodeHeight(n) {
         var rows = Math.max(n.inputs.length, n.outputs.length, 1)
         return headerH + paramsHeight(n) + rows * portRowH + 8
+               + previewHeight(n)
     }
 
     function portCenter(portId) {
@@ -300,6 +308,9 @@ Rectangle {
         function onGraphChanged() { root.rebuild() }
         function onPortValuesChanged() {
             root.updatePortValues(graphModel.portValues())
+        }
+        function onNodePreviewsChanged() {
+            root.nodePreviews = graphModel.nodePreviews()
         }
         // Outliner (or another editor) selected a node: mirror the highlight.
         function onSelectionChanged(id) { root.selectedNodeId = id }
@@ -1096,6 +1107,26 @@ Rectangle {
                             }
                             color: "#bdbdbd"; font.pixelSize: 11
                         }
+                    }
+                }
+
+                // Live image preview strip (preview sink nodes), below the
+                // port rows.
+                Rectangle {
+                    visible: root.nodePreviews[nodeRect.nodeId] !== undefined
+                    anchors { left: parent.left; right: parent.right
+                              bottom: parent.bottom }
+                    anchors.margins: 6
+                    height: root.previewHeight(nodeRect.modelData) - 12
+                    color: "#1e1e1e"
+                    radius: 3
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        source: root.nodePreviews[nodeRect.nodeId] ?? ""
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        cache: false
                     }
                 }
 

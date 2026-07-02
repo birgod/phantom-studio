@@ -8,6 +8,7 @@
 #include "PhEditorState.hpp"
 #include "PhGraphModel.hpp"
 #include "PhIconProvider.hpp"
+#include "PhLiveImageProvider.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhOutlinerModel.hpp"
 #include "PhOutputModel.hpp"
@@ -907,6 +908,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = new QQuickWidget();
     PhIconProvider::install(qw->engine());
+    PhLiveImageProvider::install(qw->engine());
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -991,6 +993,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = new QQuickWidget();
     PhIconProvider::install(qw->engine());
+    PhLiveImageProvider::install(qw->engine());
     qw->engine()->setOutputWarningsToStandardError(true);
     qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
     qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -1121,6 +1124,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
   auto *qw = new QQuickWidget();
   PhIconProvider::install(qw->engine());
+  PhLiveImageProvider::install(qw->engine());
   qw->engine()->setOutputWarningsToStandardError(true);
   qw->setResizeMode(QQuickWidget::SizeRootObjectToView);
   qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -2154,6 +2158,7 @@ PhMainWindow::createPanelDock(const QString &title, const QString &qmlFile,
 
   auto *qw = new QQuickWidget();
   PhIconProvider::install(qw->engine());
+  PhLiveImageProvider::install(qw->engine());
   qw->engine()->setOutputWarningsToStandardError(true);
   connect(qw->engine(), &QQmlEngine::warnings,
           [title](const QList<QQmlError> &warns) {

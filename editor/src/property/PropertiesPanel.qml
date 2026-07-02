@@ -60,9 +60,16 @@ Rectangle {
                color: "#555555"; font.pixelSize: 11 }
     }
 
+    // Unity-style preview footer; zero-height when nothing previewable.
+    PreviewArea {
+        id: previewArea
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+    }
+
     ScrollView {
         id: propScroll
-        anchors.fill: parent
+        anchors { top: parent.top; left: parent.left; right: parent.right
+                  bottom: previewArea.top }
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff

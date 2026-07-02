@@ -1,6 +1,7 @@
 #include "PhThumbnailServer.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
+#include "PhAudioThumbnailProvider.hpp"
 #include "PhFilePath.hpp"
 #include "PhFontThumbnailProvider.hpp"
 #include "PhImage.hpp"
@@ -126,6 +127,7 @@ bool PhThumbnailServer::initialize() {
   registerProvider(std::make_unique<PhImageThumbnailProvider>());
   registerProvider(std::make_unique<PhMediaThumbnailProvider>());
   registerProvider(std::make_unique<PhFontThumbnailProvider>());
+  registerProvider(std::make_unique<PhAudioThumbnailProvider>());
   return true;
 }
 

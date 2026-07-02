@@ -149,6 +149,16 @@ class PhPropertyModel : public QObject {
       bool headerHasAssetPath READ headerHasAssetPath NOTIFY headerChanged)
   Q_PROPERTY(QString headerAssetPath READ headerAssetPath NOTIFY headerChanged)
 
+  // ── Preview footer (asset-backed resources) ──────────────────────────────
+  // kind selects the preview component ("image"/"video"/"font"/"audio"),
+  // source is a cache-busted URL (empty while generating or for non-previewable
+  // selections), info is the "file — size" caption.
+  Q_PROPERTY(QString previewKind READ previewKind NOTIFY previewChanged)
+  Q_PROPERTY(QString previewSource READ previewSource NOTIFY previewChanged)
+  Q_PROPERTY(QString previewInfo READ previewInfo NOTIFY previewChanged)
+  Q_PROPERTY(bool previewExpanded READ previewExpanded WRITE setPreviewExpanded
+                 NOTIFY previewExpandedChanged)
+
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
   ~PhPropertyModel() override;
@@ -351,6 +361,12 @@ public:
   bool headerHasAssetPath() const;
   QString headerAssetPath() const;
   Q_INVOKABLE void revealAssetPath();
+
+  QString previewKind() const { return _previewKind; }
+  QString previewSource() const { return _previewSource; }
+  QString previewInfo() const { return _previewInfo; }
+  bool previewExpanded() const { return _previewExpanded; }
+  void setPreviewExpanded(bool expanded);
   // Re-emit the header signal when external state the header reads (e.g. the
   // owning scene's display name) changes without a selection change.
   void refreshHeader();
@@ -374,6 +390,8 @@ signals:
   void objectChanged();
   void objectPortValuesChanged();
   void headerChanged();
+  void previewChanged();
+  void previewExpandedChanged();
 
 private:
   enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };
@@ -419,6 +437,9 @@ private:
   // (active only while a graph node with ports is selected).
   void syncObjectPortTimer();
   void refreshSceneSnapshot(bool emitChanged);
+  // Recompute the preview footer for the current selection; async thumbnail
+  // results are applied via applyPreviewSource when they land.
+  void updatePreview();
 
   // Route a Resource-owned property write through the active edit gesture (live
   // apply) or emit a single command when no gesture is active. Scene-owned
@@ -477,6 +498,11 @@ private:
 
   std::shared_ptr<PhResource> _resource;
   QString _resourceAssetPath; // source asset path of _resource (header)
+  QString _previewKind;
+  QString _previewSource;
+  QString _previewInfo;
+  QString _previewAssetPath; // guards stale async thumbnail results
+  bool _previewExpanded = true;
   std::string _nodeId;
   std::string _node2dId;
   std::string _objectId;
