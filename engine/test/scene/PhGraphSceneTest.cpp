@@ -8,6 +8,7 @@
 #include <PhConnectGraphCommand.hpp>
 #include <PhDateTimeFromTextNode.hpp>
 #include <PhDateTimeNode.hpp>
+#include <PhDebounceNode.hpp>
 #include <PhDelayNode.hpp>
 #include <PhDisconnectGraphCommand.hpp>
 #include <PhDoNNode.hpp>
@@ -59,6 +60,7 @@
 #include <PhTcpClientNode.hpp>
 #include <PhTcpServerNode.hpp>
 #include <PhTextureSourceNode.hpp>
+#include <PhThrottleNode.hpp>
 #include <PhTickNode.hpp>
 #include <PhTimeNode.hpp>
 #include <PhTimerNode.hpp>
@@ -589,6 +591,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhVec3Node>(P::OnInputChanged, "PhVec3Node");
 
   expectNodePolicy<PhAgentNode>(P::OnExecute, "PhAgentNode");
+  expectNodePolicy<PhDebounceNode>(P::OnExecute, "PhDebounceNode");
   expectNodePolicy<PhDelayNode>(P::OnExecute, "PhDelayNode");
   expectNodePolicy<PhDoNNode>(P::OnExecute, "PhDoNNode");
   expectNodePolicy<PhFlipFlopNode>(P::OnExecute, "PhFlipFlopNode");
@@ -605,6 +608,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhSetPropertyNode>(P::OnExecute, "PhSetPropertyNode");
   expectNodePolicy<PhTcpClientNode>(P::OnExecute, "PhTcpClientNode");
   expectNodePolicy<PhTcpServerNode>(P::OnExecute, "PhTcpServerNode");
+  expectNodePolicy<PhThrottleNode>(P::OnExecute, "PhThrottleNode");
   expectNodePolicy<PhSwitchNode>(P::OnExecute, "PhSwitchNode");
   expectNodePolicy<PhUdpSendNode>(P::OnExecute, "PhUdpSendNode");
   expectNodePolicy<PhWebSocketClientNode>(P::OnExecute,
@@ -1661,6 +1665,77 @@ TEST(PhGraphDataflowTest, RandomNodeOutputsValueAndExecPulse) {
   EXPECT_GE(value, 5.0);
   EXPECT_LE(value, 6.0);
   EXPECT_EQ(randomPtr->pulseCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 1);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, ThrottleNodeBlocksUntilIntervalElapsed) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto throttle = std::make_shared<PhThrottleNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  throttle->setIntervalSeconds(0.5);
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *throttlePtr = static_cast<PhThrottleNode *>(scene.addNode(throttle));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], throttlePtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(throttlePtr->getOutputs()[0], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.processNode(triggerPtr);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(throttlePtr->pulseCount(), 1u);
+  EXPECT_EQ(throttlePtr->blockedCount(), 1u);
+  EXPECT_EQ(counterPtr->processCount, 1);
+
+  scene.update(0.5);
+  scene.processNode(triggerPtr);
+  EXPECT_EQ(throttlePtr->pulseCount(), 2u);
+  EXPECT_EQ(counterPtr->processCount, 2);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, DebounceNodeEmitsAfterQuietInterval) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto debounce = std::make_shared<PhDebounceNode>();
+  auto counter = std::make_shared<ExecCountingGraphNode>();
+  debounce->setDelaySeconds(0.5);
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *debouncePtr = static_cast<PhDebounceNode *>(scene.addNode(debounce));
+  auto *counterPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(counter));
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], debouncePtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(debouncePtr->getOutputs()[0], counterPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.processNode(triggerPtr);
+  scene.update(0.25);
+  EXPECT_TRUE(debouncePtr->waiting());
+  EXPECT_EQ(debouncePtr->pulseCount(), 0u);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  scene.processNode(triggerPtr);
+  scene.update(0.49);
+  EXPECT_EQ(debouncePtr->pulseCount(), 0u);
+  EXPECT_EQ(counterPtr->processCount, 0);
+
+  scene.update(0.01);
+  EXPECT_FALSE(debouncePtr->waiting());
+  EXPECT_EQ(debouncePtr->pulseCount(), 1u);
   EXPECT_EQ(counterPtr->processCount, 1);
   scene.stop();
 }
