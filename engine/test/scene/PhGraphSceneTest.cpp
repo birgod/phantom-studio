@@ -64,6 +64,7 @@
 #include <PhTickNode.hpp>
 #include <PhTimeNode.hpp>
 #include <PhTimerNode.hpp>
+#include <PhTweenNode.hpp>
 #include <PhUdpReceiveNode.hpp>
 #include <PhUdpSendNode.hpp>
 #include <PhValueNode.hpp>
@@ -610,6 +611,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhTcpServerNode>(P::OnExecute, "PhTcpServerNode");
   expectNodePolicy<PhThrottleNode>(P::OnExecute, "PhThrottleNode");
   expectNodePolicy<PhSwitchNode>(P::OnExecute, "PhSwitchNode");
+  expectNodePolicy<PhTweenNode>(P::OnExecute, "PhTweenNode");
   expectNodePolicy<PhUdpSendNode>(P::OnExecute, "PhUdpSendNode");
   expectNodePolicy<PhWebSocketClientNode>(P::OnExecute,
                                           "PhWebSocketClientNode");
@@ -1737,6 +1739,59 @@ TEST(PhGraphDataflowTest, DebounceNodeEmitsAfterQuietInterval) {
   EXPECT_FALSE(debouncePtr->waiting());
   EXPECT_EQ(debouncePtr->pulseCount(), 1u);
   EXPECT_EQ(counterPtr->processCount, 1);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, TweenNodeAnimatesValueAndFinishes) {
+  PhGraphScene scene;
+  auto trigger = std::make_shared<PhManualTriggerNode>();
+  auto tween = std::make_shared<PhTweenNode>();
+  auto updatedCounter = std::make_shared<ExecCountingGraphNode>();
+  auto finishedCounter = std::make_shared<ExecCountingGraphNode>();
+  tween->setDurationSeconds(1.0);
+  tween->setEasing(PhTweenEasing::EaseInQuad);
+  updatedCounter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  finishedCounter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+
+  auto *triggerPtr = static_cast<PhManualTriggerNode *>(scene.addNode(trigger));
+  auto *tweenPtr = static_cast<PhTweenNode *>(scene.addNode(tween));
+  auto *updatedPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(updatedCounter));
+  auto *finishedPtr =
+      static_cast<ExecCountingGraphNode *>(scene.addNode(finishedCounter));
+  tweenPtr->getInputs()[1]->setValue(10.0);
+  tweenPtr->getInputs()[2]->setValue(18.0);
+  ASSERT_NE(
+      scene.connect(triggerPtr->getOutputs()[0], tweenPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(tweenPtr->getOutputs()[2], updatedPtr->getInputs()[0]),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(tweenPtr->getOutputs()[3], finishedPtr->getInputs()[0]),
+      nullptr);
+
+  scene.start();
+  scene.processNode(triggerPtr);
+  EXPECT_TRUE(tweenPtr->running());
+  EXPECT_DOUBLE_EQ(tweenPtr->progress(), 0.0);
+  EXPECT_DOUBLE_EQ(tweenPtr->lastValue(), 10.0);
+  EXPECT_EQ(updatedPtr->processCount, 1);
+  EXPECT_EQ(finishedPtr->processCount, 0);
+
+  scene.update(0.5);
+  EXPECT_TRUE(tweenPtr->running());
+  EXPECT_DOUBLE_EQ(tweenPtr->progress(), 0.5);
+  EXPECT_DOUBLE_EQ(tweenPtr->lastValue(), 12.0);
+  EXPECT_EQ(updatedPtr->processCount, 2);
+  EXPECT_EQ(finishedPtr->processCount, 0);
+
+  scene.update(0.5);
+  EXPECT_FALSE(tweenPtr->running());
+  EXPECT_DOUBLE_EQ(tweenPtr->progress(), 1.0);
+  EXPECT_DOUBLE_EQ(tweenPtr->lastValue(), 18.0);
+  EXPECT_EQ(updatedPtr->processCount, 3);
+  EXPECT_EQ(finishedPtr->processCount, 1);
   scene.stop();
 }
 
