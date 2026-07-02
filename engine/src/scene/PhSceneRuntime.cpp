@@ -26,12 +26,12 @@
 #include <unordered_map>
 #include <vector>
 
-namespace {
-std::mutex &runtimeGpuRenderMutex() {
+std::mutex &PhSceneRuntime::gpuRenderMutex() {
   static std::mutex mutex;
   return mutex;
 }
 
+namespace {
 struct RuntimeViewportRenderState {
   PhSceneRenderRequest request;
   PhScene2dRenderer renderer2d;
@@ -397,7 +397,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     // Hold the shared GPU lock only around the GPU work; the CPU frame copy
     // below runs outside it so other runtimes are not blocked by the memcpy.
     {
-      std::lock_guard gpuLock(runtimeGpuRenderMutex());
+      std::lock_guard gpuLock(gpuRenderMutex());
       if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
         scene2d->updateTextures();
         if (!request.canvasId.empty()) {

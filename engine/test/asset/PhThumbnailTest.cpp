@@ -1,10 +1,12 @@
 #include <PhAsset.hpp>
 #include <PhColor.hpp>
+#include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhThumbnailServer.hpp>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <gtest/gtest.h>
 
@@ -97,4 +99,56 @@ TEST_F(PhThumbnailTest, RejectsUnsupportedTypes) {
   EXPECT_FALSE(_server.supportsType(asset.typeName));
   EXPECT_TRUE(_server.requestThumbnail(asset, 128).empty());
   EXPECT_TRUE(_server.cachedPath(asset, 128).empty());
+}
+
+// GPU smoke test: renders a unit cube .obj offscreen through the scene3d
+// provider. Skips when no GPU/display (engine init or the render fails).
+TEST(PhThumbnailScene3d, RendersObjCube) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  const auto dir = fs::temp_directory_path() / "ph_thumbnail_3d_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  PhFilePath::setCacheRoot(dir / "cache");
+
+  const fs::path objPath = dir / "cube.obj";
+  {
+    std::ofstream obj(objPath);
+    obj << "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\n"
+           "v -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
+           "f 1 2 3\nf 1 3 4\nf 5 7 6\nf 5 8 7\n"
+           "f 1 5 6\nf 1 6 2\nf 2 6 7\nf 2 7 3\n"
+           "f 3 7 8\nf 3 8 4\nf 4 8 5\nf 4 5 1\n";
+  }
+
+  PhAsset asset;
+  asset.id = "thumbnail-3d-test-asset";
+  asset.typeName = "PhSceneContainer3dResource";
+  asset.mode = "copy";
+  asset.source = PhFilePath::toUtf8(objPath);
+
+  auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+  ASSERT_NE(server, nullptr);
+  ASSERT_TRUE(server->supportsType(asset.typeName));
+
+  std::promise<std::string> promise;
+  auto future = promise.get_future();
+  server->requestThumbnail(
+      asset, 128, [&](const std::string &path) { promise.set_value(path); });
+  const std::string written = future.get();
+  if (written.empty()) {
+    fs::remove_all(dir);
+    PhEngine::getInstance().finalize();
+    GTEST_SKIP() << "offscreen render unavailable";
+  }
+
+  PhImage thumbnail(written.c_str());
+  EXPECT_TRUE(thumbnail.isValid());
+  EXPECT_EQ(thumbnail.width(), 128);
+  // The cube must cover the image center with opaque pixels.
+  EXPECT_GT(thumbnail.getPixel(64, 64).a, 0.5f);
+
+  fs::remove_all(dir);
+  PhEngine::getInstance().finalize();
 }

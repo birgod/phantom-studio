@@ -8,6 +8,7 @@
 #include "PhImageOps.hpp"
 #include "PhImageThumbnailProvider.hpp"
 #include "PhMediaThumbnailProvider.hpp"
+#include "PhScene3dThumbnailProvider.hpp"
 #include "PhThread.hpp"
 #include "PhThumbnailProvider.hpp"
 #include <condition_variable>
@@ -128,6 +129,7 @@ bool PhThumbnailServer::initialize() {
   registerProvider(std::make_unique<PhMediaThumbnailProvider>());
   registerProvider(std::make_unique<PhFontThumbnailProvider>());
   registerProvider(std::make_unique<PhAudioThumbnailProvider>());
+  registerProvider(std::make_unique<PhScene3dThumbnailProvider>());
   return true;
 }
 

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -99,6 +100,10 @@ public:
   using Task = std::function<void(PhScene &)>;
   using PropertyEditBuilder =
       std::function<std::optional<PhScenePropertyEdit>(PhScene &)>;
+
+  // Serializes all GPU render/download work across threads (runtime loop
+  // threads, thumbnail worker). Hold it around any offscreen render.
+  static std::mutex &gpuRenderMutex();
 
   explicit PhSceneRuntime(std::shared_ptr<PhScene> scene);
   ~PhSceneRuntime();
