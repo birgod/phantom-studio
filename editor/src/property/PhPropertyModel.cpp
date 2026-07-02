@@ -13,6 +13,7 @@
 #include <PhEnumInfo.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
+#include <PhImage.hpp>
 #include <PhLogger.hpp>
 #include <PhMaterial3dPreview.hpp>
 #include <PhMaterial3dResource.hpp>
@@ -31,6 +32,7 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhTextureResource.hpp>
 #include <PhThumbnailServer.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
@@ -1109,6 +1111,12 @@ QString previewKindFor(const std::string &typeName) {
     return QStringLiteral("scene3d");
   if (derivedFrom("PhMaterial3dResource"))
     return QStringLiteral("material");
+  // Image-file textures keep the cached static thumbnail; other textures
+  // (video / webcam / render target) are live.
+  if (derivedFrom("PhImageTextureResource"))
+    return QStringLiteral("image");
+  if (derivedFrom("PhTextureResource"))
+    return QStringLiteral("texture");
   return QStringLiteral("image");
 }
 
@@ -1127,7 +1135,7 @@ void PhPropertyModel::updatePreview() {
   const PhAsset *asset = (!assetPath.isEmpty() && as)
                              ? as->getByPath(assetPath.toStdString())
                              : nullptr;
-  if (asset && ts && ts->supportsType(asset->typeName)) {
+  if (asset) {
     kind = previewKindFor(asset->typeName);
     const QFileInfo sourceInfo(
         QString::fromStdString(PhAssetServer::resolveSource(*asset)));
@@ -1154,24 +1162,61 @@ void PhPropertyModel::updatePreview() {
         }
       }
     }
-    QPointer<PhPropertyModel> self(this);
-    const std::string cached = ts->requestThumbnail(
-        *asset, kPreviewSize, [self, assetPath](const std::string &file) {
-          if (file.empty() || !self)
-            return;
-          const QString path = QString::fromStdString(file);
-          QMetaObject::invokeMethod(
-              self,
-              [self, assetPath, path] {
-                if (!self || self->_previewAssetPath != assetPath ||
-                    self->_orbitPreview || self->_videoPlaying)
-                  return;
-                self->_previewSource = versionedFileUrl(path);
-                emit self->previewChanged();
-              },
-              Qt::QueuedConnection);
-        });
-    source = versionedFileUrl(QString::fromStdString(cached));
+    if (kind == QStringLiteral("texture")) {
+      // Live texture (video / webcam / render target): hold an enable claim
+      // while selected and poll for new frames; static thumbnails would only
+      // ever show a stale first frame.
+      if (auto texture =
+              std::dynamic_pointer_cast<PhTextureResource>(_resource)) {
+        if (_previewTexture != texture) {
+          resetInteractivePreview();
+          _previewTexture = texture;
+          _lastTextureFrame = nullptr;
+          texture->enable();
+          if (!_textureTimer) {
+            _textureTimer = new QTimer(this);
+            _textureTimer->setInterval(33);
+            connect(_textureTimer, &QTimer::timeout, this,
+                    &PhPropertyModel::stepTexturePreview);
+          }
+          _textureTimer->start();
+        }
+        if (assetPath != _previewAssetPath || kind != _previewKind ||
+            info != _previewInfo) {
+          _previewAssetPath = assetPath;
+          _previewKind = kind;
+          _previewInfo = info;
+          _previewSource.clear();
+          emit previewChanged();
+        }
+        stepTexturePreview();
+        return;
+      }
+    }
+    if (ts && ts->supportsType(asset->typeName)) {
+      QPointer<PhPropertyModel> self(this);
+      const std::string cached = ts->requestThumbnail(
+          *asset, kPreviewSize, [self, assetPath](const std::string &file) {
+            if (file.empty() || !self)
+              return;
+            const QString path = QString::fromStdString(file);
+            QMetaObject::invokeMethod(
+                self,
+                [self, assetPath, path] {
+                  if (!self || self->_previewAssetPath != assetPath ||
+                      self->_orbitPreview || self->_videoPlaying)
+                    return;
+                  self->_previewSource = versionedFileUrl(path);
+                  emit self->previewChanged();
+                },
+                Qt::QueuedConnection);
+          });
+      source = versionedFileUrl(QString::fromStdString(cached));
+    } else {
+      // Not previewable at all: hide the footer.
+      kind.clear();
+      info.clear();
+    }
   }
   // A live session (orbit / playing video) owns the source for the same
   // selection; don't stomp it with the static thumbnail on header refreshes.
@@ -1193,7 +1238,42 @@ void PhPropertyModel::resetInteractivePreview() {
   if (_videoTimer)
     _videoTimer->stop();
   _videoPlaying = false;
+  if (_previewTexture) {
+    _previewTexture->disable();
+    _previewTexture.reset();
+  }
+  _lastTextureFrame = nullptr;
+  if (_textureTimer)
+    _textureTimer->stop();
   PhLiveImageProvider::unpublish(kLivePreviewKey);
+}
+
+void PhPropertyModel::stepTexturePreview() {
+  if (!_previewTexture)
+    return;
+  // Owners normally pump streaming textures once per frame; with no scene
+  // displaying this texture the preview is the owner (idempotent when a scene
+  // also updates it).
+  _previewTexture->update();
+  auto frame = _previewTexture->acquireImage();
+  if (!frame || !frame->isValid() || frame.get() == _lastTextureFrame)
+    return;
+  // First frame of the selection: snapshot it into the thumbnail cache so the
+  // asset browser gains a thumbnail for content offline providers cannot
+  // reach (webcam, render targets). 128 matches the browser's request size.
+  if (!_lastTextureFrame) {
+    auto *as =
+        _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+    const PhAsset *asset =
+        as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
+    if (asset && ts)
+      ts->storeThumbnail(*asset, 128, frame);
+  }
+  _lastTextureFrame = frame.get();
+  PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
+  _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
+  emit previewChanged();
 }
 
 void PhPropertyModel::orbitPreview(qreal dx, qreal dy) {

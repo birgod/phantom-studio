@@ -12,6 +12,7 @@
 #include "PhScene3dThumbnailProvider.hpp"
 #include "PhThread.hpp"
 #include "PhThumbnailProvider.hpp"
+#include "PhVideoTextureThumbnailProvider.hpp"
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -42,8 +43,8 @@ bool isFresh(const fs::path &cachePath, const fs::path &sourcePath) {
 
 // Fit into a size x size box (never upscale) and normalize to a PNG-friendly
 // format.
-std::shared_ptr<PhImage> fitForEncode(std::shared_ptr<PhImage> image,
-                                      int size) {
+std::shared_ptr<const PhImage>
+fitForEncode(std::shared_ptr<const PhImage> image, int size) {
   if (!image || !image->isValid())
     return nullptr;
   const PhPixelFormat format = image->format();
@@ -59,6 +60,21 @@ std::shared_ptr<PhImage> fitForEncode(std::shared_ptr<PhImage> image,
   const int tw = w >= h ? size : std::max(1, w * size / h);
   const int th = h >= w ? size : std::max(1, h * size / w);
   return PhImageOps::resize(*image, tw, th);
+}
+
+// Fit + encode into the cache file; returns the written path (empty on
+// failure).
+std::string writeCache(const std::string &assetId, int size,
+                       std::shared_ptr<const PhImage> image) {
+  auto fitted = fitForEncode(std::move(image), size);
+  if (!fitted || !fitted->isValid())
+    return {};
+  const fs::path path = cacheFile(assetId, size);
+  std::error_code ec;
+  fs::create_directories(path.parent_path(), ec);
+  if (!fitted->save(PhFilePath::toUtf8(path).c_str()))
+    return {};
+  return PhFilePath::toUtf8(path);
 }
 
 } // namespace
@@ -91,16 +107,8 @@ struct PhThumbnailServer::Impl {
     PhThumbnailProvider *provider = findProvider(job.asset.typeName);
     if (!provider)
       return {};
-    auto image = fitForEncode(
-        provider->generate(job.asset, job.sourcePath, job.size), job.size);
-    if (!image || !image->isValid())
-      return {};
-    const fs::path path = cacheFile(job.asset.id, job.size);
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
-    if (!image->save(PhFilePath::toUtf8(path).c_str()))
-      return {};
-    return PhFilePath::toUtf8(path);
+    return writeCache(job.asset.id, job.size,
+                      provider->generate(job.asset, job.sourcePath, job.size));
   }
 
   void run() {
@@ -133,6 +141,7 @@ bool PhThumbnailServer::initialize() {
   registerProvider(std::make_unique<PhAudioThumbnailProvider>());
   registerProvider(std::make_unique<PhScene3dThumbnailProvider>());
   registerProvider(std::make_unique<PhMaterialThumbnailProvider>());
+  registerProvider(std::make_unique<PhVideoTextureThumbnailProvider>());
   return true;
 }
 
@@ -237,6 +246,13 @@ void PhThumbnailServer::update() {
   for (const auto &callback : job.callbacks)
     if (callback)
       callback(path);
+}
+
+bool PhThumbnailServer::storeThumbnail(const PhAsset &asset, int size,
+                                       std::shared_ptr<const PhImage> image) {
+  if (asset.id.empty())
+    return false;
+  return !writeCache(asset.id, size, std::move(image)).empty();
 }
 
 void PhThumbnailServer::invalidate(const std::string &assetId) {

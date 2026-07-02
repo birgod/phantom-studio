@@ -15,6 +15,11 @@ bool PhMediaThumbnailProvider::canHandle(const std::string &typeName) const {
 std::shared_ptr<PhImage>
 PhMediaThumbnailProvider::generate(const PhAsset &asset,
                                    const std::string &sourcePath, int size) {
+  return decodePosterFrame(sourcePath);
+}
+
+std::shared_ptr<PhImage>
+PhMediaThumbnailProvider::decodePosterFrame(const std::string &sourcePath) {
   PhMediaDecoder decoder;
   if (!decoder.open(sourcePath, true, false))
     return nullptr;

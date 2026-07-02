@@ -29,6 +29,7 @@ class PhCommandServer;
 class PhScene3dPreview;
 class PhMaterial3dPreview;
 class PhMediaDecoder;
+class PhTextureResource;
 class QTimer;
 
 class PhPropertyModel : public QObject {
@@ -454,9 +455,11 @@ private:
   // Recompute the preview footer for the current selection; async thumbnail
   // results are applied via applyPreviewSource when they land.
   void updatePreview();
-  // Tear down orbit session / video playback when the selection moves on.
+  // Tear down orbit session / video playback / texture claim when the
+  // selection moves on.
   void resetInteractivePreview();
   void stepVideoPreview();
+  void stepTexturePreview();
 
   // Route a Resource-owned property write through the active edit gesture (live
   // apply) or emit a single command when no gesture is active. Scene-owned
@@ -525,6 +528,11 @@ private:
   std::unique_ptr<PhMediaDecoder> _videoDecoder;
   QTimer *_videoTimer = nullptr;
   bool _videoPlaying = false;
+  // Live texture preview: holds an enable claim while selected; frames are
+  // polled and published only when the shared image identity changes.
+  std::shared_ptr<PhTextureResource> _previewTexture;
+  const void *_lastTextureFrame = nullptr;
+  QTimer *_textureTimer = nullptr;
   std::string _nodeId;
   std::string _node2dId;
   std::string _objectId;

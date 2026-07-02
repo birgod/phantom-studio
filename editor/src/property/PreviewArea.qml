@@ -21,7 +21,7 @@ Rectangle {
             return videoViewer
         if (kind === "audio")
             return audioViewer
-        if (kind === "material")
+        if (kind === "material" || kind === "texture")
             return liveViewer
         return imageViewer
     }
@@ -104,7 +104,8 @@ Rectangle {
             Text {
                 anchors.centerIn: parent
                 visible: propertyModel.previewSource === ""
-                text: "Generating…"
+                text: propertyModel.previewKind === "texture" ? "No frames yet"
+                                                              : "Generating…"
                 color: "#555555"; font.pixelSize: 11
             }
         }

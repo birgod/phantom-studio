@@ -597,10 +597,18 @@ QString thumbnailUrl(const QString &filePath) {
 
 QString PhAssetBrowserModel::ensureThumbnail(const PhAsset &asset,
                                              const QString &assetPath) {
-  if (!_ts || !_ts->supportsType(asset.typeName))
+  if (!_ts)
+    return {};
+  // A fresh cached file is served even for types without a provider: live
+  // previews snapshot streaming textures (webcam / render targets) into the
+  // cache via storeThumbnail.
+  const std::string cached = _ts->cachedPath(asset, kThumbnailSize);
+  if (!cached.empty())
+    return thumbnailUrl(QString::fromStdString(cached));
+  if (!_ts->supportsType(asset.typeName))
     return {};
   QPointer<PhAssetBrowserModel> self(this);
-  const std::string cached = _ts->requestThumbnail(
+  const std::string generated = _ts->requestThumbnail(
       asset, kThumbnailSize, [self, assetPath](const std::string &file) {
         if (file.empty() || !self)
           return;
@@ -613,7 +621,7 @@ QString PhAssetBrowserModel::ensureThumbnail(const PhAsset &asset,
             },
             Qt::QueuedConnection);
       });
-  return thumbnailUrl(QString::fromStdString(cached));
+  return thumbnailUrl(QString::fromStdString(generated));
 }
 
 void PhAssetBrowserModel::applyThumbnail(const QString &assetPath,

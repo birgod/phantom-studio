@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+class PhImage;
 class PhThumbnailProvider;
 struct PhAsset;
 
@@ -47,4 +48,10 @@ public:
 
   // Drop cached thumbnails of this asset (all sizes).
   void invalidate(const std::string &assetId);
+
+  // Write `image` straight into the cache as the asset's thumbnail (fitted +
+  // PNG-encoded). Lets live previews snapshot streaming content (webcam,
+  // render targets) that offline providers cannot generate.
+  bool storeThumbnail(const PhAsset &asset, int size,
+                      std::shared_ptr<const PhImage> image);
 };
