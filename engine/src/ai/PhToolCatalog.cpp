@@ -1,8 +1,12 @@
 #include "PhToolCatalog.hpp"
 #include "PhAddGraphNodeCommand.hpp"
+#include "PhAsset.hpp"
+#include "PhAssetServer.hpp"
+#include "PhBase64.hpp"
 #include "PhCommandServer.hpp"
 #include "PhConnectGraphCommand.hpp"
 #include "PhEngine.hpp"
+#include "PhFile.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
@@ -16,9 +20,11 @@
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
+#include "PhThumbnailServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <algorithm>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -543,5 +549,95 @@ void PhToolCatalog::installSceneTools() {
          if (!found)
            throw std::runtime_error("node not found: " + nodeId);
          return true;
+       }});
+}
+
+namespace {
+PhAssetServer *assetServer() {
+  return PhEngine::getInstance().getSubsystem<PhAssetServer>();
+}
+
+// Resolve an "asset" argument that may be an asset id or a project path (with
+// an optional "#<sub>" container-subresource fragment).
+const PhAsset *resolveAssetArg(const std::string &ref, PhAsset &synthetic) {
+  auto *as = assetServer();
+  if (!as || ref.empty())
+    return nullptr;
+  const auto hash = ref.find('#');
+  const std::string base = ref.substr(0, hash);
+  const PhAsset *owner = as->getById(base);
+  if (!owner)
+    owner = as->getByPath(base);
+  if (!owner)
+    return nullptr;
+  if (hash == std::string::npos)
+    return owner;
+  // Container subresource: synthesize an asset keyed by the global id, backed
+  // by the owner's source (the sub-resource provider matches on '#').
+  synthetic = *owner;
+  synthetic.id = owner->id + "#" + ref.substr(hash + 1);
+  synthetic.typeName.clear();
+  return &synthetic;
+}
+} // namespace
+
+void PhToolCatalog::installAssetTools() {
+  add({"asset_list",
+       "List the project's assets (id, name, type, path). Use an id or path "
+       "with asset_thumbnail to view one.",
+       Json{{"type", "object"}, {"properties", Json::object()}},
+       [](const Json &) -> Json {
+         auto *as = assetServer();
+         if (!as)
+           throw std::runtime_error("asset server unavailable");
+         Json assets = Json::array();
+         for (const PhAsset *asset : as->allAssets())
+           assets.push_back({{"id", asset->id},
+                             {"name", asset->originalName},
+                             {"type", asset->typeName},
+                             {"path", PhAssetServer::resolveSource(*asset)}});
+         return assets;
+       }});
+
+  add({"asset_thumbnail",
+       "Render an asset's preview and return it as an image so you can see it. "
+       "Params: { asset: <id or path, optionally '#<sub>' for a 3D model's "
+       "mesh/material/texture>, size? (px, default 256) }.",
+       [] {
+         Json schema = Json{{"type", "object"},
+                            {"properties",
+                             {{"asset", {{"type", "string"}}},
+                              {"size", {{"type", "integer"}}}}},
+                            {"required", Json::array({"asset"})}};
+         return schema;
+       }(),
+       [](const Json &args) -> Json {
+         auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+         if (!ts)
+           throw std::runtime_error("thumbnail server unavailable");
+         const std::string ref = args.at("asset").get<std::string>();
+         int size = args.value("size", 256);
+         size = std::clamp(size, 16, 1024);
+
+         PhAsset synthetic;
+         const PhAsset *asset = resolveAssetArg(ref, synthetic);
+         if (!asset)
+           throw std::runtime_error("asset not found: " + ref);
+         if (!ts->supports(*asset))
+           throw std::runtime_error("no thumbnail for asset type: " + ref);
+
+         const std::string path = ts->generateThumbnail(*asset, size);
+         if (path.empty())
+           throw std::runtime_error("thumbnail generation failed: " + ref);
+
+         PhFile file(path);
+         if (!file.open(PhFile::ReadOnly))
+           throw std::runtime_error("cannot read thumbnail: " + path);
+         const std::vector<uint8_t> bytes = file.readAllBytes();
+         const std::string base64 = phBase64Encode(bytes.data(), bytes.size());
+         // MCP image content block.
+         return Json{{"content", Json::array({{{"type", "image"},
+                                               {"data", base64},
+                                               {"mimeType", "image/png"}}})}};
        }});
 }

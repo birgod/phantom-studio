@@ -100,6 +100,11 @@ struct PhMcpServer::Impl {
                       {"isError", true}};
         }
       }
+      // A tool may return ready-made MCP content blocks (e.g. image data);
+      // pass them through. Otherwise the plain result is rendered as text.
+      if (result.is_object() && result.contains("content") &&
+          result["content"].is_array())
+        return Json{{"content", result["content"]}, {"isError", false}};
       return Json{{"content", {{{"type", "text"}, {"text", result.dump()}}}},
                   {"isError", false}};
     });
@@ -130,6 +135,7 @@ bool PhMcpServer::initialize() {
     return false;
   _impl->catalog.installReflectionTools();
   _impl->catalog.installSceneTools();
+  _impl->catalog.installAssetTools();
   _impl->initialized = true;
   return true;
 }

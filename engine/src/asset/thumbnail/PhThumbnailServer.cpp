@@ -241,6 +241,18 @@ std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
   return {};
 }
 
+std::string PhThumbnailServer::generateThumbnail(const PhAsset &asset,
+                                                 int size) {
+  const std::string cached = cachedPath(asset, size);
+  if (!cached.empty())
+    return cached;
+  Impl::Job job;
+  job.asset = asset;
+  job.sourcePath = PhAssetServer::resolveSource(asset);
+  job.size = size;
+  return _impl->generateNow(job);
+}
+
 void PhThumbnailServer::update() {
   Impl::Job job;
   {

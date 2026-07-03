@@ -47,6 +47,13 @@ public:
   std::string requestThumbnail(const PhAsset &asset, int size,
                                Callback onReady = {});
 
+  // Synchronous generation: returns the cached path when fresh, otherwise runs
+  // the matching provider inline (no queue) and writes the cache. The provider
+  // executes on the calling thread, so the caller must run on a thread where
+  // the provider's work is safe (e.g. the marshaled GUI/runtime thread for GPU
+  // providers). Empty on failure. Used by request/response tools.
+  std::string generateThumbnail(const PhAsset &asset, int size);
+
   // Drop cached thumbnails of this asset (all sizes).
   void invalidate(const std::string &assetId);
 

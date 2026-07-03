@@ -26,6 +26,7 @@
 #include <PhSceneContainer3dResource.hpp>
 #include <PhThumbnailProvider.hpp>
 #include <PhThumbnailServer.hpp>
+#include <PhToolCatalog.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -456,6 +457,59 @@ TEST(PhRenderTextureReadback, AcquiresClearedColor) {
   EXPECT_NEAR(center.r, 0.0f, 0.05f);
 
   texture->disable();
+  PhEngine::getInstance().finalize();
+}
+
+// The asset_thumbnail MCP tool renders an image asset and returns an MCP image
+// content block (base64 PNG). Skips when no GPU/display.
+TEST(PhAssetThumbnailTool, ReturnsImageContent) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  const auto dir = fs::temp_directory_path() / "ph_asset_tool_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  PhFilePath::setCacheRoot(dir / "cache");
+
+  const fs::path pngPath = dir / "tex.png";
+  PhImage::createSolid(48, 48, PhColor(1.0f, 0.0f, 0.0f))
+      ->save(PhFilePath::toUtf8(pngPath).c_str());
+
+  PhAsset asset;
+  asset.id = "asset-tool-test";
+  asset.typeName = "PhImageTextureResource";
+  asset.mode = "copy";
+  asset.source = PhFilePath::toUtf8(pngPath);
+  asset.originalName = "tex";
+  const fs::path assetPath = dir / "tex.asset";
+  ASSERT_TRUE(asset.save(PhFilePath::toUtf8(assetPath)));
+
+  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_TRUE(as && as->loadAsset(PhFilePath::toUtf8(assetPath)));
+
+  PhToolCatalog catalog;
+  catalog.installAssetTools();
+  ASSERT_TRUE(catalog.has("asset_thumbnail") && catalog.has("asset_list"));
+
+  // asset_list includes the registered asset.
+  const auto list = catalog.call("asset_list", nlohmann::json::object());
+  ASSERT_TRUE(list.is_array());
+  bool found = false;
+  for (const auto &a : list)
+    if (a.value("id", std::string()) == asset.id)
+      found = true;
+  EXPECT_TRUE(found);
+
+  // asset_thumbnail by id → image content block.
+  const auto result =
+      catalog.call("asset_thumbnail", {{"asset", asset.id}, {"size", 64}});
+  ASSERT_TRUE(result.contains("content") && result["content"].is_array());
+  const auto &block = result["content"][0];
+  EXPECT_EQ(block.value("type", std::string()), "image");
+  EXPECT_EQ(block.value("mimeType", std::string()), "image/png");
+  EXPECT_FALSE(block.value("data", std::string()).empty());
+
+  fs::remove_all(dir);
   PhEngine::getInstance().finalize();
 }
 

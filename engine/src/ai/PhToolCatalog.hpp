@@ -50,6 +50,13 @@ public:
   // PhSceneServer and the readonly per-scene object directory snapshot.
   void installSceneTools();
 
+  // Register the asset tools: asset_list (enumerate project assets) and
+  // asset_thumbnail (render an asset preview and return it as an MCP image
+  // content block, so an AI can *see* the asset). GPU-backed thumbnails run on
+  // the caller's thread — install where tool calls are marshaled to a
+  // GPU-safe thread.
+  void installAssetTools();
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
