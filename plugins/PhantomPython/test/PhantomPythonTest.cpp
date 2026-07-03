@@ -65,6 +65,40 @@ if len(types) > 10:
                                  "python");
 }
 
+TEST_F(PhantomPythonTest, ReflectionIntrospection) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+types = PhEngine.list_types()
+assert "PhConsoleSession" in types
+assert PhEngine.has_type("PhConsoleSession")
+assert not PhEngine.has_type("__missing_type__")
+
+desc = PhEngine.describe_type("PhConsoleSession")
+assert desc["name"] == "PhConsoleSession"
+assert desc["singleton"] is False
+assert len(desc["constructors"]) >= 1
+
+properties = {p["name"]: p for p in desc["properties"]}
+assert "language" in properties
+assert properties["entries"]["readOnly"] is True
+
+methods = {m["name"]: m for m in desc["methods"]}
+assert "submit" in methods
+assert methods["submit"]["static"] is False
+assert len(methods["submit"]["parameters"]) == 1
+
+try:
+    PhEngine.describe_type("__missing_type__")
+    raise AssertionError("expected unknown type failure")
+except RuntimeError as e:
+    assert "__missing_type__" in str(e)
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+}
+
 TEST_F(PhantomPythonTest, SingletonBehavior) {
   scriptingServer->executeString(R"(
 import PhEngine
@@ -86,6 +120,60 @@ assert 'initialize' in methods
 assert 'finalize' in methods
 )",
                                  "python");
+}
+
+TEST_F(PhantomPythonTest, ReflectedObjectReturnIsWrappedWithoutConstruction) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+date = PhEngine.PhDateTime.fromUnixSeconds(0)
+assert date.__class__.__name__ == "PhDateTime"
+assert date.toIso8601().startswith("1970-")
+
+server = PhEngine.PhConsoleServer()
+session = server.createSession("python-return-wrapper-test")
+assert session.__class__.__name__ == "PhConsoleSession"
+session.language = "python"
+session.prompt = "wrapped> "
+same_session = server.getSession("python-return-wrapper-test")
+assert same_session.__class__.__name__ == "PhConsoleSession"
+assert same_session.language == "python"
+assert same_session.prompt == "wrapped> "
+server.closeSession("python-return-wrapper-test")
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+}
+
+TEST_F(PhantomPythonTest, ReflectedMethodsAcceptKeywordArguments) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+server = PhEngine.PhConsoleServer()
+session = server.createSession(id="python-keyword-args-test")
+session.language = "python"
+
+entry = session.submit(code="print('keyword args ok')")
+assert entry.success
+assert "keyword args ok" in entry.output
+
+same = server.getSession(id="python-keyword-args-test")
+assert same.language == "python"
+
+try:
+    session.submit(text="bad")
+    raise AssertionError("expected keyword failure")
+except RuntimeError as e:
+    msg = str(e)
+    assert "submit" in msg
+    assert "unexpected keyword" in msg
+
+server.closeSession(id="python-keyword-args-test")
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
 TEST_F(PhantomPythonTest, CheckRegisteredServers) {
@@ -150,6 +238,56 @@ TEST_F(PhantomPythonTest, ConsoleSessionRunsPython) {
   EXPECT_EQ(session->entries().size(), 2u);
 
   consoleServer->closeSession(sessionId);
+}
+
+TEST_F(PhantomPythonTest, ReflectedMethodFailureRaisesDiagnostic) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+console = PhEngine.PhConsoleSession()
+console.language = "python"
+assert console.language == "python"
+
+entry = console.submit("print('bound method ok')")
+assert entry.success
+assert "bound method ok" in entry.output
+
+try:
+    console.submit()
+    raise AssertionError("expected argument count failure")
+except RuntimeError as e:
+    msg = str(e)
+    assert "submit" in msg
+    assert "expects" in msg
+
+try:
+    console.submit(123)
+    raise AssertionError("expected type mismatch failure")
+except RuntimeError as e:
+    msg = str(e)
+    assert "submit" in msg
+    assert "type mismatch" in msg
+
+try:
+    console.language = 123
+    raise AssertionError("expected property type mismatch")
+except RuntimeError as e:
+    msg = str(e)
+    assert "language" in msg
+    assert "type mismatch" in msg
+
+try:
+    PhEngine.PhConsoleSession(123)
+    raise AssertionError("expected constructor failure")
+except RuntimeError as e:
+    msg = str(e)
+    assert "PhConsoleSession" in msg
+    assert "constructor" in msg
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_TRUE(result.error.empty());
 }
 
 TEST_F(PhantomPythonTest, ScriptNodeRunsPython) {

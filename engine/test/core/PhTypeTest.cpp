@@ -3,6 +3,7 @@
 #include <PhSignalInfo.hpp>
 #include <PhTypeTraits.hpp>
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <string>
 
 // --- Test Classes ---
@@ -36,6 +37,7 @@ public:
   void setEnabled(bool e) { _enabled = e; }
   int32_t calculate(int32_t x, int32_t y) { return _value + x * y; }
   void voidMethod() { _value++; }
+  void throwingMethod() { throw std::runtime_error("requested failure"); }
   float constMethod(float x) const { return _speed * x; }
   static int32_t staticMethod(int32_t a, int32_t b) { return a + b; }
   static void staticVoidMethod() {}
@@ -289,6 +291,7 @@ PH_REGISTRATION {
       .method("calculate", &TestClass::calculate)
       .parameter_names({"x", "y"})
       .method("voidMethod", &TestClass::voidMethod)
+      .method("throwingMethod", &TestClass::throwingMethod)
       .method("constMethod", &TestClass::constMethod)
       .static_method("staticMethod", &TestClass::staticMethod)
       .static_method("staticVoidMethod", &TestClass::staticVoidMethod)
@@ -546,6 +549,39 @@ TEST(PhTypeTest, DefaultArguments) {
   EXPECT_FALSE(obj_fail);
 }
 
+TEST(PhTypeTest, TryCreateReportsSuccessAndDiagnostics) {
+  auto *type = PhTypeRegistry::getType<DefaultArgClass>();
+  ASSERT_NE(type, nullptr);
+
+  PhCreateResult ok = type->tryCreate({1});
+  ASSERT_TRUE(ok.success) << ok.diagnostic;
+  auto instance = ok.value.getObjectRef();
+  ASSERT_TRUE(instance);
+  auto *object = static_cast<DefaultArgClass *>(instance.get());
+  EXPECT_EQ(object->value1, 1);
+  EXPECT_EQ(object->value2, 100);
+  EXPECT_EQ(object->value3, "default");
+
+  PhCreateResult wrongCount = type->tryCreate({});
+  EXPECT_FALSE(wrongCount.success);
+  EXPECT_NE(wrongCount.diagnostic.find("constructor"), std::string::npos);
+
+  PhCreateResult wrongType = type->tryCreate({std::string("bad")});
+  EXPECT_FALSE(wrongType.success);
+  EXPECT_NE(wrongType.diagnostic.find("type mismatch"), std::string::npos);
+
+  auto *singletonType = PhTypeRegistry::getType<MySingleton>();
+  ASSERT_NE(singletonType, nullptr);
+
+  PhCreateResult singletonOk = singletonType->tryCreate();
+  EXPECT_TRUE(singletonOk.success) << singletonOk.diagnostic;
+
+  PhCreateResult singletonWrongCount = singletonType->tryCreate({1});
+  EXPECT_FALSE(singletonWrongCount.success);
+  EXPECT_NE(singletonWrongCount.diagnostic.find("singleton"),
+            std::string::npos);
+}
+
 TEST(PhTypeTest, PropertyGetterSetter) {
   auto instance = PhType<TestClass>::create();
   ASSERT_TRUE(instance);
@@ -583,6 +619,43 @@ TEST(PhTypeTest, ReadOnlyProperty) {
   EXPECT_FALSE(result);
 }
 
+TEST(PhTypeTest, TryPropertyAccessReportsDiagnostics) {
+  auto instance = PhType<TestClass>::create();
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<TestClass>();
+  ASSERT_NE(type, nullptr);
+
+  PhPropertyResult getOk = type->tryGetPropertyValue(instance.get(), "value");
+  ASSERT_TRUE(getOk.success) << getOk.diagnostic;
+  EXPECT_EQ(getOk.value.toInt32(), 0);
+
+  PhPropertyResult setOk =
+      type->trySetPropertyValue(instance.get(), "value", 7);
+  EXPECT_TRUE(setOk.success) << setOk.diagnostic;
+  EXPECT_EQ(instance->getValue(), 7);
+
+  PhPropertyResult missing =
+      type->tryGetPropertyValue(instance.get(), "missing");
+  EXPECT_FALSE(missing.success);
+  EXPECT_NE(missing.diagnostic.find("missing"), std::string::npos);
+
+  PhPropertyResult nullObject = type->tryGetPropertyValue(nullptr, "value");
+  EXPECT_FALSE(nullObject.success);
+  EXPECT_NE(nullObject.diagnostic.find("requires an object"),
+            std::string::npos);
+
+  PhPropertyResult readOnly =
+      type->trySetPropertyValue(instance.get(), "readOnlySpeed", 1.0f);
+  EXPECT_FALSE(readOnly.success);
+  EXPECT_NE(readOnly.diagnostic.find("read-only"), std::string::npos);
+
+  PhPropertyResult wrongType =
+      type->trySetPropertyValue(instance.get(), "name", 123);
+  EXPECT_FALSE(wrongType.success);
+  EXPECT_NE(wrongType.diagnostic.find("type mismatch"), std::string::npos);
+}
+
 TEST(PhTypeTest, MethodInvocation) {
   auto instance = PhType<TestClass>::create(10);
   ASSERT_TRUE(instance);
@@ -591,6 +664,53 @@ TEST(PhTypeTest, MethodInvocation) {
 
   PhVariant result = type->invoke("calculate", instance.get(), {5, 3});
   EXPECT_EQ(result.toInt32(), 25);
+}
+
+TEST(PhTypeTest, TryInvokeReportsSuccessAndDiagnostics) {
+  auto instance = PhType<TestClass>::create(10);
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<TestClass>();
+  ASSERT_NE(type, nullptr);
+
+  PhInvokeResult ok = type->tryInvoke("calculate", instance.get(), {5, 3});
+  ASSERT_TRUE(ok.success) << ok.diagnostic;
+  EXPECT_TRUE(ok.diagnostic.empty());
+  EXPECT_EQ(ok.value.toInt32(), 25);
+
+  PhInvokeResult missing = type->tryInvoke("missing", instance.get(), {});
+  EXPECT_FALSE(missing.success);
+  EXPECT_NE(missing.diagnostic.find("missing"), std::string::npos);
+
+  PhInvokeResult nullInstance = type->tryInvoke("calculate", nullptr, {1, 2});
+  EXPECT_FALSE(nullInstance.success);
+  EXPECT_NE(nullInstance.diagnostic.find("requires an object"),
+            std::string::npos);
+
+  PhInvokeResult wrongCount = type->tryInvoke("calculate", instance.get(), {1});
+  EXPECT_FALSE(wrongCount.success);
+  EXPECT_NE(wrongCount.diagnostic.find("expects"), std::string::npos);
+
+  PhInvokeResult wrongType =
+      type->tryInvoke("calculate", instance.get(), {std::string("bad"), 2});
+  EXPECT_FALSE(wrongType.success);
+  EXPECT_NE(wrongType.diagnostic.find("type mismatch"), std::string::npos);
+
+  PhInvokeResult thrown = type->tryInvoke("throwingMethod", instance.get(), {});
+  EXPECT_FALSE(thrown.success);
+  EXPECT_NE(thrown.diagnostic.find("requested failure"), std::string::npos);
+}
+
+TEST(PhTypeTest, TryInvokeAppliesDefaultArguments) {
+  auto instance = PhType<DefaultArgClass>::create(0);
+  ASSERT_TRUE(instance);
+
+  auto *type = PhTypeRegistry::getType<DefaultArgClass>();
+  ASSERT_NE(type, nullptr);
+
+  PhInvokeResult result = type->tryInvoke("sum", instance.get(), {1});
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_EQ(result.value.toInt32(), 31);
 }
 
 TEST(PhTypeTest, VoidMethod) {

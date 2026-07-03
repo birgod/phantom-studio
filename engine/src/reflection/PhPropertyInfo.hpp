@@ -1,13 +1,22 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhVariant.hpp"
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
-class PhVariant;
 class PhTypeInfo;
+
+struct PH_API PhPropertyResult {
+  bool success = false;
+  PhVariant value;
+  std::string diagnostic;
+
+  static PhPropertyResult ok(PhVariant value = PhVariant());
+  static PhPropertyResult fail(std::string diagnostic);
+};
 
 class PH_API PhPropertyInfo {
 private:
@@ -26,6 +35,8 @@ public:
   bool isValid() const noexcept;
   PhVariant getValue(void *object) const;
   bool setValue(void *object, const PhVariant &value);
+  PhPropertyResult tryGetValue(void *object) const;
+  PhPropertyResult trySetValue(void *object, const PhVariant &value) const;
 
   const std::string &getName() const;
   void setName(const std::string &name);

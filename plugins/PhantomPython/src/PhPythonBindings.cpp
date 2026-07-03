@@ -6,11 +6,14 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <Python.h>
+#include <algorithm>
 #include <filesystem>
+#include <format>
 #include <pybind11/embed.h>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include <unordered_set>
 
 namespace py = pybind11;
 using namespace py::literals;
@@ -63,6 +66,308 @@ struct PythonStreamCapture {
     active = false;
   }
 };
+
+py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
+                               const std::vector<PhVariant> &args) {
+  PhInvokeResult result = methodInfo->tryCall(object, args);
+  if (!result.success) {
+    throw std::runtime_error(result.diagnostic);
+  }
+  return PhPythonBindings::toPyObject(result.value);
+}
+
+PhVariant keywordValue(py::kwargs kwargs, const std::string &name) {
+  return PhPythonBindings::toPhVariant(
+      kwargs[py::str(name)].cast<py::object>());
+}
+
+std::vector<PhVariant>
+buildKeywordArguments(const std::vector<PhParameterInfo> &parameters,
+                      py::args args, py::kwargs kwargs,
+                      const std::string &callableName) {
+  std::vector<PhVariant> result;
+  result.reserve(parameters.size());
+
+  if (args.size() > parameters.size()) {
+    throw std::runtime_error(
+        std::format("{} expects at most {} arguments, got {}", callableName,
+                    parameters.size(), args.size()));
+  }
+
+  std::unordered_set<std::string> consumedKeywords;
+  for (size_t i = 0; i < parameters.size(); ++i) {
+    const std::string &parameterName = parameters[i].getName();
+    const bool hasKeyword =
+        !parameterName.empty() && kwargs.contains(py::str(parameterName));
+
+    if (i < args.size()) {
+      if (hasKeyword) {
+        throw std::runtime_error(
+            std::format("{} got multiple values for argument '{}'",
+                        callableName, parameterName));
+      }
+      result.push_back(
+          PhPythonBindings::toPhVariant(args[i].cast<py::object>()));
+      continue;
+    }
+
+    if (hasKeyword) {
+      result.push_back(keywordValue(kwargs, parameterName));
+      consumedKeywords.insert(parameterName);
+      continue;
+    }
+
+    if (parameters[i].hasDefaultValue()) {
+      result.push_back(parameters[i].getDefaultValue());
+      continue;
+    }
+
+    break;
+  }
+
+  for (const auto &item : kwargs) {
+    std::string key = py::str(item.first);
+    bool known = false;
+    for (const auto &parameter : parameters) {
+      if (parameter.getName() == key) {
+        known = true;
+        break;
+      }
+    }
+    if (!known) {
+      throw std::runtime_error(std::format(
+          "{} got an unexpected keyword argument '{}'", callableName, key));
+    }
+    if (!consumedKeywords.contains(key)) {
+      throw std::runtime_error(std::format(
+          "{} could not bind keyword argument '{}'", callableName, key));
+    }
+  }
+
+  return result;
+}
+
+std::vector<PhVariant> buildMethodArguments(const PhMethodInfo *methodInfo,
+                                            py::args args, py::kwargs kwargs) {
+  if (!kwargs || kwargs.empty()) {
+    std::vector<PhVariant> result;
+    result.reserve(args.size());
+    for (const auto &arg : args)
+      result.push_back(PhPythonBindings::toPhVariant(arg.cast<py::object>()));
+    return result;
+  }
+
+  return buildKeywordArguments(methodInfo->getParameters(), args, kwargs,
+                               "Method '" + methodInfo->getName() + "'");
+}
+
+std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
+                                                 py::args args,
+                                                 py::kwargs kwargs) {
+  if (!kwargs || kwargs.empty()) {
+    std::vector<PhVariant> result;
+    result.reserve(args.size());
+    for (const auto &arg : args)
+      result.push_back(PhPythonBindings::toPhVariant(arg.cast<py::object>()));
+    return result;
+  }
+
+  std::string firstError;
+  for (size_t i = 0; i < typeInfo->getConstructorCount(); ++i) {
+    const PhConstructorInfo *constructorInfo = typeInfo->getConstructorAt(i);
+    if (!constructorInfo)
+      continue;
+
+    try {
+      return buildKeywordArguments(constructorInfo->getParameters(), args,
+                                   kwargs,
+                                   "Constructor '" + typeInfo->getName() + "'");
+    } catch (const std::exception &e) {
+      if (firstError.empty())
+        firstError = e.what();
+    }
+  }
+
+  throw std::runtime_error(firstError.empty()
+                               ? "Type '" + typeInfo->getName() +
+                                     "' has no constructor matching keywords"
+                               : firstError);
+}
+
+py::object wrapReflectedObject(PhTypeInfo *typeInfo,
+                               const std::shared_ptr<void> &object) {
+  if (!typeInfo || !object)
+    return py::none();
+
+  py::module_ module = py::module_::import("PhEngine");
+  py::object pyClass = module.attr(typeInfo->getName().c_str());
+  py::object instance = py::reinterpret_steal<py::object>(
+      PyType_GenericNew(reinterpret_cast<PyTypeObject *>(pyClass.ptr()),
+                        py::tuple().ptr(), py::dict().ptr()));
+
+  instance.attr("_cpp_ptr") = py::capsule(object.get(), "cpp_ptr");
+  auto *holder = new std::shared_ptr<void>(object);
+  instance.attr("_cpp_holder") = py::capsule(holder, "cpp_holder", [](void *p) {
+    delete static_cast<std::shared_ptr<void> *>(p);
+  });
+  return instance;
+}
+
+std::string reflectedTypeName(const std::type_info *type) {
+  if (!type)
+    return "<unknown>";
+
+  if (auto *typeInfo = PhTypeRegistry::getType(type))
+    return typeInfo->getName();
+  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(type))
+    return enumInfo->getName();
+  return type->name();
+}
+
+py::dict describeParameter(const PhParameterInfo &parameter) {
+  py::dict result;
+  result["name"] = parameter.getName();
+  result["type"] = reflectedTypeName(parameter.getType());
+  result["hasDefault"] = parameter.hasDefaultValue();
+  result["default"] =
+      parameter.hasDefaultValue()
+          ? PhPythonBindings::toPyObject(parameter.getDefaultValue())
+          : py::none();
+  return result;
+}
+
+py::list describeParameters(const std::vector<PhParameterInfo> &parameters) {
+  py::list result;
+  for (const auto &parameter : parameters)
+    result.append(describeParameter(parameter));
+  return result;
+}
+
+py::dict describeConstructor(const PhConstructorInfo *constructorInfo) {
+  py::dict result;
+  if (!constructorInfo)
+    return result;
+
+  result["parameters"] = describeParameters(constructorInfo->getParameters());
+  return result;
+}
+
+py::dict describeProperty(const PhPropertyInfo *propertyInfo) {
+  py::dict result;
+  if (!propertyInfo)
+    return result;
+
+  result["name"] = propertyInfo->getName();
+  result["type"] = propertyInfo->getType() ? propertyInfo->getType()->getName()
+                                           : "<unknown>";
+  result["readOnly"] = propertyInfo->isReadOnly();
+  py::list metadataKeys;
+  for (const auto &key : propertyInfo->getMetadataKeys())
+    metadataKeys.append(key);
+  result["metadataKeys"] = metadataKeys;
+  return result;
+}
+
+py::dict describeMethod(const PhMethodInfo *methodInfo) {
+  py::dict result;
+  if (!methodInfo)
+    return result;
+
+  result["name"] = methodInfo->getName();
+  result["returnType"] = reflectedTypeName(methodInfo->getReturnType());
+  result["const"] = methodInfo->isConst();
+  result["static"] = methodInfo->isStatic();
+  result["parameters"] = describeParameters(methodInfo->getParameters());
+  py::list metadataKeys;
+  for (const auto &key : methodInfo->getMetadataKeys())
+    metadataKeys.append(key);
+  result["metadataKeys"] = metadataKeys;
+  return result;
+}
+
+py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
+  py::dict result;
+  if (!typeInfo)
+    return result;
+
+  result["name"] = typeInfo->getName();
+  result["size"] = typeInfo->getSize();
+  result["alignment"] = typeInfo->getAlignment();
+  result["abstract"] = typeInfo->isAbstract();
+  result["singleton"] = typeInfo->isSingleton();
+  result["container"] = typeInfo->isContainer();
+  result["enum"] = typeInfo->isEnum();
+
+  py::list bases;
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo && baseInfo->getType())
+      bases.append(baseInfo->getType()->getName());
+  }
+  result["bases"] = bases;
+
+  py::list constructors;
+  for (size_t i = 0; i < typeInfo->getConstructorCount(); ++i)
+    constructors.append(describeConstructor(typeInfo->getConstructorAt(i)));
+  result["constructors"] = constructors;
+
+  py::list properties;
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i)
+    properties.append(describeProperty(typeInfo->getPropertyAt(i)));
+  result["properties"] = properties;
+
+  py::list methods;
+  for (size_t i = 0; i < typeInfo->getMethodCount(); ++i)
+    methods.append(describeMethod(typeInfo->getMethodAt(i)));
+  result["methods"] = methods;
+
+  py::list metadataKeys;
+  for (const auto &[key, _] : typeInfo->getAllMetadata())
+    metadataKeys.append(key);
+  result["metadataKeys"] = metadataKeys;
+
+  return result;
+}
+
+py::dict describeEnumInfo(const PhEnumInfo *enumInfo) {
+  py::dict result;
+  if (!enumInfo)
+    return result;
+
+  result["name"] = enumInfo->getName();
+  result["flags"] = enumInfo->isFlags();
+  result["inner"] = enumInfo->isInnerEnum();
+  if (auto *parent = enumInfo->getParentType())
+    result["parent"] = parent->getName();
+  else
+    result["parent"] = py::none();
+
+  py::dict values;
+  for (const auto &[name, value] : enumInfo->getValues())
+    values[name.c_str()] = value;
+  result["values"] = values;
+  return result;
+}
+
+std::vector<std::string> sortedTypeNames() {
+  std::vector<std::string> names;
+  for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
+    if (typeInfo && !typeInfo->isContainer())
+      names.push_back(typeInfo->getName());
+  }
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
+std::vector<std::string> sortedEnumNames() {
+  std::vector<std::string> names;
+  for (auto *enumInfo : PhTypeRegistry::getAllEnums()) {
+    if (enumInfo)
+      names.push_back(enumInfo->getName());
+  }
+  std::sort(names.begin(), names.end());
+  return names;
+}
 } // namespace
 
 void PhPythonBindings::initialize() {
@@ -217,18 +522,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
     for (auto *ti : PhTypeRegistry::getAllTypes()) {
       if (ti->getTypeIndex() == var.getTypeIndex()) {
         try {
-          py::module_ m = py::module_::import("PhEngine");
-          py::object pyClass = m.attr(ti->getName().c_str());
-
-          py::object instance = pyClass();
-          instance.attr("_cpp_ptr") = py::capsule(objRef.get(), "cpp_ptr");
-          auto *holder = new std::shared_ptr<void>(objRef);
-          instance.attr("_cpp_holder") =
-              py::capsule(holder, "cpp_holder", [](void *p) {
-                delete static_cast<std::shared_ptr<void> *>(p);
-              });
-
-          return instance;
+          return wrapReflectedObject(ti, objRef);
         } catch (const std::exception &) {
           return py::none();
         }
@@ -448,26 +742,21 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     class_dict["__init__"] = py::cpp_function([](py::args, py::kwargs) {});
 
   } else {
-    class_dict["__init__"] =
-        py::cpp_function([typeInfo](py::args args, py::kwargs kwargs) {
-          if (args.size() == 0) {
-            throw std::runtime_error("__init__ requires self argument");
+    class_dict["__new__"] = py::cpp_function(
+        [typeInfo](py::object cls, py::args args, py::kwargs kwargs) {
+          std::vector<PhVariant> variants =
+              buildConstructorArguments(typeInfo, args, kwargs);
+
+          PhCreateResult createResult = typeInfo->tryCreate(variants);
+          if (!createResult.success) {
+            throw std::runtime_error(createResult.diagnostic);
           }
 
-          py::object self = args[0].cast<py::object>();
+          py::object self = py::reinterpret_steal<py::object>(
+              PyType_GenericNew(reinterpret_cast<PyTypeObject *>(cls.ptr()),
+                                py::tuple().ptr(), py::dict().ptr()));
 
-          std::vector<PhVariant> variants;
-          for (size_t i = 1; i < args.size(); ++i) {
-            variants.push_back(toPhVariant(args[i].cast<py::object>()));
-          }
-
-          PhVariant instance = typeInfo->create(variants);
-          if (!instance.isValid()) {
-            throw std::runtime_error("Failed to create instance of " +
-                                     typeInfo->getName());
-          }
-
-          auto shared = instance.getObjectRef();
+          auto shared = createResult.value.getObjectRef();
           if (shared) {
             self.attr("_cpp_ptr") = py::capsule(shared.get(), "cpp_ptr");
             auto *holder = new std::shared_ptr<void>(shared);
@@ -476,7 +765,11 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                   delete static_cast<std::shared_ptr<void> *>(p);
                 });
           }
+
+          return self;
         });
+
+    class_dict["__init__"] = py::cpp_function([](py::args, py::kwargs) {});
   }
 
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
@@ -488,21 +781,31 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
     auto getter = py::cpp_function([propInfo](py::object self) -> py::object {
       if (!py::hasattr(self, "_cpp_ptr")) {
-        return py::none();
+        throw std::runtime_error("Missing C++ instance for property '" +
+                                 propInfo->getName() + "'");
       }
       py::capsule capsule = self.attr("_cpp_ptr").cast<py::capsule>();
       void *ptr = capsule;
-      return toPyObject(propInfo->getGetter()(ptr));
+      PhPropertyResult result = propInfo->tryGetValue(ptr);
+      if (!result.success) {
+        throw std::runtime_error(result.diagnostic);
+      }
+      return toPyObject(result.value);
     });
 
     if (!propInfo->isReadOnly() && propInfo->getSetter()) {
       auto setter =
           py::cpp_function([propInfo](py::object self, py::object value) {
             if (!py::hasattr(self, "_cpp_ptr")) {
-              return;
+              throw std::runtime_error("Missing C++ instance for property '" +
+                                       propInfo->getName() + "'");
             }
             void *ptr = self.attr("_cpp_ptr").cast<py::capsule>();
-            propInfo->getSetter()(ptr, toPhVariant(value));
+            PhPropertyResult result =
+                propInfo->trySetValue(ptr, toPhVariant(value));
+            if (!result.success) {
+              throw std::runtime_error(result.diagnostic);
+            }
           });
 
       py::object property_func =
@@ -521,36 +824,39 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       continue;
 
     if (methodInfo->isStatic()) {
-      auto method = py::cpp_function([methodInfo](py::args args) -> py::object {
-        std::vector<PhVariant> variants;
-        for (const auto &arg : args) {
-          variants.push_back(toPhVariant(arg.cast<py::object>()));
-        }
-        PhVariant result = methodInfo->call(nullptr, variants);
-        return toPyObject(result);
-      });
+      auto method = py::cpp_function(
+          [methodInfo](py::args args, py::kwargs kwargs) -> py::object {
+            std::vector<PhVariant> variants =
+                buildMethodArguments(methodInfo, args, kwargs);
+            return callReflectedMethod(methodInfo, nullptr, variants);
+          });
 
       py::object staticmethod_func =
           py::module_::import("builtins").attr("staticmethod");
       class_dict[methodInfo->getName().c_str()] = staticmethod_func(method);
     } else {
-      auto method = py::cpp_function(
-          [methodInfo](py::object self, py::args args) -> py::object {
+      py::dict methodGlobals;
+      methodGlobals["__phantom_invoke"] =
+          py::cpp_function([methodInfo](py::object self, py::args args,
+                                        py::kwargs kwargs) -> py::object {
             if (!py::hasattr(self, "_cpp_ptr")) {
-              return py::none();
+              throw std::runtime_error("Missing C++ instance for method '" +
+                                       methodInfo->getName() + "'");
             }
             py::capsule capsule = self.attr("_cpp_ptr").cast<py::capsule>();
             void *ptr = capsule;
 
-            std::vector<PhVariant> variants;
-            for (const auto &arg : args) {
-              variants.push_back(toPhVariant(arg.cast<py::object>()));
-            }
+            std::vector<PhVariant> variants =
+                buildMethodArguments(methodInfo, args, kwargs);
 
-            PhVariant result = methodInfo->call(ptr, variants);
-            return toPyObject(result);
+            return callReflectedMethod(methodInfo, ptr, variants);
           });
+      py::exec("def __phantom_method(self, *args, **kwargs):\n"
+               "    return __phantom_invoke(self, *args, **kwargs)\n",
+               methodGlobals);
 
+      py::object method = methodGlobals["__phantom_method"];
+      method.attr("__name__") = py::str(methodInfo->getName());
       class_dict[methodInfo->getName().c_str()] = method;
     }
   }
@@ -600,4 +906,30 @@ PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
     PhPythonBindings::bindAllTypes(m);
   } catch (const std::exception &) {
   }
+
+  m.def("list_types", []() { return sortedTypeNames(); });
+
+  m.def("has_type", [](const std::string &name) {
+    return PhTypeRegistry::getTypeByName(name) != nullptr;
+  });
+
+  m.def("describe_type", [](const std::string &name) {
+    auto *typeInfo = PhTypeRegistry::getTypeByName(name);
+    if (!typeInfo)
+      throw std::runtime_error("Unknown reflected type '" + name + "'");
+    return describeTypeInfo(typeInfo);
+  });
+
+  m.def("list_enums", []() { return sortedEnumNames(); });
+
+  m.def("has_enum", [](const std::string &name) {
+    return PhTypeRegistry::getEnumInfoByName(name) != nullptr;
+  });
+
+  m.def("describe_enum", [](const std::string &name) {
+    auto *enumInfo = PhTypeRegistry::getEnumInfoByName(name);
+    if (!enumInfo)
+      throw std::runtime_error("Unknown reflected enum '" + name + "'");
+    return describeEnumInfo(enumInfo);
+  });
 }

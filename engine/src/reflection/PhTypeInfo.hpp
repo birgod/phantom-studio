@@ -6,6 +6,7 @@
 #include "PhSignalInfo.hpp"
 #include "PhVariant.hpp"
 #include <concepts>
+#include <format>
 #include <functional>
 #include <memory>
 #include <span>
@@ -19,6 +20,15 @@ class PhBaseClassInfo;
 class PhEnumInfo;
 class PhContainerInfo;
 
+struct PH_API PhCreateResult {
+  bool success = false;
+  PhVariant value;
+  std::string diagnostic;
+
+  static PhCreateResult ok(PhVariant value);
+  static PhCreateResult fail(std::string diagnostic);
+};
+
 template <typename T>
 concept PhVariantContainer = requires(T t) {
   requires std::ranges::contiguous_range<T>;
@@ -31,6 +41,7 @@ private:
   std::unique_ptr<Impl> _impl;
 
   PhVariant createImpl(std::span<const PhVariant> args);
+  PhCreateResult tryCreateImpl(std::span<const PhVariant> args);
 
 public:
   PhTypeInfo(std::string_view name, const std::type_info &typeInfo);
@@ -83,19 +94,29 @@ public:
 
   template <PhVariantContainer Container>
   PhVariant create(const Container &args) {
+    return tryCreate(args).value;
+  }
+
+  template <PhVariantContainer Container>
+  PhCreateResult tryCreate(const Container &args) {
     std::vector<PhVariant> vec;
     if constexpr (std::ranges::sized_range<Container>) {
       vec.reserve(std::ranges::size(args));
     }
     std::ranges::copy(args, std::back_inserter(vec));
-    return createImpl(vec);
+    return tryCreateImpl(vec);
   }
 
   PhVariant create(std::initializer_list<PhVariant> args) {
-    return createImpl({args.begin(), args.end()});
+    return tryCreate(args).value;
+  }
+
+  PhCreateResult tryCreate(std::initializer_list<PhVariant> args) {
+    return tryCreateImpl({args.begin(), args.end()});
   }
 
   PhVariant create() { return createImpl({}); }
+  PhCreateResult tryCreate() { return tryCreateImpl({}); }
 
   void addProperty(PhPropertyInfo &&prop);
   PhPropertyInfo *getProperty(std::string_view name);
@@ -113,14 +134,23 @@ public:
 #endif
 
   PhVariant getPropertyValue(void *obj, std::string_view name);
+  PhPropertyResult tryGetPropertyValue(void *obj, std::string_view name);
 
   template <typename T>
     requires std::convertible_to<T, PhVariant>
   bool setPropertyValue(void *obj, std::string_view name, T &&value) {
+    return trySetPropertyValue(obj, name, std::forward<T>(value)).success;
+  }
+
+  template <typename T>
+    requires std::convertible_to<T, PhVariant>
+  PhPropertyResult trySetPropertyValue(void *obj, std::string_view name,
+                                       T &&value) {
     if (auto *prop = getProperty(name)) {
-      return prop->setValue(obj, PhVariant(std::forward<T>(value)));
+      return prop->trySetValue(obj, PhVariant(std::forward<T>(value)));
     }
-    return false;
+    return PhPropertyResult::fail(
+        std::format("Type '{}' has no property '{}'", getName(), name));
   }
 
   void addMethod(PhMethodInfo &&method);
@@ -133,6 +163,9 @@ public:
 #ifndef PH_PLATFORM_WINDOWS
   std::span<const PhMethodInfo> getMethods() const;
 #endif
+
+  PhInvokeResult tryInvoke(std::string_view methodName, void *obj,
+                           std::span<const PhVariant> args);
 
   void addSignal(PhSignalInfo &&signal);
   PhSignalInfo *getSignal(std::string_view name);
@@ -148,30 +181,36 @@ public:
   template <PhVariantContainer Container>
   PhVariant invoke(std::string_view methodName, void *obj,
                    const Container &args) {
-    if (auto *method = getMethod(methodName)) {
-      std::vector<PhVariant> vec;
-      if constexpr (std::ranges::sized_range<Container>) {
-        vec.reserve(std::ranges::size(args));
-      }
-      std::ranges::copy(args, std::back_inserter(vec));
-      return method->call(obj, vec);
+    return tryInvoke(methodName, obj, args).value;
+  }
+
+  template <PhVariantContainer Container>
+  PhInvokeResult tryInvoke(std::string_view methodName, void *obj,
+                           const Container &args) {
+    std::vector<PhVariant> vec;
+    if constexpr (std::ranges::sized_range<Container>) {
+      vec.reserve(std::ranges::size(args));
     }
-    return PhVariant();
+    std::ranges::copy(args, std::back_inserter(vec));
+    return tryInvoke(methodName, obj, std::span<const PhVariant>(vec));
   }
 
   PhVariant invoke(std::string_view methodName, void *obj,
                    std::initializer_list<PhVariant> args) {
-    if (auto *method = getMethod(methodName)) {
-      return method->call(obj, std::span<const PhVariant>(args));
-    }
-    return PhVariant();
+    return tryInvoke(methodName, obj, std::span<const PhVariant>(args)).value;
+  }
+
+  PhInvokeResult tryInvoke(std::string_view methodName, void *obj,
+                           std::initializer_list<PhVariant> args) {
+    return tryInvoke(methodName, obj, std::span<const PhVariant>(args));
   }
 
   PhVariant invoke(std::string_view methodName, void *obj) {
-    if (auto *method = getMethod(methodName)) {
-      return method->call(obj, {});
-    }
-    return PhVariant();
+    return tryInvoke(methodName, obj, std::span<const PhVariant>()).value;
+  }
+
+  PhInvokeResult tryInvoke(std::string_view methodName, void *obj) {
+    return tryInvoke(methodName, obj, std::span<const PhVariant>());
   }
 
   void addBaseClass(PhBaseClassInfo &&base);

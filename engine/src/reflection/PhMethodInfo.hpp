@@ -13,6 +13,15 @@
 // Forward declarations
 class PhVariant;
 
+struct PH_API PhInvokeResult {
+  bool success = false;
+  PhVariant value;
+  std::string diagnostic;
+
+  static PhInvokeResult ok(PhVariant value = {});
+  static PhInvokeResult fail(std::string diagnostic);
+};
+
 class PH_API PhMethodInfo {
 private:
   struct Impl;
@@ -28,6 +37,7 @@ public:
   PhMethodInfo &operator=(PhMethodInfo &&) noexcept;
 
   PhVariant call(void *object, std::span<const PhVariant> args) const;
+  PhInvokeResult tryCall(void *object, std::span<const PhVariant> args) const;
 
   const std::string &getName() const;
   void setName(const std::string &name);

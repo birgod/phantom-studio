@@ -1,7 +1,16 @@
 #include "PhMethodInfo.hpp"
+#include "PhReflection.hpp"
 #include "PhVariant.hpp"
+#include <exception>
+#include <format>
 #include <unordered_map>
 #include <utility>
+
+namespace {
+std::string typeName(const std::type_info *type) {
+  return type ? type->name() : "<unknown>";
+}
+} // namespace
 
 struct PhMethodInfo::Impl {
   std::string name;
@@ -50,14 +59,35 @@ PhMethodInfo &PhMethodInfo::operator=(const PhMethodInfo &other) {
 PhMethodInfo::PhMethodInfo(PhMethodInfo &&) noexcept = default;
 PhMethodInfo &PhMethodInfo::operator=(PhMethodInfo &&) noexcept = default;
 
+PhInvokeResult PhInvokeResult::ok(PhVariant value) {
+  PhInvokeResult result;
+  result.success = true;
+  result.value = std::move(value);
+  return result;
+}
+
+PhInvokeResult PhInvokeResult::fail(std::string diagnostic) {
+  PhInvokeResult result;
+  result.success = false;
+  result.diagnostic = std::move(diagnostic);
+  return result;
+}
+
 PhVariant PhMethodInfo::call(void *object,
                              std::span<const PhVariant> args) const {
+  return tryCall(object, args).value;
+}
+
+PhInvokeResult PhMethodInfo::tryCall(void *object,
+                                     std::span<const PhVariant> args) const {
   if (!_impl->invoke) {
-    return PhVariant();
+    return PhInvokeResult::fail(
+        std::format("Method '{}' has no invoker", _impl->name));
   }
 
   if (!isStatic() && object == nullptr) {
-    return PhVariant();
+    return PhInvokeResult::fail(
+        std::format("Method '{}' requires an object instance", _impl->name));
   }
 
   const size_t parameterCount = _impl->parameterTypes.size();
@@ -65,26 +95,40 @@ PhVariant PhMethodInfo::call(void *object,
   const size_t requiredParams = parameterCount - defaultArguments.size();
 
   if (args.size() < requiredParams || args.size() > parameterCount) {
-    return PhVariant();
+    return PhInvokeResult::fail(
+        std::format("Method '{}' expects {} to {} arguments, got {}",
+                    _impl->name, requiredParams, parameterCount, args.size()));
   }
 
   for (size_t i = 0; i < args.size(); ++i) {
     if (_impl->parameterTypes[i] &&
         args[i].getTypeInfo() != *_impl->parameterTypes[i]) {
-      return PhVariant();
+      return PhInvokeResult::fail(std::format(
+          "Method '{}' argument {} type mismatch: expected {}, got {}",
+          _impl->name, i, typeName(_impl->parameterTypes[i]),
+          args[i].getTypeInfo().name()));
     }
   }
 
-  if (args.size() < parameterCount) {
-    std::vector<PhVariant> finalArgs(args.begin(), args.end());
-    size_t missingArgs = parameterCount - args.size();
-    finalArgs.insert(finalArgs.end(), defaultArguments.end() - missingArgs,
-                     defaultArguments.end());
-    return _impl->invoke(object, finalArgs.data(), finalArgs.size());
-  }
+  try {
+    if (args.size() < parameterCount) {
+      std::vector<PhVariant> finalArgs(args.begin(), args.end());
+      size_t missingArgs = parameterCount - args.size();
+      finalArgs.insert(finalArgs.end(), defaultArguments.end() - missingArgs,
+                       defaultArguments.end());
+      return PhInvokeResult::ok(
+          _impl->invoke(object, finalArgs.data(), finalArgs.size()));
+    }
 
-  return _impl->invoke(object, const_cast<PhVariant *>(args.data()),
-                       args.size());
+    return PhInvokeResult::ok(_impl->invoke(
+        object, const_cast<PhVariant *>(args.data()), args.size()));
+  } catch (const std::exception &e) {
+    return PhInvokeResult::fail(
+        std::format("Method '{}' threw: {}", _impl->name, e.what()));
+  } catch (...) {
+    return PhInvokeResult::fail(
+        std::format("Method '{}' threw an unknown exception", _impl->name));
+  }
 }
 
 const std::string &PhMethodInfo::getName() const { return _impl->name; }
@@ -162,4 +206,12 @@ std::vector<std::string> PhMethodInfo::getMetadataKeys() const {
   for (const auto &[k, _] : _impl->metadata)
     keys.push_back(k);
   return keys;
+}
+
+PH_REGISTRATION {
+  PhType<PhInvokeResult>("PhInvokeResult")
+      .constructor<>()
+      .property("success", &PhInvokeResult::success)
+      .property("value", &PhInvokeResult::value)
+      .property("diagnostic", &PhInvokeResult::diagnostic);
 }

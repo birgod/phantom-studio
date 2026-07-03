@@ -1,7 +1,20 @@
 #include "PhPropertyInfo.hpp"
+#include "PhReflection.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhVariant.hpp"
+#include <exception>
+#include <format>
 #include <unordered_map>
+
+namespace {
+std::string propertyName(const std::string &name) {
+  return name.empty() ? "<unnamed>" : name;
+}
+
+std::string propertyTypeName(const PhTypeInfo *type) {
+  return type ? type->getName() : "<unknown>";
+}
+} // namespace
 
 struct PhPropertyInfo::Impl {
   std::string name;
@@ -10,6 +23,20 @@ struct PhPropertyInfo::Impl {
   std::function<void(void *, const PhVariant &)> setter;
   std::unordered_map<std::string, PhVariant> metadata;
 };
+
+PhPropertyResult PhPropertyResult::ok(PhVariant value) {
+  PhPropertyResult result;
+  result.success = true;
+  result.value = std::move(value);
+  return result;
+}
+
+PhPropertyResult PhPropertyResult::fail(std::string diagnostic) {
+  PhPropertyResult result;
+  result.success = false;
+  result.diagnostic = std::move(diagnostic);
+  return result;
+}
 
 PhPropertyInfo::PhPropertyInfo() : _impl(std::make_unique<Impl>()) {}
 PhPropertyInfo::~PhPropertyInfo() = default;
@@ -33,18 +60,64 @@ bool PhPropertyInfo::isValid() const noexcept {
 }
 
 PhVariant PhPropertyInfo::getValue(void *object) const {
-  if (!object || !_impl->getter) {
-    return PhVariant();
-  }
-  return _impl->getter(object);
+  return tryGetValue(object).value;
 }
 
 bool PhPropertyInfo::setValue(void *object, const PhVariant &value) {
-  if (!object || !_impl->setter) {
-    return false;
+  return trySetValue(object, value).success;
+}
+
+PhPropertyResult PhPropertyInfo::tryGetValue(void *object) const {
+  if (!object) {
+    return PhPropertyResult::fail(
+        std::format("Property '{}' requires an object instance",
+                    propertyName(_impl->name)));
   }
-  _impl->setter(object, value);
-  return true;
+  if (!_impl->getter) {
+    return PhPropertyResult::fail(
+        std::format("Property '{}' has no getter", propertyName(_impl->name)));
+  }
+
+  try {
+    return PhPropertyResult::ok(_impl->getter(object));
+  } catch (const std::exception &e) {
+    return PhPropertyResult::fail(std::format(
+        "Property '{}' getter threw: {}", propertyName(_impl->name), e.what()));
+  } catch (...) {
+    return PhPropertyResult::fail(
+        std::format("Property '{}' getter threw an unknown exception",
+                    propertyName(_impl->name)));
+  }
+}
+
+PhPropertyResult PhPropertyInfo::trySetValue(void *object,
+                                             const PhVariant &value) const {
+  if (!object) {
+    return PhPropertyResult::fail(
+        std::format("Property '{}' requires an object instance",
+                    propertyName(_impl->name)));
+  }
+  if (!_impl->setter) {
+    return PhPropertyResult::fail(
+        std::format("Property '{}' is read-only", propertyName(_impl->name)));
+  }
+
+  try {
+    _impl->setter(object, value);
+    return PhPropertyResult::ok();
+  } catch (const std::bad_variant_access &) {
+    return PhPropertyResult::fail(
+        std::format("Property '{}' type mismatch: expected {}, got {}",
+                    propertyName(_impl->name), propertyTypeName(_impl->type),
+                    value.getTypeInfo().name()));
+  } catch (const std::exception &e) {
+    return PhPropertyResult::fail(std::format(
+        "Property '{}' setter threw: {}", propertyName(_impl->name), e.what()));
+  } catch (...) {
+    return PhPropertyResult::fail(
+        std::format("Property '{}' setter threw an unknown exception",
+                    propertyName(_impl->name)));
+  }
 }
 
 const std::string &PhPropertyInfo::getName() const { return _impl->name; }
@@ -90,4 +163,12 @@ std::vector<std::string> PhPropertyInfo::getMetadataKeys() const {
   for (const auto &[k, _] : _impl->metadata)
     keys.push_back(k);
   return keys;
+}
+
+PH_REGISTRATION {
+  PhType<PhPropertyResult>("PhPropertyResult")
+      .constructor<>()
+      .property("success", &PhPropertyResult::success)
+      .property("value", &PhPropertyResult::value)
+      .property("diagnostic", &PhPropertyResult::diagnostic);
 }

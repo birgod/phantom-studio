@@ -5,13 +5,36 @@
 #include "PhEnumInfo.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhReflection.hpp"
 #include "PhSignalInfo.hpp"
 #include "PhVariant.hpp"
+#include <exception>
+#include <format>
 #include <functional>
 #include <memory>
 #include <ranges>
 #include <unordered_map>
 #include <vector>
+
+namespace {
+std::string typeName(const std::type_info *type) {
+  return type ? type->name() : "<unknown>";
+}
+} // namespace
+
+PhCreateResult PhCreateResult::ok(PhVariant value) {
+  PhCreateResult result;
+  result.success = true;
+  result.value = std::move(value);
+  return result;
+}
+
+PhCreateResult PhCreateResult::fail(std::string diagnostic) {
+  PhCreateResult result;
+  result.success = false;
+  result.diagnostic = std::move(diagnostic);
+  return result;
+}
 
 struct PhTypeInfo::Impl {
   std::string name;
@@ -209,17 +232,76 @@ std::vector<PhEnumInfo *> PhTypeInfo::getInnerEnums() const {
 }
 
 PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
-  if (isSingleton()) {
-    if (!args.empty())
-      return PhVariant();
-    return getInstance();
-  }
-  if (_impl->isAbstract)
-    return PhVariant();
+  return tryCreateImpl(args).value;
+}
 
-  auto *ctor = getConstructor(args);
-  if (!ctor)
-    return PhVariant();
+PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
+  if (isSingleton()) {
+    if (!args.empty()) {
+      return PhCreateResult::fail(std::format(
+          "Type '{}' is a singleton and expects 0 arguments, got {}", getName(),
+          args.size()));
+    }
+    PhVariant instance = getInstance();
+    if (!instance.isValid()) {
+      return PhCreateResult::fail(std::format(
+          "Type '{}' singleton instance is unavailable", getName()));
+    }
+    return PhCreateResult::ok(std::move(instance));
+  }
+  if (_impl->isAbstract) {
+    return PhCreateResult::fail(
+        std::format("Type '{}' is abstract and cannot be created", getName()));
+  }
+
+  if (_impl->constructors.empty()) {
+    return PhCreateResult::fail(
+        std::format("Type '{}' has no registered constructors", getName()));
+  }
+
+  PhConstructorInfo *ctor = nullptr;
+  std::string mismatchDiagnostic;
+
+  for (auto &candidate : _impl->constructors) {
+    const size_t parameterCount = candidate.getParameterCount();
+    const auto &defaultArguments = candidate.getDefaultArguments();
+    const size_t requiredParams = defaultArguments.size() <= parameterCount
+                                      ? parameterCount - defaultArguments.size()
+                                      : parameterCount;
+
+    if (args.size() < requiredParams || args.size() > parameterCount)
+      continue;
+
+    bool matches = true;
+    const auto &parameterTypes = candidate.getParameterTypes();
+    for (size_t i = 0; i < args.size(); ++i) {
+      if (parameterTypes[i] && args[i].getTypeInfo() != *parameterTypes[i]) {
+        if (mismatchDiagnostic.empty()) {
+          mismatchDiagnostic = std::format(
+              "Type '{}' constructor argument {} type mismatch: expected {}, "
+              "got {}",
+              getName(), i, typeName(parameterTypes[i]),
+              args[i].getTypeInfo().name());
+        }
+        matches = false;
+        break;
+      }
+    }
+
+    if (matches) {
+      ctor = &candidate;
+      break;
+    }
+  }
+
+  if (!ctor) {
+    if (!mismatchDiagnostic.empty())
+      return PhCreateResult::fail(std::move(mismatchDiagnostic));
+
+    return PhCreateResult::fail(
+        std::format("Type '{}' has no constructor that expects {} arguments",
+                    getName(), args.size()));
+  }
 
   std::vector<PhVariant> finalArgs(args.begin(), args.end());
   if (args.size() < ctor->getParameterCount()) {
@@ -228,7 +310,21 @@ PhVariant PhTypeInfo::createImpl(std::span<const PhVariant> args) {
                      ctor->getDefaultArguments().end() - missingArgs,
                      ctor->getDefaultArguments().end());
   }
-  return ctor->construct(finalArgs.data(), finalArgs.size());
+
+  try {
+    PhVariant instance = ctor->construct(finalArgs.data(), finalArgs.size());
+    if (!instance.isValid()) {
+      return PhCreateResult::fail(std::format(
+          "Type '{}' constructor returned an invalid instance", getName()));
+    }
+    return PhCreateResult::ok(std::move(instance));
+  } catch (const std::exception &e) {
+    return PhCreateResult::fail(
+        std::format("Type '{}' constructor threw: {}", getName(), e.what()));
+  } catch (...) {
+    return PhCreateResult::fail(std::format(
+        "Type '{}' constructor threw an unknown exception", getName()));
+  }
 }
 
 void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
@@ -285,10 +381,16 @@ std::span<const PhPropertyInfo> PhTypeInfo::getProperties() const {
 #endif
 
 PhVariant PhTypeInfo::getPropertyValue(void *obj, std::string_view name) {
+  return tryGetPropertyValue(obj, name).value;
+}
+
+PhPropertyResult PhTypeInfo::tryGetPropertyValue(void *obj,
+                                                 std::string_view name) {
   if (auto *prop = getProperty(name)) {
-    return prop->getValue(obj);
+    return prop->tryGetValue(obj);
   }
-  return PhVariant();
+  return PhPropertyResult::fail(
+      std::format("Type '{}' has no property '{}'", getName(), name));
 }
 
 void PhTypeInfo::addMethod(PhMethodInfo &&method) {
@@ -328,6 +430,14 @@ std::span<const PhMethodInfo> PhTypeInfo::getMethods() const {
 
 bool PhTypeInfo::hasMethod(std::string_view name) const {
   return _impl->methodMap.contains(std::string(name));
+}
+
+PhInvokeResult PhTypeInfo::tryInvoke(std::string_view methodName, void *obj,
+                                     std::span<const PhVariant> args) {
+  if (auto *method = getMethod(methodName))
+    return method->tryCall(obj, args);
+  return PhInvokeResult::fail(
+      std::format("Type '{}' has no method '{}'", _impl->name, methodName));
 }
 
 void PhTypeInfo::addBaseClass(PhBaseClassInfo &&base) {
@@ -444,4 +554,12 @@ bool PhTypeInfo::hasMetadata(std::string_view key) const {
 const std::unordered_map<std::string, PhVariant> &
 PhTypeInfo::getAllMetadata() const {
   return _impl->metadata;
+}
+
+PH_REGISTRATION {
+  PhType<PhCreateResult>("PhCreateResult")
+      .constructor<>()
+      .property("success", &PhCreateResult::success)
+      .property("value", &PhCreateResult::value)
+      .property("diagnostic", &PhCreateResult::diagnostic);
 }
