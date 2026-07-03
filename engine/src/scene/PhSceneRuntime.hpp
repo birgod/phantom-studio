@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -161,7 +162,7 @@ private:
   bool postControl(Control control);
   void applyControl(Control control);
 
-  void loopThread();
+  void loopThread(std::stop_token stopToken);
   void stepRuntime(double frameTime);
   void refreshLifecycleSnapshot();
   void publishObjectDirectory();

@@ -2,32 +2,18 @@
 
 #include "PhApi.hpp"
 #include <cstdint>
-#include <functional>
-#include <string>
-#include <thread>
+#include <string_view>
 
-class PH_API PhThread {
-public:
-  enum class Priority { Low, Normal, High };
+// Cross-platform thread utilities. Ownership and lifecycle use std::jthread
+// directly; these helpers cover the platform-specific bits STL does not.
+// Name/priority act on the calling thread, so invoke them from inside the
+// thread body (required on macOS, race-free everywhere).
+namespace PhThread {
 
-  PhThread();
-  ~PhThread();
+enum class Priority { Low, Normal, High };
 
-  PhThread(const PhThread &) = delete;
-  PhThread &operator=(const PhThread &) = delete;
-  PhThread(PhThread &&) noexcept;
-  PhThread &operator=(PhThread &&) noexcept;
+PH_API void setCurrentThreadName(std::string_view name);
+PH_API void setCurrentThreadPriority(Priority priority);
+PH_API uint32_t hardwareConcurrency();
 
-  void start(std::function<void()> func);
-  void join();
-  bool joinable() const;
-  void detach();
-
-  void setName(const std::string &name);
-  void setPriority(Priority priority);
-
-  static uint32_t hardwareConcurrency();
-
-private:
-  std::thread _thread;
-};
+} // namespace PhThread

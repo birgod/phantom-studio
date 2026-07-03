@@ -92,10 +92,9 @@ struct PhSceneRuntime::Impl {
   std::mutex controlMutex;
   std::vector<Control> pendingControls;
 
-  std::unique_ptr<std::thread> thread;
+  std::jthread thread;
   mutable std::mutex threadIdentityMutex;
   std::thread::id runtimeThreadId;
-  std::atomic<bool> shouldStop{false};
   std::atomic<bool> threaded{false};
   std::atomic<bool> loopRunning{false};
 
@@ -195,15 +194,13 @@ void PhSceneRuntime::setThreaded(bool threaded) {
     // Spin the loop thread now; it runs continuously (render + editor work)
     // regardless of scene play state until threading is turned off.
     _impl->threaded.store(true, std::memory_order_release);
-    _impl->shouldStop.store(false, std::memory_order_release);
     _impl->loopRunning.store(true, std::memory_order_release);
-    _impl->thread =
-        std::make_unique<std::thread>([this]() { this->loopThread(); });
+    _impl->thread = std::jthread(
+        [this](std::stop_token stopToken) { this->loopThread(stopToken); });
   } else {
-    if (_impl->thread && _impl->thread->joinable()) {
-      _impl->shouldStop.store(true, std::memory_order_release);
-      _impl->thread->join();
-      _impl->thread.reset();
+    if (_impl->thread.joinable()) {
+      _impl->thread.request_stop();
+      _impl->thread.join();
     }
     _impl->loopRunning.store(false, std::memory_order_release);
     _impl->threaded.store(false, std::memory_order_release);
@@ -218,7 +215,7 @@ float PhSceneRuntime::getCurrentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
 
-void PhSceneRuntime::loopThread() {
+void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   {
     std::lock_guard lock(_impl->threadIdentityMutex);
     _impl->runtimeThreadId = std::this_thread::get_id();
@@ -230,7 +227,7 @@ void PhSceneRuntime::loopThread() {
   // (start/stop/pause/resume) so an opened scene renders while still Stopped.
   refreshLifecycleSnapshot();
 
-  while (!_impl->shouldStop.load(std::memory_order_acquire)) {
+  while (!stopToken.stop_requested()) {
     const uint64_t now = SDL_GetPerformanceCounter();
     double frameTime =
         static_cast<double>(now - lastTime) / static_cast<double>(frequency);

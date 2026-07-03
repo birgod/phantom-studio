@@ -1,11 +1,11 @@
 #include "PhJsonRpcPeer.hpp"
-#include "PhThread.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 
 using Json = PhJsonRpcPeer::Json;
@@ -32,7 +32,7 @@ struct PhJsonRpcPeer::Impl {
   };
 
   std::unique_ptr<PhRpcTransport> transport;
-  PhThread reader;
+  std::jthread reader;
   std::atomic<bool> running{false};
   std::atomic<uint64_t> nextId{1};
 
@@ -198,7 +198,7 @@ void PhJsonRpcPeer::start() {
   if (_impl->running.exchange(true)) {
     return;
   }
-  _impl->reader.start([this] { _impl->readLoop(); });
+  _impl->reader = std::jthread([this] { _impl->readLoop(); });
 }
 
 void PhJsonRpcPeer::stop() {

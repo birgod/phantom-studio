@@ -5,6 +5,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -74,5 +75,5 @@ protected:
   void onDisable() override;
 
 private:
-  void captureLoop();
+  void captureLoop(std::stop_token stopToken);
 };

@@ -6,20 +6,20 @@
 #include "PhReflection.hpp"
 #include "PhTcpListener.hpp"
 #include "PhTcpSocket.hpp"
-#include "PhThread.hpp"
 #include "PhWebSocket.hpp"
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 struct PhWebSocketServerNode::Impl {
   int port = 9001;
 
   PhTcpListener listener;
   uint16_t boundPort = 0;
-  PhThread thread;
+  std::jthread thread;
   std::atomic<bool> running{false};
 
   std::mutex mutex;
@@ -99,7 +99,7 @@ void PhWebSocketServerNode::onStart() {
   }
   _impl->boundPort = _impl->listener.localEndpoint().port();
   _impl->running = true;
-  _impl->thread.start([this] { _impl->serverLoop(); });
+  _impl->thread = std::jthread([this] { _impl->serverLoop(); });
 }
 
 void PhWebSocketServerNode::onStop() {

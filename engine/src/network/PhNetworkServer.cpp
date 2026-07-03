@@ -3,12 +3,12 @@
 #include "PhLogger.hpp"
 #include "PhSocketPlatform.hpp"
 #include "PhSocketPoller.hpp"
-#include "PhThread.hpp"
 #include "PhUdpSocket.hpp"
 
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -21,7 +21,7 @@ struct PhNetworkServer::Impl {
 
   std::mutex mutex;
   std::unordered_map<PhSocket::Handle, Entry> entries;
-  PhThread thread;
+  std::jthread thread;
   std::atomic<bool> running{false};
 
   // Self-wake: a loopback UDP socket kept in the poll set. Writing to it makes
@@ -103,7 +103,7 @@ bool PhNetworkServer::initialize() {
   _impl->waker.open();
 
   _impl->running = true;
-  _impl->thread.start([this] { _impl->run(); });
+  _impl->thread = std::jthread([this] { _impl->run(); });
   PH_LOG_INFO("PhNetworkServer initialized");
   return true;
 }

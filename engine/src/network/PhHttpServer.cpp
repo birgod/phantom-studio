@@ -1,7 +1,7 @@
 #include "PhHttpServer.hpp"
 #include "PhHttpSseSink.hpp"
-#include "PhThread.hpp"
 #include <httplib.h>
+#include <thread>
 #include <vector>
 
 std::string PhHttpServer::Request::header(const std::string &key) const {
@@ -84,7 +84,7 @@ void installSse(httplib::Server &server, const SseRoute &route) {
 
 struct PhHttpServer::Impl {
   std::unique_ptr<httplib::Server> server;
-  PhThread thread;
+  std::jthread thread;
   std::vector<Route> routes;
   std::vector<SseRoute> sseRoutes;
   std::string certPath;
@@ -162,7 +162,7 @@ bool PhHttpServer::start(const PhEndpoint &endpoint) {
   _impl->running = true;
 
   httplib::Server *server = _impl->server.get();
-  _impl->thread.start([server] { server->listen_after_bind(); });
+  _impl->thread = std::jthread([server] { server->listen_after_bind(); });
   return true;
 }
 

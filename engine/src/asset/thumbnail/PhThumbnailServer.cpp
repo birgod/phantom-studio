@@ -20,6 +20,7 @@
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -91,7 +92,7 @@ struct PhThumbnailServer::Impl {
   };
 
   std::vector<std::unique_ptr<PhThumbnailProvider>> providers;
-  PhThread worker;
+  std::jthread worker;
   std::mutex mutex;
   std::condition_variable condition;
   std::deque<Job> jobs;
@@ -115,6 +116,7 @@ struct PhThumbnailServer::Impl {
   }
 
   void run() {
+    PhThread::setCurrentThreadName("PhThumbnail");
     for (;;) {
       Job job;
       {
@@ -234,8 +236,7 @@ std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
   _impl->jobs.push_back(std::move(job));
   if (!_impl->workerStarted) {
     _impl->workerStarted = true;
-    _impl->worker.start([this] { _impl->run(); });
-    _impl->worker.setName("PhThumbnail");
+    _impl->worker = std::jthread([this] { _impl->run(); });
   }
   _impl->condition.notify_one();
   return {};

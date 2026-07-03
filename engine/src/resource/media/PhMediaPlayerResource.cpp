@@ -15,6 +15,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <stop_token>
 #include <thread>
 #include <vector>
 
@@ -123,8 +124,7 @@ struct PhMediaPlayerResource::Impl {
   std::shared_ptr<PhImage> currentFrame;
 
   // Decode thread.
-  std::thread thread;
-  std::atomic<bool> running{false};
+  std::jthread thread;
   std::atomic<double> seekRequest{std::nan("")};
 
   // Wall clock (used when there is no audio master).
@@ -204,10 +204,10 @@ struct PhMediaPlayerResource::Impl {
     wallSet(landed, state.load() == State::Playing);
   }
 
-  void decodeLoop();
+  void decodeLoop(std::stop_token stopToken);
 };
 
-void PhMediaPlayerResource::Impl::decodeLoop() {
+void PhMediaPlayerResource::Impl::decodeLoop(std::stop_token stopToken) {
   double decVideoPts = 0.0;
   double decAudioPts = 0.0;
   bool decVideoEof = false;
@@ -217,7 +217,7 @@ void PhMediaPlayerResource::Impl::decodeLoop() {
   const bool hasVideo = info.hasVideo;
   const bool hasAudio = audioEnabled;
 
-  while (running.load()) {
+  while (!stopToken.stop_requested()) {
     double sr = seekRequest.exchange(std::nan(""));
     if (!std::isnan(sr)) {
       doSeek(sr);
@@ -353,15 +353,15 @@ void PhMediaPlayerResource::openMedia() {
     server->addSource(_impl->audioSource.get());
   }
 
-  _impl->running.store(true);
-  _impl->thread = std::thread([this] { _impl->decodeLoop(); });
+  _impl->thread =
+      std::jthread([this](std::stop_token st) { _impl->decodeLoop(st); });
 
   if (_impl->autoPlay)
     play();
 }
 
 void PhMediaPlayerResource::closeMedia() {
-  _impl->running.store(false);
+  _impl->thread.request_stop();
   if (_impl->thread.joinable())
     _impl->thread.join();
 

@@ -2,18 +2,18 @@
 #include "PhGraphPort.hpp"
 #include "PhGraphTriggerState.hpp"
 #include "PhReflection.hpp"
-#include "PhThread.hpp"
 #include "PhWebSocket.hpp"
 #include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <thread>
 
 struct PhWebSocketClientNode::Impl {
   std::string url = "ws://127.0.0.1:9001";
 
   PhWebSocket ws;
-  PhThread thread;
+  std::jthread thread;
   std::atomic<bool> running{false};
 
   std::mutex mutex;
@@ -56,7 +56,7 @@ void PhWebSocketClientNode::onStart() {
   _impl->running = true;
 
   const std::string url = _impl->url;
-  _impl->thread.start([this, url] {
+  _impl->thread = std::jthread([this, url] {
     if (!_impl->ws.connect(url)) {
       _impl->running = false;
       return;

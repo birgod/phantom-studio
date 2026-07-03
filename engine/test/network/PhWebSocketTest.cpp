@@ -2,11 +2,11 @@
 #include "PhIpAddress.hpp"
 #include "PhTcpListener.hpp"
 #include "PhTcpSocket.hpp"
-#include "PhThread.hpp"
 #include "PhWebSocket.hpp"
 #include <cstring>
 #include <gtest/gtest.h>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -18,7 +18,7 @@ public:
       return false;
     }
     _port = _listener.localEndpoint().port();
-    _thread.start([this] { run(); });
+    _thread = std::jthread([this] { run(); });
     return _port != 0;
   }
 
@@ -46,7 +46,7 @@ private:
   }
 
   PhTcpListener _listener;
-  PhThread _thread;
+  std::jthread _thread;
   uint16_t _port = 0;
 };
 

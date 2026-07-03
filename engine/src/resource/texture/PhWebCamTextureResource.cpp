@@ -158,8 +158,7 @@ struct PhWebCamTextureResource::Impl {
   std::atomic<bool> capturing{false};
   std::atomic<bool> permissionGranted{false};
 
-  std::thread captureThread;
-  std::atomic<bool> running{false};
+  std::jthread captureThread;
 
   std::mutex frameMutex;
   std::shared_ptr<PhImage> pendingBuffer;
@@ -312,9 +311,8 @@ void PhWebCamTextureResource::onEnable() {
   }
 
   _impl->capturing = true;
-  _impl->running = true;
   _impl->captureThread =
-      std::thread(&PhWebCamTextureResource::captureLoop, this);
+      std::jthread([this](std::stop_token st) { captureLoop(st); });
 }
 
 void PhWebCamTextureResource::onDisable() {
@@ -322,9 +320,8 @@ void PhWebCamTextureResource::onDisable() {
   if (!_impl->capturing.load())
     return;
 
-  _impl->running = false;
-
   if (_impl->captureThread.joinable()) {
+    _impl->captureThread.request_stop();
     lifecycleLock.unlock();
     _impl->captureThread.join();
     lifecycleLock.lock();
@@ -340,18 +337,16 @@ void PhWebCamTextureResource::onDisable() {
   _impl->frameReady = false;
 }
 
-void PhWebCamTextureResource::captureLoop() {
-  while (_impl->running.load()) {
+void PhWebCamTextureResource::captureLoop(std::stop_token stopToken) {
+  while (!stopToken.stop_requested()) {
     SDL_Camera *camera = _impl->camera;
     if (!camera)
       break;
 
     // Check for explicit denial first (safe to call without event pump)
     auto state = SDL_GetCameraPermissionState(camera);
-    if (state == SDL_CAMERA_PERMISSION_STATE_DENIED) {
-      _impl->running = false;
+    if (state == SDL_CAMERA_PERMISSION_STATE_DENIED)
       break;
-    }
 
     // Attempt to acquire a frame regardless of permission state.
     // On Linux (V4L2) SDL auto-approves cameras but dispatches the approval

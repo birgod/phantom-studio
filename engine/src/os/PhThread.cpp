@@ -1,5 +1,8 @@
 #include "PhThread.hpp"
 
+#include <string>
+#include <thread>
+
 #if defined(_WIN32)
 #include <windows.h>
 #elif defined(__APPLE__)
@@ -9,82 +12,44 @@
 #include <sched.h>
 #endif
 
-PhThread::PhThread() = default;
+namespace PhThread {
 
-PhThread::~PhThread() {
-  if (_thread.joinable())
-    _thread.join();
-}
-
-PhThread::PhThread(PhThread &&other) noexcept
-    : _thread(std::move(other._thread)) {}
-
-PhThread &PhThread::operator=(PhThread &&other) noexcept {
-  if (this == &other)
-    return *this;
-  if (_thread.joinable())
-    _thread.join();
-  _thread = std::move(other._thread);
-  return *this;
-}
-
-void PhThread::start(std::function<void()> func) {
-  if (_thread.joinable())
-    _thread.join();
-  _thread = std::thread(std::move(func));
-}
-
-void PhThread::join() {
-  if (_thread.joinable())
-    _thread.join();
-}
-
-bool PhThread::joinable() const { return _thread.joinable(); }
-
-void PhThread::detach() {
-  if (_thread.joinable())
-    _thread.detach();
-}
-
-void PhThread::setName(const std::string &name) {
-  if (!_thread.joinable())
-    return;
+void setCurrentThreadName(std::string_view name) {
 #if defined(_WIN32)
-  auto handle = reinterpret_cast<HANDLE>(_thread.native_handle());
-  auto wname = std::wstring(name.begin(), name.end());
-  SetThreadDescription(handle, wname.c_str());
+  const std::wstring wname(name.begin(), name.end());
+  SetThreadDescription(GetCurrentThread(), wname.c_str());
 #elif defined(__APPLE__)
-  // macOS only allows setting the name of the current thread
-  (void)name;
+  pthread_setname_np(std::string(name).c_str());
 #elif defined(__linux__)
-  pthread_setname_np(_thread.native_handle(), name.substr(0, 15).c_str());
+  // Linux limits thread names to 15 characters plus null terminator.
+  pthread_setname_np(pthread_self(), std::string(name.substr(0, 15)).c_str());
+#else
+  (void)name;
 #endif
 }
 
-void PhThread::setPriority(Priority priority) {
-  if (!_thread.joinable())
-    return;
+void setCurrentThreadPriority(Priority priority) {
 #if defined(_WIN32)
-  auto handle = reinterpret_cast<HANDLE>(_thread.native_handle());
   int winPriority = THREAD_PRIORITY_NORMAL;
   if (priority == Priority::Low)
     winPriority = THREAD_PRIORITY_BELOW_NORMAL;
   else if (priority == Priority::High)
     winPriority = THREAD_PRIORITY_ABOVE_NORMAL;
-  SetThreadPriority(handle, winPriority);
+  SetThreadPriority(GetCurrentThread(), winPriority);
 #elif defined(__linux__) || defined(__APPLE__)
   sched_param param{};
-  int policy = SCHED_OTHER;
   if (priority == Priority::Low)
     param.sched_priority = 1;
-  else if (priority == Priority::Normal)
-    param.sched_priority = 0;
   else if (priority == Priority::High)
     param.sched_priority = 2;
-  pthread_setschedparam(_thread.native_handle(), policy, &param);
+  pthread_setschedparam(pthread_self(), SCHED_OTHER, &param);
+#else
+  (void)priority;
 #endif
 }
 
-uint32_t PhThread::hardwareConcurrency() {
+uint32_t hardwareConcurrency() {
   return static_cast<uint32_t>(std::thread::hardware_concurrency());
 }
+
+} // namespace PhThread
