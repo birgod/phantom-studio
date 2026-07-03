@@ -45,6 +45,17 @@ public:
     return result;
   }
 
+  PhScriptCompletionResult complete(const std::string &code,
+                                    int64_t cursor) override {
+    PhScriptCompletion item;
+    item.text = code + "Completion";
+    item.display = "Completion";
+    item.kind = "symbol";
+    item.replacementStart = 0;
+    item.replacementEnd = cursor;
+    return PhScriptCompletionResult::ok({item});
+  }
+
   void executeString(const std::string &code) override {
     PhScriptResult result = runString(code);
     if (!result.success)
@@ -214,6 +225,22 @@ TEST_F(PhScriptNodeTest, InputCodeOverridesScriptResource) {
   EXPECT_EQ(outputOf(node), "ran: input");
 
   node.stop();
+}
+
+TEST_F(PhScriptNodeTest, ScriptResourceRunsAndCompletesThroughScriptingServer) {
+  PhScriptResource resource;
+  resource.setLanguage(language->getName());
+  resource.setCode("resource");
+
+  PhScriptResult result = resource.run();
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_EQ(result.output, "ran: resource");
+
+  PhScriptCompletionResult completions = resource.complete(3);
+  ASSERT_TRUE(completions.success) << completions.diagnostic;
+  ASSERT_EQ(completions.items.size(), 1u);
+  EXPECT_EQ(completions.items.front().text, "resourceCompletion");
+  EXPECT_EQ(completions.items.front().replacementEnd, 3);
 }
 
 TEST_F(PhScriptNodeTest, PublishesFailureResult) {

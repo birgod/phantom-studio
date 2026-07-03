@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhConsoleTypes.hpp"
 #include "PhObject.hpp"
+#include "PhScriptTypes.hpp"
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -36,6 +37,8 @@ public:
   void setScriptingServer(PhScriptingServer *server);
 
   PhConsoleEntry submit(const std::string &code);
+  PhScriptCompletionResult complete(const std::string &code,
+                                    int64_t cursor = -1) const;
   void clear();
 
   std::vector<PhConsoleEntry> entries() const;

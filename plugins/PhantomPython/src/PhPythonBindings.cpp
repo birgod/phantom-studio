@@ -7,12 +7,14 @@
 #include <PhVariant.hpp>
 #include <Python.h>
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <format>
 #include <pybind11/embed.h>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include <set>
 #include <unordered_set>
 
 namespace py = pybind11;
@@ -224,6 +226,147 @@ std::string reflectedTypeName(const std::type_info *type) {
   return type->name();
 }
 
+std::string pythonTypeName(const std::type_info *type) {
+  if (!type || *type == typeid(void))
+    return "None";
+  if (*type == typeid(bool))
+    return "bool";
+  if (*type == typeid(float) || *type == typeid(double))
+    return "float";
+  if (*type == typeid(std::string))
+    return "str";
+  if (*type == typeid(int8_t) || *type == typeid(int16_t) ||
+      *type == typeid(int32_t) || *type == typeid(int64_t) ||
+      *type == typeid(uint8_t) || *type == typeid(uint16_t) ||
+      *type == typeid(uint32_t) || *type == typeid(uint64_t) ||
+      *type == typeid(size_t))
+    return "int";
+  return reflectedTypeName(type);
+}
+
+std::string parameterName(const PhParameterInfo &parameter, size_t index) {
+  if (!parameter.getName().empty())
+    return parameter.getName();
+  return "arg" + std::to_string(index);
+}
+
+std::string parameterDoc(const PhParameterInfo &parameter, size_t index) {
+  std::string text = parameterName(parameter, index) + ": " +
+                     pythonTypeName(parameter.getType());
+  if (parameter.hasDefaultValue())
+    text += " = ...";
+  return text;
+}
+
+std::string signatureText(const std::string &name,
+                          const std::vector<PhParameterInfo> &parameters,
+                          const std::type_info *returnType, bool includeSelf) {
+  std::string text = name + "(";
+  bool first = true;
+  if (includeSelf) {
+    text += "self";
+    first = false;
+  }
+  for (size_t i = 0; i < parameters.size(); ++i) {
+    if (!first)
+      text += ", ";
+    text += parameterDoc(parameters[i], i);
+    first = false;
+  }
+  text += ") -> " + pythonTypeName(returnType);
+  return text;
+}
+
+std::string textSignature(const std::vector<PhParameterInfo> &parameters,
+                          bool includeSelf) {
+  std::string text = "(";
+  bool first = true;
+  if (includeSelf) {
+    text += "self";
+    first = false;
+  }
+  for (size_t i = 0; i < parameters.size(); ++i) {
+    if (!first)
+      text += ", ";
+    text += parameterName(parameters[i], i);
+    first = false;
+  }
+  text += ")";
+  return text;
+}
+
+std::string constructorSignature(const PhTypeInfo *typeInfo,
+                                 const PhConstructorInfo *constructorInfo) {
+  if (!typeInfo || !constructorInfo)
+    return {};
+  return signatureText(typeInfo->getName(), constructorInfo->getParameters(),
+                       &typeid(void), false);
+}
+
+std::string methodDoc(const PhMethodInfo *methodInfo, bool includeSelf) {
+  if (!methodInfo)
+    return {};
+  return signatureText(methodInfo->getName(), methodInfo->getParameters(),
+                       methodInfo->getReturnType(), includeSelf) +
+         "\n\nReflected " +
+         std::string(methodInfo->isStatic() ? "static" : "instance") +
+         " method.";
+}
+
+std::string propertyDoc(const PhPropertyInfo *propertyInfo) {
+  if (!propertyInfo)
+    return {};
+  std::string text =
+      propertyInfo->getName() + ": " +
+      (propertyInfo->getType() ? propertyInfo->getType()->getName()
+                               : std::string("<unknown>"));
+  text += "\n\nReflected ";
+  text += propertyInfo->isReadOnly() ? "read-only" : "read/write";
+  text += " property.";
+  return text;
+}
+
+std::string typeDoc(const PhTypeInfo *typeInfo) {
+  if (!typeInfo)
+    return {};
+
+  std::string text = typeInfo->getName() + "\n\nReflected Phantom type.";
+
+  if (typeInfo->getConstructorCount() > 0) {
+    text += "\n\nConstructors:";
+    for (size_t i = 0; i < typeInfo->getConstructorCount(); ++i) {
+      text += "\n  " +
+              constructorSignature(typeInfo, typeInfo->getConstructorAt(i));
+    }
+  }
+
+  if (typeInfo->getPropertyCount() > 0) {
+    text += "\n\nProperties:";
+    for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+      const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
+      if (propertyInfo) {
+        text += "\n  " + propertyInfo->getName() + ": " +
+                (propertyInfo->getType() ? propertyInfo->getType()->getName()
+                                         : std::string("<unknown>"));
+      }
+    }
+  }
+
+  if (typeInfo->getMethodCount() > 0) {
+    text += "\n\nMethods:";
+    for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
+      const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
+      if (methodInfo) {
+        text += "\n  " + signatureText(methodInfo->getName(),
+                                       methodInfo->getParameters(),
+                                       methodInfo->getReturnType(), false);
+      }
+    }
+  }
+
+  return text;
+}
+
 py::dict describeParameter(const PhParameterInfo &parameter) {
   py::dict result;
   result["name"] = parameter.getName();
@@ -368,6 +511,43 @@ std::vector<std::string> sortedEnumNames() {
   std::sort(names.begin(), names.end());
   return names;
 }
+
+size_t clampCursor(const std::string &code, int64_t cursor) {
+  if (cursor < 0)
+    return code.size();
+  return std::min(static_cast<size_t>(cursor), code.size());
+}
+
+bool isCompletionChar(char value) {
+  const auto ch = static_cast<unsigned char>(value);
+  return std::isalnum(ch) || value == '_' || value == '.';
+}
+
+std::pair<size_t, std::string> completionPrefix(const std::string &code,
+                                                int64_t cursor) {
+  const size_t end = clampCursor(code, cursor);
+  size_t begin = end;
+  while (begin > 0 && isCompletionChar(code[begin - 1]))
+    --begin;
+  return {begin, code.substr(begin, end - begin)};
+}
+
+std::string completionDisplay(const std::string &candidate,
+                              const std::string &prefix) {
+  if (candidate.size() >= prefix.size() &&
+      candidate.compare(0, prefix.size(), prefix) == 0) {
+    return candidate.substr(prefix.size());
+  }
+
+  const size_t dot = candidate.rfind('.');
+  if (dot != std::string::npos && dot + 1 < candidate.size())
+    return candidate.substr(dot + 1);
+  return candidate;
+}
+
+std::string completionKind(const std::string &candidate) {
+  return !candidate.empty() && candidate.back() == '(' ? "method" : "symbol";
+}
 } // namespace
 
 void PhPythonBindings::initialize() {
@@ -449,6 +629,58 @@ PhScriptResult PhPythonBindings::runString(const std::string &code) {
     } catch (...) {
     }
     return result;
+  }
+}
+
+PhScriptCompletionResult PhPythonBindings::complete(const std::string &code,
+                                                    int64_t cursor) {
+  if (!Py_IsInitialized()) {
+    return PhScriptCompletionResult::fail("Python interpreter not initialized");
+  }
+
+  py::gil_scoped_acquire gil;
+
+  try {
+    auto [replacementStart, prefix] = completionPrefix(code, cursor);
+    const size_t replacementEnd = clampCursor(code, cursor);
+
+    py::module_ main = py::module_::import("__main__");
+    py::dict globals = main.attr("__dict__");
+    if (!globals.contains(py::str("PhEngine"))) {
+      globals["PhEngine"] = py::module_::import("PhEngine");
+    }
+
+    py::object completer =
+        py::module_::import("rlcompleter").attr("Completer")(globals);
+
+    std::set<std::string> unique;
+    for (int state = 0; state < 256; ++state) {
+      py::object item = completer.attr("complete")(prefix, state);
+      if (item.is_none())
+        break;
+      unique.insert(item.cast<std::string>());
+    }
+
+    std::vector<PhScriptCompletion> items;
+    items.reserve(unique.size());
+    for (const std::string &candidate : unique) {
+      PhScriptCompletion item;
+      item.text = candidate;
+      item.display = completionDisplay(candidate, prefix);
+      item.detail = candidate;
+      item.kind = completionKind(candidate);
+      item.replacementStart = static_cast<int64_t>(replacementStart);
+      item.replacementEnd = static_cast<int64_t>(replacementEnd);
+      items.push_back(std::move(item));
+    }
+
+    return PhScriptCompletionResult::ok(std::move(items));
+  } catch (const py::error_already_set &e) {
+    return PhScriptCompletionResult::fail(
+        std::string("Python completion failed: ") + e.what());
+  } catch (const std::exception &e) {
+    return PhScriptCompletionResult::fail(
+        std::string("Python completion failed: ") + e.what());
   }
 }
 
@@ -703,6 +935,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
   py::dict class_dict;
   class_dict["__module__"] = "PhEngine";
+  class_dict["__doc__"] = typeDoc(typeInfo);
 
   if (typeInfo->isSingleton()) {
     class_dict["_instance"] = py::none();
@@ -810,11 +1043,13 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
       py::object property_func =
           py::module_::import("builtins").attr("property");
-      class_dict[prop_name.c_str()] = property_func(getter, setter);
+      class_dict[prop_name.c_str()] = property_func(
+          getter, setter, py::none(), py::str(propertyDoc(propInfo)));
     } else {
       py::object property_func =
           py::module_::import("builtins").attr("property");
-      class_dict[prop_name.c_str()] = property_func(getter);
+      class_dict[prop_name.c_str()] = property_func(
+          getter, py::none(), py::none(), py::str(propertyDoc(propInfo)));
     }
   }
 
@@ -830,6 +1065,12 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                 buildMethodArguments(methodInfo, args, kwargs);
             return callReflectedMethod(methodInfo, nullptr, variants);
           });
+      try {
+        method.attr("__doc__") = methodDoc(methodInfo, false);
+        method.attr("__text_signature__") =
+            textSignature(methodInfo->getParameters(), false);
+      } catch (const std::exception &) {
+      }
 
       py::object staticmethod_func =
           py::module_::import("builtins").attr("staticmethod");
@@ -857,6 +1098,11 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
       py::object method = methodGlobals["__phantom_method"];
       method.attr("__name__") = py::str(methodInfo->getName());
+      method.attr("__qualname__") =
+          py::str(typeInfo->getName() + "." + methodInfo->getName());
+      method.attr("__doc__") = methodDoc(methodInfo, true);
+      method.attr("__text_signature__") =
+          textSignature(methodInfo->getParameters(), true);
       class_dict[methodInfo->getName().c_str()] = method;
     }
   }

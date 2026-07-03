@@ -25,6 +25,8 @@ public:
   const std::string &getExtension() override;
   PhScriptResult runString(const std::string &code) override;
   PhScriptResult runFile(const std::string &path) override;
+  PhScriptCompletionResult complete(const std::string &code,
+                                    int64_t cursor) override;
   void executeString(const std::string &code) override;
   void executeFile(const std::string &path) override;
 };

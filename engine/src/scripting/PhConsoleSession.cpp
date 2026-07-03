@@ -92,6 +92,13 @@ PhConsoleEntry PhConsoleSession::submit(const std::string &code) {
   return entry;
 }
 
+PhScriptCompletionResult PhConsoleSession::complete(const std::string &code,
+                                                    int64_t cursor) const {
+  if (auto *server = _impl->resolveScriptingServer())
+    return server->complete(code, _impl->language, cursor);
+  return PhScriptCompletionResult::fail("PhScriptingServer is not available");
+}
+
 void PhConsoleSession::clear() {
   if (_impl->entries.empty())
     return;
@@ -129,6 +136,9 @@ PH_REGISTRATION {
       .readonly_property("entries", &PhConsoleSession::entries)
       .method("submit", &PhConsoleSession::submit)
       .parameter_names({"code"})
+      .method("complete", &PhConsoleSession::complete)
+      .parameter_names({"code", "cursor"})
+      .defaults({-1})
       .method("clear", &PhConsoleSession::clear)
       .method("lastEntry", &PhConsoleSession::lastEntry)
       .method("snapshot", &PhConsoleSession::snapshot);

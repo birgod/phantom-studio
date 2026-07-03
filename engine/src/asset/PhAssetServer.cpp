@@ -480,8 +480,10 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
       if (ti->isAbstract() || ti->getConstructorCount() == 0)
         continue;
       // File-backed types (extensions meta) come in through import, not
-      // creation.
-      if (ti->getMetadata("extensions").isValid())
+      // creation, unless a type explicitly supports internal authoring.
+      const PhVariant creatable = ti->getMetadata("creatable");
+      const bool internalCreatable = creatable.isValid() && creatable.toBool();
+      if (ti->getMetadata("extensions").isValid() && !internalCreatable)
         continue;
       result.push_back(ti->getName());
     }

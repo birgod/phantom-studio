@@ -4,6 +4,7 @@
 #include <QAbstractListModel>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 #include <memory>
 #include <vector>
 
@@ -42,6 +43,7 @@ public:
 
   Q_INVOKABLE void refreshLanguages();
   Q_INVOKABLE void submit(const QString &code);
+  Q_INVOKABLE QVariantList complete(const QString &code, int cursor);
   Q_INVOKABLE void clear();
 
 signals:

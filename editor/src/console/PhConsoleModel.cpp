@@ -4,6 +4,7 @@
 #include <PhConsoleSession.hpp>
 #include <PhEngine.hpp>
 #include <PhScriptingServer.hpp>
+#include <QVariantMap>
 #include <utility>
 
 namespace {
@@ -125,6 +126,31 @@ void PhConsoleModel::submit(const QString &code) {
   _entries.push_back(entry);
   endInsertRows();
   emit countChanged();
+}
+
+QVariantList PhConsoleModel::complete(const QString &code, int cursor) {
+  QVariantList items;
+  if (!ensureSession())
+    return items;
+
+  const PhScriptCompletionResult result =
+      _session->complete(code.toStdString(), static_cast<int64_t>(cursor));
+  if (!result.success)
+    return items;
+
+  for (const PhScriptCompletion &item : result.items) {
+    QVariantMap data;
+    data.insert(QStringLiteral("text"), toQString(item.text));
+    data.insert(QStringLiteral("display"), toQString(item.display));
+    data.insert(QStringLiteral("detail"), toQString(item.detail));
+    data.insert(QStringLiteral("kind"), toQString(item.kind));
+    data.insert(QStringLiteral("replacementStart"),
+                static_cast<qlonglong>(item.replacementStart));
+    data.insert(QStringLiteral("replacementEnd"),
+                static_cast<qlonglong>(item.replacementEnd));
+    items.push_back(data);
+  }
+  return items;
 }
 
 void PhConsoleModel::clear() {

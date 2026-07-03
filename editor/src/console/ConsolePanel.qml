@@ -6,6 +6,7 @@ import "../common/controls"
 Rectangle {
     id: root
     color: "#1e1e1e"
+    property var completionItems: []
 
     function languageIndex(name) {
         const names = consoleModel.languages
@@ -19,6 +20,27 @@ Rectangle {
             return
         consoleModel.submit(code)
         input.text = ""
+        completionItems = []
+    }
+
+    function applyCompletion(item) {
+        const start = Math.max(0, item.replacementStart)
+        const end = Math.max(start, item.replacementEnd)
+        input.text = input.text.slice(0, start) + item.text + input.text.slice(end)
+        input.cursorPosition = start + item.text.length
+        completionItems = []
+        input.forceActiveFocus()
+    }
+
+    function requestCompletion() {
+        if (!consoleModel.ready)
+            return
+        const items = consoleModel.complete(input.text, input.cursorPosition)
+        if (items.length === 1) {
+            applyCompletion(items[0])
+            return
+        }
+        completionItems = items.slice(0, 12)
     }
 
     component IconButton: ToolButton {
@@ -220,6 +242,65 @@ Rectangle {
             border.color: input.activeFocus ? "#4ec9b0" : "#323232"
             radius: 4
 
+            Rectangle {
+                id: completionPopup
+                visible: root.completionItems.length > 1
+                z: 10
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.top
+                anchors.margins: 6
+                height: Math.min(180, completionList.contentHeight + 8)
+                color: "#202020"
+                border.color: "#3a3a3a"
+                radius: 4
+
+                ListView {
+                    id: completionList
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    clip: true
+                    model: root.completionItems
+
+                    delegate: Rectangle {
+                        width: completionList.width
+                        height: 24
+                        radius: 3
+                        color: mouse.containsMouse ? "#333333" : "transparent"
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.display.length > 0 ? modelData.display : modelData.text
+                                color: "#d4d4d4"
+                                font.pixelSize: 11
+                                font.family: "monospace"
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                text: modelData.kind
+                                color: "#808080"
+                                font.pixelSize: 10
+                                visible: modelData.kind.length > 0
+                            }
+                        }
+
+                        MouseArea {
+                            id: mouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: root.applyCompletion(modelData)
+                        }
+                    }
+                }
+            }
+
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 6
@@ -244,6 +325,12 @@ Rectangle {
                         Keys.onPressed: event => {
                             if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Return) {
                                 root.submitCode()
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_Tab) {
+                                root.requestCompletion()
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_Escape && root.completionItems.length > 0) {
+                                root.completionItems = []
                                 event.accepted = true
                             }
                         }

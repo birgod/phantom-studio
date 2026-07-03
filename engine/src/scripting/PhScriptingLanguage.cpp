@@ -24,6 +24,13 @@ PhScriptResult PhScriptingLanguage::runFile(const std::string &path) {
   }
 }
 
+PhScriptCompletionResult PhScriptingLanguage::complete(const std::string &code,
+                                                       int64_t cursor) {
+  (void)code;
+  (void)cursor;
+  return PhScriptCompletionResult::ok({});
+}
+
 PH_REGISTRATION {
   PhType<PhScriptingLanguage>("PhScriptingLanguage")
       .method("getName", &PhScriptingLanguage::getName)
@@ -35,5 +42,8 @@ PH_REGISTRATION {
       .method("runString", &PhScriptingLanguage::runString)
       .parameter_names({"code"})
       .method("runFile", &PhScriptingLanguage::runFile)
-      .parameter_names({"path"});
+      .parameter_names({"path"})
+      .method("complete", &PhScriptingLanguage::complete)
+      .parameter_names({"code", "cursor"})
+      .defaults({-1});
 }

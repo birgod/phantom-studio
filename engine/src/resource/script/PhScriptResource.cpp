@@ -1,6 +1,11 @@
 #include "PhScriptResource.hpp"
+#include "PhAssetServer.hpp"
+#include "PhEngine.hpp"
+#include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptingServer.hpp"
+#include "PhTypeRegistry.hpp"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -29,6 +34,10 @@ std::string readTextFile(const std::string &path) {
   std::ostringstream buffer;
   buffer << file.rdbuf();
   return buffer.str();
+}
+
+bool isInstanceDataPath(const std::string &path) {
+  return lowerExtension(path) == "res";
 }
 
 } // namespace
@@ -84,8 +93,49 @@ void PhScriptResource::setCode(const std::string &code) {
 bool PhScriptResource::empty() const { return _impl->code.empty(); }
 
 bool PhScriptResource::loadSource(const std::string &path) {
+  if (isInstanceDataPath(path)) {
+    return PhAssetServer::loadInstanceData(
+        this, PhTypeRegistry::getType<PhScriptResource>(), path);
+  }
   setSourcePath(path);
   return true;
+}
+
+bool PhScriptResource::saveSource(const std::string &path) {
+  const std::string target = path.empty() ? _impl->sourcePath : path;
+  if (target.empty())
+    return false;
+
+  PhFile file(target);
+  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
+    return false;
+  if (!file.write(_impl->code))
+    return false;
+
+  if (_impl->sourcePath != target)
+    setSourcePath(target);
+  clearDirty();
+  return true;
+}
+
+PhScriptResult PhScriptResource::run() const {
+  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!server)
+    return PhScriptResult::fail("PhScriptingServer is not available");
+  if (_impl->language.empty())
+    return PhScriptResult::fail("No scripting language set");
+  if (_impl->code.empty())
+    return PhScriptResult::fail("No script set");
+  return server->runString(_impl->code, _impl->language);
+}
+
+PhScriptCompletionResult PhScriptResource::complete(int64_t cursor) const {
+  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!server)
+    return PhScriptCompletionResult::fail("PhScriptingServer is not available");
+  if (_impl->language.empty())
+    return PhScriptCompletionResult::fail("No scripting language set");
+  return server->complete(_impl->code, _impl->language, cursor);
 }
 
 std::string PhScriptResource::inferLanguageForPath(const std::string &path) {
@@ -103,14 +153,14 @@ std::string PhScriptResource::inferLanguageForPath(const std::string &path) {
 }
 
 void PhScriptResource::onLoad() {
-  if (_impl->sourcePath.empty())
+  if (_impl->sourcePath.empty() || isInstanceDataPath(_impl->sourcePath))
     return;
   _impl->code = readTextFile(_impl->sourcePath);
   setSize(_impl->code.size());
 }
 
 void PhScriptResource::onReload() {
-  if (_impl->sourcePath.empty())
+  if (_impl->sourcePath.empty() || isInstanceDataPath(_impl->sourcePath))
     return;
   onLoad();
 }
@@ -120,6 +170,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("extensions", "py pyw js mjs lua rb pl sh ps1 r jl")
+      .type_meta("creatable", true)
       .property("language", &PhScriptResource::language,
                 &PhScriptResource::setLanguage)
       .property("sourcePath", &PhScriptResource::sourcePath,
@@ -130,5 +181,12 @@ PH_REGISTRATION {
                      "*.ps1 *.r *.jl)")
       .property("code", &PhScriptResource::code, &PhScriptResource::setCode)
       .property_meta("widget", "code")
-      .readonly_property("empty", &PhScriptResource::empty);
+      .readonly_property("empty", &PhScriptResource::empty)
+      .method("saveSource", &PhScriptResource::saveSource)
+      .parameter_names({"path"})
+      .defaults({std::string()})
+      .method("run", &PhScriptResource::run)
+      .method("complete", &PhScriptResource::complete)
+      .parameter_names({"cursor"})
+      .defaults({-1});
 }

@@ -33,6 +33,9 @@ public:
   PhScriptResult runString(const std::string &code,
                            const std::string &languageName);
   PhScriptResult runFile(const std::string &path);
+  PhScriptCompletionResult complete(const std::string &code,
+                                    const std::string &languageName,
+                                    int64_t cursor = -1);
   void executeString(const std::string &code, const std::string &languageName);
   void executeFile(const std::string &path);
   bool hasLanguage(const std::string &languageName) const;

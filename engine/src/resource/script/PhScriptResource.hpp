@@ -2,6 +2,8 @@
 
 #include "PhApi.hpp"
 #include "PhResource.hpp"
+#include "PhScriptTypes.hpp"
+#include <cstdint>
 #include <string>
 
 class PH_API PhScriptResource : public PhResource {
@@ -29,6 +31,9 @@ public:
   bool empty() const;
 
   bool loadSource(const std::string &path) override;
+  bool saveSource(const std::string &path = std::string());
+  PhScriptResult run() const;
+  PhScriptCompletionResult complete(int64_t cursor = -1) const;
 
   static std::string inferLanguageForPath(const std::string &path);
 

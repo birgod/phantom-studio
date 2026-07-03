@@ -99,6 +99,29 @@ except RuntimeError as e:
   ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
+TEST_F(PhantomPythonTest, ReflectionDocstringsExposeSignatures) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+type_doc = PhEngine.PhConsoleSession.__doc__
+assert "PhConsoleSession" in type_doc
+assert "submit(code:" in type_doc
+assert "language:" in type_doc
+
+method_doc = PhEngine.PhConsoleSession.submit.__doc__
+assert "submit(self, code:" in method_doc
+assert "Reflected instance method" in method_doc
+assert PhEngine.PhConsoleSession.submit.__text_signature__ == "(self, code)"
+
+property_doc = PhEngine.PhConsoleSession.language.__doc__
+assert "language:" in property_doc
+assert "read/write" in property_doc
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+}
+
 TEST_F(PhantomPythonTest, SingletonBehavior) {
   scriptingServer->executeString(R"(
 import PhEngine
@@ -238,6 +261,55 @@ TEST_F(PhantomPythonTest, ConsoleSessionRunsPython) {
   EXPECT_EQ(session->entries().size(), 2u);
 
   consoleServer->closeSession(sessionId);
+}
+
+TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
+  auto *consoleServer = PhEngine::getInstance().getSubsystem<PhConsoleServer>();
+  ASSERT_NE(consoleServer, nullptr);
+
+  const std::string sessionId = "phantom-python-completion-test";
+  consoleServer->closeSession(sessionId);
+  auto session = consoleServer->createSession(sessionId);
+  ASSERT_TRUE(session);
+  session->setLanguage("python");
+
+  const std::string code = "PhEngine.PhConsoleSession.";
+  PhScriptCompletionResult completions =
+      session->complete(code, static_cast<int64_t>(code.size()));
+
+  ASSERT_TRUE(completions.success) << completions.diagnostic;
+  EXPECT_FALSE(completions.items.empty());
+  EXPECT_TRUE(std::any_of(completions.items.begin(), completions.items.end(),
+                          [](const PhScriptCompletion &item) {
+                            return item.text.find("submit") !=
+                                   std::string::npos;
+                          }));
+  EXPECT_TRUE(std::all_of(completions.items.begin(), completions.items.end(),
+                          [&code](const PhScriptCompletion &item) {
+                            return item.replacementStart == 0 &&
+                                   item.replacementEnd ==
+                                       static_cast<int64_t>(code.size());
+                          }));
+
+  consoleServer->closeSession(sessionId);
+}
+
+TEST_F(PhantomPythonTest, ReflectedConsoleCompletionIsPythonAccessible) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+console = PhEngine.PhConsoleSession()
+code = "PhEngine.PhConsoleSession."
+result = console.complete(code, len(code))
+assert result.success
+texts = [item.text for item in result.items]
+assert any("submit" in text for text in texts)
+assert result.items[0].replacementStart == 0
+assert result.items[0].replacementEnd == len(code)
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
 TEST_F(PhantomPythonTest, ReflectedMethodFailureRaisesDiagnostic) {

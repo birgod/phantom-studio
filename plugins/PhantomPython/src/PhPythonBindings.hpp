@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <pybind11/pybind11.h>
 #include <string>
 #include <unordered_set>
 
+struct PhScriptCompletionResult;
 struct PhScriptResult;
 class PhVariant;
 class PhTypeInfo;
@@ -14,6 +16,8 @@ public:
   static void initialize();
   static void finalize();
   static PhScriptResult runString(const std::string &code);
+  static PhScriptCompletionResult complete(const std::string &code,
+                                           int64_t cursor);
   static void executeString(const std::string &code);
 
   static pybind11::object toPyObject(const PhVariant &var);

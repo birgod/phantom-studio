@@ -62,6 +62,22 @@ PhScriptResult PhScriptingServer::runString(const std::string &code,
   return PhScriptResult::fail("Scripting language expired: " + languageName);
 }
 
+PhScriptCompletionResult
+PhScriptingServer::complete(const std::string &code,
+                            const std::string &languageName, int64_t cursor) {
+  auto it = _impl->languageBackends.find(languageName);
+  if (it == _impl->languageBackends.end())
+    return PhScriptCompletionResult::fail(
+        "Scripting language not registered: " + languageName);
+
+  if (auto backend = it->second.lock()) {
+    return backend->complete(code, cursor);
+  }
+  _impl->languageBackends.erase(it);
+  return PhScriptCompletionResult::fail("Scripting language expired: " +
+                                        languageName);
+}
+
 void PhScriptingServer::executeString(const std::string &code,
                                       const std::string &languageName) {
   (void)runString(code, languageName);
@@ -156,6 +172,9 @@ PH_REGISTRATION {
       .parameter_names({"code", "languageName"})
       .method("runFile", &PhScriptingServer::runFile)
       .parameter_names({"path"})
+      .method("complete", &PhScriptingServer::complete)
+      .parameter_names({"code", "languageName", "cursor"})
+      .defaults({-1})
       .method("executeString", &PhScriptingServer::executeString)
       .parameter_names({"code", "languageName"})
       .method("executeFile", &PhScriptingServer::executeFile)

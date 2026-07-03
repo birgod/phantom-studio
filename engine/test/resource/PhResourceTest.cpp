@@ -8,6 +8,7 @@
 #include <PhMediaPlayerResource.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhReflection.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhRenderTextureResource.hpp>
 #include <PhResource.hpp>
 #include <PhResourceRef.hpp>
@@ -324,6 +325,47 @@ TEST(PhScriptResourceTest, ReloadRereadsSourceFile) {
   EXPECT_EQ(script.code(), "second");
   EXPECT_EQ(script.getVersion(), version + 1);
   EXPECT_TRUE(script.isDirty());
+
+  std::filesystem::remove(path);
+}
+
+TEST(PhScriptResourceTest, SaveSourceWritesCodeAndClearsDirty) {
+  const auto path = uniqueTempPath(".py");
+
+  PhScriptResource script;
+  script.setCode("print('saved')\n");
+
+  ASSERT_TRUE(script.saveSource(PhFilePath::toUtf8(path)));
+  EXPECT_EQ(script.sourcePath(), PhFilePath::toUtf8(path));
+  EXPECT_EQ(script.language(), "python");
+  EXPECT_FALSE(script.isDirty());
+
+  PhFile file(PhFilePath::toUtf8(path));
+  ASSERT_TRUE(file.open(PhFile::ReadOnly | PhFile::Text));
+  EXPECT_EQ(file.readAll(), "print('saved')\n");
+
+  std::filesystem::remove(path);
+}
+
+TEST(PhScriptResourceTest, LoadSourceReadsInstanceDataFromRes) {
+  const auto path = uniqueTempPath(".res");
+
+  PhScriptResource saved;
+  saved.setLanguage("python");
+  saved.setCode("print('from instance')\n");
+  auto *type = PhTypeRegistry::getType<PhScriptResource>();
+  ASSERT_NE(type, nullptr);
+  writeText(
+      path,
+      PhReflectionArchive::save(&saved, type).dump(PhArchive::Format::TOML));
+
+  PhScriptResource loaded;
+  ASSERT_TRUE(loaded.loadSource(PhFilePath::toUtf8(path)));
+  loaded.load();
+
+  EXPECT_EQ(loaded.language(), "python");
+  EXPECT_EQ(loaded.code(), "print('from instance')\n");
+  EXPECT_TRUE(loaded.sourcePath().empty());
 
   std::filesystem::remove(path);
 }
@@ -882,4 +924,56 @@ TEST(PhAssetServerTest, ResolveSourceSupportsAssetsUri) {
   referenced.source = "assets://Refs/sample.ref";
   EXPECT_EQ(PhAssetServer::resolveSource(referenced),
             std::filesystem::absolute(model).lexically_normal().string());
+}
+
+TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhAssetServerTest_script";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Scripts" / "hello.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetPath.parent_path());
+  PhFilePath::setAssetsRoot(assets);
+
+  PhAssetServer assetServer;
+  PhResourceServer resourceServer;
+  ASSERT_TRUE(assetServer.initialize());
+  ASSERT_TRUE(resourceServer.initialize());
+
+  const auto types = assetServer.availableAssetTypes();
+  EXPECT_NE(std::find(types.begin(), types.end(), "PhScriptResource"),
+            types.end());
+
+  ASSERT_TRUE(assetServer.createAsset("PhScriptResource",
+                                      PhFilePath::toUtf8(assetPath)));
+  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->typeName, "PhScriptResource");
+
+  ASSERT_TRUE(
+      assetServer.openAsset(PhFilePath::toUtf8(assetPath), &resourceServer));
+  auto resource = std::dynamic_pointer_cast<PhScriptResource>(
+      resourceServer.getById(asset->id));
+  ASSERT_TRUE(resource);
+  EXPECT_TRUE(resource->code().empty());
+  EXPECT_TRUE(resource->sourcePath().empty());
+
+  resource->setCode("print('persisted')\n");
+  assetServer.saveInstanceAssets(&resourceServer);
+
+  const std::string assetId = asset->id;
+  resourceServer.destroy(assetId);
+  ASSERT_TRUE(
+      assetServer.openAsset(PhFilePath::toUtf8(assetPath), &resourceServer));
+
+  auto reloaded = std::dynamic_pointer_cast<PhScriptResource>(
+      resourceServer.getById(assetId));
+  ASSERT_TRUE(reloaded);
+  EXPECT_EQ(reloaded->code(), "print('persisted')\n");
+  EXPECT_TRUE(reloaded->sourcePath().empty());
+
+  resourceServer.finalize();
+  assetServer.finalize();
+  std::filesystem::remove_all(root);
 }

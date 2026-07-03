@@ -29,8 +29,25 @@ public:
     return result;
   }
 
+  PhScriptCompletionResult complete(const std::string &code,
+                                    int64_t cursor) override {
+    lastCompletionCode = code;
+    lastCompletionCursor = cursor;
+
+    PhScriptCompletion first;
+    first.text = "helloWorld";
+    first.display = "helloWorld";
+    first.kind = "symbol";
+    first.replacementStart = 0;
+    first.replacementEnd = cursor;
+
+    return PhScriptCompletionResult::ok({first});
+  }
+
   std::string lastCode;
   std::string lastPath;
+  std::string lastCompletionCode;
+  int64_t lastCompletionCursor = -1;
 
 private:
   std::string _name = "test";
@@ -96,6 +113,32 @@ TEST(PhConsoleSessionTest, SubmitReportsMissingScriptingServer) {
 
   EXPECT_FALSE(entry.success);
   EXPECT_NE(entry.diagnostic.find("PhScriptingServer"), std::string::npos);
+}
+
+TEST(PhConsoleSessionTest, CompleteUsesScriptingLanguage) {
+  ConsoleFixture fixture;
+  PhConsoleSession session;
+  session.setScriptingServer(&fixture.server);
+  session.setLanguage("test");
+
+  PhScriptCompletionResult result = session.complete("hello", 3);
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.items.size(), 1u);
+  EXPECT_EQ(result.items.front().text, "helloWorld");
+  EXPECT_EQ(result.items.front().replacementEnd, 3);
+  EXPECT_EQ(fixture.language->lastCompletionCode, "hello");
+  EXPECT_EQ(fixture.language->lastCompletionCursor, 3);
+}
+
+TEST(PhConsoleSessionTest, CompleteReportsMissingScriptingServer) {
+  PhConsoleSession session;
+  session.setLanguage("test");
+
+  PhScriptCompletionResult result = session.complete("hello", -1);
+
+  EXPECT_FALSE(result.success);
+  EXPECT_NE(result.diagnostic.find("PhScriptingServer"), std::string::npos);
 }
 
 TEST(PhConsoleSessionTest, MaxEntriesTrimsOldestEntries) {

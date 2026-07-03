@@ -45,6 +45,11 @@ PhScriptResult PhPythonLanguage::runFile(const std::string &path) {
   }
 }
 
+PhScriptCompletionResult PhPythonLanguage::complete(const std::string &code,
+                                                    int64_t cursor) {
+  return PhPythonBindings::complete(code, cursor);
+}
+
 void PhPythonLanguage::executeString(const std::string &code) {
   PhScriptResult result = runString(code);
   if (!result.success)
@@ -68,6 +73,9 @@ PH_REGISTRATION {
       .parameter_names({"code"})
       .method("runFile", &PhPythonLanguage::runFile)
       .parameter_names({"path"})
+      .method("complete", &PhPythonLanguage::complete)
+      .parameter_names({"code", "cursor"})
+      .defaults({-1})
       .method("executeString", &PhPythonLanguage::executeString)
       .parameter_names({"code"})
       .method("executeFile", &PhPythonLanguage::executeFile)
