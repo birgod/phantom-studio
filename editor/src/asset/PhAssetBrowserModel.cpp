@@ -351,10 +351,15 @@ void PhAssetBrowserModel::selectByPath(const QString &assetPath) {
 
 void PhAssetBrowserModel::previewSelectPath(const QString &path) {
   AssetNode *node = path.isEmpty() ? nullptr : findNode(path);
-  // Folders/containers clear the asset inspector; assets show in it. No model
-  // reset here — that is what made arrow-navigation over folders unstable.
-  emit assetSelected(node && !node->isDirectory ? node->absolutePath
-                                                : QString{});
+  // Plain folders clear the asset inspector; assets show in it. A container
+  // that expands like a folder (e.g. a 3D scene container) still backs a real
+  // asset, so it selects like one — matching the grid's selectAsset(). No
+  // model reset here — that is what made arrow-navigation over folders
+  // unstable.
+  const bool hasAsset =
+      node && _as && _as->getByPath(node->absolutePath.toStdString());
+  const bool selectable = node && (!node->isDirectory || hasAsset);
+  emit assetSelected(selectable ? node->absolutePath : QString{});
 }
 
 void PhAssetBrowserModel::revealPath(const QString &path) {
