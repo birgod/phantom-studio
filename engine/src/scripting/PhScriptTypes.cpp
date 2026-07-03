@@ -1,6 +1,31 @@
 #include "PhScriptTypes.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <ranges>
 #include <utility>
+
+void PhScriptContext::setValue(std::string name, PhVariant value) {
+  for (auto &entry : values) {
+    if (entry.name == name) {
+      entry.value = std::move(value);
+      return;
+    }
+  }
+  values.push_back({std::move(name), std::move(value)});
+}
+
+bool PhScriptContext::hasValue(const std::string &name) const {
+  return std::ranges::any_of(
+      values, [&](const auto &entry) { return entry.name == name; });
+}
+
+PhVariant PhScriptContext::value(const std::string &name) const {
+  for (const auto &entry : values) {
+    if (entry.name == name)
+      return entry.value;
+  }
+  return {};
+}
 
 PhScriptResult PhScriptResult::ok() {
   PhScriptResult result;
@@ -32,6 +57,21 @@ PhScriptCompletionResult::fail(std::string diagnostic) {
 }
 
 PH_REGISTRATION {
+  PhType<PhScriptContextValue>("PhScriptContextValue")
+      .constructor<>()
+      .property("name", &PhScriptContextValue::name)
+      .property("value", &PhScriptContextValue::value);
+
+  PhType<PhScriptContext>("PhScriptContext")
+      .constructor<>()
+      .property("values", &PhScriptContext::values)
+      .method("setValue", &PhScriptContext::setValue)
+      .parameter_names({"name", "value"})
+      .method("hasValue", &PhScriptContext::hasValue)
+      .parameter_names({"name"})
+      .method("value", &PhScriptContext::value)
+      .parameter_names({"name"});
+
   PhType<PhScriptResult>("PhScriptResult")
       .constructor<>()
       .property("success", &PhScriptResult::success)

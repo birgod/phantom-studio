@@ -13,6 +13,13 @@ PhScriptResult PhScriptingLanguage::runString(const std::string &code) {
   }
 }
 
+PhScriptResult
+PhScriptingLanguage::runStringWithContext(const std::string &code,
+                                          const PhScriptContext &context) {
+  (void)context;
+  return runString(code);
+}
+
 PhScriptResult PhScriptingLanguage::runFile(const std::string &path) {
   try {
     executeFile(path);
@@ -41,6 +48,9 @@ PH_REGISTRATION {
       .parameter_names({"path"})
       .method("runString", &PhScriptingLanguage::runString)
       .parameter_names({"code"})
+      .method("runStringWithContext",
+              &PhScriptingLanguage::runStringWithContext)
+      .parameter_names({"code", "context"})
       .method("runFile", &PhScriptingLanguage::runFile)
       .parameter_names({"path"})
       .method("complete", &PhScriptingLanguage::complete)

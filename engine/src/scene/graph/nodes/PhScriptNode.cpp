@@ -4,6 +4,7 @@
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhScriptResource.hpp"
+#include "PhScriptTypes.hpp"
 #include "PhScriptingServer.hpp"
 #include <utility>
 
@@ -14,6 +15,7 @@ struct PhScriptNode::Impl {
 
   std::string jobLanguage;
   std::string jobScript;
+  PhScriptContext jobContext;
 
   PhScriptResult result;
 
@@ -87,6 +89,10 @@ bool PhScriptNode::prepareJob() {
 
   _impl->jobScript = _impl->script;
   _impl->jobLanguage = _impl->language;
+  _impl->jobContext = {};
+  _impl->jobContext.setValue("nodeId", getId());
+  _impl->jobContext.setValue("nodeName", getName());
+  _impl->jobContext.setValue("trigger", triggerValue);
 
   if (auto *resource = _impl->scriptResource.get()) {
     if (!resource->isLoaded())
@@ -94,12 +100,14 @@ bool PhScriptNode::prepareJob() {
     if (!resource->code().empty()) {
       _impl->jobScript = resource->code();
       _impl->jobLanguage = resource->language();
+      _impl->jobContext.setValue("resourceId", resource->getId());
     }
   }
 
   if (ins.size() > 1 && ins[1]->value().isValid() &&
       !ins[1]->value().isNull()) {
     const std::string inputScript = ins[1]->value().toString();
+    _impl->jobContext.setValue("codeInput", ins[1]->value());
     if (!inputScript.empty())
       _impl->jobScript = inputScript;
   }
@@ -107,9 +115,11 @@ bool PhScriptNode::prepareJob() {
   if (ins.size() > 2 && ins[2]->value().isValid() &&
       !ins[2]->value().isNull()) {
     const std::string inputLanguage = ins[2]->value().toString();
+    _impl->jobContext.setValue("languageInput", ins[2]->value());
     if (!inputLanguage.empty())
       _impl->jobLanguage = inputLanguage;
   }
+  _impl->jobContext.setValue("language", _impl->jobLanguage);
 
   _impl->running = true;
   _impl->success = false;
@@ -140,7 +150,8 @@ void PhScriptNode::runJob() {
     return;
   }
 
-  _impl->result = server->runString(_impl->jobScript, _impl->jobLanguage);
+  _impl->result = server->runStringWithContext(
+      _impl->jobScript, _impl->jobLanguage, _impl->jobContext);
 }
 
 void PhScriptNode::publishResult() {

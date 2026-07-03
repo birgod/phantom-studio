@@ -62,6 +62,22 @@ PhScriptResult PhScriptingServer::runString(const std::string &code,
   return PhScriptResult::fail("Scripting language expired: " + languageName);
 }
 
+PhScriptResult
+PhScriptingServer::runStringWithContext(const std::string &code,
+                                        const std::string &languageName,
+                                        const PhScriptContext &context) {
+  auto it = _impl->languageBackends.find(languageName);
+  if (it == _impl->languageBackends.end())
+    return PhScriptResult::fail("Scripting language not registered: " +
+                                languageName);
+
+  if (auto backend = it->second.lock()) {
+    return backend->runStringWithContext(code, context);
+  }
+  _impl->languageBackends.erase(it);
+  return PhScriptResult::fail("Scripting language expired: " + languageName);
+}
+
 PhScriptCompletionResult
 PhScriptingServer::complete(const std::string &code,
                             const std::string &languageName, int64_t cursor) {
@@ -170,6 +186,8 @@ PH_REGISTRATION {
       .parameter_names({"languageName"})
       .method("runString", &PhScriptingServer::runString)
       .parameter_names({"code", "languageName"})
+      .method("runStringWithContext", &PhScriptingServer::runStringWithContext)
+      .parameter_names({"code", "languageName", "context"})
       .method("runFile", &PhScriptingServer::runFile)
       .parameter_names({"path"})
       .method("complete", &PhScriptingServer::complete)

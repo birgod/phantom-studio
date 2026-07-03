@@ -172,6 +172,7 @@ Rectangle {
         if (t === "prefab")                   return "#b5cea8"
         if (assetModel.isTextureType(t))      return "#ce9178"
         if (t === "font")                     return "#d7ba7d"
+        if (t === "script")                   return "#9cdcfe"
         if (kind === "3D")                    return "#569cd6"
         if (kind === "2D")                    return "#4ec9b0"
         if (kind === "Graph")                 return "#c586c0"
@@ -190,6 +191,7 @@ Rectangle {
         if (t === "scene3d")                         return "package"
         if (t === "mesh3d")                          return "vector-triangle"
         if (t === "material")                        return "sphere"
+        if (t === "script")                          return "terminal-2"
         if (m.isDirectory)                           return "folder"
         if (kind === "3D")                           return "cube"
         if (kind === "2D")                           return "square"
@@ -205,6 +207,7 @@ Rectangle {
         if (m.assetType === "prefab")            return "PRE"
         if (assetModel.isSceneType(m.assetType)) return "SCN"
         if (m.assetType === "shader")            return "SHD"
+        if (m.assetType === "script")            return "SCR"
         return "FILE"
     }
 

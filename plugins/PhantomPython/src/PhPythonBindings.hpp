@@ -6,6 +6,7 @@
 #include <unordered_set>
 
 struct PhScriptCompletionResult;
+struct PhScriptContext;
 struct PhScriptResult;
 class PhVariant;
 class PhTypeInfo;
@@ -16,6 +17,8 @@ public:
   static void initialize();
   static void finalize();
   static PhScriptResult runString(const std::string &code);
+  static PhScriptResult runStringWithContext(const std::string &code,
+                                             const PhScriptContext &context);
   static PhScriptCompletionResult complete(const std::string &code,
                                            int64_t cursor);
   static void executeString(const std::string &code);

@@ -6,6 +6,7 @@
 #include <PhFontResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
+#include <PhScriptResource.hpp>
 #include <PhTextureResource.hpp>
 #include <PhThumbnailServer.hpp>
 #include <PhTypeInfo.hpp>
@@ -810,6 +811,14 @@ bool PhAssetBrowserModel::isMaterialType(const QString &typeName) const {
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
 }
 
+bool PhAssetBrowserModel::isScriptType(const QString &typeName) const {
+  if (typeName == "script")
+    return true;
+  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  auto *base = PhTypeRegistry::getType<PhScriptResource>();
+  return ti && base && (ti == base || ti->isDerivedFrom(base));
+}
+
 QString PhAssetBrowserModel::displayTypeName(const QString &typeName) const {
   return ::displayTypeName(typeName);
 }
@@ -824,6 +833,8 @@ QString PhAssetBrowserModel::displayCategory(const QString &typeName) const {
     return "font";
   if (isMaterialType(typeName))
     return "material";
+  if (isScriptType(typeName))
+    return "script";
   if (isSceneType(typeName))
     return "scene";
   return typeName;

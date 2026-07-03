@@ -69,6 +69,90 @@ struct PythonStreamCapture {
   }
 };
 
+PhScriptResult runPythonString(const std::string &code,
+                               const PhScriptContext *context) {
+  if (!Py_IsInitialized()) {
+    return PhScriptResult::fail("Python interpreter not initialized");
+  }
+
+  py::gil_scoped_acquire gil;
+  PythonStreamCapture capture;
+
+  try {
+    capture.begin();
+    if (context) {
+      py::module_ main = py::module_::import("__main__");
+      py::dict globals = main.attr("__dict__");
+      py::dict contextDict;
+      std::vector<std::pair<std::string, py::object>> previousGlobals;
+      std::vector<std::string> missingGlobals;
+
+      auto setScopedGlobal = [&](const std::string &name, py::object value) {
+        py::str key(name);
+        if (globals.contains(key)) {
+          previousGlobals.emplace_back(name, globals[key]);
+        } else {
+          missingGlobals.push_back(name);
+        }
+        globals[key] = value;
+      };
+
+      auto restoreGlobals = [&]() {
+        for (const auto &name : missingGlobals) {
+          globals.attr("pop")(py::str(name), py::none());
+        }
+        for (const auto &[name, value] : previousGlobals) {
+          globals[py::str(name)] = value;
+        }
+      };
+
+      for (const auto &entry : context->values) {
+        py::object value = PhPythonBindings::toPyObject(entry.value);
+        contextDict[py::str(entry.name)] = value;
+        setScopedGlobal(entry.name, value);
+      }
+      setScopedGlobal("context", contextDict);
+      try {
+        py::exec(code, globals);
+        restoreGlobals();
+      } catch (...) {
+        try {
+          restoreGlobals();
+        } catch (...) {
+        }
+        throw;
+      }
+    } else {
+      py::exec(code);
+    }
+    PhScriptResult result = PhScriptResult::ok();
+    result.output = capture.output();
+    result.error = capture.error();
+    capture.end();
+    return result;
+  } catch (const py::error_already_set &e) {
+    PhScriptResult result = PhScriptResult::fail(
+        std::string("Python execution failed: ") + e.what());
+    try {
+      result.output = capture.output();
+      result.error = capture.error();
+      capture.end();
+    } catch (...) {
+    }
+    return result;
+  } catch (const std::exception &e) {
+    PhScriptResult result = PhScriptResult::fail(
+        std::string("Python execution failed: ") + e.what());
+    try {
+      result.output = capture.output();
+      result.error = capture.error();
+      capture.end();
+    } catch (...) {
+    }
+    return result;
+  }
+}
+
 py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
                                const std::vector<PhVariant> &args) {
   PhInvokeResult result = methodInfo->tryCall(object, args);
@@ -212,6 +296,21 @@ py::object wrapReflectedObject(PhTypeInfo *typeInfo,
   instance.attr("_cpp_holder") = py::capsule(holder, "cpp_holder", [](void *p) {
     delete static_cast<std::shared_ptr<void> *>(p);
   });
+  return instance;
+}
+
+py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
+  if (!typeInfo || !object)
+    return py::none();
+
+  py::module_ module = py::module_::import("PhEngine");
+  py::object pyClass = module.attr(typeInfo->getName().c_str());
+  py::object instance = py::reinterpret_steal<py::object>(
+      PyType_GenericNew(reinterpret_cast<PyTypeObject *>(pyClass.ptr()),
+                        py::tuple().ptr(), py::dict().ptr()));
+
+  instance.attr("_cpp_ptr") = py::capsule(object, "cpp_ptr");
+  instance.attr("_cpp_borrowed") = py::bool_(true);
   return instance;
 }
 
@@ -594,42 +693,13 @@ void PhPythonBindings::finalize() {
 }
 
 PhScriptResult PhPythonBindings::runString(const std::string &code) {
-  if (!Py_IsInitialized()) {
-    return PhScriptResult::fail("Python interpreter not initialized");
-  }
+  return runPythonString(code, nullptr);
+}
 
-  py::gil_scoped_acquire gil;
-  PythonStreamCapture capture;
-
-  try {
-    capture.begin();
-    py::exec(code);
-    PhScriptResult result = PhScriptResult::ok();
-    result.output = capture.output();
-    result.error = capture.error();
-    capture.end();
-    return result;
-  } catch (const py::error_already_set &e) {
-    PhScriptResult result = PhScriptResult::fail(
-        std::string("Python execution failed: ") + e.what());
-    try {
-      result.output = capture.output();
-      result.error = capture.error();
-      capture.end();
-    } catch (...) {
-    }
-    return result;
-  } catch (const std::exception &e) {
-    PhScriptResult result = PhScriptResult::fail(
-        std::string("Python execution failed: ") + e.what());
-    try {
-      result.output = capture.output();
-      result.error = capture.error();
-      capture.end();
-    } catch (...) {
-    }
-    return result;
-  }
+PhScriptResult
+PhPythonBindings::runStringWithContext(const std::string &code,
+                                       const PhScriptContext &context) {
+  return runPythonString(code, &context);
 }
 
 PhScriptCompletionResult PhPythonBindings::complete(const std::string &code,
@@ -763,6 +833,22 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
     return py::none();
   }
 
+  case PhVariant::ValueType::OBJECT_RAW: {
+    void *rawPtr = var.getRawPtr();
+    if (!rawPtr)
+      return py::none();
+
+    auto *typeInfo = PhTypeRegistry::getType(&var.getTypeInfo());
+    if (!typeInfo)
+      return py::none();
+
+    try {
+      return wrapBorrowedReflectedObject(typeInfo, rawPtr);
+    } catch (const std::exception &) {
+      return py::none();
+    }
+  }
+
   default:
     return py::none();
   }
@@ -873,6 +959,20 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
     }
   }
 
+  if (py::hasattr(obj, "_cpp_ptr")) {
+    try {
+      std::string typeName =
+          obj.attr("__class__").attr("__name__").cast<std::string>();
+      auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
+      if (!typeInfo)
+        return PhVariant();
+
+      void *ptr = obj.attr("_cpp_ptr").cast<py::capsule>();
+      return PhVariant::fromRawPtr(ptr, &typeInfo->getTypeInfo());
+    } catch (const std::exception &) {
+    }
+  }
+
   return PhVariant();
 }
 
@@ -901,10 +1001,9 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
 py::object
 PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                            std::unordered_set<PhTypeInfo *> &processed) {
-  if (!typeInfo || typeInfo->isContainer() || processed.count(typeInfo)) {
+  if (!typeInfo || typeInfo->isContainer()) {
     return py::none();
   }
-  processed.insert(typeInfo);
 
   try {
     py::object existing = m.attr(typeInfo->getName().c_str());
@@ -913,6 +1012,11 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     }
   } catch (...) {
   }
+
+  if (processed.count(typeInfo)) {
+    return py::none();
+  }
+  processed.insert(typeInfo);
 
   for (auto *enumInfo : typeInfo->getInnerEnums()) {
     bindEnum(enumInfo, m);

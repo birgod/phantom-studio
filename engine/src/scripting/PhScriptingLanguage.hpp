@@ -11,6 +11,8 @@ public:
   virtual void executeString(const std::string &code) = 0;
   virtual void executeFile(const std::string &path) = 0;
   virtual PhScriptResult runString(const std::string &code);
+  virtual PhScriptResult runStringWithContext(const std::string &code,
+                                              const PhScriptContext &context);
   virtual PhScriptResult runFile(const std::string &path);
   virtual PhScriptCompletionResult complete(const std::string &code,
                                             int64_t cursor);

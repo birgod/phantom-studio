@@ -118,7 +118,10 @@ bool PhScriptResource::saveSource(const std::string &path) {
   return true;
 }
 
-PhScriptResult PhScriptResource::run() const {
+PhScriptResult PhScriptResource::run() const { return runWithContext({}); }
+
+PhScriptResult
+PhScriptResource::runWithContext(const PhScriptContext &context) const {
   auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   if (!server)
     return PhScriptResult::fail("PhScriptingServer is not available");
@@ -126,7 +129,7 @@ PhScriptResult PhScriptResource::run() const {
     return PhScriptResult::fail("No scripting language set");
   if (_impl->code.empty())
     return PhScriptResult::fail("No script set");
-  return server->runString(_impl->code, _impl->language);
+  return server->runStringWithContext(_impl->code, _impl->language, context);
 }
 
 PhScriptCompletionResult PhScriptResource::complete(int64_t cursor) const {
@@ -186,6 +189,8 @@ PH_REGISTRATION {
       .parameter_names({"path"})
       .defaults({std::string()})
       .method("run", &PhScriptResource::run)
+      .method("runWithContext", &PhScriptResource::runWithContext)
+      .parameter_names({"context"})
       .method("complete", &PhScriptResource::complete)
       .parameter_names({"cursor"})
       .defaults({-1});

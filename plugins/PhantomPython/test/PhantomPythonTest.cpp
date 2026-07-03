@@ -1,6 +1,7 @@
 #include <PhConsoleServer.hpp>
 #include <PhConsoleSession.hpp>
 #include <PhEngine.hpp>
+#include <PhScriptComponent2d.hpp>
 #include <PhScriptNode.hpp>
 #include <chrono>
 #include <gtest/gtest.h>
@@ -380,4 +381,51 @@ TEST_F(PhantomPythonTest, ScriptNodeRunsPython) {
   EXPECT_TRUE(outs[4]->value().toString().empty());
 
   node.stop();
+}
+
+TEST_F(PhantomPythonTest, RunStringWithContextExposesPythonGlobals) {
+  PhScriptContext context;
+  context.setValue("answer", int64_t(42));
+  context.setValue("label", "ctx");
+
+  PhScriptResult result = scriptingServer->runStringWithContext(
+      R"PY(
+assert context["answer"] == 42
+assert answer == 42
+print(label)
+)PY",
+      "python", context);
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_NE(result.output.find("ctx"), std::string::npos);
+  EXPECT_TRUE(result.error.empty());
+
+  PhScriptResult cleanup = scriptingServer->runString(
+      "assert 'answer' not in globals()\n"
+      "assert 'context' not in globals()\n",
+      "python");
+  ASSERT_TRUE(cleanup.success) << cleanup.diagnostic;
+}
+
+TEST_F(PhantomPythonTest, ScriptComponentReceivesBorrowedSelf) {
+  PhScriptComponent2d component;
+  component.setName("Before Python");
+  component.setRunOnStart(false);
+  component.setLanguage("python");
+  component.setScript(R"PY(
+assert self.name == "Before Python"
+assert context["self"] is self
+self.name = "Updated By Python"
+print(self.name)
+)PY");
+
+  ASSERT_TRUE(component.execute()) << component.lastDiagnostic();
+  EXPECT_EQ(component.getName(), "Updated By Python");
+  EXPECT_NE(component.lastOutput().find("Updated By Python"), std::string::npos);
+
+  PhScriptResult cleanup = scriptingServer->runString(
+      "assert 'self' not in globals()\n"
+      "assert 'context' not in globals()\n",
+      "python");
+  ASSERT_TRUE(cleanup.success) << cleanup.diagnostic;
 }

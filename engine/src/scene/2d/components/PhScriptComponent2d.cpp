@@ -3,6 +3,7 @@
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhScriptResource.hpp"
+#include "PhScriptTypes.hpp"
 #include "PhScriptingServer.hpp"
 
 struct PhScriptComponent2d::Impl {
@@ -84,15 +85,24 @@ const std::string &PhScriptComponent2d::lastDiagnostic() const {
   return _impl->lastResult.diagnostic;
 }
 
-bool PhScriptComponent2d::execute() {
+bool PhScriptComponent2d::executeWithDelta(double deltaTime) {
   std::string code = _impl->script;
   std::string lang = _impl->language;
+  PhScriptContext context;
+  context.setValue("self", this);
+  context.setValue("componentId", getId());
+  context.setValue("componentName", getName());
+  context.setValue("componentType", "PhScriptComponent2d");
+  context.setValue("deltaTime", deltaTime);
+  context.setValue("runOnStart", _impl->runOnStart);
+  context.setValue("runOnUpdate", _impl->runOnUpdate);
   if (auto *resource = _impl->scriptResource.get()) {
     if (!resource->isLoaded())
       resource->load();
     if (!resource->code().empty()) {
       code = resource->code();
       lang = resource->language();
+      context.setValue("resourceId", resource->getId());
     }
   }
   if (code.empty()) {
@@ -111,13 +121,16 @@ bool PhScriptComponent2d::execute() {
     return false;
   }
 
-  _impl->lastResult = server->runString(code, lang);
+  context.setValue("language", lang);
+  _impl->lastResult = server->runStringWithContext(code, lang, context);
   notifyPropertyChanged("lastSuccess");
   notifyPropertyChanged("lastOutput");
   notifyPropertyChanged("lastError");
   notifyPropertyChanged("lastDiagnostic");
   return _impl->lastResult.success;
 }
+
+bool PhScriptComponent2d::execute() { return executeWithDelta(0.0); }
 
 void PhScriptComponent2d::onLoad() { _impl->scriptResource.setActive(true); }
 
@@ -128,9 +141,9 @@ void PhScriptComponent2d::onStart() {
     execute();
 }
 
-void PhScriptComponent2d::onUpdate(double) {
+void PhScriptComponent2d::onUpdate(double deltaTime) {
   if (_impl->runOnUpdate)
-    execute();
+    executeWithDelta(deltaTime);
 }
 
 PH_REGISTRATION {

@@ -32,6 +32,8 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhScriptResource.hpp>
+#include <PhScriptingServer.hpp>
 #include <PhTextureResource.hpp>
 #include <PhThumbnailServer.hpp>
 #include <PhTransform.hpp>
@@ -1032,6 +1034,9 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   _sceneId.clear();
   _resourceAssetPath.clear();
   _resource = std::move(resource);
+  _scriptRunStatus.clear();
+  _scriptRunOutput.clear();
+  _scriptRunError.clear();
   _rotCacheValid = false;
   _revision = _resource ? _resource->getPropertyRevision() : 0;
   _pendingRevision = _revision;
@@ -1050,6 +1055,7 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   if (hadObject)
     emit objectChanged();
   emit resourceChanged();
+  emit scriptRunResultChanged();
   emit revisionChanged();
 }
 
@@ -2034,6 +2040,10 @@ quintptr PhPropertyModel::resourceKey() const {
   return reinterpret_cast<quintptr>(_resource.get());
 }
 
+bool PhPropertyModel::hasScriptResource() const {
+  return std::dynamic_pointer_cast<PhScriptResource>(_resource) != nullptr;
+}
+
 void PhPropertyModel::setResourceProperty(const QString &name,
                                           const QVariant &value) {
   if (!_resource)
@@ -2058,6 +2068,56 @@ void PhPropertyModel::setResourceRefPropertyFromAsset(
     const QString &name, const QString &assetPath) {
   if (assignRefPropertyFromAsset(_resource.get(), name, assetPath))
     refreshFromResourceLocalEdit();
+}
+
+void PhPropertyModel::runScriptResource() {
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(_resource);
+  if (!script)
+    return;
+
+  const PhScriptResult result = script->run();
+  _scriptRunStatus =
+      result.success ? QStringLiteral("ok") : QStringLiteral("error");
+  _scriptRunOutput = QString::fromStdString(result.output);
+  _scriptRunError = QString::fromStdString(result.error);
+  if (!result.diagnostic.empty()) {
+    if (!_scriptRunError.isEmpty())
+      _scriptRunError += QStringLiteral("\n");
+    _scriptRunError += QString::fromStdString(result.diagnostic);
+  }
+  emit scriptRunResultChanged();
+}
+
+QVariantList PhPropertyModel::completeScriptResource(const QString &code,
+                                                     int cursor) const {
+  QVariantList items;
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(_resource);
+  if (!script)
+    return items;
+
+  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!server)
+    return items;
+
+  const PhScriptCompletionResult result =
+      server->complete(code.toStdString(), script->language(), cursor);
+  if (!result.success)
+    return items;
+
+  for (const PhScriptCompletion &item : result.items) {
+    QVariantMap data;
+    data.insert(QStringLiteral("text"), QString::fromStdString(item.text));
+    data.insert(QStringLiteral("display"),
+                QString::fromStdString(item.display));
+    data.insert(QStringLiteral("detail"), QString::fromStdString(item.detail));
+    data.insert(QStringLiteral("kind"), QString::fromStdString(item.kind));
+    data.insert(QStringLiteral("replacementStart"),
+                static_cast<qlonglong>(item.replacementStart));
+    data.insert(QStringLiteral("replacementEnd"),
+                static_cast<qlonglong>(item.replacementEnd));
+    items.push_back(data);
+  }
+  return items;
 }
 
 QString PhPropertyModel::name() const {

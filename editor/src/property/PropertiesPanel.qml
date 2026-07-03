@@ -316,6 +316,68 @@ Rectangle {
 
         // ── Resource ─────────────────────────────────────────────────────
 
+        Rectangle {
+            visible: propertyModel.hasScriptResource
+            Layout.fillWidth: true
+            implicitHeight: scriptTools.implicitHeight + 12
+            color: "#2d2d2d"
+            radius: 4
+
+            ColumnLayout {
+                id: scriptTools
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 6
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        text: "Script"
+                        color: "#9cdcfe"
+                        font.pixelSize: 11
+                        font.bold: true
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    PhToolButton {
+                        implicitWidth: 24
+                        implicitHeight: 22
+                        onClicked: propertyModel.runScriptResource()
+                        contentItem: Image {
+                            anchors.centerIn: parent
+                            source: "image://phicon/player-play?color=%23cccccc"
+                            sourceSize.width: 13
+                            sourceSize.height: 13
+                            width: 13
+                            height: 13
+                            smooth: true
+                        }
+                    }
+                }
+
+                TextEdit {
+                    visible: propertyModel.scriptRunStatus !== ""
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(120, Math.max(28, contentHeight + 8))
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    text: propertyModel.scriptRunOutput.length > 0
+                          ? propertyModel.scriptRunOutput
+                          : propertyModel.scriptRunError
+                    color: propertyModel.scriptRunStatus === "ok" ? "#cccccc" : "#f48771"
+                    font.pixelSize: 11
+                    font.family: "monospace"
+                }
+            }
+        }
+
         Repeater {
             model: propertyModel.hasResource ? propertyModel.resourceProperties : []
             delegate: PropertyField {
@@ -326,6 +388,7 @@ Rectangle {
                 refCandidatesFor: t => propertyModel.getRefCandidates(t)
                 commitRef: (n, id) => propertyModel.setResourceRefProperty(n, id)
                 commitRefAsset: (n, p) => propertyModel.setResourceRefPropertyFromAsset(n, p)
+                codeComplete: (n, code, cursor) => propertyModel.completeScriptResource(code, cursor)
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
             }

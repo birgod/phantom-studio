@@ -1,9 +1,23 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhVariant.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
+
+struct PH_API PhScriptContextValue {
+  std::string name;
+  PhVariant value;
+};
+
+struct PH_API PhScriptContext {
+  std::vector<PhScriptContextValue> values;
+
+  void setValue(std::string name, PhVariant value);
+  bool hasValue(const std::string &name) const;
+  PhVariant value(const std::string &name) const;
+};
 
 struct PH_API PhScriptResult {
   bool success = false;

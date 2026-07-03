@@ -12,6 +12,7 @@ class PH_API PhScriptComponent2d : public PhComponent2d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+  bool executeWithDelta(double deltaTime);
 
 public:
   PhScriptComponent2d();

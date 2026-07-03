@@ -35,6 +35,8 @@ RowLayout {
     property var commitListElementValue: null  // function(name, index, value)
     property var commitListAppend: null        // function(name)
     property var commitListRemove: null        // function(name, index)
+    // Optional code completion hook: function(name, code, cursor) -> items.
+    property var codeComplete: null
 
     readonly property string pName: prop.name ?? ""
     // Friendly display name: split camelCase / letter-digit boundaries and
@@ -88,7 +90,12 @@ RowLayout {
         case "bool": return boolEditor
         case "enum": return enumEditor
         case "float": case "double": case "int": return numberEditor
-        case "string": return pMeta.widget === "path" ? pathEditor : stringEditor
+        case "string":
+            if (pMeta.widget === "path")
+                return pathEditor
+            if (pMeta.widget === "code")
+                return codeEditor
+            return stringEditor
         case "stringOptions": return optionsEditor
         case "PhColor": return colorEditor
         case "PhVector2f": return vec2Editor
@@ -187,6 +194,149 @@ RowLayout {
             model: prop.options ?? []
             currentIndex: { var opts = prop.options ?? []; var idx = opts.indexOf(prop.value); return idx >= 0 ? idx : 0 }
             onActivated: i => field.doCommit((prop.options ?? [])[i])
+        } }
+
+    Component { id: codeEditor
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 160
+            color: "#1e1e1e"
+            border.color: editor.activeFocus ? "#4ec9b0" : "#3c3c3c"
+            radius: 3
+
+            readonly property string modelText: prop.value ?? ""
+            readonly property string syncKey: field.revisionKey + ":" + field.objectKey
+            property var completionItems: []
+
+            function commitIfChanged() {
+                if (editor.text !== modelText)
+                    field.doCommit(editor.text)
+            }
+
+            function applyCompletion(item) {
+                const start = Math.max(0, item.replacementStart)
+                const end = Math.max(start, item.replacementEnd)
+                editor.text = editor.text.slice(0, start) + item.text + editor.text.slice(end)
+                editor.cursorPosition = start + item.text.length
+                completionItems = []
+                editor.forceActiveFocus()
+            }
+
+            function requestCompletion() {
+                if (field.codeComplete === null)
+                    return
+                const items = field.codeComplete(field.pName, editor.text, editor.cursorPosition)
+                if (items.length === 1) {
+                    applyCompletion(items[0])
+                    return
+                }
+                completionItems = items.slice(0, 12)
+            }
+
+            onModelTextChanged: if (!editor.activeFocus) editor.text = modelText
+            onSyncKeyChanged: if (!editor.activeFocus) editor.text = modelText
+            Component.onCompleted: editor.text = modelText
+
+            Rectangle {
+                visible: completionItems.length > 1
+                z: 10
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.top
+                height: Math.min(160, completionList.contentHeight + 8)
+                color: "#202020"
+                border.color: "#3a3a3a"
+                radius: 3
+
+                ListView {
+                    id: completionList
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    clip: true
+                    model: completionItems
+
+                    delegate: Rectangle {
+                        width: completionList.width
+                        height: 24
+                        radius: 3
+                        color: completionMouse.containsMouse ? "#333333" : "transparent"
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.display.length > 0 ? modelData.display : modelData.text
+                                color: "#d4d4d4"
+                                font.pixelSize: 11
+                                font.family: "monospace"
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                text: modelData.kind
+                                color: "#808080"
+                                font.pixelSize: 10
+                                visible: modelData.kind.length > 0
+                            }
+                        }
+
+                        MouseArea {
+                            id: completionMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: applyCompletion(modelData)
+                        }
+                    }
+                }
+            }
+
+            ScrollView {
+                anchors.fill: parent
+                anchors.margins: 1
+                clip: true
+
+                TextArea {
+                    id: editor
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.NoWrap
+                    color: "#d4d4d4"
+                    selectionColor: "#264f78"
+                    selectedTextColor: "#ffffff"
+                    font.pixelSize: 11
+                    font.family: "monospace"
+                    leftPadding: 6
+                    rightPadding: 6
+                    topPadding: 5
+                    bottomPadding: 5
+                    background: Rectangle { color: "transparent" }
+
+                    onActiveFocusChanged: if (!activeFocus) commitIfChanged()
+                    Keys.onPressed: event => {
+                        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Return) {
+                            commitIfChanged()
+                            event.accepted = true
+                        } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Space) {
+                            requestCompletion()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Escape) {
+                            if (completionItems.length > 0)
+                                completionItems = []
+                            else
+                                text = modelText
+                            focus = false
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Tab) {
+                            insert(cursorPosition, "    ")
+                            event.accepted = true
+                        }
+                    }
+                }
+            }
         } }
 
     Component { id: colorEditor

@@ -45,6 +45,22 @@ public:
     return result;
   }
 
+  PhScriptResult runStringWithContext(const std::string &code,
+                                      const PhScriptContext &context) override {
+    lastContext = context;
+    if (code == "context") {
+      PhScriptResult result = PhScriptResult::ok();
+      result.output = "context: " + context.value("nodeName").toString();
+      return result;
+    }
+    if (code == "delta") {
+      PhScriptResult result = PhScriptResult::ok();
+      result.output = "delta: " + context.value("deltaTime").toString();
+      return result;
+    }
+    return runString(code);
+  }
+
   PhScriptCompletionResult complete(const std::string &code,
                                     int64_t cursor) override {
     PhScriptCompletion item;
@@ -63,6 +79,8 @@ public:
   }
 
   void executeFile(const std::string &path) override { (void)runString(path); }
+
+  PhScriptContext lastContext;
 };
 
 class ExecCounterNode : public PhGraphNode {
@@ -243,6 +261,24 @@ TEST_F(PhScriptNodeTest, ScriptResourceRunsAndCompletesThroughScriptingServer) {
   EXPECT_EQ(completions.items.front().replacementEnd, 3);
 }
 
+TEST_F(PhScriptNodeTest, ScriptNodePassesExecutionContext) {
+  PhScriptNode node;
+  node.setLanguage(language->getName());
+  node.setScript("context");
+  node.setName("Context Node");
+  node.start();
+
+  node.getInputs()[0]->setValue("go");
+
+  ASSERT_TRUE(waitForSuccess(node, true));
+  EXPECT_EQ(outputOf(node), "context: Context Node");
+  EXPECT_EQ(language->lastContext.value("trigger").toString(), "go");
+  EXPECT_EQ(language->lastContext.value("language").toString(),
+            language->getName());
+
+  node.stop();
+}
+
 TEST_F(PhScriptNodeTest, PublishesFailureResult) {
   PhScriptNode node;
   node.setLanguage(language->getName());
@@ -347,6 +383,24 @@ TEST_F(PhScriptNodeTest, ScriptComponent2dCanRunOnUpdateFromResource) {
 
   EXPECT_TRUE(component.lastSuccess());
   EXPECT_EQ(component.lastOutput(), "ran: component-update");
+
+  component.stop();
+}
+
+TEST_F(PhScriptNodeTest, ScriptComponent2dPassesDeltaTimeContext) {
+  PhScriptComponent2d component;
+  component.setRunOnStart(false);
+  component.setRunOnUpdate(true);
+  component.setLanguage(language->getName());
+  component.setScript("delta");
+
+  component.start();
+  component.update(0.25);
+
+  EXPECT_TRUE(component.lastSuccess());
+  EXPECT_EQ(component.lastOutput(), "delta: 0.250000");
+  EXPECT_EQ(language->lastContext.value("componentType").toString(),
+            "PhScriptComponent2d");
 
   component.stop();
 }

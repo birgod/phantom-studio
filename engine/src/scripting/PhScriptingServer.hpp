@@ -32,6 +32,9 @@ public:
   void unregisterLanguage(const std::string &languageName);
   PhScriptResult runString(const std::string &code,
                            const std::string &languageName);
+  PhScriptResult runStringWithContext(const std::string &code,
+                                      const std::string &languageName,
+                                      const PhScriptContext &context);
   PhScriptResult runFile(const std::string &path);
   PhScriptCompletionResult complete(const std::string &code,
                                     const std::string &languageName,

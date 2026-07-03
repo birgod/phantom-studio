@@ -33,6 +33,7 @@ public:
   bool loadSource(const std::string &path) override;
   bool saveSource(const std::string &path = std::string());
   PhScriptResult run() const;
+  PhScriptResult runWithContext(const PhScriptContext &context) const;
   PhScriptCompletionResult complete(int64_t cursor = -1) const;
 
   static std::string inferLanguageForPath(const std::string &path);

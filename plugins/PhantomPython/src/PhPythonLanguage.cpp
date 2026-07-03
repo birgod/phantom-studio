@@ -36,6 +36,12 @@ PhScriptResult PhPythonLanguage::runString(const std::string &code) {
   return PhPythonBindings::runString(code);
 }
 
+PhScriptResult
+PhPythonLanguage::runStringWithContext(const std::string &code,
+                                       const PhScriptContext &context) {
+  return PhPythonBindings::runStringWithContext(code, context);
+}
+
 PhScriptResult PhPythonLanguage::runFile(const std::string &path) {
   try {
     std::string code = _impl->readFile(path);
@@ -71,6 +77,8 @@ PH_REGISTRATION {
       .method("getExtension", &PhPythonLanguage::getExtension)
       .method("runString", &PhPythonLanguage::runString)
       .parameter_names({"code"})
+      .method("runStringWithContext", &PhPythonLanguage::runStringWithContext)
+      .parameter_names({"code", "context"})
       .method("runFile", &PhPythonLanguage::runFile)
       .parameter_names({"path"})
       .method("complete", &PhPythonLanguage::complete)

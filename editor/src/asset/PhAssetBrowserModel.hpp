@@ -128,6 +128,7 @@ public:
   Q_INVOKABLE bool isSceneContainerType(const QString &typeName) const;
   Q_INVOKABLE bool isFontType(const QString &typeName) const;
   Q_INVOKABLE bool isMaterialType(const QString &typeName) const;
+  Q_INVOKABLE bool isScriptType(const QString &typeName) const;
   Q_INVOKABLE QString displayTypeName(const QString &typeName) const;
   QString displayCategory(const QString &typeName) const;
 

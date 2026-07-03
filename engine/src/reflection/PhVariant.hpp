@@ -181,6 +181,8 @@ public:
                                const std::type_info *typeInfo);
   static PhVariant fromWeakPtr(std::weak_ptr<void> &&ptr,
                                const std::type_info *typeInfo);
+  static PhVariant fromRawPtr(void *ptr, const std::type_info *typeInfo,
+                              bool isConst = false);
   template <typename T> static PhVariant fromReference(T &ref);
 
   bool toBool() const;
@@ -622,6 +624,14 @@ inline PhVariant PhVariant::fromWeakPtr(std::weak_ptr<void> &&ptr,
                                         const std::type_info *typeInfo) {
   PhVariant result;
   result._value = PhWeakPtrHolder{std::move(ptr), typeInfo};
+  return result;
+}
+
+inline PhVariant PhVariant::fromRawPtr(void *ptr,
+                                       const std::type_info *typeInfo,
+                                       bool isConst) {
+  PhVariant result;
+  result._value = PhRawPtrHolder{ptr, typeInfo, isConst};
   return result;
 }
 

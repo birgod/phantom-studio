@@ -1,4 +1,5 @@
 add_executable(PhantomPythonTest ${CMAKE_CURRENT_SOURCE_DIR}/PhantomPythonTest.cpp)
+add_dependencies(PhantomPythonTest PhantomPython)
 
 target_link_libraries(PhantomPythonTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 

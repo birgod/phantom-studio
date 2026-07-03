@@ -95,6 +95,14 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY
                  resourceChanged)
   Q_PROPERTY(quintptr resourceKey READ resourceKey NOTIFY resourceChanged)
+  Q_PROPERTY(
+      bool hasScriptResource READ hasScriptResource NOTIFY resourceChanged)
+  Q_PROPERTY(QString scriptRunStatus READ scriptRunStatus NOTIFY
+                 scriptRunResultChanged)
+  Q_PROPERTY(QString scriptRunOutput READ scriptRunOutput NOTIFY
+                 scriptRunResultChanged)
+  Q_PROPERTY(
+      QString scriptRunError READ scriptRunError NOTIFY scriptRunResultChanged)
 
   // ── Generic object (e.g. a selected graph node) ──────────────────────────
   Q_PROPERTY(bool hasObject READ hasObject NOTIFY objectChanged)
@@ -190,6 +198,10 @@ public:
   QString resourceTypeName() const;
   QVariantList resourceProperties() const;
   quintptr resourceKey() const;
+  bool hasScriptResource() const;
+  QString scriptRunStatus() const { return _scriptRunStatus; }
+  QString scriptRunOutput() const { return _scriptRunOutput; }
+  QString scriptRunError() const { return _scriptRunError; }
 
   // Generic object inspector: shows a reflected object's own properties (used
   // for graph node selection). Coexists with the scene section.
@@ -344,6 +356,9 @@ public:
                                           const QString &objectId);
   Q_INVOKABLE void setResourceRefPropertyFromAsset(const QString &name,
                                                    const QString &assetPath);
+  Q_INVOKABLE void runScriptResource();
+  Q_INVOKABLE QVariantList completeScriptResource(const QString &code,
+                                                  int cursor) const;
 
   // ── Unified identity header ──────────────────────────────────────────────
   bool hasHeader() const;
@@ -401,6 +416,7 @@ signals:
   void revisionChanged();
   void node2dChanged();
   void resourceChanged();
+  void scriptRunResultChanged();
   void sceneChanged();
   void objectChanged();
   void objectPortValuesChanged();
@@ -518,6 +534,9 @@ private:
 
   std::shared_ptr<PhResource> _resource;
   QString _resourceAssetPath; // source asset path of _resource (header)
+  QString _scriptRunStatus;
+  QString _scriptRunOutput;
+  QString _scriptRunError;
   QString _previewKind;
   QString _previewSource;
   QString _previewInfo;
