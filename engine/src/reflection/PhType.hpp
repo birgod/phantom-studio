@@ -232,7 +232,9 @@ private:
   static decltype(auto) getArgumentFromVariant(const PhVariant &v) {
     using DecayedType = std::decay_t<TargetType>;
 
-    if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
+    if constexpr (std::is_same_v<DecayedType, PhVariant>) {
+      return (const PhVariant &)v;
+    } else if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
       using ContainedType = typename DecayedType::element_type;
       return v.template getAs<ContainedType>();
     } else if constexpr (std::is_pointer_v<DecayedType>) {
@@ -264,6 +266,8 @@ private:
     using D = std::decay_t<ResultType>;
     if constexpr (std::is_void_v<D>) {
       return PhVariant();
+    } else if constexpr (std::is_same_v<D, PhVariant>) {
+      return std::forward<ResultType>(result);
     } else if constexpr (std::is_pointer_v<D>) {
       return PhVariant(std::forward<ResultType>(result));
     } else if constexpr (PhTypeTraits::SmartPointer<D>) {

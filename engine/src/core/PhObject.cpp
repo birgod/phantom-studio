@@ -3,11 +3,95 @@
 #include "PhRandom.hpp"
 #include "PhReflection.hpp"
 #include <atomic>
+#include <format>
+#include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace {
 std::atomic<int64_t> nextRuntimeId{1};
+
+void collectPropertyNames(const PhTypeInfo *type,
+                          std::unordered_set<std::string> &seen,
+                          std::vector<std::string> &names) {
+  if (!type)
+    return;
+
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+    if (auto *base = type->getBaseClassAt(i))
+      collectPropertyNames(base->getType(), seen, names);
+  }
+
+  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    if (auto *property = type->getPropertyAt(i)) {
+      if (seen.insert(property->getName()).second)
+        names.push_back(property->getName());
+    }
+  }
+}
+
+void collectMethodNames(const PhTypeInfo *type,
+                        std::unordered_set<std::string> &seen,
+                        std::vector<std::string> &names) {
+  if (!type)
+    return;
+
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+    if (auto *base = type->getBaseClassAt(i))
+      collectMethodNames(base->getType(), seen, names);
+  }
+
+  for (size_t i = 0; i < type->getMethodCount(); ++i) {
+    if (auto *method = type->getMethodAt(i)) {
+      if (seen.insert(method->getName()).second)
+        names.push_back(method->getName());
+    }
+  }
+}
+
+bool typeHasMethod(const PhTypeInfo *type, const std::string &name) {
+  if (!type)
+    return false;
+  if (type->hasMethod(name))
+    return true;
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+    if (auto *base = type->getBaseClassAt(i)) {
+      if (typeHasMethod(base->getType(), name))
+        return true;
+    }
+  }
+  return false;
+}
+
+PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name, void *obj,
+                         void **adjustedObj) {
+  if (!type)
+    return nullptr;
+  if (auto *method = type->getMethod(name)) {
+    if (adjustedObj)
+      *adjustedObj = obj;
+    return method;
+  }
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+    auto *base = type->getBaseClassAt(i);
+    if (!base || !base->getType())
+      continue;
+    void *basePtr = obj ? base->cast(obj) : nullptr;
+    if (auto *method = findMethod(base->getType(), name, basePtr, adjustedObj))
+      return method;
+  }
+  return nullptr;
+}
+
+std::string reflectedTypeName(const std::type_info *type) {
+  if (!type)
+    return "void";
+  if (auto *reflectedType = PhTypeRegistry::getType(type))
+    return reflectedType->getName();
+  return type->name();
+}
 } // namespace
 
 struct PhObject::Impl {
@@ -83,6 +167,130 @@ void PhObject::setId(std::string id) {
 
 int64_t PhObject::getRuntimeId() const { return _impl->runtimeId; }
 
+std::string PhObject::getTypeName() const {
+  if (auto *type = PhTypeRegistry::getType(&typeid(*this))) {
+    return type->getName();
+  }
+  return "PhObject";
+}
+
+bool PhObject::isA(const std::string &typeName) const {
+  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *targetType = PhTypeRegistry::getTypeByName(typeName);
+  return type && targetType && type->isDerivedFrom(targetType);
+}
+
+std::vector<std::string> PhObject::getPropertyNames() const {
+  std::vector<std::string> names;
+  std::unordered_set<std::string> seen;
+  collectPropertyNames(PhTypeRegistry::getType(&typeid(*this)), seen, names);
+  return names;
+}
+
+std::vector<std::string> PhObject::getMethodNames() const {
+  std::vector<std::string> names;
+  std::unordered_set<std::string> seen;
+  collectMethodNames(PhTypeRegistry::getType(&typeid(*this)), seen, names);
+  return names;
+}
+
+bool PhObject::hasProperty(const std::string &name) const {
+  void *adjustedObj = nullptr;
+  if (auto *type = PhTypeRegistry::getType(&typeid(*this)))
+    return type->findProperty(name, const_cast<PhObject *>(this), &adjustedObj);
+  return false;
+}
+
+bool PhObject::hasMethod(const std::string &name) const {
+  return typeHasMethod(PhTypeRegistry::getType(&typeid(*this)), name);
+}
+
+std::string PhObject::getPropertyTypeName(const std::string &name) const {
+  void *adjustedObj = nullptr;
+  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *property = type ? type->findProperty(name, const_cast<PhObject *>(this),
+                                             &adjustedObj)
+                        : nullptr;
+  if (!property)
+    throw std::runtime_error(
+        std::format("Type '{}' has no property '{}'", getTypeName(), name));
+  return property->getType() ? property->getType()->getName() : "<unknown>";
+}
+
+std::string PhObject::getMethodReturnTypeName(const std::string &name) const {
+  void *adjustedObj = nullptr;
+  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *method =
+      findMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
+  if (!method)
+    throw std::runtime_error(
+        std::format("Type '{}' has no method '{}'", getTypeName(), name));
+  return reflectedTypeName(method->getReturnType());
+}
+
+std::vector<std::string>
+PhObject::getMethodParameterNames(const std::string &name) const {
+  void *adjustedObj = nullptr;
+  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *method =
+      findMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
+  if (!method)
+    throw std::runtime_error(
+        std::format("Type '{}' has no method '{}'", getTypeName(), name));
+
+  std::vector<std::string> names;
+  names.reserve(method->getParameterCount());
+  for (const auto &parameter : method->getParameters())
+    names.push_back(parameter.getName());
+  return names;
+}
+
+PhVariant PhObject::getProperty(const std::string &name) const {
+  void *adjustedObj = nullptr;
+  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *property = type ? type->findProperty(name, const_cast<PhObject *>(this),
+                                             &adjustedObj)
+                        : nullptr;
+  if (!property)
+    throw std::runtime_error(
+        std::format("Type '{}' has no property '{}'", getTypeName(), name));
+
+  PhPropertyResult result = property->tryGetValue(adjustedObj);
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
+  return result.value;
+}
+
+bool PhObject::setProperty(const std::string &name, const PhVariant &value) {
+  void *adjustedObj = nullptr;
+  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *property =
+      type ? type->findProperty(name, this, &adjustedObj) : nullptr;
+  if (!property)
+    throw std::runtime_error(
+        std::format("Type '{}' has no property '{}'", getTypeName(), name));
+
+  PhPropertyResult result = property->trySetValue(adjustedObj, value);
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
+  return true;
+}
+
+PhVariant PhObject::invoke(const std::string &name,
+                           const std::vector<PhVariant> &args) {
+  void *adjustedObj = nullptr;
+  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *method = findMethod(type, name, this, &adjustedObj);
+  if (!method)
+    throw std::runtime_error(
+        std::format("Type '{}' has no method '{}'", getTypeName(), name));
+
+  PhInvokeResult result = method->tryCall(adjustedObj, args);
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
+  return result.value;
+}
+
 const std::string &PhObject::getName() const { return _impl->name; }
 
 void PhObject::setName(const std::string &name) {
@@ -116,11 +324,12 @@ void PhObject::notifyPropertyChanged(std::string_view property) {
 
 PH_REGISTRATION {
   PhType<PhPropertyChangeEvent>("PhPropertyChangeEvent")
-      .property("propertyPath",
-                [](const PhPropertyChangeEvent &e) { return e.propertyPath; },
-                [](PhPropertyChangeEvent &e, const std::string &v) {
-                  e.propertyPath = v;
-                })
+      .property(
+          "propertyPath",
+          [](const PhPropertyChangeEvent &e) { return e.propertyPath; },
+          [](PhPropertyChangeEvent &e, const std::string &v) {
+            e.propertyPath = v;
+          })
       .readonly_property("revision",
                          [](const PhPropertyChangeEvent &e) -> uint64_t {
                            return e.revision;
@@ -133,7 +342,32 @@ PH_REGISTRATION {
       .property_meta("editorVisible", false)
       .readonly_property("runtimeId", &PhObject::getRuntimeId)
       .property_meta("editorVisible", false)
+      .readonly_property("typeName", &PhObject::getTypeName)
+      .property_meta("editorVisible", false)
+      .readonly_property("propertyNames", &PhObject::getPropertyNames)
+      .property_meta("editorVisible", false)
+      .readonly_property("methodNames", &PhObject::getMethodNames)
+      .property_meta("editorVisible", false)
       .property("name", &PhObject::getName, &PhObject::setName)
+      .method("isA", &PhObject::isA)
+      .parameter_names({"typeName"})
+      .method("hasProperty", &PhObject::hasProperty)
+      .parameter_names({"name"})
+      .method("hasMethod", &PhObject::hasMethod)
+      .parameter_names({"name"})
+      .method("getPropertyTypeName", &PhObject::getPropertyTypeName)
+      .parameter_names({"name"})
+      .method("getMethodReturnTypeName", &PhObject::getMethodReturnTypeName)
+      .parameter_names({"name"})
+      .method("getMethodParameterNames", &PhObject::getMethodParameterNames)
+      .parameter_names({"name"})
+      .method("getProperty", &PhObject::getProperty)
+      .parameter_names({"name"})
+      .method("setProperty", &PhObject::setProperty)
+      .parameter_names({"name", "value"})
+      .method("invoke", &PhObject::invoke)
+      .parameter_names({"name", "args"})
+      .defaults({PhVariant(std::make_shared<std::vector<PhVariant>>())})
       .signal<PhPropertyChangeEvent>("propertyChanged",
                                      &PhObject::onPropertyChanged,
                                      &PhObject::disconnectPropertyChanged);

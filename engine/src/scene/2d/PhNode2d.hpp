@@ -75,11 +75,18 @@ public:
   PhNode2d *getChild(size_t index) const;
   size_t getChildCount() const;
   std::vector<PhNode2d *> getChildren() const;
+  PhNode2d *findChild(const std::string &name, bool recursive = false) const;
 
   // Components
   void addComponent(std::shared_ptr<PhComponent2d> component);
   void removeComponent(PhComponent2d *component);
   std::shared_ptr<PhComponent2d> getComponentShared(size_t index) const;
+  size_t getComponentCount() const;
+  PhComponent2d *findComponent(const std::string &typeName) const;
+  std::vector<PhComponent2d *>
+  findComponents(const std::string &typeName) const;
+  PhComponent2d *findComponentInChildren(const std::string &typeName) const;
+  PhComponent2d *findComponentInParent(const std::string &typeName) const;
   template <typename T> T *getComponent() const;
   template <typename T> std::vector<T *> getComponents() const;
   std::vector<PhComponent2d *> getAllComponents() const;

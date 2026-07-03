@@ -167,10 +167,33 @@ PhVariant keywordValue(py::kwargs kwargs, const std::string &name) {
       kwargs[py::str(name)].cast<py::object>());
 }
 
-std::vector<PhVariant>
-buildKeywordArguments(const std::vector<PhParameterInfo> &parameters,
-                      py::args args, py::kwargs kwargs,
-                      const std::string &callableName) {
+PhVariant toPhVariantForExpectedType(py::object object,
+                                     const std::type_info *expectedType) {
+  if (expectedType && *expectedType == typeid(std::vector<PhVariant>) &&
+      (py::isinstance<py::list>(object) || py::isinstance<py::tuple>(object))) {
+    py::sequence sequence = object.cast<py::sequence>();
+    std::vector<PhVariant> values;
+    values.reserve(sequence.size());
+    for (const auto &item : sequence) {
+      values.push_back(PhPythonBindings::toPhVariant(item.cast<py::object>()));
+    }
+    return PhVariant(
+        std::make_shared<std::vector<PhVariant>>(std::move(values)));
+  }
+
+  return PhPythonBindings::toPhVariant(object);
+}
+
+PhVariant keywordValue(py::kwargs kwargs, const std::string &name,
+                       const std::type_info *expectedType) {
+  return toPhVariantForExpectedType(kwargs[py::str(name)].cast<py::object>(),
+                                    expectedType);
+}
+
+std::vector<PhVariant> buildKeywordArguments(
+    const std::vector<PhParameterInfo> &parameters, py::args args,
+    py::kwargs kwargs, const std::string &callableName,
+    const std::vector<const std::type_info *> *types = nullptr) {
   std::vector<PhVariant> result;
   result.reserve(parameters.size());
 
@@ -192,13 +215,17 @@ buildKeywordArguments(const std::vector<PhParameterInfo> &parameters,
             std::format("{} got multiple values for argument '{}'",
                         callableName, parameterName));
       }
+      const std::type_info *expectedType =
+          types && i < types->size() ? (*types)[i] : nullptr;
       result.push_back(
-          PhPythonBindings::toPhVariant(args[i].cast<py::object>()));
+          toPhVariantForExpectedType(args[i].cast<py::object>(), expectedType));
       continue;
     }
 
     if (hasKeyword) {
-      result.push_back(keywordValue(kwargs, parameterName));
+      const std::type_info *expectedType =
+          types && i < types->size() ? (*types)[i] : nullptr;
+      result.push_back(keywordValue(kwargs, parameterName, expectedType));
       consumedKeywords.insert(parameterName);
       continue;
     }
@@ -238,13 +265,21 @@ std::vector<PhVariant> buildMethodArguments(const PhMethodInfo *methodInfo,
   if (!kwargs || kwargs.empty()) {
     std::vector<PhVariant> result;
     result.reserve(args.size());
-    for (const auto &arg : args)
-      result.push_back(PhPythonBindings::toPhVariant(arg.cast<py::object>()));
+    const auto &types = methodInfo->getParameterTypes();
+    size_t index = 0;
+    for (const auto &arg : args) {
+      const std::type_info *expectedType =
+          index < types.size() ? types[index] : nullptr;
+      result.push_back(
+          toPhVariantForExpectedType(arg.cast<py::object>(), expectedType));
+      ++index;
+    }
     return result;
   }
 
   return buildKeywordArguments(methodInfo->getParameters(), args, kwargs,
-                               "Method '" + methodInfo->getName() + "'");
+                               "Method '" + methodInfo->getName() + "'",
+                               &methodInfo->getParameterTypes());
 }
 
 std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,

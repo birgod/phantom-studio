@@ -463,25 +463,107 @@ TEST_F(PhantomPythonTest, ScriptComponentCanTraverseNodeHierarchy) {
   root.setName("Root");
   PhNode2d child;
   child.setName("Child");
+  PhNode2d grandchild;
+  grandchild.setName("Grandchild");
   root.addChild(&child);
+  child.addChild(&grandchild);
 
   auto component = std::make_shared<PhScriptComponent2d>();
   component->setName("Hierarchy Script");
   component->setRunOnStart(false);
   component->setLanguage("python");
   component->setScript(R"PY(
-node = self.getNode()
-parent = node.getParent()
-children = parent.getChildren()
-components = node.getAllComponents()
+def check(value, label):
+    assert value, label
+
+node = self.node
+check(self.getNode().name == node.name, "self.getNode")
+parent = node.parent
+children = parent.children
+components = node.components
+check(node.typeName == "PhNode2d", "node.typeName")
+check(node.isA("PhNode2d"), "node.isA PhNode2d")
+check(node.isA("PhSceneObject"), "node.isA PhSceneObject")
+check(node.isA("PhObject"), "node.isA PhObject")
+check(not node.isA("PhComponent2d"), "node.isA not PhComponent2d")
+check(not node.isA("MissingType"), "node.isA not MissingType")
+check(node.hasProperty("name"), "node.hasProperty name")
+check(node.hasProperty("typeName"), "node.hasProperty typeName")
+check(node.hasProperty("parent"), "node.hasProperty parent")
+check(not node.hasProperty("missingProperty"), "node.hasProperty missing")
+check("name" in node.propertyNames, "node.propertyNames name")
+check("typeName" in node.propertyNames, "node.propertyNames typeName")
+check("parent" in node.propertyNames, "node.propertyNames parent")
+check(node.hasMethod("isA"), "node.hasMethod isA")
+check(node.hasMethod("findComponent"), "node.hasMethod findComponent")
+check(not node.hasMethod("missingMethod"), "node.hasMethod missing")
+check("isA" in node.methodNames, "node.methodNames isA")
+check("findComponent" in node.methodNames, "node.methodNames findComponent")
+check(node.getPropertyTypeName("parent") == "PhNode2d", "node.propertyType parent")
+check(parent.getMethodParameterNames("findChild") == ["name", "recursive"], "method parameters findChild")
+check(len(parent.getMethodReturnTypeName("findChild")) > 0, "method return findChild")
+check(node.getProperty("name") == "Child", "node.getProperty name=" + repr(node.getProperty("name")))
+node.setProperty("tag", "dynamic-tag")
+check(node.tag == "dynamic-tag", "node.tag setProperty")
+check(node.getProperty("tag") == "dynamic-tag", "node.getProperty tag")
+check(parent.invoke("getChildCount") == 1, "invoke getChildCount")
+check(parent.invoke("findChild", ["Grandchild", True]).name == "Grandchild", "invoke findChild")
+check(node.invoke("setProperty", ["tag", "invoke-tag"]) == True, "invoke setProperty")
+check(node.tag == "invoke-tag", "node.tag invoke setProperty")
+check(node.invoke("getProperty", ["tag"]) == "invoke-tag", "invoke getProperty")
+try:
+    node.getProperty("missingProperty")
+    raise AssertionError("expected missing property failure")
+except RuntimeError as e:
+    assert "missingProperty" in str(e)
 assert parent.name == "Root"
+assert parent.typeName == "PhNode2d"
 assert parent.getChildCount() == 1
 assert parent.childCount == 1
+assert parent.getChildren()[0].name == "Child"
 assert parent.getChild(0).name == "Child"
+assert parent.findChild("Child").name == "Child"
+assert parent.findChild("Grandchild") is None
+grandchild_node = parent.findChild("Grandchild", True)
+assert grandchild_node.name == "Grandchild"
 assert len(children) == 1
 assert children[0].name == "Child"
 assert len(components) == 1
+assert node.getComponentCount() == 1
+assert node.componentCount == 1
+assert node.getAllComponents()[0].name == "Hierarchy Script"
 assert components[0].name == "Hierarchy Script"
+assert node.getComponentShared(0).name == "Hierarchy Script"
+assert node.getComponentShared(1) is None
+script_component = node.findComponent("PhScriptComponent2d")
+assert script_component.name == "Hierarchy Script"
+assert script_component.typeName == "PhScriptComponent2d"
+assert script_component.isA("PhScriptComponent2d")
+assert script_component.isA("PhComponent2d")
+assert script_component.isA("PhSceneObject")
+assert script_component.isA("PhObject")
+assert not script_component.isA("PhNode2d")
+assert script_component.hasProperty("runOnStart")
+assert script_component.hasProperty("node")
+assert "runOnStart" in script_component.propertyNames
+assert "node" in script_component.propertyNames
+assert script_component.hasMethod("execute")
+assert script_component.hasMethod("isA")
+assert "execute" in script_component.methodNames
+assert script_component.getPropertyTypeName("node") == "PhNode2d"
+assert script_component.getMethodParameterNames("setProperty") == ["name", "value"]
+assert script_component.getProperty("runOnStart") == False
+script_component.setProperty("runOnUpdate", True)
+assert script_component.runOnUpdate == True
+assert script_component.runOnStart == False
+assert node.findComponent("PhComponent2d").name == "Hierarchy Script"
+assert node.findComponent("MissingComponent") is None
+matches = node.findComponents("PhComponent2d")
+assert len(matches) == 1
+assert matches[0].name == "Hierarchy Script"
+assert parent.findComponentInChildren("PhScriptComponent2d").name == "Hierarchy Script"
+assert grandchild_node.findComponentInParent("PhScriptComponent2d").name == "Hierarchy Script"
+assert parent.findComponentInParent("PhScriptComponent2d") is None
 print(parent.name + "/" + children[0].name + "/" + components[0].name)
 )PY");
   child.addComponent(component);

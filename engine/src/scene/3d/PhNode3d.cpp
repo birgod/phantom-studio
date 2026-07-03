@@ -32,6 +32,15 @@ struct PhNode3d::Impl {
 namespace {
 uint32_t nodeFlagMask(PhNodeFlag flag) { return static_cast<uint32_t>(flag); }
 
+bool componentTypeMatches(const PhComponent3d &component,
+                          const std::string &typeName) {
+  PhTypeInfo *targetType = PhTypeRegistry::getTypeByName(typeName);
+  if (!targetType)
+    return false;
+  PhTypeInfo *componentType = PhTypeRegistry::getType(&typeid(component));
+  return componentType && componentType->isDerivedFrom(targetType);
+}
+
 void releaseChildLifecycleForParent(PhNode3d &child, const PhNode3d *parent) {
   const bool sceneChanges = parent && child.getScene() != parent->getScene();
   if (child.isStarted() && (sceneChanges || !parent || !parent->isStarted()))
@@ -334,6 +343,50 @@ PhNode3d::getComponentShared(size_t index) const {
   return nullptr;
 }
 
+size_t PhNode3d::getComponentCount() const { return _impl->components.size(); }
+
+PhComponent3d *PhNode3d::findComponent(const std::string &typeName) const {
+  for (const auto &component : _impl->components) {
+    if (component && componentTypeMatches(*component, typeName))
+      return component.get();
+  }
+  return nullptr;
+}
+
+std::vector<PhComponent3d *>
+PhNode3d::findComponents(const std::string &typeName) const {
+  std::vector<PhComponent3d *> result;
+  for (const auto &component : _impl->components) {
+    if (component && componentTypeMatches(*component, typeName))
+      result.push_back(component.get());
+  }
+  return result;
+}
+
+PhComponent3d *
+PhNode3d::findComponentInChildren(const std::string &typeName) const {
+  if (auto *component = findComponent(typeName))
+    return component;
+  for (auto *child : _impl->children) {
+    if (child) {
+      if (auto *component = child->findComponentInChildren(typeName))
+        return component;
+    }
+  }
+  return nullptr;
+}
+
+PhComponent3d *
+PhNode3d::findComponentInParent(const std::string &typeName) const {
+  PhNode3d *current = getParent();
+  while (current) {
+    if (auto *component = current->findComponent(typeName))
+      return component;
+    current = current->getParent();
+  }
+  return nullptr;
+}
+
 std::vector<PhComponent3d *> PhNode3d::getAllComponents() const {
   std::vector<PhComponent3d *> result;
   result.reserve(_impl->components.size());
@@ -586,10 +639,31 @@ PH_REGISTRATION {
                          [](const PhNode3d &n) {
                            return static_cast<int32_t>(n.getChildCount());
                          })
+      .readonly_property("componentCount",
+                         [](const PhNode3d &n) {
+                           return static_cast<int32_t>(n.getComponentCount());
+                         })
+      .readonly_property("parent", &PhNode3d::getParent)
+      .readonly_property("children", &PhNode3d::getChildren)
+      .readonly_property("components", &PhNode3d::getAllComponents)
       .method("getParent", &PhNode3d::getParent)
       .method("getChildren", &PhNode3d::getChildren)
       .method("getChild", &PhNode3d::getChild)
       .parameter_names({"index"})
       .method("getChildCount", &PhNode3d::getChildCount)
+      .method("findChild", &PhNode3d::findChild)
+      .parameter_names({"name", "recursive"})
+      .defaults({false})
+      .method("getComponentShared", &PhNode3d::getComponentShared)
+      .parameter_names({"index"})
+      .method("getComponentCount", &PhNode3d::getComponentCount)
+      .method("findComponent", &PhNode3d::findComponent)
+      .parameter_names({"typeName"})
+      .method("findComponents", &PhNode3d::findComponents)
+      .parameter_names({"typeName"})
+      .method("findComponentInChildren", &PhNode3d::findComponentInChildren)
+      .parameter_names({"typeName"})
+      .method("findComponentInParent", &PhNode3d::findComponentInParent)
+      .parameter_names({"typeName"})
       .method("getAllComponents", &PhNode3d::getAllComponents);
 }

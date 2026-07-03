@@ -9,6 +9,15 @@
 #include <unordered_map>
 
 namespace {
+bool componentTypeMatches(const PhComponent2d &component,
+                          const std::string &typeName) {
+  PhTypeInfo *targetType = PhTypeRegistry::getTypeByName(typeName);
+  if (!targetType)
+    return false;
+  PhTypeInfo *componentType = PhTypeRegistry::getType(&typeid(component));
+  return componentType && componentType->isDerivedFrom(targetType);
+}
+
 void releaseChildLifecycleForParent(PhNode2d &child, const PhNode2d *parent) {
   const bool sceneChanges = parent && child.getScene() != parent->getScene();
   if (child.isStarted() && (sceneChanges || !parent || !parent->isStarted()))
@@ -243,6 +252,22 @@ std::vector<PhNode2d *> PhNode2d::getChildren() const {
   return _impl->children;
 }
 
+PhNode2d *PhNode2d::findChild(const std::string &name, bool recursive) const {
+  for (auto *child : _impl->children) {
+    if (child && child->getName() == name)
+      return child;
+  }
+
+  if (recursive) {
+    for (auto *child : _impl->children) {
+      if (auto *found = child->findChild(name, true))
+        return found;
+    }
+  }
+
+  return nullptr;
+}
+
 void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
   if (!component)
     return;
@@ -286,6 +311,50 @@ PhNode2d::getComponentShared(size_t index) const {
   if (index >= _impl->components.size())
     return nullptr;
   return _impl->components[index];
+}
+
+size_t PhNode2d::getComponentCount() const { return _impl->components.size(); }
+
+PhComponent2d *PhNode2d::findComponent(const std::string &typeName) const {
+  for (const auto &component : _impl->components) {
+    if (component && componentTypeMatches(*component, typeName))
+      return component.get();
+  }
+  return nullptr;
+}
+
+std::vector<PhComponent2d *>
+PhNode2d::findComponents(const std::string &typeName) const {
+  std::vector<PhComponent2d *> result;
+  for (const auto &component : _impl->components) {
+    if (component && componentTypeMatches(*component, typeName))
+      result.push_back(component.get());
+  }
+  return result;
+}
+
+PhComponent2d *
+PhNode2d::findComponentInChildren(const std::string &typeName) const {
+  if (auto *component = findComponent(typeName))
+    return component;
+  for (auto *child : _impl->children) {
+    if (child) {
+      if (auto *component = child->findComponentInChildren(typeName))
+        return component;
+    }
+  }
+  return nullptr;
+}
+
+PhComponent2d *
+PhNode2d::findComponentInParent(const std::string &typeName) const {
+  PhNode2d *current = getParent();
+  while (current) {
+    if (auto *component = current->findComponent(typeName))
+      return component;
+    current = current->getParent();
+  }
+  return nullptr;
 }
 
 std::vector<PhComponent2d *> PhNode2d::getAllComponents() const {
@@ -449,10 +518,31 @@ PH_REGISTRATION {
                          [](const PhNode2d &n) {
                            return static_cast<int32_t>(n.getChildCount());
                          })
+      .readonly_property("componentCount",
+                         [](const PhNode2d &n) {
+                           return static_cast<int32_t>(n.getComponentCount());
+                         })
+      .readonly_property("parent", &PhNode2d::getParent)
+      .readonly_property("children", &PhNode2d::getChildren)
+      .readonly_property("components", &PhNode2d::getAllComponents)
       .method("getParent", &PhNode2d::getParent)
       .method("getChildren", &PhNode2d::getChildren)
       .method("getChild", &PhNode2d::getChild)
       .parameter_names({"index"})
       .method("getChildCount", &PhNode2d::getChildCount)
+      .method("findChild", &PhNode2d::findChild)
+      .parameter_names({"name", "recursive"})
+      .defaults({false})
+      .method("getComponentShared", &PhNode2d::getComponentShared)
+      .parameter_names({"index"})
+      .method("getComponentCount", &PhNode2d::getComponentCount)
+      .method("findComponent", &PhNode2d::findComponent)
+      .parameter_names({"typeName"})
+      .method("findComponents", &PhNode2d::findComponents)
+      .parameter_names({"typeName"})
+      .method("findComponentInChildren", &PhNode2d::findComponentInChildren)
+      .parameter_names({"typeName"})
+      .method("findComponentInParent", &PhNode2d::findComponentInParent)
+      .parameter_names({"typeName"})
       .method("getAllComponents", &PhNode2d::getAllComponents);
 }

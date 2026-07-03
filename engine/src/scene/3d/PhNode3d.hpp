@@ -52,6 +52,12 @@ public:
   void removeComponent(PhComponent3d *component);
   std::shared_ptr<PhComponent3d> detachComponent(PhComponent3d *component);
   std::shared_ptr<PhComponent3d> getComponentShared(size_t index) const;
+  size_t getComponentCount() const;
+  PhComponent3d *findComponent(const std::string &typeName) const;
+  std::vector<PhComponent3d *>
+  findComponents(const std::string &typeName) const;
+  PhComponent3d *findComponentInChildren(const std::string &typeName) const;
+  PhComponent3d *findComponentInParent(const std::string &typeName) const;
   template <typename T> T *getComponent() const;
   template <typename T> std::vector<T *> getComponents() const;
   std::vector<PhComponent3d *> getAllComponents() const;

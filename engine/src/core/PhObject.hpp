@@ -8,8 +8,10 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 class PhObject;
+class PhVariant;
 
 struct PH_API PhPropertyChangeEvent {
   PhObject *object = nullptr;
@@ -41,6 +43,20 @@ public:
   void setId(std::string id);
 
   int64_t getRuntimeId() const;
+  std::string getTypeName() const;
+  bool isA(const std::string &typeName) const;
+  std::vector<std::string> getPropertyNames() const;
+  std::vector<std::string> getMethodNames() const;
+  bool hasProperty(const std::string &name) const;
+  bool hasMethod(const std::string &name) const;
+  std::string getPropertyTypeName(const std::string &name) const;
+  std::string getMethodReturnTypeName(const std::string &name) const;
+  std::vector<std::string>
+  getMethodParameterNames(const std::string &name) const;
+  PhVariant getProperty(const std::string &name) const;
+  bool setProperty(const std::string &name, const PhVariant &value);
+  PhVariant invoke(const std::string &name,
+                   const std::vector<PhVariant> &args = {});
   const std::string &getName() const;
   void setName(const std::string &name);
 

@@ -782,6 +782,8 @@ constexpr bool PhVariant::isNull() const noexcept {
 inline bool PhVariant::canConvertTo(const std::type_info &type) const {
   if (!isValid())
     return false;
+  if (type == typeid(PhVariant))
+    return true;
   if (getTypeInfo() == type)
     return true;
 
