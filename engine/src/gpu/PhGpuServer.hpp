@@ -5,6 +5,7 @@
 #include "PhObject.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
+#include <mutex>
 
 class PhGpuDevice;
 
@@ -34,4 +35,9 @@ public:
   // MSAA sample count shared by all scene render passes
   // (highest device-supported count up to 4x, clamped at initialization)
   PhGpuSampleCount getMsaaSampleCount() const;
+
+  // Serializes all GPU render/download work across threads (runtime loop
+  // threads, thumbnail worker, offscreen previews, render-texture readback).
+  // Hold it around any command-buffer submit that touches shared targets.
+  static std::mutex &renderMutex();
 };

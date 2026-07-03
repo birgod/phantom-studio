@@ -1,8 +1,10 @@
 #include "PhRenderTextureResource.hpp"
 #include "PhEngine.hpp"
+#include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhImage.hpp"
 #include "PhReflection.hpp"
 
 struct PhRenderTextureResource::Impl {
@@ -112,6 +114,29 @@ void PhRenderTextureResource::prepareGpuResources() {
   _impl->depthTarget->setSampleCount(sampleCount);
   if (!_impl->depthTarget->create())
     _impl->depthTarget.reset();
+}
+
+std::shared_ptr<PhImage> PhRenderTextureResource::acquireImage() const {
+  PhGpuTexture *color = getColorTarget();
+  if (!color || !color->isValid())
+    return nullptr;
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return nullptr;
+
+  auto image = std::make_shared<PhImage>(_impl->width, _impl->height,
+                                         PhPixelFormat::RGBA8);
+
+  // Serialize with scene rendering: a camera may be writing this target on a
+  // runtime thread. download() submits its own command buffer and waits.
+  std::lock_guard lock(PhGpuServer::renderMutex());
+  auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
+  if (!commandBuffer || !commandBuffer->isValid())
+    return nullptr;
+  if (!color->download(*commandBuffer, image->data()))
+    return nullptr;
+  return image;
 }
 
 void PhRenderTextureResource::onEnable() { prepareGpuResources(); }

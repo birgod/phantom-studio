@@ -68,6 +68,11 @@ PhGpuSampleCount PhGpuServer::getMsaaSampleCount() const {
   return _impl->msaaSampleCount;
 }
 
+std::mutex &PhGpuServer::renderMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
 PH_REGISTRATION {
   PhType<PhGpuServer>("PhGpuServer")
       .constructor<>()

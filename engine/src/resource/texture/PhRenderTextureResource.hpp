@@ -49,6 +49,11 @@ public:
   bool isSelfEnabled() const override;
   void prepareGpuResources() override;
 
+  // Live preview / CPU consumers: read the color target back to an RGBA8 CPU
+  // image (synchronous GPU download, serialized with scene rendering). Null
+  // until the target exists. Whatever a camera last rendered into it.
+  std::shared_ptr<PhImage> acquireImage() const override;
+
 protected:
   void onEnable() override;
 };

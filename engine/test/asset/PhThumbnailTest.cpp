@@ -5,6 +5,10 @@
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
+#include <PhGpuCommandBuffer.hpp>
+#include <PhGpuDevice.hpp>
+#include <PhGpuServer.hpp>
+#include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
 #include <PhMaterial3dPreview.hpp>
 #include <PhMesh3dResource.hpp>
@@ -13,6 +17,7 @@
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPrimitiveMesh3d.hpp>
+#include <PhRenderTextureResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
@@ -406,6 +411,51 @@ TEST(PhThumbnailScene2d, RendersSavedScene) {
   EXPECT_EQ(thumbnail.width(), 128);
 
   fs::remove_all(dir);
+  PhEngine::getInstance().finalize();
+}
+
+// GPU smoke test: clears a render texture to a known color and reads it back
+// through acquireImage(). Skips when no GPU/display.
+TEST(PhRenderTextureReadback, AcquiresClearedColor) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice()) {
+    PhEngine::getInstance().finalize();
+    GTEST_SKIP() << "no GPU device";
+  }
+
+  auto texture = std::make_shared<PhRenderTextureResource>();
+  texture->setSize(64, 64);
+  texture->enable(); // self-enabled: creates the color target
+
+  PhGpuTexture *color = texture->getColorTarget();
+  ASSERT_TRUE(color && color->isValid());
+
+  // Clear the target to a known green via a render pass.
+  {
+    auto cb = gs->getDevice()->acquireCommandBuffer();
+    ASSERT_TRUE(cb && cb->isValid());
+    PhGpuColorTargetInfo target;
+    target.texture = color;
+    target.clearColor = PhColor(0.0f, 1.0f, 0.0f, 1.0f);
+    target.clear = true;
+    target.store = true;
+    ASSERT_TRUE(cb->beginRenderPass(&target, 1, nullptr));
+    cb->endRenderPass();
+    ASSERT_TRUE(cb->submit());
+  }
+
+  auto image = texture->acquireImage();
+  ASSERT_TRUE(image && image->isValid());
+  EXPECT_EQ(image->width(), 64);
+  EXPECT_EQ(image->height(), 64);
+  const PhColor center = image->getPixel(32, 32);
+  EXPECT_NEAR(center.g, 1.0f, 0.05f);
+  EXPECT_NEAR(center.r, 0.0f, 0.05f);
+
+  texture->disable();
   PhEngine::getInstance().finalize();
 }
 

@@ -4,6 +4,7 @@
 #include "PhEngine.hpp"
 #include "PhEventQueue.hpp"
 #include "PhEventServer.hpp"
+#include "PhGpuServer.hpp"
 #include "PhImage.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
@@ -27,8 +28,9 @@
 #include <vector>
 
 std::mutex &PhSceneRuntime::gpuRenderMutex() {
-  static std::mutex mutex;
-  return mutex;
+  // The GPU submission lock lives on PhGpuServer now; kept here as an alias so
+  // scene-side callers need not reach into the GPU layer.
+  return PhGpuServer::renderMutex();
 }
 
 namespace {
