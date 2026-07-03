@@ -264,6 +264,8 @@ private:
     using D = std::decay_t<ResultType>;
     if constexpr (std::is_void_v<D>) {
       return PhVariant();
+    } else if constexpr (std::is_pointer_v<D>) {
+      return PhVariant(std::forward<ResultType>(result));
     } else if constexpr (PhTypeTraits::SmartPointer<D>) {
       return PhVariant(std::forward<ResultType>(result));
     } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {

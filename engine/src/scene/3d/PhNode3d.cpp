@@ -436,7 +436,8 @@ bool PhNode3d::isActiveInHierarchy() const {
 }
 
 bool PhNode3d::isLockedInHierarchy() const {
-  for (const PhNode3d *current = this; current; current = current->getParent()) {
+  for (const PhNode3d *current = this; current;
+       current = current->getParent()) {
     if (current->isLocked()) {
       return true;
     }
@@ -581,7 +582,14 @@ PH_REGISTRATION {
           "flags",
           [](const PhNode3d &n) { return static_cast<int32_t>(n.getFlags()); },
           [](PhNode3d &n, int32_t v) { n.setFlags(static_cast<uint32_t>(v)); })
-      .readonly_property("childCount", [](const PhNode3d &n) {
-        return static_cast<int32_t>(n.getChildCount());
-      });
+      .readonly_property("childCount",
+                         [](const PhNode3d &n) {
+                           return static_cast<int32_t>(n.getChildCount());
+                         })
+      .method("getParent", &PhNode3d::getParent)
+      .method("getChildren", &PhNode3d::getChildren)
+      .method("getChild", &PhNode3d::getChild)
+      .parameter_names({"index"})
+      .method("getChildCount", &PhNode3d::getChildCount)
+      .method("getAllComponents", &PhNode3d::getAllComponents);
 }

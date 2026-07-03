@@ -1,10 +1,12 @@
 #include <PhConsoleServer.hpp>
 #include <PhConsoleSession.hpp>
 #include <PhEngine.hpp>
+#include <PhNode2d.hpp>
 #include <PhScriptComponent2d.hpp>
 #include <PhScriptNode.hpp>
 #include <chrono>
 #include <gtest/gtest.h>
+#include <memory>
 #include <scripting/PhScriptTypes.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <thread>
@@ -400,10 +402,10 @@ print(label)
   EXPECT_NE(result.output.find("ctx"), std::string::npos);
   EXPECT_TRUE(result.error.empty());
 
-  PhScriptResult cleanup = scriptingServer->runString(
-      "assert 'answer' not in globals()\n"
-      "assert 'context' not in globals()\n",
-      "python");
+  PhScriptResult cleanup =
+      scriptingServer->runString("assert 'answer' not in globals()\n"
+                                 "assert 'context' not in globals()\n",
+                                 "python");
   ASSERT_TRUE(cleanup.success) << cleanup.diagnostic;
 }
 
@@ -421,11 +423,70 @@ print(self.name)
 
   ASSERT_TRUE(component.execute()) << component.lastDiagnostic();
   EXPECT_EQ(component.getName(), "Updated By Python");
-  EXPECT_NE(component.lastOutput().find("Updated By Python"), std::string::npos);
+  EXPECT_NE(component.lastOutput().find("Updated By Python"),
+            std::string::npos);
 
-  PhScriptResult cleanup = scriptingServer->runString(
-      "assert 'self' not in globals()\n"
-      "assert 'context' not in globals()\n",
-      "python");
+  PhScriptResult cleanup =
+      scriptingServer->runString("assert 'self' not in globals()\n"
+                                 "assert 'context' not in globals()\n",
+                                 "python");
   ASSERT_TRUE(cleanup.success) << cleanup.diagnostic;
+}
+
+TEST_F(PhantomPythonTest, ScriptComponentCanAccessOwningNode) {
+  PhNode2d node;
+  node.setName("Node Before Python");
+
+  auto component = std::make_shared<PhScriptComponent2d>();
+  component->setRunOnStart(false);
+  component->setLanguage("python");
+  component->setScript(R"PY(
+node = self.getNode()
+if node is None:
+    raise RuntimeError("expected owning node")
+if node.name != "Node Before Python":
+    raise RuntimeError("unexpected node name")
+node.name = "Node Updated By Python"
+print(node.name)
+)PY");
+  node.addComponent(component);
+  ASSERT_EQ(component->getNode(), &node);
+
+  ASSERT_TRUE(component->execute()) << component->lastDiagnostic();
+  EXPECT_EQ(node.getName(), "Node Updated By Python");
+  EXPECT_NE(component->lastOutput().find("Node Updated By Python"),
+            std::string::npos);
+}
+
+TEST_F(PhantomPythonTest, ScriptComponentCanTraverseNodeHierarchy) {
+  PhNode2d root;
+  root.setName("Root");
+  PhNode2d child;
+  child.setName("Child");
+  root.addChild(&child);
+
+  auto component = std::make_shared<PhScriptComponent2d>();
+  component->setName("Hierarchy Script");
+  component->setRunOnStart(false);
+  component->setLanguage("python");
+  component->setScript(R"PY(
+node = self.getNode()
+parent = node.getParent()
+children = parent.getChildren()
+components = node.getAllComponents()
+assert parent.name == "Root"
+assert parent.getChildCount() == 1
+assert parent.childCount == 1
+assert parent.getChild(0).name == "Child"
+assert len(children) == 1
+assert children[0].name == "Child"
+assert len(components) == 1
+assert components[0].name == "Hierarchy Script"
+print(parent.name + "/" + children[0].name + "/" + components[0].name)
+)PY");
+  child.addComponent(component);
+
+  ASSERT_TRUE(component->execute()) << component->lastDiagnostic();
+  EXPECT_NE(component->lastOutput().find("Root/Child/Hierarchy Script"),
+            std::string::npos);
 }

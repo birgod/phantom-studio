@@ -444,5 +444,15 @@ PH_REGISTRATION {
           [](PhNode2d &n, const PhVector2f &v) { n.setPivot(v); })
       .property(
           "opacity", [](const PhNode2d &n) { return n.opacity(); },
-          [](PhNode2d &n, float v) { n.setOpacity(v); });
+          [](PhNode2d &n, float v) { n.setOpacity(v); })
+      .readonly_property("childCount",
+                         [](const PhNode2d &n) {
+                           return static_cast<int32_t>(n.getChildCount());
+                         })
+      .method("getParent", &PhNode2d::getParent)
+      .method("getChildren", &PhNode2d::getChildren)
+      .method("getChild", &PhNode2d::getChild)
+      .parameter_names({"index"})
+      .method("getChildCount", &PhNode2d::getChildCount)
+      .method("getAllComponents", &PhNode2d::getAllComponents);
 }

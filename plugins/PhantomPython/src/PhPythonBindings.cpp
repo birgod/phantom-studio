@@ -292,6 +292,7 @@ py::object wrapReflectedObject(PhTypeInfo *typeInfo,
                         py::tuple().ptr(), py::dict().ptr()));
 
   instance.attr("_cpp_ptr") = py::capsule(object.get(), "cpp_ptr");
+  instance.attr("_cpp_type") = py::str(typeInfo->getName());
   auto *holder = new std::shared_ptr<void>(object);
   instance.attr("_cpp_holder") = py::capsule(holder, "cpp_holder", [](void *p) {
     delete static_cast<std::shared_ptr<void> *>(p);
@@ -310,8 +311,45 @@ py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
                         py::tuple().ptr(), py::dict().ptr()));
 
   instance.attr("_cpp_ptr") = py::capsule(object, "cpp_ptr");
+  instance.attr("_cpp_type") = py::str(typeInfo->getName());
   instance.attr("_cpp_borrowed") = py::bool_(true);
   return instance;
+}
+
+PhTypeInfo *pythonObjectType(py::object object) {
+  try {
+    if (py::hasattr(object, "_cpp_type")) {
+      std::string typeName = object.attr("_cpp_type").cast<std::string>();
+      if (auto *typeInfo = PhTypeRegistry::getTypeByName(typeName))
+        return typeInfo;
+    }
+
+    std::string typeName =
+        object.attr("__class__").attr("__name__").cast<std::string>();
+    return PhTypeRegistry::getTypeByName(typeName);
+  } catch (const std::exception &) {
+    return nullptr;
+  }
+}
+
+void *cppObjectPointer(py::object object, PhTypeInfo *targetType = nullptr) {
+  if (!py::hasattr(object, "_cpp_ptr")) {
+    return nullptr;
+  }
+
+  void *ptr = object.attr("_cpp_ptr").cast<py::capsule>();
+  if (!ptr || !targetType)
+    return ptr;
+
+  PhTypeInfo *sourceType = pythonObjectType(object);
+  if (!sourceType || sourceType == targetType)
+    return ptr;
+
+  if (sourceType->isDerivedFrom(targetType)) {
+    if (void *basePtr = sourceType->castTo(ptr, targetType))
+      return basePtr;
+  }
+  return ptr;
 }
 
 std::string reflectedTypeName(const std::type_info *type) {
@@ -941,10 +979,7 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
   // Check for wrapped C++ object
   if (py::hasattr(obj, "_cpp_ptr") && py::hasattr(obj, "_cpp_holder")) {
     try {
-      std::string typeName =
-          obj.attr("__class__").attr("__name__").cast<std::string>();
-      auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
-
+      auto *typeInfo = pythonObjectType(obj);
       if (!typeInfo)
         return PhVariant();
 
@@ -961,13 +996,11 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
 
   if (py::hasattr(obj, "_cpp_ptr")) {
     try {
-      std::string typeName =
-          obj.attr("__class__").attr("__name__").cast<std::string>();
-      auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
+      auto *typeInfo = pythonObjectType(obj);
       if (!typeInfo)
         return PhVariant();
 
-      void *ptr = obj.attr("_cpp_ptr").cast<py::capsule>();
+      void *ptr = cppObjectPointer(obj);
       return PhVariant::fromRawPtr(ptr, &typeInfo->getTypeInfo());
     } catch (const std::exception &) {
     }
@@ -1065,6 +1098,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
           auto shared = instance.getObjectRef();
           if (shared) {
             self.attr("_cpp_ptr") = py::capsule(shared.get(), "cpp_ptr");
+            self.attr("_cpp_type") = py::str(typeInfo->getName());
             auto *holder = new std::shared_ptr<void>(shared);
             self.attr("_cpp_holder") =
                 py::capsule(holder, "cpp_holder", [](void *p) {
@@ -1096,6 +1130,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
           auto shared = createResult.value.getObjectRef();
           if (shared) {
             self.attr("_cpp_ptr") = py::capsule(shared.get(), "cpp_ptr");
+            self.attr("_cpp_type") = py::str(typeInfo->getName());
             auto *holder = new std::shared_ptr<void>(shared);
             self.attr("_cpp_holder") =
                 py::capsule(holder, "cpp_holder", [](void *p) {
@@ -1116,28 +1151,28 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
 
     auto prop_name = propInfo->getName();
 
-    auto getter = py::cpp_function([propInfo](py::object self) -> py::object {
-      if (!py::hasattr(self, "_cpp_ptr")) {
-        throw std::runtime_error("Missing C++ instance for property '" +
-                                 propInfo->getName() + "'");
-      }
-      py::capsule capsule = self.attr("_cpp_ptr").cast<py::capsule>();
-      void *ptr = capsule;
-      PhPropertyResult result = propInfo->tryGetValue(ptr);
-      if (!result.success) {
-        throw std::runtime_error(result.diagnostic);
-      }
-      return toPyObject(result.value);
-    });
+    auto getter =
+        py::cpp_function([typeInfo, propInfo](py::object self) -> py::object {
+          if (!py::hasattr(self, "_cpp_ptr")) {
+            throw std::runtime_error("Missing C++ instance for property '" +
+                                     propInfo->getName() + "'");
+          }
+          void *ptr = cppObjectPointer(self, typeInfo);
+          PhPropertyResult result = propInfo->tryGetValue(ptr);
+          if (!result.success) {
+            throw std::runtime_error(result.diagnostic);
+          }
+          return toPyObject(result.value);
+        });
 
     if (!propInfo->isReadOnly() && propInfo->getSetter()) {
-      auto setter =
-          py::cpp_function([propInfo](py::object self, py::object value) {
+      auto setter = py::cpp_function(
+          [typeInfo, propInfo](py::object self, py::object value) {
             if (!py::hasattr(self, "_cpp_ptr")) {
               throw std::runtime_error("Missing C++ instance for property '" +
                                        propInfo->getName() + "'");
             }
-            void *ptr = self.attr("_cpp_ptr").cast<py::capsule>();
+            void *ptr = cppObjectPointer(self, typeInfo);
             PhPropertyResult result =
                 propInfo->trySetValue(ptr, toPhVariant(value));
             if (!result.success) {
@@ -1181,15 +1216,14 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       class_dict[methodInfo->getName().c_str()] = staticmethod_func(method);
     } else {
       py::dict methodGlobals;
-      methodGlobals["__phantom_invoke"] =
-          py::cpp_function([methodInfo](py::object self, py::args args,
-                                        py::kwargs kwargs) -> py::object {
+      methodGlobals["__phantom_invoke"] = py::cpp_function(
+          [typeInfo, methodInfo](py::object self, py::args args,
+                                 py::kwargs kwargs) -> py::object {
             if (!py::hasattr(self, "_cpp_ptr")) {
               throw std::runtime_error("Missing C++ instance for method '" +
                                        methodInfo->getName() + "'");
             }
-            py::capsule capsule = self.attr("_cpp_ptr").cast<py::capsule>();
-            void *ptr = capsule;
+            void *ptr = cppObjectPointer(self, typeInfo);
 
             std::vector<PhVariant> variants =
                 buildMethodArguments(methodInfo, args, kwargs);

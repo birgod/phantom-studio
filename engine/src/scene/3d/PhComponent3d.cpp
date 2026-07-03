@@ -59,5 +59,7 @@ const PhTransformf &PhComponent3d::transform() const {
 }
 
 PH_REGISTRATION {
-  PhType<PhComponent3d>("PhComponent3d").base_class<PhSceneObject>();
+  PhType<PhComponent3d>("PhComponent3d")
+      .base_class<PhSceneObject>()
+      .method("getNode", &PhComponent3d::getNode);
 }

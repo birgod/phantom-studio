@@ -208,6 +208,7 @@ public:
 
   constexpr bool isValid() const noexcept;
   constexpr bool isNull() const noexcept;
+  bool canConvertTo(const std::type_info &type) const;
   template <PhVariantType T> constexpr bool is() const noexcept;
   constexpr bool isBool() const noexcept;
   constexpr bool isInt8() const noexcept;
@@ -529,9 +530,20 @@ template <typename T> inline T PhVariant::getValue() const {
   }
 
   if constexpr (std::is_same_v<T, size_t>) {
-    if (std::holds_alternative<uint64_t>(_value)) {
-      return static_cast<size_t>(std::get<uint64_t>(_value));
+    if (std::holds_alternative<int8_t>(_value) ||
+        std::holds_alternative<int16_t>(_value) ||
+        std::holds_alternative<int32_t>(_value) ||
+        std::holds_alternative<int64_t>(_value)) {
+      const int64_t value = toInteger();
+      if (value < 0)
+        throw std::bad_variant_access();
+      return static_cast<size_t>(value);
     }
+    if (std::holds_alternative<uint8_t>(_value) ||
+        std::holds_alternative<uint16_t>(_value) ||
+        std::holds_alternative<uint32_t>(_value) ||
+        std::holds_alternative<uint64_t>(_value))
+      return static_cast<size_t>(toInteger());
     throw std::bad_variant_access();
   }
 
@@ -627,9 +639,8 @@ inline PhVariant PhVariant::fromWeakPtr(std::weak_ptr<void> &&ptr,
   return result;
 }
 
-inline PhVariant PhVariant::fromRawPtr(void *ptr,
-                                       const std::type_info *typeInfo,
-                                       bool isConst) {
+inline PhVariant
+PhVariant::fromRawPtr(void *ptr, const std::type_info *typeInfo, bool isConst) {
   PhVariant result;
   result._value = PhRawPtrHolder{ptr, typeInfo, isConst};
   return result;
@@ -767,6 +778,39 @@ constexpr bool PhVariant::isValid() const noexcept {
 constexpr bool PhVariant::isNull() const noexcept {
   return getValueType() == ValueType::NULLPTR;
 }
+
+inline bool PhVariant::canConvertTo(const std::type_info &type) const {
+  if (!isValid())
+    return false;
+  if (getTypeInfo() == type)
+    return true;
+
+  const bool targetNumeric =
+      type == typeid(int8_t) || type == typeid(int16_t) ||
+      type == typeid(int32_t) || type == typeid(int64_t) ||
+      type == typeid(uint8_t) || type == typeid(uint16_t) ||
+      type == typeid(uint32_t) || type == typeid(uint64_t) ||
+      type == typeid(size_t) || type == typeid(float) || type == typeid(double);
+  if (!targetNumeric)
+    return false;
+
+  switch (getValueType()) {
+  case ValueType::INT8:
+  case ValueType::INT16:
+  case ValueType::INT32:
+  case ValueType::INT64:
+  case ValueType::UINT8:
+  case ValueType::UINT16:
+  case ValueType::UINT32:
+  case ValueType::UINT64:
+  case ValueType::FLOAT:
+  case ValueType::DOUBLE:
+    return true;
+  default:
+    return false;
+  }
+}
+
 template <PhVariantType T> constexpr bool PhVariant::is() const noexcept {
   return std::holds_alternative<T>(_value);
 }

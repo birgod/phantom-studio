@@ -166,12 +166,6 @@ std::span<const PhConstructorInfo> PhTypeInfo::getConstructors() const {
 #endif
 
 PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
-  auto argTypeInfosView =
-      args |
-      std::views::transform([](const PhVariant &v) -> const std::type_info & {
-        return v.getTypeInfo();
-      });
-
   for (auto &ctor : _impl->constructors) {
     size_t requiredParams =
         ctor.getParameterCount() - ctor.getDefaultArguments().size();
@@ -180,10 +174,9 @@ PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
 
     bool matches = true;
     size_t i = 0;
-    for (const auto &argType :
-         argTypeInfosView | std::views::take(args.size())) {
+    for (const auto &arg : args) {
       if (ctor.getParameterTypes()[i] &&
-          *ctor.getParameterTypes()[i] != argType) {
+          !arg.canConvertTo(*ctor.getParameterTypes()[i])) {
         matches = false;
         break;
       }
@@ -275,7 +268,7 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
     bool matches = true;
     const auto &parameterTypes = candidate.getParameterTypes();
     for (size_t i = 0; i < args.size(); ++i) {
-      if (parameterTypes[i] && args[i].getTypeInfo() != *parameterTypes[i]) {
+      if (parameterTypes[i] && !args[i].canConvertTo(*parameterTypes[i])) {
         if (mismatchDiagnostic.empty()) {
           mismatchDiagnostic = std::format(
               "Type '{}' constructor argument {} type mismatch: expected {}, "
