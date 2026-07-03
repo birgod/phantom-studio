@@ -1069,6 +1069,16 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
 
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
   if (!asset || !asset->isValid()) {
+    // "<path>#<localId>": a container subresource (mesh / material / texture
+    // inside a 3D model). Resolve through the published global id.
+    if (assetPath.contains('#')) {
+      if (auto sub = resolveAssetResource(assetPath)) {
+        setResource(std::move(sub));
+        _resourceAssetPath = assetPath;
+        updatePreview();
+        return;
+      }
+    }
     setResource(nullptr);
     return;
   }
@@ -1111,6 +1121,8 @@ QString previewKindFor(const std::string &typeName) {
     return QStringLiteral("scene3d");
   if (derivedFrom("PhMaterial3dResource"))
     return QStringLiteral("material");
+  if (derivedFrom("PhMesh3dResource"))
+    return QStringLiteral("mesh");
   // Image-file textures keep the cached static thumbnail; other textures
   // (video / webcam / render target) are live.
   if (derivedFrom("PhImageTextureResource"))
@@ -1135,6 +1147,21 @@ void PhPropertyModel::updatePreview() {
   const PhAsset *asset = (!assetPath.isEmpty() && as)
                              ? as->getByPath(assetPath.toStdString())
                              : nullptr;
+  // Container subresource: synthesize an asset keyed by the published global
+  // id, backed by the owner's source file (drives cache freshness).
+  PhAsset subAsset;
+  const int hash = assetPath.indexOf('#');
+  if (!asset && hash >= 0 && as && _resource) {
+    if (const PhAsset *owner =
+            as->getByPath(assetPath.left(hash).toStdString())) {
+      subAsset.id = owner->id + "#" + assetPath.mid(hash + 1).toStdString();
+      auto *typeInfo = PhTypeRegistry::getType(&typeid(*_resource));
+      subAsset.typeName = typeInfo ? typeInfo->getName() : std::string{};
+      subAsset.mode = owner->mode;
+      subAsset.source = owner->source;
+      asset = &subAsset;
+    }
+  }
   if (asset) {
     kind = previewKindFor(asset->typeName);
     const QFileInfo sourceInfo(
@@ -1193,7 +1220,7 @@ void PhPropertyModel::updatePreview() {
         return;
       }
     }
-    if (ts && ts->supportsType(asset->typeName)) {
+    if (ts && ts->supports(*asset)) {
       QPointer<PhPropertyModel> self(this);
       const std::string cached = ts->requestThumbnail(
           *asset, kPreviewSize, [self, assetPath](const std::string &file) {

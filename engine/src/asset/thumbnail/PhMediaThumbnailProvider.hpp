@@ -6,7 +6,7 @@
 // frame near the start as the poster.
 class PH_API PhMediaThumbnailProvider : public PhThumbnailProvider {
 public:
-  bool canHandle(const std::string &typeName) const override;
+  bool canHandle(const PhAsset &asset) const override;
   std::shared_ptr<PhImage> generate(const PhAsset &asset,
                                     const std::string &sourcePath,
                                     int size) override;

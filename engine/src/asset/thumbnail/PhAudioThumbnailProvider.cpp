@@ -16,8 +16,8 @@ constexpr double kMaxDecodeSeconds = 600.0;
 
 } // namespace
 
-bool PhAudioThumbnailProvider::canHandle(const std::string &typeName) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
+bool PhAudioThumbnailProvider::canHandle(const PhAsset &asset) const {
+  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
   PhTypeInfo *base = PhTypeRegistry::getType<PhAudioClipResource>();
   return ti && base && ti->isDerivedFrom(base);
 }

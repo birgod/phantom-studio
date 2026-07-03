@@ -1,10 +1,13 @@
 #include <PhAsset.hpp>
+#include <PhAssetServer.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhMaterial3dPreview.hpp>
 #include <PhPbrMaterial3dResource.hpp>
+#include <PhResourceServer.hpp>
+#include <PhSceneContainer3dResource.hpp>
 #include <PhThumbnailProvider.hpp>
 #include <PhThumbnailServer.hpp>
 #include <chrono>
@@ -64,7 +67,7 @@ protected:
 
 TEST_F(PhThumbnailTest, GeneratesAspectFitImageThumbnail) {
   const PhAsset asset = makeImageAsset(300, 200);
-  EXPECT_TRUE(_server.supportsType(asset.typeName));
+  EXPECT_TRUE(_server.supports(asset));
   EXPECT_TRUE(_server.cachedPath(asset, 128).empty());
 
   const std::string written = generate(asset, 128);
@@ -99,7 +102,7 @@ TEST_F(PhThumbnailTest, CachesUntilSourceChanges) {
 TEST_F(PhThumbnailTest, RejectsUnsupportedTypes) {
   PhAsset asset = makeImageAsset(32, 32);
   asset.typeName = "PhScene3d";
-  EXPECT_FALSE(_server.supportsType(asset.typeName));
+  EXPECT_FALSE(_server.supports(asset));
   EXPECT_TRUE(_server.requestThumbnail(asset, 128).empty());
   EXPECT_TRUE(_server.cachedPath(asset, 128).empty());
 }
@@ -109,8 +112,8 @@ namespace {
 // Main-thread routing probe: canHandle by name, generate a solid frame.
 class TestMainThreadProvider : public PhThumbnailProvider {
 public:
-  bool canHandle(const std::string &typeName) const override {
-    return typeName == "TestMainThreadType";
+  bool canHandle(const PhAsset &asset) const override {
+    return asset.typeName == "TestMainThreadType";
   }
   bool needsMainThread() const override { return true; }
   std::shared_ptr<PhImage> generate(const PhAsset &, const std::string &,
@@ -124,9 +127,9 @@ public:
 TEST_F(PhThumbnailTest, MainThreadJobsDrainInUpdate) {
   PhAsset asset = makeImageAsset(32, 32);
   asset.typeName = "TestMainThreadType";
-  EXPECT_FALSE(_server.supportsType(asset.typeName));
+  EXPECT_FALSE(_server.supports(asset));
   _server.registerProvider(std::make_unique<TestMainThreadProvider>());
-  EXPECT_TRUE(_server.supportsType(asset.typeName));
+  EXPECT_TRUE(_server.supports(asset));
 
   std::string written;
   EXPECT_TRUE(
@@ -172,7 +175,7 @@ TEST(PhThumbnailScene3d, RendersObjCube) {
 
   auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
   ASSERT_NE(server, nullptr);
-  ASSERT_TRUE(server->supportsType(asset.typeName));
+  ASSERT_TRUE(server->supports(asset));
 
   std::promise<std::string> promise;
   auto future = promise.get_future();
@@ -189,6 +192,73 @@ TEST(PhThumbnailScene3d, RendersObjCube) {
   EXPECT_TRUE(thumbnail.isValid());
   EXPECT_EQ(thumbnail.width(), 128);
   // The cube must cover the image center with opaque pixels.
+  EXPECT_GT(thumbnail.getPixel(64, 64).a, 0.5f);
+
+  fs::remove_all(dir);
+  PhEngine::getInstance().finalize();
+}
+
+// GPU smoke test for container subresources: registers a cube .obj as an
+// asset and requests a thumbnail for its first mesh subresource
+// ("<id>#mesh:<localId>"), which routes through the main-thread sub-resource
+// provider. Skips when no GPU/display.
+TEST(PhThumbnailSubResource, RendersContainerMesh) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  const auto dir = fs::temp_directory_path() / "ph_thumbnail_sub_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  PhFilePath::setCacheRoot(dir / "cache");
+
+  const fs::path objPath = dir / "cube.obj";
+  {
+    std::ofstream obj(objPath);
+    obj << "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\n"
+           "v -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
+           "f 1 2 3\nf 1 3 4\nf 5 7 6\nf 5 8 7\n"
+           "f 1 5 6\nf 1 6 2\nf 2 6 7\nf 2 7 3\n"
+           "f 3 7 8\nf 3 8 4\nf 4 8 5\nf 4 5 1\n";
+  }
+
+  PhAsset owner;
+  owner.id = "thumbnail-sub-test-asset";
+  owner.typeName = "PhSceneContainer3dResource";
+  owner.mode = "copy";
+  owner.source = PhFilePath::toUtf8(objPath);
+  const fs::path assetPath = dir / "cube.asset";
+  ASSERT_TRUE(owner.save(PhFilePath::toUtf8(assetPath)));
+
+  auto &engine = PhEngine::getInstance();
+  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto *rs = engine.getSubsystem<PhResourceServer>();
+  auto *server = engine.getSubsystem<PhThumbnailServer>();
+  ASSERT_TRUE(as && rs && server);
+  ASSERT_TRUE(as->loadAsset(PhFilePath::toUtf8(assetPath)));
+  ASSERT_TRUE(as->openAssetById(owner.id, rs));
+  auto container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      rs->getById(owner.id));
+  ASSERT_TRUE(container && container->getMeshCount() > 0);
+
+  PhAsset subAsset;
+  subAsset.id = owner.id + "#mesh:" + container->getMeshes().front().id;
+  subAsset.typeName = "PhMesh3dResource";
+  subAsset.mode = owner.mode;
+  subAsset.source = owner.source;
+  ASSERT_TRUE(server->supports(subAsset));
+
+  std::string written;
+  server->requestThumbnail(subAsset, 128,
+                           [&](const std::string &path) { written = path; });
+  server->update(); // drain the main-thread job
+  if (written.empty()) {
+    fs::remove_all(dir);
+    PhEngine::getInstance().finalize();
+    GTEST_SKIP() << "offscreen render unavailable";
+  }
+
+  PhImage thumbnail(written.c_str());
+  EXPECT_TRUE(thumbnail.isValid());
   EXPECT_GT(thumbnail.getPixel(64, 64).a, 0.5f);
 
   fs::remove_all(dir);

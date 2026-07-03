@@ -13,7 +13,7 @@ public:
   PhScene3dThumbnailProvider();
   ~PhScene3dThumbnailProvider() override;
 
-  bool canHandle(const std::string &typeName) const override;
+  bool canHandle(const PhAsset &asset) const override;
   std::shared_ptr<PhImage> generate(const PhAsset &asset,
                                     const std::string &sourcePath,
                                     int size) override;

@@ -10,6 +10,7 @@
 #include "PhMaterialThumbnailProvider.hpp"
 #include "PhMediaThumbnailProvider.hpp"
 #include "PhScene3dThumbnailProvider.hpp"
+#include "PhSubResourceThumbnailProvider.hpp"
 #include "PhThread.hpp"
 #include "PhThumbnailProvider.hpp"
 #include "PhVideoTextureThumbnailProvider.hpp"
@@ -96,15 +97,15 @@ struct PhThumbnailServer::Impl {
   bool workerStarted = false;
   bool stopping = false;
 
-  PhThumbnailProvider *findProvider(const std::string &typeName) const {
+  PhThumbnailProvider *findProvider(const PhAsset &asset) const {
     for (const auto &provider : providers)
-      if (provider->canHandle(typeName))
+      if (provider->canHandle(asset))
         return provider.get();
     return nullptr;
   }
 
   std::string generateNow(const Job &job) {
-    PhThumbnailProvider *provider = findProvider(job.asset.typeName);
+    PhThumbnailProvider *provider = findProvider(job.asset);
     if (!provider)
       return {};
     return writeCache(job.asset.id, job.size,
@@ -135,6 +136,9 @@ PhThumbnailServer::PhThumbnailServer() : _impl(std::make_unique<Impl>()) {}
 PhThumbnailServer::~PhThumbnailServer() { finalize(); }
 
 bool PhThumbnailServer::initialize() {
+  // First: matches container subresources by id, which type-matching
+  // providers below would otherwise claim.
+  registerProvider(std::make_unique<PhSubResourceThumbnailProvider>());
   registerProvider(std::make_unique<PhImageThumbnailProvider>());
   registerProvider(std::make_unique<PhMediaThumbnailProvider>());
   registerProvider(std::make_unique<PhFontThumbnailProvider>());
@@ -170,9 +174,9 @@ void PhThumbnailServer::registerProvider(
   _impl->providers.push_back(std::move(provider));
 }
 
-bool PhThumbnailServer::supportsType(const std::string &typeName) const {
+bool PhThumbnailServer::supports(const PhAsset &asset) const {
   std::lock_guard lock(_impl->mutex);
-  return _impl->findProvider(typeName) != nullptr;
+  return _impl->findProvider(asset) != nullptr;
 }
 
 std::string PhThumbnailServer::cachedPath(const PhAsset &asset,
@@ -199,7 +203,7 @@ std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
     return {};
 
   std::lock_guard lock(_impl->mutex);
-  PhThumbnailProvider *provider = _impl->findProvider(asset.typeName);
+  PhThumbnailProvider *provider = _impl->findProvider(asset);
   if (_impl->stopping || !provider)
     return {};
   for (auto *queue : {&_impl->jobs, &_impl->mainThreadJobs}) {

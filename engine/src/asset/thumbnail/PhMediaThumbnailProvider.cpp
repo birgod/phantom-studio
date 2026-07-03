@@ -6,8 +6,8 @@
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
 
-bool PhMediaThumbnailProvider::canHandle(const std::string &typeName) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
+bool PhMediaThumbnailProvider::canHandle(const PhAsset &asset) const {
+  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
   PhTypeInfo *base = PhTypeRegistry::getType<PhMediaSourceResource>();
   return ti && base && ti->isDerivedFrom(base);
 }

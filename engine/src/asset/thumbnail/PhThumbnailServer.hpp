@@ -35,7 +35,7 @@ public:
   void update();
 
   void registerProvider(std::unique_ptr<PhThumbnailProvider> provider);
-  bool supportsType(const std::string &typeName) const;
+  bool supports(const PhAsset &asset) const;
 
   // Fresh cached PNG path for the asset, or empty. Any thread, never blocks.
   std::string cachedPath(const PhAsset &asset, int size) const;

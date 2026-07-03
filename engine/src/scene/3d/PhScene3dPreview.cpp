@@ -5,6 +5,7 @@
 #include "PhMesh3dResource.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPbrMaterial3dResource.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dRenderer.hpp"
@@ -69,11 +70,45 @@ struct PhScene3dPreview::Impl {
     cameraNode->transform().setPosition(center + direction * distance);
     cameraNode->transform().lookAt(center);
   }
+
+  bool setupScene(PhNode3d *root);
 };
 
 PhScene3dPreview::PhScene3dPreview() : _impl(std::make_unique<Impl>()) {}
 
 PhScene3dPreview::~PhScene3dPreview() = default;
+
+// Frame `root`'s bounds and build the camera; takes ownership of `root` via
+// the scene (deleted on failure too).
+bool PhScene3dPreview::Impl::setupScene(PhNode3d *root) {
+  auto builtScene = std::make_unique<PhScene3d>();
+  builtScene->getRootNode()->addChild(root);
+
+  PhAABB bounds;
+  expandWorldBounds(root, bounds);
+  if (!bounds.isValid())
+    return false;
+
+  const float radius = std::max((bounds.max - bounds.min).norm() * 0.5f, 1e-3f);
+  constexpr float fovRadians = kFovDegrees * (kPi / 180.0f);
+  // Fit the bounding sphere in the vertical fov, with a little margin.
+  center = (bounds.min + bounds.max) * 0.5f;
+  distance = radius / std::sin(fovRadians * 0.5f) * 1.05f;
+  nearPlane = std::max(distance - radius * 2.0f, distance * 0.01f);
+  farPlane = distance + radius * 4.0f;
+
+  auto *builtCameraNode = new PhNode3d("PreviewCamera");
+  builtScene->getRootNode()->addChild(builtCameraNode);
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  builtCameraNode->addComponent(camera);
+  camera->setPerspective(kFovDegrees, 1.0f, nearPlane, farPlane);
+  builtScene->setRuntimeCamera(camera.get());
+
+  scene = std::move(builtScene);
+  cameraNode = builtCameraNode;
+  applyOrbit();
+  return true;
+}
 
 bool PhScene3dPreview::open(const std::string &sourcePath) {
   close();
@@ -86,36 +121,24 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
   PhNode3d *root = PhScene3dArchive::instantiateContainer(*container);
   if (!root)
     return false;
+  if (!_impl->setupScene(root))
+    return false;
+  _impl->container = std::move(container);
+  return true;
+}
 
-  auto scene = std::make_unique<PhScene3d>();
-  scene->getRootNode()->addChild(root);
-
-  PhAABB bounds;
-  expandWorldBounds(root, bounds);
-  if (!bounds.isValid())
+bool PhScene3dPreview::openMesh(std::shared_ptr<PhMesh3dResource> mesh) {
+  close();
+  if (!mesh)
     return false;
 
-  const float radius = std::max((bounds.max - bounds.min).norm() * 0.5f, 1e-3f);
-  constexpr float fovRadians = kFovDegrees * (kPi / 180.0f);
-  // Fit the bounding sphere in the vertical fov, with a little margin.
-  _impl->center = (bounds.min + bounds.max) * 0.5f;
-  _impl->distance = radius / std::sin(fovRadians * 0.5f) * 1.05f;
-  _impl->nearPlane =
-      std::max(_impl->distance - radius * 2.0f, _impl->distance * 0.01f);
-  _impl->farPlane = _impl->distance + radius * 4.0f;
-
-  auto *cameraNode = new PhNode3d("PreviewCamera");
-  scene->getRootNode()->addChild(cameraNode);
-  auto camera = std::make_shared<PhCameraComponent3d>();
-  cameraNode->addComponent(camera);
-  camera->setPerspective(kFovDegrees, 1.0f, _impl->nearPlane, _impl->farPlane);
-  scene->setRuntimeCamera(camera.get());
-
-  _impl->container = std::move(container);
-  _impl->scene = std::move(scene);
-  _impl->cameraNode = cameraNode;
-  _impl->applyOrbit();
-  return true;
+  auto *node = new PhNode3d("PreviewMesh");
+  auto meshRenderer = std::make_shared<PhMeshRendererComponent3d>();
+  meshRenderer->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+  // Neutral material so the shape reads regardless of the source's materials.
+  meshRenderer->setMaterials({std::make_shared<PhPbrMaterial3dResource>()});
+  node->addComponent(meshRenderer);
+  return _impl->setupScene(node);
 }
 
 bool PhScene3dPreview::isOpen() const { return _impl->scene != nullptr; }

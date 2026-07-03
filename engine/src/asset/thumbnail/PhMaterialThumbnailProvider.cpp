@@ -17,8 +17,8 @@ PhMaterialThumbnailProvider::PhMaterialThumbnailProvider()
 
 PhMaterialThumbnailProvider::~PhMaterialThumbnailProvider() = default;
 
-bool PhMaterialThumbnailProvider::canHandle(const std::string &typeName) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
+bool PhMaterialThumbnailProvider::canHandle(const PhAsset &asset) const {
+  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
   PhTypeInfo *base = PhTypeRegistry::getType<PhMaterial3dResource>();
   return ti && base && ti->isDerivedFrom(base);
 }

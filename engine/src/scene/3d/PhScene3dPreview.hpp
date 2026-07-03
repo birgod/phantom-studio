@@ -5,6 +5,7 @@
 #include <string>
 
 class PhImage;
+class PhMesh3dResource;
 
 // Offscreen preview of a 3D scene container file (glb/gltf/fbx/obj): loads the
 // file into a private container, instantiates its node hierarchy in a
@@ -26,6 +27,9 @@ public:
   PhScene3dPreview &operator=(const PhScene3dPreview &) = delete;
 
   bool open(const std::string &sourcePath);
+  // Preview a single mesh (e.g. a container subresource) on a neutral
+  // material.
+  bool openMesh(std::shared_ptr<PhMesh3dResource> mesh);
   bool isOpen() const;
   void close();
 

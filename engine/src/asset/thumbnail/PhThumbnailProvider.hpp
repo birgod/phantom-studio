@@ -1,11 +1,11 @@
 #pragma once
 
+#include "PhAsset.hpp"
 #include <PhApi.hpp>
 #include <memory>
 #include <string>
 
 class PhImage;
-struct PhAsset;
 
 // Generates a thumbnail image for one family of asset types. Providers run on
 // the thumbnail worker thread and must be self-contained (no shared engine
@@ -15,7 +15,9 @@ class PH_API PhThumbnailProvider {
 public:
   virtual ~PhThumbnailProvider() = default;
 
-  virtual bool canHandle(const std::string &typeName) const = 0;
+  // Most providers match on asset.typeName; the sub-resource provider matches
+  // container fragments by asset.id instead.
+  virtual bool canHandle(const PhAsset &asset) const = 0;
 
   // Main-thread providers touch shared engine state (e.g. resources owned by
   // the editor thread); their jobs drain in PhThumbnailServer::update() on

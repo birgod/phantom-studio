@@ -554,9 +554,12 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
   }
 
   // Subresources are listed flat under the container (no Mesh/Material/Texture
-  // folders); the per-item asset type still drives the icon.
+  // folders); the per-item asset type still drives the icon. Thumbnails go
+  // through a synthetic sub-asset keyed by the published global id
+  // ("<containerId>#<localId>"), backed by the owner's source file.
+  const PhAsset *owner = _as ? _as->getById(assetId) : nullptr;
   auto addItem = [&](const QString &name, const QString &fragment,
-                     const QString &type) {
+                     const QString &type, const char *typeName) {
     auto item = std::make_unique<AssetNode>();
     item->name = name;
     item->absolutePath = assetNode->absolutePath + "#" + fragment;
@@ -565,20 +568,31 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     item->assetType = type;
     item->isLoaded = true;
     item->parent = assetNode;
+    if (owner) {
+      PhAsset subAsset;
+      subAsset.id = assetId + "#" + fragment.toStdString();
+      subAsset.typeName = typeName;
+      subAsset.mode = owner->mode;
+      subAsset.source = owner->source;
+      item->thumbnailUrl = ensureThumbnail(subAsset, item->absolutePath);
+    }
     assetNode->children.push_back(std::move(item));
   };
 
   for (const auto &mesh : sceneContainer->getMeshes())
     addItem(QString::fromStdString(mesh.name.empty() ? mesh.id : mesh.name),
-            "mesh:" + QString::fromStdString(mesh.id), "mesh3d");
+            "mesh:" + QString::fromStdString(mesh.id), "mesh3d",
+            "PhMesh3dResource");
   for (const auto &material : sceneContainer->getMaterials())
     addItem(QString::fromStdString(material.name.empty() ? material.id
                                                          : material.name),
-            "mat:" + QString::fromStdString(material.id), "material");
+            "mat:" + QString::fromStdString(material.id), "material",
+            "PhPbrMaterial3dResource");
   for (const auto &texture : sceneContainer->getTextures())
     addItem(QString::fromStdString(texture.name.empty() ? texture.id
                                                         : texture.name),
-            "tex:" + QString::fromStdString(texture.id), "texture");
+            "tex:" + QString::fromStdString(texture.id), "texture",
+            "PhTextureResource");
 }
 
 namespace {
@@ -605,7 +619,7 @@ QString PhAssetBrowserModel::ensureThumbnail(const PhAsset &asset,
   const std::string cached = _ts->cachedPath(asset, kThumbnailSize);
   if (!cached.empty())
     return thumbnailUrl(QString::fromStdString(cached));
-  if (!_ts->supportsType(asset.typeName))
+  if (!_ts->supports(asset))
     return {};
   QPointer<PhAssetBrowserModel> self(this);
   const std::string generated = _ts->requestThumbnail(
