@@ -175,15 +175,13 @@ Rectangle {
             PhMediaTransport {
                 id: audioTransport
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                // Fire-and-forget playback: playhead only, no scrubbing.
-                seekable: false
+                seekable: true
                 playing: propertyModel.audioPreviewPlaying
                 position: propertyModel.previewPosition
                 duration: propertyModel.previewDuration
-                onPlayPause: propertyModel.audioPreviewPlaying
-                             ? propertyModel.stopAudioPreview()
-                             : propertyModel.playAudioPreview()
+                onPlayPause: propertyModel.setAudioPreviewPlaying(!propertyModel.audioPreviewPlaying)
                 onStop: propertyModel.stopAudioPreview()
+                onSeek: (s) => propertyModel.seekAudioPreview(s)
             }
         }
     }

@@ -1,4 +1,5 @@
 #include "PhAudioClipResource.hpp"
+#include "PhAudioClipPlayback.hpp"
 #include "PhAudioServer.hpp"
 #include "PhAudioSource.hpp"
 #include "PhEngine.hpp"
@@ -116,6 +117,15 @@ bool PhAudioClipResource::play(float gain) {
   voice->setGain(gain);
   server->playOneShot(std::move(voice));
   return true;
+}
+
+std::shared_ptr<PhAudioClipPlayback> PhAudioClipResource::createPlayback() {
+  if (!_impl->pcm)
+    load();
+  if (!_impl->pcm || _impl->pcm->empty())
+    return nullptr;
+  return std::make_shared<PhAudioClipPlayback>(_impl->pcm, _impl->channels,
+                                               _impl->sampleRate);
 }
 
 PH_REGISTRATION {

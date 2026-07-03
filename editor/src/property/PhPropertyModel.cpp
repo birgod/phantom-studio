@@ -2,6 +2,7 @@
 #include "PhLiveImageProvider.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
+#include <PhAudioClipPlayback.hpp>
 #include <PhAudioClipResource.hpp>
 #include <PhColor.hpp>
 #include <PhCommandServer.hpp>
@@ -1274,6 +1275,7 @@ void PhPropertyModel::resetInteractivePreview() {
   _videoPosition = 0.0;
   if (_audioTimer)
     _audioTimer->stop();
+  _audioPlayback.reset(); // stops + unregisters the voice
   _audioPlaying = false;
   _audioPosition = 0.0;
   _previewDuration = 0.0;
@@ -1418,44 +1420,64 @@ void PhPropertyModel::stopVideoPreview() {
   seekVideoPreview(0.0); // rewind to the first frame
 }
 
-void PhPropertyModel::playAudioPreview() {
-  auto clip = std::dynamic_pointer_cast<PhAudioClipResource>(_resource);
-  if (!clip)
-    return;
-  clip->load();
-  if (!clip->play())
-    return;
-  _previewDuration = clip->duration();
-  _audioPosition = 0.0;
-  _audioClock.restart();
-  if (!_audioTimer) {
-    _audioTimer = new QTimer(this);
-    _audioTimer->setInterval(33);
-    connect(_audioTimer, &QTimer::timeout, this,
-            &PhPropertyModel::stepAudioPreview);
+void PhPropertyModel::setAudioPreviewPlaying(bool playing) {
+  if (playing) {
+    if (!_audioPlayback) {
+      auto clip = std::dynamic_pointer_cast<PhAudioClipResource>(_resource);
+      if (!clip)
+        return;
+      clip->load();
+      _audioPlayback = clip->createPlayback();
+      if (!_audioPlayback)
+        return;
+      _previewDuration = _audioPlayback->duration();
+    }
+    _audioPlayback->play();
+    if (!_audioTimer) {
+      _audioTimer = new QTimer(this);
+      _audioTimer->setInterval(33);
+      connect(_audioTimer, &QTimer::timeout, this,
+              &PhPropertyModel::stepAudioPreview);
+    }
+    _audioTimer->start();
+    _audioPlaying = true;
+  } else if (_audioPlayback) {
+    _audioPlayback->pause();
+    if (_audioTimer)
+      _audioTimer->stop();
+    _audioPlaying = false;
   }
-  _audioPlaying = true;
-  _audioTimer->start();
+  emit playbackChanged();
+}
+
+void PhPropertyModel::playAudioPreview() { setAudioPreviewPlaying(true); }
+
+void PhPropertyModel::seekAudioPreview(double seconds) {
+  if (!_audioPlayback)
+    return;
+  _audioPlayback->seek(seconds);
+  _audioPosition = _audioPlayback->position();
   emit playbackChanged();
 }
 
 void PhPropertyModel::stepAudioPreview() {
-  if (!_audioPlaying)
+  if (!_audioPlayback)
     return;
-  _audioPosition = _audioClock.elapsed() / 1000.0;
-  if (_previewDuration > 0.0 && _audioPosition >= _previewDuration) {
-    // The fire-and-forget voice has finished; reset the playhead.
-    stopAudioPreview();
-    return;
+  _audioPosition = _audioPlayback->position();
+  if (!_audioPlayback->isPlaying()) {
+    // Reached the end: the voice paused itself.
+    _audioPlaying = false;
+    if (_audioTimer)
+      _audioTimer->stop();
   }
   emit playbackChanged();
 }
 
 void PhPropertyModel::stopAudioPreview() {
-  // The voice is fire-and-forget (no stop handle); this only resets the
-  // playhead. A short clip finishes on its own shortly after.
   if (_audioTimer)
     _audioTimer->stop();
+  if (_audioPlayback)
+    _audioPlayback->stop();
   _audioPlaying = false;
   _audioPosition = 0.0;
   emit playbackChanged();

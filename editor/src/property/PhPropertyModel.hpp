@@ -8,7 +8,6 @@
 #include <PhSceneRuntime.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
-#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -30,6 +29,7 @@ class PhCommandServer;
 class PhScene3dPreview;
 class PhMaterial3dPreview;
 class PhMediaDecoder;
+class PhAudioClipPlayback;
 class PhTextureResource;
 class QTimer;
 
@@ -399,20 +399,23 @@ public:
   bool videoPreviewPlaying() const { return _videoPlaying; }
   bool audioPreviewPlaying() const { return _audioPlaying; }
   double previewPosition() const {
-    return _videoDecoder ? _videoPosition : _audioPosition;
+    return _audioPlayback ? _audioPosition : _videoPosition;
   }
   double previewDuration() const { return _previewDuration; }
 
   // Interactive preview (Unity-style footer). Orbit drags the 3D preview
   // camera by pixel deltas; video plays through a private decoder publishing
-  // frames via PhLiveImageProvider; audio fires the loaded clip through the
-  // audio server (fire-and-forget, so its playhead is wall-clock driven).
+  // frames via PhLiveImageProvider; audio plays through a controllable
+  // PhAudioClipPlayback voice (pause/stop/seek/position).
   Q_INVOKABLE void orbitPreview(qreal dx, qreal dy);
   Q_INVOKABLE void setVideoPreviewPlaying(bool playing);
   Q_INVOKABLE void seekVideoPreview(double seconds);
   Q_INVOKABLE void stopVideoPreview();
-  Q_INVOKABLE void playAudioPreview();
+  Q_INVOKABLE void setAudioPreviewPlaying(bool playing);
+  Q_INVOKABLE void seekAudioPreview(double seconds);
   Q_INVOKABLE void stopAudioPreview();
+  // Deprecated alias kept for any external caller; use setAudioPreviewPlaying.
+  Q_INVOKABLE void playAudioPreview();
   // Re-emit the header signal when external state the header reads (e.g. the
   // owning scene's display name) changes without a selection change.
   void refreshHeader();
@@ -567,10 +570,10 @@ private:
   bool _videoPlaying = false;
   double _videoPosition = 0.0; // seconds, from the last decoded frame pts
   double _previewDuration = 0.0;
-  // Audio is fire-and-forget through the audio server (no seek/stop handle),
-  // so its playhead is driven by a wall clock started at play().
+  // Audio plays through a controllable voice; a timer polls its position for
+  // the playhead while playing.
+  std::shared_ptr<PhAudioClipPlayback> _audioPlayback;
   QTimer *_audioTimer = nullptr;
-  QElapsedTimer _audioClock;
   bool _audioPlaying = false;
   double _audioPosition = 0.0;
   // Live texture preview: holds an enable claim while selected; frames are

@@ -1,5 +1,6 @@
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
+#include <PhAudioClipPlayback.hpp>
 #include <PhCommandServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
@@ -74,6 +75,39 @@ TEST(PhRenderTextureTest, DefaultsToTransparentClearColor) {
   const PhColor opaqueColor{0.1f, 0.2f, 0.3f, 1.0f};
   texture.setClearColor(opaqueColor);
   EXPECT_EQ(texture.getClearColor(), opaqueColor);
+}
+
+// PhAudioClipPlayback: transport control (device-independent; the audio server
+// is absent here, so position advances only via seek, not real playback).
+TEST(PhAudioClipPlaybackTest, TransportControl) {
+  constexpr int channels = 2;
+  constexpr int sampleRate = 48000;
+  constexpr int frames = sampleRate * 2; // 2 seconds
+  auto pcm = std::make_shared<std::vector<float>>(
+      static_cast<size_t>(frames) * channels, 0.0f);
+
+  PhAudioClipPlayback playback(pcm, channels, sampleRate);
+  EXPECT_NEAR(playback.duration(), 2.0, 1e-6);
+  EXPECT_FALSE(playback.isPlaying());
+  EXPECT_NEAR(playback.position(), 0.0, 1e-6);
+
+  playback.play();
+  EXPECT_TRUE(playback.isPlaying());
+
+  playback.seek(1.0);
+  EXPECT_NEAR(playback.position(), 1.0, 1e-3);
+
+  playback.pause();
+  EXPECT_FALSE(playback.isPlaying());
+  EXPECT_NEAR(playback.position(), 1.0, 1e-3); // pause keeps the position
+
+  // Seeking past the end clamps to the duration.
+  playback.seek(10.0);
+  EXPECT_NEAR(playback.position(), 2.0, 1e-3);
+
+  playback.stop();
+  EXPECT_FALSE(playback.isPlaying());
+  EXPECT_NEAR(playback.position(), 0.0, 1e-6);
 }
 
 // ============================================================================
