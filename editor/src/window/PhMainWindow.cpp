@@ -29,7 +29,7 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
 #include <PhGridRendererComponent3d.hpp>
-#include <PhLogger.hpp>
+#include <PhLog.hpp>
 #include <PhMcpServer.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
@@ -413,7 +413,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             if (QFileInfo::exists(path))
               loadProject(path);
           });
-  PhLogger::addSink(std::make_shared<PhQtLogSink>(_logModel));
+  PhLog::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);
   _assetTreeModel = new PhAssetTreeModel(_assetModel, this);

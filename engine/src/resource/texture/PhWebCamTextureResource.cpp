@@ -1,6 +1,6 @@
 #include "PhWebCamTextureResource.hpp"
 #include "PhImage.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_camera.h>

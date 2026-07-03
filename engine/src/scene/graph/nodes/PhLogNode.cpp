@@ -1,7 +1,7 @@
 #include "PhLogNode.hpp"
 #include "PhDateTime.hpp"
 #include "PhGraphPort.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include "PhVector.hpp"
 #include <format>

@@ -7,7 +7,7 @@
 #include "PhGpuPipeline.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include <cmath>
 #include <cstring>
 #include <numbers>

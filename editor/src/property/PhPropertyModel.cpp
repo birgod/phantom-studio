@@ -15,7 +15,7 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
-#include <PhLogger.hpp>
+#include <PhLog.hpp>
 #include <PhMaterial3dPreview.hpp>
 #include <PhMaterial3dResource.hpp>
 #include <PhMath.hpp>

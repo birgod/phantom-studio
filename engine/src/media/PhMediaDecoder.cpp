@@ -1,6 +1,6 @@
 #include "PhMediaDecoder.hpp"
 #include "PhImage.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include <avbridge.h>
 #include <libyuv/convert_argb.h>
 #include <libyuv/convert_from_argb.h>

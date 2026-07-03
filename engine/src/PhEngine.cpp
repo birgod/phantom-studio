@@ -11,7 +11,7 @@
 #include "PhFilePath.hpp"
 #include "PhFontSystem.hpp"
 #include "PhGpuServer.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include "PhMcpServer.hpp"
 #include "PhNetworkServer.hpp"
 #include "PhOutputServer.hpp"
@@ -92,7 +92,7 @@ bool PhEngine::initialize() {
   if (_impl->initialized)
     return false;
 
-  PhLogger::initialize();
+  PhLog::initialize();
   PH_LOG_INFO("PhEngine initializing");
 
   // Prime fontconfig quietly before anything else (e.g. Qt) parses the host
@@ -108,7 +108,7 @@ bool PhEngine::initialize() {
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_AUDIO |
                 SDL_INIT_GAMEPAD)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
-    PhLogger::finalize();
+    PhLog::finalize();
     return false;
   }
 
@@ -181,7 +181,7 @@ void PhEngine::finalize() {
 
   if (wasInitialized) {
     SDL_Quit();
-    PhLogger::finalize();
+    PhLog::finalize();
   }
 }
 

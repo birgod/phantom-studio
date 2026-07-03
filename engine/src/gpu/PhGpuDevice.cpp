@@ -5,7 +5,7 @@
 #include "PhGpuSampler.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 

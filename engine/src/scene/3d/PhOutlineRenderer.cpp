@@ -8,7 +8,7 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"

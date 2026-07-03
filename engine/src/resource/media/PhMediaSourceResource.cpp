@@ -1,5 +1,5 @@
 #include "PhMediaSourceResource.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <avbridge.h>
 

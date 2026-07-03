@@ -1,11 +1,11 @@
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include <memory>
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 #include <vector>
 
-namespace PhLogger {
+namespace PhLog {
 
 namespace {
 std::shared_ptr<spdlog::logger> s_logger;
@@ -45,4 +45,4 @@ void addSink(spdlog::sink_ptr sink) {
     s_logger->sinks().push_back(std::move(sink));
 }
 
-} // namespace PhLogger
+} // namespace PhLog

@@ -1,7 +1,7 @@
 #include "PhCommandServer.hpp"
 #include "PhCommand.hpp"
 #include "PhCommandGroup.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include <deque>
 #include <functional>
 #include <mutex>

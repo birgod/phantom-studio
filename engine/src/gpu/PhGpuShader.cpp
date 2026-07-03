@@ -1,7 +1,7 @@
 #include "PhGpuShader.hpp"
 #include "PhByteArray.hpp"
 #include "PhFile.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <string>

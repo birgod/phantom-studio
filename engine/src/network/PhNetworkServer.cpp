@@ -1,6 +1,6 @@
 #include "PhNetworkServer.hpp"
 #include "PhIpAddress.hpp"
-#include "PhLogger.hpp"
+#include "PhLog.hpp"
 #include "PhSocketPlatform.hpp"
 #include "PhSocketPoller.hpp"
 #include "PhUdpSocket.hpp"
