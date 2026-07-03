@@ -1119,7 +1119,7 @@ QString previewKindFor(const std::string &typeName) {
   };
   if (derivedFrom("PhMediaSourceResource"))
     return QStringLiteral("video");
-  if (derivedFrom("PhFileFontResource"))
+  if (derivedFrom("PhFontResource"))
     return QStringLiteral("font");
   if (derivedFrom("PhAudioClipResource"))
     return QStringLiteral("audio");
@@ -1325,8 +1325,9 @@ void PhPropertyModel::orbitPreview(qreal dx, qreal dy) {
     _orbitPreview = std::move(preview);
   }
   constexpr float sensitivity = 0.01f;
+  // Drag right -> orbit right (the model appears to turn with the cursor).
   _orbitPreview->setOrbit(
-      _orbitPreview->yaw() - static_cast<float>(dx) * sensitivity,
+      _orbitPreview->yaw() + static_cast<float>(dx) * sensitivity,
       _orbitPreview->pitch() + static_cast<float>(dy) * sensitivity);
   if (auto frame = _orbitPreview->render(kPreviewSize)) {
     PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));

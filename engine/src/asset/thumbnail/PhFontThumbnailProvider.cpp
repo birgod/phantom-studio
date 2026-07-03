@@ -1,6 +1,10 @@
 #include "PhFontThumbnailProvider.hpp"
-#include "PhFileFontResource.hpp"
+#include "PhAsset.hpp"
+#include "PhAssetServer.hpp"
+#include "PhEngine.hpp"
+#include "PhFontResource.hpp"
 #include "PhImage.hpp"
+#include "PhResourceServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
@@ -33,23 +37,7 @@ void blitCoverage(PhImage &canvas, const PhImage &coverage, int left, int top) {
   }
 }
 
-} // namespace
-
-bool PhFontThumbnailProvider::canHandle(const PhAsset &asset) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
-  PhTypeInfo *base = PhTypeRegistry::getType<PhFileFontResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
-std::shared_ptr<PhImage>
-PhFontThumbnailProvider::generate(const PhAsset &asset,
-                                  const std::string &sourcePath, int size) {
-  // Private face instance: glyph queries are single-threaded by contract, and
-  // this one lives only on the thumbnail worker.
-  PhFileFontResource font;
-  if (!font.loadSource(sourcePath))
-    return nullptr;
-  font.load();
+std::shared_ptr<PhImage> rasterizeSpecimen(PhFontResource &font, int size) {
   if (!font.isFaceReady())
     return nullptr;
 
@@ -81,4 +69,32 @@ PhFontThumbnailProvider::generate(const PhAsset &asset,
       penX += font.kerning(kSpecimen[i], kSpecimen[i + 1]) * em;
   }
   return canvas;
+}
+
+} // namespace
+
+bool PhFontThumbnailProvider::canHandle(const PhAsset &asset) const {
+  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
+  PhTypeInfo *base = PhTypeRegistry::getType<PhFontResource>();
+  return ti && base && ti->isDerivedFrom(base);
+}
+
+std::shared_ptr<PhImage>
+PhFontThumbnailProvider::generate(const PhAsset &asset,
+                                  const std::string &sourcePath, int size) {
+  // Resolve the shared, already-configured resource: system fonts store their
+  // family/style as instance data (a .res TOML), so the raw source path is not
+  // a font face — only the loaded resource knows which face to rasterize.
+  auto &engine = PhEngine::getInstance();
+  auto *rs = engine.getSubsystem<PhResourceServer>();
+  auto *as = engine.getSubsystem<PhAssetServer>();
+  if (!rs || !as)
+    return nullptr;
+  if (!rs->isCreated(asset.id))
+    as->openAssetById(asset.id, rs);
+  auto font = std::dynamic_pointer_cast<PhFontResource>(rs->getById(asset.id));
+  if (!font)
+    return nullptr;
+  font->load();
+  return rasterizeSpecimen(*font, size);
 }
