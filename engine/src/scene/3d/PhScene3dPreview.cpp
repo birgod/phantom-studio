@@ -1,11 +1,14 @@
 #include "PhScene3dPreview.hpp"
 #include "PhAABB.hpp"
+#include "PhAssetServer.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPbrMaterial3dResource.hpp"
+#include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dRenderer.hpp"
@@ -72,20 +75,18 @@ struct PhScene3dPreview::Impl {
   }
 
   bool setupScene(PhNode3d *root);
+  // Frame `boundsRoot`'s geometry with a fresh camera added to `scn`.
+  bool addFramingCamera(PhScene3d &scn, PhNode3d *boundsRoot);
 };
 
 PhScene3dPreview::PhScene3dPreview() : _impl(std::make_unique<Impl>()) {}
 
 PhScene3dPreview::~PhScene3dPreview() = default;
 
-// Frame `root`'s bounds and build the camera; takes ownership of `root` via
-// the scene (deleted on failure too).
-bool PhScene3dPreview::Impl::setupScene(PhNode3d *root) {
-  auto builtScene = std::make_unique<PhScene3d>();
-  builtScene->getRootNode()->addChild(root);
-
+bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
+                                              PhNode3d *boundsRoot) {
   PhAABB bounds;
-  expandWorldBounds(root, bounds);
+  expandWorldBounds(boundsRoot, bounds);
   if (!bounds.isValid())
     return false;
 
@@ -98,15 +99,24 @@ bool PhScene3dPreview::Impl::setupScene(PhNode3d *root) {
   farPlane = distance + radius * 4.0f;
 
   auto *builtCameraNode = new PhNode3d("PreviewCamera");
-  builtScene->getRootNode()->addChild(builtCameraNode);
+  scn.getRootNode()->addChild(builtCameraNode);
   auto camera = std::make_shared<PhCameraComponent3d>();
   builtCameraNode->addComponent(camera);
   camera->setPerspective(kFovDegrees, 1.0f, nearPlane, farPlane);
-  builtScene->setRuntimeCamera(camera.get());
-
-  scene = std::move(builtScene);
+  scn.setRuntimeCamera(camera.get());
   cameraNode = builtCameraNode;
   applyOrbit();
+  return true;
+}
+
+// Frame `root`'s bounds and build the camera; takes ownership of `root` via
+// the scene (deleted on failure too).
+bool PhScene3dPreview::Impl::setupScene(PhNode3d *root) {
+  auto builtScene = std::make_unique<PhScene3d>();
+  builtScene->getRootNode()->addChild(root);
+  if (!addFramingCamera(*builtScene, root))
+    return false;
+  scene = std::move(builtScene);
   return true;
 }
 
@@ -139,6 +149,24 @@ bool PhScene3dPreview::openMesh(std::shared_ptr<PhMesh3dResource> mesh) {
   meshRenderer->setMaterials({std::make_shared<PhPbrMaterial3dResource>()});
   node->addComponent(meshRenderer);
   return _impl->setupScene(node);
+}
+
+bool PhScene3dPreview::openScene(const std::string &scenePath) {
+  close();
+
+  auto scn = std::make_unique<PhScene3d>();
+  auto &engine = PhEngine::getInstance();
+  if (!PhScene3dArchive::loadFromFile(*scn, scenePath,
+                                      engine.getSubsystem<PhResourceServer>(),
+                                      engine.getSubsystem<PhAssetServer>()))
+    return false;
+
+  // Keep the scene's own camera when it has one; otherwise frame everything.
+  if (!scn->getRuntimeCamera() &&
+      !_impl->addFramingCamera(*scn, scn->getRootNode()))
+    return false;
+  _impl->scene = std::move(scn);
+  return true;
 }
 
 bool PhScene3dPreview::isOpen() const { return _impl->scene != nullptr; }

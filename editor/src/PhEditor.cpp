@@ -2,8 +2,12 @@
 #include "PhMainWindow.hpp"
 #include "PhUserDialog.hpp"
 
+#include <PhAsset.hpp>
+#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
+#include <PhThumbnailServer.hpp>
+#include <QUrl>
 
 #include <QAction>
 #include <QColorDialog>
@@ -105,6 +109,43 @@ QString PhEditor::makeObjectDrag(const QString &objectId,
   o["sceneId"] = sceneId;
   o["label"] = label;
   return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+QString PhEditor::thumbnailForResource(const QString &resourceId,
+                                       int size) const {
+  if (resourceId.isEmpty())
+    return {};
+  auto &engine = PhEngine::getInstance();
+  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto *ts = engine.getSubsystem<PhThumbnailServer>();
+  if (!as || !ts)
+    return {};
+
+  // A "<owner>#<sub>" id is a container subresource; the owner asset backs the
+  // source file and drives cache freshness. A plain id is an asset itself.
+  const int hash = resourceId.indexOf('#');
+  const QString ownerId = hash >= 0 ? resourceId.left(hash) : resourceId;
+  const PhAsset *owner = as->getById(ownerId.toStdString());
+  if (!owner)
+    return {};
+
+  PhAsset asset = *owner;
+  if (hash >= 0) {
+    asset.id = resourceId.toStdString(); // synthetic sub-asset id
+    asset.typeName.clear();              // sub-resource provider matches on '#'
+  }
+  if (!ts->supports(asset))
+    return {};
+
+  std::string path = ts->cachedPath(asset, size);
+  if (path.empty())
+    path = ts->requestThumbnail(asset, size); // cached or kicks off generation
+  if (path.empty())
+    return {};
+  return QUrl::fromLocalFile(QString::fromStdString(path)).toString() + "?v=" +
+         QString::number(QFileInfo(QString::fromStdString(path))
+                             .lastModified()
+                             .toMSecsSinceEpoch());
 }
 
 QWidget *PhEditor::hostWidget() const {

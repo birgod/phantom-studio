@@ -30,6 +30,10 @@ public:
   // Preview a single mesh (e.g. a container subresource) on a neutral
   // material.
   bool openMesh(std::shared_ptr<PhMesh3dResource> mesh);
+  // Preview a saved 3D scene (.scene): uses the scene's own camera when it has
+  // one, otherwise frames the whole scene. Orbit is disabled with a scene
+  // camera (the author's viewpoint is kept).
+  bool openScene(const std::string &scenePath);
   bool isOpen() const;
   void close();
 

@@ -9,7 +9,9 @@
 #include "PhImageThumbnailProvider.hpp"
 #include "PhMaterialThumbnailProvider.hpp"
 #include "PhMediaThumbnailProvider.hpp"
+#include "PhScene2dThumbnailProvider.hpp"
 #include "PhScene3dThumbnailProvider.hpp"
+#include "PhSceneThumbnailProvider.hpp"
 #include "PhSubResourceThumbnailProvider.hpp"
 #include "PhThread.hpp"
 #include "PhThumbnailProvider.hpp"
@@ -146,6 +148,8 @@ bool PhThumbnailServer::initialize() {
   registerProvider(std::make_unique<PhScene3dThumbnailProvider>());
   registerProvider(std::make_unique<PhMaterialThumbnailProvider>());
   registerProvider(std::make_unique<PhVideoTextureThumbnailProvider>());
+  registerProvider(std::make_unique<PhSceneThumbnailProvider>());
+  registerProvider(std::make_unique<PhScene2dThumbnailProvider>());
   return true;
 }
 
@@ -268,4 +272,35 @@ void PhThumbnailServer::invalidate(const std::string &assetId) {
        fs::directory_iterator(PhFilePath::resolve(kCacheDir), ec))
     if (PhFilePath::toUtf8(entry.path().filename()).starts_with(prefix))
       fs::remove(entry.path(), ec);
+}
+
+int PhThumbnailServer::sweepCache(
+    const std::unordered_set<std::string> &validAssetIds) {
+  std::error_code ec;
+  int removed = 0;
+  for (const auto &entry :
+       fs::directory_iterator(PhFilePath::resolve(kCacheDir), ec)) {
+    if (!entry.is_regular_file(ec))
+      continue;
+    const std::string name = PhFilePath::toUtf8(entry.path().filename());
+    // "<assetId>_<size>.png": strip ".png", then the trailing "_<digits>".
+    if (!name.ends_with(".png"))
+      continue;
+    std::string stem = name.substr(0, name.size() - 4);
+    const size_t us = stem.rfind('_');
+    if (us == std::string::npos)
+      continue;
+    const std::string sizePart = stem.substr(us + 1);
+    if (sizePart.empty() ||
+        sizePart.find_first_not_of("0123456789") != std::string::npos)
+      continue;
+    // A subresource id ("<owner>#...") follows its owner asset.
+    const std::string id = stem.substr(0, us);
+    const std::string base = id.substr(0, id.find('#'));
+    if (validAssetIds.count(base) == 0) {
+      fs::remove(entry.path(), ec);
+      ++removed;
+    }
+  }
+  return removed;
 }

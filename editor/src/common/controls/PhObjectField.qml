@@ -19,6 +19,10 @@ RowLayout {
     signal commitAsset(string path)
 
     readonly property bool hasValue: valueName.length > 0 && valueName !== "None"
+    // Thumbnail for the referenced resource (empty when none/not cached);
+    // re-resolved whenever the value changes.
+    readonly property string thumbUrl:
+        hasValue && currentId.length > 0 ? editor.thumbnailForResource(currentId, 32) : ""
 
     function openSearch() {
         var r = editor.openDialog("qrc:/src/common/dialogs/ObjectSearchForm.qml",
@@ -66,8 +70,23 @@ RowLayout {
             onReleased: dragging = false
         }
 
+        // Thumbnail chip for the referenced resource (leading), when available.
+        Rectangle {
+            id: thumbChip
+            visible: root.thumbUrl.length > 0
+            anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 3 }
+            width: 18; height: 18; radius: 2
+            color: "#2a2a2a"; clip: true
+            Image {
+                anchors.fill: parent; anchors.margins: 1
+                source: root.thumbUrl
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true; smooth: true; cache: false
+            }
+        }
         Text {
-            anchors { left: parent.left; right: searchButton.visible ? searchButton.left : parent.right
+            anchors { left: thumbChip.visible ? thumbChip.right : parent.left
+                      right: searchButton.visible ? searchButton.left : parent.right
                       verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 2 }
             text: root.valueName
             color: root.hasValue ? "#cccccc" : "#666666"

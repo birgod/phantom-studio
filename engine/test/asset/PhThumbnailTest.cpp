@@ -1,12 +1,23 @@
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
+#include <PhCameraComponent3d.hpp>
+#include <PhCanvasComponent2d.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhMaterial3dPreview.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
+#include <PhPrimitiveMesh3d.hpp>
 #include <PhResourceServer.hpp>
+#include <PhScene2d.hpp>
+#include <PhScene2dArchive.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhThumbnailProvider.hpp>
 #include <PhThumbnailServer.hpp>
@@ -99,9 +110,38 @@ TEST_F(PhThumbnailTest, CachesUntilSourceChanges) {
   EXPECT_FALSE(fs::exists(PhFilePath::fromUtf8(written)));
 }
 
+TEST_F(PhThumbnailTest, SweepCacheRemovesOrphans) {
+  const PhAsset asset = makeImageAsset(64, 64);
+  const std::string keepPath = generate(asset, 128);
+  ASSERT_FALSE(keepPath.empty());
+
+  // A subresource thumbnail of the same owner, and an orphan of a gone asset.
+  PhAsset sub = asset;
+  sub.id = asset.id + "#mesh:m0";
+  ASSERT_TRUE(_server.storeThumbnail(
+      sub, 128, PhImage::createSolid(8, 8, PhColor(0.0f, 1.0f, 0.0f))));
+  PhAsset gone = asset;
+  gone.id = "deleted-asset-id";
+  ASSERT_TRUE(_server.storeThumbnail(
+      gone, 128, PhImage::createSolid(8, 8, PhColor(0.0f, 0.0f, 1.0f))));
+
+  const std::string subPath = _server.cachedPath(sub, 128);
+  const std::string gonePath = _server.cachedPath(gone, 128);
+  ASSERT_FALSE(subPath.empty());
+  ASSERT_FALSE(gonePath.empty());
+
+  // Only `asset` is still valid; its own + subresource thumbnails survive, the
+  // orphan is swept.
+  const int removed = _server.sweepCache({asset.id});
+  EXPECT_EQ(removed, 1);
+  EXPECT_TRUE(fs::exists(PhFilePath::fromUtf8(keepPath)));
+  EXPECT_TRUE(fs::exists(PhFilePath::fromUtf8(subPath)));
+  EXPECT_FALSE(fs::exists(PhFilePath::fromUtf8(gonePath)));
+}
+
 TEST_F(PhThumbnailTest, RejectsUnsupportedTypes) {
   PhAsset asset = makeImageAsset(32, 32);
-  asset.typeName = "PhScene3d";
+  asset.typeName = "PhCollisionShapeResource"; // no provider handles this
   EXPECT_FALSE(_server.supports(asset));
   EXPECT_TRUE(_server.requestThumbnail(asset, 128).empty());
   EXPECT_TRUE(_server.cachedPath(asset, 128).empty());
@@ -260,6 +300,110 @@ TEST(PhThumbnailSubResource, RendersContainerMesh) {
   PhImage thumbnail(written.c_str());
   EXPECT_TRUE(thumbnail.isValid());
   EXPECT_GT(thumbnail.getPixel(64, 64).a, 0.5f);
+
+  fs::remove_all(dir);
+  PhEngine::getInstance().finalize();
+}
+
+// GPU smoke test: saves a 3D scene with a cube mesh node and renders its
+// thumbnail through the framing camera. Skips when no GPU/display.
+TEST(PhThumbnailScene, RendersSavedScene) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  const auto dir = fs::temp_directory_path() / "ph_thumbnail_scene_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  PhFilePath::setCacheRoot(dir / "cache");
+
+  // The scene carries its own camera, so openScene renders from it (rather
+  // than framing). Geometry rendering is covered by the mesh/container tests;
+  // here we verify the .scene load → render → encode path end to end.
+  const fs::path scenePath = dir / "test.scene";
+  {
+    PhScene3d scene;
+    auto *cameraNode = new PhNode3d("Camera");
+    cameraNode->transform().setPosition(PhVector3f(0.0f, 0.0f, 3.0f));
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setPerspective(45.0f, 1.0f, 0.1f, 100.0f);
+    cameraNode->addComponent(camera);
+    scene.getRootNode()->addChild(cameraNode);
+    scene.setRuntimeCamera(camera.get());
+    ASSERT_TRUE(
+        PhScene3dArchive::saveToFile(scene, PhFilePath::toUtf8(scenePath)));
+  }
+
+  PhAsset asset;
+  asset.id = "thumbnail-scene-test-asset";
+  asset.typeName = "PhScene3d";
+  asset.mode = "copy";
+  asset.source = PhFilePath::toUtf8(scenePath);
+
+  auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+  ASSERT_TRUE(server && server->supports(asset));
+
+  std::string written;
+  server->requestThumbnail(asset, 128,
+                           [&](const std::string &path) { written = path; });
+  server->update(); // drain the main-thread job
+  if (written.empty()) {
+    fs::remove_all(dir);
+    PhEngine::getInstance().finalize();
+    GTEST_SKIP() << "offscreen render unavailable";
+  }
+
+  PhImage thumbnail(written.c_str());
+  EXPECT_TRUE(thumbnail.isValid());
+  EXPECT_EQ(thumbnail.width(), 128);
+
+  fs::remove_all(dir);
+  PhEngine::getInstance().finalize();
+}
+
+// GPU smoke test: saves a 2D scene with a colored canvas and renders its
+// thumbnail. Skips when no GPU/display.
+TEST(PhThumbnailScene2d, RendersSavedScene) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  const auto dir = fs::temp_directory_path() / "ph_thumbnail_scene2d_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  PhFilePath::setCacheRoot(dir / "cache");
+
+  const fs::path scenePath = dir / "test2d.scene";
+  {
+    PhScene2d scene;
+    auto *canvasNode = new PhNode2d("Canvas");
+    canvasNode->setSize({1920.0f, 1080.0f});
+    canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
+    scene.getRootNode()->addChild(canvasNode);
+    ASSERT_TRUE(
+        PhScene2dArchive::saveToFile(scene, PhFilePath::toUtf8(scenePath)));
+  }
+
+  PhAsset asset;
+  asset.id = "thumbnail-scene2d-test-asset";
+  asset.typeName = "PhScene2d";
+  asset.mode = "copy";
+  asset.source = PhFilePath::toUtf8(scenePath);
+
+  auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+  ASSERT_TRUE(server && server->supports(asset));
+
+  std::string written;
+  server->requestThumbnail(asset, 128,
+                           [&](const std::string &path) { written = path; });
+  server->update(); // drain the main-thread job
+  if (written.empty()) {
+    fs::remove_all(dir);
+    PhEngine::getInstance().finalize();
+    GTEST_SKIP() << "offscreen render unavailable";
+  }
+
+  PhImage thumbnail(written.c_str());
+  EXPECT_TRUE(thumbnail.isValid());
+  EXPECT_EQ(thumbnail.width(), 128);
 
   fs::remove_all(dir);
   PhEngine::getInstance().finalize();

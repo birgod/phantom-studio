@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_set>
 
 class PhImage;
 class PhThumbnailProvider;
@@ -48,6 +49,12 @@ public:
 
   // Drop cached thumbnails of this asset (all sizes).
   void invalidate(const std::string &assetId);
+
+  // Remove cache files not referenced by any current asset. A cache file is
+  // kept when its base asset id (the part before any '#', so a container's
+  // subresource thumbnails follow their owner) is in `validAssetIds`.
+  // Returns the number of files removed.
+  int sweepCache(const std::unordered_set<std::string> &validAssetIds);
 
   // Write `image` straight into the cache as the asset's thumbnail (fitted +
   // PNG-encoded). Lets live previews snapshot streaming content (webcam,

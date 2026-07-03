@@ -8,6 +8,7 @@
 #include <PhSceneRuntime.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -170,8 +171,15 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QString previewInfo READ previewInfo NOTIFY previewChanged)
   Q_PROPERTY(bool previewExpanded READ previewExpanded WRITE setPreviewExpanded
                  NOTIFY previewExpandedChanged)
+  // Media transport (video / audio). Position and duration are in seconds;
+  // playbackChanged fires often (per frame / per tick) without a full preview
+  // rebuild so the seek bar animates smoothly.
   Q_PROPERTY(
-      bool videoPreviewPlaying READ videoPreviewPlaying NOTIFY previewChanged)
+      bool videoPreviewPlaying READ videoPreviewPlaying NOTIFY playbackChanged)
+  Q_PROPERTY(double previewPosition READ previewPosition NOTIFY playbackChanged)
+  Q_PROPERTY(double previewDuration READ previewDuration NOTIFY previewChanged)
+  Q_PROPERTY(
+      bool audioPreviewPlaying READ audioPreviewPlaying NOTIFY playbackChanged)
 
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
@@ -389,14 +397,22 @@ public:
   bool previewExpanded() const { return _previewExpanded; }
   void setPreviewExpanded(bool expanded);
   bool videoPreviewPlaying() const { return _videoPlaying; }
+  bool audioPreviewPlaying() const { return _audioPlaying; }
+  double previewPosition() const {
+    return _videoDecoder ? _videoPosition : _audioPosition;
+  }
+  double previewDuration() const { return _previewDuration; }
 
   // Interactive preview (Unity-style footer). Orbit drags the 3D preview
   // camera by pixel deltas; video plays through a private decoder publishing
   // frames via PhLiveImageProvider; audio fires the loaded clip through the
-  // audio server.
+  // audio server (fire-and-forget, so its playhead is wall-clock driven).
   Q_INVOKABLE void orbitPreview(qreal dx, qreal dy);
   Q_INVOKABLE void setVideoPreviewPlaying(bool playing);
+  Q_INVOKABLE void seekVideoPreview(double seconds);
+  Q_INVOKABLE void stopVideoPreview();
   Q_INVOKABLE void playAudioPreview();
+  Q_INVOKABLE void stopAudioPreview();
   // Re-emit the header signal when external state the header reads (e.g. the
   // owning scene's display name) changes without a selection change.
   void refreshHeader();
@@ -423,6 +439,7 @@ signals:
   void headerChanged();
   void previewChanged();
   void previewExpandedChanged();
+  void playbackChanged();
 
 private:
   enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };
@@ -475,6 +492,7 @@ private:
   // selection moves on.
   void resetInteractivePreview();
   void stepVideoPreview();
+  void stepAudioPreview();
   void stepTexturePreview();
 
   // Route a Resource-owned property write through the active edit gesture (live
@@ -547,6 +565,14 @@ private:
   std::unique_ptr<PhMediaDecoder> _videoDecoder;
   QTimer *_videoTimer = nullptr;
   bool _videoPlaying = false;
+  double _videoPosition = 0.0; // seconds, from the last decoded frame pts
+  double _previewDuration = 0.0;
+  // Audio is fire-and-forget through the audio server (no seek/stop handle),
+  // so its playhead is driven by a wall clock started at play().
+  QTimer *_audioTimer = nullptr;
+  QElapsedTimer _audioClock;
+  bool _audioPlaying = false;
+  double _audioPosition = 0.0;
   // Live texture preview: holds an enable claim while selected; frames are
   // polled and published only when the shared image identity changes.
   std::shared_ptr<PhTextureResource> _previewTexture;

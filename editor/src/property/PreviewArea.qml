@@ -143,24 +143,20 @@ Rectangle {
         id: videoViewer
         Item {
             PhLiveImage {
-                anchors.fill: parent
+                anchors { left: parent.left; right: parent.right; top: parent.top
+                          bottom: transport.top; bottomMargin: 4 }
                 source: propertyModel.previewSource
             }
-            Rectangle {
-                anchors { left: parent.left; bottom: parent.bottom; margins: 4 }
-                width: 26; height: 26; radius: 13
-                color: "#cc2d2d30"
-                Image {
-                    anchors.centerIn: parent
-                    sourceSize: Qt.size(14, 14)
-                    source: "image://phicon/"
-                            + (propertyModel.videoPreviewPlaying ? "player-pause" : "player-play")
-                            + "?color=%23dcdcdc"
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: propertyModel.setVideoPreviewPlaying(!propertyModel.videoPreviewPlaying)
-                }
+            PhMediaTransport {
+                id: transport
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                seekable: true
+                playing: propertyModel.videoPreviewPlaying
+                position: propertyModel.previewPosition
+                duration: propertyModel.previewDuration
+                onPlayPause: propertyModel.setVideoPreviewPlaying(!propertyModel.videoPreviewPlaying)
+                onStop: propertyModel.stopVideoPreview()
+                onSeek: (s) => propertyModel.seekVideoPreview(s)
             }
         }
     }
@@ -169,25 +165,25 @@ Rectangle {
         id: audioViewer
         Item {
             Image {
-                anchors.fill: parent
+                anchors { left: parent.left; right: parent.right; top: parent.top
+                          bottom: audioTransport.top; bottomMargin: 4 }
                 source: propertyModel.previewSource
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 smooth: true
             }
-            Rectangle {
-                anchors { left: parent.left; bottom: parent.bottom; margins: 4 }
-                width: 26; height: 26; radius: 13
-                color: "#cc2d2d30"
-                Image {
-                    anchors.centerIn: parent
-                    sourceSize: Qt.size(14, 14)
-                    source: "image://phicon/player-play?color=%23dcdcdc"
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: propertyModel.playAudioPreview()
-                }
+            PhMediaTransport {
+                id: audioTransport
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                // Fire-and-forget playback: playhead only, no scrubbing.
+                seekable: false
+                playing: propertyModel.audioPreviewPlaying
+                position: propertyModel.previewPosition
+                duration: propertyModel.previewDuration
+                onPlayPause: propertyModel.audioPreviewPlaying
+                             ? propertyModel.stopAudioPreview()
+                             : propertyModel.playAudioPreview()
+                onStop: propertyModel.stopAudioPreview()
             }
         }
     }

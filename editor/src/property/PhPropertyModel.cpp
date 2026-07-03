@@ -1271,6 +1271,12 @@ void PhPropertyModel::resetInteractivePreview() {
   if (_videoTimer)
     _videoTimer->stop();
   _videoPlaying = false;
+  _videoPosition = 0.0;
+  if (_audioTimer)
+    _audioTimer->stop();
+  _audioPlaying = false;
+  _audioPosition = 0.0;
+  _previewDuration = 0.0;
   if (_previewTexture) {
     _previewTexture->disable();
     _previewTexture.reset();
@@ -1354,6 +1360,7 @@ void PhPropertyModel::setVideoPreviewPlaying(bool playing) {
           !decoder->info().hasVideo)
         return;
       _videoDecoder = std::move(decoder);
+      _previewDuration = _videoDecoder->info().duration;
     }
     if (!_videoTimer) {
       _videoTimer = new QTimer(this);
@@ -1367,30 +1374,91 @@ void PhPropertyModel::setVideoPreviewPlaying(bool playing) {
     _videoTimer->stop();
   }
   _videoPlaying = playing;
-  emit previewChanged();
+  emit playbackChanged();
 }
 
 void PhPropertyModel::stepVideoPreview() {
   if (!_videoDecoder)
     return;
-  auto frame = _videoDecoder->readVideoFrame();
+  double pts = 0.0;
+  auto frame = _videoDecoder->readVideoFrame(&pts);
   if (!frame) {
     // Loop the preview.
     _videoDecoder->seek(0.0);
-    frame = _videoDecoder->readVideoFrame();
+    frame = _videoDecoder->readVideoFrame(&pts);
   }
   if (!frame)
     return;
+  _videoPosition = pts;
   PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
   _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
   emit previewChanged();
+  emit playbackChanged();
+}
+
+void PhPropertyModel::seekVideoPreview(double seconds) {
+  if (!_videoDecoder)
+    return;
+  double landed = seconds;
+  _videoDecoder->seek(seconds, &landed);
+  double pts = landed;
+  if (auto frame = _videoDecoder->readVideoFrame(&pts)) {
+    _videoPosition = pts;
+    PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
+    _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
+    emit previewChanged();
+  }
+  emit playbackChanged();
+}
+
+void PhPropertyModel::stopVideoPreview() {
+  if (_videoTimer)
+    _videoTimer->stop();
+  _videoPlaying = false;
+  seekVideoPreview(0.0); // rewind to the first frame
 }
 
 void PhPropertyModel::playAudioPreview() {
-  if (auto clip = std::dynamic_pointer_cast<PhAudioClipResource>(_resource)) {
-    clip->load();
-    clip->play();
+  auto clip = std::dynamic_pointer_cast<PhAudioClipResource>(_resource);
+  if (!clip)
+    return;
+  clip->load();
+  if (!clip->play())
+    return;
+  _previewDuration = clip->duration();
+  _audioPosition = 0.0;
+  _audioClock.restart();
+  if (!_audioTimer) {
+    _audioTimer = new QTimer(this);
+    _audioTimer->setInterval(33);
+    connect(_audioTimer, &QTimer::timeout, this,
+            &PhPropertyModel::stepAudioPreview);
   }
+  _audioPlaying = true;
+  _audioTimer->start();
+  emit playbackChanged();
+}
+
+void PhPropertyModel::stepAudioPreview() {
+  if (!_audioPlaying)
+    return;
+  _audioPosition = _audioClock.elapsed() / 1000.0;
+  if (_previewDuration > 0.0 && _audioPosition >= _previewDuration) {
+    // The fire-and-forget voice has finished; reset the playhead.
+    stopAudioPreview();
+    return;
+  }
+  emit playbackChanged();
+}
+
+void PhPropertyModel::stopAudioPreview() {
+  // The voice is fire-and-forget (no stop handle); this only resets the
+  // playhead. A short clip finishes on its own shortly after.
+  if (_audioTimer)
+    _audioTimer->stop();
+  _audioPlaying = false;
+  _audioPosition = 0.0;
+  emit playbackChanged();
 }
 
 void PhPropertyModel::setPreviewExpanded(bool expanded) {

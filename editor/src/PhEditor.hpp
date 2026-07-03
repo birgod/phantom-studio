@@ -122,6 +122,13 @@ public:
                                      const QString &sceneId,
                                      const QString &label) const;
 
+  // Cache-busted thumbnail URL for a referenced resource id (an asset id, or a
+  // "<owner>#<sub>" container subresource id). Returns the cached file URL
+  // when fresh and otherwise kicks off async generation (so a later refresh
+  // shows it) and returns empty. Used by reference-field chips.
+  Q_INVOKABLE QString thumbnailForResource(const QString &resourceId,
+                                           int size = 32) const;
+
 private:
   PhEditor() = default;
   ~PhEditor() override;

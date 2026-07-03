@@ -27,6 +27,7 @@
 #include <QUrl>
 #include <QWidget>
 #include <algorithm>
+#include <unordered_set>
 
 namespace {
 
@@ -470,6 +471,15 @@ void PhAssetBrowserModel::refresh() {
   _selectedRow = -1;
   emit selectedRowChanged();
   emit assetSelected({});
+
+  // Drop cached thumbnails for assets that no longer exist (deleted this
+  // session or externally, or orphaned from a previous run).
+  if (_ts && _as) {
+    std::unordered_set<std::string> validIds;
+    for (const PhAsset *asset : _as->allAssets())
+      validIds.insert(asset->id);
+    _ts->sweepCache(validIds);
+  }
 }
 
 void PhAssetBrowserModel::buildTree(AssetNode *node) {
