@@ -2,6 +2,7 @@
 #include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
 #include <PhProcess.hpp>
+#include <PhString.hpp>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
 #include <vector>
@@ -115,18 +116,6 @@ std::string lastUserText(const PhAiRequest &request) {
   return {};
 }
 
-std::string trim(std::string text) {
-  while (!text.empty() && (text.back() == '\r' || text.back() == '\n' ||
-                           text.back() == ' ' || text.back() == '\t'))
-    text.pop_back();
-  size_t start = 0;
-  while (start < text.size() && (text[start] == ' ' || text[start] == '\t'))
-    ++start;
-  if (start > 0)
-    text.erase(0, start);
-  return text;
-}
-
 std::vector<std::string> readAntigravityModels(const std::string &program) {
   PhProcess proc;
   if (!proc.start(program.empty() ? "agy" : program, {"models"}))
@@ -136,7 +125,7 @@ std::vector<std::string> readAntigravityModels(const std::string &program) {
   std::vector<std::string> models;
   std::string line;
   while (proc.readLine(line)) {
-    line = trim(std::move(line));
+    line = std::string(PhString::trim(line));
     if (!line.empty())
       models.push_back(line);
   }

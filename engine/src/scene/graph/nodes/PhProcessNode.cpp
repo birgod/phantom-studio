@@ -2,6 +2,7 @@
 #include "PhGraphPort.hpp"
 #include "PhProcess.hpp"
 #include "PhReflection.hpp"
+#include "PhString.hpp"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -11,18 +12,6 @@
 #include <vector>
 
 namespace {
-
-std::string trim(std::string value) {
-  auto isSpace = [](unsigned char c) { return std::isspace(c) != 0; };
-  value.erase(value.begin(),
-              std::find_if(value.begin(), value.end(),
-                           [&](unsigned char c) { return !isSpace(c); }));
-  value.erase(std::find_if(value.rbegin(), value.rend(),
-                           [&](unsigned char c) { return !isSpace(c); })
-                  .base(),
-              value.end());
-  return value;
-}
 
 bool splitArguments(const std::string &text, std::vector<std::string> &out,
                     std::string &error) {
@@ -80,7 +69,7 @@ std::vector<PhProcess::EnvVar> parseEnvironment(const std::string &text) {
     size_t end = text.find('\n', start);
     if (end == std::string::npos)
       end = text.size();
-    std::string line = trim(text.substr(start, end - start));
+    std::string line(PhString::trim(text.substr(start, end - start)));
     if (!line.empty()) {
       const size_t eq = line.find('=');
       if (eq != std::string::npos && eq > 0)

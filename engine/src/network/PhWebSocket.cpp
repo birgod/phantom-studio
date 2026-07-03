@@ -1,6 +1,7 @@
 #include "PhWebSocket.hpp"
 #include "PhEndpoint.hpp"
 #include "PhIpAddress.hpp"
+#include "PhString.hpp"
 #include "PhTcpSocket.hpp"
 
 #include <mbedtls/base64.h>
@@ -10,7 +11,6 @@
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 
-#include <cctype>
 #include <cstring>
 #include <mutex>
 
@@ -94,29 +94,18 @@ std::string sha1Base64(const std::string &in) {
   return base64(md, sizeof(md));
 }
 
-std::string extractHeader(const std::string &raw, const std::string &lowerName) {
+std::string extractHeader(const std::string &raw, std::string_view headerName) {
   size_t pos = 0;
   while (pos < raw.size()) {
     size_t eol = raw.find("\r\n", pos);
     if (eol == std::string::npos) {
       eol = raw.size();
     }
-    const std::string line = raw.substr(pos, eol - pos);
+    const std::string_view line(raw.data() + pos, eol - pos);
     const size_t colon = line.find(':');
-    if (colon != std::string::npos) {
-      std::string name = line.substr(0, colon);
-      for (char &c : name) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-      }
-      if (name == lowerName) {
-        std::string value = line.substr(colon + 1);
-        const size_t b = value.find_first_not_of(" \t");
-        const size_t e = value.find_last_not_of(" \t\r");
-        if (b == std::string::npos) {
-          return {};
-        }
-        return value.substr(b, e - b + 1);
-      }
+    if (colon != std::string_view::npos &&
+        PhString::equalsIgnoreCase(line.substr(0, colon), headerName)) {
+      return std::string(PhString::trim(line.substr(colon + 1)));
     }
     pos = eol + 2;
   }
