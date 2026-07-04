@@ -6,6 +6,7 @@
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
+#include <PhSerialServer.hpp>
 #include <PhThumbnailServer.hpp>
 #include <QUrl>
 
@@ -269,6 +270,13 @@ void PhEditor::showChoiceMenu(const QStringList &options, int currentIndex,
                      menu->deleteLater();
                    });
   menu->popup(QCursor::pos());
+}
+
+QStringList PhEditor::listSerialPorts() const {
+  QStringList ports;
+  for (const std::string &path : PhSerialServer::listPorts())
+    ports << QString::fromStdString(path);
+  return ports;
 }
 
 void PhEditor::showEditMenu(QObject *field) {

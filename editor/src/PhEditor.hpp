@@ -106,6 +106,10 @@ public:
   Q_INVOKABLE void showChoiceMenu(const QStringList &options, int currentIndex,
                                   const QJSValue &callback);
 
+  // Available serial device paths (for the serialPort property widget). A
+  // best-effort snapshot; the port may still be unplugged when set.
+  Q_INVOKABLE QStringList listSerialPorts() const;
+
   // ── Drag & drop ────────────────────────────────────────────────────────
   // A single MIME type carries a JSON descriptor of whatever is being dragged;
   // drop targets parse it and decide what to do (see PhDragItem / the engine's

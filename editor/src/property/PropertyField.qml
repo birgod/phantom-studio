@@ -93,6 +93,8 @@ RowLayout {
         case "string":
             if (pMeta.widget === "path")
                 return pathEditor
+            if (pMeta.widget === "serialPort")
+                return serialPortEditor
             if (pMeta.widget === "code")
                 return codeEditor
             return stringEditor
@@ -184,6 +186,14 @@ RowLayout {
         PhPathField {
             mode: pMeta.pathMode ?? "open"
             filter: pMeta.pathFilter ?? ""
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: prop.value ?? ""
+            onCommit: p => field.doCommit(p)
+        } }
+
+    // Serial device path opt-in via widget meta (editable + live-port dropdown).
+    Component { id: serialPortEditor
+        PhSerialPortField {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: prop.value ?? ""
             onCommit: p => field.doCommit(p)

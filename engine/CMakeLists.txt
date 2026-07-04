@@ -236,6 +236,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/asset>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/asset/thumbnail>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/os>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/serial>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/network>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/output>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/command>
