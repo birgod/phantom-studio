@@ -421,7 +421,7 @@ Rectangle {
                 property var b: { root.rev; root.portCenter(modelData.to) }
                 readonly property var fromPort: root.portById[modelData.from]
                 readonly property bool execLine:
-                    fromPort && fromPort.kind === "exec"
+                    !!fromPort && fromPort.kind === "exec"
                 property int pulseToken:
                     execLine ? (root.pulsePorts[modelData.from] || 0) : 0
                 property int dataPulseToken:
