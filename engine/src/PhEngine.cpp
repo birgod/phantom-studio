@@ -94,7 +94,8 @@ bool PhEngine::initialize() {
   if (_impl->initialized)
     return false;
 
-  PhLog::initialize();
+  PhLog::initialize(
+      PhFilePath::toUtf8(PhFilePath::userRoot() / "logs" / "phantom.log"));
   PH_LOG_INFO("PhEngine initializing");
 
   // Prime fontconfig quietly before anything else (e.g. Qt) parses the host

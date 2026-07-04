@@ -12,7 +12,7 @@
 namespace {
 
 struct PathState {
-  std::string organizationName = "PhantomStudio";
+  std::string organizationName;
   std::string applicationName = "PhantomStudio";
 
   std::filesystem::path assetsRoot;
@@ -97,8 +97,7 @@ void PhFilePath::setApplicationInfo(std::string organizationName,
                                     std::string applicationName) {
   std::lock_guard lock(stateMutex());
   auto &s = state();
-  s.organizationName =
-      organizationName.empty() ? "PhantomStudio" : std::move(organizationName);
+  s.organizationName = std::move(organizationName);
   s.applicationName =
       applicationName.empty() ? "PhantomStudio" : std::move(applicationName);
   s.userRoot.clear();
