@@ -228,6 +228,18 @@ const PhAsset *PhAssetServer::getByPath(const std::string &assetPath) const {
   return it != _byPath.end() ? &it->second : nullptr;
 }
 
+PhAsset PhAssetServer::assetById(const std::string &id) const {
+  if (const PhAsset *asset = getById(id))
+    return *asset;
+  return {};
+}
+
+PhAsset PhAssetServer::assetByPath(const std::string &assetPath) const {
+  if (const PhAsset *asset = getByPath(assetPath))
+    return *asset;
+  return {};
+}
+
 std::vector<const PhAsset *>
 PhAssetServer::getAssetsInDirectory(const std::string &dirPath) const {
   std::string canonical = canonicalPath(dirPath);
@@ -243,6 +255,15 @@ std::vector<const PhAsset *> PhAssetServer::allAssets() const {
   result.reserve(_byPath.size());
   for (const auto &[path, asset] : _byPath)
     result.push_back(&asset);
+  return result;
+}
+
+std::vector<std::string> PhAssetServer::assetPaths() const {
+  std::vector<std::string> result;
+  result.reserve(_byPath.size());
+  for (const auto &[path, _] : _byPath)
+    result.push_back(path);
+  std::ranges::sort(result);
   return result;
 }
 
@@ -642,11 +663,33 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
 
 PH_REGISTRATION {
   PhType<PhAssetServer>("PhAssetServer")
+      .method("loadAsset", &PhAssetServer::loadAsset)
+      .parameter_names({"assetPath"})
+      .method("scanDirectory", &PhAssetServer::scanDirectory)
+      .parameter_names({"rootPath"})
+      .method("unloadAsset", &PhAssetServer::unloadAsset)
+      .parameter_names({"assetPath"})
+      .method("assetById", &PhAssetServer::assetById)
+      .parameter_names({"id"})
+      .method("assetByPath", &PhAssetServer::assetByPath)
+      .parameter_names({"assetPath"})
+      .method("assetPaths", &PhAssetServer::assetPaths)
+      .method("assetPathsOfType", &PhAssetServer::assetPathsOfType)
+      .parameter_names({"typeName"})
       .method("importAsReference", &PhAssetServer::importAsReference)
       .method("importAsCopy", &PhAssetServer::importAsCopy)
       .method("createAsset", &PhAssetServer::createAsset)
       .method("deleteAsset", &PhAssetServer::deleteAsset)
       .method("renameAsset", &PhAssetServer::renameAsset)
+      .method("openAsset", &PhAssetServer::openAsset)
+      .parameter_names({"assetPath", "resourceServer"})
+      .method("openAssetById", &PhAssetServer::openAssetById)
+      .parameter_names({"id", "resourceServer"})
+      .method("preloadAll", &PhAssetServer::preloadAll)
+      .parameter_names({"resourceServer"})
+      .method("saveInstanceAssets", &PhAssetServer::saveInstanceAssets)
+      .parameter_names({"resourceServer"})
+      .method("availableAssetTypes", &PhAssetServer::availableAssetTypes)
       .method("createFolder", &PhAssetServer::createFolder)
       .method("deleteFolder", &PhAssetServer::deleteFolder)
       .method("renameFolder", &PhAssetServer::renameFolder)

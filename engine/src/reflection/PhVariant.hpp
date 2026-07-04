@@ -287,9 +287,11 @@ inline PhVariant::PhVariant(const std::shared_ptr<T> &value)
                                value ? &typeid(*value) : &typeid(T)}) {}
 
 template <PhObjectType T>
-inline PhVariant::PhVariant(std::shared_ptr<T> &&value)
-    : _value(PhSharedPtrHolder{std::static_pointer_cast<void>(std::move(value)),
-                               value ? &typeid(*value) : &typeid(T)}) {}
+inline PhVariant::PhVariant(std::shared_ptr<T> &&value) {
+  const std::type_info *typeInfo = value ? &typeid(*value) : &typeid(T);
+  _value = PhSharedPtrHolder{std::static_pointer_cast<void>(std::move(value)),
+                             typeInfo};
+}
 
 template <PhObjectType T>
 inline PhVariant::PhVariant(const std::weak_ptr<T> &value)
@@ -414,8 +416,9 @@ inline PhVariant &PhVariant::operator=(const std::shared_ptr<T> &value) {
 
 template <PhObjectType T>
 inline PhVariant &PhVariant::operator=(std::shared_ptr<T> &&value) {
+  const std::type_info *typeInfo = value ? &typeid(*value) : &typeid(T);
   _value = PhSharedPtrHolder{std::static_pointer_cast<void>(std::move(value)),
-                             value ? &typeid(*value) : &typeid(T)};
+                             typeInfo};
   markDirty();
   return *this;
 }

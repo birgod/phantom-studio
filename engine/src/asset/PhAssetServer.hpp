@@ -17,9 +17,12 @@ public:
 
   const PhAsset *getById(const std::string &id) const;
   const PhAsset *getByPath(const std::string &assetPath) const;
+  PhAsset assetById(const std::string &id) const;
+  PhAsset assetByPath(const std::string &assetPath) const;
   std::vector<const PhAsset *>
   getAssetsInDirectory(const std::string &dirPath) const;
   std::vector<const PhAsset *> allAssets() const;
+  std::vector<std::string> assetPaths() const;
   // Asset paths (the keys used by getByPath) of assets whose reflected type is
   // typeName or derives from it. Used to populate asset pickers.
   std::vector<std::string> assetPathsOfType(const std::string &typeName) const;

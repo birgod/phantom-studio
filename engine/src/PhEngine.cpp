@@ -256,6 +256,37 @@ size_t PhEngine::getSubsystemCount() const {
   return _impl ? _impl->servers.size() : 0;
 }
 
+std::vector<std::string> PhEngine::getSubsystemTypeNames() const {
+  std::vector<std::string> names;
+  if (!_impl)
+    return names;
+
+  for (PhTypeInfo *typeInfo : PhTypeRegistry::getAllTypes()) {
+    if (!typeInfo)
+      continue;
+    if (_impl->servers.contains(typeInfo->getTypeIndex()))
+      names.push_back(typeInfo->getName());
+  }
+  std::ranges::sort(names);
+  return names;
+}
+
+bool PhEngine::hasSubsystem(const std::string &typeName) const {
+  return getSubsystem(typeName).isValid();
+}
+
+PhVariant PhEngine::getSubsystem(const std::string &typeName) const {
+  PhTypeInfo *typeInfo = PhTypeRegistry::getTypeByName(typeName);
+  if (!typeInfo)
+    return {};
+
+  PhSubsystem *subsystem = getSubsystemInternal(typeInfo->getTypeIndex());
+  if (!subsystem)
+    return {};
+
+  return PhVariant::fromRawPtr(subsystem, &typeInfo->getTypeInfo());
+}
+
 bool PhEngine::load(const std::string &phantomTomlPath) {
   const fs::path projectDir =
       fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
@@ -325,6 +356,13 @@ PH_REGISTRATION {
       .method("isInitialized", &PhEngine::isInitialized)
       .method("isRunning", &PhEngine::isRunning)
       .method("getSubsystemCount", &PhEngine::getSubsystemCount)
+      .method("getSubsystemTypeNames", &PhEngine::getSubsystemTypeNames)
+      .method("hasSubsystem", &PhEngine::hasSubsystem)
+      .parameter_names({"typeName"})
+      .method("getSubsystem",
+              static_cast<PhVariant (PhEngine::*)(const std::string &) const>(
+                  &PhEngine::getSubsystem))
+      .parameter_names({"typeName"})
       .type_meta("version", 1.0)
       .type_meta("description", "Core engine singleton");
 }

@@ -27,5 +27,6 @@ PH_REGISTRATION {
       .property("type", &PhAsset::typeName)
       .property("mode", &PhAsset::mode)
       .property("source", &PhAsset::source)
-      .property("originalName", &PhAsset::originalName);
+      .property("originalName", &PhAsset::originalName)
+      .method("isValid", &PhAsset::isValid);
 }

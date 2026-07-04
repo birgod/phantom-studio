@@ -336,6 +336,8 @@ PH_REGISTRATION {
       .method("isCreated", &PhResourceServer::isCreated)
       .method("destroy", &PhResourceServer::destroy)
       .method("destroyAll", &PhResourceServer::destroyAll)
+      .method("getById", &PhResourceServer::getById)
+      .parameter_names({"id"})
       .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("processPendingLoads", &PhResourceServer::processPendingLoads)

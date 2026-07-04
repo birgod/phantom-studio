@@ -1,10 +1,16 @@
+#include <PhAssetServer.hpp>
 #include <PhConsoleServer.hpp>
 #include <PhConsoleSession.hpp>
 #include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhNode2d.hpp>
+#include <PhResourceServer.hpp>
 #include <PhScriptComponent2d.hpp>
 #include <PhScriptNode.hpp>
+#include <PhScriptResource.hpp>
+#include <PhTextResource.hpp>
 #include <chrono>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
 #include <scripting/PhScriptTypes.hpp>
@@ -279,6 +285,205 @@ for name in servers:
                                  "python");
 }
 
+TEST_F(PhantomPythonTest, EngineGetsSubsystemByTypeName) {
+  auto *resourceServer =
+      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(resourceServer, nullptr);
+
+  const std::string resourceId = "python-subsystem-script-resource";
+  resourceServer->destroy(resourceId);
+  auto resource = resourceServer->create<PhScriptResource>(resourceId);
+  ASSERT_TRUE(resource);
+  resource->setCode("print('from resource server')");
+
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+engine = PhEngine.PhEngine()
+subsystems = engine.getSubsystemTypeNames()
+assert len(subsystems) <= engine.getSubsystemCount()
+assert "PhResourceServer" in subsystems
+assert "PhAssetServer" in subsystems
+for subsystem_name in subsystems:
+    assert engine.hasSubsystem(subsystem_name)
+    assert engine.getSubsystem(subsystem_name) is not None
+assert engine.hasSubsystem("PhResourceServer")
+assert engine.hasSubsystem("PhAssetServer")
+assert not engine.hasSubsystem("__MissingSubsystem")
+
+resource_server = engine.getSubsystem("PhResourceServer")
+assert resource_server is not None
+assert resource_server.typeName == "PhResourceServer"
+assert resource_server.isCreated("python-subsystem-script-resource")
+
+resource = resource_server.getById("python-subsystem-script-resource")
+assert resource is not None
+assert resource.typeName == "PhScriptResource"
+assert resource.isA("PhScriptResource")
+assert resource.code == "print('from resource server')"
+resource.code = "print('updated through subsystem lookup')"
+run_result = resource.run()
+assert run_result.success, run_result.diagnostic
+assert "updated through subsystem lookup" in run_result.output
+
+asset_server = engine.getSubsystem("PhAssetServer")
+assert asset_server is not None
+assert "PhScriptResource" in asset_server.availableAssetTypes()
+
+def _phantom_cleanup(*names):
+    for name in names:
+        globals().pop(name, None)
+
+_phantom_cleanup(
+    "engine", "subsystems", "resource_server", "resource", "run_result",
+    "asset_server", "_phantom_cleanup")
+)PY",
+                                                     "python");
+
+  resourceServer->destroy(resourceId);
+  ASSERT_TRUE(result.success) << result.diagnostic << "\n" << result.error;
+}
+
+TEST_F(PhantomPythonTest, AssetServerSnapshotsArePythonAccessible) {
+  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_NE(assetServer, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhantomPythonAssetServerTest";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Scripts" / "python_snapshot.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetPath.parent_path());
+  PhFilePath::setAssetsRoot(assets);
+
+  ASSERT_TRUE(assetServer->createAsset("PhScriptResource",
+                                       PhFilePath::toUtf8(assetPath)));
+  const PhAsset *created =
+      assetServer->getByPath(PhFilePath::toUtf8(assetPath));
+  ASSERT_NE(created, nullptr);
+
+  PhScriptContext context;
+  context.setValue("assetPath", PhFilePath::toUtf8(assetPath));
+  context.setValue("assetId", created->id);
+
+  PhScriptResult result =
+      scriptingServer->runStringWithContext(R"PY(
+import PhEngine
+
+asset_server = PhEngine.PhEngine().getSubsystem("PhAssetServer")
+paths = asset_server.assetPaths()
+assert assetPath in paths
+typed_paths = asset_server.assetPathsOfType("PhScriptResource")
+assert assetPath in typed_paths
+
+asset = asset_server.assetByPath(assetPath)
+assert asset.isValid()
+assert asset.id == assetId
+assert asset.type == "PhScriptResource"
+assert asset.mode == "internal"
+assert asset.originalName == "python_snapshot"
+
+asset_from_id = asset_server.assetById(assetId)
+assert asset_from_id.isValid()
+assert asset_from_id.source == asset.source
+
+missing = asset_server.assetByPath(assetPath + ".missing")
+assert not missing.isValid()
+
+def _phantom_cleanup(*names):
+    for name in names:
+        globals().pop(name, None)
+
+_phantom_cleanup(
+    "asset_server", "paths", "typed_paths", "asset", "asset_from_id",
+    "missing", "_phantom_cleanup")
+)PY",
+                                            "python", context);
+
+  assetServer->unloadAsset(PhFilePath::toUtf8(assetPath));
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
+
+  ASSERT_TRUE(result.success) << result.diagnostic << "\n" << result.error;
+}
+
+TEST_F(PhantomPythonTest,
+       AssetServerCanOpenAndPersistScriptResourceFromPython) {
+  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *resourceServer =
+      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  ASSERT_NE(assetServer, nullptr);
+  ASSERT_NE(resourceServer, nullptr);
+
+  const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  const auto root = std::filesystem::temp_directory_path() /
+                    "PhantomPythonAssetServerOpenTest";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Scripts" / "python_open.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetPath.parent_path());
+  PhFilePath::setAssetsRoot(assets);
+
+  ASSERT_TRUE(assetServer->createAsset("PhScriptResource",
+                                       PhFilePath::toUtf8(assetPath)));
+  const PhAsset *created =
+      assetServer->getByPath(PhFilePath::toUtf8(assetPath));
+  ASSERT_NE(created, nullptr);
+
+  PhScriptContext context;
+  context.setValue("assetPath", PhFilePath::toUtf8(assetPath));
+  context.setValue("assetId", created->id);
+
+  PhScriptResult result =
+      scriptingServer->runStringWithContext(R"PY(
+import PhEngine
+
+engine = PhEngine.PhEngine()
+asset_server = engine.getSubsystem("PhAssetServer")
+resource_server = engine.getSubsystem("PhResourceServer")
+
+assert asset_server.openAsset(assetPath, resource_server)
+resource = resource_server.getById(assetId)
+assert resource is not None
+assert resource.typeName == "PhScriptResource"
+resource.code = "print('persisted from python asset server')"
+resource.language = "python"
+
+run_result = resource.run()
+assert run_result.success, run_result.diagnostic
+assert "persisted from python asset server" in run_result.output
+
+asset_server.saveInstanceAssets(resource_server)
+resource_server.destroy(assetId)
+assert not resource_server.isCreated(assetId)
+
+assert asset_server.openAssetById(assetId, resource_server)
+reloaded = resource_server.getById(assetId)
+assert reloaded is not None
+assert reloaded.typeName == "PhScriptResource"
+assert reloaded.code == "print('persisted from python asset server')"
+
+def _phantom_cleanup(*names):
+    for name in names:
+        globals().pop(name, None)
+
+_phantom_cleanup(
+    "engine", "asset_server", "resource_server", "resource", "run_result",
+    "reloaded", "_phantom_cleanup")
+)PY",
+                                            "python", context);
+
+  resourceServer->destroy(created->id);
+  assetServer->unloadAsset(PhFilePath::toUtf8(assetPath));
+  PhFilePath::setAssetsRoot(oldAssetsRoot);
+  std::filesystem::remove_all(root);
+
+  ASSERT_TRUE(result.success) << result.diagnostic << "\n" << result.error;
+}
+
 TEST_F(PhantomPythonTest, RunStringCapturesStdout) {
   PhScriptResult result =
       scriptingServer->runString("print('hello from python')", "python");
@@ -475,6 +680,98 @@ assert "isA(" in is_a.detail
                                                      "python");
 
   ASSERT_TRUE(result.success) << result.diagnostic;
+}
+
+TEST_F(PhantomPythonTest, ScriptResourceIsPythonAccessible) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+script = PhEngine.PhScriptResource()
+assert script.language == "python"
+assert script.empty
+script.code = "print('resource run')"
+assert not script.empty
+assert script.size == len(script.code)
+
+run_result = script.run()
+assert run_result.success, run_result.diagnostic
+assert "resource run" in run_result.output
+
+context = PhEngine.PhScriptContext()
+context.setValue("value", 7)
+script.code = "print(value + 5)"
+context_result = script.runWithContext(context)
+assert context_result.success, context_result.diagnostic
+assert "12" in context_result.output
+
+completion_code = "script."
+script.code = completion_code
+completion = script.complete(len(completion_code))
+assert completion.success, completion.diagnostic
+run_item = next(item for item in completion.items if item.display == "run()")
+assert run_item.kind == "method"
+assert "run(" in run_item.detail
+code_item = next(item for item in completion.items if item.display == "code")
+assert code_item.kind == "property"
+assert "code:" in code_item.detail
+
+desc = PhEngine.describe_object(script)
+properties = {item["name"] for item in desc["allProperties"]}
+methods = {item["name"] for item in desc["allMethods"]}
+assert "code" in properties
+assert "language" in properties
+assert "runWithContext" in methods
+assert "complete" in methods
+
+def _phantom_cleanup(*names):
+    for name in names:
+        globals().pop(name, None)
+
+_phantom_cleanup(
+    "script", "run_result", "context", "context_result", "completion_code",
+    "completion", "run_item", "code_item", "desc", "properties", "methods",
+    "_phantom_cleanup")
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic << "\n" << result.error;
+}
+
+TEST_F(PhantomPythonTest, TextResourceIsPythonAccessible) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+text = PhEngine.PhTextResource()
+assert text.empty
+assert text.lineCount == 0
+text.text = "hello\npython"
+assert not text.empty
+assert text.size == len(text.text)
+assert text.lineCount == 2
+assert text.isA("PhTextResource")
+
+desc = PhEngine.describe_object(text)
+properties = {item["name"] for item in desc["allProperties"]}
+methods = {item["name"] for item in desc["allMethods"]}
+assert "text" in properties
+assert "lineCount" in properties
+assert "sourcePath" in properties
+assert "saveSource" in methods
+
+asset_server = PhEngine.PhEngine().getSubsystem("PhAssetServer")
+assert "PhTextResource" in asset_server.availableAssetTypes()
+
+def _phantom_cleanup(*names):
+    for name in names:
+        globals().pop(name, None)
+
+_phantom_cleanup(
+    "text", "desc", "properties", "methods", "asset_server",
+    "_phantom_cleanup")
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic << "\n" << result.error;
 }
 
 TEST_F(PhantomPythonTest, ReflectedMethodFailureRaisesDiagnostic) {

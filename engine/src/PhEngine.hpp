@@ -5,8 +5,10 @@
 #include <memory>
 #include <string>
 #include <typeindex>
+#include <vector>
 
 class PhSubsystem;
+class PhVariant;
 
 class PH_API PhEngine {
 private:
@@ -51,6 +53,9 @@ public:
   bool isInitialized() const;
   bool isRunning() const;
   size_t getSubsystemCount() const;
+  std::vector<std::string> getSubsystemTypeNames() const;
+  bool hasSubsystem(const std::string &typeName) const;
+  PhVariant getSubsystem(const std::string &typeName) const;
 
   // Runtime control
   bool start();

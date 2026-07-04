@@ -218,6 +218,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/audio>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/media>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/script>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/resource/text>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/media>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/audio>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/physics>

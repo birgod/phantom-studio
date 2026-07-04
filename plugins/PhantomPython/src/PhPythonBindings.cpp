@@ -977,6 +977,8 @@ std::string firstDocLine(const std::string &doc) {
 }
 
 std::string completionExpression(const std::string &candidate) {
+  if (candidate.size() >= 2 && candidate.ends_with("()"))
+    return candidate.substr(0, candidate.size() - 2);
   if (!candidate.empty() && candidate.back() == '(')
     return candidate.substr(0, candidate.size() - 1);
   return candidate;

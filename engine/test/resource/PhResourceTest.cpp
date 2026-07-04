@@ -16,6 +16,7 @@
 #include <PhResourceServer.hpp>
 #include <PhScriptResource.hpp>
 #include <PhSetPropertyCommand.hpp>
+#include <PhTextResource.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
 #include <atomic>
@@ -399,6 +400,97 @@ TEST(PhScriptResourceTest, LoadSourceReadsInstanceDataFromRes) {
 
   EXPECT_EQ(loaded.language(), "python");
   EXPECT_EQ(loaded.code(), "print('from instance')\n");
+  EXPECT_TRUE(loaded.sourcePath().empty());
+
+  std::filesystem::remove(path);
+}
+
+TEST(PhTextResourceTest, InlineTextUpdatesSizeDirtyStateAndLineCount) {
+  PhTextResource text;
+
+  EXPECT_TRUE(text.empty());
+  EXPECT_EQ(text.lineCount(), 0u);
+
+  text.setText("hello\nworld");
+
+  EXPECT_FALSE(text.empty());
+  EXPECT_EQ(text.text(), "hello\nworld");
+  EXPECT_EQ(text.getSize(), std::string("hello\nworld").size());
+  EXPECT_EQ(text.lineCount(), 2u);
+  EXPECT_TRUE(text.isDirty());
+}
+
+TEST(PhTextResourceTest, LoadSourceReadsText) {
+  const auto path = uniqueTempPath(".txt");
+  writeText(path, "from file\nsecond line");
+
+  PhTextResource text;
+  EXPECT_TRUE(text.loadSource(PhFilePath::toUtf8(path)));
+  EXPECT_EQ(text.sourcePath(), PhFilePath::toUtf8(path));
+
+  text.load();
+
+  EXPECT_EQ(text.text(), "from file\nsecond line");
+  EXPECT_EQ(text.getSize(), text.text().size());
+  EXPECT_EQ(text.lineCount(), 2u);
+
+  std::filesystem::remove(path);
+}
+
+TEST(PhTextResourceTest, ReloadRereadsSourceFile) {
+  const auto path = uniqueTempPath(".md");
+  writeText(path, "first");
+
+  PhTextResource text;
+  text.loadSource(PhFilePath::toUtf8(path));
+  text.load();
+  EXPECT_EQ(text.text(), "first");
+
+  writeText(path, "second\nthird");
+  const uint64_t version = text.getVersion();
+  text.reload();
+
+  EXPECT_EQ(text.text(), "second\nthird");
+  EXPECT_EQ(text.lineCount(), 2u);
+  EXPECT_EQ(text.getVersion(), version + 1);
+  EXPECT_TRUE(text.isDirty());
+
+  std::filesystem::remove(path);
+}
+
+TEST(PhTextResourceTest, SaveSourceWritesTextAndClearsDirty) {
+  const auto path = uniqueTempPath(".txt");
+
+  PhTextResource text;
+  text.setText("saved text\n");
+
+  ASSERT_TRUE(text.saveSource(PhFilePath::toUtf8(path)));
+  EXPECT_EQ(text.sourcePath(), PhFilePath::toUtf8(path));
+  EXPECT_FALSE(text.isDirty());
+
+  PhFile file(PhFilePath::toUtf8(path));
+  ASSERT_TRUE(file.open(PhFile::ReadOnly | PhFile::Text));
+  EXPECT_EQ(file.readAll(), "saved text\n");
+
+  std::filesystem::remove(path);
+}
+
+TEST(PhTextResourceTest, LoadSourceReadsInstanceDataFromRes) {
+  const auto path = uniqueTempPath(".res");
+
+  PhTextResource saved;
+  saved.setText("from instance\n");
+  auto *type = PhTypeRegistry::getType<PhTextResource>();
+  ASSERT_NE(type, nullptr);
+  writeText(
+      path,
+      PhReflectionArchive::save(&saved, type).dump(PhArchive::Format::TOML));
+
+  PhTextResource loaded;
+  ASSERT_TRUE(loaded.loadSource(PhFilePath::toUtf8(path)));
+  loaded.load();
+
+  EXPECT_EQ(loaded.text(), "from instance\n");
   EXPECT_TRUE(loaded.sourcePath().empty());
 
   std::filesystem::remove(path);
@@ -1005,6 +1097,58 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
       resourceServer.getById(assetId));
   ASSERT_TRUE(reloaded);
   EXPECT_EQ(reloaded->code(), "print('persisted')\n");
+  EXPECT_TRUE(reloaded->sourcePath().empty());
+
+  resourceServer.finalize();
+  assetServer.finalize();
+  std::filesystem::remove_all(root);
+}
+
+TEST(PhAssetServerTest, TextResourceCanBeCreatedAsInternalAsset) {
+  const auto root =
+      std::filesystem::temp_directory_path() / "PhAssetServerTest_text";
+  const auto assets = root / "assets";
+  const auto assetPath = assets / "Texts" / "note.asset";
+
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(assetPath.parent_path());
+  PhFilePath::setAssetsRoot(assets);
+
+  PhAssetServer assetServer;
+  PhResourceServer resourceServer;
+  ASSERT_TRUE(assetServer.initialize());
+  ASSERT_TRUE(resourceServer.initialize());
+
+  const auto types = assetServer.availableAssetTypes();
+  EXPECT_NE(std::find(types.begin(), types.end(), "PhTextResource"),
+            types.end());
+
+  ASSERT_TRUE(
+      assetServer.createAsset("PhTextResource", PhFilePath::toUtf8(assetPath)));
+  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->typeName, "PhTextResource");
+
+  ASSERT_TRUE(
+      assetServer.openAsset(PhFilePath::toUtf8(assetPath), &resourceServer));
+  auto resource = std::dynamic_pointer_cast<PhTextResource>(
+      resourceServer.getById(asset->id));
+  ASSERT_TRUE(resource);
+  EXPECT_TRUE(resource->text().empty());
+  EXPECT_TRUE(resource->sourcePath().empty());
+
+  resource->setText("persisted note\n");
+  assetServer.saveInstanceAssets(&resourceServer);
+
+  const std::string assetId = asset->id;
+  resourceServer.destroy(assetId);
+  ASSERT_TRUE(
+      assetServer.openAsset(PhFilePath::toUtf8(assetPath), &resourceServer));
+
+  auto reloaded = std::dynamic_pointer_cast<PhTextResource>(
+      resourceServer.getById(assetId));
+  ASSERT_TRUE(reloaded);
+  EXPECT_EQ(reloaded->text(), "persisted note\n");
   EXPECT_TRUE(reloaded->sourcePath().empty());
 
   resourceServer.finalize();

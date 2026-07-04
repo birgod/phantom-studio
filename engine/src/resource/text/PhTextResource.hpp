@@ -1,0 +1,38 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhResource.hpp"
+#include <cstddef>
+#include <memory>
+#include <string>
+
+class PH_API PhTextResource : public PhResource {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhTextResource();
+  ~PhTextResource() override;
+
+  PhTextResource(const PhTextResource &) = delete;
+  PhTextResource &operator=(const PhTextResource &) = delete;
+  PhTextResource(PhTextResource &&) = delete;
+  PhTextResource &operator=(PhTextResource &&) = delete;
+
+  const std::string &sourcePath() const;
+  void setSourcePath(const std::string &path);
+
+  const std::string &text() const;
+  void setText(const std::string &text);
+
+  bool empty() const;
+  size_t lineCount() const;
+
+  bool loadSource(const std::string &path) override;
+  bool saveSource(const std::string &path = std::string());
+
+protected:
+  void onLoad() override;
+  void onReload() override;
+};
