@@ -63,6 +63,7 @@ QHash<int, QByteArray> PhConsoleModel::roleNames() const {
 void PhConsoleModel::setLanguage(const QString &language) {
   if (language.isEmpty() || _language == language)
     return;
+  resetHistoryNavigation();
   _language = language;
   if (_session)
     _session->setLanguage(_language.toStdString());
@@ -102,6 +103,7 @@ void PhConsoleModel::submit(const QString &code) {
   if (code.trimmed().isEmpty())
     return;
 
+  resetHistoryNavigation();
   if (!ensureSession()) {
     PhConsoleEntry entry;
     entry.sequence = _entries.empty() ? 1 : _entries.back().sequence + 1;
@@ -153,7 +155,45 @@ QVariantList PhConsoleModel::complete(const QString &code, int cursor) {
   return items;
 }
 
+QString PhConsoleModel::previousHistory(const QString &draft) {
+  if (_entries.empty())
+    return draft;
+
+  if (_historyIndex < 0 || _historyIndex >= static_cast<int>(_entries.size())) {
+    _historyDraft = draft;
+    _historyIndex = static_cast<int>(_entries.size());
+  }
+
+  if (_historyIndex > 0)
+    --_historyIndex;
+
+  return toQString(_entries[static_cast<size_t>(_historyIndex)].input);
+}
+
+QString PhConsoleModel::nextHistory(const QString &draft) {
+  if (_entries.empty())
+    return draft;
+  if (_historyIndex < 0)
+    return draft;
+
+  if (_historyIndex + 1 < static_cast<int>(_entries.size())) {
+    ++_historyIndex;
+    return toQString(_entries[static_cast<size_t>(_historyIndex)].input);
+  }
+
+  _historyIndex = -1;
+  QString restored = _historyDraft;
+  _historyDraft.clear();
+  return restored;
+}
+
+void PhConsoleModel::resetHistoryNavigation() {
+  _historyIndex = -1;
+  _historyDraft.clear();
+}
+
 void PhConsoleModel::clear() {
+  resetHistoryNavigation();
   if (_session)
     _session->clear();
   if (_entries.empty())
@@ -200,6 +240,7 @@ void PhConsoleModel::setReady(bool ready) {
 void PhConsoleModel::resetEntriesFromSession() {
   if (!_session)
     return;
+  resetHistoryNavigation();
   beginResetModel();
   _entries = _session->entries();
   endResetModel();

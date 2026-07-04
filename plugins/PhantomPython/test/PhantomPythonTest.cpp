@@ -79,23 +79,88 @@ assert not PhEngine.has_type("__missing_type__")
 
 desc = PhEngine.describe_type("PhConsoleSession")
 assert desc["name"] == "PhConsoleSession"
+assert "Reflected Phantom type" in desc["doc"]
 assert desc["singleton"] is False
 assert len(desc["constructors"]) >= 1
+assert "PhConsoleSession(" in desc["constructors"][0]["signature"]
+assert desc["constructors"][0]["textSignature"].startswith("(")
 
 properties = {p["name"]: p for p in desc["properties"]}
 assert "language" in properties
 assert properties["entries"]["readOnly"] is True
+assert "pythonType" in properties["language"]
+assert "Reflected" in properties["language"]["doc"], properties["language"]
 
 methods = {m["name"]: m for m in desc["methods"]}
 assert "submit" in methods
 assert methods["submit"]["static"] is False
 assert len(methods["submit"]["parameters"]) == 1
+assert methods["submit"]["parameters"][0]["pythonType"] == "str", methods["submit"]
+assert "submit(self, code: str)" in methods["submit"]["signature"], methods["submit"]
+assert methods["submit"]["textSignature"] == "(self, code)", methods["submit"]
+assert "Reflected instance method" in methods["submit"]["doc"], methods["submit"]
+assert methods["submit"]["pythonReturnType"] == "PhConsoleEntry", methods["submit"]
+assert methods["submit"]["declaringType"] == "PhConsoleSession"
+
+all_methods = {m["name"]: m for m in desc["allMethods"]}
+assert "submit" in all_methods
+assert "isA" in all_methods
+assert all_methods["isA"]["declaringType"] == "PhObject"
+
+all_properties = {p["name"]: p for p in desc["allProperties"]}
+assert "language" in all_properties
+assert "id" in all_properties
+assert all_properties["id"]["declaringType"] == "PhObject"
+
+session = PhEngine.PhConsoleSession()
+session_repr = repr(session)
+assert "PhConsoleSession" in session_repr
+assert "id=" in session_repr
+assert str(session) == session_repr
+session_dir = dir(session)
+assert "language" in session_dir
+assert "submit" in session_dir
+assert "isA" in session_dir
+object_desc = PhEngine.describe_object(session)
+assert object_desc["name"] == "PhConsoleSession"
+object_methods = {m["name"]: m for m in object_desc["methods"]}
+assert "submit" in object_methods
+
+language_property = PhEngine.describe_property(session, "language")
+assert language_property["name"] == "language"
+assert language_property["declaringType"] == "PhConsoleSession"
+assert language_property["readOnly"] is False
+assert "pythonType" in language_property
+assert "language:" in language_property["doc"]
+
+submit_method = PhEngine.describe_method("PhConsoleSession", "submit")
+assert submit_method["name"] == "submit"
+assert submit_method["declaringType"] == "PhConsoleSession"
+assert len(submit_method["parameters"]) == 1
+assert submit_method["parameters"][0]["name"] == "code"
+assert submit_method["signature"] == methods["submit"]["signature"]
+
+base_method = PhEngine.describe_method(session, "isA")
+assert base_method["name"] == "isA"
+assert base_method["declaringType"] == "PhObject"
 
 try:
     PhEngine.describe_type("__missing_type__")
     raise AssertionError("expected unknown type failure")
 except RuntimeError as e:
     assert "__missing_type__" in str(e)
+
+try:
+    PhEngine.describe_object(object())
+    raise AssertionError("expected non-reflected object failure")
+except RuntimeError as e:
+    assert "reflected Phantom type" in str(e)
+
+try:
+    PhEngine.describe_method(session, "__missing_method__")
+    raise AssertionError("expected unknown method failure")
+except RuntimeError as e:
+    assert "__missing_method__" in str(e)
 )PY",
                                                      "python");
 
@@ -287,12 +352,87 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
                             return item.text.find("submit") !=
                                    std::string::npos;
                           }));
+  auto submitCompletion =
+      std::find_if(completions.items.begin(), completions.items.end(),
+                   [](const PhScriptCompletion &item) {
+                     return item.text.find("submit") != std::string::npos;
+                   });
+  ASSERT_NE(submitCompletion, completions.items.end());
+  EXPECT_NE(submitCompletion->detail.find("submit("), std::string::npos);
+  EXPECT_NE(submitCompletion->detail.find("code"), std::string::npos);
   EXPECT_TRUE(std::all_of(completions.items.begin(), completions.items.end(),
                           [&code](const PhScriptCompletion &item) {
                             return item.replacementStart == 0 &&
                                    item.replacementEnd ==
                                        static_cast<int64_t>(code.size());
                           }));
+
+  const std::string moduleCode = "PhEngine.";
+  PhScriptCompletionResult moduleCompletions =
+      session->complete(moduleCode, static_cast<int64_t>(moduleCode.size()));
+  ASSERT_TRUE(moduleCompletions.success) << moduleCompletions.diagnostic;
+  auto typeCompletion = std::find_if(
+      moduleCompletions.items.begin(), moduleCompletions.items.end(),
+      [](const PhScriptCompletion &item) {
+        return item.text.find("PhEngine.PhConsoleSession") != std::string::npos;
+      });
+  ASSERT_NE(typeCompletion, moduleCompletions.items.end());
+  EXPECT_EQ(typeCompletion->kind, "type");
+
+  auto functionCompletion = std::find_if(
+      moduleCompletions.items.begin(), moduleCompletions.items.end(),
+      [](const PhScriptCompletion &item) {
+        return item.text.find("PhEngine.describe_type") != std::string::npos;
+      });
+  ASSERT_NE(functionCompletion, moduleCompletions.items.end());
+  EXPECT_EQ(functionCompletion->kind, "function");
+
+  PhConsoleEntry setup =
+      session->submit("import PhEngine\nsession = PhEngine.PhConsoleSession()");
+  ASSERT_TRUE(setup.success) << setup.diagnostic;
+
+  const std::string instanceCode = "session.";
+  PhScriptCompletionResult instanceCompletions = session->complete(
+      instanceCode, static_cast<int64_t>(instanceCode.size()));
+  ASSERT_TRUE(instanceCompletions.success) << instanceCompletions.diagnostic;
+  EXPECT_TRUE(std::any_of(
+      instanceCompletions.items.begin(), instanceCompletions.items.end(),
+      [](const PhScriptCompletion &item) {
+        return item.text.find("session.submit") != std::string::npos;
+      }));
+  auto instanceSubmitCompletion = std::find_if(
+      instanceCompletions.items.begin(), instanceCompletions.items.end(),
+      [](const PhScriptCompletion &item) {
+        return item.text.find("session.submit") != std::string::npos;
+      });
+  ASSERT_NE(instanceSubmitCompletion, instanceCompletions.items.end());
+  EXPECT_EQ(instanceSubmitCompletion->kind, "method");
+  EXPECT_TRUE(std::any_of(
+      instanceCompletions.items.begin(), instanceCompletions.items.end(),
+      [](const PhScriptCompletion &item) {
+        return item.text.find("session.language") != std::string::npos;
+      }));
+  auto languageCompletion = std::find_if(
+      instanceCompletions.items.begin(), instanceCompletions.items.end(),
+      [](const PhScriptCompletion &item) {
+        return item.text.find("session.language") != std::string::npos;
+      });
+  ASSERT_NE(languageCompletion, instanceCompletions.items.end());
+  EXPECT_EQ(languageCompletion->kind, "property");
+  EXPECT_NE(languageCompletion->detail.find("language:"), std::string::npos);
+  EXPECT_TRUE(std::any_of(
+      instanceCompletions.items.begin(), instanceCompletions.items.end(),
+      [](const PhScriptCompletion &item) {
+        return item.text.find("session.isA") != std::string::npos;
+      }));
+  auto isACompletion = std::find_if(
+      instanceCompletions.items.begin(), instanceCompletions.items.end(),
+      [](const PhScriptCompletion &item) {
+        return item.text.find("session.isA") != std::string::npos;
+      });
+  ASSERT_NE(isACompletion, instanceCompletions.items.end());
+  EXPECT_EQ(isACompletion->kind, "method");
+  EXPECT_NE(isACompletion->detail.find("isA("), std::string::npos);
 
   consoleServer->closeSession(sessionId);
 }
@@ -307,8 +447,30 @@ result = console.complete(code, len(code))
 assert result.success
 texts = [item.text for item in result.items]
 assert any("submit" in text for text in texts)
+submit = next(item for item in result.items if "submit" in item.text)
+assert "submit(" in submit.detail
+assert "code" in submit.detail
 assert result.items[0].replacementStart == 0
 assert result.items[0].replacementEnd == len(code)
+
+module_code = "PhEngine."
+module_result = console.complete(module_code, len(module_code))
+assert module_result.success
+type_item = next(item for item in module_result.items if "PhEngine.PhConsoleSession" in item.text)
+assert type_item.kind == "type"
+function_item = next(item for item in module_result.items if "PhEngine.describe_type" in item.text)
+assert function_item.kind == "function"
+
+console.submit("import PhEngine\nsession = PhEngine.PhConsoleSession()")
+instance_code = "session."
+instance_result = console.complete(instance_code, len(instance_code))
+assert instance_result.success
+language = next(item for item in instance_result.items if "session.language" in item.text)
+assert language.kind == "property"
+assert "language:" in language.detail
+is_a = next(item for item in instance_result.items if "session.isA" in item.text)
+assert is_a.kind == "method"
+assert "isA(" in is_a.detail
 )PY",
                                                      "python");
 
@@ -482,6 +644,13 @@ parent = node.parent
 children = parent.children
 components = node.components
 check(node.typeName == "PhNode2d", "node.typeName")
+check("PhNode2d" in repr(node), "node repr type")
+check("borrowed" in repr(node), "node repr borrowed")
+check(str(node) == repr(node), "node str repr")
+node_dir = dir(node)
+check("parent" in node_dir, "node dir parent")
+check("findComponent" in node_dir, "node dir findComponent")
+check("isA" in node_dir, "node dir isA")
 check(node.isA("PhNode2d"), "node.isA PhNode2d")
 check(node.isA("PhSceneObject"), "node.isA PhSceneObject")
 check(node.isA("PhObject"), "node.isA PhObject")
@@ -501,6 +670,9 @@ check("isA" in node.methodNames, "node.methodNames isA")
 check("findComponent" in node.methodNames, "node.methodNames findComponent")
 check(node.getPropertyTypeName("parent") == "PhNode2d", "node.propertyType parent")
 check(parent.getMethodParameterNames("findChild") == ["name", "recursive"], "method parameters findChild")
+find_child_parameter_types = parent.getMethodParameterTypeNames("findChild")
+check(len(find_child_parameter_types) == 2, "method parameter type count findChild")
+check(all(len(t) > 0 for t in find_child_parameter_types), "method parameter type names findChild")
 check(len(parent.getMethodReturnTypeName("findChild")) > 0, "method return findChild")
 check(node.getProperty("name") == "Child", "node.getProperty name=" + repr(node.getProperty("name")))
 node.setProperty("tag", "dynamic-tag")
@@ -549,9 +721,26 @@ assert "runOnStart" in script_component.propertyNames
 assert "node" in script_component.propertyNames
 assert script_component.hasMethod("execute")
 assert script_component.hasMethod("isA")
+assert "execute" in dir(script_component)
+assert "node" in dir(script_component)
+assert "isA" in dir(script_component)
 assert "execute" in script_component.methodNames
 assert script_component.getPropertyTypeName("node") == "PhNode2d"
 assert script_component.getMethodParameterNames("setProperty") == ["name", "value"]
+node_description = PhEngine.describe_object(node)
+assert node_description["name"] == "PhNode2d"
+node_description_properties = {p["name"] for p in node_description["properties"]}
+assert "parent" in node_description_properties
+node_all_properties = {p["name"]: p for p in node_description["allProperties"]}
+assert "parent" in node_all_properties
+assert "id" in node_all_properties
+assert node_all_properties["id"]["declaringType"] == "PhObject"
+node_all_methods = {m["name"]: m for m in node_description["allMethods"]}
+assert "findComponent" in node_all_methods
+assert "isA" in node_all_methods
+assert node_all_methods["isA"]["declaringType"] == "PhObject"
+assert PhEngine.describe_property(node, "parent")["type"] == "PhNode2d"
+assert PhEngine.describe_method(script_component, "execute")["name"] == "execute"
 assert script_component.getProperty("runOnStart") == False
 script_component.setProperty("runOnUpdate", True)
 assert script_component.runOnUpdate == True

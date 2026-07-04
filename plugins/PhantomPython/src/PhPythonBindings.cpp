@@ -398,6 +398,13 @@ std::string reflectedTypeName(const std::type_info *type) {
   return type->name();
 }
 
+std::string lowerText(std::string text) {
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) {
+    return static_cast<char>(std::tolower(ch));
+  });
+  return text;
+}
+
 std::string pythonTypeName(const std::type_info *type) {
   if (!type || *type == typeid(void))
     return "None";
@@ -413,7 +420,49 @@ std::string pythonTypeName(const std::type_info *type) {
       *type == typeid(uint32_t) || *type == typeid(uint64_t) ||
       *type == typeid(size_t))
     return "int";
-  return reflectedTypeName(type);
+  std::string reflectedName = reflectedTypeName(type);
+  if (lowerText(reflectedName).find("string") != std::string::npos)
+    return "str";
+  return reflectedName;
+}
+
+std::string optionalAttributeText(const py::object &object,
+                                  const char *attributeName) {
+  try {
+    if (!py::hasattr(object, attributeName))
+      return {};
+    py::object value = object.attr(attributeName);
+    if (value.is_none())
+      return {};
+    return py::str(value).cast<std::string>();
+  } catch (const std::exception &) {
+    return {};
+  }
+}
+
+std::string reflectedObjectRepr(PhTypeInfo *typeInfo,
+                                const py::object &object) {
+  std::string typeName = typeInfo ? typeInfo->getName() : "<unknown>";
+  try {
+    if (py::hasattr(object, "_cpp_type"))
+      typeName = object.attr("_cpp_type").cast<std::string>();
+  } catch (const std::exception &) {
+  }
+
+  std::string text = "<PhEngine." + typeName;
+  const std::string name = optionalAttributeText(object, "name");
+  if (!name.empty())
+    text += " name='" + name + "'";
+  const std::string id = optionalAttributeText(object, "id");
+  if (!id.empty())
+    text += " id='" + id + "'";
+  try {
+    if (py::hasattr(object, "_cpp_borrowed"))
+      text += " borrowed";
+  } catch (const std::exception &) {
+  }
+  text += ">";
+  return text;
 }
 
 std::string parameterName(const PhParameterInfo &parameter, size_t index) {
@@ -543,6 +592,7 @@ py::dict describeParameter(const PhParameterInfo &parameter) {
   py::dict result;
   result["name"] = parameter.getName();
   result["type"] = reflectedTypeName(parameter.getType());
+  result["pythonType"] = pythonTypeName(parameter.getType());
   result["hasDefault"] = parameter.hasDefaultValue();
   result["default"] =
       parameter.hasDefaultValue()
@@ -558,24 +608,37 @@ py::list describeParameters(const std::vector<PhParameterInfo> &parameters) {
   return result;
 }
 
-py::dict describeConstructor(const PhConstructorInfo *constructorInfo) {
+py::dict describeConstructor(const PhTypeInfo *typeInfo,
+                             const PhConstructorInfo *constructorInfo) {
   py::dict result;
-  if (!constructorInfo)
+  if (!typeInfo || !constructorInfo)
     return result;
 
   result["parameters"] = describeParameters(constructorInfo->getParameters());
+  result["signature"] =
+      signatureText(typeInfo->getName(), constructorInfo->getParameters(),
+                    &typeid(void), false);
+  result["textSignature"] =
+      textSignature(constructorInfo->getParameters(), false);
   return result;
 }
 
-py::dict describeProperty(const PhPropertyInfo *propertyInfo) {
+py::dict describeProperty(const PhPropertyInfo *propertyInfo,
+                          const PhTypeInfo *declaringType = nullptr) {
   py::dict result;
   if (!propertyInfo)
     return result;
 
   result["name"] = propertyInfo->getName();
+  result["declaringType"] = declaringType ? declaringType->getName() : "";
   result["type"] = propertyInfo->getType() ? propertyInfo->getType()->getName()
                                            : "<unknown>";
+  result["pythonType"] =
+      propertyInfo->getType()
+          ? pythonTypeName(&propertyInfo->getType()->getTypeInfo())
+          : "<unknown>";
   result["readOnly"] = propertyInfo->isReadOnly();
+  result["doc"] = propertyDoc(propertyInfo);
   py::list metadataKeys;
   for (const auto &key : propertyInfo->getMetadataKeys())
     metadataKeys.append(key);
@@ -583,21 +646,71 @@ py::dict describeProperty(const PhPropertyInfo *propertyInfo) {
   return result;
 }
 
-py::dict describeMethod(const PhMethodInfo *methodInfo) {
+py::dict describeMethod(const PhMethodInfo *methodInfo,
+                        const PhTypeInfo *declaringType = nullptr) {
   py::dict result;
   if (!methodInfo)
     return result;
 
   result["name"] = methodInfo->getName();
+  result["declaringType"] = declaringType ? declaringType->getName() : "";
   result["returnType"] = reflectedTypeName(methodInfo->getReturnType());
+  result["pythonReturnType"] = pythonTypeName(methodInfo->getReturnType());
   result["const"] = methodInfo->isConst();
   result["static"] = methodInfo->isStatic();
   result["parameters"] = describeParameters(methodInfo->getParameters());
+  const bool includeSelf = !methodInfo->isStatic();
+  result["signature"] =
+      signatureText(methodInfo->getName(), methodInfo->getParameters(),
+                    methodInfo->getReturnType(), includeSelf);
+  result["textSignature"] =
+      textSignature(methodInfo->getParameters(), includeSelf);
+  result["doc"] = methodDoc(methodInfo, includeSelf);
   py::list metadataKeys;
   for (const auto &key : methodInfo->getMetadataKeys())
     metadataKeys.append(key);
   result["metadataKeys"] = metadataKeys;
   return result;
+}
+
+void appendPropertyDescriptions(PhTypeInfo *typeInfo, py::list &result,
+                                std::set<std::string> &seen,
+                                std::unordered_set<PhTypeInfo *> &visited) {
+  if (!typeInfo || visited.count(typeInfo))
+    return;
+  visited.insert(typeInfo);
+
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
+    if (propertyInfo && seen.insert(propertyInfo->getName()).second)
+      result.append(describeProperty(propertyInfo, typeInfo));
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo)
+      appendPropertyDescriptions(baseInfo->getType(), result, seen, visited);
+  }
+}
+
+void appendMethodDescriptions(PhTypeInfo *typeInfo, py::list &result,
+                              std::set<std::string> &seen,
+                              std::unordered_set<PhTypeInfo *> &visited) {
+  if (!typeInfo || visited.count(typeInfo))
+    return;
+  visited.insert(typeInfo);
+
+  for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
+    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
+    if (methodInfo && seen.insert(methodInfo->getName()).second)
+      result.append(describeMethod(methodInfo, typeInfo));
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo)
+      appendMethodDescriptions(baseInfo->getType(), result, seen, visited);
+  }
 }
 
 py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
@@ -606,6 +719,7 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
     return result;
 
   result["name"] = typeInfo->getName();
+  result["doc"] = typeDoc(typeInfo);
   result["size"] = typeInfo->getSize();
   result["alignment"] = typeInfo->getAlignment();
   result["abstract"] = typeInfo->isAbstract();
@@ -623,24 +737,154 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
 
   py::list constructors;
   for (size_t i = 0; i < typeInfo->getConstructorCount(); ++i)
-    constructors.append(describeConstructor(typeInfo->getConstructorAt(i)));
+    constructors.append(
+        describeConstructor(typeInfo, typeInfo->getConstructorAt(i)));
   result["constructors"] = constructors;
 
   py::list properties;
   for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i)
-    properties.append(describeProperty(typeInfo->getPropertyAt(i)));
+    properties.append(describeProperty(typeInfo->getPropertyAt(i), typeInfo));
   result["properties"] = properties;
 
   py::list methods;
   for (size_t i = 0; i < typeInfo->getMethodCount(); ++i)
-    methods.append(describeMethod(typeInfo->getMethodAt(i)));
+    methods.append(describeMethod(typeInfo->getMethodAt(i), typeInfo));
   result["methods"] = methods;
+
+  py::list allProperties;
+  std::set<std::string> seenProperties;
+  std::unordered_set<PhTypeInfo *> visitedPropertyTypes;
+  appendPropertyDescriptions(const_cast<PhTypeInfo *>(typeInfo), allProperties,
+                             seenProperties, visitedPropertyTypes);
+  result["allProperties"] = allProperties;
+
+  py::list allMethods;
+  std::set<std::string> seenMethods;
+  std::unordered_set<PhTypeInfo *> visitedMethodTypes;
+  appendMethodDescriptions(const_cast<PhTypeInfo *>(typeInfo), allMethods,
+                           seenMethods, visitedMethodTypes);
+  result["allMethods"] = allMethods;
 
   py::list metadataKeys;
   for (const auto &[key, _] : typeInfo->getAllMetadata())
     metadataKeys.append(key);
   result["metadataKeys"] = metadataKeys;
 
+  return result;
+}
+
+PhTypeInfo *typeInfoFromPythonSpecifier(const py::object &object) {
+  try {
+    if (py::isinstance<py::str>(object)) {
+      return PhTypeRegistry::getTypeByName(object.cast<std::string>());
+    }
+    return pythonObjectType(object);
+  } catch (const std::exception &) {
+    return nullptr;
+  }
+}
+
+const PhPropertyInfo *findPropertyInfo(PhTypeInfo *typeInfo,
+                                       const std::string &name,
+                                       PhTypeInfo **declaringType = nullptr) {
+  if (!typeInfo)
+    return nullptr;
+
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
+    if (propertyInfo && propertyInfo->getName() == name) {
+      if (declaringType)
+        *declaringType = typeInfo;
+      return propertyInfo;
+    }
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo) {
+      if (auto *propertyInfo =
+              findPropertyInfo(baseInfo->getType(), name, declaringType))
+        return propertyInfo;
+    }
+  }
+  return nullptr;
+}
+
+const PhMethodInfo *findMethodInfo(PhTypeInfo *typeInfo,
+                                   const std::string &name,
+                                   PhTypeInfo **declaringType = nullptr) {
+  if (!typeInfo)
+    return nullptr;
+
+  for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
+    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
+    if (methodInfo && methodInfo->getName() == name) {
+      if (declaringType)
+        *declaringType = typeInfo;
+      return methodInfo;
+    }
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo) {
+      if (auto *methodInfo =
+              findMethodInfo(baseInfo->getType(), name, declaringType))
+        return methodInfo;
+    }
+  }
+  return nullptr;
+}
+
+void collectMemberNames(PhTypeInfo *typeInfo, std::set<std::string> &names,
+                        std::unordered_set<PhTypeInfo *> &visited) {
+  if (!typeInfo || visited.count(typeInfo))
+    return;
+  visited.insert(typeInfo);
+
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
+    if (propertyInfo)
+      names.insert(propertyInfo->getName());
+  }
+
+  for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
+    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
+    if (methodInfo)
+      names.insert(methodInfo->getName());
+  }
+
+  for (auto *enumInfo : typeInfo->getInnerEnums()) {
+    if (enumInfo)
+      names.insert(enumInfo->getName());
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo)
+      collectMemberNames(baseInfo->getType(), names, visited);
+  }
+}
+
+py::list reflectedObjectDir(PhTypeInfo *fallbackTypeInfo,
+                            const py::object &object) {
+  PhTypeInfo *typeInfo = pythonObjectType(object);
+  if (!typeInfo)
+    typeInfo = fallbackTypeInfo;
+
+  std::set<std::string> names;
+  std::unordered_set<PhTypeInfo *> visited;
+  collectMemberNames(typeInfo, names, visited);
+
+  names.insert("__class__");
+  names.insert("__doc__");
+  names.insert("__module__");
+  names.insert("__repr__");
+  names.insert("__str__");
+
+  py::list result;
+  for (const auto &name : names)
+    result.append(name);
   return result;
 }
 
@@ -717,8 +961,149 @@ std::string completionDisplay(const std::string &candidate,
   return candidate;
 }
 
-std::string completionKind(const std::string &candidate) {
+std::string firstDocLine(const std::string &doc) {
+  size_t begin = 0;
+  while (begin < doc.size()) {
+    const size_t end = doc.find('\n', begin);
+    const std::string line = doc.substr(
+        begin, end == std::string::npos ? std::string::npos : end - begin);
+    if (!line.empty())
+      return line;
+    if (end == std::string::npos)
+      break;
+    begin = end + 1;
+  }
+  return {};
+}
+
+std::string completionExpression(const std::string &candidate) {
+  if (!candidate.empty() && candidate.back() == '(')
+    return candidate.substr(0, candidate.size() - 1);
+  return candidate;
+}
+
+struct ReflectedCompletionMember {
+  PhTypeInfo *ownerType = nullptr;
+  const PhMethodInfo *methodInfo = nullptr;
+  const PhPropertyInfo *propertyInfo = nullptr;
+};
+
+ReflectedCompletionMember
+reflectedCompletionMember(const std::string &expression,
+                          const py::dict &globals) {
+  ReflectedCompletionMember result;
+  const size_t dot = expression.rfind('.');
+  if (dot == std::string::npos || dot == 0 || dot + 1 >= expression.size())
+    return result;
+
+  const std::string ownerExpression = expression.substr(0, dot);
+  const std::string memberName = expression.substr(dot + 1);
+
+  try {
+    py::object owner =
+        py::module_::import("builtins").attr("eval")(ownerExpression, globals);
+    PhTypeInfo *ownerType = pythonObjectType(owner);
+    if (!ownerType)
+      return result;
+
+    result.ownerType = ownerType;
+    result.methodInfo = findMethodInfo(ownerType, memberName);
+    result.propertyInfo = findPropertyInfo(ownerType, memberName);
+  } catch (const py::error_already_set &) {
+    return result;
+  } catch (const std::exception &) {
+    return result;
+  }
+
+  return result;
+}
+
+std::string reflectedCompletionDetail(const std::string &expression,
+                                      const py::dict &globals) {
+  const ReflectedCompletionMember member =
+      reflectedCompletionMember(expression, globals);
+  if (member.methodInfo) {
+    return signatureText(
+        member.methodInfo->getName(), member.methodInfo->getParameters(),
+        member.methodInfo->getReturnType(), !member.methodInfo->isStatic());
+  }
+
+  if (member.propertyInfo)
+    return firstDocLine(propertyDoc(member.propertyInfo));
+
+  return {};
+}
+
+std::string pythonCompletionKind(const std::string &expression,
+                                 const py::dict &globals) {
+  try {
+    py::object object =
+        py::module_::import("builtins").attr("eval")(expression, globals);
+    if (PyModule_Check(object.ptr()))
+      return "module";
+
+    if (PyType_Check(object.ptr())) {
+      try {
+        const std::string name = object.attr("__name__").cast<std::string>();
+        if (PhTypeRegistry::getTypeByName(name))
+          return "type";
+        if (PhTypeRegistry::getEnumInfoByName(name))
+          return "enum";
+      } catch (const std::exception &) {
+      }
+      return "type";
+    }
+
+    if (PyCallable_Check(object.ptr()))
+      return "function";
+  } catch (const py::error_already_set &) {
+    return {};
+  } catch (const std::exception &) {
+    return {};
+  }
+  return {};
+}
+
+std::string completionKind(const std::string &candidate,
+                           const py::dict &globals) {
+  const std::string expression = completionExpression(candidate);
+  const ReflectedCompletionMember member =
+      reflectedCompletionMember(expression, globals);
+  if (member.methodInfo)
+    return "method";
+  if (member.propertyInfo)
+    return "property";
+  const std::string pythonKind = pythonCompletionKind(expression, globals);
+  if (!pythonKind.empty())
+    return pythonKind;
   return !candidate.empty() && candidate.back() == '(' ? "method" : "symbol";
+}
+
+std::string completionDetail(const std::string &candidate,
+                             const py::dict &globals) {
+  try {
+    const std::string expression = completionExpression(candidate);
+    if (expression.empty())
+      return candidate;
+
+    const std::string reflectedDetail =
+        reflectedCompletionDetail(expression, globals);
+    if (!reflectedDetail.empty())
+      return reflectedDetail;
+
+    py::object object =
+        py::module_::import("builtins").attr("eval")(expression, globals);
+    py::object doc = py::getattr(object, "__doc__", py::none());
+    if (doc.is_none())
+      return candidate;
+
+    const std::string line = firstDocLine(doc.cast<std::string>());
+    return line.empty() ? candidate : line;
+  } catch (const py::error_already_set &) {
+    return candidate;
+  } catch (const std::exception &) {
+    return candidate;
+  }
 }
 } // namespace
 
@@ -810,8 +1195,8 @@ PhScriptCompletionResult PhPythonBindings::complete(const std::string &code,
       PhScriptCompletion item;
       item.text = candidate;
       item.display = completionDisplay(candidate, prefix);
-      item.detail = candidate;
-      item.kind = completionKind(candidate);
+      item.detail = completionDetail(candidate, globals);
+      item.kind = completionKind(candidate, globals);
       item.replacementStart = static_cast<int64_t>(replacementStart);
       item.replacementEnd = static_cast<int64_t>(replacementEnd);
       items.push_back(std::move(item));
@@ -1108,6 +1493,25 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   py::dict class_dict;
   class_dict["__module__"] = "PhEngine";
   class_dict["__doc__"] = typeDoc(typeInfo);
+  py::dict reprGlobals;
+  reprGlobals["__phantom_repr_invoke"] =
+      py::cpp_function([typeInfo](py::object self) -> std::string {
+        return reflectedObjectRepr(typeInfo, self);
+      });
+  py::exec("def __phantom_repr(self):\n"
+           "    return __phantom_repr_invoke(self)\n",
+           reprGlobals);
+  class_dict["__repr__"] = reprGlobals["__phantom_repr"];
+  class_dict["__str__"] = reprGlobals["__phantom_repr"];
+  py::dict dirGlobals;
+  dirGlobals["__phantom_dir_invoke"] =
+      py::cpp_function([typeInfo](py::object self) -> py::list {
+        return reflectedObjectDir(typeInfo, self);
+      });
+  py::exec("def __phantom_dir(self):\n"
+           "    return __phantom_dir_invoke(self)\n",
+           dirGlobals);
+  class_dict["__dir__"] = dirGlobals["__phantom_dir"];
 
   if (typeInfo->isSingleton()) {
     class_dict["_instance"] = py::none();
@@ -1337,6 +1741,39 @@ PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
     if (!typeInfo)
       throw std::runtime_error("Unknown reflected type '" + name + "'");
     return describeTypeInfo(typeInfo);
+  });
+
+  m.def("describe_object", [](py::object object) {
+    auto *typeInfo = pythonObjectType(object);
+    if (!typeInfo)
+      throw std::runtime_error("Object is not a reflected Phantom type");
+    return describeTypeInfo(typeInfo);
+  });
+
+  m.def("describe_property", [](py::object target, const std::string &name) {
+    auto *typeInfo = typeInfoFromPythonSpecifier(target);
+    if (!typeInfo)
+      throw std::runtime_error("Target is not a reflected Phantom type");
+    PhTypeInfo *declaringType = nullptr;
+    const PhPropertyInfo *propertyInfo =
+        findPropertyInfo(typeInfo, name, &declaringType);
+    if (!propertyInfo)
+      throw std::runtime_error("Type '" + typeInfo->getName() +
+                               "' has no property '" + name + "'");
+    return describeProperty(propertyInfo, declaringType);
+  });
+
+  m.def("describe_method", [](py::object target, const std::string &name) {
+    auto *typeInfo = typeInfoFromPythonSpecifier(target);
+    if (!typeInfo)
+      throw std::runtime_error("Target is not a reflected Phantom type");
+    PhTypeInfo *declaringType = nullptr;
+    const PhMethodInfo *methodInfo =
+        findMethodInfo(typeInfo, name, &declaringType);
+    if (!methodInfo)
+      throw std::runtime_error("Type '" + typeInfo->getName() +
+                               "' has no method '" + name + "'");
+    return describeMethod(methodInfo, declaringType);
   });
 
   m.def("list_enums", []() { return sortedEnumNames(); });

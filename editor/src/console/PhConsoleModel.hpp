@@ -44,6 +44,9 @@ public:
   Q_INVOKABLE void refreshLanguages();
   Q_INVOKABLE void submit(const QString &code);
   Q_INVOKABLE QVariantList complete(const QString &code, int cursor);
+  Q_INVOKABLE QString previousHistory(const QString &draft);
+  Q_INVOKABLE QString nextHistory(const QString &draft);
+  Q_INVOKABLE void resetHistoryNavigation();
   Q_INVOKABLE void clear();
 
 signals:
@@ -61,5 +64,7 @@ private:
   std::vector<PhConsoleEntry> _entries;
   QString _language = "python";
   QStringList _languages;
+  QString _historyDraft;
+  int _historyIndex = -1;
   bool _ready = false;
 };

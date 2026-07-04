@@ -245,6 +245,24 @@ PhObject::getMethodParameterNames(const std::string &name) const {
   return names;
 }
 
+std::vector<std::string>
+PhObject::getMethodParameterTypeNames(const std::string &name) const {
+  void *adjustedObj = nullptr;
+  auto *type = PhTypeRegistry::getType(&typeid(*this));
+  auto *method =
+      findMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
+  if (!method)
+    throw std::runtime_error(
+        std::format("Type '{}' has no method '{}'", getTypeName(), name));
+
+  std::vector<std::string> typeNames;
+  const auto &parameterTypes = method->getParameterTypes();
+  typeNames.reserve(parameterTypes.size());
+  for (auto *parameterType : parameterTypes)
+    typeNames.push_back(reflectedTypeName(parameterType));
+  return typeNames;
+}
+
 PhVariant PhObject::getProperty(const std::string &name) const {
   void *adjustedObj = nullptr;
   auto *type = PhTypeRegistry::getType(&typeid(*this));
@@ -360,6 +378,9 @@ PH_REGISTRATION {
       .method("getMethodReturnTypeName", &PhObject::getMethodReturnTypeName)
       .parameter_names({"name"})
       .method("getMethodParameterNames", &PhObject::getMethodParameterNames)
+      .parameter_names({"name"})
+      .method("getMethodParameterTypeNames",
+              &PhObject::getMethodParameterTypeNames)
       .parameter_names({"name"})
       .method("getProperty", &PhObject::getProperty)
       .parameter_names({"name"})

@@ -198,6 +198,7 @@ RowLayout {
 
     Component { id: codeEditor
         Rectangle {
+            id: codeBox
             Layout.fillWidth: true
             implicitHeight: 160
             color: "#1e1e1e"
@@ -207,6 +208,7 @@ RowLayout {
             readonly property string modelText: prop.value ?? ""
             readonly property string syncKey: field.revisionKey + ":" + field.objectKey
             property var completionItems: []
+            property int completionIndex: -1
 
             function commitIfChanged() {
                 if (editor.text !== modelText)
@@ -219,7 +221,24 @@ RowLayout {
                 editor.text = editor.text.slice(0, start) + item.text + editor.text.slice(end)
                 editor.cursorPosition = start + item.text.length
                 completionItems = []
+                completionIndex = -1
                 editor.forceActiveFocus()
+            }
+
+            function applySelectedCompletion() {
+                if (completionItems.length === 0)
+                    return false
+                const index = Math.max(0, Math.min(completionIndex, completionItems.length - 1))
+                applyCompletion(completionItems[index])
+                return true
+            }
+
+            function moveCompletion(delta) {
+                if (completionItems.length === 0)
+                    return false
+                completionIndex = (completionIndex + delta + completionItems.length) % completionItems.length
+                completionPopup.positionCurrent()
+                return true
             }
 
             function requestCompletion() {
@@ -231,67 +250,23 @@ RowLayout {
                     return
                 }
                 completionItems = items.slice(0, 12)
+                completionIndex = completionItems.length > 0 ? 0 : -1
             }
 
             onModelTextChanged: if (!editor.activeFocus) editor.text = modelText
             onSyncKeyChanged: if (!editor.activeFocus) editor.text = modelText
             Component.onCompleted: editor.text = modelText
 
-            Rectangle {
-                visible: completionItems.length > 1
-                z: 10
+            PhCompletionPopup {
+                id: completionPopup
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.top
-                height: Math.min(160, completionList.contentHeight + 8)
-                color: "#202020"
-                border.color: "#3a3a3a"
-                radius: 3
-
-                ListView {
-                    id: completionList
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    clip: true
-                    model: completionItems
-
-                    delegate: Rectangle {
-                        width: completionList.width
-                        height: 24
-                        radius: 3
-                        color: completionMouse.containsMouse ? "#333333" : "transparent"
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 6
-                            anchors.rightMargin: 6
-                            spacing: 8
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: modelData.display.length > 0 ? modelData.display : modelData.text
-                                color: "#d4d4d4"
-                                font.pixelSize: 11
-                                font.family: "monospace"
-                                elide: Text.ElideRight
-                            }
-
-                            Text {
-                                text: modelData.kind
-                                color: "#808080"
-                                font.pixelSize: 10
-                                visible: modelData.kind.length > 0
-                            }
-                        }
-
-                        MouseArea {
-                            id: completionMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: applyCompletion(modelData)
-                        }
-                    }
-                }
+                items: codeBox.completionItems
+                currentIndex: codeBox.completionIndex
+                maximumHeight: 200
+                applyCompletion: item => codeBox.applyCompletion(item)
+                moveCurrentIndex: index => codeBox.completionIndex = index
             }
 
             ScrollView {
@@ -323,15 +298,29 @@ RowLayout {
                         } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Space) {
                             requestCompletion()
                             event.accepted = true
+                        } else if (event.key === Qt.Key_Down && completionItems.length > 0) {
+                            moveCompletion(1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Up && completionItems.length > 0) {
+                            moveCompletion(-1)
+                            event.accepted = true
+                        } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                   && completionItems.length > 0) {
+                            applySelectedCompletion()
+                            event.accepted = true
                         } else if (event.key === Qt.Key_Escape) {
                             if (completionItems.length > 0)
                                 completionItems = []
                             else
                                 text = modelText
+                            completionIndex = -1
                             focus = false
                             event.accepted = true
                         } else if (event.key === Qt.Key_Tab) {
-                            insert(cursorPosition, "    ")
+                            if (completionItems.length > 0)
+                                applySelectedCompletion()
+                            else
+                                insert(cursorPosition, "    ")
                             event.accepted = true
                         }
                     }
