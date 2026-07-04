@@ -1,4 +1,5 @@
 #include "PhImageTextureResource.hpp"
+#include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include <mutex>
@@ -20,9 +21,10 @@ PhImageTextureResource::PhImageTextureResource()
 PhImageTextureResource::~PhImageTextureResource() = default;
 
 void PhImageTextureResource::setSourcePath(const std::string &path) {
-  if (_impl->sourcePath == path)
+  const std::string shortened = PhFilePath::shorten(path);
+  if (_impl->sourcePath == shortened)
     return;
-  _impl->sourcePath = path;
+  _impl->sourcePath = shortened;
   _impl->image.reset();
   markGpuDirty();
   notifyPropertyChanged("sourcePath");

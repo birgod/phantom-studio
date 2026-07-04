@@ -1,4 +1,5 @@
 #include "PhMediaSourceResource.hpp"
+#include "PhFilePath.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <avbridge.h>
@@ -19,7 +20,7 @@ PhMediaSourceResource::PhMediaSourceResource()
 PhMediaSourceResource::~PhMediaSourceResource() = default;
 
 void PhMediaSourceResource::setSourcePath(const std::string &path) {
-  _impl->sourcePath = path;
+  _impl->sourcePath = PhFilePath::shorten(path);
 }
 
 const std::string &PhMediaSourceResource::getSourcePath() const {
@@ -35,8 +36,9 @@ void PhMediaSourceResource::onLoad() {
   if (_impl->sourcePath.empty())
     return;
 
+  const std::string resolved = PhFilePath::resolveString(_impl->sourcePath);
   avb_media_probe probe{};
-  if (avb_probe_media(_impl->sourcePath.c_str(), nullptr, &probe) != AVB_OK) {
+  if (avb_probe_media(resolved.c_str(), nullptr, &probe) != AVB_OK) {
     PH_LOG_WARN("PhMediaSourceResource: probe failed for '{}': {}",
                 _impl->sourcePath, probe.error);
     return;

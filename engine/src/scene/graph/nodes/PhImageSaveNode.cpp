@@ -1,4 +1,5 @@
 #include "PhImageSaveNode.hpp"
+#include "PhFilePath.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
@@ -25,9 +26,10 @@ PhImageSaveNode::~PhImageSaveNode() = default;
 
 const std::string &PhImageSaveNode::path() const { return _impl->path; }
 void PhImageSaveNode::setPath(const std::string &path) {
-  if (_impl->path == path)
+  const std::string shortened = PhFilePath::shorten(path);
+  if (_impl->path == shortened)
     return;
-  _impl->path = path;
+  _impl->path = shortened;
   notifyPropertyChanged("path");
 }
 

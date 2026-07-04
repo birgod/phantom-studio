@@ -68,10 +68,11 @@ const std::string &PhScriptResource::sourcePath() const {
 }
 
 void PhScriptResource::setSourcePath(const std::string &path) {
-  if (_impl->sourcePath == path)
+  const std::string shortened = PhFilePath::shorten(path);
+  if (_impl->sourcePath == shortened)
     return;
-  _impl->sourcePath = path;
-  const std::string inferred = inferLanguageForPath(path);
+  _impl->sourcePath = shortened;
+  const std::string inferred = inferLanguageForPath(_impl->sourcePath);
   if (!inferred.empty())
     _impl->language = inferred;
   markDirty();

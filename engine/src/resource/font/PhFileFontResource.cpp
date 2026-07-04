@@ -1,10 +1,12 @@
 #include "PhFileFontResource.hpp"
+#include "PhFilePath.hpp"
 #include "PhReflection.hpp"
 
 void PhFileFontResource::setSourcePath(const std::string &path) {
-  if (_sourcePath == path)
+  const std::string shortened = PhFilePath::shorten(path);
+  if (_sourcePath == shortened)
     return;
-  _sourcePath = path;
+  _sourcePath = shortened;
   reloadFace();
 }
 
@@ -13,7 +15,7 @@ const std::string &PhFileFontResource::getSourcePath() const {
 }
 
 bool PhFileFontResource::loadSource(const std::string &path) {
-  _sourcePath = path;
+  _sourcePath = PhFilePath::shorten(path);
   return true;
 }
 

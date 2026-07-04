@@ -1,4 +1,5 @@
 #include "PhMediaDecoder.hpp"
+#include "PhFilePath.hpp"
 #include "PhImage.hpp"
 #include "PhLog.hpp"
 #include <avbridge.h>
@@ -77,7 +78,8 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
   opts.audio_sample_rate = audioSampleRate;
   opts.audio_channels = audioChannels;
 
-  avb_result r = avb_decoder_open(&_impl->dec, path.c_str(), &opts);
+  const std::string resolved = PhFilePath::resolveString(path);
+  avb_result r = avb_decoder_open(&_impl->dec, resolved.c_str(), &opts);
   if (r != AVB_OK) {
     if (_impl->dec) {
       const char *e = avb_decoder_get_last_error(_impl->dec);

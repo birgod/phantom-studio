@@ -3,6 +3,7 @@
 #include "PhAudioServer.hpp"
 #include "PhAudioSource.hpp"
 #include "PhEngine.hpp"
+#include "PhFilePath.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhReflection.hpp"
 #include <cstring>
@@ -46,7 +47,7 @@ PhAudioClipResource::PhAudioClipResource() : _impl(std::make_unique<Impl>()) {}
 PhAudioClipResource::~PhAudioClipResource() = default;
 
 void PhAudioClipResource::setSourcePath(const std::string &path) {
-  _impl->sourcePath = path;
+  _impl->sourcePath = PhFilePath::shorten(path);
   _impl->pcm.reset();
 }
 

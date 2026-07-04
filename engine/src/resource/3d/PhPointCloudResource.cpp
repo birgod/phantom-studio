@@ -1,5 +1,6 @@
 #include "PhPointCloudResource.hpp"
 #include "PhEngine.hpp"
+#include "PhFilePath.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
@@ -66,10 +67,11 @@ const PhPointCloud &PhPointCloudResource::getPointCloud() const {
 }
 
 void PhPointCloudResource::setSourcePath(const std::string &path) {
-  if (_impl->sourcePath == path) {
+  const std::string shortened = PhFilePath::shorten(path);
+  if (_impl->sourcePath == shortened) {
     return;
   }
-  _impl->sourcePath = path;
+  _impl->sourcePath = shortened;
   {
     std::lock_guard lock(_impl->gpuMutex);
     _impl->pointCloud.clear();
@@ -101,7 +103,7 @@ bool PhPointCloudResource::saveSource(const std::string &path) const {
   if (!codec) {
     return false;
   }
-  return codec->encode(path, _impl->pointCloud);
+  return codec->encode(PhFilePath::resolveString(path), _impl->pointCloud);
 }
 
 uint32_t PhPointCloudResource::getPointCount() const {
@@ -200,7 +202,7 @@ void PhPointCloudResource::onLoad() {
   }
 
   PhPointCloud pointCloud;
-  if (codec->decode(_impl->sourcePath, pointCloud)) {
+  if (codec->decode(PhFilePath::resolveString(_impl->sourcePath), pointCloud)) {
     setPointCloud(std::move(pointCloud));
   }
 }

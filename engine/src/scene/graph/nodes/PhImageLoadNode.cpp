@@ -1,4 +1,5 @@
 #include "PhImageLoadNode.hpp"
+#include "PhFilePath.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
@@ -24,9 +25,10 @@ PhImageLoadNode::~PhImageLoadNode() = default;
 const std::string &PhImageLoadNode::path() const { return _impl->path; }
 
 void PhImageLoadNode::setPath(const std::string &path) {
-  if (_impl->path == path)
+  const std::string shortened = PhFilePath::shorten(path);
+  if (_impl->path == shortened)
     return;
-  _impl->path = path;
+  _impl->path = shortened;
   notifyPropertyChanged("path");
 }
 

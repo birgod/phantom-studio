@@ -187,6 +187,48 @@ std::string PhFilePath::resolveString(std::string_view path) {
   return toUtf8(resolve(path));
 }
 
+std::string PhFilePath::shorten(std::string_view path) {
+  if (path.empty() || hasVirtualPrefix(path))
+    return std::string(path);
+
+  std::error_code ec;
+  std::filesystem::path absolute =
+      std::filesystem::weakly_canonical(fromUtf8(path), ec);
+  if (ec)
+    absolute = std::filesystem::absolute(fromUtf8(path), ec);
+  if (ec)
+    return std::string(path);
+
+  // Most specific root first: assets:// lives inside project://.
+  const std::pair<std::string_view, std::filesystem::path> roots[] = {
+      {AssetsPrefix, assetsRoot()},
+      {ProjectPrefix, projectRoot()},
+  };
+
+  for (const auto &[prefix, root] : roots) {
+    if (root.empty())
+      continue;
+    std::error_code rec;
+    std::filesystem::path rootAbs = std::filesystem::weakly_canonical(root, rec);
+    if (rec)
+      rootAbs = root;
+
+    const std::filesystem::path relative = absolute.lexically_relative(rootAbs);
+    if (relative.empty())
+      continue;
+    const std::string first = toUtf8(*relative.begin());
+    if (first.empty() || first == "." || first == "..")
+      continue;
+
+    std::string result(prefix);
+    std::string rel = toUtf8(relative);
+    std::replace(rel.begin(), rel.end(), '\\', '/');
+    result += rel;
+    return result;
+  }
+  return std::string(path);
+}
+
 std::filesystem::path PhFilePath::fromUtf8(std::string_view path) {
 #if defined(__cpp_char8_t)
   std::u8string u8;

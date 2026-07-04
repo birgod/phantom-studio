@@ -46,9 +46,10 @@ const std::string &PhTextResource::sourcePath() const {
 }
 
 void PhTextResource::setSourcePath(const std::string &path) {
-  if (_impl->sourcePath == path)
+  const std::string shortened = PhFilePath::shorten(path);
+  if (_impl->sourcePath == shortened)
     return;
-  _impl->sourcePath = path;
+  _impl->sourcePath = shortened;
   markDirty();
   notifyPropertyChanged("sourcePath");
 }

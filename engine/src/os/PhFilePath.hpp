@@ -30,6 +30,12 @@ public:
 
   static std::filesystem::path resolve(std::string_view path);
   static std::string resolveString(std::string_view path);
+
+  // Reverse of resolve(): rewrite an absolute path that lives inside a project
+  // root back to its virtual form (assets:// preferred over project://). Paths
+  // already virtual, or outside every project root, are returned unchanged so
+  // external references keep their absolute path.
+  static std::string shorten(std::string_view path);
   static std::filesystem::path fromUtf8(std::string_view path);
   static std::string toUtf8(const std::filesystem::path &path);
   static bool hasVirtualPrefix(std::string_view path);
