@@ -29,6 +29,7 @@
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhRemoveGroupSlotCommand.hpp>
 #include <PhResource.hpp>
+#include <PhUngroupNodesCommand.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
 #include <PhSceneObjectDirectory.hpp>
@@ -659,8 +660,17 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   }
 
   QMenu menu(parent);
+
+  // Group the current multi-selection (falling back to just this node). Hidden
+  // for anchors, which cannot be grouped.
+  QStringList groupSel =
+      _canvasSelection.contains(id) ? _canvasSelection : QStringList{id};
+  menu.addAction(tr("Group Selection (%1)").arg(groupSel.size()), this,
+                 [this, groupSel] { groupNodes(groupSel); });
+
   if (isGroup) {
     menu.addAction(tr("Enter Group"), this, [this, id] { enterGroup(id); });
+    menu.addAction(tr("Ungroup"), this, [this, id] { ungroupNode(id); });
     menu.addAction(tr("Save as Prefab…"), this, [this, id, parent] {
       const QString path = QFileDialog::getSaveFileName(
           parent, tr("Save Group Prefab"), QString(),
@@ -694,6 +704,14 @@ void PhGraphModel::showNodeMenu(const QString &id) {
 void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   QMenu menu(parent);
+
+  // Group the current selection, if any, from the canvas background too.
+  if (!_canvasSelection.isEmpty()) {
+    const QStringList sel = _canvasSelection;
+    menu.addAction(tr("Group Selection (%1)").arg(sel.size()), this,
+                   [this, sel] { groupNodes(sel); });
+    menu.addSeparator();
+  }
 
   // Group node types into submenus by their reflected "category" metadata
   // (nodes/plugins self-declare via type_meta("category", ...)). Uncategorized
@@ -1212,6 +1230,10 @@ void PhGraphModel::exitToDepth(int depth) {
   refresh();
 }
 
+void PhGraphModel::setCanvasSelection(const QStringList &ids) {
+  _canvasSelection = ids;
+}
+
 void PhGraphModel::groupNodes(const QStringList &ids) {
   if (ids.isEmpty() || !hasCurrentGraphScene() || !_cs)
     return;
@@ -1224,6 +1246,24 @@ void PhGraphModel::groupNodes(const QStringList &ids) {
       runSceneTask([cs = _cs, groupId, nodeIds](PhGraphScene &scene) {
         cs->execute(std::make_unique<PhGroupNodesCommand>(&scene, groupId,
                                                           nodeIds));
+      });
+  if (synchronized)
+    refresh();
+}
+
+void PhGraphModel::ungroupNode(const QString &id) {
+  if (!hasCurrentGraphScene() || !_cs)
+    return;
+  const std::string containerId = currentGroupId().toStdString();
+  const std::string targetId = id.toStdString();
+  const bool synchronized =
+      runSceneTask([cs = _cs, containerId, targetId](PhGraphScene &scene) {
+        auto *container = scene.containerForGroup(containerId);
+        if (!container ||
+            !dynamic_cast<PhGroupNode *>(container->findNode(targetId)))
+          return;
+        cs->execute(std::make_unique<PhUngroupNodesCommand>(&scene, containerId,
+                                                            targetId));
       });
   if (synchronized)
     refresh();

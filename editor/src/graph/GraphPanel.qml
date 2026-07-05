@@ -40,7 +40,22 @@ Rectangle {
     property var live: ({})
     property int rev: 0
 
+    // Primary selection (mirrored to the outliner/inspector hub) plus the full
+    // multi-selection set (id -> true) used for group/delete/drag.
     property string selectedNodeId: ""
+    property var selectedIds: ({})
+
+    // Marquee (rubber-band) selection state, in screen coordinates.
+    property bool marqueeActive: false
+    property real marqueeX0: 0
+    property real marqueeY0: 0
+    property real marqueeX1: 0
+    property real marqueeY1: 0
+    // Per-node start positions captured at the start of a (multi) drag.
+    property var dragStart: ({})
+
+    // Keep the model informed of the selection so native menus can act on it.
+    onSelectedIdsChanged: if (graphModel) graphModel.setCanvasSelection(selectionList())
 
     // Breadcrumb path (root -> current group) as [{id,name}].
     property var breadcrumbData: []
@@ -143,6 +158,51 @@ Rectangle {
         if (n.asyncRunning)
             return "#569cd6"
         return "#808080"
+    }
+
+    // ── Selection helpers ─────────────────────────────────────────────────────
+    function isSelected(id) { return id in selectedIds }
+    function selectionList() { return Object.keys(selectedIds) }
+    // Inform the shared hub of the primary selection (empty picks the scene).
+    function syncPrimary(id) { selectedNodeId = id; graphModel.selectNode(id) }
+    function selectOnly(id) {
+        var m = {}; m[id] = true; selectedIds = m
+        syncPrimary(id)
+    }
+    function toggleSelect(id) {
+        var m = Object.assign({}, selectedIds)
+        if (id in m) {
+            delete m[id]; selectedIds = m
+            var keys = Object.keys(m)
+            syncPrimary(keys.length ? keys[keys.length - 1] : "")
+        } else {
+            m[id] = true; selectedIds = m
+            syncPrimary(id)
+        }
+    }
+    function clearSelection() {
+        selectedIds = ({}); selectedNodeId = ""
+        graphModel.selectNode("")
+    }
+    // Add every node whose box intersects the current marquee to the selection.
+    function applyMarquee() {
+        if (Math.abs(marqueeX1 - marqueeX0) < 3 && Math.abs(marqueeY1 - marqueeY0) < 3)
+            return // treat a tiny drag as a click (selection already cleared)
+        var a = world.mapFromItem(bg, Math.min(marqueeX0, marqueeX1),
+                                  Math.min(marqueeY0, marqueeY1))
+        var b = world.mapFromItem(bg, Math.max(marqueeX0, marqueeX1),
+                                  Math.max(marqueeY0, marqueeY1))
+        var m = Object.assign({}, selectedIds)
+        for (var i = 0; i < nodeData.length; ++i) {
+            var n = nodeData[i]
+            var nx = nodeX(n.id, n.x), ny = nodeY(n.id, n.y)
+            var nw = nodeWidthOf(n), nh = nodeHeight(n)
+            if (nx < b.x && nx + nw > a.x && ny < b.y && ny + nh > a.y)
+                m[n.id] = true
+        }
+        selectedIds = m
+        var keys = Object.keys(m)
+        syncPrimary(keys.length ? keys[keys.length - 1] : "")
     }
 
     function nodeX(id, fallback) { return (id in live && live[id].x !== undefined) ? live[id].x : fallback }
@@ -316,7 +376,15 @@ Rectangle {
             root.nodePreviews = graphModel.nodePreviews()
         }
         // Outliner (or another editor) selected a node: mirror the highlight.
-        function onSelectionChanged(id) { root.selectedNodeId = id }
+        // Keep the local multi-selection when the incoming id is already part of
+        // it (this also absorbs the echo of our own selectNode calls).
+        function onSelectionChanged(id) {
+            if (id === "") { root.selectedIds = ({}); root.selectedNodeId = ""; return }
+            if (root.isSelected(id)) { root.selectedNodeId = id; return }
+            var m = {}; m[id] = true
+            root.selectedIds = m
+            root.selectedNodeId = id
+        }
         function onBreadcrumbChanged() {
             root.breadcrumbData = graphModel ? graphModel.breadcrumb() : []
         }
@@ -352,16 +420,18 @@ Rectangle {
                 e.accepted = true; return
             }
             // Ctrl+G groups the current selection into a new sub-graph.
-            if (e.key === Qt.Key_G && selectedNodeId !== "") {
-                graphModel.groupNodes([selectedNodeId])
-                selectedNodeId = ""
+            if (e.key === Qt.Key_G && selectionList().length > 0) {
+                graphModel.groupNodes(selectionList())
+                clearSelection()
                 e.accepted = true; return
             }
         }
         if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace)
-                && selectedNodeId !== "") {
-            graphModel.removeNode(selectedNodeId)
-            selectedNodeId = ""
+                && selectionList().length > 0) {
+            var ids = selectionList()
+            for (var i = 0; i < ids.length; ++i)
+                graphModel.removeNode(ids[i])
+            clearSelection()
             e.accepted = true
         }
     }
@@ -382,9 +452,18 @@ Rectangle {
                 graphModel.showAddMenu(w.x, w.y)
                 return
             }
-            root.selectedNodeId = ""
-            graphModel.selectNode("")
-            lastX = m.x; lastY = m.y; panning = true
+            // Middle button, or Shift+left, pans the view; plain/Ctrl left
+            // starts a marquee selection.
+            if (m.button === Qt.MiddleButton
+                    || (m.modifiers & Qt.ShiftModifier)) {
+                lastX = m.x; lastY = m.y; panning = true
+                return
+            }
+            if (!(m.modifiers & Qt.ControlModifier))
+                root.clearSelection()
+            root.marqueeActive = true
+            root.marqueeX0 = m.x; root.marqueeY0 = m.y
+            root.marqueeX1 = m.x; root.marqueeY1 = m.y
         }
         onPositionChanged: (m) => {
             if (root.linking) {
@@ -396,12 +475,20 @@ Rectangle {
                 world.x += m.x - lastX
                 world.y += m.y - lastY
                 lastX = m.x; lastY = m.y
+                return
+            }
+            if (root.marqueeActive) {
+                root.marqueeX1 = m.x; root.marqueeY1 = m.y
             }
         }
         onReleased: (m) => {
             if (root.linking) {
                 var w = world.mapFromItem(bg, m.x, m.y)
                 root.finishLinkAt(w.x, w.y)
+            }
+            if (root.marqueeActive) {
+                root.applyMarquee()
+                root.marqueeActive = false
             }
             panning = false
         }
@@ -669,8 +756,7 @@ Rectangle {
                 // from each param editor (whose controls consume the press, so
                 // nodeBody never sees it).
                 function selectSelf() {
-                    root.selectedNodeId = nodeId
-                    graphModel.selectNode(nodeId)
+                    root.selectOnly(nodeId)
                 }
 
                 // Position is a single source of truth: live override (during a
@@ -702,11 +788,14 @@ Rectangle {
                     function commitMove() {
                         if (!moving)
                             return
-                        var p = root.live[nodeRect.nodeId]
-                        if (p)
-                            graphModel.setNodePosition(
-                                nodeRect.nodeId, p.x, p.y)
+                        var ids = Object.keys(root.dragStart)
+                        for (var i = 0; i < ids.length; ++i) {
+                            var p = root.live[ids[i]]
+                            if (p)
+                                graphModel.setNodePosition(ids[i], p.x, p.y)
+                        }
                         moving = false
+                        root.dragStart = ({})
                         graphModel.endEdit()
                     }
                     // Double-clicking a group descends into its sub-graph.
@@ -716,18 +805,39 @@ Rectangle {
                             graphModel.enterGroup(nodeRect.nodeId)
                     }
                     onPressed: (m) => {
-                        nodeRect.selectSelf()
                         root.forceActiveFocus()
                         if (m.button === Qt.RightButton) {
+                            if (!root.isSelected(nodeRect.nodeId))
+                                root.selectOnly(nodeRect.nodeId)
                             graphModel.showNodeMenu(nodeRect.nodeId)
                             return
                         }
-                        // Locked nodes can be selected but not dragged.
+                        // Shift/Ctrl toggles this node in the selection (no drag).
+                        if (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) {
+                            root.toggleSelect(nodeRect.nodeId)
+                            return
+                        }
+                        // Plain click on an unselected node selects only it;
+                        // clicking one already in the set keeps the set so the
+                        // whole selection can be dragged together.
+                        if (!root.isSelected(nodeRect.nodeId))
+                            root.selectOnly(nodeRect.nodeId)
                         if (nodeRect.locked)
                             return
                         var w = world.mapFromItem(nodeBody, m.x, m.y)
                         grabDX = w.x - root.nodeX(nodeRect.nodeId, modelData.x)
                         grabDY = w.y - root.nodeY(nodeRect.nodeId, modelData.y)
+                        // Capture start positions of every (unlocked) selected node.
+                        var start = {}
+                        var ids = root.selectionList()
+                        for (var i = 0; i < ids.length; ++i) {
+                            var n = root.nodeById[ids[i]]
+                            if (!n || n.locked === true)
+                                continue
+                            start[ids[i]] = { x: root.nodeX(ids[i], n.x),
+                                              y: root.nodeY(ids[i], n.y) }
+                        }
+                        root.dragStart = start
                         moving = true
                         graphModel.beginEdit()
                     }
@@ -735,19 +845,25 @@ Rectangle {
                         if (!moving)
                             return
                         var w = world.mapFromItem(nodeBody, m.x, m.y)
-                        root.live[nodeRect.nodeId] =
-                            { x: w.x - grabDX, y: w.y - grabDY }
+                        var self = root.dragStart[nodeRect.nodeId]
+                        var nx = w.x - grabDX, ny = w.y - grabDY
+                        var dx = self ? nx - self.x : 0
+                        var dy = self ? ny - self.y : 0
+                        var ids = Object.keys(root.dragStart)
+                        for (var i = 0; i < ids.length; ++i) {
+                            var st = root.dragStart[ids[i]]
+                            var px = st.x + dx, py = st.y + dy
+                            root.live[ids[i]] = { x: px, y: py }
+                            graphModel.setNodePosition(ids[i], px, py)
+                        }
                         root.rev++
-                        graphModel.setNodePosition(
-                            nodeRect.nodeId,
-                            root.live[nodeRect.nodeId].x,
-                            root.live[nodeRect.nodeId].y)
                     }
                     onReleased: commitMove()
                     onCanceled: {
                         if (!moving)
                             return
                         moving = false
+                        root.dragStart = ({})
                         graphModel.endEdit()
                     }
                 }
@@ -1030,8 +1146,8 @@ Rectangle {
                     anchors.fill: parent
                     radius: nodeRect.radius
                     color: "transparent"
-                    border.color: root.selectedNodeId === nodeRect.nodeId ? "#007acc" : "#3f3f46"
-                    border.width: root.selectedNodeId === nodeRect.nodeId ? 2 : 1
+                    border.color: (root.selectedIds, root.isSelected(nodeRect.nodeId)) ? "#007acc" : "#3f3f46"
+                    border.width: (root.selectedIds, root.isSelected(nodeRect.nodeId)) ? 2 : 1
                 }
 
                 // Input ports (left edge).
@@ -1211,6 +1327,19 @@ Rectangle {
     FrameAnimation {
         running: true
         onTriggered: fpsText.sceneFps = graphModel ? graphModel.sceneFps() : 0
+    }
+
+    // ── Marquee (rubber-band) selection rectangle, in screen coordinates ──────
+    Rectangle {
+        visible: root.marqueeActive
+        z: 4
+        x: Math.min(root.marqueeX0, root.marqueeX1)
+        y: Math.min(root.marqueeY0, root.marqueeY1)
+        width: Math.abs(root.marqueeX1 - root.marqueeX0)
+        height: Math.abs(root.marqueeY1 - root.marqueeY0)
+        color: "#3399ff22"
+        border.color: "#3399ff"
+        border.width: 1
     }
 
     // ── Breadcrumb: "Root > AAA > BBB", shown only inside a group ──────────────

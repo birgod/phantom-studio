@@ -10,6 +10,7 @@
 #include "PhGroupNode.hpp"
 #include "PhRef.hpp"
 #include "PhVector.hpp"
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -101,7 +102,19 @@ private:
   }
 
   void build(PhGraphScene &scene, PhGraphContainer &container) {
-    std::unordered_set<std::string> selected(_nodeIds.begin(), _nodeIds.end());
+    // Interface anchors belong to their group and must never be pulled into a
+    // new one; drop them (and any unknown ids) from the selection.
+    std::unordered_set<std::string> selected;
+    _nodeIds.erase(
+        std::remove_if(_nodeIds.begin(), _nodeIds.end(),
+                       [&](const std::string &id) {
+                         auto *n = container.findNode(id);
+                         return !n || dynamic_cast<PhGraphInterfaceNode *>(n);
+                       }),
+        _nodeIds.end());
+    selected.insert(_nodeIds.begin(), _nodeIds.end());
+    if (selected.empty())
+      return;
 
     // Classify the current edges before anything moves.
     std::vector<PhGraphConnection *> internal, inbound, outbound;

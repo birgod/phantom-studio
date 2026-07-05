@@ -16,6 +16,7 @@
 #include <PhDoNNode.hpp>
 #include <PhGroupNodesCommand.hpp>
 #include <PhRemoveGroupSlotCommand.hpp>
+#include <PhUngroupNodesCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhFlipFlopNode.hpp>
 #include <PhGateNode.hpp>
@@ -784,6 +785,52 @@ TEST(PhGraphGroupTest, FlipInterfaceSlotToExecTrigger) {
   commands.redo();
   EXPECT_TRUE(scene.findPort(slot.externalPortId)->isExec());
   EXPECT_EQ(scene.getConnections().size(), 0u);
+}
+
+TEST(PhGraphGroupTest, UngroupRestoresFlatGraph) {
+  PhCommandServer commands;
+  PhGraphScene scene;
+  auto a = std::make_shared<PhValueNode>();
+  auto b = std::make_shared<PhValueNode>();
+  auto math = std::make_shared<PhMathNode>();
+  auto log = std::make_shared<PhLogNode>();
+  a->setValue(9.0);
+  b->setValue(4.0);
+  math->setOperation(PhMathNode::Operation::Subtract);
+  auto *ap = scene.addNode(a);
+  auto *bp = scene.addNode(b);
+  auto *mp = scene.addNode(math);
+  auto *lp = scene.addNode(log);
+  scene.connect(ap->getOutputs()[0], mp->getInputs()[0]);
+  scene.connect(bp->getOutputs()[0], mp->getInputs()[1]);
+  scene.connect(mp->getOutputs()[0], lp->getInputs()[0]);
+
+  commands.execute(std::make_unique<PhGroupNodesCommand>(
+      &scene, std::string{}, std::vector<std::string>{math->getId()}));
+  auto *group = dynamic_cast<PhGroupNode *>(scene.getNodes().back());
+  ASSERT_NE(group, nullptr);
+  scene.process();
+  ASSERT_DOUBLE_EQ(log->lastValue().toReal(), 5.0);
+
+  // Ungroup: math returns to the root and the wiring is reconnected directly.
+  commands.execute(std::make_unique<PhUngroupNodesCommand>(&scene, std::string{},
+                                                           group->getId()));
+  EXPECT_NE(scene.findNode(math->getId()), nullptr);
+  EXPECT_EQ(dynamic_cast<PhGroupNode *>(scene.getNodes().back()) == group,
+            false); // group detached from the scene
+  scene.process();
+  EXPECT_DOUBLE_EQ(log->lastValue().toReal(), 5.0);
+
+  // Undo re-groups; redo dissolves again. Both keep the result correct.
+  commands.undo();
+  EXPECT_EQ(scene.findNode(math->getId()), nullptr); // back inside the group
+  scene.process();
+  EXPECT_DOUBLE_EQ(log->lastValue().toReal(), 5.0);
+
+  commands.redo();
+  EXPECT_NE(scene.findNode(math->getId()), nullptr);
+  scene.process();
+  EXPECT_DOUBLE_EQ(log->lastValue().toReal(), 5.0);
 }
 
 TEST(PhGraphGroupTest, GroupNodesCommandPromotesBoundaries) {

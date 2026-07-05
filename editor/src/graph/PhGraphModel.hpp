@@ -63,8 +63,13 @@ public:
   Q_INVOKABLE void enterGroup(const QString &id);
   // Ascend to the given breadcrumb depth (0 = root).
   Q_INVOKABLE void exitToDepth(int depth);
+  // The canvas pushes its current multi-selection here so native context menus
+  // can offer "Group Selection" for the whole set.
+  Q_INVOKABLE void setCanvasSelection(const QStringList &ids);
   // Wrap the given sibling nodes into a new group in the current view.
   Q_INVOKABLE void groupNodes(const QStringList &ids);
+  // Dissolve a group in the current view, moving its children out.
+  Q_INVOKABLE void ungroupNode(const QString &id);
   // Add / remove an interface slot on the currently open group. output=false
   // adds an input, output=true adds an output; exec picks the port kind.
   Q_INVOKABLE void addGroupSlot(bool output, bool exec, const QString &name);
@@ -153,6 +158,7 @@ private:
   // root). All snapshots and structural edits are scoped to this container.
   std::vector<std::string> _containerPath;
   QVariantList _breadcrumbSnapshot;
+  QStringList _canvasSelection;
   PhCommandServer *_cs = nullptr;
   PhSelectionModel *_selection = nullptr;
   std::string _propertyEditSceneId;
