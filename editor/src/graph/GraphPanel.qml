@@ -53,6 +53,11 @@ Rectangle {
     property real marqueeY1: 0
     // Per-node start positions captured at the start of a (multi) drag.
     property var dragStart: ({})
+    // True while a node drag is in progress. A snapshot rebuild during a drag
+    // destroys the grabbing delegate and cancels the move, so rebuilds are
+    // deferred until the drag ends.
+    property bool dragging: false
+    property bool pendingRebuild: false
 
     // Keep the model informed of the selection so native menus can act on it.
     onSelectedIdsChanged: if (graphModel) graphModel.setCanvasSelection(selectionList())
@@ -183,6 +188,14 @@ Rectangle {
     function clearSelection() {
         selectedIds = ({}); selectedNodeId = ""
         graphModel.selectNode("")
+    }
+    // Called when a drag ends: flush any rebuild that arrived mid-drag.
+    function endDrag() {
+        dragging = false
+        if (pendingRebuild) {
+            pendingRebuild = false
+            rebuild()
+        }
     }
     // Add every node whose box intersects the current marquee to the selection.
     function applyMarquee() {
@@ -368,7 +381,13 @@ Rectangle {
 
     Connections {
         target: graphModel
-        function onGraphChanged() { root.rebuild() }
+        function onGraphChanged() {
+            // Never rebuild delegates mid-drag (it cancels the grab); defer.
+            if (root.dragging)
+                root.pendingRebuild = true
+            else
+                root.rebuild()
+        }
         function onPortValuesChanged() {
             root.updatePortValues(graphModel.portValues())
         }
@@ -784,7 +803,33 @@ Rectangle {
                     // world coords (zoom-aware via mapFromItem).
                     property real grabDX: 0
                     property real grabDY: 0
+                    // "armed" = pressed and eligible to drag; "moving" = an edit
+                    // session is actually open. The gap between them is the drag
+                    // threshold, so a plain click never opens (and commits) a
+                    // no-op property edit — whose async refresh would otherwise
+                    // rebuild the delegates and cancel the next interaction.
+                    property bool armed: false
                     property bool moving: false
+                    property real pressX: 0
+                    property real pressY: 0
+                    function beginDrag() {
+                        var start = {}
+                        var ids = root.selectionList()
+                        for (var i = 0; i < ids.length; ++i) {
+                            var n = root.nodeById[ids[i]]
+                            if (!n || n.locked === true)
+                                continue
+                            start[ids[i]] = { x: root.nodeX(ids[i], n.x),
+                                              y: root.nodeY(ids[i], n.y) }
+                        }
+                        if (!(nodeRect.nodeId in start))
+                            start[nodeRect.nodeId] = { x: root.nodeX(nodeRect.nodeId, modelData.x),
+                                                       y: root.nodeY(nodeRect.nodeId, modelData.y) }
+                        root.dragStart = start
+                        moving = true
+                        root.dragging = true
+                        graphModel.beginEdit()
+                    }
                     function commitMove() {
                         if (!moving)
                             return
@@ -796,6 +841,7 @@ Rectangle {
                         }
                         moving = false
                         root.dragStart = ({})
+                        root.endDrag()
                         graphModel.endEdit()
                     }
                     // Double-clicking a group descends into its sub-graph.
@@ -824,26 +870,22 @@ Rectangle {
                             root.selectOnly(nodeRect.nodeId)
                         if (nodeRect.locked)
                             return
+                        // Arm a drag; it starts on the first move past the
+                        // threshold (see onPositionChanged).
                         var w = world.mapFromItem(nodeBody, m.x, m.y)
                         grabDX = w.x - root.nodeX(nodeRect.nodeId, modelData.x)
                         grabDY = w.y - root.nodeY(nodeRect.nodeId, modelData.y)
-                        // Capture start positions of every (unlocked) selected node.
-                        var start = {}
-                        var ids = root.selectionList()
-                        for (var i = 0; i < ids.length; ++i) {
-                            var n = root.nodeById[ids[i]]
-                            if (!n || n.locked === true)
-                                continue
-                            start[ids[i]] = { x: root.nodeX(ids[i], n.x),
-                                              y: root.nodeY(ids[i], n.y) }
-                        }
-                        root.dragStart = start
-                        moving = true
-                        graphModel.beginEdit()
+                        pressX = m.x; pressY = m.y
+                        armed = true
                     }
                     onPositionChanged: (m) => {
-                        if (!moving)
+                        if (!armed)
                             return
+                        if (!moving) {
+                            if (Math.abs(m.x - pressX) + Math.abs(m.y - pressY) < 4)
+                                return
+                            beginDrag()
+                        }
                         var w = world.mapFromItem(nodeBody, m.x, m.y)
                         var self = root.dragStart[nodeRect.nodeId]
                         var nx = w.x - grabDX, ny = w.y - grabDY
@@ -858,12 +900,14 @@ Rectangle {
                         }
                         root.rev++
                     }
-                    onReleased: commitMove()
+                    onReleased: { armed = false; commitMove() }
                     onCanceled: {
+                        armed = false
                         if (!moving)
                             return
                         moving = false
                         root.dragStart = ({})
+                        root.endDrag()
                         graphModel.endEdit()
                     }
                 }
