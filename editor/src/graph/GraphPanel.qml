@@ -829,6 +829,7 @@ Rectangle {
                         moving = true
                         root.dragging = true
                         graphModel.beginEdit()
+                        graphModel.beginNodeDrag()
                     }
                     function commitMove() {
                         if (!moving)
@@ -843,6 +844,7 @@ Rectangle {
                         root.dragStart = ({})
                         root.endDrag()
                         graphModel.endEdit()
+                        graphModel.endNodeDrag()
                     }
                     // Double-clicking a group descends into its sub-graph.
                     onDoubleClicked: (m) => {
@@ -891,12 +893,14 @@ Rectangle {
                         var nx = w.x - grabDX, ny = w.y - grabDY
                         var dx = self ? nx - self.x : 0
                         var dy = self ? ny - self.y : 0
+                        // Only update the local live overrides while dragging;
+                        // the engine positions are committed once on release
+                        // (setNodePosition per node per move is a cross-thread
+                        // post and gets expensive with a large selection).
                         var ids = Object.keys(root.dragStart)
                         for (var i = 0; i < ids.length; ++i) {
                             var st = root.dragStart[ids[i]]
-                            var px = st.x + dx, py = st.y + dy
-                            root.live[ids[i]] = { x: px, y: py }
-                            graphModel.setNodePosition(ids[i], px, py)
+                            root.live[ids[i]] = { x: st.x + dx, y: st.y + dy }
                         }
                         root.rev++
                     }
@@ -909,6 +913,7 @@ Rectangle {
                         root.dragStart = ({})
                         root.endDrag()
                         graphModel.endEdit()
+                        graphModel.endNodeDrag()
                     }
                 }
 

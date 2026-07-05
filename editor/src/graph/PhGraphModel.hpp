@@ -98,6 +98,10 @@ public:
   // command for the whole gesture and one graphChanged.
   Q_INVOKABLE void beginEdit();
   Q_INVOKABLE void endEdit();
+  // Bracket a node-drag gesture so the per-node position edits collapse into a
+  // single undo step (command group). Ordered with the property-edit tasks.
+  Q_INVOKABLE void beginNodeDrag();
+  Q_INVOKABLE void endNodeDrag();
   Q_INVOKABLE bool connectPorts(const QString &fromPortId,
                                 const QString &toPortId);
   Q_INVOKABLE void removeConnection(const QString &id);

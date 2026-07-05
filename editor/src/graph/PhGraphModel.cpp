@@ -1555,6 +1555,31 @@ void PhGraphModel::beginEdit() {
 
 void PhGraphModel::endEdit() { finishPropertyEdit(true); }
 
+void PhGraphModel::beginNodeDrag() {
+  if (!_cs)
+    return;
+  // Posted as a runtime task so it is ordered before the property-edit flushes
+  // (which run in tasks on the runtime thread). While the group is open, each
+  // per-node PhSetPropertyCommand is folded into it instead of the history.
+  if (auto runtime = runtimeForScene()) {
+    PhCommandServer *cs = _cs;
+    runtime->postTask([cs](PhScene &) { cs->beginGroup("Move Nodes"); });
+    if (!runtime->isThreaded())
+      runtime->flush();
+  }
+}
+
+void PhGraphModel::endNodeDrag() {
+  if (!_cs)
+    return;
+  if (auto runtime = runtimeForScene()) {
+    PhCommandServer *cs = _cs;
+    runtime->postTask([cs](PhScene &) { cs->endGroup(); });
+    if (!runtime->isThreaded())
+      runtime->flush();
+  }
+}
+
 void PhGraphModel::process() {
   if (!hasCurrentGraphScene())
     return;
