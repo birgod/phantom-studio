@@ -1378,6 +1378,24 @@ Rectangle {
         onTriggered: fpsText.sceneFps = graphModel ? graphModel.sceneFps() : 0
     }
 
+    // Zoom readout (bottom-right). Click to reset to 100%.
+    Text {
+        id: zoomText
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 6
+        z: 1
+        text: Math.round(world.scale * 100) + "%"
+        color: "#888899"
+        font.pixelSize: 11
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.zoomAt(root.width / 2, root.height / 2,
+                                   1 / world.scale)
+        }
+    }
+
     // ── Marquee (rubber-band) selection rectangle, in screen coordinates ──────
     Rectangle {
         visible: root.marqueeActive
