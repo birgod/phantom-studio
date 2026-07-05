@@ -34,15 +34,9 @@ RowLayout {
     }
 
     // Wheel coalescing: one gesture per burst of wheel ticks.
-    property bool _wheelActive: false
-    Timer {
-        id: wheelTimer; interval: 350
-        onTriggered: { root.editEnd(); root._wheelActive = false }
-    }
-    function wheelStep(key, v) {
-        if (!_wheelActive) { _wheelActive = true; root.editBegin() }
-        root.commitChannel(key, v); wheelTimer.restart()
-    }
+    // Wheel only fires while a channel is focused (WheelHandler enabled:
+    // activeFocus), so commit into the already-open focus session directly.
+    function wheelStep(key, v) { root.commitChannel(key, v) }
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
@@ -91,6 +85,7 @@ RowLayout {
                     if (Number.isFinite(v)) { text = root.formattedValue(v); root.commitChannel(channel.modelData.key, v) }
                 }
                 WheelHandler {
+                    enabled: channelField.activeFocus
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     onWheel: wheel => {
                         var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y

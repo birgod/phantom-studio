@@ -45,15 +45,11 @@ RowLayout {
         return Math.max(min, Math.min(max, v))
     }
 
-    property bool _wheelActive: false
-    Timer {
-        id: wheelTimer; interval: 350
-        onTriggered: { root.editEnd(); root._wheelActive = false }
-    }
-    function wheelStep(v) {
-        if (!_wheelActive) { _wheelActive = true; root.editBegin() }
-        root.commit(v); wheelTimer.restart()
-    }
+    // The wheel only fires while the field is focused (WheelHandler
+    // enabled: activeFocus), so the focus edit-session is already open — just
+    // commit into it. A separate wheel session used to end on a timer, which
+    // committed mid-edit and rebuilt the delegate, stealing focus.
+    function wheelStep(v) { root.commit(v) }
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 60 }
@@ -113,6 +109,9 @@ RowLayout {
             var v = parsedValue(NaN); if (Number.isFinite(v)) { text = formattedValue(v); root.commit(v) }
         }
         WheelHandler {
+            // Only scrub with the wheel while the field is being edited
+            // (focused); otherwise the wheel passes through to scroll/zoom.
+            enabled: field.activeFocus
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: wheel => {
                 var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
