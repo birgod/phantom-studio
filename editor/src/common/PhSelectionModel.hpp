@@ -44,6 +44,10 @@ public:
   void selectSceneId(const std::string &sceneId);
   bool selectObjectId(Kind kind, const std::string &objectId,
                       const std::string &sceneId);
+  // Select the object and additionally ask focusing reflectors (e.g. the graph
+  // canvas) to frame it — used for outliner double-click "focus".
+  void requestFocus(Kind kind, const std::string &objectId,
+                    const std::string &sceneId);
   void clear() { select({}); }
   // Drop the selection if it belongs to a scene being closed, so reflectors
   // never dereference freed objects.
@@ -51,6 +55,9 @@ public:
 
 signals:
   void changed(const Selection &selection);
+  // A participant asked to focus/frame an item (outliner double-click). The
+  // selection is updated too; reflectors that can frame respond.
+  void focusRequested(const Selection &selection);
 
 private:
   Selection _current;

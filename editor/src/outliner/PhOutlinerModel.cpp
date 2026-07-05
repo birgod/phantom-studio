@@ -1204,6 +1204,17 @@ void PhOutlinerModel::setSelectionModel(PhSelectionModel *selection) {
             &PhOutlinerModel::reflectSelection);
 }
 
+void PhOutlinerModel::activateItem(const QModelIndex &index) {
+  if (!_selection)
+    return;
+  auto *item = itemFromIndex(index);
+  if (!item || item->kind != ItemKind::GraphNode || item->sceneId.empty() ||
+      item->objectId.isEmpty())
+    return;
+  _selection->requestFocus(PhSelectionModel::Kind::GraphNode,
+                           item->objectId.toStdString(), item->sceneId);
+}
+
 void PhOutlinerModel::selectItem(const QModelIndex &index) {
   if (!_selection)
     return;

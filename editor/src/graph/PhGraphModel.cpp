@@ -513,9 +513,16 @@ void PhGraphModel::setSelectionModel(PhSelectionModel *selection) {
   if (_selection)
     disconnect(_selection, nullptr, this, nullptr);
   _selection = selection;
-  if (_selection)
+  if (_selection) {
     connect(_selection, &PhSelectionModel::changed, this,
             &PhGraphModel::reflectSelection);
+    connect(_selection, &PhSelectionModel::focusRequested, this,
+            [this](const PhSelectionModel::Selection &sel) {
+              if (sel.kind == PhSelectionModel::Kind::GraphNode &&
+                  sel.sceneId == _sceneId)
+                focusNode(QString::fromStdString(sel.objectId));
+            });
+  }
 }
 
 void PhGraphModel::selectNode(const QString &id) {
@@ -552,6 +559,37 @@ void PhGraphModel::selectNode(const QString &id) {
                 }
               }
               selection->selectSceneId(sceneId);
+            },
+            Qt::QueuedConnection);
+      },
+      false);
+}
+
+void PhGraphModel::focusNode(const QString &id) {
+  if (!hasCurrentGraphScene())
+    return;
+  const std::string nodeId = id.toStdString();
+  QPointer<PhGraphModel> guard(this);
+  runSceneTask(
+      [guard, nodeId](PhGraphScene &scene) {
+        auto *node = scene.findNodeRecursive(nodeId);
+        if (!node)
+          return;
+        // Group path from the root down to the node's parent group.
+        std::vector<std::string> path;
+        for (auto *group = node->getParent(); group; group = group->getParent())
+          path.push_back(group->getId());
+        std::reverse(path.begin(), path.end());
+        if (!guard)
+          return;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, nodeId, path]() {
+              if (!guard)
+                return;
+              guard->_containerPath = path;
+              guard->refresh();
+              emit guard->nodeFocusRequested(QString::fromStdString(nodeId));
             },
             Qt::QueuedConnection);
       },

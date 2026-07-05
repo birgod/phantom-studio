@@ -158,6 +158,9 @@ public:
   // Item pointers in cached indexes.
   void resetTree();
   Q_INVOKABLE void selectItem(const QModelIndex &index);
+  // Double-click "focus": for a graph node, ask the graph canvas to frame it
+  // (navigating into its group if needed). Other kinds just select.
+  Q_INVOKABLE void activateItem(const QModelIndex &index);
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void refreshData();
   Q_INVOKABLE void rebuild();

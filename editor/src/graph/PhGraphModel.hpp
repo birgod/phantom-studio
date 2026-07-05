@@ -121,6 +121,10 @@ public:
   // Canvas picked a node (empty id clears): reported to the selection hub.
   Q_INVOKABLE void selectNode(const QString &id);
 
+  // Focus/frame a node: navigate into its group (if any) and ask the canvas to
+  // center on it. Driven by outliner double-click via the selection hub.
+  Q_INVOKABLE void focusNode(const QString &id);
+
   // Native context menus, shown at the global cursor position so they escape
   // the QQuickWidget panel (and its zoom/pan transform) without clipping.
   Q_INVOKABLE void showNodeMenu(const QString &id);
@@ -133,6 +137,8 @@ signals:
   void breadcrumbChanged();
   // The canvas should mark this node id as selected (empty clears).
   void selectionChanged(const QString &id);
+  // The canvas should center the view on this node (after any navigation).
+  void nodeFocusRequested(const QString &id);
 
 private:
   // Mirror the hub's selection onto the canvas highlight.

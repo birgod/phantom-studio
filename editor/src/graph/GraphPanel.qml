@@ -70,6 +70,15 @@ Rectangle {
     // Breadcrumb path (root -> current group) as [{id,name}].
     property var breadcrumbData: []
 
+    // Per-container view transform (pan/zoom). Each group (and the root) keeps
+    // its own view so entering/leaving a group restores where you last were
+    // instead of carrying over the parent's transform.
+    property var viewTransforms: ({})
+    property string currentContainerKey: ""
+    // A node the canvas should center on once it appears in the current
+    // container (set by an outliner double-click focus request).
+    property string pendingFocusId: ""
+
     // In-progress connection drag.
     property bool linking: false
     property string linkFromPort: ""
@@ -431,11 +440,61 @@ Rectangle {
         }
         function onBreadcrumbChanged() {
             root.breadcrumbData = graphModel ? graphModel.breadcrumb() : []
+            root.syncViewForContainer()
+            // After the container view is (re)established, center on a pending
+            // focus target so it isn't overwritten by the default view.
+            root.tryFocusPending()
+        }
+        // Outliner double-click: navigate + center on this node.
+        function onNodeFocusRequested(id) {
+            root.pendingFocusId = id
+            root.tryFocusPending()
         }
     }
     Component.onCompleted: {
         rebuild()
         breadcrumbData = graphModel ? graphModel.breadcrumb() : []
+    }
+
+    // When the open container changes (enter/exit a group), stash the current
+    // view under the old container and restore the new one's — or center on the
+    // origin for a container visited for the first time.
+    function syncViewForContainer() {
+        var key = graphModel ? graphModel.currentGroupId() : ""
+        if (key === currentContainerKey)
+            return
+        var saved = viewTransforms
+        saved[currentContainerKey] = { x: world.x, y: world.y, scale: world.scale }
+        var t = saved[key]
+        if (t) {
+            world.scale = t.scale; world.x = t.x; world.y = t.y
+        } else {
+            // First visit: center the world origin in the viewport at 1:1.
+            world.scale = 1; world.x = width / 2; world.y = height / 2
+        }
+        viewTransforms = saved
+        currentContainerKey = key
+    }
+
+    // Center the view on a node (keeping the current zoom).
+    function centerOnNode(id) {
+        var n = nodeById[id]
+        if (!n)
+            return false
+        var cx = nodeX(id, n.x) + nodeWidthOf(n) / 2
+        var cy = nodeY(id, n.y) + nodeHeight(n) / 2
+        world.x = width / 2 - cx * world.scale
+        world.y = height / 2 - cy * world.scale
+        return true
+    }
+    // Center on the pending focus target once it exists in the current view.
+    function tryFocusPending() {
+        if (!pendingFocusId)
+            return
+        if (nodeById[pendingFocusId] && centerOnNode(pendingFocusId)) {
+            selectOnly(pendingFocusId)
+            pendingFocusId = ""
+        }
     }
 
     // Zoom about the view point (vx,vy), clamping the scale.

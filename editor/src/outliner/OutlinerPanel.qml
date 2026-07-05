@@ -587,7 +587,13 @@ Rectangle {
                                 outlinerModel.showContextMenu(nodeIndex)
                         }
                         onDoubleClicked: (mouse) => {
-                            if (mouse.button === Qt.LeftButton && hasChildren)
+                            if (mouse.button !== Qt.LeftButton)
+                                return
+                            // Graph nodes focus/frame in the graph canvas;
+                            // other items keep the expand-toggle behavior.
+                            if (model.itemKind === "graphNode")
+                                outlinerModel.activateItem(nodeIndex)
+                            else if (hasChildren)
                                 treeView.toggleExpanded(row)
                         }
                     }

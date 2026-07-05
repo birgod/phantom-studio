@@ -28,6 +28,12 @@ bool PhSelectionModel::selectObjectId(Kind kind, const std::string &objectId,
   return true;
 }
 
+void PhSelectionModel::requestFocus(Kind kind, const std::string &objectId,
+                                   const std::string &sceneId) {
+  selectObjectId(kind, objectId, sceneId);
+  emit focusRequested(Selection{kind, objectId, sceneId});
+}
+
 void PhSelectionModel::clearForSceneId(const std::string &sceneId) {
   if (!_current.sceneId.empty() && _current.sceneId == sceneId)
     clear();
