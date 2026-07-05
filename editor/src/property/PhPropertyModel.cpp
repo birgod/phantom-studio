@@ -261,6 +261,21 @@ void PhPropertyModel::emitNode2dChanged() {
     emit node2dChanged();
 }
 
+void PhPropertyModel::emitObjectChanged() {
+  // Suppressed mid-gesture so a per-commit refresh (e.g. wheel scrubbing a
+  // graph-node property) does not rebuild the field being edited. The final
+  // endEdit() refresh re-syncs once _editGestureActive is cleared.
+  if (!_editGestureActive)
+    emit objectChanged();
+}
+
+void PhPropertyModel::emitSceneChanged() {
+  // Same guard as emitObjectChanged: a per-commit refresh (e.g. wheel scrubbing
+  // the scene fps) must not rebuild the field being edited mid-gesture.
+  if (!_editGestureActive)
+    emit sceneChanged();
+}
+
 void PhPropertyModel::emitRevisionChanged() {
   if (!_editGestureActive)
     emit revisionChanged();
@@ -740,7 +755,7 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
             guard->_objectOutputsSnapshot = std::move(snapshot.outputs);
             ++guard->_objectRevision;
             guard->syncObjectPortTimer();
-            emit guard->objectChanged();
+            guard->emitObjectChanged();
           },
           Qt::QueuedConnection);
     });
@@ -759,7 +774,7 @@ void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
   ++_objectRevision;
   syncObjectPortTimer();
   if (emitChanged)
-    emit objectChanged();
+    emitObjectChanged();
 }
 
 void PhPropertyModel::syncObjectPortTimer() {
@@ -833,7 +848,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
       _scenePausedSnapshot = snapshot.paused;
       _scenePropertiesSnapshot = std::move(snapshot.properties);
       if (emitChanged)
-        emit sceneChanged();
+        emitSceneChanged();
       return;
     }
 
@@ -851,7 +866,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
             guard->_sceneRunningSnapshot = snapshot.running;
             guard->_scenePausedSnapshot = snapshot.paused;
             guard->_scenePropertiesSnapshot = std::move(snapshot.properties);
-            emit guard->sceneChanged();
+            guard->emitSceneChanged();
           },
           Qt::QueuedConnection);
     });
@@ -1948,13 +1963,13 @@ void PhPropertyModel::refreshSelection() {
   confirmHeaderLockFromRuntime();
   if (!_objectId.empty()) {
     refreshObjectSnapshot(false);
-    emit objectChanged();
+    emitObjectChanged();
   }
   if (_resource)
     emit resourceChanged();
   if (!_sceneId.empty()) {
     refreshSceneSnapshot(false);
-    emit sceneChanged();
+    emitSceneChanged();
   }
 }
 

@@ -479,6 +479,8 @@ private:
   // re-syncs the whole panel once, after _editGestureActive is cleared.
   void emitNodeChanged();
   void emitNode2dChanged();
+  void emitObjectChanged();
+  void emitSceneChanged();
   void emitRevisionChanged();
   void refreshObjectSnapshot(bool emitChanged);
   // Re-read just the selected graph node's live port values (timer-driven);

@@ -58,6 +58,11 @@ Rectangle {
     // deferred until the drag ends.
     property bool dragging: false
     property bool pendingRebuild: false
+    // Number of node property fields currently being edited (focused). A
+    // rebuild while a field is focused destroys it and steals focus — e.g. when
+    // switching focus from one field to another — so defer rebuilds until no
+    // field is being edited.
+    property int editingFields: 0
 
     // Keep the model informed of the selection so native menus can act on it.
     onSelectedIdsChanged: if (graphModel) graphModel.setCanvasSelection(selectionList())
@@ -93,6 +98,9 @@ Rectangle {
         portMap = pm
         portById = ports
         live = ({})
+        // After a rebuild no delegate (hence no field) is focused; reset the
+        // guard so a lost focus-out signal can't leave it stuck.
+        editingFields = 0
         syncPortValues(graphModel ? graphModel.portValues() : ({}))
         pulsePorts = ({})
         dataPulseConnections = ({})
@@ -189,13 +197,29 @@ Rectangle {
         selectedIds = ({}); selectedNodeId = ""
         graphModel.selectNode("")
     }
-    // Called when a drag ends: flush any rebuild that arrived mid-drag.
-    function endDrag() {
-        dragging = false
-        if (pendingRebuild) {
+    // Run a rebuild that was deferred during a drag or field edit, once neither
+    // is in progress.
+    function maybeFlushRebuild() {
+        if (!dragging && editingFields <= 0 && pendingRebuild) {
             pendingRebuild = false
             rebuild()
         }
+    }
+    // Called when a drag ends: flush any rebuild that arrived mid-drag.
+    function endDrag() {
+        dragging = false
+        maybeFlushRebuild()
+    }
+    // Track focus on a property field so rebuilds defer while editing.
+    function fieldEditBegin() { editingFields++ }
+    function fieldEditEnd() {
+        editingFields = Math.max(0, editingFields - 1)
+        // Defer the flush: when switching between fields, the next field's
+        // focus-in (editingFields++) runs right after this focus-out. Flushing
+        // synchronously here would rebuild and destroy the incoming field's
+        // delegate before it can take focus. callLater lets the focus settle
+        // first, so the pending rebuild is skipped while a field stays focused.
+        Qt.callLater(maybeFlushRebuild)
     }
     // Add every node whose box intersects the current marquee to the selection.
     function applyMarquee() {
@@ -382,8 +406,9 @@ Rectangle {
     Connections {
         target: graphModel
         function onGraphChanged() {
-            // Never rebuild delegates mid-drag (it cancels the grab); defer.
-            if (root.dragging)
+            // Never rebuild delegates mid-drag (it cancels the grab) or while a
+            // property field is focused (it steals focus); defer instead.
+            if (root.dragging || root.editingFields > 0)
                 root.pendingRebuild = true
             else
                 root.rebuild()
@@ -1099,8 +1124,8 @@ Rectangle {
                                 value: modelData.kind === "number" ? Number(modelData.value) : 0
                                 onCommit: v => graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, v)
-                                onEditBegin: { nodeRect.selectSelf(); graphModel.beginEdit() }
-                                onEditEnd: graphModel.endEdit()
+                                onEditBegin: { nodeRect.selectSelf(); graphModel.beginEdit(); root.fieldEditBegin() }
+                                onEditEnd: { graphModel.endEdit(); root.fieldEditEnd() }
                             }
                             PhTextField {
                                 visible: modelData.kind === "string"
@@ -1110,7 +1135,10 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 background: Rectangle { color: "#3c3c3c"; radius: 2 }
                                 text: modelData.kind === "string" ? (modelData.value ?? "") : ""
-                                onActiveFocusChanged: if (activeFocus) nodeRect.selectSelf()
+                                onActiveFocusChanged: {
+                                    if (activeFocus) { nodeRect.selectSelf(); root.fieldEditBegin() }
+                                    else root.fieldEditEnd()
+                                }
                                 onEditingFinished: graphModel.setNodeProperty(
                                     nodeRect.nodeId, modelData.name, text)
                             }
