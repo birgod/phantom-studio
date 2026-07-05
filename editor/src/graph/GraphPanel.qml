@@ -860,8 +860,14 @@ Rectangle {
                             graphModel.showNodeMenu(nodeRect.nodeId)
                             return
                         }
-                        // Shift/Ctrl toggles this node in the selection (no drag).
-                        if (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) {
+                        // Shift is the pan modifier: reject the press so it
+                        // falls through to the background pan (no selection).
+                        if (m.modifiers & Qt.ShiftModifier) {
+                            m.accepted = false
+                            return
+                        }
+                        // Ctrl toggles this node in the selection (no drag).
+                        if (m.modifiers & Qt.ControlModifier) {
                             root.toggleSelect(nodeRect.nodeId)
                             return
                         }
