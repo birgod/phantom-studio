@@ -1391,14 +1391,14 @@ Rectangle {
         border.width: 1
     }
 
-    // ── Breadcrumb: "Root > AAA > BBB", shown only inside a group ──────────────
+    // ── Breadcrumb: "Root > AAA > BBB", always shown (Root at the top level) ───
     Rectangle {
         id: breadcrumbBar
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.margins: 6
         z: 5
-        visible: root.breadcrumbData.length > 1
+        visible: root.breadcrumbData.length > 0
         height: 24
         width: crumbRow.width + 16
         radius: 4
