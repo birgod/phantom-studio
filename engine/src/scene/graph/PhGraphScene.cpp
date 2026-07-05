@@ -1,14 +1,28 @@
 #include "PhGraphScene.hpp"
 #include "PhGraphConnection.hpp"
+#include "PhGraphContainer.hpp"
 #include "PhGraphExecutor.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGroupNode.hpp"
 #include "PhReflection.hpp"
-#include <algorithm>
+#include <functional>
+
+namespace {
+
+// Depth-first walk over a container and every nested group container.
+void forEachContainer(PhGraphContainer &container,
+                      const std::function<void(PhGraphContainer &)> &fn) {
+  fn(container);
+  for (auto *node : container.getNodes())
+    if (auto *group = dynamic_cast<PhGroupNode *>(node))
+      forEachContainer(group->container(), fn);
+}
+
+} // namespace
 
 struct PhGraphScene::Impl {
-  std::vector<std::shared_ptr<PhGraphNode>> nodes;
-  std::vector<std::shared_ptr<PhGraphConnection>> connections;
+  PhGraphContainer container;
   PhGraphExecutor executor;
   double sceneTime = 0.0;
   uint64_t frameIndex = 0;
@@ -24,142 +38,173 @@ PhGraphScene::~PhGraphScene() {
     unload();
 }
 
+PhGraphContainer &PhGraphScene::rootContainer() { return _impl->container; }
+const PhGraphContainer &PhGraphScene::rootContainer() const {
+  return _impl->container;
+}
+
+PhGraphContainer *PhGraphScene::containerForGroup(const std::string &groupId) {
+  if (groupId.empty())
+    return &_impl->container;
+  if (auto *group = dynamic_cast<PhGroupNode *>(findNodeRecursive(groupId)))
+    return &group->container();
+  return nullptr;
+}
+
+PhGraphNode *PhGraphScene::addNodeToGroup(const std::string &groupId,
+                                          std::shared_ptr<PhGraphNode> node) {
+  if (groupId.empty())
+    return addNode(std::move(node));
+  if (auto *group = dynamic_cast<PhGroupNode *>(findNodeRecursive(groupId)))
+    return group->addNode(std::move(node));
+  return nullptr;
+}
+
+std::shared_ptr<PhGraphNode>
+PhGraphScene::detachNodeFromGroup(const std::string &groupId,
+                                  PhGraphNode *node) {
+  if (groupId.empty())
+    return detachNode(node);
+  if (auto *group = dynamic_cast<PhGroupNode *>(findNodeRecursive(groupId)))
+    return group->detachNode(node);
+  return nullptr;
+}
+
+void PhGraphScene::removeNodeFromGroup(const std::string &groupId,
+                                       PhGraphNode *node) {
+  if (groupId.empty()) {
+    removeNode(node);
+    return;
+  }
+  if (auto *group = dynamic_cast<PhGroupNode *>(findNodeRecursive(groupId)))
+    group->removeNode(node);
+}
+
 PhGraphNode *PhGraphScene::addNode(std::shared_ptr<PhGraphNode> node) {
   if (!node)
     return nullptr;
   auto *raw = node.get();
   raw->setGraph(this);
+  raw->setParent(nullptr);
   if (isLoaded())
     raw->load();
   if (getSceneState() != SceneState::Stopped)
     raw->start();
-  _impl->nodes.push_back(std::move(node));
+  _impl->container.addNode(std::move(node));
   return raw;
 }
 
 std::shared_ptr<PhGraphNode> PhGraphScene::detachNode(PhGraphNode *node) {
-  auto it = std::find_if(_impl->nodes.begin(), _impl->nodes.end(),
-                         [node](const auto &n) { return n.get() == node; });
-  if (it == _impl->nodes.end())
+  std::shared_ptr<PhGraphNode> owned = _impl->container.detachNode(node);
+  if (!owned)
     return nullptr;
-  std::shared_ptr<PhGraphNode> owned = std::move(*it);
-  _impl->nodes.erase(it);
   if (owned->isStarted())
     owned->stop();
   if (owned->isLoaded())
     owned->unload();
   owned->setGraph(nullptr);
+  owned->setParent(nullptr);
   return owned;
 }
 
 void PhGraphScene::removeNode(PhGraphNode *node) {
-  for (auto *conn : connectionsForNode(node))
-    removeConnection(conn);
+  _impl->container.removeConnectionsForNode(node);
   detachNode(node); // dropped here -> deleted
 }
 
 std::vector<PhGraphNode *> PhGraphScene::getNodes() const {
-  std::vector<PhGraphNode *> result;
-  result.reserve(_impl->nodes.size());
-  for (const auto &n : _impl->nodes)
-    result.push_back(n.get());
-  return result;
+  return _impl->container.getNodes();
 }
 
-size_t PhGraphScene::getNodeCount() const { return _impl->nodes.size(); }
+size_t PhGraphScene::getNodeCount() const {
+  return _impl->container.getNodeCount();
+}
 
 PhGraphNode *PhGraphScene::findNode(const std::string &id) const {
-  for (const auto &n : _impl->nodes)
-    if (n->getId() == id)
-      return n.get();
-  return nullptr;
+  return _impl->container.findNode(id);
+}
+
+PhGraphNode *PhGraphScene::findNodeRecursive(const std::string &id) const {
+  PhGraphNode *found = nullptr;
+  forEachContainer(_impl->container, [&](PhGraphContainer &c) {
+    if (!found)
+      if (auto *n = c.findNode(id))
+        found = n;
+  });
+  return found;
 }
 
 PhGraphPort *PhGraphScene::findPort(const std::string &portId) const {
-  for (const auto &n : _impl->nodes)
-    if (auto *p = n->findPort(portId))
-      return p;
-  return nullptr;
+  PhGraphPort *found = nullptr;
+  forEachContainer(_impl->container, [&](PhGraphContainer &c) {
+    if (!found)
+      if (auto *p = c.findPortLocal(portId))
+        found = p;
+  });
+  return found;
+}
+
+std::vector<PhGraphNode *> PhGraphScene::getAllNodesRecursive() const {
+  std::vector<PhGraphNode *> out;
+  forEachContainer(_impl->container, [&](PhGraphContainer &c) {
+    for (auto *n : c.getNodes())
+      out.push_back(n);
+  });
+  return out;
+}
+
+std::vector<PhGraphConnection *>
+PhGraphScene::getAllConnectionsRecursive() const {
+  std::vector<PhGraphConnection *> out;
+  forEachContainer(_impl->container, [&](PhGraphContainer &c) {
+    for (auto *conn : c.getConnections())
+      out.push_back(conn);
+  });
+  return out;
 }
 
 bool PhGraphScene::canConnect(const PhGraphPort *from,
                               const PhGraphPort *to) const {
-  if (!from || !to || from == to)
-    return false;
-  if (!from->isOutput() || !to->isInput())
-    return false;
-  if (from->kind() != to->kind())
-    return false;
-  if (from->getNode() == to->getNode())
-    return from->isExec();
-  if (from->isExec())
-    return true;
-  if (from->dataType() != "any" && to->dataType() != "any" &&
-      from->dataType() != to->dataType())
-    return false;
-  return true;
+  return PhGraphContainer::canConnect(from, to);
 }
 
 PhGraphConnection *PhGraphScene::connect(PhGraphPort *from, PhGraphPort *to) {
-  // Normalize so callers may pass the endpoints in either order.
-  if (from && to && from->isInput() && to->isOutput())
-    std::swap(from, to);
-  if (!canConnect(from, to))
-    return nullptr;
-  return addConnection(std::make_shared<PhGraphConnection>(from, to));
+  return _impl->container.connect(from, to);
 }
 
 PhGraphConnection *
 PhGraphScene::addConnection(std::shared_ptr<PhGraphConnection> conn) {
-  if (!conn)
-    return nullptr;
-  auto *raw = conn.get();
-  _impl->connections.push_back(std::move(conn));
-  return raw;
+  return _impl->container.addConnection(std::move(conn));
 }
 
 std::shared_ptr<PhGraphConnection>
 PhGraphScene::detachConnection(PhGraphConnection *conn) {
-  auto it = std::find_if(_impl->connections.begin(), _impl->connections.end(),
-                         [conn](const auto &c) { return c.get() == conn; });
-  if (it == _impl->connections.end())
-    return nullptr;
-  std::shared_ptr<PhGraphConnection> owned = std::move(*it);
-  _impl->connections.erase(it);
-  return owned;
+  return _impl->container.detachConnection(conn);
 }
 
 void PhGraphScene::removeConnection(PhGraphConnection *conn) {
-  detachConnection(conn);
+  _impl->container.removeConnection(conn);
 }
 
 std::vector<PhGraphConnection *> PhGraphScene::getConnections() const {
-  std::vector<PhGraphConnection *> result;
-  result.reserve(_impl->connections.size());
-  for (const auto &c : _impl->connections)
-    result.push_back(c.get());
-  return result;
+  return _impl->container.getConnections();
 }
 
 std::vector<PhGraphConnection *>
 PhGraphScene::connectionsForNode(const PhGraphNode *node) const {
-  std::vector<PhGraphConnection *> result;
-  if (!node)
-    return result;
-  for (const auto &c : _impl->connections) {
-    auto *from = c->fromPort();
-    auto *to = c->toPort();
-    if ((from && from->getNode() == node) || (to && to->getNode() == node))
-      result.push_back(c.get());
-  }
-  return result;
+  return _impl->container.connectionsForNode(node);
 }
 
 void PhGraphScene::rebindConnections() {
-  for (const auto &c : _impl->connections) {
-    c->setFromPort(findPort(c->fromPortId()));
-    c->setToPort(findPort(c->toPortId()));
-  }
+  forEachContainer(_impl->container, [&](PhGraphContainer &c) {
+    for (auto *node : c.getNodes())
+      if (auto *group = dynamic_cast<PhGroupNode *>(node))
+        group->rebindInterface();
+    for (auto *conn : c.getConnections()) {
+      conn->setFromPort(findPort(conn->fromPortId()));
+      conn->setToPort(findPort(conn->toPortId()));
+    }
+  });
 }
 
 void PhGraphScene::process() { _impl->executor.processAll(*this); }
@@ -170,34 +215,33 @@ void PhGraphScene::processNode(PhGraphNode *node) {
 
 std::vector<PhObject *> PhGraphScene::collectObjects() const {
   std::vector<PhObject *> out;
-  out.reserve(_impl->nodes.size());
-  for (const auto &n : _impl->nodes)
-    out.push_back(n.get());
+  for (auto *n : getAllNodesRecursive())
+    out.push_back(n);
   return out;
 }
 
 void PhGraphScene::onSceneLoad() {
-  for (const auto &n : _impl->nodes)
+  for (auto *n : _impl->container.getNodes())
     n->load();
 }
 void PhGraphScene::onSceneUnload() {
-  for (const auto &n : _impl->nodes)
+  for (auto *n : _impl->container.getNodes())
     n->unload();
 }
 void PhGraphScene::onSceneStart() {
   _impl->executor.reset();
   _impl->sceneTime = 0.0;
   _impl->frameIndex = 0;
-  for (const auto &n : _impl->nodes)
+  for (auto *n : _impl->container.getNodes())
     n->start();
 }
 void PhGraphScene::onSceneStop() {
-  for (const auto &n : _impl->nodes)
+  for (auto *n : _impl->container.getNodes())
     n->stop();
   _impl->executor.reset();
 }
 void PhGraphScene::onSceneUpdate(double deltaTime) {
-  for (const auto &n : _impl->nodes)
+  for (auto *n : _impl->container.getNodes())
     n->update(deltaTime);
   _impl->sceneTime += deltaTime;
   _impl->executor.update(*this, PhGraphFrameContext{deltaTime, _impl->sceneTime,

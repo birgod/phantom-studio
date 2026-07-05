@@ -3,8 +3,10 @@
 #include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhContainerInfo.hpp"
+#include "PhGraphInterfaceNode.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphScene.hpp"
+#include "PhGroupNode.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
@@ -211,8 +213,14 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.active = component->isEnabled();
     entry.siblingIndex = componentIndexOf(component);
     entry.hiddenInHierarchy = component->hasFlag(PhComponentFlag::EditorOnly);
-  } else if (dynamic_cast<const PhGraphNode *>(&object)) {
+  } else if (auto *node = dynamic_cast<const PhGraphNode *>(&object)) {
     entry.objectKind = PhSceneObjectKind::GraphNode;
+    // Groups nest their sub-graph: report the owning group so the outliner
+    // shows parent/child. Interface anchors are structural, hidden here.
+    if (auto *parent = node->getParent())
+      entry.parentId = parent->getId();
+    entry.hiddenInHierarchy =
+        dynamic_cast<const PhGraphInterfaceNode *>(&object) != nullptr;
   }
   return entry;
 }

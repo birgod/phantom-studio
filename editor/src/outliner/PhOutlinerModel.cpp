@@ -1771,9 +1771,8 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
         item.lockedInHierarchy = entry->lockedInHierarchy;
         const size_t childBefore = signature.size();
         append(item);
-        const bool acceptedChild = kind == ItemKind::GraphNode
-                                       ? false
-                                       : self(self, entry->id, kind, item);
+        // Recurse for every kind: graph groups nest their sub-graph.
+        const bool acceptedChild = self(self, entry->id, kind, item);
         if (!itemMatchesSearch(&item) && !acceptedChild) {
           signature.resize(childBefore);
           continue;
@@ -1996,8 +1995,8 @@ bool PhOutlinerModel::appendDirectoryChildren(
     item->active = entry->active;
     item->parent = parent;
     Item *raw = appendItem(std::move(item));
-    if (kind != ItemKind::GraphNode)
-      appendDirectoryChildren(raw, directory, entry->id, kind);
+    // Graph groups nest their sub-graph, so recurse for every kind now.
+    appendDirectoryChildren(raw, directory, entry->id, kind);
     if (itemMatchesSearch(raw) || !raw->children.empty())
       parent->children.push_back(raw);
   }

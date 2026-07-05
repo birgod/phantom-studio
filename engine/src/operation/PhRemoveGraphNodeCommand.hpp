@@ -2,6 +2,7 @@
 
 #include "PhCommand.hpp"
 #include "PhGraphConnection.hpp"
+#include "PhGraphContainer.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphScene.hpp"
 #include "PhRef.hpp"
@@ -15,29 +16,33 @@ class PhRemoveGraphNodeCommand : public PhCommand {
   PhGraphNode *_target;
   std::shared_ptr<PhGraphNode> _node;
   std::vector<std::shared_ptr<PhGraphConnection>> _removedConns;
+  std::string _groupId; // empty = graph root
 
 public:
-  PhRemoveGraphNodeCommand(PhGraphScene *scene, PhGraphNode *node)
-      : _scene(scene), _target(node) {}
+  PhRemoveGraphNodeCommand(PhGraphScene *scene, PhGraphNode *node,
+                           std::string groupId = {})
+      : _scene(scene), _target(node), _groupId(std::move(groupId)) {}
 
   void execute() override {
     auto *s = _scene.get();
-    if (!s || !_target)
+    auto *container = s ? s->containerForGroup(_groupId) : nullptr;
+    if (!s || !container || !_target)
       return;
     _removedConns.clear();
-    for (auto *c : s->connectionsForNode(_target))
-      if (auto owned = s->detachConnection(c))
+    for (auto *c : container->connectionsForNode(_target))
+      if (auto owned = container->detachConnection(c))
         _removedConns.push_back(std::move(owned));
-    _node = s->detachNode(_target);
+    _node = s->detachNodeFromGroup(_groupId, _target);
   }
 
   void undo() override {
     auto *s = _scene.get();
-    if (!s || !_node)
+    auto *container = s ? s->containerForGroup(_groupId) : nullptr;
+    if (!s || !container || !_node)
       return;
-    s->addNode(_node);
+    s->addNodeToGroup(_groupId, _node);
     for (auto &c : _removedConns)
-      s->addConnection(c);
+      container->addConnection(c);
     s->rebindConnections();
     _removedConns.clear();
   }

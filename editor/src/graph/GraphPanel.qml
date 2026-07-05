@@ -42,6 +42,9 @@ Rectangle {
 
     property string selectedNodeId: ""
 
+    // Breadcrumb path (root -> current group) as [{id,name}].
+    property var breadcrumbData: []
+
     // In-progress connection drag.
     property bool linking: false
     property string linkFromPort: ""
@@ -314,8 +317,14 @@ Rectangle {
         }
         // Outliner (or another editor) selected a node: mirror the highlight.
         function onSelectionChanged(id) { root.selectedNodeId = id }
+        function onBreadcrumbChanged() {
+            root.breadcrumbData = graphModel ? graphModel.breadcrumb() : []
+        }
     }
-    Component.onCompleted: rebuild()
+    Component.onCompleted: {
+        rebuild()
+        breadcrumbData = graphModel ? graphModel.breadcrumb() : []
+    }
 
     // Zoom about the view point (vx,vy), clamping the scale.
     function zoomAt(vx, vy, factor) {
@@ -340,6 +349,12 @@ Rectangle {
             }
             if (e.key === Qt.Key_0) {
                 zoomAt(width / 2, height / 2, 1 / world.scale)
+                e.accepted = true; return
+            }
+            // Ctrl+G groups the current selection into a new sub-graph.
+            if (e.key === Qt.Key_G && selectedNodeId !== "") {
+                graphModel.groupNodes([selectedNodeId])
+                selectedNodeId = ""
                 e.accepted = true; return
             }
         }
@@ -693,6 +708,12 @@ Rectangle {
                                 nodeRect.nodeId, p.x, p.y)
                         moving = false
                         graphModel.endEdit()
+                    }
+                    // Double-clicking a group descends into its sub-graph.
+                    onDoubleClicked: (m) => {
+                        if (m.button === Qt.LeftButton
+                                && nodeRect.modelData.isGroup === true)
+                            graphModel.enterGroup(nodeRect.nodeId)
                     }
                     onPressed: (m) => {
                         nodeRect.selectSelf()
@@ -1190,5 +1211,58 @@ Rectangle {
     FrameAnimation {
         running: true
         onTriggered: fpsText.sceneFps = graphModel ? graphModel.sceneFps() : 0
+    }
+
+    // ── Breadcrumb: "Root > AAA > BBB", shown only inside a group ──────────────
+    Rectangle {
+        id: breadcrumbBar
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.margins: 6
+        z: 5
+        visible: root.breadcrumbData.length > 1
+        height: 24
+        width: crumbRow.width + 16
+        radius: 4
+        color: "#2a2a2eE6"
+        border.color: "#3f3f46"
+        border.width: 1
+
+        Row {
+            id: crumbRow
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 8
+            spacing: 4
+
+            Repeater {
+                model: root.breadcrumbData
+                delegate: Row {
+                    required property var modelData
+                    required property int index
+                    spacing: 4
+                    Text {
+                        text: index > 0 ? "›" : ""
+                        color: "#6a6a70"
+                        font.pixelSize: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        text: modelData.name
+                        color: index === root.breadcrumbData.length - 1
+                               ? "#e0e0e0" : "#8ab4f8"
+                        font.pixelSize: 12
+                        font.bold: index === root.breadcrumbData.length - 1
+                        anchors.verticalCenter: parent.verticalCenter
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            enabled: index < root.breadcrumbData.length - 1
+                            onClicked: graphModel.exitToDepth(index)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

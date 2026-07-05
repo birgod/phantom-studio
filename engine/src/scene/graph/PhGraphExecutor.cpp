@@ -1,8 +1,10 @@
 #include "PhGraphExecutor.hpp"
 #include "PhGraphConnection.hpp"
+#include "PhGraphInterfaceNode.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhGroupNode.hpp"
 #include "PhVariant.hpp"
 #include <deque>
 #include <string>
@@ -27,32 +29,137 @@ struct PhGraphExecEvent {
   uint64_t revision = 0;
 };
 
+// A node executes only if it is neither a group container nor an interface
+// anchor; those two are structural and are spliced out at flatten time.
+bool isExecutable(PhGraphNode *node) {
+  return node && !dynamic_cast<PhGroupNode *>(node) &&
+         !dynamic_cast<PhGraphInterfaceNode *>(node);
+}
+
 PhGraphPlan buildPlan(PhGraphScene &scene) {
   PhGraphPlan plan;
-  std::unordered_map<PhGraphNode *, int> indegree;
 
-  for (auto *node : scene.getNodes())
-    indegree[node] = 0;
+  const std::vector<PhGraphNode *> allNodes = scene.getAllNodesRecursive();
+  const std::vector<PhGraphConnection *> allConnections =
+      scene.getAllConnectionsRecursive();
 
-  for (auto *connection : scene.getConnections()) {
+  // Group boundaries. dataBridge maps a producer-face output port to the input
+  // port whose incoming feed it mirrors (walked backward to a real producer).
+  // execForward maps a boundary exec input to the exec output it re-emerges at
+  // (walked forward to real exec inputs).
+  std::unordered_map<PhGraphPort *, PhGraphPort *> dataBridge;
+  std::unordered_map<PhGraphPort *, PhGraphPort *> execForward;
+  for (auto *node : allNodes) {
+    auto *group = dynamic_cast<PhGroupNode *>(node);
+    if (!group)
+      continue;
+    for (const auto &slot : group->interfaceSlots()) {
+      PhGraphPort *ext = group->findPort(slot.externalPortId);
+      PhGraphInterfaceNode *anchor =
+          slot.direction == PhGraphPortDirection::Input ? group->inputAnchor()
+                                                        : group->outputAnchor();
+      PhGraphPort *proxy = anchor ? anchor->findPort(slot.proxyPortId) : nullptr;
+      if (!ext || !proxy)
+        continue;
+      if (slot.direction == PhGraphPortDirection::Input) {
+        dataBridge[proxy] = ext; // proxy output re-emits ext input's feed
+        execForward[ext] = proxy;
+      } else {
+        dataBridge[ext] = proxy; // ext output re-emits proxy input's feed
+        execForward[proxy] = ext;
+      }
+    }
+  }
+
+  std::unordered_map<PhGraphPort *, PhGraphPort *> rawFeeder; // input -> output
+  std::unordered_map<PhGraphPort *, std::vector<PhGraphPort *>> rawExecOut;
+  for (auto *connection : allConnections) {
     auto *from = connection->fromPort();
     auto *to = connection->toPort();
     if (!from || !to)
       continue;
+    if (from->isExec())
+      rawExecOut[from].push_back(to);
+    else
+      rawFeeder[to] = from;
+  }
 
-    if (from->isExec()) {
-      plan.execTargets[from].push_back(to);
-      continue;
+  // Walk a producer-face output backward through group boundaries to the real
+  // producer output that ultimately supplies its value.
+  auto resolveProducer = [&](PhGraphPort *out) -> PhGraphPort * {
+    std::unordered_set<PhGraphPort *> guard;
+    while (out) {
+      auto bridge = dataBridge.find(out);
+      if (bridge == dataBridge.end())
+        return out;
+      if (!guard.insert(out).second)
+        return nullptr;
+      auto feed = rawFeeder.find(bridge->second);
+      if (feed == rawFeeder.end())
+        return nullptr;
+      out = feed->second;
     }
+    return nullptr;
+  };
 
-    plan.dataFeeders[to] = from;
-    auto *src = from->getNode();
-    auto *dst = to->getNode();
-    if (!src || !dst || src == dst)
+  std::unordered_map<PhGraphNode *, int> indegree;
+  for (auto *node : allNodes)
+    if (isExecutable(node))
+      indegree[node] = 0;
+
+  for (auto *node : allNodes) {
+    if (!isExecutable(node))
       continue;
+    for (auto *input : node->getInputs()) {
+      if (!input->isData())
+        continue;
+      auto feed = rawFeeder.find(input);
+      if (feed == rawFeeder.end())
+        continue;
+      PhGraphPort *producer = resolveProducer(feed->second);
+      if (!producer)
+        continue;
+      plan.dataFeeders[input] = producer;
+      auto *src = producer->getNode();
+      if (!isExecutable(src) || src == node)
+        continue;
+      plan.dataDownstream[src].push_back(node);
+      ++indegree[node];
+    }
+  }
 
-    plan.dataDownstream[src].push_back(dst);
-    ++indegree[dst];
+  // Expand a raw exec target forward through group boundaries to real inputs.
+  auto expandExecTarget = [&](PhGraphPort *target,
+                              std::vector<PhGraphPort *> &out) {
+    std::vector<PhGraphPort *> stack{target};
+    std::unordered_set<PhGraphPort *> guard;
+    while (!stack.empty()) {
+      auto *cur = stack.back();
+      stack.pop_back();
+      if (!cur || !guard.insert(cur).second)
+        continue;
+      if (isExecutable(cur->getNode())) {
+        out.push_back(cur);
+        continue;
+      }
+      auto forward = execForward.find(cur);
+      if (forward == execForward.end())
+        continue;
+      auto next = rawExecOut.find(forward->second);
+      if (next == rawExecOut.end())
+        continue;
+      for (auto *port : next->second)
+        stack.push_back(port);
+    }
+  };
+
+  for (auto &[execOut, targets] : rawExecOut) {
+    if (!isExecutable(execOut->getNode()))
+      continue;
+    std::vector<PhGraphPort *> resolved;
+    for (auto *target : targets)
+      expandExecTarget(target, resolved);
+    plan.execTargets[execOut] = std::move(resolved);
   }
 
   std::vector<PhGraphNode *> ready;
@@ -73,10 +180,9 @@ PhGraphPlan buildPlan(PhGraphScene &scene) {
         ready.push_back(next);
   }
 
-  for (auto *node : scene.getNodes()) {
-    if (processed.insert(node).second)
+  for (auto *node : allNodes)
+    if (isExecutable(node) && processed.insert(node).second)
       plan.order.push_back(node);
-  }
 
   return plan;
 }

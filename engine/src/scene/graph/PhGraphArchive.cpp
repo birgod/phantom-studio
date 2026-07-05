@@ -3,9 +3,13 @@
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
 #include "PhGraphConnection.hpp"
+#include "PhGraphContainer.hpp"
+#include "PhGraphIdRemap.hpp"
+#include "PhGraphInterfaceNode.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhGroupNode.hpp"
 #include "PhObject.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhResourceServer.hpp"
@@ -59,6 +63,35 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
       ports.push(PhReflectionArchive::save(p, pt, &refs));
   }
   n["ports"] = std::move(ports);
+
+  // A group carries its whole sub-graph: child nodes, internal connections and
+  // the interface slot records that pair external ports with anchor faces.
+  if (const auto *group = dynamic_cast<const PhGroupNode *>(&node)) {
+    PhArchive nodes = PhArchive::array();
+    for (auto *child : group->container().getNodes())
+      nodes.push(saveNodeImpl(*child, refs));
+    n["nodes"] = std::move(nodes);
+
+    PhArchive conns = PhArchive::array();
+    for (auto *c : group->container().getConnections())
+      if (PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*c)))
+        conns.push(PhReflectionArchive::save(c, ct, &refs));
+    n["connections"] = std::move(conns);
+
+    PhArchive iface = PhArchive::array();
+    for (const auto &slot : group->interfaceSlots()) {
+      PhArchive s = PhArchive::object();
+      s["id"] = slot.id;
+      s["name"] = slot.name;
+      s["dataType"] = slot.dataType;
+      s["kind"] = static_cast<int64_t>(slot.kind);
+      s["direction"] = static_cast<int64_t>(slot.direction);
+      s["externalPortId"] = slot.externalPortId;
+      s["proxyPortId"] = slot.proxyPortId;
+      iface.push(std::move(s));
+    }
+    n["interface"] = std::move(iface);
+  }
   return n;
 }
 
@@ -82,6 +115,49 @@ createNodeImpl(const PhArchive &node, const PhArchiveRefResolver &refs) {
         graphNode->addPort(std::static_pointer_cast<PhGraphPort>(psp));
     }
 
+  // Rebuild a group's sub-graph. Constructor-created anchors are discarded and
+  // replaced by the serialized ones so ids match the connections/slots.
+  if (auto *group = dynamic_cast<PhGroupNode *>(graphNode.get())) {
+    group->clearContents();
+
+    if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
+      for (const auto &elem : nodes->elements())
+        if (auto child = createNodeImpl(elem, refs))
+          group->addNode(std::move(child));
+
+    if (const PhArchive *conns = node.find("connections");
+        conns && conns->isArray())
+      for (const auto &elem : conns->elements()) {
+        PhVariant cv = PhReflectionArchive::create(elem, &refs);
+        if (auto sp = cv.getObjectRef())
+          group->container().addConnection(
+              std::static_pointer_cast<PhGraphConnection>(sp));
+      }
+
+    if (const PhArchive *iface = node.find("interface");
+        iface && iface->isArray())
+      for (const auto &elem : iface->elements()) {
+        PhGraphInterfaceSlot slot;
+        if (const auto *v = elem.find("id"))
+          slot.id = v->asString();
+        if (const auto *v = elem.find("name"))
+          slot.name = v->asString();
+        if (const auto *v = elem.find("dataType"))
+          slot.dataType = v->asString();
+        if (const auto *v = elem.find("kind"))
+          slot.kind = static_cast<PhGraphPortKind>(v->asInt());
+        if (const auto *v = elem.find("direction"))
+          slot.direction = static_cast<PhGraphPortDirection>(v->asInt());
+        if (const auto *v = elem.find("externalPortId"))
+          slot.externalPortId = v->asString();
+        if (const auto *v = elem.find("proxyPortId"))
+          slot.proxyPortId = v->asString();
+        group->restoreSlot(slot);
+      }
+
+    group->rebindInterface();
+  }
+
   return graphNode;
 }
 
@@ -99,6 +175,25 @@ PhArchive PhGraphArchive::saveNode(const PhGraphNode &node) {
 
 std::shared_ptr<PhGraphNode> PhGraphArchive::createNode(const PhArchive &node) {
   return createNodeImpl(node, makeResolver(nullptr));
+}
+
+std::shared_ptr<PhGraphNode>
+PhGraphArchive::instantiateNode(const PhArchive &node) {
+  PhArchive fresh = node;
+  PhGraphIdRemap::freshen(fresh);
+  return createNodeImpl(fresh, makeResolver(nullptr));
+}
+
+std::shared_ptr<PhGraphNode>
+PhGraphArchive::instantiatePrefab(const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return nullptr;
+  bool ok = false;
+  PhArchive node = PhArchive::parse(file.readAll(), formatForGraph(path), &ok);
+  if (!ok)
+    return nullptr;
+  return instantiateNode(node);
 }
 
 PhArchive PhGraphArchive::saveScene(const PhGraphScene &scene) {

@@ -54,6 +54,30 @@ public:
   Q_INVOKABLE QVariantMap nodePreviews() const;
   Q_INVOKABLE QStringList nodeCatalog() const;
 
+  // Breadcrumb path from the graph root to the currently open group, as
+  // [{id,name}] (root has an empty id). Drives the "AAA > BBB > CCC" header.
+  Q_INVOKABLE QVariantList breadcrumb() const;
+  // Id of the group currently open in the canvas ("" = graph root).
+  Q_INVOKABLE QString currentGroupId() const;
+  // Descend into a group (must be a group node in the current view).
+  Q_INVOKABLE void enterGroup(const QString &id);
+  // Ascend to the given breadcrumb depth (0 = root).
+  Q_INVOKABLE void exitToDepth(int depth);
+  // Wrap the given sibling nodes into a new group in the current view.
+  Q_INVOKABLE void groupNodes(const QStringList &ids);
+  // Add / remove an interface slot on the currently open group. output=false
+  // adds an input, output=true adds an output; exec picks the port kind.
+  Q_INVOKABLE void addGroupSlot(bool output, bool exec, const QString &name);
+  Q_INVOKABLE void removeGroupSlotForPort(const QString &portId);
+  // Rename and/or change the data type or kind (exec=trigger) of the slot
+  // behind an anchor pin.
+  Q_INVOKABLE void editGroupSlot(const QString &portId, const QString &name,
+                                 const QString &dataType, bool exec);
+  // Save a group node (and its whole sub-graph) as a reusable .prefab.
+  Q_INVOKABLE void saveGroupPrefab(const QString &id, const QString &path);
+  // Instantiate a prefab (fresh ids) into the current view at world x,y.
+  Q_INVOKABLE QString addPrefabInstance(const QString &path, qreal x, qreal y);
+
   Q_INVOKABLE QString addNode(const QString &typeName, qreal x, qreal y);
   Q_INVOKABLE void removeNode(const QString &id);
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
@@ -97,6 +121,7 @@ signals:
   void graphChanged();
   void portValuesChanged();
   void nodePreviewsChanged();
+  void breadcrumbChanged();
   // The canvas should mark this node id as selected (empty clears).
   void selectionChanged(const QString &id);
 
@@ -124,6 +149,10 @@ private:
 
 private:
   std::string _sceneId;
+  // Group ids from the graph root to the currently open sub-graph (empty =
+  // root). All snapshots and structural edits are scoped to this container.
+  std::vector<std::string> _containerPath;
+  QVariantList _breadcrumbSnapshot;
   PhCommandServer *_cs = nullptr;
   PhSelectionModel *_selection = nullptr;
   std::string _propertyEditSceneId;

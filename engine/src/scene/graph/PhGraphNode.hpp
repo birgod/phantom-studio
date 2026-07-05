@@ -9,6 +9,7 @@
 #include <vector>
 
 class PhGraphScene;
+class PhGroupNode;
 
 enum class PhGraphExecutionPolicy {
   EveryFrame,
@@ -55,6 +56,9 @@ public:
   PhGraphPort *addExecOutput(const std::string &name);
   void addPort(std::shared_ptr<PhGraphPort> port);
   void removePort(PhGraphPort *port);
+  // Remove a port but keep it alive (returns ownership). Used by undoable
+  // interface edits so the same port — and its id — can be reattached.
+  std::shared_ptr<PhGraphPort> detachPort(PhGraphPort *port);
   std::shared_ptr<PhGraphPort> getPortShared(size_t index) const;
   std::vector<PhGraphPort *> getInputs() const;
   std::vector<PhGraphPort *> getOutputs() const;
@@ -62,7 +66,12 @@ public:
   PhGraphPort *findPort(const std::string &id) const;
 
   PhGraphScene *getGraph() const;
-  void setGraph(PhGraphScene *graph);
+  virtual void setGraph(PhGraphScene *graph);
+
+  // Owning group (null when the node lives directly in the graph root). Set by
+  // the owning container; used for hierarchy navigation and breadcrumbs.
+  PhGroupNode *getParent() const;
+  void setParent(PhGroupNode *parent);
 
   // Execution hook (foundation: no-op). Override to evaluate the node.
   virtual void process();

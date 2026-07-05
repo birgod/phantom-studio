@@ -2,24 +2,32 @@
 #include "PhLiveImageProvider.hpp"
 
 #include <PhAddGraphNodeCommand.hpp>
+#include <PhAddGroupSlotCommand.hpp>
 #include <PhAsyncGraphNode.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhCommandServer.hpp>
 #include <PhConnectGraphCommand.hpp>
 #include <PhDateTime.hpp>
 #include <PhDisconnectGraphCommand.hpp>
+#include <PhEditGroupSlotCommand.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhGraphArchive.hpp>
 #include <PhGraphConnection.hpp>
+#include <PhGraphContainer.hpp>
+#include <PhGraphInterfaceNode.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhGroupNode.hpp>
+#include <PhGroupNodesCommand.hpp>
 #include <PhImage.hpp>
 #include <PhImagePreviewNode.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
+#include <PhRemoveGroupSlotCommand.hpp>
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
@@ -32,7 +40,10 @@
 #include <PhVector.hpp>
 
 #include <QCursor>
+#include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
 #include <QTimer>
@@ -51,15 +62,47 @@ struct GraphTargetOptions {
 };
 
 GraphTargetOptions buildTargetOptions();
-QVariantList buildNodeSnapshot(PhGraphScene &scene,
+QVariantList buildNodeSnapshot(PhGraphContainer &container,
                                const GraphTargetOptions &targetOptions);
-QVariantMap buildPortValuesSnapshot(PhGraphScene &scene);
-QVariantList buildConnectionSnapshot(PhGraphScene &scene);
+QVariantMap buildPortValuesSnapshot(PhGraphContainer &container);
+QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
 
 using PhPreviewFrames =
     std::vector<std::pair<std::string, std::shared_ptr<const PhImage>>>;
-PhPreviewFrames buildPreviewFrames(PhGraphScene &scene);
+PhPreviewFrames buildPreviewFrames(PhGraphContainer &container);
+
+// Container the canvas currently shows, resolved from the model's group path.
+// Returns null if the path is stale (a group along it was deleted).
+PhGraphContainer *containerForPath(PhGraphScene &scene,
+                                   const std::vector<std::string> &path) {
+  PhGraphContainer *container = &scene.rootContainer();
+  for (const auto &groupId : path) {
+    auto *group = dynamic_cast<PhGroupNode *>(container->findNode(groupId));
+    if (!group)
+      return nullptr;
+    container = &group->container();
+  }
+  return container;
+}
+
+QVariantList buildBreadcrumb(PhGraphScene &scene,
+                             const std::vector<std::string> &path) {
+  QVariantList out;
+  QVariantMap root;
+  root["id"] = QString();
+  root["name"] = QStringLiteral("Root");
+  out.append(root);
+  for (const auto &groupId : path) {
+    auto *node = scene.findNodeRecursive(groupId);
+    QVariantMap m;
+    m["id"] = QString::fromStdString(groupId);
+    m["name"] = node ? QString::fromStdString(node->getName())
+                     : QStringLiteral("(missing)");
+    out.append(m);
+  }
+  return out;
+}
 
 QString previewKeyFor(const std::string &sceneId, const std::string &nodeId) {
   return QStringLiteral("graph/%1/%2")
@@ -96,6 +139,7 @@ void PhGraphModel::setSceneId(const std::string &sceneId) {
   finishPropertyEdit(false);
   clearNodePreviews(); // keys embed the old scene id
   _sceneId = nextSceneId;
+  _containerPath.clear();
   _nodesSnapshot.clear();
   _connectionsSnapshot.clear();
   _portValuesSnapshot.clear();
@@ -272,15 +316,37 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
   rebuildTargetSnapshots();
   GraphTargetOptions targetOptions{_targetCandidatesSnapshot,
                                    _targetPropertyOptionsSnapshot};
+  const std::vector<std::string> path = _containerPath;
 
   auto apply = [this, emitChanged](QVariantList nodes, QVariantList connections,
-                                   QVariantMap portValues) {
+                                   QVariantMap portValues,
+                                   QVariantList breadcrumb) {
     _nodesSnapshot = std::move(nodes);
     _connectionsSnapshot = std::move(connections);
     _portValuesSnapshot = std::move(portValues);
+    _breadcrumbSnapshot = std::move(breadcrumb);
     if (emitChanged)
       emit graphChanged();
     emit portValuesChanged();
+    emit breadcrumbChanged();
+  };
+
+  // Resolve the visible container from the group path; fall back to root if the
+  // path went stale (a group was deleted out from under us).
+  auto build = [path](PhGraphScene &graph, QVariantList &nodes,
+                      QVariantList &connections, QVariantMap &portValues,
+                      QVariantList &breadcrumb,
+                      const GraphTargetOptions &options) {
+    PhGraphContainer *container = containerForPath(graph, path);
+    std::vector<std::string> effectivePath = path;
+    if (!container) {
+      container = &graph.rootContainer();
+      effectivePath.clear();
+    }
+    nodes = buildNodeSnapshot(*container, options);
+    connections = buildConnectionSnapshot(*container);
+    portValues = buildPortValuesSnapshot(*container);
+    breadcrumb = buildBreadcrumb(graph, effectivePath);
   };
 
   if (auto runtime = runtimeForScene()) {
@@ -288,45 +354,49 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
       QVariantList nodes;
       QVariantList connections;
       QVariantMap portValues;
-      runtime->runTaskSync([&nodes, &connections, &portValues,
-                            targetOptions](PhScene &scene) mutable {
+      QVariantList breadcrumb;
+      runtime->runTaskSync([&](PhScene &scene) mutable {
         if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
           return;
-        auto &graph = static_cast<PhGraphScene &>(scene);
-        nodes = buildNodeSnapshot(graph, targetOptions);
-        connections = buildConnectionSnapshot(graph);
-        portValues = buildPortValuesSnapshot(graph);
+        build(static_cast<PhGraphScene &>(scene), nodes, connections,
+              portValues, breadcrumb, targetOptions);
       });
-      apply(std::move(nodes), std::move(connections), std::move(portValues));
+      apply(std::move(nodes), std::move(connections), std::move(portValues),
+            std::move(breadcrumb));
       return;
     }
 
     QPointer<PhGraphModel> guard(this);
     const std::string sceneId = _sceneId;
     runtime->postTask(
-        [guard, sceneId, emitChanged,
+        [guard, sceneId, emitChanged, build,
          targetOptions = std::move(targetOptions)](PhScene &scene) mutable {
           if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
             return;
-          auto &graph = static_cast<PhGraphScene &>(scene);
-          QVariantList nodes = buildNodeSnapshot(graph, targetOptions);
-          QVariantList connections = buildConnectionSnapshot(graph);
-          QVariantMap portValues = buildPortValuesSnapshot(graph);
+          QVariantList nodes;
+          QVariantList connections;
+          QVariantMap portValues;
+          QVariantList breadcrumb;
+          build(static_cast<PhGraphScene &>(scene), nodes, connections,
+                portValues, breadcrumb, targetOptions);
           if (!guard)
             return;
           QMetaObject::invokeMethod(
               guard,
               [guard, sceneId, emitChanged, nodes = std::move(nodes),
                connections = std::move(connections),
-               portValues = std::move(portValues)]() mutable {
+               portValues = std::move(portValues),
+               breadcrumb = std::move(breadcrumb)]() mutable {
                 if (!guard || guard->_sceneId != sceneId)
                   return;
                 guard->_nodesSnapshot = std::move(nodes);
                 guard->_connectionsSnapshot = std::move(connections);
                 guard->_portValuesSnapshot = std::move(portValues);
+                guard->_breadcrumbSnapshot = std::move(breadcrumb);
                 if (emitChanged)
                   emit guard->graphChanged();
                 emit guard->portValuesChanged();
+                emit guard->breadcrumbChanged();
               },
               Qt::QueuedConnection);
         });
@@ -350,15 +420,22 @@ void PhGraphModel::rebuildPortValues() {
     return;
   }
 
+  const std::vector<std::string> path = _containerPath;
+  auto resolve = [path](PhGraphScene &graph) {
+    PhGraphContainer *container = containerForPath(graph, path);
+    return container ? container : &graph.rootContainer();
+  };
+
   if (auto runtime = runtimeForScene()) {
     if (!runtime->isThreaded()) {
       QVariantMap values;
       PhPreviewFrames frames;
-      runtime->runTaskSync([&values, &frames](PhScene &scene) {
+      runtime->runTaskSync([&values, &frames, resolve](PhScene &scene) {
         if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
           return;
-        values = buildPortValuesSnapshot(static_cast<PhGraphScene &>(scene));
-        frames = buildPreviewFrames(static_cast<PhGraphScene &>(scene));
+        auto *container = resolve(static_cast<PhGraphScene &>(scene));
+        values = buildPortValuesSnapshot(*container);
+        frames = buildPreviewFrames(*container);
       });
       _portValuesSnapshot = std::move(values);
       emit portValuesChanged();
@@ -368,13 +445,12 @@ void PhGraphModel::rebuildPortValues() {
 
     QPointer<PhGraphModel> guard(this);
     const std::string sceneId = _sceneId;
-    runtime->postTask([guard, sceneId](PhScene &scene) {
+    runtime->postTask([guard, sceneId, resolve](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
         return;
-      QVariantMap values =
-          buildPortValuesSnapshot(static_cast<PhGraphScene &>(scene));
-      PhPreviewFrames frames =
-          buildPreviewFrames(static_cast<PhGraphScene &>(scene));
+      auto *container = resolve(static_cast<PhGraphScene &>(scene));
+      QVariantMap values = buildPortValuesSnapshot(*container);
+      PhPreviewFrames frames = buildPreviewFrames(*container);
       if (!guard)
         return;
       QMetaObject::invokeMethod(
@@ -460,7 +536,7 @@ void PhGraphModel::selectNode(const QString &id) {
   QPointer<PhSelectionModel> selection(_selection);
   runSceneTask(
       [guard, selection, sceneId, nodeId](PhGraphScene &graph) {
-        const bool found = graph.findNode(nodeId) != nullptr;
+        const bool found = graph.findNodeRecursive(nodeId) != nullptr;
         if (!guard || !selection)
           return;
         QMetaObject::invokeMethod(
@@ -494,21 +570,113 @@ void PhGraphModel::reflectSelection(
 void PhGraphModel::showNodeMenu(const QString &id) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   bool locked = false;
+  bool isGroup = false;
+  QVariantMap nodeMap;
   for (const auto &v : _nodesSnapshot) {
     const auto m = v.toMap();
     if (m.value("id").toString() == id) {
+      nodeMap = m;
       locked = m.value("locked").toBool();
+      isGroup = m.value("isGroup").toBool();
       break;
     }
   }
+
+  // Interface anchors (Group Input / Group Output): their menu manages the
+  // open group's interface pins. Input anchor exposes group inputs as its
+  // output pins; output anchor exposes group outputs as its input pins.
+  if (nodeMap.value("isAnchor").toBool()) {
+    const bool output = nodeMap.value("anchorSide").toString() == "output";
+    const QVariantList pins =
+        (output ? nodeMap.value("inputs") : nodeMap.value("outputs")).toList();
+    QMenu menu(parent);
+    const int next = pins.size() + 1;
+    const QString base = output ? QStringLiteral("out") : QStringLiteral("in");
+    menu.addAction(output ? tr("Add Output") : tr("Add Input"), this,
+                   [this, output, base, next] {
+                     addGroupSlot(output, false, base + QString::number(next));
+                   });
+    menu.addAction(output ? tr("Add Exec Output") : tr("Add Exec Input"), this,
+                   [this, output, next] {
+                     addGroupSlot(output, true,
+                                  QStringLiteral("exec") + QString::number(next));
+                   });
+    if (!pins.isEmpty()) {
+      menu.addSeparator();
+      const QStringList dataTypes = {"any",  "number", "string", "bool",
+                                     "vec2", "vec3",   "image"};
+      for (const auto &pin : pins) {
+        const auto pm = pin.toMap();
+        const QString portId = pm.value("id").toString();
+        const QString name = pm.value("name").toString();
+        const QString dtype = pm.value("dataType").toString();
+        const bool isExec = pm.value("kind").toString() == "exec";
+        QMenu *pinMenu = menu.addMenu(name);
+        pinMenu->addAction(tr("Rename…"), this,
+                           [this, parent, portId, name, dtype, isExec] {
+                             bool ok = false;
+                             const QString nn = QInputDialog::getText(
+                                 parent, tr("Rename Pin"), tr("Name:"),
+                                 QLineEdit::Normal, name, &ok);
+                             if (ok && !nn.isEmpty())
+                               editGroupSlot(portId, nn, isExec ? "exec" : dtype,
+                                             isExec);
+                           });
+        // Type/kind menu: "exec" flips the pin to a trigger; a data type flips
+        // it back to a data pin. A checkmark shows the current choice.
+        QMenu *typeMenu = pinMenu->addMenu(tr("Type"));
+        QAction *execAction = typeMenu->addAction(
+            tr("exec (trigger)"), this,
+            [this, portId, name] { editGroupSlot(portId, name, "exec", true); });
+        execAction->setCheckable(true);
+        execAction->setChecked(isExec);
+        typeMenu->addSeparator();
+        for (const QString &t : dataTypes) {
+          QAction *a = typeMenu->addAction(t, this, [this, portId, name, t] {
+            editGroupSlot(portId, name, t, false);
+          });
+          a->setCheckable(true);
+          a->setChecked(!isExec && dtype == t);
+        }
+        typeMenu->addSeparator();
+        typeMenu->addAction(tr("Custom…"), this,
+                            [this, parent, portId, name, dtype] {
+                              bool ok = false;
+                              const QString ct = QInputDialog::getText(
+                                  parent, tr("Pin Type"), tr("Type:"),
+                                  QLineEdit::Normal, dtype, &ok);
+                              if (ok && !ct.isEmpty())
+                                editGroupSlot(portId, name, ct, false);
+                            });
+        pinMenu->addSeparator();
+        pinMenu->addAction(tr("Remove"), this, [this, portId] {
+          removeGroupSlotForPort(portId);
+        });
+      }
+    }
+    menu.exec(QCursor::pos());
+    return;
+  }
+
   QMenu menu(parent);
+  if (isGroup) {
+    menu.addAction(tr("Enter Group"), this, [this, id] { enterGroup(id); });
+    menu.addAction(tr("Save as Prefab…"), this, [this, id, parent] {
+      const QString path = QFileDialog::getSaveFileName(
+          parent, tr("Save Group Prefab"), QString(),
+          tr("Graph Prefab (*.prefab *.graph)"));
+      if (!path.isEmpty())
+        saveGroupPrefab(id, path);
+    });
+    menu.addSeparator();
+  }
   menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
   menu.addAction(locked ? tr("Unlock") : tr("Lock"), this, [this, id, locked] {
     const std::string nodeId = id.toStdString();
     applyGraphPropertyEdit(
         [nodeId,
          locked](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
-          auto *node = scene.findNode(nodeId);
+          auto *node = scene.findNodeRecursive(nodeId);
           if (!node)
             return std::nullopt;
           return PhScenePropertyEdit{PhRef<PhObject>(node), "locked",
@@ -559,6 +727,16 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   if (auto it = byCategory.find(QStringLiteral("Other"));
       it != byCategory.end())
     appendCategory(it->first, it->second);
+
+  menu.addSeparator();
+  menu.addAction(tr("Add Prefab Instance…"), this, [this, parent, worldX,
+                                                    worldY] {
+    const QString path = QFileDialog::getOpenFileName(
+        parent, tr("Add Graph Prefab"), QString(),
+        tr("Graph Prefab (*.prefab *.graph)"));
+    if (!path.isEmpty())
+      addPrefabInstance(path, worldX, worldY);
+  });
 
   menu.exec(QCursor::pos());
 }
@@ -907,10 +1085,10 @@ QString nodeTypeLabel(const QString &typeName) {
   return out;
 }
 
-QVariantList buildNodeSnapshot(PhGraphScene &scene,
+QVariantList buildNodeSnapshot(PhGraphContainer &container,
                                const GraphTargetOptions &targetOptions) {
   QVariantList out;
-  for (auto *n : scene.getNodes()) {
+  for (auto *n : container.getNodes()) {
     QVariantMap m;
     m["id"] = QString::fromStdString(n->getId());
     m["name"] = QString::fromStdString(n->getName());
@@ -918,6 +1096,16 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene,
       const QString type = QString::fromStdString(ti->getName());
       m["type"] = type;
       m["typeLabel"] = nodeTypeLabel(type);
+    }
+    // Group / interface-anchor flags let the canvas render a descend
+    // affordance and pin the anchors to the view edges.
+    m["isGroup"] = dynamic_cast<PhGroupNode *>(n) != nullptr;
+    if (auto *anchor = dynamic_cast<PhGraphInterfaceNode *>(n)) {
+      m["isAnchor"] = true;
+      m["anchorSide"] = anchor->isOutputSide() ? QStringLiteral("output")
+                                               : QStringLiteral("input");
+    } else {
+      m["isAnchor"] = false;
     }
     m["x"] = n->position().x();
     m["y"] = n->position().y();
@@ -947,9 +1135,9 @@ QVariantList buildNodeSnapshot(PhGraphScene &scene,
   return out;
 }
 
-QVariantMap buildPortValuesSnapshot(PhGraphScene &scene) {
+QVariantMap buildPortValuesSnapshot(PhGraphContainer &container) {
   QVariantMap out;
-  for (auto *n : scene.getNodes())
+  for (auto *n : container.getNodes())
     for (auto *p : n->getAllPorts()) {
       const QString v = formatPortValue(p->value());
       if (!v.isEmpty())
@@ -958,18 +1146,18 @@ QVariantMap buildPortValuesSnapshot(PhGraphScene &scene) {
   return out;
 }
 
-PhPreviewFrames buildPreviewFrames(PhGraphScene &scene) {
+PhPreviewFrames buildPreviewFrames(PhGraphContainer &container) {
   PhPreviewFrames out;
-  for (auto *n : scene.getNodes())
+  for (auto *n : container.getNodes())
     if (auto *preview = dynamic_cast<PhImagePreviewNode *>(n))
       if (auto image = preview->image())
         out.emplace_back(preview->getId(), std::move(image));
   return out;
 }
 
-QVariantList buildConnectionSnapshot(PhGraphScene &scene) {
+QVariantList buildConnectionSnapshot(PhGraphContainer &container) {
   QVariantList out;
-  for (auto *c : scene.getConnections()) {
+  for (auto *c : container.getConnections()) {
     QVariantMap m;
     m["id"] = QString::fromStdString(c->getId());
     m["from"] = QString::fromStdString(c->fromPortId());
@@ -979,6 +1167,177 @@ QVariantList buildConnectionSnapshot(PhGraphScene &scene) {
   return out;
 }
 } // namespace
+
+QVariantList PhGraphModel::breadcrumb() const { return _breadcrumbSnapshot; }
+
+QString PhGraphModel::currentGroupId() const {
+  return _containerPath.empty() ? QString()
+                                : QString::fromStdString(_containerPath.back());
+}
+
+void PhGraphModel::enterGroup(const QString &id) {
+  if (id.isEmpty() || !hasCurrentGraphScene())
+    return;
+  const std::string groupId = id.toStdString();
+  const std::string currentId = currentGroupId().toStdString();
+  // Verify the target really is a group in the current view before descending.
+  QPointer<PhGraphModel> guard(this);
+  runSceneTask(
+      [guard, groupId, currentId](PhGraphScene &scene) {
+        auto *container = scene.containerForGroup(currentId);
+        const bool isGroup =
+            container &&
+            dynamic_cast<PhGroupNode *>(container->findNode(groupId));
+        if (!isGroup || !guard)
+          return;
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, groupId] {
+              if (!guard)
+                return;
+              guard->_containerPath.push_back(groupId);
+              guard->refresh();
+            },
+            Qt::QueuedConnection);
+      },
+      false);
+}
+
+void PhGraphModel::exitToDepth(int depth) {
+  if (depth < 0)
+    depth = 0;
+  if (static_cast<size_t>(depth) >= _containerPath.size())
+    return;
+  _containerPath.resize(static_cast<size_t>(depth));
+  refresh();
+}
+
+void PhGraphModel::groupNodes(const QStringList &ids) {
+  if (ids.isEmpty() || !hasCurrentGraphScene() || !_cs)
+    return;
+  std::vector<std::string> nodeIds;
+  nodeIds.reserve(ids.size());
+  for (const QString &id : ids)
+    nodeIds.push_back(id.toStdString());
+  const std::string groupId = currentGroupId().toStdString();
+  const bool synchronized =
+      runSceneTask([cs = _cs, groupId, nodeIds](PhGraphScene &scene) {
+        cs->execute(std::make_unique<PhGroupNodesCommand>(&scene, groupId,
+                                                          nodeIds));
+      });
+  if (synchronized)
+    refresh();
+}
+
+void PhGraphModel::addGroupSlot(bool output, bool exec, const QString &name) {
+  if (!hasCurrentGraphScene() || !_cs)
+    return;
+  const std::string groupId = currentGroupId().toStdString();
+  if (groupId.empty())
+    return; // slots belong to the open group; nothing to add at the root
+  const PhGraphPortDirection direction =
+      output ? PhGraphPortDirection::Output : PhGraphPortDirection::Input;
+  const PhGraphPortKind kind =
+      exec ? PhGraphPortKind::Exec : PhGraphPortKind::Data;
+  const std::string slotName = name.toStdString();
+  const std::string dataType = exec ? "exec" : "any";
+  const bool synchronized =
+      runSceneTask([cs = _cs, groupId, direction, slotName, dataType,
+                    kind](PhGraphScene &scene) {
+        cs->execute(std::make_unique<PhAddGroupSlotCommand>(
+            &scene, groupId, direction, slotName, dataType, kind));
+      });
+  if (synchronized)
+    refresh();
+}
+
+void PhGraphModel::editGroupSlot(const QString &portId, const QString &name,
+                                const QString &dataType, bool exec) {
+  if (!hasCurrentGraphScene() || !_cs)
+    return;
+  const std::string groupId = currentGroupId().toStdString();
+  if (groupId.empty())
+    return;
+  const std::string pid = portId.toStdString();
+  const std::string newName = name.toStdString();
+  const std::string newType = dataType.toStdString();
+  const PhGraphPortKind kind =
+      exec ? PhGraphPortKind::Exec : PhGraphPortKind::Data;
+  const bool synchronized = runSceneTask([cs = _cs, groupId, pid, newName,
+                                          newType, kind](PhGraphScene &scene) {
+    auto *group = dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(groupId));
+    if (!group)
+      return;
+    const auto *slot = group->slotForPort(pid);
+    if (!slot)
+      return;
+    cs->execute(std::make_unique<PhEditGroupSlotCommand>(
+        &scene, groupId, slot->id, newName, newType, kind));
+  });
+  if (synchronized)
+    refresh();
+}
+
+void PhGraphModel::removeGroupSlotForPort(const QString &portId) {
+  if (!hasCurrentGraphScene() || !_cs)
+    return;
+  const std::string groupId = currentGroupId().toStdString();
+  if (groupId.empty())
+    return;
+  const std::string pid = portId.toStdString();
+  const bool synchronized =
+      runSceneTask([cs = _cs, groupId, pid](PhGraphScene &scene) {
+        auto *group =
+            dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(groupId));
+        if (!group)
+          return;
+        const auto *slot = group->slotForPort(pid);
+        if (!slot)
+          return;
+        cs->execute(std::make_unique<PhRemoveGroupSlotCommand>(&scene, groupId,
+                                                               slot->id));
+      });
+  if (synchronized)
+    refresh();
+}
+
+void PhGraphModel::saveGroupPrefab(const QString &id, const QString &path) {
+  if (!hasCurrentGraphScene() || path.isEmpty())
+    return;
+  const std::string nodeId = id.toStdString();
+  const std::string filePath = path.toStdString();
+  runSceneTask(
+      [nodeId, filePath](PhGraphScene &scene) {
+        if (auto *group =
+                dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(nodeId)))
+          PhGraphArchive::savePrefab(*group, filePath);
+      },
+      false);
+}
+
+QString PhGraphModel::addPrefabInstance(const QString &path, qreal x, qreal y) {
+  if (!hasCurrentGraphScene() || path.isEmpty())
+    return {};
+  auto node = PhGraphArchive::instantiatePrefab(path.toStdString());
+  if (!node)
+    return {};
+  node->setPosition({static_cast<float>(x), static_cast<float>(y)});
+  const QString nodeId = QString::fromStdString(node->getId());
+  const std::string groupId = currentGroupId().toStdString();
+  const bool synchronized = runSceneTask(
+      [cs = _cs, node = std::move(node), groupId](PhGraphScene &scene) mutable {
+        if (!node)
+          return;
+        if (cs)
+          cs->execute(std::make_unique<PhAddGraphNodeCommand>(
+              &scene, std::move(node), groupId));
+        else
+          scene.addNodeToGroup(groupId, std::move(node));
+      });
+  if (synchronized)
+    refresh();
+  return nodeId;
+}
 
 QVariantList PhGraphModel::nodes() const { return _nodesSnapshot; }
 
@@ -994,9 +1353,13 @@ QStringList PhGraphModel::nodeCatalog() const {
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
   if (!base)
     return out;
-  for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base))
+  for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
+    // Interface anchors are managed by their group, never added directly.
+    if (ti->getName() == "PhGraphInterfaceNode")
+      continue;
     if (!ti->isAbstract() && ti->getConstructorCount() > 0)
       out << QString::fromStdString(ti->getName());
+  }
   out.removeDuplicates();
   return out;
 }
@@ -1014,23 +1377,25 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
   if (!node)
     node = std::make_shared<PhGraphNode>(typeName.toStdString());
 
-  // Base nodes ship without ports; give them a connectable default pair.
-  if (node->getAllPorts().empty()) {
+  // Base nodes ship without ports; give them a connectable default pair. Groups
+  // are the exception: their ports are the interface slots the user adds.
+  if (node->getAllPorts().empty() && !dynamic_cast<PhGroupNode *>(node.get())) {
     node->addInput("in");
     node->addOutput("out");
   }
   node->setPosition({static_cast<float>(x), static_cast<float>(y)});
 
   const QString nodeId = QString::fromStdString(node->getId());
+  const std::string groupId = currentGroupId().toStdString();
   const bool synchronized = runSceneTask(
-      [cs = _cs, node = std::move(node)](PhGraphScene &scene) mutable {
+      [cs = _cs, node = std::move(node), groupId](PhGraphScene &scene) mutable {
         if (!node)
           return;
         if (cs)
-          cs->execute(
-              std::make_unique<PhAddGraphNodeCommand>(&scene, std::move(node)));
+          cs->execute(std::make_unique<PhAddGraphNodeCommand>(
+              &scene, std::move(node), groupId));
         else
-          scene.addNode(std::move(node));
+          scene.addNodeToGroup(groupId, std::move(node));
       });
 
   if (synchronized)
@@ -1042,15 +1407,20 @@ void PhGraphModel::removeNode(const QString &id) {
   if (!hasCurrentGraphScene())
     return;
   const std::string nodeId = id.toStdString();
+  const std::string groupId = currentGroupId().toStdString();
   const bool synchronized =
-      runSceneTask([cs = _cs, nodeId](PhGraphScene &scene) {
-        auto *node = scene.findNode(nodeId);
-        if (!node || node->isLockedInHierarchy())
+      runSceneTask([cs = _cs, nodeId, groupId](PhGraphScene &scene) {
+        auto *container = scene.containerForGroup(groupId);
+        auto *node = container ? container->findNode(nodeId) : nullptr;
+        // Interface anchors are structural and cannot be deleted on their own.
+        if (!node || node->isLockedInHierarchy() ||
+            dynamic_cast<PhGraphInterfaceNode *>(node))
           return;
         if (cs)
-          cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(&scene, node));
+          cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(&scene, node,
+                                                                 groupId));
         else
-          scene.removeNode(node);
+          scene.removeNodeFromGroup(groupId, node);
       });
   if (synchronized)
     refresh();
@@ -1065,7 +1435,7 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
   applyGraphPropertyEdit(
       [nodeId,
        position](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
-        auto *node = scene.findNode(nodeId);
+        auto *node = scene.findNodeRecursive(nodeId);
         if (!node)
           return std::nullopt;
         return PhScenePropertyEdit{PhRef<PhObject>(node), "position",
@@ -1082,7 +1452,7 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
   applyGraphPropertyEdit([nodeId, propertyName,
                           value](PhGraphScene &scene) mutable
                              -> std::optional<PhScenePropertyEdit> {
-    auto *node = scene.findNode(nodeId);
+    auto *node = scene.findNodeRecursive(nodeId);
     auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
     void *resolved = node;
     auto *prop = ti ? ti->findProperty(propertyName, node, &resolved) : nullptr;
@@ -1112,7 +1482,7 @@ void PhGraphModel::setNodeResourceProperty(const QString &id,
   const std::string propertyName = name.toStdString();
   applyGraphPropertyEdit([nodeId, propertyName, resource](PhGraphScene &scene)
                              -> std::optional<PhScenePropertyEdit> {
-    auto *node = scene.findNode(nodeId);
+    auto *node = scene.findNodeRecursive(nodeId);
     auto *ti = node ? PhTypeRegistry::getType(&typeid(*node)) : nullptr;
     void *resolved = node;
     auto *prop = ti ? ti->findProperty(propertyName, node, &resolved) : nullptr;
@@ -1159,7 +1529,7 @@ void PhGraphModel::executeNode(const QString &id) {
     return;
   const std::string nodeId = id.toStdString();
   const bool synchronized = runSceneTask([nodeId](PhGraphScene &scene) {
-    scene.processNode(scene.findNode(nodeId));
+    scene.processNode(scene.findNodeRecursive(nodeId));
   });
   if (synchronized)
     refresh();
@@ -1171,8 +1541,9 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
     return false;
   const std::string fromId = fromPortId.toStdString();
   const std::string toId = toPortId.toStdString();
-  const bool synchronized = runSceneTask([cs = _cs, fromId,
-                                          toId](PhGraphScene &scene) {
+  const std::string groupId = currentGroupId().toStdString();
+  const bool synchronized = runSceneTask([cs = _cs, fromId, toId,
+                                          groupId](PhGraphScene &scene) {
     auto *from = scene.findPort(fromId);
     auto *to = scene.findPort(toId);
     if (!from || !to)
@@ -1186,9 +1557,10 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
     if (!scene.canConnect(from, to))
       return;
     if (cs)
-      cs->execute(std::make_unique<PhConnectGraphCommand>(&scene, from, to));
-    else
-      scene.connect(from, to);
+      cs->execute(
+          std::make_unique<PhConnectGraphCommand>(&scene, from, to, groupId));
+    else if (auto *container = scene.containerForGroup(groupId))
+      container->connect(from, to);
   });
   if (synchronized)
     refresh();
@@ -1199,9 +1571,13 @@ void PhGraphModel::removeConnection(const QString &id) {
   if (!hasCurrentGraphScene())
     return;
   const std::string connectionId = id.toStdString();
-  const bool synchronized = runSceneTask([cs = _cs,
-                                          connectionId](PhGraphScene &scene) {
-    for (auto *connection : scene.getConnections()) {
+  const std::string groupId = currentGroupId().toStdString();
+  const bool synchronized = runSceneTask([cs = _cs, connectionId,
+                                          groupId](PhGraphScene &scene) {
+    auto *container = scene.containerForGroup(groupId);
+    if (!container)
+      return;
+    for (auto *connection : container->getConnections()) {
       if (connection->getId() != connectionId)
         continue;
       // Cannot remove a connection touching a locked node.
@@ -1209,10 +1585,10 @@ void PhGraphModel::removeConnection(const QString &id) {
         if (auto *n = p ? p->getNode() : nullptr; n && n->isLockedInHierarchy())
           return;
       if (cs)
-        cs->execute(
-            std::make_unique<PhDisconnectGraphCommand>(&scene, connection));
+        cs->execute(std::make_unique<PhDisconnectGraphCommand>(
+            &scene, connection, groupId));
       else
-        scene.removeConnection(connection);
+        container->removeConnection(connection);
       return;
     }
   });

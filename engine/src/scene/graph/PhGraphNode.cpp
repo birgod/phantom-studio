@@ -5,6 +5,7 @@
 
 struct PhGraphNode::Impl {
   PhGraphScene *graph = nullptr;
+  PhGroupNode *parent = nullptr;
   PhVector2f position{0.0f, 0.0f};
   float width = 0.0f;
   PhGraphExecutionPolicy executionPolicy = PhGraphExecutionPolicy::EveryFrame;
@@ -95,6 +96,17 @@ void PhGraphNode::removePort(PhGraphPort *port) {
       _impl->ports.end());
 }
 
+std::shared_ptr<PhGraphPort> PhGraphNode::detachPort(PhGraphPort *port) {
+  for (auto it = _impl->ports.begin(); it != _impl->ports.end(); ++it)
+    if (it->get() == port) {
+      auto owned = std::move(*it);
+      _impl->ports.erase(it);
+      owned->setNode(nullptr);
+      return owned;
+    }
+  return nullptr;
+}
+
 std::shared_ptr<PhGraphPort> PhGraphNode::getPortShared(size_t index) const {
   if (index >= _impl->ports.size())
     return nullptr;
@@ -134,6 +146,9 @@ PhGraphPort *PhGraphNode::findPort(const std::string &id) const {
 
 PhGraphScene *PhGraphNode::getGraph() const { return _impl->graph; }
 void PhGraphNode::setGraph(PhGraphScene *graph) { _impl->graph = graph; }
+
+PhGroupNode *PhGraphNode::getParent() const { return _impl->parent; }
+void PhGraphNode::setParent(PhGroupNode *parent) { _impl->parent = parent; }
 
 void PhGraphNode::process() {}
 

@@ -12,19 +12,21 @@
 class PhAddGraphNodeCommand : public PhCommand {
   PhRef<PhGraphScene> _scene;
   std::shared_ptr<PhGraphNode> _node;
+  std::string _groupId; // empty = graph root
 
 public:
-  PhAddGraphNodeCommand(PhGraphScene *scene, std::shared_ptr<PhGraphNode> node)
-      : _scene(scene), _node(std::move(node)) {}
+  PhAddGraphNodeCommand(PhGraphScene *scene, std::shared_ptr<PhGraphNode> node,
+                        std::string groupId = {})
+      : _scene(scene), _node(std::move(node)), _groupId(std::move(groupId)) {}
 
   void execute() override {
     if (auto *s = _scene.get())
-      s->addNode(_node);
+      s->addNodeToGroup(_groupId, _node);
   }
 
   void undo() override {
     if (auto *s = _scene.get())
-      s->detachNode(_node.get());
+      s->detachNodeFromGroup(_groupId, _node.get());
   }
 
   std::string getName() const override { return "Add Node"; }
