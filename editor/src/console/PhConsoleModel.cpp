@@ -2,13 +2,153 @@
 
 #include <PhConsoleServer.hpp>
 #include <PhConsoleSession.hpp>
+#include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
 #include <PhScriptingServer.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <PhVariant.hpp>
 #include <QVariantMap>
+#include <map>
+#include <sstream>
 #include <utility>
+#include <vector>
 
 namespace {
 QString toQString(const std::string &s) { return QString::fromStdString(s); }
+
+std::string quoteString(const std::string &value) {
+  std::string result = "\"";
+  for (char ch : value) {
+    if (ch == '\\' || ch == '"')
+      result.push_back('\\');
+    result.push_back(ch);
+  }
+  result.push_back('"');
+  return result;
+}
+
+std::string variantDisplayText(const PhVariant &value, int depth = 0) {
+  if (!value.isValid())
+    return {};
+  if (value.isNull())
+    return "None";
+  if (depth > 4)
+    return "...";
+
+  switch (value.getValueType()) {
+  case PhVariant::ValueType::BOOL:
+    return value.toBool() ? "True" : "False";
+  case PhVariant::ValueType::STRING:
+    return quoteString(value.toString());
+  case PhVariant::ValueType::INT8:
+  case PhVariant::ValueType::INT16:
+  case PhVariant::ValueType::INT32:
+  case PhVariant::ValueType::INT64:
+  case PhVariant::ValueType::UINT8:
+  case PhVariant::ValueType::UINT16:
+  case PhVariant::ValueType::UINT32:
+  case PhVariant::ValueType::UINT64:
+  case PhVariant::ValueType::FLOAT:
+  case PhVariant::ValueType::DOUBLE:
+    return value.toString();
+  default:
+    break;
+  }
+
+  auto sequenceText = [&](const auto &values) {
+    std::ostringstream stream;
+    stream << "[";
+    for (size_t i = 0; i < values.size(); ++i) {
+      if (i > 0)
+        stream << ", ";
+      if constexpr (std::is_same_v<std::decay_t<decltype(values[i])>,
+                                   PhVariant>)
+        stream << variantDisplayText(values[i], depth + 1);
+      else
+        stream << variantDisplayText(PhVariant(values[i]), depth + 1);
+    }
+    stream << "]";
+    return stream.str();
+  };
+
+  if (auto values = value.getAs<std::vector<PhVariant>>())
+    return sequenceText(*values);
+  if (auto values = value.getAs<std::vector<int>>())
+    return sequenceText(*values);
+  if (auto values = value.getAs<std::vector<double>>())
+    return sequenceText(*values);
+  if (auto values = value.getAs<std::vector<std::string>>())
+    return sequenceText(*values);
+  if (auto values = value.getAs<std::map<std::string, PhVariant>>()) {
+    std::ostringstream stream;
+    stream << "{";
+    bool first = true;
+    for (const auto &[key, item] : *values) {
+      if (!first)
+        stream << ", ";
+      first = false;
+      stream << quoteString(key) << ": " << variantDisplayText(item, depth + 1);
+    }
+    stream << "}";
+    return stream.str();
+  }
+  if (auto values = value.getAs<std::map<std::string, int>>()) {
+    std::ostringstream stream;
+    stream << "{";
+    bool first = true;
+    for (const auto &[key, item] : *values) {
+      if (!first)
+        stream << ", ";
+      first = false;
+      stream << quoteString(key) << ": " << item;
+    }
+    stream << "}";
+    return stream.str();
+  }
+
+  auto *typeInfo = PhTypeRegistry::getType(&value.getTypeInfo());
+  auto *containerInfo = typeInfo ? typeInfo->getContainerInfo() : nullptr;
+  if (!containerInfo)
+    return value.toString();
+
+  auto object = value.getObjectRef();
+  if (!object)
+    return {};
+
+  if (containerInfo->getType() == PhContainerType::Sequential ||
+      containerInfo->getType() == PhContainerType::Set) {
+    std::ostringstream stream;
+    stream << "[";
+    const size_t size = containerInfo->getSize(object.get());
+    for (size_t i = 0; i < size; ++i) {
+      if (i > 0)
+        stream << ", ";
+      stream << variantDisplayText(containerInfo->getAt(object.get(), i),
+                                   depth + 1);
+    }
+    stream << "]";
+    return stream.str();
+  }
+
+  if (containerInfo->getType() == PhContainerType::Associative) {
+    std::ostringstream stream;
+    stream << "{";
+    bool first = true;
+    for (const auto &key : containerInfo->getKeys(object.get())) {
+      if (!first)
+        stream << ", ";
+      first = false;
+      stream << variantDisplayText(key, depth + 1) << ": "
+             << variantDisplayText(containerInfo->getValue(object.get(), key),
+                                   depth + 1);
+    }
+    stream << "}";
+    return stream.str();
+  }
+
+  return value.toString();
+}
 } // namespace
 
 PhConsoleModel::PhConsoleModel(QObject *parent) : QAbstractListModel(parent) {
@@ -40,6 +180,9 @@ QVariant PhConsoleModel::data(const QModelIndex &index, int role) const {
     return entry.success;
   case OutputRole:
     return toQString(entry.output);
+  case ValueRole:
+  case ValueTextRole:
+    return toQString(variantDisplayText(entry.value));
   case ErrorRole:
     return toQString(entry.error);
   case DiagnosticRole:
@@ -55,7 +198,8 @@ QHash<int, QByteArray> PhConsoleModel::roleNames() const {
   return {
       {SequenceRole, "sequence"},     {LanguageRole, "language"},
       {InputRole, "input"},           {SuccessRole, "success"},
-      {OutputRole, "output"},         {ErrorRole, "error"},
+      {OutputRole, "output"},         {ValueRole, "value"},
+      {ValueTextRole, "valueText"},   {ErrorRole, "error"},
       {DiagnosticRole, "diagnostic"}, {StatusRole, "status"},
   };
 }

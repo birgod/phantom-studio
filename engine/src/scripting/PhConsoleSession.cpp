@@ -17,6 +17,36 @@ struct PhConsoleSession::Impl {
       return scriptingServer;
     return PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   }
+
+  PhConsoleEntry submit(const std::string &code,
+                        const PhScriptContext *context) {
+    PhConsoleEntry entry;
+    entry.sequence = nextSequence++;
+    entry.language = language;
+    entry.input = code;
+
+    if (auto *server = resolveScriptingServer()) {
+      const PhScriptResult result =
+          context ? server->runStringWithContext(code, language, *context)
+                  : server->runString(code, language);
+      entry.success = result.success;
+      entry.value = result.value;
+      entry.output = result.output;
+      entry.error = result.error;
+      entry.diagnostic = result.diagnostic;
+    } else {
+      entry.success = false;
+      entry.diagnostic = "PhScriptingServer is not available";
+    }
+
+    entries.push_back(entry);
+    if (entries.size() > maxEntries) {
+      const auto removeCount = entries.size() - maxEntries;
+      entries.erase(entries.begin(),
+                    entries.begin() + static_cast<std::ptrdiff_t>(removeCount));
+    }
+    return entry;
+  }
 };
 
 PhConsoleSession::PhConsoleSession() : _impl(std::make_unique<Impl>()) {}
@@ -65,29 +95,15 @@ void PhConsoleSession::setScriptingServer(PhScriptingServer *server) {
 }
 
 PhConsoleEntry PhConsoleSession::submit(const std::string &code) {
-  PhConsoleEntry entry;
-  entry.sequence = _impl->nextSequence++;
-  entry.language = _impl->language;
-  entry.input = code;
+  PhConsoleEntry entry = _impl->submit(code, nullptr);
+  notifyPropertyChanged("entries");
+  return entry;
+}
 
-  if (auto *server = _impl->resolveScriptingServer()) {
-    const PhScriptResult result = server->runString(code, _impl->language);
-    entry.success = result.success;
-    entry.output = result.output;
-    entry.error = result.error;
-    entry.diagnostic = result.diagnostic;
-  } else {
-    entry.success = false;
-    entry.diagnostic = "PhScriptingServer is not available";
-  }
-
-  _impl->entries.push_back(entry);
-  if (_impl->entries.size() > _impl->maxEntries) {
-    const auto removeCount = _impl->entries.size() - _impl->maxEntries;
-    _impl->entries.erase(_impl->entries.begin(),
-                         _impl->entries.begin() +
-                             static_cast<std::ptrdiff_t>(removeCount));
-  }
+PhConsoleEntry
+PhConsoleSession::submitWithContext(const std::string &code,
+                                    const PhScriptContext &context) {
+  PhConsoleEntry entry = _impl->submit(code, &context);
   notifyPropertyChanged("entries");
   return entry;
 }
@@ -136,6 +152,8 @@ PH_REGISTRATION {
       .readonly_property("entries", &PhConsoleSession::entries)
       .method("submit", &PhConsoleSession::submit)
       .parameter_names({"code"})
+      .method("submitWithContext", &PhConsoleSession::submitWithContext)
+      .parameter_names({"code", "context"})
       .method("complete", &PhConsoleSession::complete)
       .parameter_names({"code", "cursor"})
       .defaults({-1})

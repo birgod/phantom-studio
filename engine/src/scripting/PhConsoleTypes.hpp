@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhVariant.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@ struct PH_API PhConsoleEntry {
   std::string language;
   std::string input;
   bool success = false;
+  PhVariant value;
   std::string output;
   std::string error;
   std::string diagnostic;

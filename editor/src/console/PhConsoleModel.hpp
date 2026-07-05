@@ -25,6 +25,8 @@ public:
     InputRole,
     SuccessRole,
     OutputRole,
+    ValueRole,
+    ValueTextRole,
     ErrorRole,
     DiagnosticRole,
     StatusRole,

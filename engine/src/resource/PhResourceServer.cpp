@@ -1,5 +1,6 @@
 #include "PhResourceServer.hpp"
 #include "PhReflection.hpp"
+#include "PhTypeRegistry.hpp"
 #include <chrono>
 #include <condition_variable>
 #include <functional>
@@ -34,6 +35,31 @@ struct PhResourceServer::Impl {
   std::mutex reloadMutex;
   std::unordered_set<std::string> pendingReloads;
 };
+
+namespace {
+
+PhTypeInfo *resourceTypeByName(const std::string &typeName) {
+  PhTypeInfo *typeInfo = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *resourceType = PhTypeRegistry::getType<PhResource>();
+  if (!typeInfo || !resourceType || typeInfo->isAbstract() ||
+      !typeInfo->isDerivedFrom(resourceType) ||
+      typeInfo->getConstructorCount() == 0) {
+    return nullptr;
+  }
+  return typeInfo;
+}
+
+std::shared_ptr<PhResource> createResourceInstance(PhTypeInfo &typeInfo) {
+  PhCreateResult result = typeInfo.tryCreate();
+  if (!result.success)
+    return nullptr;
+  std::shared_ptr<void> object = result.value.getObjectRef();
+  if (!object)
+    return nullptr;
+  return std::static_pointer_cast<PhResource>(object);
+}
+
+} // namespace
 
 PhResourceServer::PhResourceServer() : _impl(std::make_unique<Impl>()) {}
 PhResourceServer::~PhResourceServer() = default;
@@ -127,6 +153,15 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
   return resource;
 }
 
+std::shared_ptr<PhResource>
+PhResourceServer::create(const std::string &typeName, const std::string &id) {
+  PhTypeInfo *typeInfo = resourceTypeByName(typeName);
+  if (!typeInfo)
+    return nullptr;
+  return createInternal(
+      id, [typeInfo]() { return createResourceInstance(*typeInfo); });
+}
+
 std::shared_ptr<PhResource> PhResourceServer::createAsyncInternal(
     const std::string &id,
     std::function<std::shared_ptr<PhResource>()> factory) {
@@ -193,6 +228,16 @@ std::shared_ptr<PhResource> PhResourceServer::createAsyncInternal(
   _impl->taskCv.notify_one();
 
   return resource;
+}
+
+std::shared_ptr<PhResource>
+PhResourceServer::createAsync(const std::string &typeName,
+                              const std::string &id) {
+  PhTypeInfo *typeInfo = resourceTypeByName(typeName);
+  if (!typeInfo)
+    return nullptr;
+  return createAsyncInternal(
+      id, [typeInfo]() { return createResourceInstance(*typeInfo); });
 }
 
 void PhResourceServer::waitAll() {
@@ -331,6 +376,16 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
+      .method("create",
+              static_cast<std::shared_ptr<PhResource> (PhResourceServer::*)(
+                  const std::string &, const std::string &)>(
+                  &PhResourceServer::create))
+      .parameter_names({"typeName", "id"})
+      .method("createAsync",
+              static_cast<std::shared_ptr<PhResource> (PhResourceServer::*)(
+                  const std::string &, const std::string &)>(
+                  &PhResourceServer::createAsync))
+      .parameter_names({"typeName", "id"})
       .method("initialize", &PhResourceServer::initialize)
       .method("finalize", &PhResourceServer::finalize)
       .method("isCreated", &PhResourceServer::isCreated)

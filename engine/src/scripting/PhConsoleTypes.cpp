@@ -8,6 +8,7 @@ PH_REGISTRATION {
       .property("language", &PhConsoleEntry::language)
       .property("input", &PhConsoleEntry::input)
       .property("success", &PhConsoleEntry::success)
+      .property("value", &PhConsoleEntry::value)
       .property("output", &PhConsoleEntry::output)
       .property("error", &PhConsoleEntry::error)
       .property("diagnostic", &PhConsoleEntry::diagnostic);

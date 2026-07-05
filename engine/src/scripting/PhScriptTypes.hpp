@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhVariant.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -17,10 +18,16 @@ struct PH_API PhScriptContext {
   void setValue(std::string name, PhVariant value);
   bool hasValue(const std::string &name) const;
   PhVariant value(const std::string &name) const;
+  bool removeValue(const std::string &name);
+  void clear();
+  bool empty() const;
+  size_t size() const;
+  std::vector<std::string> names() const;
 };
 
 struct PH_API PhScriptResult {
   bool success = false;
+  PhVariant value;
   std::string output;
   std::string error;
   std::string diagnostic;

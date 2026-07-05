@@ -19,7 +19,8 @@ enum class PhContainerType : uint8_t { Sequential, Associative, Set };
 template <typename T>
 concept PhContainerValueObject =
     std::is_class_v<T> && !std::is_same_v<T, std::string> &&
-    !PhTypeTraits::AnyPointer<T> && !PhTypeTraits::SharedPointer<T>;
+    !std::is_same_v<T, PhVariant> && !PhTypeTraits::AnyPointer<T> &&
+    !PhTypeTraits::SharedPointer<T>;
 
 template <typename T>
 concept SequentialContainer = requires(T t) {
@@ -149,14 +150,18 @@ PhContainerInfo PhContainerInfo::createSequential() {
       return PhVariant();
 
     if constexpr (requires { container[index]; }) {
-      if constexpr (PhContainerValueObject<ValueType>)
+      if constexpr (std::is_same_v<ValueType, PhVariant>)
+        return container[index];
+      else if constexpr (PhContainerValueObject<ValueType>)
         return PhVariant(std::make_shared<ValueType>(container[index]));
       else
         return PhVariant(container[index]);
     } else {
       auto it = container.begin();
       std::ranges::advance(it, index);
-      if constexpr (PhContainerValueObject<ValueType>)
+      if constexpr (std::is_same_v<ValueType, PhVariant>)
+        return *it;
+      else if constexpr (PhContainerValueObject<ValueType>)
         return PhVariant(std::make_shared<ValueType>(*it));
       else
         return PhVariant(*it);
@@ -168,7 +173,12 @@ PhContainerInfo PhContainerInfo::createSequential() {
     if (index >= container.size())
       return;
 
-    if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
+    if constexpr (std::is_same_v<ValueType, PhVariant>) {
+      if (auto it = container.begin(); index < container.size()) {
+        std::ranges::advance(it, index);
+        *it = value;
+      }
+    } else if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
       using E = PhTypeTraits::pointer_element_type_t<ValueType>;
       auto element = value.getAs<E>();
       if (auto it = container.begin(); index < container.size()) {
@@ -191,7 +201,9 @@ PhContainerInfo PhContainerInfo::createSequential() {
 
   info.setPushBack([](void *ptr, const PhVariant &value) {
     auto &container = *static_cast<Container *>(ptr);
-    if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
+    if constexpr (std::is_same_v<ValueType, PhVariant>) {
+      container.push_back(value);
+    } else if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
       using E = PhTypeTraits::pointer_element_type_t<ValueType>;
       container.push_back(value.getAs<E>());
     } else if constexpr (PhContainerValueObject<ValueType>) {
@@ -219,7 +231,9 @@ PhContainerInfo PhContainerInfo::createSequential() {
     std::vector<PhVariant> result;
     result.reserve(container.size());
     for (const auto &item : container) {
-      if constexpr (PhContainerValueObject<ValueType>)
+      if constexpr (std::is_same_v<ValueType, PhVariant>)
+        result.push_back(item);
+      else if constexpr (PhContainerValueObject<ValueType>)
         result.push_back(PhVariant(std::make_shared<ValueType>(item)));
       else
         result.push_back(PhVariant(item));

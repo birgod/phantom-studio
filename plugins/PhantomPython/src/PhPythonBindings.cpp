@@ -1,4 +1,5 @@
 #include "PhPythonBindings.hpp"
+#include <PhContainerInfo.hpp>
 #include <PhEnumInfo.hpp>
 #include <PhScriptTypes.hpp>
 #include <PhType.hpp>
@@ -10,12 +11,14 @@
 #include <cctype>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <pybind11/embed.h>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <set>
 #include <unordered_set>
+#include <utility>
 
 namespace py = pybind11;
 using namespace py::literals;
@@ -80,52 +83,62 @@ PhScriptResult runPythonString(const std::string &code,
 
   try {
     capture.begin();
-    if (context) {
-      py::module_ main = py::module_::import("__main__");
-      py::dict globals = main.attr("__dict__");
-      py::dict contextDict;
-      std::vector<std::pair<std::string, py::object>> previousGlobals;
-      std::vector<std::string> missingGlobals;
+    py::module_ main = py::module_::import("__main__");
+    py::dict globals = main.attr("__dict__");
+    py::dict contextDict;
+    py::object sentinel = py::module_::import("builtins").attr("object")();
+    std::vector<std::pair<std::string, py::object>> previousGlobals;
+    std::vector<std::string> missingGlobals;
+    std::unordered_set<std::string> scopedGlobalNames;
 
-      auto setScopedGlobal = [&](const std::string &name, py::object value) {
-        py::str key(name);
+    auto setScopedGlobal = [&](const std::string &name, py::object value) {
+      py::str key(name);
+      if (!scopedGlobalNames.contains(name)) {
+        scopedGlobalNames.insert(name);
         if (globals.contains(key)) {
           previousGlobals.emplace_back(name, globals[key]);
         } else {
           missingGlobals.push_back(name);
         }
-        globals[key] = value;
-      };
+      }
+      globals[key] = value;
+    };
 
-      auto restoreGlobals = [&]() {
-        for (const auto &name : missingGlobals) {
-          globals.attr("pop")(py::str(name), py::none());
-        }
-        for (const auto &[name, value] : previousGlobals) {
-          globals[py::str(name)] = value;
-        }
-      };
+    auto restoreGlobals = [&]() {
+      for (const auto &name : missingGlobals) {
+        globals.attr("pop")(py::str(name), py::none());
+      }
+      for (const auto &[name, value] : previousGlobals) {
+        globals[py::str(name)] = value;
+      }
+    };
 
+    setScopedGlobal("result", sentinel);
+    if (context) {
       for (const auto &entry : context->values) {
         py::object value = PhPythonBindings::toPyObject(entry.value);
         contextDict[py::str(entry.name)] = value;
-        setScopedGlobal(entry.name, value);
+        if (entry.name != "context" && entry.name != "result")
+          setScopedGlobal(entry.name, value);
       }
       setScopedGlobal("context", contextDict);
+    }
+    PhVariant returnValue;
+    try {
+      py::exec(code, globals);
+      py::object pyResult = globals[py::str("result")];
+      if (!pyResult.is(sentinel))
+        returnValue = PhPythonBindings::toPhVariant(pyResult);
+      restoreGlobals();
+    } catch (...) {
       try {
-        py::exec(code, globals);
         restoreGlobals();
       } catch (...) {
-        try {
-          restoreGlobals();
-        } catch (...) {
-        }
-        throw;
       }
-    } else {
-      py::exec(code);
+      throw;
     }
     PhScriptResult result = PhScriptResult::ok();
+    result.value = std::move(returnValue);
     result.output = capture.output();
     result.error = capture.error();
     capture.end();
@@ -169,6 +182,18 @@ PhVariant keywordValue(py::kwargs kwargs, const std::string &name) {
 
 PhVariant toPhVariantForExpectedType(py::object object,
                                      const std::type_info *expectedType) {
+  if (expectedType && *expectedType == typeid(PhScriptContext) &&
+      py::isinstance<py::dict>(object)) {
+    auto context = std::make_shared<PhScriptContext>();
+    py::dict dict = object.cast<py::dict>();
+    for (const auto &[key, value] : dict) {
+      context->setValue(
+          py::str(key).cast<std::string>(),
+          PhPythonBindings::toPhVariant(value.cast<py::object>()));
+    }
+    return PhVariant(std::move(context));
+  }
+
   if (expectedType && *expectedType == typeid(std::vector<PhVariant>) &&
       (py::isinstance<py::list>(object) || py::isinstance<py::tuple>(object))) {
     py::sequence sequence = object.cast<py::sequence>();
@@ -424,6 +449,18 @@ std::string pythonTypeName(const std::type_info *type) {
   if (lowerText(reflectedName).find("string") != std::string::npos)
     return "str";
   return reflectedName;
+}
+
+std::string containerKindName(PhContainerType type) {
+  switch (type) {
+  case PhContainerType::Sequential:
+    return "sequential";
+  case PhContainerType::Associative:
+    return "associative";
+  case PhContainerType::Set:
+    return "set";
+  }
+  return "unknown";
 }
 
 std::string optionalAttributeText(const py::object &object,
@@ -726,6 +763,31 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
   result["singleton"] = typeInfo->isSingleton();
   result["container"] = typeInfo->isContainer();
   result["enum"] = typeInfo->isEnum();
+  result["containerKind"] = py::none();
+  result["elementType"] = py::none();
+  result["keyType"] = py::none();
+  result["valueType"] = py::none();
+  result["pythonElementType"] = py::none();
+  result["pythonKeyType"] = py::none();
+  result["pythonValueType"] = py::none();
+
+  if (typeInfo->isContainer()) {
+    if (auto *containerInfo = typeInfo->getContainerInfo()) {
+      result["containerKind"] = containerKindName(containerInfo->getType());
+      if (auto *elementType = containerInfo->getElementType()) {
+        result["elementType"] = reflectedTypeName(elementType);
+        result["pythonElementType"] = pythonTypeName(elementType);
+      }
+      if (auto *keyType = containerInfo->getKeyType()) {
+        result["keyType"] = reflectedTypeName(keyType);
+        result["pythonKeyType"] = pythonTypeName(keyType);
+      }
+      if (auto *valueType = containerInfo->getValueType()) {
+        result["valueType"] = reflectedTypeName(valueType);
+        result["pythonValueType"] = pythonTypeName(valueType);
+      }
+    }
+  }
 
   py::list bases;
   for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
@@ -1254,6 +1316,27 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
       return py::none();
     }
 
+    if (auto values = var.getAs<std::vector<PhVariant>>()) {
+      py::list result;
+      for (const auto &item : *values)
+        result.append(toPyObject(item));
+      return result;
+    }
+    if (auto values = var.getAs<std::vector<int>>())
+      return py::cast(*values);
+    if (auto values = var.getAs<std::vector<double>>())
+      return py::cast(*values);
+    if (auto values = var.getAs<std::vector<std::string>>())
+      return py::cast(*values);
+    if (auto values = var.getAs<std::map<std::string, PhVariant>>()) {
+      py::dict result;
+      for (const auto &[key, value] : *values)
+        result[py::str(key)] = toPyObject(value);
+      return result;
+    }
+    if (auto values = var.getAs<std::map<std::string, int>>())
+      return py::cast(*values);
+
     // Check if it's a container type
     auto *typeInfo = PhTypeRegistry::getType(&var.getTypeInfo());
     if (typeInfo && typeInfo->isContainer()) {
@@ -1330,47 +1413,65 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
   if (py::isinstance<py::str>(obj))
     return PhVariant(obj.cast<std::string>());
 
-  // Check for Python list -> vector conversion
-  if (py::isinstance<py::list>(obj)) {
-    auto list = obj.cast<py::list>();
-    if (list.empty()) {
-      // Return empty vector<PhVariant>
+  // Check for Python list/tuple -> vector conversion
+  if (py::isinstance<py::list>(obj) || py::isinstance<py::tuple>(obj)) {
+    auto sequence = obj.cast<py::sequence>();
+    if (sequence.empty()) {
       return PhVariant(std::make_shared<std::vector<PhVariant>>());
     }
 
-    // Try to detect element type from first element
-    auto firstElem = list[0];
-
-    if (py::isinstance<py::int_>(firstElem)) {
-      std::vector<int> vec;
-      vec.reserve(list.size());
-      for (const auto &item : list) {
-        vec.push_back(item.cast<int>());
-      }
-      return PhVariant(std::make_shared<std::vector<int>>(vec));
-    } else if (py::isinstance<py::float_>(firstElem)) {
-      std::vector<double> vec;
-      vec.reserve(list.size());
-      for (const auto &item : list) {
-        vec.push_back(item.cast<double>());
-      }
-      return PhVariant(std::make_shared<std::vector<double>>(vec));
-    } else if (py::isinstance<py::str>(firstElem)) {
-      std::vector<std::string> vec;
-      vec.reserve(list.size());
-      for (const auto &item : list) {
-        vec.push_back(item.cast<std::string>());
-      }
-      return PhVariant(std::make_shared<std::vector<std::string>>(vec));
-    } else {
-      // Generic: convert to vector<PhVariant>
+    auto genericVector = [&]() {
       std::vector<PhVariant> vec;
-      vec.reserve(list.size());
-      for (const auto &item : list) {
+      vec.reserve(sequence.size());
+      for (const auto &item : sequence)
         vec.push_back(toPhVariant(item.cast<py::object>()));
-      }
       return PhVariant(std::make_shared<std::vector<PhVariant>>(vec));
+    };
+
+    auto firstElem = sequence[0];
+
+    try {
+      if (py::isinstance<py::bool_>(firstElem)) {
+        return genericVector();
+      }
+
+      if (py::isinstance<py::int_>(firstElem)) {
+        std::vector<int> vec;
+        vec.reserve(sequence.size());
+        for (const auto &item : sequence) {
+          if (py::isinstance<py::bool_>(item))
+            return genericVector();
+          vec.push_back(item.cast<int>());
+        }
+        return PhVariant(std::make_shared<std::vector<int>>(vec));
+      }
+
+      if (py::isinstance<py::float_>(firstElem)) {
+        std::vector<double> vec;
+        vec.reserve(sequence.size());
+        for (const auto &item : sequence) {
+          if (!py::isinstance<py::float_>(item))
+            return genericVector();
+          vec.push_back(item.cast<double>());
+        }
+        return PhVariant(std::make_shared<std::vector<double>>(vec));
+      }
+
+      if (py::isinstance<py::str>(firstElem)) {
+        std::vector<std::string> vec;
+        vec.reserve(sequence.size());
+        for (const auto &item : sequence) {
+          if (!py::isinstance<py::str>(item))
+            return genericVector();
+          vec.push_back(item.cast<std::string>());
+        }
+        return PhVariant(std::make_shared<std::vector<std::string>>(vec));
+      }
+    } catch (const py::cast_error &) {
+      return genericVector();
     }
+
+    return genericVector();
   }
 
   // Check for Python dict -> map conversion

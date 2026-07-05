@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhRef.hpp"
+#include "PhVariant.hpp"
 #include <memory>
 #include <string>
 
@@ -36,6 +37,7 @@ public:
   void setRunOnUpdate(bool run);
 
   bool lastSuccess() const;
+  const PhVariant &lastValue() const;
   const std::string &lastOutput() const;
   const std::string &lastError() const;
   const std::string &lastDiagnostic() const;

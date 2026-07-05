@@ -58,6 +58,12 @@ public:
       result.output = "delta: " + context.value("deltaTime").toString();
       return result;
     }
+    if (code == "value") {
+      PhScriptResult result = PhScriptResult::ok();
+      result.value = int64_t(123);
+      result.output = "value";
+      return result;
+    }
     return runString(code);
   }
 
@@ -137,8 +143,8 @@ bool waitForDone(PhScriptNode &node) {
   for (int i = 0; i < 300; ++i) {
     node.process();
     auto outs = node.getOutputs();
-    if (outs.size() > 5 && outs[5]->value().isValid() &&
-        outs[5]->value().toInteger() > 0)
+    if (outs.size() > 6 && outs[6]->value().isValid() &&
+        outs[6]->value().toInteger() > 0)
       return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -147,27 +153,32 @@ bool waitForDone(PhScriptNode &node) {
 
 std::string outputOf(PhScriptNode &node) {
   auto outs = node.getOutputs();
-  return outs.size() > 2 ? outs[2]->value().toString() : std::string();
+  return outs.size() > 3 ? outs[3]->value().toString() : std::string();
+}
+
+PhVariant valueOf(PhScriptNode &node) {
+  auto outs = node.getOutputs();
+  return outs.size() > 2 ? outs[2]->value() : PhVariant();
 }
 
 std::string errorOf(PhScriptNode &node) {
   auto outs = node.getOutputs();
-  return outs.size() > 3 ? outs[3]->value().toString() : std::string();
+  return outs.size() > 4 ? outs[4]->value().toString() : std::string();
 }
 
 std::string diagnosticOf(PhScriptNode &node) {
   auto outs = node.getOutputs();
-  return outs.size() > 4 ? outs[4]->value().toString() : std::string();
+  return outs.size() > 5 ? outs[5]->value().toString() : std::string();
 }
 
 int donePulseOf(PhScriptNode &node) {
   auto outs = node.getOutputs();
-  return outs.size() > 5 ? static_cast<int>(outs[5]->value().toInteger()) : 0;
+  return outs.size() > 6 ? static_cast<int>(outs[6]->value().toInteger()) : 0;
 }
 
 int failedPulseOf(PhScriptNode &node) {
   auto outs = node.getOutputs();
-  return outs.size() > 6 ? static_cast<int>(outs[6]->value().toInteger()) : 0;
+  return outs.size() > 7 ? static_cast<int>(outs[7]->value().toInteger()) : 0;
 }
 
 } // namespace
@@ -279,6 +290,70 @@ TEST_F(PhScriptNodeTest, ScriptNodePassesExecutionContext) {
   node.stop();
 }
 
+TEST_F(PhScriptNodeTest, PublishesScriptValueResult) {
+  PhScriptNode node;
+  node.setLanguage(language->getName());
+  node.setScript("value");
+  node.start();
+
+  node.getInputs()[0]->setValue("go");
+
+  ASSERT_TRUE(waitForSuccess(node, true));
+  EXPECT_EQ(valueOf(node).toInteger(), 123);
+  EXPECT_EQ(outputOf(node), "value");
+
+  node.stop();
+}
+
+TEST_F(PhScriptNodeTest, ScriptComponentPublishesLastValue) {
+  PhScriptComponent2d component;
+  component.setRunOnStart(false);
+  component.setLanguage(language->getName());
+  component.setScript("value");
+
+  ASSERT_TRUE(component.execute()) << component.lastDiagnostic();
+  EXPECT_TRUE(component.lastSuccess());
+  EXPECT_EQ(component.lastValue().toInteger(), 123);
+  EXPECT_EQ(component.lastOutput(), "value");
+}
+
+TEST_F(PhScriptNodeTest, ScriptNodePassesInputContext) {
+  PhScriptNode node;
+  node.setLanguage(language->getName());
+  node.setScript("context");
+  node.start();
+
+  node.getInputs()[0]->setValue(int64_t(9));
+
+  ASSERT_TRUE(waitForDone(node));
+  EXPECT_EQ(language->lastContext.value("self").getRawPtr(), &node);
+  EXPECT_EQ(language->lastContext.value("node").getRawPtr(), &node);
+  EXPECT_EQ(language->lastContext.value("input_trigger").toInteger(), 9);
+  EXPECT_EQ(language->lastContext.value("inputCount").toInteger(), 3);
+
+  auto inputNames = language->lastContext.value("inputNames")
+                        .getAs<std::vector<std::string>>();
+  ASSERT_TRUE(inputNames);
+  ASSERT_GE(inputNames->size(), 3u);
+  EXPECT_EQ((*inputNames)[0], "trigger");
+  EXPECT_EQ((*inputNames)[1], "code");
+  EXPECT_EQ((*inputNames)[2], "language");
+
+  auto inputValues = language->lastContext.value("inputValues")
+                         .getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(inputValues);
+  ASSERT_GE(inputValues->size(), 1u);
+  EXPECT_EQ((*inputValues)[0].toInteger(), 9);
+
+  auto inputRevisions = language->lastContext.value("inputRevisions")
+                            .getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(inputRevisions);
+  ASSERT_GE(inputRevisions->size(), 1u);
+  EXPECT_GT((*inputRevisions)[0].toInteger(), 0);
+
+  node.stop();
+}
+
 TEST_F(PhScriptNodeTest, PublishesFailureResult) {
   PhScriptNode node;
   node.setLanguage(language->getName());
@@ -312,9 +387,9 @@ TEST_F(PhScriptNodeTest, DoneExecTriggersDownstreamNode) {
 
   ASSERT_NE(scene.connect(tickPtr->getOutputs()[0], scriptPtr->getInputs()[0]),
             nullptr);
-  ASSERT_GT(scriptPtr->getOutputs().size(), 5u);
+  ASSERT_GT(scriptPtr->getOutputs().size(), 6u);
   ASSERT_NE(
-      scene.connect(scriptPtr->getOutputs()[5], counterPtr->getInputs()[0]),
+      scene.connect(scriptPtr->getOutputs()[6], counterPtr->getInputs()[0]),
       nullptr);
 
   scene.start();
@@ -438,8 +513,10 @@ TEST(PhScriptNode, RegistersForGraphCatalog) {
   auto *component3dType = PhTypeRegistry::getTypeByName("PhScriptComponent3d");
   ASSERT_NE(component3dType, nullptr);
   EXPECT_NE(component3dType->getProperty("scriptResource"), nullptr);
+  EXPECT_NE(component3dType->getProperty("lastValue"), nullptr);
 
   auto *component2dType = PhTypeRegistry::getTypeByName("PhScriptComponent2d");
   ASSERT_NE(component2dType, nullptr);
   EXPECT_NE(component2dType->getProperty("runOnUpdate"), nullptr);
+  EXPECT_NE(component2dType->getProperty("lastValue"), nullptr);
 }

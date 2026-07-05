@@ -255,6 +255,20 @@ Rectangle {
                     TextEdit {
                         Layout.fillWidth: true
                         Layout.preferredHeight: contentHeight
+                        visible: model.valueText.length > 0
+                        text: model.valueText
+                        readOnly: true
+                        selectByMouse: true
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        color: "#9cdcfe"
+                        font.pixelSize: 11
+                        font.family: "monospace"
+                    }
+
+                    TextEdit {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: contentHeight
                         visible: model.error.length > 0 || model.diagnostic.length > 0
                         text: (model.error.length > 0 ? model.error : "")
                               + (model.error.length > 0 && model.diagnostic.length > 0 ? "\n" : "")

@@ -723,6 +723,42 @@ TEST(PhResourceServerTest, SyncCreateSetsReadyState) {
   server.finalize();
 }
 
+TEST(PhResourceServerTest, CreateByTypeNameConstructsReflectedResource) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto resource = server.create("PhTextResource", "typed-text");
+
+  auto text = std::dynamic_pointer_cast<PhTextResource>(resource);
+  ASSERT_TRUE(text);
+  EXPECT_EQ(text->getId(), "typed-text");
+  EXPECT_TRUE(text->isReady());
+  EXPECT_TRUE(text->isLoaded());
+  EXPECT_EQ(server.getById("typed-text"), text);
+
+  EXPECT_EQ(server.create("__MissingResourceType", "missing"), nullptr);
+  EXPECT_EQ(server.create("PhObject", "not-resource"), nullptr);
+
+  server.finalize();
+}
+
+TEST(PhResourceServerTest, CreateAsyncByTypeNameEventuallyCreatesResource) {
+  PhResourceServer server;
+  server.initialize();
+
+  auto resource = server.createAsync("PhTextResource", "typed-text-async");
+  ASSERT_TRUE(resource);
+
+  server.waitAll();
+
+  auto text = std::dynamic_pointer_cast<PhTextResource>(
+      server.getById("typed-text-async"));
+  ASSERT_TRUE(text);
+  EXPECT_TRUE(text->isReady());
+
+  server.finalize();
+}
+
 TEST(PhResourceServerTest, FactoryCanResolveAndCreateResources) {
   PhResourceServer server;
   server.initialize();

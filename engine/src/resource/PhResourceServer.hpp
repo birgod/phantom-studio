@@ -37,6 +37,8 @@ public:
   std::shared_ptr<PhResource>
   createInternal(const std::string &id,
                  std::function<std::shared_ptr<PhResource>()> factory);
+  std::shared_ptr<PhResource> create(const std::string &typeName,
+                                     const std::string &id);
 
   // Asynchronous: returns immediately (Pending/Loading), poll isReady()
   template <typename T> std::shared_ptr<T> createAsync(const std::string &id) {
@@ -49,6 +51,8 @@ public:
   std::shared_ptr<PhResource>
   createAsyncInternal(const std::string &id,
                       std::function<std::shared_ptr<PhResource>()> factory);
+  std::shared_ptr<PhResource> createAsync(const std::string &typeName,
+                                          const std::string &id);
 
   // Call once per frame on the main thread to finalize GPU/main-thread work
   void processPendingLoads();

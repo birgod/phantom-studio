@@ -1,5 +1,6 @@
 #include "PhScriptComponent2d.hpp"
 #include "PhEngine.hpp"
+#include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhScriptResource.hpp"
@@ -73,6 +74,10 @@ bool PhScriptComponent2d::lastSuccess() const {
   return _impl->lastResult.success;
 }
 
+const PhVariant &PhScriptComponent2d::lastValue() const {
+  return _impl->lastResult.value;
+}
+
 const std::string &PhScriptComponent2d::lastOutput() const {
   return _impl->lastResult.output;
 }
@@ -90,12 +95,17 @@ bool PhScriptComponent2d::executeWithDelta(double deltaTime) {
   std::string lang = _impl->language;
   PhScriptContext context;
   context.setValue("self", this);
+  context.setValue("node", getNode());
   context.setValue("componentId", getId());
   context.setValue("componentName", getName());
   context.setValue("componentType", "PhScriptComponent2d");
   context.setValue("deltaTime", deltaTime);
   context.setValue("runOnStart", _impl->runOnStart);
   context.setValue("runOnUpdate", _impl->runOnUpdate);
+  if (auto *node = getNode()) {
+    context.setValue("nodeId", node->getId());
+    context.setValue("nodeName", node->getName());
+  }
   if (auto *resource = _impl->scriptResource.get()) {
     if (!resource->isLoaded())
       resource->load();
@@ -108,6 +118,7 @@ bool PhScriptComponent2d::executeWithDelta(double deltaTime) {
   if (code.empty()) {
     _impl->lastResult = PhScriptResult::ok();
     notifyPropertyChanged("lastSuccess");
+    notifyPropertyChanged("lastValue");
     notifyPropertyChanged("lastOutput");
     notifyPropertyChanged("lastError");
     notifyPropertyChanged("lastDiagnostic");
@@ -118,12 +129,18 @@ bool PhScriptComponent2d::executeWithDelta(double deltaTime) {
   if (!server) {
     _impl->lastResult =
         PhScriptResult::fail("PhScriptingServer is not available");
+    notifyPropertyChanged("lastSuccess");
+    notifyPropertyChanged("lastValue");
+    notifyPropertyChanged("lastOutput");
+    notifyPropertyChanged("lastError");
+    notifyPropertyChanged("lastDiagnostic");
     return false;
   }
 
   context.setValue("language", lang);
   _impl->lastResult = server->runStringWithContext(code, lang, context);
   notifyPropertyChanged("lastSuccess");
+  notifyPropertyChanged("lastValue");
   notifyPropertyChanged("lastOutput");
   notifyPropertyChanged("lastError");
   notifyPropertyChanged("lastDiagnostic");
@@ -167,6 +184,7 @@ PH_REGISTRATION {
       .property("runOnUpdate", &PhScriptComponent2d::runOnUpdate,
                 &PhScriptComponent2d::setRunOnUpdate)
       .readonly_property("lastSuccess", &PhScriptComponent2d::lastSuccess)
+      .readonly_property("lastValue", &PhScriptComponent2d::lastValue)
       .readonly_property("lastOutput", &PhScriptComponent2d::lastOutput)
       .readonly_property("lastError", &PhScriptComponent2d::lastError)
       .readonly_property("lastDiagnostic", &PhScriptComponent2d::lastDiagnostic)

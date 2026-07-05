@@ -6,7 +6,32 @@
 #include "PhScriptResource.hpp"
 #include "PhScriptTypes.hpp"
 #include "PhScriptingServer.hpp"
+#include <cctype>
 #include <utility>
+#include <vector>
+
+namespace {
+
+std::string scriptIdentifierForPort(const std::string &name) {
+  std::string result = "input_";
+  bool previousUnderscore = false;
+  for (unsigned char ch : name) {
+    if (std::isalnum(ch)) {
+      result.push_back(static_cast<char>(std::tolower(ch)));
+      previousUnderscore = false;
+      continue;
+    }
+    if (!previousUnderscore) {
+      result.push_back('_');
+      previousUnderscore = true;
+    }
+  }
+  while (!result.empty() && result.back() == '_')
+    result.pop_back();
+  return result == "input" ? "input_value" : result;
+}
+
+} // namespace
 
 struct PhScriptNode::Impl {
   std::string language = "python";
@@ -21,6 +46,7 @@ struct PhScriptNode::Impl {
 
   bool running = false;
   bool success = false;
+  PhVariant value;
   std::string output;
   std::string error;
   std::string diagnostic;
@@ -36,6 +62,7 @@ PhScriptNode::PhScriptNode() : _impl(std::make_unique<Impl>()) {
   addInput("language", "string");
   addOutput("running", "bool");
   addOutput("success", "bool");
+  addOutput("value", "any");
   addOutput("output", "string");
   addOutput("error", "string");
   addOutput("diagnostic", "string");
@@ -75,6 +102,7 @@ void PhScriptNode::setScriptResource(PhSharedRef<PhScriptResource> resource) {
 void PhScriptNode::onAsyncReset() {
   _impl->running = false;
   _impl->success = false;
+  _impl->value = PhVariant();
   _impl->output.clear();
   _impl->error.clear();
   _impl->diagnostic.clear();
@@ -90,9 +118,37 @@ bool PhScriptNode::prepareJob() {
   _impl->jobScript = _impl->script;
   _impl->jobLanguage = _impl->language;
   _impl->jobContext = {};
+  _impl->jobContext.setValue("self", this);
+  _impl->jobContext.setValue("node", this);
   _impl->jobContext.setValue("nodeId", getId());
   _impl->jobContext.setValue("nodeName", getName());
   _impl->jobContext.setValue("trigger", triggerValue);
+
+  std::vector<std::string> inputNames;
+  std::vector<PhVariant> inputValues;
+  std::vector<PhVariant> inputRevisions;
+  inputNames.reserve(ins.size());
+  inputValues.reserve(ins.size());
+  inputRevisions.reserve(ins.size());
+  for (auto *input : ins) {
+    if (!input)
+      continue;
+    inputNames.push_back(input->getName());
+    inputValues.push_back(input->value());
+    inputRevisions.emplace_back(static_cast<int64_t>(input->revision()));
+    _impl->jobContext.setValue(scriptIdentifierForPort(input->getName()),
+                               input->value());
+  }
+  _impl->jobContext.setValue(
+      "inputNames",
+      std::make_shared<std::vector<std::string>>(std::move(inputNames)));
+  _impl->jobContext.setValue(
+      "inputValues",
+      std::make_shared<std::vector<PhVariant>>(std::move(inputValues)));
+  _impl->jobContext.setValue(
+      "inputRevisions",
+      std::make_shared<std::vector<PhVariant>>(std::move(inputRevisions)));
+  _impl->jobContext.setValue("inputCount", static_cast<int64_t>(ins.size()));
 
   if (auto *resource = _impl->scriptResource.get()) {
     if (!resource->isLoaded())
@@ -123,6 +179,7 @@ bool PhScriptNode::prepareJob() {
 
   _impl->running = true;
   _impl->success = false;
+  _impl->value = PhVariant();
   _impl->output.clear();
   _impl->error.clear();
   _impl->diagnostic.clear();
@@ -157,6 +214,7 @@ void PhScriptNode::runJob() {
 void PhScriptNode::publishResult() {
   _impl->running = false;
   _impl->success = _impl->result.success;
+  _impl->value = std::move(_impl->result.value);
   _impl->output = std::move(_impl->result.output);
   _impl->error = std::move(_impl->result.error);
   _impl->diagnostic = std::move(_impl->result.diagnostic);
@@ -172,15 +230,17 @@ void PhScriptNode::onProcessTick() {
   if (outs.size() > 1)
     outs[1]->setValue(_impl->success);
   if (outs.size() > 2)
-    outs[2]->setValue(_impl->output);
+    outs[2]->setValue(_impl->value);
   if (outs.size() > 3)
-    outs[3]->setValue(_impl->error);
+    outs[3]->setValue(_impl->output);
   if (outs.size() > 4)
-    outs[4]->setValue(_impl->diagnostic);
-  if (outs.size() > 5 && _impl->donePulse > 0)
-    outs[5]->setValue(_impl->donePulse);
-  if (outs.size() > 6 && _impl->failedPulse > 0)
-    outs[6]->setValue(_impl->failedPulse);
+    outs[4]->setValue(_impl->error);
+  if (outs.size() > 5)
+    outs[5]->setValue(_impl->diagnostic);
+  if (outs.size() > 6 && _impl->donePulse > 0)
+    outs[6]->setValue(_impl->donePulse);
+  if (outs.size() > 7 && _impl->failedPulse > 0)
+    outs[7]->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {

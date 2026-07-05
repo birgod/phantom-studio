@@ -27,6 +27,29 @@ PhVariant PhScriptContext::value(const std::string &name) const {
   return {};
 }
 
+bool PhScriptContext::removeValue(const std::string &name) {
+  const auto it = std::ranges::find_if(
+      values, [&](const auto &entry) { return entry.name == name; });
+  if (it == values.end())
+    return false;
+  values.erase(it);
+  return true;
+}
+
+void PhScriptContext::clear() { values.clear(); }
+
+bool PhScriptContext::empty() const { return values.empty(); }
+
+size_t PhScriptContext::size() const { return values.size(); }
+
+std::vector<std::string> PhScriptContext::names() const {
+  std::vector<std::string> result;
+  result.reserve(values.size());
+  for (const auto &entry : values)
+    result.push_back(entry.name);
+  return result;
+}
+
 PhScriptResult PhScriptResult::ok() {
   PhScriptResult result;
   result.success = true;
@@ -70,11 +93,18 @@ PH_REGISTRATION {
       .method("hasValue", &PhScriptContext::hasValue)
       .parameter_names({"name"})
       .method("value", &PhScriptContext::value)
-      .parameter_names({"name"});
+      .parameter_names({"name"})
+      .method("removeValue", &PhScriptContext::removeValue)
+      .parameter_names({"name"})
+      .method("clear", &PhScriptContext::clear)
+      .readonly_property("empty", &PhScriptContext::empty)
+      .readonly_property("size", &PhScriptContext::size)
+      .method("names", &PhScriptContext::names);
 
   PhType<PhScriptResult>("PhScriptResult")
       .constructor<>()
       .property("success", &PhScriptResult::success)
+      .property("value", &PhScriptResult::value)
       .property("output", &PhScriptResult::output)
       .property("error", &PhScriptResult::error)
       .property("diagnostic", &PhScriptResult::diagnostic);

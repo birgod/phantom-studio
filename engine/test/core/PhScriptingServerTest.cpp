@@ -1,5 +1,6 @@
 #include <PhScriptingLanguage.hpp>
 #include <PhScriptingServer.hpp>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>
@@ -91,4 +92,29 @@ TEST(PhScriptingServerTest, RunStringWithContextPassesValues) {
   EXPECT_TRUE(language->lastContext.hasValue("answer"));
   EXPECT_EQ(language->lastContext.value("answer").toInteger(), 42);
   EXPECT_EQ(language->lastContext.value("label").toString(), "hello");
+}
+
+TEST(PhScriptContextTest, ManagesNamedValues) {
+  PhScriptContext context;
+  EXPECT_TRUE(context.empty());
+  EXPECT_EQ(context.size(), 0u);
+
+  context.setValue("answer", int64_t(42));
+  context.setValue("label", "hello");
+  context.setValue("answer", int64_t(43));
+
+  EXPECT_FALSE(context.empty());
+  EXPECT_EQ(context.size(), 2u);
+  EXPECT_TRUE(context.hasValue("answer"));
+  EXPECT_EQ(context.value("answer").toInteger(), 43);
+
+  const auto names = context.names();
+  EXPECT_NE(std::find(names.begin(), names.end(), "answer"), names.end());
+  EXPECT_NE(std::find(names.begin(), names.end(), "label"), names.end());
+
+  EXPECT_TRUE(context.removeValue("label"));
+  EXPECT_FALSE(context.hasValue("label"));
+  EXPECT_FALSE(context.removeValue("missing"));
+  context.clear();
+  EXPECT_TRUE(context.empty());
 }

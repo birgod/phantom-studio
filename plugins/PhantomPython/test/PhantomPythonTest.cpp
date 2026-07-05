@@ -12,10 +12,12 @@
 #include <chrono>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <map>
 #include <memory>
 #include <scripting/PhScriptTypes.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -23,8 +25,8 @@ bool waitForDone(PhScriptNode &node) {
   for (int i = 0; i < 300; ++i) {
     node.process();
     auto outs = node.getOutputs();
-    if (outs.size() > 5 && outs[5]->value().isValid() &&
-        outs[5]->value().toInteger() > 0)
+    if (outs.size() > 6 && outs[6]->value().isValid() &&
+        outs[6]->value().toInteger() > 0)
       return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -87,6 +89,8 @@ desc = PhEngine.describe_type("PhConsoleSession")
 assert desc["name"] == "PhConsoleSession"
 assert "Reflected Phantom type" in desc["doc"]
 assert desc["singleton"] is False
+assert desc["container"] is False
+assert desc["containerKind"] is None
 assert len(desc["constructors"]) >= 1
 assert "PhConsoleSession(" in desc["constructors"][0]["signature"]
 assert desc["constructors"][0]["textSignature"].startswith("(")
@@ -131,6 +135,14 @@ object_desc = PhEngine.describe_object(session)
 assert object_desc["name"] == "PhConsoleSession"
 object_methods = {m["name"]: m for m in object_desc["methods"]}
 assert "submit" in object_methods
+
+sequential_desc = PhEngine.describe_type(properties["entries"]["type"])
+assert sequential_desc["container"] is True, sequential_desc
+assert sequential_desc["containerKind"] == "sequential", sequential_desc
+assert sequential_desc["elementType"] is not None, sequential_desc
+assert sequential_desc["pythonElementType"] is not None, sequential_desc
+assert "keyType" in sequential_desc
+assert "pythonValueType" in sequential_desc
 
 language_property = PhEngine.describe_property(session, "language")
 assert language_property["name"] == "language"
@@ -520,18 +532,40 @@ TEST_F(PhantomPythonTest, ConsoleSessionRunsPython) {
 
   PhConsoleEntry entry =
       session->submit("__phantom_console_value = 6 * 7\n"
+                      "result = {'answer': __phantom_console_value, "
+                      "'label': 'console'}\n"
                       "print(f'answer {__phantom_console_value}')");
 
   ASSERT_TRUE(entry.success) << entry.diagnostic;
   EXPECT_EQ(entry.language, "python");
+  auto value = entry.value.getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(value);
+  EXPECT_EQ(value->at("answer").toInteger(), 42);
+  EXPECT_EQ(value->at("label").toString(), "console");
   EXPECT_NE(entry.output.find("answer 42"), std::string::npos);
   EXPECT_TRUE(entry.error.empty());
   EXPECT_TRUE(entry.diagnostic.empty());
 
   PhConsoleEntry second = session->submit("print(__phantom_console_value)");
   ASSERT_TRUE(second.success) << second.diagnostic;
+  EXPECT_FALSE(second.value.isValid());
   EXPECT_NE(second.output.find("42"), std::string::npos);
-  EXPECT_EQ(session->entries().size(), 2u);
+
+  PhConsoleEntry contextual =
+      session->submitWithContext("result = value + 1\nprint(label)", [&] {
+        PhScriptContext context;
+        context.setValue("value", int64_t(10));
+        context.setValue("label", "contextual");
+        return context;
+      }());
+  ASSERT_TRUE(contextual.success) << contextual.diagnostic;
+  EXPECT_EQ(contextual.value.toInteger(), 11);
+  EXPECT_NE(contextual.output.find("contextual"), std::string::npos);
+
+  PhConsoleEntry cleanup = session->submit("assert 'value' not in globals()\n"
+                                           "assert 'label' not in globals()\n");
+  ASSERT_TRUE(cleanup.success) << cleanup.diagnostic;
+  EXPECT_EQ(session->entries().size(), 4u);
 
   consoleServer->closeSession(sessionId);
 }
@@ -699,10 +733,19 @@ assert "resource run" in run_result.output
 
 context = PhEngine.PhScriptContext()
 context.setValue("value", 7)
+assert context.size == 1
+assert context.names() == ["value"]
 script.code = "print(value + 5)"
 context_result = script.runWithContext(context)
 assert context_result.success, context_result.diagnostic
 assert "12" in context_result.output
+assert context.removeValue("value")
+assert context.empty
+
+script.code = "result = value + 8"
+dict_context_result = script.runWithContext({"value": 9})
+assert dict_context_result.success, dict_context_result.diagnostic
+assert dict_context_result.value == 17, dict_context_result.value
 
 completion_code = "script."
 script.code = completion_code
@@ -761,13 +804,24 @@ assert "saveSource" in methods
 asset_server = PhEngine.PhEngine().getSubsystem("PhAssetServer")
 assert "PhTextResource" in asset_server.availableAssetTypes()
 
+resource_server = PhEngine.PhEngine().getSubsystem("PhResourceServer")
+resource_server.destroy("python-reflected-text-resource")
+created = resource_server.create("PhTextResource", "python-reflected-text-resource")
+assert created is not None
+assert created.typeName == "PhTextResource"
+created.text = "from resource server"
+assert created.lineCount == 1
+assert resource_server.getById("python-reflected-text-resource").text == "from resource server"
+assert resource_server.create("__MissingResourceType", "missing") is None
+resource_server.destroy("python-reflected-text-resource")
+
 def _phantom_cleanup(*names):
     for name in names:
         globals().pop(name, None)
 
 _phantom_cleanup(
     "text", "desc", "properties", "methods", "asset_server",
-    "_phantom_cleanup")
+    "resource_server", "created", "_phantom_cleanup")
 )PY",
                                                      "python");
 
@@ -785,6 +839,13 @@ assert console.language == "python"
 entry = console.submit("print('bound method ok')")
 assert entry.success
 assert "bound method ok" in entry.output
+value_entry = console.submit("result = {'x': 5, 'label': 'ok'}")
+assert value_entry.success
+assert value_entry.value["x"] == 5, value_entry.value
+assert value_entry.value["label"] == "ok", value_entry.value
+context_entry = console.submitWithContext("result = value * 2", {"value": 4})
+assert context_entry.success, context_entry.diagnostic
+assert context_entry.value == 8, context_entry.value
 
 try:
     console.submit()
@@ -827,19 +888,72 @@ except RuntimeError as e:
 TEST_F(PhantomPythonTest, ScriptNodeRunsPython) {
   PhScriptNode node;
   node.setLanguage("python");
-  node.setScript("print('hello from script node')");
+  node.setScript(R"PY(
+assert self.id == node.id, "self/node"
+assert node.typeName == "PhScriptNode", node.typeName
+assert node.name == "Script", node.name
+assert input_trigger == "go", repr(input_trigger)
+assert inputNames[:3] == ["trigger", "code", "language"], repr(inputNames)
+assert inputValues[0] == "go", repr(inputValues)
+assert len(inputValues) >= 3, repr(inputValues)
+assert len(inputRevisions) >= 3, repr(inputRevisions)
+result = inputValues[0] + "-value"
+print('hello from script node')
+)PY");
   node.start();
 
   node.getInputs()[0]->setValue("go");
 
   ASSERT_TRUE(waitForDone(node));
   auto outs = node.getOutputs();
-  ASSERT_GT(outs.size(), 4u);
-  EXPECT_TRUE(outs[1]->value().toBool());
-  EXPECT_NE(outs[2]->value().toString().find("hello from script node"),
-            std::string::npos);
-  EXPECT_TRUE(outs[3]->value().toString().empty());
+  ASSERT_GT(outs.size(), 5u);
+  EXPECT_TRUE(outs[1]->value().toBool()) << outs[4]->value().toString();
+  EXPECT_EQ(outs[2]->value().toString(), "go-value");
+  EXPECT_NE(outs[3]->value().toString().find("hello from script node"),
+            std::string::npos)
+      << outs[4]->value().toString();
   EXPECT_TRUE(outs[4]->value().toString().empty());
+  EXPECT_TRUE(outs[5]->value().toString().empty())
+      << outs[5]->value().toString();
+
+  node.stop();
+}
+
+TEST_F(PhantomPythonTest, ScriptNodePublishesPythonCollectionResult) {
+  PhScriptNode node;
+  node.setLanguage("python");
+  node.setScript(R"PY(
+result = {
+    "trigger": input_trigger,
+    "items": [1, "two", 3.5],
+    "tuple": ("x", 2),
+}
+)PY");
+  node.start();
+
+  node.getInputs()[0]->setValue("go");
+
+  ASSERT_TRUE(waitForDone(node));
+  auto outs = node.getOutputs();
+  ASSERT_GT(outs.size(), 5u);
+  EXPECT_TRUE(outs[1]->value().toBool()) << outs[5]->value().toString();
+
+  auto value = outs[2]->value().getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(value);
+  EXPECT_EQ(value->at("trigger").toString(), "go");
+
+  auto items = value->at("items").getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(items);
+  ASSERT_EQ(items->size(), 3u);
+  EXPECT_EQ((*items)[0].toInteger(), 1);
+  EXPECT_EQ((*items)[1].toString(), "two");
+  EXPECT_DOUBLE_EQ((*items)[2].toReal(), 3.5);
+
+  auto tuple = value->at("tuple").getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(tuple);
+  ASSERT_EQ(tuple->size(), 2u);
+  EXPECT_EQ((*tuple)[0].toString(), "x");
+  EXPECT_EQ((*tuple)[1].toInteger(), 2);
 
   node.stop();
 }
@@ -848,16 +962,23 @@ TEST_F(PhantomPythonTest, RunStringWithContextExposesPythonGlobals) {
   PhScriptContext context;
   context.setValue("answer", int64_t(42));
   context.setValue("label", "ctx");
+  context.setValue("context", "reserved-context");
+  context.setValue("result", "reserved-result");
 
   PhScriptResult result = scriptingServer->runStringWithContext(
       R"PY(
 assert context["answer"] == 42
+assert context["context"] == "reserved-context"
+assert context["result"] == "reserved-result"
+assert result != "reserved-result"
 assert answer == 42
+result = answer + 1
 print(label)
 )PY",
       "python", context);
 
   ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_EQ(result.value.toInteger(), 43);
   EXPECT_NE(result.output.find("ctx"), std::string::npos);
   EXPECT_TRUE(result.error.empty());
 
@@ -866,6 +987,40 @@ print(label)
                                  "assert 'context' not in globals()\n",
                                  "python");
   ASSERT_TRUE(cleanup.success) << cleanup.diagnostic;
+}
+
+TEST_F(PhantomPythonTest, RunStringReturnsPythonCollectionResult) {
+  PhScriptResult typed =
+      scriptingServer->runString("result = [1, 2, 3]\n", "python");
+  ASSERT_TRUE(typed.success) << typed.diagnostic;
+  auto typedValues = typed.value.getAs<std::vector<int>>();
+  ASSERT_TRUE(typedValues);
+  ASSERT_EQ(typedValues->size(), 3u);
+  EXPECT_EQ((*typedValues)[0], 1);
+  EXPECT_EQ((*typedValues)[2], 3);
+
+  PhScriptResult mixed = scriptingServer->runString(
+      R"PY(
+result = [1, "two", 3.5, None, {"nested": ("x", 2)}]
+)PY",
+      "python");
+  ASSERT_TRUE(mixed.success) << mixed.diagnostic;
+
+  auto values = mixed.value.getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(values);
+  ASSERT_EQ(values->size(), 5u);
+  EXPECT_EQ((*values)[0].toInteger(), 1);
+  EXPECT_EQ((*values)[1].toString(), "two");
+  EXPECT_DOUBLE_EQ((*values)[2].toReal(), 3.5);
+  EXPECT_TRUE((*values)[3].isNull());
+
+  auto nested = (*values)[4].getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(nested);
+  auto nestedTuple = nested->at("nested").getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(nestedTuple);
+  ASSERT_EQ(nestedTuple->size(), 2u);
+  EXPECT_EQ((*nestedTuple)[0].toString(), "x");
+  EXPECT_EQ((*nestedTuple)[1].toInteger(), 2);
 }
 
 TEST_F(PhantomPythonTest, ScriptComponentReceivesBorrowedSelf) {
@@ -877,11 +1032,16 @@ TEST_F(PhantomPythonTest, ScriptComponentReceivesBorrowedSelf) {
 assert self.name == "Before Python"
 assert context["self"] is self
 self.name = "Updated By Python"
+result = {"name": self.name, "kind": componentType}
 print(self.name)
 )PY");
 
   ASSERT_TRUE(component.execute()) << component.lastDiagnostic();
   EXPECT_EQ(component.getName(), "Updated By Python");
+  auto value = component.lastValue().getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(value);
+  EXPECT_EQ(value->at("name").toString(), "Updated By Python");
+  EXPECT_EQ(value->at("kind").toString(), "PhScriptComponent2d");
   EXPECT_NE(component.lastOutput().find("Updated By Python"),
             std::string::npos);
 
@@ -900,7 +1060,9 @@ TEST_F(PhantomPythonTest, ScriptComponentCanAccessOwningNode) {
   component->setRunOnStart(false);
   component->setLanguage("python");
   component->setScript(R"PY(
-node = self.getNode()
+assert node.id == self.node.id
+assert nodeId == node.id
+assert nodeName == node.name
 if node is None:
     raise RuntimeError("expected owning node")
 if node.name != "Node Before Python":

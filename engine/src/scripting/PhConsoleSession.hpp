@@ -37,6 +37,8 @@ public:
   void setScriptingServer(PhScriptingServer *server);
 
   PhConsoleEntry submit(const std::string &code);
+  PhConsoleEntry submitWithContext(const std::string &code,
+                                   const PhScriptContext &context);
   PhScriptCompletionResult complete(const std::string &code,
                                     int64_t cursor = -1) const;
   void clear();

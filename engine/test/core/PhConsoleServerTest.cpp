@@ -25,7 +25,17 @@ public:
     }
 
     PhScriptResult result = PhScriptResult::ok();
+    result.value = int64_t(42);
     result.output = "stdout:" + code;
+    return result;
+  }
+
+  PhScriptResult runStringWithContext(const std::string &code,
+                                      const PhScriptContext &context) override {
+    lastContext = context;
+    PhScriptResult result = runString(code);
+    if (context.hasValue("answer"))
+      result.value = context.value("answer");
     return result;
   }
 
@@ -47,6 +57,7 @@ public:
   std::string lastCode;
   std::string lastPath;
   std::string lastCompletionCode;
+  PhScriptContext lastContext;
   int64_t lastCompletionCursor = -1;
 
 private:
@@ -79,6 +90,7 @@ TEST(PhConsoleSessionTest, SubmitStoresSuccessEntry) {
   EXPECT_EQ(entry.language, "test");
   EXPECT_EQ(entry.input, "hello");
   EXPECT_TRUE(entry.success);
+  EXPECT_EQ(entry.value.toInteger(), 42);
   EXPECT_EQ(entry.output, "stdout:hello");
   EXPECT_TRUE(entry.error.empty());
   EXPECT_TRUE(entry.diagnostic.empty());
@@ -86,6 +98,7 @@ TEST(PhConsoleSessionTest, SubmitStoresSuccessEntry) {
 
   const auto entries = session.entries();
   ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries.front().value.toInteger(), 42);
   EXPECT_EQ(entries.front().output, "stdout:hello");
   EXPECT_EQ(session.lastEntry().input, "hello");
 }
@@ -103,6 +116,24 @@ TEST(PhConsoleSessionTest, SubmitStoresFailureEntry) {
   EXPECT_EQ(entry.error, "stderr");
   EXPECT_EQ(entry.diagnostic, "requested failure");
   EXPECT_EQ(session.lastEntry().diagnostic, "requested failure");
+}
+
+TEST(PhConsoleSessionTest, SubmitWithContextPassesValues) {
+  ConsoleFixture fixture;
+  PhConsoleSession session;
+  session.setScriptingServer(&fixture.server);
+  session.setLanguage("test");
+
+  PhScriptContext context;
+  context.setValue("answer", int64_t(64));
+
+  PhConsoleEntry entry = session.submitWithContext("hello", context);
+
+  EXPECT_TRUE(entry.success) << entry.diagnostic;
+  EXPECT_EQ(entry.value.toInteger(), 64);
+  EXPECT_EQ(fixture.language->lastContext.value("answer").toInteger(), 64);
+  ASSERT_EQ(session.entries().size(), 1u);
+  EXPECT_EQ(session.lastEntry().value.toInteger(), 64);
 }
 
 TEST(PhConsoleSessionTest, SubmitReportsMissingScriptingServer) {

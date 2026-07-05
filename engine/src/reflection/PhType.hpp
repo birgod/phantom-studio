@@ -116,6 +116,8 @@ private:
       return [rawGet](void *obj) -> PhVariant {
         return PhVariant(static_cast<std::underlying_type_t<D>>(rawGet(obj)));
       };
+    } else if constexpr (std::is_same_v<D, PhVariant>) {
+      return [rawGet](void *obj) -> PhVariant { return rawGet(obj); };
     } else if constexpr (std::is_class_v<D> &&
                          !std::is_same_v<D, std::string>) {
       if constexpr (ByRef) {
@@ -175,6 +177,8 @@ private:
       return [rawSet](void *obj, const PhVariant &v) {
         rawSet(obj, static_cast<D>(v.toInteger()));
       };
+    } else if constexpr (std::is_same_v<D, PhVariant>) {
+      return [rawSet](void *obj, const PhVariant &v) { rawSet(obj, v); };
     } else if constexpr (std::is_class_v<D> &&
                          !std::is_same_v<D, std::string>) {
       return [rawSet](void *obj, const PhVariant &v) {
@@ -484,8 +488,10 @@ public:
     propInfo.setGetter(
         [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
           const T *instance = static_cast<const T *>(obj);
-          if constexpr (std::is_class_v<PropType> &&
-                        !std::is_same_v<PropType, std::string>) {
+          if constexpr (std::is_same_v<PropType, PhVariant>) {
+            return gfn(*instance);
+          } else if constexpr (std::is_class_v<PropType> &&
+                               !std::is_same_v<PropType, std::string>) {
             return PhVariant(std::make_shared<PropType>(gfn(*instance)));
           } else {
             return PhVariant(gfn(*instance));
@@ -495,8 +501,10 @@ public:
     propInfo.setSetter([sfn = std::forward<SetFn>(setter_fn)](
                            void *obj, const PhVariant &value) {
       T *instance = static_cast<T *>(obj);
-      if constexpr (std::is_class_v<PropType> &&
-                    !std::is_same_v<PropType, std::string>) {
+      if constexpr (std::is_same_v<PropType, PhVariant>) {
+        sfn(*instance, value);
+      } else if constexpr (std::is_class_v<PropType> &&
+                           !std::is_same_v<PropType, std::string>) {
         if (auto ptr = value.getAs<PropType>()) {
           sfn(*instance, *ptr);
         } else if (const auto *rawPtr =
@@ -526,8 +534,10 @@ public:
     propInfo.setGetter(
         [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
           const T *instance = static_cast<const T *>(obj);
-          if constexpr (std::is_class_v<PropType> &&
-                        !std::is_same_v<PropType, std::string>) {
+          if constexpr (std::is_same_v<PropType, PhVariant>) {
+            return gfn(*instance);
+          } else if constexpr (std::is_class_v<PropType> &&
+                               !std::is_same_v<PropType, std::string>) {
             return PhVariant(std::make_shared<PropType>(gfn(*instance)));
           } else {
             return PhVariant(gfn(*instance));
