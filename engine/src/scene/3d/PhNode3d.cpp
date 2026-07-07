@@ -1,5 +1,7 @@
 #include "PhNode3d.hpp"
 #include "PhComponent3d.hpp"
+#include "PhNodePreset.hpp"
+#include "PhObject.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include <algorithm>
@@ -60,6 +62,19 @@ void syncChildLifecycleToParent(PhNode3d &child, const PhNode3d *parent) {
     if (!child.isStarted())
       child.start();
   }
+}
+
+bool applyReflectedProperties(PhObject &object,
+                              const std::map<std::string, PhVariant> &values) {
+  for (const auto &[name, value] : values) {
+    try {
+      if (!object.setProperty(name, value))
+        return false;
+    } catch (...) {
+      return false;
+    }
+  }
+  return true;
 }
 } // namespace
 
@@ -158,6 +173,12 @@ void PhNode3d::addChild(PhNode3d *child) {
   child->setParent(this);
 }
 
+PhNode3d *PhNode3d::createChild(const std::string &name) {
+  auto *child = new PhNode3d(name);
+  addChild(child);
+  return child;
+}
+
 void PhNode3d::insertChild(PhNode3d *child, size_t index) {
   if (!child || child == this) {
     return;
@@ -238,6 +259,28 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
     component->start();
 
   notifyPropertyChanged("components");
+}
+
+PhComponent3d *PhNode3d::createComponent(const std::string &typeName) {
+  auto component = phCreateComponentInstance<PhComponent3d>(typeName);
+  if (!component)
+    return nullptr;
+  auto *raw = component.get();
+  addComponent(std::move(component));
+  return raw;
+}
+
+PhComponent3d *PhNode3d::createComponentWithProperties(
+    const std::string &typeName,
+    const std::map<std::string, PhVariant> &properties) {
+  auto *component = createComponent(typeName);
+  if (!component)
+    return nullptr;
+  if (!applyReflectedProperties(*component, properties)) {
+    removeComponent(component);
+    return nullptr;
+  }
+  return component;
 }
 
 void PhNode3d::removeComponent(PhComponent3d *component) {
@@ -646,6 +689,9 @@ PH_REGISTRATION {
       .readonly_property("parent", &PhNode3d::getParent)
       .readonly_property("children", &PhNode3d::getChildren)
       .readonly_property("components", &PhNode3d::getAllComponents)
+      .method("createChild", &PhNode3d::createChild)
+      .parameter_names({"name"})
+      .defaults({"Node"})
       .method("getParent", &PhNode3d::getParent)
       .method("getChildren", &PhNode3d::getChildren)
       .method("getChild", &PhNode3d::getChild)
@@ -656,6 +702,11 @@ PH_REGISTRATION {
       .defaults({false})
       .method("getComponentShared", &PhNode3d::getComponentShared)
       .parameter_names({"index"})
+      .method("createComponent", &PhNode3d::createComponent)
+      .parameter_names({"typeName"})
+      .method("createComponentWithProperties",
+              &PhNode3d::createComponentWithProperties)
+      .parameter_names({"typeName", "properties"})
       .method("getComponentCount", &PhNode3d::getComponentCount)
       .method("findComponent", &PhNode3d::findComponent)
       .parameter_names({"typeName"})

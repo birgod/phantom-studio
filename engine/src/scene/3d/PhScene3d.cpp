@@ -15,6 +15,7 @@
 #include "PhNode3d.hpp"
 #include "PhPhysicsMaterialResource.hpp"
 #include "PhProjectorComponent3d.hpp"
+#include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
 #include "PhRigidBodyComponent3d.hpp"
@@ -22,6 +23,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <unordered_set>
 #include <vector>
@@ -47,6 +49,108 @@ struct PhScene3d::Impl {
 };
 
 namespace {
+
+bool isConstructibleComponentType(PhTypeInfo *type, PhTypeInfo *base) {
+  return type && base && !type->isAbstract() && type->isDerivedFrom(base) &&
+         type->getConstructorCount() > 0;
+}
+
+std::map<std::string, PhVariant> metadataMap(PhTypeInfo *type) {
+  std::map<std::string, PhVariant> result;
+  if (!type)
+    return result;
+  for (const auto &[key, value] : type->getAllMetadata())
+    result[key] = value;
+  return result;
+}
+
+PhVariant propertyDescriptor(const PhPropertyInfo *property) {
+  std::map<std::string, PhVariant> item;
+  if (!property)
+    return std::make_shared<std::map<std::string, PhVariant>>(std::move(item));
+  item["name"] = property->getName();
+  item["type"] = property->getType() ? property->getType()->getName()
+                                     : std::string("<unknown>");
+  item["readOnly"] = property->isReadOnly();
+
+  std::map<std::string, PhVariant> metadata;
+  for (const auto &key : property->getMetadataKeys())
+    metadata[key] = property->getMetadata(key);
+  item["metadata"] =
+      std::make_shared<std::map<std::string, PhVariant>>(std::move(metadata));
+  return std::make_shared<std::map<std::string, PhVariant>>(std::move(item));
+}
+
+std::vector<PhVariant> propertyDescriptors(PhTypeInfo *type) {
+  std::vector<PhVariant> result;
+  if (!type)
+    return result;
+  result.reserve(type->getPropertyCount());
+  for (size_t i = 0; i < type->getPropertyCount(); ++i)
+    result.push_back(propertyDescriptor(type->getPropertyAt(i)));
+  return result;
+}
+
+std::string componentDisplayName(PhTypeInfo *type) {
+  if (type && type->hasMetadata("nodePreset"))
+    return type->getMetadata("nodePreset").toString();
+  return type ? type->getName() : std::string();
+}
+
+std::string componentCategory(PhTypeInfo *type) {
+  if (type && type->hasMetadata("presetCategory"))
+    return type->getMetadata("presetCategory").toString();
+  return "General";
+}
+
+std::vector<std::string>
+componentTypeNamesForBase(const std::string &baseName) {
+  std::vector<std::string> names;
+  auto *base = PhTypeRegistry::getTypeByName(baseName);
+  if (!base)
+    return names;
+  for (auto *type : PhTypeRegistry::getAllDerivedTypes(base))
+    if (isConstructibleComponentType(type, base))
+      names.push_back(type->getName());
+  std::ranges::sort(names);
+  return names;
+}
+
+std::map<std::string, PhVariant>
+describeComponentTypeForBase(const std::string &baseName,
+                             const std::string &typeName) {
+  std::map<std::string, PhVariant> result;
+  auto *base = PhTypeRegistry::getTypeByName(baseName);
+  auto *type = PhTypeRegistry::getTypeByName(typeName);
+  if (!isConstructibleComponentType(type, base))
+    return result;
+
+  result["typeName"] = type->getName();
+  result["displayName"] = componentDisplayName(type);
+  result["category"] = componentCategory(type);
+  result["abstract"] = type->isAbstract();
+  result["constructible"] = true;
+  result["constructorCount"] =
+      static_cast<int64_t>(type->getConstructorCount());
+  result["propertyCount"] = static_cast<int64_t>(type->getPropertyCount());
+  result["metadata"] =
+      std::make_shared<std::map<std::string, PhVariant>>(metadataMap(type));
+  result["properties"] =
+      std::make_shared<std::vector<PhVariant>>(propertyDescriptors(type));
+  return result;
+}
+
+std::vector<PhVariant>
+componentTypeCatalogForBase(const std::string &baseName) {
+  std::vector<PhVariant> catalog;
+  for (const auto &typeName : componentTypeNamesForBase(baseName)) {
+    auto description = describeComponentTypeForBase(baseName, typeName);
+    if (!description.empty())
+      catalog.emplace_back(std::make_shared<std::map<std::string, PhVariant>>(
+          std::move(description)));
+  }
+  return catalog;
+}
 
 void collectProjectors(PhNode3d *node, PhScene3dRenderMode mode,
                        std::vector<PhProjectorRenderData> &out) {
@@ -197,6 +301,53 @@ int PhScene3d::getPhysicsSubsteps() const { return _impl->physicsSubsteps; }
 
 PhNode3d *PhScene3d::getRootNode() { return _impl->rootNode.get(); }
 const PhNode3d *PhScene3d::getRootNode() const { return _impl->rootNode.get(); }
+
+PhNode3d *PhScene3d::createNode(const std::string &name) {
+  return _impl->rootNode ? _impl->rootNode->createChild(name) : nullptr;
+}
+
+PhNode3d *
+PhScene3d::createNodeWithComponent(const std::string &componentTypeName,
+                                   const std::string &name) {
+  return createNodeWithComponentProperties(componentTypeName, {}, name);
+}
+
+PhNode3d *PhScene3d::createNodeWithComponentProperties(
+    const std::string &componentTypeName,
+    const std::map<std::string, PhVariant> &properties,
+    const std::string &name) {
+  auto description = describeComponentType(componentTypeName);
+  if (description.empty())
+    return nullptr;
+
+  std::string nodeName = name;
+  if (nodeName.empty())
+    nodeName = description["displayName"].toString();
+  if (nodeName.empty())
+    nodeName = componentTypeName;
+
+  auto *node = createNode(nodeName);
+  if (!node)
+    return nullptr;
+  if (!node->createComponentWithProperties(componentTypeName, properties)) {
+    removeNodeSafe(node);
+    return nullptr;
+  }
+  return node;
+}
+
+std::vector<std::string> PhScene3d::getComponentTypeNames() const {
+  return componentTypeNamesForBase("PhComponent3d");
+}
+
+std::vector<PhVariant> PhScene3d::getComponentTypeCatalog() const {
+  return componentTypeCatalogForBase("PhComponent3d");
+}
+
+std::map<std::string, PhVariant>
+PhScene3d::describeComponentType(const std::string &typeName) const {
+  return describeComponentTypeForBase("PhComponent3d", typeName);
+}
 
 void PhScene3d::onSceneLoad() {
   if (_impl->rootNode)
@@ -683,6 +834,15 @@ PH_REGISTRATION {
   PhType<PhScene3d>("PhScene3d")
       .constructor<>()
       .base_class<PhScene>()
+      .readonly_property("rootNode",
+                         [](const PhScene3d &s) {
+                           return const_cast<PhNode3d *>(s.getRootNode());
+                         })
+      .readonly_property("componentTypeNames",
+                         &PhScene3d::getComponentTypeNames)
+      .readonly_property("componentTypeCatalog",
+                         &PhScene3d::getComponentTypeCatalog)
+      .readonly_property("lights", &PhScene3d::getLights)
       .property(
           "clearColor", [](const PhScene3d &s) { return s.getClearColor(); },
           [](PhScene3d &s, const PhColor &v) { s.setClearColor(v); })
@@ -697,5 +857,39 @@ PH_REGISTRATION {
       .property("physicsGravity", &PhScene3d::getPhysicsGravity,
                 &PhScene3d::setPhysicsGravity)
       .property("physicsSubsteps", &PhScene3d::getPhysicsSubsteps,
-                &PhScene3d::setPhysicsSubsteps);
+                &PhScene3d::setPhysicsSubsteps)
+      .method("getRootNode",
+              static_cast<PhNode3d *(PhScene3d::*)()>(&PhScene3d::getRootNode))
+      .method("createNode", &PhScene3d::createNode)
+      .parameter_names({"name"})
+      .defaults({"Node"})
+      .method("createNodeWithComponent", &PhScene3d::createNodeWithComponent)
+      .parameter_names({"componentTypeName", "name"})
+      .defaults({std::string()})
+      .method("createNodeWithComponentProperties",
+              &PhScene3d::createNodeWithComponentProperties)
+      .parameter_names({"componentTypeName", "properties", "name"})
+      .defaults({std::string()})
+      .method("getComponentTypeNames", &PhScene3d::getComponentTypeNames)
+      .method("getComponentTypeCatalog", &PhScene3d::getComponentTypeCatalog)
+      .method("describeComponentType", &PhScene3d::describeComponentType)
+      .parameter_names({"typeName"})
+      .method("setRuntimeCamera", &PhScene3d::setRuntimeCamera)
+      .parameter_names({"camera"})
+      .method("getRuntimeCamera",
+              static_cast<PhCameraComponent3d *(PhScene3d::*)()>(
+                  &PhScene3d::getRuntimeCamera))
+      .method("getLights", &PhScene3d::getLights)
+      .method("setPhysicsEnabled", &PhScene3d::setPhysicsEnabled)
+      .parameter_names({"enabled"})
+      .method("isPhysicsEnabled", &PhScene3d::isPhysicsEnabled)
+      .method("setPhysicsBackendName", &PhScene3d::setPhysicsBackendName)
+      .parameter_names({"name"})
+      .method("getPhysicsBackendName", &PhScene3d::getPhysicsBackendName)
+      .method("setPhysicsGravity", &PhScene3d::setPhysicsGravity)
+      .parameter_names({"gravity"})
+      .method("getPhysicsGravity", &PhScene3d::getPhysicsGravity)
+      .method("setPhysicsSubsteps", &PhScene3d::setPhysicsSubsteps)
+      .parameter_names({"substeps"})
+      .method("getPhysicsSubsteps", &PhScene3d::getPhysicsSubsteps);
 }

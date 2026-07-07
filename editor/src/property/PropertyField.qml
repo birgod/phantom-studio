@@ -37,6 +37,8 @@ RowLayout {
     property var commitListRemove: null        // function(name, index)
     // Optional code completion hook: function(name, code, cursor) -> items.
     property var codeComplete: null
+    // Optional code execution hook: function(name, code).
+    property var codeRun: null
 
     readonly property string pName: prop.name ?? ""
     // Friendly display name: split camelCase / letter-digit boundaries and
@@ -263,6 +265,12 @@ RowLayout {
                 completionIndex = completionItems.length > 0 ? 0 : -1
             }
 
+            function runCode() {
+                commitIfChanged()
+                if (field.codeRun !== null)
+                    field.codeRun(field.pName, editor.text)
+            }
+
             onModelTextChanged: if (!editor.activeFocus) editor.text = modelText
             onSyncKeyChanged: if (!editor.activeFocus) editor.text = modelText
             Component.onCompleted: editor.text = modelText
@@ -282,6 +290,7 @@ RowLayout {
             ScrollView {
                 anchors.fill: parent
                 anchors.margins: 1
+                anchors.rightMargin: field.codeRun !== null ? 27 : 1
                 clip: true
 
                 TextArea {
@@ -303,7 +312,7 @@ RowLayout {
                     onActiveFocusChanged: if (!activeFocus) commitIfChanged()
                     Keys.onPressed: event => {
                         if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Return) {
-                            commitIfChanged()
+                            runCode()
                             event.accepted = true
                         } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Space) {
                             requestCompletion()
@@ -334,6 +343,34 @@ RowLayout {
                             event.accepted = true
                         }
                     }
+                }
+            }
+
+            Rectangle {
+                visible: field.codeRun !== null
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 4
+                width: 22
+                height: 22
+                radius: 3
+                color: runMouse.pressed ? "#333333"
+                     : runMouse.containsMouse ? "#3a3a3a" : "transparent"
+                Image {
+                    anchors.centerIn: parent
+                    source: "image://phicon/player-play?color=%23cccccc"
+                    sourceSize.width: 12
+                    sourceSize.height: 12
+                    width: 12
+                    height: 12
+                    smooth: true
+                }
+                MouseArea {
+                    id: runMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: codeBox.runCode()
                 }
             }
         } }

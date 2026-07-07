@@ -2,6 +2,8 @@
 
 #include "PhApi.hpp"
 #include "PhScene.hpp"
+#include "PhVariant.hpp"
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -49,6 +51,9 @@ public:
 
   // Nodes at the root level (scene owns them).
   PhGraphNode *addNode(std::shared_ptr<PhGraphNode> node);
+  PhGraphNode *createNode(const std::string &typeName);
+  PhGraphNode *createNodeInGroup(const std::string &groupId,
+                                 const std::string &typeName);
   std::shared_ptr<PhGraphNode> detachNode(PhGraphNode *node);
   void removeNode(PhGraphNode *node);
   std::vector<PhGraphNode *> getNodes() const;
@@ -59,16 +64,47 @@ public:
   PhGraphPort *findPort(const std::string &portId) const;
   std::vector<PhGraphNode *> getAllNodesRecursive() const;
   std::vector<PhGraphConnection *> getAllConnectionsRecursive() const;
+  std::vector<std::string> getNodeTypeNames() const;
+  std::vector<PhVariant> getNodeTypeCatalog() const;
+  std::map<std::string, PhVariant>
+  describeNodeType(const std::string &typeName) const;
 
   // Connections.
   bool canConnect(const PhGraphPort *from, const PhGraphPort *to) const;
   PhGraphConnection *connect(PhGraphPort *from, PhGraphPort *to);
+  PhGraphConnection *connectByPortIds(const std::string &fromPortId,
+                                      const std::string &toPortId);
+  PhGraphConnection *connectByPortNames(PhGraphNode *fromNode,
+                                        const std::string &fromPortName,
+                                        PhGraphNode *toNode,
+                                        const std::string &toPortName);
   PhGraphConnection *addConnection(std::shared_ptr<PhGraphConnection> conn);
   std::shared_ptr<PhGraphConnection> detachConnection(PhGraphConnection *conn);
   void removeConnection(PhGraphConnection *conn);
   std::vector<PhGraphConnection *> getConnections() const;
+  size_t getConnectionCount() const;
+  PhGraphConnection *findConnection(const std::string &id) const;
   std::vector<PhGraphConnection *>
   connectionsForNode(const PhGraphNode *node) const;
+
+  // Port value helpers for scripting and tool automation.
+  bool setPortValueById(const std::string &portId, PhVariant value);
+  PhVariant getPortValueById(const std::string &portId) const;
+  bool setInputValue(PhGraphNode *node, const std::string &portName,
+                     PhVariant value);
+  bool setInputValueByNodeId(const std::string &nodeId,
+                             const std::string &portName, PhVariant value);
+  bool setOutputValue(PhGraphNode *node, const std::string &portName,
+                      PhVariant value);
+  bool setOutputValueByNodeId(const std::string &nodeId,
+                              const std::string &portName, PhVariant value);
+  PhVariant getInputValue(PhGraphNode *node, const std::string &portName) const;
+  PhVariant getInputValueByNodeId(const std::string &nodeId,
+                                  const std::string &portName) const;
+  PhVariant getOutputValue(PhGraphNode *node,
+                           const std::string &portName) const;
+  PhVariant getOutputValueByNodeId(const std::string &nodeId,
+                                   const std::string &portName) const;
 
   // Re-resolve connection endpoints to live ports (after load).
   void rebindConnections();
@@ -76,6 +112,15 @@ public:
   // Evaluate nodes in dependency (topological) order.
   void process();
   void processNode(PhGraphNode *node);
+  int64_t processUntilIdle(int64_t maxTicks = 64,
+                           int64_t sleepMilliseconds = 1);
+
+  // Serialization helpers for scripting and tools.
+  std::string dumpArchive(const std::string &format = "yaml") const;
+  bool loadArchiveText(const std::string &text,
+                       const std::string &format = "yaml");
+  bool saveToFile(const std::string &path) const;
+  bool loadFromFile(const std::string &path);
 
   std::vector<PhObject *> collectObjects() const override;
 

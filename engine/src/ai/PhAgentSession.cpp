@@ -32,7 +32,8 @@ struct PhAgentSession::Impl {
 
 bool PhAgentSession::isReadOnlyTool(const std::string &toolName) {
   return toolName == "scene_list" || toolName == "scene_objects" ||
-         toolName == "object_get" || toolName == "engine_list_types" ||
+         toolName == "object_get" || toolName == "object_get_many" ||
+         toolName == "object_describe" || toolName == "engine_list_types" ||
          toolName == "engine_describe_type";
 }
 

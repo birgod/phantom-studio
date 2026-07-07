@@ -1,4 +1,5 @@
 #include "PhGraphPort.hpp"
+#include "PhGraphNode.hpp"
 #include "PhReflection.hpp"
 
 namespace {
@@ -128,5 +129,15 @@ PH_REGISTRATION {
       .property(
           "allowsMultiple",
           [](const PhGraphPort &p) { return p.allowsMultipleConnections(); },
-          [](PhGraphPort &p, bool v) { p.setAllowsMultipleConnections(v); });
+          [](PhGraphPort &p, bool v) { p.setAllowsMultipleConnections(v); })
+      .readonly_property("node", &PhGraphPort::getNode)
+      .property("value", &PhGraphPort::value, &PhGraphPort::setValue)
+      .readonly_property("revision",
+                         [](const PhGraphPort &p) {
+                           return static_cast<int64_t>(p.revision());
+                         })
+      .method("isInput", &PhGraphPort::isInput)
+      .method("isOutput", &PhGraphPort::isOutput)
+      .method("isData", &PhGraphPort::isData)
+      .method("isExec", &PhGraphPort::isExec);
 }

@@ -3,7 +3,9 @@
 #include "PhApi.hpp"
 #include "PhSceneObject.hpp"
 #include "PhTransform.hpp"
+#include "PhVariant.hpp"
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <typeindex>
@@ -42,6 +44,7 @@ public:
   void setParent(PhNode3d *parent);
   PhNode3d *getParent() const;
   void addChild(PhNode3d *child);
+  PhNode3d *createChild(const std::string &name = "Node");
   void insertChild(PhNode3d *child, size_t index);
   void removeChild(PhNode3d *child);
   PhNode3d *getChild(size_t index) const;
@@ -49,6 +52,10 @@ public:
   std::vector<PhNode3d *> getChildren() const;
 
   void addComponent(std::shared_ptr<PhComponent3d> component);
+  PhComponent3d *createComponent(const std::string &typeName);
+  PhComponent3d *createComponentWithProperties(
+      const std::string &typeName,
+      const std::map<std::string, PhVariant> &properties);
   void removeComponent(PhComponent3d *component);
   std::shared_ptr<PhComponent3d> detachComponent(PhComponent3d *component);
   std::shared_ptr<PhComponent3d> getComponentShared(size_t index) const;

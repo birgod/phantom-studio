@@ -121,8 +121,11 @@ TEST(PhAgentSession, ApprovalRejectSkipsTool) {
 TEST(PhAgentSession, ReadOnlyToolsBypassApproval) {
   EXPECT_TRUE(PhAgentSession::isReadOnlyTool("scene_objects"));
   EXPECT_TRUE(PhAgentSession::isReadOnlyTool("object_get"));
+  EXPECT_TRUE(PhAgentSession::isReadOnlyTool("object_get_many"));
+  EXPECT_TRUE(PhAgentSession::isReadOnlyTool("object_describe"));
   EXPECT_FALSE(PhAgentSession::isReadOnlyTool("scene_create_node"));
   EXPECT_FALSE(PhAgentSession::isReadOnlyTool("object_set"));
+  EXPECT_FALSE(PhAgentSession::isReadOnlyTool("object_set_many"));
 }
 
 TEST(PhAgentSession, ErrorsWithoutProvider) {

@@ -4,11 +4,119 @@
 #include "PhEvent.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhNode2d.hpp"
+#include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
+
+namespace {
+
+bool isConstructibleComponentType(PhTypeInfo *type, PhTypeInfo *base) {
+  return type && base && !type->isAbstract() && type->isDerivedFrom(base) &&
+         type->getConstructorCount() > 0;
+}
+
+std::map<std::string, PhVariant> metadataMap(PhTypeInfo *type) {
+  std::map<std::string, PhVariant> result;
+  if (!type)
+    return result;
+  for (const auto &[key, value] : type->getAllMetadata())
+    result[key] = value;
+  return result;
+}
+
+PhVariant propertyDescriptor(const PhPropertyInfo *property) {
+  std::map<std::string, PhVariant> item;
+  if (!property)
+    return std::make_shared<std::map<std::string, PhVariant>>(std::move(item));
+  item["name"] = property->getName();
+  item["type"] = property->getType() ? property->getType()->getName()
+                                     : std::string("<unknown>");
+  item["readOnly"] = property->isReadOnly();
+
+  std::map<std::string, PhVariant> metadata;
+  for (const auto &key : property->getMetadataKeys())
+    metadata[key] = property->getMetadata(key);
+  item["metadata"] =
+      std::make_shared<std::map<std::string, PhVariant>>(std::move(metadata));
+  return std::make_shared<std::map<std::string, PhVariant>>(std::move(item));
+}
+
+std::vector<PhVariant> propertyDescriptors(PhTypeInfo *type) {
+  std::vector<PhVariant> result;
+  if (!type)
+    return result;
+  result.reserve(type->getPropertyCount());
+  for (size_t i = 0; i < type->getPropertyCount(); ++i)
+    result.push_back(propertyDescriptor(type->getPropertyAt(i)));
+  return result;
+}
+
+std::string componentDisplayName(PhTypeInfo *type) {
+  if (type && type->hasMetadata("nodePreset"))
+    return type->getMetadata("nodePreset").toString();
+  return type ? type->getName() : std::string();
+}
+
+std::string componentCategory(PhTypeInfo *type) {
+  if (type && type->hasMetadata("presetCategory"))
+    return type->getMetadata("presetCategory").toString();
+  return "General";
+}
+
+std::vector<std::string>
+componentTypeNamesForBase(const std::string &baseName) {
+  std::vector<std::string> names;
+  auto *base = PhTypeRegistry::getTypeByName(baseName);
+  if (!base)
+    return names;
+  for (auto *type : PhTypeRegistry::getAllDerivedTypes(base))
+    if (isConstructibleComponentType(type, base))
+      names.push_back(type->getName());
+  std::ranges::sort(names);
+  return names;
+}
+
+std::map<std::string, PhVariant>
+describeComponentTypeForBase(const std::string &baseName,
+                             const std::string &typeName) {
+  std::map<std::string, PhVariant> result;
+  auto *base = PhTypeRegistry::getTypeByName(baseName);
+  auto *type = PhTypeRegistry::getTypeByName(typeName);
+  if (!isConstructibleComponentType(type, base))
+    return result;
+
+  result["typeName"] = type->getName();
+  result["displayName"] = componentDisplayName(type);
+  result["category"] = componentCategory(type);
+  result["abstract"] = type->isAbstract();
+  result["constructible"] = true;
+  result["constructorCount"] =
+      static_cast<int64_t>(type->getConstructorCount());
+  result["propertyCount"] = static_cast<int64_t>(type->getPropertyCount());
+  result["metadata"] =
+      std::make_shared<std::map<std::string, PhVariant>>(metadataMap(type));
+  result["properties"] =
+      std::make_shared<std::vector<PhVariant>>(propertyDescriptors(type));
+  return result;
+}
+
+std::vector<PhVariant>
+componentTypeCatalogForBase(const std::string &baseName) {
+  std::vector<PhVariant> catalog;
+  for (const auto &typeName : componentTypeNamesForBase(baseName)) {
+    auto description = describeComponentTypeForBase(baseName, typeName);
+    if (!description.empty())
+      catalog.emplace_back(std::make_shared<std::map<std::string, PhVariant>>(
+          std::move(description)));
+  }
+  return catalog;
+}
+
+} // namespace
 
 struct PhScene2d::Impl {
   std::unique_ptr<PhNode2d> root;
@@ -52,6 +160,53 @@ PhColor PhScene2d::getClearColor() const { return _impl->clearColor; }
 
 PhNode2d *PhScene2d::getRootNode() { return _impl->root.get(); }
 const PhNode2d *PhScene2d::getRootNode() const { return _impl->root.get(); }
+
+PhNode2d *PhScene2d::createNode(const std::string &name) {
+  return _impl->root ? _impl->root->createChild(name) : nullptr;
+}
+
+PhNode2d *
+PhScene2d::createNodeWithComponent(const std::string &componentTypeName,
+                                   const std::string &name) {
+  return createNodeWithComponentProperties(componentTypeName, {}, name);
+}
+
+PhNode2d *PhScene2d::createNodeWithComponentProperties(
+    const std::string &componentTypeName,
+    const std::map<std::string, PhVariant> &properties,
+    const std::string &name) {
+  auto description = describeComponentType(componentTypeName);
+  if (description.empty())
+    return nullptr;
+
+  std::string nodeName = name;
+  if (nodeName.empty())
+    nodeName = description["displayName"].toString();
+  if (nodeName.empty())
+    nodeName = componentTypeName;
+
+  auto *node = createNode(nodeName);
+  if (!node)
+    return nullptr;
+  if (!node->createComponentWithProperties(componentTypeName, properties)) {
+    removeNodeSafe(node);
+    return nullptr;
+  }
+  return node;
+}
+
+std::vector<std::string> PhScene2d::getComponentTypeNames() const {
+  return componentTypeNamesForBase("PhComponent2d");
+}
+
+std::vector<PhVariant> PhScene2d::getComponentTypeCatalog() const {
+  return componentTypeCatalogForBase("PhComponent2d");
+}
+
+std::map<std::string, PhVariant>
+PhScene2d::describeComponentType(const std::string &typeName) const {
+  return describeComponentTypeForBase("PhComponent2d", typeName);
+}
 
 std::vector<PhNode2d *> PhScene2d::getCanvases() const {
   std::vector<PhNode2d *> out;
@@ -292,7 +447,57 @@ PH_REGISTRATION {
   PhType<PhScene2d>("PhScene2d")
       .constructor<>()
       .base_class<PhScene>()
+      .readonly_property("rootNode",
+                         [](const PhScene2d &s) {
+                           return const_cast<PhNode2d *>(s.getRootNode());
+                         })
+      .readonly_property("componentTypeNames",
+                         &PhScene2d::getComponentTypeNames)
+      .readonly_property("componentTypeCatalog",
+                         &PhScene2d::getComponentTypeCatalog)
+      .readonly_property("canvases", &PhScene2d::getCanvases)
+      .readonly_property("viewportWidth",
+                         [](const PhScene2d &s) {
+                           return static_cast<int32_t>(s.getViewportWidth());
+                         })
+      .readonly_property("viewportHeight",
+                         [](const PhScene2d &s) {
+                           return static_cast<int32_t>(s.getViewportHeight());
+                         })
+      .property(
+          "viewZoom", [](const PhScene2d &s) { return s.getViewZoom(); },
+          [](PhScene2d &s, float v) { s.setViewZoom(v); })
+      .readonly_property("viewOffsetX", &PhScene2d::getViewOffsetX)
+      .readonly_property("viewOffsetY", &PhScene2d::getViewOffsetY)
       .property(
           "clearColor", [](const PhScene2d &s) { return s.getClearColor(); },
-          [](PhScene2d &s, const PhColor &v) { s.setClearColor(v); });
+          [](PhScene2d &s, const PhColor &v) { s.setClearColor(v); })
+      .method("getRootNode",
+              static_cast<PhNode2d *(PhScene2d::*)()>(&PhScene2d::getRootNode))
+      .method("createNode", &PhScene2d::createNode)
+      .parameter_names({"name"})
+      .defaults({"Node2d"})
+      .method("createNodeWithComponent", &PhScene2d::createNodeWithComponent)
+      .parameter_names({"componentTypeName", "name"})
+      .defaults({std::string()})
+      .method("createNodeWithComponentProperties",
+              &PhScene2d::createNodeWithComponentProperties)
+      .parameter_names({"componentTypeName", "properties", "name"})
+      .defaults({std::string()})
+      .method("getComponentTypeNames", &PhScene2d::getComponentTypeNames)
+      .method("getComponentTypeCatalog", &PhScene2d::getComponentTypeCatalog)
+      .method("describeComponentType", &PhScene2d::describeComponentType)
+      .parameter_names({"typeName"})
+      .method("getCanvases", &PhScene2d::getCanvases)
+      .method("fitView", &PhScene2d::fitView)
+      .parameter_names({"coverage"})
+      .defaults({0.9f})
+      .method("setViewZoom", &PhScene2d::setViewZoom)
+      .parameter_names({"zoom"})
+      .method("setViewOffset", &PhScene2d::setViewOffset)
+      .parameter_names({"x", "y"})
+      .method("setViewportSize", &PhScene2d::setViewportSize)
+      .parameter_names({"width", "height"})
+      .method("getViewportWidth", &PhScene2d::getViewportWidth)
+      .method("getViewportHeight", &PhScene2d::getViewportHeight);
 }

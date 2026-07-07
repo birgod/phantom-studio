@@ -1,4 +1,6 @@
 #include "PhGraphScene.hpp"
+#include "PhArchive.hpp"
+#include "PhGraphArchive.hpp"
 #include "PhGraphConnection.hpp"
 #include "PhGraphContainer.hpp"
 #include "PhGraphExecutor.hpp"
@@ -6,7 +8,15 @@
 #include "PhGraphPort.hpp"
 #include "PhGroupNode.hpp"
 #include "PhReflection.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <functional>
+#include <map>
+#include <string>
+#include <thread>
 
 namespace {
 
@@ -17,6 +27,81 @@ void forEachContainer(PhGraphContainer &container,
   for (auto *node : container.getNodes())
     if (auto *group = dynamic_cast<PhGroupNode *>(node))
       forEachContainer(group->container(), fn);
+}
+
+std::shared_ptr<PhGraphNode> constructGraphNode(const std::string &typeName) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
+  if (!type || !base || type->isAbstract() || !type->isDerivedFrom(base) ||
+      type->getConstructorCount() == 0)
+    return nullptr;
+
+  PhCreateResult result = type->tryCreate();
+  if (!result.success)
+    return nullptr;
+
+  std::shared_ptr<void> object = result.value.getObjectRef();
+  if (!object)
+    return nullptr;
+
+  void *nodePtr = type->castTo(object.get(), base);
+  if (!nodePtr)
+    return nullptr;
+
+  return std::shared_ptr<PhGraphNode>(std::move(object),
+                                      static_cast<PhGraphNode *>(nodePtr));
+}
+
+std::string lowerText(std::string text) {
+  for (char &ch : text)
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  return text;
+}
+
+PhArchive::Format archiveFormatForName(const std::string &name) {
+  const std::string format = lowerText(name);
+  if (format == "toml" || format.ends_with(".toml"))
+    return PhArchive::Format::TOML;
+  if (format == "json" || format.ends_with(".json"))
+    return PhArchive::Format::JSON;
+  if (format == "xml" || format.ends_with(".xml"))
+    return PhArchive::Format::XML;
+  return PhArchive::Format::YAML;
+}
+
+bool isConstructibleGraphNodeType(PhTypeInfo *type) {
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
+  return type && base && !type->isAbstract() && type->isDerivedFrom(base) &&
+         type->getConstructorCount() > 0;
+}
+
+std::string nodeTypeCategory(PhTypeInfo *type) {
+  if (type && type->hasMetadata("category"))
+    return type->getMetadata("category").toString();
+  return "Other";
+}
+
+PhVariant portDescriptor(const PhGraphPort *port) {
+  std::map<std::string, PhVariant> item;
+  if (!port)
+    return std::make_shared<std::map<std::string, PhVariant>>(std::move(item));
+  item["id"] = port->getId();
+  item["name"] = port->getName();
+  item["dataType"] = port->dataType();
+  item["direction"] =
+      port->isInput() ? std::string("input") : std::string("output");
+  item["kind"] = port->isExec() ? std::string("exec") : std::string("data");
+  item["allowsMultiple"] = port->allowsMultipleConnections();
+  return std::make_shared<std::map<std::string, PhVariant>>(std::move(item));
+}
+
+std::vector<PhVariant>
+portDescriptors(const std::vector<PhGraphPort *> &ports) {
+  std::vector<PhVariant> result;
+  result.reserve(ports.size());
+  for (auto *port : ports)
+    result.push_back(portDescriptor(port));
+  return result;
 }
 
 } // namespace
@@ -94,6 +179,15 @@ PhGraphNode *PhGraphScene::addNode(std::shared_ptr<PhGraphNode> node) {
   return raw;
 }
 
+PhGraphNode *PhGraphScene::createNode(const std::string &typeName) {
+  return addNode(constructGraphNode(typeName));
+}
+
+PhGraphNode *PhGraphScene::createNodeInGroup(const std::string &groupId,
+                                             const std::string &typeName) {
+  return addNodeToGroup(groupId, constructGraphNode(typeName));
+}
+
 std::shared_ptr<PhGraphNode> PhGraphScene::detachNode(PhGraphNode *node) {
   std::shared_ptr<PhGraphNode> owned = _impl->container.detachNode(node);
   if (!owned)
@@ -163,6 +257,61 @@ PhGraphScene::getAllConnectionsRecursive() const {
   return out;
 }
 
+std::vector<std::string> PhGraphScene::getNodeTypeNames() const {
+  std::vector<std::string> names;
+  for (auto *type : PhTypeRegistry::getAllTypes())
+    if (isConstructibleGraphNodeType(type))
+      names.push_back(type->getName());
+  std::ranges::sort(names);
+  return names;
+}
+
+std::vector<PhVariant> PhGraphScene::getNodeTypeCatalog() const {
+  std::vector<PhVariant> catalog;
+  for (const auto &typeName : getNodeTypeNames()) {
+    auto description = describeNodeType(typeName);
+    if (!description.empty())
+      catalog.emplace_back(std::make_shared<std::map<std::string, PhVariant>>(
+          std::move(description)));
+  }
+  return catalog;
+}
+
+std::map<std::string, PhVariant>
+PhGraphScene::describeNodeType(const std::string &typeName) const {
+  std::map<std::string, PhVariant> result;
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  if (!isConstructibleGraphNodeType(type))
+    return result;
+
+  result["typeName"] = type->getName();
+  result["category"] = nodeTypeCategory(type);
+  result["abstract"] = type->isAbstract();
+  result["constructible"] = true;
+  result["constructorCount"] =
+      static_cast<int64_t>(type->getConstructorCount());
+
+  if (auto node = constructGraphNode(typeName)) {
+    result["name"] = node->getName();
+    result["inputCount"] = static_cast<int64_t>(node->getInputCount());
+    result["outputCount"] = static_cast<int64_t>(node->getOutputCount());
+    result["portCount"] = static_cast<int64_t>(node->getPortCount());
+    result["inputs"] = std::make_shared<std::vector<PhVariant>>(
+        portDescriptors(node->getInputs()));
+    result["outputs"] = std::make_shared<std::vector<PhVariant>>(
+        portDescriptors(node->getOutputs()));
+  } else {
+    result["name"] = type->getName();
+    result["inputCount"] = int64_t(0);
+    result["outputCount"] = int64_t(0);
+    result["portCount"] = int64_t(0);
+    result["inputs"] = std::make_shared<std::vector<PhVariant>>();
+    result["outputs"] = std::make_shared<std::vector<PhVariant>>();
+  }
+
+  return result;
+}
+
 bool PhGraphScene::canConnect(const PhGraphPort *from,
                               const PhGraphPort *to) const {
   return PhGraphContainer::canConnect(from, to);
@@ -170,6 +319,20 @@ bool PhGraphScene::canConnect(const PhGraphPort *from,
 
 PhGraphConnection *PhGraphScene::connect(PhGraphPort *from, PhGraphPort *to) {
   return _impl->container.connect(from, to);
+}
+
+PhGraphConnection *PhGraphScene::connectByPortIds(const std::string &fromPortId,
+                                                  const std::string &toPortId) {
+  return connect(findPort(fromPortId), findPort(toPortId));
+}
+
+PhGraphConnection *PhGraphScene::connectByPortNames(
+    PhGraphNode *fromNode, const std::string &fromPortName, PhGraphNode *toNode,
+    const std::string &toPortName) {
+  if (!fromNode || !toNode)
+    return nullptr;
+  return connect(fromNode->findOutput(fromPortName),
+                 toNode->findInput(toPortName));
 }
 
 PhGraphConnection *
@@ -190,9 +353,92 @@ std::vector<PhGraphConnection *> PhGraphScene::getConnections() const {
   return _impl->container.getConnections();
 }
 
+size_t PhGraphScene::getConnectionCount() const {
+  return _impl->container.getConnections().size();
+}
+
+PhGraphConnection *PhGraphScene::findConnection(const std::string &id) const {
+  for (auto *connection : getAllConnectionsRecursive())
+    if (connection && connection->getId() == id)
+      return connection;
+  return nullptr;
+}
+
 std::vector<PhGraphConnection *>
 PhGraphScene::connectionsForNode(const PhGraphNode *node) const {
   return _impl->container.connectionsForNode(node);
+}
+
+bool PhGraphScene::setPortValueById(const std::string &portId,
+                                    PhVariant value) {
+  if (auto *port = findPort(portId)) {
+    port->setValue(std::move(value));
+    return true;
+  }
+  return false;
+}
+
+PhVariant PhGraphScene::getPortValueById(const std::string &portId) const {
+  if (auto *port = findPort(portId))
+    return port->value();
+  return {};
+}
+
+bool PhGraphScene::setInputValue(PhGraphNode *node, const std::string &portName,
+                                 PhVariant value) {
+  if (auto *port = node ? node->findInput(portName) : nullptr) {
+    port->setValue(std::move(value));
+    return true;
+  }
+  return false;
+}
+
+bool PhGraphScene::setInputValueByNodeId(const std::string &nodeId,
+                                         const std::string &portName,
+                                         PhVariant value) {
+  return setInputValue(findNodeRecursive(nodeId), portName, std::move(value));
+}
+
+bool PhGraphScene::setOutputValue(PhGraphNode *node,
+                                  const std::string &portName,
+                                  PhVariant value) {
+  if (auto *port = node ? node->findOutput(portName) : nullptr) {
+    port->setValue(std::move(value));
+    return true;
+  }
+  return false;
+}
+
+bool PhGraphScene::setOutputValueByNodeId(const std::string &nodeId,
+                                          const std::string &portName,
+                                          PhVariant value) {
+  return setOutputValue(findNodeRecursive(nodeId), portName, std::move(value));
+}
+
+PhVariant PhGraphScene::getInputValue(PhGraphNode *node,
+                                      const std::string &portName) const {
+  if (auto *port = node ? node->findInput(portName) : nullptr)
+    return port->value();
+  return {};
+}
+
+PhVariant
+PhGraphScene::getInputValueByNodeId(const std::string &nodeId,
+                                    const std::string &portName) const {
+  return getInputValue(findNodeRecursive(nodeId), portName);
+}
+
+PhVariant PhGraphScene::getOutputValue(PhGraphNode *node,
+                                       const std::string &portName) const {
+  if (auto *port = node ? node->findOutput(portName) : nullptr)
+    return port->value();
+  return {};
+}
+
+PhVariant
+PhGraphScene::getOutputValueByNodeId(const std::string &nodeId,
+                                     const std::string &portName) const {
+  return getOutputValue(findNodeRecursive(nodeId), portName);
 }
 
 void PhGraphScene::rebindConnections() {
@@ -211,6 +457,54 @@ void PhGraphScene::process() { _impl->executor.processAll(*this); }
 
 void PhGraphScene::processNode(PhGraphNode *node) {
   _impl->executor.processNode(*this, node);
+}
+
+int64_t PhGraphScene::processUntilIdle(int64_t maxTicks,
+                                       int64_t sleepMilliseconds) {
+  if (maxTicks <= 0)
+    return 0;
+
+  int64_t ticks = 0;
+  for (; ticks < maxTicks; ++ticks) {
+    process();
+
+    bool needsAnotherTick = false;
+    for (auto *node : getAllNodesRecursive()) {
+      if (node && node->needsGraphTick()) {
+        needsAnotherTick = true;
+        break;
+      }
+    }
+
+    if (!needsAnotherTick) {
+      ++ticks;
+      break;
+    }
+
+    if (sleepMilliseconds > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(sleepMilliseconds));
+    }
+  }
+  return ticks;
+}
+
+std::string PhGraphScene::dumpArchive(const std::string &format) const {
+  return PhGraphArchive::saveScene(*this).dump(archiveFormatForName(format));
+}
+
+bool PhGraphScene::loadArchiveText(const std::string &text,
+                                   const std::string &format) {
+  bool ok = false;
+  PhArchive archive = PhArchive::parse(text, archiveFormatForName(format), &ok);
+  return ok && PhGraphArchive::loadScene(*this, archive);
+}
+
+bool PhGraphScene::saveToFile(const std::string &path) const {
+  return PhGraphArchive::saveToFile(*this, path);
+}
+
+bool PhGraphScene::loadFromFile(const std::string &path) {
+  return PhGraphArchive::loadFromFile(*this, path);
 }
 
 std::vector<PhObject *> PhGraphScene::collectObjects() const {
@@ -249,5 +543,72 @@ void PhGraphScene::onSceneUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhGraphScene>("PhGraphScene").constructor<>().base_class<PhScene>();
+  PhType<PhGraphScene>("PhGraphScene")
+      .constructor<>()
+      .base_class<PhScene>()
+      .readonly_property("nodes", &PhGraphScene::getNodes)
+      .readonly_property("nodeCount",
+                         [](const PhGraphScene &s) {
+                           return static_cast<int64_t>(s.getNodeCount());
+                         })
+      .readonly_property("allNodes", &PhGraphScene::getAllNodesRecursive)
+      .readonly_property("connections", &PhGraphScene::getConnections)
+      .readonly_property("connectionCount",
+                         [](const PhGraphScene &s) {
+                           return static_cast<int64_t>(s.getConnectionCount());
+                         })
+      .readonly_property("allConnections",
+                         &PhGraphScene::getAllConnectionsRecursive)
+      .readonly_property("nodeTypeNames", &PhGraphScene::getNodeTypeNames)
+      .readonly_property("nodeTypeCatalog", &PhGraphScene::getNodeTypeCatalog)
+      .method("getNodeTypeNames", &PhGraphScene::getNodeTypeNames)
+      .method("getNodeTypeCatalog", &PhGraphScene::getNodeTypeCatalog)
+      .method("describeNodeType", &PhGraphScene::describeNodeType)
+      .parameter_names({"typeName"})
+      .method("createNode", &PhGraphScene::createNode)
+      .method("createNodeInGroup", &PhGraphScene::createNodeInGroup)
+      .method("findNode", &PhGraphScene::findNode)
+      .method("findNodeRecursive", &PhGraphScene::findNodeRecursive)
+      .method("findPort", &PhGraphScene::findPort)
+      .method("connect", &PhGraphScene::connect)
+      .method("connectByPortIds", &PhGraphScene::connectByPortIds)
+      .method("connectByPortNames", &PhGraphScene::connectByPortNames)
+      .method("findConnection", &PhGraphScene::findConnection)
+      .method("connectionsForNode", &PhGraphScene::connectionsForNode)
+      .method("setPortValueById", &PhGraphScene::setPortValueById)
+      .parameter_names({"portId", "value"})
+      .method("getPortValueById", &PhGraphScene::getPortValueById)
+      .parameter_names({"portId"})
+      .method("setInputValue", &PhGraphScene::setInputValue)
+      .parameter_names({"node", "portName", "value"})
+      .method("setInputValueByNodeId", &PhGraphScene::setInputValueByNodeId)
+      .parameter_names({"nodeId", "portName", "value"})
+      .method("setOutputValue", &PhGraphScene::setOutputValue)
+      .parameter_names({"node", "portName", "value"})
+      .method("setOutputValueByNodeId", &PhGraphScene::setOutputValueByNodeId)
+      .parameter_names({"nodeId", "portName", "value"})
+      .method("getInputValue", &PhGraphScene::getInputValue)
+      .parameter_names({"node", "portName"})
+      .method("getInputValueByNodeId", &PhGraphScene::getInputValueByNodeId)
+      .parameter_names({"nodeId", "portName"})
+      .method("getOutputValue", &PhGraphScene::getOutputValue)
+      .parameter_names({"node", "portName"})
+      .method("getOutputValueByNodeId", &PhGraphScene::getOutputValueByNodeId)
+      .parameter_names({"nodeId", "portName"})
+      .method("process", &PhGraphScene::process)
+      .method("processNode", &PhGraphScene::processNode)
+      .parameter_names({"node"})
+      .method("processUntilIdle", &PhGraphScene::processUntilIdle)
+      .parameter_names({"maxTicks", "sleepMilliseconds"})
+      .defaults({int64_t(64), int64_t(1)})
+      .method("dumpArchive", &PhGraphScene::dumpArchive)
+      .parameter_names({"format"})
+      .defaults({"yaml"})
+      .method("loadArchiveText", &PhGraphScene::loadArchiveText)
+      .parameter_names({"text", "format"})
+      .defaults({"yaml"})
+      .method("saveToFile", &PhGraphScene::saveToFile)
+      .parameter_names({"path"})
+      .method("loadFromFile", &PhGraphScene::loadFromFile)
+      .parameter_names({"path"});
 }

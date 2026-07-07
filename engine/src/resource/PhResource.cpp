@@ -199,6 +199,8 @@ PH_REGISTRATION {
       .readonly_property("enableCount", &PhResource::getEnableCount)
       .property_meta("editorVisible", false)
       .method("load", &PhResource::load)
+      .method("loadSource", &PhResource::loadSource)
+      .parameter_names({"path"})
       .method("unload", &PhResource::unload)
       .method("reload", &PhResource::reload)
       .method("enable", &PhResource::enable)

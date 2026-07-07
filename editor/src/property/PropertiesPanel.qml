@@ -361,17 +361,43 @@ Rectangle {
                 }
 
                 TextEdit {
-                    visible: propertyModel.scriptRunStatus !== ""
+                    visible: propertyModel.scriptRunOutput.length > 0
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.min(120, Math.max(28, contentHeight + 8))
                     readOnly: true
                     selectByMouse: true
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
-                    text: propertyModel.scriptRunOutput.length > 0
-                          ? propertyModel.scriptRunOutput
-                          : propertyModel.scriptRunError
-                    color: propertyModel.scriptRunStatus === "ok" ? "#cccccc" : "#f48771"
+                    text: propertyModel.scriptRunOutput
+                    color: "#cccccc"
+                    font.pixelSize: 11
+                    font.family: "monospace"
+                }
+
+                TextEdit {
+                    visible: propertyModel.scriptRunValue.length > 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(120, Math.max(28, contentHeight + 8))
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    text: propertyModel.scriptRunValue
+                    color: "#9cdcfe"
+                    font.pixelSize: 11
+                    font.family: "monospace"
+                }
+
+                TextEdit {
+                    visible: propertyModel.scriptRunError.length > 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(120, Math.max(28, contentHeight + 8))
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    text: propertyModel.scriptRunError
+                    color: "#f48771"
                     font.pixelSize: 11
                     font.family: "monospace"
                 }
@@ -389,6 +415,8 @@ Rectangle {
                 commitRef: (n, id) => propertyModel.setResourceRefProperty(n, id)
                 commitRefAsset: (n, p) => propertyModel.setResourceRefPropertyFromAsset(n, p)
                 codeComplete: (n, code, cursor) => propertyModel.completeScriptResource(code, cursor)
+                codeRun: (n, code) => n === "code" ? propertyModel.runScriptResourceWithCode(code)
+                                                    : propertyModel.runScriptResource()
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
             }

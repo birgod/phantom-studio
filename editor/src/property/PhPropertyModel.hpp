@@ -103,6 +103,8 @@ class PhPropertyModel : public QObject {
   Q_PROPERTY(QString scriptRunOutput READ scriptRunOutput NOTIFY
                  scriptRunResultChanged)
   Q_PROPERTY(
+      QString scriptRunValue READ scriptRunValue NOTIFY scriptRunResultChanged)
+  Q_PROPERTY(
       QString scriptRunError READ scriptRunError NOTIFY scriptRunResultChanged)
 
   // ── Generic object (e.g. a selected graph node) ──────────────────────────
@@ -209,6 +211,7 @@ public:
   bool hasScriptResource() const;
   QString scriptRunStatus() const { return _scriptRunStatus; }
   QString scriptRunOutput() const { return _scriptRunOutput; }
+  QString scriptRunValue() const { return _scriptRunValue; }
   QString scriptRunError() const { return _scriptRunError; }
 
   // Generic object inspector: shows a reflected object's own properties (used
@@ -365,6 +368,7 @@ public:
   Q_INVOKABLE void setResourceRefPropertyFromAsset(const QString &name,
                                                    const QString &assetPath);
   Q_INVOKABLE void runScriptResource();
+  Q_INVOKABLE void runScriptResourceWithCode(const QString &code);
   Q_INVOKABLE QVariantList completeScriptResource(const QString &code,
                                                   int cursor) const;
 
@@ -559,6 +563,7 @@ private:
   QString _resourceAssetPath; // source asset path of _resource (header)
   QString _scriptRunStatus;
   QString _scriptRunOutput;
+  QString _scriptRunValue;
   QString _scriptRunError;
   QString _previewKind;
   QString _previewSource;

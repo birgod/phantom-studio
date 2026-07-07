@@ -123,4 +123,9 @@ PH_REGISTRATION {
       .property("success", &PhScriptCompletionResult::success)
       .property("items", &PhScriptCompletionResult::items)
       .property("diagnostic", &PhScriptCompletionResult::diagnostic);
+
+  PhType<PhScriptLanguageInfo>("PhScriptLanguageInfo")
+      .constructor<>()
+      .property("name", &PhScriptLanguageInfo::name)
+      .property("extension", &PhScriptLanguageInfo::extension);
 }

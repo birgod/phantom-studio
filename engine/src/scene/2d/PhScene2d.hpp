@@ -5,10 +5,13 @@
 #include "PhMatrix.hpp"
 #include "PhRect.hpp"
 #include "PhScene.hpp"
+#include "PhVariant.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 class PhNode2d;
@@ -37,6 +40,17 @@ public:
 
   PhNode2d *getRootNode();
   const PhNode2d *getRootNode() const;
+  PhNode2d *createNode(const std::string &name = "Node2d");
+  PhNode2d *createNodeWithComponent(const std::string &componentTypeName,
+                                    const std::string &name = "");
+  PhNode2d *createNodeWithComponentProperties(
+      const std::string &componentTypeName,
+      const std::map<std::string, PhVariant> &properties,
+      const std::string &name = "");
+  std::vector<std::string> getComponentTypeNames() const;
+  std::vector<PhVariant> getComponentTypeCatalog() const;
+  std::map<std::string, PhVariant>
+  describeComponentType(const std::string &typeName) const;
 
   // Top-level canvas nodes (root children carrying a PhCanvasComponent2d), in
   // hierarchy order.

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
+#include <vector>
 
 namespace {
 
@@ -18,6 +19,7 @@ public:
 
   PhScriptResult runString(const std::string &code) override {
     lastCode = code;
+    runCodes.push_back(code);
     if (code == "fail") {
       PhScriptResult result = PhScriptResult::fail("requested failure");
       result.error = "stderr";
@@ -58,6 +60,7 @@ public:
   std::string lastPath;
   std::string lastCompletionCode;
   PhScriptContext lastContext;
+  std::vector<std::string> runCodes;
   int64_t lastCompletionCursor = -1;
 
 private:
@@ -160,6 +163,43 @@ TEST(PhConsoleSessionTest, CompleteUsesScriptingLanguage) {
   EXPECT_EQ(result.items.front().replacementEnd, 3);
   EXPECT_EQ(fixture.language->lastCompletionCode, "hello");
   EXPECT_EQ(fixture.language->lastCompletionCursor, 3);
+}
+
+TEST(PhConsoleSessionTest, PreludeRunsOnceBeforeSubmit) {
+  ConsoleFixture fixture;
+  PhConsoleSession session;
+  session.setScriptingServer(&fixture.server);
+  session.setLanguage("test");
+  session.setPrelude("prelude");
+
+  PhConsoleEntry first = session.submit("hello");
+  ASSERT_TRUE(first.success) << first.diagnostic;
+  ASSERT_EQ(fixture.language->runCodes.size(), 2u);
+  EXPECT_EQ(fixture.language->runCodes[0], "prelude");
+  EXPECT_EQ(fixture.language->runCodes[1], "hello");
+  ASSERT_EQ(session.entries().size(), 1u);
+  EXPECT_EQ(session.entries().front().input, "hello");
+
+  PhConsoleEntry second = session.submit("again");
+  ASSERT_TRUE(second.success) << second.diagnostic;
+  ASSERT_EQ(fixture.language->runCodes.size(), 3u);
+  EXPECT_EQ(fixture.language->runCodes[2], "again");
+}
+
+TEST(PhConsoleSessionTest, PreludeRunsBeforeCompletion) {
+  ConsoleFixture fixture;
+  PhConsoleSession session;
+  session.setScriptingServer(&fixture.server);
+  session.setLanguage("test");
+  session.setPrelude("prelude");
+
+  PhScriptCompletionResult result = session.complete("hello", 3);
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(fixture.language->runCodes.size(), 1u);
+  EXPECT_EQ(fixture.language->runCodes.front(), "prelude");
+  EXPECT_TRUE(session.entries().empty());
+  EXPECT_EQ(fixture.language->lastCompletionCode, "hello");
 }
 
 TEST(PhConsoleSessionTest, CompleteReportsMissingScriptingServer) {

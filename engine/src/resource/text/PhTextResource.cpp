@@ -81,6 +81,11 @@ bool PhTextResource::loadSource(const std::string &path) {
         this, PhTypeRegistry::getType<PhTextResource>(), path);
   }
   setSourcePath(path);
+  try {
+    onLoad();
+  } catch (...) {
+    return false;
+  }
   return true;
 }
 
@@ -106,6 +111,9 @@ void PhTextResource::onLoad() {
     return;
   _impl->text = readTextFile(_impl->sourcePath);
   setSize(_impl->text.size());
+  notifyPropertyChanged("text");
+  notifyPropertyChanged("empty");
+  notifyPropertyChanged("lineCount");
 }
 
 void PhTextResource::onReload() {

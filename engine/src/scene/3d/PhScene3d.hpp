@@ -7,8 +7,11 @@
 #include "PhMatrix.hpp"
 #include "PhPhysicsTypes.hpp"
 #include "PhScene.hpp"
+#include "PhVariant.hpp"
 #include "PhVector.hpp"
+#include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 class PhNode3d;
@@ -63,6 +66,17 @@ public:
 
   PhNode3d *getRootNode();
   const PhNode3d *getRootNode() const;
+  PhNode3d *createNode(const std::string &name = "Node");
+  PhNode3d *createNodeWithComponent(const std::string &componentTypeName,
+                                    const std::string &name = "");
+  PhNode3d *createNodeWithComponentProperties(
+      const std::string &componentTypeName,
+      const std::map<std::string, PhVariant> &properties,
+      const std::string &name = "");
+  std::vector<std::string> getComponentTypeNames() const;
+  std::vector<PhVariant> getComponentTypeCatalog() const;
+  std::map<std::string, PhVariant>
+  describeComponentType(const std::string &typeName) const;
 
   void renderScene(PhGpuCommandBuffer &commandBuffer);
   void renderScene(PhGpuCommandBuffer &commandBuffer,

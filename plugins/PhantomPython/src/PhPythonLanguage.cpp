@@ -56,6 +56,12 @@ PhScriptCompletionResult PhPythonLanguage::complete(const std::string &code,
   return PhPythonBindings::complete(code, cursor);
 }
 
+PhScriptCompletionResult
+PhPythonLanguage::completeWithContext(const std::string &code, int64_t cursor,
+                                      const PhScriptContext &context) {
+  return PhPythonBindings::completeWithContext(code, cursor, context);
+}
+
 void PhPythonLanguage::executeString(const std::string &code) {
   PhScriptResult result = runString(code);
   if (!result.success)
@@ -84,6 +90,8 @@ PH_REGISTRATION {
       .method("complete", &PhPythonLanguage::complete)
       .parameter_names({"code", "cursor"})
       .defaults({-1})
+      .method("completeWithContext", &PhPythonLanguage::completeWithContext)
+      .parameter_names({"code", "cursor", "context"})
       .method("executeString", &PhPythonLanguage::executeString)
       .parameter_names({"code"})
       .method("executeFile", &PhPythonLanguage::executeFile)

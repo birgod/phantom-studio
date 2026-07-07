@@ -12,13 +12,17 @@ class PhVariant;
 // with the rest of the RPC stack and works over stdio/HTTP/WebSocket alike.
 //
 // Registered methods:
-//   reflect.call      { object|type, method, args:[] } -> result
+//   reflect.call      { object|type, method, args:[], kwargs:{} } -> result
 //   reflect.get       { object, property }             -> value
 //   reflect.set       { object, property, value }      -> bool
+//   reflect.getMany   { object, properties?:[] }       -> { property: value }
+//   reflect.setMany   { object, values:{} }            -> bool
+//   reflect.describeObject { object }        -> { type, methods, properties }
 //   reflect.describe  { type }              -> { methods, properties }
 //   reflect.listTypes {}                    -> [type names]
 //
 // Values map to JSON; object references use { "$ref": "<object id>" }.
+// JSON arrays/objects are exposed as vector<PhVariant>/map<string, PhVariant>.
 class PH_API PhReflectionRpc {
 public:
   using Json = nlohmann::json;
@@ -31,7 +35,10 @@ public:
   static Json callMethod(const Json &params);  // { object|type, method, args }
   static Json getProperty(const Json &params); // { object, property }
   static Json setProperty(const Json &params); // { object, property, value }
-  static Json describe(const Json &params);    // { type }
+  static Json getProperties(const Json &params);  // { object, properties }
+  static Json setProperties(const Json &params);  // { object, values }
+  static Json describeObject(const Json &params); // { object }
+  static Json describe(const Json &params);       // { type }
   static Json listTypes(const Json &params = {});
 
   static Json toJson(const PhVariant &value);

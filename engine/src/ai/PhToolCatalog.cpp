@@ -188,6 +188,63 @@ PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
   return true;
 }
 
+PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
+  const std::string objectId = args.value("object", std::string());
+  std::shared_ptr<PhSceneRuntime> runtime;
+  if (auto *server = sceneServer(); server && !objectId.empty())
+    runtime = server->findRuntimeForObject(objectId);
+  if (!runtime)
+    return reflect([&] { return PhReflectionRpc::setProperties(args); });
+
+  if (!args.contains("values") || !args["values"].is_object())
+    throw std::runtime_error("'values' must be an object");
+
+  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+
+  bool applied = false;
+  bool locked = false;
+  std::exception_ptr error;
+  runtime->runTaskSync([&](PhScene &) {
+    try {
+      PhObject *target = PhObjectRegistry::resolve(objectId);
+      if (!target)
+        return;
+      if (auto *so = dynamic_cast<PhSceneObject *>(target);
+          so && so->isLockedInHierarchy()) {
+        locked = true;
+        return;
+      }
+
+      if (commands)
+        commands->beginGroup("Set properties");
+      try {
+        for (auto it = args["values"].begin(); it != args["values"].end();
+             ++it) {
+          PhPropertyEditSession session;
+          session.apply(commands, target, it.key(),
+                        PhReflectionRpc::fromJson(it.value()));
+        }
+        if (commands)
+          commands->endGroup();
+      } catch (...) {
+        if (commands)
+          commands->endGroup();
+        throw;
+      }
+      applied = true;
+    } catch (...) {
+      error = std::current_exception();
+    }
+  });
+  if (error)
+    std::rethrow_exception(error);
+  if (locked)
+    throw std::runtime_error("object is locked: " + objectId);
+  if (!applied)
+    throw std::runtime_error("object not found: " + objectId);
+  return true;
+}
+
 } // namespace
 
 void PhToolCatalog::installReflectionTools() {
@@ -203,9 +260,29 @@ void PhToolCatalog::installReflectionTools() {
          return reflect([&] { return PhReflectionRpc::describe(args); });
        }});
 
+  add({"object_describe",
+       "Describe a live object addressed by id, including reflected properties "
+       "and methods.",
+       objectSchema({"object"}), [](const Json &args) {
+         return runReflection(args, &PhReflectionRpc::describeObject);
+       }});
+
   add({"object_get", "Get a property value from a live object addressed by id.",
        objectSchema({"object", "property"}), [](const Json &args) {
          return runReflection(args, &PhReflectionRpc::getProperty);
+       }});
+
+  add({"object_get_many",
+       "Get multiple property values from a live object addressed by id. If "
+       "properties is omitted, all reflected properties are returned.",
+       [] {
+         Json schema = objectSchema({"object"});
+         schema["properties"]["properties"] = {{"type", "array"},
+                                               {"items", {{"type", "string"}}}};
+         return schema;
+       }(),
+       [](const Json &args) {
+         return runReflection(args, &PhReflectionRpc::getProperties);
        }});
 
   add({"object_set",
@@ -219,14 +296,25 @@ void PhToolCatalog::installReflectionTools() {
        }(),
        [](const Json &args) { return setProperty(args); }});
 
+  add({"object_set_many",
+       "Set multiple properties on a live object addressed by id (grouped into "
+       "one undo step for scene objects).",
+       [] {
+         Json schema = objectSchema({"object", "values"});
+         schema["properties"]["values"] = {{"type", "object"}};
+         return schema;
+       }(),
+       [](const Json &args) { return setProperties(args); }});
+
   add({"object_call",
        "Invoke a reflected method on a live object (by id) or static method on "
-       "a type. Params: { object|type, method, args:[] }.",
+       "a type. Params: { object|type, method, args:[], kwargs:{} }.",
        [] {
          Json schema = objectSchema({"method"});
          schema["properties"]["object"] = {{"type", "string"}};
          schema["properties"]["type"] = {{"type", "string"}};
          schema["properties"]["args"] = {{"type", "array"}};
+         schema["properties"]["kwargs"] = {{"type", "object"}};
          return schema;
        }(),
        [](const Json &args) {

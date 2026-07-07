@@ -52,10 +52,15 @@ public:
                         PhGraphPortKind kind = PhGraphPortKind::Data);
   PhGraphPort *addOutput(const std::string &name, std::string dataType = "any",
                          PhGraphPortKind kind = PhGraphPortKind::Data);
+  PhGraphPort *addDataInput(const std::string &name,
+                            const std::string &dataType = "any");
+  PhGraphPort *addDataOutput(const std::string &name,
+                             const std::string &dataType = "any");
   PhGraphPort *addExecInput(const std::string &name);
   PhGraphPort *addExecOutput(const std::string &name);
   void addPort(std::shared_ptr<PhGraphPort> port);
   void removePort(PhGraphPort *port);
+  bool removePortByName(const std::string &name);
   // Remove a port but keep it alive (returns ownership). Used by undoable
   // interface edits so the same port — and its id — can be reattached.
   std::shared_ptr<PhGraphPort> detachPort(PhGraphPort *port);
@@ -63,7 +68,13 @@ public:
   std::vector<PhGraphPort *> getInputs() const;
   std::vector<PhGraphPort *> getOutputs() const;
   std::vector<PhGraphPort *> getAllPorts() const;
+  size_t getInputCount() const;
+  size_t getOutputCount() const;
+  size_t getPortCount() const;
   PhGraphPort *findPort(const std::string &id) const;
+  PhGraphPort *findPortByName(const std::string &name) const;
+  PhGraphPort *findInput(const std::string &name) const;
+  PhGraphPort *findOutput(const std::string &name) const;
 
   PhGraphScene *getGraph() const;
   virtual void setGraph(PhGraphScene *graph);

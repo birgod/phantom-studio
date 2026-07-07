@@ -15,6 +15,8 @@
 #include <vector>
 
 namespace {
+constexpr const char *kEditorConsoleSessionId = "editor-python-console";
+
 QString toQString(const std::string &s) { return QString::fromStdString(s); }
 
 std::string quoteString(const std::string &value) {
@@ -209,24 +211,43 @@ void PhConsoleModel::setLanguage(const QString &language) {
     return;
   resetHistoryNavigation();
   _language = language;
-  if (_session)
+  if (_session) {
     _session->setLanguage(_language.toStdString());
+    syncSessionPresentation();
+  }
   emit languageChanged();
   refreshLanguages();
 }
 
+void PhConsoleModel::setPrelude(const QString &prelude) {
+  if (_prelude == prelude)
+    return;
+  _prelude = prelude;
+  if (_session)
+    _session->setPrelude(_prelude.toStdString());
+  emit preludeChanged();
+}
+
 void PhConsoleModel::refreshLanguages() {
   QStringList languages;
+  QVariantList languageInfos;
   if (auto *scripting =
           PhEngine::getInstance().getSubsystem<PhScriptingServer>()) {
-    for (const auto &name : scripting->getRegisteredLanguages()) {
-      const QString q = QString::fromStdString(name);
-      if (!q.isEmpty() && !languages.contains(q))
-        languages.push_back(q);
+    for (const PhScriptLanguageInfo &info :
+         scripting->getRegisteredLanguageInfos()) {
+      const QString name = QString::fromStdString(info.name);
+      if (name.isEmpty() || languages.contains(name))
+        continue;
+
+      QVariantMap data;
+      data.insert(QStringLiteral("name"), name);
+      data.insert(QStringLiteral("extension"),
+                  QString::fromStdString(info.extension));
+      languageInfos.push_back(data);
+      languages.push_back(name);
     }
   }
 
-  languages.sort(Qt::CaseInsensitive);
   if (!languages.contains(_language) && !languages.empty()) {
     _language = languages.contains(QStringLiteral("python"))
                     ? QStringLiteral("python")
@@ -236,11 +257,18 @@ void PhConsoleModel::refreshLanguages() {
     emit languageChanged();
   }
 
-  if (_languages != languages) {
+  if (_languages != languages || _languageInfos != languageInfos) {
     _languages = languages;
+    _languageInfos = languageInfos;
     emit languagesChanged();
   }
   setReady(_session && !_language.isEmpty() && _languages.contains(_language));
+}
+
+bool PhConsoleModel::runPrelude() {
+  if (!ensureSession())
+    return false;
+  return _session->runPrelude().success;
 }
 
 void PhConsoleModel::submit(const QString &code) {
@@ -348,6 +376,23 @@ void PhConsoleModel::clear() {
   emit countChanged();
 }
 
+void PhConsoleModel::resetSession() {
+  resetHistoryNavigation();
+
+  if (auto *console = PhEngine::getInstance().getSubsystem<PhConsoleServer>())
+    console->closeSession(kEditorConsoleSessionId);
+
+  _session.reset();
+  if (!_entries.empty()) {
+    beginResetModel();
+    _entries.clear();
+    endResetModel();
+    emit countChanged();
+  }
+
+  ensureSession();
+}
+
 bool PhConsoleModel::ensureSession() {
   if (_session)
     return true;
@@ -358,16 +403,17 @@ bool PhConsoleModel::ensureSession() {
     return false;
   }
 
-  constexpr const char *sessionId = "editor-python-console";
-  _session = console->getSession(sessionId);
+  _session = console->getSession(kEditorConsoleSessionId);
   if (!_session)
-    _session = console->createSession(sessionId);
+    _session = console->createSession(kEditorConsoleSessionId);
   if (!_session) {
     setReady(false);
     return false;
   }
 
   _session->setLanguage(_language.toStdString());
+  _session->setPrelude(_prelude.toStdString());
+  syncSessionPresentation();
   resetEntriesFromSession();
   setReady(!_language.isEmpty());
   refreshLanguages();
@@ -379,6 +425,23 @@ void PhConsoleModel::setReady(bool ready) {
     return;
   _ready = ready;
   emit readyChanged();
+}
+
+void PhConsoleModel::syncSessionPresentation() {
+  if (!_session)
+    return;
+
+  const QString prompt = toQString(_session->prompt());
+  if (_prompt != prompt) {
+    _prompt = prompt;
+    emit promptChanged();
+  }
+
+  const QString prelude = toQString(_session->prelude());
+  if (_prelude != prelude) {
+    _prelude = prelude;
+    emit preludeChanged();
+  }
 }
 
 void PhConsoleModel::resetEntriesFromSession() {

@@ -4,8 +4,10 @@
 #include "PhMatrix.hpp"
 #include "PhRect.hpp"
 #include "PhSceneObject.hpp"
+#include "PhVariant.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -70,6 +72,7 @@ public:
   void setParent(PhNode2d *parent);
   PhNode2d *getParent() const;
   void addChild(PhNode2d *child);
+  PhNode2d *createChild(const std::string &name = "Node2d");
   void insertChild(PhNode2d *child, size_t index);
   void removeChild(PhNode2d *child);
   PhNode2d *getChild(size_t index) const;
@@ -79,6 +82,10 @@ public:
 
   // Components
   void addComponent(std::shared_ptr<PhComponent2d> component);
+  PhComponent2d *createComponent(const std::string &typeName);
+  PhComponent2d *createComponentWithProperties(
+      const std::string &typeName,
+      const std::map<std::string, PhVariant> &properties);
   void removeComponent(PhComponent2d *component);
   std::shared_ptr<PhComponent2d> getComponentShared(size_t index) const;
   size_t getComponentCount() const;

@@ -63,11 +63,108 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <numbers>
 #include <optional>
+#include <sstream>
 #include <unordered_set>
 
 namespace {
+std::string quoteScriptValueString(const std::string &value) {
+  std::string result = "\"";
+  for (char ch : value) {
+    if (ch == '\\' || ch == '"')
+      result.push_back('\\');
+    result.push_back(ch);
+  }
+  result.push_back('"');
+  return result;
+}
+
+std::string scriptValueDisplayText(const PhVariant &value, int depth = 0) {
+  if (!value.isValid())
+    return {};
+  if (value.isNull())
+    return "None";
+  if (depth > 4)
+    return "...";
+
+  switch (value.getValueType()) {
+  case PhVariant::ValueType::BOOL:
+    return value.toBool() ? "True" : "False";
+  case PhVariant::ValueType::STRING:
+    return quoteScriptValueString(value.toString());
+  case PhVariant::ValueType::INT8:
+  case PhVariant::ValueType::INT16:
+  case PhVariant::ValueType::INT32:
+  case PhVariant::ValueType::INT64:
+  case PhVariant::ValueType::UINT8:
+  case PhVariant::ValueType::UINT16:
+  case PhVariant::ValueType::UINT32:
+  case PhVariant::ValueType::UINT64:
+  case PhVariant::ValueType::FLOAT:
+  case PhVariant::ValueType::DOUBLE:
+    return value.toString();
+  default:
+    break;
+  }
+
+  auto sequenceText = [&](const auto &values) {
+    std::ostringstream stream;
+    stream << "[";
+    for (size_t i = 0; i < values.size(); ++i) {
+      if (i > 0)
+        stream << ", ";
+      if constexpr (std::is_same_v<std::decay_t<decltype(values[i])>,
+                                   PhVariant>) {
+        stream << scriptValueDisplayText(values[i], depth + 1);
+      } else {
+        stream << scriptValueDisplayText(PhVariant(values[i]), depth + 1);
+      }
+    }
+    stream << "]";
+    return stream.str();
+  };
+
+  if (auto values = value.getAs<std::vector<PhVariant>>())
+    return sequenceText(*values);
+  if (auto values = value.getAs<std::vector<int>>())
+    return sequenceText(*values);
+  if (auto values = value.getAs<std::vector<double>>())
+    return sequenceText(*values);
+  if (auto values = value.getAs<std::vector<std::string>>())
+    return sequenceText(*values);
+  if (auto values = value.getAs<std::map<std::string, PhVariant>>()) {
+    std::ostringstream stream;
+    stream << "{";
+    bool first = true;
+    for (const auto &[key, item] : *values) {
+      if (!first)
+        stream << ", ";
+      first = false;
+      stream << quoteScriptValueString(key) << ": "
+             << scriptValueDisplayText(item, depth + 1);
+    }
+    stream << "}";
+    return stream.str();
+  }
+  if (auto values = value.getAs<std::map<std::string, int>>()) {
+    std::ostringstream stream;
+    stream << "{";
+    bool first = true;
+    for (const auto &[key, item] : *values) {
+      if (!first)
+        stream << ", ";
+      first = false;
+      stream << quoteScriptValueString(key) << ": " << item;
+    }
+    stream << "}";
+    return stream.str();
+  }
+
+  return value.toString();
+}
+
 struct Node3dSnapshot {
   QString name;
   QString tag;
@@ -1052,6 +1149,7 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   _resource = std::move(resource);
   _scriptRunStatus.clear();
   _scriptRunOutput.clear();
+  _scriptRunValue.clear();
   _scriptRunError.clear();
   _rotCacheValid = false;
   _revision = _resource ? _resource->getPropertyRevision() : 0;
@@ -2185,6 +2283,8 @@ void PhPropertyModel::runScriptResource() {
   _scriptRunStatus =
       result.success ? QStringLiteral("ok") : QStringLiteral("error");
   _scriptRunOutput = QString::fromStdString(result.output);
+  _scriptRunValue =
+      QString::fromStdString(scriptValueDisplayText(result.value));
   _scriptRunError = QString::fromStdString(result.error);
   if (!result.diagnostic.empty()) {
     if (!_scriptRunError.isEmpty())
@@ -2192,6 +2292,17 @@ void PhPropertyModel::runScriptResource() {
     _scriptRunError += QString::fromStdString(result.diagnostic);
   }
   emit scriptRunResultChanged();
+}
+
+void PhPropertyModel::runScriptResourceWithCode(const QString &code) {
+  auto script = std::dynamic_pointer_cast<PhScriptResource>(_resource);
+  if (!script)
+    return;
+  if (script->code() != code.toStdString()) {
+    script->setCode(code.toStdString());
+    refreshFromResourceLocalEdit(false);
+  }
+  runScriptResource();
 }
 
 QVariantList PhPropertyModel::completeScriptResource(const QString &code,

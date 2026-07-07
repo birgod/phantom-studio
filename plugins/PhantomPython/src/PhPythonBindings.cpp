@@ -1,6 +1,7 @@
 #include "PhPythonBindings.hpp"
 #include <PhContainerInfo.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhObject.hpp>
 #include <PhScriptTypes.hpp>
 #include <PhType.hpp>
 #include <PhTypeInfo.hpp>
@@ -25,6 +26,11 @@ using namespace py::literals;
 
 namespace {
 PyThreadState *g_mainThreadState = nullptr;
+constexpr const char *kPythonScopeContextName = "__phantom_python_scope";
+std::map<std::string, py::object> g_pythonScopes;
+
+PhTypeInfo *pythonObjectType(py::object object);
+void *cppObjectPointer(py::object object, PhTypeInfo *targetType = nullptr);
 
 struct PythonStreamCapture {
   py::object sys = py::none();
@@ -72,6 +78,51 @@ struct PythonStreamCapture {
   }
 };
 
+py::object compilePythonStringWithExpressionResult(const std::string &code) {
+  py::object builtins = py::module_::import("builtins");
+  py::module_ ast = py::module_::import("ast");
+  py::object module = ast.attr("parse")(code, "<phantom-python>", "exec");
+  py::list body = module.attr("body");
+
+  if (!body.empty()) {
+    py::object last = body[body.size() - 1];
+    if (py::isinstance(last, ast.attr("Expr"))) {
+      py::list targets;
+      targets.append(
+          ast.attr("Name")("id"_a = "__phantom_last_expression_result",
+                           "ctx"_a = ast.attr("Store")()));
+      py::object assignment = ast.attr("Assign")(
+          "targets"_a = targets, "value"_a = last.attr("value"));
+      ast.attr("copy_location")(assignment, last);
+      body[body.size() - 1] = assignment;
+      ast.attr("fix_missing_locations")(module);
+    }
+  }
+
+  return builtins.attr("compile")(module, "<phantom-python>", "exec");
+}
+
+std::string pythonScopeName(const PhScriptContext *context) {
+  if (!context || !context->hasValue(kPythonScopeContextName))
+    return {};
+  return context->value(kPythonScopeContextName).toString();
+}
+
+py::dict globalsForScope(const std::string &scopeName) {
+  if (scopeName.empty())
+    return py::module_::import("__main__").attr("__dict__");
+
+  auto it = g_pythonScopes.find(scopeName);
+  if (it == g_pythonScopes.end() || it->second.is_none()) {
+    py::dict globals;
+    globals["__name__"] = "__phantom_scope_" + scopeName;
+    globals["__builtins__"] = py::module_::import("builtins");
+    it = g_pythonScopes.emplace(scopeName, globals).first;
+  }
+
+  return it->second.cast<py::dict>();
+}
+
 PhScriptResult runPythonString(const std::string &code,
                                const PhScriptContext *context) {
   if (!Py_IsInitialized()) {
@@ -83,8 +134,8 @@ PhScriptResult runPythonString(const std::string &code,
 
   try {
     capture.begin();
-    py::module_ main = py::module_::import("__main__");
-    py::dict globals = main.attr("__dict__");
+    const std::string scopeName = pythonScopeName(context);
+    py::dict globals = globalsForScope(scopeName);
     py::dict contextDict;
     py::object sentinel = py::module_::import("builtins").attr("object")();
     std::vector<std::pair<std::string, py::object>> previousGlobals;
@@ -114,8 +165,11 @@ PhScriptResult runPythonString(const std::string &code,
     };
 
     setScopedGlobal("result", sentinel);
+    setScopedGlobal("__phantom_last_expression_result", sentinel);
     if (context) {
       for (const auto &entry : context->values) {
+        if (entry.name == kPythonScopeContextName)
+          continue;
         py::object value = PhPythonBindings::toPyObject(entry.value);
         contextDict[py::str(entry.name)] = value;
         if (entry.name != "context" && entry.name != "result")
@@ -125,10 +179,17 @@ PhScriptResult runPythonString(const std::string &code,
     }
     PhVariant returnValue;
     try {
-      py::exec(code, globals);
+      py::object compiled = compilePythonStringWithExpressionResult(code);
+      py::module_::import("builtins").attr("exec")(compiled, globals);
       py::object pyResult = globals[py::str("result")];
-      if (!pyResult.is(sentinel))
+      if (!pyResult.is(sentinel)) {
         returnValue = PhPythonBindings::toPhVariant(pyResult);
+      } else {
+        py::object expressionResult =
+            globals[py::str("__phantom_last_expression_result")];
+        if (!expressionResult.is(sentinel) && !expressionResult.is_none())
+          returnValue = PhPythonBindings::toPhVariant(expressionResult);
+      }
       restoreGlobals();
     } catch (...) {
       try {
@@ -168,7 +229,11 @@ PhScriptResult runPythonString(const std::string &code,
 
 py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
                                const std::vector<PhVariant> &args) {
-  PhInvokeResult result = methodInfo->tryCall(object, args);
+  PhInvokeResult result;
+  {
+    py::gil_scoped_release release;
+    result = methodInfo->tryCall(object, args);
+  }
   if (!result.success) {
     throw std::runtime_error(result.diagnostic);
   }
@@ -182,6 +247,20 @@ PhVariant keywordValue(py::kwargs kwargs, const std::string &name) {
 
 PhVariant toPhVariantForExpectedType(py::object object,
                                      const std::type_info *expectedType) {
+  if (expectedType && py::hasattr(object, "_cpp_ptr")) {
+    if (auto *targetType = PhTypeRegistry::getType(expectedType)) {
+      if (auto *sourceType = pythonObjectType(object)) {
+        if (sourceType == targetType)
+          return PhPythonBindings::toPhVariant(object);
+
+        if (sourceType->isDerivedFrom(targetType)) {
+          if (void *ptr = cppObjectPointer(object, targetType))
+            return PhVariant::fromRawPtr(ptr, &targetType->getTypeInfo());
+        }
+      }
+    }
+  }
+
   if (expectedType && *expectedType == typeid(PhScriptContext) &&
       py::isinstance<py::dict>(object)) {
     auto context = std::make_shared<PhScriptContext>();
@@ -204,6 +283,19 @@ PhVariant toPhVariantForExpectedType(py::object object,
     }
     return PhVariant(
         std::make_shared<std::vector<PhVariant>>(std::move(values)));
+  }
+
+  if (expectedType &&
+      *expectedType == typeid(std::map<std::string, PhVariant>) &&
+      py::isinstance<py::dict>(object)) {
+    py::dict dict = object.cast<py::dict>();
+    std::map<std::string, PhVariant> values;
+    for (const auto &[key, value] : dict) {
+      values[py::str(key).cast<std::string>()] =
+          PhPythonBindings::toPhVariant(value.cast<py::object>());
+    }
+    return PhVariant(
+        std::make_shared<std::map<std::string, PhVariant>>(std::move(values)));
   }
 
   return PhPythonBindings::toPhVariant(object);
@@ -364,6 +456,22 @@ py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
   if (!typeInfo || !object)
     return py::none();
 
+  if (auto *objectType = PhTypeRegistry::getTypeByName("PhObject")) {
+    if (typeInfo == objectType || typeInfo->isDerivedFrom(objectType)) {
+      void *objectPtr = typeInfo == objectType
+                            ? object
+                            : typeInfo->castTo(object, objectType);
+      if (objectPtr) {
+        auto *phantomObject = static_cast<PhObject *>(objectPtr);
+        if (auto *dynamicType =
+                PhTypeRegistry::getTypeByName(phantomObject->getTypeName())) {
+          if (dynamicType->isDerivedFrom(typeInfo))
+            typeInfo = dynamicType;
+        }
+      }
+    }
+  }
+
   py::module_ module = py::module_::import("PhEngine");
   py::object pyClass = module.attr(typeInfo->getName().c_str());
   py::object instance = py::reinterpret_steal<py::object>(
@@ -392,7 +500,7 @@ PhTypeInfo *pythonObjectType(py::object object) {
   }
 }
 
-void *cppObjectPointer(py::object object, PhTypeInfo *targetType = nullptr) {
+void *cppObjectPointer(py::object object, PhTypeInfo *targetType) {
   if (!py::hasattr(object, "_cpp_ptr")) {
     return nullptr;
   }
@@ -635,6 +743,15 @@ py::dict describeParameter(const PhParameterInfo &parameter) {
       parameter.hasDefaultValue()
           ? PhPythonBindings::toPyObject(parameter.getDefaultValue())
           : py::none();
+  py::dict metadata;
+  for (const auto &key : parameter.getMetadataKeys())
+    metadata[py::str(key)] =
+        PhPythonBindings::toPyObject(parameter.getMetadata(key));
+  result["metadata"] = metadata;
+  py::list metadataKeys;
+  for (const auto &key : parameter.getMetadataKeys())
+    metadataKeys.append(key);
+  result["metadataKeys"] = metadataKeys;
   return result;
 }
 
@@ -676,6 +793,11 @@ py::dict describeProperty(const PhPropertyInfo *propertyInfo,
           : "<unknown>";
   result["readOnly"] = propertyInfo->isReadOnly();
   result["doc"] = propertyDoc(propertyInfo);
+  py::dict metadata;
+  for (const auto &key : propertyInfo->getMetadataKeys())
+    metadata[py::str(key)] =
+        PhPythonBindings::toPyObject(propertyInfo->getMetadata(key));
+  result["metadata"] = metadata;
   py::list metadataKeys;
   for (const auto &key : propertyInfo->getMetadataKeys())
     metadataKeys.append(key);
@@ -703,6 +825,11 @@ py::dict describeMethod(const PhMethodInfo *methodInfo,
   result["textSignature"] =
       textSignature(methodInfo->getParameters(), includeSelf);
   result["doc"] = methodDoc(methodInfo, includeSelf);
+  py::dict metadata;
+  for (const auto &key : methodInfo->getMetadataKeys())
+    metadata[py::str(key)] =
+        PhPythonBindings::toPyObject(methodInfo->getMetadata(key));
+  result["metadata"] = metadata;
   py::list metadataKeys;
   for (const auto &key : methodInfo->getMetadataKeys())
     metadataKeys.append(key);
@@ -748,6 +875,65 @@ void appendMethodDescriptions(PhTypeInfo *typeInfo, py::list &result,
     if (baseInfo)
       appendMethodDescriptions(baseInfo->getType(), result, seen, visited);
   }
+}
+
+void collectPropertyNames(PhTypeInfo *typeInfo, std::set<std::string> &names,
+                          std::unordered_set<PhTypeInfo *> &visited) {
+  if (!typeInfo || visited.count(typeInfo))
+    return;
+  visited.insert(typeInfo);
+
+  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+    const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
+    if (propertyInfo)
+      names.insert(propertyInfo->getName());
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo)
+      collectPropertyNames(baseInfo->getType(), names, visited);
+  }
+}
+
+void collectMethodNames(PhTypeInfo *typeInfo, std::set<std::string> &names,
+                        std::unordered_set<PhTypeInfo *> &visited) {
+  if (!typeInfo || visited.count(typeInfo))
+    return;
+  visited.insert(typeInfo);
+
+  for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
+    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
+    if (methodInfo)
+      names.insert(methodInfo->getName());
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo)
+      collectMethodNames(baseInfo->getType(), names, visited);
+  }
+}
+
+py::list sortedNameList(const std::set<std::string> &names) {
+  py::list result;
+  for (const auto &name : names)
+    result.append(name);
+  return result;
+}
+
+py::list reflectedPropertyNames(PhTypeInfo *typeInfo) {
+  std::set<std::string> names;
+  std::unordered_set<PhTypeInfo *> visited;
+  collectPropertyNames(typeInfo, names, visited);
+  return sortedNameList(names);
+}
+
+py::list reflectedMethodNames(PhTypeInfo *typeInfo) {
+  std::set<std::string> names;
+  std::unordered_set<PhTypeInfo *> visited;
+  collectMethodNames(typeInfo, names, visited);
+  return sortedNameList(names);
 }
 
 py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
@@ -796,6 +982,7 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
       bases.append(baseInfo->getType()->getName());
   }
   result["bases"] = bases;
+  result["baseTypes"] = bases;
 
   py::list constructors;
   for (size_t i = 0; i < typeInfo->getConstructorCount(); ++i)
@@ -828,9 +1015,13 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
   result["allMethods"] = allMethods;
 
   py::list metadataKeys;
-  for (const auto &[key, _] : typeInfo->getAllMetadata())
+  py::dict metadata;
+  for (const auto &[key, value] : typeInfo->getAllMetadata()) {
     metadataKeys.append(key);
+    metadata[py::str(key)] = PhPythonBindings::toPyObject(value);
+  }
   result["metadataKeys"] = metadataKeys;
+  result["metadata"] = metadata;
 
   return result;
 }
@@ -898,6 +1089,152 @@ const PhMethodInfo *findMethodInfo(PhTypeInfo *typeInfo,
   return nullptr;
 }
 
+const PhMethodInfo *findMethodInfo(PhTypeInfo *typeInfo,
+                                   const std::string &name, void *object,
+                                   void **adjustedObject) {
+  if (!typeInfo)
+    return nullptr;
+
+  if (auto *methodInfo = typeInfo->getMethod(name)) {
+    if (adjustedObject)
+      *adjustedObject = object;
+    return methodInfo;
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (!baseInfo || !baseInfo->getType())
+      continue;
+    void *baseObject = object ? baseInfo->cast(object) : nullptr;
+    if (auto *methodInfo = findMethodInfo(baseInfo->getType(), name, baseObject,
+                                          adjustedObject))
+      return methodInfo;
+  }
+  return nullptr;
+}
+
+PhTypeInfo *reflectedObjectType(PhTypeInfo *fallbackTypeInfo,
+                                const py::object &object) {
+  if (auto *typeInfo = pythonObjectType(object))
+    return typeInfo;
+  return fallbackTypeInfo;
+}
+
+py::object getReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
+                                const std::string &name) {
+  PhTypeInfo *typeInfo = reflectedObjectType(fallbackTypeInfo, object);
+  if (!typeInfo || !py::hasattr(object, "_cpp_ptr")) {
+    throw std::runtime_error("Object is not a reflected Phantom instance");
+  }
+
+  void *ptr = cppObjectPointer(object, typeInfo);
+  void *adjustedPtr = nullptr;
+  PhPropertyInfo *propertyInfo =
+      typeInfo->findProperty(name, ptr, &adjustedPtr);
+  if (!propertyInfo) {
+    throw std::runtime_error("Type '" + typeInfo->getName() +
+                             "' has no property '" + name + "'");
+  }
+
+  PhPropertyResult result = propertyInfo->tryGetValue(adjustedPtr);
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
+  return PhPythonBindings::toPyObject(result.value);
+}
+
+void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
+                          const std::string &name, py::object value) {
+  PhTypeInfo *typeInfo = reflectedObjectType(fallbackTypeInfo, object);
+  if (!typeInfo || !py::hasattr(object, "_cpp_ptr")) {
+    throw std::runtime_error("Object is not a reflected Phantom instance");
+  }
+
+  void *ptr = cppObjectPointer(object, typeInfo);
+  void *adjustedPtr = nullptr;
+  PhPropertyInfo *propertyInfo =
+      typeInfo->findProperty(name, ptr, &adjustedPtr);
+  if (!propertyInfo) {
+    throw std::runtime_error("Type '" + typeInfo->getName() +
+                             "' has no property '" + name + "'");
+  }
+
+  PhPropertyResult result = propertyInfo->trySetValue(
+      adjustedPtr, toPhVariantForExpectedType(
+                       value, propertyInfo->getType()
+                                  ? &propertyInfo->getType()->getTypeInfo()
+                                  : nullptr));
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
+}
+
+bool hasReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
+                          const std::string &name) {
+  PhTypeInfo *typeInfo = reflectedObjectType(fallbackTypeInfo, object);
+  if (!typeInfo || !py::hasattr(object, "_cpp_ptr"))
+    return false;
+
+  void *ptr = cppObjectPointer(object, typeInfo);
+  void *adjustedPtr = nullptr;
+  return typeInfo->findProperty(name, ptr, &adjustedPtr) != nullptr;
+}
+
+py::object callReflectedObjectMethod(PhTypeInfo *fallbackTypeInfo,
+                                     py::object object, const std::string &name,
+                                     py::args args, py::kwargs kwargs) {
+  PhTypeInfo *typeInfo = reflectedObjectType(fallbackTypeInfo, object);
+  if (!typeInfo || !py::hasattr(object, "_cpp_ptr")) {
+    throw std::runtime_error("Object is not a reflected Phantom instance");
+  }
+
+  void *ptr = cppObjectPointer(object, typeInfo);
+  void *adjustedPtr = nullptr;
+  const PhMethodInfo *methodInfo =
+      findMethodInfo(typeInfo, name, ptr, &adjustedPtr);
+  if (!methodInfo) {
+    throw std::runtime_error("Type '" + typeInfo->getName() +
+                             "' has no method '" + name + "'");
+  }
+
+  std::vector<PhVariant> variants =
+      buildMethodArguments(methodInfo, args, kwargs);
+  return callReflectedMethod(
+      methodInfo, methodInfo->isStatic() ? nullptr : adjustedPtr, variants);
+}
+
+bool hasReflectedMethod(PhTypeInfo *fallbackTypeInfo, py::object object,
+                        const std::string &name) {
+  PhTypeInfo *typeInfo = reflectedObjectType(fallbackTypeInfo, object);
+  if (!typeInfo || !py::hasattr(object, "_cpp_ptr"))
+    return false;
+
+  void *ptr = cppObjectPointer(object, typeInfo);
+  void *adjustedPtr = nullptr;
+  return findMethodInfo(typeInfo, name, ptr, &adjustedPtr) != nullptr;
+}
+
+py::object createReflectedObject(const std::string &name, py::args args,
+                                 py::kwargs kwargs) {
+  auto *typeInfo = PhTypeRegistry::getTypeByName(name);
+  if (!typeInfo)
+    throw std::runtime_error("Unknown reflected type '" + name + "'");
+  if (typeInfo->isAbstract())
+    throw std::runtime_error("Reflected type '" + name + "' is abstract");
+  if (typeInfo->getConstructorCount() == 0)
+    throw std::runtime_error("Reflected type '" + name +
+                             "' has no reflected constructor");
+
+  std::vector<PhVariant> variants =
+      buildConstructorArguments(typeInfo, args, kwargs);
+  PhCreateResult createResult;
+  {
+    py::gil_scoped_release release;
+    createResult = typeInfo->tryCreate(variants);
+  }
+  if (!createResult.success)
+    throw std::runtime_error(createResult.diagnostic);
+  return PhPythonBindings::toPyObject(createResult.value);
+}
+
 void collectMemberNames(PhTypeInfo *typeInfo, std::set<std::string> &names,
                         std::unordered_set<PhTypeInfo *> &visited) {
   if (!typeInfo || visited.count(typeInfo))
@@ -943,6 +1280,13 @@ py::list reflectedObjectDir(PhTypeInfo *fallbackTypeInfo,
   names.insert("__module__");
   names.insert("__repr__");
   names.insert("__str__");
+  names.insert("call");
+  names.insert("get_property");
+  names.insert("has_method");
+  names.insert("has_property");
+  names.insert("method_names");
+  names.insert("property_names");
+  names.insert("set_property");
 
   py::list result;
   for (const auto &name : names)
@@ -1211,6 +1555,7 @@ void PhPythonBindings::finalize() {
     g_mainThreadState = nullptr;
   }
 
+  g_pythonScopes.clear();
   Py_Finalize();
 }
 
@@ -1226,6 +1571,12 @@ PhPythonBindings::runStringWithContext(const std::string &code,
 
 PhScriptCompletionResult PhPythonBindings::complete(const std::string &code,
                                                     int64_t cursor) {
+  return completeWithContext(code, cursor, {});
+}
+
+PhScriptCompletionResult
+PhPythonBindings::completeWithContext(const std::string &code, int64_t cursor,
+                                      const PhScriptContext &context) {
   if (!Py_IsInitialized()) {
     return PhScriptCompletionResult::fail("Python interpreter not initialized");
   }
@@ -1236,8 +1587,7 @@ PhScriptCompletionResult PhPythonBindings::complete(const std::string &code,
     auto [replacementStart, prefix] = completionPrefix(code, cursor);
     const size_t replacementEnd = clampCursor(code, cursor);
 
-    py::module_ main = py::module_::import("__main__");
-    py::dict globals = main.attr("__dict__");
+    py::dict globals = globalsForScope(pythonScopeName(&context));
     if (!globals.contains(py::str("PhEngine"))) {
       globals["PhEngine"] = py::module_::import("PhEngine");
     }
@@ -1708,19 +2058,22 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
         });
 
     if (!propInfo->isReadOnly() && propInfo->getSetter()) {
-      auto setter = py::cpp_function(
-          [typeInfo, propInfo](py::object self, py::object value) {
-            if (!py::hasattr(self, "_cpp_ptr")) {
-              throw std::runtime_error("Missing C++ instance for property '" +
-                                       propInfo->getName() + "'");
-            }
-            void *ptr = cppObjectPointer(self, typeInfo);
-            PhPropertyResult result =
-                propInfo->trySetValue(ptr, toPhVariant(value));
-            if (!result.success) {
-              throw std::runtime_error(result.diagnostic);
-            }
-          });
+      auto setter = py::cpp_function([typeInfo, propInfo](py::object self,
+                                                          py::object value) {
+        if (!py::hasattr(self, "_cpp_ptr")) {
+          throw std::runtime_error("Missing C++ instance for property '" +
+                                   propInfo->getName() + "'");
+        }
+        void *ptr = cppObjectPointer(self, typeInfo);
+        PhPropertyResult result = propInfo->trySetValue(
+            ptr,
+            toPhVariantForExpectedType(
+                value, propInfo->getType() ? &propInfo->getType()->getTypeInfo()
+                                           : nullptr));
+        if (!result.success) {
+          throw std::runtime_error(result.diagnostic);
+        }
+      });
 
       py::object property_func =
           py::module_::import("builtins").attr("property");
@@ -1733,6 +2086,88 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
           getter, py::none(), py::none(), py::str(propertyDoc(propInfo)));
     }
   }
+
+  py::dict propertyMagicGlobals;
+  propertyMagicGlobals["__phantom_getitem_invoke"] = py::cpp_function(
+      [typeInfo](py::object self, const std::string &name) -> py::object {
+        return getReflectedProperty(typeInfo, self, name);
+      });
+  propertyMagicGlobals["__phantom_setitem_invoke"] = py::cpp_function(
+      [typeInfo](py::object self, const std::string &name, py::object value) {
+        setReflectedProperty(typeInfo, self, name, value);
+      });
+  propertyMagicGlobals["__phantom_contains_invoke"] = py::cpp_function(
+      [typeInfo](py::object self, const std::string &name) -> bool {
+        return hasReflectedProperty(typeInfo, self, name);
+      });
+  py::exec("def __phantom_getitem(self, name):\n"
+           "    return __phantom_getitem_invoke(self, name)\n"
+           "def __phantom_setitem(self, name, value):\n"
+           "    return __phantom_setitem_invoke(self, name, value)\n"
+           "def __phantom_contains(self, name):\n"
+           "    return __phantom_contains_invoke(self, name)\n",
+           propertyMagicGlobals);
+  class_dict["__getitem__"] = propertyMagicGlobals["__phantom_getitem"];
+  class_dict["__setitem__"] = propertyMagicGlobals["__phantom_setitem"];
+  class_dict["__contains__"] = propertyMagicGlobals["__phantom_contains"];
+
+  py::dict genericReflectionGlobals;
+  genericReflectionGlobals["__phantom_get_property_invoke"] = py::cpp_function(
+      [typeInfo](py::object self, const std::string &name) -> py::object {
+        return getReflectedProperty(typeInfo, self, name);
+      });
+  genericReflectionGlobals["__phantom_set_property_invoke"] = py::cpp_function(
+      [typeInfo](py::object self, const std::string &name, py::object value) {
+        setReflectedProperty(typeInfo, self, name, value);
+      });
+  genericReflectionGlobals["__phantom_has_property_invoke"] = py::cpp_function(
+      [typeInfo](py::object self, const std::string &name) -> bool {
+        return hasReflectedProperty(typeInfo, self, name);
+      });
+  genericReflectionGlobals["__phantom_call_invoke"] = py::cpp_function(
+      [typeInfo](py::object self, const std::string &name, py::args args,
+                 py::kwargs kwargs) -> py::object {
+        return callReflectedObjectMethod(typeInfo, self, name, args, kwargs);
+      });
+  genericReflectionGlobals["__phantom_has_method_invoke"] = py::cpp_function(
+      [typeInfo](py::object self, const std::string &name) -> bool {
+        return hasReflectedMethod(typeInfo, self, name);
+      });
+  genericReflectionGlobals["__phantom_property_names_invoke"] =
+      py::cpp_function([typeInfo](py::object self) -> py::list {
+        return reflectedPropertyNames(reflectedObjectType(typeInfo, self));
+      });
+  genericReflectionGlobals["__phantom_method_names_invoke"] =
+      py::cpp_function([typeInfo](py::object self) -> py::list {
+        return reflectedMethodNames(reflectedObjectType(typeInfo, self));
+      });
+  py::exec("def __phantom_get_property(self, name):\n"
+           "    return __phantom_get_property_invoke(self, name)\n"
+           "def __phantom_set_property(self, name, value):\n"
+           "    return __phantom_set_property_invoke(self, name, value)\n"
+           "def __phantom_has_property(self, name):\n"
+           "    return __phantom_has_property_invoke(self, name)\n"
+           "def __phantom_call(self, name, *args, **kwargs):\n"
+           "    return __phantom_call_invoke(self, name, *args, **kwargs)\n"
+           "def __phantom_has_method(self, name):\n"
+           "    return __phantom_has_method_invoke(self, name)\n"
+           "def __phantom_property_names(self):\n"
+           "    return __phantom_property_names_invoke(self)\n"
+           "def __phantom_method_names(self):\n"
+           "    return __phantom_method_names_invoke(self)\n",
+           genericReflectionGlobals);
+  class_dict["get_property"] =
+      genericReflectionGlobals["__phantom_get_property"];
+  class_dict["set_property"] =
+      genericReflectionGlobals["__phantom_set_property"];
+  class_dict["has_property"] =
+      genericReflectionGlobals["__phantom_has_property"];
+  class_dict["call"] = genericReflectionGlobals["__phantom_call"];
+  class_dict["has_method"] = genericReflectionGlobals["__phantom_has_method"];
+  class_dict["property_names"] =
+      genericReflectionGlobals["__phantom_property_names"];
+  class_dict["method_names"] =
+      genericReflectionGlobals["__phantom_method_names"];
 
   for (size_t i = 0; i < typeInfo->getMethodCount(); ++i) {
     const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
@@ -1839,6 +2274,20 @@ PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
     return PhTypeRegistry::getTypeByName(name) != nullptr;
   });
 
+  m.def("create_object", &createReflectedObject);
+
+  m.def("create_object_with_properties",
+        [](const std::string &name, py::dict properties, py::args args,
+           py::kwargs kwargs) -> py::object {
+          py::object object = createReflectedObject(name, args, kwargs);
+          for (const auto &[key, value] : properties) {
+            setReflectedProperty(nullptr, object,
+                                 py::str(key).cast<std::string>(),
+                                 value.cast<py::object>());
+          }
+          return object;
+        });
+
   m.def("describe_type", [](const std::string &name) {
     auto *typeInfo = PhTypeRegistry::getTypeByName(name);
     if (!typeInfo)
@@ -1851,6 +2300,78 @@ PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
     if (!typeInfo)
       throw std::runtime_error("Object is not a reflected Phantom type");
     return describeTypeInfo(typeInfo);
+  });
+
+  m.def("get_property", [](py::object object, const std::string &name) {
+    return getReflectedProperty(nullptr, object, name);
+  });
+
+  m.def("set_property",
+        [](py::object object, const std::string &name, py::object value) {
+          setReflectedProperty(nullptr, object, name, value);
+        });
+
+  m.def("get_properties", [](py::object object) {
+    auto *typeInfo = pythonObjectType(object);
+    if (!typeInfo)
+      throw std::runtime_error("Object is not a reflected Phantom type");
+
+    py::dict result;
+    for (const auto &item : reflectedPropertyNames(typeInfo)) {
+      const std::string name = py::str(item).cast<std::string>();
+      result[py::str(name)] = getReflectedProperty(typeInfo, object, name);
+    }
+    return result;
+  });
+
+  m.def("get_properties", [](py::object object, py::object names) {
+    auto *typeInfo = pythonObjectType(object);
+    if (!typeInfo)
+      throw std::runtime_error("Object is not a reflected Phantom type");
+    if (!py::isinstance<py::list>(names) && !py::isinstance<py::tuple>(names))
+      throw std::runtime_error("Property names must be a list or tuple");
+
+    py::dict result;
+    py::sequence sequence = names.cast<py::sequence>();
+    for (const auto &item : sequence) {
+      const std::string name = py::str(item).cast<std::string>();
+      result[py::str(name)] = getReflectedProperty(typeInfo, object, name);
+    }
+    return result;
+  });
+
+  m.def("set_properties", [](py::object object, py::dict values) {
+    for (const auto &[key, value] : values) {
+      setReflectedProperty(nullptr, object, py::str(key).cast<std::string>(),
+                           value.cast<py::object>());
+    }
+  });
+
+  m.def("has_property", [](py::object object, const std::string &name) {
+    return hasReflectedProperty(nullptr, object, name);
+  });
+
+  m.def("call_method", [](py::object object, const std::string &name,
+                          py::args args, py::kwargs kwargs) {
+    return callReflectedObjectMethod(nullptr, object, name, args, kwargs);
+  });
+
+  m.def("has_method", [](py::object object, const std::string &name) {
+    return hasReflectedMethod(nullptr, object, name);
+  });
+
+  m.def("property_names", [](py::object target) {
+    auto *typeInfo = typeInfoFromPythonSpecifier(target);
+    if (!typeInfo)
+      throw std::runtime_error("Target is not a reflected Phantom type");
+    return reflectedPropertyNames(typeInfo);
+  });
+
+  m.def("method_names", [](py::object target) {
+    auto *typeInfo = typeInfoFromPythonSpecifier(target);
+    if (!typeInfo)
+      throw std::runtime_error("Target is not a reflected Phantom type");
+    return reflectedMethodNames(typeInfo);
   });
 
   m.def("describe_property", [](py::object target, const std::string &name) {

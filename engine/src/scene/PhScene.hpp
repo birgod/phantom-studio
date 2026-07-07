@@ -60,6 +60,7 @@ public:
   // used by editors to offer targets for cross-scene references. Default empty.
   virtual std::vector<PhObject *> collectObjects() const;
   PhObject *findObjectById(std::string_view id) const;
+  PhObject *findObjectByIdString(const std::string &id) const;
 
   // Whether the scene holds live streaming content (video / webcam) that keeps
   // changing without an explicit edit, so a runtime must keep redrawing it even

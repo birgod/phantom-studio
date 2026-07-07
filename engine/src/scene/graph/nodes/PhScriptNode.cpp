@@ -99,6 +99,29 @@ void PhScriptNode::setScriptResource(PhSharedRef<PhScriptResource> resource) {
   notifyPropertyChanged("scriptResource");
 }
 
+bool PhScriptNode::lastSuccess() const { return _impl->success; }
+
+const PhScriptResult &PhScriptNode::lastResult() const { return _impl->result; }
+
+const PhVariant &PhScriptNode::lastValue() const { return _impl->value; }
+
+const std::string &PhScriptNode::lastOutput() const { return _impl->output; }
+
+const std::string &PhScriptNode::lastError() const { return _impl->error; }
+
+const std::string &PhScriptNode::lastDiagnostic() const {
+  return _impl->diagnostic;
+}
+
+void PhScriptNode::notifyResultProperties() {
+  notifyPropertyChanged("lastSuccess");
+  notifyPropertyChanged("lastResult");
+  notifyPropertyChanged("lastValue");
+  notifyPropertyChanged("lastOutput");
+  notifyPropertyChanged("lastError");
+  notifyPropertyChanged("lastDiagnostic");
+}
+
 void PhScriptNode::onAsyncReset() {
   _impl->running = false;
   _impl->success = false;
@@ -107,23 +130,27 @@ void PhScriptNode::onAsyncReset() {
   _impl->error.clear();
   _impl->diagnostic.clear();
   _impl->result = {};
+  notifyResultProperties();
 }
 
-bool PhScriptNode::prepareJob() {
-  auto ins = getInputs();
-  const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
-  if (!detectTrigger(triggerValue))
-    return false;
+namespace {
 
-  _impl->jobScript = _impl->script;
-  _impl->jobLanguage = _impl->language;
-  _impl->jobContext = {};
-  _impl->jobContext.setValue("self", this);
-  _impl->jobContext.setValue("node", this);
-  _impl->jobContext.setValue("nodeId", getId());
-  _impl->jobContext.setValue("nodeName", getName());
-  _impl->jobContext.setValue("trigger", triggerValue);
+void mergeScriptContext(PhScriptContext &target,
+                        const PhScriptContext &source) {
+  for (const auto &entry : source.values)
+    target.setValue(entry.name, entry.value);
+}
 
+PhScriptContext buildScriptNodeContext(PhScriptNode &node,
+                                       const PhVariant &triggerValue) {
+  PhScriptContext context;
+  context.setValue("self", &node);
+  context.setValue("node", &node);
+  context.setValue("nodeId", node.getId());
+  context.setValue("nodeName", node.getName());
+  context.setValue("trigger", triggerValue);
+
+  const auto ins = node.getInputs();
   std::vector<std::string> inputNames;
   std::vector<PhVariant> inputValues;
   std::vector<PhVariant> inputRevisions;
@@ -136,45 +163,145 @@ bool PhScriptNode::prepareJob() {
     inputNames.push_back(input->getName());
     inputValues.push_back(input->value());
     inputRevisions.emplace_back(static_cast<int64_t>(input->revision()));
-    _impl->jobContext.setValue(scriptIdentifierForPort(input->getName()),
-                               input->value());
+    context.setValue(scriptIdentifierForPort(input->getName()), input->value());
   }
-  _impl->jobContext.setValue(
-      "inputNames",
-      std::make_shared<std::vector<std::string>>(std::move(inputNames)));
-  _impl->jobContext.setValue(
-      "inputValues",
-      std::make_shared<std::vector<PhVariant>>(std::move(inputValues)));
-  _impl->jobContext.setValue(
-      "inputRevisions",
-      std::make_shared<std::vector<PhVariant>>(std::move(inputRevisions)));
-  _impl->jobContext.setValue("inputCount", static_cast<int64_t>(ins.size()));
+  context.setValue("inputNames", std::make_shared<std::vector<std::string>>(
+                                     std::move(inputNames)));
+  context.setValue("inputValues", std::make_shared<std::vector<PhVariant>>(
+                                      std::move(inputValues)));
+  context.setValue("inputRevisions", std::make_shared<std::vector<PhVariant>>(
+                                         std::move(inputRevisions)));
+  context.setValue("inputCount", static_cast<int64_t>(ins.size()));
+  return context;
+}
 
-  if (auto *resource = _impl->scriptResource.get()) {
+void applyScriptNodeSources(PhResourceRef<PhScriptResource> &scriptResource,
+                            PhScriptNode &node, std::string &script,
+                            std::string &language, PhScriptContext &context,
+                            bool allowInputOverrides) {
+  if (auto *resource = scriptResource.get()) {
     if (!resource->isLoaded())
       resource->load();
     if (!resource->code().empty()) {
-      _impl->jobScript = resource->code();
-      _impl->jobLanguage = resource->language();
-      _impl->jobContext.setValue("resourceId", resource->getId());
+      script = resource->code();
+      language = resource->language();
+      context.setValue("resourceId", resource->getId());
     }
   }
 
+  if (!allowInputOverrides)
+    return;
+
+  const auto ins = node.getInputs();
   if (ins.size() > 1 && ins[1]->value().isValid() &&
       !ins[1]->value().isNull()) {
     const std::string inputScript = ins[1]->value().toString();
-    _impl->jobContext.setValue("codeInput", ins[1]->value());
+    context.setValue("codeInput", ins[1]->value());
     if (!inputScript.empty())
-      _impl->jobScript = inputScript;
+      script = inputScript;
   }
 
   if (ins.size() > 2 && ins[2]->value().isValid() &&
       !ins[2]->value().isNull()) {
     const std::string inputLanguage = ins[2]->value().toString();
-    _impl->jobContext.setValue("languageInput", ins[2]->value());
+    context.setValue("languageInput", ins[2]->value());
     if (!inputLanguage.empty())
-      _impl->jobLanguage = inputLanguage;
+      language = inputLanguage;
   }
+}
+
+PhScriptResult runScriptNodeCode(const std::string &script,
+                                 const std::string &language,
+                                 const PhScriptContext &context) {
+  if (language.empty())
+    return PhScriptResult::fail("No scripting language set");
+  if (script.empty())
+    return PhScriptResult::fail("No script set");
+
+  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  if (!server)
+    return PhScriptResult::fail("PhScriptingServer is not available");
+
+  return server->runStringWithContext(script, language, context);
+}
+
+} // namespace
+
+void PhScriptNode::publishResult() {
+  _impl->running = false;
+  _impl->success = _impl->result.success;
+  _impl->value = _impl->result.value;
+  _impl->output = _impl->result.output;
+  _impl->error = _impl->result.error;
+  _impl->diagnostic = _impl->result.diagnostic;
+  ++_impl->donePulse;
+  if (!_impl->success)
+    ++_impl->failedPulse;
+  notifyResultProperties();
+}
+
+PhScriptResult PhScriptNode::run() { return runWithContext({}); }
+
+PhScriptResult PhScriptNode::runWithContext(const PhScriptContext &context) {
+  const auto ins = getInputs();
+  const PhVariant triggerValue =
+      ins.empty() ? PhVariant() : ins.front()->value();
+  std::string script = _impl->script;
+  std::string language = _impl->language;
+  PhScriptContext executionContext =
+      buildScriptNodeContext(*this, triggerValue);
+  applyScriptNodeSources(_impl->scriptResource, *this, script, language,
+                         executionContext, true);
+  mergeScriptContext(executionContext, context);
+  executionContext.setValue("language", language);
+
+  _impl->running = false;
+  _impl->result = runScriptNodeCode(script, language, executionContext);
+  publishResult();
+  onProcessTick();
+  return _impl->result;
+}
+
+PhScriptResult PhScriptNode::runString(const std::string &script,
+                                       const std::string &language) {
+  return runStringWithContext(script, language, {});
+}
+
+PhScriptResult
+PhScriptNode::runStringWithContext(const std::string &script,
+                                   const std::string &language,
+                                   const PhScriptContext &context) {
+  const auto ins = getInputs();
+  const PhVariant triggerValue =
+      ins.empty() ? PhVariant() : ins.front()->value();
+  const std::string executionLanguage =
+      language.empty() ? _impl->language : language;
+  PhScriptContext executionContext =
+      buildScriptNodeContext(*this, triggerValue);
+  mergeScriptContext(executionContext, context);
+  executionContext.setValue("language", executionLanguage);
+
+  _impl->running = false;
+  _impl->result =
+      runScriptNodeCode(script, executionLanguage, executionContext);
+  publishResult();
+  onProcessTick();
+  return _impl->result;
+}
+
+bool PhScriptNode::execute() { return run().success; }
+
+bool PhScriptNode::prepareJob() {
+  auto ins = getInputs();
+  const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
+  if (!detectTrigger(triggerValue))
+    return false;
+
+  _impl->jobScript = _impl->script;
+  _impl->jobLanguage = _impl->language;
+  _impl->jobContext = buildScriptNodeContext(*this, triggerValue);
+  applyScriptNodeSources(_impl->scriptResource, *this, _impl->jobScript,
+                         _impl->jobLanguage, _impl->jobContext, true);
   _impl->jobContext.setValue("language", _impl->jobLanguage);
 
   _impl->running = true;
@@ -184,6 +311,7 @@ bool PhScriptNode::prepareJob() {
   _impl->error.clear();
   _impl->diagnostic.clear();
   _impl->result = {};
+  notifyResultProperties();
   return true;
 }
 
@@ -192,35 +320,8 @@ void PhScriptNode::onLoad() { _impl->scriptResource.setActive(true); }
 void PhScriptNode::onUnload() { _impl->scriptResource.setActive(false); }
 
 void PhScriptNode::runJob() {
-  if (_impl->jobLanguage.empty()) {
-    _impl->result = PhScriptResult::fail("No scripting language set");
-    return;
-  }
-  if (_impl->jobScript.empty()) {
-    _impl->result = PhScriptResult::fail("No script set");
-    return;
-  }
-
-  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-  if (!server) {
-    _impl->result = PhScriptResult::fail("PhScriptingServer is not available");
-    return;
-  }
-
-  _impl->result = server->runStringWithContext(
-      _impl->jobScript, _impl->jobLanguage, _impl->jobContext);
-}
-
-void PhScriptNode::publishResult() {
-  _impl->running = false;
-  _impl->success = _impl->result.success;
-  _impl->value = std::move(_impl->result.value);
-  _impl->output = std::move(_impl->result.output);
-  _impl->error = std::move(_impl->result.error);
-  _impl->diagnostic = std::move(_impl->result.diagnostic);
-  ++_impl->donePulse;
-  if (!_impl->success)
-    ++_impl->failedPulse;
+  _impl->result = runScriptNodeCode(_impl->jobScript, _impl->jobLanguage,
+                                    _impl->jobContext);
 }
 
 void PhScriptNode::onProcessTick() {
@@ -255,5 +356,20 @@ PH_REGISTRATION {
           "script", [](const PhScriptNode &n) { return n.script(); },
           [](PhScriptNode &n, const std::string &v) { n.setScript(v); })
       .property("scriptResource", &PhScriptNode::scriptResource,
-                &PhScriptNode::setScriptResource);
+                &PhScriptNode::setScriptResource)
+      .readonly_property("lastSuccess", &PhScriptNode::lastSuccess)
+      .readonly_property("lastResult", &PhScriptNode::lastResult)
+      .readonly_property("lastValue", &PhScriptNode::lastValue)
+      .readonly_property("lastOutput", &PhScriptNode::lastOutput)
+      .readonly_property("lastError", &PhScriptNode::lastError)
+      .readonly_property("lastDiagnostic", &PhScriptNode::lastDiagnostic)
+      .method("run", &PhScriptNode::run)
+      .method("runWithContext", &PhScriptNode::runWithContext)
+      .parameter_names({"context"})
+      .method("runString", &PhScriptNode::runString)
+      .parameter_names({"script", "language"})
+      .defaults({std::string()})
+      .method("runStringWithContext", &PhScriptNode::runStringWithContext)
+      .parameter_names({"script", "language", "context"})
+      .method("execute", &PhScriptNode::execute);
 }

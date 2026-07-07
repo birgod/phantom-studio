@@ -53,3 +53,8 @@ struct PH_API PhScriptCompletionResult {
   static PhScriptCompletionResult ok(std::vector<PhScriptCompletion> items);
   static PhScriptCompletionResult fail(std::string diagnostic);
 };
+
+struct PH_API PhScriptLanguageInfo {
+  std::string name;
+  std::string extension;
+};

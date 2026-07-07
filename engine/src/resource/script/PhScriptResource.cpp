@@ -89,6 +89,7 @@ void PhScriptResource::setCode(const std::string &code) {
   setSize(_impl->code.size());
   markDirty();
   notifyPropertyChanged("code");
+  notifyPropertyChanged("empty");
 }
 
 bool PhScriptResource::empty() const { return _impl->code.empty(); }
@@ -99,6 +100,11 @@ bool PhScriptResource::loadSource(const std::string &path) {
         this, PhTypeRegistry::getType<PhScriptResource>(), path);
   }
   setSourcePath(path);
+  try {
+    onLoad();
+  } catch (...) {
+    return false;
+  }
   return true;
 }
 
@@ -143,6 +149,13 @@ PhScriptCompletionResult PhScriptResource::complete(int64_t cursor) const {
 }
 
 std::string PhScriptResource::inferLanguageForPath(const std::string &path) {
+  if (auto *server =
+          PhEngine::getInstance().getSubsystem<PhScriptingServer>()) {
+    const std::string language = server->getLanguageForPath(path);
+    if (!language.empty())
+      return language;
+  }
+
   static const std::unordered_map<std::string, std::string> languages = {
       {"py", "python"},      {"pyw", "python"},
       {"js", "javascript"},  {"mjs", "javascript"},
@@ -161,6 +174,8 @@ void PhScriptResource::onLoad() {
     return;
   _impl->code = readTextFile(_impl->sourcePath);
   setSize(_impl->code.size());
+  notifyPropertyChanged("code");
+  notifyPropertyChanged("empty");
 }
 
 void PhScriptResource::onReload() {
@@ -194,5 +209,8 @@ PH_REGISTRATION {
       .parameter_names({"context"})
       .method("complete", &PhScriptResource::complete)
       .parameter_names({"cursor"})
-      .defaults({-1});
+      .defaults({-1})
+      .static_method("inferLanguageForPath",
+                     &PhScriptResource::inferLanguageForPath)
+      .parameter_names({"path"});
 }

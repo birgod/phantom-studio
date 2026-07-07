@@ -1,6 +1,8 @@
 #include "PhNode2d.hpp"
 #include "PhComponent2d.hpp"
 #include "PhMath.hpp"
+#include "PhNodePreset.hpp"
+#include "PhObject.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include <Eigen/Geometry>
@@ -37,6 +39,19 @@ void syncChildLifecycleToParent(PhNode2d &child, const PhNode2d *parent) {
     if (!child.isStarted())
       child.start();
   }
+}
+
+bool applyReflectedProperties(PhObject &object,
+                              const std::map<std::string, PhVariant> &values) {
+  for (const auto &[name, value] : values) {
+    try {
+      if (!object.setProperty(name, value))
+        return false;
+    } catch (...) {
+      return false;
+    }
+  }
+  return true;
 }
 } // namespace
 
@@ -208,6 +223,12 @@ void PhNode2d::addChild(PhNode2d *child) {
     child->setParent(this);
 }
 
+PhNode2d *PhNode2d::createChild(const std::string &name) {
+  auto *child = new PhNode2d(name);
+  addChild(child);
+  return child;
+}
+
 void PhNode2d::insertChild(PhNode2d *child, size_t index) {
   if (!child || child == this)
     return;
@@ -282,6 +303,28 @@ void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
   if (isStarted() && isEnabled() && isActiveInHierarchy())
     component->start();
   notifyPropertyChanged("components");
+}
+
+PhComponent2d *PhNode2d::createComponent(const std::string &typeName) {
+  auto component = phCreateComponentInstance<PhComponent2d>(typeName);
+  if (!component)
+    return nullptr;
+  auto *raw = component.get();
+  addComponent(std::move(component));
+  return raw;
+}
+
+PhComponent2d *PhNode2d::createComponentWithProperties(
+    const std::string &typeName,
+    const std::map<std::string, PhVariant> &properties) {
+  auto *component = createComponent(typeName);
+  if (!component)
+    return nullptr;
+  if (!applyReflectedProperties(*component, properties)) {
+    removeComponent(component);
+    return nullptr;
+  }
+  return component;
 }
 
 void PhNode2d::removeComponent(PhComponent2d *component) {
@@ -525,6 +568,9 @@ PH_REGISTRATION {
       .readonly_property("parent", &PhNode2d::getParent)
       .readonly_property("children", &PhNode2d::getChildren)
       .readonly_property("components", &PhNode2d::getAllComponents)
+      .method("createChild", &PhNode2d::createChild)
+      .parameter_names({"name"})
+      .defaults({"Node2d"})
       .method("getParent", &PhNode2d::getParent)
       .method("getChildren", &PhNode2d::getChildren)
       .method("getChild", &PhNode2d::getChild)
@@ -535,6 +581,11 @@ PH_REGISTRATION {
       .defaults({false})
       .method("getComponentShared", &PhNode2d::getComponentShared)
       .parameter_names({"index"})
+      .method("createComponent", &PhNode2d::createComponent)
+      .parameter_names({"typeName"})
+      .method("createComponentWithProperties",
+              &PhNode2d::createComponentWithProperties)
+      .parameter_names({"typeName", "properties"})
       .method("getComponentCount", &PhNode2d::getComponentCount)
       .method("findComponent", &PhNode2d::findComponent)
       .parameter_names({"typeName"})

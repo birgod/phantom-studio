@@ -74,6 +74,16 @@ PhGraphPort *PhGraphNode::addOutput(const std::string &name,
   return raw;
 }
 
+PhGraphPort *PhGraphNode::addDataInput(const std::string &name,
+                                       const std::string &dataType) {
+  return addInput(name, dataType, PhGraphPortKind::Data);
+}
+
+PhGraphPort *PhGraphNode::addDataOutput(const std::string &name,
+                                        const std::string &dataType) {
+  return addOutput(name, dataType, PhGraphPortKind::Data);
+}
+
 PhGraphPort *PhGraphNode::addExecInput(const std::string &name) {
   return addInput(name, "exec", PhGraphPortKind::Exec);
 }
@@ -94,6 +104,14 @@ void PhGraphNode::removePort(PhGraphPort *port) {
       std::remove_if(_impl->ports.begin(), _impl->ports.end(),
                      [port](const auto &p) { return p.get() == port; }),
       _impl->ports.end());
+}
+
+bool PhGraphNode::removePortByName(const std::string &name) {
+  if (auto *port = findPortByName(name)) {
+    removePort(port);
+    return true;
+  }
+  return false;
 }
 
 std::shared_ptr<PhGraphPort> PhGraphNode::detachPort(PhGraphPort *port) {
@@ -137,9 +155,36 @@ std::vector<PhGraphPort *> PhGraphNode::getAllPorts() const {
   return result;
 }
 
+size_t PhGraphNode::getInputCount() const { return getInputs().size(); }
+
+size_t PhGraphNode::getOutputCount() const { return getOutputs().size(); }
+
+size_t PhGraphNode::getPortCount() const { return _impl->ports.size(); }
+
 PhGraphPort *PhGraphNode::findPort(const std::string &id) const {
   for (const auto &p : _impl->ports)
     if (p->getId() == id)
+      return p.get();
+  return nullptr;
+}
+
+PhGraphPort *PhGraphNode::findPortByName(const std::string &name) const {
+  for (const auto &p : _impl->ports)
+    if (p->getName() == name)
+      return p.get();
+  return nullptr;
+}
+
+PhGraphPort *PhGraphNode::findInput(const std::string &name) const {
+  for (const auto &p : _impl->ports)
+    if (p->isInput() && p->getName() == name)
+      return p.get();
+  return nullptr;
+}
+
+PhGraphPort *PhGraphNode::findOutput(const std::string &name) const {
+  for (const auto &p : _impl->ports)
+    if (p->isOutput() && p->getName() == name)
       return p.get();
   return nullptr;
 }
@@ -172,5 +217,41 @@ PH_REGISTRATION {
           },
           [](PhGraphNode &n, int v) {
             n.setExecutionPolicy(static_cast<PhGraphExecutionPolicy>(v));
-          });
+          })
+      .readonly_property("inputs", &PhGraphNode::getInputs)
+      .readonly_property("inputCount",
+                         [](const PhGraphNode &n) {
+                           return static_cast<int64_t>(n.getInputCount());
+                         })
+      .readonly_property("outputs", &PhGraphNode::getOutputs)
+      .readonly_property("outputCount",
+                         [](const PhGraphNode &n) {
+                           return static_cast<int64_t>(n.getOutputCount());
+                         })
+      .readonly_property("ports", &PhGraphNode::getAllPorts)
+      .readonly_property("portCount",
+                         [](const PhGraphNode &n) {
+                           return static_cast<int64_t>(n.getPortCount());
+                         })
+      .method("addDataInput", &PhGraphNode::addDataInput)
+      .parameter_names({"name", "dataType"})
+      .defaults({"any"})
+      .method("addDataOutput", &PhGraphNode::addDataOutput)
+      .parameter_names({"name", "dataType"})
+      .defaults({"any"})
+      .method("addExecInput", &PhGraphNode::addExecInput)
+      .parameter_names({"name"})
+      .method("addExecOutput", &PhGraphNode::addExecOutput)
+      .parameter_names({"name"})
+      .method("removePort", &PhGraphNode::removePort)
+      .parameter_names({"port"})
+      .method("removePortByName", &PhGraphNode::removePortByName)
+      .parameter_names({"name"})
+      .method("getInputs", &PhGraphNode::getInputs)
+      .method("getOutputs", &PhGraphNode::getOutputs)
+      .method("getAllPorts", &PhGraphNode::getAllPorts)
+      .method("findPort", &PhGraphNode::findPort)
+      .method("findPortByName", &PhGraphNode::findPortByName)
+      .method("findInput", &PhGraphNode::findInput)
+      .method("findOutput", &PhGraphNode::findOutput);
 }

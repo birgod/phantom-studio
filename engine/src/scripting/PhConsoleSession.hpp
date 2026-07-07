@@ -31,6 +31,10 @@ public:
   const std::string &prompt() const;
   void setPrompt(const std::string &prompt);
 
+  const std::string &prelude() const;
+  void setPrelude(const std::string &prelude);
+  PhScriptResult runPrelude();
+
   size_t maxEntries() const;
   void setMaxEntries(size_t maxEntries);
 

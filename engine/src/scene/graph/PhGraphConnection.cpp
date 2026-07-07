@@ -70,7 +70,8 @@ PH_REGISTRATION {
           })
       .property(
           "toPortId", [](const PhGraphConnection &c) { return c.toPortId(); },
-          [](PhGraphConnection &c, const std::string &v) {
-            c.setToPortId(v);
-          });
+          [](PhGraphConnection &c, const std::string &v) { c.setToPortId(v); })
+      .readonly_property("fromPort", &PhGraphConnection::fromPort)
+      .readonly_property("toPort", &PhGraphConnection::toPort)
+      .readonly_property("valid", &PhGraphConnection::isValid);
 }

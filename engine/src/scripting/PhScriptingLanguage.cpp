@@ -38,6 +38,12 @@ PhScriptCompletionResult PhScriptingLanguage::complete(const std::string &code,
   return PhScriptCompletionResult::ok({});
 }
 
+PhScriptCompletionResult PhScriptingLanguage::completeWithContext(
+    const std::string &code, int64_t cursor, const PhScriptContext &context) {
+  (void)context;
+  return complete(code, cursor);
+}
+
 PH_REGISTRATION {
   PhType<PhScriptingLanguage>("PhScriptingLanguage")
       .method("getName", &PhScriptingLanguage::getName)
@@ -55,5 +61,7 @@ PH_REGISTRATION {
       .parameter_names({"path"})
       .method("complete", &PhScriptingLanguage::complete)
       .parameter_names({"code", "cursor"})
-      .defaults({-1});
+      .defaults({-1})
+      .method("completeWithContext", &PhScriptingLanguage::completeWithContext)
+      .parameter_names({"code", "cursor", "context"});
 }

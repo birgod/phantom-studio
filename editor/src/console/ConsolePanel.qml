@@ -157,6 +157,18 @@ Rectangle {
                 }
 
                 IconButton {
+                    iconName: "reload"
+                    tip: "Reset session"
+                    enabled: consoleModel.ready
+                    onClicked: {
+                        completionItems = []
+                        completionIndex = -1
+                        input.text = ""
+                        consoleModel.resetSession()
+                    }
+                }
+
+                IconButton {
                     iconName: "x"
                     tip: "Clear"
                     enabled: consoleModel.count > 0
@@ -228,7 +240,7 @@ Rectangle {
                     TextEdit {
                         Layout.fillWidth: true
                         Layout.preferredHeight: contentHeight
-                        text: ">>> " + model.input
+                        text: consoleModel.prompt + model.input
                         readOnly: true
                         selectByMouse: true
                         textFormat: TextEdit.PlainText
@@ -315,6 +327,14 @@ Rectangle {
                 anchors.margins: 6
                 spacing: 6
 
+                Text {
+                    Layout.alignment: Qt.AlignTop
+                    text: consoleModel.prompt
+                    color: "#9cdcfe"
+                    font.pixelSize: 12
+                    font.family: "monospace"
+                }
+
                 ScrollView {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -326,7 +346,7 @@ Rectangle {
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
                         color: "#d4d4d4"
-                        placeholderText: consoleModel.ready ? "print('hello')" : "No scripting language"
+                        placeholderText: consoleModel.ready ? "PhEngine.describe_type('PhConsoleSession')" : "No scripting language"
                         placeholderTextColor: "#666666"
                         font.pixelSize: 12
                         font.family: "monospace"

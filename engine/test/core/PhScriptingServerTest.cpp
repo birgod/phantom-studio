@@ -1,6 +1,8 @@
 #include <PhScriptingLanguage.hpp>
 #include <PhScriptingServer.hpp>
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>
@@ -92,6 +94,58 @@ TEST(PhScriptingServerTest, RunStringWithContextPassesValues) {
   EXPECT_TRUE(language->lastContext.hasValue("answer"));
   EXPECT_EQ(language->lastContext.value("answer").toInteger(), 42);
   EXPECT_EQ(language->lastContext.value("label").toString(), "hello");
+}
+
+TEST(PhScriptingServerTest, LanguageForExtensionUsesRegisteredBackend) {
+  PhScriptingServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto language = std::make_shared<TestLanguage>();
+  server.registerLanguage(language);
+
+  EXPECT_EQ(server.getLanguageForExtension(".test"), "test");
+  EXPECT_EQ(server.getLanguageForExtension("TEST"), "test");
+  EXPECT_EQ(server.getLanguageForPath("/tmp/script.test"), "test");
+  EXPECT_EQ(server.getLanguageForExtension(".py"), "python");
+  EXPECT_TRUE(server.getLanguageForExtension(".missing").empty());
+}
+
+TEST(PhScriptingServerTest, RegisteredLanguageInfosExposeExtensions) {
+  PhScriptingServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto language = std::make_shared<TestLanguage>();
+  server.registerLanguage(language);
+
+  const auto names = server.getRegisteredLanguages();
+  ASSERT_EQ(names.size(), 1u);
+  EXPECT_EQ(names.front(), "test");
+
+  const auto infos = server.getRegisteredLanguageInfos();
+  ASSERT_EQ(infos.size(), 1u);
+  EXPECT_EQ(infos.front().name, "test");
+  EXPECT_EQ(infos.front().extension, ".test");
+}
+
+TEST(PhScriptingServerTest, RunFileUsesRegisteredLanguageExtension) {
+  PhScriptingServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto language = std::make_shared<TestLanguage>();
+  server.registerLanguage(language);
+
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "phantom-script.test";
+  {
+    std::ofstream file(path);
+    file << "hello";
+  }
+
+  PhScriptResult result = server.runFile(path.string());
+
+  std::filesystem::remove(path);
+  EXPECT_TRUE(result.success) << result.diagnostic;
+  EXPECT_EQ(language->lastPath, path.string());
 }
 
 TEST(PhScriptContextTest, ManagesNamedValues) {

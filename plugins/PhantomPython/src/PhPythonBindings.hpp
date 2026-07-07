@@ -21,6 +21,9 @@ public:
                                              const PhScriptContext &context);
   static PhScriptCompletionResult complete(const std::string &code,
                                            int64_t cursor);
+  static PhScriptCompletionResult
+  completeWithContext(const std::string &code, int64_t cursor,
+                      const PhScriptContext &context);
   static void executeString(const std::string &code);
 
   static pybind11::object toPyObject(const PhVariant &var);

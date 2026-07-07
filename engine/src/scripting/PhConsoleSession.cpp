@@ -3,19 +3,76 @@
 #include "PhReflection.hpp"
 #include "PhScriptTypes.hpp"
 #include "PhScriptingServer.hpp"
+#include <utility>
+
+namespace {
+constexpr const char *kPythonScopeContextName = "__phantom_python_scope";
+
+PhScriptContext scopedConsoleContext(const std::string &sessionId,
+                                     int64_t runtimeId,
+                                     const PhScriptContext *context = nullptr) {
+  PhScriptContext result;
+  if (context)
+    result = *context;
+  result.setValue(kPythonScopeContextName,
+                  "console:" + sessionId + ":" + std::to_string(runtimeId));
+  return result;
+}
+} // namespace
 
 struct PhConsoleSession::Impl {
   std::string language = "python";
   std::string prompt = ">>> ";
+  std::string prelude;
+  bool preludeApplied = false;
+  std::string preludeAppliedLanguage;
   std::vector<PhConsoleEntry> entries;
   size_t maxEntries = 200;
   uint64_t nextSequence = 1;
   PhScriptingServer *scriptingServer = nullptr;
 
+  PhConsoleEntry appendEntry(PhConsoleEntry entry) {
+    entries.push_back(std::move(entry));
+    if (entries.size() > maxEntries) {
+      const auto removeCount = entries.size() - maxEntries;
+      entries.erase(entries.begin(),
+                    entries.begin() + static_cast<std::ptrdiff_t>(removeCount));
+    }
+    return entries.back();
+  }
+
   PhScriptingServer *resolveScriptingServer() const {
     if (scriptingServer)
       return scriptingServer;
     return PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  }
+
+  std::string effectivePrelude() const {
+    if (!prelude.empty())
+      return prelude;
+    if (language == "python")
+      return "import PhEngine\n";
+    return {};
+  }
+
+  PhScriptResult ensurePrelude(const PhScriptContext &context) {
+    const std::string code = effectivePrelude();
+    if (code.empty())
+      return PhScriptResult::ok();
+    if (preludeApplied && preludeAppliedLanguage == language)
+      return PhScriptResult::ok();
+
+    auto *server = resolveScriptingServer();
+    if (!server)
+      return PhScriptResult::fail("PhScriptingServer is not available");
+
+    PhScriptResult result =
+        server->runStringWithContext(code, language, context);
+    if (result.success) {
+      preludeApplied = true;
+      preludeAppliedLanguage = language;
+    }
+    return result;
   }
 
   PhConsoleEntry submit(const std::string &code,
@@ -26,6 +83,18 @@ struct PhConsoleSession::Impl {
     entry.input = code;
 
     if (auto *server = resolveScriptingServer()) {
+      PhScriptContext emptyContext;
+      const PhScriptContext &runContext = context ? *context : emptyContext;
+      PhScriptResult preludeResult = ensurePrelude(runContext);
+      if (!preludeResult.success) {
+        entry.success = false;
+        entry.output = preludeResult.output;
+        entry.error = preludeResult.error;
+        entry.diagnostic =
+            "Console prelude failed: " + preludeResult.diagnostic;
+        return appendEntry(std::move(entry));
+      }
+
       const PhScriptResult result =
           context ? server->runStringWithContext(code, language, *context)
                   : server->runString(code, language);
@@ -39,13 +108,7 @@ struct PhConsoleSession::Impl {
       entry.diagnostic = "PhScriptingServer is not available";
     }
 
-    entries.push_back(entry);
-    if (entries.size() > maxEntries) {
-      const auto removeCount = entries.size() - maxEntries;
-      entries.erase(entries.begin(),
-                    entries.begin() + static_cast<std::ptrdiff_t>(removeCount));
-    }
-    return entry;
+    return appendEntry(std::move(entry));
   }
 };
 
@@ -61,6 +124,8 @@ void PhConsoleSession::setLanguage(const std::string &language) {
   if (_impl->language == language)
     return;
   _impl->language = language;
+  _impl->preludeApplied = false;
+  _impl->preludeAppliedLanguage.clear();
   notifyPropertyChanged("language");
 }
 
@@ -71,6 +136,26 @@ void PhConsoleSession::setPrompt(const std::string &prompt) {
     return;
   _impl->prompt = prompt;
   notifyPropertyChanged("prompt");
+}
+
+const std::string &PhConsoleSession::prelude() const { return _impl->prelude; }
+
+void PhConsoleSession::setPrelude(const std::string &prelude) {
+  if (_impl->prelude == prelude)
+    return;
+  _impl->prelude = prelude;
+  _impl->preludeApplied = false;
+  _impl->preludeAppliedLanguage.clear();
+  notifyPropertyChanged("prelude");
+}
+
+PhScriptResult PhConsoleSession::runPrelude() {
+  PhScriptContext context = scopedConsoleContext(getId(), getRuntimeId());
+  PhScriptResult result = _impl->ensurePrelude(context);
+  if (!result.success)
+    return result;
+  notifyPropertyChanged("prelude");
+  return result;
 }
 
 size_t PhConsoleSession::maxEntries() const { return _impl->maxEntries; }
@@ -95,7 +180,8 @@ void PhConsoleSession::setScriptingServer(PhScriptingServer *server) {
 }
 
 PhConsoleEntry PhConsoleSession::submit(const std::string &code) {
-  PhConsoleEntry entry = _impl->submit(code, nullptr);
+  PhScriptContext context = scopedConsoleContext(getId(), getRuntimeId());
+  PhConsoleEntry entry = _impl->submit(code, &context);
   notifyPropertyChanged("entries");
   return entry;
 }
@@ -103,15 +189,23 @@ PhConsoleEntry PhConsoleSession::submit(const std::string &code) {
 PhConsoleEntry
 PhConsoleSession::submitWithContext(const std::string &code,
                                     const PhScriptContext &context) {
-  PhConsoleEntry entry = _impl->submit(code, &context);
+  PhScriptContext scopedContext =
+      scopedConsoleContext(getId(), getRuntimeId(), &context);
+  PhConsoleEntry entry = _impl->submit(code, &scopedContext);
   notifyPropertyChanged("entries");
   return entry;
 }
 
 PhScriptCompletionResult PhConsoleSession::complete(const std::string &code,
                                                     int64_t cursor) const {
+  PhScriptContext context = scopedConsoleContext(getId(), getRuntimeId());
+  PhScriptResult preludeResult = _impl->ensurePrelude(context);
+  if (!preludeResult.success)
+    return PhScriptCompletionResult::fail("Console prelude failed: " +
+                                          preludeResult.diagnostic);
+
   if (auto *server = _impl->resolveScriptingServer())
-    return server->complete(code, _impl->language, cursor);
+    return server->completeWithContext(code, _impl->language, cursor, context);
   return PhScriptCompletionResult::fail("PhScriptingServer is not available");
 }
 
@@ -147,6 +241,8 @@ PH_REGISTRATION {
                 &PhConsoleSession::setLanguage)
       .property("prompt", &PhConsoleSession::prompt,
                 &PhConsoleSession::setPrompt)
+      .property("prelude", &PhConsoleSession::prelude,
+                &PhConsoleSession::setPrelude)
       .property("maxEntries", &PhConsoleSession::maxEntries,
                 &PhConsoleSession::setMaxEntries)
       .readonly_property("entries", &PhConsoleSession::entries)
@@ -157,6 +253,7 @@ PH_REGISTRATION {
       .method("complete", &PhConsoleSession::complete)
       .parameter_names({"code", "cursor"})
       .defaults({-1})
+      .method("runPrelude", &PhConsoleSession::runPrelude)
       .method("clear", &PhConsoleSession::clear)
       .method("lastEntry", &PhConsoleSession::lastEntry)
       .method("snapshot", &PhConsoleSession::snapshot);

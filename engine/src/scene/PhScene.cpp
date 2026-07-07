@@ -164,6 +164,10 @@ PhObject *PhScene::findObjectById(std::string_view id) const {
   return nullptr;
 }
 
+PhObject *PhScene::findObjectByIdString(const std::string &id) const {
+  return findObjectById(id);
+}
+
 void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
 PH_REGISTRATION {
@@ -172,9 +176,63 @@ PH_REGISTRATION {
   // carried by "autoStart" (set to isRunning() on save, honored on open).
   PhType<PhScene>("PhScene")
       .base_class<PhObject>()
+      .begin_enum<PhScene::SceneType>("SceneType")
+      .value("Scene3D", PhScene::SceneType::Scene3D)
+      .value("Scene2D", PhScene::SceneType::Scene2D)
+      .value("SceneGraph", PhScene::SceneType::SceneGraph)
+      .value("Custom", PhScene::SceneType::Custom)
+      .end_enum()
+      .begin_enum<PhScene::SceneState>("SceneState")
+      .value("Stopped", PhScene::SceneState::Stopped)
+      .value("Running", PhScene::SceneState::Running)
+      .value("Paused", PhScene::SceneState::Paused)
+      .end_enum()
+      .readonly_property("loaded", &PhScene::isLoaded)
+      .readonly_property(
+          "sceneType",
+          [](const PhScene &s) { return static_cast<int>(s.getSceneType()); })
+      .property_meta("enum", "SceneType")
+      .readonly_property(
+          "sceneState",
+          [](const PhScene &s) { return static_cast<int>(s.getSceneState()); })
+      .property_meta("enum", "SceneState")
+      .readonly_property("renderTargetWidth",
+                         [](const PhScene &s) {
+                           return static_cast<int64_t>(
+                               s.getRenderTargetWidth());
+                         })
+      .readonly_property("renderTargetHeight",
+                         [](const PhScene &s) {
+                           return static_cast<int64_t>(
+                               s.getRenderTargetHeight());
+                         })
+      .readonly_property("resolvedFps", &PhScene::resolvedFps)
       .property("autoStart", &PhScene::autoStart, &PhScene::setAutoStart)
       .property_meta("editorVisible", false)
       .property("frameRate", &PhScene::frameRate, &PhScene::setFrameRate)
       .property("customFrameRate", &PhScene::customFrameRate,
-                &PhScene::setCustomFrameRate);
+                &PhScene::setCustomFrameRate)
+      .method("load", &PhScene::load)
+      .method("unload", &PhScene::unload)
+      .method("isLoaded", &PhScene::isLoaded)
+      .method("start", &PhScene::start)
+      .method("stop", &PhScene::stop)
+      .method("update", &PhScene::update)
+      .parameter_names({"deltaTime"})
+      .method("step", &PhScene::step)
+      .parameter_names({"deltaTime"})
+      .defaults({1.0 / 60.0})
+      .method("pause", &PhScene::pause)
+      .method("resume", &PhScene::resume)
+      .method("isRunning", &PhScene::isRunning)
+      .method("getSceneType", &PhScene::getSceneType)
+      .method("getSceneState", &PhScene::getSceneState)
+      .method("setRenderTargetSize", &PhScene::setRenderTargetSize)
+      .parameter_names({"width", "height"})
+      .method("getRenderTargetWidth", &PhScene::getRenderTargetWidth)
+      .method("getRenderTargetHeight", &PhScene::getRenderTargetHeight)
+      .method("collectObjects", &PhScene::collectObjects)
+      .method("findObjectById", &PhScene::findObjectByIdString)
+      .parameter_names({"id"})
+      .method("flushPendingDeletions", &PhScene::flushPendingDeletions);
 }
