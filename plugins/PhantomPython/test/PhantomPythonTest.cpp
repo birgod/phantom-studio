@@ -4,6 +4,8 @@
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhNode2d.hpp>
+#include <PhObject.hpp>
+#include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptComponent2d.hpp>
 #include <PhScriptNode.hpp>
@@ -14,12 +16,49 @@
 #include <gtest/gtest.h>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <scripting/PhScriptTypes.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <thread>
 #include <vector>
 
 namespace {
+
+enum class PhPythonBindingProbeMode { Auto = 0, Manual = 1 };
+
+class PhPythonBindingProbe : public PhObject {
+public:
+  int mode = static_cast<int>(PhPythonBindingProbeMode::Auto);
+
+  PhPythonBindingProbe() = default;
+  explicit PhPythonBindingProbe(int value) : mode(value) {}
+
+  int setMode(int value) {
+    mode = value;
+    return mode;
+  }
+};
+
+void registerPythonBindingProbe() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    PhEnum<PhPythonBindingProbeMode>("PhPythonBindingProbeMode")
+        .value("Auto", PhPythonBindingProbeMode::Auto)
+        .value("Manual", PhPythonBindingProbeMode::Manual);
+
+    PhType<PhPythonBindingProbe>("PhPythonBindingProbe")
+        .constructor<>()
+        .constructor<int>()
+        .parameter_names({"mode"})
+        .parameter_meta("mode", "enum", "PhPythonBindingProbeMode")
+        .base_class<PhObject>()
+        .property("mode", &PhPythonBindingProbe::mode)
+        .property_meta("enum", "PhPythonBindingProbeMode")
+        .method("setMode", &PhPythonBindingProbe::setMode)
+        .parameter_names({"mode"})
+        .parameter_meta("mode", "enum", "PhPythonBindingProbeMode");
+  });
+}
 
 bool waitForDone(PhScriptNode &node) {
   for (int i = 0; i < 300; ++i) {
@@ -41,6 +80,7 @@ protected:
     if (!PhEngine::getInstance().initialize()) {
       FAIL() << "Failed to initialize PhEngine";
     }
+    registerPythonBindingProbe();
   }
 
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
@@ -61,6 +101,23 @@ import PhEngine
 print("SUCCESS: PhEngine module imported")
 )",
                                  "python");
+}
+
+TEST_F(PhantomPythonTest, RunStringAutoImportsPhEngineModule) {
+  PhScriptResult result = scriptingServer->runString(
+      "PhEngine.has_type('PhConsoleSession')", "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_TRUE(result.value.toBool());
+
+  PhScriptCompletionResult completions =
+      scriptingServer->complete("PhEngine.", "python", 9);
+  ASSERT_TRUE(completions.success) << completions.diagnostic;
+  EXPECT_TRUE(std::any_of(completions.items.begin(), completions.items.end(),
+                          [](const PhScriptCompletion &item) {
+                            return item.text.find("PhEngine.describe_type") !=
+                                   std::string::npos;
+                          }));
 }
 
 TEST_F(PhantomPythonTest, ListRegisteredTypes) {
@@ -84,6 +141,22 @@ types = PhEngine.list_types()
 assert "PhConsoleSession" in types
 assert PhEngine.has_type("PhConsoleSession")
 assert not PhEngine.has_type("__missing_type__")
+graph_node_types = PhEngine.list_types(base="PhGraphNode", constructible_only=True,
+                                       include_abstract=False)
+assert "PhScriptNode" in graph_node_types
+assert "PhGraphScene" not in graph_node_types
+constructible_types = PhEngine.list_types(constructible_only=True,
+                                          include_abstract=False)
+assert "PhGraphNode" in constructible_types
+assert "PhScene" not in constructible_types
+non_enum_types = PhEngine.list_types(include_enums=False)
+assert "SceneState" not in non_enum_types
+
+try:
+    PhEngine.list_types(base="__missing_type__")
+    raise AssertionError("expected unknown base failure")
+except RuntimeError as e:
+    assert "Base" in str(e)
 
 desc = PhEngine.describe_type("PhConsoleSession")
 assert desc["name"] == "PhConsoleSession"
@@ -118,6 +191,13 @@ assert methods["submit"]["pythonReturnType"] == "PhConsoleEntry", methods["submi
 assert methods["submit"]["declaringType"] == "PhConsoleSession"
 assert isinstance(methods["submit"]["metadata"], dict)
 assert isinstance(methods["submit"]["parameters"][0]["metadata"], dict)
+
+signals = {s["name"]: s for s in desc["signals"]}
+assert isinstance(signals, dict)
+all_signals = {s["name"]: s for s in desc["allSignals"]}
+assert "propertyChanged" in all_signals
+assert all_signals["propertyChanged"]["declaringType"] == "PhObject"
+assert "PhPropertyChangeEvent" in all_signals["propertyChanged"]["eventType"]
 
 all_methods = {m["name"]: m for m in desc["allMethods"]}
 assert "submit" in all_methods
@@ -330,6 +410,42 @@ assert 'initialize' in methods
 assert 'finalize' in methods
 )",
                                  "python");
+}
+
+TEST_F(PhantomPythonTest, ReflectedMethodParametersAcceptEnumStrings) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhEngine
+
+probe = PhEngine.PhPythonBindingProbe()
+type_desc = PhEngine.describe_type("PhPythonBindingProbe")
+constructor = next(item for item in type_desc["constructors"]
+                   if item["parameters"])
+constructor_parameter = constructor["parameters"][0]
+assert constructor_parameter["name"] == "mode"
+assert constructor_parameter["enumName"] == "PhPythonBindingProbeMode"
+constructed = PhEngine.PhPythonBindingProbe("Manual")
+assert constructed.mode == PhEngine.PhPythonBindingProbeMode.Manual
+constructed_kw = PhEngine.PhPythonBindingProbe(mode="Auto")
+assert constructed_kw.mode == PhEngine.PhPythonBindingProbeMode.Auto
+created = PhEngine.create_object("PhPythonBindingProbe", "Manual")
+assert created.mode == PhEngine.PhPythonBindingProbeMode.Manual
+
+method = PhEngine.describe_method(probe, "setMode")
+parameter = method["parameters"][0]
+assert parameter["name"] == "mode"
+assert parameter["enumName"] == "PhPythonBindingProbeMode"
+assert parameter["enumValues"]["Manual"] == PhEngine.PhPythonBindingProbeMode.Manual
+
+assert probe.setMode("Manual") == PhEngine.PhPythonBindingProbeMode.Manual
+assert probe.mode == PhEngine.PhPythonBindingProbeMode.Manual
+assert probe.call("setMode", "Auto") == PhEngine.PhPythonBindingProbeMode.Auto
+assert probe.mode == PhEngine.PhPythonBindingProbeMode.Auto
+assert PhEngine.call_method(probe, "setMode", mode="Manual") == PhEngine.PhPythonBindingProbeMode.Manual
+assert probe.mode == PhEngine.PhPythonBindingProbeMode.Manual
+)PY",
+                                                     "python");
+
+  ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
 TEST_F(PhantomPythonTest, ReflectedObjectReturnIsWrappedWithoutConstruction) {
@@ -1005,6 +1121,11 @@ run_result = script.run()
 assert run_result.success, run_result.diagnostic
 assert "resource run" in run_result.output
 
+script.code = "PhEngine.has_type('PhScriptResource')"
+auto_import_result = script.run()
+assert auto_import_result.success, auto_import_result.diagnostic
+assert auto_import_result.value is True
+
 context = PhEngine.PhScriptContext()
 context.setValue("value", 7)
 assert context.size == 1
@@ -1062,8 +1183,8 @@ def _phantom_cleanup(*names):
 _phantom_cleanup(
     "os", "infer_method", "script", "run_result", "context",
     "context_result", "script_path", "script_file", "loaded_script", "loaded_result",
-    "completion_code", "completion", "run_item", "code_item", "desc",
-    "properties", "methods", "_phantom_cleanup")
+    "auto_import_result", "completion_code", "completion", "run_item",
+    "code_item", "desc", "properties", "methods", "_phantom_cleanup")
 )PY",
                                                      "python");
 
@@ -1193,6 +1314,7 @@ TEST_F(PhantomPythonTest, ScriptNodeRunsPython) {
   PhScriptNode node;
   node.setLanguage("python");
   node.setScript(R"PY(
+assert PhEngine.has_type("PhScriptNode")
 assert self.id == node.id, "self/node"
 assert node.typeName == "PhScriptNode", node.typeName
 assert node.name == "Script", node.name
@@ -1381,12 +1503,33 @@ import PhEngine
 assert PhEngine.has_enum("SceneState")
 assert PhEngine.SceneState.to_string(PhEngine.SceneState.Running) == "Running"
 assert PhEngine.SceneState.from_string("Paused") == PhEngine.SceneState.Paused
+state_enum = PhEngine.describe_enum("SceneState")
+assert state_enum["values"]["Running"] == PhEngine.SceneState.Running
+assert any(item["name"] == "Paused" for item in state_enum["valueList"])
+state_type = PhEngine.describe_type("SceneState")
+assert state_type["enum"] is True
+assert state_type["enumValues"]["Stopped"] == PhEngine.SceneState.Stopped
 
 scene = PhEngine.PhGraphScene()
 script = scene.createNode("PhScriptNode")
 assert script is not None
 assert scene.sceneType == PhEngine.SceneType.SceneGraph
 assert scene.sceneState == PhEngine.SceneState.Stopped
+scene_state_property = PhEngine.describe_property(scene, "sceneState")
+assert scene_state_property["enumName"] == "SceneState"
+assert scene_state_property["enumValues"]["Running"] == PhEngine.SceneState.Running
+scene_type_property = PhEngine.describe_property(scene, "sceneType")
+assert scene_type_property["enumName"] == "SceneType"
+assert scene_type_property["enumValues"]["SceneGraph"] == PhEngine.SceneType.SceneGraph
+math = scene.createNode("PhMathNode")
+assert math is not None
+operation_property = PhEngine.describe_property(math, "operation")
+assert operation_property["enumName"] == "MathOperation"
+assert operation_property["enumValues"]["Multiply"] == PhEngine.MathOperation.Multiply
+math.operation = "Multiply"
+assert math.operation == PhEngine.MathOperation.Multiply
+math.set_property("operation", "Divide")
+assert math.operation == PhEngine.MathOperation.Divide
 assert scene.loaded is False
 assert not scene.isRunning()
 assert scene.findObjectById(script.id).id == script.id

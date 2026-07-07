@@ -1,13 +1,16 @@
 #include "PhMcpServer.hpp"
+#include "PhBaseClassInfo.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMemoryTransport.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhObject.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhReflection.hpp"
 #include "PhToolCatalog.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <map>
 #include <memory>
@@ -17,6 +20,8 @@
 using Json = PhJsonRpcPeer::Json;
 
 namespace {
+
+enum class McpWidgetMode { Auto = 0, Manual = 1 };
 
 PhParameterInfo parameter(std::string name, const std::type_info &type) {
   PhParameterInfo info;
@@ -30,6 +35,7 @@ PhParameterInfo parameter(std::string name, const std::type_info &type) {
 class McpWidget : public PhObject {
 public:
   int value = 0;
+  int mode = 0;
   std::string label;
   int doubleValue() { return value * 2; }
   std::string configure(const std::map<std::string, PhVariant> &values) {
@@ -44,8 +50,21 @@ public:
 void registerMcpWidget() {
   static std::once_flag once;
   std::call_once(once, [] {
+    PhEnum<McpWidgetMode>("McpWidgetMode")
+        .value("Auto", McpWidgetMode::Auto)
+        .value("Manual", McpWidgetMode::Manual);
+
     PhTypeInfo *type = PhTypeRegistry::registerType<McpWidget>("McpWidget");
     type->addMetadata("category", "Test");
+    PhTypeInfo *objectType = PhTypeRegistry::getType<PhObject>();
+    ASSERT_NE(objectType, nullptr);
+    PhTypeRegistry::registerInheritance(type, objectType);
+    PhBaseClassInfo baseInfo;
+    baseInfo.setType(objectType);
+    baseInfo.setCastFunction([](void *derived) -> void * {
+      return static_cast<PhObject *>(static_cast<McpWidget *>(derived));
+    });
+    type->addBaseClass(std::move(baseInfo));
 
     PhMethodInfo doubleValue;
     doubleValue.setName("doubleValue");
@@ -80,6 +99,18 @@ void registerMcpWidget() {
       static_cast<McpWidget *>(obj)->value = v.toInt32();
     });
     type->addProperty(std::move(value));
+
+    PhPropertyInfo mode;
+    mode.setName("mode");
+    mode.setType(PhTypeRegistry::getType<int>());
+    mode.addMetadata("enum", "McpWidgetMode");
+    mode.setGetter([](void *obj) {
+      return PhVariant(static_cast<McpWidget *>(obj)->mode);
+    });
+    mode.setSetter([](void *obj, const PhVariant &v) {
+      static_cast<McpWidget *>(obj)->mode = v.toInt32();
+    });
+    type->addProperty(std::move(mode));
 
     PhPropertyInfo label;
     label.setName("label");
@@ -135,13 +166,52 @@ TEST_F(McpFixture, Initialize) {
 TEST_F(McpFixture, ToolsListExposesReflectionTools) {
   auto res = client->call("tools/list", Json::object());
   ASSERT_TRUE(res.ok) << res.errorMessage;
+  bool hasListTypes = false;
   bool hasObjectGet = false;
+  bool hasListEnums = false;
+  bool hasDescribeEnum = false;
   for (const auto &tool : res.result["tools"]) {
     EXPECT_TRUE(tool.contains("inputSchema"));
+    if (tool["name"] == "engine_list_types") {
+      hasListTypes = true;
+      EXPECT_TRUE(tool["inputSchema"]["properties"].contains("base"));
+      EXPECT_TRUE(
+          tool["inputSchema"]["properties"].contains("constructibleOnly"));
+    }
     if (tool["name"] == "object_get")
       hasObjectGet = true;
+    if (tool["name"] == "engine_list_enums")
+      hasListEnums = true;
+    if (tool["name"] == "engine_describe_enum")
+      hasDescribeEnum = true;
   }
+  EXPECT_TRUE(hasListTypes);
   EXPECT_TRUE(hasObjectGet);
+  EXPECT_TRUE(hasListEnums);
+  EXPECT_TRUE(hasDescribeEnum);
+}
+
+TEST_F(McpFixture, ToolsCallListTypesFilters) {
+  auto res =
+      client->call("tools/call", {{"name", "engine_list_types"},
+                                  {"arguments", {{"includeEnums", false}}}});
+  ASSERT_TRUE(res.ok) << res.errorMessage;
+  EXPECT_FALSE(res.result["isError"].get<bool>());
+  Json names = toolResultJson(res.result);
+  EXPECT_NE(std::find(names.begin(), names.end(), Json("McpWidget")),
+            names.end());
+  EXPECT_EQ(std::find(names.begin(), names.end(), Json("McpWidgetMode")),
+            names.end());
+
+  auto constructible = client->call(
+      "tools/call", {{"name", "engine_list_types"},
+                     {"arguments", {{"constructibleOnly", true}}}});
+  ASSERT_TRUE(constructible.ok) << constructible.errorMessage;
+  EXPECT_FALSE(constructible.result["isError"].get<bool>());
+  Json constructibleNames = toolResultJson(constructible.result);
+  EXPECT_EQ(std::find(constructibleNames.begin(), constructibleNames.end(),
+                      Json("McpWidget")),
+            constructibleNames.end());
 }
 
 TEST_F(McpFixture, ToolsCallObjectSetAndGet) {
@@ -153,6 +223,15 @@ TEST_F(McpFixture, ToolsCallObjectSetAndGet) {
   ASSERT_TRUE(setRes.ok) << setRes.errorMessage;
   EXPECT_FALSE(setRes.result["isError"].get<bool>());
   EXPECT_EQ(widget->value, 21);
+
+  auto setEnumRes = client->call("tools/call", {{"name", "object_set"},
+                                                {"arguments",
+                                                 {{"object", widget->getId()},
+                                                  {"property", "mode"},
+                                                  {"value", "Manual"}}}});
+  ASSERT_TRUE(setEnumRes.ok) << setEnumRes.errorMessage;
+  EXPECT_FALSE(setEnumRes.result["isError"].get<bool>());
+  EXPECT_EQ(widget->mode, static_cast<int>(McpWidgetMode::Manual));
 
   auto getRes = client->call(
       "tools/call",
@@ -226,12 +305,20 @@ TEST_F(McpFixture, ToolsCallObjectDescribe) {
   EXPECT_TRUE(result["baseTypes"].is_array());
 
   bool hasValue = false;
+  bool hasMode = false;
   bool hasConfigure = false;
+  bool hasPropertyChanged = false;
   for (const auto &property : result["properties"]) {
     if (property["name"] == "value") {
       hasValue = true;
       EXPECT_EQ(property["value"].get<int>(), 19);
       EXPECT_EQ(property["metadata"]["unit"], "count");
+    }
+    if (property["name"] == "mode") {
+      hasMode = true;
+      EXPECT_EQ(property["enumName"], "McpWidgetMode");
+      EXPECT_EQ(property["enumValues"]["Manual"],
+                static_cast<int>(McpWidgetMode::Manual));
     }
   }
   for (const auto &method : result["methods"]) {
@@ -241,8 +328,40 @@ TEST_F(McpFixture, ToolsCallObjectDescribe) {
       EXPECT_EQ(method["parameters"][0]["metadata"]["source"], "test");
     }
   }
+  for (const auto &signal : result["signals"]) {
+    if (signal["name"] == "propertyChanged") {
+      hasPropertyChanged = true;
+      EXPECT_EQ(signal["eventType"], "PhPropertyChangeEvent");
+    }
+  }
   EXPECT_TRUE(hasValue);
+  EXPECT_TRUE(hasMode);
   EXPECT_TRUE(hasConfigure);
+  EXPECT_TRUE(hasPropertyChanged);
+}
+
+TEST_F(McpFixture, ToolsCallEnumCatalog) {
+  auto listRes = client->call("tools/call", {{"name", "engine_list_enums"},
+                                             {"arguments", Json::object()}});
+  ASSERT_TRUE(listRes.ok) << listRes.errorMessage;
+  EXPECT_FALSE(listRes.result["isError"].get<bool>());
+  Json names = toolResultJson(listRes.result);
+  bool found = false;
+  for (const auto &name : names) {
+    if (name == "McpWidgetMode")
+      found = true;
+  }
+  EXPECT_TRUE(found);
+
+  auto describeRes =
+      client->call("tools/call", {{"name", "engine_describe_enum"},
+                                  {"arguments", {{"enum", "McpWidgetMode"}}}});
+  ASSERT_TRUE(describeRes.ok) << describeRes.errorMessage;
+  EXPECT_FALSE(describeRes.result["isError"].get<bool>());
+  Json description = toolResultJson(describeRes.result);
+  EXPECT_EQ(description["values"]["Manual"],
+            static_cast<int>(McpWidgetMode::Manual));
+  ASSERT_TRUE(description["valueList"].is_array());
 }
 
 TEST_F(McpFixture, ToolsCallObjectMethod) {

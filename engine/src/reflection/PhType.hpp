@@ -11,6 +11,7 @@
 #include "PhVariant.hpp"
 #include <format>
 #include <list>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -758,6 +759,57 @@ public:
     }
     if (_typeInfo->getConstructorCount() > 0) {
       applyNames(
+          _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1));
+    }
+    return *this;
+  }
+
+  PhType &parameter_meta(size_t index, std::string_view key, PhVariant value) {
+    std::string keyName(key);
+    auto applyMetadata = [index, keyName, value](auto *callable) {
+      if (!callable)
+        return;
+      auto parameters = callable->getParameters();
+      if (index >= parameters.size())
+        return;
+      parameters[index].addMetadata(keyName, value);
+      callable->setParameters(std::move(parameters));
+    };
+
+    if (_typeInfo->getMethodCount() > 0) {
+      applyMetadata(_typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
+      return *this;
+    }
+    if (_typeInfo->getConstructorCount() > 0) {
+      applyMetadata(
+          _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1));
+    }
+    return *this;
+  }
+
+  PhType &parameter_meta(std::string_view name, std::string_view key,
+                         PhVariant value) {
+    std::string parameterName(name);
+    std::string keyName(key);
+    auto applyMetadata = [parameterName, keyName, value](auto *callable) {
+      if (!callable)
+        return;
+      auto parameters = callable->getParameters();
+      for (auto &parameter : parameters) {
+        if (parameter.getName() == parameterName) {
+          parameter.addMetadata(keyName, value);
+          callable->setParameters(std::move(parameters));
+          return;
+        }
+      }
+    };
+
+    if (_typeInfo->getMethodCount() > 0) {
+      applyMetadata(_typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
+      return *this;
+    }
+    if (_typeInfo->getConstructorCount() > 0) {
+      applyMetadata(
           _typeInfo->getConstructorAt(_typeInfo->getConstructorCount() - 1));
     }
     return *this;

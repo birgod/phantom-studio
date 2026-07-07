@@ -1,12 +1,15 @@
 #include "PhReflectionRpc.hpp"
+#include "PhBaseClassInfo.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMemoryTransport.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhObject.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhReflection.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <map>
 #include <memory>
@@ -17,6 +20,8 @@
 using Json = PhReflectionRpc::Json;
 
 namespace {
+
+enum class RpcCalcMode { Auto = 0, Manual = 1 };
 
 PhParameterInfo parameter(std::string name, const std::type_info &type) {
   PhParameterInfo info;
@@ -30,6 +35,7 @@ PhParameterInfo parameter(std::string name, const std::type_info &type) {
 class RpcCalc : public PhObject {
 public:
   int sum = 0;
+  int mode = 0;
   std::string label;
   int add(int a, int b) {
     sum = a + b;
@@ -47,8 +53,21 @@ public:
 void registerRpcCalc() {
   static std::once_flag once;
   std::call_once(once, [] {
+    PhEnum<RpcCalcMode>("RpcCalcMode")
+        .value("Auto", RpcCalcMode::Auto)
+        .value("Manual", RpcCalcMode::Manual);
+
     PhTypeInfo *type = PhTypeRegistry::registerType<RpcCalc>("RpcCalc");
     type->addMetadata("category", "Test");
+    PhTypeInfo *objectType = PhTypeRegistry::getType<PhObject>();
+    ASSERT_NE(objectType, nullptr);
+    PhTypeRegistry::registerInheritance(type, objectType);
+    PhBaseClassInfo baseInfo;
+    baseInfo.setType(objectType);
+    baseInfo.setCastFunction([](void *derived) -> void * {
+      return static_cast<PhObject *>(static_cast<RpcCalc *>(derived));
+    });
+    type->addBaseClass(std::move(baseInfo));
 
     PhMethodInfo add;
     add.setName("add");
@@ -85,6 +104,17 @@ void registerRpcCalc() {
       static_cast<RpcCalc *>(obj)->sum = v.toInt32();
     });
     type->addProperty(std::move(sum));
+
+    PhPropertyInfo mode;
+    mode.setName("mode");
+    mode.setType(PhTypeRegistry::getType<int>());
+    mode.addMetadata("enum", "RpcCalcMode");
+    mode.setGetter(
+        [](void *obj) { return PhVariant(static_cast<RpcCalc *>(obj)->mode); });
+    mode.setSetter([](void *obj, const PhVariant &v) {
+      static_cast<RpcCalc *>(obj)->mode = v.toInt32();
+    });
+    type->addProperty(std::move(mode));
 
     PhPropertyInfo label;
     label.setName("label");
@@ -176,6 +206,12 @@ TEST_F(RpcFixture, SetProperty) {
       {{"object", object->getId()}, {"property", "sum"}, {"value", 42}});
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(object->sum, 42);
+
+  auto enumRes = client->call(
+      "reflect.set",
+      {{"object", object->getId()}, {"property", "mode"}, {"value", "Manual"}});
+  ASSERT_TRUE(enumRes.ok) << enumRes.errorMessage;
+  EXPECT_EQ(object->mode, static_cast<int>(RpcCalcMode::Manual));
 }
 
 TEST_F(RpcFixture, GetAndSetManyProperties) {
@@ -220,6 +256,8 @@ TEST_F(RpcFixture, Describe) {
   bool hasAdd = false;
   bool hasConfigure = false;
   bool hasSum = false;
+  bool hasMode = false;
+  bool hasPropertyChanged = false;
   for (const auto &m : res.result["methods"]) {
     if (m["name"] == "add") {
       hasAdd = true;
@@ -240,14 +278,31 @@ TEST_F(RpcFixture, Describe) {
       EXPECT_TRUE(property.contains("type"));
       EXPECT_EQ(property["metadata"]["unit"], "count");
     }
+    if (property["name"] == "mode") {
+      hasMode = true;
+      EXPECT_EQ(property["enumName"], "RpcCalcMode");
+      EXPECT_EQ(property["enumValues"]["Manual"],
+                static_cast<int>(RpcCalcMode::Manual));
+      ASSERT_TRUE(property["enumValueList"].is_array());
+    }
+  }
+  for (const auto &signal : res.result["allSignals"]) {
+    if (signal["name"] == "propertyChanged") {
+      hasPropertyChanged = true;
+      EXPECT_EQ(signal["declaringType"], "PhObject");
+      EXPECT_EQ(signal["eventType"], "PhPropertyChangeEvent");
+    }
   }
   EXPECT_TRUE(hasAdd);
   EXPECT_TRUE(hasConfigure);
   EXPECT_TRUE(hasSum);
+  EXPECT_TRUE(hasMode);
+  EXPECT_TRUE(hasPropertyChanged);
 }
 
 TEST_F(RpcFixture, DescribeObject) {
   object->sum = 12;
+  object->mode = static_cast<int>(RpcCalcMode::Manual);
   object->label = "described";
   auto res =
       client->call("reflect.describeObject", {{"object", object->getId()}});
@@ -258,14 +313,24 @@ TEST_F(RpcFixture, DescribeObject) {
   EXPECT_TRUE(res.result["baseTypes"].is_array());
 
   bool hasSum = false;
+  bool hasMode = false;
   bool hasAdd = false;
   bool hasConfigure = false;
+  bool hasPropertyChanged = false;
   for (const auto &property : res.result["properties"]) {
     if (property["name"] == "sum") {
       hasSum = true;
       EXPECT_EQ(property["value"].get<int>(), 12);
       EXPECT_FALSE(property["readOnly"].get<bool>());
       EXPECT_EQ(property["metadata"]["unit"], "count");
+    }
+    if (property["name"] == "mode") {
+      hasMode = true;
+      EXPECT_EQ(property["value"].get<int>(),
+                static_cast<int>(RpcCalcMode::Manual));
+      EXPECT_EQ(property["enumName"], "RpcCalcMode");
+      EXPECT_EQ(property["enumValues"]["Auto"],
+                static_cast<int>(RpcCalcMode::Auto));
     }
   }
   for (const auto &method : res.result["methods"]) {
@@ -279,9 +344,17 @@ TEST_F(RpcFixture, DescribeObject) {
       EXPECT_EQ(method["parameters"][0]["metadata"]["source"], "test");
     }
   }
+  for (const auto &signal : res.result["signals"]) {
+    if (signal["name"] == "propertyChanged") {
+      hasPropertyChanged = true;
+      EXPECT_EQ(signal["eventType"], "PhPropertyChangeEvent");
+    }
+  }
   EXPECT_TRUE(hasSum);
+  EXPECT_TRUE(hasMode);
   EXPECT_TRUE(hasAdd);
   EXPECT_TRUE(hasConfigure);
+  EXPECT_TRUE(hasPropertyChanged);
 }
 
 TEST_F(RpcFixture, ListTypesIncludesRegistered) {
@@ -294,4 +367,42 @@ TEST_F(RpcFixture, ListTypesIncludesRegistered) {
     }
   }
   EXPECT_TRUE(found);
+
+  auto noEnums = client->call("reflect.listTypes", {{"includeEnums", false}});
+  ASSERT_TRUE(noEnums.ok) << noEnums.errorMessage;
+  EXPECT_EQ(std::find(noEnums.result.begin(), noEnums.result.end(),
+                      Json("RpcCalcMode")),
+            noEnums.result.end());
+
+  auto constructibleOnly =
+      client->call("reflect.listTypes", {{"constructibleOnly", true}});
+  ASSERT_TRUE(constructibleOnly.ok) << constructibleOnly.errorMessage;
+  EXPECT_EQ(std::find(constructibleOnly.result.begin(),
+                      constructibleOnly.result.end(), Json("RpcCalc")),
+            constructibleOnly.result.end());
+
+  auto missingBase =
+      client->call("reflect.listTypes", {{"base", "__missing_type__"}});
+  EXPECT_FALSE(missingBase.ok);
+  EXPECT_NE(missingBase.errorMessage.find("unknown base type"),
+            std::string::npos);
+}
+
+TEST_F(RpcFixture, ListAndDescribeEnums) {
+  auto listRes = client->call("reflect.listEnums", {});
+  ASSERT_TRUE(listRes.ok) << listRes.errorMessage;
+  bool found = false;
+  for (const auto &name : listRes.result) {
+    if (name == "RpcCalcMode")
+      found = true;
+  }
+  EXPECT_TRUE(found);
+
+  auto describeRes =
+      client->call("reflect.describeEnum", {{"enum", "RpcCalcMode"}});
+  ASSERT_TRUE(describeRes.ok) << describeRes.errorMessage;
+  EXPECT_EQ(describeRes.result["name"], "RpcCalcMode");
+  EXPECT_EQ(describeRes.result["values"]["Manual"],
+            static_cast<int>(RpcCalcMode::Manual));
+  ASSERT_TRUE(describeRes.result["valueList"].is_array());
 }

@@ -3,6 +3,7 @@
 #include <PhEnumInfo.hpp>
 #include <PhObject.hpp>
 #include <PhScriptTypes.hpp>
+#include <PhSignalInfo.hpp>
 #include <PhType.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -108,19 +109,33 @@ std::string pythonScopeName(const PhScriptContext *context) {
   return context->value(kPythonScopeContextName).toString();
 }
 
+void ensureDefaultGlobals(py::dict globals) {
+  py::str engineName("PhEngine");
+  py::module_ engine = py::module_::import("PhEngine");
+  PhPythonBindings::bindAllTypes(engine);
+  if (!globals.contains(engineName))
+    globals[engineName] = engine;
+}
+
 py::dict globalsForScope(const std::string &scopeName) {
-  if (scopeName.empty())
-    return py::module_::import("__main__").attr("__dict__");
+  if (scopeName.empty()) {
+    py::dict globals = py::module_::import("__main__").attr("__dict__");
+    ensureDefaultGlobals(globals);
+    return globals;
+  }
 
   auto it = g_pythonScopes.find(scopeName);
   if (it == g_pythonScopes.end() || it->second.is_none()) {
     py::dict globals;
     globals["__name__"] = "__phantom_scope_" + scopeName;
     globals["__builtins__"] = py::module_::import("builtins");
+    ensureDefaultGlobals(globals);
     it = g_pythonScopes.emplace(scopeName, globals).first;
   }
 
-  return it->second.cast<py::dict>();
+  py::dict globals = it->second.cast<py::dict>();
+  ensureDefaultGlobals(globals);
+  return globals;
 }
 
 PhScriptResult runPythonString(const std::string &code,
@@ -240,13 +255,15 @@ py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
   return PhPythonBindings::toPyObject(result.value);
 }
 
-PhVariant keywordValue(py::kwargs kwargs, const std::string &name) {
-  return PhPythonBindings::toPhVariant(
-      kwargs[py::str(name)].cast<py::object>());
-}
-
 PhVariant toPhVariantForExpectedType(py::object object,
                                      const std::type_info *expectedType) {
+  if (expectedType && py::isinstance<py::str>(object)) {
+    if (auto *enumInfo = PhTypeRegistry::getEnumInfo(expectedType)) {
+      return enumInfo->toVariant(
+          enumInfo->fromString(object.cast<std::string>()));
+    }
+  }
+
   if (expectedType && py::hasattr(object, "_cpp_ptr")) {
     if (auto *targetType = PhTypeRegistry::getType(expectedType)) {
       if (auto *sourceType = pythonObjectType(object)) {
@@ -301,11 +318,9 @@ PhVariant toPhVariantForExpectedType(py::object object,
   return PhPythonBindings::toPhVariant(object);
 }
 
-PhVariant keywordValue(py::kwargs kwargs, const std::string &name,
-                       const std::type_info *expectedType) {
-  return toPhVariantForExpectedType(kwargs[py::str(name)].cast<py::object>(),
-                                    expectedType);
-}
+PhVariant toPhVariantForParameter(const PhParameterInfo *parameterInfo,
+                                  py::object value,
+                                  const std::type_info *expectedType);
 
 std::vector<PhVariant> buildKeywordArguments(
     const std::vector<PhParameterInfo> &parameters, py::args args,
@@ -334,15 +349,17 @@ std::vector<PhVariant> buildKeywordArguments(
       }
       const std::type_info *expectedType =
           types && i < types->size() ? (*types)[i] : nullptr;
-      result.push_back(
-          toPhVariantForExpectedType(args[i].cast<py::object>(), expectedType));
+      result.push_back(toPhVariantForParameter(
+          &parameters[i], args[i].cast<py::object>(), expectedType));
       continue;
     }
 
     if (hasKeyword) {
       const std::type_info *expectedType =
           types && i < types->size() ? (*types)[i] : nullptr;
-      result.push_back(keywordValue(kwargs, parameterName, expectedType));
+      result.push_back(toPhVariantForParameter(
+          &parameters[i], kwargs[py::str(parameterName)].cast<py::object>(),
+          expectedType));
       consumedKeywords.insert(parameterName);
       continue;
     }
@@ -383,12 +400,15 @@ std::vector<PhVariant> buildMethodArguments(const PhMethodInfo *methodInfo,
     std::vector<PhVariant> result;
     result.reserve(args.size());
     const auto &types = methodInfo->getParameterTypes();
+    const auto &parameters = methodInfo->getParameters();
     size_t index = 0;
     for (const auto &arg : args) {
       const std::type_info *expectedType =
           index < types.size() ? types[index] : nullptr;
-      result.push_back(
-          toPhVariantForExpectedType(arg.cast<py::object>(), expectedType));
+      const PhParameterInfo *parameterInfo =
+          index < parameters.size() ? &parameters[index] : nullptr;
+      result.push_back(toPhVariantForParameter(
+          parameterInfo, arg.cast<py::object>(), expectedType));
       ++index;
     }
     return result;
@@ -399,15 +419,106 @@ std::vector<PhVariant> buildMethodArguments(const PhMethodInfo *methodInfo,
                                &methodInfo->getParameterTypes());
 }
 
+std::vector<PhVariant>
+buildPositionalArguments(const std::vector<PhParameterInfo> &parameters,
+                         const std::vector<const std::type_info *> &types,
+                         py::args args) {
+  std::vector<PhVariant> result;
+  result.reserve(args.size());
+  size_t index = 0;
+  for (const auto &arg : args) {
+    const std::type_info *expectedType =
+        index < types.size() ? types[index] : nullptr;
+    const PhParameterInfo *parameterInfo =
+        index < parameters.size() ? &parameters[index] : nullptr;
+    result.push_back(toPhVariantForParameter(
+        parameterInfo, arg.cast<py::object>(), expectedType));
+    ++index;
+  }
+  return result;
+}
+
+bool argumentsMatchTypes(const std::vector<PhVariant> &args,
+                         const std::vector<const std::type_info *> &types) {
+  for (size_t i = 0; i < args.size() && i < types.size(); ++i) {
+    if (types[i] && !args[i].canConvertTo(*types[i]))
+      return false;
+  }
+  return true;
+}
+
+bool callableAcceptsArguments(const std::vector<PhParameterInfo> &parameters,
+                              py::args args, py::kwargs kwargs) {
+  if (args.size() > parameters.size())
+    return false;
+
+  for (size_t i = 0; i < parameters.size(); ++i) {
+    const std::string &name = parameters[i].getName();
+    const bool hasKeyword = !name.empty() && kwargs.contains(py::str(name));
+    if (i < args.size()) {
+      if (hasKeyword)
+        return false;
+      continue;
+    }
+    if (hasKeyword || parameters[i].hasDefaultValue())
+      continue;
+    return false;
+  }
+
+  for (const auto &item : kwargs) {
+    const std::string key = py::str(item.first);
+    const bool known = std::any_of(parameters.begin(), parameters.end(),
+                                   [&key](const PhParameterInfo &parameter) {
+                                     return parameter.getName() == key;
+                                   });
+    if (!known)
+      return false;
+  }
+
+  return true;
+}
+
 std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
                                                  py::args args,
                                                  py::kwargs kwargs) {
   if (!kwargs || kwargs.empty()) {
-    std::vector<PhVariant> result;
-    result.reserve(args.size());
+    std::string firstError;
+    bool arityMatched = false;
+    for (size_t i = 0; i < typeInfo->getConstructorCount(); ++i) {
+      const PhConstructorInfo *constructorInfo = typeInfo->getConstructorAt(i);
+      if (!constructorInfo)
+        continue;
+
+      const size_t parameterCount = constructorInfo->getParameterCount();
+      const auto &defaults = constructorInfo->getDefaultArguments();
+      const size_t requiredParams = defaults.size() <= parameterCount
+                                        ? parameterCount - defaults.size()
+                                        : parameterCount;
+      if (args.size() < requiredParams || args.size() > parameterCount)
+        continue;
+
+      arityMatched = true;
+      try {
+        std::vector<PhVariant> converted = buildPositionalArguments(
+            constructorInfo->getParameters(),
+            constructorInfo->getParameterTypes(), args);
+        if (argumentsMatchTypes(converted,
+                                constructorInfo->getParameterTypes()))
+          return converted;
+      } catch (const std::exception &e) {
+        if (firstError.empty())
+          firstError = e.what();
+      }
+    }
+
+    if (arityMatched && !firstError.empty())
+      throw std::runtime_error(firstError);
+
+    std::vector<PhVariant> raw;
+    raw.reserve(args.size());
     for (const auto &arg : args)
-      result.push_back(PhPythonBindings::toPhVariant(arg.cast<py::object>()));
-    return result;
+      raw.push_back(PhPythonBindings::toPhVariant(arg.cast<py::object>()));
+    return raw;
   }
 
   std::string firstError;
@@ -417,9 +528,15 @@ std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
       continue;
 
     try {
-      return buildKeywordArguments(constructorInfo->getParameters(), args,
-                                   kwargs,
-                                   "Constructor '" + typeInfo->getName() + "'");
+      if (!callableAcceptsArguments(constructorInfo->getParameters(), args,
+                                    kwargs))
+        continue;
+      std::vector<PhVariant> converted =
+          buildKeywordArguments(constructorInfo->getParameters(), args, kwargs,
+                                "Constructor '" + typeInfo->getName() + "'",
+                                &constructorInfo->getParameterTypes());
+      if (argumentsMatchTypes(converted, constructorInfo->getParameterTypes()))
+        return converted;
     } catch (const std::exception &e) {
       if (firstError.empty())
         firstError = e.what();
@@ -733,6 +850,9 @@ std::string typeDoc(const PhTypeInfo *typeInfo) {
   return text;
 }
 
+py::dict describeEnumInfo(const PhEnumInfo *enumInfo);
+const PhEnumInfo *enumInfoForParameter(const PhParameterInfo *parameterInfo);
+
 py::dict describeParameter(const PhParameterInfo &parameter) {
   py::dict result;
   result["name"] = parameter.getName();
@@ -743,6 +863,17 @@ py::dict describeParameter(const PhParameterInfo &parameter) {
       parameter.hasDefaultValue()
           ? PhPythonBindings::toPyObject(parameter.getDefaultValue())
           : py::none();
+  if (const PhEnumInfo *enumInfo = enumInfoForParameter(&parameter)) {
+    result["enumName"] = enumInfo->getName();
+    result["enumFlags"] = enumInfo->isFlags();
+    result["enumValues"] = describeEnumInfo(enumInfo)["values"];
+    result["enum"] = describeEnumInfo(enumInfo);
+  } else {
+    result["enumName"] = py::none();
+    result["enumFlags"] = false;
+    result["enumValues"] = py::dict();
+    result["enum"] = py::none();
+  }
   py::dict metadata;
   for (const auto &key : parameter.getMetadataKeys())
     metadata[py::str(key)] =
@@ -777,6 +908,64 @@ py::dict describeConstructor(const PhTypeInfo *typeInfo,
   return result;
 }
 
+py::dict describeEnumInfo(const PhEnumInfo *enumInfo);
+PhTypeInfo *typeInfoFromPythonSpecifier(const py::object &object);
+
+const PhEnumInfo *enumInfoFromMetadata(const PhVariant &value) {
+  if (!value.isValid())
+    return nullptr;
+  const std::string enumName = value.toString();
+  if (enumName.empty())
+    return nullptr;
+  return PhTypeRegistry::getEnumInfoByName(enumName);
+}
+
+const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *propertyInfo) {
+  if (!propertyInfo)
+    return nullptr;
+
+  if (auto *type = propertyInfo->getType()) {
+    if (auto *enumInfo = type->getEnumInfo())
+      return enumInfo;
+  }
+
+  return enumInfoFromMetadata(propertyInfo->getMetadata("enum"));
+}
+
+const PhEnumInfo *enumInfoForParameter(const PhParameterInfo *parameterInfo) {
+  if (!parameterInfo)
+    return nullptr;
+
+  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameterInfo->getType()))
+    return enumInfo;
+
+  return enumInfoFromMetadata(parameterInfo->getMetadata("enum"));
+}
+
+PhVariant toPhVariantForParameter(const PhParameterInfo *parameterInfo,
+                                  py::object value,
+                                  const std::type_info *expectedType) {
+  if (const PhEnumInfo *enumInfo = enumInfoForParameter(parameterInfo);
+      enumInfo && py::isinstance<py::str>(value)) {
+    return enumInfo->toVariant(enumInfo->fromString(value.cast<std::string>()));
+  }
+
+  return toPhVariantForExpectedType(value, expectedType);
+}
+
+PhVariant toPhVariantForProperty(const PhPropertyInfo *propertyInfo,
+                                 py::object value) {
+  if (const PhEnumInfo *enumInfo = enumInfoForProperty(propertyInfo);
+      enumInfo && py::isinstance<py::str>(value)) {
+    return enumInfo->toVariant(enumInfo->fromString(value.cast<std::string>()));
+  }
+
+  return toPhVariantForExpectedType(
+      value, propertyInfo && propertyInfo->getType()
+                 ? &propertyInfo->getType()->getTypeInfo()
+                 : nullptr);
+}
+
 py::dict describeProperty(const PhPropertyInfo *propertyInfo,
                           const PhTypeInfo *declaringType = nullptr) {
   py::dict result;
@@ -791,6 +980,17 @@ py::dict describeProperty(const PhPropertyInfo *propertyInfo,
       propertyInfo->getType()
           ? pythonTypeName(&propertyInfo->getType()->getTypeInfo())
           : "<unknown>";
+  if (const PhEnumInfo *enumInfo = enumInfoForProperty(propertyInfo)) {
+    result["enumName"] = enumInfo->getName();
+    result["enumFlags"] = enumInfo->isFlags();
+    result["enumValues"] = describeEnumInfo(enumInfo)["values"];
+    result["enum"] = describeEnumInfo(enumInfo);
+  } else {
+    result["enumName"] = py::none();
+    result["enumFlags"] = false;
+    result["enumValues"] = py::dict();
+    result["enum"] = py::none();
+  }
   result["readOnly"] = propertyInfo->isReadOnly();
   result["doc"] = propertyDoc(propertyInfo);
   py::dict metadata;
@@ -837,6 +1037,19 @@ py::dict describeMethod(const PhMethodInfo *methodInfo,
   return result;
 }
 
+py::dict describeSignal(const PhSignalInfo *signalInfo,
+                        const PhTypeInfo *declaringType = nullptr) {
+  py::dict result;
+  if (!signalInfo)
+    return result;
+
+  result["name"] = signalInfo->getName();
+  result["declaringType"] = declaringType ? declaringType->getName() : "";
+  result["eventType"] = reflectedTypeName(signalInfo->getEventType());
+  result["pythonEventType"] = pythonTypeName(signalInfo->getEventType());
+  return result;
+}
+
 void appendPropertyDescriptions(PhTypeInfo *typeInfo, py::list &result,
                                 std::set<std::string> &seen,
                                 std::unordered_set<PhTypeInfo *> &visited) {
@@ -874,6 +1087,26 @@ void appendMethodDescriptions(PhTypeInfo *typeInfo, py::list &result,
     const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
     if (baseInfo)
       appendMethodDescriptions(baseInfo->getType(), result, seen, visited);
+  }
+}
+
+void appendSignalDescriptions(PhTypeInfo *typeInfo, py::list &result,
+                              std::set<std::string> &seen,
+                              std::unordered_set<PhTypeInfo *> &visited) {
+  if (!typeInfo || visited.count(typeInfo))
+    return;
+  visited.insert(typeInfo);
+
+  for (size_t i = 0; i < typeInfo->getSignalCount(); ++i) {
+    const PhSignalInfo *signalInfo = typeInfo->getSignalAt(i);
+    if (signalInfo && seen.insert(signalInfo->getName()).second)
+      result.append(describeSignal(signalInfo, typeInfo));
+  }
+
+  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
+    if (baseInfo)
+      appendSignalDescriptions(baseInfo->getType(), result, seen, visited);
   }
 }
 
@@ -949,6 +1182,9 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
   result["singleton"] = typeInfo->isSingleton();
   result["container"] = typeInfo->isContainer();
   result["enum"] = typeInfo->isEnum();
+  result["enumInfo"] = py::none();
+  result["enumValues"] = py::dict();
+  result["enumValueList"] = py::list();
   result["containerKind"] = py::none();
   result["elementType"] = py::none();
   result["keyType"] = py::none();
@@ -972,6 +1208,15 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
         result["valueType"] = reflectedTypeName(valueType);
         result["pythonValueType"] = pythonTypeName(valueType);
       }
+    }
+  }
+
+  if (typeInfo->isEnum()) {
+    if (auto *enumInfo = typeInfo->getEnumInfo()) {
+      const py::dict enumDescription = describeEnumInfo(enumInfo);
+      result["enumInfo"] = enumDescription;
+      result["enumValues"] = enumDescription["values"];
+      result["enumValueList"] = enumDescription["valueList"];
     }
   }
 
@@ -1000,6 +1245,11 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
     methods.append(describeMethod(typeInfo->getMethodAt(i), typeInfo));
   result["methods"] = methods;
 
+  py::list signals;
+  for (size_t i = 0; i < typeInfo->getSignalCount(); ++i)
+    signals.append(describeSignal(typeInfo->getSignalAt(i), typeInfo));
+  result["signals"] = signals;
+
   py::list allProperties;
   std::set<std::string> seenProperties;
   std::unordered_set<PhTypeInfo *> visitedPropertyTypes;
@@ -1013,6 +1263,13 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
   appendMethodDescriptions(const_cast<PhTypeInfo *>(typeInfo), allMethods,
                            seenMethods, visitedMethodTypes);
   result["allMethods"] = allMethods;
+
+  py::list allSignals;
+  std::set<std::string> seenSignals;
+  std::unordered_set<PhTypeInfo *> visitedSignalTypes;
+  appendSignalDescriptions(const_cast<PhTypeInfo *>(typeInfo), allSignals,
+                           seenSignals, visitedSignalTypes);
+  result["allSignals"] = allSignals;
 
   py::list metadataKeys;
   py::dict metadata;
@@ -1159,10 +1416,7 @@ void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
   }
 
   PhPropertyResult result = propertyInfo->trySetValue(
-      adjustedPtr, toPhVariantForExpectedType(
-                       value, propertyInfo->getType()
-                                  ? &propertyInfo->getType()->getTypeInfo()
-                                  : nullptr));
+      adjustedPtr, toPhVariantForProperty(propertyInfo, value));
   if (!result.success)
     throw std::runtime_error(result.diagnostic);
 }
@@ -1308,20 +1562,51 @@ py::dict describeEnumInfo(const PhEnumInfo *enumInfo) {
     result["parent"] = py::none();
 
   py::dict values;
-  for (const auto &[name, value] : enumInfo->getValues())
+  py::list valueList;
+  for (const auto &[name, value] : enumInfo->getValues()) {
     values[name.c_str()] = value;
+    py::dict item;
+    item["name"] = name;
+    item["value"] = value;
+    valueList.append(item);
+  }
   result["values"] = values;
+  result["valueList"] = valueList;
   return result;
 }
 
-std::vector<std::string> sortedTypeNames() {
+py::list filteredTypeNames(py::object base, bool constructibleOnly,
+                           bool includeAbstract, bool includeEnums) {
+  PhTypeInfo *baseType = nullptr;
+  if (!base.is_none()) {
+    baseType = typeInfoFromPythonSpecifier(base);
+    if (!baseType)
+      throw std::runtime_error("Base is not a reflected Phantom type");
+  }
+
   std::vector<std::string> names;
   for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
-    if (typeInfo && !typeInfo->isContainer())
-      names.push_back(typeInfo->getName());
+    if (!typeInfo || typeInfo->isContainer())
+      continue;
+    if (baseType && typeInfo != baseType && !typeInfo->isDerivedFrom(baseType))
+      continue;
+    if (!includeEnums && typeInfo->isEnum())
+      continue;
+    if (!includeAbstract && typeInfo->isAbstract())
+      continue;
+    if (constructibleOnly &&
+        (typeInfo->isAbstract() ||
+         (!typeInfo->isSingleton() && typeInfo->getConstructorCount() == 0))) {
+      continue;
+    }
+    names.push_back(typeInfo->getName());
   }
+
   std::sort(names.begin(), names.end());
-  return names;
+  py::list result;
+  for (const auto &name : names)
+    result.append(name);
+  return result;
 }
 
 std::vector<std::string> sortedEnumNames() {
@@ -1886,6 +2171,13 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
   if (!enumInfo)
     return;
 
+  try {
+    py::object existing = m.attr(enumInfo->getName().c_str());
+    if (!existing.is_none())
+      return;
+  } catch (const std::exception &) {
+  }
+
   py::dict enum_dict;
 
   for (const auto &[name, value] : enumInfo->getValues()) {
@@ -2065,11 +2357,8 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                                    propInfo->getName() + "'");
         }
         void *ptr = cppObjectPointer(self, typeInfo);
-        PhPropertyResult result = propInfo->trySetValue(
-            ptr,
-            toPhVariantForExpectedType(
-                value, propInfo->getType() ? &propInfo->getType()->getTypeInfo()
-                                           : nullptr));
+        PhPropertyResult result =
+            propInfo->trySetValue(ptr, toPhVariantForProperty(propInfo, value));
         if (!result.success) {
           throw std::runtime_error(result.diagnostic);
         }
@@ -2239,15 +2528,10 @@ void PhPythonBindings::initializeModule() {
 }
 
 void PhPythonBindings::bindAllTypes(py::module_ &m) {
-  static bool types_bound = false;
-  if (types_bound)
-    return;
-  types_bound = true;
-
   std::unordered_set<PhTypeInfo *> processed;
 
   for (auto *enumInfo : PhTypeRegistry::getAllEnums()) {
-    if (!enumInfo->isInnerEnum()) {
+    if (enumInfo && !enumInfo->isInnerEnum()) {
       bindEnum(enumInfo, m);
     }
   }
@@ -2268,7 +2552,9 @@ PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
   } catch (const std::exception &) {
   }
 
-  m.def("list_types", []() { return sortedTypeNames(); });
+  m.def("list_types", &filteredTypeNames, py::arg("base") = py::none(),
+        py::arg("constructible_only") = false,
+        py::arg("include_abstract") = true, py::arg("include_enums") = true);
 
   m.def("has_type", [](const std::string &name) {
     return PhTypeRegistry::getTypeByName(name) != nullptr;

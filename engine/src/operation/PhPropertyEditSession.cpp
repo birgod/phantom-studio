@@ -5,6 +5,35 @@
 #include "PhReflectionArchive.hpp"
 #include "PhSetPropertyCommand.hpp"
 
+namespace {
+const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *property) {
+  if (!property)
+    return nullptr;
+  if (auto *type = property->getType()) {
+    if (auto *enumInfo = type->getEnumInfo())
+      return enumInfo;
+  }
+  const PhVariant metadataEnum = property->getMetadata("enum");
+  if (!metadataEnum.isValid())
+    return nullptr;
+  return PhTypeRegistry::getEnumInfoByName(metadataEnum.toString());
+}
+
+PhVariant coercePropertyValue(PhObject *target, const std::string &name,
+                              const PhVariant &value) {
+  if (!target || !value.isString())
+    return value;
+  if (auto *type = PhTypeRegistry::getType(&typeid(*target))) {
+    void *object = target;
+    if (auto *property = type->findProperty(name, object, &object)) {
+      if (auto *enumInfo = enumInfoForProperty(property))
+        return enumInfo->toVariant(enumInfo->fromString(value.toString()));
+    }
+  }
+  return value;
+}
+} // namespace
+
 void PhPropertyEditSession::applyDirect(PhObject *target,
                                         const std::string &name,
                                         const PhVariant &value) {
@@ -13,7 +42,7 @@ void PhPropertyEditSession::applyDirect(PhObject *target,
   if (auto *t = PhTypeRegistry::getType(&typeid(*target))) {
     void *o = target;
     if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
-      p->setValue(o, value);
+      p->setValue(o, coercePropertyValue(target, name, value));
   }
 }
 
@@ -63,6 +92,8 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
                                   ApplyCallback afterApply) {
   if (!target)
     return;
+
+  value = coercePropertyValue(target, name, value);
 
   if (_active) {
     // Switching property/target mid-gesture flushes the previous one.

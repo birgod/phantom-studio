@@ -19,7 +19,10 @@ class PhVariant;
 //   reflect.setMany   { object, values:{} }            -> bool
 //   reflect.describeObject { object }        -> { type, methods, properties }
 //   reflect.describe  { type }              -> { methods, properties }
-//   reflect.listTypes {}                    -> [type names]
+//   reflect.listTypes { base?, constructibleOnly?, includeAbstract?,
+//                       includeEnums? }     -> [type names]
+//   reflect.listEnums {}                    -> [enum names]
+//   reflect.describeEnum { enum }           -> { values }
 //
 // Values map to JSON; object references use { "$ref": "<object id>" }.
 // JSON arrays/objects are exposed as vector<PhVariant>/map<string, PhVariant>.
@@ -40,6 +43,8 @@ public:
   static Json describeObject(const Json &params); // { object }
   static Json describe(const Json &params);       // { type }
   static Json listTypes(const Json &params = {});
+  static Json listEnums(const Json &params = {});
+  static Json describeEnum(const Json &params); // { enum }
 
   static Json toJson(const PhVariant &value);
   static PhVariant fromJson(const Json &value);

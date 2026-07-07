@@ -2,12 +2,14 @@
 
 #include "PhBaseClassInfo.hpp"
 #include "PhConstructorInfo.hpp"
+#include "PhEnumInfo.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhObject.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhParameterInfo.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhSignalInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhTypeTraits.hpp"
@@ -15,6 +17,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <string>
 #include <typeinfo>
 #include <vector>
@@ -37,6 +40,9 @@ PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name) {
   return nullptr;
 }
 
+const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter);
+PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo);
+
 // Coerce a JSON-derived value to a method's declared parameter type, since
 // PhMethodInfo::call matches argument std::type_info exactly.
 PhVariant coerce(const PhVariant &v, const std::type_info *target) {
@@ -44,6 +50,8 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
       !v.isValid()) {
     return v;
   }
+  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(target))
+    return coerceEnum(v, enumInfo);
   if (*target == typeid(bool)) {
     return PhVariant(v.toBool());
   }
@@ -86,6 +94,7 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
 std::vector<PhVariant> argsFromJson(const Json &params,
                                     const PhMethodInfo &info) {
   const auto &types = info.getParameterTypes();
+  const auto &parameters = info.getParameters();
 
   if (!params.contains("kwargs")) {
     std::vector<PhVariant> args;
@@ -95,6 +104,12 @@ std::vector<PhVariant> argsFromJson(const Json &params,
       }
     }
     for (size_t i = 0; i < args.size() && i < types.size(); ++i) {
+      if (i < parameters.size()) {
+        if (const PhEnumInfo *enumInfo = enumInfoForParameter(parameters[i])) {
+          args[i] = coerceEnum(args[i], enumInfo);
+          continue;
+        }
+      }
       args[i] = coerce(args[i], types[i]);
     }
     return args;
@@ -112,8 +127,18 @@ std::vector<PhVariant> argsFromJson(const Json &params,
   bool hasSupplied = false;
 
   auto markSupplied = [&](size_t index, PhVariant value) {
-    values[index] =
-        coerce(value, index < types.size() ? types[index] : nullptr);
+    if (index < parameters.size()) {
+      if (const PhEnumInfo *enumInfo =
+              enumInfoForParameter(parameters[index])) {
+        values[index] = coerceEnum(value, enumInfo);
+      } else {
+        values[index] =
+            coerce(value, index < types.size() ? types[index] : nullptr);
+      }
+    } else {
+      values[index] =
+          coerce(value, index < types.size() ? types[index] : nullptr);
+    }
     supplied[index] = true;
     lastSupplied = hasSupplied ? std::max(lastSupplied, index) : index;
     hasSupplied = true;
@@ -131,7 +156,6 @@ std::vector<PhVariant> argsFromJson(const Json &params,
       markSupplied(i, PhReflectionRpc::fromJson(params["args"][i]));
   }
 
-  const auto &parameters = info.getParameters();
   for (auto it = params["kwargs"].begin(); it != params["kwargs"].end(); ++it) {
     const std::string name = it.key();
     size_t index = parameterCount;
@@ -270,9 +294,57 @@ PhObject *resolveObject(const Json &params) {
 std::string reflectedTypeName(const std::type_info *type) {
   if (!type)
     return {};
+  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(type))
+    return enumInfo->getName();
   if (auto *reflectedType = PhTypeRegistry::getType(type))
     return reflectedType->getName();
   return PhTypeTraits::demangle(type->name());
+}
+
+Json enumJson(const PhEnumInfo &enumInfo) {
+  Json values = Json::object();
+  Json valueList = Json::array();
+  for (const auto &[name, value] : enumInfo.getValues()) {
+    values[name] = value;
+    valueList.push_back({{"name", name}, {"value", value}});
+  }
+  return Json{{"name", enumInfo.getName()},
+              {"flags", enumInfo.isFlags()},
+              {"inner", enumInfo.isInnerEnum()},
+              {"parent", enumInfo.getParentType()
+                             ? Json(enumInfo.getParentType()->getName())
+                             : Json(nullptr)},
+              {"values", values},
+              {"valueList", valueList}};
+}
+
+const PhEnumInfo *enumInfoFromMetadata(const PhVariant &value) {
+  if (!value.isValid())
+    return nullptr;
+  const std::string enumName = value.toString();
+  if (enumName.empty())
+    return nullptr;
+  return PhTypeRegistry::getEnumInfoByName(enumName);
+}
+
+const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property) {
+  if (auto *type = property.getType()) {
+    if (auto *enumInfo = type->getEnumInfo())
+      return enumInfo;
+  }
+  return enumInfoFromMetadata(property.getMetadata("enum"));
+}
+
+const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter) {
+  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameter.getType()))
+    return enumInfo;
+  return enumInfoFromMetadata(parameter.getMetadata("enum"));
+}
+
+PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo) {
+  if (!enumInfo || !value.isString())
+    return value;
+  return enumInfo->toVariant(enumInfo->fromString(value.toString()));
 }
 
 Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
@@ -280,6 +352,14 @@ Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
   for (const auto &parameter : parameters) {
     Json item = {{"name", parameter.getName()},
                  {"type", reflectedTypeName(parameter.getType())}};
+    if (const PhEnumInfo *enumInfo = enumInfoForParameter(parameter)) {
+      const Json enumInfoJson = enumJson(*enumInfo);
+      item["enumName"] = enumInfo->getName();
+      item["enumFlags"] = enumInfo->isFlags();
+      item["enumValues"] = enumInfoJson["values"];
+      item["enumValueList"] = enumInfoJson["valueList"];
+      item["enum"] = enumInfoJson;
+    }
     if (parameter.hasDefaultValue())
       item["default"] = PhReflectionRpc::toJson(parameter.getDefaultValue());
     Json metadata = Json::object();
@@ -289,6 +369,45 @@ Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
       item["metadata"] = std::move(metadata);
     result.push_back(std::move(item));
   }
+  return result;
+}
+
+Json signalJson(const PhSignalInfo &signalInfo,
+                const PhTypeInfo *declaringType) {
+  return Json{{"name", signalInfo.getName()},
+              {"declaringType",
+               declaringType ? Json(declaringType->getName()) : Json("")},
+              {"eventType", reflectedTypeName(signalInfo.getEventType())}};
+}
+
+Json directSignalsJson(const PhTypeInfo &type) {
+  Json result = Json::array();
+  for (size_t i = 0; i < type.getSignalCount(); ++i) {
+    if (const PhSignalInfo *signalInfo = type.getSignalAt(i))
+      result.push_back(signalJson(*signalInfo, &type));
+  }
+  return result;
+}
+
+void appendAllSignalsJson(PhTypeInfo *type, Json &result,
+                          std::set<std::string> &seen) {
+  if (!type)
+    return;
+
+  for (size_t i = 0; i < type->getSignalCount(); ++i) {
+    const PhSignalInfo *signalInfo = type->getSignalAt(i);
+    if (signalInfo && seen.insert(signalInfo->getName()).second)
+      result.push_back(signalJson(*signalInfo, type));
+  }
+
+  for (auto *base : PhTypeRegistry::getBaseTypes(type))
+    appendAllSignalsJson(base, result, seen);
+}
+
+Json allSignalsJson(PhTypeInfo *type) {
+  Json result = Json::array();
+  std::set<std::string> seen;
+  appendAllSignalsJson(type, result, seen);
   return result;
 }
 
@@ -336,6 +455,14 @@ Json describeProperty(PhTypeInfo *type, PhObject *object,
        property->getType() ? property->getType()->getName() : std::string()},
       {"readOnly", property->isReadOnly()},
       {"value", PhReflectionRpc::toJson(property->getValue(adjusted))}};
+  if (const PhEnumInfo *enumInfo = enumInfoForProperty(*property)) {
+    const Json enumInfoJson = enumJson(*enumInfo);
+    result["enumName"] = enumInfo->getName();
+    result["enumFlags"] = enumInfo->isFlags();
+    result["enumValues"] = enumInfoJson["values"];
+    result["enumValueList"] = enumInfoJson["valueList"];
+    result["enum"] = enumInfoJson;
+  }
   Json metadata = propertyMetadataJson(*property);
   if (!metadata.empty())
     result["metadata"] = std::move(metadata);
@@ -487,7 +614,12 @@ Json PhReflectionRpc::getProperty(const Json &params) {
 Json PhReflectionRpc::setProperty(const Json &params) {
   void *adjusted = nullptr;
   PhPropertyInfo *prop = resolveProperty(params, adjusted);
-  return prop->setValue(adjusted, fromJson(params.at("value")));
+  PhVariant value = fromJson(params.at("value"));
+  if (const PhEnumInfo *enumInfo = enumInfoForProperty(*prop))
+    value = coerceEnum(value, enumInfo);
+  else if (prop->getType())
+    value = coerce(value, &prop->getType()->getTypeInfo());
+  return prop->setValue(adjusted, value);
 }
 
 Json PhReflectionRpc::getProperties(const Json &params) {
@@ -545,7 +677,8 @@ Json PhReflectionRpc::describeObject(const Json &params) {
               {"baseTypes", baseTypesJson(*type)},
               {"typeMetadata", typeMetadataJson(*type)},
               {"properties", properties},
-              {"methods", methods}};
+              {"methods", methods},
+              {"signals", allSignalsJson(type)}};
 }
 
 Json PhReflectionRpc::describe(const Json &params) {
@@ -582,28 +715,114 @@ Json PhReflectionRpc::describe(const Json &params) {
         {"name", prop->getName()},
         {"type", prop->getType() ? prop->getType()->getName() : std::string()},
         {"readOnly", prop->isReadOnly()}};
+    if (const PhEnumInfo *enumInfo = enumInfoForProperty(*prop)) {
+      const Json enumInfoJson = enumJson(*enumInfo);
+      item["enumName"] = enumInfo->getName();
+      item["enumFlags"] = enumInfo->isFlags();
+      item["enumValues"] = enumInfoJson["values"];
+      item["enumValueList"] = enumInfoJson["valueList"];
+      item["enum"] = enumInfoJson;
+    }
     Json metadata = propertyMetadataJson(*prop);
     if (!metadata.empty())
       item["metadata"] = std::move(metadata);
     properties.push_back(std::move(item));
   }
-  Json result = {
-      {"name", type->getName()},         {"baseTypes", baseTypesJson(*type)},
-      {"constructors", constructors},    {"methods", methods},
-      {"properties", properties},        {"abstract", type->isAbstract()},
-      {"singleton", type->isSingleton()}};
+  Json result = {{"name", type->getName()},
+                 {"baseTypes", baseTypesJson(*type)},
+                 {"constructors", constructors},
+                 {"methods", methods},
+                 {"signals", directSignalsJson(*type)},
+                 {"allSignals", allSignalsJson(type)},
+                 {"properties", properties},
+                 {"abstract", type->isAbstract()},
+                 {"singleton", type->isSingleton()},
+                 {"enum", type->isEnum()}};
+  if (type->isEnum()) {
+    if (const PhEnumInfo *enumInfo = type->getEnumInfo()) {
+      const Json enumInfoJson = enumJson(*enumInfo);
+      result["enumInfo"] = enumInfoJson;
+      result["enumValues"] = enumInfoJson["values"];
+      result["enumValueList"] = enumInfoJson["valueList"];
+    }
+  }
   Json metadata = typeMetadataJson(*type);
   if (!metadata.empty())
     result["metadata"] = std::move(metadata);
   return result;
 }
 
-Json PhReflectionRpc::listTypes(const Json &) {
+bool jsonBool(const Json &params, const char *camelName, const char *snakeName,
+              bool fallback) {
+  if (params.contains(camelName))
+    return params.at(camelName).get<bool>();
+  if (params.contains(snakeName))
+    return params.at(snakeName).get<bool>();
+  return fallback;
+}
+
+PhTypeInfo *baseTypeFromListParams(const Json &params) {
+  if (!params.contains("base") || params.at("base").is_null())
+    return nullptr;
+
+  const std::string baseName = params.at("base").get<std::string>();
+  PhTypeInfo *baseType = PhTypeRegistry::getTypeByName(baseName);
+  if (!baseType) {
+    throw Error{
+        PhJsonRpcPeer::kInvalidParams, "unknown base type: " + baseName, {}};
+  }
+  return baseType;
+}
+
+Json PhReflectionRpc::listTypes(const Json &params) {
+  PhTypeInfo *baseType = baseTypeFromListParams(params);
+  const bool constructibleOnly =
+      jsonBool(params, "constructibleOnly", "constructible_only", false);
+  const bool includeAbstract =
+      jsonBool(params, "includeAbstract", "include_abstract", true);
+  const bool includeEnums =
+      jsonBool(params, "includeEnums", "include_enums", true);
+
   Json names = Json::array();
   for (auto *type : PhTypeRegistry::getAllTypes()) {
+    if (!type)
+      continue;
+    if (baseType && type != baseType && !type->isDerivedFrom(baseType))
+      continue;
+    if (!includeEnums && type->isEnum())
+      continue;
+    if (!includeAbstract && type->isAbstract())
+      continue;
+    if (constructibleOnly &&
+        (type->isAbstract() ||
+         (!type->isSingleton() && type->getConstructorCount() == 0))) {
+      continue;
+    }
     names.push_back(type->getName());
   }
+  std::sort(names.begin(), names.end());
   return names;
+}
+
+Json PhReflectionRpc::listEnums(const Json &) {
+  Json names = Json::array();
+  for (auto *enumInfo : PhTypeRegistry::getAllEnums()) {
+    if (enumInfo)
+      names.push_back(enumInfo->getName());
+  }
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
+Json PhReflectionRpc::describeEnum(const Json &params) {
+  const std::string enumName = params.contains("enum")
+                                   ? params.at("enum").get<std::string>()
+                                   : params.at("name").get<std::string>();
+  PhEnumInfo *enumInfo = PhTypeRegistry::getEnumInfoByName(enumName);
+  if (!enumInfo) {
+    throw Error{PhJsonRpcPeer::kInvalidParams, "unknown enum: " + enumName, {}};
+  }
+  return enumJson(*enumInfo);
 }
 
 void PhReflectionRpc::install(PhJsonRpcPeer &peer) {
@@ -615,4 +834,6 @@ void PhReflectionRpc::install(PhJsonRpcPeer &peer) {
   peer.setMethod("reflect.describeObject", &PhReflectionRpc::describeObject);
   peer.setMethod("reflect.describe", &PhReflectionRpc::describe);
   peer.setMethod("reflect.listTypes", &PhReflectionRpc::listTypes);
+  peer.setMethod("reflect.listEnums", &PhReflectionRpc::listEnums);
+  peer.setMethod("reflect.describeEnum", &PhReflectionRpc::describeEnum);
 }

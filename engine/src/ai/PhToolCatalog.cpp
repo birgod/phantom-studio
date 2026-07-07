@@ -248,16 +248,37 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
 } // namespace
 
 void PhToolCatalog::installReflectionTools() {
-  add({"engine_list_types", "List all reflected engine type names.",
+  add({"engine_list_types",
+       "List reflected engine type names. Optional params: base, "
+       "constructibleOnly, includeAbstract, includeEnums.",
+       [] {
+         Json schema = objectSchema({});
+         schema["properties"]["base"] = {{"type", "string"}};
+         schema["properties"]["constructibleOnly"] = {{"type", "boolean"}};
+         schema["properties"]["includeAbstract"] = {{"type", "boolean"}};
+         schema["properties"]["includeEnums"] = {{"type", "boolean"}};
+         return schema;
+       }(),
+       [](const Json &args) {
+         return reflect([&] { return PhReflectionRpc::listTypes(args); });
+       }});
+
+  add({"engine_list_enums", "List all reflected engine enum names.",
        Json{{"type", "object"}, {"properties", Json::object()}},
        [](const Json &) {
-         return reflect([] { return PhReflectionRpc::listTypes(); });
+         return reflect([] { return PhReflectionRpc::listEnums(); });
        }});
 
   add({"engine_describe_type",
        "Describe a reflected type: its methods and properties.",
        objectSchema({"type"}), [](const Json &args) {
          return reflect([&] { return PhReflectionRpc::describe(args); });
+       }});
+
+  add({"engine_describe_enum",
+       "Describe a reflected enum: values, flags, and owning type.",
+       objectSchema({"enum"}), [](const Json &args) {
+         return reflect([&] { return PhReflectionRpc::describeEnum(args); });
        }});
 
   add({"object_describe",
