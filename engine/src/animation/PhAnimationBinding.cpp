@@ -1,7 +1,9 @@
 #include "PhAnimationBinding.hpp"
 #include "PhObject.hpp"
+#include "PhPropertyEditSession.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
+#include "PhVariant.hpp"
 
 void PhAnimationBinding::setObjectId(std::string id) {
   if (id == _objectId)
@@ -23,9 +25,15 @@ void PhAnimationBinding::resolve(PhScene *scene) {
     _resolved.reset();
 }
 
+void PhAnimationBinding::apply(const PhVariant &value) const {
+  if (auto *obj = _resolved.get())
+    PhPropertyEditSession::applyDirect(obj, _path, value);
+}
+
 PH_REGISTRATION {
   PhType<PhAnimationBinding>("PhAnimationBinding")
       .constructor<>()
+      .property("path", &PhAnimationBinding::path, &PhAnimationBinding::setPath)
       .property("objectId", &PhAnimationBinding::objectId,
                 &PhAnimationBinding::setObjectId);
 }

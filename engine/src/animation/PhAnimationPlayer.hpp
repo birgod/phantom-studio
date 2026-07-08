@@ -2,65 +2,80 @@
 
 #include "PhAnimationBinding.hpp"
 #include "PhAnimationClip.hpp"
+#include "PhSequence.hpp"
 #include "PhApi.hpp"
 #include <string>
 #include <vector>
 
 class PhScene;
 
-// Scene-side playback core: owns a clip, a playhead, and a binding table (one
-// binding per clip track, aligned by index). advance() moves the playhead;
-// evaluate() samples the clip and writes each track's value onto its bound
-// object via reflection. Not a component itself so 2D/3D/graph hosts can share
-// it. A future PhSequence reuses the same binding + apply path.
+// Scene-side playback core: owns a source (an embedded clip or sequence), a
+// playhead, and a path-keyed binding table. advance() moves the playhead;
+// evaluate() samples the source into {path, value} pairs and writes each onto
+// the object bound to that path via reflection. Source-agnostic (clip and
+// sequence share the sampleAll contract) and component-agnostic so 2D/3D/graph
+// hosts can share it.
 class PH_API PhAnimationPlayer {
 public:
   PhAnimationPlayer() = default;
 
+  // ── Source: embedded clip (default) or sequence ──────────────────────────
   PhAnimationClip &clip() { return _clip; }
   const PhAnimationClip &clip() const { return _clip; }
   void setClip(PhAnimationClip clip);
-
-  // Non-owning external clip (e.g. a resource's clip). While set it overrides
-  // the embedded clip for all playback; the caller keeps it alive. Pass nullptr
-  // to fall back to the embedded clip.
+  // Non-owning external clip (e.g. a resource's clip); overrides the embedded
+  // clip while set. The caller keeps it alive.
   void setClipOverride(const PhAnimationClip *clip);
   const PhAnimationClip &activeClip() const {
     return _clipOverride ? *_clipOverride : _clip;
   }
 
+  PhSequence &sequence() { return _sequence; }
+  const PhSequence &sequence() const { return _sequence; }
+  void setSequence(PhSequence sequence);
+  bool useSequence() const { return _useSequence; }
+  void setUseSequence(bool useSequence);
+
+  // ── Bindings (path -> object id) ─────────────────────────────────────────
   std::vector<PhAnimationBinding> &bindings() { return _bindings; }
   const std::vector<PhAnimationBinding> &bindings() const { return _bindings; }
   void setBindings(std::vector<PhAnimationBinding> bindings);
-  // Bind a single track, or every track, to a target object id.
-  void setTarget(size_t trackIndex, std::string objectId);
+  // Bind one path, or every source path, to a target object id.
+  void setTarget(const std::string &path, const std::string &objectId);
   void setTargetAll(const std::string &objectId);
 
+  // ── Playback ─────────────────────────────────────────────────────────────
   bool playing() const { return _playing; }
   void setPlaying(bool playing) { _playing = playing; }
   void play() { _playing = true; }
   void pause() { _playing = false; }
-  void stop(); // pause and rewind to 0
+  void stop();
 
   double time() const { return _time; }
   void setTime(double time) { _time = time; }
   double speed() const { return _speed; }
   void setSpeed(double speed) { _speed = speed; }
-  double duration() const { return activeClip().effectiveDuration(); }
+  double duration() const { return sourceDuration(); }
 
-  // Advance the playhead when playing; a non-looping clip stops at its end.
   void advance(double deltaTime);
-  // Resolve every binding against the scene (sizes the table to the tracks).
   void resolve(PhScene *scene);
-  // Sample at the current time and apply to bound objects (resolves first).
   void evaluate(PhScene *scene);
 
 private:
+  double sourceDuration() const;
+  bool sourceLoops() const;
+  std::vector<PhAnimationClip::Sample> sampleSource(double time) const;
+  std::vector<std::string> sourcePaths() const;
+  PhAnimationBinding *findBinding(const std::string &path);
+  // Ensure a binding exists for every source path (default target applied).
   void syncBindings();
 
   PhAnimationClip _clip;
   const PhAnimationClip *_clipOverride = nullptr; // non-owning
-  std::vector<PhAnimationBinding> _bindings;      // aligned to activeClip tracks
+  PhSequence _sequence;
+  bool _useSequence = false;
+  std::vector<PhAnimationBinding> _bindings; // keyed by path
+  std::string _defaultTarget;
   double _time = 0.0;
   double _speed = 1.0;
   bool _playing = false;

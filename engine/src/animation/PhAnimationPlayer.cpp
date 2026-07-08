@@ -1,12 +1,35 @@
 #include "PhAnimationPlayer.hpp"
-#include "PhObject.hpp"
-#include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
+#include <algorithm>
+
+PhAnimationBinding *PhAnimationPlayer::findBinding(const std::string &path) {
+  for (auto &b : _bindings)
+    if (b.path() == path)
+      return &b;
+  return nullptr;
+}
+
+std::vector<std::string> PhAnimationPlayer::sourcePaths() const {
+  std::vector<std::string> paths;
+  auto add = [&](const std::string &p) {
+    if (std::find(paths.begin(), paths.end(), p) == paths.end())
+      paths.push_back(p);
+  };
+  if (_useSequence) {
+    for (const auto &item : _sequence.items())
+      for (const auto &tr : item.clip.tracks())
+        add(tr.path());
+  } else {
+    for (const auto &tr : activeClip().tracks())
+      add(tr.path());
+  }
+  return paths;
+}
 
 void PhAnimationPlayer::syncBindings() {
-  const size_t trackCount = activeClip().tracks().size();
-  if (_bindings.size() != trackCount)
-    _bindings.resize(trackCount);
+  for (const auto &p : sourcePaths())
+    if (!findBinding(p))
+      _bindings.emplace_back(p, _defaultTarget);
 }
 
 void PhAnimationPlayer::setClip(PhAnimationClip clip) {
@@ -19,18 +42,31 @@ void PhAnimationPlayer::setClipOverride(const PhAnimationClip *clip) {
   syncBindings();
 }
 
+void PhAnimationPlayer::setSequence(PhSequence sequence) {
+  _sequence = std::move(sequence);
+  syncBindings();
+}
+
+void PhAnimationPlayer::setUseSequence(bool useSequence) {
+  _useSequence = useSequence;
+  syncBindings();
+}
+
 void PhAnimationPlayer::setBindings(std::vector<PhAnimationBinding> bindings) {
   _bindings = std::move(bindings);
   syncBindings();
 }
 
-void PhAnimationPlayer::setTarget(size_t trackIndex, std::string objectId) {
-  syncBindings();
-  if (trackIndex < _bindings.size())
-    _bindings[trackIndex].setObjectId(std::move(objectId));
+void PhAnimationPlayer::setTarget(const std::string &path,
+                                  const std::string &objectId) {
+  if (auto *b = findBinding(path))
+    b->setObjectId(objectId);
+  else
+    _bindings.emplace_back(path, objectId);
 }
 
 void PhAnimationPlayer::setTargetAll(const std::string &objectId) {
+  _defaultTarget = objectId;
   syncBindings();
   for (auto &b : _bindings)
     b.setObjectId(objectId);
@@ -41,13 +77,27 @@ void PhAnimationPlayer::stop() {
   _time = 0.0;
 }
 
+double PhAnimationPlayer::sourceDuration() const {
+  return _useSequence ? _sequence.effectiveDuration()
+                      : activeClip().effectiveDuration();
+}
+
+bool PhAnimationPlayer::sourceLoops() const {
+  return _useSequence ? false : activeClip().loop();
+}
+
+std::vector<PhAnimationClip::Sample>
+PhAnimationPlayer::sampleSource(double time) const {
+  return _useSequence ? _sequence.sampleAll(time)
+                      : activeClip().sampleAll(time);
+}
+
 void PhAnimationPlayer::advance(double deltaTime) {
   if (!_playing)
     return;
   _time += deltaTime * _speed;
-  const double dur = activeClip().effectiveDuration();
-  if (dur > 0.0 && !activeClip().loop()) {
-    // Clamp and auto-stop at the ends of a non-looping clip.
+  const double dur = sourceDuration();
+  if (dur > 0.0 && !sourceLoops()) {
     if (_time >= dur) {
       _time = dur;
       _playing = false;
@@ -66,18 +116,10 @@ void PhAnimationPlayer::resolve(PhScene *scene) {
 
 void PhAnimationPlayer::evaluate(PhScene *scene) {
   resolve(scene);
-  const PhAnimationClip &clip = activeClip();
-  const double ct = clip.mapTime(_time);
-  const auto &tracks = clip.tracks();
-  for (size_t i = 0; i < tracks.size(); ++i) {
-    if (tracks[i].empty() || i >= _bindings.size())
+  for (const auto &sample : sampleSource(_time)) {
+    if (!sample.value.isValid())
       continue;
-    PhObject *obj = _bindings[i].object();
-    if (!obj)
-      continue;
-    PhVariant value = tracks[i].sample(ct);
-    if (!value.isValid())
-      continue;
-    PhPropertyEditSession::applyDirect(obj, tracks[i].path(), value);
+    if (auto *b = findBinding(sample.path))
+      b->apply(sample.value);
   }
 }

@@ -4,6 +4,7 @@
 #include <PhNode3d.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhScene3d.hpp>
+#include <PhSequence.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVector.hpp>
 #include <gtest/gtest.h>
@@ -25,6 +26,18 @@ PhAnimationClip makePositionClip() {
 PhAnimationComponent3d *addPlayer(PhNode3d *node) {
   return static_cast<PhAnimationComponent3d *>(
       node->createComponent("PhAnimationComponent3d"));
+}
+
+// position.x ramps from -> to over 1 second.
+PhAnimationClip clipX(double from, double to) {
+  PhAnimationClip clip;
+  auto &track = clip.track("position", "PhVector3f");
+  track.ensureChannels(3);
+  track.channel(0).insertKey({0.0, from, PhKeyInterp::Linear});
+  track.channel(0).insertKey({1.0, to, PhKeyInterp::Linear});
+  track.channel(1).insertKey({0.0, 0.0});
+  track.channel(2).insertKey({0.0, 0.0});
+  return clip;
 }
 
 } // namespace
@@ -121,4 +134,32 @@ TEST(PhAnimationPlayerTest, ComponentSerializesClipAndBinding) {
   EXPECT_EQ(restored.player().clip().tracks()[0].path(), "position");
   ASSERT_EQ(restored.player().bindings().size(), 1u);
   EXPECT_EQ(restored.player().bindings()[0].objectId(), "cube");
+}
+
+TEST(PhAnimationPlayerTest, SequenceDrivesTargetAcrossTimeline) {
+  PhScene3d scene;
+  auto *target = scene.createNode("Cube");
+  target->setId("cube");
+  auto *host = scene.createNode("Anim");
+  auto *player = addPlayer(host);
+
+  // Two clips placed back to back on the sequence timeline.
+  PhSequence seq;
+  seq.addItem(clipX(0.0, 10.0), 0.0);  // t in [0,1): x 0 -> 10
+  seq.addItem(clipX(10.0, 0.0), 1.0);  // t in [1,2): x 10 -> 0
+  player->setSequence(seq);
+  player->setUseSequence(true);
+  player->setTargetId("cube");
+
+  player->setTime(0.5);
+  player->evaluateNow();
+  EXPECT_NEAR(target->transform().position().x(), 5.0f, 1e-4);
+
+  player->setTime(1.5);
+  player->evaluateNow();
+  EXPECT_NEAR(target->transform().position().x(), 5.0f, 1e-4);
+
+  player->setTime(1.0);
+  player->evaluateNow();
+  EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);
 }
