@@ -3,7 +3,10 @@ cmake_minimum_required(VERSION 3.16)
 project(PhantomLightGBM)
 
 if(USE_CONAN)
-    conan_install()
+    # LightGBM 4.6.0 passes runtime format strings to fmt::format_to_n; fmt's
+    # consteval format-string check (fmt >= 10) rejects that under gcc/C++20.
+    # Define FMT_CONSTEVAL to empty so fmt's format-string ctor is not consteval.
+    conan_install(CONFIGS "tools.build:cxxflags=['-DFMT_CONSTEVAL=']")
 endif()
 
 find_package(LightGBM CONFIG REQUIRED)

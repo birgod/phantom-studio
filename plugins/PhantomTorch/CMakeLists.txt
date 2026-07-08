@@ -2,6 +2,17 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomTorch)
 
+# Opt-in: libtorch/2.9.1 currently fails to build from source under gcc 16 (an
+# abseil std-ordering incompatibility deep in its dependency tree). The plugin
+# code is complete; enable this once a buildable libtorch is available:
+#   cmake -DPH_ENABLE_TORCH=ON ...
+option(PH_ENABLE_TORCH "Build the PhantomTorch (libtorch) plugin" OFF)
+
+if(NOT PH_ENABLE_TORCH)
+    message(STATUS "PhantomTorch disabled (set PH_ENABLE_TORCH=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     conan_install()
 endif()
