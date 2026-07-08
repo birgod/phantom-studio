@@ -175,11 +175,17 @@ PhMlBackend *PhMlServer::getDefaultBackend() const {
 std::unique_ptr<PhMlSession>
 PhMlServer::createSession(const PhModelDesc &desc) const {
   PhMlBackend *backend = nullptr;
-  if (!desc.backend.empty())
+  if (!desc.backend.empty()) {
+    // An explicitly named backend must exist; no silent fallback to default.
     backend = getBackend(desc.backend);
-  if (!backend && !desc.path.empty())
+    if (!backend)
+      return nullptr;
+  } else if (!desc.path.empty()) {
     backend = findBackendForPath(desc.path);
-  if (!backend)
+    if (!backend)
+      backend = getDefaultBackend();
+  } else {
     backend = getDefaultBackend();
+  }
   return backend ? backend->createSession(desc) : nullptr;
 }

@@ -1,0 +1,42 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhMlTypes.hpp"
+#include "PhResource.hpp"
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhMlSession;
+
+// Asset wrapper for a machine-learning model (ONNX / TorchScript / LightGBM /
+// ...). Holds the model file path (asset source) plus reflected backend/device
+// selection, and on load creates a resident PhMlSession through PhMlServer. The
+// concrete framework lives in a plugin; this resource is backend-agnostic.
+class PH_API PhModelResource : public PhResource {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhModelResource();
+  ~PhModelResource() override;
+
+  // Asset source (model file). Stored here; the session is built lazily on load.
+  bool loadSource(const std::string &path) override;
+
+  // Explicit backend name ("" = resolve by file extension / default) and device.
+  const std::string &backend() const;
+  void setBackend(const std::string &backend);
+  PhMlDevice device() const;
+  void setDevice(PhMlDevice device);
+
+  // Resident session and its I/O specs. Null / empty until loaded.
+  PhMlSession *session() const;
+  std::vector<PhTensorSpec> inputSpecs() const;
+  std::vector<PhTensorSpec> outputSpecs() const;
+
+protected:
+  void onLoad() override;
+  void onUnload() override;
+};
