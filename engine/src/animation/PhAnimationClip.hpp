@@ -1,0 +1,55 @@
+#pragma once
+
+#include "PhAnimationTrack.hpp"
+#include "PhApi.hpp"
+#include "PhFrameRate.hpp"
+#include "PhVariant.hpp"
+#include <string>
+#include <vector>
+
+// A reusable, self-contained animation: a set of property tracks plus timing
+// metadata. Pure data with no residency, no scene knowledge and a deterministic
+// sampleAll(t), so it is unit-testable and can be embedded, generated
+// procedurally, or wrapped by a PhAnimationClipResource for asset sharing.
+class PH_API PhAnimationClip {
+public:
+  struct Sample {
+    std::string path;
+    PhVariant value;
+  };
+
+  PhAnimationClip() = default;
+
+  const std::vector<PhAnimationTrack> &tracks() const { return _tracks; }
+  std::vector<PhAnimationTrack> getTracks() const { return _tracks; }
+  void setTracks(std::vector<PhAnimationTrack> tracks) {
+    _tracks = std::move(tracks);
+  }
+  // Track for a property path, creating one bound to typeName if absent.
+  PhAnimationTrack &track(const std::string &path, const std::string &typeName);
+  PhAnimationTrack *findTrack(const std::string &path);
+
+  bool loop() const { return _loop; }
+  void setLoop(bool loop) { _loop = loop; }
+
+  PhFrameRate frameRate() const { return _frameRate; }
+  void setFrameRate(PhFrameRate rate) { _frameRate = rate; }
+
+  // Explicit duration; when <= 0 the effective duration is the last keyframe
+  // across all tracks (see effectiveDuration()).
+  double duration() const { return _duration; }
+  void setDuration(double duration) { _duration = duration; }
+  double effectiveDuration() const;
+
+  // Map a raw playhead time to clip-local time, honoring loop and duration.
+  double mapTime(double time) const;
+
+  // Sample every non-empty track at time t (looped/clamped via mapTime).
+  std::vector<Sample> sampleAll(double time) const;
+
+private:
+  std::vector<PhAnimationTrack> _tracks;
+  double _duration = 0.0;
+  PhFrameRate _frameRate = PhFrameRate::Fps_60;
+  bool _loop = false;
+};

@@ -1,0 +1,10 @@
+foreach(test PhAnimationChannelTest PhAnimationClipTest PhAnimationAdapterTest)
+    add_executable(${test} ${CMAKE_CURRENT_SOURCE_DIR}/${test}.cpp)
+    target_link_libraries(${test} PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+    set_target_properties(${test} PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+        PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    )
+    ph_gtest_discover_tests(${test})
+endforeach()
