@@ -16,6 +16,8 @@ enum class PhTensorDType : uint8_t {
   Int32,
   UInt8,
   Bool,
+  // Appended after the original set to keep existing values stable.
+  Float64,
 };
 
 PH_API size_t phDTypeSize(PhTensorDType dtype);
@@ -62,6 +64,8 @@ public:
   // Typed views; null when dtype does not match.
   float *floatData();
   const float *floatData() const;
+  double *doubleData();
+  const double *doubleData() const;
 
   // Float32 helpers (no-op when dtype != Float32).
   void fill(float value);

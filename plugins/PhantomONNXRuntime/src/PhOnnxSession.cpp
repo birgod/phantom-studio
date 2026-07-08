@@ -16,6 +16,8 @@ PhTensorDType fromOnnx(ONNXTensorElementDataType dt) {
   switch (dt) {
   case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT:
     return PhTensorDType::Float32;
+  case ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE:
+    return PhTensorDType::Float64;
   case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16:
     return PhTensorDType::Float16;
   case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64:
@@ -35,6 +37,8 @@ ONNXTensorElementDataType toOnnx(PhTensorDType dt) {
   switch (dt) {
   case PhTensorDType::Float32:
     return ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT;
+  case PhTensorDType::Float64:
+    return ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE;
   case PhTensorDType::Float16:
     return ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16;
   case PhTensorDType::Int64:

@@ -11,6 +11,8 @@ PhTensorDType fromScalar(c10::ScalarType t) {
   switch (t) {
   case torch::kFloat32:
     return PhTensorDType::Float32;
+  case torch::kFloat64:
+    return PhTensorDType::Float64;
   case torch::kFloat16:
     return PhTensorDType::Float16;
   case torch::kInt64:
@@ -28,6 +30,8 @@ PhTensorDType fromScalar(c10::ScalarType t) {
 
 c10::ScalarType toScalar(PhTensorDType t) {
   switch (t) {
+  case PhTensorDType::Float64:
+    return torch::kFloat64;
   case PhTensorDType::Float16:
     return torch::kFloat16;
   case PhTensorDType::Int64:

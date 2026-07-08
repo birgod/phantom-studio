@@ -9,6 +9,7 @@ size_t phDTypeSize(PhTensorDType dtype) {
   case PhTensorDType::Float16:
     return 2;
   case PhTensorDType::Int64:
+  case PhTensorDType::Float64:
     return 8;
   case PhTensorDType::UInt8:
   case PhTensorDType::Bool:
@@ -22,6 +23,8 @@ const char *phDTypeName(PhTensorDType dtype) {
   switch (dtype) {
   case PhTensorDType::Float32:
     return "float32";
+  case PhTensorDType::Float64:
+    return "float64";
   case PhTensorDType::Float16:
     return "float16";
   case PhTensorDType::Int64:
@@ -104,6 +107,17 @@ float *PhTensor::floatData() {
 const float *PhTensor::floatData() const {
   return _impl->dtype == PhTensorDType::Float32
              ? reinterpret_cast<const float *>(data())
+             : nullptr;
+}
+
+double *PhTensor::doubleData() {
+  return _impl->dtype == PhTensorDType::Float64
+             ? reinterpret_cast<double *>(data())
+             : nullptr;
+}
+const double *PhTensor::doubleData() const {
+  return _impl->dtype == PhTensorDType::Float64
+             ? reinterpret_cast<const double *>(data())
              : nullptr;
 }
 
