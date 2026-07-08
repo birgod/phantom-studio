@@ -15,6 +15,7 @@
 #include "PhOutputModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
+#include "PhTimelineModel.hpp"
 #include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
 #include "PhSceneView.hpp"
@@ -449,12 +450,16 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // scene tab. Every panel/viewport reports its picks to _selection and
   // reflects the result itself, so this is the only place that fans selection
   // out to the Inspector — adding a new scene type needs no change here.
+  _timelineModel = new PhTimelineModel(this);
+  _timelineModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+
   _selection = new PhSelectionModel(this);
   _outlinerModel->setSelectionModel(_selection);
   connect(_selection, &PhSelectionModel::changed, this,
           [this](const PhSelectionModel::Selection &sel) {
             activateSceneForId(sel.sceneId);
             _propertyModel->setSelection(sel);
+            _timelineModel->setSelection(sel);
           });
   connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
           &PhMainWindow::persistOpenScenes);
@@ -655,6 +660,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *outputDock =
       createPanelDock("Output", "qrc:/src/output/OutputPanel.qml",
                       {{"outputModel", _outputModel}});
+  auto *timelineDock =
+      createPanelDock("Timeline", "qrc:/src/timeline/TimelinePanel.qml",
+                      {{"timelineModel", _timelineModel}});
+
   _agentModel = new PhAgentModel(this);
   auto *agentDock = createPanelDock("Agent", "qrc:/src/agent/AgentPanel.qml",
                                     {{"agentModel", _agentModel}});
@@ -673,6 +682,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, consoleDock,
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, outputDock,
+                              assetsArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, timelineDock,
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, agentDock, assetsArea);
   // Tabbing raises the last added dock; the browser is the everyday tab.

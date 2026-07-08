@@ -1,7 +1,10 @@
 #include "PhAnimationClip.hpp"
+#include "PhAnimationValueAdapter.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <span>
 
 PhAnimationTrack &PhAnimationClip::track(const std::string &path,
                                          const std::string &typeName) {
@@ -17,6 +20,59 @@ PhAnimationTrack *PhAnimationClip::findTrack(const std::string &path) {
     if (t.path() == path)
       return &t;
   return nullptr;
+}
+
+bool PhAnimationClip::removeTrack(const std::string &path) {
+  auto it = std::find_if(_tracks.begin(), _tracks.end(),
+                         [&](const PhAnimationTrack &t) {
+                           return t.path() == path;
+                         });
+  if (it == _tracks.end())
+    return false;
+  _tracks.erase(it);
+  return true;
+}
+
+void PhAnimationClip::setKeyframe(const std::string &path,
+                                  const std::string &typeName, size_t channel,
+                                  const PhKeyframe &key) {
+  PhAnimationTrack &tr = track(path, typeName);
+  tr.channel(channel).insertKey(key);
+}
+
+bool PhAnimationClip::removeKeyframe(const std::string &path, size_t channel,
+                                     double time) {
+  PhAnimationTrack *tr = findTrack(path);
+  if (!tr || channel >= tr->channels().size())
+    return false;
+  PhAnimationChannel &ch = tr->channel(channel);
+  for (size_t i = 0; i < ch.keys().size(); ++i) {
+    if (std::abs(ch.keys()[i].time - time) < 1e-9) {
+      ch.removeKey(i);
+      return true;
+    }
+  }
+  return false;
+}
+
+void PhAnimationClip::recordValue(const std::string &path,
+                                  const std::string &typeName, double time,
+                                  const PhVariant &currentValue,
+                                  PhKeyInterp interp) {
+  PhAnimationTrack &tr = track(path, typeName);
+  PhAnimationValueAdapter *adapter =
+      PhAnimationAdapterRegistry::find(typeName);
+  if (!adapter)
+    adapter = PhAnimationAdapterRegistry::scalarFallback();
+  const int n = adapter->channelCount();
+  tr.ensureChannels(static_cast<size_t>(n));
+
+  std::array<double, 8> comps{};
+  adapter->decompose(currentValue,
+                     std::span<double>(comps.data(), static_cast<size_t>(n)));
+  for (int c = 0; c < n; ++c)
+    tr.channel(static_cast<size_t>(c))
+        .insertKey(PhKeyframe(time, comps[static_cast<size_t>(c)], interp));
 }
 
 double PhAnimationClip::effectiveDuration() const {

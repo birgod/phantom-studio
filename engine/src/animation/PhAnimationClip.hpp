@@ -28,6 +28,19 @@ public:
   // Track for a property path, creating one bound to typeName if absent.
   PhAnimationTrack &track(const std::string &path, const std::string &typeName);
   PhAnimationTrack *findTrack(const std::string &path);
+  bool removeTrack(const std::string &path);
+
+  // --- Authoring ---
+  // Insert/replace one channel key, creating the track and channels as needed.
+  void setKeyframe(const std::string &path, const std::string &typeName,
+                   size_t channel, const PhKeyframe &key);
+  bool removeKeyframe(const std::string &path, size_t channel, double time);
+  // Auto-key: decompose a property's current value through its adapter and set
+  // a key on every channel at `time`. This is the primitive the editor records
+  // on a property edit.
+  void recordValue(const std::string &path, const std::string &typeName,
+                   double time, const PhVariant &currentValue,
+                   PhKeyInterp interp = PhKeyInterp::Auto);
 
   bool loop() const { return _loop; }
   void setLoop(bool loop) { _loop = loop; }

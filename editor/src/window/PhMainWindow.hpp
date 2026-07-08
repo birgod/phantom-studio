@@ -23,6 +23,7 @@ class PhSceneView;
 class PhSelectionModel;
 class PhOutlinerModel;
 class PhPropertyModel;
+class PhTimelineModel;
 class PhAssetBrowserModel;
 class PhAssetTreeModel;
 class PhLogPanelModel;
@@ -159,6 +160,7 @@ private:
 
   PhOutlinerModel *_outlinerModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;
+  PhTimelineModel *_timelineModel = nullptr;
   PhSelectionModel *_selection = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
   PhAssetTreeModel *_assetTreeModel = nullptr;

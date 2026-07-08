@@ -1,0 +1,103 @@
+#include <PhAnimationClip.hpp>
+#include <PhAnimationComponent3d.hpp>
+#include <PhCommandServer.hpp>
+#include <PhKeyframe.hpp>
+#include <PhNode3d.hpp>
+#include <PhScene3d.hpp>
+#include <PhSetKeyframeCommand.hpp>
+#include <PhVariant.hpp>
+#include <PhVector.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+
+// --- Pure clip authoring ---
+
+TEST(PhAnimationAuthoringTest, RecordVectorValueKeysEveryChannel) {
+  PhAnimationClip clip;
+  PhVariant v(std::make_shared<PhVector3f>(1.0f, 2.0f, 3.0f));
+  clip.recordValue("position", "PhVector3f", 0.5, v, PhKeyInterp::Linear);
+
+  ASSERT_EQ(clip.tracks().size(), 1u);
+  const auto *track = clip.findTrack("position");
+  ASSERT_NE(track, nullptr);
+  EXPECT_EQ(track->typeName(), "PhVector3f");
+  ASSERT_EQ(track->channels().size(), 3u);
+  EXPECT_NEAR(track->channels()[0].evaluate(0.5), 1.0, 1e-6);
+  EXPECT_NEAR(track->channels()[1].evaluate(0.5), 2.0, 1e-6);
+  EXPECT_NEAR(track->channels()[2].evaluate(0.5), 3.0, 1e-6);
+}
+
+TEST(PhAnimationAuthoringTest, RecordScalarUsesFallback) {
+  PhAnimationClip clip;
+  clip.recordValue("opacity", "float", 0.0, PhVariant(0.25), PhKeyInterp::Auto);
+  const auto *track = clip.findTrack("opacity");
+  ASSERT_NE(track, nullptr);
+  ASSERT_EQ(track->channels().size(), 1u);
+  EXPECT_NEAR(track->channels()[0].evaluate(0.0), 0.25, 1e-6);
+}
+
+TEST(PhAnimationAuthoringTest, SetAndRemoveKeyframe) {
+  PhAnimationClip clip;
+  clip.setKeyframe("x", "double", 0, PhKeyframe(0.0, 1.0));
+  clip.setKeyframe("x", "double", 0, PhKeyframe(1.0, 5.0));
+  const auto *track = clip.findTrack("x");
+  ASSERT_NE(track, nullptr);
+  EXPECT_EQ(track->channels()[0].keyCount(), 2u);
+
+  EXPECT_TRUE(clip.removeKeyframe("x", 0, 1.0));
+  EXPECT_EQ(clip.findTrack("x")->channels()[0].keyCount(), 1u);
+  EXPECT_FALSE(clip.removeKeyframe("x", 0, 9.0)); // no such time
+
+  EXPECT_TRUE(clip.removeTrack("x"));
+  EXPECT_EQ(clip.tracks().size(), 0u);
+}
+
+// --- Undoable command through PhCommandServer ---
+
+namespace {
+PhAnimationComponent3d *addPlayer(PhNode3d *node) {
+  return static_cast<PhAnimationComponent3d *>(
+      node->createComponent("PhAnimationComponent3d"));
+}
+} // namespace
+
+TEST(PhAnimationAuthoringTest, RecordCommandIsUndoable) {
+  PhScene3d scene;
+  auto *host = scene.createNode("Anim");
+  auto *player = addPlayer(host);
+
+  PhCommandServer cs;
+  PhVariant v(std::make_shared<PhVector3f>(4.0f, 0.0f, 0.0f));
+  cs.execute(PhSetKeyframeCommand::record(player, "position", "PhVector3f", 0.0,
+                                          v, PhKeyInterp::Linear));
+
+  ASSERT_EQ(player->player().clip().tracks().size(), 1u);
+  EXPECT_EQ(player->player().clip().tracks()[0].path(), "position");
+
+  cs.undo();
+  EXPECT_EQ(player->player().clip().tracks().size(), 0u);
+
+  cs.redo();
+  ASSERT_EQ(player->player().clip().tracks().size(), 1u);
+}
+
+TEST(PhAnimationAuthoringTest, AutoKeyFromLivePropertyValue) {
+  PhScene3d scene;
+  auto *target = scene.createNode("Cube");
+  target->setId("cube");
+  target->transform().setPosition(PhVector3f(7.0f, 8.0f, 9.0f));
+  auto *host = scene.createNode("Anim");
+  auto *player = addPlayer(host);
+
+  // Read the target's current property value and record it as a keyframe.
+  PhVariant current = target->getProperty("position");
+  PhCommandServer cs;
+  cs.execute(PhSetKeyframeCommand::record(player, "position", "PhVector3f", 1.0,
+                                          current));
+
+  const auto *track = player->player().clip().findTrack("position");
+  ASSERT_NE(track, nullptr);
+  EXPECT_NEAR(track->channels()[0].evaluate(1.0), 7.0, 1e-5);
+  EXPECT_NEAR(track->channels()[1].evaluate(1.0), 8.0, 1e-5);
+  EXPECT_NEAR(track->channels()[2].evaluate(1.0), 9.0, 1e-5);
+}
