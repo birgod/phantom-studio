@@ -1,0 +1,163 @@
+#include "PhOnnxSession.hpp"
+#include <PhLog.hpp>
+#include <PhTensor.hpp>
+#include <cstring>
+#include <onnxruntime_cxx_api.h>
+
+namespace {
+
+// One process-wide Ort::Env shared by all sessions (thread-safe).
+Ort::Env &ortEnv() {
+  static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "PhantomONNXRuntime");
+  return env;
+}
+
+PhTensorDType fromOnnx(ONNXTensorElementDataType dt) {
+  switch (dt) {
+  case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT:
+    return PhTensorDType::Float32;
+  case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16:
+    return PhTensorDType::Float16;
+  case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64:
+    return PhTensorDType::Int64;
+  case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32:
+    return PhTensorDType::Int32;
+  case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8:
+    return PhTensorDType::UInt8;
+  case ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL:
+    return PhTensorDType::Bool;
+  default:
+    return PhTensorDType::Unknown;
+  }
+}
+
+ONNXTensorElementDataType toOnnx(PhTensorDType dt) {
+  switch (dt) {
+  case PhTensorDType::Float32:
+    return ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT;
+  case PhTensorDType::Float16:
+    return ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16;
+  case PhTensorDType::Int64:
+    return ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64;
+  case PhTensorDType::Int32:
+    return ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32;
+  case PhTensorDType::UInt8:
+    return ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8;
+  case PhTensorDType::Bool:
+    return ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL;
+  default:
+    return ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
+  }
+}
+
+std::shared_ptr<PhTensor> tensorFromValue(const Ort::Value &value) {
+  auto info = value.GetTensorTypeAndShapeInfo();
+  std::vector<int64_t> shape = info.GetShape();
+  const PhTensorDType dtype = fromOnnx(info.GetElementType());
+  if (dtype == PhTensorDType::Unknown)
+    return nullptr;
+  auto out = std::make_shared<PhTensor>(std::move(shape), dtype);
+  if (out->data())
+    std::memcpy(out->data(), value.GetTensorData<uint8_t>(), out->totalBytes());
+  return out;
+}
+
+} // namespace
+
+struct PhOnnxSession::Impl {
+  std::unique_ptr<Ort::Session> session;
+  std::vector<std::string> inputNames;
+  std::vector<std::string> outputNames;
+  std::vector<PhTensorSpec> inputSpecs;
+  std::vector<PhTensorSpec> outputSpecs;
+};
+
+PhOnnxSession::PhOnnxSession(const PhModelDesc &desc)
+    : _impl(std::make_unique<Impl>()) {
+  try {
+    Ort::SessionOptions options;
+    options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+    _impl->session =
+        std::make_unique<Ort::Session>(ortEnv(), desc.path.c_str(), options);
+
+    Ort::AllocatorWithDefaultOptions alloc;
+    const size_t nIn = _impl->session->GetInputCount();
+    for (size_t i = 0; i < nIn; ++i) {
+      auto name = _impl->session->GetInputNameAllocated(i, alloc);
+      // Keep the TypeInfo alive: its tensor info is a non-owning view.
+      Ort::TypeInfo typeInfo = _impl->session->GetInputTypeInfo(i);
+      auto info = typeInfo.GetTensorTypeAndShapeInfo();
+      _impl->inputNames.emplace_back(name.get());
+      _impl->inputSpecs.push_back(
+          {name.get(), info.GetShape(), fromOnnx(info.GetElementType())});
+    }
+    const size_t nOut = _impl->session->GetOutputCount();
+    for (size_t i = 0; i < nOut; ++i) {
+      auto name = _impl->session->GetOutputNameAllocated(i, alloc);
+      Ort::TypeInfo typeInfo = _impl->session->GetOutputTypeInfo(i);
+      auto info = typeInfo.GetTensorTypeAndShapeInfo();
+      _impl->outputNames.emplace_back(name.get());
+      _impl->outputSpecs.push_back(
+          {name.get(), info.GetShape(), fromOnnx(info.GetElementType())});
+    }
+  } catch (const Ort::Exception &e) {
+    PH_LOG_ERROR("ONNX load failed for {}: {}", desc.path, e.what());
+    _impl->session.reset();
+  }
+}
+
+PhOnnxSession::~PhOnnxSession() = default;
+
+bool PhOnnxSession::isValid() const { return _impl->session != nullptr; }
+
+std::vector<PhTensorSpec> PhOnnxSession::inputSpecs() const {
+  return _impl->inputSpecs;
+}
+std::vector<PhTensorSpec> PhOnnxSession::outputSpecs() const {
+  return _impl->outputSpecs;
+}
+
+PhTensorMap PhOnnxSession::run(const PhTensorMap &inputs) {
+  if (!_impl->session)
+    return {};
+  try {
+    Ort::MemoryInfo memInfo =
+        Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+
+    std::vector<Ort::Value> inputValues;
+    std::vector<const char *> inputNamePtrs;
+    inputValues.reserve(_impl->inputNames.size());
+    for (const auto &name : _impl->inputNames) {
+      auto it = inputs.find(name);
+      if (it == inputs.end() || !it->second) {
+        PH_LOG_ERROR("ONNX run missing input tensor: {}", name);
+        return {};
+      }
+      PhTensor &t = *it->second;
+      inputValues.push_back(Ort::Value::CreateTensor(
+          memInfo, t.data(), t.totalBytes(), t.shape().data(), t.shape().size(),
+          toOnnx(t.dtype())));
+      inputNamePtrs.push_back(name.c_str());
+    }
+
+    std::vector<const char *> outputNamePtrs;
+    outputNamePtrs.reserve(_impl->outputNames.size());
+    for (const auto &name : _impl->outputNames)
+      outputNamePtrs.push_back(name.c_str());
+
+    auto results = _impl->session->Run(
+        Ort::RunOptions{nullptr}, inputNamePtrs.data(), inputValues.data(),
+        inputValues.size(), outputNamePtrs.data(), outputNamePtrs.size());
+
+    PhTensorMap outputs;
+    for (size_t i = 0; i < results.size() && i < _impl->outputNames.size();
+         ++i) {
+      if (results[i].IsTensor())
+        outputs[_impl->outputNames[i]] = tensorFromValue(results[i]);
+    }
+    return outputs;
+  } catch (const Ort::Exception &e) {
+    PH_LOG_ERROR("ONNX run failed: {}", e.what());
+    return {};
+  }
+}

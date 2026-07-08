@@ -26,6 +26,8 @@
 !PhantomMujoco/**
 !PhantomPCL/
 !PhantomPCL/**
+!PhantomONNXRuntime/
+!PhantomONNXRuntime/**
 
 # Re-ignore conan-generated files that land in plugin source dirs (a later
 # pattern overrides the whitelist above).
