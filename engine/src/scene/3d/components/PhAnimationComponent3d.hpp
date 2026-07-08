@@ -5,8 +5,12 @@
 #include "PhAnimationPlayer.hpp"
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhRef.hpp"
+#include "PhResourceRef.hpp"
 #include <string>
 #include <vector>
+
+class PhAnimationClipResource;
 
 // Plays an animation clip in a 3D scene and drives other objects' reflected
 // properties through the shared PhAnimationplayer. A thin host: all timing /
@@ -16,6 +20,9 @@
 class PH_API PhAnimationComponent3d : public PhComponent3d {
 public:
   PhAnimationComponent3d();
+  // Out-of-line so the PhResourceRef member is destroyed where the resource
+  // type is complete (headers that only forward-declare it stay valid).
+  ~PhAnimationComponent3d() override;
 
   PhAnimationPlayer &player() { return _player; }
   const PhAnimationPlayer &player() const { return _player; }
@@ -29,6 +36,11 @@ public:
   void setBindings(std::vector<PhAnimationBinding> bindings) {
     _player.setBindings(std::move(bindings));
   }
+
+  // Optional shared clip asset. When set it drives playback (via the player's
+  // clip override); otherwise the embedded clip is used.
+  PhSharedRef<PhAnimationClipResource> clipResource() const;
+  void setClipResource(PhSharedRef<PhAnimationClipResource> resource);
 
   bool autoPlay() const { return _autoPlay; }
   void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }
@@ -49,12 +61,17 @@ public:
   void evaluateNow();
 
 protected:
+  void onLoad() override;
+  void onUnload() override;
   void onStart() override;
   void onUpdate(double deltaTime) override;
 
 private:
   PhScene *scene() const;
+  // Point the player at the resource's clip when one is set.
+  void syncClipOverride();
 
   PhAnimationPlayer _player;
+  PhResourceRef<PhAnimationClipResource> _clipRef;
   bool _autoPlay = true;
 };

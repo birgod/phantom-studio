@@ -21,6 +21,14 @@ public:
   const PhAnimationClip &clip() const { return _clip; }
   void setClip(PhAnimationClip clip);
 
+  // Non-owning external clip (e.g. a resource's clip). While set it overrides
+  // the embedded clip for all playback; the caller keeps it alive. Pass nullptr
+  // to fall back to the embedded clip.
+  void setClipOverride(const PhAnimationClip *clip);
+  const PhAnimationClip &activeClip() const {
+    return _clipOverride ? *_clipOverride : _clip;
+  }
+
   std::vector<PhAnimationBinding> &bindings() { return _bindings; }
   const std::vector<PhAnimationBinding> &bindings() const { return _bindings; }
   void setBindings(std::vector<PhAnimationBinding> bindings);
@@ -38,7 +46,7 @@ public:
   void setTime(double time) { _time = time; }
   double speed() const { return _speed; }
   void setSpeed(double speed) { _speed = speed; }
-  double duration() const { return _clip.effectiveDuration(); }
+  double duration() const { return activeClip().effectiveDuration(); }
 
   // Advance the playhead when playing; a non-looping clip stops at its end.
   void advance(double deltaTime);
@@ -51,7 +59,8 @@ private:
   void syncBindings();
 
   PhAnimationClip _clip;
-  std::vector<PhAnimationBinding> _bindings; // aligned to _clip.tracks()
+  const PhAnimationClip *_clipOverride = nullptr; // non-owning
+  std::vector<PhAnimationBinding> _bindings;      // aligned to activeClip tracks
   double _time = 0.0;
   double _speed = 1.0;
   bool _playing = false;

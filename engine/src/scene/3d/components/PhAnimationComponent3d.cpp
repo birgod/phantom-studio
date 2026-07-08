@@ -1,12 +1,39 @@
 #include "PhAnimationComponent3d.hpp"
+#include "PhAnimationClipResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 
 PhAnimationComponent3d::PhAnimationComponent3d() { setName("Animation"); }
 
+PhAnimationComponent3d::~PhAnimationComponent3d() = default;
+
 PhScene *PhAnimationComponent3d::scene() const {
   PhNode3d *node = getNode();
   return node ? node->getScene() : nullptr;
+}
+
+PhSharedRef<PhAnimationClipResource>
+PhAnimationComponent3d::clipResource() const {
+  return _clipRef.shared();
+}
+
+void PhAnimationComponent3d::setClipResource(
+    PhSharedRef<PhAnimationClipResource> resource) {
+  if (_clipRef.shared() == resource.shared())
+    return;
+  _clipRef.set(resource.shared());
+  syncClipOverride();
+  notifyPropertyChanged("clipResource");
+}
+
+void PhAnimationComponent3d::syncClipOverride() {
+  if (auto *resource = _clipRef.get()) {
+    if (!resource->isLoaded())
+      resource->load();
+    _player.setClipOverride(&resource->clip());
+  } else {
+    _player.setClipOverride(nullptr);
+  }
 }
 
 std::string PhAnimationComponent3d::targetId() const {
@@ -25,7 +52,12 @@ void PhAnimationComponent3d::evaluateNow() {
     _player.evaluate(s);
 }
 
+void PhAnimationComponent3d::onLoad() { _clipRef.setActive(true); }
+
+void PhAnimationComponent3d::onUnload() { _clipRef.setActive(false); }
+
 void PhAnimationComponent3d::onStart() {
+  syncClipOverride();
   if (auto *s = scene())
     _player.resolve(s);
   if (_autoPlay)
@@ -44,6 +76,8 @@ PH_REGISTRATION {
   PhType<PhAnimationComponent3d>("PhAnimationComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
+      .property("clipResource", &PhAnimationComponent3d::clipResource,
+                &PhAnimationComponent3d::setClipResource)
       .property("clip", &PhAnimationComponent3d::getClip,
                 &PhAnimationComponent3d::setClip)
       .property("bindings", &PhAnimationComponent3d::getBindings,
