@@ -29,6 +29,7 @@
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhRemoveGroupSlotCommand.hpp>
 #include <PhResource.hpp>
+#include <PhTensor.hpp>
 #include <PhUngroupNodesCommand.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
@@ -643,7 +644,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
     if (!pins.isEmpty()) {
       menu.addSeparator();
       const QStringList dataTypes = {"any",  "number", "string", "bool",
-                                     "vec2", "vec3",   "image"};
+                                     "vec2", "vec3",   "image",  "tensor"};
       for (const auto &pin : pins) {
         const auto pm = pin.toMap();
         const QString portId = pm.value("id").toString();
@@ -816,6 +817,13 @@ QString formatPortValue(const PhVariant &v) {
     return QString::fromStdString(dt->toIso8601());
   if (auto img = v.getAs<PhImage>())
     return QStringLiteral("image %1x%2").arg(img->width()).arg(img->height());
+  if (auto t = v.getAs<PhTensor>()) {
+    QStringList dims;
+    for (int64_t d : t->shape())
+      dims << QString::number(d);
+    return QStringLiteral("tensor [%1] %2")
+        .arg(dims.join(','), QString::fromLatin1(phDTypeName(t->dtype())));
+  }
   return QString::fromStdString(v.toString());
 }
 

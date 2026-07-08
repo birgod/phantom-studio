@@ -13,6 +13,7 @@
 #include "PhGpuServer.hpp"
 #include "PhLog.hpp"
 #include "PhMcpServer.hpp"
+#include "PhMlServer.hpp"
 #include "PhNetworkServer.hpp"
 #include "PhOutputServer.hpp"
 #include "PhPhysicsServer.hpp"
@@ -130,6 +131,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
   registerSubsystem(std::make_unique<PhConsoleServer>());
+  registerSubsystem(std::make_unique<PhMlServer>());
   registerSubsystem(std::make_unique<PhAiServer>());
   registerSubsystem(std::make_unique<PhMcpServer>());
   registerSubsystem(std::make_unique<PhPluginServer>());
