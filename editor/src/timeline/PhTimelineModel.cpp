@@ -7,6 +7,7 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
+#include <PhRef.hpp>
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
@@ -14,6 +15,7 @@
 #include <QPointer>
 #include <QVariantMap>
 #include <cmath>
+#include <optional>
 
 namespace {
 
@@ -43,12 +45,6 @@ std::shared_ptr<PhAnimationClip> readClip(PhObject *owner) {
   if (!owner)
     return nullptr;
   return owner->getProperty("clip").getAs<PhAnimationClip>();
-}
-
-void writeClip(PhObject *owner, const PhAnimationClip &clip) {
-  if (owner)
-    owner->setProperty("clip",
-                       PhVariant(std::make_shared<PhAnimationClip>(clip)));
 }
 
 QVariantList buildTracks(const PhAnimationClip &clip) {
@@ -203,6 +199,73 @@ void PhTimelineModel::runAndSnapshot(
 
 void PhTimelineModel::refresh() { runAndSnapshot({}); }
 
+void PhTimelineModel::beginKeyEdit() {
+  if (_editSessionActive)
+    return;
+  auto rt = runtime();
+  if (!rt)
+    return;
+  _editSessionId = reinterpret_cast<quintptr>(this);
+  _editSessionActive = true;
+  rt->beginPropertyEdit(_editSessionId);
+  if (!rt->isThreaded())
+    rt->flush();
+}
+
+void PhTimelineModel::endKeyEdit() {
+  if (!_editSessionActive)
+    return;
+  _editSessionActive = false;
+  const uint64_t sessionId = _editSessionId;
+  _editSessionId = 0;
+  if (auto rt = runtime()) {
+    rt->endPropertyEdit(sessionId, _cs);
+    if (!rt->isThreaded())
+      rt->flush();
+  }
+  refresh();
+}
+
+// Route a copy-edit of the owner's whole "clip" property through the command
+// system: the builder computes the new clip on the runtime thread, and the
+// runtime turns the old->new "clip" change into an undoable command. During a
+// key drag (begin/endKeyEdit) all edits coalesce into one command.
+void PhTimelineModel::postClipEdit(
+    std::function<void(PhAnimationClip &)> clipEdit) {
+  auto rt = runtime();
+  if (!rt || !_cs)
+    return;
+  const std::string objectId = _objectId;
+  const uint64_t sessionId = _editSessionActive ? _editSessionId : 0;
+
+  rt->postPropertyEdit(
+      sessionId,
+      [objectId, clipEdit = std::move(clipEdit)](
+          PhScene &scene) -> std::optional<PhScenePropertyEdit> {
+        PhObject *owner = findClipOwner(scene, objectId);
+        if (!owner)
+          return std::nullopt;
+        auto clip = readClip(owner);
+        if (!clip)
+          return std::nullopt;
+        PhAnimationClip edited = *clip;
+        clipEdit(edited);
+        return PhScenePropertyEdit{
+            PhRef<PhObject>(owner), "clip",
+            PhVariant(std::make_shared<PhAnimationClip>(edited))};
+      },
+      _cs);
+
+  // Re-evaluate at the playhead so the scene reflects the edit, then refresh
+  // the snapshot (both queued after the edit task above).
+  const double playhead = _playhead;
+  rt->postTask([objectId, playhead](PhScene &scene) {
+    if (auto *owner = findClipOwner(scene, objectId))
+      scrubOwner(owner, playhead);
+  });
+  refresh();
+}
+
 void PhTimelineModel::setPlayhead(double time) {
   _playhead = time;
   emit playheadChanged();
@@ -232,35 +295,20 @@ void PhTimelineModel::stop() {
 void PhTimelineModel::moveKey(const QString &path, int channel, double oldTime,
                               double newTime, double value) {
   const std::string p = path.toStdString();
-  const double playhead = _playhead;
-  runAndSnapshot([p, channel, oldTime, newTime, value,
-                  playhead](PhScene &, PhObject *owner) {
-    auto clip = readClip(owner);
-    if (!clip)
-      return;
-    PhAnimationClip edited = *clip;
-    const PhKeyInterp interp = interpAt(edited, p, channel, oldTime);
+  postClipEdit([p, channel, oldTime, newTime, value](PhAnimationClip &clip) {
+    const PhKeyInterp interp = interpAt(clip, p, channel, oldTime);
     std::string typeName = "double";
-    if (const auto *tr = edited.findTrack(p))
+    if (const auto *tr = clip.findTrack(p))
       typeName = tr->typeName();
-    edited.removeKeyframe(p, static_cast<size_t>(channel), oldTime);
-    edited.setKeyframe(p, typeName, static_cast<size_t>(channel),
-                       PhKeyframe(newTime, value, interp));
-    writeClip(owner, edited);
-    scrubOwner(owner, playhead);
+    clip.removeKeyframe(p, static_cast<size_t>(channel), oldTime);
+    clip.setKeyframe(p, typeName, static_cast<size_t>(channel),
+                     PhKeyframe(newTime, value, interp));
   });
 }
 
 void PhTimelineModel::deleteKey(const QString &path, int channel, double time) {
   const std::string p = path.toStdString();
-  const double playhead = _playhead;
-  runAndSnapshot([p, channel, time, playhead](PhScene &, PhObject *owner) {
-    auto clip = readClip(owner);
-    if (!clip)
-      return;
-    PhAnimationClip edited = *clip;
-    edited.removeKeyframe(p, static_cast<size_t>(channel), time);
-    writeClip(owner, edited);
-    scrubOwner(owner, playhead);
+  postClipEdit([p, channel, time](PhAnimationClip &clip) {
+    clip.removeKeyframe(p, static_cast<size_t>(channel), time);
   });
 }

@@ -199,6 +199,7 @@ Rectangle {
                 root.dragPath = hit.path;
                 root.dragChannel = hit.channel;
                 root.dragOrigTime = hit.time;
+                timelineModel.beginKeyEdit(); // coalesce the drag into one undo
             } else {
                 // Empty space: scrub the playhead.
                 root.dragPath = "";
@@ -216,7 +217,11 @@ Rectangle {
                 timelineModel.playhead = Math.max(0, root.timeOfX(mouse.x));
             }
         }
-        onReleased: root.dragPath = ""
+        onReleased: {
+            if (root.dragPath !== "")
+                timelineModel.endKeyEdit();
+            root.dragPath = "";
+        }
     }
 
     Label {
