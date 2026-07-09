@@ -2,6 +2,7 @@
 
 #include "PhAiTypes.hpp"
 #include "PhApi.hpp"
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -44,4 +45,18 @@ public:
 
   // Blocking single-shot completion.
   virtual PhAiResponse complete(const PhAiRequest &request) = 0;
+
+  // Called with each text delta as it is generated (streaming providers).
+  using TokenCallback = std::function<void(const std::string &delta)>;
+
+  // Streaming completion. The default runs complete() and emits the whole reply
+  // once; providers that report supportsStreaming() override this to emit tokens
+  // incrementally. The returned response still holds the full assembled message.
+  virtual PhAiResponse complete(const PhAiRequest &request,
+                                const TokenCallback &onToken) {
+    PhAiResponse r = complete(request);
+    if (onToken && r.ok && !r.message.content.empty())
+      onToken(r.message.content);
+    return r;
+  }
 };

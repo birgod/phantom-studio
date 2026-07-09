@@ -8,22 +8,26 @@ TEST(PhLlamaProviderTest, Metadata) {
   PhLlamaProvider provider;
   EXPECT_EQ(provider.name(), "llama");
   EXPECT_EQ(provider.kind(), PhAiProvider::Kind::Api);
-  EXPECT_FALSE(provider.supportsStreaming());
+  EXPECT_TRUE(provider.supportsTools());
+  EXPECT_TRUE(provider.supportsStreaming());
 }
 
 TEST(PhLlamaProviderTest, NoModelFailsGracefully) {
-  // Ensure no model is configured for this case.
-#ifdef _WIN32
-  _putenv_s("PHANTOM_LLAMA_MODEL", "");
-#else
+  // Temporarily clear the model env for this case, then restore it so other
+  // (env-gated) tests in the same process still see it.
+  const char *saved = std::getenv("PHANTOM_LLAMA_MODEL");
+  const std::string savedVal = saved ? saved : "";
   unsetenv("PHANTOM_LLAMA_MODEL");
-#endif
+
   PhLlamaProvider provider;
   PhAiRequest req;
   req.messages.push_back({PhAiRole::User, "hello", {}, {}});
   PhAiResponse res = provider.complete(req);
   EXPECT_FALSE(res.ok);
   EXPECT_FALSE(res.errorMessage.empty());
+
+  if (!savedVal.empty())
+    setenv("PHANTOM_LLAMA_MODEL", savedVal.c_str(), 1);
 }
 
 // Real generation against a GGUF model. Set PHANTOM_LLAMA_MODEL to a small
@@ -46,4 +50,67 @@ TEST(PhLlamaProviderTest, RealGeneration) {
   EXPECT_FALSE(res.message.content.empty());
   EXPECT_EQ(res.message.role, PhAiRole::Assistant);
   EXPECT_GT(res.completionTokens, 0);
+}
+
+// Streaming: tokens arrive incrementally and concatenate to the full reply.
+TEST(PhLlamaProviderTest, StreamsTokens) {
+  const char *model = std::getenv("PHANTOM_LLAMA_MODEL");
+  if (!model || *model == '\0')
+    GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
+
+  PhLlamaProvider provider;
+  ASSERT_TRUE(provider.supportsStreaming());
+  PhAiRequest req;
+  req.temperature = 0.0f;
+  req.maxTokens = 16;
+  req.messages.push_back({PhAiRole::User, "Tell me a short story.", {}, {}});
+
+  std::string streamed;
+  int deltas = 0;
+  PhAiResponse res = provider.complete(req, [&](const std::string &delta) {
+    streamed += delta;
+    ++deltas;
+  });
+
+  ASSERT_TRUE(res.ok) << res.errorMessage;
+  EXPECT_GT(deltas, 0);
+  EXPECT_FALSE(streamed.empty());
+  // The streamed concatenation contains the (possibly template-parsed) content.
+  EXPECT_FALSE(res.message.content.empty());
+}
+
+// Tool-aware path: templating with a tool spec + tool-call output parsing. Runs
+// against PHANTOM_LLAMA_MODEL (any model) to prove the path executes cleanly; a
+// tool-capable instruct model additionally populates toolCalls (verified when
+// present). Skipped without a model.
+TEST(PhLlamaProviderTest, ToolRequestRuns) {
+  const char *model = std::getenv("PHANTOM_LLAMA_MODEL");
+  if (!model || *model == '\0')
+    GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
+
+  PhLlamaProvider provider;
+  PhAiRequest req;
+  req.temperature = 0.0f;
+  req.maxTokens = 64;
+  req.messages.push_back(
+      {PhAiRole::User, "What is the weather in Tokyo?", {}, {}});
+  PhAiToolSpec tool;
+  tool.name = "get_weather";
+  tool.description = "Get the current weather for a city";
+  tool.inputSchema = {{"type", "object"},
+                      {"properties",
+                       {{"city", {{"type", "string"}}}}},
+                      {"required", {"city"}}};
+  req.tools.push_back(tool);
+
+  PhAiResponse res = provider.complete(req);
+  ASSERT_TRUE(res.ok) << res.errorMessage;
+
+  // If the model emitted a tool call, it must be well-formed for the agent loop.
+  if (res.message.toolCalls.is_array() && !res.message.toolCalls.empty()) {
+    const auto &call = res.message.toolCalls[0];
+    EXPECT_FALSE(call.value("name", std::string()).empty());
+    EXPECT_TRUE(call.contains("arguments"));
+    EXPECT_TRUE(call.contains("id"));
+  }
 }

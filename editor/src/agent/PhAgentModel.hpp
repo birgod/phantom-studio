@@ -80,6 +80,7 @@ signals:
   void awaitingLoginCodeChanged();
   void userMessage(const QString &text);
   void assistantText(const QString &text);
+  void assistantDelta(const QString &delta);
   void toolCall(const QString &name, const QString &args);
   void approvalRequested(const QString &name, const QString &args);
   void toolResult(const QString &name, const QString &result, bool isError);

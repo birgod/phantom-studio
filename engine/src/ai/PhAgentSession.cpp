@@ -96,7 +96,22 @@ void PhAgentSession::runTurn(const std::string &userMessage,
       request.messages.insert(request.messages.begin(),
                               {PhAiRole::System, _impl->systemPrompt});
 
-    const PhAiResponse response = provider->complete(request);
+    bool streamed = false;
+    PhAiResponse response;
+    if (provider->supportsStreaming()) {
+      response = provider->complete(request, [&](const std::string &delta) {
+        if (delta.empty())
+          return;
+        streamed = true;
+        PhAgentEvent d;
+        d.type = PhAgentEvent::Type::AssistantDelta;
+        d.text = delta;
+        emit(d);
+      });
+    } else {
+      response = provider->complete(request);
+    }
+
     if (!response.ok) {
       PhAgentEvent e;
       e.type = PhAgentEvent::Type::Error;
@@ -108,7 +123,9 @@ void PhAgentSession::runTurn(const std::string &userMessage,
 
     _impl->history.push_back(response.message);
 
-    if (!response.message.content.empty()) {
+    // Deltas already carried the text while streaming; only emit a whole
+    // AssistantText message when nothing was streamed.
+    if (!streamed && !response.message.content.empty()) {
       PhAgentEvent e;
       e.type = PhAgentEvent::Type::AssistantText;
       e.text = response.message.content;

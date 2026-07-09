@@ -12,9 +12,19 @@ class PhToolCatalog;
 
 // One thing that happens during an agent turn, reported to the UI as it runs.
 struct PhAgentEvent {
-  enum class Type { AssistantText, ToolCall, ToolResult, Done, Error };
+  // AssistantDelta is an incremental text chunk emitted while streaming; the UI
+  // appends it to the current assistant message. AssistantText is a whole,
+  // non-streamed message.
+  enum class Type {
+    AssistantText,
+    AssistantDelta,
+    ToolCall,
+    ToolResult,
+    Done,
+    Error
+  };
   Type type = Type::AssistantText;
-  std::string text;          // AssistantText body / Error message
+  std::string text;          // AssistantText/Delta body / Error message
   std::string toolName;      // ToolCall / ToolResult
   nlohmann::json toolArgs;   // ToolCall
   nlohmann::json toolResult; // ToolResult (handler return or error text)

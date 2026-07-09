@@ -1,6 +1,7 @@
 #include "PhLlamaProvider.hpp"
 #include <PhAiTypes.hpp>
 #include <PhLog.hpp>
+#include <chat.h>
 #include <cstdlib>
 #include <filesystem>
 #include <llama.h>
@@ -28,8 +29,6 @@ const char *roleName(PhAiRole role) {
   }
 }
 
-// Resolve the GGUF path: request model if it is an existing file, else the
-// PHANTOM_LLAMA_MODEL environment variable.
 std::string resolveModelPath(const std::string &requestModel) {
   if (!requestModel.empty() && std::filesystem::exists(requestModel))
     return requestModel;
@@ -38,41 +37,46 @@ std::string resolveModelPath(const std::string &requestModel) {
   return {};
 }
 
-std::string buildPrompt(llama_model *model,
-                        const std::vector<PhAiMessage> &messages) {
-  std::vector<std::string> roles, contents;
-  roles.reserve(messages.size());
-  contents.reserve(messages.size());
-  std::vector<llama_chat_message> chat;
-  chat.reserve(messages.size());
-  size_t approx = 0;
+// PhAiMessage[] -> common_chat_msg[], carrying assistant tool calls and tool
+// results so the model sees the full ReAct history.
+std::vector<common_chat_msg>
+toChatMessages(const std::vector<PhAiMessage> &messages) {
+  std::vector<common_chat_msg> out;
+  out.reserve(messages.size());
   for (const auto &m : messages) {
-    roles.emplace_back(roleName(m.role));
-    contents.emplace_back(m.content);
-    chat.push_back({roles.back().c_str(), contents.back().c_str()});
-    approx += m.content.size() + 32;
-  }
-
-  const char *tmpl = llama_model_chat_template(model, nullptr);
-  if (tmpl) {
-    std::vector<char> buf(approx + 256);
-    int32_t n = llama_chat_apply_template(tmpl, chat.data(), chat.size(), true,
-                                          buf.data(), (int32_t)buf.size());
-    if (n > (int32_t)buf.size()) {
-      buf.resize(n);
-      n = llama_chat_apply_template(tmpl, chat.data(), chat.size(), true,
-                                    buf.data(), (int32_t)buf.size());
+    common_chat_msg cm;
+    cm.role = roleName(m.role);
+    cm.content = m.content;
+    if (m.role == PhAiRole::Assistant && m.toolCalls.is_array()) {
+      for (const auto &tc : m.toolCalls) {
+        common_chat_tool_call c;
+        c.name = tc.value("name", std::string());
+        c.id = tc.value("id", std::string());
+        const nlohmann::json args =
+            tc.value("arguments", nlohmann::json::object());
+        c.arguments = args.is_string() ? args.get<std::string>() : args.dump();
+        cm.tool_calls.push_back(std::move(c));
+      }
     }
-    if (n > 0)
-      return std::string(buf.data(), n);
+    if (m.role == PhAiRole::Tool)
+      cm.tool_call_id = m.toolCallId;
+    out.push_back(std::move(cm));
   }
+  return out;
+}
 
-  // Fallback for models without an embedded template.
-  std::string prompt;
-  for (const auto &m : messages)
-    prompt += std::string(roleName(m.role)) + ": " + m.content + "\n";
-  prompt += "assistant:";
-  return prompt;
+std::vector<common_chat_tool>
+toChatTools(const std::vector<PhAiToolSpec> &tools) {
+  std::vector<common_chat_tool> out;
+  out.reserve(tools.size());
+  for (const auto &t : tools) {
+    common_chat_tool ct;
+    ct.name = t.name;
+    ct.description = t.description;
+    ct.parameters = t.inputSchema.is_null() ? "{}" : t.inputSchema.dump();
+    out.push_back(std::move(ct));
+  }
+  return out;
 }
 
 } // namespace
@@ -83,6 +87,7 @@ struct PhLlamaProvider::Impl {
   llama_model *model = nullptr;
   llama_context *ctx = nullptr;
   const llama_vocab *vocab = nullptr;
+  common_chat_templates_ptr tmpls;
 
   ~Impl() {
     if (ctx)
@@ -102,6 +107,7 @@ struct PhLlamaProvider::Impl {
       llama_model_free(model);
       model = nullptr;
     }
+    tmpls.reset();
     loadedPath.clear();
 
     llama_model_params mparams = llama_model_default_params();
@@ -121,8 +127,42 @@ struct PhLlamaProvider::Impl {
       model = nullptr;
       return false;
     }
+    try {
+      tmpls = common_chat_templates_init(model, "");
+    } catch (const std::exception &e) {
+      PH_LOG_WARN("Llama: chat template init failed ({}), using fallback",
+                  e.what());
+      tmpls.reset();
+    }
     loadedPath = path;
     return true;
+  }
+
+  // Build the prompt (and pick a parse format) from the request, using the
+  // model's chat template with tool support. Falls back to a plain role: format
+  // when the template is unavailable.
+  common_chat_params buildPrompt(const PhAiRequest &request) {
+    common_chat_params params;
+    if (tmpls) {
+      common_chat_templates_inputs inputs;
+      inputs.messages = toChatMessages(request.messages);
+      inputs.tools = toChatTools(request.tools);
+      inputs.use_jinja = true;
+      inputs.add_generation_prompt = true;
+      try {
+        return common_chat_templates_apply(tmpls.get(), inputs);
+      } catch (const std::exception &e) {
+        PH_LOG_WARN("Llama: template apply failed ({}), using fallback",
+                    e.what());
+      }
+    }
+    std::string prompt;
+    for (const auto &m : request.messages)
+      prompt += std::string(roleName(m.role)) + ": " + m.content + "\n";
+    prompt += "assistant:";
+    params.prompt = std::move(prompt);
+    params.format = COMMON_CHAT_FORMAT_CONTENT_ONLY;
+    return params;
   }
 };
 
@@ -141,6 +181,11 @@ std::vector<std::string> PhLlamaProvider::modelNames() const {
 }
 
 PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request) {
+  return complete(request, {});
+}
+
+PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
+                                       const TokenCallback &onToken) {
   PhAiResponse response;
   ensureBackend();
 
@@ -163,7 +208,8 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request) {
   // Fresh conversation each call: the request carries the full history.
   llama_memory_clear(llama_get_memory(ctx), true);
 
-  const std::string prompt = buildPrompt(_impl->model, request.messages);
+  const common_chat_params params = _impl->buildPrompt(request);
+  const std::string &prompt = params.prompt;
 
   // Tokenize (size probe, then fill).
   int32_t needed = -llama_tokenize(vocab, prompt.c_str(), (int32_t)prompt.size(),
@@ -203,15 +249,29 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request) {
   const int maxTokens = request.maxTokens > 0 ? request.maxTokens : 512;
   std::string text;
   int generated = 0;
-  for (; generated < maxTokens; ++generated) {
+  bool stopped = false;
+  for (; generated < maxTokens && !stopped; ++generated) {
     llama_token id = llama_sampler_sample(smpl, ctx, -1);
     if (llama_vocab_is_eog(vocab, id))
       break;
 
     char piece[256];
     int32_t pn = llama_token_to_piece(vocab, id, piece, sizeof(piece), 0, false);
-    if (pn > 0)
+    if (pn > 0) {
       text.append(piece, pn);
+      if (onToken)
+        onToken(std::string(piece, pn));
+    }
+
+    // Stop at any template-provided stop string.
+    for (const auto &stop : params.additional_stops) {
+      const size_t at = text.find(stop);
+      if (at != std::string::npos) {
+        text.erase(at);
+        stopped = true;
+        break;
+      }
+    }
 
     llama_batch batch = llama_batch_get_one(&id, 1);
     if (llama_decode(ctx, batch) != 0)
@@ -219,9 +279,37 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request) {
   }
   llama_sampler_free(smpl);
 
+  // Parse the model output into text + structured tool calls.
   response.ok = true;
   response.completionTokens = generated;
   response.message.role = PhAiRole::Assistant;
-  response.message.content = std::move(text);
+  try {
+    common_chat_syntax syntax;
+    syntax.format = params.format;
+    syntax.parse_tool_calls = true;
+    common_chat_msg parsed = common_chat_parse(text, /*is_partial=*/false, syntax);
+
+    if (!parsed.tool_calls.empty()) {
+      response.message.content = parsed.content;
+      nlohmann::json calls = nlohmann::json::array();
+      int i = 0;
+      for (const auto &tc : parsed.tool_calls) {
+        nlohmann::json args =
+            nlohmann::json::parse(tc.arguments, nullptr, /*allow_exceptions=*/false);
+        if (args.is_discarded())
+          args = tc.arguments;
+        calls.push_back({{"id", tc.id.empty() ? "call_" + std::to_string(i) : tc.id},
+                         {"name", tc.name},
+                         {"arguments", args}});
+        ++i;
+      }
+      response.message.toolCalls = std::move(calls);
+    } else {
+      response.message.content = parsed.content.empty() ? text : parsed.content;
+    }
+  } catch (const std::exception &e) {
+    PH_LOG_WARN("Llama: output parse failed ({}), returning raw text", e.what());
+    response.message.content = text;
+  }
   return response;
 }

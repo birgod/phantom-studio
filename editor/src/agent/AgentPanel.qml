@@ -36,8 +36,25 @@ Rectangle {
         input.text = ""
     }
 
+    // Row index of the assistant bubble currently being streamed (-1 = none).
+    property int streamingRow: -1
+
     function appendMessage(kind, body) {
+        root.streamingRow = -1
         convo.append({ "kind": kind, "body": body })
+        Qt.callLater(function() { listView.positionViewAtEnd() })
+    }
+
+    // Append a streamed delta into the current assistant bubble, creating it on
+    // the first delta of a turn.
+    function appendDelta(delta) {
+        if (root.streamingRow < 0) {
+            convo.append({ "kind": "assistant", "body": delta })
+            root.streamingRow = convo.count - 1
+        } else {
+            convo.setProperty(root.streamingRow, "body",
+                              convo.get(root.streamingRow).body + delta)
+        }
         Qt.callLater(function() { listView.positionViewAtEnd() })
     }
 
@@ -80,7 +97,9 @@ Rectangle {
         target: agentModel
         function onUserMessage(t) { root.appendMessage("user", t) }
         function onAssistantText(t) { root.appendMessage("assistant", t) }
+        function onAssistantDelta(t) { root.appendDelta(t) }
         function onToolCall(name, args) {
+            root.streamingRow = -1
             convo.append({ "kind": "tool", "body": name, "ok": true, "pending": true })
             Qt.callLater(function() { listView.positionViewAtEnd() })
         }
