@@ -13,13 +13,23 @@ enum class PhAiRole { System, User, Assistant, Tool };
 PH_API const char *phAiRoleName(PhAiRole role);
 PH_API PhAiRole phAiRoleFromName(const std::string &name);
 
+// An image attached to a message for vision models. `base64` is the encoded
+// image bytes (PNG/JPEG) without a "data:" prefix; `mimeType` is e.g.
+// "image/png". Providers format it into their own multimodal shape.
+struct PhAiImage {
+  std::string mimeType;
+  std::string base64;
+};
+
 // One conversation turn. toolCalls carries assistant-requested tool uses;
-// toolCallId is set on Tool-result turns that answer them.
+// toolCallId is set on Tool-result turns that answer them; images attach visual
+// content to user turns for vision-capable providers.
 struct PhAiMessage {
   PhAiRole role = PhAiRole::User;
   std::string content;
   nlohmann::json toolCalls; // [{ id, name, arguments }]
   std::string toolCallId;
+  std::vector<PhAiImage> images;
 };
 
 // A tool the model may call. inputSchema is a JSON Schema object.

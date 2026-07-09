@@ -36,6 +36,11 @@ public:
   std::vector<PhTensorSpec> inputSpecs() const;
   std::vector<PhTensorSpec> outputSpecs() const;
 
+  // Human-readable I/O summaries for the property panel (read-only). Empty until
+  // the model is loaded.
+  std::string inputInfo() const;
+  std::string outputInfo() const;
+
 protected:
   void onLoad() override;
   void onUnload() override;

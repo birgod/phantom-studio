@@ -78,6 +78,20 @@ TEST(PhModelResourceTest, LoadsSessionAndSpecs) {
   res->disable();
 }
 
+TEST(PhModelResourceTest, FormatsSpecInfoForPropertyPanel) {
+  ensureMlServer();
+  auto res = loadMockModel();
+  // Human-readable summaries shown as read-only properties.
+  EXPECT_EQ(res->inputInfo(), "input [1,4] float32");
+  EXPECT_EQ(res->outputInfo(), "output [1,4] float32");
+  res->disable();
+
+  // Empty before a model is loaded.
+  PhModelResource empty;
+  EXPECT_TRUE(empty.inputInfo().empty());
+  EXPECT_TRUE(empty.outputInfo().empty());
+}
+
 TEST(PhModelResourceTest, MissingBackendNoSession) {
   ensureMlServer();
   auto res = std::make_shared<PhModelResource>();

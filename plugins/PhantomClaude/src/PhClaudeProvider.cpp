@@ -52,6 +52,18 @@ Json buildMessages(const PhAiRequest &request, std::string &system) {
                            {"name", call.value("name", std::string())},
                            {"input", call.value("arguments", Json::object())}});
       messages.push_back({{"role", "assistant"}, {"content", content}});
+    } else if (!m.images.empty()) {
+      const char *role = m.role == PhAiRole::Assistant ? "assistant" : "user";
+      Json content = Json::array();
+      for (const auto &img : m.images)
+        content.push_back({{"type", "image"},
+                           {"source",
+                            {{"type", "base64"},
+                             {"media_type", img.mimeType},
+                             {"data", img.base64}}}});
+      if (!m.content.empty())
+        content.push_back({{"type", "text"}, {"text", m.content}});
+      messages.push_back({{"role", role}, {"content", content}});
     } else {
       const char *role = m.role == PhAiRole::Assistant ? "assistant" : "user";
       messages.push_back({{"role", role}, {"content", m.content}});

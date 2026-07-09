@@ -4,6 +4,7 @@
 #include "PhEmbedNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhKnowledgeBaseResource.hpp"
 #include "PhRetrieveNode.hpp"
 #include "PhTensor.hpp"
 #include "PhVariant.hpp"
@@ -145,6 +146,35 @@ TEST(PhRetrieveNode, JoinsTopKDocuments) {
     const std::string context = node.getOutputs()[0]->value().toString();
     EXPECT_NE(context.find('\n'), std::string::npos); // newline-joined
     EXPECT_NE(context.find("cat"), std::string::npos);
+  }
+
+  PhEngine::getInstance().finalize();
+}
+
+TEST(PhRetrieveNode, RetrievesFromKnowledgeBaseResource) {
+  auto *server = ensureAiServer();
+  server->registerProvider(std::make_shared<MockEmbedProvider>());
+
+  // A persisted knowledge base supplies the corpus; inline documents are unset.
+  auto kb = std::make_shared<PhKnowledgeBaseResource>();
+  ASSERT_TRUE(kb->addDocument("c", "The cat sat"));
+  ASSERT_TRUE(kb->addDocument("d", "The dog ran"));
+
+  {
+    PhRetrieveNode node;
+    node.setKnowledgeBase(kb);
+    node.setTopK(1);
+    node.getInputs()[1]->setValue(PhVariant(std::string("where is the cat")));
+    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+
+    std::string context;
+    ASSERT_TRUE(driveUntil(node, [&] {
+      context = node.getOutputs()[0]->value().toString();
+      return !context.empty();
+    }));
+
+    EXPECT_EQ(context, "The cat sat"); // from the referenced resource
+    EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
   }
 
   PhEngine::getInstance().finalize();

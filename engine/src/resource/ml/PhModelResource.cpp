@@ -49,6 +49,33 @@ std::vector<PhTensorSpec> PhModelResource::outputSpecs() const {
   return _impl->outputSpecs;
 }
 
+namespace {
+std::string formatSpecs(const std::vector<PhTensorSpec> &specs) {
+  std::string out;
+  for (const auto &spec : specs) {
+    if (!out.empty())
+      out += "\n";
+    out += spec.name + " [";
+    for (size_t i = 0; i < spec.shape.size(); ++i) {
+      if (i)
+        out += ",";
+      out += spec.shape[i] < 0 ? std::string("?")
+                               : std::to_string(spec.shape[i]);
+    }
+    out += "] ";
+    out += phDTypeName(spec.dtype);
+  }
+  return out;
+}
+} // namespace
+
+std::string PhModelResource::inputInfo() const {
+  return formatSpecs(_impl->inputSpecs);
+}
+std::string PhModelResource::outputInfo() const {
+  return formatSpecs(_impl->outputSpecs);
+}
+
 void PhModelResource::onLoad() {
   _impl->session.reset();
   _impl->inputSpecs.clear();
@@ -102,5 +129,9 @@ PH_REGISTRATION {
           [](PhModelResource &r, int v) {
             r.setDevice(static_cast<PhMlDevice>(v));
           })
-      .property_meta("enum", "PhMlDevice");
+      .property_meta("enum", "PhMlDevice")
+      .readonly_property(
+          "inputs", [](const PhModelResource &r) { return r.inputInfo(); })
+      .readonly_property(
+          "outputs", [](const PhModelResource &r) { return r.outputInfo(); });
 }

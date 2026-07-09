@@ -15,10 +15,12 @@ public:
   bool supportsTools() const override { return true; }
   bool supportsVision() const override { return true; }
   bool supportsStreaming() const override { return false; }
+  bool supportsEmbedding() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
+  std::vector<float> embed(const std::string &text) override;
 };
 
 // Single-shot Antigravity CLI provider. Agent UI / graph code use PhCliAgent;

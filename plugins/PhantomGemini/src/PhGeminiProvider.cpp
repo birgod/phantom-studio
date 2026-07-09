@@ -9,6 +9,7 @@
 
 namespace {
 constexpr const char *kDefaultModel = "gemini-3.5-flash";
+constexpr const char *kEmbeddingModel = "text-embedding-004";
 
 using Json = nlohmann::json;
 
@@ -116,6 +117,29 @@ std::string lastUserText(const PhAiRequest &request) {
   return {};
 }
 
+bool hasImages(const PhAiRequest &request) {
+  for (const auto &m : request.messages)
+    if (!m.images.empty())
+      return true;
+  return false;
+}
+
+// Multimodal input: a content-parts array combining the history text with image
+// parts. The Interactions API represents content as typed parts (see
+// function_result / model_output); the image part shape mirrors Gemini's
+// inline_data. NOTE: unverified against a live vision call — adjust the image
+// part keys if the API rejects it.
+Json buildMultimodalInput(const PhAiRequest &request) {
+  Json parts = Json::array();
+  parts.push_back({{"type", "text"}, {"text", textInputFromHistory(request)}});
+  for (const auto &m : request.messages)
+    for (const auto &img : m.images)
+      parts.push_back({{"type", "image"},
+                       {"mime_type", img.mimeType},
+                       {"data", img.base64}});
+  return parts;
+}
+
 std::vector<std::string> readAntigravityModels(const std::string &program) {
   PhProcess proc;
   if (!proc.start(program.empty() ? "agy" : program, {"models"}))
@@ -156,7 +180,9 @@ PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
 
   Json body;
   body["model"] = request.model.empty() ? kDefaultModel : request.model;
-  body["input"] = hasFunctionResults ? input : textInputFromHistory(request);
+  body["input"] = hasFunctionResults ? input
+                  : hasImages(request) ? buildMultimodalInput(request)
+                                       : textInputFromHistory(request);
   if (hasFunctionResults)
     body["previous_interaction_id"] = previousInteractionId;
 
@@ -203,6 +229,39 @@ PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
     out.promptTokens = j["usage"].value("total_input_tokens", 0);
     out.completionTokens = j["usage"].value("total_output_tokens", 0);
   }
+  return out;
+}
+
+std::vector<float> PhGeminiProvider::embed(const std::string &text) {
+  const char *key = geminiKey();
+  if (!key || !*key)
+    return {};
+
+  Json body;
+  body["content"] = {{"parts", Json::array({{{"text", text}}})}};
+
+  PhHttpClient client("https://generativelanguage.googleapis.com");
+  client.setConnectionTimeout(10);
+  client.setReadTimeout(120);
+  const PhHttpClient::Response resp = client.post(
+      std::string("/v1beta/models/") + kEmbeddingModel + ":embedContent",
+      body.dump(), "application/json", {{"x-goog-api-key", key}});
+  if (!resp.ok())
+    return {};
+
+  const Json j = Json::parse(resp.body, nullptr, false);
+  if (j.is_discarded())
+    return {};
+
+  const Json &values =
+      j.value("embedding", Json::object()).value("values", Json::array());
+  if (!values.is_array())
+    return {};
+
+  std::vector<float> out;
+  out.reserve(values.size());
+  for (const auto &v : values)
+    out.push_back(v.get<float>());
   return out;
 }
 

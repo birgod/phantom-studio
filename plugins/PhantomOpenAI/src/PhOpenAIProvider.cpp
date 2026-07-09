@@ -9,6 +9,7 @@
 
 namespace {
 constexpr const char *kDefaultModel = "gpt-5.5";
+constexpr const char *kEmbeddingModel = "text-embedding-3-small";
 
 using Json = nlohmann::json;
 
@@ -62,7 +63,18 @@ Json buildInput(const PhAiRequest &request, std::string &instructions) {
       continue;
     }
 
-    input.push_back({{"role", roleName(m.role)}, {"content", m.content}});
+    if (!m.images.empty()) {
+      Json content = Json::array();
+      if (!m.content.empty())
+        content.push_back({{"type", "input_text"}, {"text", m.content}});
+      for (const auto &img : m.images)
+        content.push_back({{"type", "input_image"},
+                           {"image_url", "data:" + img.mimeType + ";base64," +
+                                             img.base64}});
+      input.push_back({{"role", roleName(m.role)}, {"content", content}});
+    } else {
+      input.push_back({{"role", roleName(m.role)}, {"content", m.content}});
+    }
   }
 
   return input;
@@ -250,6 +262,42 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
     out.promptTokens = j["usage"].value("input_tokens", 0);
     out.completionTokens = j["usage"].value("output_tokens", 0);
   }
+  return out;
+}
+
+std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
+  const char *key = std::getenv("OPENAI_API_KEY");
+  if (!key || !*key)
+    return {};
+
+  Json body;
+  body["model"] = kEmbeddingModel;
+  body["input"] = text;
+
+  PhHttpClient client("https://api.openai.com");
+  client.setConnectionTimeout(10);
+  client.setReadTimeout(120);
+  client.setBearerToken(key);
+  const PhHttpClient::Response resp =
+      client.post("/v1/embeddings", body.dump(), "application/json");
+  if (!resp.ok())
+    return {};
+
+  const Json j = Json::parse(resp.body, nullptr, false);
+  if (j.is_discarded())
+    return {};
+
+  const Json &data = j.value("data", Json::array());
+  if (!data.is_array() || data.empty())
+    return {};
+  const Json &vec = data[0].value("embedding", Json::array());
+  if (!vec.is_array())
+    return {};
+
+  std::vector<float> out;
+  out.reserve(vec.size());
+  for (const auto &v : vec)
+    out.push_back(v.get<float>());
   return out;
 }
 

@@ -96,3 +96,21 @@ set_target_properties(PhRagNodesTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhRagNodesTest)
+
+add_executable(PhKnowledgeBaseResourceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhKnowledgeBaseResourceTest.cpp)
+target_link_libraries(PhKnowledgeBaseResourceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhKnowledgeBaseResourceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhKnowledgeBaseResourceTest)
+
+add_executable(PhVisionNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVisionNodeTest.cpp)
+target_link_libraries(PhVisionNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhVisionNodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhVisionNodeTest)
