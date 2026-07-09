@@ -2,7 +2,7 @@
 #include <PhAiProvider.hpp>
 #include <PhAiTypes.hpp>
 #include <PhKnowledgeBase.hpp>
-#include <PhVectorStore.hpp>
+#include <PhMemoryVectorIndex.hpp>
 #include <cstdlib>
 #include <gtest/gtest.h>
 
@@ -140,7 +140,7 @@ TEST(PhLlamaProviderTest, EmbedAndRetrieve) {
     self += static_cast<double>(a[i]) * a2[i];
   EXPECT_NEAR(self, 1.0, 0.01); // normalized -> cosine ~1
 
-  PhVectorStore store;
+  PhMemoryVectorIndex store;
   store.add("cat", "The cat sat on the mat.", a);
   store.add("dog", "A dog ran in the park.", b);
 

@@ -70,14 +70,14 @@ set_target_properties(PhCliAgentTest PROPERTIES
 
 ph_gtest_discover_tests(PhCliAgentTest)
 
-add_executable(PhVectorStoreTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVectorStoreTest.cpp)
-target_link_libraries(PhVectorStoreTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-set_target_properties(PhVectorStoreTest PROPERTIES
+add_executable(PhMemoryVectorIndexTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMemoryVectorIndexTest.cpp)
+target_link_libraries(PhMemoryVectorIndexTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhMemoryVectorIndexTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
-ph_gtest_discover_tests(PhVectorStoreTest)
+ph_gtest_discover_tests(PhMemoryVectorIndexTest)
 
 add_executable(PhKnowledgeBaseTest ${CMAKE_CURRENT_SOURCE_DIR}/PhKnowledgeBaseTest.cpp)
 target_link_libraries(PhKnowledgeBaseTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
