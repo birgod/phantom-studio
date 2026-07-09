@@ -4,23 +4,14 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhReflection.hpp"
-#include <algorithm>
 #include <mutex>
 
 struct PhMesh3dResource::Impl {
-  PhByteArray vertexData;
-  PhByteArray indexData;
-  uint32_t vertexCount = 0;
-  uint32_t indexCount = 0;
-
-  std::vector<PhMesh3dResource::PhSubMesh3d> subMeshes;
+  std::shared_ptr<PhMesh3d> mesh = std::make_shared<PhMesh3d>();
 
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
   bool gpuReady = false;
-
-  mutable PhAABB localBounds;
-  mutable bool localBoundsValid = false;
 
   // Protects GPU resource creation when multiple scenes access concurrently
   mutable std::mutex gpuMutex;
@@ -37,50 +28,50 @@ PhMesh3dResource::~PhMesh3dResource() {
   }
 }
 
-void PhMesh3dResource::setVertexData(const PhByteArray &data, uint32_t count) {
-  _impl->vertexData = data;
-  _impl->vertexCount = count;
-  _impl->gpuReady = false;
-  _impl->localBoundsValid = false;
-  markDirty();
-}
-
-const PhAABB &PhMesh3dResource::getLocalBounds() const {
-  if (!_impl->localBoundsValid) {
-    _impl->localBounds = PhAABB{};
-    const uint8_t *bytes = _impl->vertexData.data();
-    const size_t stride = sizeof(Vertex);
-    if (bytes && _impl->vertexData.size() >= stride) {
-      const uint32_t count = std::min<uint32_t>(
-          _impl->vertexCount,
-          static_cast<uint32_t>(_impl->vertexData.size() / stride));
-      for (uint32_t i = 0; i < count; ++i)
-        _impl->localBounds.expand(
-            reinterpret_cast<const Vertex *>(bytes + i * stride)->position);
-    }
-    _impl->localBoundsValid = true;
+void PhMesh3dResource::setMesh(std::shared_ptr<PhMesh3d> mesh) {
+  std::lock_guard lock(_impl->gpuMutex);
+  _impl->mesh = mesh ? std::move(mesh) : std::make_shared<PhMesh3d>();
+  if (_impl->vertexBuffer) {
+    _impl->vertexBuffer->destroy();
+    _impl->vertexBuffer.reset();
   }
-  return _impl->localBounds;
-}
-
-void PhMesh3dResource::setIndexData(const PhByteArray &data, uint32_t count) {
-  _impl->indexData = data;
-  _impl->indexCount = count;
+  if (_impl->indexBuffer) {
+    _impl->indexBuffer->destroy();
+    _impl->indexBuffer.reset();
+  }
   _impl->gpuReady = false;
   markDirty();
+  notifyPropertyChanged("vertexCount");
+}
+
+const std::shared_ptr<PhMesh3d> &PhMesh3dResource::getMesh() const {
+  return _impl->mesh;
 }
 
 const PhByteArray &PhMesh3dResource::getVertexData() const {
-  return _impl->vertexData;
+  return _impl->mesh->getVertexData();
 }
 
 const PhByteArray &PhMesh3dResource::getIndexData() const {
-  return _impl->indexData;
+  return _impl->mesh->getIndexData();
 }
 
-uint32_t PhMesh3dResource::getVertexCount() const { return _impl->vertexCount; }
+uint32_t PhMesh3dResource::getVertexCount() const {
+  return _impl->mesh->getVertexCount();
+}
 
-uint32_t PhMesh3dResource::getIndexCount() const { return _impl->indexCount; }
+uint32_t PhMesh3dResource::getIndexCount() const {
+  return _impl->mesh->getIndexCount();
+}
+
+const std::vector<PhMesh3dResource::PhSubMesh3d> &
+PhMesh3dResource::getSubMeshes() const {
+  return _impl->mesh->getSubMeshes();
+}
+
+const PhAABB &PhMesh3dResource::getLocalBounds() const {
+  return _impl->mesh->getLocalBounds();
+}
 
 void PhMesh3dResource::prepareGpuResources() {
   std::lock_guard lock(_impl->gpuMutex);
@@ -92,28 +83,30 @@ void PhMesh3dResource::prepareGpuResources() {
     return;
 
   auto *device = gs->getDevice();
+  const PhByteArray &vertexData = _impl->mesh->getVertexData();
+  const PhByteArray &indexData = _impl->mesh->getIndexData();
 
-  if (!_impl->vertexData.empty() && !_impl->vertexBuffer) {
+  if (!vertexData.empty() && !_impl->vertexBuffer) {
     _impl->vertexBuffer = device->newBuffer();
     _impl->vertexBuffer->setType(PhGpuBufferType::Vertex);
     _impl->vertexBuffer->setUsage(PhGpuBufferUsage::Static);
-    _impl->vertexBuffer->setSize(_impl->vertexData.size());
+    _impl->vertexBuffer->setSize(vertexData.size());
 
     if (_impl->vertexBuffer->create()) {
-      _impl->vertexBuffer->update(_impl->vertexData, 0);
+      _impl->vertexBuffer->update(vertexData, 0);
     } else {
       return;
     }
   }
 
-  if (!_impl->indexData.empty() && !_impl->indexBuffer) {
+  if (!indexData.empty() && !_impl->indexBuffer) {
     _impl->indexBuffer = device->newBuffer();
     _impl->indexBuffer->setType(PhGpuBufferType::Index);
     _impl->indexBuffer->setUsage(PhGpuBufferUsage::Static);
-    _impl->indexBuffer->setSize(_impl->indexData.size());
+    _impl->indexBuffer->setSize(indexData.size());
 
     if (_impl->indexBuffer->create()) {
-      _impl->indexBuffer->update(_impl->indexData, 0);
+      _impl->indexBuffer->update(indexData, 0);
     } else {
       return;
     }
@@ -125,32 +118,21 @@ void PhMesh3dResource::prepareGpuResources() {
 }
 
 PhGpuBuffer *PhMesh3dResource::getVertexBuffer() const {
-  if (!_impl->gpuReady && !_impl->vertexData.empty())
+  if (!_impl->gpuReady && !_impl->mesh->getVertexData().empty())
     const_cast<PhMesh3dResource *>(this)->prepareGpuResources();
   return _impl->vertexBuffer.get();
 }
 
 PhGpuBuffer *PhMesh3dResource::getIndexBuffer() const {
-  if (!_impl->gpuReady && !_impl->indexData.empty())
+  if (!_impl->gpuReady && !_impl->mesh->getIndexData().empty())
     const_cast<PhMesh3dResource *>(this)->prepareGpuResources();
   return _impl->indexBuffer.get();
 }
 
 bool PhMesh3dResource::isGpuReady() const { return _impl->gpuReady; }
 
-void PhMesh3dResource::addSubMesh(PhSubMesh3d subMesh) {
-  _impl->subMeshes.push_back(subMesh);
-}
-
-const std::vector<PhMesh3dResource::PhSubMesh3d> &
-PhMesh3dResource::getSubMeshes() const {
-  return _impl->subMeshes;
-}
-
-void PhMesh3dResource::clearSubMeshes() { _impl->subMeshes.clear(); }
-
 void PhMesh3dResource::onEnable() {
-  if (isDirty() && !_impl->vertexData.empty())
+  if (isDirty() && !_impl->mesh->getVertexData().empty())
     prepareGpuResources();
 }
 
@@ -160,8 +142,6 @@ PH_REGISTRATION {
   PhType<PhMesh3dResource>("PhMesh3dResource")
       .constructor<>()
       .base_class<PhResource>()
-      .method("setVertexData", &PhMesh3dResource::setVertexData)
-      .method("setIndexData", &PhMesh3dResource::setIndexData)
       .method("prepareGpuResources", &PhMesh3dResource::prepareGpuResources)
       .readonly_property("vertexCount", &PhMesh3dResource::getVertexCount)
       .readonly_property("indexCount", &PhMesh3dResource::getIndexCount)

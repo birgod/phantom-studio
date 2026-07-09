@@ -3,12 +3,9 @@
 #include "PhAABB.hpp"
 #include "PhApi.hpp"
 #include "PhByteArray.hpp"
-#include "PhColor.hpp"
+#include "PhMesh3d.hpp"
 #include "PhResource.hpp"
-#include "PhVector.hpp"
-#include <cstdint>
 #include <memory>
-#include <string>
 #include <vector>
 
 class PhGpuBuffer;
@@ -16,24 +13,16 @@ class PhGpuBuffer;
 /**
  * @brief 3d mesh geometry resource
  *
- * PhMesh3dResource manages vertex and index data for a single mesh,
- * along with GPU buffer resources.
+ * PhMesh3dResource wraps a PhMesh3d (CPU geometry) with GPU buffer resources
+ * and resource lifecycle. The geometry itself lives in PhMesh3d so it can be
+ * generated / processed / passed around GPU-free.
  */
 class PH_API PhMesh3dResource : public PhResource {
 public:
-  struct Vertex {
-    PhVector3f position; // offset 0, 12 bytes
-    PhVector3f normal;   // offset 12, 12 bytes
-    PhColor color;       // offset 24, 16 bytes
-    PhVector2f texCoord; // offset 40, 8 bytes
-  };
-
-  struct PhSubMesh3d {
-    uint32_t firstIndex = 0;
-    uint32_t indexCount = 0;
-    int32_t vertexOffset = 0;
-    uint32_t materialSlotIndex = 0;
-  };
+  // Canonical geometry types live on PhMesh3d; aliased here for call sites that
+  // describe the GPU vertex layout in terms of the mesh resource.
+  using Vertex = PhMesh3d::Vertex;
+  using PhSubMesh3d = PhMesh3d::PhSubMesh3d;
 
 private:
   struct Impl;
@@ -49,40 +38,25 @@ public:
   PhMesh3dResource(PhMesh3dResource &&) = delete;
   PhMesh3dResource &operator=(PhMesh3dResource &&) = delete;
 
-  // Vertex and index data
   /**
-   * @brief Set vertex data
-   * @param data Vertex data as byte array
-   * @param count Number of vertices
+   * @brief Replace the CPU geometry (drops any GPU buffers)
    */
-  void setVertexData(const PhByteArray &data, uint32_t count);
+  void setMesh(std::shared_ptr<PhMesh3d> mesh);
 
   /**
-   * @brief Set index data
-   * @param data Index data as byte array (uint32_t indices)
-   * @param count Number of indices
+   * @brief Get the CPU geometry (never null)
    */
-  void setIndexData(const PhByteArray &data, uint32_t count);
+  const std::shared_ptr<PhMesh3d> &getMesh() const;
 
-  /**
-   * @brief Get vertex data
-   */
+  // Geometry accessors delegating to the held PhMesh3d.
   const PhByteArray &getVertexData() const;
-
-  /**
-   * @brief Get index data
-   */
   const PhByteArray &getIndexData() const;
-
-  /**
-   * @brief Get vertex count
-   */
   uint32_t getVertexCount() const;
-
-  /**
-   * @brief Get index count
-   */
   uint32_t getIndexCount() const;
+  const std::vector<PhSubMesh3d> &getSubMeshes() const;
+
+  // Local-space axis-aligned bounds (see PhMesh3d::getLocalBounds).
+  const PhAABB &getLocalBounds() const;
 
   // GPU resources
   /**
@@ -104,15 +78,6 @@ public:
    * @brief Check if GPU resources are ready
    */
   bool isGpuReady() const;
-
-  // SubMesh
-  void addSubMesh(PhSubMesh3d subMesh);
-  const std::vector<PhSubMesh3d> &getSubMeshes() const;
-  void clearSubMeshes();
-
-  // Local-space axis-aligned bounds, computed lazily from the vertex data and
-  // cached (invalidated on setVertexData). Used for ray-pick broad-phase.
-  const PhAABB &getLocalBounds() const;
 
 protected:
   void onEnable() override;

@@ -297,18 +297,18 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     const std::string materialId = "materials/" + index;
     const std::string primitiveId = "primitives/" + index;
 
-    auto mesh = std::make_shared<PhMesh3dResource>();
+    auto meshData = std::make_shared<PhMesh3d>();
     uint32_t vertexCount =
         static_cast<uint32_t>(primitiveData.mesh.vertices.size());
-    std::vector<PhMesh3dResource::Vertex> vertices(vertexCount);
+    std::vector<PhMesh3d::Vertex> vertices(vertexCount);
     for (uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex) {
       const auto &src = primitiveData.mesh.vertices[vertexIndex];
       vertices[vertexIndex] = {src.position, src.normal, src.color,
                                src.texCoord};
     }
     PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
-                           vertexCount * sizeof(PhMesh3dResource::Vertex));
-    mesh->setVertexData(vertexData, vertexCount);
+                           vertexCount * sizeof(PhMesh3d::Vertex));
+    meshData->setVertexData(std::move(vertexData), vertexCount);
 
     uint32_t indexCount =
         static_cast<uint32_t>(primitiveData.mesh.indices.size());
@@ -316,8 +316,11 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
       PhByteArray indexData(
           reinterpret_cast<const uint8_t *>(primitiveData.mesh.indices.data()),
           indexCount * sizeof(uint32_t));
-      mesh->setIndexData(indexData, indexCount);
+      meshData->setIndexData(std::move(indexData), indexCount);
     }
+
+    auto mesh = std::make_shared<PhMesh3dResource>();
+    mesh->setMesh(std::move(meshData));
     const std::string meshName = primitiveData.mesh.name.empty()
                                      ? "Mesh " + index
                                      : primitiveData.mesh.name;

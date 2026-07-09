@@ -10,7 +10,7 @@ namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 
-using Vertex = PhMesh3dResource::Vertex;
+using Vertex = PhMesh3d::Vertex;
 
 Vertex makeVertex(float px, float py, float pz, float nx, float ny, float nz,
                   float u, float v) {
@@ -25,7 +25,7 @@ Vertex makeVertex(float px, float py, float pz, float nx, float ny, float nz,
 std::shared_ptr<PhMesh3dResource>
 makeMesh(const std::vector<Vertex> &vertices,
          const std::vector<uint32_t> &indices) {
-  auto mesh = std::make_shared<PhMesh3dResource>();
+  auto mesh = std::make_shared<PhMesh3d>();
 
   mesh->setVertexData(
       PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
@@ -36,14 +36,16 @@ makeMesh(const std::vector<Vertex> &vertices,
                   indices.size() * sizeof(uint32_t)),
       static_cast<uint32_t>(indices.size()));
 
-  PhMesh3dResource::PhSubMesh3d sub;
+  PhMesh3d::PhSubMesh3d sub;
   sub.firstIndex = 0;
   sub.indexCount = static_cast<uint32_t>(indices.size());
   sub.vertexOffset = 0;
   sub.materialSlotIndex = 0;
   mesh->addSubMesh(sub);
 
-  return mesh;
+  auto resource = std::make_shared<PhMesh3dResource>();
+  resource->setMesh(std::move(mesh));
+  return resource;
 }
 
 // Cap disc in the XZ plane at the given height, facing ny (+1 or -1).
