@@ -81,6 +81,9 @@ signals:
   void userMessage(const QString &text);
   void assistantText(const QString &text);
   void assistantDelta(const QString &delta);
+  // RAG: knowledge-base documents retrieved for this turn (JSON array string of
+  // {id,text,score}).
+  void retrieval(const QString &hitsJson);
   void toolCall(const QString &name, const QString &args);
   void approvalRequested(const QString &name, const QString &args);
   void toolResult(const QString &name, const QString &result, bool isError);

@@ -1,6 +1,7 @@
 #include "PhAgentSession.hpp"
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
+#include "PhKnowledgeBase.hpp"
 #include "PhToolCatalog.hpp"
 #include <exception>
 #include <utility>
@@ -14,6 +15,8 @@ struct PhAgentSession::Impl {
   int maxIterations = 8;
   std::vector<PhAiMessage> history;
   ApprovalCallback approval;
+  PhKnowledgeBase *knowledge = nullptr;
+  size_t retrieveTopK = 4;
 
   Impl(PhAiServer &s, PhToolCatalog &c) : server(s), catalog(c) {}
 
@@ -58,6 +61,10 @@ void PhAgentSession::setMaxIterations(int iterations) {
 void PhAgentSession::setApprovalCallback(ApprovalCallback callback) {
   _impl->approval = std::move(callback);
 }
+void PhAgentSession::setKnowledgeBase(PhKnowledgeBase *knowledge, size_t topK) {
+  _impl->knowledge = knowledge;
+  _impl->retrieveTopK = topK;
+}
 
 void PhAgentSession::clear() { _impl->history.clear(); }
 
@@ -85,6 +92,29 @@ void PhAgentSession::runTurn(const std::string &userMessage,
 
   _impl->history.push_back({PhAiRole::User, userMessage});
 
+  // RAG: retrieve context for this user message once, up front, and inject it
+  // into every iteration's system prompt. Retrieval failures are non-fatal.
+  std::string retrievalContext;
+  if (_impl->knowledge && _impl->retrieveTopK > 0) {
+    const std::vector<PhVectorMatch> hits =
+        _impl->knowledge->retrieve(userMessage, _impl->retrieveTopK);
+    if (!hits.empty()) {
+      retrievalContext = "Relevant context from the knowledge base. Use it when "
+                         "it helps answer the user; ignore it otherwise.\n";
+      nlohmann::json hitsJson = nlohmann::json::array();
+      for (const auto &h : hits) {
+        retrievalContext += "- " + h.text + "\n";
+        hitsJson.push_back(
+            {{"id", h.id}, {"text", h.text}, {"score", h.score}});
+      }
+      PhAgentEvent r;
+      r.type = PhAgentEvent::Type::Retrieval;
+      r.text = retrievalContext;
+      r.toolResult = std::move(hitsJson);
+      emit(r);
+    }
+  }
+
   const auto tools = _impl->toolSpecs();
 
   for (int iter = 0; iter < _impl->maxIterations; ++iter) {
@@ -92,9 +122,15 @@ void PhAgentSession::runTurn(const std::string &userMessage,
     request.model = _impl->model;
     request.messages = _impl->history;
     request.tools = tools;
-    if (!_impl->systemPrompt.empty())
+    std::string system = _impl->systemPrompt;
+    if (!retrievalContext.empty()) {
+      if (!system.empty())
+        system += "\n\n";
+      system += retrievalContext;
+    }
+    if (!system.empty())
       request.messages.insert(request.messages.begin(),
-                              {PhAiRole::System, _impl->systemPrompt});
+                              {PhAiRole::System, system});
 
     bool streamed = false;
     PhAiResponse response;

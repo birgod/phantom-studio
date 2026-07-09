@@ -1,6 +1,7 @@
 #include "PhLlamaProvider.hpp"
 #include <PhAiProvider.hpp>
 #include <PhAiTypes.hpp>
+#include <PhKnowledgeBase.hpp>
 #include <PhVectorStore.hpp>
 #include <cstdlib>
 #include <gtest/gtest.h>
@@ -146,4 +147,24 @@ TEST(PhLlamaProviderTest, EmbedAndRetrieve) {
   auto hits = store.search(provider.embed("Where is the cat?"), 1);
   ASSERT_EQ(hits.size(), 1u);
   EXPECT_EQ(hits[0].id, "cat"); // retrieves the cat document
+}
+
+// Full RAG retriever wrapper (PhKnowledgeBase) over the real llama embedder:
+// add documents, retrieve the nearest for a query. Env-gated on a GGUF model.
+TEST(PhLlamaProviderTest, KnowledgeBaseRetrieves) {
+  const char *model = std::getenv("PHANTOM_LLAMA_MODEL");
+  if (!model || *model == '\0')
+    GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
+
+  PhLlamaProvider provider;
+  PhKnowledgeBase kb(&provider);
+  ASSERT_TRUE(kb.hasEmbedder());
+
+  EXPECT_TRUE(kb.addText("cat", "The cat sat on the mat."));
+  EXPECT_TRUE(kb.addText("dog", "A dog ran in the park."));
+  EXPECT_EQ(kb.size(), 2u);
+
+  auto hits = kb.retrieve("Where is the cat?", 1);
+  ASSERT_EQ(hits.size(), 1u);
+  EXPECT_EQ(hits[0].id, "cat");
 }

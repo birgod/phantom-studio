@@ -340,6 +340,12 @@ void PhAgentModel::send(const QString &text) {
             this, [this, text] { emit assistantDelta(text); },
             Qt::QueuedConnection);
         break;
+      case PhAgentEvent::Type::Retrieval: {
+        const QString hits = QString::fromStdString(event.toolResult.dump());
+        QMetaObject::invokeMethod(
+            this, [this, hits] { emit retrieval(hits); }, Qt::QueuedConnection);
+        break;
+      }
       case PhAgentEvent::Type::ToolCall: {
         const QString args = QString::fromStdString(event.toolArgs.dump());
         QMetaObject::invokeMethod(

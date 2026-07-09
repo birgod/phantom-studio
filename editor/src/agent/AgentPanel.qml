@@ -98,6 +98,17 @@ Rectangle {
         function onUserMessage(t) { root.appendMessage("user", t) }
         function onAssistantText(t) { root.appendMessage("assistant", t) }
         function onAssistantDelta(t) { root.appendDelta(t) }
+        function onRetrieval(hitsJson) {
+            root.streamingRow = -1
+            var lines = []
+            try {
+                var hits = JSON.parse(hitsJson)
+                for (var i = 0; i < hits.length; ++i)
+                    lines.push("• " + hits[i].text)
+            } catch (e) {}
+            convo.append({ "kind": "retrieval", "body": lines.join("\n"), "count": lines.length })
+            Qt.callLater(function() { listView.positionViewAtEnd() })
+        }
         function onToolCall(name, args) {
             root.streamingRow = -1
             convo.append({ "kind": "tool", "body": name, "ok": true, "pending": true })
@@ -385,6 +396,37 @@ Rectangle {
                             color: "#9cdcfe"
                             font.pixelSize: 11
                             font.family: "monospace"
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: model.kind === "retrieval"
+                    width: parent.width
+                    height: retrievalCol.implicitHeight + 14
+                    color: "#1c2a3a"
+                    border.color: "#2b4a6b"
+                    radius: 5
+
+                    Column {
+                        id: retrievalCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: 8
+                        spacing: 4
+
+                        Text {
+                            text: "context · " + model.count + " retrieved"
+                            color: "#7fb0e0"
+                            font.pixelSize: 10
+                        }
+
+                        CopyableText {
+                            width: parent.width
+                            text: model.body
+                            color: "#9db8d4"
+                            font.pixelSize: 11
                         }
                     }
                 }

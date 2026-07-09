@@ -78,3 +78,12 @@ set_target_properties(PhVectorStoreTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhVectorStoreTest)
+
+add_executable(PhKnowledgeBaseTest ${CMAKE_CURRENT_SOURCE_DIR}/PhKnowledgeBaseTest.cpp)
+target_link_libraries(PhKnowledgeBaseTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhKnowledgeBaseTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhKnowledgeBaseTest)

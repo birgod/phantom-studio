@@ -2,6 +2,7 @@
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
+#include "PhKnowledgeBase.hpp"
 #include "PhToolCatalog.hpp"
 #include <gtest/gtest.h>
 #include <memory>
@@ -49,7 +50,85 @@ public:
   }
 };
 
+// Embeds/retrieves by keyword presence; records the last system message it saw
+// so a test can assert the retrieved context was injected.
+class RecordingEmbedProvider : public PhAiProvider {
+public:
+  std::string lastSystem;
+
+  std::string name() const override { return "recording"; }
+  Kind kind() const override { return Kind::Api; }
+  bool supportsEmbedding() const override { return true; }
+
+  std::vector<float> embed(const std::string &text) override {
+    static const char *kw[] = {"cat", "dog"};
+    std::vector<float> v(2, 0.0f);
+    for (size_t i = 0; i < 2; ++i)
+      if (text.find(kw[i]) != std::string::npos)
+        v[i] = 1.0f;
+    return v;
+  }
+
+  PhAiResponse complete(const PhAiRequest &request) override {
+    for (const auto &m : request.messages)
+      if (m.role == PhAiRole::System)
+        lastSystem = m.content;
+    PhAiResponse r;
+    r.ok = true;
+    r.message.role = PhAiRole::Assistant;
+    r.message.content = "ok";
+    return r;
+  }
+};
+
 } // namespace
+
+TEST(PhAgentSession, InjectsRetrievedContext) {
+  PhAiServer server;
+  PhToolCatalog catalog;
+  auto provider = std::make_shared<RecordingEmbedProvider>();
+  server.registerProvider(provider);
+
+  PhKnowledgeBase kb(provider.get());
+  kb.addText("c", "The cat is on the roof.");
+  kb.addText("d", "The dog is in the yard.");
+
+  PhAgentSession session(server, catalog);
+  session.setKnowledgeBase(&kb, 1);
+
+  bool sawRetrieval = false;
+  nlohmann::json retrievalHits;
+  session.runTurn("where is the cat?", [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::Retrieval) {
+      sawRetrieval = true;
+      retrievalHits = e.toolResult;
+    }
+  });
+
+  EXPECT_TRUE(sawRetrieval); // retrieval event fired
+  ASSERT_TRUE(retrievalHits.is_array());
+  ASSERT_EQ(retrievalHits.size(), 1u);
+  EXPECT_EQ(retrievalHits[0].value("id", std::string()), "c");
+  // The retrieved document reached the provider inside the system message.
+  EXPECT_NE(provider->lastSystem.find("The cat is on the roof."),
+            std::string::npos);
+  EXPECT_EQ(provider->lastSystem.find("The dog is in the yard."),
+            std::string::npos); // only the top-1 hit was injected
+}
+
+TEST(PhAgentSession, NoKnowledgeBaseNoRetrieval) {
+  PhAiServer server;
+  PhToolCatalog catalog;
+  server.registerProvider(std::make_shared<RecordingEmbedProvider>());
+
+  PhAgentSession session(server, catalog);
+  bool sawRetrieval = false;
+  session.runTurn("hello", [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::Retrieval)
+      sawRetrieval = true;
+  });
+  EXPECT_FALSE(sawRetrieval);
+}
 
 TEST(PhAgentSession, ToolUseLoop) {
   PhAiServer server;
