@@ -7,6 +7,7 @@
 #include <string>
 
 class PhImage;
+class PhAudioBuffer;
 class PhMediaSourceResource;
 
 /**
@@ -90,6 +91,12 @@ public:
   // Display seam: the decoded frame matching the master clock (drops stale
   // frames, holds the current one until the next is due). nullptr until ready.
   std::shared_ptr<PhImage> acquireFrame();
+
+  // Audio-graph seam: drains the samples played out to the device since the
+  // last call into one block (the audio analog of acquireFrame). Graph-rate,
+  // decoupled from the device by a ring tap; drops oldest on overflow. Only
+  // produces while an audio device is open and playing. nullptr when empty.
+  std::shared_ptr<PhAudioBuffer> acquireAudioBuffer();
 
 protected:
   void onEnable() override;

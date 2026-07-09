@@ -1,5 +1,6 @@
 #include "PhMediaPlayerResource.hpp"
 #include "PhAssetServer.hpp"
+#include "PhAudioBuffer.hpp"
 #include "PhAudioServer.hpp"
 #include "PhAudioSource.hpp"
 #include "PhEngine.hpp"
@@ -61,7 +62,17 @@ public:
     }
     const int producedFrames = static_cast<int>(i / channels);
     _consumed.fetch_add(static_cast<uint64_t>(producedFrames));
+    pushTap(out, i);
     return producedFrames;
+  }
+
+  // Graph-side tap: drain everything played since the last call. Returns
+  // interleaved samples (empty when nothing was played).
+  std::vector<float> drainTap() {
+    std::lock_guard lock(_tapMtx);
+    std::vector<float> out(std::move(_tap));
+    _tap.clear();
+    return out;
   }
 
   // Flush and rebase the clock to `sec` (after a seek).
@@ -81,6 +92,18 @@ public:
   void setPlaying(bool playing) { _playing.store(playing); }
 
 private:
+  // Copy just-played samples into the graph tap, capped at ~0.5s so a stalled
+  // graph consumer drops the oldest audio instead of growing unbounded.
+  void pushTap(const float *data, size_t samples) {
+    if (samples == 0)
+      return;
+    std::lock_guard lock(_tapMtx);
+    const size_t cap = static_cast<size_t>(kSampleRate / 2) * _channels;
+    _tap.insert(_tap.end(), data, data + samples);
+    if (_tap.size() > cap)
+      _tap.erase(_tap.begin(), _tap.begin() + (_tap.size() - cap));
+  }
+
   std::mutex _mtx;
   std::vector<float> _ring;
   size_t _head = 0;
@@ -89,6 +112,9 @@ private:
   std::atomic<uint64_t> _consumed{0};
   std::atomic<double> _baseSec{0.0};
   std::atomic<bool> _playing{false};
+
+  std::mutex _tapMtx;
+  std::vector<float> _tap; // interleaved, drained by the graph thread
 };
 
 struct PhMediaPlayerResource::Impl {
@@ -505,6 +531,19 @@ std::shared_ptr<PhImage> PhMediaPlayerResource::acquireFrame() {
     _impl->videoQueue.pop_front();
   }
   return _impl->currentFrame;
+}
+
+std::shared_ptr<PhAudioBuffer> PhMediaPlayerResource::acquireAudioBuffer() {
+  if (!_impl->audioSource)
+    return nullptr;
+  std::vector<float> samples = _impl->audioSource->drainTap();
+  if (samples.empty())
+    return nullptr;
+  const int64_t ptsNs =
+      static_cast<int64_t>(_impl->masterClock() * 1'000'000'000.0);
+  return std::make_shared<PhAudioBuffer>(std::move(samples),
+                                         PhAudioServer::kChannels,
+                                         PhAudioServer::kSampleRate, ptsNs);
 }
 
 PH_REGISTRATION {

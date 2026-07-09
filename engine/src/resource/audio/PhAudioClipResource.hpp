@@ -5,15 +5,18 @@
 #include <memory>
 #include <string>
 
+class PhAudioClip;
 class PhAudioClipPlayback;
 
 /**
- * @brief Fully-decoded short audio clip (PCM in memory)
+ * @brief Asset wrapper for a fully-decoded short audio clip
  *
- * Decodes the whole file to interleaved float at the audio server's format on
- * load (analogous to PhImageTextureResource for images). Suited to short sound
- * effects; long music should stream through PhMediaPlayerResource instead.
- * Playback is fire-and-forget through PhAudioServer.
+ * Holds a PhAudioClip (the CPU PCM data) and gives it asset identity plus
+ * device playback. Decodes the whole file to interleaved float at the audio
+ * server's format on load (analogous to PhImageTextureResource for images).
+ * Suited to short sound effects; long music should stream through
+ * PhMediaPlayerResource instead. Playback is fire-and-forget through
+ * PhAudioServer.
  */
 class PH_API PhAudioClipResource : public PhResource {
 private:
@@ -32,6 +35,10 @@ public:
   void setSourcePath(const std::string &path);
   const std::string &getSourcePath() const;
   bool loadSource(const std::string &path) override;
+
+  // The decoded CPU clip (never null; empty until loaded).
+  void setClip(std::shared_ptr<PhAudioClip> clip);
+  const std::shared_ptr<PhAudioClip> &getClip() const;
 
   int frameCount() const;
   int channels() const;
