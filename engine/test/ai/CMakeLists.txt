@@ -87,3 +87,12 @@ set_target_properties(PhKnowledgeBaseTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhKnowledgeBaseTest)
+
+add_executable(PhRagNodesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhRagNodesTest.cpp)
+target_link_libraries(PhRagNodesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhRagNodesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhRagNodesTest)

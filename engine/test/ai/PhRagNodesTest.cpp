@@ -1,0 +1,151 @@
+#include "PhAiProvider.hpp"
+#include "PhAiServer.hpp"
+#include "PhAiTypes.hpp"
+#include "PhEmbedNode.hpp"
+#include "PhEngine.hpp"
+#include "PhGraphPort.hpp"
+#include "PhRetrieveNode.hpp"
+#include "PhTensor.hpp"
+#include "PhVariant.hpp"
+#include <gtest/gtest.h>
+#include <memory>
+#include <string>
+#include <thread>
+
+namespace {
+
+// Deterministic keyword embedder: one dimension per keyword.
+class MockEmbedProvider : public PhAiProvider {
+public:
+  std::string name() const override { return "mockembed"; }
+  Kind kind() const override { return Kind::Api; }
+  bool supportsEmbedding() const override { return true; }
+  PhAiResponse complete(const PhAiRequest &) override { return {}; }
+  std::vector<float> embed(const std::string &text) override {
+    static const char *kw[] = {"cat", "dog", "car"};
+    std::vector<float> v(3, 0.0f);
+    for (size_t i = 0; i < 3; ++i)
+      if (text.find(kw[i]) != std::string::npos)
+        v[i] = 1.0f;
+    return v;
+  }
+};
+
+PhAiServer *ensureAiServer() {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhAiServer>())
+    engine.registerSubsystem(std::make_unique<PhAiServer>());
+  return engine.getSubsystem<PhAiServer>();
+}
+
+// Drive an async node until a port satisfies the predicate (or give up).
+template <typename Node, typename Pred>
+bool driveUntil(Node &node, Pred pred) {
+  for (int i = 0; i < 200000; ++i) {
+    node.process();
+    if (pred())
+      return true;
+    std::this_thread::yield();
+  }
+  return false;
+}
+
+} // namespace
+
+TEST(PhEmbedNode, EmitsEmbeddingTensor) {
+  auto *server = ensureAiServer();
+  server->registerProvider(std::make_shared<MockEmbedProvider>());
+
+  {
+    PhEmbedNode node;
+    ASSERT_GT(node.getInputs().size(), 1u);
+    node.getInputs()[1]->setValue(PhVariant(std::string("a cat")));
+    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+
+    std::shared_ptr<PhTensor> tensor;
+    ASSERT_TRUE(driveUntil(node, [&] {
+      tensor = node.getOutputs()[0]->value().getAs<PhTensor>();
+      return tensor != nullptr;
+    }));
+
+    ASSERT_TRUE(tensor->isValid());
+    EXPECT_EQ(tensor->rank(), 1u);
+    EXPECT_EQ(tensor->dim(0), 3);
+    ASSERT_NE(tensor->floatData(), nullptr);
+    EXPECT_FLOAT_EQ(tensor->floatData()[0], 1.0f); // "cat" dimension set
+    EXPECT_FLOAT_EQ(tensor->floatData()[1], 0.0f);
+  }
+
+  PhEngine::getInstance().finalize();
+}
+
+TEST(PhEmbedNode, ErrorsWithoutEmbeddingProvider) {
+  ensureAiServer(); // present, but no embedding-capable provider registered
+
+  {
+    PhEmbedNode node;
+    node.setProvider("nope");
+    node.getInputs()[1]->setValue(PhVariant(std::string("hi")));
+    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+
+    std::string error;
+    ASSERT_TRUE(driveUntil(node, [&] {
+      error = node.getOutputs()[1]->value().toString();
+      return !error.empty();
+    }));
+    EXPECT_NE(error.find("embedding"), std::string::npos);
+  }
+
+  PhEngine::getInstance().finalize();
+}
+
+TEST(PhRetrieveNode, RetrievesNearestDocument) {
+  auto *server = ensureAiServer();
+  server->registerProvider(std::make_shared<MockEmbedProvider>());
+
+  {
+    PhRetrieveNode node;
+    node.setDocuments("The cat sat\nThe dog ran\nThe car drove");
+    node.setTopK(1);
+    ASSERT_GT(node.getInputs().size(), 1u);
+    node.getInputs()[1]->setValue(PhVariant(std::string("where is the cat")));
+    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+
+    std::string context;
+    ASSERT_TRUE(driveUntil(node, [&] {
+      context = node.getOutputs()[0]->value().toString();
+      return !context.empty();
+    }));
+
+    EXPECT_EQ(context, "The cat sat"); // top-1 nearest by keyword
+    EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1); // count
+  }
+
+  PhEngine::getInstance().finalize();
+}
+
+TEST(PhRetrieveNode, JoinsTopKDocuments) {
+  auto *server = ensureAiServer();
+  server->registerProvider(std::make_shared<MockEmbedProvider>());
+
+  {
+    PhRetrieveNode node;
+    node.setDocuments("The cat sat\nThe cat and dog\nThe car drove");
+    node.setTopK(2);
+    node.getInputs()[1]->setValue(PhVariant(std::string("cat")));
+    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+
+    int count = 0;
+    ASSERT_TRUE(driveUntil(node, [&] {
+      count = static_cast<int>(node.getOutputs()[1]->value().toInteger());
+      return !node.getOutputs()[0]->value().toString().empty();
+    }));
+
+    EXPECT_EQ(count, 2); // two documents joined
+    const std::string context = node.getOutputs()[0]->value().toString();
+    EXPECT_NE(context.find('\n'), std::string::npos); // newline-joined
+    EXPECT_NE(context.find("cat"), std::string::npos);
+  }
+
+  PhEngine::getInstance().finalize();
+}
