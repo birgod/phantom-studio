@@ -34,6 +34,7 @@ public:
   virtual bool supportsTools() const { return false; }
   virtual bool supportsVision() const { return false; }
   virtual bool supportsStreaming() const { return false; }
+  virtual bool supportsEmbedding() const { return false; }
 
   virtual PhCliAgentConfig cliConfig() const { return {}; }
   virtual std::string defaultModel() const { return {}; }
@@ -58,5 +59,12 @@ public:
     if (onToken && r.ok && !r.message.content.empty())
       onToken(r.message.content);
     return r;
+  }
+
+  // Embed text into a vector (for retrieval / RAG). Empty when unsupported.
+  // Providers that report supportsEmbedding() override this.
+  virtual std::vector<float> embed(const std::string &text) {
+    (void)text;
+    return {};
   }
 };

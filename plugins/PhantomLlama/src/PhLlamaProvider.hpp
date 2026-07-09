@@ -25,10 +25,12 @@ public:
   Kind kind() const override { return Kind::Api; }
   bool supportsTools() const override { return true; }
   bool supportsStreaming() const override { return true; }
+  bool supportsEmbedding() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   PhAiResponse complete(const PhAiRequest &request,
                         const TokenCallback &onToken) override;
+  std::vector<float> embed(const std::string &text) override;
 };

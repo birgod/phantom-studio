@@ -1,6 +1,7 @@
 #include "PhLlamaProvider.hpp"
 #include <PhAiProvider.hpp>
 #include <PhAiTypes.hpp>
+#include <PhVectorStore.hpp>
 #include <cstdlib>
 #include <gtest/gtest.h>
 
@@ -113,4 +114,36 @@ TEST(PhLlamaProviderTest, ToolRequestRuns) {
     EXPECT_TRUE(call.contains("arguments"));
     EXPECT_TRUE(call.contains("id"));
   }
+}
+
+// Embedding + retrieval (RAG foundation). Embeds documents into a vector store
+// and retrieves the nearest to a query embedding. Env-gated on a GGUF model.
+TEST(PhLlamaProviderTest, EmbedAndRetrieve) {
+  const char *model = std::getenv("PHANTOM_LLAMA_MODEL");
+  if (!model || *model == '\0')
+    GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
+
+  PhLlamaProvider provider;
+  ASSERT_TRUE(provider.supportsEmbedding());
+
+  const std::vector<float> a = provider.embed("The cat sat on the mat.");
+  const std::vector<float> b = provider.embed("A dog ran in the park.");
+  ASSERT_FALSE(a.empty());
+  ASSERT_EQ(a.size(), b.size()); // consistent embedding dimension
+
+  // Same text embeds identically (deterministic).
+  const std::vector<float> a2 = provider.embed("The cat sat on the mat.");
+  ASSERT_EQ(a2.size(), a.size());
+  double self = 0.0;
+  for (size_t i = 0; i < a.size(); ++i)
+    self += static_cast<double>(a[i]) * a2[i];
+  EXPECT_NEAR(self, 1.0, 0.01); // normalized -> cosine ~1
+
+  PhVectorStore store;
+  store.add("cat", "The cat sat on the mat.", a);
+  store.add("dog", "A dog ran in the park.", b);
+
+  auto hits = store.search(provider.embed("Where is the cat?"), 1);
+  ASSERT_EQ(hits.size(), 1u);
+  EXPECT_EQ(hits[0].id, "cat"); // retrieves the cat document
 }

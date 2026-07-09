@@ -1,6 +1,7 @@
 #include "PhLightGbmBackend.hpp"
 #include <LightGBM/c_api.h>
 #include <PhMlBackend.hpp>
+#include <PhMlTrainer.hpp>
 #include <PhTensor.hpp>
 #include <filesystem>
 #include <gtest/gtest.h>
@@ -112,4 +113,59 @@ TEST(PhLightGbmBackendTest, TrainLoadPredict) {
   EXPECT_GT(y[1], y[0]);
 
   std::filesystem::remove(modelPath);
+}
+
+// Train through the PhMlTrainer abstraction (tensor dataset -> fit with metrics
+// -> save), then load the saved model back through the backend and predict.
+TEST(PhLightGbmBackendTest, TrainerFitSaveLoadPredict) {
+  PhLightGbmBackend backend;
+  ASSERT_TRUE(backend.supportsTraining());
+  auto trainer = backend.createTrainer();
+  ASSERT_TRUE(trainer);
+
+  // Monotonic single-feature dataset: label = feature.
+  constexpr int nrow = 100;
+  std::vector<float> feats(nrow), labels(nrow);
+  for (int r = 0; r < nrow; ++r) {
+    const float x = r / static_cast<float>(nrow - 1);
+    feats[r] = x;
+    labels[r] = x;
+  }
+
+  PhMlDatasetView data;
+  data.features = PhTensor::fromFloats({nrow, 1}, feats.data());
+  data.labels = PhTensor::fromFloats({nrow}, labels.data());
+
+  PhMlTrainConfig config;
+  config.objective = "regression";
+  config.iterations = 30;
+  config.params = {{"learning_rate", "0.5"},
+                   {"num_leaves", "15"},
+                   {"min_data_in_leaf", "1"},
+                   {"min_data_in_bin", "1"}};
+
+  std::vector<PhMlTrainMetric> metrics;
+  ASSERT_TRUE(trainer->fit(data, config,
+                           [&](const PhMlTrainMetric &m) { metrics.push_back(m); }));
+  EXPECT_FALSE(metrics.empty());       // per-iteration metrics streamed
+  EXPECT_EQ(metrics.back().iteration, 29);
+
+  const std::string path =
+      (std::filesystem::temp_directory_path() / "ph_lgbm_trained.txt").string();
+  ASSERT_TRUE(trainer->save(path));
+  ASSERT_TRUE(std::filesystem::exists(path));
+
+  // Load back and predict: larger input predicts higher.
+  PhModelDesc desc;
+  desc.path = path;
+  auto session = backend.createSession(desc);
+  ASSERT_TRUE(session && session->isValid());
+  float in[2] = {0.2f, 0.8f};
+  PhTensorMap inputs;
+  inputs["input"] = PhTensor::fromFloats({2, 1}, in);
+  auto out = session->run(inputs);
+  ASSERT_TRUE(out.contains("output") && out["output"]->doubleData());
+  EXPECT_GT(out["output"]->doubleData()[1], out["output"]->doubleData()[0]);
+
+  std::filesystem::remove(path);
 }

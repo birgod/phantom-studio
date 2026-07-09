@@ -2,6 +2,7 @@
 #include <PhAiTypes.hpp>
 #include <PhLog.hpp>
 #include <chat.h>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <llama.h>
@@ -86,10 +87,13 @@ struct PhLlamaProvider::Impl {
   std::string loadedPath;
   llama_model *model = nullptr;
   llama_context *ctx = nullptr;
+  llama_context *embCtx = nullptr; // separate context in embedding mode
   const llama_vocab *vocab = nullptr;
   common_chat_templates_ptr tmpls;
 
   ~Impl() {
+    if (embCtx)
+      llama_free(embCtx);
     if (ctx)
       llama_free(ctx);
     if (model)
@@ -99,6 +103,10 @@ struct PhLlamaProvider::Impl {
   bool ensureLoaded(const std::string &path) {
     if (model && path == loadedPath)
       return true;
+    if (embCtx) {
+      llama_free(embCtx);
+      embCtx = nullptr;
+    }
     if (ctx) {
       llama_free(ctx);
       ctx = nullptr;
@@ -136,6 +144,21 @@ struct PhLlamaProvider::Impl {
     }
     loadedPath = path;
     return true;
+  }
+
+  // Lazily create a second context in embedding mode (mean pooling), sharing the
+  // loaded model.
+  bool ensureEmbedContext() {
+    if (embCtx)
+      return true;
+    llama_context_params ep = llama_context_default_params();
+    ep.embeddings = true;
+    ep.pooling_type = LLAMA_POOLING_TYPE_MEAN;
+    ep.n_ctx = 4096;
+    embCtx = llama_init_from_model(model, ep);
+    if (!embCtx)
+      PH_LOG_ERROR("Llama: failed to create embedding context");
+    return embCtx != nullptr;
   }
 
   // Build the prompt (and pick a parse format) from the request, using the
@@ -312,4 +335,49 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
     response.message.content = text;
   }
   return response;
+}
+
+std::vector<float> PhLlamaProvider::embed(const std::string &text) {
+  ensureBackend();
+  const std::string path = resolveModelPath({});
+  if (path.empty())
+    return {};
+
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  if (!_impl->ensureLoaded(path) || !_impl->ensureEmbedContext())
+    return {};
+
+  llama_context *ctx = _impl->embCtx;
+  const llama_vocab *vocab = _impl->vocab;
+
+  int32_t needed = -llama_tokenize(vocab, text.c_str(), (int32_t)text.size(),
+                                   nullptr, 0, /*add_special=*/true,
+                                   /*parse_special=*/true);
+  if (needed <= 0)
+    return {};
+  std::vector<llama_token> tokens(needed);
+  llama_tokenize(vocab, text.c_str(), (int32_t)text.size(), tokens.data(),
+                 (int32_t)tokens.size(), true, true);
+
+  llama_memory_clear(llama_get_memory(ctx), true);
+  llama_batch batch = llama_batch_get_one(tokens.data(), (int32_t)tokens.size());
+  if (llama_decode(ctx, batch) != 0) {
+    PH_LOG_ERROR("Llama: embedding decode failed");
+    return {};
+  }
+
+  const int nEmbd = llama_model_n_embd(_impl->model);
+  const float *emb = llama_get_embeddings_seq(ctx, 0);
+  if (!emb || nEmbd <= 0)
+    return {};
+
+  std::vector<float> out(emb, emb + nEmbd);
+  double norm = 0.0;
+  for (float v : out)
+    norm += static_cast<double>(v) * v;
+  norm = std::sqrt(norm);
+  if (norm > 0.0)
+    for (float &v : out)
+      v = static_cast<float>(v / norm);
+  return out;
 }
