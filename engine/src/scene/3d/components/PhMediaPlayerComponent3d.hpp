@@ -54,8 +54,15 @@ public:
   void stop();
   void seek(double seconds);
 
+  // Drawable: presents the player's current frame and draws it as a world-space
+  // quad (unlit), so a placed media player shows its video in a 3D scene.
+  void render3d(const PhRender3dContext &context) override;
+
   void onLoad() override;
   void onUnload() override;
   void onStart() override;
   void onStop() override;
+
+private:
+  bool ensureGpu();
 };

@@ -2,11 +2,13 @@
 
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
+#include "PhMatrix.hpp"
 #include "PhRef.hpp"
 #include <memory>
 
 class PhMediaSourceResource;
 class PhMediaPlayer;
+class PhGpuCommandBuffer;
 
 /**
  * @brief Scene media player: owns a PhMediaPlayer, references a media source
@@ -55,8 +57,17 @@ public:
   void stop();
   void seek(double seconds);
 
+  // Drawable: presents the player's current frame and draws it as a quad on the
+  // node, so a placed media player shows its video without a separate texture.
+  void updateTextures() override;
+  bool hasLiveContent() const override;
+  void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
+
   void onLoad() override;
   void onUnload() override;
   void onStart() override;
   void onStop() override;
+
+private:
+  bool ensurePipeline();
 };
