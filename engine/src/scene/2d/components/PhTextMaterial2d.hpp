@@ -3,26 +3,20 @@
 #include "PhColor.hpp"
 #include "PhMaterial2d.hpp"
 
-// Text material. Two modes sharing one {tint[4]} fragment uniform:
-//   polygon = false : atlas (raster / SDF / MSDF) — sprite.vert + text.frag,
-//                     samples the glyph atlas (PosUV).
-//   polygon = true  : vector triangles — text_poly.vert/frag, no texture (Pos).
+// Vector text material: draws glyph triangles (text_poly shader, Pos layout, no
+// texture) filled with `color`. Text is always vector — crisp at any scale and
+// composable with warp / mask.
 class PH_API PhTextMaterial2d : public PhMaterial2d {
 public:
   PhColor color{1.0f, 1.0f, 1.0f, 1.0f};
-  bool polygon = false;
 
-  const char *shaderKey() const override {
-    return polygon ? "text_poly" : "text";
-  }
+  const char *shaderKey() const override { return "text_poly"; }
   const char *vertShaderPath() const override {
-    return polygon ? "exe://shader/text_poly.vert.spv"
-                   : "exe://shader/sprite.vert.spv";
+    return "exe://shader/text_poly.vert.spv";
   }
   const char *fragShaderPath() const override {
-    return polygon ? "exe://shader/text_poly.frag.spv"
-                   : "exe://shader/text.frag.spv";
+    return "exe://shader/text_poly.frag.spv";
   }
-  bool usesTexture() const override { return !polygon; }
+  bool usesTexture() const override { return false; }
   PhByteArray fragmentUniform(float opacity, bool hasTexture) const override;
 };
