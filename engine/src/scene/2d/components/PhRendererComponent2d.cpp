@@ -1,0 +1,344 @@
+#include "PhRendererComponent2d.hpp"
+#include "PhByteArray.hpp"
+#include "PhEngine.hpp"
+#include "PhGpuBuffer.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
+#include "PhGpuPipeline.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
+#include "PhGpuShader.hpp"
+#include "PhGpuTexture.hpp"
+#include "PhImage.hpp"
+#include "PhMaterial2d.hpp"
+#include "PhMaterialProvider2d.hpp"
+#include "PhNode2d.hpp"
+#include "PhReflection.hpp"
+#include "PhShape2d.hpp"
+#include "PhShapeProvider2d.hpp"
+#include "PhSpriteMaterial2d.hpp"
+#include "PhTextureProvider2d.hpp"
+#include "PhTextureResource.hpp"
+#include <cstring>
+#include <string>
+#include <unordered_map>
+
+namespace {
+struct VertUniform {
+  float mvp[16];
+};
+} // namespace
+
+struct PhRendererComponent2d::Impl {
+  PhSpriteMaterial2d defaultMaterial; // holds the tint
+  PhShape2d defaultShape = PhShape2d::rect();
+
+  struct Pipeline {
+    std::unique_ptr<PhGpuShader> shader;
+    std::shared_ptr<PhGpuPipeline> pipeline;
+  };
+  std::unordered_map<std::string, Pipeline> pipelines;
+
+  // Dynamic geometry buffers (re-uploaded when the shape or flip changes).
+  std::unique_ptr<PhGpuBuffer> vertexBuffer;
+  std::unique_ptr<PhGpuBuffer> indexBuffer;
+  uint32_t vertexCapacity = 0; // bytes
+  uint32_t indexCapacity = 0;  // bytes
+  const PhShape2d *uploadedShape = nullptr;
+  uint64_t uploadedRevision = 0;
+  bool uploadedFlipH = false;
+  bool uploadedFlipV = false;
+
+  std::unique_ptr<PhGpuTexture> whiteTexture;
+  std::unique_ptr<PhGpuSampler> whiteSampler;
+
+  PhGpuPipeline *ensurePipeline(const PhMaterial2d &mat, PhVertexLayout2d layout);
+  // Upload `shape`, mirroring UVs of PosUV geometry per flipH/flipV so flip
+  // applies to any shape (rect or warp), not just the default rect.
+  bool uploadShape(const PhShape2d &shape, bool flipH, bool flipV);
+  bool ensureWhite();
+};
+
+PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
+    const PhMaterial2d &mat, PhVertexLayout2d layout) {
+  std::string key = std::string(mat.shaderKey()) +
+                    (layout == PhVertexLayout2d::PosUV ? "/uv" : "/alpha");
+  if (auto it = pipelines.find(key); it != pipelines.end())
+    return it->second.pipeline.get();
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return nullptr;
+  auto *device = gs->getDevice();
+
+  auto shader = device->newShader();
+  if (!shader->loadVertexBytecodeFromFile(mat.vertShaderPath()) ||
+      !shader->loadFragmentBytecodeFromFile(mat.fragShaderPath()))
+    return nullptr;
+  shader->setVertexUniformBufferCount(1);
+  shader->setFragmentSamplerCount(mat.usesTexture() ? 1 : 0);
+  shader->setFragmentUniformBufferCount(1);
+  if (!shader->create() || !shader->isValid())
+    return nullptr;
+
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+  PhGpuVertexAttribute pos;
+  pos.location = 0;
+  pos.binding = 0;
+  pos.format = PhGpuVertexFormat::Float2;
+  pos.offset = 0;
+  desc.vertexAttributes.push_back(pos);
+
+  PhGpuVertexAttribute second;
+  second.location = 1;
+  second.binding = 0;
+  second.format = layout == PhVertexLayout2d::PosUV ? PhGpuVertexFormat::Float2
+                                                    : PhGpuVertexFormat::Float;
+  second.offset = sizeof(float) * 2;
+  desc.vertexAttributes.push_back(second);
+
+  PhGpuVertexBinding vb;
+  vb.binding = 0;
+  vb.stride = layout == PhVertexLayout2d::PosUV ? 16u : 12u;
+  vb.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vb);
+
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.sampleCount = gs->getMsaaSampleCount();
+  desc.depthTestEnable = false;
+  desc.depthWriteEnable = false;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
+  desc.blendEnable = true;
+  desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+  desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  desc.colorBlendOp = PhGpuBlendOp::Add;
+  desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+  desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+  desc.alphaBlendOp = PhGpuBlendOp::Add;
+
+  auto pipeline = device->newPipeline();
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create())
+    return nullptr;
+
+  Pipeline entry;
+  entry.shader = std::move(shader);
+  entry.pipeline = std::move(pipeline);
+  auto *raw = entry.pipeline.get();
+  pipelines.emplace(std::move(key), std::move(entry));
+  return raw;
+}
+
+bool PhRendererComponent2d::Impl::uploadShape(const PhShape2d &shape,
+                                              bool flipH, bool flipV) {
+  if (uploadedShape == &shape && uploadedRevision == shape.revision &&
+      uploadedFlipH == flipH && uploadedFlipV == flipV && vertexBuffer &&
+      indexBuffer)
+    return true;
+
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+  auto *device = gs->getDevice();
+
+  const uint32_t vbytes =
+      static_cast<uint32_t>(shape.vertices.size() * sizeof(float));
+  const uint32_t ibytes =
+      static_cast<uint32_t>(shape.indices.size() * sizeof(uint32_t));
+  if (vbytes == 0 || ibytes == 0)
+    return false;
+
+  // Copy so flip can mirror the UVs without touching the provider's shape.
+  std::vector<float> verts = shape.vertices;
+  if (shape.layout == PhVertexLayout2d::PosUV && (flipH || flipV)) {
+    for (size_t i = 0; i + 3 < verts.size(); i += 4) {
+      if (flipH)
+        verts[i + 2] = 1.0f - verts[i + 2];
+      if (flipV)
+        verts[i + 3] = 1.0f - verts[i + 3];
+    }
+  }
+
+  if (!vertexBuffer || vertexCapacity < vbytes) {
+    vertexBuffer = device->newBuffer();
+    vertexBuffer->setType(PhGpuBufferType::Vertex);
+    vertexBuffer->setUsage(PhGpuBufferUsage::Static);
+    vertexBuffer->setSize(vbytes);
+    if (!vertexBuffer->create())
+      return false;
+    vertexCapacity = vbytes;
+  }
+  if (!indexBuffer || indexCapacity < ibytes) {
+    indexBuffer = device->newBuffer();
+    indexBuffer->setType(PhGpuBufferType::Index);
+    indexBuffer->setUsage(PhGpuBufferUsage::Static);
+    indexBuffer->setSize(ibytes);
+    if (!indexBuffer->create())
+      return false;
+    indexCapacity = ibytes;
+  }
+
+  vertexBuffer->update(
+      PhByteArray(reinterpret_cast<const uint8_t *>(verts.data()), vbytes));
+  indexBuffer->update(PhByteArray(
+      reinterpret_cast<const uint8_t *>(shape.indices.data()), ibytes));
+  uploadedShape = &shape;
+  uploadedRevision = shape.revision;
+  uploadedFlipH = flipH;
+  uploadedFlipV = flipV;
+  return true;
+}
+
+bool PhRendererComponent2d::Impl::ensureWhite() {
+  if (whiteTexture && whiteTexture->isValid())
+    return true;
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+  auto *device = gs->getDevice();
+
+  auto tex = device->newTexture();
+  tex->setType(PhGpuTextureType::Texture2D);
+  tex->setFormat(PhGpuTextureFormat::RGBA8);
+  tex->setUsage(PhGpuTextureUsage::Sampler);
+  tex->setSize(1, 1);
+  tex->setMipLevels(1);
+  if (!tex->create())
+    return false;
+  PhImage white(1, 1, PhImage::Format::RGBA8);
+  white.fill(255, 255, 255, 255);
+  auto cmd = device->acquireCommandBuffer();
+  if (!cmd)
+    return false;
+  tex->uploadFromImage(*cmd, white);
+  cmd->submit();
+
+  auto sampler = device->newSampler();
+  sampler->setMinFilter(PhGpuSamplerFilter::Nearest);
+  sampler->setMagFilter(PhGpuSamplerFilter::Nearest);
+  sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+  sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+  sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+  if (!sampler->create())
+    return false;
+
+  whiteTexture = std::move(tex);
+  whiteSampler = std::move(sampler);
+  return true;
+}
+
+PhRendererComponent2d::PhRendererComponent2d()
+    : _impl(std::make_unique<Impl>()) {}
+PhRendererComponent2d::~PhRendererComponent2d() = default;
+
+void PhRendererComponent2d::setTint(const PhColor &tint) {
+  if (_impl->defaultMaterial.tint == tint)
+    return;
+  _impl->defaultMaterial.tint = tint;
+  notifyPropertyChanged("tint");
+}
+PhColor PhRendererComponent2d::getTint() const {
+  return _impl->defaultMaterial.tint;
+}
+
+bool PhRendererComponent2d::hasLiveContent() const {
+  auto *node = getNode();
+  if (!node)
+    return false;
+  auto *tp = node->getComponent<PhTextureProvider2d>();
+  auto *tex = tp ? tp->texture() : nullptr;
+  return tex && tex->isLive();
+}
+
+void PhRendererComponent2d::updateTextures() {
+  auto *node = getNode();
+  if (!node)
+    return;
+  if (auto *tp = node->getComponent<PhTextureProvider2d>())
+    if (auto *tex = tp->texture())
+      tex->update();
+}
+
+void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
+                                     const PhMatrix4f &ortho) {
+  auto *node = getNode();
+  if (!node)
+    return;
+
+  auto *tp = node->getComponent<PhTextureProvider2d>();
+  PhTextureResource *tex = tp ? tp->texture() : nullptr;
+
+  // Flip is a source (texture) concern, applied to whatever shape is drawn
+  // (default rect or a warp) by mirroring UVs on upload.
+  const bool fh = tp && tp->flipHorizontal();
+  const bool fv = tp && tp->flipVertical();
+
+  auto *sp = node->getComponent<PhShapeProvider2d>();
+  const PhShape2d *shape = sp ? sp->shape() : nullptr;
+  if (!shape || shape->empty())
+    shape = &_impl->defaultShape;
+
+  auto *mp = node->getComponent<PhMaterialProvider2d>();
+  PhMaterial2d *material = (mp && mp->material()) ? mp->material()
+                                                  : &_impl->defaultMaterial;
+
+  auto *pipeline = _impl->ensurePipeline(*material, shape->layout);
+  if (!pipeline)
+    return;
+  if (!_impl->uploadShape(*shape, fh, fv))
+    return;
+
+  const PhMatrix4f mvp = ortho * node->getRenderMatrix();
+
+  cb.bindGraphicsPipeline(*pipeline);
+  cb.bindVertexBuffer(0, *_impl->vertexBuffer, 0);
+  cb.bindIndexBuffer(*_impl->indexBuffer, 0, false); // 32-bit indices
+
+  VertUniform vert{};
+  std::memcpy(vert.mvp, mvp.data(), sizeof(float) * 16);
+  cb.pushVertexUniformData(
+      0, PhByteArray(reinterpret_cast<const uint8_t *>(&vert), sizeof(vert)));
+
+  bool hasTexture = false;
+  if (material->usesTexture()) {
+    PhGpuTexture *g = tex ? tex->getGpuTexture() : nullptr;
+    PhGpuSampler *s = tex ? tex->getGpuSampler() : nullptr;
+    hasTexture = g && g->isValid() && s && s->isValid();
+    if (!hasTexture && _impl->ensureWhite()) {
+      g = _impl->whiteTexture.get();
+      s = _impl->whiteSampler.get();
+    }
+    if (g && s)
+      cb.bindFragmentSampler(0, *g, *s);
+  }
+
+  const float opacity = node->opacity();
+  cb.pushFragmentUniformData(0, material->fragmentUniform(opacity, hasTexture));
+
+  cb.drawIndexed(shape->indexCount(), 1, 0, 0, 0);
+}
+
+void PhRendererComponent2d::onStop() {
+  _impl->pipelines.clear();
+  _impl->vertexBuffer.reset();
+  _impl->indexBuffer.reset();
+  _impl->vertexCapacity = 0;
+  _impl->indexCapacity = 0;
+  _impl->uploadedShape = nullptr;
+  _impl->whiteTexture.reset();
+  _impl->whiteSampler.reset();
+}
+
+PH_REGISTRATION {
+  PhType<PhRendererComponent2d>("PhRendererComponent2d")
+      .constructor<>()
+      .base_class<PhComponent2d>()
+      .type_meta("nodePreset", "Renderer")
+      .type_meta("presetCategory", "2D")
+      .property(
+          "tint", [](const PhRendererComponent2d &r) { return r.getTint(); },
+          [](PhRendererComponent2d &r, const PhColor &v) { r.setTint(v); });
+}

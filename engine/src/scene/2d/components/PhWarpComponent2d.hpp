@@ -1,20 +1,20 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhColor.hpp"
 #include "PhComponent2d.hpp"
-#include "PhMatrix.hpp"
-#include "PhRef.hpp"
+#include "PhShapeProvider2d.hpp"
 #include "PhWarp2d.hpp"
 #include <memory>
 
-class PhTextureResource;
-class PhGpuCommandBuffer;
+class PhShape2d;
 
-// Draws a source texture deformed by a PhWarp2d (keystone or spline warp).
-// Mirrors the sprite renderer but uploads a dynamic warp mesh instead of a
-// fixed unit quad; reuses the sprite shader (pos2 + uv2).
-class PH_API PhWarpComponent2d : public PhComponent2d {
+// Contributes a deformed shape (keystone / spline warp) to the node's renderer.
+// A PhShapeProvider2d: it builds a warp mesh from a PhWarp2d; PhRendererComponent2d
+// on the same node draws it with the node's texture (e.g. a media player), so a
+// media source under a warp shows warped video. Editing flows through the warp
+// mutators (used by the editor overlay).
+class PH_API PhWarpComponent2d : public PhComponent2d,
+                                 public PhShapeProvider2d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -25,17 +25,6 @@ public:
 
   PhWarpComponent2d(const PhWarpComponent2d &) = delete;
   PhWarpComponent2d &operator=(const PhWarpComponent2d &) = delete;
-
-  void setTexture(PhSharedRef<PhTextureResource> texture);
-  PhSharedRef<PhTextureResource> getTexture() const;
-
-  void setTint(const PhColor &tint);
-  PhColor getTint() const;
-
-  void setFlipHorizontal(bool flip);
-  bool isFlipHorizontal() const;
-  void setFlipVertical(bool flip);
-  bool isFlipVertical() const;
 
   // The warp definition is a reflected value; editor edits flow through these.
   const PhWarp2d &warp() const;
@@ -48,8 +37,7 @@ public:
   void setWarpInterpolation(PhSplineInterpolation interp);
   void setControlPoint(int col, int row, const PhVector2f &p);
 
-  // Flat accessors mirroring the warp's fields, exposed as inspector
-  // properties (the warp object itself carries the data + serialization).
+  // Flat accessors mirroring the warp's fields, exposed as inspector properties.
   PhWarpMode getWarpMode() const;
   PhSplineInterpolation getWarpInterpolation() const;
   PhVector2i getGrid() const;
@@ -57,18 +45,10 @@ public:
   int getTessellation() const;
   void setTessellation(int tessellation);
 
+  // PhShapeProvider2d: the warp mesh (rebuilt in updateTextures when dirty).
+  const PhShape2d *shape() const override;
+
   void updateTextures() override;
-  bool hasLiveContent() const override;
-  void render2d(PhGpuCommandBuffer &commandBuffer,
-                const PhMatrix4f &orthoProjection) override;
-
   void onLoad() override;
-  void onUnload() override;
   void onStart() override;
-  void onStop() override;
-
-private:
-  bool ensurePipeline();
-  bool ensureDefaultTexture();
-  bool rebuildMesh();
 };

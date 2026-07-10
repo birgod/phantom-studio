@@ -499,6 +499,26 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
           ? typeInfo->getMetadata("nodePreset").toString()
           : std::string("Node");
 
+  // Companion components a preset also adds (e.g. a source preset adds the
+  // renderer that draws it). Space-separated reflected type names.
+  std::vector<std::string> companions;
+  if (typeInfo->hasMetadata("presetCompanions")) {
+    const std::string list = typeInfo->getMetadata("presetCompanions").toString();
+    std::string t;
+    for (char c : list) {
+      if (c == ' ' || c == '\t' || c == '\n') {
+        if (!t.empty()) {
+          companions.push_back(t);
+          t.clear();
+        }
+      } else {
+        t.push_back(c);
+      }
+    }
+    if (!t.empty())
+      companions.push_back(t);
+  }
+
   if (*sceneType == PhScene::SceneType::Scene2D) {
     auto *parentItem = itemFromIndex(parentIndex);
     const std::string parentId =
@@ -511,6 +531,9 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
       return {};
     auto node = std::make_unique<PhNode2d>(nodeName);
     node->addComponent(component);
+    for (const auto &companionType : companions)
+      if (auto companion = phCreateComponentInstance<PhComponent2d>(companionType))
+        node->addComponent(companion);
     const QString insertedId = QString::fromStdString(node->getId());
     auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(std::move(node));
     const std::string compType = componentTypeName.toStdString();

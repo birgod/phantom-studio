@@ -45,7 +45,7 @@ public:
   void setWrapV(WrapMode mode);
   void setWrapW(WrapMode mode);
 
-  // Called once per frame by owners (e.g. PhSpriteRendererComponent2d).
+  // Called once per frame by owners (e.g. a texture source component).
   // Override in streaming textures (e.g. PhWebCamTextureResource) to upload new
   // data.
   virtual void update();

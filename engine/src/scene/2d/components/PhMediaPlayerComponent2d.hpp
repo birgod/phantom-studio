@@ -2,25 +2,25 @@
 
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
-#include "PhMatrix.hpp"
 #include "PhRef.hpp"
+#include "PhTextureProvider2d.hpp"
 #include <memory>
 
 class PhMediaSourceResource;
 class PhMediaPlayer;
-class PhGpuCommandBuffer;
+class PhTextureResource;
 
 /**
- * @brief Scene media player: owns a PhMediaPlayer, references a media source
+ * @brief Scene media player: owns a PhMediaPlayer, exposes its frame as a source
  *
  * Places a playback of a media file in a 2D scene. Owns the player (one per
- * component) and references a PhMediaSourceResource (the shared data), so each
- * component plays the file independently. Drives the player with the scene
- * lifecycle (play on start, stop on stop) and exposes transport + mute. For
- * on-screen video, point a PhVideoTextureResource at the same source; this
- * component is the placed player (audio + transport + frame access).
+ * component) and references a PhMediaSourceResource (the shared data). A pure
+ * content source (PhImageSource2d): it uploads the player's current frame to a
+ * texture but does not draw — add a renderer (PhImageRenderer2d / warp / mask)
+ * on the same node to show it. Exposes transport + mute.
  */
-class PH_API PhMediaPlayerComponent2d : public PhComponent2d {
+class PH_API PhMediaPlayerComponent2d : public PhComponent2d,
+                                        public PhTextureProvider2d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -50,6 +50,8 @@ public:
   bool isPlaying() const;
   void setPlayOnStart(bool playOnStart);
   bool getPlayOnStart() const;
+  void setFlipHorizontal(bool flip);
+  void setFlipVertical(bool flip);
   double duration() const;
 
   void play();
@@ -57,17 +59,15 @@ public:
   void stop();
   void seek(double seconds);
 
-  // Drawable: presents the player's current frame and draws it as a quad on the
-  // node, so a placed media player shows its video without a separate texture.
+  // PhTextureProvider2d: the live texture holding the player's current frame.
+  PhTextureResource *texture() const override;
+  bool flipHorizontal() const override;
+  bool flipVertical() const override;
+
   void updateTextures() override;
-  bool hasLiveContent() const override;
-  void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
 
   void onLoad() override;
   void onUnload() override;
   void onStart() override;
   void onStop() override;
-
-private:
-  bool ensurePipeline();
 };

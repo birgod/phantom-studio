@@ -65,7 +65,7 @@ public:
   }
 
   // Upload latest captured frame to GPU.
-  // Called automatically each frame by PhSpriteRendererComponent2d.
+  // Called automatically each frame by the renderer / texture source.
   void prepareGpuResources() override;
   void update() override;
   bool isLive() const override { return true; }

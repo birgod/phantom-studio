@@ -16,7 +16,8 @@
 #include "PhScene2dArchive.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
-#include "PhSpriteRendererComponent2d.hpp"
+#include "PhRendererComponent2d.hpp"
+#include "PhSpriteComponent2d.hpp"
 #include "PhTextureResource.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -202,9 +203,12 @@ PhNode2d *PhAssetInstancer::instantiate2d(const PhDropPayload &payload,
           node = new PhNode2d(stemOf(payload.path));
           node->setSize(PhVector2f(static_cast<float>(image.width()),
                                    static_cast<float>(image.height())));
-          auto sprite = std::make_shared<PhSpriteRendererComponent2d>();
+          // Source/renderer split: a sprite source supplies the texture, the
+          // renderer draws it.
+          auto sprite = std::make_shared<PhSpriteComponent2d>();
           sprite->setTexture(texture);
           node->addComponent(sprite);
+          node->addComponent(std::make_shared<PhRendererComponent2d>());
         }
       }
     }

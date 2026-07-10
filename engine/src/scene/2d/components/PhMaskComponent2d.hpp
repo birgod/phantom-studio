@@ -4,17 +4,21 @@
 #include "PhColor.hpp"
 #include "PhComponent2d.hpp"
 #include "PhMask2d.hpp"
-#include "PhMatrix.hpp"
+#include "PhMaterialProvider2d.hpp"
+#include "PhShapeProvider2d.hpp"
 #include <memory>
 
-class PhGpuCommandBuffer;
+class PhShape2d;
+class PhMaterial2d;
 
-// A drawn polygon shape on a canvas (MadMapper-style surface / mask). Owns a
-// PhMask2d outline + a solid fill colour and renders the filled, edge-feathered
-// polygon into the canvas content pass (alpha-composited in node order). The
-// outline lives in the node's [0,1]^2 local frame, placed by the node
-// transform; the fade softens the edge for blending.
-class PH_API PhMaskComponent2d : public PhComponent2d {
+// A drawn polygon shape (MadMapper-style surface / mask). Contributes both the
+// shape (feathered polygon, PosAlpha) and the material (solid shape2d fill) to
+// the node's PhRendererComponent2d, which draws it alpha-composited in node
+// order. The outline lives in the node's [0,1]^2 local frame; the fade softens
+// the edge. Editing flows through the mask mutators (viewport handles).
+class PH_API PhMaskComponent2d : public PhComponent2d,
+                                 public PhShapeProvider2d,
+                                 public PhMaterialProvider2d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -39,12 +43,10 @@ public:
   float getFadeWidth() const;
   void setFadeWidth(float w);
 
-  void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
+  // PhShapeProvider2d / PhMaterialProvider2d.
+  const PhShape2d *shape() const override;
+  PhMaterial2d *material() const override;
 
-  void onStop() override;
-  void onUnload() override;
-
-private:
-  bool ensurePipeline();
-  bool ensureMesh();
+  void updateTextures() override;
+  void onStart() override;
 };
