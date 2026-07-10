@@ -42,6 +42,7 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
+#include <PhWebCamResource.hpp>
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
@@ -1229,7 +1230,7 @@ QString previewKindFor(const std::string &typeName) {
   const auto derivedFrom = [&typeName](const char *baseName) {
     PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
     PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
-    return ti && base && ti->isDerivedFrom(base);
+    return ti && base && (ti == base || ti->isDerivedFrom(base));
   };
   if (derivedFrom("PhMediaSourceResource"))
     return QStringLiteral("video");
@@ -1237,6 +1238,8 @@ QString previewKindFor(const std::string &typeName) {
     return QStringLiteral("font");
   if (derivedFrom("PhAudioClipResource"))
     return QStringLiteral("audio");
+  if (derivedFrom("PhWebCamResource"))
+    return QStringLiteral("webcam");
   if (derivedFrom("PhSceneContainer3dResource"))
     return QStringLiteral("scene3d");
   if (derivedFrom("PhMaterial3dResource"))
@@ -1340,6 +1343,34 @@ void PhPropertyModel::updatePreview() {
         return;
       }
     }
+    if (kind == QStringLiteral("webcam")) {
+      if (auto webcam =
+              std::dynamic_pointer_cast<PhWebCamResource>(_resource)) {
+        if (_previewWebCam != webcam) {
+          resetInteractivePreview();
+          _previewWebCam = webcam;
+          _lastWebCamFrame = nullptr;
+          webcam->enable();
+          if (!_webCamTimer) {
+            _webCamTimer = new QTimer(this);
+            _webCamTimer->setInterval(33);
+            connect(_webCamTimer, &QTimer::timeout, this,
+                    &PhPropertyModel::stepWebCamPreview);
+          }
+          _webCamTimer->start();
+        }
+        if (assetPath != _previewAssetPath || kind != _previewKind ||
+            info != _previewInfo) {
+          _previewAssetPath = assetPath;
+          _previewKind = kind;
+          _previewInfo = info;
+          _previewSource.clear();
+          emit previewChanged();
+        }
+        stepWebCamPreview();
+        return;
+      }
+    }
     if (ts && ts->supports(*asset)) {
       QPointer<PhPropertyModel> self(this);
       const std::string cached = ts->requestThumbnail(
@@ -1399,6 +1430,13 @@ void PhPropertyModel::resetInteractivePreview() {
   _lastTextureFrame = nullptr;
   if (_textureTimer)
     _textureTimer->stop();
+  if (_previewWebCam) {
+    _previewWebCam->disable();
+    _previewWebCam.reset();
+  }
+  _lastWebCamFrame = nullptr;
+  if (_webCamTimer)
+    _webCamTimer->stop();
   PhLiveImageProvider::unpublish(kLivePreviewKey);
 }
 
@@ -1425,6 +1463,27 @@ void PhPropertyModel::stepTexturePreview() {
       ts->storeThumbnail(*asset, 128, frame);
   }
   _lastTextureFrame = frame.get();
+  PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
+  _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
+  emit previewChanged();
+}
+
+void PhPropertyModel::stepWebCamPreview() {
+  if (!_previewWebCam)
+    return;
+  auto frame = _previewWebCam->acquireFrame();
+  if (!frame || !frame->isValid())
+    return;
+  if (!_lastWebCamFrame) {
+    auto *as =
+        _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+    const PhAsset *asset =
+        as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
+    if (asset && ts)
+      ts->storeThumbnail(*asset, 128, frame);
+  }
+  _lastWebCamFrame = frame.get();
   PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
   _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
   emit previewChanged();

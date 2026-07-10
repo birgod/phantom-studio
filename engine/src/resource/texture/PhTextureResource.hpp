@@ -46,8 +46,7 @@ public:
   void setWrapW(WrapMode mode);
 
   // Called once per frame by owners (e.g. a texture source component).
-  // Override in streaming textures (e.g. PhWebCamTextureResource) to upload new
-  // data.
+  // Override in streaming textures to upload new data.
   virtual void update();
 
   // Whether this texture streams new content over time (video / webcam), so a

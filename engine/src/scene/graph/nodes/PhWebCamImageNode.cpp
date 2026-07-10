@@ -3,10 +3,10 @@
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhWebCamTextureResource.hpp"
+#include "PhWebCamResource.hpp"
 
 struct PhWebCamImageNode::Impl {
-  PhResourceRef<PhWebCamTextureResource> camera;
+  PhResourceRef<PhWebCamResource> webcam;
   std::shared_ptr<PhImage> lastFrame;
 };
 
@@ -19,27 +19,27 @@ PhWebCamImageNode::PhWebCamImageNode() : _impl(std::make_unique<Impl>()) {
 
 PhWebCamImageNode::~PhWebCamImageNode() = default;
 
-PhSharedRef<PhWebCamTextureResource> PhWebCamImageNode::camera() const {
-  return _impl->camera.shared();
+PhSharedRef<PhWebCamResource> PhWebCamImageNode::webcam() const {
+  return _impl->webcam.shared();
 }
 
-void PhWebCamImageNode::setCamera(PhSharedRef<PhWebCamTextureResource> camera) {
-  if (_impl->camera.shared() == camera.shared())
+void PhWebCamImageNode::setWebcam(PhSharedRef<PhWebCamResource> webcam) {
+  if (_impl->webcam.shared() == webcam.shared())
     return;
-  _impl->camera.set(camera.shared());
+  _impl->webcam.set(webcam.shared());
   _impl->lastFrame.reset();
-  notifyPropertyChanged("camera");
+  notifyPropertyChanged("webcam");
 }
 
-void PhWebCamImageNode::onLoad() { _impl->camera.setActive(true); }
-void PhWebCamImageNode::onUnload() { _impl->camera.setActive(false); }
+void PhWebCamImageNode::onLoad() { _impl->webcam.setActive(true); }
+void PhWebCamImageNode::onUnload() { _impl->webcam.setActive(false); }
 
 void PhWebCamImageNode::process() {
   auto outs = getOutputs();
   bool capturing = false;
-  if (auto *cam = _impl->camera.get()) {
-    capturing = cam->isCapturing();
-    if (auto frame = cam->acquireFrame())
+  if (auto *webcam = _impl->webcam.get()) {
+    capturing = webcam->isCapturing();
+    if (auto frame = webcam->acquireFrame())
       _impl->lastFrame = std::move(frame);
   }
 
@@ -55,6 +55,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Image")
-      .property("camera", &PhWebCamImageNode::camera,
-                &PhWebCamImageNode::setCamera);
+      .property("webcam", &PhWebCamImageNode::webcam,
+                &PhWebCamImageNode::setWebcam);
 }

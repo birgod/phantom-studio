@@ -834,6 +834,17 @@ bool PhAssetBrowserModel::isScriptType(const QString &typeName) const {
   return ti && base && (ti == base || ti->isDerivedFrom(base));
 }
 
+static bool isMediaTypeName(const QString &typeName) {
+  if (typeName == "media")
+    return true;
+  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  auto *mediaSource = PhTypeRegistry::getTypeByName("PhMediaSourceResource");
+  if (ti && mediaSource &&
+      (ti == mediaSource || ti->isDerivedFrom(mediaSource)))
+    return true;
+  return ti && ti->getName() == "PhWebCamResource";
+}
+
 QString PhAssetBrowserModel::displayTypeName(const QString &typeName) const {
   return ::displayTypeName(typeName);
 }
@@ -848,6 +859,8 @@ QString PhAssetBrowserModel::displayCategory(const QString &typeName) const {
     return "font";
   if (isMaterialType(typeName))
     return "material";
+  if (isMediaTypeName(typeName))
+    return "media";
   if (isScriptType(typeName))
     return "script";
   if (isSceneType(typeName))

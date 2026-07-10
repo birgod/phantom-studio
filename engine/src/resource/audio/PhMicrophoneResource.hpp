@@ -13,7 +13,7 @@ struct SDL_AudioStream;
  * The input counterpart of PhSoundServer's output device: opens an SDL
  * recording stream at the shared mixing format and captures interleaved float
  * PCM into a ring tap. The device runs only while the resource is enabled
- * (reference-counted by consumers, like PhWebCamTextureResource), so it is
+ * (reference-counted by consumers, like PhWebCamResource), so it is
  * idle until a graph taps it. Headless / no device => null mode (no capture).
  *
  * Graph-side seam mirrors PhMediaPlayer::acquireAudioBuffer(): the

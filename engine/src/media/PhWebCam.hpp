@@ -1,0 +1,49 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include <memory>
+#include <stop_token>
+#include <string>
+
+class PhImage;
+
+/**
+ * @brief Live webcam input device using SDL3 camera API.
+ *
+ * Not a resource: this is the runtime capture core. Resource and texture
+ * classes reference or own it depending on their lifecycle needs.
+ */
+class PH_API PhWebCam {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhWebCam();
+  ~PhWebCam();
+
+  PhWebCam(const PhWebCam &) = delete;
+  PhWebCam &operator=(const PhWebCam &) = delete;
+  PhWebCam(PhWebCam &&) = delete;
+  PhWebCam &operator=(PhWebCam &&) = delete;
+
+  void setDeviceName(const std::string &name);
+  std::string getDeviceName() const;
+
+  void setFormatKey(const std::string &key);
+  std::string getFormatKey() const;
+
+  std::string getDeviceListStr() const;
+  std::string getFormatListStr() const;
+
+  void open();
+  void close();
+
+  bool isCapturing() const;
+  bool hasPermission() const;
+
+  std::shared_ptr<PhImage> acquireFrame() const;
+
+private:
+  void captureLoop(std::stop_token stopToken);
+};
