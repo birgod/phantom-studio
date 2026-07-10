@@ -548,7 +548,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
           auto *inserted = nodeBox->get();
           // A mask has no texture to size it; default to the containing canvas
           // so its [0,1]^2 outline covers the canvas.
-          if (compType == "PhMaskComponent2d") {
+          if (compType == "PhVectorShapeComponent2d") {
             for (PhNode2d *c = parent; c; c = c->getParent())
               if (c->getComponent<PhCanvasComponent2d>()) {
                 inserted->setSize(c->size());

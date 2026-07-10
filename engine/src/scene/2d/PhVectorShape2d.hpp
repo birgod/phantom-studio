@@ -10,7 +10,7 @@
 // space; `alphas` is the per-vertex feather weight (1 in the solid interior,
 // ramping to 0 across the soft edge skirt). The renderer multiplies the fill
 // colour's alpha by it.
-struct PhMaskMesh {
+struct PhVectorShapeMesh {
   std::vector<PhVector2f> positions;
   std::vector<float> alphas;
   std::vector<uint32_t> indices;
@@ -22,9 +22,9 @@ struct PhMaskMesh {
 // shared spline) with a soft edge fade. Drawn as a filled surface (MadMapper-
 // style) — the fill colour lives on the component. Headless and reflection-
 // serialisable; the renderer consumes buildMesh().
-class PH_API PhMask2d {
+class PH_API PhVectorShape2d {
 public:
-  PhMask2d();
+  PhVectorShape2d();
 
   // Soft edge width in local units (0 = hard edge). The feather extends outward
   // from the outline.
@@ -61,7 +61,7 @@ public:
 
   // Triangulated filled interior (libtess2, non-zero winding) plus an outward
   // feather skirt when fadeWidth > 0. Empty for < 3 points.
-  PhMaskMesh buildMesh() const;
+  PhVectorShapeMesh buildMesh() const;
 
   // Reset to a default centred quad inset within the unit square.
   void reset();

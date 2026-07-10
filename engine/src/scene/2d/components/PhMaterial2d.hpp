@@ -10,7 +10,7 @@
  * The "material" aspect of the source/renderer split. The vertex uniform is
  * always the mvp; this supplies the shader, whether it samples a texture, and
  * the per-draw fragment uniform. Concrete: PhSpriteMaterial2d (textured, tint),
- * PhMaskMaterial2d (solid alpha shape). The renderer keys its pipeline on
+ * PhVectorShapeMaterial2d (solid alpha shape). The renderer keys its pipeline on
  * shaderKey() × the shape's vertex layout.
  */
 class PH_API PhMaterial2d {

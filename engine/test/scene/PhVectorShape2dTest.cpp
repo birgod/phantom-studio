@@ -1,4 +1,4 @@
-#include "PhMask2d.hpp"
+#include "PhVectorShape2d.hpp"
 #include "PhReflection.hpp"
 #include "PhSerializer.hpp"
 #include "PhTypeRegistry.hpp"
@@ -12,8 +12,8 @@ void expectVecNear(const PhVector2f &a, const PhVector2f &b, float eps = 1e-4f) 
 } // namespace
 
 // A fresh shape is a closed quad inset in the unit square, no fade.
-TEST(PhMask2dTest, DefaultShape) {
-  PhMask2d m;
+TEST(PhVectorShape2dTest, DefaultShape) {
+  PhVectorShape2d m;
   EXPECT_EQ(m.pointCount(), 4u);
   EXPECT_FLOAT_EQ(m.fadeWidth(), 0.0f);
   expectVecNear(m.point(0), PhVector2f(0.2f, 0.2f));
@@ -21,9 +21,9 @@ TEST(PhMask2dTest, DefaultShape) {
 }
 
 // A straight-edge polygon tessellates to a valid filled mesh (alpha 1).
-TEST(PhMask2dTest, BuildMeshFilled) {
-  PhMask2d m;
-  PhMaskMesh mesh = m.buildMesh();
+TEST(PhVectorShape2dTest, BuildMeshFilled) {
+  PhVectorShape2d m;
+  PhVectorShapeMesh mesh = m.buildMesh();
   ASSERT_FALSE(mesh.empty());
   EXPECT_EQ(mesh.positions.size(), mesh.alphas.size());
   EXPECT_EQ(mesh.indices.size() % 3u, 0u);
@@ -34,13 +34,13 @@ TEST(PhMask2dTest, BuildMeshFilled) {
 }
 
 // A non-zero fade adds an outward feather skirt with alpha-0 vertices.
-TEST(PhMask2dTest, FadeAddsFeatherSkirt) {
-  PhMask2d solid;
+TEST(PhVectorShape2dTest, FadeAddsFeatherSkirt) {
+  PhVectorShape2d solid;
   const size_t solidVerts = solid.buildMesh().positions.size();
 
-  PhMask2d feathered;
+  PhVectorShape2d feathered;
   feathered.setFadeWidth(0.05f);
-  PhMaskMesh mesh = feathered.buildMesh();
+  PhVectorShapeMesh mesh = feathered.buildMesh();
   EXPECT_GT(mesh.positions.size(), solidVerts);
   EXPECT_EQ(mesh.positions.size(), mesh.alphas.size());
   bool hasZero = false, hasOne = false;
@@ -53,14 +53,14 @@ TEST(PhMask2dTest, FadeAddsFeatherSkirt) {
 }
 
 // Linear outlines keep their exact vertices; the contour is not over-sampled.
-TEST(PhMask2dTest, LinearContourIsVertices) {
-  PhMask2d m;
+TEST(PhVectorShape2dTest, LinearContourIsVertices) {
+  PhVectorShape2d m;
   EXPECT_EQ(m.contour().size(), 4u);
 }
 
 // Editing points preserves the closed outline.
-TEST(PhMask2dTest, PointEditing) {
-  PhMask2d m;
+TEST(PhVectorShape2dTest, PointEditing) {
+  PhVectorShape2d m;
   m.addPoint(PhVector2f(0.5f, 1.0f));
   EXPECT_EQ(m.pointCount(), 5u);
   m.setPoint(4, PhVector2f(0.5f, 0.95f));
@@ -73,20 +73,20 @@ TEST(PhMask2dTest, PointEditing) {
 }
 
 // Reflection serialization round-trips scalars and the knot container.
-TEST(PhMask2dTest, SerializationRoundtrip) {
-  PhMask2d src;
+TEST(PhVectorShape2dTest, SerializationRoundtrip) {
+  PhVectorShape2d src;
   src.setInterpolation(PhSplineInterpolation::Bezier);
   src.setFadeWidth(0.05f);
   src.setTessellation(12);
   src.setPoints({PhVector2f(0.1f, 0.1f), PhVector2f(0.9f, 0.2f),
                  PhVector2f(0.7f, 0.9f)});
 
-  auto *ti = PhTypeRegistry::getType<PhMask2d>();
+  auto *ti = PhTypeRegistry::getType<PhVectorShape2d>();
   ASSERT_NE(ti, nullptr);
   const std::string toml =
       PhSerializer::serializeToString(&src, ti, PhSerializer::Format::TOML);
 
-  PhMask2d dst;
+  PhVectorShape2d dst;
   ASSERT_TRUE(PhSerializer::deserializeFromString(&dst, ti, toml,
                                                   PhSerializer::Format::TOML));
   EXPECT_EQ(dst.interpolation(), PhSplineInterpolation::Bezier);

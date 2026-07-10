@@ -10,26 +10,26 @@
 #include <memory>
 
 class PhGpuCommandBuffer;
-class PhMaskComponent2d;
-class PhMask2d;
+class PhVectorShapeComponent2d;
+class PhVectorShape2d;
 
 // Editor-only overlay that edits the polygon outline of a sibling
-// PhMaskComponent2d on the same node. Mirrors PhWarpEditComponent2d: a priority
+// PhVectorShapeComponent2d on the same node. Mirrors PhWarpEditComponent2d: a priority
 // event handler drawn as an overlay, mutually exclusive with the gizmo via the
 // editor tool mode. Draws the closed outline + draggable point handles; drag
 // moves points, a click on an edge inserts a point, Delete removes the
-// selection. Every change is one undoable property edit on "mask".
-class PH_API PhMaskEditComponent2d : public PhComponent2d {
+// selection. Every change is one undoable property edit on "vectorShape".
+class PH_API PhVectorShapeEditComponent2d : public PhComponent2d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhMaskEditComponent2d();
-  ~PhMaskEditComponent2d() override;
+  PhVectorShapeEditComponent2d();
+  ~PhVectorShapeEditComponent2d() override;
 
-  PhMaskEditComponent2d(const PhMaskEditComponent2d &) = delete;
-  PhMaskEditComponent2d &operator=(const PhMaskEditComponent2d &) = delete;
+  PhVectorShapeEditComponent2d(const PhVectorShapeEditComponent2d &) = delete;
+  PhVectorShapeEditComponent2d &operator=(const PhVectorShapeEditComponent2d &) = delete;
 
   bool isDragging() const;
   PhCursorShape desiredCursor() const;
@@ -47,7 +47,7 @@ protected:
   void onStop() override;
 
 private:
-  PhMaskComponent2d *maskComponent() const;
+  PhVectorShapeComponent2d *maskComponent() const;
 
   PhVector2f localToViewport(const PhVector2f &local) const;
   PhVector2f viewportToLocal(float vpX, float vpY) const;
@@ -61,7 +61,7 @@ private:
   // True when a local-space point is inside the outline (whole-shape drag).
   bool containsLocal(const PhVector2f &local) const;
 
-  void commitMask(const PhMask2d &before, uint64_t mergeKey = 0);
+  void commitMask(const PhVectorShape2d &before, uint64_t mergeKey = 0);
 
   bool onMouseButton(const PhMouseButtonEvent &e);
   bool onMouseMove(const PhMouseMoveEvent &e);

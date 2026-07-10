@@ -6,7 +6,7 @@
 // Solid, edge-feathered shape material (mask / MadMapper surface). Uses the
 // shape2d shader (PosAlpha, no texture): fills with fillColor, the per-vertex
 // alpha giving the feathered edge.
-class PH_API PhMaskMaterial2d : public PhMaterial2d {
+class PH_API PhVectorShapeMaterial2d : public PhMaterial2d {
 public:
   PhColor fillColor{0.0f, 0.0f, 0.0f, 1.0f};
 

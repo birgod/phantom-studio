@@ -169,7 +169,7 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
   }
   if (_toolMode == 2) {
     if (!_maskEditComponent)
-      _maskEditComponent = std::make_shared<PhMaskEditComponent2d>();
+      _maskEditComponent = std::make_shared<PhVectorShapeEditComponent2d>();
     auto mask = _maskEditComponent;
     runSceneTask([mask, nodeId](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::Scene2D)

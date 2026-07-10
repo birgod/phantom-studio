@@ -1,0 +1,103 @@
+#include "PhVectorShapeComponent2d.hpp"
+#include "PhVectorShapeMaterial2d.hpp"
+#include "PhReflection.hpp"
+#include "PhShape2d.hpp"
+
+struct PhVectorShapeComponent2d::Impl {
+  PhVectorShape2d mask;
+  PhVectorShapeMaterial2d material; // holds the fill colour
+  PhShape2d shape;           // cached feathered polygon (PosAlpha)
+  bool meshDirty = true;
+  uint64_t revision = 0;
+
+  void rebuild() {
+    PhVectorShapeMesh mesh = mask.buildMesh();
+    shape.layout = PhVertexLayout2d::PosAlpha;
+    shape.vertices.clear();
+    shape.indices.clear();
+    if (!mesh.empty()) {
+      shape.vertices.reserve(mesh.positions.size() * 3);
+      for (size_t i = 0; i < mesh.positions.size(); ++i) {
+        shape.vertices.push_back(mesh.positions[i].x());
+        shape.vertices.push_back(mesh.positions[i].y());
+        shape.vertices.push_back(mesh.alphas[i]);
+      }
+      shape.indices = mesh.indices;
+    }
+    shape.revision = ++revision;
+    meshDirty = false;
+  }
+};
+
+PhVectorShapeComponent2d::PhVectorShapeComponent2d() : _impl(std::make_unique<Impl>()) {
+  _impl->material.fillColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+}
+PhVectorShapeComponent2d::~PhVectorShapeComponent2d() = default;
+
+const PhVectorShape2d &PhVectorShapeComponent2d::vectorShape() const { return _impl->mask; }
+PhVectorShape2d PhVectorShapeComponent2d::getVectorShape() const { return _impl->mask; }
+void PhVectorShapeComponent2d::setVectorShape(PhVectorShape2d m) {
+  _impl->mask = std::move(m);
+  _impl->meshDirty = true;
+  notifyPropertyChanged("vectorShape");
+}
+
+PhColor PhVectorShapeComponent2d::getFillColor() const {
+  return _impl->material.fillColor;
+}
+void PhVectorShapeComponent2d::setFillColor(const PhColor &c) {
+  if (_impl->material.fillColor == c)
+    return;
+  _impl->material.fillColor = c;
+  notifyPropertyChanged("fillColor");
+}
+
+PhSplineInterpolation PhVectorShapeComponent2d::getInterpolation() const {
+  return _impl->mask.interpolation();
+}
+void PhVectorShapeComponent2d::setInterpolation(PhSplineInterpolation i) {
+  _impl->mask.setInterpolation(i);
+  _impl->meshDirty = true;
+  notifyPropertyChanged("vectorShape");
+}
+
+float PhVectorShapeComponent2d::getFadeWidth() const {
+  return _impl->mask.fadeWidth();
+}
+void PhVectorShapeComponent2d::setFadeWidth(float w) {
+  _impl->mask.setFadeWidth(w);
+  _impl->meshDirty = true;
+  notifyPropertyChanged("vectorShape");
+}
+
+const PhShape2d *PhVectorShapeComponent2d::shape() const { return &_impl->shape; }
+PhMaterial2d *PhVectorShapeComponent2d::material() const { return &_impl->material; }
+
+void PhVectorShapeComponent2d::updateTextures() {
+  if (_impl->meshDirty)
+    _impl->rebuild();
+}
+
+void PhVectorShapeComponent2d::onStart() { _impl->meshDirty = true; }
+
+PH_REGISTRATION {
+  PhType<PhVectorShapeComponent2d>("PhVectorShapeComponent2d")
+      .constructor<>()
+      .base_class<PhComponent2d>()
+      .type_meta("nodePreset", "Vector Shape")
+      .type_meta("presetCategory", "2D")
+      .type_meta("presetCompanions", "PhRendererComponent2d")
+      .property("fillColor", &PhVectorShapeComponent2d::getFillColor,
+                &PhVectorShapeComponent2d::setFillColor)
+      .property("interpolation", &PhVectorShapeComponent2d::getInterpolation,
+                &PhVectorShapeComponent2d::setInterpolation)
+      .property_meta("transient", true)
+      .property("fadeWidth", &PhVectorShapeComponent2d::getFadeWidth,
+                &PhVectorShapeComponent2d::setFadeWidth)
+      .property_meta("transient", true)
+      .property_meta("min", 0)
+      // The mask value carries the outline + fade + persistence; edited via the
+      // viewport handles, not a raw inspector row.
+      .property("vectorShape", &PhVectorShapeComponent2d::getVectorShape, &PhVectorShapeComponent2d::setVectorShape)
+      .property_meta("editorVisible", false);
+}

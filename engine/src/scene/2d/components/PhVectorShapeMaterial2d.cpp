@@ -1,4 +1,4 @@
-#include "PhMaskMaterial2d.hpp"
+#include "PhVectorShapeMaterial2d.hpp"
 #include <cstring>
 
 namespace {
@@ -7,7 +7,7 @@ struct MaskFragUniform {
 };
 } // namespace
 
-PhByteArray PhMaskMaterial2d::fragmentUniform(float opacity, bool /*hasTexture*/,
+PhByteArray PhVectorShapeMaterial2d::fragmentUniform(float opacity, bool /*hasTexture*/,
                                               const PhColor &tint) const {
   MaskFragUniform frag{};
   frag.tint[0] = fillColor.r * tint.r;

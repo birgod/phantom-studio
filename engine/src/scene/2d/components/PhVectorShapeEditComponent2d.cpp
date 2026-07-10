@@ -1,10 +1,10 @@
-#include "PhMaskEditComponent2d.hpp"
+#include "PhVectorShapeEditComponent2d.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuPrimitiveBatch.hpp"
-#include "PhMask2d.hpp"
-#include "PhMaskComponent2d.hpp"
+#include "PhVectorShape2d.hpp"
+#include "PhVectorShapeComponent2d.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene2d.hpp"
@@ -25,7 +25,7 @@ static const PhColor kHandleColor{0.2f, 0.9f, 0.6f, 1.0f};
 static const PhColor kHandleHotColor{0.6f, 1.0f, 0.8f, 1.0f};
 static const PhColor kHandleSelectedColor{1.0f, 0.9f, 0.2f, 1.0f};
 
-struct PhMaskEditComponent2d::Impl {
+struct PhVectorShapeEditComponent2d::Impl {
   PhGpuPrimitiveBatch lineBatch;
   PhGpuPrimitiveBatch handleBatch;
 
@@ -40,37 +40,37 @@ struct PhMaskEditComponent2d::Impl {
   bool dragMoved = false;
   int pressCollapseIndex = -1;
   std::vector<PhVector2f> dragStartPoints;
-  PhMask2d dragStartMask;
+  PhVectorShape2d dragStartMask;
 
   bool isSelected(int i) const {
     return std::find(selection.begin(), selection.end(), i) != selection.end();
   }
 };
 
-PhMaskEditComponent2d::PhMaskEditComponent2d()
+PhVectorShapeEditComponent2d::PhVectorShapeEditComponent2d()
     : _impl(std::make_unique<Impl>()) {
   setFlag(PhComponentFlag::EditorOnly);
 }
-PhMaskEditComponent2d::~PhMaskEditComponent2d() = default;
+PhVectorShapeEditComponent2d::~PhVectorShapeEditComponent2d() = default;
 
-bool PhMaskEditComponent2d::isDragging() const { return _impl->dragging; }
-bool PhMaskEditComponent2d::hasSelection() const {
+bool PhVectorShapeEditComponent2d::isDragging() const { return _impl->dragging; }
+bool PhVectorShapeEditComponent2d::hasSelection() const {
   return !_impl->selection.empty();
 }
-PhCursorShape PhMaskEditComponent2d::desiredCursor() const {
+PhCursorShape PhVectorShapeEditComponent2d::desiredCursor() const {
   return (_impl->hotIndex >= 0 || _impl->dragging || _impl->hoverInside)
              ? PhCursorShape::Move
              : PhCursorShape::Default;
 }
 
-void PhMaskEditComponent2d::onStop() {
+void PhVectorShapeEditComponent2d::onStop() {
   _impl->lineBatch.invalidate();
   _impl->handleBatch.invalidate();
 }
 
-PhMaskComponent2d *PhMaskEditComponent2d::maskComponent() const {
+PhVectorShapeComponent2d *PhVectorShapeEditComponent2d::maskComponent() const {
   auto *node = getNode();
-  return node ? node->getComponent<PhMaskComponent2d>() : nullptr;
+  return node ? node->getComponent<PhVectorShapeComponent2d>() : nullptr;
 }
 
 // Outline points live in [0,1] node-local space, mapped to world by the node
@@ -84,13 +84,13 @@ static PhVector2f transformVector2d(const PhMatrix4f &m, const PhVector2f &v) {
 }
 
 PhVector2f
-PhMaskEditComponent2d::worldVectorToLocal(const PhVector2f &worldDelta) const {
+PhVectorShapeEditComponent2d::worldVectorToLocal(const PhVector2f &worldDelta) const {
   auto *node = getNode();
   return node ? transformVector2d(node->getRenderMatrix().inverse(), worldDelta)
               : worldDelta;
 }
 
-PhVector2f PhMaskEditComponent2d::localToViewport(const PhVector2f &p) const {
+PhVector2f PhVectorShapeEditComponent2d::localToViewport(const PhVector2f &p) const {
   auto *node = getNode();
   auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
   if (!s)
@@ -103,7 +103,7 @@ PhVector2f PhMaskEditComponent2d::localToViewport(const PhVector2f &p) const {
           -w.y() * z + vpCy + s->getViewOffsetY()};
 }
 
-PhVector2f PhMaskEditComponent2d::viewportToLocal(float vpX, float vpY) const {
+PhVector2f PhVectorShapeEditComponent2d::viewportToLocal(float vpX, float vpY) const {
   auto *node = getNode();
   auto *s = node ? static_cast<PhScene2d *>(node->getScene()) : nullptr;
   if (!s)
@@ -112,11 +112,11 @@ PhVector2f PhMaskEditComponent2d::viewportToLocal(float vpX, float vpY) const {
   return transformPoint2d(node->getRenderMatrix().inverse(), world);
 }
 
-int PhMaskEditComponent2d::hitTest(const PhVector2f &vp) const {
+int PhVectorShapeEditComponent2d::hitTest(const PhVector2f &vp) const {
   auto *comp = maskComponent();
   if (!comp)
     return -1;
-  const std::vector<PhVector2f> pts = comp->mask().getPoints();
+  const std::vector<PhVector2f> pts = comp->vectorShape().getPoints();
   int best = -1;
   float bestDist = kHitRadiusPx;
   for (size_t i = 0; i < pts.size(); ++i) {
@@ -130,12 +130,12 @@ int PhMaskEditComponent2d::hitTest(const PhVector2f &vp) const {
   return best;
 }
 
-int PhMaskEditComponent2d::hitEdge(const PhVector2f &vp,
+int PhVectorShapeEditComponent2d::hitEdge(const PhVector2f &vp,
                                    PhVector2f &localOut) const {
   auto *comp = maskComponent();
   if (!comp)
     return -1;
-  const std::vector<PhVector2f> pts = comp->mask().getPoints();
+  const std::vector<PhVector2f> pts = comp->vectorShape().getPoints();
   const size_t n = pts.size();
   if (n < 2)
     return -1;
@@ -162,11 +162,11 @@ int PhMaskEditComponent2d::hitEdge(const PhVector2f &vp,
   return best;
 }
 
-bool PhMaskEditComponent2d::containsLocal(const PhVector2f &p) const {
+bool PhVectorShapeEditComponent2d::containsLocal(const PhVector2f &p) const {
   auto *comp = maskComponent();
   if (!comp)
     return false;
-  const std::vector<PhVector2f> poly = comp->mask().contour();
+  const std::vector<PhVector2f> poly = comp->vectorShape().contour();
   const size_t n = poly.size();
   if (n < 3)
     return false;
@@ -182,23 +182,23 @@ bool PhMaskEditComponent2d::containsLocal(const PhVector2f &p) const {
   return inside;
 }
 
-void PhMaskEditComponent2d::commitMask(const PhMask2d &before,
+void PhVectorShapeEditComponent2d::commitMask(const PhVectorShape2d &before,
                                        uint64_t mergeKey) {
   auto *comp = maskComponent();
   if (!comp)
     return;
   auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
-  auto wrap = [](const PhMask2d &m) {
-    return PhVariant(std::make_shared<PhMask2d>(m));
+  auto wrap = [](const PhVectorShape2d &m) {
+    return PhVariant(std::make_shared<PhVectorShape2d>(m));
   };
   const PhVariant oldV = wrap(before);
-  const PhVariant newV = wrap(comp->getMask());
+  const PhVariant newV = wrap(comp->getVectorShape());
   if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
-    cs->execute(std::make_unique<PhSetPropertyCommand>(comp, "mask", oldV, newV,
+    cs->execute(std::make_unique<PhSetPropertyCommand>(comp, "vectorShape", oldV, newV,
                                                        mergeKey));
 }
 
-bool PhMaskEditComponent2d::onEvent(const PhEvent &event) {
+bool PhVectorShapeEditComponent2d::onEvent(const PhEvent &event) {
   // A locked node cannot be edited via the overlay handles.
   if (auto *node = getNode(); node && node->isLockedInHierarchy())
     return false;
@@ -209,7 +209,7 @@ bool PhMaskEditComponent2d::onEvent(const PhEvent &event) {
   return false;
 }
 
-bool PhMaskEditComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
+bool PhVectorShapeEditComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
   auto *comp = maskComponent();
@@ -225,10 +225,10 @@ bool PhMaskEditComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
       PhVector2f localPt;
       const int insertAt = hitEdge({e.x, e.y}, localPt);
       if (insertAt >= 0) {
-        const PhMask2d before = comp->getMask();
-        PhMask2d m = before;
+        const PhVectorShape2d before = comp->getVectorShape();
+        PhVectorShape2d m = before;
         m.insertPoint(insertAt, localPt);
-        comp->setMask(m);
+        comp->setVectorShape(m);
         commitMask(before); // "add point" undo step
         _impl->selection = {insertAt};
         _impl->dragAnchor = insertAt;
@@ -236,14 +236,14 @@ bool PhMaskEditComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
         _impl->dragMoved = true; // new point follows the cursor immediately
         _impl->pressCollapseIndex = -1;
         _impl->pressViewport = {e.x, e.y};
-        _impl->dragStartMask = comp->getMask();
+        _impl->dragStartMask = comp->getVectorShape();
         _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
-        _impl->dragStartPoints = {comp->mask().point(insertAt)};
+        _impl->dragStartPoints = {comp->vectorShape().point(insertAt)};
         return true;
       }
       // Inside the polygon: select every point and drag the whole shape.
       if (containsLocal(viewportToLocal(e.x, e.y))) {
-        const int n = static_cast<int>(comp->mask().pointCount());
+        const int n = static_cast<int>(comp->vectorShape().pointCount());
         _impl->selection.clear();
         for (int i = 0; i < n; ++i)
           _impl->selection.push_back(i);
@@ -252,9 +252,9 @@ bool PhMaskEditComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
         _impl->dragMoved = false;
         _impl->pressCollapseIndex = -1;
         _impl->pressViewport = {e.x, e.y};
-        _impl->dragStartMask = comp->getMask();
+        _impl->dragStartMask = comp->getVectorShape();
         _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
-        _impl->dragStartPoints = comp->mask().getPoints();
+        _impl->dragStartPoints = comp->vectorShape().getPoints();
         return true;
       }
       if (!ctrl)
@@ -285,10 +285,10 @@ bool PhMaskEditComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
     // a multi-selection member waits so a plain click can collapse to it.
     _impl->dragMoved = _impl->pressCollapseIndex < 0;
     _impl->pressViewport = {e.x, e.y};
-    _impl->dragStartMask = comp->getMask();
+    _impl->dragStartMask = comp->getVectorShape();
     _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
     _impl->dragStartPoints.clear();
-    const auto pts = comp->mask().getPoints();
+    const auto pts = comp->vectorShape().getPoints();
     for (int idx : _impl->selection)
       _impl->dragStartPoints.push_back(pts[idx]);
     return true;
@@ -306,7 +306,7 @@ bool PhMaskEditComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
   return false;
 }
 
-bool PhMaskEditComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
+bool PhVectorShapeEditComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   auto *comp = maskComponent();
   if (!comp)
     return false;
@@ -330,43 +330,43 @@ bool PhMaskEditComponent2d::onMouseMove(const PhMouseMoveEvent &e) {
   }
 
   const PhVector2f delta = viewportToLocal(e.x, e.y) - _impl->dragStartMouseLocal;
-  PhMask2d m = _impl->dragStartMask;
+  PhVectorShape2d m = _impl->dragStartMask;
   for (size_t k = 0; k < _impl->selection.size(); ++k)
     m.setPoint(_impl->selection[k], _impl->dragStartPoints[k] + delta);
-  comp->setMask(m);
+  comp->setVectorShape(m);
   return true;
 }
 
-void PhMaskEditComponent2d::nudgeSelection(float worldDx, float worldDy) {
+void PhVectorShapeEditComponent2d::nudgeSelection(float worldDx, float worldDy) {
   auto *comp = maskComponent();
   if (!comp || _impl->selection.empty())
     return;
-  const PhMask2d before = comp->getMask();
+  const PhVectorShape2d before = comp->getVectorShape();
   const PhVector2f localDelta = worldVectorToLocal({worldDx, worldDy});
-  PhMask2d m = before;
+  PhVectorShape2d m = before;
   for (int idx : _impl->selection)
     m.setPoint(idx, m.point(idx) + localDelta);
-  comp->setMask(m);
+  comp->setVectorShape(m);
   commitMask(before, 0x4d41534b /* 'MASK' */);
 }
 
-void PhMaskEditComponent2d::removeSelection() {
+void PhVectorShapeEditComponent2d::removeSelection() {
   auto *comp = maskComponent();
   if (!comp || _impl->selection.empty())
     return;
-  const PhMask2d before = comp->getMask();
-  PhMask2d m = before;
+  const PhVectorShape2d before = comp->getVectorShape();
+  PhVectorShape2d m = before;
   std::vector<int> idx = _impl->selection;
   std::sort(idx.begin(), idx.end(), std::greater<int>());
   for (int i : idx)
     m.removePoint(i);
-  comp->setMask(m);
+  comp->setVectorShape(m);
   _impl->selection.clear();
   _impl->hotIndex = -1;
   commitMask(before);
 }
 
-void PhMaskEditComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
+void PhVectorShapeEditComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
                                           const PhMatrix4f &ortho) {
   auto *node = getNode();
   auto *comp = maskComponent();
@@ -385,7 +385,7 @@ void PhMaskEditComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
   _impl->handleBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
 
   // Closed outline (sampled so curved interpolations show their real shape).
-  const std::vector<PhVector2f> contour = comp->mask().contour();
+  const std::vector<PhVector2f> contour = comp->vectorShape().contour();
   auto &lines = _impl->lineBatch;
   lines.clear();
   if (contour.size() >= 2) {
@@ -399,7 +399,7 @@ void PhMaskEditComponent2d::renderOverlay(PhGpuCommandBuffer &cb,
   // Control-point handles.
   auto &handles = _impl->handleBatch;
   handles.clear();
-  const std::vector<PhVector2f> ctrl = comp->mask().getPoints();
+  const std::vector<PhVector2f> ctrl = comp->vectorShape().getPoints();
   for (size_t i = 0; i < ctrl.size(); ++i) {
     const int idx = static_cast<int>(i);
     PhColor color = kHandleColor;
