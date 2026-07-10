@@ -7,8 +7,9 @@
 // Vertex layout of a 2D shape. Picks the vertex attributes and the shader family
 // the renderer pairs it with. Extend as new shape kinds appear.
 enum class PhVertexLayout2d {
-  PosUV,    // float2 position + float2 uv (textured: sprite / warp)
+  PosUV,    // float2 position + float2 uv (textured: sprite / warp / text atlas)
   PosAlpha, // float2 position + float  alpha (solid shape: mask)
+  Pos,      // float2 position only (solid geometry: polygon text)
 };
 
 /**
@@ -26,7 +27,15 @@ public:
   uint64_t revision = 0; // bump when geometry changes (upload cache)
 
   uint32_t floatsPerVertex() const {
-    return layout == PhVertexLayout2d::PosUV ? 4u : 3u;
+    switch (layout) {
+    case PhVertexLayout2d::PosUV:
+      return 4u;
+    case PhVertexLayout2d::PosAlpha:
+      return 3u;
+    case PhVertexLayout2d::Pos:
+      return 2u;
+    }
+    return 4u;
   }
   uint32_t stride() const { return floatsPerVertex() * sizeof(float); }
   uint32_t vertexCount() const {

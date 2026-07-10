@@ -243,7 +243,7 @@ QVariant phPlainQmlValue(const QVariant &value) {
 }
 
 // Convert a reflected type name into a human-friendly label, e.g.
-// "PhTextRendererComponent2d" -> "Text Renderer" and
+// "PhMeshRendererComponent3d" -> "Mesh Renderer" and
 // "PhImageTextureResource" -> "Image Texture".
 QString phDisplayTypeName(const QString &typeName) {
   QString s = typeName;

@@ -61,8 +61,10 @@ struct PhRendererComponent2d::Impl {
 
 PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
     const PhMaterial2d &mat, PhVertexLayout2d layout) {
-  std::string key = std::string(mat.shaderKey()) +
-                    (layout == PhVertexLayout2d::PosUV ? "/uv" : "/alpha");
+  const char *layoutTag = layout == PhVertexLayout2d::PosUV      ? "/uv"
+                          : layout == PhVertexLayout2d::PosAlpha ? "/alpha"
+                                                                 : "/pos";
+  std::string key = std::string(mat.shaderKey()) + layoutTag;
   if (auto it = pipelines.find(key); it != pipelines.end())
     return it->second.pipeline.get();
 
@@ -92,17 +94,21 @@ PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
   pos.offset = 0;
   desc.vertexAttributes.push_back(pos);
 
-  PhGpuVertexAttribute second;
-  second.location = 1;
-  second.binding = 0;
-  second.format = layout == PhVertexLayout2d::PosUV ? PhGpuVertexFormat::Float2
-                                                    : PhGpuVertexFormat::Float;
-  second.offset = sizeof(float) * 2;
-  desc.vertexAttributes.push_back(second);
+  if (layout != PhVertexLayout2d::Pos) {
+    PhGpuVertexAttribute second;
+    second.location = 1;
+    second.binding = 0;
+    second.format = layout == PhVertexLayout2d::PosUV ? PhGpuVertexFormat::Float2
+                                                      : PhGpuVertexFormat::Float;
+    second.offset = sizeof(float) * 2;
+    desc.vertexAttributes.push_back(second);
+  }
 
   PhGpuVertexBinding vb;
   vb.binding = 0;
-  vb.stride = layout == PhVertexLayout2d::PosUV ? 16u : 12u;
+  vb.stride = layout == PhVertexLayout2d::PosUV      ? 16u
+              : layout == PhVertexLayout2d::PosAlpha ? 12u
+                                                     : 8u;
   vb.inputRate = PhGpuVertexInputRate::Vertex;
   desc.vertexBindings.push_back(vb);
 
