@@ -2,8 +2,8 @@
 #include "PhLiveImageProvider.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
-#include <PhAudioClipPlayback.hpp>
 #include <PhAudioClipResource.hpp>
+#include <PhAudioPlayer.hpp>
 #include <PhColor.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
@@ -1540,9 +1540,12 @@ void PhPropertyModel::setAudioPreviewPlaying(bool playing) {
       if (!clip)
         return;
       clip->load();
-      _audioPlayback = clip->createPlayback();
-      if (!_audioPlayback)
+      auto player = std::make_shared<PhAudioPlayer>();
+      player->setClip(clip);
+      player->open();
+      if (!player->isOpen())
         return;
+      _audioPlayback = std::move(player);
       _previewDuration = _audioPlayback->duration();
     }
     _audioPlayback->play();

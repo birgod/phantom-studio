@@ -3,7 +3,6 @@
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
 #include "PhFilePath.hpp"
-#include "PhMediaPlayerResource.hpp"
 #include "PhMediaSourceResource.hpp"
 #include "PhMediaThumbnailProvider.hpp"
 #include "PhResourceServer.hpp"
@@ -32,13 +31,10 @@ std::shared_ptr<PhImage> PhVideoTextureThumbnailProvider::generate(
     return nullptr;
   texture->load();
 
-  auto *player = texture->getPlayer().get();
-  if (!player)
+  auto *source = texture->getSource().get();
+  if (!source)
     return nullptr;
-  std::string mediaPath = player->getSourcePath();
-  if (mediaPath.empty())
-    if (auto *source = player->getSource().get())
-      mediaPath = source->getSourcePath();
+  const std::string mediaPath = source->getSourcePath();
   if (mediaPath.empty())
     return nullptr;
   return PhMediaThumbnailProvider::decodePosterFrame(

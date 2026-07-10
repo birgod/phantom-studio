@@ -1,18 +1,21 @@
 #include "PhMediaAudioNode.hpp"
 #include "PhAudioBuffer.hpp"
 #include "PhGraphPort.hpp"
-#include "PhMediaPlayerResource.hpp"
+#include "PhGraphTransportControl.hpp"
+#include "PhMediaPlayer.hpp"
+#include "PhMediaSourceResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
 
 struct PhMediaAudioNode::Impl {
-  PhResourceRef<PhMediaPlayerResource> player;
+  PhMediaPlayer player; // owned playback core
+  PhGraphTransportControl control;
   bool playOnStart = true;
 };
 
 PhMediaAudioNode::PhMediaAudioNode() : _impl(std::make_unique<Impl>()) {
   setName("Media Audio");
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  PhGraphTransportControl::addPorts(*this);
   addOutput("audio", "audio");
   addOutput("playing", "bool");
   addOutput("position", "number");
@@ -20,15 +23,15 @@ PhMediaAudioNode::PhMediaAudioNode() : _impl(std::make_unique<Impl>()) {
 
 PhMediaAudioNode::~PhMediaAudioNode() = default;
 
-PhSharedRef<PhMediaPlayerResource> PhMediaAudioNode::player() const {
-  return _impl->player.shared();
+PhSharedRef<PhMediaSourceResource> PhMediaAudioNode::source() const {
+  return _impl->player.getSource();
 }
 
-void PhMediaAudioNode::setPlayer(PhSharedRef<PhMediaPlayerResource> player) {
-  if (_impl->player.shared() == player.shared())
+void PhMediaAudioNode::setSource(PhSharedRef<PhMediaSourceResource> source) {
+  if (_impl->player.getSource().shared() == source.shared())
     return;
-  _impl->player.set(player.shared());
-  notifyPropertyChanged("player");
+  _impl->player.setSource(source);
+  notifyPropertyChanged("source");
 }
 
 bool PhMediaAudioNode::playOnStart() const { return _impl->playOnStart; }
@@ -39,37 +42,26 @@ void PhMediaAudioNode::setPlayOnStart(bool playOnStart) {
   notifyPropertyChanged("playOnStart");
 }
 
-void PhMediaAudioNode::onLoad() { _impl->player.setActive(true); }
-void PhMediaAudioNode::onUnload() { _impl->player.setActive(false); }
+void PhMediaAudioNode::onLoad() { _impl->player.open(); }
+void PhMediaAudioNode::onUnload() { _impl->player.close(); }
 
 void PhMediaAudioNode::onStart() {
-  if (_impl->playOnStart && _impl->player)
-    _impl->player->play();
+  if (_impl->playOnStart)
+    _impl->player.play();
 }
 
-void PhMediaAudioNode::onStop() {
-  if (_impl->player)
-    _impl->player->stop();
-}
+void PhMediaAudioNode::onStop() { _impl->player.stop(); }
 
 void PhMediaAudioNode::process() {
+  _impl->control.apply(*this, _impl->player);
   auto outs = getOutputs();
-  if (auto *p = _impl->player.get()) {
-    auto block = p->acquireAudioBuffer();
-    if (!outs.empty())
-      outs[0]->setValue(block ? PhVariant(block) : PhVariant());
-    if (outs.size() > 1)
-      outs[1]->setValue(PhVariant(p->isPlaying()));
-    if (outs.size() > 2)
-      outs[2]->setValue(PhVariant(p->position()));
-  } else {
-    if (!outs.empty())
-      outs[0]->setValue(PhVariant());
-    if (outs.size() > 1)
-      outs[1]->setValue(PhVariant(false));
-    if (outs.size() > 2)
-      outs[2]->setValue(PhVariant(0.0));
-  }
+  auto block = _impl->player.acquireAudioBuffer();
+  if (!outs.empty())
+    outs[0]->setValue(block ? PhVariant(block) : PhVariant());
+  if (outs.size() > 1)
+    outs[1]->setValue(PhVariant(_impl->player.isPlaying()));
+  if (outs.size() > 2)
+    outs[2]->setValue(PhVariant(_impl->player.position()));
 }
 
 PH_REGISTRATION {
@@ -77,7 +69,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Audio")
-      .property("player", &PhMediaAudioNode::player, &PhMediaAudioNode::setPlayer)
+      .property("source", &PhMediaAudioNode::source,
+                &PhMediaAudioNode::setSource)
       .property(
           "playOnStart",
           [](const PhMediaAudioNode &n) { return n.playOnStart(); },

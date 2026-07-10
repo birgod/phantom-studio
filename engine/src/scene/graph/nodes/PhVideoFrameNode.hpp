@@ -5,11 +5,11 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhMediaPlayerResource;
+class PhMediaSourceResource;
 
-// Source node: taps the current decoded frame of a referenced media player as a
-// CPU image (plus playing/position). Drives the player's lifecycle like
-// PhMediaPlayerComponent2d so the graph can play video on its own.
+// Source node: references a media file and owns a PhMediaPlayer that decodes it,
+// emitting the current frame as a CPU image (plus playing/position). Drives the
+// player's lifecycle so the graph can play video on its own.
 class PH_API PhVideoFrameNode : public PhGraphNode {
 private:
   struct Impl;
@@ -19,8 +19,8 @@ public:
   PhVideoFrameNode();
   ~PhVideoFrameNode() override;
 
-  PhSharedRef<PhMediaPlayerResource> player() const;
-  void setPlayer(PhSharedRef<PhMediaPlayerResource> player);
+  PhSharedRef<PhMediaSourceResource> source() const;
+  void setSource(PhSharedRef<PhMediaSourceResource> source);
 
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);

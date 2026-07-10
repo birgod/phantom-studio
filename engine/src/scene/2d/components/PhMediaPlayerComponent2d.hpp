@@ -5,16 +5,18 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhMediaPlayerResource;
+class PhMediaSourceResource;
+class PhMediaPlayer;
 
 /**
- * @brief Scene transport driver for a PhMediaPlayerResource
+ * @brief Scene media player: owns a PhMediaPlayer, references a media source
  *
- * References a player instance and drives its playback with the scene
- * lifecycle (play on start, stop on stop). Works for audio-only playback on
- * its own; for video, point a PhVideoTextureResource at the same player and put
- * it on a sprite. Owning the player as an instance (one per component) is what
- * makes independent playback of the same source natural.
+ * Places a playback of a media file in a 2D scene. Owns the player (one per
+ * component) and references a PhMediaSourceResource (the shared data), so each
+ * component plays the file independently. Drives the player with the scene
+ * lifecycle (play on start, stop on stop) and exposes transport + mute. For
+ * on-screen video, point a PhVideoTextureResource at the same source; this
+ * component is the placed player (audio + transport + frame access).
  */
 class PH_API PhMediaPlayerComponent2d : public PhComponent2d {
 private:
@@ -28,14 +30,30 @@ public:
   PhMediaPlayerComponent2d(const PhMediaPlayerComponent2d &) = delete;
   PhMediaPlayerComponent2d &
   operator=(const PhMediaPlayerComponent2d &) = delete;
-  PhMediaPlayerComponent2d(PhMediaPlayerComponent2d &&) = delete;
-  PhMediaPlayerComponent2d &operator=(PhMediaPlayerComponent2d &&) = delete;
 
-  void setPlayer(PhSharedRef<PhMediaPlayerResource> player);
-  PhSharedRef<PhMediaPlayerResource> getPlayer() const;
+  void setSource(PhSharedRef<PhMediaSourceResource> source);
+  PhSharedRef<PhMediaSourceResource> getSource() const;
 
+  // The owned playback core (transport / frame access).
+  PhMediaPlayer &player();
+  const PhMediaPlayer &player() const;
+
+  void setLoop(bool loop);
+  bool getLoop() const;
+  void setVolume(float volume);
+  float getVolume() const;
+  void setMute(bool mute);
+  bool getMute() const;
+  void setPlaying(bool playing);
+  bool isPlaying() const;
   void setPlayOnStart(bool playOnStart);
   bool getPlayOnStart() const;
+  double duration() const;
+
+  void play();
+  void pause();
+  void stop();
+  void seek(double seconds);
 
   void onLoad() override;
   void onUnload() override;

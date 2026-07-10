@@ -7,8 +7,8 @@
 // CPU-side decoded audio: an immutable, interleaved float PCM buffer tagged
 // with channel count and sample rate. GPU/device-free, so it can be decoded,
 // analyzed and passed between graph nodes / plugins as shared_ptr<const
-// PhAudioClip>. Playback through the device lives in PhAudioClipResource /
-// PhAudioClipPlayback, mirroring the PhImage / PhImageTextureResource and
+// PhAudioClip>. PhAudioClipResource gives it asset identity; playback lives in
+// PhAudioPlayer (scene side), mirroring the PhImage / PhImageTextureResource and
 // PhMesh3d / PhMesh3dResource data/resource split.
 //
 // The PCM is held as shared_ptr<const vector<float>> so a clip can be shared to

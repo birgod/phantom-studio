@@ -12,7 +12,7 @@ class PhImage;
  * Pure CPU decode primitive: no GPU, no SDL audio. One decoder yields both
  * the video and audio streams of a file. The two streams must be read roughly
  * interleaved (draining one to EOF while ignoring the other can deadlock the
- * backend), which is the caller's responsibility (see PhMediaPlayerResource).
+ * backend), which is the caller's responsibility (see PhMediaPlayer).
  *
  * Video frames are returned as RGBA8 PhImage (NV12/I420/BGRA are converted via
  * libyuv). Audio is interleaved float, optionally resampled to a target

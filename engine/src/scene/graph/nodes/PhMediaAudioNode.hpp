@@ -5,11 +5,11 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhMediaPlayerResource;
+class PhMediaSourceResource;
 
-// Source node: taps the audio a referenced media player plays out to the device
-// and emits it as graph-rate PhAudioBuffer blocks (the audio analog of
-// PhVideoFrameNode). Activates the player while the graph is live.
+// Source node: references a media file and owns a PhMediaPlayer, tapping the
+// audio it plays out to the device and emitting it as graph-rate PhAudioBuffer
+// blocks (the audio analog of PhVideoFrameNode). Plays the player while live.
 class PH_API PhMediaAudioNode : public PhGraphNode {
 private:
   struct Impl;
@@ -19,8 +19,8 @@ public:
   PhMediaAudioNode();
   ~PhMediaAudioNode() override;
 
-  PhSharedRef<PhMediaPlayerResource> player() const;
-  void setPlayer(PhSharedRef<PhMediaPlayerResource> player);
+  PhSharedRef<PhMediaSourceResource> source() const;
+  void setSource(PhSharedRef<PhMediaSourceResource> source);
 
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);

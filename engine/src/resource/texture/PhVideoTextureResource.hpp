@@ -5,19 +5,21 @@
 #include "PhTextureResource.hpp"
 #include <memory>
 
-class PhMediaPlayerResource;
+class PhMediaSourceResource;
+class PhMediaPlayer;
 
 /**
- * @brief Texture view of a PhMediaPlayerResource's video output
+ * @brief Texture that plays a media source (owns the playback)
  *
- * A thin streaming texture (like PhWebCamTextureResource) that references an
- * independent PhMediaPlayerResource and uploads the frame matching the player's
- * master clock on each update(). It owns no decode/clock logic — that lives in
- * the player, so one player can drive several video textures, and audio plays
- * regardless of whether a texture is showing it.
+ * References a PhMediaSourceResource (the shared file asset) and owns a
+ * PhMediaPlayer that decodes it, uploading the frame matching the player's
+ * master clock on each update(). The player lives here — not as a separate
+ * resource — so each video texture instance plays its source independently, and
+ * a sprite/warp/mask reuses it through the normal texture reference.
  *
- * Activating this texture activates the referenced player (which starts decode
- * and, if autoPlay is set, playback).
+ * Transport (play / pause / mute / loop) is exposed on the texture and can be
+ * driven directly or by a control component that references the texture.
+ * Activating this texture opens the player (decode starts; autoPlay begins).
  */
 class PH_API PhVideoTextureResource : public PhTextureResource {
 private:
@@ -33,9 +35,31 @@ public:
   PhVideoTextureResource(PhVideoTextureResource &&) = delete;
   PhVideoTextureResource &operator=(PhVideoTextureResource &&) = delete;
 
-  // Player reference (refType): serialized by id, edited as an object ref.
-  void setPlayer(PhSharedRef<PhMediaPlayerResource> player);
-  PhSharedRef<PhMediaPlayerResource> getPlayer() const;
+  // Source data (refType): serialized by id, edited as an object ref.
+  void setSource(PhSharedRef<PhMediaSourceResource> source);
+  PhSharedRef<PhMediaSourceResource> getSource() const;
+
+  // The owning playback core (transport / mute), e.g. for a control component.
+  PhMediaPlayer &player();
+  const PhMediaPlayer &player() const;
+
+  // Authoring transport (reflected; delegates to the player).
+  void setLoop(bool loop);
+  bool getLoop() const;
+  void setAutoPlay(bool autoPlay);
+  bool getAutoPlay() const;
+  void setVolume(float volume);
+  float getVolume() const;
+  void setMute(bool mute);
+  bool getMute() const;
+  void setPlaying(bool playing);
+  bool isPlaying() const;
+  double duration() const;
+
+  void play();
+  void pause();
+  void stop();
+  void seek(double seconds);
 
   bool loadSource(const std::string &path) override;
 

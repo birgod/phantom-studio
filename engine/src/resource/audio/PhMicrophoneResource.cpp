@@ -1,6 +1,6 @@
 #include "PhMicrophoneResource.hpp"
 #include "PhAudioBuffer.hpp"
-#include "PhAudioServer.hpp"
+#include "PhSoundServer.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
@@ -38,7 +38,7 @@ void PhMicrophoneResource::captureCallback(void *userdata,
 
   std::lock_guard lock(impl->tapMutex);
   const size_t cap =
-      static_cast<size_t>(PhAudioServer::kSampleRate / 2) * PhAudioServer::kChannels;
+      static_cast<size_t>(PhSoundServer::kSampleRate / 2) * PhSoundServer::kChannels;
   impl->tap.insert(impl->tap.end(), chunk.begin(), chunk.begin() + samples);
   if (impl->tap.size() > cap)
     impl->tap.erase(impl->tap.begin(), impl->tap.begin() + (impl->tap.size() - cap));
@@ -50,8 +50,8 @@ void PhMicrophoneResource::onEnable() {
 
   SDL_AudioSpec spec{};
   spec.format = SDL_AUDIO_F32;
-  spec.channels = PhAudioServer::kChannels;
-  spec.freq = PhAudioServer::kSampleRate;
+  spec.channels = PhSoundServer::kChannels;
+  spec.freq = PhSoundServer::kSampleRate;
 
   _impl->stream = SDL_OpenAudioDeviceStream(
       SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &spec,
@@ -62,7 +62,7 @@ void PhMicrophoneResource::onEnable() {
   }
   SDL_ResumeAudioStreamDevice(_impl->stream);
   PH_LOG_INFO("PhMicrophoneResource: capturing {}Hz {}ch",
-              PhAudioServer::kSampleRate, PhAudioServer::kChannels);
+              PhSoundServer::kSampleRate, PhSoundServer::kChannels);
 }
 
 void PhMicrophoneResource::onDisable() {
@@ -88,8 +88,8 @@ std::shared_ptr<PhAudioBuffer> PhMicrophoneResource::acquireAudioBuffer() {
     _impl->tap.clear();
   }
   return std::make_shared<PhAudioBuffer>(std::move(samples),
-                                         PhAudioServer::kChannels,
-                                         PhAudioServer::kSampleRate);
+                                         PhSoundServer::kChannels,
+                                         PhSoundServer::kSampleRate);
 }
 
 PH_REGISTRATION {

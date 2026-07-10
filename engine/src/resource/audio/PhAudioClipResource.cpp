@@ -1,40 +1,10 @@
 #include "PhAudioClipResource.hpp"
 #include "PhAudioClip.hpp"
-#include "PhAudioClipPlayback.hpp"
-#include "PhAudioServer.hpp"
-#include "PhAudioSource.hpp"
-#include "PhEngine.hpp"
+#include "PhSoundServer.hpp"
 #include "PhFilePath.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhReflection.hpp"
-#include <cstring>
 #include <vector>
-
-// Plays a clip's shared PCM once through the mixer.
-class PhAudioClipVoice : public PhAudioSource {
-public:
-  PhAudioClipVoice(std::shared_ptr<const std::vector<float>> pcm, int channels)
-      : _pcm(std::move(pcm)), _channels(channels) {}
-
-  int read(float *out, int frames, int channels) override {
-    if (channels != _channels)
-      return 0;
-    const size_t total = _pcm->size();
-    const size_t want = static_cast<size_t>(frames) * channels;
-    const size_t avail = total - _cursor;
-    const size_t n = want < avail ? want : avail;
-    std::memcpy(out, _pcm->data() + _cursor, n * sizeof(float));
-    _cursor += n;
-    return static_cast<int>(n / channels);
-  }
-
-  bool isFinished() const override { return _cursor >= _pcm->size(); }
-
-private:
-  std::shared_ptr<const std::vector<float>> _pcm;
-  int _channels;
-  size_t _cursor = 0;
-};
 
 struct PhAudioClipResource::Impl {
   std::string sourcePath;
@@ -76,13 +46,13 @@ void PhAudioClipResource::onLoad() {
 
   PhMediaDecoder decoder;
   if (!decoder.open(_impl->sourcePath, /*video*/ false, /*audio*/ true,
-                    PhAudioServer::kSampleRate, PhAudioServer::kChannels))
+                    PhSoundServer::kSampleRate, PhSoundServer::kChannels))
     return;
   if (!decoder.info().hasAudio)
     return;
 
   auto pcm = std::make_shared<std::vector<float>>();
-  const int channels = PhAudioServer::kChannels;
+  const int channels = PhSoundServer::kChannels;
   const int chunkFrames = 4096;
   std::vector<float> chunk(static_cast<size_t>(chunkFrames) * channels);
   for (;;) {
@@ -94,7 +64,7 @@ void PhAudioClipResource::onLoad() {
   }
 
   setClip(std::make_shared<PhAudioClip>(std::move(pcm), channels,
-                                        PhAudioServer::kSampleRate));
+                                        PhSoundServer::kSampleRate));
 }
 
 int PhAudioClipResource::frameCount() const {
@@ -111,33 +81,6 @@ double PhAudioClipResource::duration() const {
   return _impl->clip->duration();
 }
 
-bool PhAudioClipResource::play(float gain) {
-  if (!_impl->clip->isValid())
-    load();
-  if (!_impl->clip->isValid())
-    return false;
-
-  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
-  if (!server || !server->isDeviceOpen())
-    return false;
-
-  auto voice = std::make_shared<PhAudioClipVoice>(_impl->clip->samples(),
-                                                  _impl->clip->channels());
-  voice->setGain(gain);
-  server->playOneShot(std::move(voice));
-  return true;
-}
-
-std::shared_ptr<PhAudioClipPlayback> PhAudioClipResource::createPlayback() {
-  if (!_impl->clip->isValid())
-    load();
-  if (!_impl->clip->isValid())
-    return nullptr;
-  return std::make_shared<PhAudioClipPlayback>(
-      _impl->clip->samples(), _impl->clip->channels(),
-      _impl->clip->sampleRate());
-}
-
 PH_REGISTRATION {
   PhType<PhAudioClipResource>("PhAudioClipResource")
       .constructor<>()
@@ -148,6 +91,5 @@ PH_REGISTRATION {
       .property_meta("widget", "path")
       .property_meta("pathFilter",
                      "Audio (*.wav *.mp3 *.ogg *.flac *.aac *.m4a)")
-      .readonly_property("duration", &PhAudioClipResource::duration)
-      .method("play", &PhAudioClipResource::play);
+      .readonly_property("duration", &PhAudioClipResource::duration);
 }

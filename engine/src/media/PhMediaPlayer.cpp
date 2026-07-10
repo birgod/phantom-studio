@@ -1,19 +1,15 @@
-#include "PhMediaPlayerResource.hpp"
-#include "PhAssetServer.hpp"
+#include "PhMediaPlayer.hpp"
 #include "PhAudioBuffer.hpp"
-#include "PhAudioServer.hpp"
-#include "PhAudioSource.hpp"
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhMediaSourceResource.hpp"
-#include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhTypeRegistry.hpp"
+#include "PhSoundServer.hpp"
+#include "PhSoundSource.hpp"
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <deque>
 #include <mutex>
 #include <stop_token>
@@ -21,8 +17,8 @@
 #include <vector>
 
 namespace {
-constexpr int kSampleRate = PhAudioServer::kSampleRate;
-constexpr int kChannels = PhAudioServer::kChannels;
+constexpr int kSampleRate = PhSoundServer::kSampleRate;
+constexpr int kChannels = PhSoundServer::kChannels;
 constexpr int kChunkFrames = 2048;
 constexpr int kMaxVideoFrames = 16;
 using Clock = std::chrono::steady_clock;
@@ -30,9 +26,9 @@ using Clock = std::chrono::steady_clock;
 
 // Ring buffer bridging the decode thread (producer) and the audio device
 // callback (consumer). Tracks consumed frames as the audio playback clock.
-class PhMediaAudioSource : public PhAudioSource {
+class PhMediaSoundSource : public PhSoundSource {
 public:
-  PhMediaAudioSource(int capacitySamples, int channels)
+  PhMediaSoundSource(int capacitySamples, int channels)
       : _ring(static_cast<size_t>(capacitySamples)), _channels(channels) {}
 
   int spaceFrames() {
@@ -117,22 +113,26 @@ private:
   std::vector<float> _tap; // interleaved, drained by the graph thread
 };
 
-struct PhMediaPlayerResource::Impl {
+struct PhMediaPlayer::Impl {
   PhResourceRef<PhMediaSourceResource> source;
   std::string sourcePath; // fallback when no source ref
+  bool active = false;
   bool loop = false;
   bool autoPlay = false;
+  bool mute = false;
   float volume = 1.0f;
-  float rate = 1.0f;
+  double rate = 1.0;
 
   PhMediaDecoder decoder;
   PhMediaDecoder::Info info;
   bool audioEnabled = false; // audio decoded AND a device exists
-  std::unique_ptr<PhMediaAudioSource> audioSource;
+  std::unique_ptr<PhMediaSoundSource> soundSource;
 
-  std::atomic<State> state{State::Stopped};
-  std::atomic<ClockMode> clockMode{ClockMode::Internal};
+  std::atomic<PhPlaybackState> state{PhPlaybackState::Stopped};
+  std::atomic<PhClockMode> clockMode{PhClockMode::Internal};
   std::atomic<double> externalTime{0.0};
+
+  float effectiveGain() const { return mute ? 0.0f : volume; }
 
   std::string resolvePath() const {
     if (source && !source->getSourcePath().empty())
@@ -161,7 +161,7 @@ struct PhMediaPlayerResource::Impl {
 
   std::vector<float> audioScratch;
 
-  bool useAudioClock() const { return audioEnabled && audioSource; }
+  bool useAudioClock() const { return audioEnabled && soundSource; }
 
   double wallNow() {
     std::lock_guard lock(wallMutex);
@@ -198,9 +198,9 @@ struct PhMediaPlayerResource::Impl {
   }
 
   double masterClock() {
-    if (clockMode.load() == ClockMode::External)
+    if (clockMode.load() == PhClockMode::External)
       return externalTime.load();
-    return useAudioClock() ? audioSource->clockSec() : wallNow();
+    return useAudioClock() ? soundSource->clockSec() : wallNow();
   }
 
   void clearVideo() {
@@ -225,15 +225,15 @@ struct PhMediaPlayerResource::Impl {
     double landed = sec;
     decoder.seek(sec, &landed);
     clearVideo();
-    if (audioSource)
-      audioSource->reset(landed);
-    wallSet(landed, state.load() == State::Playing);
+    if (soundSource)
+      soundSource->reset(landed);
+    wallSet(landed, state.load() == PhPlaybackState::Playing);
   }
 
   void decodeLoop(std::stop_token stopToken);
 };
 
-void PhMediaPlayerResource::Impl::decodeLoop(std::stop_token stopToken) {
+void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
   double decVideoPts = 0.0;
   double decAudioPts = 0.0;
   bool decVideoEof = false;
@@ -251,8 +251,8 @@ void PhMediaPlayerResource::Impl::decodeLoop(std::stop_token stopToken) {
       decVideoPts = decAudioPts = sr;
     }
 
-    State st = state.load();
-    if (st == State::Ended) {
+    PhPlaybackState st = state.load();
+    if (st == PhPlaybackState::Ended) {
       std::this_thread::sleep_for(std::chrono::milliseconds(8));
       continue;
     }
@@ -268,8 +268,8 @@ void PhMediaPlayerResource::Impl::decodeLoop(std::stop_token stopToken) {
         doSeek(0.0);
         decVideoEof = decAudioEof = false;
         decVideoPts = decAudioPts = 0.0;
-      } else if (st == State::Playing) {
-        state.store(State::Ended);
+      } else if (st == PhPlaybackState::Playing) {
+        state.store(PhPlaybackState::Ended);
       } else {
         std::this_thread::sleep_for(std::chrono::milliseconds(8));
       }
@@ -296,7 +296,7 @@ void PhMediaPlayerResource::Impl::decodeLoop(std::stop_token stopToken) {
       std::lock_guard lock(videoMutex);
       videoQueue.push_back({pts, std::move(image)});
     } else {
-      if (audioSource->spaceFrames() < kChunkFrames) {
+      if (soundSource->spaceFrames() < kChunkFrames) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
         continue;
       }
@@ -306,64 +306,71 @@ void PhMediaPlayerResource::Impl::decodeLoop(std::stop_token stopToken) {
         decAudioEof = true;
         continue;
       }
-      audioSource->push(audioScratch.data(), n);
+      soundSource->push(audioScratch.data(), n);
       decAudioPts = (firstPts >= 0.0 ? firstPts : decAudioPts) +
                     static_cast<double>(n) / kSampleRate;
     }
   }
 }
 
-PhMediaPlayerResource::PhMediaPlayerResource()
-    : _impl(std::make_unique<Impl>()) {}
+PhMediaPlayer::PhMediaPlayer() : _impl(std::make_unique<Impl>()) {}
 
-PhMediaPlayerResource::~PhMediaPlayerResource() { disable(); }
+PhMediaPlayer::~PhMediaPlayer() { close(); }
 
-void PhMediaPlayerResource::setSource(
-    PhSharedRef<PhMediaSourceResource> source) {
+void PhMediaPlayer::setSource(PhSharedRef<PhMediaSourceResource> source) {
   if (_impl->source.shared() == source.shared())
     return;
-  const bool active = isEnabled();
+  const bool active = _impl->active;
   if (active)
     closeMedia();
   _impl->source.set(source.shared());
   if (active)
     openMedia();
-  notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMediaSourceResource> PhMediaPlayerResource::getSource() const {
+PhSharedRef<PhMediaSourceResource> PhMediaPlayer::getSource() const {
   return _impl->source.shared();
 }
 
-void PhMediaPlayerResource::setSourcePath(const std::string &path) {
+void PhMediaPlayer::setSourcePath(const std::string &path) {
   if (_impl->sourcePath == path)
     return;
-  const bool active = isEnabled();
+  const bool active = _impl->active;
   if (active)
     closeMedia();
   _impl->sourcePath = path;
   if (active)
     openMedia();
-  notifyPropertyChanged("sourcePath");
 }
 
-const std::string &PhMediaPlayerResource::getSourcePath() const {
+const std::string &PhMediaPlayer::getSourcePath() const {
   return _impl->sourcePath;
 }
 
-bool PhMediaPlayerResource::loadSource(const std::string &path) {
-  // Instance-backed resource: `path` is this player's .res data file, not a
-  // media file. Restore our serialized state (source ref, loop, volume, ...).
-  return PhAssetServer::loadInstanceData(
-      this, PhTypeRegistry::getType<PhMediaPlayerResource>(), path);
+void PhMediaPlayer::open() {
+  if (_impl->active)
+    return;
+  _impl->active = true;
+  _impl->source.setActive(true);
+  openMedia();
 }
 
-void PhMediaPlayerResource::openMedia() {
+void PhMediaPlayer::close() {
+  if (!_impl->active)
+    return;
+  closeMedia();
+  _impl->source.setActive(false);
+  _impl->active = false;
+}
+
+bool PhMediaPlayer::isOpen() const { return _impl->decoder.isOpen(); }
+
+void PhMediaPlayer::openMedia() {
   const std::string path = _impl->resolvePath();
   if (_impl->decoder.isOpen() || path.empty())
     return;
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>();
   const bool wantAudio = server && server->isDeviceOpen();
 
   if (!_impl->decoder.open(path, /*video*/ true, wantAudio, kSampleRate,
@@ -373,10 +380,10 @@ void PhMediaPlayerResource::openMedia() {
   _impl->info = _impl->decoder.info();
   _impl->audioEnabled = wantAudio && _impl->info.hasAudio;
   if (_impl->audioEnabled) {
-    _impl->audioSource = std::make_unique<PhMediaAudioSource>(
+    _impl->soundSource = std::make_unique<PhMediaSoundSource>(
         kSampleRate * kChannels, kChannels);
-    _impl->audioSource->setGain(_impl->volume);
-    server->addSource(_impl->audioSource.get());
+    _impl->soundSource->setGain(_impl->effectiveGain());
+    server->addSource(_impl->soundSource.get());
   }
 
   _impl->thread =
@@ -386,144 +393,105 @@ void PhMediaPlayerResource::openMedia() {
     play();
 }
 
-void PhMediaPlayerResource::closeMedia() {
+void PhMediaPlayer::closeMedia() {
   _impl->thread.request_stop();
   if (_impl->thread.joinable())
     _impl->thread.join();
 
-  if (_impl->audioSource) {
-    if (auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>())
-      server->removeSource(_impl->audioSource.get());
-    _impl->audioSource.reset();
+  if (_impl->soundSource) {
+    if (auto *server = PhEngine::getInstance().getSubsystem<PhSoundServer>())
+      server->removeSource(_impl->soundSource.get());
+    _impl->soundSource.reset();
   }
   _impl->decoder.close();
   _impl->info = PhMediaDecoder::Info{};
   _impl->audioEnabled = false;
-  _impl->state.store(State::Stopped);
+  _impl->state.store(PhPlaybackState::Stopped);
   _impl->wallSet(0.0, false);
   _impl->clearVideo();
 }
 
-void PhMediaPlayerResource::onEnable() {
-  _impl->source.setActive(true);
-  openMedia();
-}
+bool PhMediaPlayer::hasVideo() const { return _impl->info.hasVideo; }
+bool PhMediaPlayer::hasAudio() const { return _impl->audioEnabled; }
+int PhMediaPlayer::videoWidth() const { return _impl->info.width; }
+int PhMediaPlayer::videoHeight() const { return _impl->info.height; }
+double PhMediaPlayer::duration() const { return _impl->info.duration; }
 
-void PhMediaPlayerResource::onDisable() {
-  closeMedia();
-  _impl->source.setActive(false);
-}
-
-bool PhMediaPlayerResource::hasVideo() const { return _impl->info.hasVideo; }
-bool PhMediaPlayerResource::hasAudio() const { return _impl->audioEnabled; }
-int PhMediaPlayerResource::videoWidth() const { return _impl->info.width; }
-int PhMediaPlayerResource::videoHeight() const { return _impl->info.height; }
-double PhMediaPlayerResource::duration() const { return _impl->info.duration; }
-
-void PhMediaPlayerResource::play() {
-  if (_impl->state.load() == State::Ended)
+void PhMediaPlayer::play() {
+  if (_impl->state.load() == PhPlaybackState::Ended)
     seek(0.0);
-  const State previous = _impl->state.load();
-  _impl->state.store(State::Playing);
+  _impl->state.store(PhPlaybackState::Playing);
   _impl->wallResume();
-  if (_impl->audioSource)
-    _impl->audioSource->setPlaying(true);
-  if (previous != State::Playing)
-    notifyPropertyChanged("playing");
+  if (_impl->soundSource)
+    _impl->soundSource->setPlaying(true);
 }
 
-void PhMediaPlayerResource::pause() {
-  const State previous = _impl->state.load();
-  _impl->state.store(State::Paused);
+void PhMediaPlayer::pause() {
+  _impl->state.store(PhPlaybackState::Paused);
   _impl->wallPause();
-  if (_impl->audioSource)
-    _impl->audioSource->setPlaying(false);
-  if (previous == State::Playing)
-    notifyPropertyChanged("playing");
+  if (_impl->soundSource)
+    _impl->soundSource->setPlaying(false);
 }
 
-void PhMediaPlayerResource::stop() {
-  const State previous = _impl->state.load();
-  _impl->state.store(State::Stopped);
-  if (_impl->audioSource)
-    _impl->audioSource->setPlaying(false);
+void PhMediaPlayer::stop() {
+  _impl->state.store(PhPlaybackState::Stopped);
+  if (_impl->soundSource)
+    _impl->soundSource->setPlaying(false);
   _impl->seekRequest.store(0.0);
   _impl->wallSet(0.0, false);
-  if (previous == State::Playing)
-    notifyPropertyChanged("playing");
 }
 
-void PhMediaPlayerResource::seek(double seconds) {
+void PhMediaPlayer::seek(double seconds) {
   _impl->seekRequest.store(seconds);
 }
 
-PhMediaPlayerResource::State PhMediaPlayerResource::getState() const {
+PhPlaybackState PhMediaPlayer::playbackState() const {
   return _impl->state.load();
 }
 
-bool PhMediaPlayerResource::isPlaying() const {
-  return _impl->state.load() == State::Playing;
-}
-
-void PhMediaPlayerResource::setPlaying(bool playing) {
+void PhMediaPlayer::setPlaying(bool playing) {
   if (playing)
     play();
   else
     pause();
 }
 
-double PhMediaPlayerResource::position() const { return _impl->masterClock(); }
+double PhMediaPlayer::position() const { return _impl->masterClock(); }
 
-void PhMediaPlayerResource::setClockMode(ClockMode mode) {
-  if (_impl->clockMode.load() == mode)
-    return;
+void PhMediaPlayer::setClockMode(PhClockMode mode) {
   _impl->clockMode.store(mode);
-  notifyPropertyChanged("clockMode");
 }
-PhMediaPlayerResource::ClockMode PhMediaPlayerResource::getClockMode() const {
-  return _impl->clockMode.load();
-}
-void PhMediaPlayerResource::setExternalTime(double seconds) {
-  // Frame selection (acquireFrame) honors this immediately. Driving decode/
+PhClockMode PhMediaPlayer::clockMode() const { return _impl->clockMode.load(); }
+void PhMediaPlayer::setExternalTime(double seconds) {
+  // Frame selection (acquireFrame) honors this immediately. Driving decode /
   // seek to follow large jumps (timeline scrubbing) is a timeline-time TODO.
   _impl->externalTime.store(seconds);
-  notifyPropertyChanged("externalTime");
 }
 
-void PhMediaPlayerResource::setLoop(bool loop) {
-  if (_impl->loop == loop)
-    return;
-  _impl->loop = loop;
-  notifyPropertyChanged("loop");
-}
-bool PhMediaPlayerResource::getLoop() const { return _impl->loop; }
-void PhMediaPlayerResource::setAutoPlay(bool autoPlay) {
-  if (_impl->autoPlay == autoPlay)
-    return;
-  _impl->autoPlay = autoPlay;
-  notifyPropertyChanged("autoPlay");
-}
-bool PhMediaPlayerResource::getAutoPlay() const { return _impl->autoPlay; }
+void PhMediaPlayer::setLoop(bool loop) { _impl->loop = loop; }
+bool PhMediaPlayer::loop() const { return _impl->loop; }
 
-void PhMediaPlayerResource::setVolume(float volume) {
-  if (_impl->volume == volume)
-    return;
+void PhMediaPlayer::setAutoPlay(bool autoPlay) { _impl->autoPlay = autoPlay; }
+bool PhMediaPlayer::autoPlay() const { return _impl->autoPlay; }
+
+void PhMediaPlayer::setVolume(float volume) {
   _impl->volume = volume;
-  if (_impl->audioSource)
-    _impl->audioSource->setGain(volume);
-  notifyPropertyChanged("volume");
+  if (_impl->soundSource)
+    _impl->soundSource->setGain(_impl->effectiveGain());
 }
-float PhMediaPlayerResource::getVolume() const { return _impl->volume; }
+float PhMediaPlayer::volume() const { return _impl->volume; }
 
-void PhMediaPlayerResource::setRate(float rate) {
-  if (_impl->rate == rate)
-    return;
-  _impl->rate = rate;
-  notifyPropertyChanged("rate");
+void PhMediaPlayer::setMute(bool mute) {
+  _impl->mute = mute;
+  if (_impl->soundSource)
+    _impl->soundSource->setGain(_impl->effectiveGain());
 }
-float PhMediaPlayerResource::getRate() const { return _impl->rate; }
+bool PhMediaPlayer::mute() const { return _impl->mute; }
 
-std::shared_ptr<PhImage> PhMediaPlayerResource::acquireFrame() {
+void PhMediaPlayer::setRate(double rate) { _impl->rate = rate; }
+double PhMediaPlayer::rate() const { return _impl->rate; }
+
+std::shared_ptr<PhImage> PhMediaPlayer::acquireFrame() {
   const double clk = _impl->masterClock();
   std::lock_guard lock(_impl->videoMutex);
   while (!_impl->videoQueue.empty() && _impl->videoQueue.front().pts <= clk) {
@@ -533,41 +501,15 @@ std::shared_ptr<PhImage> PhMediaPlayerResource::acquireFrame() {
   return _impl->currentFrame;
 }
 
-std::shared_ptr<PhAudioBuffer> PhMediaPlayerResource::acquireAudioBuffer() {
-  if (!_impl->audioSource)
+std::shared_ptr<PhAudioBuffer> PhMediaPlayer::acquireAudioBuffer() {
+  if (!_impl->soundSource)
     return nullptr;
-  std::vector<float> samples = _impl->audioSource->drainTap();
+  std::vector<float> samples = _impl->soundSource->drainTap();
   if (samples.empty())
     return nullptr;
   const int64_t ptsNs =
       static_cast<int64_t>(_impl->masterClock() * 1'000'000'000.0);
   return std::make_shared<PhAudioBuffer>(std::move(samples),
-                                         PhAudioServer::kChannels,
-                                         PhAudioServer::kSampleRate, ptsNs);
-}
-
-PH_REGISTRATION {
-  PhType<PhMediaPlayerResource>("PhMediaPlayerResource")
-      .constructor<>()
-      .base_class<PhResource>()
-      .property("source", &PhMediaPlayerResource::getSource,
-                &PhMediaPlayerResource::setSource)
-      .property("loop", &PhMediaPlayerResource::getLoop,
-                &PhMediaPlayerResource::setLoop)
-      .property("autoPlay", &PhMediaPlayerResource::getAutoPlay,
-                &PhMediaPlayerResource::setAutoPlay)
-      .property("volume", &PhMediaPlayerResource::getVolume,
-                &PhMediaPlayerResource::setVolume)
-      .property("rate", &PhMediaPlayerResource::getRate,
-                &PhMediaPlayerResource::setRate)
-      .property("playing", &PhMediaPlayerResource::isPlaying,
-                &PhMediaPlayerResource::setPlaying)
-      .property_meta("transient", true) // runtime state, not persisted
-      .readonly_property("duration", &PhMediaPlayerResource::duration)
-      .readonly_property("hasVideo", &PhMediaPlayerResource::hasVideo)
-      .readonly_property("hasAudio", &PhMediaPlayerResource::hasAudio)
-      .method("play", &PhMediaPlayerResource::play)
-      .method("pause", &PhMediaPlayerResource::pause)
-      .method("stop", &PhMediaPlayerResource::stop)
-      .method("seek", &PhMediaPlayerResource::seek);
+                                         PhSoundServer::kChannels,
+                                         PhSoundServer::kSampleRate, ptsNs);
 }

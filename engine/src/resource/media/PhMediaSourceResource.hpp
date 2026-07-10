@@ -10,8 +10,8 @@
  *
  * Represents a decodable media file. Probes container/stream metadata on load
  * (no decoding, cheap) and is shared/cached by path. Playback state lives in
- * PhMediaPlayerResource instances, which reference a source — so one source can
- * back many independent players (different positions) and, later, many timeline
+ * PhMediaPlayer instances, which reference a source — so one source can back
+ * many independent players (different positions) and, later, many timeline
  * clips. This is the Asset side of the Asset/Instance split for media.
  */
 class PH_API PhMediaSourceResource : public PhResource {

@@ -1,12 +1,14 @@
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
-#include <PhAudioClipPlayback.hpp>
+#include <PhAudioClip.hpp>
+#include <PhAudioClipResource.hpp>
+#include <PhAudioPlayer.hpp>
 #include <PhCommandServer.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
-#include <PhMediaPlayerResource.hpp>
+#include <PhVideoTextureResource.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
@@ -78,37 +80,43 @@ TEST(PhRenderTextureTest, DefaultsToTransparentClearColor) {
   EXPECT_EQ(texture.getClearColor(), opaqueColor);
 }
 
-// PhAudioClipPlayback: transport control (device-independent; the audio server
-// is absent here, so position advances only via seek, not real playback).
-TEST(PhAudioClipPlaybackTest, TransportControl) {
+// PhAudioPlayer: transport control (device-independent; the audio server is
+// absent here, so position advances only via seek, not real playback).
+TEST(PhAudioPlayerTest, TransportControl) {
   constexpr int channels = 2;
   constexpr int sampleRate = 48000;
   constexpr int frames = sampleRate * 2; // 2 seconds
   auto pcm = std::make_shared<std::vector<float>>(
       static_cast<size_t>(frames) * channels, 0.0f);
 
-  PhAudioClipPlayback playback(pcm, channels, sampleRate);
-  EXPECT_NEAR(playback.duration(), 2.0, 1e-6);
-  EXPECT_FALSE(playback.isPlaying());
-  EXPECT_NEAR(playback.position(), 0.0, 1e-6);
+  auto clip = std::make_shared<PhAudioClipResource>();
+  clip->setClip(std::make_shared<PhAudioClip>(pcm, channels, sampleRate));
 
-  playback.play();
-  EXPECT_TRUE(playback.isPlaying());
+  PhAudioPlayer player;
+  player.setClip(clip);
+  player.open();
+  ASSERT_TRUE(player.isOpen());
+  EXPECT_NEAR(player.duration(), 2.0, 1e-6);
+  EXPECT_FALSE(player.isPlaying());
+  EXPECT_NEAR(player.position(), 0.0, 1e-6);
 
-  playback.seek(1.0);
-  EXPECT_NEAR(playback.position(), 1.0, 1e-3);
+  player.play();
+  EXPECT_TRUE(player.isPlaying());
 
-  playback.pause();
-  EXPECT_FALSE(playback.isPlaying());
-  EXPECT_NEAR(playback.position(), 1.0, 1e-3); // pause keeps the position
+  player.seek(1.0);
+  EXPECT_NEAR(player.position(), 1.0, 1e-3);
+
+  player.pause();
+  EXPECT_FALSE(player.isPlaying());
+  EXPECT_NEAR(player.position(), 1.0, 1e-3); // pause keeps the position
 
   // Seeking past the end clamps to the duration.
-  playback.seek(10.0);
-  EXPECT_NEAR(playback.position(), 2.0, 1e-3);
+  player.seek(10.0);
+  EXPECT_NEAR(player.position(), 2.0, 1e-3);
 
-  playback.stop();
-  EXPECT_FALSE(playback.isPlaying());
-  EXPECT_NEAR(playback.position(), 0.0, 1e-6);
+  player.stop();
+  EXPECT_FALSE(player.isPlaying());
+  EXPECT_NEAR(player.position(), 0.0, 1e-6);
 }
 
 // ============================================================================
@@ -530,25 +538,24 @@ TEST(PhResourceRefTest, InactiveSwapDoesNotEnableUntilActivated) {
   EXPECT_EQ(b->getEnableCount(), 1);
 }
 
-TEST(PhMediaPlayerTest, AuthoringAndPlayingSettersNotify) {
-  PhMediaPlayerResource player;
+TEST(PhVideoTextureTest, AuthoringAndPlayingSettersNotify) {
+  PhVideoTextureResource texture;
   std::vector<std::string> changed;
-  player.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  texture.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 
-  player.setLoop(true);
-  player.setAutoPlay(true);
-  player.setVolume(0.5f);
-  player.setRate(1.25f);
-  player.play();
-  player.pause();
+  texture.setLoop(true);
+  texture.setAutoPlay(true);
+  texture.setVolume(0.5f);
+  texture.setMute(true);
+  texture.setPlaying(true);
 
   EXPECT_NE(std::find(changed.begin(), changed.end(), "loop"), changed.end());
   EXPECT_NE(std::find(changed.begin(), changed.end(), "autoPlay"),
             changed.end());
   EXPECT_NE(std::find(changed.begin(), changed.end(), "volume"), changed.end());
-  EXPECT_NE(std::find(changed.begin(), changed.end(), "rate"), changed.end());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "mute"), changed.end());
   EXPECT_NE(std::find(changed.begin(), changed.end(), "playing"),
             changed.end());
 }

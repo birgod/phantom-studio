@@ -6,17 +6,15 @@
 #include <string>
 
 class PhAudioClip;
-class PhAudioClipPlayback;
 
 /**
- * @brief Asset wrapper for a fully-decoded short audio clip
+ * @brief Asset wrapper for a fully-decoded short audio clip (data only)
  *
- * Holds a PhAudioClip (the CPU PCM data) and gives it asset identity plus
- * device playback. Decodes the whole file to interleaved float at the audio
- * server's format on load (analogous to PhImageTextureResource for images).
- * Suited to short sound effects; long music should stream through
- * PhMediaPlayerResource instead. Playback is fire-and-forget through
- * PhAudioServer.
+ * Holds a PhAudioClip (the CPU PCM data) and gives it asset identity. Decodes
+ * the whole file to interleaved float at the audio server's format on load
+ * (analogous to PhImageTextureResource for images). Suited to short sound
+ * effects; long music should stream through PhMediaPlayer instead. Playback
+ * lives in PhAudioPlayer (scene side), which references this clip.
  */
 class PH_API PhAudioClipResource : public PhResource {
 private:
@@ -44,14 +42,6 @@ public:
   int channels() const;
   int sampleRate() const;
   double duration() const;
-
-  // Fire-and-forget playback through PhAudioServer. Returns false when no
-  // audio server / device is available or the clip is empty.
-  bool play(float gain = 1.0f);
-
-  // Controllable playback (pause/stop/seek/position) via a persistent voice.
-  // Null when the clip is empty. The handle owns the voice for its lifetime.
-  std::shared_ptr<PhAudioClipPlayback> createPlayback();
 
 protected:
   void onLoad() override;

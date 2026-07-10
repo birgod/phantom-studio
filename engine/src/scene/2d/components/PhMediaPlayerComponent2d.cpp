@@ -1,10 +1,10 @@
 #include "PhMediaPlayerComponent2d.hpp"
-#include "PhMediaPlayerResource.hpp"
+#include "PhMediaPlayer.hpp"
+#include "PhMediaSourceResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
 
 struct PhMediaPlayerComponent2d::Impl {
-  PhResourceRef<PhMediaPlayerResource> player;
+  PhMediaPlayer player; // owned playback core
   bool playOnStart = true;
 };
 
@@ -13,16 +13,55 @@ PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
 
 PhMediaPlayerComponent2d::~PhMediaPlayerComponent2d() = default;
 
-void PhMediaPlayerComponent2d::setPlayer(
-    PhSharedRef<PhMediaPlayerResource> player) {
-  if (_impl->player.shared() == player.shared())
+void PhMediaPlayerComponent2d::setSource(
+    PhSharedRef<PhMediaSourceResource> source) {
+  if (_impl->player.getSource().shared() == source.shared())
     return;
-  _impl->player.set(player.shared());
-  notifyPropertyChanged("player");
+  _impl->player.setSource(source);
+  notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMediaPlayerResource> PhMediaPlayerComponent2d::getPlayer() const {
-  return _impl->player.shared();
+PhSharedRef<PhMediaSourceResource> PhMediaPlayerComponent2d::getSource() const {
+  return _impl->player.getSource();
+}
+
+PhMediaPlayer &PhMediaPlayerComponent2d::player() { return _impl->player; }
+const PhMediaPlayer &PhMediaPlayerComponent2d::player() const {
+  return _impl->player;
+}
+
+void PhMediaPlayerComponent2d::setLoop(bool loop) {
+  if (_impl->player.loop() == loop)
+    return;
+  _impl->player.setLoop(loop);
+  notifyPropertyChanged("loop");
+}
+bool PhMediaPlayerComponent2d::getLoop() const { return _impl->player.loop(); }
+
+void PhMediaPlayerComponent2d::setVolume(float volume) {
+  if (_impl->player.volume() == volume)
+    return;
+  _impl->player.setVolume(volume);
+  notifyPropertyChanged("volume");
+}
+float PhMediaPlayerComponent2d::getVolume() const {
+  return _impl->player.volume();
+}
+
+void PhMediaPlayerComponent2d::setMute(bool mute) {
+  if (_impl->player.mute() == mute)
+    return;
+  _impl->player.setMute(mute);
+  notifyPropertyChanged("mute");
+}
+bool PhMediaPlayerComponent2d::getMute() const { return _impl->player.mute(); }
+
+void PhMediaPlayerComponent2d::setPlaying(bool playing) {
+  _impl->player.setPlaying(playing);
+  notifyPropertyChanged("playing");
+}
+bool PhMediaPlayerComponent2d::isPlaying() const {
+  return _impl->player.isPlaying();
 }
 
 void PhMediaPlayerComponent2d::setPlayOnStart(bool playOnStart) {
@@ -31,24 +70,30 @@ void PhMediaPlayerComponent2d::setPlayOnStart(bool playOnStart) {
   _impl->playOnStart = playOnStart;
   notifyPropertyChanged("playOnStart");
 }
-
 bool PhMediaPlayerComponent2d::getPlayOnStart() const {
   return _impl->playOnStart;
 }
 
-void PhMediaPlayerComponent2d::onLoad() { _impl->player.setActive(true); }
+double PhMediaPlayerComponent2d::duration() const {
+  return _impl->player.duration();
+}
 
-void PhMediaPlayerComponent2d::onUnload() { _impl->player.setActive(false); }
+void PhMediaPlayerComponent2d::play() { _impl->player.play(); }
+void PhMediaPlayerComponent2d::pause() { _impl->player.pause(); }
+void PhMediaPlayerComponent2d::stop() { _impl->player.stop(); }
+void PhMediaPlayerComponent2d::seek(double seconds) {
+  _impl->player.seek(seconds);
+}
+
+void PhMediaPlayerComponent2d::onLoad() { _impl->player.open(); }
+void PhMediaPlayerComponent2d::onUnload() { _impl->player.close(); }
 
 void PhMediaPlayerComponent2d::onStart() {
-  if (_impl->playOnStart && _impl->player)
-    _impl->player->play();
+  if (_impl->playOnStart)
+    _impl->player.play();
 }
 
-void PhMediaPlayerComponent2d::onStop() {
-  if (_impl->player)
-    _impl->player->stop();
-}
+void PhMediaPlayerComponent2d::onStop() { _impl->player.stop(); }
 
 PH_REGISTRATION {
   PhType<PhMediaPlayerComponent2d>("PhMediaPlayerComponent2d")
@@ -56,8 +101,22 @@ PH_REGISTRATION {
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Media Player")
       .type_meta("presetCategory", "2D")
-      .property("player", &PhMediaPlayerComponent2d::getPlayer,
-                &PhMediaPlayerComponent2d::setPlayer)
+      .property("source", &PhMediaPlayerComponent2d::getSource,
+                &PhMediaPlayerComponent2d::setSource)
+      .property("loop", &PhMediaPlayerComponent2d::getLoop,
+                &PhMediaPlayerComponent2d::setLoop)
+      .property("volume", &PhMediaPlayerComponent2d::getVolume,
+                &PhMediaPlayerComponent2d::setVolume)
+      .property("mute", &PhMediaPlayerComponent2d::getMute,
+                &PhMediaPlayerComponent2d::setMute)
+      .property("playing", &PhMediaPlayerComponent2d::isPlaying,
+                &PhMediaPlayerComponent2d::setPlaying)
+      .property_meta("transient", true)
       .property("playOnStart", &PhMediaPlayerComponent2d::getPlayOnStart,
-                &PhMediaPlayerComponent2d::setPlayOnStart);
+                &PhMediaPlayerComponent2d::setPlayOnStart)
+      .readonly_property("duration", &PhMediaPlayerComponent2d::duration)
+      .method("play", &PhMediaPlayerComponent2d::play)
+      .method("pause", &PhMediaPlayerComponent2d::pause)
+      .method("stop", &PhMediaPlayerComponent2d::stop)
+      .method("seek", &PhMediaPlayerComponent2d::seek);
 }

@@ -29,7 +29,7 @@ class PhCommandServer;
 class PhScene3dPreview;
 class PhMaterial3dPreview;
 class PhMediaDecoder;
-class PhAudioClipPlayback;
+class PhAudioPlayer;
 class PhTextureResource;
 class QTimer;
 
@@ -410,7 +410,7 @@ public:
   // Interactive preview (Unity-style footer). Orbit drags the 3D preview
   // camera by pixel deltas; video plays through a private decoder publishing
   // frames via PhLiveImageProvider; audio plays through a controllable
-  // PhAudioClipPlayback voice (pause/stop/seek/position).
+  // PhAudioPlayer voice (pause/stop/seek/position).
   Q_INVOKABLE void orbitPreview(qreal dx, qreal dy);
   Q_INVOKABLE void setVideoPreviewPlaying(bool playing);
   Q_INVOKABLE void seekVideoPreview(double seconds);
@@ -579,7 +579,7 @@ private:
   double _previewDuration = 0.0;
   // Audio plays through a controllable voice; a timer polls its position for
   // the playhead while playing.
-  std::shared_ptr<PhAudioClipPlayback> _audioPlayback;
+  std::shared_ptr<PhAudioPlayer> _audioPlayback;
   QTimer *_audioTimer = nullptr;
   bool _audioPlaying = false;
   double _audioPosition = 0.0;
