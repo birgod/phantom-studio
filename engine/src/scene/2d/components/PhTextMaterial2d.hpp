@@ -18,5 +18,6 @@ public:
     return "exe://shader/text_poly.frag.spv";
   }
   bool usesTexture() const override { return false; }
-  PhByteArray fragmentUniform(float opacity, bool hasTexture) const override;
+  PhByteArray fragmentUniform(float opacity, bool hasTexture,
+                              const PhColor &tint) const override;
 };

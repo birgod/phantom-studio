@@ -8,8 +8,8 @@ struct SpriteFragUniform {
 };
 } // namespace
 
-PhByteArray PhSpriteMaterial2d::fragmentUniform(float opacity,
-                                                bool hasTexture) const {
+PhByteArray PhSpriteMaterial2d::fragmentUniform(float opacity, bool hasTexture,
+                                                const PhColor &tint) const {
   SpriteFragUniform frag{};
   frag.tint[0] = tint.r * opacity;
   frag.tint[1] = tint.g * opacity;

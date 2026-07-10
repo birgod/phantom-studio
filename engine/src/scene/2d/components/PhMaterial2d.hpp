@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhByteArray.hpp"
+#include "PhColor.hpp"
 
 /**
  * @brief How to shade a 2D shape (shader + fragment uniform + sampler use)
@@ -22,6 +23,9 @@ public:
   virtual bool usesTexture() const = 0; // sampler count 1 vs 0
 
   // Fragment uniform bytes for this draw. `hasTexture` reflects whether a valid
-  // texture is bound (textured materials gate sampling on it).
-  virtual PhByteArray fragmentUniform(float opacity, bool hasTexture) const = 0;
+  // texture is bound (textured materials gate sampling on it). `tint` is the
+  // renderer's universal colour modulation, multiplied into the material's own
+  // base colour so a renderer tint applies to any content (sprite / text / …).
+  virtual PhByteArray fragmentUniform(float opacity, bool hasTexture,
+                                      const PhColor &tint) const = 0;
 };

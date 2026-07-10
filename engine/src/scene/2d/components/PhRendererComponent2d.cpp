@@ -30,7 +30,8 @@ struct VertUniform {
 } // namespace
 
 struct PhRendererComponent2d::Impl {
-  PhSpriteMaterial2d defaultMaterial; // holds the tint
+  PhSpriteMaterial2d defaultMaterial; // used when no material provider
+  PhColor tint{1.0f, 1.0f, 1.0f, 1.0f}; // universal colour modulation
   PhShape2d defaultShape = PhShape2d::rect();
 
   struct Pipeline {
@@ -241,14 +242,12 @@ PhRendererComponent2d::PhRendererComponent2d()
 PhRendererComponent2d::~PhRendererComponent2d() = default;
 
 void PhRendererComponent2d::setTint(const PhColor &tint) {
-  if (_impl->defaultMaterial.tint == tint)
+  if (_impl->tint == tint)
     return;
-  _impl->defaultMaterial.tint = tint;
+  _impl->tint = tint;
   notifyPropertyChanged("tint");
 }
-PhColor PhRendererComponent2d::getTint() const {
-  return _impl->defaultMaterial.tint;
-}
+PhColor PhRendererComponent2d::getTint() const { return _impl->tint; }
 
 bool PhRendererComponent2d::hasLiveContent() const {
   auto *node = getNode();
@@ -322,7 +321,8 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   }
 
   const float opacity = node->opacity();
-  cb.pushFragmentUniformData(0, material->fragmentUniform(opacity, hasTexture));
+  cb.pushFragmentUniformData(
+      0, material->fragmentUniform(opacity, hasTexture, _impl->tint));
 
   cb.drawIndexed(shape->indexCount(), 1, 0, 0, 0);
 }
