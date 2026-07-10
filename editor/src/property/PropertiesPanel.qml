@@ -186,27 +186,6 @@ Rectangle {
                 }
             }
 
-            // Asset path (resources only)
-            RowLayout {
-                visible: propertyModel.headerHasAssetPath
-                Layout.fillWidth: true; spacing: 4
-                Text { text: "Path"; color: "#aaaaaa"; font.pixelSize: 11; Layout.preferredWidth: 40 }
-                Text {
-                    Layout.fillWidth: true; text: propertyModel.headerAssetPath
-                    color: "#888888"; font.pixelSize: 10; elide: Text.ElideMiddle
-                }
-                PhToolButton {
-                    implicitWidth: 20; implicitHeight: 20
-                    onClicked: propertyModel.revealAssetPath()
-                    contentItem: Image {
-                        anchors.centerIn: parent
-                        source: "image://phicon/external-link?color=%23999999"
-                        sourceSize.width: 12; sourceSize.height: 12
-                        width: 12; height: 12; smooth: true
-                    }
-                }
-            }
-
             Rectangle { Layout.fillWidth: true; Layout.topMargin: 2
                         implicitHeight: 1; color: "#3c3c3c" }
         }
