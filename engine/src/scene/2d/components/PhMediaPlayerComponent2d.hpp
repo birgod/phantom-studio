@@ -4,11 +4,13 @@
 #include "PhComponent2d.hpp"
 #include "PhRef.hpp"
 #include "PhTextureProvider2d.hpp"
+#include "PhTransportProvider.hpp"
 #include <memory>
 
 class PhMediaSourceResource;
 class PhMediaPlayer;
 class PhTextureResource;
+class PhTransport;
 
 /**
  * @brief Scene media player: owns a PhMediaPlayer, exposes its frame as a source
@@ -20,7 +22,8 @@ class PhTextureResource;
  * on the same node to show it. Exposes transport + mute.
  */
 class PH_API PhMediaPlayerComponent2d : public PhComponent2d,
-                                        public PhTextureProvider2d {
+                                        public PhTextureProvider2d,
+                                        public PhTransportProvider {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -63,6 +66,9 @@ public:
   PhTextureResource *texture() const override;
   bool flipHorizontal() const override;
   bool flipVertical() const override;
+
+  // PhTransportProvider: the owned player, so a timeline can conduct it.
+  PhTransport *transport() override;
 
   void updateTextures() override;
 

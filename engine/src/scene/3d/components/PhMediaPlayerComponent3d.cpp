@@ -103,6 +103,8 @@ void PhMediaPlayerComponent3d::seek(double seconds) {
   _impl->player.seek(seconds);
 }
 
+PhTransport *PhMediaPlayerComponent3d::transport() { return &_impl->player; }
+
 bool PhMediaPlayerComponent3d::ensureGpu() {
   if (_impl->gpuReady)
     return true;

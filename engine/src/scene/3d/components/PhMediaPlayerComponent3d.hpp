@@ -3,10 +3,12 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhRef.hpp"
+#include "PhTransportProvider.hpp"
 #include <memory>
 
 class PhMediaSourceResource;
 class PhMediaPlayer;
+class PhTransport;
 
 /**
  * @brief Scene media player: owns a PhMediaPlayer, references a media source
@@ -17,7 +19,8 @@ class PhMediaPlayer;
  * lifecycle and exposes transport + mute. For on-screen video, point a
  * PhVideoTextureResource at the same source.
  */
-class PH_API PhMediaPlayerComponent3d : public PhComponent3d {
+class PH_API PhMediaPlayerComponent3d : public PhComponent3d,
+                                        public PhTransportProvider {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -53,6 +56,9 @@ public:
   void pause();
   void stop();
   void seek(double seconds);
+
+  // PhTransportProvider: the owned player, so a timeline can conduct it.
+  PhTransport *transport() override;
 
   // Drawable: presents the player's current frame and draws it as a world-space
   // quad (unlit), so a placed media player shows its video in a 3D scene.

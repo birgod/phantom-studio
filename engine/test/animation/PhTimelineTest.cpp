@@ -1,9 +1,17 @@
 #include <PhAnimationClip.hpp>
+#include <PhArchive.hpp>
 #include <PhKeyframe.hpp>
+#include <PhMediaPlayerComponent3d.hpp>
+#include <PhMediaPlayer.hpp>
 #include <PhNode3d.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhTimeline.hpp>
+#include <PhTimelineComponent3d.hpp>
 #include <PhTimelinePlayer.hpp>
+#include <PhTimelineResource.hpp>
+#include <PhTransport.hpp>
+#include <PhTypeRegistry.hpp>
 #include <PhVector.hpp>
 #include <gtest/gtest.h>
 
@@ -50,6 +58,33 @@ double sampleP(const PhTimeline &tl, double t, const std::string &path) {
       return s.value.toReal();
   return 0.0 / 0.0; // NaN when absent
 }
+
+// Minimal transport for dispatch tests (no decode thread / device).
+struct FakeTransport : PhTransport {
+  double ext = -1.0;
+  PhClockMode mode = PhClockMode::Internal;
+  int pauseCount = 0;
+  void play() override {}
+  void pause() override { ++pauseCount; }
+  void stop() override {}
+  void seek(double) override {}
+  PhPlaybackState playbackState() const override {
+    return PhPlaybackState::Playing;
+  }
+  double position() const override { return ext; }
+  double duration() const override { return 0.0; }
+  void setLoop(bool) override {}
+  bool loop() const override { return false; }
+  void setRate(double) override {}
+  double rate() const override { return 1.0; }
+  void setMute(bool) override {}
+  bool mute() const override { return false; }
+  void setVolume(float) override {}
+  float volume() const override { return 1.0f; }
+  void setClockMode(PhClockMode m) override { mode = m; }
+  PhClockMode clockMode() const override { return mode; }
+  void setExternalTime(double s) override { ext = s; }
+};
 
 } // namespace
 
@@ -137,4 +172,155 @@ TEST(PhTimelinePlayerTest, EvaluateDrivesBoundNode) {
   player.setTime(1.0);
   player.evaluate(&scene);
   EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);
+}
+
+TEST(PhTimelineTest, RoundTripsThroughReflection) {
+  PhTimeline tl;
+  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation, "A"),
+              rampClip("x", 0.0, 10.0));
+  auto &media = tl.addTrack(PhTimelineTrackKind::Media, "video");
+  PhTimelineClip mc;
+  mc.start = 1.0;
+  mc.reference = "vid-1";
+  media.clips.push_back(mc);
+
+  auto *ti = PhTypeRegistry::getType<PhTimeline>();
+  ASSERT_NE(ti, nullptr);
+  PhArchive node = PhReflectionArchive::save(&tl, ti);
+
+  PhTimeline restored;
+  ASSERT_TRUE(PhReflectionArchive::load(&restored, ti, node));
+  ASSERT_EQ(restored.tracks().size(), 2u);
+  EXPECT_EQ(restored.tracks()[0].name, "A");
+  EXPECT_EQ(restored.tracks()[1].kind, PhTimelineTrackKind::Media);
+  ASSERT_EQ(restored.tracks()[1].clips.size(), 1u);
+  EXPECT_EQ(restored.tracks()[1].clips[0].reference, "vid-1");
+  EXPECT_NEAR(sampleP(restored, 0.5, "x"), 5.0, 1e-6);
+}
+
+TEST(PhTimelineResourceTest, RegisteredAndHoldsTimeline) {
+  EXPECT_NE(PhTypeRegistry::getType<PhTimelineResource>(), nullptr);
+
+  PhTimelineResource res;
+  PhTimeline tl;
+  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), rampClip("x", 0.0, 10.0));
+  res.setTimeline(tl);
+  EXPECT_NEAR(res.duration(), 1.0, 1e-6);
+  ASSERT_EQ(res.timeline().tracks().size(), 1u);
+  EXPECT_NEAR(sampleP(res.timeline(), 0.5, "x"), 5.0, 1e-6);
+}
+
+TEST(PhTimelineComponent3dTest, PlaysAndDrivesBoundNode) {
+  EXPECT_NE(PhTypeRegistry::getType<PhTimelineComponent3d>(), nullptr);
+
+  PhScene3d scene;
+  auto *target = scene.createNode("Cube");
+  target->setId("cube");
+  auto *host = scene.createNode("TL");
+  auto *comp = static_cast<PhTimelineComponent3d *>(
+      host->createComponent("PhTimelineComponent3d"));
+  ASSERT_NE(comp, nullptr);
+
+  PhTimeline tl;
+  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), clipX(0.0, 10.0));
+  comp->setTimeline(tl);
+  comp->setTargetId("cube");
+
+  comp->setTime(0.5);
+  comp->evaluateNow();
+  EXPECT_NEAR(target->transform().position().x(), 5.0f, 1e-4);
+
+  comp->setTime(1.0);
+  comp->evaluateNow();
+  EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);
+}
+
+TEST(PhTimelinePlayerTest, ActivationTogglesObjectOverRange) {
+  PhScene3d scene;
+  auto *target = scene.createNode("Cube");
+  target->setId("cube");
+  target->setActive(true);
+
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Activation, "act");
+  PhTimelineClip c;
+  c.start = 0.5;
+  c.duration = 0.5; // active over [0.5, 1.0]
+  c.reference = "cube";
+  track.clips.push_back(c);
+
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+
+  p.setTime(0.0);
+  p.evaluate(&scene);
+  EXPECT_FALSE(target->isActive()); // before the clip
+
+  p.setTime(0.75);
+  p.evaluate(&scene);
+  EXPECT_TRUE(target->isActive()); // inside the clip
+
+  p.setTime(1.5);
+  p.evaluate(&scene);
+  EXPECT_FALSE(target->isActive()); // after the clip
+}
+
+TEST(PhTimelinePlayerTest, DrivesMediaTransportUnderExternalClock) {
+  PhScene3d scene;
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Media, "video");
+  PhTimelineClip c;
+  c.start = 1.0;
+  c.duration = 2.0; // active over [1.0, 3.0]
+  c.reference = "vid";
+  track.clips.push_back(c);
+
+  FakeTransport fake;
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+  p.setTransport("vid", &fake);
+
+  p.setTime(0.0);
+  p.evaluate(&scene);
+  EXPECT_EQ(fake.mode, PhClockMode::Internal); // before the clip: untouched
+  EXPECT_LT(fake.ext, 0.0);
+
+  p.setTime(2.0); // inside the clip -> local time 1.0
+  p.evaluate(&scene);
+  EXPECT_EQ(fake.mode, PhClockMode::External);
+  EXPECT_NEAR(fake.ext, 1.0, 1e-6);
+  EXPECT_EQ(fake.pauseCount, 0);
+
+  p.setTime(4.0); // past the clip end -> paused once
+  p.evaluate(&scene);
+  EXPECT_EQ(fake.pauseCount, 1);
+}
+
+TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
+  PhScene3d scene;
+  auto *videoNode = scene.createNode("Video");
+  videoNode->setId("vid");
+  auto *media = static_cast<PhMediaPlayerComponent3d *>(
+      videoNode->createComponent("PhMediaPlayerComponent3d"));
+  ASSERT_NE(media, nullptr);
+  EXPECT_EQ(media->player().clockMode(), PhClockMode::Internal);
+
+  auto *host = scene.createNode("TL");
+  auto *comp = static_cast<PhTimelineComponent3d *>(
+      host->createComponent("PhTimelineComponent3d"));
+  ASSERT_NE(comp, nullptr);
+
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Media, "video");
+  PhTimelineClip c;
+  c.start = 0.0;
+  c.duration = 2.0; // covers [0, 2]
+  c.reference = "vid";
+  track.clips.push_back(c);
+  comp->setTimeline(tl);
+
+  comp->setTime(1.0);
+  comp->evaluateNow();
+  // The timeline resolved the placed media component and conducts it.
+  EXPECT_EQ(media->player().clockMode(), PhClockMode::External);
 }

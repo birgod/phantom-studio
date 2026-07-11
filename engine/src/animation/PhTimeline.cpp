@@ -1,4 +1,5 @@
 #include "PhTimeline.hpp"
+#include "PhReflection.hpp"
 #include <algorithm>
 
 double PhTimelineClip::footprint() const {
@@ -62,4 +63,63 @@ std::vector<PhTimeline::Sample> PhTimeline::sampleAll(double time) const {
     }
   }
   return out;
+}
+
+PH_REGISTRATION {
+  PhType<PhTimelineClip>("PhTimelineClip")
+      .constructor<>()
+      .property(
+          "start", [](const PhTimelineClip &c) { return c.start; },
+          [](PhTimelineClip &c, double v) { c.start = v; })
+      .property(
+          "timeScale", [](const PhTimelineClip &c) { return c.timeScale; },
+          [](PhTimelineClip &c, double v) { c.timeScale = v; })
+      .property(
+          "duration", [](const PhTimelineClip &c) { return c.duration; },
+          [](PhTimelineClip &c, double v) { c.duration = v; })
+      .property(
+          "animation", [](const PhTimelineClip &c) { return c.animation; },
+          [](PhTimelineClip &c, const PhAnimationClip &a) { c.animation = a; })
+      .property(
+          "reference", [](const PhTimelineClip &c) { return c.reference; },
+          [](PhTimelineClip &c, const std::string &s) { c.reference = s; });
+}
+
+PH_REGISTRATION {
+  PhType<PhTimelineTrack>("PhTimelineTrack")
+      .constructor<>()
+      .begin_enum<PhTimelineTrackKind>("PhTimelineTrackKind")
+      .value("Animation", PhTimelineTrackKind::Animation)
+      .value("Audio", PhTimelineTrackKind::Audio)
+      .value("Media", PhTimelineTrackKind::Media)
+      .value("Activation", PhTimelineTrackKind::Activation)
+      .value("Marker", PhTimelineTrackKind::Marker)
+      .end_enum()
+      .property(
+          "kind",
+          [](const PhTimelineTrack &t) { return static_cast<int>(t.kind); },
+          [](PhTimelineTrack &t, int v) {
+            t.kind = static_cast<PhTimelineTrackKind>(v);
+          })
+      .property_meta("enum", "PhTimelineTrackKind")
+      .property(
+          "name", [](const PhTimelineTrack &t) { return t.name; },
+          [](PhTimelineTrack &t, const std::string &s) { t.name = s; })
+      .property(
+          "muted", [](const PhTimelineTrack &t) { return t.muted; },
+          [](PhTimelineTrack &t, bool b) { t.muted = b; })
+      .property("clips", &PhTimelineTrack::getClips,
+                &PhTimelineTrack::setClips);
+}
+
+PH_REGISTRATION {
+  PhType<PhTimeline>("PhTimeline")
+      .constructor<>()
+      .property("tracks", &PhTimeline::getTracks, &PhTimeline::setTracks)
+      .property("duration", &PhTimeline::duration, &PhTimeline::setDuration)
+      .property(
+          "frameRate",
+          [](const PhTimeline &t) { return static_cast<int>(t.frameRate()); },
+          [](PhTimeline &t, int v) { t.setFrameRate(static_cast<PhFrameRate>(v)); })
+      .property_meta("enum", "PhFrameRate");
 }

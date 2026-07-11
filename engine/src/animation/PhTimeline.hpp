@@ -23,7 +23,9 @@ struct PH_API PhTimelineClip {
   double timeScale = 1.0;    // >1 plays faster (shorter footprint); animation
   double duration = 0.0;     // explicit footprint (0 = derive from payload)
   PhAnimationClip animation; // Animation kind: the embedded clip
-  std::string resourceId;    // Audio / Media kind: referenced resource id
+  // Per-kind string reference: Audio/Media = resource id, Activation = target
+  // object id, Marker = marker name. Empty for pure Animation clips.
+  std::string reference;
 
   // Footprint on the timeline in seconds.
   double footprint() const;
@@ -38,6 +40,11 @@ struct PH_API PhTimelineTrack {
   std::string name;
   bool muted = false;
   std::vector<PhTimelineClip> clips;
+
+  // By-value accessors for reflection (collection properties round-trip through
+  // getter/setter methods, like PhSequence).
+  std::vector<PhTimelineClip> getClips() const { return clips; }
+  void setClips(std::vector<PhTimelineClip> c) { clips = std::move(c); }
 };
 
 /**

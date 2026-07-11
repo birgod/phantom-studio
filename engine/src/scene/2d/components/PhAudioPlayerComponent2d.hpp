@@ -3,9 +3,11 @@
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
 #include "PhRef.hpp"
+#include "PhTransportProvider.hpp"
 #include <memory>
 
 class PhAudioClipResource;
+class PhTransport;
 
 /**
  * @brief Scene audio player: owns a PhAudioPlayer, references a clip
@@ -15,7 +17,8 @@ class PhAudioClipResource;
  * component plays the clip independently. Drives the player with the scene
  * lifecycle (play on start, stop on stop) and exposes transport + mute.
  */
-class PH_API PhAudioPlayerComponent2d : public PhComponent2d {
+class PH_API PhAudioPlayerComponent2d : public PhComponent2d,
+                                        public PhTransportProvider {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -46,6 +49,9 @@ public:
   void pause();
   void stop();
   void seek(double seconds);
+
+  // PhTransportProvider: the owned player, so a timeline can conduct it.
+  PhTransport *transport() override;
 
   void onLoad() override;
   void onUnload() override;

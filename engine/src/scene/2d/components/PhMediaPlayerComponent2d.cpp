@@ -108,6 +108,8 @@ void PhMediaPlayerComponent2d::setFlipVertical(bool flip) {
 PhTextureResource *PhMediaPlayerComponent2d::texture() const {
   return _impl->frameTexture.get();
 }
+
+PhTransport *PhMediaPlayerComponent2d::transport() { return &_impl->player; }
 bool PhMediaPlayerComponent2d::flipHorizontal() const { return _impl->flipH; }
 bool PhMediaPlayerComponent2d::flipVertical() const { return _impl->flipV; }
 

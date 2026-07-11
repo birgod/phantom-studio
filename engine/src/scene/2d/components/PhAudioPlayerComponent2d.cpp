@@ -80,6 +80,8 @@ void PhAudioPlayerComponent2d::seek(double seconds) {
   _impl->player.seek(seconds);
 }
 
+PhTransport *PhAudioPlayerComponent2d::transport() { return &_impl->player; }
+
 void PhAudioPlayerComponent2d::onLoad() { _impl->player.open(); }
 void PhAudioPlayerComponent2d::onUnload() { _impl->player.close(); }
 

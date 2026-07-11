@@ -3,6 +3,8 @@
 #include "PhAnimationBinding.hpp"
 #include "PhApi.hpp"
 #include "PhTimeline.hpp"
+#include "PhTransport.hpp"
+#include <map>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,12 @@ public:
   PhTimeline &timeline() { return _timeline; }
   const PhTimeline &timeline() const { return _timeline; }
   void setTimeline(PhTimeline timeline);
+  // Non-owning external timeline (e.g. a resource's); overrides the embedded
+  // timeline while set. The caller keeps it alive.
+  void setTimelineOverride(const PhTimeline *timeline);
+  const PhTimeline &activeTimeline() const {
+    return _timelineOverride ? *_timelineOverride : _timeline;
+  }
 
   std::vector<PhAnimationBinding> &bindings() { return _bindings; }
   const std::vector<PhAnimationBinding> &bindings() const { return _bindings; }
@@ -45,7 +53,14 @@ public:
   void setSpeed(double speed) { _speed = speed; }
   bool loop() const { return _loop; }
   void setLoop(bool loop) { _loop = loop; }
-  double duration() const { return _timeline.effectiveDuration(); }
+  double duration() const { return activeTimeline().effectiveDuration(); }
+
+  // Register a sub-player for a Media/Audio clip reference. The owner (a scene
+  // component) creates and owns the concrete PhMediaPlayer / PhAudioPlayer; the
+  // timeline only drives it through the transport interface under its clock, so
+  // the core stays free of decode threads and is unit-testable with a fake.
+  void setTransport(const std::string &reference, PhTransport *transport);
+  PhTransport *transport(const std::string &reference) const;
 
   void advance(double deltaTime);
   void resolve(PhScene *scene);
@@ -56,9 +71,18 @@ private:
   PhAnimationBinding *findBinding(const std::string &path);
   // Ensure a binding exists for every animated path (default target applied).
   void syncBindings();
+  // Ensure a "active" binding exists per object referenced by Activation tracks.
+  void syncActivationBindings();
+  // Non-animation dispatch (called from evaluate, after property samples).
+  void dispatchActivation();
+  void dispatchTransports();
 
   PhTimeline _timeline;
+  const PhTimeline *_timelineOverride = nullptr; // non-owning
   std::vector<PhAnimationBinding> _bindings; // keyed by path
+  std::vector<PhAnimationBinding> _activationBindings; // keyed by object id
+  std::map<std::string, PhTransport *> _transports; // keyed by clip reference
+  std::vector<PhTransport *> _drivenLast; // transports driven last evaluate
   std::string _defaultTarget;
   double _time = 0.0;
   double _speed = 1.0;

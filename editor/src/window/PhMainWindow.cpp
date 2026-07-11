@@ -15,6 +15,7 @@
 #include "PhOutputModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
+#include "PhSequencerModel.hpp"
 #include "PhTimelineModel.hpp"
 #include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
@@ -452,6 +453,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // out to the Inspector — adding a new scene type needs no change here.
   _timelineModel = new PhTimelineModel(this);
   _timelineModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _sequencerModel = new PhSequencerModel(this);
+  _sequencerModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
 
   _selection = new PhSelectionModel(this);
   _outlinerModel->setSelectionModel(_selection);
@@ -460,6 +463,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             activateSceneForId(sel.sceneId);
             _propertyModel->setSelection(sel);
             _timelineModel->setSelection(sel);
+            _sequencerModel->setSelection(sel);
           });
   connect(_outlinerModel, &PhOutlinerModel::expandedKeysChanged, this,
           &PhMainWindow::persistOpenScenes);
@@ -663,6 +667,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *timelineDock =
       createPanelDock("Timeline", "qrc:/src/timeline/TimelinePanel.qml",
                       {{"timelineModel", _timelineModel}});
+  auto *sequencerDock =
+      createPanelDock("Sequencer", "qrc:/src/timeline/SequencerPanel.qml",
+                      {{"sequencerModel", _sequencerModel}});
 
   _agentModel = new PhAgentModel(this);
   auto *agentDock = createPanelDock("Agent", "qrc:/src/agent/AgentPanel.qml",
@@ -684,6 +691,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, outputDock,
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, timelineDock,
+                              assetsArea);
+  _dockManager->addDockWidget(ads::CenterDockWidgetArea, sequencerDock,
                               assetsArea);
   _dockManager->addDockWidget(ads::CenterDockWidgetArea, agentDock, assetsArea);
   // Tabbing raises the last added dock; the browser is the everyday tab.
