@@ -10,7 +10,7 @@
 #include "PhGpuTexture.hpp"
 #include "PhLog.hpp"
 #include "PhMesh3dResource.hpp"
-#include "PhMeshRendererComponent3d.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include <cstring>
 #include <functional>
@@ -34,10 +34,10 @@ struct MeshDraw {
 void collectDraws(PhNode3d *node, std::vector<MeshDraw> &out) {
   if (!node || !node->isActiveInHierarchy())
     return;
-  for (auto *mr : node->getComponents<PhMeshRendererComponent3d>()) {
-    if (!mr || !mr->isEnabled())
+  for (auto *meshComp : node->getComponents<PhMeshComponent3d>()) {
+    if (!meshComp || !meshComp->isEnabled())
       continue;
-    PhMesh3dResource *mesh = mr->getMesh().get();
+    PhMesh3dResource *mesh = meshComp->getMesh().get();
     if (!mesh || !mesh->getVertexBuffer() || !mesh->getIndexBuffer())
       continue;
     out.push_back({node->getWorldMatrix(), mesh});

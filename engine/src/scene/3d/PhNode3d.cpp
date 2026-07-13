@@ -267,6 +267,38 @@ PhComponent3d *PhNode3d::createComponent(const std::string &typeName) {
     return nullptr;
   auto *raw = component.get();
   addComponent(std::move(component));
+
+  // Pull in companion components declared via
+  // type_meta("companionComponents", "TypeA,TypeB"), skipping any already
+  // present. Recursion is bounded because companions we add are then present
+  // for their own companions' existence check (breaks cycles).
+  if (auto *type = PhTypeRegistry::getTypeByName(typeName);
+      type && type->hasMetadata("companionComponents")) {
+    const std::string list =
+        type->getMetadata("companionComponents").toString();
+    size_t i = 0;
+    while (i < list.size()) {
+      size_t j = i;
+      while (j < list.size() && list[j] != ',' && list[j] != ' ')
+        ++j;
+      const std::string name = list.substr(i, j - i);
+      i = j + 1;
+      if (name.empty())
+        continue;
+      auto *companionType = PhTypeRegistry::getTypeByName(name);
+      if (!companionType)
+        continue;
+      bool present = false;
+      for (const auto &c : _impl->components) {
+        if (PhTypeRegistry::getType(&typeid(*c)) == companionType) {
+          present = true;
+          break;
+        }
+      }
+      if (!present)
+        createComponent(name);
+    }
+  }
   return raw;
 }
 

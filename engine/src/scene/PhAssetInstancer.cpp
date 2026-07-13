@@ -7,6 +7,7 @@
 #include "PhImage.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
@@ -166,14 +167,16 @@ PhNode3d *PhAssetInstancer::instantiate3d(const PhDropPayload &payload) {
       if (prim.meshId != meshId)
         continue;
       auto *node = new PhNode3d(baseName);
-      auto mr = std::make_shared<PhMeshRendererComponent3d>();
-      mr->setMesh(
+      auto meshComp = std::make_shared<PhMeshComponent3d>();
+      meshComp->setMesh(
           PhSharedRef<PhMesh3dResource>(container->getMesh(prim.meshId)));
+      node->addComponent(std::move(meshComp));
+      auto mr = std::make_shared<PhMeshRendererComponent3d>();
       std::vector<std::shared_ptr<PhMaterial3dResource>> mats;
       if (auto m = container->getMaterial(prim.materialId))
         mats.push_back(std::move(m));
       mr->setMaterials(std::move(mats));
-      node->addComponent(mr);
+      node->addComponent(std::move(mr));
       return node;
     }
     return nullptr;

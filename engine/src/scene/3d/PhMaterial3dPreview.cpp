@@ -3,6 +3,7 @@
 #include "PhImage.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPrimitiveMesh3d.hpp"
@@ -35,8 +36,10 @@ struct PhMaterial3dPreview::Impl {
     auto builtScene = std::make_unique<PhScene3d>();
     auto *sphereNode = new PhNode3d("PreviewSphere");
     builtScene->getRootNode()->addChild(sphereNode);
+    auto meshComp = std::make_shared<PhMeshComponent3d>();
+    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(sphereMesh));
+    sphereNode->addComponent(std::move(meshComp));
     auto mr = std::make_shared<PhMeshRendererComponent3d>();
-    mr->setMesh(PhSharedRef<PhMesh3dResource>(sphereMesh));
     sphereNode->addComponent(mr);
 
     constexpr float fovRadians =

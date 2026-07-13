@@ -1,5 +1,4 @@
 #include "PhMeshRendererComponent3d.hpp"
-#include "PhAABB.hpp"
 #include "PhByteArray.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
@@ -11,11 +10,11 @@
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhMaterial3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include <cmath>
 #include <cstddef>
 #include <cstring>
 
@@ -42,74 +41,6 @@ struct ProjectorBlock {
 static_assert(sizeof(ProjectorBlock) == 64, "ProjectorBlock must be 64 bytes");
 
 namespace {
-
-// Möller–Trumbore over the mesh in its own local space. Returns the nearest
-// positive hit distance along (origin, dir), or -1 if the ray misses. `dir` is
-// the local (un-normalized) ray direction, so the returned t matches the world
-// ray's t and stays comparable across nodes.
-float raycastMeshLocal(const PhMesh3dResource &mesh, const PhVector3f &origin,
-                       const PhVector3f &dir) {
-  const uint8_t *vbytes = mesh.getVertexData().data();
-  const uint8_t *ibytes = mesh.getIndexData().data();
-  if (!vbytes || !ibytes)
-    return -1.0f;
-
-  const size_t vstride = sizeof(PhMesh3dResource::Vertex);
-  const uint32_t vcount = mesh.getVertexCount();
-  const uint32_t icount = mesh.getIndexCount();
-  const uint32_t *indices = reinterpret_cast<const uint32_t *>(ibytes);
-  auto pos = [&](uint32_t idx) -> PhVector3f {
-    return reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes +
-                                                              idx * vstride)
-        ->position;
-  };
-
-  constexpr float eps = 1e-7f;
-  float best = -1.0f;
-  auto testTri = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
-    if (i0 >= vcount || i1 >= vcount || i2 >= vcount)
-      return;
-    const PhVector3f v0 = pos(i0);
-    const PhVector3f e1 = pos(i1) - v0;
-    const PhVector3f e2 = pos(i2) - v0;
-    const PhVector3f p = dir.cross(e2);
-    const float det = e1.dot(p);
-    if (std::abs(det) < eps)
-      return;
-    const float inv = 1.0f / det;
-    const PhVector3f tv = origin - v0;
-    const float u = tv.dot(p) * inv;
-    if (u < 0.0f || u > 1.0f)
-      return;
-    const PhVector3f q = tv.cross(e1);
-    const float v = dir.dot(q) * inv;
-    if (v < 0.0f || u + v > 1.0f)
-      return;
-    const float t = e2.dot(q) * inv;
-    if (t > eps && (best < 0.0f || t < best))
-      best = t;
-  };
-
-  // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU
-  // adds it at draw time), so mirror that here. No sub-meshes => flat range.
-  const auto &subs = mesh.getSubMeshes();
-  if (subs.empty()) {
-    for (uint32_t i = 0; i + 2 < icount; i += 3)
-      testTri(indices[i], indices[i + 1], indices[i + 2]);
-  } else {
-    for (const auto &s : subs) {
-      const uint32_t off = static_cast<uint32_t>(s.vertexOffset);
-      for (uint32_t k = 0; k + 2 < s.indexCount; k += 3) {
-        const uint32_t base = s.firstIndex + k;
-        if (base + 2 >= icount)
-          break;
-        testTri(off + indices[base], off + indices[base + 1],
-                off + indices[base + 2]);
-      }
-    }
-  }
-  return best;
-}
 
 struct ProjectorPipelineCache {
   std::unique_ptr<PhGpuShader> shader;
@@ -288,33 +219,28 @@ void bindProjectorPass(PhGpuCommandBuffer &commandBuffer,
 } // namespace
 
 struct PhMeshRendererComponent3d::Impl {
-  PhResourceRef<PhMesh3dResource> mesh;
   std::vector<PhResourceRef<PhMaterial3dResource>> materials;
   bool active = false;
 
   bool castShadows = true;
   bool receiveShadows = true;
   bool receiveProjectors = true;
+
+  // The geometry lives on the sibling PhMeshComponent3d. Resolve it per draw so
+  // adding/removing/swapping the mesh component is picked up with no wiring.
+  PhMesh3dResource *resolveMesh(const PhComponent3d &self) const {
+    auto *node = self.getNode();
+    if (!node)
+      return nullptr;
+    auto *meshComp = node->getComponent<PhMeshComponent3d>();
+    return meshComp ? meshComp->getMesh().get() : nullptr;
+  }
 };
 
 PhMeshRendererComponent3d::PhMeshRendererComponent3d()
     : _impl(std::make_unique<Impl>()) {}
 
 PhMeshRendererComponent3d::~PhMeshRendererComponent3d() = default;
-
-void PhMeshRendererComponent3d::setMesh(PhSharedRef<PhMesh3dResource> mesh) {
-  if (_impl->mesh.get() == mesh.get()) {
-    return;
-  }
-  _impl->mesh.set(mesh.shared());
-  if (_impl->active)
-    _impl->mesh.setActive(true);
-  notifyPropertyChanged("mesh");
-}
-
-PhSharedRef<PhMesh3dResource> PhMeshRendererComponent3d::getMesh() const {
-  return _impl->mesh.shared();
-}
 
 void PhMeshRendererComponent3d::setMaterials(
     std::vector<std::shared_ptr<PhMaterial3dResource>> materials) {
@@ -356,7 +282,8 @@ PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
 }
 
 void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
-  if (!_impl->mesh) {
+  PhMesh3dResource *mesh = _impl->resolveMesh(*this);
+  if (!mesh) {
     return;
   }
 
@@ -370,8 +297,8 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.modelMatrix = modelMatrix;
   ctx.cameraPosition = context.cameraPosition;
 
-  auto *vb = _impl->mesh->getVertexBuffer();
-  auto *ib = _impl->mesh->getIndexBuffer();
+  auto *vb = mesh->getVertexBuffer();
+  auto *ib = mesh->getIndexBuffer();
   if (!vb || !ib) {
     return;
   }
@@ -379,7 +306,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   commandBuffer.bindVertexBuffer(0, *vb, 0);
   commandBuffer.bindIndexBuffer(*ib, 0, false);
 
-  const auto &subMeshes = _impl->mesh->getSubMeshes();
+  const auto &subMeshes = mesh->getSubMeshes();
   if (subMeshes.empty()) {
     // One submesh-less mesh: each material slot is a render layer drawn over
     // the whole mesh (Unity-style). With a single material this is one draw;
@@ -391,7 +318,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       if (!mat || !mat->bind(commandBuffer, ctx)) {
         continue;
       }
-      commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
+      commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
     }
   } else {
     for (const auto &sub : subMeshes) {
@@ -419,7 +346,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       continue;
     bindProjectorPass(commandBuffer, ctx, projector);
     if (subMeshes.empty()) {
-      commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
+      commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
     } else {
       for (const auto &sub : subMeshes)
         commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
@@ -430,12 +357,13 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
 
 void PhMeshRendererComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
-  if (!_impl->mesh || !ensureProjectorDepthPipeline()) {
+  PhMesh3dResource *mesh = _impl->resolveMesh(*this);
+  if (!mesh || !ensureProjectorDepthPipeline()) {
     return;
   }
 
-  auto *vb = _impl->mesh->getVertexBuffer();
-  auto *ib = _impl->mesh->getIndexBuffer();
+  auto *vb = mesh->getVertexBuffer();
+  auto *ib = mesh->getIndexBuffer();
   if (!vb || !ib) {
     return;
   }
@@ -454,41 +382,14 @@ void PhMeshRendererComponent3d::renderDepth3d(
   commandBuffer.bindVertexBuffer(0, *vb, 0);
   commandBuffer.bindIndexBuffer(*ib, 0, false);
 
-  const auto &subMeshes = _impl->mesh->getSubMeshes();
+  const auto &subMeshes = mesh->getSubMeshes();
   if (subMeshes.empty()) {
-    commandBuffer.drawIndexed(_impl->mesh->getIndexCount(), 1, 0, 0, 0);
+    commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
   } else {
     for (const auto &sub : subMeshes)
       commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
                                 sub.vertexOffset, 0);
   }
-}
-
-float PhMeshRendererComponent3d::pick(const PhPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
-    return -1.0f;
-  PhMesh3dResource *mesh = _impl->mesh.get();
-  if (!mesh)
-    return -1.0f;
-  const PhAABB &bounds = mesh->getLocalBounds();
-  if (!bounds.isValid())
-    return -1.0f;
-
-  // Transform the ray into the node's local space once (cheaper than per
-  // triangle). Direction stays un-normalized so t is preserved across the
-  // transform and stays comparable with other components' world-space t.
-  const PhMatrix4f invWorld = getNode()->getWorldMatrix().inverse();
-  auto toLocal = [&](const PhVector3f &v, float wc) -> PhVector3f {
-    auto r = invWorld * PhVector4f(v.x(), v.y(), v.z(), wc);
-    return PhVector3f(r(0), r(1), r(2));
-  };
-  const PhVector3f lo = toLocal(context.rayOrigin, 1.0f);
-  const PhVector3f ld = toLocal(context.rayDirection, 0.0f);
-
-  float tAabb;
-  if (!bounds.intersectRay(lo, ld, tAabb))
-    return -1.0f;
-  return raycastMeshLocal(*mesh, lo, ld);
 }
 
 void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {
@@ -528,11 +429,11 @@ bool PhMeshRendererComponent3d::getReceiveProjectors() const {
 }
 
 PH_REGISTRATION {
+  // No nodePreset: the "Mesh" preset lives on PhMeshComponent3d, which pulls
+  // this renderer in as a companion so a mesh node is drawable by default.
   PhType<PhMeshRendererComponent3d>("PhMeshRendererComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Mesh")
-      .type_meta("presetCategory", "Geometry")
       .property(
           "castShadows",
           [](const PhMeshRendererComponent3d &m) { return m.getCastShadows(); },
@@ -551,30 +452,26 @@ PH_REGISTRATION {
           [](PhMeshRendererComponent3d &m, bool v) {
             m.setReceiveProjectors(v);
           })
-      // Mesh + materials are stored as resource references (ids), resolved on
-      // load. Imported model parts are published into the ResourceServer with
-      // stable ids, so these edit as ordinary object references in the
-      // inspector (single ref + ref list).
-      .property("mesh", &PhMeshRendererComponent3d::getMesh,
-                &PhMeshRendererComponent3d::setMesh)
+      // Materials are stored as resource references (ids), resolved on load.
+      // Imported model parts are published into the ResourceServer with stable
+      // ids, so these edit as an ordinary object reference list in the
+      // inspector. The mesh lives on the sibling PhMeshComponent3d.
       .property("materials", &PhMeshRendererComponent3d::getMaterials,
                 &PhMeshRendererComponent3d::setMaterials)
       .property_meta("refElement", "PhMaterial3dResource");
 }
 
 void PhMeshRendererComponent3d::onLoad() {
-  // Mesh + material references are resolved by the scene archive before load;
+  // Material references are resolved by the scene archive before load;
   // activating the holders brings them (and their textures) online while
-  // loaded.
+  // loaded. The mesh is owned/activated by the sibling PhMeshComponent3d.
   _impl->active = true;
-  _impl->mesh.setActive(true);
   for (auto &m : _impl->materials)
     m.setActive(true);
 }
 
 void PhMeshRendererComponent3d::onUnload() {
   _impl->active = false;
-  _impl->mesh.setActive(false);
   for (auto &m : _impl->materials)
     m.setActive(false);
 }

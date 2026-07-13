@@ -5,6 +5,7 @@
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPbrMaterial3dResource.hpp"
@@ -29,8 +30,8 @@ constexpr float kMaxPitch = kPi * 0.49f;
 void expandWorldBounds(PhNode3d *node, PhAABB &out) {
   if (!node)
     return;
-  for (auto *renderer : node->getComponents<PhMeshRendererComponent3d>()) {
-    PhMesh3dResource *mesh = renderer->getMesh().get();
+  for (auto *meshComp : node->getComponents<PhMeshComponent3d>()) {
+    PhMesh3dResource *mesh = meshComp->getMesh().get();
     if (!mesh)
       continue;
     const PhAABB &local = mesh->getLocalBounds();
@@ -143,11 +144,13 @@ bool PhScene3dPreview::openMesh(std::shared_ptr<PhMesh3dResource> mesh) {
     return false;
 
   auto *node = new PhNode3d("PreviewMesh");
+  auto meshComp = std::make_shared<PhMeshComponent3d>();
+  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+  node->addComponent(std::move(meshComp));
   auto meshRenderer = std::make_shared<PhMeshRendererComponent3d>();
-  meshRenderer->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
   // Neutral material so the shape reads regardless of the source's materials.
   meshRenderer->setMaterials({std::make_shared<PhPbrMaterial3dResource>()});
-  node->addComponent(meshRenderer);
+  node->addComponent(std::move(meshRenderer));
   return _impl->setupScene(node);
 }
 

@@ -6,6 +6,7 @@
 #include "PhFile.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
@@ -113,18 +114,22 @@ PhNode3d *createNodeImpl(const PhArchive &node,
 
 namespace {
 
-// One MeshRenderer per primitive, referencing the container's published
-// mesh + material (which already carry stable global ids).
-std::shared_ptr<PhMeshRendererComponent3d>
-makePrimitiveRenderer(const PhSceneContainer3dResource &container,
-                      const PhSceneContainer3dResource::Primitive &prim) {
+// One mesh (geometry) + renderer (materials) pair per primitive, referencing
+// the container's published mesh + material (which already carry stable global
+// ids). Split mirrors Unity's MeshFilter/MeshRenderer.
+void addPrimitiveComponents(PhNode3d &node,
+                            const PhSceneContainer3dResource &container,
+                            const PhSceneContainer3dResource::Primitive &prim) {
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhSharedRef<PhMesh3dResource>(container.getMesh(prim.meshId)));
+  node.addComponent(std::move(mesh));
+
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
-  mr->setMesh(PhSharedRef<PhMesh3dResource>(container.getMesh(prim.meshId)));
   std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
   if (auto mat = container.getMaterial(prim.materialId))
     materials.push_back(std::move(mat));
   mr->setMaterials(std::move(materials));
-  return mr;
+  node.addComponent(std::move(mr));
 }
 
 PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
@@ -136,14 +141,14 @@ PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
   // primitive its own child node (one mesh per node).
   if (cnode.primitiveIds.size() == 1 && cnode.childIds.empty()) {
     if (const auto *prim = container.getPrimitive(cnode.primitiveIds[0]))
-      node->addComponent(makePrimitiveRenderer(container, *prim));
+      addPrimitiveComponents(*node, container, *prim);
   } else {
     for (const auto &primId : cnode.primitiveIds) {
       const auto *prim = container.getPrimitive(primId);
       if (!prim)
         continue;
       auto *child = new PhNode3d(prim->id);
-      child->addComponent(makePrimitiveRenderer(container, *prim));
+      addPrimitiveComponents(*child, container, *prim);
       node->addChild(child);
     }
   }

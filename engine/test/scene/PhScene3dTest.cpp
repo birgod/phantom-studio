@@ -3,6 +3,7 @@
 #include <PhGpuCommandBuffer.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
@@ -812,6 +813,7 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
 TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   auto scene = std::make_shared<PhScene3d>();
   auto *node = new PhNode3d("ResourceNode");
+  auto meshComp = std::make_shared<PhMeshComponent3d>();
   auto renderer = std::make_shared<PhMeshRendererComponent3d>();
   auto projector = std::make_shared<PhProjectorComponent3d>();
   auto mesh = std::make_shared<PhMesh3dResource>();
@@ -825,19 +827,28 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   materialB->setId("material-b");
   texture->setName("Projector Texture");
   texture->setId("projector-texture");
-  renderer->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
   renderer->setMaterials({materialA, materialA, nullptr, materialB});
   projector->setTexture(PhSharedRef<PhTextureResource>(texture));
+  node->addComponent(meshComp);
   node->addComponent(renderer);
   node->addComponent(projector);
   scene->getRootNode()->addChild(node);
 
   const auto directory = buildSceneObjectDirectory(*scene);
+  const auto *meshEntry = directory.findObject(meshComp->getId());
   const auto *entry = directory.findObject(renderer->getId());
   const auto *projectorEntry = directory.findObject(projector->getId());
 
+  // Geometry reference lives on the mesh component; materials on the renderer.
+  ASSERT_NE(meshEntry, nullptr);
+  ASSERT_EQ(meshEntry->resourceReferences.size(), 1u);
+  EXPECT_EQ(meshEntry->resourceReferences[0].propertyName, "mesh");
+  EXPECT_EQ(meshEntry->resourceReferences[0].resourceId, "mesh-resource");
+  EXPECT_EQ(meshEntry->resourceReferences[0].resourceName, "Mesh Resource");
+
   ASSERT_NE(entry, nullptr);
-  ASSERT_EQ(entry->resourceReferences.size(), 4u);
+  ASSERT_EQ(entry->resourceReferences.size(), 3u);
 
   const auto hasRef = [&](const std::string &property, int index,
                           const std::string &id, const std::string &name) {
@@ -849,7 +860,6 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
         });
   };
 
-  EXPECT_TRUE(hasRef("mesh", -1, "mesh-resource", "Mesh Resource"));
   EXPECT_TRUE(hasRef("materials", 0, "material-a", "Material A"));
   EXPECT_TRUE(hasRef("materials", 1, "material-a", "Material A"));
   EXPECT_TRUE(hasRef("materials", 3, "material-b", "material-b"));
@@ -867,7 +877,7 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   ASSERT_NE(runtimeDirectory, nullptr);
   const auto *runtimeEntry = runtimeDirectory->findObject(renderer->getId());
   ASSERT_NE(runtimeEntry, nullptr);
-  EXPECT_EQ(runtimeEntry->resourceReferences.size(), 4u);
+  EXPECT_EQ(runtimeEntry->resourceReferences.size(), 3u);
   const auto *runtimeProjectorEntry =
       runtimeDirectory->findObject(projector->getId());
   ASSERT_NE(runtimeProjectorEntry, nullptr);
@@ -914,4 +924,19 @@ TEST(PhNodePresetRegistryTest, CreatesComponentInstanceByTypeName) {
 
 TEST(PhNodePresetRegistryTest, CreateRejectsUnknownType) {
   EXPECT_EQ(phCreateComponentInstance<PhComponent3d>("NotARealType"), nullptr);
+}
+
+TEST(PhNode3dTest, CreateComponentPullsInCompanions) {
+  auto node = std::make_unique<PhNode3d>("MeshNode");
+  // A mesh component declares the renderer as a companion, so creating it
+  // yields a drawable node with both components (Unity MeshFilter/MeshRenderer).
+  auto *mesh = node->createComponent("PhMeshComponent3d");
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_NE(node->getComponent<PhMeshComponent3d>(), nullptr);
+  EXPECT_NE(node->getComponent<PhMeshRendererComponent3d>(), nullptr);
+  EXPECT_EQ(node->getComponentCount(), 2u);
+
+  // Companions already present are not duplicated.
+  node->createComponent("PhMeshComponent3d");
+  EXPECT_EQ(node->getComponents<PhMeshRendererComponent3d>().size(), 1u);
 }
