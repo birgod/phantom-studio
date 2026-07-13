@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhRef.hpp"
 #include "PhSignal.hpp"
+#include "PhVariant.hpp"
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -11,7 +12,6 @@
 #include <vector>
 
 class PhObject;
-class PhVariant;
 
 struct PH_API PhPropertyChangeEvent {
   PhObject *object = nullptr;
