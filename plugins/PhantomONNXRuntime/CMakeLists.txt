@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomONNXRuntime)
 
+option(PH_ENABLE_ONNXRUNTIME "Build the PhantomONNXRuntime plugin" OFF)
+if(NOT PH_ENABLE_ONNXRUNTIME)
+    message(STATUS "PhantomONNXRuntime disabled (set PH_ENABLE_ONNXRUNTIME=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     conan_install()
 endif()

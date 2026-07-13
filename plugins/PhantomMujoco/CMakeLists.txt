@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomMujoco)
 
+option(PH_ENABLE_MUJOCO "Build the PhantomMujoco plugin" OFF)
+if(NOT PH_ENABLE_MUJOCO)
+    message(STATUS "PhantomMujoco disabled (set PH_ENABLE_MUJOCO=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     conan_install()
 endif()

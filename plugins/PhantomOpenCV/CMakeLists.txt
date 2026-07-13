@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomOpenCV)
 
+option(PH_ENABLE_OPENCV "Build the PhantomOpenCV plugin" OFF)
+if(NOT PH_ENABLE_OPENCV)
+    message(STATUS "PhantomOpenCV disabled (set PH_ENABLE_OPENCV=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     conan_install()
 endif()

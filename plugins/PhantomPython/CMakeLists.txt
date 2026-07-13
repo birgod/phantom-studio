@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomPython)
 
+option(PH_ENABLE_PYTHON "Build the PhantomPython plugin" OFF)
+if(NOT PH_ENABLE_PYTHON)
+    message(STATUS "PhantomPython disabled (set PH_ENABLE_PYTHON=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     conan_install()
 endif()

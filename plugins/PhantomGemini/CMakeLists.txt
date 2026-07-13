@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomGemini)
 
+option(PH_ENABLE_GEMINI "Build the PhantomGemini plugin" OFF)
+if(NOT PH_ENABLE_GEMINI)
+    message(STATUS "PhantomGemini disabled (set PH_ENABLE_GEMINI=ON to build)")
+    return()
+endif()
+
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 source_group("" FILES ${SOURCES} ${INCLUDES})

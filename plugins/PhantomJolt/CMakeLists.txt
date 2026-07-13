@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomJolt)
 
+option(PH_ENABLE_JOLT "Build the PhantomJolt plugin" OFF)
+if(NOT PH_ENABLE_JOLT)
+    message(STATUS "PhantomJolt disabled (set PH_ENABLE_JOLT=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     conan_install()
 endif()

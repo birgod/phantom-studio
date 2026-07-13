@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomLlama)
 
+option(PH_ENABLE_LLAMA "Build the PhantomLlama plugin" OFF)
+if(NOT PH_ENABLE_LLAMA)
+    message(STATUS "PhantomLlama disabled (set PH_ENABLE_LLAMA=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     conan_install()
 endif()

@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomPCL)
 
+option(PH_ENABLE_PCL "Build the PhantomPCL plugin" OFF)
+if(NOT PH_ENABLE_PCL)
+    message(STATUS "PhantomPCL disabled (set PH_ENABLE_PCL=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     conan_install(
         CONFIGS

@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomLightGBM)
 
+option(PH_ENABLE_LIGHTGBM "Build the PhantomLightGBM plugin" OFF)
+if(NOT PH_ENABLE_LIGHTGBM)
+    message(STATUS "PhantomLightGBM disabled (set PH_ENABLE_LIGHTGBM=ON to build)")
+    return()
+endif()
+
 if(USE_CONAN)
     # LightGBM 4.6.0 passes runtime format strings to fmt::format_to_n; fmt's
     # consteval format-string check (fmt >= 10) rejects that under gcc/C++20.
