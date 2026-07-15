@@ -18,6 +18,7 @@
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhRigidBodyComponent3d.hpp>
 #include <PhNodePreset.hpp>
 #include <PhOutputServer.hpp>
 #include <PhRef.hpp>
@@ -731,15 +732,24 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
       runSceneTask(sceneId, [cs = _cs, nodeBox, name](PhScene &taskScene) {
         if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
           return;
-        auto *root = static_cast<PhScene3d &>(taskScene).getRootNode();
+        auto &scene3d = static_cast<PhScene3d &>(taskScene);
+        auto *root = scene3d.getRootNode();
         if (!root || !*nodeBox)
           return;
+        // Turn scene physics on when dropping a subtree that carries physics
+        // (e.g. an imported MuJoCo model), so it simulates on play without a
+        // manual toggle. Checked before the node is moved into the scene.
+        const bool hasPhysics =
+            (*nodeBox)->getComponentInChildren<PhRigidBodyComponent3d>() !=
+            nullptr;
         if (cs) {
           cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
               root, std::move(*nodeBox), "Add " + name, 0));
         } else {
           root->insertChild(nodeBox->release(), 0);
         }
+        if (hasPhysics && !scene3d.isPhysicsEnabled())
+          scene3d.setPhysicsEnabled(true);
       });
   if (!synchronized)
     return {};

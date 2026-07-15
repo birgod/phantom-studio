@@ -1,5 +1,7 @@
 #include "PhMujocoPlugin.hpp"
+#include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
+#include <PhAssetInstancer.hpp>
 #include <PhEngine.hpp>
 #include <PhPhysicsServer.hpp>
 #include <PhReflection.hpp>
@@ -17,6 +19,14 @@ bool PhMujocoPlugin::initialize() {
     return false;
   if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
     server->registerProvider(std::make_shared<PhMujocoProvider>());
+  if (auto *instancer =
+          PhEngine::getInstance().getSubsystem<PhAssetInstancer>()) {
+    auto importer = [](const PhDropPayload &payload, PhAssetInstancer &) {
+      return importMujocoScene(payload.path);
+    };
+    instancer->registerFileImporter3d("xml", importer);
+    instancer->registerFileImporter3d("mjcf", importer);
+  }
   _impl->initialized = true;
   return true;
 }
@@ -26,6 +36,11 @@ void PhMujocoPlugin::finalize() {
     return;
   if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
     server->unregisterProvider("mujoco");
+  if (auto *instancer =
+          PhEngine::getInstance().getSubsystem<PhAssetInstancer>()) {
+    instancer->unregisterFileImporter3d("xml");
+    instancer->unregisterFileImporter3d("mjcf");
+  }
   _impl->initialized = false;
 }
 

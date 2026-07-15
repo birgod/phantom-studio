@@ -22,6 +22,8 @@
 #include "PhTextureResource.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 
 namespace {
@@ -33,6 +35,17 @@ bool endsWith(const std::string &s, const std::string &suffix) {
 
 std::string stemOf(const std::string &path) {
   return PhFilePath::toUtf8(PhFilePath::fromUtf8(path).stem());
+}
+
+// Lowercase file extension without the dot (empty if none).
+std::string extensionOf(const std::string &path) {
+  std::string ext =
+      PhFilePath::toUtf8(PhFilePath::fromUtf8(path).extension());
+  if (!ext.empty() && ext.front() == '.')
+    ext.erase(ext.begin());
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+  return ext;
 }
 
 // Walk `typeName` and its base classes, returning the first match in `map`.
@@ -65,6 +78,7 @@ bool PhAssetInstancer::initialize() { return true; }
 void PhAssetInstancer::finalize() {
   _factories3d.clear();
   _factories2d.clear();
+  _fileImporters3d.clear();
 }
 
 PhAssetServer *PhAssetInstancer::assetServer() const {
@@ -83,6 +97,28 @@ void PhAssetInstancer::register3d(const std::string &typeName,
 void PhAssetInstancer::register2d(const std::string &typeName,
                                   Node2dFactory factory) {
   _factories2d[typeName] = std::move(factory);
+}
+
+void PhAssetInstancer::registerFileImporter3d(const std::string &extension,
+                                              Node3dFactory importer) {
+  std::string ext = extension;
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+  _fileImporters3d[ext] = std::move(importer);
+}
+
+void PhAssetInstancer::unregisterFileImporter3d(const std::string &extension) {
+  std::string ext = extension;
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+  _fileImporters3d.erase(ext);
+}
+
+bool PhAssetInstancer::hasFileImporter3d(const std::string &extension) const {
+  std::string ext = extension;
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+  return _fileImporters3d.contains(ext);
 }
 
 PhAssetInstancer::Node3dFactory
@@ -150,6 +186,24 @@ loadContainer(PhAssetInstancer &self, const std::string &assetPath) {
 PhNode3d *PhAssetInstancer::instantiate3d(const PhDropPayload &payload) {
   if (endsWith(payload.path, ".prefab"))
     return PhScene3dArchive::loadPrefab(payload.path);
+
+  // Plugin-registered whole-file importers (e.g. MuJoCo MJCF) take precedence
+  // over built-in container handling. This handles both a raw file drop and an
+  // imported .asset whose backing source file has a registered importer.
+  {
+    std::string importPath = payload.path;
+    if (auto *as = assetServer()) {
+      if (const PhAsset *asset = as->getByPath(payload.path);
+          asset && !_fileImporters3d.contains(extensionOf(importPath)))
+        importPath = PhAssetServer::resolveSource(*asset);
+    }
+    if (auto it = _fileImporters3d.find(extensionOf(importPath));
+        it != _fileImporters3d.end()) {
+      PhDropPayload p = payload;
+      p.path = importPath;
+      return it->second(p, *this);
+    }
+  }
 
   if (auto factory = lookup3d(payload.typeName))
     return factory(payload, *this);

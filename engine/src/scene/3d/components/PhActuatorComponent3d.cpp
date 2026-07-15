@@ -1,0 +1,98 @@
+#include "PhActuatorComponent3d.hpp"
+#include "PhJointComponent3d.hpp"
+#include "PhReflection.hpp"
+
+struct PhActuatorComponent3d::Impl {
+  PhRef<PhJointComponent3d> targetJoint;
+  PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
+  float gear = 1.0f;
+  float controlMin = 0.0f;
+  float controlMax = 0.0f;
+  float control = 0.0f;
+};
+
+PhActuatorComponent3d::PhActuatorComponent3d()
+    : _impl(std::make_unique<Impl>()) {}
+
+PhActuatorComponent3d::~PhActuatorComponent3d() = default;
+
+PhRef<PhJointComponent3d> PhActuatorComponent3d::getTargetJoint() const {
+  return _impl->targetJoint;
+}
+
+void PhActuatorComponent3d::setTargetJoint(PhRef<PhJointComponent3d> joint) {
+  _impl->targetJoint = std::move(joint);
+  notifyPropertyChanged("targetJoint");
+}
+
+PhPhysicsActuatorType PhActuatorComponent3d::getActuatorType() const {
+  return _impl->type;
+}
+
+void PhActuatorComponent3d::setActuatorType(PhPhysicsActuatorType type) {
+  if (_impl->type == type)
+    return;
+  _impl->type = type;
+  notifyPropertyChanged("actuatorType");
+}
+
+float PhActuatorComponent3d::getGear() const { return _impl->gear; }
+
+void PhActuatorComponent3d::setGear(float gear) {
+  if (_impl->gear == gear)
+    return;
+  _impl->gear = gear;
+  notifyPropertyChanged("gear");
+}
+
+float PhActuatorComponent3d::getControlMin() const { return _impl->controlMin; }
+
+void PhActuatorComponent3d::setControlMin(float value) {
+  if (_impl->controlMin == value)
+    return;
+  _impl->controlMin = value;
+  notifyPropertyChanged("controlMin");
+}
+
+float PhActuatorComponent3d::getControlMax() const { return _impl->controlMax; }
+
+void PhActuatorComponent3d::setControlMax(float value) {
+  if (_impl->controlMax == value)
+    return;
+  _impl->controlMax = value;
+  notifyPropertyChanged("controlMax");
+}
+
+float PhActuatorComponent3d::getControl() const { return _impl->control; }
+
+void PhActuatorComponent3d::setControl(float value) {
+  if (_impl->control == value)
+    return;
+  _impl->control = value;
+  notifyPropertyChanged("control");
+}
+
+PH_REGISTRATION {
+  PhEnum<PhPhysicsActuatorType>("PhPhysicsActuatorType")
+      .value("Motor", PhPhysicsActuatorType::Motor)
+      .value("Position", PhPhysicsActuatorType::Position)
+      .value("Velocity", PhPhysicsActuatorType::Velocity);
+
+  PhType<PhActuatorComponent3d>("PhActuatorComponent3d")
+      .constructor<>()
+      .base_class<PhComponent3d>()
+      .type_meta("nodePreset", "Actuator")
+      .type_meta("presetCategory", "Physics")
+      .property("targetJoint", &PhActuatorComponent3d::getTargetJoint,
+                &PhActuatorComponent3d::setTargetJoint)
+      .property("actuatorType", &PhActuatorComponent3d::getActuatorType,
+                &PhActuatorComponent3d::setActuatorType)
+      .property("gear", &PhActuatorComponent3d::getGear,
+                &PhActuatorComponent3d::setGear)
+      .property("controlMin", &PhActuatorComponent3d::getControlMin,
+                &PhActuatorComponent3d::setControlMin)
+      .property("controlMax", &PhActuatorComponent3d::getControlMax,
+                &PhActuatorComponent3d::setControlMax)
+      .property("control", &PhActuatorComponent3d::getControl,
+                &PhActuatorComponent3d::setControl);
+}

@@ -227,4 +227,108 @@ std::shared_ptr<PhMesh3dResource> createTorus(float radius, float tubeRadius,
   return makeMesh(vertices, indices);
 }
 
+std::shared_ptr<PhMesh3dResource> createCapsule(float radius, float height,
+                                                int segments, int rings) {
+  const float h = height * 0.5f;
+
+  // Latitude rings from top pole to bottom pole: the two hemispheres share the
+  // equator with the cylinder wall, whose two rings (y=+h and y=-h, both at
+  // full radius with horizontal normals) bound the straight section.
+  struct Ring {
+    float y, radius, ny, nr, v;
+  };
+  std::vector<Ring> ringList;
+  ringList.reserve(2 * (rings + 1));
+  for (int j = 0; j <= rings; ++j) {
+    const float phi = (static_cast<float>(j) / rings) * (kPi * 0.5f);
+    const float ny = std::cos(phi), nr = std::sin(phi);
+    ringList.push_back({h + radius * ny, radius * nr, ny, nr, 0.0f});
+  }
+  for (int j = 0; j <= rings; ++j) {
+    const float phi = kPi * 0.5f + (static_cast<float>(j) / rings) * (kPi * 0.5f);
+    const float ny = std::cos(phi), nr = std::sin(phi);
+    ringList.push_back({-h + radius * ny, radius * nr, ny, nr, 0.0f});
+  }
+  const auto ringCount = static_cast<int>(ringList.size());
+  for (int k = 0; k < ringCount; ++k)
+    ringList[k].v = static_cast<float>(k) / (ringCount - 1);
+
+  std::vector<Vertex> vertices;
+  std::vector<uint32_t> indices;
+  vertices.reserve(ringCount * (segments + 1));
+  for (const auto &ring : ringList) {
+    for (int i = 0; i <= segments; ++i) {
+      const float a = i * 2.0f * kPi / segments;
+      const float c = std::cos(a), s = std::sin(a);
+      vertices.push_back(makeVertex(c * ring.radius, ring.y, s * ring.radius,
+                                    c * ring.nr, ring.ny, s * ring.nr,
+                                    static_cast<float>(i) / segments, ring.v));
+    }
+  }
+  for (int k = 0; k < ringCount - 1; ++k) {
+    for (int i = 0; i < segments; ++i) {
+      uint32_t i0 = k * (segments + 1) + i;
+      uint32_t i1 = i0 + segments + 1;
+      indices.insert(indices.end(), {i0, i0 + 1, i1, i0 + 1, i1 + 1, i1});
+    }
+  }
+  return makeMesh(vertices, indices);
+}
+
+std::shared_ptr<PhMesh3dResource> createEllipsoid(float radiusX, float radiusY,
+                                                  float radiusZ, int segments,
+                                                  int rings) {
+  std::vector<Vertex> vertices;
+  std::vector<uint32_t> indices;
+  vertices.reserve((rings + 1) * (segments + 1));
+
+  for (int r = 0; r <= rings; ++r) {
+    const float phi = r * kPi / rings;
+    const float uy = std::cos(phi), us = std::sin(phi);
+    for (int i = 0; i <= segments; ++i) {
+      const float a = i * 2.0f * kPi / segments;
+      const float ux = std::cos(a) * us, uz = std::sin(a) * us;
+      // Ellipsoid surface normal is the gradient (x/rx^2, y/ry^2, z/rz^2).
+      float nx = ux / radiusX, ny = uy / radiusY, nz = uz / radiusZ;
+      const float inv =
+          1.0f / std::sqrt(nx * nx + ny * ny + nz * nz + 1e-20f);
+      nx *= inv;
+      ny *= inv;
+      nz *= inv;
+      vertices.push_back(makeVertex(ux * radiusX, uy * radiusY, uz * radiusZ, nx,
+                                    ny, nz, static_cast<float>(i) / segments,
+                                    static_cast<float>(r) / rings));
+    }
+  }
+  for (int r = 0; r < rings; ++r) {
+    for (int i = 0; i < segments; ++i) {
+      uint32_t i0 = r * (segments + 1) + i;
+      uint32_t i1 = i0 + segments + 1;
+      indices.insert(indices.end(), {i0, i0 + 1, i1, i0 + 1, i1 + 1, i1});
+    }
+  }
+  return makeMesh(vertices, indices);
+}
+
+std::shared_ptr<PhMesh3dResource> unitBox() {
+  static const std::shared_ptr<PhMesh3dResource> mesh = createBox(1, 1, 1);
+  return mesh;
+}
+
+std::shared_ptr<PhMesh3dResource> unitSphere() {
+  static const std::shared_ptr<PhMesh3dResource> mesh = createSphere(0.5f);
+  return mesh;
+}
+
+std::shared_ptr<PhMesh3dResource> unitCylinder() {
+  static const std::shared_ptr<PhMesh3dResource> mesh =
+      createCylinder(0.5f, 1.0f);
+  return mesh;
+}
+
+std::shared_ptr<PhMesh3dResource> unitPlane() {
+  static const std::shared_ptr<PhMesh3dResource> mesh = createPlane(1, 1);
+  return mesh;
+}
+
 } // namespace PhPrimitiveMesh3d

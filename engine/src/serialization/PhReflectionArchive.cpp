@@ -9,8 +9,11 @@
 
 namespace {
 
+// A "refType" property serializes as an id string, except when marked "owned":
+// an owned sub-resource (e.g. a collider's collision shape) has no independent
+// identity in the resource graph, so it is serialized inline like a value.
 bool isReference(PhPropertyInfo *prop) {
-  return prop && prop->hasMetadata("refType");
+  return prop && prop->hasMetadata("refType") && !prop->hasMetadata("owned");
 }
 
 PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
@@ -228,8 +231,29 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
                    : cur.isObjectRef() ? cur.getObjectRef().get()
                                        : nullptr;
-    if (!subPtr)
+    // A null object-valued, non-reference property (e.g. an inline resource
+    // like a collider's collision shape) is instantiated from its declared type
+    // and loaded into, otherwise its data would be dropped on load.
+    if (!subPtr) {
+      PhTypeInfo *declType =
+          value.find("__type") ? nullptr : prop->getType();
+      if (declType && !declType->isAbstract() &&
+          declType->getConstructorCount() > 0) {
+        PhVariant inst = declType->create();
+        if (auto sp = inst.getObjectRef()) {
+          PhReflectionArchive::load(sp.get(), declType, value, refs);
+          prop->setValue(obj, inst);
+          return true;
+        }
+      }
+      // Polymorphic inline object carrying its own "__type".
+      PhVariant created = PhReflectionArchive::create(value, refs);
+      if (created.isValid()) {
+        prop->setValue(obj, created);
+        return true;
+      }
       return false;
+    }
     PhTypeInfo *subType = PhTypeRegistry::getType(&cur.getTypeInfo());
     if (!subType)
       return false;

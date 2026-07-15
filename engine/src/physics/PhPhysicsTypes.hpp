@@ -18,6 +18,8 @@ enum class PhCollisionShapeType {
   Sphere,
   Capsule,
   Cylinder,
+  Ellipsoid,
+  Plane,
   ConvexHull,
   TriangleMesh,
   HeightField,
@@ -46,6 +48,10 @@ struct PH_API PhPhysicsWorldDesc {
   PhVector3f gravity{0.0f, -9.80665f, 0.0f};
   int substeps = 1;
   bool deterministic = true;
+  // Ambient fluid (0 density = none). Drives buoyancy + drag on bodies that opt
+  // in via PhPhysicsBodyDesc::fluidInteraction (e.g. balloons in air).
+  float fluidDensity = 0.0f;
+  float fluidViscosity = 0.0f;
 };
 
 struct PH_API PhPhysicsMaterialDesc {
@@ -88,6 +94,12 @@ struct PH_API PhPhysicsBodyDesc {
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
   uint32_t lockFlags = 0;
+  // Opt in to ambient-fluid buoyancy + drag using the body's geoms as the
+  // displaced volume. The medium is described by the world fluid fields, which
+  // buildPhysicsSnapshot aggregates from these per-body values.
+  bool fluidInteraction = false;
+  float fluidDensity = 0.0f;
+  float fluidViscosity = 0.0f;
 };
 
 struct PH_API PhPhysicsJointDesc {
@@ -104,6 +116,34 @@ struct PH_API PhPhysicsJointDesc {
   float motorStrength = 0.0f;
 };
 
+enum class PhPhysicsActuatorType {
+  Motor,    // control is force/torque
+  Position, // control is a target position (servo)
+  Velocity, // control is a target velocity
+};
+
+struct PH_API PhPhysicsActuatorDesc {
+  std::string actuatorId;
+  std::string jointId; // target joint
+  PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
+  float gear = 1.0f;
+  float ctrlMin = 0.0f;
+  float ctrlMax = 0.0f; // ctrlMin == ctrlMax => unlimited
+  float control = 0.0f; // current command value
+};
+
+// A 2-point spatial tendon (a string/cable) constraining the distance between
+// two attachment points on two bodies to [minLength, maxLength].
+struct PH_API PhPhysicsTendonDesc {
+  std::string tendonId;
+  std::string bodyA;
+  PhVector3f localAnchorA{0.0f, 0.0f, 0.0f};
+  std::string bodyB;
+  PhVector3f localAnchorB{0.0f, 0.0f, 0.0f};
+  float minLength = 0.0f;
+  float maxLength = 0.0f; // minLength == maxLength => unconstrained
+};
+
 struct PH_API PhPhysicsSceneSnapshot {
   PhPhysicsWorldDesc world;
   std::vector<PhPhysicsMaterialDesc> materials;
@@ -111,6 +151,8 @@ struct PH_API PhPhysicsSceneSnapshot {
   std::vector<PhPhysicsColliderDesc> colliders;
   std::vector<PhPhysicsBodyDesc> bodies;
   std::vector<PhPhysicsJointDesc> joints;
+  std::vector<PhPhysicsActuatorDesc> actuators;
+  std::vector<PhPhysicsTendonDesc> tendons;
 };
 
 struct PH_API PhPhysicsBodyWriteBack {

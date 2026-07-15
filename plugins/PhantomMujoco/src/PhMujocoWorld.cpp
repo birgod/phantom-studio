@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <iomanip>
+#include <map>
 #include <mujoco/mujoco.h>
 #include <sstream>
 #include <string>
@@ -86,6 +88,18 @@ std::string sizeForShape(const PhCollisionShapeDesc &shape) {
     out << std::max(shape.radius, 0.001f) << ' '
         << std::max(shape.height * 0.5f, 0.001f);
     break;
+  case PhCollisionShapeType::Ellipsoid:
+    out << std::max(shape.halfExtents.x(), 0.001f) << ' '
+        << std::max(shape.halfExtents.y(), 0.001f) << ' '
+        << std::max(shape.halfExtents.z(), 0.001f);
+    break;
+  case PhCollisionShapeType::Plane:
+    // MuJoCo plane size = X/Y render half-extents + grid spacing; the collision
+    // surface is the infinite z=0 half-space regardless.
+    out << std::max(shape.halfExtents.x(), 0.0f) << ' '
+        << std::max(shape.halfExtents.y(), 0.0f) << ' '
+        << std::max(shape.halfExtents.z(), 0.05f);
+    break;
   case PhCollisionShapeType::ConvexHull:
   case PhCollisionShapeType::TriangleMesh:
   case PhCollisionShapeType::HeightField:
@@ -93,6 +107,38 @@ std::string sizeForShape(const PhCollisionShapeDesc &shape) {
     break;
   }
   return out.str();
+}
+
+// Approximate solid volume, used to split a body's mass across its geoms so the
+// distribution (hence total mass, buoyancy and inertia) matches a uniform-
+// density source model instead of piling all mass on one geom.
+float shapeVolume(const PhCollisionShapeDesc &shape) {
+  constexpr float kPi = 3.14159265f;
+  const float r = std::max(shape.radius, 0.0f);
+  switch (shape.type) {
+  case PhCollisionShapeType::Box:
+    return 8.0f * std::max(shape.halfExtents.x(), 0.0f) *
+           std::max(shape.halfExtents.y(), 0.0f) *
+           std::max(shape.halfExtents.z(), 0.0f);
+  case PhCollisionShapeType::Sphere:
+    return 4.0f / 3.0f * kPi * r * r * r;
+  case PhCollisionShapeType::Capsule: {
+    const float cyl = std::max(shape.height - 2.0f * r, 0.0f);
+    return kPi * r * r * cyl + 4.0f / 3.0f * kPi * r * r * r;
+  }
+  case PhCollisionShapeType::Cylinder:
+    return kPi * r * r * std::max(shape.height, 0.0f);
+  case PhCollisionShapeType::Ellipsoid:
+    return 4.0f / 3.0f * kPi * std::max(shape.halfExtents.x(), 0.0f) *
+           std::max(shape.halfExtents.y(), 0.0f) *
+           std::max(shape.halfExtents.z(), 0.0f);
+  case PhCollisionShapeType::Plane:
+  case PhCollisionShapeType::ConvexHull:
+  case PhCollisionShapeType::TriangleMesh:
+  case PhCollisionShapeType::HeightField:
+    return 0.0f;
+  }
+  return 0.0f;
 }
 
 const char *geomTypeForShape(PhCollisionShapeType type) {
@@ -105,6 +151,10 @@ const char *geomTypeForShape(PhCollisionShapeType type) {
     return "capsule";
   case PhCollisionShapeType::Cylinder:
     return "cylinder";
+  case PhCollisionShapeType::Ellipsoid:
+    return "ellipsoid";
+  case PhCollisionShapeType::Plane:
+    return "plane";
   case PhCollisionShapeType::ConvexHull:
   case PhCollisionShapeType::TriangleMesh:
   case PhCollisionShapeType::HeightField:
@@ -204,65 +254,272 @@ struct PhMujocoWorld::Impl {
       collidersByNodeId[collider.nodeId].push_back(collider);
   }
 
+  const char *jointTypeName(PhPhysicsJointType t) const {
+    switch (t) {
+    case PhPhysicsJointType::Slider:
+      return "slide";
+    case PhPhysicsJointType::Ball:
+      return "ball";
+    default: // Hinge / Fixed / Generic6Dof -> hinge best effort
+      return "hinge";
+    }
+  }
+
+  // Emit one body's geoms; returns whether any geom was written.
+  bool emitGeoms(std::ostringstream &xml, const PhPhysicsBodyDesc &body,
+                 const std::string &indent, int &geomIndex) {
+    auto colliderIt = collidersByNodeId.find(body.nodeId);
+    if (colliderIt == collidersByNodeId.end())
+      return false;
+
+    // Split the body mass across geoms by volume so total mass, buoyancy and
+    // inertia match a uniform-density source (rather than piling it on one geom,
+    // which would misplace inertia and skew a near-neutral buoyancy balance).
+    // Massless remainder geoms are avoided because MuJoCo would otherwise assign
+    // them the default density (1000) and wildly inflate the body.
+    std::vector<const PhPhysicsColliderDesc *> geomColliders;
+    std::vector<const PhCollisionShapeDesc *> geomShapes;
+    float totalVolume = 0.0f;
+    for (const auto &collider : colliderIt->second) {
+      auto shapeIt = shapesById.find(collider.shapeId);
+      if (shapeIt == shapesById.end())
+        continue;
+      geomColliders.push_back(&collider);
+      geomShapes.push_back(&shapeIt->second);
+      totalVolume += shapeVolume(shapeIt->second);
+    }
+    if (geomColliders.empty())
+      return false;
+
+    for (size_t i = 0; i < geomColliders.size(); ++i) {
+      const auto &collider = *geomColliders[i];
+      const auto &shape = *geomShapes[i];
+      const auto geomName = safeName("geom", geomIndex++);
+      geomRecordsByName[geomName] = {body.bodyId, body.nodeId,
+                                     collider.colliderId};
+      float friction = 0.6f;
+      auto materialIt = materialsById.find(collider.materialId);
+      if (materialIt != materialsById.end())
+        friction = materialIt->second.friction;
+      xml << indent << "  <geom name=\"" << xmlEscape(geomName) << "\" type=\""
+          << geomTypeForShape(shape.type) << "\" size=\"" << sizeForShape(shape)
+          << "\" pos=\"" << vec3(collider.localTransform.position())
+          << "\" quat=\"" << quat(collider.localTransform.rotation())
+          << "\" friction=\"" << std::setprecision(9) << friction
+          << " 0.005 0.0001\"";
+      // Ambient-fluid drag + buoyancy (e.g. a balloon in air) using this geom's
+      // shape as the displaced ellipsoid.
+      if (body.fluidInteraction)
+        xml << " fluidshape=\"ellipsoid\"";
+      if (collider.trigger)
+        xml << " contype=\"0\" conaffinity=\"0\"";
+      if (body.motion == PhPhysicsBodyMotion::Dynamic) {
+        const float total = std::max(body.mass, 0.001f);
+        const float frac = totalVolume > 0.0f
+                               ? shapeVolume(shape) / totalVolume
+                               : 1.0f / static_cast<float>(geomColliders.size());
+        xml << " mass=\"" << std::setprecision(9) << total * frac << "\"";
+      }
+      xml << "/>\n";
+    }
+    return true;
+  }
+
   std::string buildXml(const PhPhysicsSceneSnapshot &snapshot) {
+    // Index bodies and the joint-defined parent/child relationships so we can
+    // rebuild MuJoCo's nested body tree (required for articulation).
+    std::unordered_map<std::string, const PhPhysicsBodyDesc *> bodyById;
+    for (const auto &b : snapshot.bodies)
+      bodyById[b.bodyId] = &b;
+
+    std::unordered_map<std::string, std::vector<const PhPhysicsJointDesc *>>
+        jointsByChild;
+    std::unordered_map<std::string, std::vector<std::string>> childrenByParent;
+    std::unordered_map<std::string, std::string> parentOf;
+    for (const auto &j : snapshot.joints) {
+      if (!bodyById.count(j.bodyId))
+        continue;
+      jointsByChild[j.bodyId].push_back(&j);
+      if (bodyById.count(j.connectedBodyId)) {
+        parentOf[j.bodyId] = j.connectedBodyId;
+        childrenByParent[j.connectedBodyId].push_back(j.bodyId);
+      }
+    }
+
+    // Spatial tendons need a named <site> on each endpoint body; collect the
+    // sites to emit inside their bodies and the tendon endpoints to emit after.
+    std::unordered_map<std::string,
+                       std::vector<std::pair<std::string, PhVector3f>>>
+        sitesByBody;
+    struct TendonEntry {
+      std::string siteA, siteB;
+      const PhPhysicsTendonDesc *desc;
+    };
+    std::vector<TendonEntry> tendonEntries;
+    int siteIndex = 0;
+    // Reuse one site per (body, anchor) so tendons sharing an attachment point
+    // (e.g. several balloons on one weight) reference the same site, matching a
+    // hand-written model instead of stacking coincident duplicates.
+    std::map<std::pair<std::string, std::array<int, 3>>, std::string> siteByAnchor;
+    auto siteFor = [&](const std::string &bodyId, const PhVector3f &anchor) {
+      const std::array<int, 3> key{static_cast<int>(std::lround(anchor.x() * 1e5f)),
+                                   static_cast<int>(std::lround(anchor.y() * 1e5f)),
+                                   static_cast<int>(std::lround(anchor.z() * 1e5f))};
+      auto it = siteByAnchor.find({bodyId, key});
+      if (it != siteByAnchor.end())
+        return it->second;
+      const auto name = safeName("tsite", siteIndex++);
+      siteByAnchor.emplace(std::make_pair(bodyId, key), name);
+      sitesByBody[bodyId].push_back({name, anchor});
+      return name;
+    };
+    for (const auto &tn : snapshot.tendons) {
+      if (!bodyById.count(tn.bodyA) || !bodyById.count(tn.bodyB))
+        continue;
+      tendonEntries.push_back(
+          {siteFor(tn.bodyA, tn.localAnchorA),
+           siteFor(tn.bodyB, tn.localAnchorB), &tn});
+    }
+
     std::ostringstream xml;
     xml << "<mujoco model=\"" << cModelName << "\">\n";
     xml << "  <compiler angle=\"radian\" autolimits=\"true\"/>\n";
-    xml << "  <option timestep=\"0.0166666667\" gravity=\""
-        << vec3(snapshot.world.gravity) << "\"/>\n";
+    // The timestep is overridden per-step (see step()). Ambient fluid needs the
+    // implicit integrator to stay stable at interactive rates.
+    xml << "  <option timestep=\"0.002\" gravity=\""
+        << vec3(snapshot.world.gravity) << "\"";
+    if (snapshot.world.fluidDensity > 0.0f) {
+      xml << " density=\"" << std::setprecision(9) << snapshot.world.fluidDensity
+          << "\" viscosity=\"" << snapshot.world.fluidViscosity
+          << "\" integrator=\"implicit\"";
+    }
+    xml << "/>\n";
     xml << "  <worldbody>\n";
 
     int bodyIndex = 0;
     int geomIndex = 0;
+    int jointIndex = 0;
+
+    std::function<void(const PhPhysicsBodyDesc &, const PhPhysicsBodyDesc *,
+                       const std::string &)>
+        emitBody = [&](const PhPhysicsBodyDesc &body,
+                       const PhPhysicsBodyDesc *parent,
+                       const std::string &indent) {
+          // Pose relative to the parent body (world pose for roots). The
+          // Y-up<->Z-up basis change cancels out in this relative transform, and
+          // native joint axes compose correctly through the world orientation.
+          PhTransformf local = body.worldTransform;
+          if (parent)
+            local = PhTransformf(parent->worldTransform.toMatrix().inverse() *
+                                 body.worldTransform.toMatrix());
+
+          const auto bodyName = safeName("body", bodyIndex++);
+          bodyNamesById[body.bodyId] = bodyName;
+          xml << indent << "<body name=\"" << xmlEscape(bodyName) << "\" pos=\""
+              << vec3(local.position()) << "\" quat=\"" << quat(local.rotation())
+              << "\"";
+          if (body.motion == PhPhysicsBodyMotion::Kinematic)
+            xml << " mocap=\"true\"";
+          if (body.gravityScale != 1.0f)
+            xml << " gravcomp=\"" << std::setprecision(9)
+                << (1.0f - body.gravityScale) << "\"";
+          xml << ">\n";
+
+          // Articulation joints if any, else a freejoint for a free-floating
+          // dynamic body.
+          auto jit = jointsByChild.find(body.bodyId);
+          if (jit != jointsByChild.end() && !jit->second.empty()) {
+            for (const auto *j : jit->second) {
+              const auto jointName = safeName("joint", jointIndex++);
+              jointNamesById[j->jointId] = jointName;
+              xml << indent << "  <joint name=\"" << xmlEscape(jointName)
+                  << "\" type=\"" << jointTypeName(j->type) << "\" pos=\""
+                  << vec3(j->anchor) << "\"";
+              if (j->type != PhPhysicsJointType::Ball)
+                xml << " axis=\"" << vec3(j->axis) << "\"";
+              if (j->lowerLimit != 0.0f || j->upperLimit != 0.0f)
+                xml << " range=\"" << std::setprecision(9) << j->lowerLimit
+                    << ' ' << j->upperLimit << "\" limited=\"true\"";
+              xml << "/>\n";
+            }
+          } else if (body.motion == PhPhysicsBodyMotion::Dynamic) {
+            xml << indent << "  <freejoint/>\n";
+          }
+
+          const bool hasGeom = emitGeoms(xml, body, indent, geomIndex);
+          // A movable body without geometry still needs inertia to compile.
+          if (!hasGeom && body.motion == PhPhysicsBodyMotion::Dynamic)
+            xml << indent << "  <inertial pos=\"0 0 0\" mass=\""
+                << std::max(body.mass, 0.001f)
+                << "\" diaginertia=\"0.001 0.001 0.001\"/>\n";
+
+          if (auto sit = sitesByBody.find(body.bodyId);
+              sit != sitesByBody.end())
+            for (const auto &[siteName, pos] : sit->second)
+              xml << indent << "  <site name=\"" << xmlEscape(siteName)
+                  << "\" pos=\"" << vec3(pos) << "\" size=\"0.005\"/>\n";
+
+          if (auto childIt = childrenByParent.find(body.bodyId);
+              childIt != childrenByParent.end())
+            for (const auto &childId : childIt->second)
+              emitBody(*bodyById[childId], &body, indent + "  ");
+
+          xml << indent << "</body>\n";
+        };
+
     for (const auto &body : snapshot.bodies) {
-      auto colliderIt = collidersByNodeId.find(body.nodeId);
-      if (colliderIt == collidersByNodeId.end())
-        continue;
-
-      const auto bodyName = safeName("body", bodyIndex++);
-      bodyNamesById[body.bodyId] = bodyName;
-      xml << "    <body name=\"" << xmlEscape(bodyName) << "\" pos=\""
-          << vec3(body.worldTransform.position()) << "\" quat=\""
-          << quat(body.worldTransform.rotation()) << "\"";
-      if (body.motion == PhPhysicsBodyMotion::Kinematic)
-        xml << " mocap=\"true\"";
-      xml << ">\n";
-      if (body.motion == PhPhysicsBodyMotion::Dynamic)
-        xml << "      <freejoint/>\n";
-
-      bool wroteMass = false;
-      for (const auto &collider : colliderIt->second) {
-        auto shapeIt = shapesById.find(collider.shapeId);
-        if (shapeIt == shapesById.end())
-          continue;
-        const auto &shape = shapeIt->second;
-        const auto geomName = safeName("geom", geomIndex++);
-        geomRecordsByName[geomName] = {body.bodyId, body.nodeId,
-                                       collider.colliderId};
-
-        float friction = 0.6f;
-        auto materialIt = materialsById.find(collider.materialId);
-        if (materialIt != materialsById.end())
-          friction = materialIt->second.friction;
-
-        xml << "      <geom name=\"" << xmlEscape(geomName) << "\" type=\""
-            << geomTypeForShape(shape.type) << "\" size=\""
-            << sizeForShape(shape) << "\" pos=\""
-            << vec3(collider.localTransform.position()) << "\" quat=\""
-            << quat(collider.localTransform.rotation()) << "\" friction=\""
-            << std::setprecision(9) << friction << " 0.005 0.0001\"";
-        if (collider.trigger)
-          xml << " contype=\"0\" conaffinity=\"0\"";
-        if (body.motion == PhPhysicsBodyMotion::Dynamic && !wroteMass) {
-          xml << " mass=\"" << std::max(body.mass, 0.001f) << "\"";
-          wroteMass = true;
-        }
-        xml << "/>\n";
-      }
-      xml << "    </body>\n";
+      if (parentOf.count(body.bodyId))
+        continue; // emitted as another body's child
+      const bool hasCollider = collidersByNodeId.count(body.nodeId) > 0;
+      const bool hasChildren = childrenByParent.count(body.bodyId) > 0;
+      if (!hasCollider && !hasChildren &&
+          body.motion == PhPhysicsBodyMotion::Static)
+        continue; // nothing to contribute
+      emitBody(body, nullptr, "    ");
     }
 
     xml << "  </worldbody>\n";
+
+    // Spatial tendons (must appear after worldbody, before actuators).
+    if (!tendonEntries.empty()) {
+      xml << "  <tendon>\n";
+      for (const auto &te : tendonEntries) {
+        xml << "    <spatial";
+        if (te.desc->minLength != te.desc->maxLength)
+          xml << " range=\"" << std::setprecision(9) << te.desc->minLength << ' '
+              << te.desc->maxLength << "\" limited=\"true\"";
+        xml << ">\n";
+        xml << "      <site site=\"" << xmlEscape(te.siteA) << "\"/>\n";
+        xml << "      <site site=\"" << xmlEscape(te.siteB) << "\"/>\n";
+        xml << "    </spatial>\n";
+      }
+      xml << "  </tendon>\n";
+    }
+
+    // Actuators driving named joints.
+    int actIndex = 0;
+    bool wroteActuatorHeader = false;
+    for (const auto &act : snapshot.actuators) {
+      auto jn = jointNamesById.find(act.jointId);
+      if (jn == jointNamesById.end())
+        continue; // target joint not emitted (e.g. free joint)
+      if (!wroteActuatorHeader) {
+        xml << "  <actuator>\n";
+        wroteActuatorHeader = true;
+      }
+      const auto actName = safeName("act", actIndex++);
+      actuatorNamesById[act.actuatorId] = actName;
+      xml << "    <" << actuatorTypeName(act.type) << " name=\""
+          << xmlEscape(actName) << "\" joint=\"" << xmlEscape(jn->second)
+          << "\" gear=\"" << std::setprecision(9) << act.gear << "\"";
+      if (act.ctrlMin != act.ctrlMax)
+        xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
+            << "\" ctrllimited=\"true\"";
+      xml << "/>\n";
+    }
+    if (wroteActuatorHeader)
+      xml << "  </actuator>\n";
+
     xml << "</mujoco>\n";
     return xml.str();
   }
@@ -275,6 +532,13 @@ struct PhMujocoWorld::Impl {
       const int geomId = mj_name2id(model, mjOBJ_GEOM, geomName.c_str());
       if (geomId >= 0)
         geomRecordsById[geomId] = record;
+    }
+
+    actuatorCtrlById.clear();
+    for (const auto &[actId, actName] : actuatorNamesById) {
+      const int aid = mj_name2id(model, mjOBJ_ACTUATOR, actName.c_str());
+      if (aid >= 0)
+        actuatorCtrlById[actId] = aid;
     }
 
     for (const auto &bodyDesc : snapshot.bodies) {
@@ -308,6 +572,8 @@ struct PhMujocoWorld::Impl {
     clearModel();
     buildMaps(snapshot);
     bodyNamesById.clear();
+    jointNamesById.clear();
+    actuatorNamesById.clear();
     geomRecordsByName.clear();
 
     const std::string xml = buildXml(snapshot);
@@ -346,6 +612,7 @@ struct PhMujocoWorld::Impl {
                           body.linearVelocity, body.angularVelocity);
       }
     }
+    applyControls(snapshot);
     mj_forward(model, data);
   }
 
@@ -392,10 +659,40 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
       collidersByNodeId;
   std::unordered_map<std::string, std::string> bodyNamesById;
+  std::unordered_map<std::string, std::string> jointNamesById;
+  std::unordered_map<std::string, std::string> actuatorNamesById;
+  std::unordered_map<std::string, int> actuatorCtrlById;
   std::unordered_map<std::string, GeomRecord> geomRecordsByName;
   std::unordered_map<std::string, BodyRecord> bodiesById;
   std::unordered_map<int, GeomRecord> geomRecordsById;
   std::vector<PhPhysicsContactEvent> contactEvents;
+
+  const char *actuatorTypeName(PhPhysicsActuatorType t) const {
+    switch (t) {
+    case PhPhysicsActuatorType::Position:
+      return "position";
+    case PhPhysicsActuatorType::Velocity:
+      return "velocity";
+    default:
+      return "motor";
+    }
+  }
+
+  // Push the snapshot's actuator commands into MuJoCo's control vector.
+  void applyControls(const PhPhysicsSceneSnapshot &snapshot) {
+    if (!model || !data)
+      return;
+    for (const auto &act : snapshot.actuators) {
+      auto it = actuatorCtrlById.find(act.actuatorId);
+      if (it == actuatorCtrlById.end() || it->second < 0 ||
+          it->second >= model->nu)
+        continue;
+      float value = act.control;
+      if (act.ctrlMin != act.ctrlMax)
+        value = std::clamp(value, act.ctrlMin, act.ctrlMax);
+      data->ctrl[it->second] = value;
+    }
+  }
 };
 
 PhMujocoWorld::PhMujocoWorld(const PhPhysicsWorldDesc &desc)
@@ -430,6 +727,7 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
                     body.worldTransform);
     }
   }
+  _impl->applyControls(snapshot);
   mj_forward(_impl->model, _impl->data);
 }
 
@@ -437,7 +735,16 @@ void PhMujocoWorld::step(double fixedDt) {
   if (!_impl->model || !_impl->data || fixedDt <= 0.0)
     return;
 
-  const int substeps = std::max(1, _impl->desc.substeps);
+  // Decouple the physics timestep from the caller's frame time. Explicit
+  // integration of stiff systems (e.g. buoyant balloons on limited tendons)
+  // explodes at a coarse dt, so integrate at a bounded internal timestep near
+  // MuJoCo's own default and take as many substeps as needed to cover the
+  // frame. An explicit substep request only ever raises the count.
+  constexpr double kMaxTimestep = 0.002; // 500 Hz, MuJoCo's default
+  const int requested = std::max(1, _impl->desc.substeps);
+  const int needed =
+      static_cast<int>(std::ceil(fixedDt / kMaxTimestep - 1e-9));
+  const int substeps = std::max(requested, std::max(1, needed));
   _impl->model->opt.timestep = fixedDt / static_cast<double>(substeps);
   for (int i = 0; i < substeps; ++i)
     mj_step(_impl->model, _impl->data);

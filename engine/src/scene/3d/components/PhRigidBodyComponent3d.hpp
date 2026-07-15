@@ -41,4 +41,15 @@ public:
 
   uint32_t getLockFlags() const;
   void setLockFlags(uint32_t flags);
+
+  // Ambient-fluid buoyancy + drag (e.g. a balloon in air). density/viscosity
+  // describe the surrounding medium; the world aggregates them at snapshot time.
+  bool getFluidInteraction() const;
+  void setFluidInteraction(bool enabled);
+
+  float getFluidDensity() const;
+  void setFluidDensity(float density);
+
+  float getFluidViscosity() const;
+  void setFluidViscosity(float viscosity);
 };

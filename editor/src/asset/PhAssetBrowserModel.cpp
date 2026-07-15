@@ -1,6 +1,8 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
+#include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
+#include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhFontResource.hpp>
@@ -493,9 +495,20 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
       dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
                         QDir::DirsFirst | QDir::Name);
 
+  auto *instancer = PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
   for (const QFileInfo &fi : entries) {
     const QString suffix = fi.suffix().toLower();
-    if (!fi.isDir() && suffix != "asset" && suffix != "prefab")
+    // Show engine asset/prefab files, plus any file a plugin can import into the
+    // scene (e.g. a MuJoCo MJCF), so those can be dragged in.
+    const bool importable =
+        instancer && instancer->hasFileImporter3d(suffix.toStdString());
+    // importAsCopy copies the source next to a <name>.asset; hide the raw copy
+    // so the .asset entry (which routes to the same importer) is the only one.
+    const bool backedByAsset =
+        importable && QFileInfo::exists(fi.absolutePath() + "/" +
+                                        fi.completeBaseName() + ".asset");
+    if (!fi.isDir() && suffix != "asset" && suffix != "prefab" &&
+        (!importable || backedByAsset))
       continue;
 
     auto child = std::make_unique<AssetNode>();

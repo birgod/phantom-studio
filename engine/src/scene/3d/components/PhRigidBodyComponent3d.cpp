@@ -11,6 +11,9 @@ struct PhRigidBodyComponent3d::Impl {
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
   uint32_t lockFlags = 0;
+  bool fluidInteraction = false;
+  float fluidDensity = 0.0f;
+  float fluidViscosity = 0.0f;
 };
 
 PhRigidBodyComponent3d::PhRigidBodyComponent3d()
@@ -107,6 +110,41 @@ void PhRigidBodyComponent3d::setLockFlags(uint32_t flags) {
   notifyPropertyChanged("lockFlags");
 }
 
+bool PhRigidBodyComponent3d::getFluidInteraction() const {
+  return _impl->fluidInteraction;
+}
+
+void PhRigidBodyComponent3d::setFluidInteraction(bool enabled) {
+  if (_impl->fluidInteraction == enabled)
+    return;
+  _impl->fluidInteraction = enabled;
+  notifyPropertyChanged("fluidInteraction");
+}
+
+float PhRigidBodyComponent3d::getFluidDensity() const {
+  return _impl->fluidDensity;
+}
+
+void PhRigidBodyComponent3d::setFluidDensity(float density) {
+  density = std::max(0.0f, density);
+  if (_impl->fluidDensity == density)
+    return;
+  _impl->fluidDensity = density;
+  notifyPropertyChanged("fluidDensity");
+}
+
+float PhRigidBodyComponent3d::getFluidViscosity() const {
+  return _impl->fluidViscosity;
+}
+
+void PhRigidBodyComponent3d::setFluidViscosity(float viscosity) {
+  viscosity = std::max(0.0f, viscosity);
+  if (_impl->fluidViscosity == viscosity)
+    return;
+  _impl->fluidViscosity = viscosity;
+  notifyPropertyChanged("fluidViscosity");
+}
+
 PH_REGISTRATION {
   PhEnum<PhPhysicsBodyMotion>("PhPhysicsBodyMotion")
       .value("Static", PhPhysicsBodyMotion::Static)
@@ -133,5 +171,12 @@ PH_REGISTRATION {
       .property("angularDamping", &PhRigidBodyComponent3d::getAngularDamping,
                 &PhRigidBodyComponent3d::setAngularDamping)
       .property("lockFlags", &PhRigidBodyComponent3d::getLockFlags,
-                &PhRigidBodyComponent3d::setLockFlags);
+                &PhRigidBodyComponent3d::setLockFlags)
+      .property("fluidInteraction",
+                &PhRigidBodyComponent3d::getFluidInteraction,
+                &PhRigidBodyComponent3d::setFluidInteraction)
+      .property("fluidDensity", &PhRigidBodyComponent3d::getFluidDensity,
+                &PhRigidBodyComponent3d::setFluidDensity)
+      .property("fluidViscosity", &PhRigidBodyComponent3d::getFluidViscosity,
+                &PhRigidBodyComponent3d::setFluidViscosity);
 }

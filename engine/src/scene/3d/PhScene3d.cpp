@@ -1,6 +1,8 @@
 #include "PhScene3d.hpp"
+#include "PhActuatorComponent3d.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhColliderComponent3d.hpp"
+#include "PhTendonComponent3d.hpp"
 #include "PhCollisionShapeResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
@@ -727,6 +729,15 @@ PhPhysicsSceneSnapshot PhScene3d::buildPhysicsSnapshot() const {
       desc.linearDamping = body->getLinearDamping();
       desc.angularDamping = body->getAngularDamping();
       desc.lockFlags = body->getLockFlags();
+      desc.fluidInteraction = body->getFluidInteraction();
+      desc.fluidDensity = body->getFluidDensity();
+      desc.fluidViscosity = body->getFluidViscosity();
+      if (desc.fluidInteraction && desc.fluidDensity > 0.0f) {
+        // The ambient fluid is a world property; lift it from the bodies that
+        // opted in (they share the same medium, e.g. air).
+        snapshot.world.fluidDensity = desc.fluidDensity;
+        snapshot.world.fluidViscosity = desc.fluidViscosity;
+      }
       snapshot.bodies.push_back(std::move(desc));
     }
 
@@ -795,6 +806,43 @@ PhPhysicsSceneSnapshot PhScene3d::buildPhysicsSnapshot() const {
       snapshot.joints.push_back(std::move(desc));
     }
 
+    for (auto *actuator : node->getComponents<PhActuatorComponent3d>()) {
+      if (!actuator || !actuator->isEnabled() ||
+          actuator->hasFlag(PhComponentFlag::EditorOnly))
+        continue;
+      auto *joint = actuator->getTargetJoint().get();
+      if (!joint)
+        continue;
+
+      PhPhysicsActuatorDesc desc;
+      desc.actuatorId = actuator->getId();
+      desc.jointId = joint->getId();
+      desc.type = actuator->getActuatorType();
+      desc.gear = actuator->getGear();
+      desc.ctrlMin = actuator->getControlMin();
+      desc.ctrlMax = actuator->getControlMax();
+      desc.control = actuator->getControl();
+      snapshot.actuators.push_back(std::move(desc));
+    }
+
+    for (auto *tendon : node->getComponents<PhTendonComponent3d>()) {
+      if (!tendon || !tendon->isEnabled() ||
+          tendon->hasFlag(PhComponentFlag::EditorOnly))
+        continue;
+      if (tendon->getBodyAId().empty() || tendon->getBodyBId().empty())
+        continue;
+
+      PhPhysicsTendonDesc desc;
+      desc.tendonId = tendon->getId();
+      desc.bodyA = tendon->getBodyAId();
+      desc.localAnchorA = tendon->getLocalAnchorA();
+      desc.bodyB = tendon->getBodyBId();
+      desc.localAnchorB = tendon->getLocalAnchorB();
+      desc.minLength = tendon->getMinLength();
+      desc.maxLength = tendon->getMaxLength();
+      snapshot.tendons.push_back(std::move(desc));
+    }
+
     for (auto *child : node->getChildren())
       walk(child);
   };
@@ -810,13 +858,19 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
     if (!node)
       continue;
     if (body.hasTransform) {
+      // Set position/rotation in place; never assign a whole PhTransform (that
+      // copies a null parent and severs the node's parent link, which breaks
+      // nested bodies e.g. an imported model under a converted root).
       if (body.transformIsWorld) {
         PhMatrix4f localMatrix = body.worldTransform.toMatrix();
         if (auto *parent = node->getParent())
           localMatrix = parent->getWorldMatrix().inverse() * localMatrix;
-        node->transform() = PhTransformf(localMatrix);
+        const PhTransformf local(localMatrix);
+        node->transform().setPosition(local.position());
+        node->transform().setRotation(local.rotation());
       } else {
-        node->transform() = body.localTransform;
+        node->transform().setPosition(body.localTransform.position());
+        node->transform().setRotation(body.localTransform.rotation());
       }
     }
     if (body.hasVelocity) {

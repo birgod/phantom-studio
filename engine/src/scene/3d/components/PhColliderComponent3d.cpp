@@ -102,8 +102,10 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "Physics")
       .property("shape", &PhColliderComponent3d::getShape,
                 &PhColliderComponent3d::setShape)
+      .property_meta("owned", PhVariant(true))
       .property("material", &PhColliderComponent3d::getMaterial,
                 &PhColliderComponent3d::setMaterial)
+      .property_meta("owned", PhVariant(true))
       .property("localTransform", &PhColliderComponent3d::getLocalTransform,
                 &PhColliderComponent3d::setLocalTransform)
       .property("trigger", &PhColliderComponent3d::isTrigger,

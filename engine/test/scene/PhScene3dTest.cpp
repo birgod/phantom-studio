@@ -10,7 +10,9 @@
 #include <PhProjection3d.hpp>
 #include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
+#include <PhScene3dArchive.hpp>
 #include <PhSceneObjectDirectory.hpp>
+#include <PhTendonComponent3d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeRegistry.hpp>
@@ -924,6 +926,60 @@ TEST(PhNodePresetRegistryTest, CreatesComponentInstanceByTypeName) {
 
 TEST(PhNodePresetRegistryTest, CreateRejectsUnknownType) {
   EXPECT_EQ(phCreateComponentInstance<PhComponent3d>("NotARealType"), nullptr);
+}
+
+TEST(PhScene3dTest, TendonReferencesSurviveSerialization) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Tendon");
+  auto tendon = std::make_shared<PhTendonComponent3d>();
+  tendon->setBodyAId("bodyA");
+  tendon->setBodyBId("bodyB");
+  tendon->setLocalAnchorA({0.1f, 0.2f, 0.3f});
+  tendon->setMinLength(0.0f);
+  tendon->setMaxLength(0.6f);
+  node->addComponent(std::move(tendon));
+
+  const auto archive = PhScene3dArchive::saveScene(scene);
+  PhScene3d loaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(loaded, archive, nullptr, nullptr));
+
+  // The body references (plain string ids) and range survive the round trip.
+  PhTendonComponent3d *restored = nullptr;
+  for (auto *child : loaded.getRootNode()->getChildren())
+    if (auto *t = child->getComponent<PhTendonComponent3d>())
+      restored = t;
+  ASSERT_NE(restored, nullptr);
+  EXPECT_EQ(restored->getBodyAId(), "bodyA");
+  EXPECT_EQ(restored->getBodyBId(), "bodyB");
+  EXPECT_NEAR(restored->getMaxLength(), 0.6f, 1e-5f);
+  EXPECT_NEAR(restored->getLocalAnchorA().x(), 0.1f, 1e-5f);
+}
+
+TEST(PhScene3dTest, PhysicsWriteBackPreservesParentLink) {
+  PhScene3d scene;
+  auto *parent = scene.createNode("Parent");
+  // A non-identity parent rotation (like an imported model's Y-up<->Z-up root).
+  parent->transform().setRotation({0.70710678f, -0.70710678f, 0.0f, 0.0f});
+  auto *child = parent->createChild("Child");
+  child->setId("child");
+
+  PhPhysicsWriteBack writeBack;
+  PhPhysicsBodyWriteBack update;
+  update.nodeId = "child";
+  update.hasTransform = true;
+  update.transformIsWorld = true;
+  update.worldTransform.setPosition({1.0f, 2.0f, 3.0f});
+  writeBack.bodies.push_back(update);
+
+  // Apply twice: if the parent link were severed, the child's world would drift
+  // to parentInverse*world on the first apply and never match the command.
+  for (int i = 0; i < 2; ++i) {
+    scene.applyPhysicsWriteBack(writeBack);
+    const auto world = PhTransformf(child->getWorldMatrix()).position();
+    EXPECT_NEAR(world.x(), 1.0f, 1e-4f);
+    EXPECT_NEAR(world.y(), 2.0f, 1e-4f);
+    EXPECT_NEAR(world.z(), 3.0f, 1e-4f);
+  }
 }
 
 TEST(PhNode3dTest, CreateComponentPullsInCompanions) {

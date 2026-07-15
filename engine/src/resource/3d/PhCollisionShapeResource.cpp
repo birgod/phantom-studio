@@ -81,6 +81,8 @@ PH_REGISTRATION {
       .value("Sphere", PhCollisionShapeType::Sphere)
       .value("Capsule", PhCollisionShapeType::Capsule)
       .value("Cylinder", PhCollisionShapeType::Cylinder)
+      .value("Ellipsoid", PhCollisionShapeType::Ellipsoid)
+      .value("Plane", PhCollisionShapeType::Plane)
       .value("ConvexHull", PhCollisionShapeType::ConvexHull)
       .value("TriangleMesh", PhCollisionShapeType::TriangleMesh)
       .value("HeightField", PhCollisionShapeType::HeightField);

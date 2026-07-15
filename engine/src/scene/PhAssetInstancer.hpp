@@ -59,6 +59,17 @@ public:
   void register3d(const std::string &typeName, Node3dFactory factory);
   void register2d(const std::string &typeName, Node2dFactory factory);
 
+  // Register a 3D importer keyed by a lowercase file extension (no dot, e.g.
+  // "xml", "mjcf"). Plugins use this to turn a whole file into a scene subtree
+  // (e.g. a MuJoCo MJCF -> nodes with physics + mesh components). The importer
+  // reads payload.path. Takes precedence over the built-in container handling.
+  void registerFileImporter3d(const std::string &extension,
+                              Node3dFactory importer);
+  void unregisterFileImporter3d(const std::string &extension);
+  // True if a plugin registered a 3D importer for this file extension
+  // (case-insensitive, no dot). Lets the editor treat such files as importable.
+  bool hasFileImporter3d(const std::string &extension) const;
+
   // Servers used by handlers; resolved from the engine when not set explicitly.
   PhAssetServer *assetServer() const;
   PhResourceServer *resourceServer() const;
@@ -70,4 +81,5 @@ private:
 
   std::unordered_map<std::string, Node3dFactory> _factories3d;
   std::unordered_map<std::string, Node2dFactory> _factories2d;
+  std::unordered_map<std::string, Node3dFactory> _fileImporters3d;
 };

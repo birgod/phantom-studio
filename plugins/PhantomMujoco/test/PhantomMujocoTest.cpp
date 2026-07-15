@@ -1,6 +1,24 @@
+#include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
+#include <PhActuatorComponent3d.hpp>
+#include <PhColliderComponent3d.hpp>
+#include <PhCollisionShapeResource.hpp>
+#include <PhJointComponent3d.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhPhysicsMaterialResource.hpp>
+#include <cmath>
+#include <PhNode3d.hpp>
 #include <PhPhysicsWorld.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dArchive.hpp>
+#include <PhRigidBodyComponent3d.hpp>
+#include <PhTendonComponent3d.hpp>
+#include <PhTransform.hpp>
+#include <cstdio>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <memory>
 
 namespace {
 
@@ -39,6 +57,517 @@ PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
 }
 
 } // namespace
+
+namespace {
+PhNode3d *findDescendant(PhNode3d *node, const std::string &name) {
+  if (!node)
+    return nullptr;
+  if (node->getName() == name)
+    return node;
+  for (auto *child : node->getChildren())
+    if (auto *found = findDescendant(child, name))
+      return found;
+  return nullptr;
+}
+
+std::string writeTempMjcf(const char *xml) {
+  std::string path = std::string(std::tmpnam(nullptr)) + ".xml";
+  std::ofstream(path) << xml;
+  return path;
+}
+
+constexpr const char *kImportMjcf = R"MJCF(
+<mujoco model="import_test">
+  <option timestep="0.005" gravity="0 0 -9.81"/>
+  <worldbody>
+    <geom name="floor" type="plane" pos="0 0 0" size="5 5 0.1" rgba="0.8 0.8 0.8 1"/>
+    <body name="box" pos="0 0 2.0">
+      <freejoint/>
+      <geom name="box_geom" type="box" size="0.2 0.2 0.2" rgba="0.9 0.2 0.2 1"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF";
+} // namespace
+
+TEST(PhantomMujocoImportTest, BuildsNativeSceneOnCommonPhysics) {
+  const std::string path = writeTempMjcf(kImportMjcf);
+  std::unique_ptr<PhNode3d> root(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  ASSERT_NE(root, nullptr);
+
+  // World body (static) carries the floor collider.
+  auto *world = findDescendant(root.get(), "world");
+  ASSERT_NE(world, nullptr);
+  auto *worldBody = world->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(worldBody, nullptr);
+  EXPECT_EQ(worldBody->getMotionType(), PhPhysicsBodyMotion::Static);
+  EXPECT_NE(world->getComponent<PhColliderComponent3d>(), nullptr);
+
+  // The box body is dynamic (freejoint), collidable, and has a mesh visual.
+  auto *box = findDescendant(root.get(), "box");
+  ASSERT_NE(box, nullptr);
+  auto *boxBody = box->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(boxBody, nullptr);
+  EXPECT_EQ(boxBody->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_NE(box->getComponent<PhColliderComponent3d>(), nullptr);
+
+  auto *boxVisual = findDescendant(box, "box_geom");
+  ASSERT_NE(boxVisual, nullptr);
+  EXPECT_NE(boxVisual->getComponent<PhMeshComponent3d>(), nullptr);
+
+  // MuJoCo (0,0,2) Z-up maps to engine (0,2,0) Y-up after the root basis change.
+  const PhTransformf boxWorld(box->getWorldMatrix());
+  EXPECT_NEAR(boxWorld.position().y(), 2.0f, 1e-3f);
+  EXPECT_NEAR(boxWorld.position().x(), 0.0f, 1e-3f);
+  EXPECT_NEAR(boxWorld.position().z(), 0.0f, 1e-3f);
+}
+
+TEST(PhantomMujocoImportTest, ImportedSceneSimulatesViaCommonSnapshot) {
+  const std::string path = writeTempMjcf(kImportMjcf);
+  PhNode3d *root = importMujocoScene(path);
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  // Drop the imported subtree into a scene and drive it through the generic
+  // physics path (no MuJoCo-owned model): buildPhysicsSnapshot -> world.
+  PhScene3d scene;
+  scene.getRootNode()->addChild(root);
+
+  const std::string boxNodeId =
+      findDescendant(scene.getRootNode(), "box")->getId();
+  const float startY =
+      PhTransformf(findDescendant(scene.getRootNode(), "box")->getWorldMatrix())
+          .position()
+          .y();
+  ASSERT_NEAR(startY, 2.0f, 1e-3f);
+
+  PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
+  EXPECT_GE(snapshot.bodies.size(), 2u); // world + box
+  EXPECT_GE(snapshot.colliders.size(), 2u);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 300; ++i)
+    world->step(0.005);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+
+  const PhPhysicsBodyWriteBack *box = nullptr;
+  for (const auto &b : writeBack.bodies)
+    if (b.nodeId == boxNodeId)
+      box = &b;
+  ASSERT_NE(box, nullptr);
+  // The box fell (engine -Y) and came to rest on the floor, not through it.
+  EXPECT_LT(box->worldTransform.position().y(), 1.0f);
+  EXPECT_GT(box->worldTransform.position().y(), 0.0f);
+}
+
+namespace {
+constexpr const char *kPendulumMjcf = R"MJCF(
+<mujoco model="pendulum">
+  <option timestep="0.005" gravity="0 0 -9.81"/>
+  <worldbody>
+    <body name="link" pos="0 0 1">
+      <joint name="hinge" type="hinge" axis="0 1 0" pos="0 0 0"/>
+      <geom name="link_geom" type="capsule" fromto="0 0 0 0.5 0 0" size="0.05"
+            rgba="0.2 0.6 0.9 1"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF";
+} // namespace
+
+TEST(PhantomMujocoImportTest, ImportsHingeJointAndSimulatesArticulation) {
+  const std::string path = writeTempMjcf(kPendulumMjcf);
+  PhNode3d *root = importMujocoScene(path);
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  // The link body carries a hinge joint connected to a parent body.
+  auto *link = findDescendant(root, "link");
+  ASSERT_NE(link, nullptr);
+  auto *joint = link->getComponent<PhJointComponent3d>();
+  ASSERT_NE(joint, nullptr);
+  EXPECT_EQ(joint->getJointType(), PhPhysicsJointType::Hinge);
+  EXPECT_NE(joint->getConnectedBody().get(), nullptr);
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(root);
+  const std::string linkNodeId = link->getId();
+
+  PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.joints.size(), 1u);
+  EXPECT_EQ(snapshot.joints[0].type, PhPhysicsJointType::Hinge);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 200; ++i)
+    world->step(0.005);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+
+  const PhPhysicsBodyWriteBack *linkBody = nullptr;
+  for (const auto &b : writeBack.bodies)
+    if (b.nodeId == linkNodeId)
+      linkBody = &b;
+  ASSERT_NE(linkBody, nullptr);
+  // Starting horizontal, the pendulum swings about the hinge under gravity, so
+  // the link's orientation is no longer identity.
+  const float w = std::abs(linkBody->worldTransform.rotation().w());
+  const float angle = 2.0f * std::acos(std::min(w, 1.0f));
+  EXPECT_GT(angle, 0.3f);
+}
+
+namespace {
+constexpr const char *kActuatedMjcf = R"MJCF(
+<mujoco model="actuated">
+  <option timestep="0.005" gravity="0 0 0"/>
+  <worldbody>
+    <body name="link" pos="0 0 1">
+      <joint name="hinge" type="hinge" axis="0 1 0" pos="0 0 0"/>
+      <geom name="link_geom" type="capsule" fromto="0 0 0 0.5 0 0" size="0.05"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="mot" joint="hinge" gear="1"/>
+  </actuator>
+</mujoco>
+)MJCF";
+} // namespace
+
+TEST(PhantomMujocoImportTest, ImportsActuatorAndControlDrivesJoint) {
+  const std::string path = writeTempMjcf(kActuatedMjcf);
+  PhNode3d *root = importMujocoScene(path);
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  auto *link = findDescendant(root, "link");
+  ASSERT_NE(link, nullptr);
+  auto *actuator = link->getComponent<PhActuatorComponent3d>();
+  ASSERT_NE(actuator, nullptr);
+  ASSERT_NE(actuator->getTargetJoint().get(), nullptr);
+
+  // Command a torque; with zero gravity only the actuator can move the joint.
+  actuator->setControl(1.0f);
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(root);
+  const std::string linkNodeId = link->getId();
+
+  PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.actuators.size(), 1u);
+  EXPECT_FLOAT_EQ(snapshot.actuators[0].control, 1.0f);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 100; ++i)
+    world->step(0.005);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const PhPhysicsBodyWriteBack *linkBody = nullptr;
+  for (const auto &b : writeBack.bodies)
+    if (b.nodeId == linkNodeId)
+      linkBody = &b;
+  ASSERT_NE(linkBody, nullptr);
+  const float w = std::abs(linkBody->worldTransform.rotation().w());
+  const float angle = 2.0f * std::acos(std::min(w, 1.0f));
+  EXPECT_GT(angle, 0.2f); // the commanded torque rotated the joint
+}
+
+namespace {
+constexpr const char *kMeshMjcf = R"MJCF(
+<mujoco model="meshtest">
+  <asset>
+    <mesh name="tet" vertex="0 0 0  1 0 0  0 1 0  0 0 1"/>
+  </asset>
+  <worldbody>
+    <body name="obj" pos="0 0 1">
+      <freejoint/>
+      <geom name="tet_geom" type="mesh" mesh="tet" rgba="0.7 0.5 0.2 1"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF";
+} // namespace
+
+TEST(PhantomMujocoImportTest, ImportsMeshGeomAsTriangleVisual) {
+  const std::string path = writeTempMjcf(kMeshMjcf);
+  std::unique_ptr<PhNode3d> root(importMujocoScene(path));
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  // The mesh geom becomes a visual node backed by the model's triangles.
+  auto *visual = findDescendant(root.get(), "tet_geom");
+  ASSERT_NE(visual, nullptr);
+  auto *meshComp = visual->getComponent<PhMeshComponent3d>();
+  ASSERT_NE(meshComp, nullptr);
+  auto mesh = meshComp->getMesh().get();
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_GT(mesh->getVertexCount(), 0u);
+  EXPECT_GT(mesh->getIndexCount(), 0u);
+  EXPECT_EQ(mesh->getIndexCount() % 3u, 0u);
+
+  // And it is still collidable (approximated by its bounding box).
+  auto *obj = findDescendant(root.get(), "obj");
+  ASSERT_NE(obj, nullptr);
+  EXPECT_NE(obj->getComponent<PhColliderComponent3d>(), nullptr);
+}
+
+namespace {
+constexpr const char *kBalloonMjcf = R"MJCF(
+<mujoco model="balloon">
+  <option gravity="0 0 -9.81"/>
+  <worldbody>
+    <geom name="ground" type="plane" size="5 5 .05" pos="0 0 0"/>
+    <body name="weight" pos="0 0 0.1">
+      <freejoint/>
+      <geom name="w" type="box" size=".05 .05 .05" mass="1"/>
+      <site name="ws" pos="0 0 0.05" size="0.005"/>
+    </body>
+    <body name="balloon" gravcomp="7" pos="0 0 0.5">
+      <freejoint/>
+      <geom name="b" type="ellipsoid" size=".1 .1 .15" density="0.2"/>
+      <geom name="knot" type="sphere" size=".02" pos="0 0 -0.15"/>
+      <site name="bs" pos="0 0 -0.15" size="0.005"/>
+    </body>
+  </worldbody>
+  <tendon>
+    <spatial range="0 0.5" limited="true">
+      <site site="bs"/>
+      <site site="ws"/>
+    </spatial>
+  </tendon>
+</mujoco>
+)MJCF";
+} // namespace
+
+TEST(PhantomMujocoImportTest, BalloonFloatsViaGravcompAndStaysTethered) {
+  const std::string path = writeTempMjcf(kBalloonMjcf);
+  PhNode3d *root = importMujocoScene(path);
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  // gravcomp>1 becomes a negative gravity scale (net upward).
+  auto *balloon = findDescendant(root, "balloon");
+  ASSERT_NE(balloon, nullptr);
+  auto *balloonBody = balloon->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(balloonBody, nullptr);
+  EXPECT_LT(balloonBody->getGravityScale(), 0.0f);
+  // The tendon is imported onto the model root.
+  ASSERT_NE(root->getComponent<PhTendonComponent3d>(), nullptr);
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(root);
+  const std::string balloonId = balloon->getId();
+  const float startY =
+      PhTransformf(balloon->getWorldMatrix()).position().y();
+
+  PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.tendons.size(), 1u);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 300; ++i)
+    world->step(0.005);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const PhPhysicsBodyWriteBack *b = nullptr;
+  for (const auto &wb : writeBack.bodies)
+    if (wb.nodeId == balloonId)
+      b = &wb;
+  ASSERT_NE(b, nullptr);
+  const float endY = b->worldTransform.position().y();
+  EXPECT_GT(endY, startY);   // rose (buoyancy)
+  EXPECT_LT(endY, startY + 1.0f); // but held by the tendon, did not fly away
+}
+
+// Regression: an imported physics scene must survive the serialization
+// round-trip the editor performs on save/open. Colliders carry an owned
+// collision shape (a resource with no independent identity); if it were
+// dropped on load, bodies fall back to a tiny default inertia and the sim
+// diverges. Verify the shape is preserved and the balloon stays bounded.
+TEST(PhantomMujocoImportTest, ImportedSceneSurvivesSerializationRoundtrip) {
+  const std::string path = writeTempMjcf(kBalloonMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  PhScene3d loaded;
+  PhScene3dArchive::loadScene(loaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+
+  // The collider's owned collision shape must be serialized inline, not lost.
+  auto *balloon = findDescendant(loaded.getRootNode(), "balloon");
+  ASSERT_NE(balloon, nullptr);
+  auto *collider = balloon->getComponent<PhColliderComponent3d>();
+  ASSERT_NE(collider, nullptr);
+  ASSERT_NE(collider->getShape().get(), nullptr);
+
+  // The tendon's stored body id still resolves to a rigid body.
+  auto snap = loaded.buildPhysicsSnapshot();
+  ASSERT_EQ(snap.tendons.size(), 1u);
+  bool match = false;
+  for (const auto &b : snap.bodies)
+    if (b.bodyId == snap.tendons[0].bodyA)
+      match = true;
+  EXPECT_TRUE(match);
+
+  const std::string balloonId = balloon->getId();
+  const float startY = PhTransformf(balloon->getWorldMatrix()).position().y();
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snap.world);
+  world->rebuild(snap);
+  for (int f = 0; f < 600; ++f)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const PhPhysicsBodyWriteBack *b = nullptr;
+  for (const auto &body : wb.bodies)
+    if (body.nodeId == balloonId)
+      b = &body;
+  ASSERT_NE(b, nullptr);
+  const float endY = b->worldTransform.position().y();
+  EXPECT_GT(endY, startY);          // rose (buoyancy)
+  EXPECT_LT(endY, startY + 2.0f);   // held by the tendon, did not diverge
+}
+
+// Regression: the physics timestep must be decoupled from the caller's frame
+// time. Explicit integration of a buoyant balloon on a limited tendon explodes
+// at a coarse dt, so the backend substeps internally down to a stable timestep.
+// Stepping at a coarse 10 Hz frame (which diverges with a single explicit step)
+// must still stay bounded.
+TEST(PhantomMujocoImportTest, CoarseTimestepStaysStable) {
+  const std::string path = writeTempMjcf(kBalloonMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  auto *balloon = findDescendant(scene.getRootNode(), "balloon");
+  ASSERT_NE(balloon, nullptr);
+  const std::string balloonId = balloon->getId();
+
+  auto snap = scene.buildPhysicsSnapshot();
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snap.world);
+  world->rebuild(snap);
+  for (int f = 0; f < 600; ++f)
+    world->step(0.1); // 10 Hz frames
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const PhPhysicsBodyWriteBack *b = nullptr;
+  for (const auto &body : wb.bodies)
+    if (body.nodeId == balloonId)
+      b = &body;
+  ASSERT_NE(b, nullptr);
+  EXPECT_LT(std::abs(b->worldTransform.position().y()), 5.0f);
+}
+
+namespace {
+// A plane floor, an ellipsoid balloon in air (fluidshape ellipsoid), tethered
+// to a heavy weight. Exercises the fluid model + ellipsoid/plane shapes.
+constexpr const char *kFluidMjcf = R"MJCF(
+<mujoco model="fluid">
+  <option density="1.204" viscosity="1.8e-5" integrator="implicit"/>
+  <worldbody>
+    <geom name="ground" type="plane" size="5 5 .05" pos="0 0 0"/>
+    <body name="weight" pos="0 0 0.1">
+      <freejoint/>
+      <geom name="w" type="box" size=".03 .03 .03" mass="1"/>
+      <site name="ws" pos="0 0 0.03" size="0.005"/>
+    </body>
+    <body name="balloon" gravcomp="7" pos="0 0 0.5">
+      <freejoint/>
+      <geom name="b" type="ellipsoid" size=".1 .1 .15" density="0.2"
+            fluidshape="ellipsoid" friction="0.2"/>
+      <site name="bs" pos="0 0 -0.15" size="0.005"/>
+    </body>
+  </worldbody>
+  <tendon>
+    <spatial range="0 0.5" limited="true">
+      <site site="bs"/>
+      <site site="ws"/>
+    </spatial>
+  </tendon>
+</mujoco>
+)MJCF";
+} // namespace
+
+// The importer reproduces MuJoCo's fluid model + ellipsoid/plane shapes so a
+// buoyant scene settles as it does in MuJoCo (no exaggerated bounce, bodies
+// rest on the floor rather than hovering above an approximating box).
+TEST(PhantomMujocoImportTest, ImportsFluidAndEllipsoidPlaneShapes) {
+  const std::string path = writeTempMjcf(kFluidMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  // Fluid interaction is carried on the buoyant body and lifted to the world.
+  auto *balloon = findDescendant(scene.getRootNode(), "balloon");
+  ASSERT_NE(balloon, nullptr);
+  auto *body = balloon->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(body, nullptr);
+  EXPECT_TRUE(body->getFluidInteraction());
+  EXPECT_NEAR(body->getFluidDensity(), 1.204f, 1e-3f);
+
+  // Ellipsoid stays an ellipsoid; the ground plane stays a plane.
+  auto *collider = balloon->getComponent<PhColliderComponent3d>();
+  ASSERT_NE(collider, nullptr);
+  EXPECT_EQ(collider->getShape()->getShapeType(),
+            PhCollisionShapeType::Ellipsoid);
+  // The geom's sliding friction is carried onto the collider material so
+  // contacts damp like the source (default MuJoCo friction is 1.0, not this).
+  ASSERT_NE(collider->getMaterial().get(), nullptr);
+  EXPECT_NEAR(collider->getMaterial()->getFriction(), 0.2f, 1e-3f);
+  auto *world = findDescendant(scene.getRootNode(), "world");
+  ASSERT_NE(world, nullptr);
+  EXPECT_EQ(world->getComponent<PhColliderComponent3d>()->getShape()
+                ->getShapeType(),
+            PhCollisionShapeType::Plane);
+
+  auto snap = scene.buildPhysicsSnapshot();
+  EXPECT_NEAR(snap.world.fluidDensity, 1.204f, 1e-3f);
+
+  // The weight (heavier than the balloon's lift) settles to rest, not thrashing.
+  const std::string weightId =
+      findDescendant(scene.getRootNode(), "weight")->getId();
+  PhMujocoProvider provider;
+  auto simWorld = provider.createWorld(snap.world);
+  simWorld->rebuild(snap);
+  for (int f = 0; f < 1200; ++f)
+    simWorld->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb;
+  simWorld->writeBack(wb);
+  const PhPhysicsBodyWriteBack *w = nullptr;
+  for (const auto &b : wb.bodies)
+    if (b.nodeId == weightId)
+      w = &b;
+  ASSERT_NE(w, nullptr);
+  const float speed = std::sqrt(w->linearVelocity.x() * w->linearVelocity.x() +
+                                w->linearVelocity.y() * w->linearVelocity.y() +
+                                w->linearVelocity.z() * w->linearVelocity.z());
+  EXPECT_LT(speed, 0.05f); // damped to rest by fluid drag
+}
+
+TEST(PhantomMujocoImportTest, DeclinesNonMjcfXml) {
+  const std::string path = writeTempMjcf("<root><child/></root>");
+  std::unique_ptr<PhNode3d> root(importMujocoScene(path));
+  std::remove(path.c_str());
+  EXPECT_EQ(root, nullptr);
+}
 
 TEST(PhantomMujocoProviderTest, CreatesMujocoPhysicsWorld) {
   PhMujocoProvider provider;
