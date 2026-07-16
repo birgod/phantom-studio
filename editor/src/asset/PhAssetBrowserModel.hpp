@@ -209,6 +209,9 @@ private:
   // action through renameRequestedPath (tree view); empty uses renameRequested
   // with `row` (grid view).
   void populateContextMenu(class QMenu &menu, int row, const QString &treePath);
+  // Add "New <type>" actions to `parent`, grouped into category submenus
+  // (reflection "category" metadata). Shared by both create-asset menus.
+  void addCreateAssetActions(class QMenu *parent, const QString &dir);
   void buildTree(AssetNode *node);
   // Prune the built tree to nodes matching _searchText (keeping ancestors of
   // matches). Returns whether `node` survives. No-op when the search is empty.

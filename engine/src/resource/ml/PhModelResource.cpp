@@ -110,6 +110,7 @@ void PhModelResource::onUnload() {
 
 PH_REGISTRATION {
   PhType<PhModelResource>("PhModelResource")
+      .type_meta("category", "AI")
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("extensions", "onnx ort pt torchscript lgb lgbm")

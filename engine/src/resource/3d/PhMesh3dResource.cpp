@@ -140,6 +140,7 @@ void PhMesh3dResource::onDisable() {}
 
 PH_REGISTRATION {
   PhType<PhMesh3dResource>("PhMesh3dResource")
+      .type_meta("category", "Geometry")
       .constructor<>()
       .base_class<PhResource>()
       .method("prepareGpuResources", &PhMesh3dResource::prepareGpuResources)

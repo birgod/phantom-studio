@@ -124,6 +124,7 @@ void PhTextResource::onReload() {
 
 PH_REGISTRATION {
   PhType<PhTextResource>("PhTextResource")
+      .type_meta("category", "Text")
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("extensions", "txt text md markdown log ini cfg csv")

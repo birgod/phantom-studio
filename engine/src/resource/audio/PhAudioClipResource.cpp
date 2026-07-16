@@ -83,6 +83,7 @@ double PhAudioClipResource::duration() const {
 
 PH_REGISTRATION {
   PhType<PhAudioClipResource>("PhAudioClipResource")
+      .type_meta("category", "Media")
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("extensions", "wav mp3 ogg flac aac m4a")

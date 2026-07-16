@@ -268,6 +268,7 @@ void PhTextureResource::destroyGpuResources() {
 
 PH_REGISTRATION {
   PhType<PhTextureResource>("PhTextureResource")
+      .type_meta("category", "Texture")
       .base_class<PhResource>()
       .method("prepareGpuResources", &PhTextureResource::prepareGpuResources)
       .readonly_property("isGpuReady", &PhTextureResource::isGpuReady);

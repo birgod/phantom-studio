@@ -1,4 +1,5 @@
 #include <PhArchive.hpp>
+#include <PhBaseClassInfo.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhReflectionArchive.hpp>
@@ -115,4 +116,37 @@ TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhPrimitiveMesh3dResource");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->getConstructorCount(), 0u); // abstract: excluded from creation
+}
+
+namespace {
+// Mirror the asset browser's category resolver: walk the base-class chain for
+// the reflection "category" metadata.
+std::string resolveCategory(PhTypeInfo *ti) {
+  if (!ti)
+    return {};
+  const PhVariant c = ti->getMetadata("category");
+  if (c.isValid() && !c.toString().empty())
+    return c.toString();
+  for (size_t i = 0; i < ti->getBaseClassCount(); ++i)
+    if (std::string r = resolveCategory(ti->getBaseClassAt(i)->getType());
+        !r.empty())
+      return r;
+  return {};
+}
+std::string categoryOf(const char *typeName) {
+  return resolveCategory(PhTypeRegistry::getTypeByName(typeName));
+}
+} // namespace
+
+// The asset-browser "New" menu groups by category. Leaf types inherit their
+// family's category through the base chain; a few carry it directly.
+TEST(PhPrimitiveMeshResourceTest, CategoryResolvesThroughBaseChain) {
+  // Primitives inherit "Geometry" from the PhMesh3dResource base (not tagged
+  // on each of the eight leaves).
+  EXPECT_EQ(categoryOf("PhBoxMesh3dResource"), "Geometry");
+  EXPECT_EQ(categoryOf("PhTorusMesh3dResource"), "Geometry");
+  // Other families resolve through their own bases / direct tags.
+  EXPECT_EQ(categoryOf("PhImageTextureResource"), "Texture");
+  EXPECT_EQ(categoryOf("PhPbrMaterial3dResource"), "Material");
+  EXPECT_EQ(categoryOf("PhCollisionShapeResource"), "Physics");
 }

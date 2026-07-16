@@ -7,6 +7,7 @@
 #include <PhFilePath.hpp>
 #include <PhFontResource.hpp>
 #include <PhResourceServer.hpp>
+#include <PhBaseClassInfo.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhScriptResource.hpp>
 #include <PhTextureResource.hpp>
@@ -62,6 +63,29 @@ QString displayTypeName(QString typeName) {
     out += c;
   }
   return out.isEmpty() ? typeName : out;
+}
+
+// Resolve a type's asset category from reflection "category" metadata, walking
+// up the base-class chain so a family's leaf types inherit the base's category
+// (e.g. every PhTextureResource subtype is "Texture"). Uncategorized -> "Other".
+QString categoryOfType(PhTypeInfo *ti) {
+  if (!ti)
+    return {};
+  const PhVariant c = ti->getMetadata("category");
+  if (c.isValid()) {
+    const std::string s = c.toString();
+    if (!s.empty())
+      return QString::fromStdString(s);
+  }
+  for (size_t i = 0; i < ti->getBaseClassCount(); ++i)
+    if (QString r = categoryOfType(ti->getBaseClassAt(i)->getType()); !r.isEmpty())
+      return r;
+  return {};
+}
+
+QString assetCategory(const QString &typeName) {
+  QString c = categoryOfType(PhTypeRegistry::getTypeByName(typeName.toStdString()));
+  return c.isEmpty() ? QStringLiteral("Other") : c;
 }
 
 } // namespace
@@ -1133,6 +1157,41 @@ void PhAssetBrowserModel::importFileInteractive() {
   importWithDialog(urls);
 }
 
+void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
+                                                const QString &dir) {
+  QMap<QString, QStringList> byCategory;
+  for (const QString &type : availableAssetTypes())
+    byCategory[assetCategory(type)] << type;
+
+  // Preferred category order first; unknown categories alphabetically, then the
+  // "Other" catch-all last.
+  static const QStringList kOrder = {
+      QStringLiteral("Geometry"), QStringLiteral("Material"),
+      QStringLiteral("Texture"),  QStringLiteral("Text"),
+      QStringLiteral("Animation"), QStringLiteral("Physics"),
+      QStringLiteral("Media"),    QStringLiteral("AI"),
+      QStringLiteral("Script")};
+  QStringList categories = kOrder;
+  QStringList extras;
+  for (const QString &c : byCategory.keys())
+    if (!kOrder.contains(c) && c != QStringLiteral("Other"))
+      extras << c;
+  extras.sort();
+  categories += extras;
+  if (byCategory.contains(QStringLiteral("Other")))
+    categories << QStringLiteral("Other");
+
+  for (const QString &cat : categories) {
+    const auto it = byCategory.constFind(cat);
+    if (it == byCategory.constEnd())
+      continue;
+    QMenu *sub = parent->addMenu(cat);
+    for (const QString &type : it.value())
+      sub->addAction(displayTypeName(type), this,
+                     [this, type, dir] { createAssetInteractive(type, dir); });
+  }
+}
+
 void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
                                               const QString &treePath) {
   // Create into the targeted folder (or the folder containing the targeted
@@ -1161,10 +1220,7 @@ void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
                  [this] { importFileInteractive(); });
   menu.addSeparator();
   QMenu *create = menu.addMenu(tr("New Asset"));
-  for (const QString &type : availableAssetTypes())
-    create->addAction(displayTypeName(type), this, [this, type, createDir] {
-      createAssetInteractive(type, createDir);
-    });
+  addCreateAssetActions(create, createDir);
   if (targetIsFolder)
     menu.addAction(tr("New Folder"), this,
                    [this, createDir] { createFolderInteractive(createDir); });
@@ -1223,9 +1279,7 @@ void PhAssetBrowserModel::showCreateAssetMenu(const QString &destDir) {
   menu.addAction(tr("New Folder"), this,
                  [this, dir] { createFolderInteractive(dir); });
   menu.addSeparator();
-  for (const QString &type : availableAssetTypes())
-    menu.addAction(displayTypeName(type), this,
-                   [this, type, dir] { createAssetInteractive(type, dir); });
+  addCreateAssetActions(&menu, dir);
   menu.exec(QCursor::pos());
 }
 

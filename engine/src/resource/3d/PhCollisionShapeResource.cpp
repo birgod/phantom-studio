@@ -88,6 +88,7 @@ PH_REGISTRATION {
       .value("HeightField", PhCollisionShapeType::HeightField);
 
   PhType<PhCollisionShapeResource>("PhCollisionShapeResource")
+      .type_meta("category", "Physics")
       .constructor<>()
       .base_class<PhResource>()
       .property("shapeType", &PhCollisionShapeResource::getShapeType,

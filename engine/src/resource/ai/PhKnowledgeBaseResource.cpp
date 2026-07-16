@@ -89,6 +89,7 @@ void PhKnowledgeBaseResource::onUnload() { _impl->knowledge.clear(); }
 
 PH_REGISTRATION {
   PhType<PhKnowledgeBaseResource>("PhKnowledgeBaseResource")
+      .type_meta("category", "AI")
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("extensions", "phkb")

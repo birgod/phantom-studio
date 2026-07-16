@@ -186,6 +186,7 @@ void PhScriptResource::onReload() {
 
 PH_REGISTRATION {
   PhType<PhScriptResource>("PhScriptResource")
+      .type_meta("category", "Script")
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("extensions", "py pyw js mjs lua rb pl sh ps1 r jl")

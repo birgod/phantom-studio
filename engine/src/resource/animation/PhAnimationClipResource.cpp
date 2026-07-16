@@ -19,6 +19,7 @@ bool PhAnimationClipResource::loadSource(const std::string &path) {
 
 PH_REGISTRATION {
   PhType<PhAnimationClipResource>("PhAnimationClipResource")
+      .type_meta("category", "Animation")
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("creatable", true)

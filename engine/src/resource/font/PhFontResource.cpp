@@ -330,5 +330,7 @@ PhGlyphBitmap PhFontResource::glyphBitmap(char32_t codepoint,
 // Abstract: no constructor — never offered in asset menus; concrete faces come
 // from PhFileFontResource / PhSystemFontResource.
 PH_REGISTRATION {
-  PhType<PhFontResource>("PhFontResource").base_class<PhResource>();
+  PhType<PhFontResource>("PhFontResource")
+      .base_class<PhResource>()
+      .type_meta("category", "Text");
 }

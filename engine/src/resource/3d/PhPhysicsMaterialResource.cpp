@@ -47,6 +47,7 @@ void PhPhysicsMaterialResource::setDensity(float density) {
 
 PH_REGISTRATION {
   PhType<PhPhysicsMaterialResource>("PhPhysicsMaterialResource")
+      .type_meta("category", "Physics")
       .constructor<>()
       .base_class<PhResource>()
       .property("friction", &PhPhysicsMaterialResource::getFriction,
