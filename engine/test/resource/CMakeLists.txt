@@ -38,7 +38,18 @@ set_target_properties(PhPrimitiveMesh3dTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhPrimitiveMeshResourceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPrimitiveMeshResourceTest.cpp)
+
+target_link_libraries(PhPrimitiveMeshResourceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPrimitiveMeshResourceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 ph_gtest_discover_tests(PhResourceTest)
 ph_gtest_discover_tests(PhFontTest)
 ph_gtest_discover_tests(PhPointCloudTest)
 ph_gtest_discover_tests(PhPrimitiveMesh3dTest)
+ph_gtest_discover_tests(PhPrimitiveMeshResourceTest)

@@ -3,17 +3,58 @@
 #include "PhApi.hpp"
 #include <memory>
 
+class PhMesh3d;
 class PhMesh3dResource;
 
 // Procedural primitive mesh generators. All meshes are centered at the
 // origin (Y up, right-handed), with normals, white vertex colors and UVs,
 // a single sub mesh and one material slot.
+//
+// Two layers: makeXGeometry(...) returns bare CPU geometry (PhMesh3d) for
+// parametric resources that regenerate on edit; createX(...) wraps it in a
+// PhMesh3dResource for callers that just want a one-off mesh resource.
 namespace PhPrimitiveMesh3d {
+
+// Geometry builders (GPU-free CPU data).
+
+PH_API std::shared_ptr<PhMesh3d>
+makeBoxGeometry(float width = 1.0f, float height = 1.0f, float depth = 1.0f);
+
+// XZ plane facing +Y
+PH_API std::shared_ptr<PhMesh3d> makePlaneGeometry(float width = 1.0f,
+                                                   float depth = 1.0f);
+
+PH_API std::shared_ptr<PhMesh3d>
+makeSphereGeometry(float radius = 0.5f, int segments = 32, int rings = 16);
+
+PH_API std::shared_ptr<PhMesh3d>
+makeCylinderGeometry(float radius = 0.5f, float height = 1.0f,
+                     int segments = 32);
+
+PH_API std::shared_ptr<PhMesh3d>
+makeConeGeometry(float radius = 0.5f, float height = 1.0f, int segments = 32);
+
+PH_API std::shared_ptr<PhMesh3d>
+makeTorusGeometry(float radius = 0.5f, float tubeRadius = 0.15f,
+                  int segments = 32, int rings = 16);
+
+// Y-aligned capsule: a cylinder of the given `height` (straight section) capped
+// by two hemispheres of `radius`. Total height is height + 2*radius.
+PH_API std::shared_ptr<PhMesh3d>
+makeCapsuleGeometry(float radius = 0.5f, float height = 1.0f, int segments = 32,
+                    int rings = 8);
+
+// Sphere with independent per-axis radii (a scaled sphere with corrected
+// normals). Half-extents are (radiusX, radiusY, radiusZ).
+PH_API std::shared_ptr<PhMesh3d>
+makeEllipsoidGeometry(float radiusX = 0.5f, float radiusY = 0.5f,
+                      float radiusZ = 0.5f, int segments = 32, int rings = 16);
+
+// Resource wrappers.
 
 PH_API std::shared_ptr<PhMesh3dResource>
 createBox(float width = 1.0f, float height = 1.0f, float depth = 1.0f);
 
-// XZ plane facing +Y
 PH_API std::shared_ptr<PhMesh3dResource> createPlane(float width = 1.0f,
                                                      float depth = 1.0f);
 
@@ -31,14 +72,10 @@ PH_API std::shared_ptr<PhMesh3dResource> createTorus(float radius = 0.5f,
                                                      int segments = 32,
                                                      int rings = 16);
 
-// Y-aligned capsule: a cylinder of the given `height` (straight section) capped
-// by two hemispheres of `radius`. Total height is height + 2*radius.
 PH_API std::shared_ptr<PhMesh3dResource>
 createCapsule(float radius = 0.5f, float height = 1.0f, int segments = 32,
               int rings = 8);
 
-// Sphere with independent per-axis radii (a scaled sphere with corrected
-// normals). Half-extents are (radiusX, radiusY, radiusZ).
 PH_API std::shared_ptr<PhMesh3dResource>
 createEllipsoid(float radiusX = 0.5f, float radiusY = 0.5f,
                 float radiusZ = 0.5f, int segments = 32, int rings = 16);
