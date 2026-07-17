@@ -28,8 +28,7 @@ public:
   PhProjectorComponent3d(PhProjectorComponent3d &&) = delete;
   PhProjectorComponent3d &operator=(PhProjectorComponent3d &&) = delete;
 
-  void setPerspective(float fieldOfView, float aspectRatio, float nearPlane,
-                      float farPlane);
+  void setPerspective(float fieldOfView, float nearPlane, float farPlane);
   void setOrthographic(float left, float right, float bottom, float top,
                        float nearPlane, float farPlane);
 
@@ -43,7 +42,11 @@ public:
   void setFieldOfView(float fieldOfView);
   float getFieldOfView() const;
 
-  void setAspectRatio(float aspectRatio);
+  // Native output resolution. The aspect ratio of the projection is derived
+  // from it.
+  void setResolution(const PhVector2i &resolution);
+  PhVector2i getResolution() const;
+
   float getAspectRatio() const;
 
   void setNearPlane(float nearPlane);

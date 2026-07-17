@@ -12,14 +12,16 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneObjectDirectory.hpp>
-#include <PhTendonComponent3d.hpp>
 #include <PhSceneRuntime.hpp>
+#include <PhTendonComponent3d.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -570,7 +572,7 @@ TEST(PhProjection3dTest, MatchesCameraPerspectiveProjection) {
 
 TEST(PhProjectorComponent3dTest, UsesSharedProjectionMath) {
   PhProjectorComponent3d projector;
-  projector.setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+  projector.setPerspective(60.0f, 0.1f, 100.0f);
 
   PhMatrix4f projection = projector.getProjectionMatrix();
   PhVector4f nearClip =
@@ -580,6 +582,25 @@ TEST(PhProjectorComponent3dTest, UsesSharedProjectionMath) {
 
   EXPECT_NEAR(nearClip.z() / nearClip.w(), 0.0f, 1e-5f);
   EXPECT_NEAR(farClip.z() / farClip.w(), 1.0f, 1e-5f);
+}
+
+TEST(PhProjectorComponent3dTest, DerivesAspectRatioFromResolution) {
+  PhProjectorComponent3d projector;
+
+  EXPECT_EQ(projector.getResolution(), PhVector2i(1920, 1080));
+  EXPECT_FLOAT_EQ(projector.getAspectRatio(), 16.0f / 9.0f);
+
+  projector.setResolution({1920, 1200});
+  EXPECT_FLOAT_EQ(projector.getAspectRatio(), 16.0f / 10.0f);
+
+  const PhMatrix4f projection = projector.getProjectionMatrix();
+  const float tanHalfFov = std::tan(projector.getFieldOfView() *
+                                    (std::numbers::pi_v<float> / 360.0f));
+  EXPECT_NEAR(projection(0, 0), 1.0f / ((16.0f / 10.0f) * tanHalfFov), 1e-5f);
+
+  projector.setResolution({0, 0});
+  EXPECT_EQ(projector.getResolution(), PhVector2i(1, 1));
+  EXPECT_FLOAT_EQ(projector.getAspectRatio(), 1.0f);
 }
 
 TEST(PhProjectorComponent3dTest, StoresProjectionMaskControls) {
@@ -985,7 +1006,8 @@ TEST(PhScene3dTest, PhysicsWriteBackPreservesParentLink) {
 TEST(PhNode3dTest, CreateComponentPullsInCompanions) {
   auto node = std::make_unique<PhNode3d>("MeshNode");
   // A mesh component declares the renderer as a companion, so creating it
-  // yields a drawable node with both components (Unity MeshFilter/MeshRenderer).
+  // yields a drawable node with both components (Unity
+  // MeshFilter/MeshRenderer).
   auto *mesh = node->createComponent("PhMeshComponent3d");
   ASSERT_NE(mesh, nullptr);
   EXPECT_NE(node->getComponent<PhMeshComponent3d>(), nullptr);

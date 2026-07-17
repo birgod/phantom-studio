@@ -29,6 +29,11 @@ toProjectionType(PhProjectorComponent3d::ProjectionType type) {
              : PhProjection3d::Type::Perspective;
 }
 
+float aspectRatioOf(const PhVector2i &resolution) {
+  return static_cast<float>(resolution.x()) /
+         static_cast<float>(resolution.y());
+}
+
 PhProjectorComponent3d::ProjectionType
 toProjectorProjectionType(PhProjection3d::Type type) {
   return type == PhProjection3d::Type::Orthographic
@@ -167,6 +172,7 @@ float visualizationHitDistance(const ProjectionVisualization &visualization,
 
 struct PhProjectorComponent3d::Impl {
   PhProjection3d projection;
+  PhVector2i resolution = PhVector2i(1920, 1080);
   PhResourceRef<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
@@ -182,21 +188,21 @@ struct PhProjectorComponent3d::Impl {
 };
 
 PhProjectorComponent3d::PhProjectorComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->projection.setAspectRatio(aspectRatioOf(_impl->resolution));
+}
 
 PhProjectorComponent3d::~PhProjectorComponent3d() = default;
 
-void PhProjectorComponent3d::setPerspective(float fieldOfView,
-                                            float aspectRatio, float nearPlane,
+void PhProjectorComponent3d::setPerspective(float fieldOfView, float nearPlane,
                                             float farPlane) {
   if (_impl->projection.getType() == PhProjection3d::Type::Perspective &&
       _impl->projection.getFieldOfView() == fieldOfView &&
-      _impl->projection.getAspectRatio() == aspectRatio &&
       _impl->projection.getNearPlane() == nearPlane &&
       _impl->projection.getFarPlane() == farPlane)
     return;
-  _impl->projection.setPerspective(fieldOfView, aspectRatio, nearPlane,
-                                   farPlane);
+  _impl->projection.setPerspective(
+      fieldOfView, aspectRatioOf(_impl->resolution), nearPlane, farPlane);
   notifyPropertyChanged("projection");
 }
 
@@ -253,11 +259,19 @@ float PhProjectorComponent3d::getFieldOfView() const {
   return _impl->projection.getFieldOfView();
 }
 
-void PhProjectorComponent3d::setAspectRatio(float aspectRatio) {
-  if (_impl->projection.getAspectRatio() == aspectRatio)
+void PhProjectorComponent3d::setResolution(const PhVector2i &resolution) {
+  const PhVector2i clamped(std::max(resolution.x(), 1),
+                           std::max(resolution.y(), 1));
+  if (_impl->resolution == clamped)
     return;
-  _impl->projection.setAspectRatio(aspectRatio);
+  _impl->resolution = clamped;
+  _impl->projection.setAspectRatio(aspectRatioOf(clamped));
+  notifyPropertyChanged("resolution");
   notifyPropertyChanged("aspectRatio");
+}
+
+PhVector2i PhProjectorComponent3d::getResolution() const {
+  return _impl->resolution;
 }
 
 float PhProjectorComponent3d::getAspectRatio() const {
@@ -534,6 +548,12 @@ PH_REGISTRATION {
       .property_meta("min", 1.0f)
       .property_meta("max", 179.0f)
       .property_meta("widget", "slider")
+      .property("resolution", &PhProjectorComponent3d::getResolution,
+                &PhProjectorComponent3d::setResolution)
+      .property_meta("min", 1)
+      .readonly_property(
+          "aspectRatio",
+          [](const PhProjectorComponent3d &p) { return p.getAspectRatio(); })
       .property("nearPlane", &PhProjectorComponent3d::getNearPlane,
                 &PhProjectorComponent3d::setNearPlane)
       .property_meta("step", 0.1f)
