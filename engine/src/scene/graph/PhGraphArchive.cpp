@@ -4,7 +4,7 @@
 #include "PhFile.hpp"
 #include "PhGraphConnection.hpp"
 #include "PhGraphContainer.hpp"
-#include "PhGraphIdRemap.hpp"
+#include "PhSceneIdRemap.hpp"
 #include "PhGraphInterfaceNode.hpp"
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
@@ -180,7 +180,7 @@ std::shared_ptr<PhGraphNode> PhGraphArchive::createNode(const PhArchive &node) {
 std::shared_ptr<PhGraphNode>
 PhGraphArchive::instantiateNode(const PhArchive &node) {
   PhArchive fresh = node;
-  PhGraphIdRemap::freshen(fresh);
+  PhSceneIdRemap::freshen(fresh);
   return createNodeImpl(fresh, makeResolver(nullptr));
 }
 

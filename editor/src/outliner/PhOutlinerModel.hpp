@@ -117,6 +117,17 @@ public:
   Q_INVOKABLE QString saveNodeAsPrefab(const QModelIndex &index,
                                        const QString &destFolder);
   Q_INVOKABLE void removeNode(const QModelIndex &index);
+  // Copy the item next to itself, under fresh object ids. References inside the
+  // copied subtree follow the copy; references leaving it are preserved.
+  Q_INVOKABLE QModelIndex duplicateNode(const QModelIndex &index);
+  // Clipboard: the item is serialized as a text archive, so a copy survives
+  // across scenes and outside the editor. Paste lands under the target item
+  // (a scene row pastes at its root), rejecting mismatched scene kinds.
+  Q_INVOKABLE bool copyNode(const QModelIndex &index);
+  Q_INVOKABLE bool cutNode(const QModelIndex &index);
+  Q_INVOKABLE QModelIndex pasteNode(const QModelIndex &index);
+  Q_INVOKABLE bool canDuplicate(const QModelIndex &index) const;
+  Q_INVOKABLE bool canPaste(const QModelIndex &index) const;
   Q_INVOKABLE void renameNode(const QModelIndex &index, const QString &name);
   // Rename dispatch shared by the inline editor: nodes rename in place, scenes
   // delegate to the main window (the name is asset-backed).
@@ -195,6 +206,10 @@ signals:
   void requestCreateGraphNode(const QString &typeName,
                               const QModelIndex &parent);
   void requestDelete(const QModelIndex &index);
+  void requestDuplicate(const QModelIndex &index);
+  void requestCopy(const QModelIndex &index);
+  void requestCut(const QModelIndex &index);
+  void requestPaste(const QModelIndex &index);
   void requestSavePrefab(const QModelIndex &index);
   void prefabSaveFinished(const QString &path, bool saved);
   // A context-menu action asked the view to start inline-renaming a row.
@@ -242,6 +257,11 @@ private:
   bool runSceneTask(const std::string &sceneId,
                     std::function<void(PhScene &)> task,
                     bool refreshWhenThreaded = true);
+  // Blocking variant for edits whose result the caller needs before returning
+  // (the new node's id, the copied text). Threaded runtimes marshal the task to
+  // their loop thread and wait for it.
+  bool runSceneTaskSync(const std::string &sceneId,
+                        std::function<void(PhScene &)> task);
 
   bool acceptsScene(const std::string &sceneId, const QString &name) const;
   bool itemMatchesSearch(const Item *item) const;

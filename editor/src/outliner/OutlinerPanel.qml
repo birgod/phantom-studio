@@ -95,6 +95,18 @@ Rectangle {
             selModel.clearCurrentIndex()
             outlinerPanel.syncTreeView()
         }
+        function onRequestDuplicate(index) {
+            outlinerPanel.duplicateAt(index)
+        }
+        function onRequestCopy(index) {
+            outlinerModel.copyNode(index)
+        }
+        function onRequestCut(index) {
+            outlinerPanel.cutAt(index)
+        }
+        function onRequestPaste(index) {
+            outlinerPanel.pasteInto(index)
+        }
         function onRequestSavePrefab(index) {
             outlinerModel.saveNodeAsPrefab(index, assetModel.currentPath)
         }
@@ -150,6 +162,26 @@ Rectangle {
         outlinerModel.rebuild()
         if (!selectByStableKey(newKey))
             syncTreeView()
+    }
+
+    // The copy lands as a new row, so reuse the creation bookkeeping: expand
+    // its parent, rebuild, and make the copy the current row.
+    function duplicateAt(index) {
+        var newIdx = outlinerModel.duplicateNode(index)
+        rebuildAfterCreation(newIdx, outlinerModel.parentIndex(index))
+    }
+
+    function pasteInto(index) {
+        prepareCreation(index)
+        var newIdx = outlinerModel.pasteNode(index)
+        rebuildAfterCreation(newIdx, index)
+    }
+
+    function cutAt(index) {
+        if (outlinerModel.cutNode(index)) {
+            selModel.clearCurrentIndex()
+            syncTreeView()
+        }
     }
 
     function restoreExpandedRows() {
@@ -284,6 +316,27 @@ Rectangle {
                     var row = treeView.currentRow
                     if (row < 0)
                         return
+                    var idx = treeView.index(row, 0)
+                    if (event.modifiers & Qt.ControlModifier) {
+                        switch (event.key) {
+                        case Qt.Key_D:
+                            outlinerPanel.duplicateAt(idx)
+                            event.accepted = true
+                            return
+                        case Qt.Key_C:
+                            outlinerModel.copyNode(idx)
+                            event.accepted = true
+                            return
+                        case Qt.Key_X:
+                            outlinerPanel.cutAt(idx)
+                            event.accepted = true
+                            return
+                        case Qt.Key_V:
+                            outlinerPanel.pasteInto(idx)
+                            event.accepted = true
+                            return
+                        }
+                    }
                     switch (event.key) {
                     case Qt.Key_Down:
                         outlinerPanel.selectRow(row + 1)

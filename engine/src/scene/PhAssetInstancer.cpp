@@ -185,7 +185,7 @@ loadContainer(PhAssetInstancer &self, const std::string &assetPath) {
 
 PhNode3d *PhAssetInstancer::instantiate3d(const PhDropPayload &payload) {
   if (endsWith(payload.path, ".prefab"))
-    return PhScene3dArchive::loadPrefab(payload.path);
+    return PhScene3dArchive::instantiatePrefab(payload.path);
 
   // Plugin-registered whole-file importers (e.g. MuJoCo MJCF) take precedence
   // over built-in container handling. This handles both a raw file drop and an
@@ -246,7 +246,7 @@ PhNode2d *PhAssetInstancer::instantiate2d(const PhDropPayload &payload,
   PhNode2d *node = nullptr;
 
   if (endsWith(payload.path, ".prefab")) {
-    node = PhScene2dArchive::loadPrefab(payload.path);
+    node = PhScene2dArchive::instantiatePrefab(payload.path);
   } else if (auto factory = lookup2d(payload.typeName)) {
     node = factory(payload, *this);
   } else if (auto *as = assetServer()) {

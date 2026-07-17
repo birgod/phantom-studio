@@ -1,4 +1,4 @@
-#include "PhGraphIdRemap.hpp"
+#include "PhSceneIdRemap.hpp"
 #include "PhArchive.hpp"
 #include "PhRandom.hpp"
 #include <string>
@@ -26,30 +26,29 @@ void collectIds(const PhArchive &node, IdMap &ids) {
   }
 }
 
-bool isReference(const std::string &key) {
-  return key == "id" || key == "fromPortId" || key == "toPortId" ||
-         key == "externalPortId" || key == "proxyPortId";
-}
-
 void applyIds(PhArchive &node, const IdMap &ids) {
   if (node.isObject()) {
     for (auto &member : node.members()) {
-      if (member.second.isString() && isReference(member.first)) {
-        auto it = ids.find(member.second.asString());
-        if (it != ids.end())
+      if (member.second.isString()) {
+        if (auto it = ids.find(member.second.asString()); it != ids.end())
           member.second = PhArchive(it->second);
       }
       applyIds(member.second, ids);
     }
   } else if (node.isArray()) {
-    for (auto &element : node.elements())
+    for (auto &element : node.elements()) {
+      if (element.isString()) {
+        if (auto it = ids.find(element.asString()); it != ids.end())
+          element = PhArchive(it->second);
+      }
       applyIds(element, ids);
+    }
   }
 }
 
 } // namespace
 
-void PhGraphIdRemap::freshen(PhArchive &nodeArchive) {
+void PhSceneIdRemap::freshen(PhArchive &nodeArchive) {
   IdMap ids;
   collectIds(nodeArchive, ids);
   applyIds(nodeArchive, ids);

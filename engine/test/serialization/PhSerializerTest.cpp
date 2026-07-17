@@ -12,6 +12,7 @@
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
+#include "PhSceneIdRemap.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -522,6 +523,31 @@ TEST(PhSceneArchiveTest, ContainerPublishAndInstantiate) {
   rs.finalize();
 }
 
+// Freshening rewrites the archive's own ids and every reference to them, while
+// references leaving the archive keep pointing at their original target.
+TEST(PhSceneIdRemapTest, RewiresInternalRefsAndKeepsExternalOnes) {
+  PhArchive root = PhArchive::object();
+  root["id"] = PhArchive(std::string("root-id"));
+  PhArchive children = PhArchive::array();
+  PhArchive child = PhArchive::object();
+  child["id"] = PhArchive(std::string("child-id"));
+  // A ref to a sibling inside the archive, and one to a resource outside it.
+  child["connectedBody"] = PhArchive(std::string("root-id"));
+  child["texture"] = PhArchive(std::string("outside-id"));
+  children.push(std::move(child));
+  root["children"] = std::move(children);
+
+  PhArchive fresh = root;
+  PhSceneIdRemap::freshen(fresh);
+
+  const std::string newRootId = fresh["id"].asString();
+  PhArchive &newChild = fresh["children"].elements()[0];
+  EXPECT_NE(newRootId, "root-id");
+  EXPECT_NE(newChild["id"].asString(), "child-id");
+  EXPECT_EQ(newChild["connectedBody"].asString(), newRootId);
+  EXPECT_EQ(newChild["texture"].asString(), "outside-id");
+}
+
 // A node subtree round-trips through a .prefab file on disk.
 TEST(PhSceneArchiveTest, PrefabFileRoundtrip) {
   auto *root = new PhNode3d("Prefab");
@@ -534,7 +560,7 @@ TEST(PhSceneArchiveTest, PrefabFileRoundtrip) {
   const std::string path = "/tmp/ph_test_prefab.prefab";
   ASSERT_TRUE(PhScene3dArchive::savePrefab(*root, path));
 
-  PhNode3d *loaded = PhScene3dArchive::loadPrefab(path);
+  PhNode3d *loaded = PhScene3dArchive::instantiatePrefab(path);
   ASSERT_NE(loaded, nullptr);
   EXPECT_EQ(loaded->getName(), "Prefab");
   EXPECT_FLOAT_EQ(loaded->transform().position().x(), 3.f);
@@ -542,8 +568,17 @@ TEST(PhSceneArchiveTest, PrefabFileRoundtrip) {
   ASSERT_EQ(loaded->getChildCount(), 1u);
   EXPECT_EQ(loaded->getChild(0)->getTag(), "leaf");
 
+  // Instantiating is id-fresh, so the same prefab can be dropped repeatedly
+  // into the scene that already holds the original.
+  PhNode3d *second = PhScene3dArchive::instantiatePrefab(path);
+  ASSERT_NE(second, nullptr);
+  EXPECT_NE(loaded->getId(), root->getId());
+  EXPECT_NE(loaded->getId(), second->getId());
+  EXPECT_NE(loaded->getChild(0)->getId(), second->getChild(0)->getId());
+
   delete root;
   delete loaded;
+  delete second;
 }
 
 // The same archive serializes identically through any backend format.

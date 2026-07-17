@@ -16,12 +16,18 @@ class PhSceneContainer3dResource;
 // unit: saveNode/createNode round-trip any node and its descendants.
 class PH_API PhScene3dArchive {
 public:
+  // Restores the archive as-is, keeping the stored object ids. Use when the
+  // subtree is the only copy (loading a scene).
   static PhArchive saveNode(const PhNode3d &node);
   static PhNode3d *createNode(const PhArchive &node);
 
+  // Restores the archive under fresh object ids (see PhSceneIdRemap). Use when
+  // the original may still be in the scene: prefab drops, duplicate, paste.
+  static PhNode3d *instantiateNode(const PhArchive &node);
+
   // Prefab file I/O: a prefab is just a node subtree on disk.
   static bool savePrefab(const PhNode3d &node, const std::string &path);
-  static PhNode3d *loadPrefab(const std::string &path);
+  static PhNode3d *instantiatePrefab(const std::string &path);
 
   // Instantiate an imported container's node graph as a PhNode3d hierarchy.
   // Each primitive becomes a node with a PhMeshRendererComponent3d that

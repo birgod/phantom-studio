@@ -16,6 +16,7 @@
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
 #include "PhSceneContainer3dResource.hpp"
+#include "PhSceneIdRemap.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -206,6 +207,12 @@ PhNode3d *PhScene3dArchive::createNode(const PhArchive &node) {
   return createNodeImpl(node, makeResolver(nullptr, nullptr));
 }
 
+PhNode3d *PhScene3dArchive::instantiateNode(const PhArchive &node) {
+  PhArchive fresh = node;
+  PhSceneIdRemap::freshen(fresh);
+  return createNodeImpl(fresh, makeResolver(nullptr, nullptr));
+}
+
 PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene) {
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
   PhArchive root =
@@ -263,7 +270,7 @@ bool PhScene3dArchive::savePrefab(const PhNode3d &node,
   return file.write(saveNode(node).dump(formatForScene(path)));
 }
 
-PhNode3d *PhScene3dArchive::loadPrefab(const std::string &path) {
+PhNode3d *PhScene3dArchive::instantiatePrefab(const std::string &path) {
   PhFile file(path);
   if (!file.open(PhFile::ReadOnly | PhFile::Text))
     return nullptr;
@@ -271,7 +278,7 @@ PhNode3d *PhScene3dArchive::loadPrefab(const std::string &path) {
   PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
   if (!ok)
     return nullptr;
-  return createNode(node);
+  return instantiateNode(node);
 }
 
 bool PhScene3dArchive::saveToFile(const PhScene3d &scene,
