@@ -79,6 +79,7 @@ void PhSceneView::setSceneId(std::string sceneId) {
   _sceneId = std::move(sceneId);
   if (_sceneId.empty())
     _runtime.reset();
+  resetHoverCoalescing();
   update();
 }
 
@@ -287,20 +288,56 @@ void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void PhSceneView::hoverEnterEvent(QHoverEvent *) { onHoverEntered(); }
-void PhSceneView::hoverLeaveEvent(QHoverEvent *) { onHoverLeft(); }
+
+void PhSceneView::hoverLeaveEvent(QHoverEvent *) {
+  resetHoverCoalescing();
+  onHoverLeft();
+}
 
 void PhSceneView::hoverMoveEvent(QHoverEvent *e) {
-  const float x = static_cast<float>(e->position().x());
-  const float y = static_cast<float>(e->position().y());
-  postViewportEvent(
-      PhMouseMoveEvent{.x = x,
-                       .y = y,
-                       .dx = 0.0f,
-                       .dy = 0.0f,
-                       .modifiers =
-                           PhInputTranslator::toPhModifiers(e->modifiers())},
-      [this, x, y](bool) { onHoverMoved(x, y); });
+  postHoverMove(static_cast<float>(e->position().x()),
+                static_cast<float>(e->position().y()),
+                PhInputTranslator::toPhModifiers(e->modifiers()));
   update();
+}
+
+void PhSceneView::resetHoverCoalescing() {
+  _hoverPending = false;
+  _hasHoverPosted = false;
+}
+
+void PhSceneView::postHoverMove(float x, float y, uint32_t modifiers) {
+  const QPointF pos(x, y);
+
+  // A hover move that does not move the cursor cannot change any hover state.
+  if (_hasHoverPosted && pos == _hoverPostedPos)
+    return;
+
+  // Fold into the pending slot while a round trip is outstanding: only the
+  // newest position matters, and it is posted when the in-flight one returns.
+  if (_hoverInFlight) {
+    _hoverPending = true;
+    _hoverPendingPos = pos;
+    _hoverPendingModifiers = modifiers;
+    return;
+  }
+
+  _hoverInFlight = true;
+  _hasHoverPosted = true;
+  _hoverPostedPos = pos;
+  postViewportEvent(
+      PhMouseMoveEvent{
+          .x = x, .y = y, .dx = 0.0f, .dy = 0.0f, .modifiers = modifiers},
+      [this, x, y](bool) {
+        _hoverInFlight = false;
+        onHoverMoved(x, y);
+        if (!_hoverPending)
+          return;
+        _hoverPending = false;
+        postHoverMove(static_cast<float>(_hoverPendingPos.x()),
+                      static_cast<float>(_hoverPendingPos.y()),
+                      _hoverPendingModifiers);
+      });
 }
 
 void PhSceneView::wheelEvent(QWheelEvent *e) {

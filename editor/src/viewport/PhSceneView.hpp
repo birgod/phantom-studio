@@ -93,6 +93,14 @@ private slots:
 private:
   void postViewportEvent(PhEvent event,
                          std::function<void(bool)> completion = {});
+  // Hover moves arrive at the mouse poll rate, far above the scene step rate.
+  // Posting each one floods the runtime mailbox and, because any task that ran
+  // marks the scene maybe-dirty, defeats render-on-demand and forces a full
+  // object-directory rebuild every step. Keep at most one round trip in flight
+  // and remember only the newest position, so the runtime sees hover moves at
+  // its own pace while the final position is still always delivered.
+  void postHoverMove(float x, float y, uint32_t modifiers);
+  void resetHoverCoalescing();
   void releaseResources() override final;
   // Computes a time-windowed average from the frames counted since the last
   // sample, then emits renderFpsChanged(). Runs on the GUI thread (timer).
@@ -118,4 +126,13 @@ private:
   std::chrono::steady_clock::time_point _lastRenderTime{};
   // GUI-thread timer that samples the rate and refreshes QML bindings.
   QTimer *_fpsTimer = nullptr;
+
+  // Hover-move coalescing state; GUI thread only (completions are marshaled
+  // back to it), so no synchronization is needed.
+  bool _hoverInFlight = false;
+  bool _hoverPending = false;
+  bool _hasHoverPosted = false;
+  QPointF _hoverPostedPos;
+  QPointF _hoverPendingPos;
+  uint32_t _hoverPendingModifiers = 0;
 };
