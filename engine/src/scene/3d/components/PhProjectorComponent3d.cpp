@@ -185,6 +185,9 @@ struct PhProjectorComponent3d::Impl {
   std::unique_ptr<PhGpuTexture> occlusionDepthTarget;
   std::unique_ptr<PhGpuSampler> occlusionDepthSampler;
   bool active = false;
+
+  uint64_t occlusionSignature = 0;
+  bool occlusionRendered = false;
 };
 
 PhProjectorComponent3d::PhProjectorComponent3d()
@@ -450,7 +453,18 @@ bool PhProjectorComponent3d::prepareOcclusionResources() {
   _impl->occlusionColorTarget = std::move(color);
   _impl->occlusionDepthTarget = std::move(depth);
   _impl->occlusionDepthSampler = std::move(sampler);
+  // The fresh targets hold no depth yet, so nothing cached may be reused.
+  _impl->occlusionRendered = false;
   return true;
+}
+
+bool PhProjectorComponent3d::occlusionMapMatches(uint64_t signature) const {
+  return _impl->occlusionRendered && _impl->occlusionSignature == signature;
+}
+
+void PhProjectorComponent3d::markOcclusionMapRendered(uint64_t signature) {
+  _impl->occlusionSignature = signature;
+  _impl->occlusionRendered = true;
 }
 
 PhGpuTexture *PhProjectorComponent3d::getOcclusionColorTarget() const {

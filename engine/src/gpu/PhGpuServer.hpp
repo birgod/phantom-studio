@@ -4,8 +4,10 @@
 #include "PhGpuTexture.hpp"
 #include "PhObject.hpp"
 #include "PhSubsystem.hpp"
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 class PhGpuDevice;
 
@@ -35,6 +37,14 @@ public:
   // MSAA sample count shared by all scene render passes
   // (highest device-supported count up to 4x, clamped at initialization)
   PhGpuSampleCount getMsaaSampleCount() const;
+
+  // Run at the start of finalize(), before the device is destroyed. Caches that
+  // outlive this server (e.g. pipelines shared by every instance of a
+  // component) register here to release their GPU objects while the device is
+  // still alive, instead of leaking them and then binding them against the next
+  // device. Handlers are dropped with the server, so a cache re-registers when
+  // it next builds against a new one.
+  void addDeviceTeardownHandler(std::function<void()> handler);
 
   // Serializes all GPU render/download work across threads (runtime loop
   // threads, thumbnail worker, offscreen previews, render-texture readback).

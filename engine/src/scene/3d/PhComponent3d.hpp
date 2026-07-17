@@ -109,6 +109,13 @@ public:
 
   virtual void renderDepth3d(const PhDepthRender3dContext &context) {}
 
+  // Hash of everything renderDepth3d would rasterize (geometry identity, its
+  // data version, where it sits). Projector occlusion maps are re-rendered only
+  // when this changes, so any component that draws in renderDepth3d must
+  // override this too, or its edits will not reach those maps. Components that
+  // draw nothing return 0.
+  virtual uint64_t depthSignature() const { return 0; }
+
   // Editor-only visualization (gizmos, camera frustums, light shapes). Called
   // only in the editor render mode, after geometry, so components can append to
   // the shared primitive batch in `context`. Default: nothing. Plugin

@@ -86,6 +86,11 @@ public:
   PhGpuTexture *getOcclusionColorTarget() const;
   PhGpuTexture *getOcclusionDepthTarget() const;
 
+  // Occlusion map reuse. The signature covers every input the map is rendered
+  // from, so a match means re-rendering would reproduce the same depth exactly.
+  bool occlusionMapMatches(uint64_t signature) const;
+  void markOcclusionMapRendered(uint64_t signature);
+
   bool getRenderData(PhProjectorRenderData &out);
 
   void renderGizmo(const PhEditorDrawContext &context) override;

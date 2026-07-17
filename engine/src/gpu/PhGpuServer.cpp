@@ -8,6 +8,7 @@ struct PhGpuServer::Impl {
   std::unique_ptr<PhGpuDevice> device;
   PhGpuSampleCount msaaSampleCount = PhGpuSampleCount::Count1;
   bool initialized = false;
+  std::vector<std::function<void()>> deviceTeardownHandlers;
 };
 
 namespace {
@@ -48,12 +49,24 @@ void PhGpuServer::finalize() {
   if (!_impl->initialized)
     return;
 
+  // Let long-lived caches drop their pipelines and shaders while the device can
+  // still destroy them.
+  for (auto &handler : _impl->deviceTeardownHandlers)
+    if (handler)
+      handler();
+  _impl->deviceTeardownHandlers.clear();
+
   if (_impl->device) {
     _impl->device->finalize();
     _impl->device.reset();
   }
 
   _impl->initialized = false;
+}
+
+void PhGpuServer::addDeviceTeardownHandler(std::function<void()> handler) {
+  if (handler)
+    _impl->deviceTeardownHandlers.push_back(std::move(handler));
 }
 
 bool PhGpuServer::isInitialized() const { return _impl->initialized; }

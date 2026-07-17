@@ -134,6 +134,9 @@ private:
                   uint32_t viewportWidth, uint32_t viewportHeight,
                   const std::vector<PhProjectorRenderData> *projectors);
   void renderDepthNode(PhNode3d *node, const PhDepthRender3dContext &context);
+  // Hash of everything renderDepthNode would rasterize in this mode. Mirrors
+  // its traversal, so what the maps are cached against is what gets drawn.
+  uint64_t depthGeometrySignature(PhScene3dRenderMode mode) const;
   void renderProjectorDepthMapsLocked(PhGpuCommandBuffer &commandBuffer,
                                       PhScene3dRenderMode mode);
 

@@ -2,7 +2,6 @@
 #include "PhActuatorComponent3d.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhColliderComponent3d.hpp"
-#include "PhTendonComponent3d.hpp"
 #include "PhCollisionShapeResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
@@ -11,6 +10,7 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhGridRendererComponent3d.hpp"
+#include "PhHash.hpp"
 #include "PhJointComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
@@ -21,6 +21,7 @@
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
 #include "PhRigidBodyComponent3d.hpp"
+#include "PhTendonComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -420,9 +421,24 @@ void PhScene3d::renderProjectorDepthMapsLocked(
     PhGpuCommandBuffer &commandBuffer, PhScene3dRenderMode mode) {
   std::vector<PhProjectorComponent3d *> projectors;
   collectProjectorComponents(getRootNode(), mode, projectors);
+  if (projectors.empty())
+    return;
+
+  const uint64_t geometry = depthGeometrySignature(mode);
 
   for (auto *projector : projectors) {
     if (!projector || !projector->prepareOcclusionResources())
+      continue;
+
+    // The map is a function of the projector's view-projection and the geometry
+    // in front of it, and of nothing else: not the viewing camera, not time. So
+    // it is re-rendered only when one of those actually changes. That covers
+    // both every camera and viewport within a step and every step in which
+    // nothing moved.
+    uint64_t signature = geometry;
+    PhHash::combineFloats(signature,
+                          projector->getViewProjectionMatrix().data(), 16);
+    if (projector->occlusionMapMatches(signature))
       continue;
 
     auto *color = projector->getOcclusionColorTarget();
@@ -451,6 +467,7 @@ void PhScene3d::renderProjectorDepthMapsLocked(
                                             : PhRender3dMode::Runtime};
     renderDepthNode(getRootNode(), ctx);
     commandBuffer.endRenderPass();
+    projector->markOcclusionMapRendered(signature);
   }
 }
 
@@ -593,6 +610,41 @@ void PhScene3d::renderNode(
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition,
                mode, viewportWidth, viewportHeight, projectors);
+}
+
+namespace {
+
+// Mirrors renderDepthNode's filtering: the signature must cover exactly the
+// nodes and components that pass would draw, no more and no less.
+void accumulateDepthSignature(const PhNode3d *node, PhScene3dRenderMode mode,
+                              uint64_t &seed) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  if (mode == PhScene3dRenderMode::Runtime &&
+      node->hasFlag(PhNodeFlag::EditorOnly))
+    return;
+
+  for (const auto *c : node->getAllComponents()) {
+    if (!c || !c->isEnabled())
+      continue;
+    if (mode == PhScene3dRenderMode::Runtime &&
+        c->hasFlag(PhComponentFlag::EditorOnly))
+      continue;
+    const uint64_t contribution = c->depthSignature();
+    if (contribution != 0)
+      PhHash::combine(seed, contribution);
+  }
+
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    accumulateDepthSignature(node->getChild(i), mode, seed);
+}
+
+} // namespace
+
+uint64_t PhScene3d::depthGeometrySignature(PhScene3dRenderMode mode) const {
+  uint64_t seed = 0;
+  accumulateDepthSignature(getRootNode(), mode, seed);
+  return seed;
 }
 
 void PhScene3d::renderDepthNode(PhNode3d *node,

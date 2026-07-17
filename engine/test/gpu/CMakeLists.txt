@@ -9,3 +9,15 @@ set_target_properties(PhWindowOutputTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhWindowOutputTest)
+
+add_executable(PhProjectorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectorRenderTest.cpp)
+
+target_link_libraries(PhProjectorRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhProjectorRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhProjectorRenderTest)

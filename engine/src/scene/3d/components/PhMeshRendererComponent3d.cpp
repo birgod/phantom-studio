@@ -9,22 +9,31 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuShader.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhHash.hpp"
 #include "PhMaterial3dResource.hpp"
-#include "PhMeshComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <span>
+#include <vector>
+
+// Projectors are shaded in one pass over a batch of up to MAX_PROJECTORS,
+// rather than one additive draw each. Must match MAX_PROJECTORS in
+// projector.vert.hlsl / projector.frag.hlsl.
+static constexpr size_t MAX_PROJECTORS = 4;
 
 struct ProjectorTransformBlock {
   float mvp[16];
   float model[16];
-  float projectorViewProjection[16];
+  float projectorViewProjection[MAX_PROJECTORS][16];
 };
-static_assert(sizeof(ProjectorTransformBlock) == 192,
-              "ProjectorTransformBlock must be 192 bytes");
+static_assert(sizeof(ProjectorTransformBlock) == 384,
+              "ProjectorTransformBlock must be 384 bytes");
 
 struct ProjectorDepthTransformBlock {
   float mvp[16];
@@ -32,13 +41,20 @@ struct ProjectorDepthTransformBlock {
 static_assert(sizeof(ProjectorDepthTransformBlock) == 64,
               "ProjectorDepthTransformBlock must be 64 bytes");
 
-struct ProjectorBlock {
+struct ProjectorSlot {
   float color[4];
   float params[4];
   float position[4];
   float occlusion[4];
 };
-static_assert(sizeof(ProjectorBlock) == 64, "ProjectorBlock must be 64 bytes");
+static_assert(sizeof(ProjectorSlot) == 64, "ProjectorSlot must be 64 bytes");
+
+struct ProjectorBlock {
+  ProjectorSlot projectors[MAX_PROJECTORS];
+  int32_t projectorCount[4];
+};
+static_assert(sizeof(ProjectorBlock) == 272,
+              "ProjectorBlock must be 272 bytes");
 
 namespace {
 
@@ -47,11 +63,32 @@ struct ProjectorPipelineCache {
   std::shared_ptr<PhGpuPipeline> pipeline;
   std::unique_ptr<PhGpuShader> depthShader;
   std::shared_ptr<PhGpuPipeline> depthPipeline;
+  // The server whose teardown this cache is hooked into. Null once that server
+  // has torn down, so a later one re-registers.
+  PhGpuServer *teardownServer = nullptr;
 };
 
 ProjectorPipelineCache &projectorPipelineCache() {
   static ProjectorPipelineCache cache;
   return cache;
+}
+
+// The cache is shared by every mesh renderer and outlives the GPU server, so
+// its pipelines must be dropped before the device they belong to is destroyed.
+void ensureTeardownRegistered(PhGpuServer &server) {
+  auto &cache = projectorPipelineCache();
+  if (cache.teardownServer == &server)
+    return;
+
+  cache.teardownServer = &server;
+  server.addDeviceTeardownHandler([] {
+    auto &cache = projectorPipelineCache();
+    cache.pipeline.reset();
+    cache.shader.reset();
+    cache.depthPipeline.reset();
+    cache.depthShader.reset();
+    cache.teardownServer = nullptr;
+  });
 }
 
 bool ensureProjectorPipeline() {
@@ -63,6 +100,7 @@ bool ensureProjectorPipeline() {
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
+  ensureTeardownRegistered(*gs);
 
   auto shader = device->newShader();
   if (!shader->loadVertexBytecodeFromFile("exe://shader/projector.vert.spv") ||
@@ -70,7 +108,8 @@ bool ensureProjectorPipeline() {
     return false;
 
   shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(2);
+  // Per projector slot: the projected texture plus its occlusion depth map.
+  shader->setFragmentSamplerCount(MAX_PROJECTORS * 2);
   shader->setFragmentUniformBufferCount(1);
   if (!shader->create() || !shader->isValid())
     return false;
@@ -110,7 +149,9 @@ bool ensureProjectorPipeline() {
   desc.depthCompareOp = PhGpuCompareOp::LessOrEqual;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
   desc.blendEnable = true;
-  desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+  // The pass folds its batch into a premultiplied color, so it composites with
+  // One rather than SrcAlpha; see the derivation in projector.frag.hlsl.
+  desc.srcColorBlendFactor = PhGpuBlendFactor::One;
   desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
   desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
@@ -133,6 +174,7 @@ bool ensureProjectorDepthPipeline() {
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
+  ensureTeardownRegistered(*gs);
 
   auto shader = device->newShader();
   if (!shader->loadVertexBytecodeFromFile(
@@ -181,39 +223,57 @@ bool ensureProjectorDepthPipeline() {
   return true;
 }
 
-void bindProjectorPass(PhGpuCommandBuffer &commandBuffer,
-                       const PhMaterialRenderContext &materialContext,
-                       const PhProjectorRenderData &projector) {
+void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
+                        const PhMaterialRenderContext &materialContext,
+                        std::span<const PhProjectorRenderData *const> batch) {
   auto &cache = projectorPipelineCache();
   commandBuffer.bindGraphicsPipeline(*cache.pipeline);
 
   ProjectorTransformBlock tb{};
   std::memcpy(tb.mvp, materialContext.mvp.data(), sizeof(tb.mvp));
   std::memcpy(tb.model, materialContext.modelMatrix.data(), sizeof(tb.model));
-  std::memcpy(tb.projectorViewProjection, projector.viewProjection.data(),
-              sizeof(tb.projectorViewProjection));
-  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
-  commandBuffer.pushVertexUniformData(0, tbData);
 
   ProjectorBlock pb{};
-  pb.color[0] = projector.color.r;
-  pb.color[1] = projector.color.g;
-  pb.color[2] = projector.color.b;
-  pb.color[3] = projector.color.a;
-  pb.params[0] = projector.intensity;
-  pb.params[1] = projector.opacity;
-  pb.params[2] = projector.angleFadeStart;
-  pb.params[3] = projector.angleFadeEnd;
-  pb.position[0] = projector.position.x();
-  pb.position[1] = projector.position.y();
-  pb.position[2] = projector.position.z();
-  pb.position[3] = 1.0f;
-  pb.occlusion[0] = projector.occlusionBias;
+  pb.projectorCount[0] = static_cast<int32_t>(batch.size());
+
+  for (size_t i = 0; i < batch.size(); ++i) {
+    const PhProjectorRenderData &projector = *batch[i];
+    std::memcpy(tb.projectorViewProjection[i], projector.viewProjection.data(),
+                sizeof(tb.projectorViewProjection[i]));
+
+    ProjectorSlot &slot = pb.projectors[i];
+    slot.color[0] = projector.color.r;
+    slot.color[1] = projector.color.g;
+    slot.color[2] = projector.color.b;
+    slot.color[3] = projector.color.a;
+    slot.params[0] = projector.intensity;
+    slot.params[1] = projector.opacity;
+    slot.params[2] = projector.angleFadeStart;
+    slot.params[3] = projector.angleFadeEnd;
+    slot.position[0] = projector.position.x();
+    slot.position[1] = projector.position.y();
+    slot.position[2] = projector.position.z();
+    slot.position[3] = 1.0f;
+    slot.occlusion[0] = projector.occlusionBias;
+  }
+
+  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
+  commandBuffer.pushVertexUniformData(0, tbData);
   PhByteArray pbData(reinterpret_cast<const uint8_t *>(&pb), sizeof(pb));
   commandBuffer.pushFragmentUniformData(0, pbData);
-  commandBuffer.bindFragmentSampler(0, *projector.texture, *projector.sampler);
-  commandBuffer.bindFragmentSampler(1, *projector.occlusionDepthTexture,
-                                    *projector.occlusionDepthSampler);
+
+  for (size_t i = 0; i < MAX_PROJECTORS; ++i) {
+    // The shader stops at projectorCount, so slots past the batch are never
+    // sampled, but every declared sampler still has to be bound. Repeat the
+    // last one to fill them.
+    const PhProjectorRenderData &projector =
+        *batch[std::min(i, batch.size() - 1)];
+    commandBuffer.bindFragmentSampler(static_cast<uint32_t>(i),
+                                      *projector.texture, *projector.sampler);
+    commandBuffer.bindFragmentSampler(static_cast<uint32_t>(MAX_PROJECTORS + i),
+                                      *projector.occlusionDepthTexture,
+                                      *projector.occlusionDepthSampler);
+  }
 }
 
 } // namespace
@@ -341,10 +401,19 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       context.projectors->empty() || !ensureProjectorPipeline())
     return;
 
-  for (const auto &projector : *context.projectors) {
-    if (!projector.texture || !projector.sampler)
-      continue;
-    bindProjectorPass(commandBuffer, ctx, projector);
+  std::vector<const PhProjectorRenderData *> active;
+  active.reserve(context.projectors->size());
+  for (const auto &projector : *context.projectors)
+    if (projector.texture && projector.sampler)
+      active.push_back(&projector);
+
+  // One pass shades a whole batch, so the mesh is drawn once for every
+  // MAX_PROJECTORS projectors instead of once per projector. Batches composite
+  // in order, exactly as the per-projector passes did.
+  for (size_t first = 0; first < active.size(); first += MAX_PROJECTORS) {
+    const size_t count = std::min(MAX_PROJECTORS, active.size() - first);
+    bindProjectorBatch(commandBuffer, ctx,
+                       std::span(active).subspan(first, count));
     if (subMeshes.empty()) {
       commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
     } else {
@@ -353,6 +422,22 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
                                   sub.vertexOffset, 0);
     }
   }
+}
+
+uint64_t PhMeshRendererComponent3d::depthSignature() const {
+  PhMesh3dResource *mesh = _impl->resolveMesh(*this);
+  if (!mesh)
+    return 0;
+
+  // Which mesh, which revision of its data, and where it sits: exactly the
+  // inputs renderDepth3d rasterizes.
+  uint64_t signature = 0;
+  PhHash::combine(signature, reinterpret_cast<uintptr_t>(mesh));
+  PhHash::combine(signature, mesh->getVersion());
+  const PhMatrix4f model =
+      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
+  PhHash::combineFloats(signature, model.data(), 16);
+  return signature;
 }
 
 void PhMeshRendererComponent3d::renderDepth3d(

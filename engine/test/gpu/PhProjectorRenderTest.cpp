@@ -1,0 +1,276 @@
+#include <PhCameraComponent3d.hpp>
+#include <PhColor.hpp>
+#include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhImageTextureResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhProjectorComponent3d.hpp>
+#include <PhScene3d.hpp>
+#include <PhScene3dRenderer.hpp>
+#include <gtest/gtest.h>
+#include <memory>
+
+// Projectors are shaded one batch per pass rather than one additive draw each,
+// so the pass folds the whole batch into a single premultiplied composite.
+// These render a plane on the GPU and read the result back to pin that fold to
+// what the chained per-projector passes produced.
+namespace {
+
+constexpr PhColor kClearColor = PhColor(0.0f, 0.0f, 1.0f, 1.0f);
+
+std::shared_ptr<PhImageTextureResource> makeSolidTexture(const PhColor &color) {
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(PhImage::createSolid(8, 8, color));
+  texture->prepareGpuResources();
+  return texture;
+}
+
+// A projector aimed straight down at the plane's center, offset so its view
+// matrix is not degenerate.
+PhProjectorComponent3d *
+addProjector(PhScene3d &scene, const PhColor &textureColor, float opacity,
+             std::shared_ptr<PhImageTextureResource> &keepAlive) {
+  auto *node = new PhNode3d("Projector");
+  scene.getRootNode()->addChild(node);
+  node->transform().setPosition({0.0f, 3.0f, 0.5f});
+  node->transform().lookAt(PhVector3f::Zero());
+
+  auto projector = std::make_shared<PhProjectorComponent3d>();
+  projector->setPerspective(60.0f, 0.1f, 100.0f);
+  projector->setOpacity(opacity);
+  keepAlive = makeSolidTexture(textureColor);
+  projector->setTexture(PhSharedRef<PhTextureResource>(keepAlive));
+  node->addComponent(projector);
+  return projector.get();
+}
+
+class PhProjectorRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+  }
+};
+
+bool PhProjectorRender::_engineReady = false;
+
+struct ProjectorSceneFixture {
+  PhScene3d scene;
+  std::shared_ptr<PhMesh3dResource> plane;
+  std::vector<std::shared_ptr<PhImageTextureResource>> textures;
+
+  ProjectorSceneFixture() {
+    plane = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
+    auto *planeNode = new PhNode3d("Plane");
+    scene.getRootNode()->addChild(planeNode);
+    auto meshComp = std::make_shared<PhMeshComponent3d>();
+    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    planeNode->addComponent(std::move(meshComp));
+    // No material: the base pass draws nothing, so the read-back pixel is the
+    // projector composite over the clear color and nothing else.
+    planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
+
+    auto *cameraNode = new PhNode3d("Camera");
+    scene.getRootNode()->addChild(cameraNode);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(camera);
+    cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
+    cameraNode->transform().lookAt(PhVector3f::Zero());
+    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    scene.setRuntimeCamera(camera.get());
+  }
+
+  void addProjectorTo(const PhColor &color, float opacity) {
+    textures.emplace_back();
+    addProjector(scene, color, opacity, textures.back());
+  }
+
+  // A small plate between the projector at (0,3,0.5) and the plane's center, so
+  // it lands in the occlusion map. The camera at (0,4,2) looks past it, so the
+  // center pixel still shows the plane itself.
+  PhNode3d *addOccluder() {
+    occluder = PhPrimitiveMesh3d::createPlane(1.0f, 1.0f);
+    auto *node = new PhNode3d("Occluder");
+    scene.getRootNode()->addChild(node);
+    node->transform().setPosition({0.0f, 1.5f, 0.0f});
+    auto meshComp = std::make_shared<PhMeshComponent3d>();
+    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(occluder));
+    node->addComponent(std::move(meshComp));
+    node->addComponent(std::make_shared<PhMeshRendererComponent3d>());
+    return node;
+  }
+
+  std::shared_ptr<PhMesh3dResource> occluder;
+};
+
+} // namespace
+
+// One projector at full opacity replaces the clear color with its own.
+TEST_F(PhProjectorRender, SingleProjectorCoversSurface) {
+  {
+    ProjectorSceneFixture fixture;
+    fixture.addProjectorTo(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+
+    PhScene3dRenderer renderer;
+    renderer.setSize(128, 128);
+    renderer.setClearColor(kClearColor);
+    if (!renderer.render(fixture.scene))
+      GTEST_SKIP() << "offscreen render unavailable";
+
+    const PhImage *image = renderer.image();
+    ASSERT_NE(image, nullptr);
+    const PhColor center = image->getPixel(64, 64);
+    EXPECT_NEAR(center.r, 1.0f, 0.05f);
+    EXPECT_NEAR(center.g, 0.0f, 0.05f);
+    EXPECT_NEAR(center.b, 0.0f, 0.05f);
+  }
+}
+
+// Two opaque projectors in one batch: the later one wins, proving the folded
+// pass still composites in submission order.
+TEST_F(PhProjectorRender, LaterOpaqueProjectorWinsInBatch) {
+  {
+    ProjectorSceneFixture fixture;
+    fixture.addProjectorTo(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+    fixture.addProjectorTo(PhColor(0.0f, 1.0f, 0.0f, 1.0f), 1.0f);
+
+    PhScene3dRenderer renderer;
+    renderer.setSize(128, 128);
+    renderer.setClearColor(kClearColor);
+    if (!renderer.render(fixture.scene))
+      GTEST_SKIP() << "offscreen render unavailable";
+
+    const PhImage *image = renderer.image();
+    ASSERT_NE(image, nullptr);
+    const PhColor center = image->getPixel(64, 64);
+    EXPECT_NEAR(center.r, 0.0f, 0.05f);
+    EXPECT_NEAR(center.g, 1.0f, 0.05f);
+    EXPECT_NEAR(center.b, 0.0f, 0.05f);
+  }
+}
+
+// Opaque red then half-opacity green must land halfway between them, which is
+// what the chained per-projector src-alpha passes produced.
+TEST_F(PhProjectorRender, BatchReproducesChainedAlphaBlend) {
+  {
+    ProjectorSceneFixture fixture;
+    fixture.addProjectorTo(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+    fixture.addProjectorTo(PhColor(0.0f, 1.0f, 0.0f, 1.0f), 0.5f);
+
+    PhScene3dRenderer renderer;
+    renderer.setSize(128, 128);
+    renderer.setClearColor(kClearColor);
+    if (!renderer.render(fixture.scene))
+      GTEST_SKIP() << "offscreen render unavailable";
+
+    const PhImage *image = renderer.image();
+    ASSERT_NE(image, nullptr);
+    const PhColor center = image->getPixel(64, 64);
+    EXPECT_NEAR(center.r, 0.5f, 0.05f);
+    EXPECT_NEAR(center.g, 0.5f, 0.05f);
+    EXPECT_NEAR(center.b, 0.0f, 0.05f);
+  }
+}
+
+// Occlusion maps are cached against a signature of their inputs rather than
+// re-rendered every frame, so moving the geometry that casts into a map has to
+// invalidate it. A stale map would keep the plane's center shadowed here.
+TEST_F(PhProjectorRender, OcclusionMapFollowsMovedGeometry) {
+  ProjectorSceneFixture fixture;
+  fixture.addProjectorTo(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+  PhNode3d *occluder = fixture.addOccluder();
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(128, 128);
+  renderer.setClearColor(kClearColor);
+
+  if (!renderer.render(fixture.scene))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_NE(renderer.image(), nullptr);
+  const PhColor shadowed = renderer.image()->getPixel(64, 64);
+  ASSERT_NEAR(shadowed.r, 0.0f, 0.05f) << "occluder should block the projector";
+  ASSERT_NEAR(shadowed.b, 1.0f, 0.05f) << "center should be the clear color";
+
+  // Same scene, no edits: the cached map must still produce the same image.
+  ASSERT_TRUE(renderer.render(fixture.scene));
+  const PhColor cached = renderer.image()->getPixel(64, 64);
+  EXPECT_NEAR(cached.r, shadowed.r, 0.02f);
+  EXPECT_NEAR(cached.b, shadowed.b, 0.02f);
+
+  // Move the occluder out of the way: the map must be re-rendered.
+  occluder->transform().setPosition({5.0f, 1.5f, 0.0f});
+  ASSERT_TRUE(renderer.render(fixture.scene));
+  const PhColor lit = renderer.image()->getPixel(64, 64);
+  EXPECT_NEAR(lit.r, 1.0f, 0.05f) << "moved occluder must un-shadow the center";
+  EXPECT_NEAR(lit.g, 0.0f, 0.05f);
+  EXPECT_NEAR(lit.b, 0.0f, 0.05f);
+}
+
+// The projector pipeline cache is shared by every mesh renderer and outlives
+// the GPU server, so it must drop its pipelines when the device goes away
+// rather than bind them against the next one.
+TEST(PhProjectorRenderLifetime, SurvivesEngineRestart) {
+  for (int cycle = 0; cycle < 2; ++cycle) {
+    if (!PhEngine::getInstance().initialize())
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+    {
+      ProjectorSceneFixture fixture;
+      fixture.addProjectorTo(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+
+      PhScene3dRenderer renderer;
+      renderer.setSize(64, 64);
+      renderer.setClearColor(kClearColor);
+      if (!renderer.render(fixture.scene)) {
+        PhEngine::getInstance().finalize();
+        GTEST_SKIP() << "offscreen render unavailable";
+      }
+
+      const PhImage *image = renderer.image();
+      ASSERT_NE(image, nullptr);
+      const PhColor center = image->getPixel(32, 32);
+      EXPECT_NEAR(center.r, 1.0f, 0.05f) << "cycle " << cycle;
+      EXPECT_NEAR(center.g, 0.0f, 0.05f) << "cycle " << cycle;
+    }
+
+    PhEngine::getInstance().finalize();
+  }
+}
+
+// More projectors than fit in one batch still composite as one chain across
+// the batch boundary: five opaque projectors must leave only the last visible.
+TEST_F(PhProjectorRender, MultipleBatchesCompositeInOrder) {
+  {
+    ProjectorSceneFixture fixture;
+    for (int i = 0; i < 4; ++i)
+      fixture.addProjectorTo(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1.0f);
+    fixture.addProjectorTo(PhColor(0.0f, 1.0f, 0.0f, 1.0f), 1.0f);
+
+    PhScene3dRenderer renderer;
+    renderer.setSize(128, 128);
+    renderer.setClearColor(kClearColor);
+    if (!renderer.render(fixture.scene))
+      GTEST_SKIP() << "offscreen render unavailable";
+
+    const PhImage *image = renderer.image();
+    ASSERT_NE(image, nullptr);
+    const PhColor center = image->getPixel(64, 64);
+    EXPECT_NEAR(center.r, 0.0f, 0.05f);
+    EXPECT_NEAR(center.g, 1.0f, 0.05f);
+    EXPECT_NEAR(center.b, 0.0f, 0.05f);
+  }
+}
