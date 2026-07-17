@@ -1,4 +1,5 @@
 #include <PhCameraComponent3d.hpp>
+#include <PhCameraControllerComponent3d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhImageTextureResource.hpp>
@@ -582,6 +583,99 @@ TEST(PhProjectorComponent3dTest, UsesSharedProjectionMath) {
 
   EXPECT_NEAR(nearClip.z() / nearClip.w(), 0.0f, 1e-5f);
   EXPECT_NEAR(farClip.z() / farClip.w(), 1.0f, 1e-5f);
+}
+
+// The editor camera's view presets and projection switch.
+namespace {
+
+// A node carrying a camera + controller, framed 5 units in front of the origin
+// like the editor's default vantage.
+std::unique_ptr<PhNode3d>
+makeControlledCamera(std::shared_ptr<PhCameraControllerComponent3d> &outCtrl) {
+  auto node = std::make_unique<PhNode3d>("EditorCamera");
+  node->transform().setPosition(PhVector3f(0.0f, 0.0f, -5.0f));
+  node->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+  auto cam = std::make_shared<PhCameraComponent3d>();
+  cam->setPerspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+  node->addComponent(cam);
+  outCtrl = std::make_shared<PhCameraControllerComponent3d>();
+  node->addComponent(outCtrl);
+  outCtrl->setTarget(PhVector3f(0.0f, 0.0f, 0.0f));
+  return node;
+}
+
+} // namespace
+
+TEST(PhCameraControllerComponent3dTest, ViewPresetsKeepPivotAndDistance) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+
+  struct Case {
+    PhCameraControllerComponent3d::ViewPreset preset;
+    PhVector3f expectedPosition;
+  };
+  const Case cases[] = {
+      {PhCameraControllerComponent3d::ViewPreset::Front, {0, 0, -5}},
+      {PhCameraControllerComponent3d::ViewPreset::Back, {0, 0, 5}},
+      {PhCameraControllerComponent3d::ViewPreset::Right, {5, 0, 0}},
+      {PhCameraControllerComponent3d::ViewPreset::Left, {-5, 0, 0}},
+      {PhCameraControllerComponent3d::ViewPreset::Top, {0, 5, 0}},
+      {PhCameraControllerComponent3d::ViewPreset::Bottom, {0, -5, 0}},
+  };
+  for (const auto &c : cases) {
+    ctrl->setViewPreset(c.preset);
+    const PhVector3f pos = node->transform().position();
+    EXPECT_TRUE(pos.isApprox(c.expectedPosition, 1e-4f))
+        << "got " << pos.x() << "," << pos.y() << "," << pos.z();
+    // Whatever the vantage, the camera keeps looking at the pivot.
+    const PhVector3f forward = node->transform().forward().normalized();
+    const PhVector3f toPivot = (ctrl->getTarget() - pos).normalized();
+    EXPECT_TRUE(forward.isApprox(toPivot, 1e-4f));
+  }
+}
+
+TEST(PhCameraControllerComponent3dTest,
+     OrthographicExtentsFollowOrbitDistance) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+  auto *cam = node->getComponent<PhCameraComponent3d>();
+
+  ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
+  EXPECT_EQ(cam->getProjectionType(),
+            PhCameraComponent3d::ProjectionType::Orthographic);
+
+  // Extents match what the perspective camera frames at the pivot, so the
+  // toggle preserves the framing.
+  const float expectedHalfHeight =
+      5.0f * std::tan(60.0f * (std::numbers::pi_v<float> / 360.0f));
+  EXPECT_NEAR(cam->getProjectionMatrix()(1, 1), 1.0f / expectedHalfHeight,
+              1e-4f);
+  EXPECT_NEAR(cam->getProjectionMatrix()(0, 0),
+              1.0f / (expectedHalfHeight * 16.0f / 9.0f), 1e-4f);
+
+  // Dollying in halves the distance, so it halves the extents: zoom works in
+  // orthographic even though the projection has no perspective divide.
+  node->transform().setPosition(PhVector3f(0.0f, 0.0f, -2.5f));
+  ctrl->setViewPreset(PhCameraControllerComponent3d::ViewPreset::Front);
+  EXPECT_NEAR(cam->getProjectionMatrix()(1, 1), 2.0f / expectedHalfHeight,
+              1e-4f);
+}
+
+TEST(PhCameraControllerComponent3dTest, RestoresNearPlaneLeavingOrthographic) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+  auto *cam = node->getComponent<PhCameraComponent3d>();
+  const float perspectiveNear = cam->getNearPlane();
+
+  // Orthographic borrows the near plane to extend behind the camera...
+  ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
+  EXPECT_LT(cam->getNearPlane(), 0.0f);
+
+  // ...and toggling back must not leave the perspective frustum inverted.
+  ctrl->toggleProjectionType();
+  EXPECT_EQ(cam->getProjectionType(),
+            PhCameraComponent3d::ProjectionType::Perspective);
+  EXPECT_FLOAT_EQ(cam->getNearPlane(), perspectiveNear);
 }
 
 TEST(PhProjectorComponent3dTest, DerivesAspectRatioFromResolution) {

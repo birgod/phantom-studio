@@ -254,6 +254,9 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
   });
   grabMouse();
   setKeepMouseGrab(true);
+  // Take focus so viewport shortcuts reach the panel: this item does not handle
+  // key events itself, so they propagate up to the QML Keys handler.
+  forceActiveFocus();
   e->accept();
   update();
 }

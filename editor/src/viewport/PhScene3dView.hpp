@@ -19,8 +19,14 @@ class PhScene3dView : public PhSceneView {
   QML_NAMED_ELEMENT(PhScene3dView)
   Q_PROPERTY(
       int gizmoMode READ gizmoMode WRITE setGizmoMode NOTIFY gizmoModeChanged)
+  Q_PROPERTY(bool orthographic READ isOrthographic WRITE setOrthographic NOTIFY
+                 projectionChanged)
 
 public:
+  // Mirrors PhCameraControllerComponent3d::ViewPreset for QML.
+  enum ViewPreset { Front, Back, Left, Right, Top, Bottom };
+  Q_ENUM(ViewPreset)
+
   explicit PhScene3dView(QQuickItem *parent = nullptr);
   ~PhScene3dView() override;
 
@@ -34,6 +40,11 @@ public:
   int gizmoMode() const;
   void setGizmoMode(int mode);
 
+  bool isOrthographic() const { return _orthographic; }
+  void setOrthographic(bool orthographic);
+  // Snap the editor camera to an axis-aligned vantage (a ViewPreset value).
+  Q_INVOKABLE void setViewPreset(int preset);
+
   // Editor camera persistence. The cached state is refreshed (asynchronously,
   // via the scene thread) after every camera-moving interaction; restore pushes
   // a saved position/pivot back onto the editor camera node.
@@ -44,6 +55,7 @@ public:
 
 signals:
   void gizmoModeChanged();
+  void projectionChanged();
   void cameraStateChanged();
 
 protected:
@@ -82,6 +94,9 @@ private:
   PhSelectionModel *_selection = nullptr;
   std::shared_ptr<PhGizmoComponent3d> _gizmoComponent;
   int _gizmoMode = 0;
+  // Mirrors the editor camera's projection for the toolbar. The camera node is
+  // born perspective, so this resets with it.
+  bool _orthographic = false;
 
   // Cached editor camera state (GUI thread), kept in sync with the scene-thread
   // camera node so the view can be saved/restored per scene.

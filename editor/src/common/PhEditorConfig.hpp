@@ -12,7 +12,7 @@ struct PhViewportConfig {
 
 // Persisted editor view for a single scene, keyed by asset path. One scene has
 // exactly one kind, and only that kind's fields are meaningful:
-//   "3d"    -> position (camera) + target (orbit pivot / lookAt)
+//   "3d"    -> position (camera) + target (orbit pivot / lookAt) + orthographic
 //   "2d"    -> offset (canvas pan) + zoom
 //   "graph" -> offset (canvas pan) + zoom (node-graph world scale)
 struct PhSceneViewState {
@@ -22,6 +22,7 @@ struct PhSceneViewState {
   std::array<float, 3> target{{0.0f, 0.0f, 0.0f}};
   std::array<float, 2> offset{{0.0f, 0.0f}};
   float zoom = 1.0f;
+  bool orthographic = false;
 };
 
 struct PhPanelsConfig {

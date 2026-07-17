@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEvent.hpp"
 #include "PhVector.hpp"
@@ -20,6 +21,12 @@
 // priority handler mechanism — the gizmo is registered there and runs
 // before the normal tree traversal that reaches this component.
 class PH_API PhCameraControllerComponent3d : public PhComponent3d {
+public:
+  // Axis-aligned vantage points around the current pivot, at the current orbit
+  // distance. Front looks from -Z toward +Z (the coordinate system is Y up /
+  // Z forward / right handed, so this is the default editor vantage).
+  enum class ViewPreset { Front, Back, Left, Right, Top, Bottom };
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -40,6 +47,18 @@ public:
   void setInputActive(bool active);
   bool isInputActive() const;
 
+  // Snap the camera to an axis-aligned vantage, keeping pivot and distance so
+  // the framing is preserved across view changes.
+  void setViewPreset(ViewPreset preset);
+
+  // Projection facade. The controller owns the switch (not the camera) because
+  // an orthographic editor camera has to keep its extents tied to the orbit
+  // distance: that is what makes zoom work and what keeps the framing when
+  // toggling between the two projections.
+  void setProjectionType(PhCameraComponent3d::ProjectionType type);
+  PhCameraComponent3d::ProjectionType getProjectionType() const;
+  void toggleProjectionType();
+
   bool onEvent(const PhEvent &event) override;
 
 protected:
@@ -52,8 +71,8 @@ private:
   bool onMouseScroll(const PhMouseScrollEvent &e);
   bool onViewportResize(const PhViewportResizeEvent &e);
 
-  void beginDrag(PhMouseButtonEvent::Button button, uint32_t modifiers,
-                 float x, float y);
+  void beginDrag(PhMouseButtonEvent::Button button, uint32_t modifiers, float x,
+                 float y);
   void resetDrag();
   void applyDragDelta(float x, float y);
   void applyOrbit(float dx, float dy);
@@ -62,4 +81,8 @@ private:
   void initTarget();
   void lookAtTarget();
   void updateAspectRatio();
+  // Re-derive the orthographic extents from the orbit distance, the field of
+  // view and the aspect ratio. No-op while the camera is perspective.
+  void syncOrthographicExtents();
+  float orbitDistance();
 };

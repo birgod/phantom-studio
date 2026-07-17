@@ -81,6 +81,11 @@ void PhScene3dView::setCameraNodeId(std::string objectId) {
 
   _cameraNodeId = std::move(objectId);
   _cameraComponentId.clear();
+  // A camera node is created perspective; keep the toolbar's mirror honest.
+  if (_orthographic) {
+    _orthographic = false;
+    emit projectionChanged();
+  }
 
   if (!_cameraNodeId.empty()) {
     if (!_cameraComponent)
@@ -276,6 +281,43 @@ void PhScene3dView::setGizmoMode(int mode) {
       gizmo->setMode(m);
   });
   emit gizmoModeChanged();
+  updateRuntimeRenderRequest();
+  update();
+}
+
+void PhScene3dView::setOrthographic(bool orthographic) {
+  if (_orthographic == orthographic)
+    return;
+  _orthographic = orthographic;
+  auto controller = _cameraComponent;
+  const auto type = orthographic
+                        ? PhCameraComponent3d::ProjectionType::Orthographic
+                        : PhCameraComponent3d::ProjectionType::Perspective;
+  postSceneTask([controller, type](PhScene &) {
+    if (controller)
+      controller->setProjectionType(type);
+  });
+  emit projectionChanged();
+  // The session only persists a 3D view once its camera state is valid, so make
+  // sure a bare projection toggle (no orbiting) still gets saved.
+  captureCameraState();
+  updateRuntimeRenderRequest();
+  update();
+}
+
+void PhScene3dView::setViewPreset(int preset) {
+  if (_cameraNodeId.empty() || !_cameraComponent)
+    return;
+  auto controller = _cameraComponent;
+  const auto value =
+      static_cast<PhCameraControllerComponent3d::ViewPreset>(preset);
+  postSceneTask([controller, value](PhScene &) {
+    if (controller)
+      controller->setViewPreset(value);
+  });
+  // The preset moved the camera, so refresh the cached state the session
+  // persists (and let the outliner/gizmo redraw against the new view).
+  captureCameraState();
   updateRuntimeRenderRequest();
   update();
 }

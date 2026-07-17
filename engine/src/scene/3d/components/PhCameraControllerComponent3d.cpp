@@ -4,6 +4,7 @@
 #include "PhNode3d.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 static constexpr float kOrbitSensitivity = 0.005f;
 static constexpr float kScrollZoomSensitivity = 0.001f;
@@ -29,6 +30,9 @@ struct PhCameraControllerComponent3d::Impl {
 
   int viewW = 1;
   int viewH = 1;
+
+  // Saved while the camera is orthographic (see setProjectionType).
+  float perspectiveNear = 0.1f;
 };
 
 PhCameraControllerComponent3d::PhCameraControllerComponent3d()
@@ -49,7 +53,86 @@ PhVector3f PhCameraControllerComponent3d::getTarget() {
 
 void PhCameraControllerComponent3d::setInputActive(bool active) {
   _impl->inputActive = active;
-  if (!active) resetDrag();
+  if (!active)
+    resetDrag();
+}
+
+void PhCameraControllerComponent3d::setViewPreset(ViewPreset preset) {
+  auto *node = getNode();
+  if (!node)
+    return;
+  initTarget();
+
+  // Direction from pivot to camera: the camera ends up on this side looking
+  // back at the pivot.
+  PhVector3f offset;
+  switch (preset) {
+  case ViewPreset::Front:
+    offset = PhVector3f(0, 0, -1);
+    break;
+  case ViewPreset::Back:
+    offset = PhVector3f(0, 0, 1);
+    break;
+  case ViewPreset::Right:
+    offset = PhVector3f(1, 0, 0);
+    break;
+  case ViewPreset::Left:
+    offset = PhVector3f(-1, 0, 0);
+    break;
+  case ViewPreset::Top:
+    offset = PhVector3f(0, 1, 0);
+    break;
+  case ViewPreset::Bottom:
+    offset = PhVector3f(0, -1, 0);
+    break;
+  }
+
+  const float distance = orbitDistance();
+  auto &t = node->transform();
+  t.setPosition(_impl->target + offset * distance);
+  // Looking straight down/up is degenerate against a Y up vector; roll the
+  // reference up onto Z so the top/bottom views stay level.
+  const bool vertical =
+      preset == ViewPreset::Top || preset == ViewPreset::Bottom;
+  const PhVector3f up =
+      vertical ? PhVector3f(0, 0, preset == ViewPreset::Top ? 1.0f : -1.0f)
+               : PhVector3f(0, 1, 0);
+  t.lookAt(_impl->target, up);
+  syncOrthographicExtents();
+}
+
+void PhCameraControllerComponent3d::setProjectionType(
+    PhCameraComponent3d::ProjectionType type) {
+  auto *node = getNode();
+  auto *cam = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+  if (!cam || cam->getProjectionType() == type)
+    return;
+
+  if (type == PhCameraComponent3d::ProjectionType::Orthographic) {
+    // The orthographic range borrows the near plane (it goes negative), so keep
+    // the perspective one to restore on the way back.
+    _impl->perspectiveNear = cam->getNearPlane();
+    cam->setProjectionType(type);
+    syncOrthographicExtents();
+    return;
+  }
+  cam->setProjectionType(type);
+  cam->setNearPlane(_impl->perspectiveNear);
+}
+
+PhCameraComponent3d::ProjectionType
+PhCameraControllerComponent3d::getProjectionType() const {
+  auto *node = getNode();
+  auto *cam = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+  return cam ? cam->getProjectionType()
+             : PhCameraComponent3d::ProjectionType::Perspective;
+}
+
+void PhCameraControllerComponent3d::toggleProjectionType() {
+  setProjectionType(getProjectionType() ==
+                            PhCameraComponent3d::ProjectionType::Perspective
+                        ? PhCameraComponent3d::ProjectionType::Orthographic
+                        : PhCameraComponent3d::ProjectionType::Perspective);
 }
 
 bool PhCameraControllerComponent3d::isInputActive() const {
@@ -86,11 +169,13 @@ bool PhCameraControllerComponent3d::onEvent(const PhEvent &event) {
 // decided whether to consume it.
 // ---------------------------------------------------------------------------
 bool PhCameraControllerComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
-  if (!_impl->inputActive || !getNode()) return false;
+  if (!_impl->inputActive || !getNode())
+    return false;
 
   bool isControlButton = (e.button == PhMouseButtonEvent::Button::Left ||
                           e.button == PhMouseButtonEvent::Button::Middle);
-  if (!isControlButton) return false;
+  if (!isControlButton)
+    return false;
 
   if (e.action == PhMouseButtonEvent::Action::Press)
     beginDrag(e.button, e.modifiers, e.x, e.y);
@@ -104,22 +189,27 @@ bool PhCameraControllerComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 // Mouse move: consume while dragging so nothing else interferes.
 // ---------------------------------------------------------------------------
 bool PhCameraControllerComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
-  if (!_impl->inputActive || !getNode()) return false;
-  if (_impl->dragMode == DragMode::None) return false;
+  if (!_impl->inputActive || !getNode())
+    return false;
+  if (_impl->dragMode == DragMode::None)
+    return false;
   applyDragDelta(e.x, e.y);
   return true;
 }
 
 bool PhCameraControllerComponent3d::onMouseScroll(const PhMouseScrollEvent &e) {
-  if (!_impl->inputActive || !getNode()) return false;
+  if (!_impl->inputActive || !getNode())
+    return false;
   applyZoom(e.dy * kScrollZoomSensitivity);
   return true;
 }
 
 bool PhCameraControllerComponent3d::onViewportResize(
     const PhViewportResizeEvent &e) {
-  if (e.width > 0) _impl->viewW = static_cast<int>(e.width);
-  if (e.height > 0) _impl->viewH = static_cast<int>(e.height);
+  if (e.width > 0)
+    _impl->viewW = static_cast<int>(e.width);
+  if (e.height > 0)
+    _impl->viewH = static_cast<int>(e.height);
   updateAspectRatio();
   return false;
 }
@@ -127,14 +217,16 @@ bool PhCameraControllerComponent3d::onViewportResize(
 // ---------------------------------------------------------------------------
 // Drag implementation
 // ---------------------------------------------------------------------------
-void PhCameraControllerComponent3d::beginDrag(
-    PhMouseButtonEvent::Button button, uint32_t modifiers, float x, float y) {
+void PhCameraControllerComponent3d::beginDrag(PhMouseButtonEvent::Button button,
+                                              uint32_t modifiers, float x,
+                                              float y) {
   auto *node = getNode();
-  if (!node) return;
+  if (!node)
+    return;
 
-  bool isPan = (button == PhMouseButtonEvent::Button::Middle) ||
-               (button == PhMouseButtonEvent::Button::Left &&
-                (modifiers & PhModShift));
+  bool isPan =
+      (button == PhMouseButtonEvent::Button::Middle) ||
+      (button == PhMouseButtonEvent::Button::Left && (modifiers & PhModShift));
 
   _impl->dragMode = isPan ? DragMode::Pan : DragMode::Orbit;
   _impl->dragButton = button;
@@ -158,7 +250,8 @@ void PhCameraControllerComponent3d::applyDragDelta(float x, float y) {
   float dy = -(y - _impl->pressY);
 
   auto *node = getNode();
-  if (!node) return;
+  if (!node)
+    return;
 
   auto &t = node->transform();
   t.setPosition(_impl->savedPos);
@@ -166,15 +259,21 @@ void PhCameraControllerComponent3d::applyDragDelta(float x, float y) {
   _impl->target = _impl->savedTarget;
 
   switch (_impl->dragMode) {
-  case DragMode::Orbit: applyOrbit(dx, dy); break;
-  case DragMode::Pan:   applyPan(dx, dy);   break;
-  case DragMode::None:  break;
+  case DragMode::Orbit:
+    applyOrbit(dx, dy);
+    break;
+  case DragMode::Pan:
+    applyPan(dx, dy);
+    break;
+  case DragMode::None:
+    break;
   }
 }
 
 void PhCameraControllerComponent3d::applyOrbit(float dx, float dy) {
   auto *node = getNode();
-  if (!node) return;
+  if (!node)
+    return;
 
   PhVector3f offset = _impl->savedPos - _impl->savedTarget;
   float radius = std::clamp(offset.norm(), kMinDistance, kMaxDistance);
@@ -194,7 +293,8 @@ void PhCameraControllerComponent3d::applyOrbit(float dx, float dy) {
 
 void PhCameraControllerComponent3d::applyPan(float dx, float dy) {
   auto *node = getNode();
-  if (!node) return;
+  if (!node)
+    return;
 
   PhVector3f offset = _impl->savedPos - _impl->savedTarget;
   float dist = std::clamp(offset.norm(), kMinDistance, kMaxDistance);
@@ -202,7 +302,7 @@ void PhCameraControllerComponent3d::applyPan(float dx, float dy) {
   float scaleY = dist / std::max(_impl->viewH, 1);
 
   PhVector3f right = _impl->savedRot * PhVector3f(1, 0, 0);
-  PhVector3f up    = _impl->savedRot * PhVector3f(0, 1, 0);
+  PhVector3f up = _impl->savedRot * PhVector3f(0, 1, 0);
   PhVector3f delta = right * (dx * scaleX) + up * (-dy * scaleY);
 
   node->transform().setPosition(_impl->savedPos + delta);
@@ -212,31 +312,68 @@ void PhCameraControllerComponent3d::applyPan(float dx, float dy) {
 
 void PhCameraControllerComponent3d::applyZoom(float delta) {
   auto *node = getNode();
-  if (!node) return;
+  if (!node)
+    return;
   initTarget();
   auto &t = node->transform();
   PhVector3f fromTarget = t.position() - _impl->target;
   float dist = std::clamp(fromTarget.norm(), kMinDistance, kMaxDistance);
   float newDist = std::clamp(dist * (1.0f - delta), kMinDistance, kMaxDistance);
-  PhVector3f dir = dist > 1e-5f ? fromTarget.normalized()
-                                 : -t.forward().normalized();
+  PhVector3f dir =
+      dist > 1e-5f ? fromTarget.normalized() : -t.forward().normalized();
   t.setPosition(_impl->target + dir * newDist);
+  syncOrthographicExtents();
 }
 
 void PhCameraControllerComponent3d::initTarget() {
-  if (_impl->targetInitialized || !getNode()) return;
+  if (_impl->targetInitialized || !getNode())
+    return;
   auto &t = getNode()->transform();
   _impl->target = t.position() + t.forward().normalized() * 5.0f;
   _impl->targetInitialized = true;
 }
 
 void PhCameraControllerComponent3d::lookAtTarget() {
-  if (getNode()) getNode()->transform().lookAt(_impl->target);
+  if (getNode())
+    getNode()->transform().lookAt(_impl->target);
 }
 
 void PhCameraControllerComponent3d::updateAspectRatio() {
-  if (!getNode()) return;
+  if (!getNode())
+    return;
   auto *cam = getNode()->getComponent<PhCameraComponent3d>();
   if (cam && _impl->viewH > 0)
     cam->setAspectRatio(float(_impl->viewW) / float(_impl->viewH));
+  syncOrthographicExtents();
+}
+
+float PhCameraControllerComponent3d::orbitDistance() {
+  auto *node = getNode();
+  if (!node)
+    return kMinDistance;
+  initTarget();
+  const float distance = (node->transform().position() - _impl->target).norm();
+  return std::clamp(distance, kMinDistance, kMaxDistance);
+}
+
+void PhCameraControllerComponent3d::syncOrthographicExtents() {
+  auto *node = getNode();
+  auto *cam = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+  if (!cam || cam->getProjectionType() !=
+                  PhCameraComponent3d::ProjectionType::Orthographic)
+    return;
+
+  // Match what the perspective camera would frame at the pivot, so toggling
+  // between the projections keeps the subject the same size and dollying keeps
+  // driving the zoom.
+  const float fovRadians =
+      cam->getFieldOfView() * (std::numbers::pi_v<float> / 180.0f);
+  const float halfHeight = orbitDistance() * std::tan(fovRadians * 0.5f);
+  const float halfWidth = halfHeight * cam->getAspectRatio();
+  // An orthographic box has no apex, so it can extend behind the camera: use a
+  // symmetric depth range to keep geometry between the camera and the pivot
+  // from being near-clipped as the view dollies in.
+  const float far = cam->getFarPlane();
+  cam->setOrthographic(-halfWidth, halfWidth, -halfHeight, halfHeight, -far,
+                       far);
 }

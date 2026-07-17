@@ -85,6 +85,8 @@ bool PhEditorConfigBackend::load(PhEditorConfig &cfg, const std::string &path) {
                   view.offset[i] = static_cast<float>(*v);
             if (auto v = (*t)["zoom"].value<double>())
               view.zoom = static_cast<float>(*v);
+            if (auto v = (*t)["orthographic"].value<bool>())
+              view.orthographic = *v;
             if (!view.scene.empty())
               cfg.scenes.views.push_back(std::move(view));
           }
@@ -210,6 +212,7 @@ bool PhEditorConfigBackend::save(const PhEditorConfig &cfg,
           toml::array{view.position[0], view.position[1], view.position[2]});
       t.insert_or_assign("target", toml::array{view.target[0], view.target[1],
                                                view.target[2]});
+      t.insert_or_assign("orthographic", view.orthographic);
     } else {
       t.insert_or_assign("offset", toml::array{view.offset[0], view.offset[1]});
       t.insert_or_assign("zoom", view.zoom);

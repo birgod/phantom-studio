@@ -15,12 +15,12 @@
 #include "PhOutputModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
-#include "PhSequencerModel.hpp"
-#include "PhTimelineModel.hpp"
 #include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
+#include "PhSequencerModel.hpp"
+#include "PhTimelineModel.hpp"
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhCanvasComponent2d.hpp>
@@ -1115,12 +1115,14 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   PhVector3f camPos = defaultEditorCameraPosition();
   PhVector3f camTarget = kDefaultEditorCameraTarget;
   bool hasSavedCam = false;
+  bool camOrthographic = false;
   if (const auto *saved = savedViewFor(assetPath);
       saved && saved->kind == "3d") {
     camPos =
         PhVector3f(saved->position[0], saved->position[1], saved->position[2]);
     camTarget =
         PhVector3f(saved->target[0], saved->target[1], saved->target[2]);
+    camOrthographic = saved->orthographic;
     hasSavedCam = true;
   }
 
@@ -1172,7 +1174,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   noteSceneOpened(assetPath);
 
   auto applyScene = [this, qw, sceneId, cameraNodeId, assetPath, camPos,
-                     camTarget, hasSavedCam]() {
+                     camTarget, hasSavedCam, camOrthographic]() {
     if (auto *root = qw->rootObject())
       if (auto *view = root->findChild<PhScene3dView *>()) {
         view->setRuntime(runtimeForPath(assetPath));
@@ -1186,8 +1188,14 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
         // persist keeps the value.
         if (hasSavedCam)
           view->applyCameraState(camPos, camTarget);
+        // The projection is not baked into the camera node, so it has to be
+        // pushed after setCameraNodeId (which resets the view to perspective
+        // along with the freshly created camera).
+        view->setOrthographic(camOrthographic);
         // Persist (coalesced) whenever the user moves this scene's camera.
         connect(view, &PhScene3dView::cameraStateChanged, this,
+                &PhMainWindow::schedulePersist);
+        connect(view, &PhScene3dView::projectionChanged, this,
                 &PhMainWindow::schedulePersist);
 
         if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
@@ -1849,6 +1857,7 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
         const PhVector3f tgt = v->cameraTarget();
         state.position = {pos.x(), pos.y(), pos.z()};
         state.target = {tgt.x(), tgt.y(), tgt.z()};
+        state.orthographic = v->isOrthographic();
         valid = true;
       }
     break;
