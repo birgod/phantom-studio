@@ -43,6 +43,9 @@ struct RuntimeViewportRenderState {
   uint64_t nextFrameIndex = 1;
   PhSceneRenderRequest lastRenderedRequest;
   bool hasRenderedFrame = false;
+  // Set by removeRenderRequest from any thread; the runtime thread does the
+  // actual erase at the top of its render section.
+  bool removePending = false;
 };
 
 // Whether two requests would produce the same image, so an unchanged static
@@ -359,6 +362,11 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   std::vector<PhSceneRenderRequest> requests;
   {
     std::lock_guard lock(_impl->renderMutex);
+    // Drop viewports retired since the last step. Erasing only here, on the
+    // runtime thread, is what lets the render loop below hold a state pointer
+    // across an unlocked render: no other thread can invalidate it.
+    std::erase_if(_impl->renderStates,
+                  [](const auto &entry) { return entry.second.removePending; });
     requests.reserve(_impl->renderStates.size());
     for (const auto &[_, state] : _impl->renderStates)
       if (state.request.enabled)
@@ -379,8 +387,20 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
         (!canvasOutput && (request.width <= 0 || request.height <= 0)))
       continue;
 
-    std::lock_guard lock(_impl->renderMutex);
-    auto &state = _impl->renderStates[request.viewportId];
+    // Only `request` and the published frames are shared with other threads;
+    // the renderers and the bookkeeping below belong to the runtime thread. So
+    // the lock is taken to resolve the state and again to publish, never across
+    // the render itself: holding it there stalls the Qt render thread in
+    // latestFrame() for the whole GPU pass plus read-back.
+    RuntimeViewportRenderState *statePtr = nullptr;
+    {
+      std::lock_guard lock(_impl->renderMutex);
+      auto it = _impl->renderStates.find(request.viewportId);
+      if (it == _impl->renderStates.end())
+        continue;
+      statePtr = &it->second;
+    }
+    auto &state = *statePtr;
 
     // Skip re-rendering a static scene whose output cannot have changed.
     if (state.hasRenderedFrame && !sceneMaybeDirty &&
@@ -451,11 +471,20 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
       frame->width = canvasGpuWidth;
       frame->height = canvasGpuHeight;
       frame->texture = std::move(canvasGpuTexture);
-      state.latestGpuFrame = std::move(frame);
+      {
+        std::lock_guard lock(_impl->renderMutex);
+        state.latestGpuFrame = std::move(frame);
+      }
       state.lastRenderedRequest = request;
       state.hasRenderedFrame = true;
     } else if (image) {
-      state.latestFrame = makeFrame(request, frameIndex, *image);
+      // Build the frame first: the copy out of the render target is the
+      // expensive half, and no reader needs the lock held for it.
+      auto frame = makeFrame(request, frameIndex, *image);
+      {
+        std::lock_guard lock(_impl->renderMutex);
+        state.latestFrame = std::move(frame);
+      }
       state.lastRenderedRequest = request;
       state.hasRenderedFrame = true;
     }
@@ -626,12 +655,22 @@ void PhSceneRuntime::setRenderRequest(PhSceneRenderRequest request) {
     return;
   std::lock_guard lock(_impl->renderMutex);
   auto &state = _impl->renderStates[request.viewportId];
+  // A viewport re-requesting after it retired (e.g. a view that cleared its
+  // scene and then set a new one) must not be erased by the pending retire.
+  state.removePending = false;
   state.request = std::move(request);
 }
 
 void PhSceneRuntime::removeRenderRequest(uint64_t viewportId) {
   std::lock_guard lock(_impl->renderMutex);
-  _impl->renderStates.erase(viewportId);
+  auto it = _impl->renderStates.find(viewportId);
+  if (it == _impl->renderStates.end())
+    return;
+  // Retire it rather than erase it here: the runtime thread renders while
+  // holding a pointer into this map without the lock, so only it may remove
+  // entries. Disabling the request stops any further render immediately.
+  it->second.request.enabled = false;
+  it->second.removePending = true;
 }
 
 std::shared_ptr<const PhSceneRenderFrame>

@@ -44,6 +44,7 @@ if(${ENABLE_TESTING})
     function(ph_gtest_discover_tests target)
         gtest_discover_tests(${target}
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>"
+            ${ARGN}
         )
     endfunction()
 endif()

@@ -10,6 +10,7 @@
 #include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <PhSceneRuntime.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -73,6 +74,29 @@ struct ProjectorSceneFixture {
   std::shared_ptr<PhMesh3dResource> plane;
   std::vector<std::shared_ptr<PhImageTextureResource>> textures;
 
+  // Same content as the instance fixture, for tests that need to own the scene
+  // as a shared_ptr (PhSceneRuntime takes one).
+  static void build(PhScene3d &target) {
+    static std::vector<std::shared_ptr<void>> keepAlive;
+    auto mesh = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
+    keepAlive.push_back(mesh);
+    auto *planeNode = new PhNode3d("Plane");
+    target.getRootNode()->addChild(planeNode);
+    auto mc = std::make_shared<PhMeshComponent3d>();
+    mc->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    planeNode->addComponent(std::move(mc));
+    planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
+
+    auto *cameraNode = new PhNode3d("Camera");
+    target.getRootNode()->addChild(cameraNode);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(camera);
+    cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
+    cameraNode->transform().lookAt(PhVector3f::Zero());
+    camera->setPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    target.setRuntimeCamera(camera.get());
+  }
+
   ProjectorSceneFixture() {
     plane = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
     auto *planeNode = new PhNode3d("Plane");
@@ -116,6 +140,18 @@ struct ProjectorSceneFixture {
 
   std::shared_ptr<PhMesh3dResource> occluder;
 };
+
+PhSceneRenderRequest makeViewportRequest(PhScene3d &scene,
+                                         uint64_t viewportId) {
+  PhSceneRenderRequest request;
+  request.viewportId = viewportId;
+  request.width = 64;
+  request.height = 64;
+  request.cameraId = scene.getRuntimeCamera()->getId();
+  request.editorView = true;
+  request.enabled = true;
+  return request;
+}
 
 } // namespace
 
@@ -218,6 +254,45 @@ TEST_F(PhProjectorRender, OcclusionMapFollowsMovedGeometry) {
   EXPECT_NEAR(lit.r, 1.0f, 0.05f) << "moved occluder must un-shadow the center";
   EXPECT_NEAR(lit.g, 0.0f, 0.05f);
   EXPECT_NEAR(lit.b, 0.0f, 0.05f);
+}
+
+// The runtime renders while holding a pointer into its render-state map without
+// the render lock, so retiring a viewport is deferred to its own thread. These
+// pin both halves of that: a retired viewport stops producing, and one that
+// re-requests before the retire lands keeps producing.
+TEST_F(PhProjectorRender, RetiredViewportStopsRendering) {
+  auto scene = std::make_shared<PhScene3d>();
+  ProjectorSceneFixture::build(*scene);
+
+  PhSceneRuntime runtime(scene);
+  runtime.setRenderRequest(makeViewportRequest(*scene, 1));
+  runtime.update();
+  if (!runtime.latestFrame(1))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  runtime.removeRenderRequest(1);
+  runtime.update();
+  EXPECT_EQ(runtime.latestFrame(1), nullptr) << "retired viewport must be gone";
+}
+
+TEST_F(PhProjectorRender,
+       ViewportRequestedAgainBeforeRetireLandsKeepsRendering) {
+  auto scene = std::make_shared<PhScene3d>();
+  ProjectorSceneFixture::build(*scene);
+
+  PhSceneRuntime runtime(scene);
+  runtime.setRenderRequest(makeViewportRequest(*scene, 1));
+  runtime.update();
+  if (!runtime.latestFrame(1))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  // A view that clears its scene and immediately sets a new one does both
+  // before the runtime steps again.
+  runtime.removeRenderRequest(1);
+  runtime.setRenderRequest(makeViewportRequest(*scene, 1));
+  runtime.update();
+  EXPECT_NE(runtime.latestFrame(1), nullptr)
+      << "re-requested viewport must survive the pending retire";
 }
 
 // The projector pipeline cache is shared by every mesh renderer and outlives

@@ -20,4 +20,7 @@ set_target_properties(PhProjectorRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhProjectorRenderTest)
+# SurvivesEngineRestart tears the GPU device down and brings it back up; run it
+# alone, since doing that while the rest of the suite holds its own devices
+# trips the driver rather than anything under test.
+ph_gtest_discover_tests(PhProjectorRenderTest PROPERTIES RUN_SERIAL TRUE)

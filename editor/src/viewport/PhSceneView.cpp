@@ -79,7 +79,7 @@ void PhSceneView::setSceneId(std::string sceneId) {
   _sceneId = std::move(sceneId);
   if (_sceneId.empty())
     _runtime.reset();
-  resetHoverCoalescing();
+  resetPointerMoveCoalescing();
   update();
 }
 
@@ -248,6 +248,7 @@ void PhSceneView::geometryChange(const QRectF &newGeometry,
 }
 
 void PhSceneView::mousePressEvent(QMouseEvent *e) {
+  flushPendingPointerMove();
   const auto event = PhInputTranslator::toPhMouseButtonEvent(
       e, PhMouseButtonEvent::Action::Press);
   postViewportEvent(event, [this, event](bool consumed) {
@@ -263,19 +264,16 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
-  postViewportEvent(
-      PhMouseMoveEvent{.x = static_cast<float>(e->position().x()),
-                       .y = static_cast<float>(e->position().y()),
-                       .dx = 0.0f,
-                       .dy = 0.0f,
-                       .modifiers =
-                           PhInputTranslator::toPhModifiers(e->modifiers())},
-      [this](bool) { onAfterMouseMove(); });
+  postPointerMove(static_cast<float>(e->position().x()),
+                  static_cast<float>(e->position().y()),
+                  PhInputTranslator::toPhModifiers(e->modifiers()),
+                  PointerMoveKind::Drag);
   e->accept();
   update();
 }
 
 void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
+  flushPendingPointerMove();
   const auto event = PhInputTranslator::toPhMouseButtonEvent(
       e, PhMouseButtonEvent::Action::Release);
   postViewportEvent(event, [this, event](bool) { onAfterMouseRelease(event); });
@@ -290,57 +288,97 @@ void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
 void PhSceneView::hoverEnterEvent(QHoverEvent *) { onHoverEntered(); }
 
 void PhSceneView::hoverLeaveEvent(QHoverEvent *) {
-  resetHoverCoalescing();
+  resetPointerMoveCoalescing();
   onHoverLeft();
 }
 
 void PhSceneView::hoverMoveEvent(QHoverEvent *e) {
-  postHoverMove(static_cast<float>(e->position().x()),
-                static_cast<float>(e->position().y()),
-                PhInputTranslator::toPhModifiers(e->modifiers()));
+  postPointerMove(static_cast<float>(e->position().x()),
+                  static_cast<float>(e->position().y()),
+                  PhInputTranslator::toPhModifiers(e->modifiers()),
+                  PointerMoveKind::Hover);
   update();
 }
 
-void PhSceneView::resetHoverCoalescing() {
-  _hoverPending = false;
-  _hasHoverPosted = false;
+void PhSceneView::resetPointerMoveCoalescing() {
+  _pointerMovePending = false;
+  _hasPointerMovePosted = false;
 }
 
-void PhSceneView::postHoverMove(float x, float y, uint32_t modifiers) {
+// Send a coalesced move now instead of waiting for the round trip in flight.
+// Press/release/wheel must not overtake it in the mailbox: a release that
+// lands before the last move of a drag would drop that move, leaving the
+// object short of where the gesture ended.
+void PhSceneView::flushPendingPointerMove() {
+  if (!_pointerMovePending)
+    return;
+  _pointerMovePending = false;
+
+  const float x = static_cast<float>(_pointerMovePendingPos.x());
+  const float y = static_cast<float>(_pointerMovePendingPos.y());
+  const PointerMoveKind kind = _pointerMovePendingKind;
+  _hasPointerMovePosted = true;
+  _pointerMovePostedPos = _pointerMovePendingPos;
+  _pointerMovePostedKind = kind;
+  postViewportEvent(PhMouseMoveEvent{.x = x,
+                                     .y = y,
+                                     .dx = 0.0f,
+                                     .dy = 0.0f,
+                                     .modifiers = _pointerMovePendingModifiers},
+                    [this, x, y, kind](bool) {
+                      if (kind == PointerMoveKind::Hover)
+                        onHoverMoved(x, y);
+                      else
+                        onAfterMouseMove();
+                    });
+}
+
+void PhSceneView::postPointerMove(float x, float y, uint32_t modifiers,
+                                  PointerMoveKind kind) {
   const QPointF pos(x, y);
 
-  // A hover move that does not move the cursor cannot change any hover state.
-  if (_hasHoverPosted && pos == _hoverPostedPos)
+  // A move that does not move the cursor cannot change anything downstream.
+  if (_hasPointerMovePosted && kind == _pointerMovePostedKind &&
+      pos == _pointerMovePostedPos)
     return;
 
   // Fold into the pending slot while a round trip is outstanding: only the
   // newest position matters, and it is posted when the in-flight one returns.
-  if (_hoverInFlight) {
-    _hoverPending = true;
-    _hoverPendingPos = pos;
-    _hoverPendingModifiers = modifiers;
+  // Drags carry absolute positions (dx/dy are always 0 here) and the scene
+  // derives its own deltas, so dropping intermediate points changes where the
+  // gesture passes through, never where it ends up.
+  if (_pointerMoveInFlight) {
+    _pointerMovePending = true;
+    _pointerMovePendingPos = pos;
+    _pointerMovePendingModifiers = modifiers;
+    _pointerMovePendingKind = kind;
     return;
   }
 
-  _hoverInFlight = true;
-  _hasHoverPosted = true;
-  _hoverPostedPos = pos;
+  _pointerMoveInFlight = true;
+  _hasPointerMovePosted = true;
+  _pointerMovePostedPos = pos;
+  _pointerMovePostedKind = kind;
   postViewportEvent(
       PhMouseMoveEvent{
           .x = x, .y = y, .dx = 0.0f, .dy = 0.0f, .modifiers = modifiers},
-      [this, x, y](bool) {
-        _hoverInFlight = false;
-        onHoverMoved(x, y);
-        if (!_hoverPending)
+      [this, x, y, kind](bool) {
+        _pointerMoveInFlight = false;
+        if (kind == PointerMoveKind::Hover)
+          onHoverMoved(x, y);
+        else
+          onAfterMouseMove();
+        if (!_pointerMovePending)
           return;
-        _hoverPending = false;
-        postHoverMove(static_cast<float>(_hoverPendingPos.x()),
-                      static_cast<float>(_hoverPendingPos.y()),
-                      _hoverPendingModifiers);
+        _pointerMovePending = false;
+        postPointerMove(static_cast<float>(_pointerMovePendingPos.x()),
+                        static_cast<float>(_pointerMovePendingPos.y()),
+                        _pointerMovePendingModifiers, _pointerMovePendingKind);
       });
 }
 
 void PhSceneView::wheelEvent(QWheelEvent *e) {
+  flushPendingPointerMove();
   if (hasScene()) {
     postViewportEvent(PhInputTranslator::toPhMouseScrollEvent(e),
                       [this](bool) { onAfterWheelScroll(); });
