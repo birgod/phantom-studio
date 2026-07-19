@@ -30,7 +30,7 @@ static constexpr float SCALE_BOX_HALF = 0.05f;     // scale cube half-size (cube
 static constexpr float HIT_RADIUS_LOCAL = 0.18f;
 // On-screen length of the gizmo (the full axis span) in pixels. The gizmo is
 // rendered at a constant pixel size regardless of zoom/projection.
-static constexpr float GIZMO_PIXELS = 110.0f;
+static constexpr float GIZMO_PIXELS = 90.0f;
 // Mouse travel (pixels) along an axis that doubles the scale on that axis.
 static constexpr float SCALE_PIXELS = 200.0f;
 
