@@ -58,15 +58,21 @@ PhVector3f visualizationAxis(const PhMatrix4f &matrix, int column) {
       .normalized();
 }
 
+// Fixed real-world size of the projector gizmo (15 cm). A real-size marker is
+// always 1:1, so it never balloons on zoom-in and does not change with the view
+// camera's position.
+constexpr float GIZMO_SIZE = 0.15f;
+
 bool buildProjectionVisualization(const PhProjectorComponent3d &projector,
+                                  float size,
                                   ProjectionVisualization &visualization) {
   if (!projector.getNode())
     return false;
 
-  constexpr float DISPLAY_DEPTH = 1.0f;
-  constexpr float MARKER_HALF_WIDTH = 0.25f;
-  constexpr float MARKER_BASE_OFFSET = 0.025f;
-  constexpr float MARKER_HEIGHT = 0.3f;
+  const float DISPLAY_DEPTH = size;
+  const float MARKER_HALF_WIDTH = 0.25f * size;
+  const float MARKER_BASE_OFFSET = 0.025f * size;
+  const float MARKER_HEIGHT = 0.3f * size;
 
   const PhMatrix4f world = projector.getNode()->getWorldMatrix();
   const float fovRadians =
@@ -504,7 +510,7 @@ bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
 
 void PhProjectorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   ProjectionVisualization visualization;
-  if (!buildProjectionVisualization(*this, visualization))
+  if (!buildProjectionVisualization(*this, GIZMO_SIZE, visualization))
     return;
 
   const PhColor &color =
@@ -519,7 +525,7 @@ void PhProjectorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
 
 float PhProjectorComponent3d::pick(const PhPickContext &context) const {
   ProjectionVisualization visualization;
-  if (!buildProjectionVisualization(*this, visualization))
+  if (!buildProjectionVisualization(*this, GIZMO_SIZE, visualization))
     return -1.0f;
   return visualizationHitDistance(visualization, context.cursor,
                                   context.viewProjection, context.viewportWidth,

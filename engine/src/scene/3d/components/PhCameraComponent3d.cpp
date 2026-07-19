@@ -50,15 +50,20 @@ PhVector3f visualizationAxis(const PhMatrix4f &matrix, int column) {
       .normalized();
 }
 
-bool buildCameraVisualization(const PhCameraComponent3d &camera,
+// Fixed real-world size of the camera gizmo (15 cm). A real-size marker is
+// always 1:1, so it never balloons on zoom-in and does not change with the view
+// camera's position.
+constexpr float GIZMO_SIZE = 0.15f;
+
+bool buildCameraVisualization(const PhCameraComponent3d &camera, float size,
                               CameraVisualization &visualization) {
   if (!camera.getNode())
     return false;
 
-  constexpr float DISPLAY_DEPTH = 1.0f;
-  constexpr float MARKER_HALF_WIDTH = 0.25f;
-  constexpr float MARKER_BASE_OFFSET = 0.025f;
-  constexpr float MARKER_HEIGHT = 0.3f;
+  const float DISPLAY_DEPTH = size;
+  const float MARKER_HALF_WIDTH = 0.25f * size;
+  const float MARKER_BASE_OFFSET = 0.025f * size;
+  const float MARKER_HEIGHT = 0.3f * size;
 
   const PhMatrix4f world = camera.getNode()->getWorldMatrix();
   const float fovRadians =
@@ -365,7 +370,7 @@ PhCameraComponent3d::getTargetTexture() const {
 
 void PhCameraComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   CameraVisualization visualization;
-  if (!buildCameraVisualization(*this, visualization))
+  if (!buildCameraVisualization(*this, GIZMO_SIZE, visualization))
     return;
 
   const PhColor &color =
@@ -380,7 +385,7 @@ void PhCameraComponent3d::renderGizmo(const PhEditorDrawContext &context) {
 
 float PhCameraComponent3d::pick(const PhPickContext &context) const {
   CameraVisualization visualization;
-  if (!buildCameraVisualization(*this, visualization))
+  if (!buildCameraVisualization(*this, GIZMO_SIZE, visualization))
     return -1.0f;
 
   return cameraVisualizationHitDistance(
