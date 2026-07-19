@@ -49,6 +49,12 @@ private:
 
   std::pair<PhVector3f, PhVector3f> computeRay(float screenX,
                                                float screenY) const;
+  // Camera-aligned orthographic view-projection centered on the gizmo, plus the
+  // world scale that maps the gizmo to a constant on-screen pixel size. Shared
+  // by rendering and picking so both stay consistent (constant size, no
+  // perspective foreshortening — Blender-like).
+  void gizmoView(const PhVector3f &gizmoPos, PhMatrix4f &outVP,
+                 float &outScale) const;
   bool onMouseButton(const struct PhMouseButtonEvent &e);
   bool onMouseMove(const struct PhMouseMoveEvent &e);
 };
