@@ -124,18 +124,22 @@ Rectangle {
         // anywhere (shortcut, gizmo) shows up here. The "5" key mirrors it.
         Rectangle {
             anchors.right: parent.right
-            width: 44; height: 22
+            width: 26; height: 26
             radius: 3
-            color: scene3dView.orthographic ? "#4a4aaa" : "#2a2a50"
-            border.color: scene3dView.orthographic ? "#8888ff" : "#444466"
+            color: projectionArea.containsMouse ? "#3a3a70" : "#2a2a50"
+            border.color: "#444466"
             border.width: 1
 
-            Text {
+            Image {
                 anchors.centerIn: parent
-                text: scene3dView.orthographic ? "Ortho" : "Persp"
-                color: scene3dView.orthographic ? "#ffffff" : "#aaaacc"
-                font.pixelSize: 10
-                font.bold: true
+                source: "image://phicon/"
+                        + (scene3dView.orthographic ? "cube" : "frustum")
+                        + "?color=%23cccccc"
+                sourceSize.width: 16
+                sourceSize.height: 16
+                width: 16
+                height: 16
+                smooth: true
             }
 
             MouseArea {
@@ -145,7 +149,9 @@ Rectangle {
                 onClicked: scene3dView.orthographic = !scene3dView.orthographic
             }
             ToolTip.visible: projectionArea.containsMouse
-            ToolTip.text: "Toggle projection (5)"
+            ToolTip.text: scene3dView.orthographic
+                          ? "Orthographic — click for Perspective (5)"
+                          : "Perspective — click for Orthographic (5)"
         }
     }
 }
