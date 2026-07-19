@@ -55,6 +55,9 @@ public:
   Q_INVOKABLE QVariantList navGizmoAxes() const;
   Q_INVOKABLE void beginNavOrbit();
   Q_INVOKABLE void navOrbit(qreal dxPixels, qreal dyPixels);
+  // Discrete keyboard orbit (numpad 2/4/6/8): rotate the current view by exact
+  // angles in degrees, yaw = horizontal, pitch = vertical.
+  Q_INVOKABLE void orbitStep(qreal yawDegrees, qreal pitchDegrees);
 
   // Editor camera persistence. The cached state is refreshed (asynchronously,
   // via the scene thread) after every camera-moving interaction; restore pushes

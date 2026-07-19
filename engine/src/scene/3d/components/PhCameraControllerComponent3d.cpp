@@ -292,7 +292,8 @@ void PhCameraControllerComponent3d::applyDragDelta(float x, float y) {
   }
 }
 
-void PhCameraControllerComponent3d::applyOrbit(float dx, float dy) {
+void PhCameraControllerComponent3d::orbitApply(float yawAngle,
+                                               float pitchAngle) {
   auto *node = getNode();
   if (!node)
     return;
@@ -302,9 +303,6 @@ void PhCameraControllerComponent3d::applyOrbit(float dx, float dy) {
   // orientation. Working entirely in quaternions avoids the spherical-angle
   // pole singularity (and the degenerate lookAt at the poles), so the view can
   // be spun freely over the top and bottom just like Blender.
-  const float yawAngle = -dx * kOrbitSensitivity;
-  const float pitchAngle = -dy * kOrbitSensitivity;
-
   const PhVector3f worldUp(0, 1, 0);
   const PhVector3f right =
       (_impl->savedRot * PhVector3f(1, 0, 0)).normalized();
@@ -316,6 +314,26 @@ void PhCameraControllerComponent3d::applyOrbit(float dx, float dy) {
   const PhVector3f offset = _impl->savedPos - _impl->savedTarget;
   node->transform().setPosition(_impl->savedTarget + rotation * offset);
   node->transform().setRotation((rotation * _impl->savedRot).normalized());
+}
+
+void PhCameraControllerComponent3d::applyOrbit(float dx, float dy) {
+  orbitApply(-dx * kOrbitSensitivity, -dy * kOrbitSensitivity);
+}
+
+void PhCameraControllerComponent3d::orbitStep(float yawDegrees,
+                                              float pitchDegrees) {
+  auto *node = getNode();
+  if (!node)
+    return;
+  // Snapshot the live pose as the baseline, then rotate by the exact angles.
+  auto &t = node->transform();
+  _impl->savedPos = t.position();
+  _impl->savedRot = t.rotation();
+  initTarget();
+  _impl->savedTarget = _impl->target;
+
+  constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0f;
+  orbitApply(yawDegrees * kDegToRad, pitchDegrees * kDegToRad);
 }
 
 void PhCameraControllerComponent3d::applyPan(float dx, float dy) {

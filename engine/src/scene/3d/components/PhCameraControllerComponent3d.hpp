@@ -47,6 +47,9 @@ public:
   // mouse drag state so the gizmo can drive the camera without a real drag.
   void beginOrbit();
   void orbitBy(float dxPixels, float dyPixels);
+  // Discrete keyboard orbit: rotate the current view by exact angles (degrees),
+  // yaw around world up and pitch around the camera's own right axis.
+  void orbitStep(float yawDegrees, float pitchDegrees);
   // Current orbit pivot. Lazily initializes the target from the node's
   // position/forward if it has not been set yet, so a freshly attached
   // controller still reports a sensible pivot (used to persist editor views).
@@ -83,6 +86,8 @@ private:
   void resetDrag();
   void applyDragDelta(float x, float y);
   void applyOrbit(float dx, float dy);
+  // Core trackball orbit from the saved baseline pose by explicit angles (rad).
+  void orbitApply(float yawAngle, float pitchAngle);
   void applyPan(float dx, float dy);
   void applyZoom(float delta);
   void initTarget();

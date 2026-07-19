@@ -13,19 +13,38 @@ Rectangle {
     // KeypadModifier is simply not part of the match.
     focus: true
     Keys.onPressed: (event) => {
-        var opposite = (event.modifiers & Qt.ControlModifier) !== 0
+        // Blender-style numpad navigation. Ctrl reverses each action: presets
+        // snap to the opposite vantage, orbit steps rotate the other way.
+        var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        var sign = ctrl ? -1 : 1
+        var step = 15
         switch (event.key) {
-        case Qt.Key_1:
-            scene3dView.setViewPreset(opposite ? PhScene3dView.Back : PhScene3dView.Front)
+        case Qt.Key_1: // Front / Back — look toward +Z
+            scene3dView.setViewPreset(ctrl ? PhScene3dView.Back : PhScene3dView.Front)
             break
-        case Qt.Key_3:
-            scene3dView.setViewPreset(opposite ? PhScene3dView.Left : PhScene3dView.Right)
+        case Qt.Key_3: // Right / Left — look toward -X
+            scene3dView.setViewPreset(ctrl ? PhScene3dView.Left : PhScene3dView.Right)
             break
-        case Qt.Key_7:
-            scene3dView.setViewPreset(opposite ? PhScene3dView.Bottom : PhScene3dView.Top)
+        case Qt.Key_7: // Top / Bottom — look toward -Y
+            scene3dView.setViewPreset(ctrl ? PhScene3dView.Bottom : PhScene3dView.Top)
             break
-        case Qt.Key_5:
+        case Qt.Key_5: // Toggle projection
             scene3dView.orthographic = !scene3dView.orthographic
+            break
+        case Qt.Key_2: // Orbit vertically +15
+            scene3dView.orbitStep(0, step * sign)
+            break
+        case Qt.Key_8: // Orbit vertically -15
+            scene3dView.orbitStep(0, -step * sign)
+            break
+        case Qt.Key_4: // Orbit horizontally +15
+            scene3dView.orbitStep(step * sign, 0)
+            break
+        case Qt.Key_6: // Orbit horizontally -15
+            scene3dView.orbitStep(-step * sign, 0)
+            break
+        case Qt.Key_9: // Flip 180 around Y
+            scene3dView.orbitStep(180 * sign, 0)
             break
         default:
             return

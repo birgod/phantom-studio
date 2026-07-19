@@ -387,6 +387,19 @@ void PhScene3dView::navOrbit(qreal dxPixels, qreal dyPixels) {
   update();
 }
 
+void PhScene3dView::orbitStep(qreal yawDegrees, qreal pitchDegrees) {
+  auto controller = _cameraComponent;
+  if (!controller)
+    return;
+  const float yaw = static_cast<float>(yawDegrees);
+  const float pitch = static_cast<float>(pitchDegrees);
+  postSceneTask(
+      [controller, yaw, pitch](PhScene &) { controller->orbitStep(yaw, pitch); });
+  captureCameraState();
+  updateRuntimeRenderRequest();
+  update();
+}
+
 // ---------------------------------------------------------------------------
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
