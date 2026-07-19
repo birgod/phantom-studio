@@ -381,9 +381,13 @@ void PhCameraControllerComponent3d::applyPan(float dx, float dy) {
   PhVector3f up = _impl->savedRot * PhVector3f(0, 1, 0);
   PhVector3f delta = right * (dx * scaleX) + up * (-dy * scaleY);
 
+  // Panning shifts the camera and its pivot by the same delta, so the view
+  // direction is unchanged. Keep the saved orientation instead of re-deriving
+  // it with lookAt, whose fixed world-up degenerates in the top/bottom views
+  // where the view direction is parallel to it.
   node->transform().setPosition(_impl->savedPos + delta);
+  node->transform().setRotation(_impl->savedRot);
   _impl->target = _impl->savedTarget + delta;
-  lookAtTarget();
 }
 
 void PhCameraControllerComponent3d::applyZoom(float delta) {
@@ -407,11 +411,6 @@ void PhCameraControllerComponent3d::initTarget() {
   auto &t = getNode()->transform();
   _impl->target = t.position() + t.forward().normalized() * 5.0f;
   _impl->targetInitialized = true;
-}
-
-void PhCameraControllerComponent3d::lookAtTarget() {
-  if (getNode())
-    getNode()->transform().lookAt(_impl->target);
 }
 
 void PhCameraControllerComponent3d::updateAspectRatio() {

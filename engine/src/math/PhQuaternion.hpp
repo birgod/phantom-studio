@@ -306,7 +306,16 @@ public:
   static PhQuaternion lookAt(const Vector3 &forward,
                              const Vector3 &up = Vector3::UnitY()) {
     Vector3 f = forward.normalized();
-    Vector3 r = cross(up, f).normalized();
+    Vector3 r = cross(up, f);
+    // When the up reference is parallel to the view direction (looking straight
+    // up or down), the right axis collapses. Fall back to a non-parallel up so
+    // the rotation stays valid instead of producing NaNs.
+    if (r.norm() < Scalar(1e-6)) {
+      Vector3 alt = std::abs(f.z()) < Scalar(0.999) ? Vector3::UnitZ()
+                                                    : Vector3::UnitX();
+      r = cross(alt, f);
+    }
+    r = r.normalized();
     Vector3 u = cross(f, r);
 
     Matrix3 m;

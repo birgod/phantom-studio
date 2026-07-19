@@ -91,7 +91,6 @@ private:
   void applyPan(float dx, float dy);
   void applyZoom(float delta);
   void initTarget();
-  void lookAtTarget();
   void updateAspectRatio();
   // Re-derive the orthographic extents from the orbit distance, the field of
   // view and the aspect ratio. No-op while the camera is perspective.
