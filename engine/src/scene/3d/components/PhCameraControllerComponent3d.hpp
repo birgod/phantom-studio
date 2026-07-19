@@ -40,6 +40,13 @@ public:
   operator=(const PhCameraControllerComponent3d &) = delete;
 
   void setTarget(const PhVector3f &pos);
+
+  // Navigation-gizmo orbit. beginOrbit snapshots the current pose as the drag
+  // baseline; orbitBy then applies a trackball rotation expressed in the same
+  // pixel-delta units as a viewport orbit drag. Kept separate from the internal
+  // mouse drag state so the gizmo can drive the camera without a real drag.
+  void beginOrbit();
+  void orbitBy(float dxPixels, float dyPixels);
   // Current orbit pivot. Lazily initializes the target from the node's
   // position/forward if it has not been set yet, so a freshly attached
   // controller still reports a sensible pivot (used to persist editor views).

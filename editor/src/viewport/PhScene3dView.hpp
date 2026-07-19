@@ -4,9 +4,11 @@
 #include "PhSelectionModel.hpp"
 #include <PhCameraControllerComponent3d.hpp>
 #include <PhGizmoComponent3d.hpp>
+#include <PhQuaternion.hpp>
 #include <PhVector.hpp>
 #include <QPointF>
 #include <QSGSimpleTextureNode>
+#include <QVariantList>
 #include <QSGTextureProvider>
 #include <string>
 
@@ -45,6 +47,15 @@ public:
   // Snap the editor camera to an axis-aligned vantage (a ViewPreset value).
   Q_INVOKABLE void setViewPreset(int preset);
 
+  // Navigation gizmo. navGizmoAxes() projects the six world axes through the
+  // current camera orientation and returns, per axis, a screen-space direction
+  // (nx, ny in [-1,1]), a depth for front/back sorting, plus label/color/preset
+  // metadata — everything the QML overlay needs to place its balls. The orbit
+  // pair mirrors a gizmo drag onto the camera controller.
+  Q_INVOKABLE QVariantList navGizmoAxes() const;
+  Q_INVOKABLE void beginNavOrbit();
+  Q_INVOKABLE void navOrbit(qreal dxPixels, qreal dyPixels);
+
   // Editor camera persistence. The cached state is refreshed (asynchronously,
   // via the scene thread) after every camera-moving interaction; restore pushes
   // a saved position/pivot back onto the editor camera node.
@@ -65,6 +76,7 @@ protected:
   void onHoverMoved(float x, float y) override;
   void onAfterMousePress(const PhMouseButtonEvent &event,
                          bool consumed) override;
+  void onAfterMouseMove() override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void onAfterWheelScroll() override;
   void onRuntimeChanged() override;
@@ -102,7 +114,12 @@ private:
   // camera node so the view can be saved/restored per scene.
   PhVector3f _cameraStatePos;
   PhVector3f _cameraStateTarget;
+  PhQuaternionf _cameraStateRot = PhQuaternionf::Identity();
   bool _cameraStateValid = false;
+
+  // True while a plain (non-gizmo) left/middle drag is orbiting/panning the
+  // camera, so the nav gizmo orientation can be refreshed live.
+  bool _cameraDragging = false;
 
   // Click-to-select: plain left-drag orbits the camera, so we only pick when
   // the press wasn't consumed by the gizmo and the release is a click (no drag

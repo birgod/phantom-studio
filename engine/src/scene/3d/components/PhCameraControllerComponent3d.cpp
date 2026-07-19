@@ -51,6 +51,28 @@ PhVector3f PhCameraControllerComponent3d::getTarget() {
   return _impl->target;
 }
 
+void PhCameraControllerComponent3d::beginOrbit() {
+  auto *node = getNode();
+  if (!node)
+    return;
+  auto &t = node->transform();
+  _impl->savedPos = t.position();
+  _impl->savedRot = t.rotation();
+  initTarget();
+  _impl->savedTarget = _impl->target;
+}
+
+void PhCameraControllerComponent3d::orbitBy(float dxPixels, float dyPixels) {
+  auto *node = getNode();
+  if (!node)
+    return;
+  auto &t = node->transform();
+  t.setPosition(_impl->savedPos);
+  t.setRotation(_impl->savedRot);
+  _impl->target = _impl->savedTarget;
+  applyOrbit(dxPixels, dyPixels);
+}
+
 void PhCameraControllerComponent3d::setInputActive(bool active) {
   _impl->inputActive = active;
   if (!active)

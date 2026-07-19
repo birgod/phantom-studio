@@ -3,6 +3,7 @@
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
+#include <QColor>
 #include <QCoreApplication>
 #include <QImage>
 #include <QMouseEvent>
@@ -183,15 +184,17 @@ void PhScene3dView::captureCameraState() {
       return;
     const PhVector3f pos = cameraNode->transform().position();
     const PhVector3f target = controller->getTarget();
+    const PhQuaternionf rot = cameraNode->transform().rotation();
     if (!view)
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, pos, target] {
+        [view, pos, target, rot] {
           if (!view)
             return;
           view->_cameraStatePos = pos;
           view->_cameraStateTarget = target;
+          view->_cameraStateRot = rot;
           view->_cameraStateValid = true;
           emit view->cameraStateChanged();
         },
@@ -322,6 +325,68 @@ void PhScene3dView::setViewPreset(int preset) {
   update();
 }
 
+QVariantList PhScene3dView::navGizmoAxes() const {
+  // Axis metadata: world direction, screen-facing color, label, and the view
+  // preset a click should snap to. Order pairs each positive axis with its
+  // negative so the QML side can render filled/hollow balls consistently.
+  struct AxisDef {
+    PhVector3f dir;
+    const char *label;
+    QColor color;
+    ViewPreset preset;
+    bool positive;
+  };
+  static const AxisDef defs[6] = {
+      {{1, 0, 0}, "X", QColor(0xE0, 0x50, 0x50), Right, true},
+      {{-1, 0, 0}, "", QColor(0xE0, 0x50, 0x50), Left, false},
+      {{0, 1, 0}, "Y", QColor(0x60, 0xC0, 0x50), Top, true},
+      {{0, -1, 0}, "", QColor(0x60, 0xC0, 0x50), Bottom, false},
+      {{0, 0, 1}, "Z", QColor(0x50, 0x80, 0xE0), Back, true},
+      {{0, 0, -1}, "", QColor(0x50, 0x80, 0xE0), Front, false},
+  };
+
+  // World axis in camera space: x = screen right, y = screen up, z = into the
+  // screen (the camera looks along its local +Z). Rotating by the inverse of
+  // the camera orientation maps world into that frame.
+  const PhQuaternionf invRot = _cameraStateRot.inverse();
+
+  QVariantList out;
+  for (const auto &d : defs) {
+    const PhVector3f v = invRot * d.dir;
+    QVariantMap m;
+    m["label"] = QString::fromUtf8(d.label);
+    m["color"] = d.color;
+    m["nx"] = v.x();
+    m["ny"] = v.y();
+    m["depth"] = v.z();
+    m["positive"] = d.positive;
+    m["preset"] = static_cast<int>(d.preset);
+    out.append(m);
+  }
+  return out;
+}
+
+void PhScene3dView::beginNavOrbit() {
+  auto controller = _cameraComponent;
+  if (!controller)
+    return;
+  postSceneTask([controller](PhScene &) { controller->beginOrbit(); });
+}
+
+void PhScene3dView::navOrbit(qreal dxPixels, qreal dyPixels) {
+  auto controller = _cameraComponent;
+  if (!controller)
+    return;
+  // Match the viewport orbit's sign convention (it negates the raw delta) so
+  // dragging the gizmo turns the view the same way as dragging in the scene.
+  const float dx = -static_cast<float>(dxPixels);
+  const float dy = -static_cast<float>(dyPixels);
+  postSceneTask([controller, dx, dy](PhScene &) { controller->orbitBy(dx, dy); });
+  captureCameraState();
+  updateRuntimeRenderRequest();
+  update();
+}
+
 // ---------------------------------------------------------------------------
 // PhSceneView virtual hooks
 // ---------------------------------------------------------------------------
@@ -384,10 +449,26 @@ void PhScene3dView::onAfterMousePress(const PhMouseButtonEvent &event,
                     !(event.modifiers & (PhModShift | PhModAlt));
   if (_pressForSelect)
     _pressPos = QPointF(event.x, event.y);
+
+  // A non-gizmo left/middle press starts a camera orbit/pan; track it so the
+  // nav gizmo orientation can be refreshed as the view moves.
+  const bool cameraButton =
+      event.button == PhMouseButtonEvent::Button::Left ||
+      event.button == PhMouseButtonEvent::Button::Middle;
+  _cameraDragging = !consumed && cameraButton;
+}
+
+void PhScene3dView::onAfterMouseMove() {
+  // Keep the nav gizmo tracking the camera during an orbit/pan drag. The
+  // capture round-trips through the scene thread, so the gizmo trails by about
+  // a frame — imperceptible in practice.
+  if (_cameraDragging)
+    captureCameraState();
 }
 
 void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   // Any orbit/pan drag ends here; snapshot the camera so the view persists.
+  _cameraDragging = false;
   captureCameraState();
 
   if (!_pressForSelect || event.button != PhMouseButtonEvent::Button::Left)

@@ -88,52 +88,23 @@ Rectangle {
         }
     }
 
-    // View preset + projection toolbar (mirrors the gizmo bar, top right).
-    Row {
+    // Navigation gizmo + projection toggle (top right).
+    Column {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 6
-        spacing: 3
+        spacing: 4
         z: 1
 
-        Repeater {
-            model: [
-                { label: "F", preset: PhScene3dView.Front, tip: "Front (1)" },
-                { label: "B", preset: PhScene3dView.Back, tip: "Back (Ctrl+1)" },
-                { label: "R", preset: PhScene3dView.Right, tip: "Right (3)" },
-                { label: "L", preset: PhScene3dView.Left, tip: "Left (Ctrl+3)" },
-                { label: "T", preset: PhScene3dView.Top, tip: "Top (7)" },
-                { label: "U", preset: PhScene3dView.Bottom, tip: "Bottom (Ctrl+7)" }
-            ]
-            delegate: Rectangle {
-                width: 22; height: 22
-                radius: 3
-                color: presetArea.containsMouse ? "#3a3a70" : "#2a2a50"
-                border.color: "#444466"
-                border.width: 1
-
-                Text {
-                    anchors.centerIn: parent
-                    text: modelData.label
-                    color: "#aaaacc"
-                    font.pixelSize: 11
-                    font.bold: true
-                }
-
-                MouseArea {
-                    id: presetArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: scene3dView.setViewPreset(modelData.preset)
-                }
-                ToolTip.visible: presetArea.containsMouse
-                ToolTip.text: modelData.tip
-            }
+        NavigationGizmo {
+            view: scene3dView
+            anchors.right: parent.right
         }
 
         // Projection toggle: reads the view's current mode, so a change from
-        // anywhere (shortcut, preset) shows up here.
+        // anywhere (shortcut, gizmo) shows up here. The "5" key mirrors it.
         Rectangle {
+            anchors.right: parent.right
             width: 44; height: 22
             radius: 3
             color: scene3dView.orthographic ? "#4a4aaa" : "#2a2a50"
