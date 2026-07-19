@@ -4,6 +4,7 @@
 #include <PhGpuServer.hpp>
 #include <PhSceneRuntime.hpp>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QTimer>
@@ -386,6 +387,33 @@ void PhSceneView::wheelEvent(QWheelEvent *e) {
   }
   if (e->isAccepted())
     update();
+}
+
+bool PhSceneView::event(QEvent *e) {
+  if (e->type() == QEvent::NativeGesture) {
+    auto *g = static_cast<QNativeGestureEvent *>(e);
+    const Qt::NativeGestureType type = g->gestureType();
+
+    // Accept the begin/end bookends so the delivery agent keeps routing the
+    // zoom updates in between to this item.
+    if (type == Qt::BeginNativeGesture || type == Qt::EndNativeGesture) {
+      e->accept();
+      return true;
+    }
+
+    if (type == Qt::ZoomNativeGesture && hasScene()) {
+      // value() is a signed incremental scale factor (>0 zoom in).
+      PhMouseScrollEvent scroll;
+      scroll.gesture = PhMouseScrollEvent::Gesture::Zoom;
+      scroll.dy = static_cast<float>(g->value());
+      flushPendingPointerMove();
+      postViewportEvent(scroll, [this](bool) { onAfterWheelScroll(); });
+      e->accept();
+      update();
+      return true;
+    }
+  }
+  return QQuickItem::event(e);
 }
 
 void PhSceneView::invalidateSceneGraph() { doInvalidateSceneGraph(); }

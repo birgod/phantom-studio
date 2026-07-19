@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhEvent.hpp>
+#include <QInputDevice>
 #include <QMouseEvent>
 #include <QWheelEvent>
 
@@ -53,10 +54,31 @@ inline PhMouseMoveEvent toPhMouseMoveEvent(QMouseEvent *e, float prevX = 0.0f,
 }
 
 inline PhMouseScrollEvent toPhMouseScrollEvent(QWheelEvent *e) {
-  return PhMouseScrollEvent{
-      .dx = static_cast<float>(e->angleDelta().x()),
-      .dy = static_cast<float>(e->angleDelta().y()),
-  };
+  // Wayland routes the mouse wheel and the touchpad through one wl_pointer, so
+  // the device type is unreliable (a laptop pointer often reports TouchPad for
+  // both). The scroll phase is the real discriminator: a touchpad emits
+  // ScrollBegin/Update/End while a discrete wheel stays at NoScrollPhase.
+  const bool touchpad = e->phase() != Qt::NoScrollPhase;
+
+  PhMouseScrollEvent out;
+  out.modifiers = toPhModifiers(e->modifiers());
+  if (touchpad) {
+    out.source = PhMouseScrollEvent::Source::Touchpad;
+    // Precise 2-finger scroll reports pixelDelta; fall back to a scaled
+    // angleDelta on the rare touchpad that only sends the latter.
+    const QPoint px = e->pixelDelta();
+    if (!px.isNull()) {
+      out.dx = static_cast<float>(px.x());
+      out.dy = static_cast<float>(px.y());
+    } else {
+      out.dx = static_cast<float>(e->angleDelta().x()) / 8.0f;
+      out.dy = static_cast<float>(e->angleDelta().y()) / 8.0f;
+    }
+  } else {
+    out.dx = static_cast<float>(e->angleDelta().x());
+    out.dy = static_cast<float>(e->angleDelta().y());
+  }
+  return out;
 }
 
 } // namespace PhInputTranslator

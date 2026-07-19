@@ -54,6 +54,9 @@ protected:
   void hoverMoveEvent(QHoverEvent *e) override;
   void hoverLeaveEvent(QHoverEvent *e) override;
   void wheelEvent(QWheelEvent *e) override;
+  // Catches touchpad pinch (QNativeGestureEvent / ZoomNativeGesture) and feeds
+  // it to the scene as a zoom scroll event.
+  bool event(QEvent *e) override;
 
   virtual void onViewportResized(uint32_t w, uint32_t h) = 0;
   virtual void onHoverEntered() {}

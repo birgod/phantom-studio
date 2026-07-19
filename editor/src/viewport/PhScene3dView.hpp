@@ -58,6 +58,10 @@ public:
   // Discrete keyboard orbit (numpad 2/4/6/8): rotate the current view by exact
   // angles in degrees, yaw = horizontal, pitch = vertical.
   Q_INVOKABLE void orbitStep(qreal yawDegrees, qreal pitchDegrees);
+  // Touchpad pinch zoom. Hosted in a QQuickWidget, native gesture events stop
+  // at the widget and never reach this item, so PhMainWindow filters them and
+  // forwards the incremental scale factor here.
+  void pinchZoom(float scaleDelta);
 
   // Editor camera persistence. The cached state is refreshed (asynchronously,
   // via the scene thread) after every camera-moving interaction; restore pushes

@@ -10,6 +10,11 @@ static constexpr float kOrbitSensitivity = 0.005f;
 static constexpr float kScrollZoomSensitivity = 0.001f;
 static constexpr float kMinDistance = 0.1f;
 static constexpr float kMaxDistance = 1000.0f;
+// Touchpad 2-finger scroll / pinch. pixelDelta is in device pixels, so these
+// are tuned smaller than the wheel/mouse equivalents.
+static constexpr float kTouchpadOrbitSensitivity = 0.006f;
+static constexpr float kTouchpadPanSensitivity = 1.0f;
+static constexpr float kPinchZoomSensitivity = 1.0f;
 
 enum class DragMode { None, Orbit, Pan };
 
@@ -194,9 +199,9 @@ bool PhCameraControllerComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
   if (!_impl->inputActive || !getNode())
     return false;
 
-  bool isControlButton = (e.button == PhMouseButtonEvent::Button::Left ||
-                          e.button == PhMouseButtonEvent::Button::Middle);
-  if (!isControlButton)
+  // Only the middle (wheel) button drives the camera: orbit, or pan with Shift.
+  // The left button is reserved for selection / gizmo interaction (Blender-like).
+  if (e.button != PhMouseButtonEvent::Button::Middle)
     return false;
 
   if (e.action == PhMouseButtonEvent::Action::Press)
@@ -222,6 +227,32 @@ bool PhCameraControllerComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
 bool PhCameraControllerComponent3d::onMouseScroll(const PhMouseScrollEvent &e) {
   if (!_impl->inputActive || !getNode())
     return false;
+
+  using Source = PhMouseScrollEvent::Source;
+  using Gesture = PhMouseScrollEvent::Gesture;
+
+  // Pinch → zoom.
+  if (e.gesture == Gesture::Zoom) {
+    applyZoom(e.dy * kPinchZoomSensitivity);
+    return true;
+  }
+
+  // Touchpad 2-finger scroll → orbit, or pan while Shift is held. Each event is
+  // an incremental delta, so snapshot the live pose as the baseline first.
+  // Sign conventions (flip here if a "natural scrolling" setting inverts them):
+  //   dx>0 (right) → yaw CCW,  dx<0 (left) → yaw CW
+  //   dy>0 (up)    → pitch CW, dy<0 (down) → pitch CCW
+  if (e.source == Source::Touchpad) {
+    beginOrbit();
+    if (e.modifiers & PhModShift)
+      applyPan(-e.dx * kTouchpadPanSensitivity, -e.dy * kTouchpadPanSensitivity);
+    else
+      orbitApply(e.dx * kTouchpadOrbitSensitivity,
+                 e.dy * kTouchpadOrbitSensitivity);
+    return true;
+  }
+
+  // Mouse wheel → zoom (unchanged).
   applyZoom(e.dy * kScrollZoomSensitivity);
   return true;
 }
@@ -246,9 +277,9 @@ void PhCameraControllerComponent3d::beginDrag(PhMouseButtonEvent::Button button,
   if (!node)
     return;
 
-  bool isPan =
-      (button == PhMouseButtonEvent::Button::Middle) ||
-      (button == PhMouseButtonEvent::Button::Left && (modifiers & PhModShift));
+  // Middle drag orbits; holding Shift turns it into a pan (MMB = orbit,
+  // Shift+MMB = pan).
+  bool isPan = (modifiers & PhModShift) != 0;
 
   _impl->dragMode = isPan ? DragMode::Pan : DragMode::Orbit;
   _impl->dragButton = button;

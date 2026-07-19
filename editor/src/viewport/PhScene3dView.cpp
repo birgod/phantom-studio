@@ -387,6 +387,16 @@ void PhScene3dView::navOrbit(qreal dxPixels, qreal dyPixels) {
   update();
 }
 
+void PhScene3dView::pinchZoom(float scaleDelta) {
+  PhMouseScrollEvent scroll;
+  scroll.gesture = PhMouseScrollEvent::Gesture::Zoom;
+  scroll.dy = scaleDelta;
+  postSceneTask([scroll](PhScene &scene) { scene.dispatchEvent(scroll); });
+  captureCameraState();
+  updateRuntimeRenderRequest();
+  update();
+}
+
 void PhScene3dView::orbitStep(qreal yawDegrees, qreal pitchDegrees) {
   auto controller = _cameraComponent;
   if (!controller)
@@ -463,12 +473,10 @@ void PhScene3dView::onAfterMousePress(const PhMouseButtonEvent &event,
   if (_pressForSelect)
     _pressPos = QPointF(event.x, event.y);
 
-  // A non-gizmo left/middle press starts a camera orbit/pan; track it so the
-  // nav gizmo orientation can be refreshed as the view moves.
-  const bool cameraButton =
-      event.button == PhMouseButtonEvent::Button::Left ||
-      event.button == PhMouseButtonEvent::Button::Middle;
-  _cameraDragging = !consumed && cameraButton;
+  // Only a middle-button press starts a camera orbit/pan; track it so the nav
+  // gizmo orientation can be refreshed as the view moves.
+  _cameraDragging =
+      !consumed && event.button == PhMouseButtonEvent::Button::Middle;
 }
 
 void PhScene3dView::onAfterMouseMove() {

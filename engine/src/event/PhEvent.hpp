@@ -30,8 +30,15 @@ struct PhMouseMoveEvent {
 };
 
 struct PhMouseScrollEvent {
-  float dx;
-  float dy;
+  // Wheel = discrete mouse wheel notches; Touchpad = precise 2-finger scroll.
+  enum class Source { Wheel, Touchpad };
+  // Scroll = translation gesture; Zoom = pinch.
+  enum class Gesture { Scroll, Zoom };
+  float dx = 0.0f;
+  float dy = 0.0f;
+  uint32_t modifiers = PhModNone;
+  Source source = Source::Wheel;
+  Gesture gesture = Gesture::Scroll;
 };
 
 struct PhViewportResizeEvent {

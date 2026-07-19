@@ -51,6 +51,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QEvent>
+#include <QNativeGestureEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -103,6 +104,28 @@
 #include "ads_globals.h"
 
 namespace {
+
+// A viewport lives in a QQuickWidget, so touchpad pinch (QNativeGestureEvent)
+// is delivered to the widget and never reaches the embedded PhScene3dView.
+// This filter catches it at the widget and forwards the zoom to the view.
+class PhPinchGestureFilter : public QObject {
+public:
+  using QObject::QObject;
+
+protected:
+  bool eventFilter(QObject *o, QEvent *e) override {
+    if (e->type() == QEvent::NativeGesture) {
+      auto *g = static_cast<QNativeGestureEvent *>(e);
+      if (g->gestureType() == Qt::ZoomNativeGesture) {
+        if (auto *qw = qobject_cast<QQuickWidget *>(o))
+          if (auto *root = qw->rootObject())
+            if (auto *view = root->findChild<PhScene3dView *>())
+              view->pinchZoom(static_cast<float>(g->value()));
+      }
+    }
+    return QObject::eventFilter(o, e);
+  }
+};
 
 // Per-scene threaded runtimes are the default: each opened scene runs on its
 // own runtime thread. Set PH_SCENE_THREADED=0 to opt out (fall back to driving
@@ -1162,6 +1185,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   qw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   qw->rootContext()->setContextProperty("editor", &PhEditor::getInstance());
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel.qml"));
+  // Route touchpad pinch (native gesture) from the widget into the 3D view.
+  qw->installEventFilter(new PhPinchGestureFilter(qw));
   dock->setWidget(qw);
 
   const std::string sceneId = scene->getId();
