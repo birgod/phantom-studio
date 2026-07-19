@@ -19,7 +19,8 @@ struct FragGridUniform {
   float cameraPos[4]; // offset 64, 16 bytes
   float nearFade;     // offset 80,  4 bytes
   float farFade;      // offset 84,  4 bytes
-  float pad[2];       // offset 88,  8 bytes
+  float planeMode;    // offset 88,  4 bytes
+  float axisAligned;  // offset 92,  4 bytes
 };
 static_assert(sizeof(FragGridUniform) == 96);
 
@@ -28,6 +29,8 @@ struct PhGridRendererComponent3d::Impl {
   std::shared_ptr<PhGpuPipeline> pipeline;
   float nearFade = 20.0f;
   float farFade = 200.0f;
+  int plane = 0; // 0 = XZ, 1 = XY, 2 = YZ
+  bool axisAligned = false;
 };
 
 PhGridRendererComponent3d::PhGridRendererComponent3d()
@@ -50,6 +53,22 @@ void PhGridRendererComponent3d::setFarFade(float d) {
   notifyPropertyChanged("farFade");
 }
 float PhGridRendererComponent3d::getFarFade() const { return _impl->farFade; }
+void PhGridRendererComponent3d::setPlane(int mode) {
+  if (_impl->plane == mode)
+    return;
+  _impl->plane = mode;
+  notifyPropertyChanged("plane");
+}
+int PhGridRendererComponent3d::getPlane() const { return _impl->plane; }
+void PhGridRendererComponent3d::setAxisAligned(bool aligned) {
+  if (_impl->axisAligned == aligned)
+    return;
+  _impl->axisAligned = aligned;
+  notifyPropertyChanged("axisAligned");
+}
+bool PhGridRendererComponent3d::getAxisAligned() const {
+  return _impl->axisAligned;
+}
 
 bool PhGridRendererComponent3d::ensurePipeline() {
   if (_impl->pipeline)
@@ -130,6 +149,8 @@ void PhGridRendererComponent3d::render3d(const PhRender3dContext &context) {
   frag.cameraPos[3] = 0.0f;
   frag.nearFade = _impl->nearFade;
   frag.farFade = _impl->farFade;
+  frag.planeMode = static_cast<float>(_impl->plane);
+  frag.axisAligned = _impl->axisAligned ? 1.0f : 0.0f;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&frag), sizeof(frag)));
 
@@ -155,5 +176,12 @@ PH_REGISTRATION {
       .property(
           "farFade",
           [](const PhGridRendererComponent3d &g) { return g.getFarFade(); },
-          [](PhGridRendererComponent3d &g, float v) { g.setFarFade(v); });
+          [](PhGridRendererComponent3d &g, float v) { g.setFarFade(v); })
+      .property(
+          "plane", [](const PhGridRendererComponent3d &g) { return g.getPlane(); },
+          [](PhGridRendererComponent3d &g, int v) { g.setPlane(v); })
+      .property(
+          "axisAligned",
+          [](const PhGridRendererComponent3d &g) { return g.getAxisAligned(); },
+          [](PhGridRendererComponent3d &g, bool v) { g.setAxisAligned(v); });
 }

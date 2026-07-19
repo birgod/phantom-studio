@@ -92,6 +92,9 @@ private:
   void applyZoom(float delta);
   void initTarget();
   void updateAspectRatio();
+  // Align the scene's editor grid to a plane (0 = XZ, 1 = XY, 2 = YZ) and mark
+  // whether the view is axis-locked (so the grid can pick its density).
+  void setGrid(int planeMode, bool axisAligned);
   // Re-derive the orthographic extents from the orbit distance, the field of
   // view and the aspect ratio. No-op while the camera is perspective.
   void syncOrthographicExtents();

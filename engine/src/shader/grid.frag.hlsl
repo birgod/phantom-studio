@@ -4,7 +4,8 @@ cbuffer FragGridBlock : register(b0, space3)
     float4 cameraPos;
     float nearFade;
     float farFade;
-    float2 pad;
+    float planeMode;   // 0 = XZ, 1 = XY, 2 = YZ
+    float axisAligned; // 1 in an axis-locked ortho view, else 0
 };
 
 struct Input
@@ -34,32 +35,75 @@ Output main(Input input)
     output.color = (float4)0.0;
     output.depth = 0.0;
 
-    float dy = input.farWorld.y - input.nearWorld.y;
-    if (abs(dy) < 1e-6) { discard; return output; }
+    // Plane normal for the selected grid plane.
+    float3 nrm = float3(0.0, 1.0, 0.0);
+    if (planeMode > 1.5) nrm = float3(1.0, 0.0, 0.0);      // YZ
+    else if (planeMode > 0.5) nrm = float3(0.0, 0.0, 1.0); // XY
 
-    float t = -input.nearWorld.y / dy;
+    float3 dir = input.farWorld - input.nearWorld;
+    float denom = dot(dir, nrm);
+    if (abs(denom) < 1e-6) { discard; return output; }
+
+    float t = -dot(input.nearWorld, nrm) / denom;
     if (t <= 0.0 || t > 1.0) { discard; return output; }
 
-    float3 hit = input.nearWorld + t * (input.farWorld - input.nearWorld);
-    float2 uv = hit.xz;
+    float3 hit = input.nearWorld + t * dir;
+
+    // In-plane coordinates and the colors of the two world axes lying in it.
+    // colU tints the line at uv.y==0 (runs along uv.x); colV the line at uv.x==0.
+    float2 uv;
+    float3 colU, colV;
+    if (planeMode > 1.5) {        // YZ plane
+        uv = float2(hit.z, hit.y);
+        colU = float3(0.25, 0.25, 0.80); // Z axis
+        colV = float3(0.25, 0.80, 0.25); // Y axis
+    } else if (planeMode > 0.5) { // XY plane
+        uv = hit.xy;
+        colU = float3(0.80, 0.25, 0.25); // X axis
+        colV = float3(0.25, 0.80, 0.25); // Y axis
+    } else {                      // XZ ground plane
+        uv = hit.xz;
+        colU = float3(0.80, 0.25, 0.25); // X axis
+        colV = float3(0.25, 0.25, 0.80); // Z axis
+    }
 
     float dist = length(hit - cameraPos.xyz);
     float fade = 1.0 - clamp((dist - nearFade) / max(farFade - nearFade, 1.0), 0.0, 1.0);
     if (fade < 0.001) { discard; return output; }
 
-    float fine = gridLine(uv, 1.0);
-    float coarse = gridLine(uv, 10.0);
-
     float2 du = fwidth(uv);
-    float xAxis = 1.0 - clamp(abs(uv.y) / (du.y * 1.5), 0.0, 1.0);
-    float zAxis = 1.0 - clamp(abs(uv.x) / (du.x * 1.5), 0.0, 1.0);
 
-    float3 rgb = (float3)0.35;
-    float a = fine * 0.5;
+    // Adaptive grid: two crossfading decades. The finer decade fades out as its
+    // lines densify past a comfortable on-screen spacing; because every coarse
+    // line is also a line of the next decade, that line keeps the same
+    // brightness as the fade advances, so there is no pop or brightness jump at
+    // the decade boundary. smoothstep gives zero fade-rate at both ends, so the
+    // transition is C1-continuous across zoom.
+    float pixelWorld = max(max(du.x, du.y), 1e-8);
+    // Axis-locked ortho views want a fine grid to read measurements off; free /
+    // perspective views want a coarse one so the near ground stays legible and
+    // the scale reads at a glance. targetPx is the min on-screen spacing of the
+    // finest lines, so a larger value means fewer, coarser lines.
+    float targetPx = (axisAligned > 0.5) ? 15.0 : 45.0;
+    float lod = log10(pixelWorld * targetPx);
+    float f = frac(lod);
+    float sFine = pow(10.0, floor(lod));
+    float sCoarse = sFine * 10.0;
 
-    if (coarse > a) { rgb = (float3)0.55; a = coarse * 0.8; }
-    if (xAxis > a) { rgb = float3(0.80, 0.25, 0.25); a = xAxis; }
-    if (zAxis > a) { rgb = float3(0.25, 0.25, 0.80); a = zAxis; }
+    float fineFade = 1.0 - smoothstep(0.0, 1.0, f);
+    // Uniform brightness for both decades: a coarse line becomes the next
+    // decade's fine line with the same brightness, so nothing pops. (Per-role
+    // emphasis would jump at the boundary and is intentionally avoided.)
+    float g = max(gridLine(uv, sCoarse), gridLine(uv, sFine) * fineFade);
+
+    float axisU = 1.0 - clamp(abs(uv.y) / (du.y * 1.5), 0.0, 1.0);
+    float axisV = 1.0 - clamp(abs(uv.x) / (du.x * 1.5), 0.0, 1.0);
+
+    float3 rgb = (float3)0.5;
+    float a = g * 0.42;
+
+    if (axisU > a) { rgb = colU; a = axisU; }
+    if (axisV > a) { rgb = colV; a = axisV; }
 
     a *= fade;
     if (a < 0.001) { discard; return output; }

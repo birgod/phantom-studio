@@ -185,17 +185,25 @@ void PhScene3dView::captureCameraState() {
     const PhVector3f pos = cameraNode->transform().position();
     const PhVector3f target = controller->getTarget();
     const PhQuaternionf rot = cameraNode->transform().rotation();
+    // The controller can flip projection on its own (auto perspective), so read
+    // it back to keep the toolbar mirror honest.
+    const bool ortho = controller->getProjectionType() ==
+                       PhCameraComponent3d::ProjectionType::Orthographic;
     if (!view)
       return;
     QMetaObject::invokeMethod(
         view,
-        [view, pos, target, rot] {
+        [view, pos, target, rot, ortho] {
           if (!view)
             return;
           view->_cameraStatePos = pos;
           view->_cameraStateTarget = target;
           view->_cameraStateRot = rot;
           view->_cameraStateValid = true;
+          if (view->_orthographic != ortho) {
+            view->_orthographic = ortho;
+            emit view->projectionChanged();
+          }
           emit view->cameraStateChanged();
         },
         Qt::QueuedConnection);

@@ -1,7 +1,9 @@
 #include "PhCameraControllerComponent3d.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhEvent.hpp"
+#include "PhGridRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhScene3d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -38,6 +40,14 @@ struct PhCameraControllerComponent3d::Impl {
 
   // Saved while the camera is orthographic (see setProjectionType).
   float perspectiveNear = 0.1f;
+
+  // True while the view is snapped to an axis preset (grid axis-aligned). Any
+  // orbit breaks the alignment and returns the grid to the ground plane.
+  bool axisView = false;
+  // True when that axis snap also auto-entered orthographic from a perspective
+  // view. Only then does the orbit revert to perspective (Blender's "Auto
+  // Perspective"). A manually chosen orthographic stays orthographic.
+  bool autoOrtho = false;
 };
 
 PhCameraControllerComponent3d::PhCameraControllerComponent3d()
@@ -88,6 +98,10 @@ void PhCameraControllerComponent3d::setViewPreset(ViewPreset preset) {
   auto *node = getNode();
   if (!node)
     return;
+  // Auto-perspective only applies when the snap itself entered orthographic; a
+  // pre-existing (manual) orthographic must survive the later orbit.
+  const bool wasPerspective =
+      getProjectionType() == PhCameraComponent3d::ProjectionType::Perspective;
   initTarget();
 
   // Direction from pivot to camera: the camera ends up on this side looking
@@ -125,7 +139,37 @@ void PhCameraControllerComponent3d::setViewPreset(ViewPreset preset) {
       vertical ? PhVector3f(0, 0, preset == ViewPreset::Top ? 1.0f : -1.0f)
                : PhVector3f(0, 1, 0);
   t.lookAt(_impl->target, up);
+
+  // Axis presets snap to an orthographic, axis-aligned view with the grid laid
+  // in the plane facing the camera (Blender-style). This ortho is "auto": the
+  // next orbit reverts to perspective.
+  setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
+  _impl->autoOrtho = wasPerspective;
+  _impl->axisView = true;
+  const int gridPlane = vertical ? 0                                  // XZ
+                        : (preset == ViewPreset::Front ||
+                           preset == ViewPreset::Back)
+                            ? 1                                        // XY
+                            : 2;                                       // YZ
+  setGrid(gridPlane, true);
+
   syncOrthographicExtents();
+}
+
+void PhCameraControllerComponent3d::setGrid(int planeMode, bool axisAligned) {
+  auto *node = getNode();
+  if (!node)
+    return;
+  auto *scene = node->getScene();
+  if (!scene || scene->getSceneType() != PhScene::SceneType::Scene3D)
+    return;
+  auto *root = static_cast<PhScene3d *>(scene)->getRootNode();
+  if (!root)
+    return;
+  if (auto *grid = root->getComponentInChildren<PhGridRendererComponent3d>()) {
+    grid->setPlane(planeMode);
+    grid->setAxisAligned(axisAligned);
+  }
 }
 
 void PhCameraControllerComponent3d::setProjectionType(
@@ -134,6 +178,13 @@ void PhCameraControllerComponent3d::setProjectionType(
   auto *cam = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
   if (!cam || cam->getProjectionType() == type)
     return;
+
+  // Any projection change other than the auto-ortho set by a preset (which
+  // re-sets the flags right after) is a manual choice, so drop the axis-view
+  // state and return the grid to the free-view ground plane.
+  _impl->autoOrtho = false;
+  _impl->axisView = false;
+  setGrid(0, false);
 
   if (type == PhCameraComponent3d::ProjectionType::Orthographic) {
     // The orthographic range borrows the near plane (it goes negative), so keep
@@ -328,6 +379,17 @@ void PhCameraControllerComponent3d::orbitApply(float yawAngle,
   auto *node = getNode();
   if (!node)
     return;
+
+  // Orbiting breaks an axis snap: the grid returns to the ground plane, and if
+  // the ortho was auto-entered from perspective it reverts to perspective too
+  // (Blender's "Auto Perspective"). A manually chosen ortho stays orthographic.
+  if (_impl->axisView) {
+    _impl->axisView = false;
+    if (_impl->autoOrtho)
+      setProjectionType(PhCameraComponent3d::ProjectionType::Perspective);
+    else
+      setGrid(0, false);
+  }
 
   // Trackball orbit: compose a yaw around world up with a pitch around the
   // camera's own right axis and apply it to both the offset and the
