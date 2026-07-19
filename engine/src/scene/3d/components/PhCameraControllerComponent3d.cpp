@@ -275,20 +275,25 @@ void PhCameraControllerComponent3d::applyOrbit(float dx, float dy) {
   if (!node)
     return;
 
-  PhVector3f offset = _impl->savedPos - _impl->savedTarget;
-  float radius = std::clamp(offset.norm(), kMinDistance, kMaxDistance);
-  float yaw = std::atan2(offset.x(), offset.z());
-  float pitch = std::asin(std::clamp(offset.y() / radius, -1.0f, 1.0f));
+  // Trackball orbit: compose a yaw around world up with a pitch around the
+  // camera's own right axis and apply it to both the offset and the
+  // orientation. Working entirely in quaternions avoids the spherical-angle
+  // pole singularity (and the degenerate lookAt at the poles), so the view can
+  // be spun freely over the top and bottom just like Blender.
+  const float yawAngle = -dx * kOrbitSensitivity;
+  const float pitchAngle = -dy * kOrbitSensitivity;
 
-  yaw -= dx * kOrbitSensitivity;
-  pitch = std::clamp(pitch - dy * kOrbitSensitivity, -1.4f, 1.4f);
+  const PhVector3f worldUp(0, 1, 0);
+  const PhVector3f right =
+      (_impl->savedRot * PhVector3f(1, 0, 0)).normalized();
 
-  PhVector3f newOffset(radius * std::cos(pitch) * std::sin(yaw),
-                       radius * std::sin(pitch),
-                       radius * std::cos(pitch) * std::cos(yaw));
+  const PhQuaternionf rotation =
+      (PhQuaternionf(worldUp, yawAngle) * PhQuaternionf(right, pitchAngle))
+          .normalized();
 
-  node->transform().setPosition(_impl->savedTarget + newOffset);
-  lookAtTarget();
+  const PhVector3f offset = _impl->savedPos - _impl->savedTarget;
+  node->transform().setPosition(_impl->savedTarget + rotation * offset);
+  node->transform().setRotation((rotation * _impl->savedRot).normalized());
 }
 
 void PhCameraControllerComponent3d::applyPan(float dx, float dy) {
