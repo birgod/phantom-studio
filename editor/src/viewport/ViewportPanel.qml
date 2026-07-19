@@ -83,20 +83,30 @@ Rectangle {
         z: 1
 
         Repeater {
-            model: [{ label: "T", mode: 0 }, { label: "R", mode: 1 }, { label: "S", mode: 2 }]
+            model: [
+                { icon: "arrows-move", mode: 0 },
+                { icon: "rotate-clockwise", mode: 1 },
+                { icon: "arrows-diagonal", mode: 2 }
+            ]
             delegate: Rectangle {
-                width: 22; height: 22
+                id: modeBtn
+                required property var modelData
+                readonly property bool active: scene3dView.gizmoMode === modelData.mode
+                width: 24; height: 24
                 radius: 3
-                color: scene3dView.gizmoMode === modelData.mode ? "#4a4aaa" : "#2a2a50"
-                border.color: scene3dView.gizmoMode === modelData.mode ? "#8888ff" : "#444466"
+                color: modeBtn.active ? "#4a4aaa" : "#2a2a50"
+                border.color: modeBtn.active ? "#8888ff" : "#444466"
                 border.width: 1
 
-                Text {
+                Image {
                     anchors.centerIn: parent
-                    text: modelData.label
-                    color: scene3dView.gizmoMode === modelData.mode ? "#ffffff" : "#aaaacc"
-                    font.pixelSize: 11
-                    font.bold: true
+                    source: "image://phicon/" + modeBtn.modelData.icon
+                            + "?color=%23" + (modeBtn.active ? "ffffff" : "aaaacc")
+                    sourceSize.width: 15
+                    sourceSize.height: 15
+                    width: 15
+                    height: 15
+                    smooth: true
                 }
 
                 MouseArea {
