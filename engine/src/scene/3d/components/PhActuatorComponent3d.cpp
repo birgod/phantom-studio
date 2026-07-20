@@ -1,6 +1,7 @@
 #include "PhActuatorComponent3d.hpp"
 #include "PhJointComponent3d.hpp"
 #include "PhReflection.hpp"
+#include "PhTendonComponent3d.hpp"
 
 struct PhActuatorComponent3d::Impl {
   PhRef<PhJointComponent3d> targetJoint;
@@ -9,6 +10,7 @@ struct PhActuatorComponent3d::Impl {
   float controlMin = 0.0f;
   float controlMax = 0.0f;
   float control = 0.0f;
+  PhRef<PhTendonComponent3d> targetTendon;
 };
 
 PhActuatorComponent3d::PhActuatorComponent3d()
@@ -72,6 +74,20 @@ void PhActuatorComponent3d::setControl(float value) {
   notifyPropertyChanged("control");
 }
 
+PhRef<PhTendonComponent3d> PhActuatorComponent3d::getTargetTendon() const {
+  return _impl->targetTendon;
+}
+
+void PhActuatorComponent3d::setTargetTendon(PhRef<PhTendonComponent3d> tendon) {
+  if (_impl->targetTendon.get() == tendon.get())
+    return;
+  _impl->targetTendon = std::move(tendon);
+  // One transmission at a time: driving both would be two actuators.
+  if (_impl->targetTendon.get())
+    _impl->targetJoint = {};
+  notifyPropertyChanged("targetTendon");
+}
+
 PH_REGISTRATION {
   PhEnum<PhPhysicsActuatorType>("PhPhysicsActuatorType")
       .value("Motor", PhPhysicsActuatorType::Motor)
@@ -88,6 +104,8 @@ PH_REGISTRATION {
       .type_meta("requiresFeature", "Actuators")
       .property("targetJoint", &PhActuatorComponent3d::getTargetJoint,
                 &PhActuatorComponent3d::setTargetJoint)
+      .property("targetTendon", &PhActuatorComponent3d::getTargetTendon,
+                &PhActuatorComponent3d::setTargetTendon)
       .property("actuatorType", &PhActuatorComponent3d::getActuatorType,
                 &PhActuatorComponent3d::setActuatorType)
       .property("gear", &PhActuatorComponent3d::getGear,

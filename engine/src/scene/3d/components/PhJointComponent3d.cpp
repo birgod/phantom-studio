@@ -13,6 +13,12 @@ struct PhJointComponent3d::Impl {
   bool motorEnabled = false;
   float motorTarget = 0.0f;
   float motorStrength = 0.0f;
+  float damping = 0.0f;
+  float stiffness = 0.0f;
+  float springReference = 0.0f;
+  float armature = 0.0f;
+  float frictionLoss = 0.0f;
+  float initialPosition = 0.0f;
 };
 
 PhJointComponent3d::PhJointComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -105,6 +111,70 @@ void PhJointComponent3d::setMotorStrength(float strength) {
   notifyPropertyChanged("motorStrength");
 }
 
+float PhJointComponent3d::getDamping() const { return _impl->damping; }
+
+void PhJointComponent3d::setDamping(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->damping == value)
+    return;
+  _impl->damping = value;
+  notifyPropertyChanged("damping");
+}
+
+float PhJointComponent3d::getStiffness() const { return _impl->stiffness; }
+
+void PhJointComponent3d::setStiffness(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->stiffness == value)
+    return;
+  _impl->stiffness = value;
+  notifyPropertyChanged("stiffness");
+}
+
+float PhJointComponent3d::getSpringReference() const {
+  return _impl->springReference;
+}
+
+void PhJointComponent3d::setSpringReference(float value) {
+  if (_impl->springReference == value)
+    return;
+  _impl->springReference = value;
+  notifyPropertyChanged("springReference");
+}
+
+float PhJointComponent3d::getArmature() const { return _impl->armature; }
+
+void PhJointComponent3d::setArmature(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->armature == value)
+    return;
+  _impl->armature = value;
+  notifyPropertyChanged("armature");
+}
+
+float PhJointComponent3d::getFrictionLoss() const {
+  return _impl->frictionLoss;
+}
+
+void PhJointComponent3d::setFrictionLoss(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->frictionLoss == value)
+    return;
+  _impl->frictionLoss = value;
+  notifyPropertyChanged("frictionLoss");
+}
+
+float PhJointComponent3d::getInitialPosition() const {
+  return _impl->initialPosition;
+}
+
+void PhJointComponent3d::setInitialPosition(float position) {
+  if (_impl->initialPosition == position)
+    return;
+  _impl->initialPosition = position;
+  notifyPropertyChanged("initialPosition");
+}
+
 PH_REGISTRATION {
   PhEnum<PhPhysicsJointType>("PhPhysicsJointType")
       .value("Fixed", PhPhysicsJointType::Fixed)
@@ -121,6 +191,18 @@ PH_REGISTRATION {
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
       .type_meta("requiresFeature", "Joints")
+      .property("damping", &PhJointComponent3d::getDamping,
+                &PhJointComponent3d::setDamping)
+      .property("stiffness", &PhJointComponent3d::getStiffness,
+                &PhJointComponent3d::setStiffness)
+      .property("springReference", &PhJointComponent3d::getSpringReference,
+                &PhJointComponent3d::setSpringReference)
+      .property("armature", &PhJointComponent3d::getArmature,
+                &PhJointComponent3d::setArmature)
+      .property("frictionLoss", &PhJointComponent3d::getFrictionLoss,
+                &PhJointComponent3d::setFrictionLoss)
+      .property("initialPosition", &PhJointComponent3d::getInitialPosition,
+                &PhJointComponent3d::setInitialPosition)
       .property("jointType", &PhJointComponent3d::getJointType,
                 &PhJointComponent3d::setJointType)
       .property("connectedBody", &PhJointComponent3d::getConnectedBody,

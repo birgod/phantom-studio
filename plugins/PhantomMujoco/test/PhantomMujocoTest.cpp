@@ -1052,3 +1052,147 @@ TEST(PhantomMujocoImportTest, CarriesContactSolverSettings) {
   world->writeBack(wb);
   EXPECT_FALSE(wb.bodies.empty());
 }
+
+// Everything a robot MJCF states about its joints, mass distribution, contacts
+// and starting pose has to survive the trip through the engine. Any of these
+// silently reset changes how the model behaves.
+TEST(PhantomMujocoImportTest, CarriesJointDynamicsInertiaAndHomePose) {
+  constexpr const char *kArmMjcf = R"MJCF(
+<mujoco model="arm">
+  <worldbody>
+    <body name="base" pos="0 0 1">
+      <geom name="gb" type="box" size=".1 .1 .1"/>
+      <body name="link" pos="0.2 0 0">
+        <joint name="elbow" type="hinge" axis="0 1 0" range="-1.5 1.5"
+               damping="0.7" stiffness="3" armature="0.02" frictionloss="0.1"/>
+        <inertial pos="0.05 0 0" mass="2" diaginertia="0.01 0.02 0.03"/>
+        <geom name="gl" type="capsule" size=".03" fromto="0 0 0 .2 0 0"
+              condim="4" margin="0.002"/>
+      </body>
+    </body>
+  </worldbody>
+  <keyframe><key qpos="0.8"/></keyframe>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kArmMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.joints.size(), 1u);
+  const auto &joint = snapshot.joints[0];
+  EXPECT_NEAR(joint.damping, 0.7f, 1e-5f);
+  EXPECT_NEAR(joint.stiffness, 3.0f, 1e-5f);
+  EXPECT_NEAR(joint.armature, 0.02f, 1e-5f);
+  EXPECT_NEAR(joint.frictionLoss, 0.1f, 1e-5f);
+  // The keyframe is the model's home pose, not qpos zero.
+  EXPECT_NEAR(joint.initialPosition, 0.8f, 1e-4f);
+
+  const PhPhysicsBodyDesc *link = nullptr;
+  for (const auto &body : snapshot.bodies)
+    if (body.inertiaDiagonal.x() > 0.0f && body.mass > 1.5f)
+      link = &body;
+  ASSERT_NE(link, nullptr) << "explicit inertia was dropped";
+  EXPECT_NEAR(link->mass, 2.0f, 1e-4f);
+  EXPECT_NEAR(link->centerOfMass.x(), 0.05f, 1e-4f);
+  EXPECT_NEAR(link->inertiaDiagonal.z(), 0.03f, 1e-4f);
+
+  const PhPhysicsColliderDesc *capsule = nullptr;
+  for (const auto &collider : snapshot.colliders)
+    if (collider.contactMargin > 0.0f)
+      capsule = &collider;
+  ASSERT_NE(capsule, nullptr) << "contact margin was dropped";
+  EXPECT_NEAR(capsule->contactMargin, 0.002f, 1e-5f);
+
+  bool sawCondim4 = false;
+  for (const auto &material : snapshot.materials)
+    if (const auto *cs = dynamic_cast<const PhMujocoContactSettingsResource *>(
+            material.settings.get()))
+      sawCondim4 = sawCondim4 || cs->getContactDimensions() == 4;
+  EXPECT_TRUE(sawCondim4) << "condim was dropped";
+
+  // And it all still compiles and runs.
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  EXPECT_FALSE(wb.bodies.empty());
+}
+
+// A cable-driven mechanism has one motor pulling a tendon, and a coupling
+// between joints is a fixed tendon. Neither is a joint transmission, so an
+// importer that only understands joints drops the actuation entirely.
+TEST(PhantomMujocoImportTest, ImportsTendonActuationAndJointCoupling) {
+  constexpr const char *kCableMjcf = R"MJCF(
+<mujoco model="cable">
+  <worldbody>
+    <body name="base" pos="0 0 1">
+      <geom name="gb" type="box" size=".1 .1 .1"/>
+      <site name="s0" pos="0 0 0" size="0.005"/>
+      <body name="link" pos="0.3 0 0">
+        <joint name="j1" type="hinge" axis="0 1 0"/>
+        <geom name="g1" type="box" size=".05 .05 .05"/>
+        <site name="s1" pos="0 0 0" size="0.005"/>
+        <body name="tip" pos="0.3 0 0">
+          <joint name="j2" type="hinge" axis="0 1 0"/>
+          <geom name="g2" type="box" size=".05 .05 .05"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <tendon>
+    <spatial name="cord" range="0 1" limited="true">
+      <site site="s0"/><site site="s1"/>
+    </spatial>
+    <fixed name="couple">
+      <joint joint="j1" coef="1"/>
+      <joint joint="j2" coef="-1"/>
+    </fixed>
+  </tendon>
+  <actuator>
+    <motor name="winch" tendon="cord" gear="5"/>
+  </actuator>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kCableMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+
+  // The fixed tendon couples the two joints rather than routing a path.
+  const PhPhysicsTendonDesc *coupling = nullptr;
+  const PhPhysicsTendonDesc *cord = nullptr;
+  for (const auto &tendon : snapshot.tendons) {
+    if (!tendon.jointTerms.empty())
+      coupling = &tendon;
+    else
+      cord = &tendon;
+  }
+  ASSERT_NE(coupling, nullptr) << "the fixed tendon was dropped";
+  ASSERT_EQ(coupling->jointTerms.size(), 2u);
+  EXPECT_NEAR(coupling->jointTerms[1].coefficient, -1.0f, 1e-5f);
+  ASSERT_NE(cord, nullptr);
+
+  // The motor drives the cord, not a joint.
+  ASSERT_EQ(snapshot.actuators.size(), 1u);
+  EXPECT_EQ(snapshot.actuators[0].target, PhPhysicsActuatorTarget::Tendon);
+  EXPECT_EQ(snapshot.actuators[0].targetId, cord->tendonId);
+  EXPECT_NEAR(snapshot.actuators[0].gear, 5.0f, 1e-5f);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  EXPECT_FALSE(wb.bodies.empty());
+}

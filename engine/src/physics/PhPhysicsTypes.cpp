@@ -64,3 +64,18 @@ PH_REGISTRATION {
             a.localAnchor = v;
           });
 }
+
+PH_REGISTRATION {
+  PhType<PhPhysicsTendonJointTerm>("PhPhysicsTendonJointTerm")
+      .constructor<>()
+      .property(
+          "jointId",
+          [](const PhPhysicsTendonJointTerm &t) { return t.jointId; },
+          [](PhPhysicsTendonJointTerm &t, const std::string &v) {
+            t.jointId = v;
+          })
+      .property(
+          "coefficient",
+          [](const PhPhysicsTendonJointTerm &t) { return t.coefficient; },
+          [](PhPhysicsTendonJointTerm &t, float v) { t.coefficient = v; });
+}

@@ -10,6 +10,8 @@ struct PhMujocoContactSettingsResource::Impl {
   float impedanceWidth = 0.001f;
   float impedanceMidpoint = 0.5f;
   float impedancePower = 2.0f;
+  int contactDimensions = 3;
+  float contactGap = 0.0f;
 };
 
 PhMujocoContactSettingsResource::PhMujocoContactSettingsResource()
@@ -109,6 +111,34 @@ void PhMujocoContactSettingsResource::setImpedancePower(float power) {
   notifyPropertyChanged("impedancePower");
 }
 
+int PhMujocoContactSettingsResource::getContactDimensions() const {
+  return _impl->contactDimensions;
+}
+
+void PhMujocoContactSettingsResource::setContactDimensions(int dimensions) {
+  // MuJoCo accepts only these; anything else makes the model invalid.
+  static constexpr int kAllowed[] = {1, 3, 4, 6};
+  if (std::find(std::begin(kAllowed), std::end(kAllowed), dimensions) ==
+      std::end(kAllowed))
+    return;
+  if (_impl->contactDimensions == dimensions)
+    return;
+  _impl->contactDimensions = dimensions;
+  notifyPropertyChanged("contactDimensions");
+}
+
+float PhMujocoContactSettingsResource::getContactGap() const {
+  return _impl->contactGap;
+}
+
+void PhMujocoContactSettingsResource::setContactGap(float gap) {
+  gap = std::max(0.0f, gap);
+  if (_impl->contactGap == gap)
+    return;
+  _impl->contactGap = gap;
+  notifyPropertyChanged("contactGap");
+}
+
 PH_REGISTRATION {
   PhType<PhMujocoContactSettingsResource>("PhMujocoContactSettingsResource")
       .type_meta("category", "Physics")
@@ -134,5 +164,10 @@ PH_REGISTRATION {
                 &PhMujocoContactSettingsResource::setImpedanceMidpoint)
       .property("impedancePower",
                 &PhMujocoContactSettingsResource::getImpedancePower,
-                &PhMujocoContactSettingsResource::setImpedancePower);
+                &PhMujocoContactSettingsResource::setImpedancePower)
+      .property("contactDimensions",
+                &PhMujocoContactSettingsResource::getContactDimensions,
+                &PhMujocoContactSettingsResource::setContactDimensions)
+      .property("contactGap", &PhMujocoContactSettingsResource::getContactGap,
+                &PhMujocoContactSettingsResource::setContactGap);
 }

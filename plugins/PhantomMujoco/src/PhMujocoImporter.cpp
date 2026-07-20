@@ -250,6 +250,18 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
   return material;
 }
 
+// Gear and control range, shared by every transmission an actuator can drive.
+void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
+                           int actuatorIndex) {
+  actuator.setGear(static_cast<float>(m->actuator_gear[6 * actuatorIndex]));
+  if (m->actuator_ctrllimited[actuatorIndex]) {
+    actuator.setControlMin(
+        static_cast<float>(m->actuator_ctrlrange[2 * actuatorIndex]));
+    actuator.setControlMax(
+        static_cast<float>(m->actuator_ctrlrange[2 * actuatorIndex + 1]));
+  }
+}
+
 } // namespace
 
 std::string PhMujocoContainer3dResource::meshId(int geomIndex) {
@@ -312,6 +324,11 @@ PhNode3d *importMujocoScene(const std::string &path,
     mj_deleteModel(model);
     return nullptr;
   }
+  // A model's first <key> is its intended starting pose (a robot's home
+  // position, say); without it the scene is built at qpos0, which for an
+  // articulated model is often a self-intersecting sprawl.
+  if (model->nkey > 0)
+    mj_resetDataKeyframe(model, data, 0);
   mj_forward(model, data);
 
   // Note: body 0 is MuJoCo's "world" body; it names the world child below, not
@@ -352,7 +369,23 @@ PhNode3d *importMujocoScene(const std::string &path,
       node =
           bodyNodes[static_cast<size_t>(model->body_parentid[i])]->createChild(
               name ? name : ("body_" + std::to_string(i)));
-      setLocalPose(*node, model->body_pos + 3 * i, model->body_quat + 4 * i);
+      // A free body's pose is its state, so it comes from the configuration
+      // (which the keyframe may have set) rather than the static body frame.
+      // Jointed bodies keep their frame; their joints carry the coordinate.
+      const int jointAdr = model->body_jntadr[i];
+      const bool isFree = model->body_jntnum[i] == 1 && jointAdr >= 0 &&
+                          model->jnt_type[jointAdr] == mjJNT_FREE;
+      if (isFree) {
+        const int parent = model->body_parentid[i];
+        mjtNum invPos[3], invQuat[4], localPos[3], localQuat[4];
+        mju_negPose(invPos, invQuat, data->xpos + 3 * parent,
+                    data->xquat + 4 * parent);
+        mju_mulPose(localPos, localQuat, invPos, invQuat, data->xpos + 3 * i,
+                    data->xquat + 4 * i);
+        setLocalPose(*node, localPos, localQuat);
+      } else {
+        setLocalPose(*node, model->body_pos + 3 * i, model->body_quat + 4 * i);
+      }
     }
     node->setId("mjbody_" + std::to_string(i));
     bodyNodes[static_cast<size_t>(i)] = node;
@@ -364,6 +397,21 @@ PhNode3d *importMujocoScene(const std::string &path,
     body->setMotionType(dynamic ? PhPhysicsBodyMotion::Dynamic
                                 : PhPhysicsBodyMotion::Static);
     body->setMass(std::max(static_cast<float>(model->body_mass[i]), 0.0001f));
+    // The compiled model always carries a mass frame, whether it was authored
+    // as <inertial> or derived from the geoms. Carrying it keeps a model whose
+    // dynamics were tuned by hand behaving as tuned.
+    body->setCenterOfMass({static_cast<float>(model->body_ipos[3 * i]),
+                           static_cast<float>(model->body_ipos[3 * i + 1]),
+                           static_cast<float>(model->body_ipos[3 * i + 2])});
+    body->setInertiaDiagonal(
+        {static_cast<float>(model->body_inertia[3 * i]),
+         static_cast<float>(model->body_inertia[3 * i + 1]),
+         static_cast<float>(model->body_inertia[3 * i + 2])});
+    body->setInertiaRotation(
+        {static_cast<float>(model->body_iquat[4 * i]),
+         static_cast<float>(model->body_iquat[4 * i + 1]),
+         static_cast<float>(model->body_iquat[4 * i + 2]),
+         static_cast<float>(model->body_iquat[4 * i + 3])});
     // MuJoCo gravcomp applies an upward force of gravcomp*m*g; the engine
     // models this as a gravity scale (net gravity factor = 1 - gravcomp).
     // gravcomp>1 (e.g. a helium balloon at 7.2) makes the body rise.
@@ -429,6 +477,20 @@ PhNode3d *importMujocoScene(const std::string &path,
       joint->setLowerLimit(static_cast<float>(model->jnt_range[2 * j]));
       joint->setUpperLimit(static_cast<float>(model->jnt_range[2 * j + 1]));
     }
+    // Damping, armature and dry friction are per-degree-of-freedom in MuJoCo;
+    // a hinge or slide has exactly one, so read the joint's first.
+    joint->setStiffness(static_cast<float>(model->jnt_stiffness[j]));
+    joint->setSpringReference(
+        static_cast<float>(model->qpos_spring[model->jnt_qposadr[j]]));
+    // Post-keyframe coordinate: mj_resetDataKeyframe above put the model in its
+    // intended starting pose, and a hinge or slide has one scalar for it.
+    if (const int qpos = model->jnt_qposadr[j]; qpos >= 0 && qpos < model->nq)
+      joint->setInitialPosition(static_cast<float>(data->qpos[qpos]));
+    if (const int dof = model->jnt_dofadr[j]; dof >= 0 && dof < model->nv) {
+      joint->setDamping(static_cast<float>(model->dof_damping[dof]));
+      joint->setArmature(static_cast<float>(model->dof_armature[dof]));
+      joint->setFrictionLoss(static_cast<float>(model->dof_frictionloss[dof]));
+    }
     jointComponents[static_cast<size_t>(j)] = joint.get();
     bodyNodes[static_cast<size_t>(childBody)]->addComponent(std::move(joint));
   }
@@ -472,41 +534,43 @@ PhNode3d *importMujocoScene(const std::string &path,
     bodyNodes[static_cast<size_t>(bodyA)]->addComponent(std::move(constraint));
   }
 
-  // Actuators that drive a joint become PhActuatorComponent3d on the joint's
-  // body. Non-joint transmissions (tendon/site) are skipped for now.
-  for (int a = 0; a < model->nu; ++a) {
-    if (model->actuator_trntype[a] != mjTRN_JOINT)
-      continue;
-    const int jointId = model->actuator_trnid[2 * a];
-    if (jointId < 0 || jointId >= model->njnt)
-      continue;
-    PhJointComponent3d *jointComp =
-        jointComponents[static_cast<size_t>(jointId)];
-    if (!jointComp)
-      continue; // e.g. actuator on a free joint
-
-    auto actuator = std::make_shared<PhActuatorComponent3d>();
-    actuator->setTargetJoint(PhRef<PhJointComponent3d>(jointComp));
-    actuator->setGear(static_cast<float>(model->actuator_gear[6 * a]));
-    if (model->actuator_ctrllimited[a]) {
-      actuator->setControlMin(
-          static_cast<float>(model->actuator_ctrlrange[2 * a]));
-      actuator->setControlMax(
-          static_cast<float>(model->actuator_ctrlrange[2 * a + 1]));
-    }
-    const int childBody = model->jnt_bodyid[jointId];
-    bodyNodes[static_cast<size_t>(childBody)]->addComponent(
-        std::move(actuator));
-  }
-
+  std::vector<PhTendonComponent3d *> tendonComponents;
   // Spatial tendons (strings/cables) become a PhTendonComponent3d on the root,
   // routed through every site the tendon passes. Non-site wrap points (geom
   // wrapping, pulleys) have no equivalent, so those tendons are skipped rather
   // than routed through a path that is not theirs.
+  tendonComponents.assign(static_cast<size_t>(model->ntendon), nullptr);
   for (int t = 0; t < model->ntendon; ++t) {
     if (model->tendon_num[t] < 2)
       continue;
     const int wrapBase = model->tendon_adr[t];
+
+    // A fixed tendon couples joint coordinates rather than routing a path.
+    if (model->wrap_type[wrapBase] == mjWRAP_JOINT) {
+      std::vector<PhPhysicsTendonJointTerm> terms;
+      for (int w = 0; w < model->tendon_num[t]; ++w) {
+        if (model->wrap_type[wrapBase + w] != mjWRAP_JOINT)
+          continue;
+        const int jointId = model->wrap_objid[wrapBase + w];
+        auto *jointComp = jointComponents[static_cast<size_t>(jointId)];
+        if (!jointComp)
+          continue; // e.g. a free joint, which has no component
+        terms.push_back({jointComp->getId(),
+                         static_cast<float>(model->wrap_prm[wrapBase + w])});
+      }
+      if (terms.empty())
+        continue;
+      auto fixed = std::make_shared<PhTendonComponent3d>();
+      fixed->setJointTerms(std::move(terms));
+      if (model->tendon_limited[t]) {
+        fixed->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
+        fixed->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
+      }
+      tendonComponents[static_cast<size_t>(t)] = fixed.get();
+      root->addComponent(std::move(fixed));
+      continue;
+    }
+
     std::vector<PhPhysicsTendonAttachment> attachments;
     bool sitesOnly = true;
     for (int w = 0; w < model->tendon_num[t] && sitesOnly; ++w) {
@@ -535,7 +599,42 @@ PhNode3d *importMujocoScene(const std::string &path,
       tendon->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
       tendon->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
     }
+    tendonComponents[static_cast<size_t>(t)] = tendon.get();
     root->addComponent(std::move(tendon));
+  }
+
+  // Actuators that drive a joint become PhActuatorComponent3d on the joint's
+  // body. Non-joint transmissions (tendon/site) are skipped for now.
+  for (int a = 0; a < model->nu; ++a) {
+    if (model->actuator_trntype[a] == mjTRN_TENDON) {
+      const int tendonId = model->actuator_trnid[2 * a];
+      if (tendonId < 0 ||
+          tendonId >= static_cast<int>(tendonComponents.size()) ||
+          !tendonComponents[static_cast<size_t>(tendonId)])
+        continue; // its tendon was not importable
+      auto actuator = std::make_shared<PhActuatorComponent3d>();
+      applyActuatorSettings(*actuator, model, a);
+      actuator->setTargetTendon(PhRef<PhTendonComponent3d>(
+          tendonComponents[static_cast<size_t>(tendonId)]));
+      root->addComponent(std::move(actuator));
+      continue;
+    }
+    if (model->actuator_trntype[a] != mjTRN_JOINT)
+      continue;
+    const int jointId = model->actuator_trnid[2 * a];
+    if (jointId < 0 || jointId >= model->njnt)
+      continue;
+    PhJointComponent3d *jointComp =
+        jointComponents[static_cast<size_t>(jointId)];
+    if (!jointComp)
+      continue; // e.g. actuator on a free joint
+
+    auto actuator = std::make_shared<PhActuatorComponent3d>();
+    applyActuatorSettings(*actuator, model, a);
+    actuator->setTargetJoint(PhRef<PhJointComponent3d>(jointComp));
+    const int childBody = model->jnt_bodyid[jointId];
+    bodyNodes[static_cast<size_t>(childBody)]->addComponent(
+        std::move(actuator));
   }
 
   for (int g = 0; g < model->ngeom; ++g) {
@@ -570,6 +669,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       collider->setShape(
           PhSharedRef<PhCollisionShapeResource>(std::move(shape)));
       collider->setLocalTransform(makeTransform(pos, quat));
+      collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
       // Carry the geom's sliding friction so contacts damp like the source
       // model (MuJoCo's default is 1.0; a scene may set much less, e.g. .2
       // balloons).
@@ -597,6 +697,8 @@ PhNode3d *importMujocoScene(const std::string &path,
           static_cast<float>(model->geom_solimp[mjNIMP * g + 3]));
       contact->setImpedancePower(
           static_cast<float>(model->geom_solimp[mjNIMP * g + 4]));
+      contact->setContactDimensions(model->geom_condim[g]);
+      contact->setContactGap(static_cast<float>(model->geom_gap[g]));
       material->setSettings(
           PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));
       collider->setMaterial(

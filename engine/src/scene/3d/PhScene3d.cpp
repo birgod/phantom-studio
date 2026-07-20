@@ -789,6 +789,9 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
       desc.linearVelocity = body->getLinearVelocity();
       desc.angularVelocity = body->getAngularVelocity();
       desc.mass = body->getMass();
+      desc.centerOfMass = body->getCenterOfMass();
+      desc.inertiaDiagonal = body->getInertiaDiagonal();
+      desc.inertiaRotation = body->getInertiaRotation();
       desc.gravityScale = body->getGravityScale();
       desc.linearDamping = body->getLinearDamping();
       desc.angularDamping = body->getAngularDamping();
@@ -817,6 +820,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
       desc.nodeId = node->getId();
       desc.localTransform = collider->getLocalTransform();
       desc.trigger = collider->isTrigger();
+      desc.contactMargin = collider->getContactMargin();
       desc.layer = collider->getLayer();
       desc.mask = collider->getMask();
 
@@ -874,6 +878,12 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
       desc.motorEnabled = joint->isMotorEnabled();
       desc.motorTarget = joint->getMotorTarget();
       desc.motorStrength = joint->getMotorStrength();
+      desc.damping = joint->getDamping();
+      desc.stiffness = joint->getStiffness();
+      desc.springReference = joint->getSpringReference();
+      desc.armature = joint->getArmature();
+      desc.frictionLoss = joint->getFrictionLoss();
+      desc.initialPosition = joint->getInitialPosition();
       snapshot.joints.push_back(std::move(desc));
     }
 
@@ -881,13 +891,19 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
       if (!actuator || !actuator->isEnabled() ||
           actuator->hasFlag(PhComponentFlag::EditorOnly))
         continue;
-      auto *joint = actuator->getTargetJoint().get();
-      if (!joint)
-        continue;
-
+      // Whichever transmission the actuator is wired to; without one it drives
+      // nothing and is not a constraint on the simulation.
       PhPhysicsActuatorDesc desc;
+      if (auto *tendon = actuator->getTargetTendon().get()) {
+        desc.target = PhPhysicsActuatorTarget::Tendon;
+        desc.targetId = tendon->getId();
+      } else if (auto *joint = actuator->getTargetJoint().get()) {
+        desc.target = PhPhysicsActuatorTarget::Joint;
+        desc.targetId = joint->getId();
+      } else {
+        continue;
+      }
       desc.actuatorId = actuator->getId();
-      desc.jointId = joint->getId();
       desc.type = actuator->getActuatorType();
       desc.gear = actuator->getGear();
       desc.ctrlMin = actuator->getControlMin();
@@ -900,6 +916,17 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
       if (!tendon || !tendon->isEnabled() ||
           tendon->hasFlag(PhComponentFlag::EditorOnly))
         continue;
+      // A fixed tendon couples joints instead of measuring a path.
+      if (!tendon->getJointTerms().empty()) {
+        PhPhysicsTendonDesc fixed;
+        fixed.tendonId = tendon->getId();
+        fixed.jointTerms = tendon->getJointTerms();
+        fixed.minLength = tendon->getMinLength();
+        fixed.maxLength = tendon->getMaxLength();
+        snapshot.tendons.push_back(std::move(fixed));
+        continue;
+      }
+
       // A cord needs both ends; a partly-authored one is not a constraint.
       const auto &attachments = tendon->getAttachments();
       if (attachments.size() < 2)

@@ -33,6 +33,10 @@ public:
   bool isTrigger() const;
   void setTrigger(bool trigger);
 
+  // Distance at which contact is generated before surfaces actually touch.
+  float getContactMargin() const;
+  void setContactMargin(float margin);
+
   uint32_t getLayer() const;
   void setLayer(uint32_t layer);
 

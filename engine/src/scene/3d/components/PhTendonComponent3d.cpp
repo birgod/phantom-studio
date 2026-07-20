@@ -9,6 +9,7 @@
 
 struct PhTendonComponent3d::Impl {
   std::vector<PhPhysicsTendonAttachment> attachments;
+  std::vector<PhPhysicsTendonJointTerm> jointTerms;
   float minLength = 0.0f;
   float maxLength = 0.0f;
 };
@@ -26,6 +27,17 @@ void PhTendonComponent3d::setAttachments(
     std::vector<PhPhysicsTendonAttachment> attachments) {
   _impl->attachments = std::move(attachments);
   notifyPropertyChanged("attachments");
+}
+
+const std::vector<PhPhysicsTendonJointTerm> &
+PhTendonComponent3d::getJointTerms() const {
+  return _impl->jointTerms;
+}
+
+void PhTendonComponent3d::setJointTerms(
+    std::vector<PhPhysicsTendonJointTerm> terms) {
+  _impl->jointTerms = std::move(terms);
+  notifyPropertyChanged("jointTerms");
 }
 
 float PhTendonComponent3d::getMinLength() const { return _impl->minLength; }
@@ -94,6 +106,8 @@ PH_REGISTRATION {
       .type_meta("requiresFeature", "Tendons")
       .property("attachments", &PhTendonComponent3d::getAttachments,
                 &PhTendonComponent3d::setAttachments)
+      .property("jointTerms", &PhTendonComponent3d::getJointTerms,
+                &PhTendonComponent3d::setJointTerms)
       .property("minLength", &PhTendonComponent3d::getMinLength,
                 &PhTendonComponent3d::setMinLength)
       .property("maxLength", &PhTendonComponent3d::getMaxLength,

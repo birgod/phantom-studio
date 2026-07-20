@@ -7,6 +7,7 @@
 #include <memory>
 
 class PhJointComponent3d;
+class PhTendonComponent3d;
 
 // Drives a target joint through the physics backend. The `control` value is the
 // command (torque for Motor, target position/velocity for Position/Velocity);
@@ -26,6 +27,11 @@ public:
 
   PhRef<PhJointComponent3d> getTargetJoint() const;
   void setTargetJoint(PhRef<PhJointComponent3d> joint);
+
+  // Drive a tendon instead of a joint (a cable-driven mechanism). Whichever of
+  // the two is set last is the one that acts.
+  PhRef<PhTendonComponent3d> getTargetTendon() const;
+  void setTargetTendon(PhRef<PhTendonComponent3d> tendon);
 
   PhPhysicsActuatorType getActuatorType() const;
   void setActuatorType(PhPhysicsActuatorType type);

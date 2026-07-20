@@ -358,8 +358,13 @@ struct PhMujocoWorld::Impl {
             << cs->getDampingRatio() << "\" solimp=\"" << cs->getMinImpedance()
             << ' ' << cs->getMaxImpedance() << ' ' << cs->getImpedanceWidth()
             << ' ' << cs->getImpedanceMidpoint() << ' '
-            << cs->getImpedancePower() << "\"";
+            << cs->getImpedancePower() << "\" condim=\""
+            << cs->getContactDimensions() << "\" gap=\"" << cs->getContactGap()
+            << "\"";
       }
+      if (collider.contactMargin > 0.0f)
+        xml << " margin=\"" << std::setprecision(9) << collider.contactMargin
+            << "\"";
       // Ambient-fluid drag + buoyancy (e.g. a balloon in air) using this geom's
       // shape as the displaced ellipsoid.
       if (body.fluidInteraction)
@@ -410,6 +415,8 @@ struct PhMujocoWorld::Impl {
       const PhPhysicsTendonDesc *desc;
     };
     std::vector<TendonEntry> tendonEntries;
+    std::vector<const PhPhysicsTendonDesc *> fixedTendons;
+    int tendonIndexCounter = 0;
     int siteIndex = 0;
     // Reuse one site per (body, anchor) so tendons sharing an attachment point
     // (e.g. several balloons on one weight) reference the same site, matching a
@@ -430,6 +437,10 @@ struct PhMujocoWorld::Impl {
       return name;
     };
     for (const auto &tn : snapshot.tendons) {
+      if (!tn.jointTerms.empty()) {
+        fixedTendons.push_back(&tn); // emitted after the joints are named
+        continue;
+      }
       // Every waypoint must resolve; a gap would silently shorten the path.
       bool routable = tn.attachments.size() >= 2;
       for (const auto &attachment : tn.attachments)
@@ -534,15 +545,42 @@ struct PhMujocoWorld::Impl {
               if (j->lowerLimit != 0.0f || j->upperLimit != 0.0f)
                 xml << " range=\"" << std::setprecision(9) << j->lowerLimit
                     << ' ' << j->upperLimit << "\" limited=\"true\"";
+              // Emitted only when set, so an unauthored joint keeps MuJoCo's
+              // defaults rather than being pinned to zero.
+              if (j->damping != 0.0f)
+                xml << " damping=\"" << std::setprecision(9) << j->damping
+                    << "\"";
+              if (j->stiffness != 0.0f)
+                xml << " stiffness=\"" << std::setprecision(9) << j->stiffness
+                    << "\" springref=\"" << j->springReference << "\"";
+              if (j->armature != 0.0f)
+                xml << " armature=\"" << std::setprecision(9) << j->armature
+                    << "\"";
+              if (j->frictionLoss != 0.0f)
+                xml << " frictionloss=\"" << std::setprecision(9)
+                    << j->frictionLoss << "\"";
               xml << "/>\n";
             }
           } else if (body.motion == PhPhysicsBodyMotion::Dynamic) {
             xml << indent << "  <freejoint/>\n";
           }
 
+          // An explicit mass distribution replaces the one MuJoCo would infer
+          // from the geoms; without one, a movable body still needs some
+          // inertia to compile when it has no geometry at all.
+          const bool hasInertia = body.inertiaDiagonal.x() > 0.0f ||
+                                  body.inertiaDiagonal.y() > 0.0f ||
+                                  body.inertiaDiagonal.z() > 0.0f;
+          if (hasInertia)
+            xml << indent << "  <inertial pos=\"" << vec3(body.centerOfMass)
+                << "\" quat=\"" << quat(body.inertiaRotation) << "\" mass=\""
+                << std::setprecision(9) << std::max(body.mass, 0.000001f)
+                << "\" diaginertia=\"" << vec3(body.inertiaDiagonal)
+                << "\"/>\n";
+
           const bool hasGeom = emitGeoms(xml, body, indent, geomIndex);
-          // A movable body without geometry still needs inertia to compile.
-          if (!hasGeom && body.motion == PhPhysicsBodyMotion::Dynamic)
+          if (!hasGeom && !hasInertia &&
+              body.motion == PhPhysicsBodyMotion::Dynamic)
             xml << indent << "  <inertial pos=\"0 0 0\" mass=\""
                 << std::max(body.mass, 0.001f)
                 << "\" diaginertia=\"0.001 0.001 0.001\"/>\n";
@@ -575,10 +613,38 @@ struct PhMujocoWorld::Impl {
     xml << "  </worldbody>\n";
 
     // Spatial tendons (must appear after worldbody, before actuators).
-    if (!tendonEntries.empty()) {
+    if (!tendonEntries.empty() || !fixedTendons.empty()) {
       xml << "  <tendon>\n";
+      // Fixed tendons: a weighted sum of joint coordinates. Terms naming a
+      // joint that was not emitted (a free joint, say) are dropped, and a
+      // tendon left with none is not a constraint at all.
+      for (const auto *tn : fixedTendons) {
+        std::ostringstream terms;
+        int emitted = 0;
+        for (const auto &term : tn->jointTerms) {
+          auto jn = jointNamesById.find(term.jointId);
+          if (jn == jointNamesById.end())
+            continue;
+          terms << "      <joint joint=\"" << xmlEscape(jn->second)
+                << "\" coef=\"" << std::setprecision(9) << term.coefficient
+                << "\"/>\n";
+          ++emitted;
+        }
+        if (emitted == 0)
+          continue;
+        const auto tendonName = safeName("tendon", tendonIndexCounter++);
+        tendonNamesById[tn->tendonId] = tendonName;
+        xml << "    <fixed name=\"" << xmlEscape(tendonName) << "\"";
+        if (tn->minLength != tn->maxLength)
+          xml << " range=\"" << std::setprecision(9) << tn->minLength << ' '
+              << tn->maxLength << "\" limited=\"true\"";
+        xml << ">\n" << terms.str() << "    </fixed>\n";
+      }
       for (const auto &te : tendonEntries) {
-        xml << "    <spatial";
+        // Named so an actuator can drive it.
+        const auto tendonName = safeName("tendon", tendonIndexCounter++);
+        tendonNamesById[te.desc->tendonId] = tendonName;
+        xml << "    <spatial name=\"" << xmlEscape(tendonName) << "\"";
         if (te.desc->minLength != te.desc->maxLength)
           xml << " range=\"" << std::setprecision(9) << te.desc->minLength
               << ' ' << te.desc->maxLength << "\" limited=\"true\"";
@@ -590,13 +656,15 @@ struct PhMujocoWorld::Impl {
       xml << "  </tendon>\n";
     }
 
-    // Actuators driving named joints.
+    // Actuators, driving either a named joint or a named tendon.
     int actIndex = 0;
     bool wroteActuatorHeader = false;
     for (const auto &act : snapshot.actuators) {
-      auto jn = jointNamesById.find(act.jointId);
-      if (jn == jointNamesById.end())
-        continue; // target joint not emitted (e.g. free joint)
+      const bool viaTendon = act.target == PhPhysicsActuatorTarget::Tendon;
+      const auto &names = viaTendon ? tendonNamesById : jointNamesById;
+      auto target = names.find(act.targetId);
+      if (target == names.end())
+        continue; // transmission not emitted (e.g. a free joint)
       if (!wroteActuatorHeader) {
         xml << "  <actuator>\n";
         wroteActuatorHeader = true;
@@ -604,8 +672,9 @@ struct PhMujocoWorld::Impl {
       const auto actName = safeName("act", actIndex++);
       actuatorNamesById[act.actuatorId] = actName;
       xml << "    <" << actuatorTypeName(act.type) << " name=\""
-          << xmlEscape(actName) << "\" joint=\"" << xmlEscape(jn->second)
-          << "\" gear=\"" << std::setprecision(9) << act.gear << "\"";
+          << xmlEscape(actName) << (viaTendon ? "\" tendon=\"" : "\" joint=\"")
+          << xmlEscape(target->second) << "\" gear=\"" << std::setprecision(9)
+          << act.gear << "\"";
       if (act.ctrlMin != act.ctrlMax)
         xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
             << "\" ctrllimited=\"true\"";
@@ -667,6 +736,7 @@ struct PhMujocoWorld::Impl {
     buildMaps(snapshot);
     bodyNamesById.clear();
     jointNamesById.clear();
+    tendonNamesById.clear();
     actuatorNamesById.clear();
     geomRecordsByName.clear();
 
@@ -694,6 +764,25 @@ struct PhMujocoWorld::Impl {
     }
 
     indexModel(snapshot);
+
+    // Start the joints where the scene says they start, then settle the derived
+    // state so the first frame is the intended pose rather than zero.
+    bool posed = false;
+    for (const auto &joint : snapshot.joints) {
+      auto jn = jointNamesById.find(joint.jointId);
+      if (jn == jointNamesById.end() || joint.initialPosition == 0.0f)
+        continue;
+      const int id = mj_name2id(model, mjOBJ_JOINT, jn->second.c_str());
+      if (id < 0)
+        continue;
+      const int qpos = model->jnt_qposadr[id];
+      if (qpos >= 0 && qpos < model->nq) {
+        data->qpos[qpos] = joint.initialPosition;
+        posed = true;
+      }
+    }
+    if (posed)
+      mj_forward(model, data);
     for (const auto &body : snapshot.bodies) {
       auto recordIt = bodiesById.find(body.bodyId);
       if (recordIt == bodiesById.end())
@@ -756,6 +845,7 @@ struct PhMujocoWorld::Impl {
       collidersByNodeId;
   std::unordered_map<std::string, std::string> bodyNamesById;
   std::unordered_map<std::string, std::string> jointNamesById;
+  std::unordered_map<std::string, std::string> tendonNamesById;
   std::unordered_map<std::string, std::string> actuatorNamesById;
   std::unordered_map<std::string, int> actuatorCtrlById;
   std::unordered_map<std::string, GeomRecord> geomRecordsByName;

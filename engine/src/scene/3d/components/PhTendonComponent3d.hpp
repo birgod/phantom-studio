@@ -30,6 +30,11 @@ public:
   const std::vector<PhPhysicsTendonAttachment> &getAttachments() const;
   void setAttachments(std::vector<PhPhysicsTendonAttachment> attachments);
 
+  // Joint coordinates this tendon couples, as a weighted sum. Set instead of
+  // attachments: a tendon measures either a path or joint coordinates.
+  const std::vector<PhPhysicsTendonJointTerm> &getJointTerms() const;
+  void setJointTerms(std::vector<PhPhysicsTendonJointTerm> terms);
+
   float getMinLength() const;
   void setMinLength(float length);
   float getMaxLength() const;

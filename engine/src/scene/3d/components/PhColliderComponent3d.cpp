@@ -3,6 +3,7 @@
 #include "PhPhysicsMaterialResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include <algorithm>
 
 struct PhColliderComponent3d::Impl {
   PhResourceRef<PhCollisionShapeResource> shape;
@@ -12,6 +13,7 @@ struct PhColliderComponent3d::Impl {
   bool trigger = false;
   uint32_t layer = 1;
   uint32_t mask = 0xffffffffu;
+  float contactMargin = 0.0f;
 };
 
 PhColliderComponent3d::PhColliderComponent3d()
@@ -94,6 +96,18 @@ void PhColliderComponent3d::onUnload() {
   _impl->material.setActive(false);
 }
 
+float PhColliderComponent3d::getContactMargin() const {
+  return _impl->contactMargin;
+}
+
+void PhColliderComponent3d::setContactMargin(float margin) {
+  margin = std::max(0.0f, margin);
+  if (_impl->contactMargin == margin)
+    return;
+  _impl->contactMargin = margin;
+  notifyPropertyChanged("contactMargin");
+}
+
 PH_REGISTRATION {
   PhType<PhColliderComponent3d>("PhColliderComponent3d")
       .constructor<>()
@@ -106,6 +120,8 @@ PH_REGISTRATION {
       .property("material", &PhColliderComponent3d::getMaterial,
                 &PhColliderComponent3d::setMaterial)
       .property_meta("owned", PhVariant(true))
+      .property("contactMargin", &PhColliderComponent3d::getContactMargin,
+                &PhColliderComponent3d::setContactMargin)
       .property("localTransform", &PhColliderComponent3d::getLocalTransform,
                 &PhColliderComponent3d::setLocalTransform)
       .property("trigger", &PhColliderComponent3d::isTrigger,

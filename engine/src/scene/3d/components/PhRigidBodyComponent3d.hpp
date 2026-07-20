@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhPhysicsTypes.hpp"
+#include "PhQuaternion.hpp"
 #include "PhVector.hpp"
 #include <memory>
 
@@ -24,6 +25,15 @@ public:
   float getMass() const;
   void setMass(float mass);
 
+  // Explicit mass distribution. A zeroed inertia diagonal leaves it to be
+  // derived from the collision shapes, which is the usual case.
+  PhVector3f getCenterOfMass() const;
+  void setCenterOfMass(const PhVector3f &center);
+  PhVector3f getInertiaDiagonal() const;
+  void setInertiaDiagonal(const PhVector3f &inertia);
+  PhQuaternionf getInertiaRotation() const;
+  void setInertiaRotation(const PhQuaternionf &rotation);
+
   PhVector3f getLinearVelocity() const;
   void setLinearVelocity(const PhVector3f &velocity);
 
@@ -43,7 +53,8 @@ public:
   void setLockFlags(uint32_t flags);
 
   // Ambient-fluid buoyancy + drag (e.g. a balloon in air). density/viscosity
-  // describe the surrounding medium; the world aggregates them at snapshot time.
+  // describe the surrounding medium; the world aggregates them at snapshot
+  // time.
   bool getFluidInteraction() const;
   void setFluidInteraction(bool enabled);
 

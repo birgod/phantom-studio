@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhQuaternion.hpp"
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
@@ -122,6 +123,10 @@ struct PH_API PhPhysicsColliderDesc {
   std::string materialId;
   PhTransformf localTransform;
   bool trigger = false;
+  // Distance at which contact is generated ahead of touching. Every engine has
+  // some form of it (contact offset, speculative distance), so it belongs here
+  // rather than in a backend's own settings.
+  float contactMargin = 0.0f;
   uint32_t layer = 1;
   uint32_t mask = 0xffffffffu;
 };
@@ -135,6 +140,12 @@ struct PH_API PhPhysicsBodyDesc {
   PhVector3f linearVelocity{0.0f, 0.0f, 0.0f};
   PhVector3f angularVelocity{0.0f, 0.0f, 0.0f};
   float mass = 1.0f;
+  // Mass distribution, when the model states it rather than leaving it to be
+  // derived from the collision shapes. A zeroed diagonal means "derive it":
+  // that is what an authored model without an <inertial> asks for.
+  PhVector3f centerOfMass{0.0f, 0.0f, 0.0f};
+  PhVector3f inertiaDiagonal{0.0f, 0.0f, 0.0f};
+  PhQuaternionf inertiaRotation{1.0f, 0.0f, 0.0f, 0.0f};
   float gravityScale = 1.0f;
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
@@ -159,6 +170,18 @@ struct PH_API PhPhysicsJointDesc {
   bool motorEnabled = false;
   float motorTarget = 0.0f;
   float motorStrength = 0.0f;
+  // How the degree of freedom resists and returns. Without damping an
+  // articulated model oscillates instead of settling, which is why nearly every
+  // authored robot sets it.
+  float damping = 0.0f;
+  float stiffness = 0.0f; // spring pulling back towards springReference
+  float springReference = 0.0f;
+  float armature = 0.0f;     // added rotor inertia, stabilises geared joints
+  float frictionLoss = 0.0f; // dry friction opposing motion
+  // Coordinate the joint starts at. A model states its intended starting pose
+  // as a keyframe; without carrying it, an articulated model is built in
+  // whatever configuration zero happens to be, often a self-intersecting one.
+  float initialPosition = 0.0f;
 };
 
 enum class PhPhysicsActuatorType {
@@ -167,9 +190,18 @@ enum class PhPhysicsActuatorType {
   Velocity, // control is a target velocity
 };
 
+// What an actuator pulls on. A joint is the usual case; a tendon is how a
+// cable-driven mechanism is actuated, where one motor moves a routed cord
+// rather than a single degree of freedom.
+enum class PhPhysicsActuatorTarget {
+  Joint,
+  Tendon,
+};
+
 struct PH_API PhPhysicsActuatorDesc {
   std::string actuatorId;
-  std::string jointId; // target joint
+  PhPhysicsActuatorTarget target = PhPhysicsActuatorTarget::Joint;
+  std::string targetId; // joint or tendon, per `target`
   PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
   float gear = 1.0f;
   float ctrlMin = 0.0f;
@@ -177,21 +209,27 @@ struct PH_API PhPhysicsActuatorDesc {
   float control = 0.0f; // current command value
 };
 
-// A 2-point spatial tendon (a string/cable) constraining the distance between
-// two attachment points on two bodies to [minLength, maxLength].
 // One end or waypoint of a tendon: a point fixed to a body.
 struct PH_API PhPhysicsTendonAttachment {
   std::string bodyId;
   PhVector3f localAnchor{0.0f, 0.0f, 0.0f};
 };
 
-// A spatial tendon (string/cable) constraining the total path length through
-// its attachments to [minLength, maxLength]. Two attachments is a straight
-// cord; more route it through waypoints, which is how a cable-driven mechanism
-// is described.
+// A term of a fixed tendon: a joint's coordinate scaled by a coefficient.
+struct PH_API PhPhysicsTendonJointTerm {
+  std::string jointId;
+  float coefficient = 1.0f;
+};
+
+// A tendon constraining a length to [minLength, maxLength]. Spatial tendons
+// measure a path through `attachments` -- two is a straight cord, more route it
+// through waypoints. Fixed tendons instead measure a weighted sum of joint
+// coordinates (`jointTerms`), which is how a gearing or coupling constraint
+// between joints is stated. A tendon is one kind or the other.
 struct PH_API PhPhysicsTendonDesc {
   std::string tendonId;
   std::vector<PhPhysicsTendonAttachment> attachments;
+  std::vector<PhPhysicsTendonJointTerm> jointTerms;
   float minLength = 0.0f;
   float maxLength = 0.0f; // minLength == maxLength => unconstrained
 };

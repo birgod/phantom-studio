@@ -14,6 +14,9 @@ struct PhRigidBodyComponent3d::Impl {
   bool fluidInteraction = false;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
+  PhVector3f centerOfMass{0.0f, 0.0f, 0.0f};
+  PhVector3f inertiaDiagonal{0.0f, 0.0f, 0.0f};
+  PhQuaternionf inertiaRotation{1.0f, 0.0f, 0.0f, 0.0f};
 };
 
 PhRigidBodyComponent3d::PhRigidBodyComponent3d()
@@ -145,6 +148,37 @@ void PhRigidBodyComponent3d::setFluidViscosity(float viscosity) {
   notifyPropertyChanged("fluidViscosity");
 }
 
+PhVector3f PhRigidBodyComponent3d::getCenterOfMass() const {
+  return _impl->centerOfMass;
+}
+
+void PhRigidBodyComponent3d::setCenterOfMass(const PhVector3f &center) {
+  if (_impl->centerOfMass == center)
+    return;
+  _impl->centerOfMass = center;
+  notifyPropertyChanged("centerOfMass");
+}
+
+PhVector3f PhRigidBodyComponent3d::getInertiaDiagonal() const {
+  return _impl->inertiaDiagonal;
+}
+
+void PhRigidBodyComponent3d::setInertiaDiagonal(const PhVector3f &inertia) {
+  if (_impl->inertiaDiagonal == inertia)
+    return;
+  _impl->inertiaDiagonal = inertia;
+  notifyPropertyChanged("inertiaDiagonal");
+}
+
+PhQuaternionf PhRigidBodyComponent3d::getInertiaRotation() const {
+  return _impl->inertiaRotation;
+}
+
+void PhRigidBodyComponent3d::setInertiaRotation(const PhQuaternionf &rotation) {
+  _impl->inertiaRotation = rotation;
+  notifyPropertyChanged("inertiaRotation");
+}
+
 PH_REGISTRATION {
   PhEnum<PhPhysicsBodyMotion>("PhPhysicsBodyMotion")
       .value("Static", PhPhysicsBodyMotion::Static)
@@ -160,6 +194,12 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setMotionType)
       .property("mass", &PhRigidBodyComponent3d::getMass,
                 &PhRigidBodyComponent3d::setMass)
+      .property("centerOfMass", &PhRigidBodyComponent3d::getCenterOfMass,
+                &PhRigidBodyComponent3d::setCenterOfMass)
+      .property("inertiaDiagonal", &PhRigidBodyComponent3d::getInertiaDiagonal,
+                &PhRigidBodyComponent3d::setInertiaDiagonal)
+      .property("inertiaRotation", &PhRigidBodyComponent3d::getInertiaRotation,
+                &PhRigidBodyComponent3d::setInertiaRotation)
       .property("linearVelocity", &PhRigidBodyComponent3d::getLinearVelocity,
                 &PhRigidBodyComponent3d::setLinearVelocity)
       .property("angularVelocity", &PhRigidBodyComponent3d::getAngularVelocity,

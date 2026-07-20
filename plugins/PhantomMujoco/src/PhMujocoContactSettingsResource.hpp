@@ -40,4 +40,15 @@ public:
   void setImpedanceMidpoint(float midpoint);
   float getImpedancePower() const;
   void setImpedancePower(float power);
+
+  // condim: how many dimensions of friction a contact resists -- 1
+  // frictionless, 3 sliding (the default), 4 adds torsion, 6 adds rolling.
+  // Engines that model friction differently have no equivalent, which is why it
+  // lives here.
+  int getContactDimensions() const;
+  void setContactDimensions(int dimensions);
+
+  // gap: how far inside the margin contact is generated but exerts no force.
+  float getContactGap() const;
+  void setContactGap(float gap);
 };

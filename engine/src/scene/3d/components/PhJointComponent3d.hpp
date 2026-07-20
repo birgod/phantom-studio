@@ -47,4 +47,21 @@ public:
 
   float getMotorStrength() const;
   void setMotorStrength(float strength);
+
+  // Dynamics of the degree of freedom. Damping is the one that matters most:
+  // an undamped articulated model oscillates rather than settling.
+  float getDamping() const;
+  void setDamping(float damping);
+  float getStiffness() const;
+  void setStiffness(float stiffness);
+  float getSpringReference() const;
+  void setSpringReference(float reference);
+  float getArmature() const;
+  void setArmature(float armature);
+  float getFrictionLoss() const;
+  void setFrictionLoss(float friction);
+
+  // Coordinate the joint starts at (the model's home pose).
+  float getInitialPosition() const;
+  void setInitialPosition(float position);
 };
