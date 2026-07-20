@@ -1,4 +1,6 @@
 #include "PhJoltWorld.hpp"
+#include <PhMesh3d.hpp>
+#include <numbers>
 
 // clang-format off
 #include <Jolt/Jolt.h>
@@ -13,9 +15,19 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/GearConstraint.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/PlaneShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
@@ -34,6 +46,9 @@ constexpr JPH::uint cMaxBodies = 65536;
 constexpr JPH::uint cNumBodyMutexes = 0;
 constexpr JPH::uint cMaxBodyPairs = 65536;
 constexpr JPH::uint cMaxContactConstraints = 10240;
+// How far a plane is considered to extend for broad phase; the collision
+// surface itself is the infinite half-space.
+constexpr float cPlaneHalfExtent = 1000.0f;
 constexpr JPH::uint cTempAllocatorSize = 16 * 1024 * 1024;
 
 class JoltRuntimeGuard {
@@ -201,6 +216,13 @@ struct PhJoltWorld::Impl {
     physics.SetContactListener(nullptr);
   }
 
+  void clearConstraints() {
+    for (auto &constraint : constraints)
+      physics.RemoveConstraint(constraint);
+    constraints.clear();
+    hingesByJointId.clear();
+  }
+
   void clearBodies() {
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &[_, record] : bodiesById) {
@@ -239,6 +261,67 @@ struct PhJoltWorld::Impl {
     contactEvents.push_back(std::move(event));
   }
 
+  // Points on an ellipsoid's surface, dense enough that the hull of them reads
+  // as smooth at contact scale.
+  static JPH::Array<JPH::Vec3> ellipsoidHull(const PhVector3f &halfExtents) {
+    constexpr int cRings = 8;
+    constexpr int cSegments = 16;
+    const float rx = positive(halfExtents.x(), 0.001f);
+    const float ry = positive(halfExtents.y(), 0.001f);
+    const float rz = positive(halfExtents.z(), 0.001f);
+    JPH::Array<JPH::Vec3> points;
+    points.reserve(cRings * cSegments + 2);
+    points.push_back(JPH::Vec3(0.0f, ry, 0.0f));
+    points.push_back(JPH::Vec3(0.0f, -ry, 0.0f));
+    for (int ring = 1; ring < cRings; ++ring) {
+      const float phi =
+          std::numbers::pi_v<float> * static_cast<float>(ring) / cRings;
+      const float y = std::cos(phi);
+      const float r = std::sin(phi);
+      for (int seg = 0; seg < cSegments; ++seg) {
+        const float theta = 2.0f * std::numbers::pi_v<float> *
+                            static_cast<float>(seg) / cSegments;
+        points.push_back(JPH::Vec3(rx * r * std::cos(theta), ry * y,
+                                   rz * r * std::sin(theta)));
+      }
+    }
+    return points;
+  }
+
+  static JPH::Array<JPH::Vec3>
+  meshPoints(const std::shared_ptr<const PhMesh3d> &mesh) {
+    JPH::Array<JPH::Vec3> points;
+    if (!mesh || !mesh->isValid())
+      return points;
+    const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
+        mesh->getVertexData().data());
+    points.reserve(mesh->getVertexCount());
+    for (uint32_t i = 0; i < mesh->getVertexCount(); ++i)
+      points.push_back(JPH::Vec3(vertices[i].position.x(),
+                                 vertices[i].position.y(),
+                                 vertices[i].position.z()));
+    return points;
+  }
+
+  static bool meshTriangles(const std::shared_ptr<const PhMesh3d> &mesh,
+                            JPH::VertexList &outVertices,
+                            JPH::IndexedTriangleList &outTriangles) {
+    if (!mesh || !mesh->isValid() || mesh->getIndexCount() < 3)
+      return false;
+    const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
+        mesh->getVertexData().data());
+    for (uint32_t i = 0; i < mesh->getVertexCount(); ++i)
+      outVertices.push_back(JPH::Float3(vertices[i].position.x(),
+                                        vertices[i].position.y(),
+                                        vertices[i].position.z()));
+    const auto *indices =
+        reinterpret_cast<const uint32_t *>(mesh->getIndexData().data());
+    for (uint32_t i = 0; i + 2 < mesh->getIndexCount(); i += 3)
+      outTriangles.push_back(
+          JPH::IndexedTriangle(indices[i], indices[i + 1], indices[i + 2]));
+    return !outTriangles.empty();
+  }
+
   JPH::RefConst<JPH::Shape>
   createPrimitiveShape(const PhCollisionShapeDesc &desc) {
     JPH::Shape::ShapeResult result;
@@ -270,10 +353,42 @@ struct PhJoltWorld::Impl {
       result = settings.Create();
       break;
     }
-    case PhCollisionShapeType::ConvexHull:
-    case PhCollisionShapeType::TriangleMesh:
+    case PhCollisionShapeType::Ellipsoid: {
+      // Jolt has no ellipsoid, and a sphere cannot be scaled unevenly. A convex
+      // hull sampled over the surface is close enough for contact purposes.
+      result =
+          JPH::ConvexHullShapeSettings(ellipsoidHull(desc.halfExtents), 0.0f)
+              .Create();
+      break;
+    }
+    case PhCollisionShapeType::Plane: {
+      // An infinite half-space, matching what a physics plane means. The
+      // half-extent only bounds how far Jolt considers it for broad phase.
+      result =
+          JPH::PlaneShapeSettings(JPH::Plane(JPH::Vec3(0.0f, 1.0f, 0.0f), 0.0f),
+                                  nullptr, cPlaneHalfExtent)
+              .Create();
+      break;
+    }
+    case PhCollisionShapeType::ConvexHull: {
+      auto points = meshPoints(desc.mesh);
+      if (points.empty())
+        return {};
+      result = JPH::ConvexHullShapeSettings(points, 0.0f).Create();
+      break;
+    }
+    case PhCollisionShapeType::TriangleMesh: {
+      // Only static geometry can be a triangle mesh in Jolt; a dynamic body
+      // built from one falls back to its convex hull below.
+      JPH::VertexList vertices;
+      JPH::IndexedTriangleList triangles;
+      if (!meshTriangles(desc.mesh, vertices, triangles))
+        return {};
+      result = JPH::MeshShapeSettings(vertices, triangles).Create();
+      break;
+    }
     case PhCollisionShapeType::HeightField:
-      return {};
+      return {}; // no height data reaches the backend yet
     }
     return result.IsValid() ? result.Get() : JPH::RefConst<JPH::Shape>();
   }
@@ -340,6 +455,7 @@ struct PhJoltWorld::Impl {
   }
 
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
+    clearConstraints();
     clearBodies();
     buildMaps(snapshot);
     physics.SetGravity(toJolt(desc.gravity));
@@ -402,7 +518,209 @@ struct PhJoltWorld::Impl {
       bodiesById[body.bodyId] = std::move(record);
     }
 
+    createConstraints(snapshot);
+    createTendons(snapshot);
     physics.OptimizeBroadPhase();
+  }
+
+  // Joints map onto Jolt's constraints one for one, except that Jolt states
+  // anchors and axes per body rather than once for the pair. The anchor arrives
+  // in the child body's local frame, so it is placed through that body's
+  // transform to give both sides the same world point.
+  void createConstraints(const PhPhysicsSceneSnapshot &snapshot) {
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &joint : snapshot.joints) {
+      auto childIt = bodiesById.find(joint.bodyId);
+      auto parentIt = bodiesById.find(joint.connectedBodyId);
+      if (childIt == bodiesById.end() || parentIt == bodiesById.end())
+        continue;
+
+      JPH::BodyLockWrite childLock(bodyLock, childIt->second.joltId);
+      JPH::BodyLockWrite parentLock(bodyLock, parentIt->second.joltId);
+      if (!childLock.Succeeded() || !parentLock.Succeeded())
+        continue;
+      JPH::Body &child = childLock.GetBody();
+      JPH::Body &parent = parentLock.GetBody();
+
+      const JPH::RVec3 anchor =
+          child.GetWorldTransform() * toJolt(joint.anchor);
+      const JPH::Vec3 axis = (child.GetRotation() * toJolt(joint.axis))
+                                 .NormalizedOr(JPH::Vec3::sAxisY());
+      const bool limited = joint.lowerLimit != joint.upperLimit;
+
+      JPH::Ref<JPH::Constraint> constraint;
+      switch (joint.type) {
+      case PhPhysicsJointType::Hinge: {
+        JPH::HingeConstraintSettings settings;
+        settings.mPoint1 = settings.mPoint2 = anchor;
+        settings.mHingeAxis1 = settings.mHingeAxis2 = axis;
+        settings.mNormalAxis1 = settings.mNormalAxis2 =
+            axis.GetNormalizedPerpendicular();
+        if (limited) {
+          settings.mLimitsMin = joint.lowerLimit;
+          settings.mLimitsMax = joint.upperLimit;
+        }
+        applyDrive(settings.mMotorSettings, settings.mLimitsSpringSettings,
+                   joint);
+        constraint = settings.Create(parent, child);
+        break;
+      }
+      case PhPhysicsJointType::Slider: {
+        JPH::SliderConstraintSettings settings;
+        settings.mPoint1 = settings.mPoint2 = anchor;
+        settings.mSliderAxis1 = settings.mSliderAxis2 = axis;
+        settings.mNormalAxis1 = settings.mNormalAxis2 =
+            axis.GetNormalizedPerpendicular();
+        if (limited) {
+          settings.mLimitsMin = joint.lowerLimit;
+          settings.mLimitsMax = joint.upperLimit;
+        }
+        applyDrive(settings.mMotorSettings, settings.mLimitsSpringSettings,
+                   joint);
+        constraint = settings.Create(parent, child);
+        break;
+      }
+      case PhPhysicsJointType::Ball: {
+        // A point constraint leaves rotation free, which is what a ball joint
+        // is. Jolt's cone constraint would add a swing limit we are not given.
+        JPH::PointConstraintSettings settings;
+        settings.mPoint1 = settings.mPoint2 = anchor;
+        constraint = settings.Create(parent, child);
+        break;
+      }
+      case PhPhysicsJointType::Fixed:
+      case PhPhysicsJointType::Generic6Dof: {
+        // No six-degree-of-freedom description reaches us, so the closest
+        // honest reading of one is a weld.
+        JPH::FixedConstraintSettings settings;
+        settings.mAutoDetectPoint = true;
+        constraint = settings.Create(parent, child);
+        break;
+      }
+      }
+      if (constraint) {
+        physics.AddConstraint(constraint);
+        constraints.push_back(constraint);
+        if (joint.type == PhPhysicsJointType::Hinge)
+          hingesByJointId[joint.jointId] = {constraint, axis,
+                                            childIt->second.joltId};
+      }
+    }
+  }
+
+  // Tendons. A cord between two points is a distance constraint outright; a
+  // routed one has no equivalent, so each leg becomes its own constraint and
+  // the total length budget is split across them by their rest lengths. That
+  // holds the path's overall length but lets each leg act independently, so a
+  // cord cannot slide around its waypoints the way a real one does.
+  void createTendons(const PhPhysicsSceneSnapshot &snapshot) {
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &tendon : snapshot.tendons) {
+      if (!tendon.jointTerms.empty()) {
+        createJointCoupling(tendon);
+        continue;
+      }
+      if (tendon.attachments.size() < 2)
+        continue;
+
+      // World points, and the rest length of each leg to divide the budget by.
+      std::vector<JPH::RVec3> points;
+      std::vector<JPH::BodyID> bodies;
+      for (const auto &attachment : tendon.attachments) {
+        auto it = bodiesById.find(attachment.bodyId);
+        if (it == bodiesById.end()) {
+          points.clear();
+          break;
+        }
+        JPH::BodyLockRead lock(bodyLock, it->second.joltId);
+        if (!lock.Succeeded()) {
+          points.clear();
+          break;
+        }
+        points.push_back(lock.GetBody().GetWorldTransform() *
+                         toJolt(attachment.localAnchor));
+        bodies.push_back(it->second.joltId);
+      }
+      if (points.size() < 2)
+        continue;
+
+      std::vector<float> legs(points.size() - 1);
+      float total = 0.0f;
+      for (size_t i = 0; i + 1 < points.size(); ++i) {
+        legs[i] = static_cast<float>((points[i + 1] - points[i]).Length());
+        total += legs[i];
+      }
+      if (total <= 0.0f)
+        continue;
+
+      for (size_t i = 0; i + 1 < points.size(); ++i) {
+        const float share = legs[i] / total;
+        JPH::BodyLockWrite a(bodyLock, bodies[i]);
+        JPH::BodyLockWrite b(bodyLock, bodies[i + 1]);
+        if (!a.Succeeded() || !b.Succeeded())
+          continue;
+        JPH::DistanceConstraintSettings settings;
+        settings.mPoint1 = points[i];
+        settings.mPoint2 = points[i + 1];
+        settings.mMinDistance = tendon.minLength * share;
+        settings.mMaxDistance = tendon.maxLength * share;
+        if (JPH::Ref<JPH::Constraint> constraint =
+                settings.Create(a.GetBody(), b.GetBody())) {
+          physics.AddConstraint(constraint);
+          constraints.push_back(constraint);
+        }
+      }
+    }
+  }
+
+  // A fixed tendon couples joint coordinates. Two terms is a gear ratio between
+  // two hinges, which Jolt states directly; more terms, or joints that are not
+  // hinges, have no equivalent and are left out rather than half-applied.
+  void createJointCoupling(const PhPhysicsTendonDesc &tendon) {
+    if (tendon.jointTerms.size() != 2)
+      return;
+    auto first = hingesByJointId.find(tendon.jointTerms[0].jointId);
+    auto second = hingesByJointId.find(tendon.jointTerms[1].jointId);
+    if (first == hingesByJointId.end() || second == hingesByJointId.end())
+      return;
+    const float lead = tendon.jointTerms[0].coefficient;
+    if (lead == 0.0f)
+      return;
+
+    JPH::GearConstraintSettings settings;
+    settings.mHingeAxis1 = first->second.axis;
+    settings.mHingeAxis2 = second->second.axis;
+    settings.mRatio = -tendon.jointTerms[1].coefficient / lead;
+
+    auto &bodyLock = physics.GetBodyLockInterface();
+    JPH::BodyLockWrite a(bodyLock, first->second.child);
+    JPH::BodyLockWrite b(bodyLock, second->second.child);
+    if (!a.Succeeded() || !b.Succeeded())
+      return;
+    JPH::Ref<JPH::Constraint> constraint =
+        settings.Create(a.GetBody(), b.GetBody());
+    if (!constraint)
+      return;
+    static_cast<JPH::GearConstraint *>(constraint.GetPtr())
+        ->SetConstraints(first->second.constraint, second->second.constraint);
+    physics.AddConstraint(constraint);
+    constraints.push_back(constraint);
+  }
+
+  // Damping and stiffness describe the degree of freedom itself; Jolt carries
+  // them as spring settings on the limits plus a motor for driven joints.
+  static void applyDrive(JPH::MotorSettings &motor, JPH::SpringSettings &spring,
+                         const PhPhysicsJointDesc &joint) {
+    if (joint.stiffness > 0.0f || joint.damping > 0.0f) {
+      spring.mMode = JPH::ESpringMode::StiffnessAndDamping;
+      spring.mStiffness = joint.stiffness;
+      spring.mDamping = joint.damping;
+    }
+    if (joint.motorEnabled && joint.motorStrength > 0.0f) {
+      motor.mSpringSettings.mMode = JPH::ESpringMode::StiffnessAndDamping;
+      motor.mSpringSettings.mStiffness = joint.motorStrength;
+      motor.mSpringSettings.mDamping = joint.damping;
+    }
   }
 
   bool topologyMatches(const PhPhysicsSceneSnapshot &snapshot) const {
@@ -437,6 +755,13 @@ struct PhJoltWorld::Impl {
   ContactSink contactSink;
   std::unordered_map<std::string, BodyRecord> bodiesById;
   std::unordered_map<JPH::BodyID, std::string> bodyIdsByJolt;
+  std::vector<JPH::Ref<JPH::Constraint>> constraints;
+  struct HingeRecord {
+    JPH::Ref<JPH::Constraint> constraint;
+    JPH::Vec3 axis;
+    JPH::BodyID child;
+  };
+  std::unordered_map<std::string, HingeRecord> hingesByJointId;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>

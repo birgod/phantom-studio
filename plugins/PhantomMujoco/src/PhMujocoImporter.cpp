@@ -129,10 +129,13 @@ makeCollisionShape(int geomType, const mjtNum *size) {
     shape->setShapeType(PhCollisionShapeType::Ellipsoid);
     shape->setHalfExtents({s0, s1, s2});
     break;
-  case mjGEOM_PLANE: // infinite half-space, surface normal = local +Z
+  case mjGEOM_PLANE:
+    // Infinite half-space. Stated in Phantom's frame (surface normal +Y), the
+    // basis change on the collider having turned MuJoCo's +Z into it, so the
+    // extents swap accordingly.
     shape->setShapeType(PhCollisionShapeType::Plane);
     shape->setHalfExtents(
-        {s0 > 0 ? s0 : 25.0f, s1 > 0 ? s1 : 25.0f, s2 > 0 ? s2 : 0.05f});
+        {s0 > 0 ? s0 : 25.0f, s2 > 0 ? s2 : 0.05f, s1 > 0 ? s1 : 25.0f});
     break;
   default:
     return nullptr; // hfield / sdf -> later phase
@@ -668,7 +671,14 @@ PhNode3d *importMujocoScene(const std::string &path,
       collider->setId("mjcol_" + std::to_string(g));
       collider->setShape(
           PhSharedRef<PhCollisionShapeResource>(std::move(shape)));
-      collider->setLocalTransform(makeTransform(pos, quat));
+      // The same basis change the visual gets: a collider states its axis in
+      // Phantom's frame, and without this a capsule lies down and a ground
+      // plane stands up -- invisible on MuJoCo, which reads back its own
+      // frame, but wrong for every other backend.
+      mjtNum colliderQuat[4];
+      mju_mulQuat(colliderQuat, quat,
+                  needsAxisFix(geomType) ? kAxisFixQuat : kIdentityQuat);
+      collider->setLocalTransform(makeTransform(pos, colliderQuat));
       collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
       // Carry the geom's sliding friction so contacts damp like the source
       // model (MuJoCo's default is 1.0; a scene may set much less, e.g. .2

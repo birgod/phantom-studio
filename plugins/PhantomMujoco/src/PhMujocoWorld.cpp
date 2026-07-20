@@ -111,11 +111,11 @@ std::string sizeForShape(const PhCollisionShapeDesc &shape) {
         << std::max(shape.halfExtents.z(), 0.001f);
     break;
   case PhCollisionShapeType::Plane:
-    // MuJoCo plane size = X/Y render half-extents + grid spacing; the collision
-    // surface is the infinite z=0 half-space regardless.
+    // MuJoCo plane size = X/Y render half-extents + grid spacing. Phantom
+    // states the plane about +Y, so its extents lie in X/Z.
     out << std::max(shape.halfExtents.x(), 0.0f) << ' '
-        << std::max(shape.halfExtents.y(), 0.0f) << ' '
-        << std::max(shape.halfExtents.z(), 0.05f);
+        << std::max(shape.halfExtents.z(), 0.0f) << ' '
+        << std::max(shape.halfExtents.y(), 0.05f);
     break;
   case PhCollisionShapeType::ConvexHull:
   case PhCollisionShapeType::TriangleMesh:
@@ -162,6 +162,24 @@ float shapeVolume(const PhCollisionShapeDesc &shape) {
 bool usesMeshGeometry(PhCollisionShapeType type) {
   return type == PhCollisionShapeType::ConvexHull ||
          type == PhCollisionShapeType::TriangleMesh;
+}
+
+// Phantom states capsules, cylinders and planes about local Y; MuJoCo about
+// local Z. Undo the basis change so a geom written here means what the scene
+// says it means.
+bool needsAxisFix(PhCollisionShapeType type) {
+  return type == PhCollisionShapeType::Capsule ||
+         type == PhCollisionShapeType::Cylinder ||
+         type == PhCollisionShapeType::Plane;
+}
+
+PhQuaternionf toMujocoGeomRotation(const PhQuaternionf &rotation,
+                                   PhCollisionShapeType type) {
+  if (!needsAxisFix(type))
+    return rotation;
+  // Rx(-90), the inverse of the importer's Rx(+90).
+  constexpr float kSqrt1_2 = 0.70710678118654752440f;
+  return rotation * PhQuaternionf(kSqrt1_2, -kSqrt1_2, 0.0f, 0.0f);
 }
 
 const char *geomTypeForShape(PhCollisionShapeType type) {
@@ -345,7 +363,9 @@ struct PhMujocoWorld::Impl {
       else
         xml << "size=\"" << sizeForShape(shape) << "\"";
       xml << " pos=\"" << vec3(collider.localTransform.position())
-          << "\" quat=\"" << quat(collider.localTransform.rotation())
+          << "\" quat=\""
+          << quat(toMujocoGeomRotation(collider.localTransform.rotation(),
+                                       shape.type))
           << "\" friction=\"" << std::setprecision(9) << contact.friction << ' '
           << contact.torsionalFriction << ' ' << contact.rollingFriction
           << "\"";
