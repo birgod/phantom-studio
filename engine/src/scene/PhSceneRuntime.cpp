@@ -117,7 +117,7 @@ struct PhSceneRuntime::Impl {
     std::string backendName;
   };
   std::unordered_map<std::string, PhysicsWorldState> physicsWorlds;
-  std::unordered_set<std::string> warnedMissingProviders;
+  std::unordered_set<std::string> warnedPhysics;
   // Scene state as of the last Stopped -> Running transition. Play is a
   // non-destructive overlay: stopping rewinds the scene to this. The ref table
   // holds the resources the baseline points at, so restore reconnects the very
@@ -186,6 +186,43 @@ void PhSceneRuntime::restorePlayBaseline() {
   _impl->playBaselineRefs.clear();
 }
 
+// Strip what this backend cannot simulate, saying so once per world and
+// feature. Handing a provider constraints it does not implement is worse than
+// dropping them: the scene loads and then quietly behaves as if the model had
+// no joints at all.
+void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
+                                     const PhPhysicsCapabilities &capabilities,
+                                     const std::string &worldId,
+                                     const std::string &worldName,
+                                     const std::string &backendName) {
+  auto drop = [&](PhPhysicsFeature feature, auto &items) {
+    if (items.empty() || capabilities.supports(feature))
+      return;
+    const std::string key = worldId + "/" + phPhysicsFeatureName(feature);
+    if (_impl->warnedPhysics.insert(key).second)
+      PH_LOG_WARN(
+          "PhSceneRuntime: backend '{}' does not support {}; {} of them "
+          "in physics world '{}' are ignored",
+          backendName, phPhysicsFeatureName(feature), items.size(), worldName);
+    items.clear();
+  };
+
+  drop(PhPhysicsFeature::Joints, snapshot.joints);
+  drop(PhPhysicsFeature::Actuators, snapshot.actuators);
+  drop(PhPhysicsFeature::Tendons, snapshot.tendons);
+
+  if (!capabilities.supports(PhPhysicsFeature::Triggers)) {
+    std::vector<PhPhysicsColliderDesc> triggers;
+    for (auto &collider : snapshot.colliders)
+      if (collider.trigger)
+        triggers.push_back(collider);
+    // Keeping them would turn pass-through volumes into solid obstacles.
+    drop(PhPhysicsFeature::Triggers, triggers);
+    std::erase_if(snapshot.colliders,
+                  [](const auto &collider) { return collider.trigger; });
+  }
+}
+
 // One simulation tick: scene update followed by the physics world it drives.
 // Both the running loop and a single manual step go through here, so stepping a
 // paused scene advances physics exactly as playing it would.
@@ -199,7 +236,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt) {
   const auto worlds = scene3d->getPhysicsWorlds();
   if (worlds.empty()) {
     _impl->physicsWorlds.clear();
-    _impl->warnedMissingProviders.clear();
+    _impl->warnedPhysics.clear();
     return;
   }
 
@@ -223,7 +260,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt) {
     if (!provider) {
       // Named backends come from plugins, so a scene can outlive the plugin
       // that ran it. Say so once instead of silently not simulating.
-      if (_impl->warnedMissingProviders.insert(world->getId()).second)
+      if (_impl->warnedPhysics.insert(world->getId()).second)
         PH_LOG_WARN("PhSceneRuntime: physics world '{}' asks for backend '{}', "
                     "which is not registered -- it will not simulate",
                     world->getName(), requested);
@@ -234,6 +271,8 @@ void PhSceneRuntime::tickSimulation(double fixedDt) {
     // provider, which can change under us.
     const std::string backendName = provider->name();
     PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot(world);
+    dropUnsupported(snapshot, provider->capabilities(), world->getId(),
+                    world->getName(), backendName);
 
     auto &state = _impl->physicsWorlds[world->getId()];
     if (!state.world || state.backendName != backendName) {
@@ -281,7 +320,7 @@ void PhSceneRuntime::applyControl(Control control) {
     // Solver state was built from the played scene; the next start rebuilds it
     // from the restored one.
     _impl->physicsWorlds.clear();
-    _impl->warnedMissingProviders.clear();
+    _impl->warnedPhysics.clear();
     break;
   case Control::Pause:
     _impl->scene->pause();

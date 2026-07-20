@@ -584,10 +584,13 @@ TEST(PhantomMujocoProviderTest, CreatesMujocoPhysicsWorld) {
   EXPECT_EQ(provider.name(), "mujoco");
 
   const auto caps = provider.capabilities();
-  EXPECT_TRUE(caps.rigidBodies);
-  EXPECT_TRUE(caps.joints);
-  EXPECT_TRUE(caps.articulations);
-  EXPECT_TRUE(caps.raycasts);
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::RigidBodies));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::Joints));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::Articulations));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::Raycasts));
+  // The constraint kinds an imported MJCF actually relies on.
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::Tendons));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::Actuators));
 
   auto world = provider.createWorld({});
   ASSERT_NE(world, nullptr);

@@ -6,9 +6,12 @@
 #include <PhPhysicsMaterialResource.hpp>
 #include <PhPhysicsServer.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
+#include <PhRef.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneObjectDirectory.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhTendonComponent3d.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -57,9 +60,9 @@ public:
 
   PhPhysicsCapabilities capabilities() const override {
     PhPhysicsCapabilities caps;
-    caps.rigidBodies = true;
-    caps.joints = true;
-    caps.raycasts = true;
+    caps.add(PhPhysicsFeature::RigidBodies)
+        .add(PhPhysicsFeature::Joints)
+        .add(PhPhysicsFeature::Raycasts);
     return caps;
   }
 
@@ -264,5 +267,71 @@ TEST(PhPhysicsScene3dTest, DirectoryCarriesProviderChoicesForThePanel) {
   EXPECT_EQ(it->second, "\ntest-a");
 
   // Tear the subsystem down here; leaving it to static destruction crashes.
+  PhEngine::getInstance().finalize();
+}
+
+namespace {
+
+// Bodies only -- the shape of a backend that has no constraint solver.
+class BodiesOnlyProvider : public PhPhysicsProvider {
+public:
+  std::string name() const override { return "bodies-only"; }
+  PhPhysicsCapabilities capabilities() const override {
+    PhPhysicsCapabilities caps;
+    caps.add(PhPhysicsFeature::RigidBodies);
+    return caps;
+  }
+  std::unique_ptr<PhPhysicsWorld>
+  createWorld(const PhPhysicsWorldDesc &) override {
+    auto world = std::make_unique<TestPhysicsWorld>();
+    last = world.get();
+    return world;
+  }
+  TestPhysicsWorld *last = nullptr;
+};
+
+} // namespace
+
+TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
+  auto server = std::make_unique<PhPhysicsServer>();
+  ASSERT_TRUE(server->initialize());
+  auto provider = std::make_shared<BodiesOnlyProvider>();
+  server->registerProvider(provider);
+  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+
+  auto scene = std::make_shared<PhScene3d>();
+  auto *root = scene->createNode("World");
+  root->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
+
+  auto *bodyNode = root->createChild("Body");
+  bodyNode->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+  auto *otherNode = root->createChild("Other");
+  auto otherBody = std::make_shared<PhRigidBodyComponent3d>();
+  otherNode->addComponent(otherBody);
+
+  auto joint = std::make_shared<PhJointComponent3d>();
+  joint->setConnectedBody(PhRef<PhRigidBodyComponent3d>(otherBody.get()));
+  bodyNode->addComponent(joint);
+  auto tendon = std::make_shared<PhTendonComponent3d>();
+  tendon->setBodyAId(bodyNode->getComponent<PhRigidBodyComponent3d>()->getId());
+  tendon->setBodyBId(otherBody->getId());
+  tendon->setMaxLength(1.0f);
+  root->addComponent(tendon);
+
+  ASSERT_FALSE(scene->buildPhysicsSnapshot().joints.empty());
+  ASSERT_FALSE(scene->buildPhysicsSnapshot().tendons.empty());
+
+  PhSceneRuntime runtime(scene);
+  runtime.start();
+  runtime.stepOnce();
+
+  // The bodies still reach the backend; the constraints it cannot solve do not,
+  // rather than being silently ignored deeper down.
+  ASSERT_NE(provider->last, nullptr);
+  EXPECT_FALSE(provider->last->lastSnapshot.bodies.empty());
+  EXPECT_TRUE(provider->last->lastSnapshot.joints.empty());
+  EXPECT_TRUE(provider->last->lastSnapshot.tendons.empty());
+
+  runtime.stop();
   PhEngine::getInstance().finalize();
 }

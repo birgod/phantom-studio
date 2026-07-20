@@ -16,6 +16,8 @@
 #include <vector>
 
 class PhCommandServer;
+struct PhPhysicsCapabilities;
+struct PhPhysicsSceneSnapshot;
 class PhObject;
 class PhGpuTexture;
 struct PhSceneObjectDirectory;
@@ -171,6 +173,10 @@ private:
   void loopThread(std::stop_token stopToken);
   void stepRuntime(double frameTime);
   void tickSimulation(double fixedDt);
+  void dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
+                       const PhPhysicsCapabilities &capabilities,
+                       const std::string &worldId, const std::string &worldName,
+                       const std::string &backendName);
   void refreshLifecycleSnapshot();
   void capturePlayBaseline();
   void restorePlayBaseline();

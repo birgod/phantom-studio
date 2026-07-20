@@ -36,15 +36,36 @@ enum class PhPhysicsJointType {
   Generic6Dof,
 };
 
-struct PH_API PhPhysicsCapabilities {
-  bool rigidBodies = false;
-  bool joints = false;
-  bool articulations = false;
-  bool triggers = false;
-  bool raycasts = false;
-  bool continuousCollision = false;
-  bool deterministic = false;
+// What a backend can actually do. Declared as flags rather than named fields so
+// a new one costs a provider a single line and does not touch this header's
+// layout. Only add a feature the scene schema can already express.
+enum class PhPhysicsFeature : uint32_t {
+  RigidBodies = 1u << 0,
+  Joints = 1u << 1,
+  Articulations = 1u << 2,
+  Triggers = 1u << 3,
+  Raycasts = 1u << 4,
+  ContinuousCollision = 1u << 5,
+  Deterministic = 1u << 6,
+  Actuators = 1u << 7,
+  Tendons = 1u << 8,
+  FluidDrag = 1u << 9,
 };
+
+struct PH_API PhPhysicsCapabilities {
+  uint32_t features = 0;
+
+  bool supports(PhPhysicsFeature feature) const {
+    return (features & static_cast<uint32_t>(feature)) != 0;
+  }
+  PhPhysicsCapabilities &add(PhPhysicsFeature feature) {
+    features |= static_cast<uint32_t>(feature);
+    return *this;
+  }
+};
+
+// Human-readable name, for diagnostics and tool descriptions.
+PH_API const char *phPhysicsFeatureName(PhPhysicsFeature feature);
 
 struct PH_API PhPhysicsWorldDesc {
   std::string sceneId;

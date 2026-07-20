@@ -5,12 +5,15 @@ std::string PhMujocoProvider::name() const { return "mujoco"; }
 
 PhPhysicsCapabilities PhMujocoProvider::capabilities() const {
   PhPhysicsCapabilities caps;
-  caps.rigidBodies = true;
-  caps.joints = true;
-  caps.articulations = true;
-  caps.triggers = true;
-  caps.raycasts = true;
-  caps.deterministic = true;
+  caps.add(PhPhysicsFeature::RigidBodies)
+      .add(PhPhysicsFeature::Joints)
+      .add(PhPhysicsFeature::Articulations)
+      .add(PhPhysicsFeature::Triggers)
+      .add(PhPhysicsFeature::Raycasts)
+      .add(PhPhysicsFeature::Deterministic)
+      .add(PhPhysicsFeature::Actuators)
+      .add(PhPhysicsFeature::Tendons)
+      .add(PhPhysicsFeature::FluidDrag);
   return caps;
 }
 
