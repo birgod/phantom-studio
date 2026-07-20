@@ -32,11 +32,40 @@
 
 namespace {
 
-// A = Rx(+90) as (w,x,y,z): aligns the engine primitive's canonical axis (Y for
-// capsule/cylinder, +Y normal for plane) with MuJoCo's (local Z / +Z normal).
+// MuJoCo is Z-up, Phantom Y-up. The change of basis is applied to every value
+// as it is read, rather than rotating the tree at its root: a root rotation
+// leaves each node's own transform in MuJoCo's frame, where a body's position
+// reads Z for what the viewport shows as Y, and sends anything computed in
+// world space (a gizmo drag, another backend's reading of a collider) off along
+// the wrong axis.
+//
+// Local vectors take B; local rotations are conjugated by it. The per-primitive
+// axis fix falls out of the same change and is gone: MuJoCo's Z-axis capsule
+// *is* Phantom's Y-axis one under B, and a box's extents simply permute with
+// its frame.
 constexpr mjtNum kSqrt1_2 = 0.70710678118654752440;
-constexpr mjtNum kAxisFixQuat[4] = {kSqrt1_2, kSqrt1_2, 0.0, 0.0};
-constexpr mjtNum kIdentityQuat[4] = {1.0, 0.0, 0.0, 0.0};
+constexpr mjtNum kToPhantomQuat[4] = {kSqrt1_2, -kSqrt1_2, 0.0, 0.0}; // Rx(-90)
+
+// (x, y, z)_Z-up -> (x, z, -y)_Y-up
+PhVector3f toPhantom(const mjtNum *v) {
+  return {static_cast<float>(v[0]), static_cast<float>(v[2]),
+          static_cast<float>(-v[1])};
+}
+
+// Extents and inertia diagonals are stated along the frame's axes, so they
+// follow the axes rather than being rotated: the y and z components swap.
+PhVector3f toPhantomExtents(float x, float y, float z) { return {x, z, y}; }
+
+PhQuaternionf toPhantom(const mjtNum *quat, bool) = delete; // avoid ambiguity
+
+PhQuaternionf toPhantomRotation(const mjtNum *quat) {
+  mjtNum inverse[4], tmp[4], out[4];
+  mju_negQuat(inverse, kToPhantomQuat);
+  mju_mulQuat(tmp, kToPhantomQuat, quat);
+  mju_mulQuat(out, tmp, inverse);
+  return {static_cast<float>(out[0]), static_cast<float>(out[1]),
+          static_cast<float>(out[2]), static_cast<float>(out[3])};
+}
 
 bool looksLikeMjcf(const std::string &path) {
   std::ifstream file(path, std::ios::binary);
@@ -48,29 +77,18 @@ bool looksLikeMjcf(const std::string &path) {
   return head.find("<mujoco") != std::string::npos;
 }
 
-bool needsAxisFix(int geomType) {
-  return geomType == mjGEOM_CAPSULE || geomType == mjGEOM_CYLINDER ||
-         geomType == mjGEOM_PLANE;
-}
-
 PhTransformf makeTransform(const mjtNum *pos, const mjtNum *quat) {
   PhTransformf t;
-  t.setPosition({static_cast<float>(pos[0]), static_cast<float>(pos[1]),
-                 static_cast<float>(pos[2])});
-  t.setRotation({static_cast<float>(quat[0]), static_cast<float>(quat[1]),
-                 static_cast<float>(quat[2]), static_cast<float>(quat[3])});
+  t.setPosition(toPhantom(pos));
+  t.setRotation(toPhantomRotation(quat));
   return t;
 }
 
 // Set a node's local pose in place. Never assign a whole PhTransform to a node
 // (that would copy a null parent and sever the hierarchy linkage).
 void setLocalPose(PhNode3d &node, const mjtNum *pos, const mjtNum *quat) {
-  node.transform().setPosition({static_cast<float>(pos[0]),
-                                static_cast<float>(pos[1]),
-                                static_cast<float>(pos[2])});
-  node.transform().setRotation(
-      {static_cast<float>(quat[0]), static_cast<float>(quat[1]),
-       static_cast<float>(quat[2]), static_cast<float>(quat[3])});
+  node.transform().setPosition(toPhantom(pos));
+  node.transform().setRotation(toPhantomRotation(quat));
 }
 
 // Visual mesh in the engine's canonical (Y-up) frame. Orientation is reconciled
@@ -82,7 +100,8 @@ std::shared_ptr<PhMesh3dResource> makeVisualMesh(int geomType,
   const auto s2 = static_cast<float>(size[2]);
   switch (geomType) {
   case mjGEOM_BOX:
-    return PhPrimitiveMesh3d::createBox(2 * s0, 2 * s1, 2 * s2);
+    // Extents follow the frame's axes, which the basis change permutes.
+    return PhPrimitiveMesh3d::createBox(2 * s0, 2 * s2, 2 * s1);
   case mjGEOM_SPHERE:
     return PhPrimitiveMesh3d::createSphere(s0);
   case mjGEOM_CAPSULE:
@@ -90,7 +109,7 @@ std::shared_ptr<PhMesh3dResource> makeVisualMesh(int geomType,
   case mjGEOM_CYLINDER:
     return PhPrimitiveMesh3d::createCylinder(s0, 2 * s1);
   case mjGEOM_ELLIPSOID:
-    return PhPrimitiveMesh3d::createEllipsoid(s0, s1, s2);
+    return PhPrimitiveMesh3d::createEllipsoid(s0, s2, s1);
   case mjGEOM_PLANE:
     return PhPrimitiveMesh3d::createPlane(2 * (s0 > 0 ? s0 : 25.0f),
                                           2 * (s1 > 0 ? s1 : 25.0f));
@@ -109,7 +128,7 @@ makeCollisionShape(int geomType, const mjtNum *size) {
   switch (geomType) {
   case mjGEOM_BOX:
     shape->setShapeType(PhCollisionShapeType::Box);
-    shape->setHalfExtents({s0, s1, s2});
+    shape->setHalfExtents(toPhantomExtents(s0, s1, s2));
     break;
   case mjGEOM_SPHERE:
     shape->setShapeType(PhCollisionShapeType::Sphere);
@@ -127,7 +146,7 @@ makeCollisionShape(int geomType, const mjtNum *size) {
     break;
   case mjGEOM_ELLIPSOID:
     shape->setShapeType(PhCollisionShapeType::Ellipsoid);
-    shape->setHalfExtents({s0, s1, s2});
+    shape->setHalfExtents(toPhantomExtents(s0, s1, s2));
     break;
   case mjGEOM_PLANE:
     // Infinite half-space. Stated in Phantom's frame (surface normal +Y), the
@@ -158,8 +177,10 @@ std::shared_ptr<PhMesh3dResource> buildMeshFromModel(const mjModel *m,
 
   std::vector<PhMesh3d::Vertex> verts(static_cast<size_t>(vnum));
   for (int i = 0; i < vnum; ++i) {
+    // Vertices are points in the geom's frame, so they take the basis change
+    // like any other local value.
     const float *p = m->mesh_vert + 3 * (vadr + i);
-    verts[static_cast<size_t>(i)].position = {p[0], p[1], p[2]};
+    verts[static_cast<size_t>(i)].position = {p[0], p[2], -p[1]};
     verts[static_cast<size_t>(i)].normal = {0.0f, 0.0f, 0.0f};
     verts[static_cast<size_t>(i)].color = {1.0f, 1.0f, 1.0f, 1.0f};
     verts[static_cast<size_t>(i)].texCoord = {0.0f, 0.0f};
@@ -229,9 +250,10 @@ std::shared_ptr<PhCollisionShapeResource> makeMeshAabbBox(const mjModel *m,
   float hi[3] = {-1e30f, -1e30f, -1e30f};
   for (int i = 0; i < vnum; ++i) {
     const float *p = m->mesh_vert + 3 * (vadr + i);
+    const float phantom[3] = {p[0], p[2], -p[1]};
     for (int k = 0; k < 3; ++k) {
-      lo[k] = std::min(lo[k], p[k]);
-      hi[k] = std::max(hi[k], p[k]);
+      lo[k] = std::min(lo[k], phantom[k]);
+      hi[k] = std::max(hi[k], phantom[k]);
     }
   }
   auto shape = std::make_shared<PhCollisionShapeResource>();
@@ -337,10 +359,6 @@ PhNode3d *importMujocoScene(const std::string &path,
   // Note: body 0 is MuJoCo's "world" body; it names the world child below, not
   // the root container.
   auto *root = new PhNode3d("MuJoCo Model");
-  // Single basis change Rx(-90): (x,y,z)_z-up -> (x,z,-y)_y-up for the whole
-  // subtree, since descendants keep MuJoCo's native local transforms.
-  root->transform().setRotation({static_cast<float>(kSqrt1_2),
-                                 static_cast<float>(-kSqrt1_2), 0.0f, 0.0f});
 
   // The model's <option> becomes the world the subtree simulates in, so a
   // dropped MJCF brings its own gravity and medium instead of inheriting
@@ -352,9 +370,7 @@ PhNode3d *importMujocoScene(const std::string &path,
   // reproduces only approximately. Clearing this falls back to the engine
   // default, which is the way to try the model elsewhere.
   world->setProviderName("mujoco");
-  world->setGravity({static_cast<float>(model->opt.gravity[0]),
-                     static_cast<float>(model->opt.gravity[2]),
-                     static_cast<float>(-model->opt.gravity[1])});
+  world->setGravity(toPhantom(model->opt.gravity));
   world->setFluidDensity(static_cast<float>(model->opt.density));
   world->setFluidViscosity(static_cast<float>(model->opt.viscosity));
   root->addComponent(std::move(world));
@@ -403,18 +419,12 @@ PhNode3d *importMujocoScene(const std::string &path,
     // The compiled model always carries a mass frame, whether it was authored
     // as <inertial> or derived from the geoms. Carrying it keeps a model whose
     // dynamics were tuned by hand behaving as tuned.
-    body->setCenterOfMass({static_cast<float>(model->body_ipos[3 * i]),
-                           static_cast<float>(model->body_ipos[3 * i + 1]),
-                           static_cast<float>(model->body_ipos[3 * i + 2])});
-    body->setInertiaDiagonal(
-        {static_cast<float>(model->body_inertia[3 * i]),
-         static_cast<float>(model->body_inertia[3 * i + 1]),
-         static_cast<float>(model->body_inertia[3 * i + 2])});
-    body->setInertiaRotation(
-        {static_cast<float>(model->body_iquat[4 * i]),
-         static_cast<float>(model->body_iquat[4 * i + 1]),
-         static_cast<float>(model->body_iquat[4 * i + 2]),
-         static_cast<float>(model->body_iquat[4 * i + 3])});
+    body->setCenterOfMass(toPhantom(model->body_ipos + 3 * i));
+    const auto *inertia = model->body_inertia + 3 * i;
+    body->setInertiaDiagonal(toPhantomExtents(static_cast<float>(inertia[0]),
+                                              static_cast<float>(inertia[1]),
+                                              static_cast<float>(inertia[2])));
+    body->setInertiaRotation(toPhantomRotation(model->body_iquat + 4 * i));
     // MuJoCo gravcomp applies an upward force of gravcomp*m*g; the engine
     // models this as a gravity scale (net gravity factor = 1 - gravcomp).
     // gravcomp>1 (e.g. a helium balloon at 7.2) makes the body rise.
@@ -445,9 +455,8 @@ PhNode3d *importMujocoScene(const std::string &path,
 
   // Joints (excluding free joints, which just make a body dynamic): each
   // becomes a PhJointComponent3d on its child body, connected to the parent
-  // body. Anchor and axis stay in MuJoCo's native (body-local) frame; they
-  // compose correctly through the body's engine-space world orientation at
-  // simulation time.
+  // body. Anchor and axis are converted into Phantom's body-local frame along
+  // with the body transform.
   for (int j = 0; j < model->njnt; ++j) {
     PhPhysicsJointType type;
     switch (model->jnt_type[j]) {
@@ -471,11 +480,8 @@ PhNode3d *importMujocoScene(const std::string &path,
         bodyRigid[static_cast<size_t>(parentBody)]));
     const mjtNum *anchor = model->jnt_pos + 3 * j;
     const mjtNum *axis = model->jnt_axis + 3 * j;
-    joint->setAnchor({static_cast<float>(anchor[0]),
-                      static_cast<float>(anchor[1]),
-                      static_cast<float>(anchor[2])});
-    joint->setAxis({static_cast<float>(axis[0]), static_cast<float>(axis[1]),
-                    static_cast<float>(axis[2])});
+    joint->setAnchor(toPhantom(anchor));
+    joint->setAxis(toPhantom(axis));
     if (model->jnt_limited[j]) {
       joint->setLowerLimit(static_cast<float>(model->jnt_range[2 * j]));
       joint->setUpperLimit(static_cast<float>(model->jnt_range[2 * j + 1]));
@@ -531,9 +537,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         PhRef<PhRigidBodyComponent3d>(bodyRigid[static_cast<size_t>(bodyB)]));
     // eq_data holds the anchor in body A's frame for both kinds.
     const mjtNum *anchor = model->eq_data + mjNEQDATA * e;
-    constraint->setAnchor({static_cast<float>(anchor[0]),
-                           static_cast<float>(anchor[1]),
-                           static_cast<float>(anchor[2])});
+    constraint->setAnchor(toPhantom(anchor));
     bodyNodes[static_cast<size_t>(bodyA)]->addComponent(std::move(constraint));
   }
 
@@ -588,10 +592,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         break;
       }
       attachments.push_back(
-          {body->getId(),
-           {static_cast<float>(model->site_pos[3 * site]),
-            static_cast<float>(model->site_pos[3 * site + 1]),
-            static_cast<float>(model->site_pos[3 * site + 2])}});
+          {body->getId(), toPhantom(model->site_pos + 3 * site)});
     }
     if (!sitesOnly || attachments.size() < 2)
       continue;
@@ -650,7 +651,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     const bool isMesh = geomType == mjGEOM_MESH;
     const int meshId = isMesh ? model->geom_dataid[g] : -1;
 
-    // Collider on the body node (its localTransform is the geom's native
+    // Collider on the body node (its localTransform is the converted geom
     // offset; the snapshot keys colliders to the body by node id).
     // The visual mesh doubles as the collision geometry; fall back to the
     // bounding box when there is none to hand.
@@ -675,10 +676,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       // Phantom's frame, and without this a capsule lies down and a ground
       // plane stands up -- invisible on MuJoCo, which reads back its own
       // frame, but wrong for every other backend.
-      mjtNum colliderQuat[4];
-      mju_mulQuat(colliderQuat, quat,
-                  needsAxisFix(geomType) ? kAxisFixQuat : kIdentityQuat);
-      collider->setLocalTransform(makeTransform(pos, colliderQuat));
+      collider->setLocalTransform(makeTransform(pos, quat));
       collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
       // Carry the geom's sliding friction so contacts damp like the source
       // model (MuJoCo's default is 1.0; a scene may set much less, e.g. .2
@@ -717,7 +715,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     }
 
     // Visual: a child node carrying the geometry. Primitives use the engine's
-    // canonical mesh (with an axis fix); mesh geoms use the model's triangles.
+    // canonical frame; mesh geoms use the converted model triangles.
     // Prefer the container's published resource so the reference survives a
     // save/load round trip; fall back to a private copy when there is none.
     std::shared_ptr<PhMesh3dResource> mesh;
@@ -731,10 +729,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     const char *geomName = mj_id2name(model, mjOBJ_GEOM, g);
     auto *visual = bodyNode->createChild(
         geomName ? geomName : ("geom_" + std::to_string(g)));
-    mjtNum visualQuat[4];
-    mju_mulQuat(visualQuat, quat,
-                needsAxisFix(geomType) ? kAxisFixQuat : kIdentityQuat);
-    setLocalPose(*visual, pos, visualQuat);
+    setLocalPose(*visual, pos, quat);
 
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));

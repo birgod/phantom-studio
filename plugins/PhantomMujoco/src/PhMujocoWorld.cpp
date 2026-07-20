@@ -90,6 +90,9 @@ std::string sizeForShape(const PhCollisionShapeDesc &shape) {
   out << std::setprecision(9);
   switch (shape.type) {
   case PhCollisionShapeType::Box:
+    // This generated model is expressed entirely in Phantom coordinates.
+    // MuJoCo boxes use the geom's local X/Y/Z axes too, so the extents must not
+    // receive another Y/Z basis conversion here.
     out << std::max(shape.halfExtents.x(), 0.001f) << ' '
         << std::max(shape.halfExtents.y(), 0.001f) << ' '
         << std::max(shape.halfExtents.z(), 0.001f);
@@ -164,10 +167,10 @@ bool usesMeshGeometry(PhCollisionShapeType type) {
          type == PhCollisionShapeType::TriangleMesh;
 }
 
-// Phantom states capsules, cylinders and planes about local Y; MuJoCo about
-// local Z. Undo the basis change so a geom written here means what the scene
-// says it means.
-bool needsAxisFix(PhCollisionShapeType type) {
+// The model is assembled in Phantom's frame (bodies come from world transforms
+// and gravity is given in it), but MuJoCo's own primitives are stated about
+// local Z where Phantom states them about local Y. Turn just those geoms back.
+bool statedAboutZ(PhCollisionShapeType type) {
   return type == PhCollisionShapeType::Capsule ||
          type == PhCollisionShapeType::Cylinder ||
          type == PhCollisionShapeType::Plane;
@@ -175,9 +178,10 @@ bool needsAxisFix(PhCollisionShapeType type) {
 
 PhQuaternionf toMujocoGeomRotation(const PhQuaternionf &rotation,
                                    PhCollisionShapeType type) {
-  if (!needsAxisFix(type))
+  if (!statedAboutZ(type))
     return rotation;
-  // Rx(-90), the inverse of the importer's Rx(+90).
+  // Rx(-90), applied in the geom's own frame: it carries MuJoCo's local +Z onto
+  // the +Y the scene states the shape about.
   constexpr float kSqrt1_2 = 0.70710678118654752440f;
   return rotation * PhQuaternionf(kSqrt1_2, -kSqrt1_2, 0.0f, 0.0f);
 }

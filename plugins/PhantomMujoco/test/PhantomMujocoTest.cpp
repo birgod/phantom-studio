@@ -1088,6 +1088,9 @@ TEST(PhantomMujocoImportTest, CarriesJointDynamicsInertiaAndHomePose) {
   EXPECT_NEAR(joint.frictionLoss, 0.1f, 1e-5f);
   // The keyframe is the model's home pose, not qpos zero.
   EXPECT_NEAR(joint.initialPosition, 0.8f, 1e-4f);
+  EXPECT_NEAR(joint.axis.x(), 0.0f, 1e-5f);
+  EXPECT_NEAR(joint.axis.y(), 0.0f, 1e-5f);
+  EXPECT_NEAR(joint.axis.z(), -1.0f, 1e-5f);
 
   const PhPhysicsBodyDesc *link = nullptr;
   for (const auto &body : snapshot.bodies)
@@ -1096,7 +1099,9 @@ TEST(PhantomMujocoImportTest, CarriesJointDynamicsInertiaAndHomePose) {
   ASSERT_NE(link, nullptr) << "explicit inertia was dropped";
   EXPECT_NEAR(link->mass, 2.0f, 1e-4f);
   EXPECT_NEAR(link->centerOfMass.x(), 0.05f, 1e-4f);
-  EXPECT_NEAR(link->inertiaDiagonal.z(), 0.03f, 1e-4f);
+  EXPECT_NEAR(link->inertiaDiagonal.x(), 0.01f, 1e-4f);
+  EXPECT_NEAR(link->inertiaDiagonal.y(), 0.03f, 1e-4f);
+  EXPECT_NEAR(link->inertiaDiagonal.z(), 0.02f, 1e-4f);
 
   const PhPhysicsColliderDesc *capsule = nullptr;
   for (const auto &collider : snapshot.colliders)
@@ -1195,4 +1200,68 @@ TEST(PhantomMujocoImportTest, ImportsTendonActuationAndJointCoupling) {
   PhPhysicsWriteBack wb;
   world->writeBack(wb);
   EXPECT_FALSE(wb.bodies.empty());
+}
+
+// The basis change belongs on each object, not on a rotated root: with it at
+// the root every node's own transform stays in MuJoCo's frame, so a body's
+// position reads Z for what the viewport shows as Y and anything working in
+// world space (a gizmo, another backend) is sent off along the wrong axis.
+TEST(PhantomMujocoImportTest, ImportsIntoPhantomsFrameWithoutARotatedRoot) {
+  constexpr const char *kPoseMjcf = R"MJCF(
+<mujoco model="pose">
+  <worldbody>
+    <geom name="ground" type="plane" size="5 5 .05"/>
+    <body name="high" pos="0.3 0 0.2">
+      <freejoint/>
+      <geom name="g" type="box" size=".1 .2 .3"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kPoseMjcf);
+  PhScene3d scene;
+  std::unique_ptr<PhNode3d> root(importMujocoScene(path));
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  // Nothing to compensate for at the root.
+  const PhQuaternionf rootRotation = root->transform().rotation();
+  EXPECT_NEAR(rootRotation.w(), 1.0f, 1e-5f);
+  EXPECT_NEAR(rootRotation.x(), 0.0f, 1e-5f);
+
+  // MuJoCo's z=0.2 is up, so it reads as Y here -- what the viewport shows.
+  auto *body = findDescendant(root.get(), "high");
+  ASSERT_NE(body, nullptr);
+  const PhVector3f position = body->transform().position();
+  EXPECT_NEAR(position.x(), 0.3f, 1e-5f);
+  EXPECT_NEAR(position.y(), 0.2f, 1e-5f);
+  EXPECT_NEAR(position.z(), 0.0f, 1e-5f);
+
+  // Box extents follow the frame: MuJoCo's (.1 .2 .3) about x/y/z becomes
+  // (.1 .3 .2) about Phantom's.
+  auto *collider = body->getComponent<PhColliderComponent3d>();
+  ASSERT_NE(collider, nullptr);
+  ASSERT_NE(collider->getShape().get(), nullptr);
+  const PhVector3f extents = collider->getShape()->getHalfExtents();
+  EXPECT_NEAR(extents.x(), 0.1f, 1e-5f);
+  EXPECT_NEAR(extents.y(), 0.3f, 1e-5f);
+  EXPECT_NEAR(extents.z(), 0.2f, 1e-5f);
+
+  // The MuJoCo backend consumes the common snapshot in Phantom coordinates.
+  // It must not swap the already-converted Y/Z extents a second time.
+  scene.getRootNode()->addChild(root.release());
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  PhMujocoProvider provider;
+  auto physics = provider.createWorld(snapshot.world);
+  ASSERT_NE(physics, nullptr);
+  physics->rebuild(snapshot);
+
+  PhPhysicsRaycastQuery query;
+  query.origin = {0.3f, 2.0f, 0.0f};
+  query.direction = {0.0f, -1.0f, 0.0f};
+  query.distance = 5.0f;
+  const auto result = physics->raycast(query);
+  ASSERT_TRUE(result.hit);
+  EXPECT_EQ(result.closest.nodeId, body->getId());
+  EXPECT_NEAR(result.closest.distance, 1.5f, 1e-3f);
 }

@@ -31,9 +31,9 @@ public:
 // copies, which is what makes a saved scene restorable. Without it the visuals
 // are built inline and are lost on reload.
 //
-// Coordinate handling: MuJoCo is Z-up, Phantom is Y-up. The returned root
-// carries a single basis-change rotation (Rx(-90)); every descendant uses
-// MuJoCo's native local transforms, so the change propagates through the tree.
+// Coordinate handling: MuJoCo is Z-up, Phantom is Y-up. Positions, rotations,
+// geometry and physics data are converted into Phantom's frame as they are
+// imported; the returned root therefore has no compensating rotation.
 PhNode3d *importMujocoScene(const std::string &path,
                             PhMujocoContainer3dResource *visuals = nullptr);
 
