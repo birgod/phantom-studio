@@ -4,10 +4,14 @@
 #include <PhNode3d.hpp>
 #include <PhPhysicsMaterialResource.hpp>
 #include <PhPhysicsServer.hpp>
+#include <PhPhysicsWorldComponent3d.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -92,10 +96,11 @@ TEST(PhPhysicsServerTest, RegistersProvidersAndDefaultFallback) {
 
 TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   PhScene3d scene;
-  scene.setPhysicsEnabled(true);
-  scene.setPhysicsBackendName("test");
-  scene.setPhysicsGravity({0.0f, -3.0f, 0.0f});
-  scene.setPhysicsSubsteps(4);
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  world->setProviderName("test");
+  world->setGravity({0.0f, -3.0f, 0.0f});
+  world->setSubsteps(4);
+  scene.createNode("World")->addComponent(world);
 
   auto shape = std::make_shared<PhCollisionShapeResource>();
   shape->setShapeType(PhCollisionShapeType::Box);
@@ -171,4 +176,61 @@ TEST(PhPhysicsScene3dTest, AppliesPhysicsWriteBackByNodeId) {
   EXPECT_EQ(node->transform().position(), PhVector3f(3.0f, 4.0f, 5.0f));
   EXPECT_EQ(body->getLinearVelocity(), PhVector3f(0.0f, 2.0f, 0.0f));
   EXPECT_EQ(body->getAngularVelocity(), PhVector3f(0.0f, 0.0f, 3.0f));
+}
+
+TEST(PhPhysicsScene3dTest, WorldsPartitionBodiesAndNeverMix) {
+  // Two independent worlds in one scene: each snapshot must contain only its
+  // own bodies, since a solver cannot resolve contacts against bodies it does
+  // not know about.
+  PhScene3d scene;
+  auto *earthNode = scene.createNode("Earth");
+  auto earth = std::make_shared<PhPhysicsWorldComponent3d>();
+  earth->setGravity({0.0f, -9.8f, 0.0f});
+  earthNode->addComponent(earth);
+  auto *earthBody = earthNode->createChild("EarthBody");
+  earthBody->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+
+  auto *moonNode = scene.createNode("Moon");
+  auto moon = std::make_shared<PhPhysicsWorldComponent3d>();
+  moon->setGravity({0.0f, -1.6f, 0.0f});
+  moonNode->addComponent(moon);
+  auto *moonBody = moonNode->createChild("MoonBody");
+  moonBody->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+
+  // A body outside both falls to the scene default, which is the first world.
+  auto *loose = scene.createNode("Loose");
+  loose->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+
+  const auto worlds = scene.getPhysicsWorlds();
+  ASSERT_EQ(worlds.size(), 2u);
+
+  const auto earthSnap = scene.buildPhysicsSnapshot(earth.get());
+  const auto moonSnap = scene.buildPhysicsSnapshot(moon.get());
+  EXPECT_NEAR(earthSnap.world.gravity.y(), -9.8f, 1e-5f);
+  EXPECT_NEAR(moonSnap.world.gravity.y(), -1.6f, 1e-5f);
+
+  auto nodeIds = [](const PhPhysicsSceneSnapshot &s) {
+    std::vector<std::string> ids;
+    for (const auto &b : s.bodies)
+      ids.push_back(b.nodeId);
+    return ids;
+  };
+  const auto earthIds = nodeIds(earthSnap);
+  const auto moonIds = nodeIds(moonSnap);
+
+  EXPECT_EQ(moonIds, std::vector<std::string>{moonBody->getId()});
+  EXPECT_EQ(earthIds.size(), 2u); // its own body plus the unowned one
+  EXPECT_NE(std::find(earthIds.begin(), earthIds.end(), earthBody->getId()),
+            earthIds.end());
+  EXPECT_NE(std::find(earthIds.begin(), earthIds.end(), loose->getId()),
+            earthIds.end());
+}
+
+TEST(PhPhysicsScene3dTest, SceneWithoutAWorldDoesNotSimulate) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Body");
+  node->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+
+  EXPECT_TRUE(scene.getPhysicsWorlds().empty());
+  EXPECT_TRUE(scene.buildPhysicsSnapshot().bodies.empty());
 }

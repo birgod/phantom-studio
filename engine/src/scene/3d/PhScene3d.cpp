@@ -16,6 +16,7 @@
 #include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhPhysicsMaterialResource.hpp"
+#include "PhPhysicsWorldComponent3d.hpp"
 #include "PhProjectorComponent3d.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
@@ -38,10 +39,6 @@ struct PhScene3d::Impl {
 
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
-  bool physicsEnabled = false;
-  std::string physicsBackendName;
-  PhVector3f physicsGravity{0.0f, -9.80665f, 0.0f};
-  int physicsSubsteps = 1;
 
   PhEditorOverlayRenderer overlayRenderer;
 
@@ -261,46 +258,20 @@ void PhScene3d::setAmbientLight(const PhColor &color) {
 }
 PhColor PhScene3d::getAmbientLight() const { return _impl->ambientLight; }
 
-void PhScene3d::setPhysicsEnabled(bool enabled) {
-  if (_impl->physicsEnabled == enabled)
-    return;
-  _impl->physicsEnabled = enabled;
-  notifyPropertyChanged("physicsEnabled");
+std::vector<PhPhysicsWorldComponent3d *> PhScene3d::getPhysicsWorlds() const {
+  std::vector<PhPhysicsWorldComponent3d *> worlds;
+  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+    if (!node || node->hasFlag(PhNodeFlag::EditorOnly))
+      return;
+    for (auto *world : node->getComponents<PhPhysicsWorldComponent3d>())
+      if (world && world->isEnabled())
+        worlds.push_back(world);
+    for (auto *child : node->getChildren())
+      walk(child);
+  };
+  walk(_impl->rootNode.get());
+  return worlds;
 }
-
-bool PhScene3d::isPhysicsEnabled() const { return _impl->physicsEnabled; }
-
-void PhScene3d::setPhysicsBackendName(const std::string &name) {
-  if (_impl->physicsBackendName == name)
-    return;
-  _impl->physicsBackendName = name;
-  notifyPropertyChanged("physicsBackendName");
-}
-
-const std::string &PhScene3d::getPhysicsBackendName() const {
-  return _impl->physicsBackendName;
-}
-
-void PhScene3d::setPhysicsGravity(const PhVector3f &gravity) {
-  if (_impl->physicsGravity == gravity)
-    return;
-  _impl->physicsGravity = gravity;
-  notifyPropertyChanged("physicsGravity");
-}
-
-PhVector3f PhScene3d::getPhysicsGravity() const {
-  return _impl->physicsGravity;
-}
-
-void PhScene3d::setPhysicsSubsteps(int substeps) {
-  substeps = std::max(1, substeps);
-  if (_impl->physicsSubsteps == substeps)
-    return;
-  _impl->physicsSubsteps = substeps;
-  notifyPropertyChanged("physicsSubsteps");
-}
-
-int PhScene3d::getPhysicsSubsteps() const { return _impl->physicsSubsteps; }
 
 PhNode3d *PhScene3d::getRootNode() { return _impl->rootNode.get(); }
 const PhNode3d *PhScene3d::getRootNode() const { return _impl->rootNode.get(); }
@@ -750,11 +721,44 @@ std::vector<PhObject *> PhScene3d::collectObjects() const {
   return out;
 }
 
+namespace {
+
+// The world a node simulates in: the nearest one at or above it, else the
+// scene default (the first world in the scene), so a single-world scene needs
+// no thought about where the world node sits.
+const PhPhysicsWorldComponent3d *
+worldForNode(const PhNode3d *node,
+             const PhPhysicsWorldComponent3d *sceneDefault) {
+  for (const PhNode3d *n = node; n; n = n->getParent())
+    for (auto *world : n->getComponents<PhPhysicsWorldComponent3d>())
+      if (world && world->isEnabled())
+        return world;
+  return sceneDefault;
+}
+
+} // namespace
+
 PhPhysicsSceneSnapshot PhScene3d::buildPhysicsSnapshot() const {
+  const auto worlds = getPhysicsWorlds();
+  return buildPhysicsSnapshot(worlds.empty() ? nullptr : worlds.front());
+}
+
+PhPhysicsSceneSnapshot
+PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
   PhPhysicsSceneSnapshot snapshot;
+  if (!world)
+    return snapshot;
+
+  const auto worlds = getPhysicsWorlds();
+  const PhPhysicsWorldComponent3d *sceneDefault =
+      worlds.empty() ? nullptr : worlds.front();
+
   snapshot.world.sceneId = getId();
-  snapshot.world.gravity = getPhysicsGravity();
-  snapshot.world.substeps = getPhysicsSubsteps();
+  snapshot.world.gravity = world->getGravity();
+  snapshot.world.substeps = world->getSubsteps();
+  snapshot.world.deterministic = world->getDeterministic();
+  snapshot.world.fluidDensity = world->getFluidDensity();
+  snapshot.world.fluidViscosity = world->getFluidViscosity();
 
   std::unordered_set<std::string> shapeIds;
   std::unordered_set<std::string> materialIds;
@@ -764,6 +768,13 @@ PhPhysicsSceneSnapshot PhScene3d::buildPhysicsSnapshot() const {
       return;
     if (node->hasFlag(PhNodeFlag::EditorOnly))
       return;
+    // Another world owns this node; its own snapshot picks it up. Descendants
+    // may still belong here, so the walk continues.
+    if (worldForNode(node, sceneDefault) != world) {
+      for (auto *child : node->getChildren())
+        walk(child);
+      return;
+    }
 
     auto *body = node->getComponent<PhRigidBodyComponent3d>();
     if (body && body->isEnabled() &&
@@ -784,9 +795,11 @@ PhPhysicsSceneSnapshot PhScene3d::buildPhysicsSnapshot() const {
       desc.fluidInteraction = body->getFluidInteraction();
       desc.fluidDensity = body->getFluidDensity();
       desc.fluidViscosity = body->getFluidViscosity();
-      if (desc.fluidInteraction && desc.fluidDensity > 0.0f) {
-        // The ambient fluid is a world property; lift it from the bodies that
-        // opted in (they share the same medium, e.g. air).
+      // The ambient fluid is a world property. When the world does not name a
+      // medium, lift it from the bodies that opted in (they share one, e.g.
+      // air) -- this is how an imported model brings its own.
+      if (desc.fluidInteraction && desc.fluidDensity > 0.0f &&
+          snapshot.world.fluidDensity <= 0.0f) {
         snapshot.world.fluidDensity = desc.fluidDensity;
         snapshot.world.fluidViscosity = desc.fluidViscosity;
       }
@@ -956,14 +969,6 @@ PH_REGISTRATION {
           "ambientLight",
           [](const PhScene3d &s) { return s.getAmbientLight(); },
           [](PhScene3d &s, const PhColor &v) { s.setAmbientLight(v); })
-      .property("physicsEnabled", &PhScene3d::isPhysicsEnabled,
-                &PhScene3d::setPhysicsEnabled)
-      .property("physicsBackendName", &PhScene3d::getPhysicsBackendName,
-                &PhScene3d::setPhysicsBackendName)
-      .property("physicsGravity", &PhScene3d::getPhysicsGravity,
-                &PhScene3d::setPhysicsGravity)
-      .property("physicsSubsteps", &PhScene3d::getPhysicsSubsteps,
-                &PhScene3d::setPhysicsSubsteps)
       .method("getRootNode",
               static_cast<PhNode3d *(PhScene3d::*)()>(&PhScene3d::getRootNode))
       .method("createNode", &PhScene3d::createNode)
@@ -985,17 +990,5 @@ PH_REGISTRATION {
       .method("getRuntimeCamera",
               static_cast<PhCameraComponent3d *(PhScene3d::*)()>(
                   &PhScene3d::getRuntimeCamera))
-      .method("getLights", &PhScene3d::getLights)
-      .method("setPhysicsEnabled", &PhScene3d::setPhysicsEnabled)
-      .parameter_names({"enabled"})
-      .method("isPhysicsEnabled", &PhScene3d::isPhysicsEnabled)
-      .method("setPhysicsBackendName", &PhScene3d::setPhysicsBackendName)
-      .parameter_names({"name"})
-      .method("getPhysicsBackendName", &PhScene3d::getPhysicsBackendName)
-      .method("setPhysicsGravity", &PhScene3d::setPhysicsGravity)
-      .parameter_names({"gravity"})
-      .method("getPhysicsGravity", &PhScene3d::getPhysicsGravity)
-      .method("setPhysicsSubsteps", &PhScene3d::setPhysicsSubsteps)
-      .parameter_names({"substeps"})
-      .method("getPhysicsSubsteps", &PhScene3d::getPhysicsSubsteps);
+      .method("getLights", &PhScene3d::getLights);
 }

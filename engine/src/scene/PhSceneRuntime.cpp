@@ -9,6 +9,7 @@
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPhysicsServer.hpp"
+#include "PhPhysicsWorldComponent3d.hpp"
 #include "PhPhysicsWorld.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
@@ -27,6 +28,7 @@
 #include <optional>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 std::mutex &PhSceneRuntime::gpuRenderMutex() {
@@ -108,8 +110,12 @@ struct PhSceneRuntime::Impl {
   PhSceneLifecycleSnapshot lifecycleSnapshot;
   mutable std::mutex objectDirectoryMutex;
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory;
-  std::unique_ptr<PhPhysicsWorld> physicsWorld;
-  std::string physicsBackendName;
+  // One live solver per PhPhysicsWorldComponent3d, keyed by its object id.
+  struct PhysicsWorldState {
+    std::unique_ptr<PhPhysicsWorld> world;
+    std::string backendName;
+  };
+  std::unordered_map<std::string, PhysicsWorldState> physicsWorlds;
   // Scene state as of the last Stopped -> Running transition. Play is a
   // non-destructive overlay: stopping rewinds the scene to this. The ref table
   // holds the resources the baseline points at, so restore reconnects the very
@@ -188,9 +194,9 @@ void PhSceneRuntime::tickSimulation(double fixedDt) {
   if (!scene3d)
     return;
 
-  if (!scene3d->isPhysicsEnabled()) {
-    _impl->physicsWorld.reset();
-    _impl->physicsBackendName.clear();
+  const auto worlds = scene3d->getPhysicsWorlds();
+  if (worlds.empty()) {
+    _impl->physicsWorlds.clear();
     return;
   }
 
@@ -198,36 +204,48 @@ void PhSceneRuntime::tickSimulation(double fixedDt) {
   if (!physicsServer)
     return;
 
-  const std::string requested = scene3d->getPhysicsBackendName();
-  PhPhysicsProvider *provider = requested.empty()
-                                    ? physicsServer->getDefaultProvider()
-                                    : physicsServer->getProvider(requested);
-  if (!provider)
-    return;
+  // Drop solvers whose world component is gone.
+  std::unordered_set<std::string> live;
+  for (const auto *world : worlds)
+    live.insert(world->getId());
+  std::erase_if(_impl->physicsWorlds, [&live](const auto &entry) {
+    return !live.contains(entry.first);
+  });
 
-  // Compare against the resolved name: an empty request follows the default
-  // provider, which can change under us.
-  const std::string backendName = provider->name();
-  PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot();
-  if (!_impl->physicsWorld || _impl->physicsBackendName != backendName) {
-    _impl->physicsWorld = provider->createWorld(snapshot.world);
-    _impl->physicsBackendName = backendName;
-    if (_impl->physicsWorld)
-      _impl->physicsWorld->rebuild(snapshot);
-  } else {
-    _impl->physicsWorld->syncFromScene(snapshot);
+  for (const auto *world : worlds) {
+    const std::string requested = world->getProviderName();
+    PhPhysicsProvider *provider = requested.empty()
+                                      ? physicsServer->getDefaultProvider()
+                                      : physicsServer->getProvider(requested);
+    if (!provider)
+      continue;
+
+    // Compare against the resolved name: an empty request follows the default
+    // provider, which can change under us.
+    const std::string backendName = provider->name();
+    PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot(world);
+
+    auto &state = _impl->physicsWorlds[world->getId()];
+    if (!state.world || state.backendName != backendName) {
+      state.world = provider->createWorld(snapshot.world);
+      state.backendName = backendName;
+      if (state.world)
+        state.world->rebuild(snapshot);
+    } else {
+      state.world->syncFromScene(snapshot);
+    }
+    if (!state.world)
+      continue;
+
+    const int substeps = std::max(1, snapshot.world.substeps);
+    const double subDt = fixedDt / static_cast<double>(substeps);
+    for (int i = 0; i < substeps; ++i)
+      state.world->step(subDt);
+
+    PhPhysicsWriteBack writeBack;
+    state.world->writeBack(writeBack);
+    scene3d->applyPhysicsWriteBack(writeBack);
   }
-  if (!_impl->physicsWorld)
-    return;
-
-  const int substeps = std::max(1, snapshot.world.substeps);
-  const double subDt = fixedDt / static_cast<double>(substeps);
-  for (int i = 0; i < substeps; ++i)
-    _impl->physicsWorld->step(subDt);
-
-  PhPhysicsWriteBack writeBack;
-  _impl->physicsWorld->writeBack(writeBack);
-  scene3d->applyPhysicsWriteBack(writeBack);
 }
 
 void PhSceneRuntime::stepOnce() {
@@ -252,8 +270,7 @@ void PhSceneRuntime::applyControl(Control control) {
     restorePlayBaseline();
     // Solver state was built from the played scene; the next start rebuilds it
     // from the restored one.
-    _impl->physicsWorld.reset();
-    _impl->physicsBackendName.clear();
+    _impl->physicsWorlds.clear();
     break;
   case Control::Pause:
     _impl->scene->pause();

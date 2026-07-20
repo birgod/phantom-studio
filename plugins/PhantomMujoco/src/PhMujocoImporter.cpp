@@ -13,6 +13,7 @@
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPhysicsMaterialResource.hpp>
+#include <PhPhysicsWorldComponent3d.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhRef.hpp>
 #include <PhReflection.hpp>
@@ -305,6 +306,18 @@ PhNode3d *importMujocoScene(const std::string &path,
   // subtree, since descendants keep MuJoCo's native local transforms.
   root->transform().setRotation({static_cast<float>(kSqrt1_2),
                                  static_cast<float>(-kSqrt1_2), 0.0f, 0.0f});
+
+  // The model's <option> becomes the world the subtree simulates in, so a
+  // dropped MJCF brings its own gravity and medium instead of inheriting
+  // whatever the scene happened to be set to. Gravity is stated in MuJoCo's
+  // Z-up frame; the world is read in Phantom's Y-up one.
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  world->setGravity({static_cast<float>(model->opt.gravity[0]),
+                     static_cast<float>(model->opt.gravity[2]),
+                     static_cast<float>(-model->opt.gravity[1])});
+  world->setFluidDensity(static_cast<float>(model->opt.density));
+  world->setFluidViscosity(static_cast<float>(model->opt.viscosity));
+  root->addComponent(std::move(world));
 
   std::vector<PhNode3d *> bodyNodes(static_cast<size_t>(model->nbody), nullptr);
   std::vector<PhRigidBodyComponent3d *> bodyRigid(

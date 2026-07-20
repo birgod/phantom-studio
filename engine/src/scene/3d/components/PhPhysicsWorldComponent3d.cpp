@@ -1,0 +1,101 @@
+#include "PhPhysicsWorldComponent3d.hpp"
+#include "PhReflection.hpp"
+
+struct PhPhysicsWorldComponent3d::Impl {
+  PhVector3f gravity{0.0f, -9.80665f, 0.0f};
+  int substeps = 1;
+  bool deterministic = true;
+  float fluidDensity = 0.0f;
+  float fluidViscosity = 0.0f;
+  std::string providerName;
+};
+
+PhPhysicsWorldComponent3d::PhPhysicsWorldComponent3d()
+    : _impl(std::make_unique<Impl>()) {}
+
+PhPhysicsWorldComponent3d::~PhPhysicsWorldComponent3d() = default;
+
+PhVector3f PhPhysicsWorldComponent3d::getGravity() const {
+  return _impl->gravity;
+}
+
+void PhPhysicsWorldComponent3d::setGravity(const PhVector3f &gravity) {
+  if (_impl->gravity == gravity)
+    return;
+  _impl->gravity = gravity;
+  notifyPropertyChanged("gravity");
+}
+
+int PhPhysicsWorldComponent3d::getSubsteps() const { return _impl->substeps; }
+
+void PhPhysicsWorldComponent3d::setSubsteps(int substeps) {
+  substeps = std::max(1, substeps);
+  if (_impl->substeps == substeps)
+    return;
+  _impl->substeps = substeps;
+  notifyPropertyChanged("substeps");
+}
+
+bool PhPhysicsWorldComponent3d::getDeterministic() const {
+  return _impl->deterministic;
+}
+
+void PhPhysicsWorldComponent3d::setDeterministic(bool deterministic) {
+  if (_impl->deterministic == deterministic)
+    return;
+  _impl->deterministic = deterministic;
+  notifyPropertyChanged("deterministic");
+}
+
+float PhPhysicsWorldComponent3d::getFluidDensity() const {
+  return _impl->fluidDensity;
+}
+
+void PhPhysicsWorldComponent3d::setFluidDensity(float density) {
+  if (_impl->fluidDensity == density)
+    return;
+  _impl->fluidDensity = density;
+  notifyPropertyChanged("fluidDensity");
+}
+
+float PhPhysicsWorldComponent3d::getFluidViscosity() const {
+  return _impl->fluidViscosity;
+}
+
+void PhPhysicsWorldComponent3d::setFluidViscosity(float viscosity) {
+  if (_impl->fluidViscosity == viscosity)
+    return;
+  _impl->fluidViscosity = viscosity;
+  notifyPropertyChanged("fluidViscosity");
+}
+
+const std::string &PhPhysicsWorldComponent3d::getProviderName() const {
+  return _impl->providerName;
+}
+
+void PhPhysicsWorldComponent3d::setProviderName(const std::string &name) {
+  if (_impl->providerName == name)
+    return;
+  _impl->providerName = name;
+  notifyPropertyChanged("providerName");
+}
+
+PH_REGISTRATION {
+  PhType<PhPhysicsWorldComponent3d>("PhPhysicsWorldComponent3d")
+      .constructor<>()
+      .base_class<PhComponent3d>()
+      .type_meta("nodePreset", "Physics World")
+      .type_meta("presetCategory", "Physics")
+      .property("gravity", &PhPhysicsWorldComponent3d::getGravity,
+                &PhPhysicsWorldComponent3d::setGravity)
+      .property("substeps", &PhPhysicsWorldComponent3d::getSubsteps,
+                &PhPhysicsWorldComponent3d::setSubsteps)
+      .property("deterministic", &PhPhysicsWorldComponent3d::getDeterministic,
+                &PhPhysicsWorldComponent3d::setDeterministic)
+      .property("fluidDensity", &PhPhysicsWorldComponent3d::getFluidDensity,
+                &PhPhysicsWorldComponent3d::setFluidDensity)
+      .property("fluidViscosity", &PhPhysicsWorldComponent3d::getFluidViscosity,
+                &PhPhysicsWorldComponent3d::setFluidViscosity)
+      .property("providerName", &PhPhysicsWorldComponent3d::getProviderName,
+                &PhPhysicsWorldComponent3d::setProviderName);
+}

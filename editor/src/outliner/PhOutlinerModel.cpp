@@ -23,6 +23,7 @@
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
 #include <PhOutputServer.hpp>
+#include <PhPhysicsWorldComponent3d.hpp>
 #include <PhRef.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhResourceServer.hpp>
@@ -805,19 +806,23 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     auto *root = scene3d.getRootNode();
     if (!root || !*nodeBox)
       return;
-    // Turn scene physics on when dropping a subtree that carries physics
-    // (e.g. an imported MuJoCo model), so it simulates on play without a
-    // manual toggle. Checked before the node is moved into the scene.
+    // A dropped subtree that carries physics but no world of its own (a prefab
+    // of loose bodies, say) needs one to simulate; an imported model brings its
+    // own. Checked before the node is moved into the scene.
     const bool hasPhysics =
         (*nodeBox)->getComponentInChildren<PhRigidBodyComponent3d>() != nullptr;
+    const bool bringsWorld =
+        (*nodeBox)->getComponentInChildren<PhPhysicsWorldComponent3d>() !=
+        nullptr;
     if (cs) {
       cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
           root, std::move(*nodeBox), "Add " + name, 0));
     } else {
       root->insertChild(nodeBox->release(), 0);
     }
-    if (hasPhysics && !scene3d.isPhysicsEnabled())
-      scene3d.setPhysicsEnabled(true);
+    if (hasPhysics && !bringsWorld && scene3d.getPhysicsWorlds().empty())
+      if (auto *worldNode = scene3d.createNode("Physics World"))
+        worldNode->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
   });
   if (!synchronized)
     return {};

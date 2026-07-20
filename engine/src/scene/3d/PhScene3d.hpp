@@ -15,6 +15,7 @@
 #include <vector>
 
 class PhNode3d;
+class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhGpuCommandBuffer;
@@ -52,17 +53,10 @@ public:
   void setAmbientLight(const PhColor &color);
   PhColor getAmbientLight() const;
 
-  void setPhysicsEnabled(bool enabled);
-  bool isPhysicsEnabled() const;
-
-  void setPhysicsBackendName(const std::string &name);
-  const std::string &getPhysicsBackendName() const;
-
-  void setPhysicsGravity(const PhVector3f &gravity);
-  PhVector3f getPhysicsGravity() const;
-
-  void setPhysicsSubsteps(int substeps);
-  int getPhysicsSubsteps() const;
+  // Simulation worlds present in the scene, in document order. Empty means the
+  // scene does not simulate. The first is the scene default: it owns every body
+  // that has no world among its ancestors.
+  std::vector<PhPhysicsWorldComponent3d *> getPhysicsWorlds() const;
 
   PhNode3d *getRootNode();
   const PhNode3d *getRootNode() const;
@@ -115,6 +109,10 @@ public:
   void flushPendingDeletions() override;
   std::vector<PhObject *> collectObjects() const override;
 
+  // Snapshot of the bodies belonging to `world` (see getPhysicsWorlds).
+  PhPhysicsSceneSnapshot
+  buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const;
+  // The scene default world's snapshot, for callers with a single world.
   PhPhysicsSceneSnapshot buildPhysicsSnapshot() const;
   void applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack);
 
