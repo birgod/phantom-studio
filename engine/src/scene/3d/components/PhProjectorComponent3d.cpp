@@ -19,7 +19,7 @@ namespace {
 
 constexpr float PROJECTOR_GIZMO_WIDTH_PX = 2.0f;
 constexpr float PROJECTOR_PICK_RADIUS_PX = 8.0f;
-const PhColor PROJECTOR_COLOR{0.3f, 0.9f, 1.0f, 1.0f};
+const PhColor PROJECTOR_COLOR{1.0f, 1.0f, 1.0f, 1.0f};
 const PhColor PROJECTOR_SELECTED_COLOR{1.0f, 0.6f, 0.1f, 1.0f};
 
 PhProjection3d::Type
@@ -44,7 +44,9 @@ toProjectorProjectionType(PhProjection3d::Type type) {
 struct ProjectionVisualization {
   PhVector3f origin;
   std::array<PhVector3f, 4> corners;
-  std::array<PhVector3f, 3> marker;
+  // Wide, flat rectangle on the top edge, distinguishing the projector gizmo
+  // from the camera's triangular "up" marker.
+  std::array<PhVector3f, 4> marker;
 };
 
 PhVector3f transformPoint(const PhMatrix4f &matrix, const PhVector3f &point) {
@@ -70,9 +72,9 @@ bool buildProjectionVisualization(const PhProjectorComponent3d &projector,
     return false;
 
   const float DISPLAY_DEPTH = size;
-  const float MARKER_HALF_WIDTH = 0.25f * size;
+  const float MARKER_HALF_WIDTH = 0.3f * size;
   const float MARKER_BASE_OFFSET = 0.025f * size;
-  const float MARKER_HEIGHT = 0.3f * size;
+  const float MARKER_HEIGHT = 0.12f * size;
 
   const PhMatrix4f world = projector.getNode()->getWorldMatrix();
   const float fovRadians =
@@ -99,10 +101,13 @@ bool buildProjectionVisualization(const PhProjectorComponent3d &projector,
       (visualization.corners[0] + visualization.corners[1]) * 0.5f;
   const PhVector3f right = visualizationAxis(world, 0);
   const PhVector3f up = visualizationAxis(world, 1);
+  const PhVector3f markerBase = topCenter + up * MARKER_BASE_OFFSET;
+  const PhVector3f markerTop = markerBase + up * MARKER_HEIGHT;
   visualization.marker = {
-      topCenter + right * MARKER_HALF_WIDTH + up * MARKER_BASE_OFFSET,
-      topCenter + up * MARKER_HEIGHT,
-      topCenter - right * MARKER_HALF_WIDTH + up * MARKER_BASE_OFFSET,
+      markerBase - right * MARKER_HALF_WIDTH,
+      markerBase + right * MARKER_HALF_WIDTH,
+      markerTop + right * MARKER_HALF_WIDTH,
+      markerTop - right * MARKER_HALF_WIDTH,
   };
   return true;
 }
@@ -518,9 +523,9 @@ void PhProjectorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   context.batch.addFrustum(visualization.origin, visualization.corners.data(),
                            PROJECTOR_GIZMO_WIDTH_PX, color);
 
-  const uint16_t indices[3] = {0, 1, 2};
+  const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
   context.batch.addTriangles(visualization.marker.data(),
-                             visualization.marker.size(), indices, 3, color);
+                             visualization.marker.size(), indices, 6, color);
 }
 
 float PhProjectorComponent3d::pick(const PhPickContext &context) const {
