@@ -291,13 +291,13 @@ struct PhMujocoWorld::Impl {
     desc = snapshot.world;
     shapesById.clear();
     materialsById.clear();
-    collidersByNodeId.clear();
+    collidersByBodyId.clear();
     for (const auto &shape : snapshot.shapes)
       shapesById[shape.shapeId] = shape;
     for (const auto &material : snapshot.materials)
       materialsById[material.materialId] = material;
     for (const auto &collider : snapshot.colliders)
-      collidersByNodeId[collider.nodeId].push_back(collider);
+      collidersByBodyId[collider.bodyId].push_back(collider);
   }
 
   const char *jointTypeName(PhPhysicsJointType t) const {
@@ -321,8 +321,8 @@ struct PhMujocoWorld::Impl {
   // Emit one body's geoms; returns whether any geom was written.
   bool emitGeoms(std::ostringstream &xml, const PhPhysicsBodyDesc &body,
                  const std::string &indent, int &geomIndex) {
-    auto colliderIt = collidersByNodeId.find(body.nodeId);
-    if (colliderIt == collidersByNodeId.end())
+    auto colliderIt = collidersByBodyId.find(body.bodyId);
+    if (colliderIt == collidersByBodyId.end())
       return false;
 
     // Split the body mass across geoms by volume so total mass, buoyancy and
@@ -626,7 +626,7 @@ struct PhMujocoWorld::Impl {
     for (const auto &body : snapshot.bodies) {
       if (parentOf.count(body.bodyId))
         continue; // emitted as another body's child
-      const bool hasCollider = collidersByNodeId.count(body.nodeId) > 0;
+      const bool hasCollider = collidersByBodyId.count(body.bodyId) > 0;
       const bool hasChildren = childrenByParent.count(body.bodyId) > 0;
       if (!hasCollider && !hasChildren &&
           body.motion == PhPhysicsBodyMotion::Static)
@@ -866,7 +866,7 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<std::string, std::string> meshNamesByShapeId;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
-      collidersByNodeId;
+      collidersByBodyId;
   std::unordered_map<std::string, std::string> bodyNamesById;
   std::unordered_map<std::string, std::string> jointNamesById;
   std::unordered_map<std::string, std::string> tendonNamesById;

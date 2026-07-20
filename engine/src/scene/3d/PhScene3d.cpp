@@ -764,22 +764,29 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
   std::unordered_set<std::string> shapeIds;
   std::unordered_set<std::string> materialIds;
 
-  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+  // inheritedBody / inheritedBodyNode are the nearest rigid body at or above
+  // the node. A collider carries this owner and states its transform in the
+  // body's frame, so a collider on a child (e.g. a geom node under a body)
+  // follows edits to its own node instead of being pinned to the body.
+  std::function<void(PhNode3d *, PhRigidBodyComponent3d *, PhNode3d *)> walk =
+      [&](PhNode3d *node, PhRigidBodyComponent3d *inheritedBody,
+          PhNode3d *inheritedBodyNode) {
     if (!node || !node->isActiveInHierarchy())
       return;
     if (node->hasFlag(PhNodeFlag::EditorOnly))
       return;
     // Another world owns this node; its own snapshot picks it up. Descendants
-    // may still belong here, so the walk continues.
+    // may still belong here, so the walk continues with the same inherited body.
     if (worldForNode(node, sceneDefault) != world) {
       for (auto *child : node->getChildren())
-        walk(child);
+        walk(child, inheritedBody, inheritedBodyNode);
       return;
     }
 
     auto *body = node->getComponent<PhRigidBodyComponent3d>();
-    if (body && body->isEnabled() &&
-        !body->hasFlag(PhComponentFlag::EditorOnly)) {
+    const bool hasBody = body && body->isEnabled() &&
+                         !body->hasFlag(PhComponentFlag::EditorOnly);
+    if (hasBody) {
       PhPhysicsBodyDesc desc;
       desc.bodyId = body->getId();
       desc.nodeId = node->getId();
@@ -810,6 +817,9 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
       snapshot.bodies.push_back(std::move(desc));
     }
 
+    auto *owningBody = hasBody ? body : inheritedBody;
+    auto *owningBodyNode = hasBody ? node : inheritedBodyNode;
+
     for (auto *collider : node->getComponents<PhColliderComponent3d>()) {
       if (!collider || !collider->isEnabled() ||
           collider->hasFlag(PhComponentFlag::EditorOnly))
@@ -818,7 +828,17 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
       PhPhysicsColliderDesc desc;
       desc.colliderId = collider->getId();
       desc.nodeId = node->getId();
-      desc.localTransform = collider->getLocalTransform();
+      // State the collider in its owning body's frame. When it sits on the body
+      // node this is just its own local transform; on a descendant it composes
+      // the intervening node transforms, so moving that node moves the shape.
+      if (owningBody)
+        desc.bodyId = owningBody->getId();
+      if (owningBodyNode)
+        desc.localTransform = PhTransformf(
+            owningBodyNode->getWorldMatrix().inverse() *
+            node->getWorldMatrix() * collider->getLocalTransform().toMatrix());
+      else
+        desc.localTransform = collider->getLocalTransform();
       desc.trigger = collider->isTrigger();
       desc.contactMargin = collider->getContactMargin();
       desc.layer = collider->getLayer();
@@ -946,11 +966,11 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
     }
 
     for (auto *child : node->getChildren())
-      walk(child);
+      walk(child, owningBody, owningBodyNode);
   };
 
   for (auto *child : getRootNode()->getChildren())
-    walk(child);
+    walk(child, nullptr, nullptr);
   return snapshot;
 }
 

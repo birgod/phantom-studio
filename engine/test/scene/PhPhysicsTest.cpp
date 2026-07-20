@@ -149,6 +149,7 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   EXPECT_EQ(snapshot.bodies[0].nodeId, node->getId());
   EXPECT_EQ(snapshot.bodies[0].motion, PhPhysicsBodyMotion::Dynamic);
   EXPECT_FLOAT_EQ(snapshot.bodies[0].mass, 5.0f);
+  EXPECT_EQ(snapshot.colliders[0].bodyId, body->getId());
   EXPECT_EQ(snapshot.colliders[0].shapeId, shape->getId());
   EXPECT_EQ(snapshot.colliders[0].materialId, material->getId());
   EXPECT_TRUE(snapshot.colliders[0].trigger);
@@ -156,6 +157,49 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   EXPECT_EQ(snapshot.colliders[0].mask, 7u);
   EXPECT_EQ(snapshot.shapes[0].halfExtents, PhVector3f(1.0f, 2.0f, 3.0f));
   EXPECT_FLOAT_EQ(snapshot.materials[0].friction, 0.25f);
+}
+
+// A collider on a child of its body (a geom node under a body, e.g. an imported
+// static ground/ramp) resolves to that body and states its transform in the
+// body's frame. Editing the child's transform therefore moves the collision
+// shape -- the body's own transform stays untouched.
+TEST(PhPhysicsScene3dTest, ChildColliderResolvesToBodyAndFollowsItsNode) {
+  PhScene3d scene;
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  world->setProviderName("test");
+  scene.getRootNode()->addComponent(world);
+
+  auto *bodyNode = scene.getRootNode()->createChild("Static");
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Static);
+  bodyNode->addComponent(body);
+
+  auto *geomNode = bodyNode->createChild("Geom");
+  auto shape = std::make_shared<PhCollisionShapeResource>();
+  shape->setShapeType(PhCollisionShapeType::Box);
+  shape->setHalfExtents({0.4f, 0.2f, 0.03f});
+  auto collider = std::make_shared<PhColliderComponent3d>();
+  collider->setShape(shape);
+  geomNode->addComponent(collider);
+
+  // Rotate the geom node a quarter turn about +Y (as a gizmo edit would).
+  constexpr float kSqrt1_2 = 0.70710678118654752440f;
+  geomNode->transform().setPosition({0.3f, 0.0f, 0.0f});
+  geomNode->transform().setRotation({kSqrt1_2, 0.0f, kSqrt1_2, 0.0f});
+
+  PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.colliders.size(), 1u);
+
+  // The collider is owned by the ancestor body, not by its own node.
+  EXPECT_EQ(snapshot.colliders[0].bodyId, body->getId());
+
+  // Its body-relative transform is the geom node's edit (the body node is at
+  // the origin), so collision follows the edit instead of staying put.
+  const PhTransformf &local = snapshot.colliders[0].localTransform;
+  EXPECT_NEAR(local.position().x(), 0.3f, 1e-5f);
+  EXPECT_NEAR(std::abs(local.rotation().y()), kSqrt1_2, 1e-5f);
+  EXPECT_NEAR(local.rotation().x(), 0.0f, 1e-5f);
+  EXPECT_NEAR(local.rotation().z(), 0.0f, 1e-5f);
 }
 
 TEST(PhPhysicsScene3dTest, AppliesPhysicsWriteBackByNodeId) {

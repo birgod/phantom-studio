@@ -25,6 +25,7 @@ PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
   PhPhysicsColliderDesc collider;
   collider.colliderId = "collider";
   collider.nodeId = "node";
+  collider.bodyId = "body";
   collider.shapeId = "box";
   collider.materialId = "mat";
   snapshot.colliders.push_back(collider);
@@ -115,6 +116,7 @@ TEST(PhantomJoltWorldTest, HingeHoldsBodyToItsParent) {
   PhPhysicsColliderDesc anchorCollider;
   anchorCollider.colliderId = "anchor-collider";
   anchorCollider.nodeId = "anchor-node";
+  anchorCollider.bodyId = "anchor";
   anchorCollider.shapeId = "box";
   anchorCollider.materialId = "mat";
   snapshot.colliders.push_back(anchorCollider);
@@ -219,6 +221,7 @@ TEST(PhantomJoltWorldTest, BodyLandsOnAGroundPlane) {
   PhPhysicsColliderDesc groundCollider;
   groundCollider.colliderId = "ground-collider";
   groundCollider.nodeId = "ground-node";
+  groundCollider.bodyId = "ground-body";
   groundCollider.shapeId = "ground";
   groundCollider.materialId = "mat";
   snapshot.colliders.push_back(groundCollider);
@@ -265,6 +268,7 @@ TEST(PhantomJoltWorldTest, TendonTethersABodyWithinItsLength) {
   PhPhysicsColliderDesc anchorCollider;
   anchorCollider.colliderId = "anchor-collider";
   anchorCollider.nodeId = "anchor-node";
+  anchorCollider.bodyId = "anchor";
   anchorCollider.shapeId = "box";
   anchorCollider.materialId = "mat";
   snapshot.colliders.push_back(anchorCollider);
@@ -314,6 +318,7 @@ TEST(PhantomJoltWorldTest, RoutedTendonStillHoldsTheFarEnd) {
     PhPhysicsColliderDesc collider;
     collider.colliderId = std::string(id) + "-collider";
     collider.nodeId = node;
+    collider.bodyId = id;
     collider.shapeId = "box";
     collider.materialId = "mat";
     snapshot.colliders.push_back(collider);

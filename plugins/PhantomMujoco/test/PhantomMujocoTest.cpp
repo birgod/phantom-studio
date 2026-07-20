@@ -52,6 +52,7 @@ PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
   PhPhysicsColliderDesc collider;
   collider.colliderId = "collider";
   collider.nodeId = "node";
+  collider.bodyId = "body";
   collider.shapeId = "box";
   collider.materialId = "mat";
   snapshot.colliders.push_back(collider);
@@ -77,6 +78,19 @@ PhNode3d *findDescendant(PhNode3d *node, const std::string &name) {
     return node;
   for (auto *child : node->getChildren())
     if (auto *found = findDescendant(child, name))
+      return found;
+  return nullptr;
+}
+
+// A geom's collider lives on the geom's own node (a child of its body), so a
+// body's collider is found by searching its subtree.
+PhColliderComponent3d *findCollider(PhNode3d *node) {
+  if (!node)
+    return nullptr;
+  if (auto *collider = node->getComponent<PhColliderComponent3d>())
+    return collider;
+  for (auto *child : node->getChildren())
+    if (auto *found = findCollider(child))
       return found;
   return nullptr;
 }
@@ -108,24 +122,31 @@ TEST(PhantomMujocoImportTest, BuildsNativeSceneOnCommonPhysics) {
 
   ASSERT_NE(root, nullptr);
 
-  // World body (static) carries the floor collider.
+  // World body (static). Each geom is its own child node carrying both the
+  // collider and the visual mesh, so editing that node moves them together.
   auto *world = findDescendant(root.get(), "world");
   ASSERT_NE(world, nullptr);
   auto *worldBody = world->getComponent<PhRigidBodyComponent3d>();
   ASSERT_NE(worldBody, nullptr);
   EXPECT_EQ(worldBody->getMotionType(), PhPhysicsBodyMotion::Static);
-  EXPECT_NE(world->getComponent<PhColliderComponent3d>(), nullptr);
+  EXPECT_EQ(world->getComponent<PhColliderComponent3d>(), nullptr);
+  auto *floor = findDescendant(world, "floor");
+  ASSERT_NE(floor, nullptr);
+  EXPECT_NE(floor->getComponent<PhColliderComponent3d>(), nullptr);
+  EXPECT_NE(floor->getComponent<PhMeshComponent3d>(), nullptr);
 
-  // The box body is dynamic (freejoint), collidable, and has a mesh visual.
+  // The box body is dynamic (freejoint); its geom node is collidable and has a
+  // mesh visual.
   auto *box = findDescendant(root.get(), "box");
   ASSERT_NE(box, nullptr);
   auto *boxBody = box->getComponent<PhRigidBodyComponent3d>();
   ASSERT_NE(boxBody, nullptr);
   EXPECT_EQ(boxBody->getMotionType(), PhPhysicsBodyMotion::Dynamic);
-  EXPECT_NE(box->getComponent<PhColliderComponent3d>(), nullptr);
+  EXPECT_EQ(box->getComponent<PhColliderComponent3d>(), nullptr);
 
   auto *boxVisual = findDescendant(box, "box_geom");
   ASSERT_NE(boxVisual, nullptr);
+  EXPECT_NE(boxVisual->getComponent<PhColliderComponent3d>(), nullptr);
   EXPECT_NE(boxVisual->getComponent<PhMeshComponent3d>(), nullptr);
 
   // MuJoCo (0,0,2) Z-up maps to engine (0,2,0) Y-up after the root basis
@@ -364,7 +385,7 @@ TEST(PhantomMujocoImportTest, ImportsMeshGeomAsTriangleVisual) {
   // And it is still collidable (approximated by its bounding box).
   auto *obj = findDescendant(root.get(), "obj");
   ASSERT_NE(obj, nullptr);
-  EXPECT_NE(obj->getComponent<PhColliderComponent3d>(), nullptr);
+  EXPECT_NE(findCollider(obj), nullptr);
 }
 
 namespace {
@@ -454,7 +475,7 @@ TEST(PhantomMujocoImportTest, ImportedSceneSurvivesSerializationRoundtrip) {
   // The collider's owned collision shape must be serialized inline, not lost.
   auto *balloon = findDescendant(loaded.getRootNode(), "balloon");
   ASSERT_NE(balloon, nullptr);
-  auto *collider = balloon->getComponent<PhColliderComponent3d>();
+  auto *collider = findCollider(balloon);
   ASSERT_NE(collider, nullptr);
   ASSERT_NE(collider->getShape().get(), nullptr);
 
@@ -571,7 +592,7 @@ TEST(PhantomMujocoImportTest, ImportsFluidAndEllipsoidPlaneShapes) {
   EXPECT_NEAR(body->getFluidDensity(), 1.204f, 1e-3f);
 
   // Ellipsoid stays an ellipsoid; the ground plane stays a plane.
-  auto *collider = balloon->getComponent<PhColliderComponent3d>();
+  auto *collider = findCollider(balloon);
   ASSERT_NE(collider, nullptr);
   EXPECT_EQ(collider->getShape()->getShapeType(),
             PhCollisionShapeType::Ellipsoid);
@@ -579,10 +600,11 @@ TEST(PhantomMujocoImportTest, ImportsFluidAndEllipsoidPlaneShapes) {
   // contacts damp like the source (default MuJoCo friction is 1.0, not this).
   ASSERT_NE(collider->getMaterial().get(), nullptr);
   EXPECT_NEAR(collider->getMaterial()->getFriction(), 0.2f, 1e-3f);
-  auto *world = findDescendant(scene.getRootNode(), "world");
-  ASSERT_NE(world, nullptr);
+  auto *ground = findDescendant(scene.getRootNode(), "ground");
+  ASSERT_NE(ground, nullptr);
+  ASSERT_NE(ground->getComponent<PhColliderComponent3d>(), nullptr);
   EXPECT_EQ(
-      world->getComponent<PhColliderComponent3d>()->getShape()->getShapeType(),
+      ground->getComponent<PhColliderComponent3d>()->getShape()->getShapeType(),
       PhCollisionShapeType::Plane);
 
   auto snap = scene.buildPhysicsSnapshot();
@@ -920,7 +942,7 @@ TEST(PhantomMujocoImportTest, MeshGeomCollidesAsItsConvexHull) {
 
   auto *visual = findDescendant(scene.getRootNode(), "tet_geom");
   ASSERT_NE(visual, nullptr);
-  auto *collider = visual->getParent()->getComponent<PhColliderComponent3d>();
+  auto *collider = visual->getComponent<PhColliderComponent3d>();
   ASSERT_NE(collider, nullptr);
   ASSERT_NE(collider->getShape().get(), nullptr);
 
@@ -1239,7 +1261,7 @@ TEST(PhantomMujocoImportTest, ImportsIntoPhantomsFrameWithoutARotatedRoot) {
 
   // Box extents follow the frame: MuJoCo's (.1 .2 .3) about x/y/z becomes
   // (.1 .3 .2) about Phantom's.
-  auto *collider = body->getComponent<PhColliderComponent3d>();
+  auto *collider = findCollider(body);
   ASSERT_NE(collider, nullptr);
   ASSERT_NE(collider->getShape().get(), nullptr);
   const PhVector3f extents = collider->getShape()->getHalfExtents();

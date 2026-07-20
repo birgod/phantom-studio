@@ -119,6 +119,10 @@ struct PH_API PhCollisionShapeDesc {
 struct PH_API PhPhysicsColliderDesc {
   std::string colliderId;
   std::string nodeId;
+  // The nearest rigid body at or above the collider's node. A collider may sit
+  // on a child of its body (e.g. a geom node under a body), so it carries the
+  // owning body explicitly and states localTransform in that body's frame.
+  std::string bodyId;
   std::string shapeId;
   std::string materialId;
   PhTransformf localTransform;

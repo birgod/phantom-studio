@@ -77,13 +77,6 @@ bool looksLikeMjcf(const std::string &path) {
   return head.find("<mujoco") != std::string::npos;
 }
 
-PhTransformf makeTransform(const mjtNum *pos, const mjtNum *quat) {
-  PhTransformf t;
-  t.setPosition(toPhantom(pos));
-  t.setRotation(toPhantomRotation(quat));
-  return t;
-}
-
 // Set a node's local pose in place. Never assign a whole PhTransform to a node
 // (that would copy a null parent and sever the hierarchy linkage).
 void setLocalPose(PhNode3d &node, const mjtNum *pos, const mjtNum *quat) {
@@ -651,8 +644,15 @@ PhNode3d *importMujocoScene(const std::string &path,
     const bool isMesh = geomType == mjGEOM_MESH;
     const int meshId = isMesh ? model->geom_dataid[g] : -1;
 
-    // Collider on the body node (its localTransform is the converted geom
-    // offset; the snapshot keys colliders to the body by node id).
+    // One node per geom, carrying both its collider and its visual mesh, posed
+    // at the geom's converted local pose. The snapshot resolves the collider to
+    // the nearest body and states it in that body's frame, so editing this node
+    // moves collision and rendering together.
+    const char *geomName = mj_id2name(model, mjOBJ_GEOM, g);
+    auto *geomNode = bodyNode->createChild(
+        geomName ? geomName : ("geom_" + std::to_string(g)));
+    setLocalPose(*geomNode, pos, quat);
+
     // The visual mesh doubles as the collision geometry; fall back to the
     // bounding box when there is none to hand.
     std::shared_ptr<PhCollisionShapeResource> shape;
@@ -672,11 +672,6 @@ PhNode3d *importMujocoScene(const std::string &path,
       collider->setId("mjcol_" + std::to_string(g));
       collider->setShape(
           PhSharedRef<PhCollisionShapeResource>(std::move(shape)));
-      // The same basis change the visual gets: a collider states its axis in
-      // Phantom's frame, and without this a capsule lies down and a ground
-      // plane stands up -- invisible on MuJoCo, which reads back its own
-      // frame, but wrong for every other backend.
-      collider->setLocalTransform(makeTransform(pos, quat));
       collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
       // Carry the geom's sliding friction so contacts damp like the source
       // model (MuJoCo's default is 1.0; a scene may set much less, e.g. .2
@@ -711,13 +706,13 @@ PhNode3d *importMujocoScene(const std::string &path,
           PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));
       collider->setMaterial(
           PhSharedRef<PhPhysicsMaterialResource>(std::move(material)));
-      bodyNode->addComponent(std::move(collider));
+      geomNode->addComponent(std::move(collider));
     }
 
-    // Visual: a child node carrying the geometry. Primitives use the engine's
-    // canonical frame; mesh geoms use the converted model triangles.
-    // Prefer the container's published resource so the reference survives a
-    // save/load round trip; fall back to a private copy when there is none.
+    // Visual on the same geom node. Primitives use the engine's canonical
+    // frame; mesh geoms use the converted model triangles. Prefer the
+    // container's published resource so the reference survives a save/load
+    // round trip; fall back to a private copy when there is none.
     std::shared_ptr<PhMesh3dResource> mesh;
     if (visuals)
       mesh = visuals->getMesh(PhMujocoContainer3dResource::meshId(g));
@@ -726,14 +721,10 @@ PhNode3d *importMujocoScene(const std::string &path,
                     : makeVisualMesh(geomType, size);
     if (!mesh)
       continue;
-    const char *geomName = mj_id2name(model, mjOBJ_GEOM, g);
-    auto *visual = bodyNode->createChild(
-        geomName ? geomName : ("geom_" + std::to_string(g)));
-    setLocalPose(*visual, pos, quat);
 
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
-    visual->addComponent(std::move(meshComp));
+    geomNode->addComponent(std::move(meshComp));
 
     std::shared_ptr<PhPbrMaterial3dResource> material;
     if (visuals)
@@ -743,7 +734,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       material = makeGeomMaterial(model, g);
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterials({std::move(material)});
-    visual->addComponent(std::move(renderer));
+    geomNode->addComponent(std::move(renderer));
   }
 
   mj_deleteData(data);

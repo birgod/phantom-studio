@@ -444,14 +444,14 @@ struct PhJoltWorld::Impl {
     desc = snapshot.world;
     shapesById.clear();
     materialsById.clear();
-    collidersByNodeId.clear();
+    collidersByBodyId.clear();
 
     for (const auto &shape : snapshot.shapes)
       shapesById[shape.shapeId] = shape;
     for (const auto &material : snapshot.materials)
       materialsById[material.materialId] = material;
     for (const auto &collider : snapshot.colliders)
-      collidersByNodeId[collider.nodeId].push_back(collider);
+      collidersByBodyId[collider.bodyId].push_back(collider);
   }
 
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
@@ -462,8 +462,8 @@ struct PhJoltWorld::Impl {
 
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &body : snapshot.bodies) {
-      auto colliderIt = collidersByNodeId.find(body.nodeId);
-      if (colliderIt == collidersByNodeId.end())
+      auto colliderIt = collidersByBodyId.find(body.bodyId);
+      if (colliderIt == collidersByBodyId.end())
         continue;
 
       std::string primaryColliderId;
@@ -731,13 +731,13 @@ struct PhJoltWorld::Impl {
       if (bodyIt == bodiesById.end() || bodyIt->second.nodeId != body.nodeId ||
           bodyIt->second.motion != body.motion)
         return false;
-      auto colliderIt = collidersByNodeId.find(body.nodeId);
+      auto colliderIt = collidersByBodyId.find(body.bodyId);
       auto snapshotColliderIt =
           std::find_if(snapshot.colliders.begin(), snapshot.colliders.end(),
                        [&](const PhPhysicsColliderDesc &collider) {
-                         return collider.nodeId == body.nodeId;
+                         return collider.bodyId == body.bodyId;
                        });
-      if ((colliderIt == collidersByNodeId.end()) !=
+      if ((colliderIt == collidersByBodyId.end()) !=
           (snapshotColliderIt == snapshot.colliders.end()))
         return false;
     }
@@ -765,7 +765,7 @@ struct PhJoltWorld::Impl {
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
-      collidersByNodeId;
+      collidersByBodyId;
   std::mutex contactMutex;
   std::vector<PhPhysicsContactEvent> contactEvents;
 };
