@@ -34,7 +34,9 @@ std::shared_ptr<PhImage>
 PhScene2dThumbnailProvider::generate(const PhAsset &asset,
                                      const std::string &sourcePath, int size) {
   PhScene2d scene;
-  if (!PhScene2dArchive::loadFromFile(
+  // Fresh ids: a throwaway copy must not claim the live scene's (see
+  // PhScene3dArchive::instantiateScene).
+  if (!PhScene2dArchive::instantiateSceneFromFile(
           scene, sourcePath,
           PhEngine::getInstance().getSubsystem<PhAssetServer>()))
     return nullptr;

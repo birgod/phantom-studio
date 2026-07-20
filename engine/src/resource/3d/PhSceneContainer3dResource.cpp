@@ -383,6 +383,10 @@ bool PhSceneContainer3dResource::loadSource(const std::string &path) {
   return loadFromFile(path);
 }
 
+void PhSceneContainer3dResource::markSceneContentsLoaded() {
+  _impl->loaded = true;
+}
+
 PH_REGISTRATION {
   PhType<PhSceneContainer3dResource>("PhSceneContainer3dResource")
       .constructor<>()

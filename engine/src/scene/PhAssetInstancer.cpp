@@ -13,11 +13,11 @@
 #include "PhNode3d.hpp"
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhRef.hpp"
+#include "PhRendererComponent2d.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene2dArchive.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
-#include "PhRendererComponent2d.hpp"
 #include "PhSpriteComponent2d.hpp"
 #include "PhTextureResource.hpp"
 #include "PhTypeInfo.hpp"
@@ -39,8 +39,7 @@ std::string stemOf(const std::string &path) {
 
 // Lowercase file extension without the dot (empty if none).
 std::string extensionOf(const std::string &path) {
-  std::string ext =
-      PhFilePath::toUtf8(PhFilePath::fromUtf8(path).extension());
+  std::string ext = PhFilePath::toUtf8(PhFilePath::fromUtf8(path).extension());
   if (!ext.empty() && ext.front() == '.')
     ext.erase(ext.begin());
   std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -199,8 +198,10 @@ PhNode3d *PhAssetInstancer::instantiate3d(const PhDropPayload &payload) {
     }
     if (auto it = _fileImporters3d.find(extensionOf(importPath));
         it != _fileImporters3d.end()) {
+      // Keep `path` on the asset so the importer can reach its published
+      // subresources; the file it reads travels separately.
       PhDropPayload p = payload;
-      p.path = importPath;
+      p.sourcePath = importPath;
       return it->second(p, *this);
     }
   }

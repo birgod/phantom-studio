@@ -1,21 +1,28 @@
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
 #include <PhActuatorComponent3d.hpp>
+#include <PhAssetInstancer.hpp>
+#include <PhAssetServer.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
+#include <PhEngine.hpp>
 #include <PhJointComponent3d.hpp>
+#include <PhMaterial3dResource.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
-#include <PhPhysicsMaterialResource.hpp>
-#include <cmath>
+#include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPhysicsMaterialResource.hpp>
 #include <PhPhysicsWorld.hpp>
+#include <PhResourceServer.hpp>
+#include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
-#include <PhRigidBodyComponent3d.hpp>
 #include <PhTendonComponent3d.hpp>
 #include <PhTransform.hpp>
+#include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
@@ -117,7 +124,8 @@ TEST(PhantomMujocoImportTest, BuildsNativeSceneOnCommonPhysics) {
   ASSERT_NE(boxVisual, nullptr);
   EXPECT_NE(boxVisual->getComponent<PhMeshComponent3d>(), nullptr);
 
-  // MuJoCo (0,0,2) Z-up maps to engine (0,2,0) Y-up after the root basis change.
+  // MuJoCo (0,0,2) Z-up maps to engine (0,2,0) Y-up after the root basis
+  // change.
   const PhTransformf boxWorld(box->getWorldMatrix());
   EXPECT_NEAR(boxWorld.position().y(), 2.0f, 1e-3f);
   EXPECT_NEAR(boxWorld.position().x(), 0.0f, 1e-3f);
@@ -368,8 +376,7 @@ TEST(PhantomMujocoImportTest, BalloonFloatsViaGravcompAndStaysTethered) {
   PhScene3d scene;
   scene.getRootNode()->addChild(root);
   const std::string balloonId = balloon->getId();
-  const float startY =
-      PhTransformf(balloon->getWorldMatrix()).position().y();
+  const float startY = PhTransformf(balloon->getWorldMatrix()).position().y();
 
   PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
   ASSERT_EQ(snapshot.tendons.size(), 1u);
@@ -388,7 +395,7 @@ TEST(PhantomMujocoImportTest, BalloonFloatsViaGravcompAndStaysTethered) {
       b = &wb;
   ASSERT_NE(b, nullptr);
   const float endY = b->worldTransform.position().y();
-  EXPECT_GT(endY, startY);   // rose (buoyancy)
+  EXPECT_GT(endY, startY);        // rose (buoyancy)
   EXPECT_LT(endY, startY + 1.0f); // but held by the tendon, did not fly away
 }
 
@@ -440,8 +447,8 @@ TEST(PhantomMujocoImportTest, ImportedSceneSurvivesSerializationRoundtrip) {
       b = &body;
   ASSERT_NE(b, nullptr);
   const float endY = b->worldTransform.position().y();
-  EXPECT_GT(endY, startY);          // rose (buoyancy)
-  EXPECT_LT(endY, startY + 2.0f);   // held by the tendon, did not diverge
+  EXPECT_GT(endY, startY);        // rose (buoyancy)
+  EXPECT_LT(endY, startY + 2.0f); // held by the tendon, did not diverge
 }
 
 // Regression: the physics timestep must be decoupled from the caller's frame
@@ -534,14 +541,15 @@ TEST(PhantomMujocoImportTest, ImportsFluidAndEllipsoidPlaneShapes) {
   EXPECT_NEAR(collider->getMaterial()->getFriction(), 0.2f, 1e-3f);
   auto *world = findDescendant(scene.getRootNode(), "world");
   ASSERT_NE(world, nullptr);
-  EXPECT_EQ(world->getComponent<PhColliderComponent3d>()->getShape()
-                ->getShapeType(),
-            PhCollisionShapeType::Plane);
+  EXPECT_EQ(
+      world->getComponent<PhColliderComponent3d>()->getShape()->getShapeType(),
+      PhCollisionShapeType::Plane);
 
   auto snap = scene.buildPhysicsSnapshot();
   EXPECT_NEAR(snap.world.fluidDensity, 1.204f, 1e-3f);
 
-  // The weight (heavier than the balloon's lift) settles to rest, not thrashing.
+  // The weight (heavier than the balloon's lift) settles to rest, not
+  // thrashing.
   const std::string weightId =
       findDescendant(scene.getRootNode(), "weight")->getId();
   PhMujocoProvider provider;
@@ -645,4 +653,115 @@ TEST(PhantomMujocoWorldTest, SyncsKinematicBodyAsMocapBody) {
   ASSERT_TRUE(result.hit);
   EXPECT_EQ(result.closest.bodyId, "body");
   EXPECT_NEAR(result.closest.distance, 1.5f, 0.01f);
+}
+
+// The point of routing visuals through a container: a saved scene stores ids
+// into the MJCF asset, so reloading it re-reads the model and the geometry
+// comes back. Built inline (no container) the meshes are private instances with
+// no id, and the reload finds nothing.
+TEST(PhantomMujocoImportTest, ContainerVisualsSurviveSceneReload) {
+  const std::string path = writeTempMjcf(kBalloonMjcf);
+
+  PhResourceServer rs;
+  ASSERT_TRUE(rs.initialize());
+
+  auto visuals = std::make_shared<PhMujocoContainer3dResource>();
+  visuals->setId("mjcf-asset");
+  ASSERT_TRUE(visuals->loadSource(path));
+  ASSERT_GT(visuals->getMeshCount(), 0u);
+  visuals->publishInto(rs);
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path, visuals.get()));
+  std::remove(path.c_str());
+
+  // Every visual now references a published sub-resource, so it carries an id
+  // that survives serialization.
+  auto *geom = findDescendant(scene.getRootNode(), "ground");
+  ASSERT_NE(geom, nullptr);
+  auto *mesh = geom->getComponent<PhMeshComponent3d>();
+  ASSERT_NE(mesh, nullptr);
+  ASSERT_NE(mesh->getMesh().get(), nullptr);
+  EXPECT_FALSE(mesh->getMesh()->getId().empty());
+
+  PhScene3d loaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      loaded, PhScene3dArchive::saveScene(scene), &rs, nullptr));
+
+  auto *reloaded = findDescendant(loaded.getRootNode(), "ground");
+  ASSERT_NE(reloaded, nullptr);
+  auto *reloadedMesh = reloaded->getComponent<PhMeshComponent3d>();
+  auto *reloadedRenderer = reloaded->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(reloadedMesh, nullptr);
+  ASSERT_NE(reloadedRenderer, nullptr);
+  EXPECT_NE(reloadedMesh->getMesh().get(), nullptr) << "mesh lost on reload";
+  ASSERT_EQ(reloadedRenderer->getMaterials().size(), 1u)
+      << "material lost on reload";
+  EXPECT_NE(reloadedRenderer->getMaterials()[0].get(), nullptr);
+}
+
+// End-to-end drop: an MJCF imported as an asset must yield a subtree whose
+// visuals point at the asset's published subresources. Referencing private
+// instances instead is invisible until the project is reopened, at which point
+// the meshes and materials are simply gone.
+TEST(PhantomMujocoImportTest, DroppedAssetReferencesPublishedVisuals) {
+  const std::string dir = std::string(std::tmpnam(nullptr));
+  std::filesystem::create_directories(dir);
+  const std::string mjcfPath = dir + "/model.xml";
+  const std::string assetPath = dir + "/model.asset";
+  std::ofstream(mjcfPath) << kBalloonMjcf;
+  std::ofstream(assetPath) << "__type = 'PhAsset'\n"
+                              "id = 'mjcf-under-test'\n"
+                              "mode = 'copy'\n"
+                              "originalName = 'model'\n"
+                              "source = '"
+                           << mjcfPath
+                           << "'\n"
+                              "type = 'PhMujocoContainer3dResource'\n";
+
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhResourceServer>()) {
+    auto rs = std::make_unique<PhResourceServer>();
+    rs->initialize();
+    engine.registerSubsystem<PhResourceServer>(std::move(rs));
+  }
+  if (!engine.getSubsystem<PhAssetServer>()) {
+    auto as = std::make_unique<PhAssetServer>();
+    as->initialize();
+    engine.registerSubsystem<PhAssetServer>(std::move(as));
+  }
+  ASSERT_TRUE(engine.getSubsystem<PhAssetServer>()->loadAsset(assetPath));
+
+  PhAssetInstancer instancer;
+  PhDropPayload payload;
+  payload.path = assetPath;
+  payload.sourcePath = mjcfPath;
+  PhNode3d *root = importMujocoDrop(payload, instancer);
+  ASSERT_NE(root, nullptr);
+
+  auto *geom = findDescendant(root, "ground");
+  ASSERT_NE(geom, nullptr);
+  auto *mesh = geom->getComponent<PhMeshComponent3d>();
+  ASSERT_NE(mesh, nullptr);
+  ASSERT_NE(mesh->getMesh().get(), nullptr);
+
+  // "<assetId>#<local>" is the form that survives a reload; a bare uuid means
+  // the visual was built inline and cannot be resolved later.
+  EXPECT_NE(mesh->getMesh()->getId().find("mjcf-under-test#"),
+            std::string::npos)
+      << "mesh id was " << mesh->getMesh()->getId();
+
+  auto *renderer = geom->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  ASSERT_NE(renderer->getMaterials()[0].get(), nullptr);
+  EXPECT_NE(renderer->getMaterials()[0]->getId().find("mjcf-under-test#"),
+            std::string::npos);
+
+  delete root;
+  std::filesystem::remove_all(dir);
+
+  // Tear the subsystems down while the statics they touch are still alive;
+  // leaving them to static destruction order crashes on exit.
+  PhEngine::getInstance().finalize();
 }

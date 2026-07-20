@@ -21,7 +21,6 @@ struct PhResourceServer::Impl {
   std::unordered_set<std::string> creatingIds;
 
   // Thread pool for async loads
-  std::vector<std::jthread> workers;
   std::queue<std::function<void()>> taskQueue;
   std::mutex taskMutex;
   std::condition_variable_any taskCv;
@@ -34,6 +33,11 @@ struct PhResourceServer::Impl {
   // point.
   std::mutex reloadMutex;
   std::unordered_set<std::string> pendingReloads;
+
+  // Declared last so it is destroyed first: a worker blocks on taskCv/taskMutex
+  // until its stop request lands, and ~jthread joins it. Everything a worker
+  // touches therefore has to outlive the pool.
+  std::vector<std::jthread> workers;
 };
 
 namespace {

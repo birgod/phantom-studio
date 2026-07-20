@@ -4,6 +4,7 @@
 #include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
+#include "PhLog.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
@@ -39,8 +40,15 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
     if (!sp)
       return {};
     std::string id = std::static_pointer_cast<PhObject>(sp)->getId();
-    if (!capture)
+    if (!capture) {
+      // Persisting a reference to an object with no id writes a key nothing can
+      // resolve, so the reference is silently gone on load. Importers that
+      // generate resources in memory (MJCF -> meshes/materials) hit this.
+      if (id.empty())
+        PH_LOG_WARN("PhScene3dArchive: reference to an object without an id is "
+                    "not restorable from a saved scene");
       return id;
+    }
     // An unidentified object (an importer's generated material, say) has no key
     // to write. For an in-process round trip a synthetic one is enough, since
     // the table -- not a server lookup -- is what reconnects it. Such keys are
@@ -74,7 +82,6 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
         as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
     if (!res)
       return {};
-    const std::type_info *ti = type ? &type->getTypeInfo() : &typeid(void);
 
     // Generic id resolution. A container's subresources (id "<owner>#<local>")
     // are published into the ResourceServer when their owner asset is opened,
@@ -90,7 +97,7 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
     }
     if (!obj)
       return {};
-    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj), ti);
+    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj), want);
   };
   return r;
 }
@@ -194,6 +201,13 @@ void restoreChildrenImpl(PhNode3d &parent, const PhArchive *children,
         existing.erase(it);
       } else if (auto *created = createNodeImpl(elem, refs)) {
         parent.addChild(created);
+        // Parenting alone does not run lifecycle, and the subtree was built
+        // detached, so components never saw load(). Catch it up to its new
+        // home.
+        if (parent.isLoaded())
+          created->load();
+        if (parent.isStarted())
+          created->start();
       }
     }
 
@@ -211,9 +225,13 @@ void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
     nodeType = PhTypeRegistry::getType<PhNode3d>();
   PhReflectionArchive::load(&node, nodeType, archive, &refs);
 
+  // Only components the archive could have represented are candidates for
+  // removal. Editor-only ones and those of unregistered types are skipped on
+  // save, so treating them as "missing from the archive" would delete them.
   std::map<std::string, PhComponent3d *> existing;
   for (auto *c : node.getAllComponents())
-    if (c && !c->hasFlag(PhComponentFlag::EditorOnly))
+    if (c && !c->hasFlag(PhComponentFlag::EditorOnly) &&
+        PhTypeRegistry::getType(&typeid(*c)))
       existing[c->getId()] = c;
 
   if (const PhArchive *comps = archive.find("components");
@@ -388,6 +406,16 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
   return true;
 }
 
+bool PhScene3dArchive::instantiateScene(PhScene3d &scene, const PhArchive &node,
+                                        PhResourceServer *rs,
+                                        PhAssetServer *as) {
+  if (!node.isObject())
+    return false;
+  PhArchive fresh = node;
+  PhSceneIdRemap::freshen(fresh);
+  return loadScene(scene, fresh, rs, as);
+}
+
 bool PhScene3dArchive::restoreScene(PhScene3d &scene, const PhArchive &node,
                                     const PhArchiveRefTable *refsIn,
                                     PhResourceServer *rs, PhAssetServer *as) {
@@ -452,4 +480,18 @@ bool PhScene3dArchive::loadFromFile(PhScene3d &scene, const std::string &path,
   if (!ok)
     return false;
   return loadScene(scene, node, rs, as);
+}
+
+bool PhScene3dArchive::instantiateSceneFromFile(PhScene3d &scene,
+                                                const std::string &path,
+                                                PhResourceServer *rs,
+                                                PhAssetServer *as) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return false;
+  bool ok = false;
+  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
+  if (!ok)
+    return false;
+  return instantiateScene(scene, node, rs, as);
 }

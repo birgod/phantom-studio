@@ -8,6 +8,7 @@
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
+#include <PhObjectRegistry.hpp>
 #include <PhProjection3d.hpp>
 #include <PhProjectorComponent3d.hpp>
 #include <PhScene3d.hpp>
@@ -1250,4 +1251,72 @@ TEST(PhScene3dRestoreTest, ReconnectsUnpublishedResourceReferences) {
   ASSERT_EQ(renderer->getMaterials().size(), 1u);
   EXPECT_EQ(renderer->getMaterials()[0].get(), material.get());
   EXPECT_EQ(meshComp->getMesh().get(), mesh.get());
+}
+
+namespace {
+
+// A component type deliberately absent from the reflection registry, standing
+// in for anything a plugin or the editor attaches without registering.
+class UnregisteredComponent3d : public PhComponent3d {
+public:
+  int loadCount = 0;
+  void onLoad() override { ++loadCount; }
+};
+
+} // namespace
+
+TEST(PhScene3dRestoreTest, KeepsComponentsOfUnregisteredTypes) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Node");
+  auto stray = std::make_shared<UnregisteredComponent3d>();
+  node->addComponent(stray);
+
+  const auto baseline = PhScene3dArchive::saveScene(scene);
+  ASSERT_TRUE(PhScene3dArchive::restoreScene(scene, baseline));
+
+  // saveScene cannot represent it, so restore must not read its absence from
+  // the archive as "deleted during play".
+  EXPECT_EQ(node->getComponents<UnregisteredComponent3d>().size(), 1u);
+}
+
+TEST(PhScene3dRestoreTest, RecreatedNodesAreLoadedAndStarted) {
+  PhScene3d scene;
+  auto *doomed = scene.createNode("Doomed");
+  doomed->addComponent(std::make_shared<UnregisteredComponent3d>());
+  scene.load();
+  scene.start();
+
+  const auto baseline = PhScene3dArchive::saveScene(scene);
+  scene.getRootNode()->removeChild(doomed);
+  delete doomed;
+
+  ASSERT_TRUE(PhScene3dArchive::restoreScene(scene, baseline));
+
+  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  auto *restored = scene.getRootNode()->getChild(0);
+  EXPECT_TRUE(restored->isLoaded());
+  EXPECT_TRUE(restored->isStarted());
+}
+
+TEST(PhScene3dArchiveTest, ThrowawaySceneCopyDoesNotStealLiveObjectIds) {
+  // Thumbnail and preview renders load the same scene file a second time. With
+  // the stored ids kept, both copies register under the same keys and the
+  // copy's destruction unregisters the live objects along with its own -- after
+  // which anything resolving by id (a tendon finding its bodies, say) silently
+  // stops working.
+  PhScene3d live;
+  auto *node = live.createNode("Body");
+  node->setId("live-body");
+  const auto archive = PhScene3dArchive::saveScene(live);
+  ASSERT_EQ(PhObjectRegistry::resolve("live-body"), node);
+
+  {
+    PhScene3d preview;
+    ASSERT_TRUE(PhScene3dArchive::instantiateScene(preview, archive));
+    // The copy is its own set of objects, not a second claim on these ids.
+    EXPECT_EQ(PhObjectRegistry::resolve("live-body"), node);
+  }
+
+  EXPECT_EQ(PhObjectRegistry::resolve("live-body"), node)
+      << "the live object lost its registry entry when the copy went away";
 }

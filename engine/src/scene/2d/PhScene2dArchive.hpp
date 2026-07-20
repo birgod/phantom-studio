@@ -31,6 +31,14 @@ public:
                         PhAssetServer *as = nullptr);
 
   static bool saveToFile(const PhScene2d &scene, const std::string &path);
+  // Fresh-id variants for throwaway copies that coexist with the original
+  // (thumbnail / preview renders). See PhScene3dArchive::instantiateScene.
+  static bool instantiateScene(PhScene2d &scene, const PhArchive &node,
+                               PhAssetServer *as = nullptr);
+  static bool instantiateSceneFromFile(PhScene2d &scene,
+                                       const std::string &path,
+                                       PhAssetServer *as = nullptr);
+
   static bool loadFromFile(PhScene2d &scene, const std::string &path,
                            PhAssetServer *as = nullptr);
 };

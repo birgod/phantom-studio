@@ -132,6 +132,10 @@ protected:
   void onEnable() override;
   void onDisable() override;
 
+  // For subclasses that fill the container from a format the 3D codecs do not
+  // cover (a plugin importer, say) instead of going through loadFromFile.
+  void markSceneContentsLoaded();
+
 private:
   bool applyDecodeResult(Ph3dDecodeResult &&result);
 };

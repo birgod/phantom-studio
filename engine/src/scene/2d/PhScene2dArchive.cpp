@@ -191,3 +191,25 @@ bool PhScene2dArchive::loadFromFile(PhScene2d &scene, const std::string &path,
     return false;
   return loadScene(scene, node, as);
 }
+
+bool PhScene2dArchive::instantiateScene(PhScene2d &scene, const PhArchive &node,
+                                        PhAssetServer *as) {
+  if (!node.isObject())
+    return false;
+  PhArchive fresh = node;
+  PhSceneIdRemap::freshen(fresh);
+  return loadScene(scene, fresh, as);
+}
+
+bool PhScene2dArchive::instantiateSceneFromFile(PhScene2d &scene,
+                                                const std::string &path,
+                                                PhAssetServer *as) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return false;
+  bool ok = false;
+  PhArchive node = PhArchive::parse(file.readAll(), formatForScene(path), &ok);
+  if (!ok)
+    return false;
+  return instantiateScene(scene, node, as);
+}

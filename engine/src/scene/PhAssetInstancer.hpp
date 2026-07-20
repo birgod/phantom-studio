@@ -25,6 +25,10 @@ struct PhDropPayload {
   Kind kind = Kind::Asset;
   std::string typeName; // reflected type (dispatch key)
   std::string path;     // Asset: asset path
+  // Data file behind an asset-backed drop, resolved from its source. Set for
+  // whole-file importers, which need the file while `path` still identifies the
+  // asset (and so its published subresources). Empty when `path` is the file.
+  std::string sourcePath;
   std::string fragment; // optional sub-asset selector, e.g. "mesh:<id>"
   std::string objectId; // Object: resource/object id
 };
@@ -44,8 +48,8 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // Produce a node from a payload; the caller takes ownership. Returns null when
-  // no handler accepts the payload in that scene kind.
+  // Produce a node from a payload; the caller takes ownership. Returns null
+  // when no handler accepts the payload in that scene kind.
   PhNode3d *instantiate3d(const PhDropPayload &payload);
   PhNode2d *instantiate2d(const PhDropPayload &payload,
                           const PhVector2f *position = nullptr);
@@ -62,7 +66,8 @@ public:
   // Register a 3D importer keyed by a lowercase file extension (no dot, e.g.
   // "xml", "mjcf"). Plugins use this to turn a whole file into a scene subtree
   // (e.g. a MuJoCo MJCF -> nodes with physics + mesh components). The importer
-  // reads payload.path. Takes precedence over the built-in container handling.
+  // reads payload.sourcePath for the file and keeps payload.path to resolve the
+  // owning asset. Takes precedence over the built-in container handling.
   void registerFileImporter3d(const std::string &extension,
                               Node3dFactory importer);
   void unregisterFileImporter3d(const std::string &extension);

@@ -1,6 +1,8 @@
 #include "PhMujocoImporter.hpp"
 
 #include <PhActuatorComponent3d.hpp>
+#include <PhAssetInstancer.hpp>
+#include <PhAssetServer.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
 #include <PhColor.hpp>
@@ -13,6 +15,8 @@
 #include <PhPhysicsMaterialResource.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhRef.hpp>
+#include <PhReflection.hpp>
+#include <PhResourceServer.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhTendonComponent3d.hpp>
 #include <PhTransform.hpp>
@@ -94,8 +98,8 @@ std::shared_ptr<PhMesh3dResource> makeVisualMesh(int geomType,
 }
 
 // Collision shape matching the geom. `size` follows MuJoCo's geom_size.
-std::shared_ptr<PhCollisionShapeResource> makeCollisionShape(int geomType,
-                                                             const mjtNum *size) {
+std::shared_ptr<PhCollisionShapeResource>
+makeCollisionShape(int geomType, const mjtNum *size) {
   const auto s0 = static_cast<float>(size[0]);
   const auto s1 = static_cast<float>(size[1]);
   const auto s2 = static_cast<float>(size[2]);
@@ -125,8 +129,8 @@ std::shared_ptr<PhCollisionShapeResource> makeCollisionShape(int geomType,
     break;
   case mjGEOM_PLANE: // infinite half-space, surface normal = local +Z
     shape->setShapeType(PhCollisionShapeType::Plane);
-    shape->setHalfExtents({s0 > 0 ? s0 : 25.0f, s1 > 0 ? s1 : 25.0f,
-                           s2 > 0 ? s2 : 0.05f});
+    shape->setHalfExtents(
+        {s0 > 0 ? s0 : 25.0f, s1 > 0 ? s1 : 25.0f, s2 > 0 ? s2 : 0.05f});
     break;
   default:
     return nullptr; // hfield / sdf -> later phase
@@ -219,9 +223,67 @@ std::shared_ptr<PhCollisionShapeResource> makeMeshAabbBox(const mjModel *m,
   return shape;
 }
 
+// Flat colour from the geom's material, or its own rgba when it has none.
+std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
+                                                          int geomIndex) {
+  const int matId = m->geom_matid[geomIndex];
+  const float *rgba =
+      matId >= 0 ? m->mat_rgba + 4 * matId : m->geom_rgba + 4 * geomIndex;
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+  return material;
+}
+
 } // namespace
 
-PhNode3d *importMujocoScene(const std::string &path) {
+std::string PhMujocoContainer3dResource::meshId(int geomIndex) {
+  return "mesh_" + std::to_string(geomIndex);
+}
+
+std::string PhMujocoContainer3dResource::materialId(int geomIndex) {
+  return "mat_" + std::to_string(geomIndex);
+}
+
+bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
+  if (!looksLikeMjcf(path))
+    return false;
+
+  char error[1024] = {};
+  mjModel *model = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  if (!model)
+    return false;
+
+  clearSceneContents();
+  for (int g = 0; g < model->ngeom; ++g) {
+    const int geomType = model->geom_type[g];
+    const bool isMesh = geomType == mjGEOM_MESH;
+    auto mesh = isMesh ? buildMeshFromModel(model, model->geom_dataid[g])
+                       : makeVisualMesh(geomType, model->geom_size + 3 * g);
+    if (!mesh)
+      continue;
+
+    const char *geomName = mj_id2name(model, mjOBJ_GEOM, g);
+    const std::string name =
+        geomName ? geomName : ("geom_" + std::to_string(g));
+    addMesh(meshId(g), name, std::move(mesh));
+    addMaterial(materialId(g), name, makeGeomMaterial(model, g));
+  }
+  mj_deleteModel(model);
+
+  markSceneContentsLoaded();
+  return true;
+}
+
+PH_REGISTRATION {
+  PhType<PhMujocoContainer3dResource>("PhMujocoContainer3dResource")
+      .constructor<>()
+      .base_class<PhSceneContainer3dResource>()
+      .type_meta("extensions", "xml mjcf")
+      .type_meta("preload", false);
+}
+
+PhNode3d *importMujocoScene(const std::string &path,
+                            PhMujocoContainer3dResource *visuals) {
   if (!looksLikeMjcf(path))
     return nullptr;
 
@@ -254,25 +316,26 @@ PhNode3d *importMujocoScene(const std::string &path) {
       node = root->createChild("world");
     } else {
       const char *name = mj_id2name(model, mjOBJ_BODY, i);
-      node = bodyNodes[static_cast<size_t>(model->body_parentid[i])]->createChild(
-          name ? name : ("body_" + std::to_string(i)));
+      node =
+          bodyNodes[static_cast<size_t>(model->body_parentid[i])]->createChild(
+              name ? name : ("body_" + std::to_string(i)));
       setLocalPose(*node, model->body_pos + 3 * i, model->body_quat + 4 * i);
     }
     node->setId("mjbody_" + std::to_string(i));
     bodyNodes[static_cast<size_t>(i)] = node;
 
     auto body = std::make_shared<PhRigidBodyComponent3d>();
-    // A body with degrees of freedom is dynamic; welded/world bodies are static.
+    // A body with degrees of freedom is dynamic; welded/world bodies are
+    // static.
     const bool dynamic = i != 0 && model->body_dofnum[i] > 0;
     body->setMotionType(dynamic ? PhPhysicsBodyMotion::Dynamic
-                                 : PhPhysicsBodyMotion::Static);
+                                : PhPhysicsBodyMotion::Static);
     body->setMass(std::max(static_cast<float>(model->body_mass[i]), 0.0001f));
-    // MuJoCo gravcomp applies an upward force of gravcomp*m*g; the engine models
-    // this as a gravity scale (net gravity factor = 1 - gravcomp). gravcomp>1
-    // (e.g. a helium balloon at 7.2) makes the body rise.
+    // MuJoCo gravcomp applies an upward force of gravcomp*m*g; the engine
+    // models this as a gravity scale (net gravity factor = 1 - gravcomp).
+    // gravcomp>1 (e.g. a helium balloon at 7.2) makes the body rise.
     if (model->body_gravcomp)
-      body->setGravityScale(1.0f -
-                            static_cast<float>(model->body_gravcomp[i]));
+      body->setGravityScale(1.0f - static_cast<float>(model->body_gravcomp[i]));
     // Ambient-fluid interaction: if any of the body's geoms opts into MuJoCo's
     // fluid model, carry the flag + the medium's density/viscosity so the
     // common snapshot reproduces the buoyancy/drag (e.g. balloons in air).
@@ -296,10 +359,11 @@ PhNode3d *importMujocoScene(const std::string &path) {
   std::vector<PhJointComponent3d *> jointComponents(
       static_cast<size_t>(model->njnt), nullptr);
 
-  // Joints (excluding free joints, which just make a body dynamic): each becomes
-  // a PhJointComponent3d on its child body, connected to the parent body. Anchor
-  // and axis stay in MuJoCo's native (body-local) frame; they compose correctly
-  // through the body's engine-space world orientation at simulation time.
+  // Joints (excluding free joints, which just make a body dynamic): each
+  // becomes a PhJointComponent3d on its child body, connected to the parent
+  // body. Anchor and axis stay in MuJoCo's native (body-local) frame; they
+  // compose correctly through the body's engine-space world orientation at
+  // simulation time.
   for (int j = 0; j < model->njnt; ++j) {
     PhPhysicsJointType type;
     switch (model->jnt_type[j]) {
@@ -319,11 +383,12 @@ PhNode3d *importMujocoScene(const std::string &path) {
     const int parentBody = model->body_parentid[childBody];
     auto joint = std::make_shared<PhJointComponent3d>();
     joint->setJointType(type);
-    joint->setConnectedBody(
-        PhRef<PhRigidBodyComponent3d>(bodyRigid[static_cast<size_t>(parentBody)]));
+    joint->setConnectedBody(PhRef<PhRigidBodyComponent3d>(
+        bodyRigid[static_cast<size_t>(parentBody)]));
     const mjtNum *anchor = model->jnt_pos + 3 * j;
     const mjtNum *axis = model->jnt_axis + 3 * j;
-    joint->setAnchor({static_cast<float>(anchor[0]), static_cast<float>(anchor[1]),
+    joint->setAnchor({static_cast<float>(anchor[0]),
+                      static_cast<float>(anchor[1]),
                       static_cast<float>(anchor[2])});
     joint->setAxis({static_cast<float>(axis[0]), static_cast<float>(axis[1]),
                     static_cast<float>(axis[2])});
@@ -343,7 +408,8 @@ PhNode3d *importMujocoScene(const std::string &path) {
     const int jointId = model->actuator_trnid[2 * a];
     if (jointId < 0 || jointId >= model->njnt)
       continue;
-    PhJointComponent3d *jointComp = jointComponents[static_cast<size_t>(jointId)];
+    PhJointComponent3d *jointComp =
+        jointComponents[static_cast<size_t>(jointId)];
     if (!jointComp)
       continue; // e.g. actuator on a free joint
 
@@ -357,7 +423,8 @@ PhNode3d *importMujocoScene(const std::string &path) {
           static_cast<float>(model->actuator_ctrlrange[2 * a + 1]));
     }
     const int childBody = model->jnt_bodyid[jointId];
-    bodyNodes[static_cast<size_t>(childBody)]->addComponent(std::move(actuator));
+    bodyNodes[static_cast<size_t>(childBody)]->addComponent(
+        std::move(actuator));
   }
 
   // Spatial tendons (strings/cables): a 2-site tendon becomes a
@@ -379,13 +446,15 @@ PhNode3d *importMujocoScene(const std::string &path) {
 
     auto tendon = std::make_shared<PhTendonComponent3d>();
     tendon->setBodyAId(bodyA->getId());
-    tendon->setLocalAnchorA({static_cast<float>(model->site_pos[3 * siteA]),
-                             static_cast<float>(model->site_pos[3 * siteA + 1]),
-                             static_cast<float>(model->site_pos[3 * siteA + 2])});
+    tendon->setLocalAnchorA(
+        {static_cast<float>(model->site_pos[3 * siteA]),
+         static_cast<float>(model->site_pos[3 * siteA + 1]),
+         static_cast<float>(model->site_pos[3 * siteA + 2])});
     tendon->setBodyBId(bodyB->getId());
-    tendon->setLocalAnchorB({static_cast<float>(model->site_pos[3 * siteB]),
-                             static_cast<float>(model->site_pos[3 * siteB + 1]),
-                             static_cast<float>(model->site_pos[3 * siteB + 2])});
+    tendon->setLocalAnchorB(
+        {static_cast<float>(model->site_pos[3 * siteB]),
+         static_cast<float>(model->site_pos[3 * siteB + 1]),
+         static_cast<float>(model->site_pos[3 * siteB + 2])});
     if (model->tendon_limited[t]) {
       tendon->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
       tendon->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
@@ -411,10 +480,12 @@ PhNode3d *importMujocoScene(const std::string &path) {
       shape->setId("mjshape_" + std::to_string(g));
       auto collider = std::make_shared<PhColliderComponent3d>();
       collider->setId("mjcol_" + std::to_string(g));
-      collider->setShape(PhSharedRef<PhCollisionShapeResource>(std::move(shape)));
+      collider->setShape(
+          PhSharedRef<PhCollisionShapeResource>(std::move(shape)));
       collider->setLocalTransform(makeTransform(pos, quat));
-      // Carry the geom's sliding friction so contacts damp like the source model
-      // (MuJoCo's default is 1.0; a scene may set much less, e.g. .2 balloons).
+      // Carry the geom's sliding friction so contacts damp like the source
+      // model (MuJoCo's default is 1.0; a scene may set much less, e.g. .2
+      // balloons).
       auto material = std::make_shared<PhPhysicsMaterialResource>();
       material->setId("mjphysmat_" + std::to_string(g));
       material->setFriction(static_cast<float>(model->geom_friction[3 * g]));
@@ -425,13 +496,19 @@ PhNode3d *importMujocoScene(const std::string &path) {
 
     // Visual: a child node carrying the geometry. Primitives use the engine's
     // canonical mesh (with an axis fix); mesh geoms use the model's triangles.
-    auto mesh =
-        isMesh ? buildMeshFromModel(model, meshId) : makeVisualMesh(geomType, size);
+    // Prefer the container's published resource so the reference survives a
+    // save/load round trip; fall back to a private copy when there is none.
+    std::shared_ptr<PhMesh3dResource> mesh;
+    if (visuals)
+      mesh = visuals->getMesh(PhMujocoContainer3dResource::meshId(g));
+    if (!mesh)
+      mesh = isMesh ? buildMeshFromModel(model, meshId)
+                    : makeVisualMesh(geomType, size);
     if (!mesh)
       continue;
     const char *geomName = mj_id2name(model, mjOBJ_GEOM, g);
-    auto *visual = bodyNode->createChild(geomName ? geomName
-                                                  : ("geom_" + std::to_string(g)));
+    auto *visual = bodyNode->createChild(
+        geomName ? geomName : ("geom_" + std::to_string(g)));
     mjtNum visualQuat[4];
     mju_mulQuat(visualQuat, quat,
                 needsAxisFix(geomType) ? kAxisFixQuat : kIdentityQuat);
@@ -441,11 +518,12 @@ PhNode3d *importMujocoScene(const std::string &path) {
     meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
     visual->addComponent(std::move(meshComp));
 
-    const int matId = model->geom_matid[g];
-    const float *rgba =
-        matId >= 0 ? model->mat_rgba + 4 * matId : model->geom_rgba + 4 * g;
-    auto material = std::make_shared<PhPbrMaterial3dResource>();
-    material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+    std::shared_ptr<PhPbrMaterial3dResource> material;
+    if (visuals)
+      material =
+          visuals->getMaterial(PhMujocoContainer3dResource::materialId(g));
+    if (!material)
+      material = makeGeomMaterial(model, g);
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterials({std::move(material)});
     visual->addComponent(std::move(renderer));
@@ -454,4 +532,23 @@ PhNode3d *importMujocoScene(const std::string &path) {
   mj_deleteData(data);
   mj_deleteModel(model);
   return root;
+}
+
+PhNode3d *importMujocoDrop(const PhDropPayload &payload,
+                           PhAssetInstancer &instancer) {
+  // Resolve the asset first: opening it publishes the visual subresources under
+  // stable ids, which the subtree then references so a saved scene can find
+  // them again. `path` stays on the asset; `sourcePath` carries the MJCF file.
+  std::shared_ptr<PhMujocoContainer3dResource> visuals;
+  if (auto *rs = instancer.resourceServer())
+    if (auto *as = instancer.assetServer())
+      if (const PhAsset *asset = as->getByPath(payload.path)) {
+        as->openAsset(payload.path, rs);
+        visuals = std::dynamic_pointer_cast<PhMujocoContainer3dResource>(
+            rs->getById(asset->id));
+      }
+
+  const std::string &file =
+      payload.sourcePath.empty() ? payload.path : payload.sourcePath;
+  return importMujocoScene(file, visuals.get());
 }

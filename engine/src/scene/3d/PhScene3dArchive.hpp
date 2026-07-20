@@ -47,6 +47,18 @@ public:
                         PhResourceServer *rs = nullptr,
                         PhAssetServer *as = nullptr);
 
+  // Same, but under fresh object ids (see PhSceneIdRemap), mirroring
+  // createNode/instantiateNode. Use for throwaway copies that coexist with the
+  // original -- thumbnail and preview renders -- so they never claim the live
+  // scene's ids in the object registry.
+  static bool instantiateScene(PhScene3d &scene, const PhArchive &node,
+                               PhResourceServer *rs = nullptr,
+                               PhAssetServer *as = nullptr);
+  static bool instantiateSceneFromFile(PhScene3d &scene,
+                                       const std::string &path,
+                                       PhResourceServer *rs = nullptr,
+                                       PhAssetServer *as = nullptr);
+
   // Applies the archive onto the live scene in place: nodes and components
   // whose ids match are updated, missing ones are created, extras are removed.
   // Object identity survives, so editor selection, PhRef and attached editor

@@ -159,9 +159,12 @@ bool PhScene3dPreview::openScene(const std::string &scenePath) {
 
   auto scn = std::make_unique<PhScene3d>();
   auto &engine = PhEngine::getInstance();
-  if (!PhScene3dArchive::loadFromFile(*scn, scenePath,
-                                      engine.getSubsystem<PhResourceServer>(),
-                                      engine.getSubsystem<PhAssetServer>()))
+  // Fresh ids: this copy is throwaway and must not claim the ids of the same
+  // scene open in the editor -- both would register under them, and closing the
+  // preview would take the live entries with it.
+  if (!PhScene3dArchive::instantiateSceneFromFile(
+          *scn, scenePath, engine.getSubsystem<PhResourceServer>(),
+          engine.getSubsystem<PhAssetServer>()))
     return false;
 
   // Keep the scene's own camera when it has one; otherwise frame everything.
