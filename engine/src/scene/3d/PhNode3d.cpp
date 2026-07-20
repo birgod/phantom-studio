@@ -646,6 +646,19 @@ PhMatrix4f PhNode3d::getWorldMatrix() const {
   return _impl->transform.worldMatrix();
 }
 
+PhVector3f
+PhNode3d::worldDirectionToParent(const PhVector3f &worldDirection) const {
+  if (!_impl->parent)
+    return worldDirection;
+
+  const PhTransformf parent(_impl->parent->getWorldMatrix());
+  const PhVector3f rotated = parent.rotation().inverse() * worldDirection;
+  const PhVector3f &scale = parent.scale();
+  return {rotated.x() / (scale.x() != 0.0f ? scale.x() : 1.0f),
+          rotated.y() / (scale.y() != 0.0f ? scale.y() : 1.0f),
+          rotated.z() / (scale.z() != 0.0f ? scale.z() : 1.0f)};
+}
+
 void PhNode3d::destroyLater() {
   if (_impl->destroyPending) {
     return;

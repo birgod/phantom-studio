@@ -99,6 +99,13 @@ public:
 
   PhMatrix4f getWorldMatrix() const;
 
+  // A world-space direction expressed in the space this node's own transform is
+  // stated in (its parent's). Anything computed in world space -- a gizmo drag
+  // along a global axis, a physics write-back -- has to come back through this
+  // before it is written to the local transform, or a rotated ancestor sends it
+  // off along the wrong axis.
+  PhVector3f worldDirectionToParent(const PhVector3f &worldDirection) const;
+
   void destroyLater();
   bool isDestroyPending() const;
 };

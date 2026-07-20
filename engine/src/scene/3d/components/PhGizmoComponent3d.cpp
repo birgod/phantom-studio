@@ -25,8 +25,8 @@ static constexpr float CENTER_RADIUS = 0.10f; // center circle
 static constexpr float RING_INNER_RADIUS = 0.80f;
 static constexpr float RING_OUTER_RADIUS = 0.90f;
 static constexpr float OUTER_CIRCLE_RADIUS = 1.0f; // rotate/scale boundary ring
-static constexpr float SCALE_BOX_CENTER = 0.9f;    // scale cube position on axis
-static constexpr float SCALE_BOX_HALF = 0.05f;     // scale cube half-size (cube)
+static constexpr float SCALE_BOX_CENTER = 0.9f; // scale cube position on axis
+static constexpr float SCALE_BOX_HALF = 0.05f;  // scale cube half-size (cube)
 static constexpr float HIT_RADIUS_LOCAL = 0.18f;
 // On-screen length of the gizmo (the full axis span) in pixels. The gizmo is
 // rendered at a constant pixel size regardless of zoom/projection.
@@ -35,14 +35,16 @@ static constexpr float GIZMO_PIXELS = 90.0f;
 static constexpr float SCALE_PIXELS = 200.0f;
 
 static constexpr float SHAFT_WIDTH_PX = 3.0f;
-static constexpr float OUTER_WIDTH_PX = 5.0f;          // rotate/scale boundary circle
-static constexpr float RING_WIDTH_PX = OUTER_WIDTH_PX; // rotate axis bars (match outer)
+static constexpr float OUTER_WIDTH_PX = 5.0f; // rotate/scale boundary circle
+static constexpr float RING_WIDTH_PX =
+    OUTER_WIDTH_PX; // rotate axis bars (match outer)
 static constexpr float WIRE_WIDTH_PX = 2.0f;
 
 // Plane handles (translate/scale on two axes at once): a small square offset
 // from the origin into each axis pair's quadrant.
-static constexpr float PLANE_OFFSET = 0.32f; // square center along each in-plane axis
-static constexpr float PLANE_HALF = 0.07f;   // square half-size
+static constexpr float PLANE_OFFSET =
+    0.32f; // square center along each in-plane axis
+static constexpr float PLANE_HALF = 0.07f; // square half-size
 
 static const PhVector3f AXIS_DIRS[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 
@@ -356,8 +358,8 @@ void PhGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
     p11 = 1e-6f;
 
   // Camera-space depth of the gizmo (ignored for orthographic).
-  const auto cs = view * PhVector4f(gizmoPos.x(), gizmoPos.y(), gizmoPos.z(),
-                                    1.0f);
+  const auto cs =
+      view * PhVector4f(gizmoPos.x(), gizmoPos.y(), gizmoPos.z(), 1.0f);
   const float camDepth = std::abs(cs(2));
   const bool ortho = cam->getProjectionType() ==
                      PhCameraComponent3d::ProjectionType::Orthographic;
@@ -505,8 +507,8 @@ bool PhGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
         return PhVector2f((c(0) / iw * 0.5f + 0.5f) * vpW,
                           (1.0f - (c(1) / iw * 0.5f + 0.5f)) * vpH);
       };
-      PhVector2f dir = toScreen(gizmoPos + AXIS_DIRS[hitAxis]) -
-                       toScreen(gizmoPos);
+      PhVector2f dir =
+          toScreen(gizmoPos + AXIS_DIRS[hitAxis]) - toScreen(gizmoPos);
       float len = dir.norm();
       _impl->dragAxisScreen =
           len > 1e-4f ? dir * (1.0f / len) : PhVector2f(1.0f, 0.0f);
@@ -616,6 +618,20 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
     return false; // don't consume hover moves
   }
 
+  // Handles act on global axes, but a node's transform is stated relative to
+  // its parent, so anything computed in world space has to come back through
+  // the parent before it is written. Without this a rotated parent -- an
+  // imported model's basis change, say -- sends the object off along the wrong
+  // axis.
+  const PhQuaternionf toParent =
+      node->getParent() ? PhTransformf(node->getParent()->getWorldMatrix())
+                              .rotation()
+                              .inverse()
+                        : PhQuaternionf();
+  auto worldDirToParent = [&](const PhVector3f &world) {
+    return node->worldDirectionToParent(world);
+  };
+
   // Active drag
   auto [rayOrigin, rayDir] = computeRay(e.x, e.y);
   if (rayDir.norm() < 0.5f)
@@ -631,7 +647,8 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
       PhVector3f hit = rayOrigin + rayDir * t;
       if (_impl->mode == GizmoMode::Translate) {
         PhVector3f delta = hit - _impl->dragPlaneStart; // lies in the plane
-        node->transform().setPosition(_impl->dragNodeStart + delta);
+        node->transform().setPosition(_impl->dragNodeStart +
+                                      worldDirToParent(delta));
       } else { // Scale the two in-plane axes together
         float factor =
             (hit - _impl->dragWorldStart).norm() / _impl->dragPlaneDistStart;
@@ -646,7 +663,8 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
     float t = closestAxisParam(rayOrigin, rayDir, _impl->dragWorldStart,
                                AXIS_DIRS[axis]);
     PhVector3f delta = AXIS_DIRS[axis] * (t - _impl->dragParamStart);
-    node->transform().setPosition(_impl->dragNodeStart + delta);
+    node->transform().setPosition(_impl->dragNodeStart +
+                                  worldDirToParent(delta));
 
   } else if (_impl->mode == GizmoMode::Rotate) {
     float denom = AXIS_DIRS[axis].dot(rayDir);
@@ -663,27 +681,30 @@ bool PhGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
         delta += 2.0f * std::numbers::pi_v<float>;
       _impl->dragAngleLast = angleNow;
       _impl->dragAngleAccum += delta;
-      PhQuaternionf axRot(AXIS_DIRS[axis], _impl->dragAngleAccum);
+      PhQuaternionf axRot((toParent * AXIS_DIRS[axis]).normalized(),
+                          _impl->dragAngleAccum);
       node->transform().setRotation((axRot * _impl->dragRotStart).normalized());
     }
   } else { // Scale (single axis)
     float dx = e.x - _impl->dragMouseStartX;
     float dy = e.y - _impl->dragMouseStartY;
-    float along = dx * _impl->dragAxisScreen.x() + dy * _impl->dragAxisScreen.y();
+    float along =
+        dx * _impl->dragAxisScreen.x() + dy * _impl->dragAxisScreen.y();
     float factor = std::max(0.001f, 1.0f + along / SCALE_PIXELS);
 
     // Distribute the global-axis scale onto the object's local scale factors by
     // how much each local axis aligns with the global axis. This follows the
     // world axis for a rotated object (Blender-like) without introducing shear;
     // for an unrotated object it scales exactly the one axis.
-    PhVector3f nLocal = _impl->dragRotStart.inverse() * AXIS_DIRS[axis];
+    PhVector3f nLocal =
+        _impl->dragRotStart.inverse() * (toParent * AXIS_DIRS[axis]);
     float w[3] = {nLocal.x() * nLocal.x(), nLocal.y() * nLocal.y(),
                   nLocal.z() * nLocal.z()};
     PhVector3f newScale = _impl->dragScaleStart;
     float *sc = &newScale.x();
     for (int i = 0; i < 3; i++)
-      sc[i] = std::max(0.001f,
-                       _impl->dragScaleStart[i] * (1.0f + (factor - 1.0f) * w[i]));
+      sc[i] = std::max(0.001f, _impl->dragScaleStart[i] *
+                                   (1.0f + (factor - 1.0f) * w[i]));
     node->transform().setScale(newScale);
   }
   return true;

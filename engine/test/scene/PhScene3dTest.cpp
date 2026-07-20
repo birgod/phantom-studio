@@ -1324,3 +1324,38 @@ TEST(PhScene3dArchiveTest, ThrowawaySceneCopyDoesNotStealLiveObjectIds) {
   EXPECT_EQ(PhObjectRegistry::resolve("live-body"), node)
       << "the live object lost its registry entry when the copy went away";
 }
+
+TEST(PhNode3dTest, WorldDirectionComesBackThroughTheParent) {
+  // A gizmo drag along a global axis is computed in world space but written to
+  // a local transform. An imported MuJoCo model's root carries a basis change
+  // (Rx(-90)), so without this conversion dragging along world +Y walks the
+  // object along the parent's rotated axis instead.
+  PhScene3d scene;
+  auto *root = scene.createNode("ImportRoot");
+  constexpr float kSqrt1_2 = 0.70710678118654752440f;
+  root->transform().setRotation({kSqrt1_2, -kSqrt1_2, 0.0f, 0.0f});
+  auto *child = root->createChild("Body");
+
+  // World +Y, seen from a parent rotated -90 degrees about X, is the parent's
+  // +Z: moving the child along local +Z is what moves it up in the world.
+  const PhVector3f local = child->worldDirectionToParent({0.0f, 1.0f, 0.0f});
+  EXPECT_NEAR(local.x(), 0.0f, 1e-5f);
+  EXPECT_NEAR(local.y(), 0.0f, 1e-5f);
+  EXPECT_NEAR(local.z(), 1.0f, 1e-5f);
+
+  // Applying it puts the child where the drag asked for, in world terms.
+  child->transform().setPosition(local * 2.0f);
+  const PhVector3f world = PhTransformf(child->getWorldMatrix()).position();
+  EXPECT_NEAR(world.x(), 0.0f, 1e-4f);
+  EXPECT_NEAR(world.y(), 2.0f, 1e-4f);
+  EXPECT_NEAR(world.z(), 0.0f, 1e-4f);
+}
+
+TEST(PhNode3dTest, WorldDirectionIsUnchangedWithoutAParentTransform) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Node");
+  const PhVector3f direction = node->worldDirectionToParent({1.0f, 2.0f, 3.0f});
+  EXPECT_NEAR(direction.x(), 1.0f, 1e-5f);
+  EXPECT_NEAR(direction.y(), 2.0f, 1e-5f);
+  EXPECT_NEAR(direction.z(), 3.0f, 1e-5f);
+}
