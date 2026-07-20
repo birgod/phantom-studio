@@ -1,4 +1,5 @@
 #include "PhPhysicsTypes.hpp"
+#include <utility>
 
 const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
   switch (feature) {
@@ -24,4 +25,25 @@ const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
     return "fluid drag";
   }
   return "unknown";
+}
+
+bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
+  static const std::pair<const char *, PhPhysicsFeature> kFeatures[] = {
+      {"RigidBodies", PhPhysicsFeature::RigidBodies},
+      {"Joints", PhPhysicsFeature::Joints},
+      {"Articulations", PhPhysicsFeature::Articulations},
+      {"Triggers", PhPhysicsFeature::Triggers},
+      {"Raycasts", PhPhysicsFeature::Raycasts},
+      {"ContinuousCollision", PhPhysicsFeature::ContinuousCollision},
+      {"Deterministic", PhPhysicsFeature::Deterministic},
+      {"Actuators", PhPhysicsFeature::Actuators},
+      {"Tendons", PhPhysicsFeature::Tendons},
+      {"FluidDrag", PhPhysicsFeature::FluidDrag},
+  };
+  for (const auto &[key, feature] : kFeatures)
+    if (name == key) {
+      out = feature;
+      return true;
+    }
+  return false;
 }

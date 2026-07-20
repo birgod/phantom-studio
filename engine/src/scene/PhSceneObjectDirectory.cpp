@@ -1,4 +1,7 @@
 #include "PhSceneObjectDirectory.hpp"
+#include "PhEngine.hpp"
+#include "PhPhysicsServer.hpp"
+#include "PhPhysicsWorldComponent3d.hpp"
 
 #include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
@@ -78,6 +81,57 @@ mirroredPropertyOptions(const PhObject &object) {
       out.emplace(property->getName(), options.toString());
   }
   return out;
+}
+
+// The physics feature this object needs but its backend lacks, if any. The
+// world is resolved the same way the simulation resolves it (nearest ancestor,
+// else the scene default), so the panel and the solver agree on which backend
+// applies.
+std::string unsupportedPhysicsFeature(const PhObject &object) {
+  auto *type = PhTypeRegistry::getType(&typeid(object));
+  if (!type)
+    return {};
+  const PhVariant required = type->getMetadata("requiresFeature");
+  if (!required.isValid())
+    return {};
+  PhPhysicsFeature feature{};
+  if (!phPhysicsFeatureFromName(required.toString(), feature))
+    return {};
+
+  const auto *component = dynamic_cast<const PhComponent3d *>(&object);
+  const PhNode3d *node = component ? component->getNode() : nullptr;
+  if (!node)
+    return {};
+  auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
+  if (!scene)
+    return {};
+
+  const PhPhysicsWorldComponent3d *world = nullptr;
+  for (const PhNode3d *n = node; n && !world; n = n->getParent())
+    for (auto *candidate : n->getComponents<PhPhysicsWorldComponent3d>())
+      if (candidate && candidate->isEnabled()) {
+        world = candidate;
+        break;
+      }
+  if (!world) {
+    const auto worlds = scene->getPhysicsWorlds();
+    if (worlds.empty())
+      return {};
+    world = worlds.front();
+  }
+
+  auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
+  if (!server)
+    return {};
+  const std::string requested = world->getProviderName();
+  PhPhysicsProvider *provider = requested.empty()
+                                    ? server->getDefaultProvider()
+                                    : server->getProvider(requested);
+  if (!provider)
+    return {};
+  return provider->capabilities().supports(feature)
+             ? std::string()
+             : std::string(phPhysicsFeatureName(feature));
 }
 
 void appendResourceReference(std::vector<PhSceneResourceReference> &out,
@@ -204,6 +258,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.editableProperties = editablePropertyNames(object);
   entry.propertyValues = mirroredPropertyValues(object);
   entry.propertyOptions = mirroredPropertyOptions(object);
+  entry.unsupportedFeature = unsupportedPhysicsFeature(object);
   entry.resourceReferences = resourceReferences(object);
   if (auto *so = dynamic_cast<const PhSceneObject *>(&object)) {
     entry.locked = so->isLocked();

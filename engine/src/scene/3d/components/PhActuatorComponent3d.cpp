@@ -83,6 +83,9 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta("nodePreset", "Actuator")
       .type_meta("presetCategory", "Physics")
+      // Inert on a backend without it; the panel says so rather than letting it
+      // look configured.
+      .type_meta("requiresFeature", "Actuators")
       .property("targetJoint", &PhActuatorComponent3d::getTargetJoint,
                 &PhActuatorComponent3d::setTargetJoint)
       .property("actuatorType", &PhActuatorComponent3d::getActuatorType,

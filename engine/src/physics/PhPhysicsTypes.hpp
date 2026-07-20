@@ -66,6 +66,10 @@ struct PH_API PhPhysicsCapabilities {
 
 // Human-readable name, for diagnostics and tool descriptions.
 PH_API const char *phPhysicsFeatureName(PhPhysicsFeature feature);
+// Inverse, for reflection metadata that names a feature ("Joints"). Returns
+// false when the name is not one of them.
+PH_API bool phPhysicsFeatureFromName(const std::string &name,
+                                     PhPhysicsFeature &out);
 
 struct PH_API PhPhysicsWorldDesc {
   std::string sceneId;

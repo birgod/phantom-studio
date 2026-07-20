@@ -335,3 +335,33 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   runtime.stop();
   PhEngine::getInstance().finalize();
 }
+
+TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
+  // The panel greys these out, so the judgement has to be made here, where the
+  // object's world -- and therefore its backend -- is known.
+  auto server = std::make_unique<PhPhysicsServer>();
+  ASSERT_TRUE(server->initialize());
+  server->registerProvider(std::make_shared<BodiesOnlyProvider>());
+  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+
+  PhScene3d scene;
+  auto *root = scene.createNode("World");
+  root->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
+
+  auto tendon = std::make_shared<PhTendonComponent3d>();
+  root->addComponent(tendon);
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  root->createChild("Body")->addComponent(body);
+
+  const auto directory = buildSceneObjectDirectory(scene);
+  const auto *tendonEntry = directory.findObject(tendon->getId());
+  const auto *bodyEntry = directory.findObject(body->getId());
+  ASSERT_NE(tendonEntry, nullptr);
+  ASSERT_NE(bodyEntry, nullptr);
+
+  EXPECT_EQ(tendonEntry->unsupportedFeature, "tendons");
+  // Rigid bodies are supported, so nothing is flagged.
+  EXPECT_TRUE(bodyEntry->unsupportedFeature.empty());
+
+  PhEngine::getInstance().finalize();
+}

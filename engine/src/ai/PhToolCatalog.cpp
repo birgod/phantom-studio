@@ -12,6 +12,7 @@
 #include "PhGraphScene.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhObjectRegistry.hpp"
+#include "PhPhysicsServer.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhReflectionRpc.hpp"
 #include "PhRemoveGraphNodeCommand.hpp"
@@ -425,6 +426,46 @@ PhToolCatalog::Json nodePortsJson(const PhGraphNode &node) {
 } // namespace
 
 void PhToolCatalog::installSceneTools() {
+  add({"physics_list_backends",
+       "List the registered physics backends and what each can simulate. Use "
+       "this before choosing a backend for a scene: a model built on joints or "
+       "tendons only behaves correctly on one that supports them.",
+       Json{{"type", "object"}, {"properties", Json::object()}},
+       [](const Json &) -> Json {
+         auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
+         if (!server)
+           throw std::runtime_error("physics server unavailable");
+         static constexpr PhPhysicsFeature kAll[] = {
+             PhPhysicsFeature::RigidBodies,
+             PhPhysicsFeature::Joints,
+             PhPhysicsFeature::Articulations,
+             PhPhysicsFeature::Triggers,
+             PhPhysicsFeature::Raycasts,
+             PhPhysicsFeature::ContinuousCollision,
+             PhPhysicsFeature::Deterministic,
+             PhPhysicsFeature::Actuators,
+             PhPhysicsFeature::Tendons,
+             PhPhysicsFeature::FluidDrag,
+         };
+         auto *fallback = server->getDefaultProvider();
+         Json backends = Json::array();
+         for (const auto &name : server->getProviderNames()) {
+           auto *provider = server->getProvider(name);
+           if (!provider)
+             continue;
+           const auto caps = provider->capabilities();
+           Json features = Json::array();
+           for (const auto feature : kAll)
+             if (caps.supports(feature))
+               features.push_back(phPhysicsFeatureName(feature));
+           backends.push_back(
+               {{"name", name},
+                {"features", features},
+                {"default", fallback && fallback->name() == name}});
+         }
+         return backends;
+       }});
+
   add({"scene_list",
        "List the engine's scenes (id, name, type, state, loaded).",
        Json{{"type", "object"}, {"properties", Json::object()}},

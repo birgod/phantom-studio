@@ -56,6 +56,7 @@ RowLayout {
     readonly property bool pReadonly: prop.readonly ?? false
     readonly property var pMeta: prop.meta ?? {}
     readonly property var pEnumValues: prop.enumValues ?? []
+    readonly property string pUnsupportedReason: prop.unsupportedReason ?? ""
     readonly property int pDecimals: pMeta.decimals !== undefined ? pMeta.decimals : 3
     readonly property real pStep: pMeta.step !== undefined ? pMeta.step : 0.01
     readonly property real pMin: pMeta.min !== undefined ? pMeta.min : -Infinity
@@ -145,7 +146,12 @@ RowLayout {
 
     Component { id: readonlyEditor
         Text { text: field.readonlyText(); color: "#888888"; font.pixelSize: 10
-               verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle } }
+               verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
+               // Say why it cannot be edited, when the reason is not obvious
+               // from the value itself (an unsupported physics backend, say).
+               ToolTip.visible: pUnsupportedReason !== "" && hover.hovered
+               ToolTip.text: pUnsupportedReason
+               HoverHandler { id: hover } } }
 
     Component { id: boolEditor
         PhBoolField {

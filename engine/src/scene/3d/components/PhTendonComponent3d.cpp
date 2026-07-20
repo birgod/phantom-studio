@@ -107,6 +107,9 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta("nodePreset", "Tendon")
       .type_meta("presetCategory", "Physics")
+      // Inert on a backend without it; the panel says so rather than letting it
+      // look configured.
+      .type_meta("requiresFeature", "Tendons")
       .property("bodyAId", &PhTendonComponent3d::getBodyAId,
                 &PhTendonComponent3d::setBodyAId)
       .property("localAnchorA", &PhTendonComponent3d::getLocalAnchorA,

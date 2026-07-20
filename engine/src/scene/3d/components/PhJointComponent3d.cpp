@@ -118,6 +118,9 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta("nodePreset", "Joint")
       .type_meta("presetCategory", "Physics")
+      // Inert on a backend without it; the panel says so rather than letting it
+      // look configured.
+      .type_meta("requiresFeature", "Joints")
       .property("jointType", &PhJointComponent3d::getJointType,
                 &PhJointComponent3d::setJointType)
       .property("connectedBody", &PhJointComponent3d::getConnectedBody,
