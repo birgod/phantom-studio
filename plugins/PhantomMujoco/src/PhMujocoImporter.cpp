@@ -312,6 +312,11 @@ PhNode3d *importMujocoScene(const std::string &path,
   // whatever the scene happened to be set to. Gravity is stated in MuJoCo's
   // Z-up frame; the world is read in Phantom's Y-up one.
   auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  // Pin the backend: the model is authored against MuJoCo's semantics
+  // (gravcomp, ellipsoid fluid drag, spatial tendons), which another engine
+  // reproduces only approximately. Clearing this falls back to the engine
+  // default, which is the way to try the model elsewhere.
+  world->setProviderName("mujoco");
   world->setGravity({static_cast<float>(model->opt.gravity[0]),
                      static_cast<float>(model->opt.gravity[2]),
                      static_cast<float>(-model->opt.gravity[1])});

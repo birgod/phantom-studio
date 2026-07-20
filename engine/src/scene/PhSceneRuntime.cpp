@@ -6,11 +6,12 @@
 #include "PhEventServer.hpp"
 #include "PhGpuServer.hpp"
 #include "PhImage.hpp"
+#include "PhLog.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPhysicsServer.hpp"
-#include "PhPhysicsWorldComponent3d.hpp"
 #include "PhPhysicsWorld.hpp"
+#include "PhPhysicsWorldComponent3d.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
@@ -116,6 +117,7 @@ struct PhSceneRuntime::Impl {
     std::string backendName;
   };
   std::unordered_map<std::string, PhysicsWorldState> physicsWorlds;
+  std::unordered_set<std::string> warnedMissingProviders;
   // Scene state as of the last Stopped -> Running transition. Play is a
   // non-destructive overlay: stopping rewinds the scene to this. The ref table
   // holds the resources the baseline points at, so restore reconnects the very
@@ -197,6 +199,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt) {
   const auto worlds = scene3d->getPhysicsWorlds();
   if (worlds.empty()) {
     _impl->physicsWorlds.clear();
+    _impl->warnedMissingProviders.clear();
     return;
   }
 
@@ -217,8 +220,15 @@ void PhSceneRuntime::tickSimulation(double fixedDt) {
     PhPhysicsProvider *provider = requested.empty()
                                       ? physicsServer->getDefaultProvider()
                                       : physicsServer->getProvider(requested);
-    if (!provider)
+    if (!provider) {
+      // Named backends come from plugins, so a scene can outlive the plugin
+      // that ran it. Say so once instead of silently not simulating.
+      if (_impl->warnedMissingProviders.insert(world->getId()).second)
+        PH_LOG_WARN("PhSceneRuntime: physics world '{}' asks for backend '{}', "
+                    "which is not registered -- it will not simulate",
+                    world->getName(), requested);
       continue;
+    }
 
     // Compare against the resolved name: an empty request follows the default
     // provider, which can change under us.
@@ -271,6 +281,7 @@ void PhSceneRuntime::applyControl(Control control) {
     // Solver state was built from the played scene; the next start rebuilds it
     // from the restored one.
     _impl->physicsWorlds.clear();
+    _impl->warnedMissingProviders.clear();
     break;
   case Control::Pause:
     _impl->scene->pause();

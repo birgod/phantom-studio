@@ -1,4 +1,6 @@
 #include "PhPhysicsWorldComponent3d.hpp"
+#include "PhEngine.hpp"
+#include "PhPhysicsServer.hpp"
 #include "PhReflection.hpp"
 
 struct PhPhysicsWorldComponent3d::Impl {
@@ -8,6 +10,7 @@ struct PhPhysicsWorldComponent3d::Impl {
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
   std::string providerName;
+  PhSharedRef<PhPhysicsSettingsResource> settings;
 };
 
 PhPhysicsWorldComponent3d::PhPhysicsWorldComponent3d()
@@ -80,6 +83,30 @@ void PhPhysicsWorldComponent3d::setProviderName(const std::string &name) {
   notifyPropertyChanged("providerName");
 }
 
+std::string PhPhysicsWorldComponent3d::getProviderOptions() const {
+  // Newline-separated, not newline-terminated: a trailing one would show up as
+  // an extra blank choice. The leading blank is deliberate -- it is the empty
+  // provider name, meaning "follow the engine default".
+  std::string options;
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
+    for (const auto &name : server->getProviderNames())
+      options += "\n" + name;
+  return options;
+}
+
+PhSharedRef<PhPhysicsSettingsResource>
+PhPhysicsWorldComponent3d::getSettings() const {
+  return _impl->settings;
+}
+
+void PhPhysicsWorldComponent3d::setSettings(
+    PhSharedRef<PhPhysicsSettingsResource> settings) {
+  if (_impl->settings.get() == settings.get())
+    return;
+  _impl->settings = std::move(settings);
+  notifyPropertyChanged("settings");
+}
+
 PH_REGISTRATION {
   PhType<PhPhysicsWorldComponent3d>("PhPhysicsWorldComponent3d")
       .constructor<>()
@@ -96,6 +123,12 @@ PH_REGISTRATION {
                 &PhPhysicsWorldComponent3d::setFluidDensity)
       .property("fluidViscosity", &PhPhysicsWorldComponent3d::getFluidViscosity,
                 &PhPhysicsWorldComponent3d::setFluidViscosity)
+      .method("getProviderOptions",
+              &PhPhysicsWorldComponent3d::getProviderOptions)
       .property("providerName", &PhPhysicsWorldComponent3d::getProviderName,
-                &PhPhysicsWorldComponent3d::setProviderName);
+                &PhPhysicsWorldComponent3d::setProviderName)
+      .property_meta("options_method", "getProviderOptions")
+      .property("settings", &PhPhysicsWorldComponent3d::getSettings,
+                &PhPhysicsWorldComponent3d::setSettings)
+      .property_meta("owned", PhVariant(true));
 }

@@ -1,5 +1,6 @@
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
+#include <PhEngine.hpp>
 #include <PhJointComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPhysicsMaterialResource.hpp>
@@ -7,6 +8,7 @@
 #include <PhPhysicsWorldComponent3d.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneObjectDirectory.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -233,4 +235,34 @@ TEST(PhPhysicsScene3dTest, SceneWithoutAWorldDoesNotSimulate) {
 
   EXPECT_TRUE(scene.getPhysicsWorlds().empty());
   EXPECT_TRUE(scene.buildPhysicsSnapshot().bodies.empty());
+}
+
+TEST(PhPhysicsScene3dTest, DirectoryCarriesProviderChoicesForThePanel) {
+  // The property panel reads the directory, not the live object, so choices
+  // from an options_method have to be resolved into the snapshot -- otherwise
+  // the provider field degrades to a free-text box.
+  // The component asks the engine-wide server, so a local one would not be
+  // seen -- which is the whole point of the field being dynamic.
+  auto server = std::make_unique<PhPhysicsServer>();
+  ASSERT_TRUE(server->initialize());
+  server->registerProvider(std::make_shared<TestPhysicsProvider>("test-a"));
+  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+
+  PhScene3d scene;
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  auto *node = scene.createNode("World");
+  node->addComponent(world);
+
+  const auto directory = buildSceneObjectDirectory(scene);
+  const auto *entry = directory.findObject(world->getId());
+  ASSERT_NE(entry, nullptr);
+  const auto it = entry->propertyOptions.find("providerName");
+  ASSERT_NE(it, entry->propertyOptions.end())
+      << "providerName carries no choices";
+  // "\n<name>" -> a blank choice (follow the engine default) then the backend,
+  // with no trailing separator that would render as a second blank.
+  EXPECT_EQ(it->second, "\ntest-a");
+
+  // Tear the subsystem down here; leaving it to static destruction crashes.
+  PhEngine::getInstance().finalize();
 }

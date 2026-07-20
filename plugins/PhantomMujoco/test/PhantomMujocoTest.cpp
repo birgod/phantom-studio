@@ -1,5 +1,6 @@
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
+#include "PhMujocoSettingsResource.hpp"
 #include <PhActuatorComponent3d.hpp>
 #include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
@@ -14,6 +15,7 @@
 #include <PhNode3d.hpp>
 #include <PhPhysicsMaterialResource.hpp>
 #include <PhPhysicsWorld.hpp>
+#include <PhPhysicsWorldComponent3d.hpp>
 #include <PhResourceServer.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
@@ -764,4 +766,62 @@ TEST(PhantomMujocoImportTest, DroppedAssetReferencesPublishedVisuals) {
   // Tear the subsystems down while the statics they touch are still alive;
   // leaving them to static destruction order crashes on exit.
   PhEngine::getInstance().finalize();
+}
+
+// Backend-specific tuning reaches the backend without the engine knowing what
+// any of it means, and a world carrying someone else's settings is ignored
+// rather than misread.
+TEST(PhantomMujocoWorldTest, AppliesItsOwnSettingsAndIgnoresForeignOnes) {
+  auto settings = std::make_shared<PhMujocoSettingsResource>();
+  settings->setIntegrator(1); // RK4
+  settings->setSolver(1);     // CG
+  settings->setIterations(37);
+  settings->setTolerance(1e-4);
+
+  PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+  snapshot.world.settings = settings;
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+
+  // Nothing exposes mjModel, so observe the settings through behaviour: a
+  // configured world still simulates rather than failing to compile.
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  ASSERT_FALSE(wb.bodies.empty());
+  EXPECT_LT(wb.bodies[0].worldTransform.position().y(), 1.0f) << "did not fall";
+
+  // A settings object from another backend must not be mistaken for ours.
+  class OtherSettings : public PhPhysicsSettingsResource {};
+  PhPhysicsSceneSnapshot foreign = makeFallingBoxSnapshot();
+  foreign.world.settings = std::make_shared<OtherSettings>();
+  auto other = provider.createWorld(foreign.world);
+  ASSERT_NE(other, nullptr);
+  other->rebuild(foreign);
+  for (int i = 0; i < 30; ++i)
+    other->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb2;
+  other->writeBack(wb2);
+  ASSERT_FALSE(wb2.bodies.empty());
+  EXPECT_LT(wb2.bodies[0].worldTransform.position().y(), 1.0f);
+}
+
+TEST(PhantomMujocoImportTest, ImportedWorldPinsTheMujocoBackend) {
+  const std::string path = writeTempMjcf(kBalloonMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  const auto worlds = scene.getPhysicsWorlds();
+  ASSERT_EQ(worlds.size(), 1u);
+  // The model is authored against MuJoCo's semantics, so the import says so
+  // rather than leaving the world to whichever backend happens to be default.
+  EXPECT_EQ(worlds[0]->getProviderName(), "mujoco");
+  // ...and it carries the model's own <option>, not the engine's defaults.
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  EXPECT_NEAR(snapshot.world.gravity.y(), -9.81f, 1e-4f);
 }

@@ -55,6 +55,31 @@ mirroredPropertyValues(const PhObject &object) {
   return out;
 }
 
+// Choices for properties whose type declares an options_method (a backend list,
+// a device list, ...). Evaluated while the object is reachable, since the panel
+// only ever sees this snapshot.
+std::unordered_map<std::string, std::string>
+mirroredPropertyOptions(const PhObject &object) {
+  std::unordered_map<std::string, std::string> out;
+  auto *type = PhTypeRegistry::getType(&typeid(object));
+  if (!type)
+    return out;
+
+  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    auto *property = type->getPropertyAt(i);
+    if (!property->hasMetadata("options_method"))
+      continue;
+    const PhVariant method = property->getMetadata("options_method");
+    if (!method.isValid())
+      continue;
+    PhVariant options =
+        type->invoke(method.toString(), const_cast<PhObject *>(&object));
+    if (options.isString())
+      out.emplace(property->getName(), options.toString());
+  }
+  return out;
+}
+
 void appendResourceReference(std::vector<PhSceneResourceReference> &out,
                              const std::string &propertyName,
                              const std::string &refTypeName,
@@ -178,6 +203,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.objectKind = PhSceneObjectKind::Object;
   entry.editableProperties = editablePropertyNames(object);
   entry.propertyValues = mirroredPropertyValues(object);
+  entry.propertyOptions = mirroredPropertyOptions(object);
   entry.resourceReferences = resourceReferences(object);
   if (auto *so = dynamic_cast<const PhSceneObject *>(&object)) {
     entry.locked = so->isLocked();

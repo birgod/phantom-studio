@@ -4,8 +4,11 @@
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
+
+class PhPhysicsSettingsResource;
 
 enum class PhPhysicsBodyMotion {
   Static,
@@ -52,6 +55,9 @@ struct PH_API PhPhysicsWorldDesc {
   // in via PhPhysicsBodyDesc::fluidInteraction (e.g. balloons in air).
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
+  // Backend-specific tuning, opaque to the engine. A provider downcasts this to
+  // its own settings type and ignores it when it is not one of its own.
+  std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
 struct PH_API PhPhysicsMaterialDesc {

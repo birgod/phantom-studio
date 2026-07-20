@@ -3239,6 +3239,22 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
 
     pm["typeName"] = phVariantTypeName(val);
     pm["value"] = phVariantToQVariant(val);
+
+    // Dropdown choices the runtime resolved for us (options_method). The live
+    // object is not reachable from here, so the directory carries them.
+    if (pm["typeName"] == "string") {
+      auto optionsIt = entry.propertyOptions.find(prop->getName());
+      if (optionsIt != entry.propertyOptions.end()) {
+        QVariantList options;
+        for (const auto &option :
+             QString::fromStdString(optionsIt->second).split('\n'))
+          options.append(option);
+        if (options.size() > 1) {
+          pm["typeName"] = QString("stringOptions");
+          pm["options"] = options;
+        }
+      }
+    }
     props.append(pm);
   }
 

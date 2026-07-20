@@ -1,4 +1,5 @@
 #include "PhMujocoWorld.hpp"
+#include "PhMujocoSettingsResource.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,20 @@
 #include <vector>
 
 namespace {
+
+// Solver tuning the world was given, if it is ours. Settings from another
+// backend (or none) leave MuJoCo's own defaults in place.
+void applySettings(mjModel &model, const PhPhysicsWorldDesc &desc) {
+  const auto *settings =
+      dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
+  if (!settings)
+    return;
+  model.opt.integrator = settings->getIntegrator();
+  model.opt.solver = settings->getSolver();
+  model.opt.iterations = settings->getIterations();
+  model.opt.tolerance = settings->getTolerance();
+}
+
 constexpr const char *cModelName = "phantom_mujoco";
 constexpr const char *cXmlName = "phantom_mujoco.xml";
 
@@ -273,10 +288,11 @@ struct PhMujocoWorld::Impl {
       return false;
 
     // Split the body mass across geoms by volume so total mass, buoyancy and
-    // inertia match a uniform-density source (rather than piling it on one geom,
-    // which would misplace inertia and skew a near-neutral buoyancy balance).
-    // Massless remainder geoms are avoided because MuJoCo would otherwise assign
-    // them the default density (1000) and wildly inflate the body.
+    // inertia match a uniform-density source (rather than piling it on one
+    // geom, which would misplace inertia and skew a near-neutral buoyancy
+    // balance). Massless remainder geoms are avoided because MuJoCo would
+    // otherwise assign them the default density (1000) and wildly inflate the
+    // body.
     std::vector<const PhPhysicsColliderDesc *> geomColliders;
     std::vector<const PhCollisionShapeDesc *> geomShapes;
     float totalVolume = 0.0f;
@@ -315,9 +331,10 @@ struct PhMujocoWorld::Impl {
         xml << " contype=\"0\" conaffinity=\"0\"";
       if (body.motion == PhPhysicsBodyMotion::Dynamic) {
         const float total = std::max(body.mass, 0.001f);
-        const float frac = totalVolume > 0.0f
-                               ? shapeVolume(shape) / totalVolume
-                               : 1.0f / static_cast<float>(geomColliders.size());
+        const float frac =
+            totalVolume > 0.0f
+                ? shapeVolume(shape) / totalVolume
+                : 1.0f / static_cast<float>(geomColliders.size());
         xml << " mass=\"" << std::setprecision(9) << total * frac << "\"";
       }
       xml << "/>\n";
@@ -360,11 +377,13 @@ struct PhMujocoWorld::Impl {
     // Reuse one site per (body, anchor) so tendons sharing an attachment point
     // (e.g. several balloons on one weight) reference the same site, matching a
     // hand-written model instead of stacking coincident duplicates.
-    std::map<std::pair<std::string, std::array<int, 3>>, std::string> siteByAnchor;
+    std::map<std::pair<std::string, std::array<int, 3>>, std::string>
+        siteByAnchor;
     auto siteFor = [&](const std::string &bodyId, const PhVector3f &anchor) {
-      const std::array<int, 3> key{static_cast<int>(std::lround(anchor.x() * 1e5f)),
-                                   static_cast<int>(std::lround(anchor.y() * 1e5f)),
-                                   static_cast<int>(std::lround(anchor.z() * 1e5f))};
+      const std::array<int, 3> key{
+          static_cast<int>(std::lround(anchor.x() * 1e5f)),
+          static_cast<int>(std::lround(anchor.y() * 1e5f)),
+          static_cast<int>(std::lround(anchor.z() * 1e5f))};
       auto it = siteByAnchor.find({bodyId, key});
       if (it != siteByAnchor.end())
         return it->second;
@@ -376,9 +395,8 @@ struct PhMujocoWorld::Impl {
     for (const auto &tn : snapshot.tendons) {
       if (!bodyById.count(tn.bodyA) || !bodyById.count(tn.bodyB))
         continue;
-      tendonEntries.push_back(
-          {siteFor(tn.bodyA, tn.localAnchorA),
-           siteFor(tn.bodyB, tn.localAnchorB), &tn});
+      tendonEntries.push_back({siteFor(tn.bodyA, tn.localAnchorA),
+                               siteFor(tn.bodyB, tn.localAnchorB), &tn});
     }
 
     std::ostringstream xml;
@@ -389,9 +407,9 @@ struct PhMujocoWorld::Impl {
     xml << "  <option timestep=\"0.002\" gravity=\""
         << vec3(snapshot.world.gravity) << "\"";
     if (snapshot.world.fluidDensity > 0.0f) {
-      xml << " density=\"" << std::setprecision(9) << snapshot.world.fluidDensity
-          << "\" viscosity=\"" << snapshot.world.fluidViscosity
-          << "\" integrator=\"implicit\"";
+      xml << " density=\"" << std::setprecision(9)
+          << snapshot.world.fluidDensity << "\" viscosity=\""
+          << snapshot.world.fluidViscosity << "\" integrator=\"implicit\"";
     }
     xml << "/>\n";
     xml << "  <worldbody>\n";
@@ -406,8 +424,9 @@ struct PhMujocoWorld::Impl {
                        const PhPhysicsBodyDesc *parent,
                        const std::string &indent) {
           // Pose relative to the parent body (world pose for roots). The
-          // Y-up<->Z-up basis change cancels out in this relative transform, and
-          // native joint axes compose correctly through the world orientation.
+          // Y-up<->Z-up basis change cancels out in this relative transform,
+          // and native joint axes compose correctly through the world
+          // orientation.
           PhTransformf local = body.worldTransform;
           if (parent)
             local = PhTransformf(parent->worldTransform.toMatrix().inverse() *
@@ -416,8 +435,8 @@ struct PhMujocoWorld::Impl {
           const auto bodyName = safeName("body", bodyIndex++);
           bodyNamesById[body.bodyId] = bodyName;
           xml << indent << "<body name=\"" << xmlEscape(bodyName) << "\" pos=\""
-              << vec3(local.position()) << "\" quat=\"" << quat(local.rotation())
-              << "\"";
+              << vec3(local.position()) << "\" quat=\""
+              << quat(local.rotation()) << "\"";
           if (body.motion == PhPhysicsBodyMotion::Kinematic)
             xml << " mocap=\"true\"";
           if (body.gravityScale != 1.0f)
@@ -486,8 +505,8 @@ struct PhMujocoWorld::Impl {
       for (const auto &te : tendonEntries) {
         xml << "    <spatial";
         if (te.desc->minLength != te.desc->maxLength)
-          xml << " range=\"" << std::setprecision(9) << te.desc->minLength << ' '
-              << te.desc->maxLength << "\" limited=\"true\"";
+          xml << " range=\"" << std::setprecision(9) << te.desc->minLength
+              << ' ' << te.desc->maxLength << "\" limited=\"true\"";
         xml << ">\n";
         xml << "      <site site=\"" << xmlEscape(te.siteA) << "\"/>\n";
         xml << "      <site site=\"" << xmlEscape(te.siteB) << "\"/>\n";
@@ -591,6 +610,7 @@ struct PhMujocoWorld::Impl {
     model->opt.gravity[0] = desc.gravity.x();
     model->opt.gravity[1] = desc.gravity.y();
     model->opt.gravity[2] = desc.gravity.z();
+    applySettings(*model, desc);
     data = mj_makeData(model);
     if (!data) {
       mj_deleteModel(model);
@@ -742,8 +762,7 @@ void PhMujocoWorld::step(double fixedDt) {
   // frame. An explicit substep request only ever raises the count.
   constexpr double kMaxTimestep = 0.002; // 500 Hz, MuJoCo's default
   const int requested = std::max(1, _impl->desc.substeps);
-  const int needed =
-      static_cast<int>(std::ceil(fixedDt / kMaxTimestep - 1e-9));
+  const int needed = static_cast<int>(std::ceil(fixedDt / kMaxTimestep - 1e-9));
   const int substeps = std::max(requested, std::max(1, needed));
   _impl->model->opt.timestep = fixedDt / static_cast<double>(substeps);
   for (int i = 0; i < substeps; ++i)

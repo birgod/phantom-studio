@@ -2,6 +2,8 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhPhysicsSettingsResource.hpp"
+#include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <memory>
 #include <string>
@@ -51,4 +53,13 @@ public:
   // what lets one scene run on different backends per machine.
   const std::string &getProviderName() const;
   void setProviderName(const std::string &name);
+
+  // Newline-separated backends currently registered, for the property panel's
+  // dropdown. Leads with an empty entry, which is "follow the engine default".
+  std::string getProviderOptions() const;
+
+  // Tuning for whichever backend runs this world. Serialized inline, so a world
+  // keeps its solver settings without anyone having to author an asset.
+  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
 };
