@@ -829,8 +829,10 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           shapeDesc.halfExtents = shape->getHalfExtents();
           shapeDesc.radius = shape->getRadius();
           shapeDesc.height = shape->getHeight();
-          if (auto mesh = shape->getMesh(); mesh.get())
+          if (auto mesh = shape->getMesh(); mesh.get()) {
             shapeDesc.meshId = mesh->getId();
+            shapeDesc.mesh = mesh->getMesh();
+          }
           snapshot.shapes.push_back(std::move(shapeDesc));
         }
       }
@@ -842,8 +844,11 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           PhPhysicsMaterialDesc materialDesc;
           materialDesc.materialId = material->getId();
           materialDesc.friction = material->getFriction();
+          materialDesc.torsionalFriction = material->getTorsionalFriction();
+          materialDesc.rollingFriction = material->getRollingFriction();
           materialDesc.restitution = material->getRestitution();
           materialDesc.density = material->getDensity();
+          materialDesc.settings = material->getSettings().shared();
           snapshot.materials.push_back(std::move(materialDesc));
         }
       }
@@ -895,15 +900,19 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
       if (!tendon || !tendon->isEnabled() ||
           tendon->hasFlag(PhComponentFlag::EditorOnly))
         continue;
-      if (tendon->getBodyAId().empty() || tendon->getBodyBId().empty())
+      // A cord needs both ends; a partly-authored one is not a constraint.
+      const auto &attachments = tendon->getAttachments();
+      if (attachments.size() < 2)
+        continue;
+      bool complete = true;
+      for (const auto &attachment : attachments)
+        complete = complete && !attachment.bodyId.empty();
+      if (!complete)
         continue;
 
       PhPhysicsTendonDesc desc;
       desc.tendonId = tendon->getId();
-      desc.bodyA = tendon->getBodyAId();
-      desc.localAnchorA = tendon->getLocalAnchorA();
-      desc.bodyB = tendon->getBodyBId();
-      desc.localAnchorB = tendon->getLocalAnchorB();
+      desc.attachments = attachments;
       desc.minLength = tendon->getMinLength();
       desc.maxLength = tendon->getMaxLength();
       snapshot.tendons.push_back(std::move(desc));

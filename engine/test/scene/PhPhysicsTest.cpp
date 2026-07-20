@@ -313,8 +313,9 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   joint->setConnectedBody(PhRef<PhRigidBodyComponent3d>(otherBody.get()));
   bodyNode->addComponent(joint);
   auto tendon = std::make_shared<PhTendonComponent3d>();
-  tendon->setBodyAId(bodyNode->getComponent<PhRigidBodyComponent3d>()->getId());
-  tendon->setBodyBId(otherBody->getId());
+  tendon->setAttachments(
+      {{bodyNode->getComponent<PhRigidBodyComponent3d>()->getId(), {}},
+       {otherBody->getId(), {}}});
   tendon->setMaxLength(1.0f);
   root->addComponent(tendon);
 

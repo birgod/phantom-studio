@@ -1,4 +1,5 @@
 #include "PhMujocoImporter.hpp"
+#include "PhMujocoContactSettingsResource.hpp"
 
 #include <PhActuatorComponent3d.hpp>
 #include <PhAssetInstancer.hpp>
@@ -197,8 +198,22 @@ std::shared_ptr<PhMesh3dResource> buildMeshFromModel(const mjModel *m,
   return resource;
 }
 
-// Approximate a mesh collider with the axis-aligned bounding box of its
-// vertices (exact convex-hull collision is a later refinement).
+// Collide a mesh geom against its own geometry. The shape carries the mesh, and
+// the backend builds the convex hull from it -- a bounding box would let a
+// concave or slender part collide at visibly wrong places.
+std::shared_ptr<PhCollisionShapeResource>
+makeMeshShape(const mjModel *m, int meshId,
+              std::shared_ptr<PhMesh3dResource> mesh) {
+  if (meshId < 0 || meshId >= m->nmesh || !mesh)
+    return nullptr;
+  auto shape = std::make_shared<PhCollisionShapeResource>();
+  shape->setShapeType(PhCollisionShapeType::ConvexHull);
+  shape->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+  return shape;
+}
+
+// Bounding box of a mesh's vertices, the fallback when its geometry is not
+// available to collide against.
 std::shared_ptr<PhCollisionShapeResource> makeMeshAabbBox(const mjModel *m,
                                                           int meshId) {
   if (meshId < 0 || meshId >= m->nmesh)
@@ -418,6 +433,45 @@ PhNode3d *importMujocoScene(const std::string &path,
     bodyNodes[static_cast<size_t>(childBody)]->addComponent(std::move(joint));
   }
 
+  // Equality constraints tie two bodies that are not parent and child, which
+  // is how MuJoCo closes a kinematic loop (a parallel linkage, say). The
+  // engine already expresses both kinds it can: connect is a ball joint about
+  // the shared anchor, weld is a fixed one. Other kinds (joint coupling,
+  // tendon, distance) have no equivalent and are left out.
+  for (int e = 0; e < model->neq; ++e) {
+    if (!model->eq_active0[e])
+      continue;
+    PhPhysicsJointType type;
+    switch (model->eq_type[e]) {
+    case mjEQ_CONNECT:
+      type = PhPhysicsJointType::Ball;
+      break;
+    case mjEQ_WELD:
+      type = PhPhysicsJointType::Fixed;
+      break;
+    default:
+      continue;
+    }
+    if (model->eq_objtype[e] != mjOBJ_BODY)
+      continue;
+    const int bodyA = model->eq_obj1id[e];
+    const int bodyB = model->eq_obj2id[e];
+    if (bodyA < 0 || bodyB < 0 || bodyA >= model->nbody ||
+        bodyB >= model->nbody)
+      continue;
+
+    auto constraint = std::make_shared<PhJointComponent3d>();
+    constraint->setJointType(type);
+    constraint->setConnectedBody(
+        PhRef<PhRigidBodyComponent3d>(bodyRigid[static_cast<size_t>(bodyB)]));
+    // eq_data holds the anchor in body A's frame for both kinds.
+    const mjtNum *anchor = model->eq_data + mjNEQDATA * e;
+    constraint->setAnchor({static_cast<float>(anchor[0]),
+                           static_cast<float>(anchor[1]),
+                           static_cast<float>(anchor[2])});
+    bodyNodes[static_cast<size_t>(bodyA)]->addComponent(std::move(constraint));
+  }
+
   // Actuators that drive a joint become PhActuatorComponent3d on the joint's
   // body. Non-joint transmissions (tendon/site) are skipped for now.
   for (int a = 0; a < model->nu; ++a) {
@@ -445,34 +499,38 @@ PhNode3d *importMujocoScene(const std::string &path,
         std::move(actuator));
   }
 
-  // Spatial tendons (strings/cables): a 2-site tendon becomes a
-  // PhTendonComponent3d on the root, tying two body anchors together. Tendons
-  // with more than two wrap points are skipped for now.
+  // Spatial tendons (strings/cables) become a PhTendonComponent3d on the root,
+  // routed through every site the tendon passes. Non-site wrap points (geom
+  // wrapping, pulleys) have no equivalent, so those tendons are skipped rather
+  // than routed through a path that is not theirs.
   for (int t = 0; t < model->ntendon; ++t) {
-    if (model->tendon_num[t] != 2)
+    if (model->tendon_num[t] < 2)
       continue;
     const int wrapBase = model->tendon_adr[t];
-    if (model->wrap_type[wrapBase] != mjWRAP_SITE ||
-        model->wrap_type[wrapBase + 1] != mjWRAP_SITE)
-      continue;
-    const int siteA = model->wrap_objid[wrapBase];
-    const int siteB = model->wrap_objid[wrapBase + 1];
-    auto *bodyA = bodyRigid[static_cast<size_t>(model->site_bodyid[siteA])];
-    auto *bodyB = bodyRigid[static_cast<size_t>(model->site_bodyid[siteB])];
-    if (!bodyA || !bodyB)
+    std::vector<PhPhysicsTendonAttachment> attachments;
+    bool sitesOnly = true;
+    for (int w = 0; w < model->tendon_num[t] && sitesOnly; ++w) {
+      if (model->wrap_type[wrapBase + w] != mjWRAP_SITE) {
+        sitesOnly = false;
+        break;
+      }
+      const int site = model->wrap_objid[wrapBase + w];
+      auto *body = bodyRigid[static_cast<size_t>(model->site_bodyid[site])];
+      if (!body) {
+        sitesOnly = false;
+        break;
+      }
+      attachments.push_back(
+          {body->getId(),
+           {static_cast<float>(model->site_pos[3 * site]),
+            static_cast<float>(model->site_pos[3 * site + 1]),
+            static_cast<float>(model->site_pos[3 * site + 2])}});
+    }
+    if (!sitesOnly || attachments.size() < 2)
       continue;
 
     auto tendon = std::make_shared<PhTendonComponent3d>();
-    tendon->setBodyAId(bodyA->getId());
-    tendon->setLocalAnchorA(
-        {static_cast<float>(model->site_pos[3 * siteA]),
-         static_cast<float>(model->site_pos[3 * siteA + 1]),
-         static_cast<float>(model->site_pos[3 * siteA + 2])});
-    tendon->setBodyBId(bodyB->getId());
-    tendon->setLocalAnchorB(
-        {static_cast<float>(model->site_pos[3 * siteB]),
-         static_cast<float>(model->site_pos[3 * siteB + 1]),
-         static_cast<float>(model->site_pos[3 * siteB + 2])});
+    tendon->setAttachments(std::move(attachments));
     if (model->tendon_limited[t]) {
       tendon->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
       tendon->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
@@ -492,8 +550,19 @@ PhNode3d *importMujocoScene(const std::string &path,
 
     // Collider on the body node (its localTransform is the geom's native
     // offset; the snapshot keys colliders to the body by node id).
-    auto shape = isMesh ? makeMeshAabbBox(model, meshId)
-                        : makeCollisionShape(geomType, size);
+    // The visual mesh doubles as the collision geometry; fall back to the
+    // bounding box when there is none to hand.
+    std::shared_ptr<PhCollisionShapeResource> shape;
+    if (isMesh) {
+      auto collisionMesh =
+          visuals ? visuals->getMesh(PhMujocoContainer3dResource::meshId(g))
+                  : buildMeshFromModel(model, meshId);
+      shape = makeMeshShape(model, meshId, std::move(collisionMesh));
+      if (!shape)
+        shape = makeMeshAabbBox(model, meshId);
+    } else {
+      shape = makeCollisionShape(geomType, size);
+    }
     if (shape) {
       shape->setId("mjshape_" + std::to_string(g));
       auto collider = std::make_shared<PhColliderComponent3d>();
@@ -507,6 +576,29 @@ PhNode3d *importMujocoScene(const std::string &path,
       auto material = std::make_shared<PhPhysicsMaterialResource>();
       material->setId("mjphysmat_" + std::to_string(g));
       material->setFriction(static_cast<float>(model->geom_friction[3 * g]));
+      material->setTorsionalFriction(
+          static_cast<float>(model->geom_friction[3 * g + 1]));
+      material->setRollingFriction(
+          static_cast<float>(model->geom_friction[3 * g + 2]));
+      // Contact softness is MuJoCo's own vocabulary, so it travels as backend
+      // settings on the material rather than as engine-level fields.
+      auto contact = std::make_shared<PhMujocoContactSettingsResource>();
+      contact->setTimeConstant(
+          static_cast<float>(model->geom_solref[mjNREF * g]));
+      contact->setDampingRatio(
+          static_cast<float>(model->geom_solref[mjNREF * g + 1]));
+      contact->setMinImpedance(
+          static_cast<float>(model->geom_solimp[mjNIMP * g]));
+      contact->setMaxImpedance(
+          static_cast<float>(model->geom_solimp[mjNIMP * g + 1]));
+      contact->setImpedanceWidth(
+          static_cast<float>(model->geom_solimp[mjNIMP * g + 2]));
+      contact->setImpedanceMidpoint(
+          static_cast<float>(model->geom_solimp[mjNIMP * g + 3]));
+      contact->setImpedancePower(
+          static_cast<float>(model->geom_solimp[mjNIMP * g + 4]));
+      material->setSettings(
+          PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));
       collider->setMaterial(
           PhSharedRef<PhPhysicsMaterialResource>(std::move(material)));
       bodyNode->addComponent(std::move(collider));

@@ -1,16 +1,14 @@
 #include "PhTendonComponent3d.hpp"
 #include "PhGpuPrimitiveBatch.hpp"
-#include <algorithm>
 #include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhReflection.hpp"
 #include "PhRigidBodyComponent3d.hpp"
+#include <algorithm>
+#include <vector>
 
 struct PhTendonComponent3d::Impl {
-  std::string bodyAId;
-  PhVector3f localAnchorA{0.0f, 0.0f, 0.0f};
-  std::string bodyBId;
-  PhVector3f localAnchorB{0.0f, 0.0f, 0.0f};
+  std::vector<PhPhysicsTendonAttachment> attachments;
   float minLength = 0.0f;
   float maxLength = 0.0f;
 };
@@ -19,34 +17,15 @@ PhTendonComponent3d::PhTendonComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhTendonComponent3d::~PhTendonComponent3d() = default;
 
-const std::string &PhTendonComponent3d::getBodyAId() const {
-  return _impl->bodyAId;
-}
-void PhTendonComponent3d::setBodyAId(const std::string &id) {
-  _impl->bodyAId = id;
-  notifyPropertyChanged("bodyAId");
-}
-PhVector3f PhTendonComponent3d::getLocalAnchorA() const {
-  return _impl->localAnchorA;
-}
-void PhTendonComponent3d::setLocalAnchorA(const PhVector3f &anchor) {
-  _impl->localAnchorA = anchor;
-  notifyPropertyChanged("localAnchorA");
+const std::vector<PhPhysicsTendonAttachment> &
+PhTendonComponent3d::getAttachments() const {
+  return _impl->attachments;
 }
 
-const std::string &PhTendonComponent3d::getBodyBId() const {
-  return _impl->bodyBId;
-}
-void PhTendonComponent3d::setBodyBId(const std::string &id) {
-  _impl->bodyBId = id;
-  notifyPropertyChanged("bodyBId");
-}
-PhVector3f PhTendonComponent3d::getLocalAnchorB() const {
-  return _impl->localAnchorB;
-}
-void PhTendonComponent3d::setLocalAnchorB(const PhVector3f &anchor) {
-  _impl->localAnchorB = anchor;
-  notifyPropertyChanged("localAnchorB");
+void PhTendonComponent3d::setAttachments(
+    std::vector<PhPhysicsTendonAttachment> attachments) {
+  _impl->attachments = std::move(attachments);
+  notifyPropertyChanged("attachments");
 }
 
 float PhTendonComponent3d::getMinLength() const { return _impl->minLength; }
@@ -76,29 +55,32 @@ PhNode3d *nodeForBodyId(const std::string &id) {
 } // namespace
 
 void PhTendonComponent3d::renderGizmo(const PhEditorDrawContext &context) {
-  auto *na = nodeForBodyId(_impl->bodyAId);
-  auto *nb = nodeForBodyId(_impl->bodyBId);
-  if (!na || !nb)
-    return;
-
-  auto worldPoint = [](PhNode3d *node, const PhVector3f &local) {
+  std::vector<PhVector3f> points;
+  points.reserve(_impl->attachments.size());
+  for (const auto &attachment : _impl->attachments) {
+    auto *node = nodeForBodyId(attachment.bodyId);
+    if (!node)
+      return; // an incomplete path would draw a cable that is not there
+    const auto &local = attachment.localAnchor;
     const auto p = node->getWorldMatrix() *
                    PhVector4f(local.x(), local.y(), local.z(), 1.0f);
-    return PhVector3f(p(0), p(1), p(2));
-  };
-  const PhVector3f pa = worldPoint(na, _impl->localAnchorA);
-  const PhVector3f pb = worldPoint(nb, _impl->localAnchorB);
+    points.emplace_back(p(0), p(1), p(2));
+  }
+  if (points.size() < 2)
+    return;
 
-  // A taut cord between the two attachment sites, drawn as a rounded capsule
-  // line with small solid site spheres at each end (MuJoCo's spatial-tendon look
-  // for a two-site tendon). Sphere radius scales with the cord length so it
-  // reads at any model scale.
+  // A taut cord along the path, with small solid spheres at the attachment
+  // points (MuJoCo's spatial-tendon look). Sphere radius scales with the total
+  // length so it reads at any model scale.
   const PhColor color(0.92f, 0.92f, 0.96f, 1.0f);
-  const float span = (pb - pa).norm();
+  float span = 0.0f;
+  for (size_t i = 1; i < points.size(); ++i)
+    span += (points[i] - points[i - 1]).norm();
   const float siteRadius = std::clamp(span * 0.02f, 0.004f, 0.05f);
-  context.batch.addLine(pa, pb, 3.5f, color);
-  context.batch.addSphere(pa, siteRadius, color);
-  context.batch.addSphere(pb, siteRadius, color);
+  for (size_t i = 1; i < points.size(); ++i)
+    context.batch.addLine(points[i - 1], points[i], 3.5f, color);
+  for (const auto &point : points)
+    context.batch.addSphere(point, siteRadius, color);
 }
 
 PH_REGISTRATION {
@@ -110,14 +92,8 @@ PH_REGISTRATION {
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
       .type_meta("requiresFeature", "Tendons")
-      .property("bodyAId", &PhTendonComponent3d::getBodyAId,
-                &PhTendonComponent3d::setBodyAId)
-      .property("localAnchorA", &PhTendonComponent3d::getLocalAnchorA,
-                &PhTendonComponent3d::setLocalAnchorA)
-      .property("bodyBId", &PhTendonComponent3d::getBodyBId,
-                &PhTendonComponent3d::setBodyBId)
-      .property("localAnchorB", &PhTendonComponent3d::getLocalAnchorB,
-                &PhTendonComponent3d::setLocalAnchorB)
+      .property("attachments", &PhTendonComponent3d::getAttachments,
+                &PhTendonComponent3d::setAttachments)
       .property("minLength", &PhTendonComponent3d::getMinLength,
                 &PhTendonComponent3d::setMinLength)
       .property("maxLength", &PhTendonComponent3d::getMaxLength,

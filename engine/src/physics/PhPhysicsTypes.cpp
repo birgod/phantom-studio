@@ -1,4 +1,5 @@
 #include "PhPhysicsTypes.hpp"
+#include "PhReflection.hpp"
 #include <utility>
 
 const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
@@ -46,4 +47,20 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       return true;
     }
   return false;
+}
+
+PH_REGISTRATION {
+  PhType<PhPhysicsTendonAttachment>("PhPhysicsTendonAttachment")
+      .constructor<>()
+      .property(
+          "bodyId", [](const PhPhysicsTendonAttachment &a) { return a.bodyId; },
+          [](PhPhysicsTendonAttachment &a, const std::string &v) {
+            a.bodyId = v;
+          })
+      .property(
+          "localAnchor",
+          [](const PhPhysicsTendonAttachment &a) { return a.localAnchor; },
+          [](PhPhysicsTendonAttachment &a, const PhVector3f &v) {
+            a.localAnchor = v;
+          });
 }

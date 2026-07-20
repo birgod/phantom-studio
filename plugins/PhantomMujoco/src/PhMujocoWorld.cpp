@@ -1,5 +1,7 @@
 #include "PhMujocoWorld.hpp"
+#include "PhMujocoContactSettingsResource.hpp"
 #include "PhMujocoSettingsResource.hpp"
+#include <PhMesh3d.hpp>
 
 #include <algorithm>
 #include <array>
@@ -156,6 +158,12 @@ float shapeVolume(const PhCollisionShapeDesc &shape) {
   return 0.0f;
 }
 
+// Shapes whose geometry comes from a mesh rather than from parameters.
+bool usesMeshGeometry(PhCollisionShapeType type) {
+  return type == PhCollisionShapeType::ConvexHull ||
+         type == PhCollisionShapeType::TriangleMesh;
+}
+
 const char *geomTypeForShape(PhCollisionShapeType type) {
   switch (type) {
   case PhCollisionShapeType::Box:
@@ -172,6 +180,7 @@ const char *geomTypeForShape(PhCollisionShapeType type) {
     return "plane";
   case PhCollisionShapeType::ConvexHull:
   case PhCollisionShapeType::TriangleMesh:
+    return "mesh";
   case PhCollisionShapeType::HeightField:
     return "box";
   }
@@ -275,9 +284,16 @@ struct PhMujocoWorld::Impl {
       return "slide";
     case PhPhysicsJointType::Ball:
       return "ball";
-    default: // Hinge / Fixed / Generic6Dof -> hinge best effort
+    default: // Hinge / Generic6Dof -> hinge best effort
       return "hinge";
     }
+  }
+
+  // A fixed joint is the absence of a degree of freedom: MuJoCo welds a body to
+  // its parent by giving it no joint at all. Emitting a hinge instead -- which
+  // is what a catch-all mapping does -- lets a welded body swing freely.
+  static bool isWeld(PhPhysicsJointType t) {
+    return t == PhPhysicsJointType::Fixed;
   }
 
   // Emit one body's geoms; returns whether any geom was written.
@@ -313,16 +329,37 @@ struct PhMujocoWorld::Impl {
       const auto geomName = safeName("geom", geomIndex++);
       geomRecordsByName[geomName] = {body.bodyId, body.nodeId,
                                      collider.colliderId};
-      float friction = 0.6f;
+      // MuJoCo states friction as sliding / torsional / rolling.
+      PhPhysicsMaterialDesc contact;
       auto materialIt = materialsById.find(collider.materialId);
       if (materialIt != materialsById.end())
-        friction = materialIt->second.friction;
+        contact = materialIt->second;
+      // A mesh geom takes its extent from the asset, so it carries a mesh
+      // reference where the others carry a size.
+      const auto meshNameIt = meshNamesByShapeId.find(shape.shapeId);
+      const bool asMesh = meshNameIt != meshNamesByShapeId.end();
       xml << indent << "  <geom name=\"" << xmlEscape(geomName) << "\" type=\""
-          << geomTypeForShape(shape.type) << "\" size=\"" << sizeForShape(shape)
-          << "\" pos=\"" << vec3(collider.localTransform.position())
+          << (asMesh ? "mesh" : geomTypeForShape(shape.type)) << "\" ";
+      if (asMesh)
+        xml << "mesh=\"" << xmlEscape(meshNameIt->second) << "\"";
+      else
+        xml << "size=\"" << sizeForShape(shape) << "\"";
+      xml << " pos=\"" << vec3(collider.localTransform.position())
           << "\" quat=\"" << quat(collider.localTransform.rotation())
-          << "\" friction=\"" << std::setprecision(9) << friction
-          << " 0.005 0.0001\"";
+          << "\" friction=\"" << std::setprecision(9) << contact.friction << ' '
+          << contact.torsionalFriction << ' ' << contact.rollingFriction
+          << "\"";
+      // Contact softness, when the material carries our own settings. Another
+      // backend's leave MuJoCo's defaults in place.
+      if (const auto *cs =
+              dynamic_cast<const PhMujocoContactSettingsResource *>(
+                  contact.settings.get())) {
+        xml << " solref=\"" << cs->getTimeConstant() << ' '
+            << cs->getDampingRatio() << "\" solimp=\"" << cs->getMinImpedance()
+            << ' ' << cs->getMaxImpedance() << ' ' << cs->getImpedanceWidth()
+            << ' ' << cs->getImpedanceMidpoint() << ' '
+            << cs->getImpedancePower() << "\"";
+      }
       // Ambient-fluid drag + buoyancy (e.g. a balloon in air) using this geom's
       // shape as the displaced ellipsoid.
       if (body.fluidInteraction)
@@ -369,7 +406,7 @@ struct PhMujocoWorld::Impl {
                        std::vector<std::pair<std::string, PhVector3f>>>
         sitesByBody;
     struct TendonEntry {
-      std::string siteA, siteB;
+      std::vector<std::string> sites;
       const PhPhysicsTendonDesc *desc;
     };
     std::vector<TendonEntry> tendonEntries;
@@ -393,10 +430,17 @@ struct PhMujocoWorld::Impl {
       return name;
     };
     for (const auto &tn : snapshot.tendons) {
-      if (!bodyById.count(tn.bodyA) || !bodyById.count(tn.bodyB))
+      // Every waypoint must resolve; a gap would silently shorten the path.
+      bool routable = tn.attachments.size() >= 2;
+      for (const auto &attachment : tn.attachments)
+        routable = routable && bodyById.count(attachment.bodyId) > 0;
+      if (!routable)
         continue;
-      tendonEntries.push_back({siteFor(tn.bodyA, tn.localAnchorA),
-                               siteFor(tn.bodyB, tn.localAnchorB), &tn});
+      std::vector<std::string> sites;
+      sites.reserve(tn.attachments.size());
+      for (const auto &attachment : tn.attachments)
+        sites.push_back(siteFor(attachment.bodyId, attachment.localAnchor));
+      tendonEntries.push_back({std::move(sites), &tn});
     }
 
     std::ostringstream xml;
@@ -412,6 +456,35 @@ struct PhMujocoWorld::Impl {
           << snapshot.world.fluidViscosity << "\" integrator=\"implicit\"";
     }
     xml << "/>\n";
+
+    // Mesh-backed shapes become <asset> meshes; MuJoCo builds the convex hull
+    // from the vertices, which is what makes a mesh collider follow the actual
+    // geometry instead of a bounding box.
+    meshNamesByShapeId.clear();
+    std::ostringstream assets;
+    for (const auto &[shapeId, shape] : shapesById) {
+      if (!usesMeshGeometry(shape.type) || !shape.mesh ||
+          !shape.mesh->isValid())
+        continue;
+      const std::string meshName =
+          safeName("mesh", static_cast<int>(meshNamesByShapeId.size()));
+      assets << "    <mesh name=\"" << xmlEscape(meshName) << "\" vertex=\"";
+      const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
+          shape.mesh->getVertexData().data());
+      const uint32_t count = shape.mesh->getVertexCount();
+      assets << std::setprecision(9);
+      for (uint32_t i = 0; i < count; ++i) {
+        if (i)
+          assets << ' ';
+        assets << vertices[i].position.x() << ' ' << vertices[i].position.y()
+               << ' ' << vertices[i].position.z();
+      }
+      assets << "\"/>\n";
+      meshNamesByShapeId[shapeId] = meshName;
+    }
+    if (!meshNamesByShapeId.empty())
+      xml << "  <asset>\n" << assets.str() << "  </asset>\n";
+
     xml << "  <worldbody>\n";
 
     int bodyIndex = 0;
@@ -449,6 +522,8 @@ struct PhMujocoWorld::Impl {
           auto jit = jointsByChild.find(body.bodyId);
           if (jit != jointsByChild.end() && !jit->second.empty()) {
             for (const auto *j : jit->second) {
+              if (isWeld(j->type))
+                continue; // welded: no degree of freedom to emit
               const auto jointName = safeName("joint", jointIndex++);
               jointNamesById[j->jointId] = jointName;
               xml << indent << "  <joint name=\"" << xmlEscape(jointName)
@@ -508,8 +583,8 @@ struct PhMujocoWorld::Impl {
           xml << " range=\"" << std::setprecision(9) << te.desc->minLength
               << ' ' << te.desc->maxLength << "\" limited=\"true\"";
         xml << ">\n";
-        xml << "      <site site=\"" << xmlEscape(te.siteA) << "\"/>\n";
-        xml << "      <site site=\"" << xmlEscape(te.siteB) << "\"/>\n";
+        for (const auto &site : te.sites)
+          xml << "      <site site=\"" << xmlEscape(site) << "\"/>\n";
         xml << "    </spatial>\n";
       }
       xml << "  </tendon>\n";
@@ -675,6 +750,7 @@ struct PhMujocoWorld::Impl {
   mjModel *model = nullptr;
   mjData *data = nullptr;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
+  std::unordered_map<std::string, std::string> meshNamesByShapeId;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
       collidersByNodeId;

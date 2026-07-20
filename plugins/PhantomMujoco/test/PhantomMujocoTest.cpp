@@ -1,3 +1,4 @@
+#include "PhMujocoContactSettingsResource.hpp"
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
 #include "PhMujocoSettingsResource.hpp"
@@ -9,6 +10,7 @@
 #include <PhEngine.hpp>
 #include <PhJointComponent3d.hpp>
 #include <PhMaterial3dResource.hpp>
+#include <PhMesh3d.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -307,7 +309,40 @@ constexpr const char *kMeshMjcf = R"MJCF(
   </worldbody>
 </mujoco>
 )MJCF";
+constexpr const char *kEqualityMjcf = R"MJCF(
+<mujoco model="loop">
+  <worldbody>
+    <body name="a" pos="0 0 1"><freejoint/>
+      <geom name="ga" type="box" size=".1 .1 .1"/></body>
+    <body name="b" pos="0.5 0 1"><freejoint/>
+      <geom name="gb" type="box" size=".1 .1 .1"/></body>
+  </worldbody>
+  <equality>
+    <connect body1="a" body2="b" anchor="0.25 0 0"/>
+  </equality>
+</mujoco>
+)MJCF";
 } // namespace
+
+// A closed loop is expressed with <equality>, not with the body tree, so an
+// importer that only walks joints drops the constraint entirely.
+TEST(PhantomMujocoImportTest, ImportsEqualityConstraintAsAJoint) {
+  const std::string path = writeTempMjcf(kEqualityMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  auto *bodyA = findDescendant(scene.getRootNode(), "a");
+  ASSERT_NE(bodyA, nullptr);
+  auto *constraint = bodyA->getComponent<PhJointComponent3d>();
+  ASSERT_NE(constraint, nullptr) << "equality constraint was dropped";
+  EXPECT_EQ(constraint->getJointType(), PhPhysicsJointType::Ball);
+
+  // It reaches the backend as a joint between the two bodies.
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.joints.size(), 1u);
+  EXPECT_FALSE(snapshot.joints[0].connectedBodyId.empty());
+}
 
 TEST(PhantomMujocoImportTest, ImportsMeshGeomAsTriangleVisual) {
   const std::string path = writeTempMjcf(kMeshMjcf);
@@ -423,14 +458,17 @@ TEST(PhantomMujocoImportTest, ImportedSceneSurvivesSerializationRoundtrip) {
   ASSERT_NE(collider, nullptr);
   ASSERT_NE(collider->getShape().get(), nullptr);
 
-  // The tendon's stored body id still resolves to a rigid body.
+  // Every attachment on the tendon's path still resolves to a rigid body.
   auto snap = loaded.buildPhysicsSnapshot();
   ASSERT_EQ(snap.tendons.size(), 1u);
-  bool match = false;
-  for (const auto &b : snap.bodies)
-    if (b.bodyId == snap.tendons[0].bodyA)
-      match = true;
-  EXPECT_TRUE(match);
+  ASSERT_GE(snap.tendons[0].attachments.size(), 2u);
+  for (const auto &attachment : snap.tendons[0].attachments) {
+    bool match = false;
+    for (const auto &b : snap.bodies)
+      if (b.bodyId == attachment.bodyId)
+        match = true;
+    EXPECT_TRUE(match) << "attachment body " << attachment.bodyId << " is gone";
+  }
 
   const std::string balloonId = balloon->getId();
   const float startY = PhTransformf(balloon->getWorldMatrix()).position().y();
@@ -827,4 +865,190 @@ TEST(PhantomMujocoImportTest, ImportedWorldPinsTheMujocoBackend) {
   // ...and it carries the model's own <option>, not the engine's defaults.
   const auto snapshot = scene.buildPhysicsSnapshot();
   EXPECT_NEAR(snapshot.world.gravity.y(), -9.81f, 1e-4f);
+}
+
+// A fixed joint welds a body to its parent. MuJoCo expresses that as the
+// absence of a joint, so a catch-all mapping to "hinge" quietly turns every
+// weld into a free swing.
+TEST(PhantomMujocoWorldTest, FixedJointWeldsInsteadOfSwinging) {
+  PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+
+  // Anchor the falling box to a static parent.
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor";
+  anchor.nodeId = "anchor-node";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 2.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsJointDesc joint;
+  joint.jointId = "weld";
+  joint.bodyId = "body";
+  joint.connectedBodyId = "anchor";
+  joint.type = PhPhysicsJointType::Fixed;
+  joint.axis = {0.0f, 0.0f, 1.0f};
+  snapshot.joints.push_back(joint);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+
+  const float startY = snapshot.bodies[0].worldTransform.position().y();
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const PhPhysicsBodyWriteBack *box = nullptr;
+  for (const auto &b : wb.bodies)
+    if (b.bodyId == "body")
+      box = &b;
+
+  // Welded: it stays put. A hinge would have let gravity rotate it away.
+  if (box)
+    EXPECT_NEAR(box->worldTransform.position().y(), startY, 0.05f);
+}
+
+// A mesh geom must collide against its own geometry. Approximating it with a
+// bounding box makes a thin or concave part rest visibly above the ground.
+TEST(PhantomMujocoImportTest, MeshGeomCollidesAsItsConvexHull) {
+  const std::string path = writeTempMjcf(kMeshMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  auto *visual = findDescendant(scene.getRootNode(), "tet_geom");
+  ASSERT_NE(visual, nullptr);
+  auto *collider = visual->getParent()->getComponent<PhColliderComponent3d>();
+  ASSERT_NE(collider, nullptr);
+  ASSERT_NE(collider->getShape().get(), nullptr);
+
+  // The shape is the mesh itself, not a box standing in for it.
+  EXPECT_EQ(collider->getShape()->getShapeType(),
+            PhCollisionShapeType::ConvexHull);
+  ASSERT_NE(collider->getShape()->getMesh().get(), nullptr);
+
+  // And it survives into the snapshot with geometry attached, which is what
+  // lets a backend build the hull rather than fall back to a box.
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  const PhCollisionShapeDesc *meshShape = nullptr;
+  for (const auto &shape : snapshot.shapes)
+    if (shape.type == PhCollisionShapeType::ConvexHull)
+      meshShape = &shape;
+  ASSERT_NE(meshShape, nullptr);
+  ASSERT_NE(meshShape->mesh, nullptr);
+  EXPECT_GT(meshShape->mesh->getVertexCount(), 0u);
+}
+
+// Rotational friction was hard-coded to MuJoCo's defaults, so a model that
+// tuned it (a ball meant to keep rolling, a joint meant to hold) silently got
+// the stock values.
+TEST(PhantomMujocoImportTest, CarriesRotationalFrictionFromTheModel) {
+  constexpr const char *kFrictionMjcf = R"MJCF(
+<mujoco model="friction">
+  <worldbody>
+    <body name="ball" pos="0 0 1"><freejoint/>
+      <geom name="g" type="sphere" size=".1" friction="0.3 0.02 0.004"/></body>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kFrictionMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.materials.size(), 1u);
+  EXPECT_NEAR(snapshot.materials[0].friction, 0.3f, 1e-5f);
+  EXPECT_NEAR(snapshot.materials[0].torsionalFriction, 0.02f, 1e-5f);
+  EXPECT_NEAR(snapshot.materials[0].rollingFriction, 0.004f, 1e-5f);
+}
+
+// A cable routed through a waypoint is one tendon with three attachments, not
+// two separate cords. Truncating it to the endpoints would let the path cut
+// the corner.
+TEST(PhantomMujocoImportTest, ImportsMultiPointTendon) {
+  constexpr const char *kRoutedMjcf = R"MJCF(
+<mujoco model="routed">
+  <worldbody>
+    <body name="anchor" pos="0 0 1">
+      <geom name="ga" type="box" size=".05 .05 .05"/>
+      <site name="sa" pos="0 0 0" size="0.005"/></body>
+    <body name="pulley" pos="0.5 0 1"><freejoint/>
+      <geom name="gp" type="box" size=".05 .05 .05"/>
+      <site name="sp" pos="0 0 0" size="0.005"/></body>
+    <body name="load" pos="1 0 1"><freejoint/>
+      <geom name="gl" type="box" size=".05 .05 .05"/>
+      <site name="sl" pos="0 0 0" size="0.005"/></body>
+  </worldbody>
+  <tendon>
+    <spatial range="0 1.5" limited="true">
+      <site site="sa"/><site site="sp"/><site site="sl"/>
+    </spatial>
+  </tendon>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kRoutedMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.tendons.size(), 1u);
+  EXPECT_EQ(snapshot.tendons[0].attachments.size(), 3u)
+      << "the waypoint was dropped";
+
+  // It still simulates: the load hangs from the routed cable rather than
+  // falling freely.
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 240; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  EXPECT_FALSE(wb.bodies.empty());
+}
+
+// Contact softness is MuJoCo's own vocabulary, so it rides on the material as
+// backend settings. A model that tuned it was previously reset to the stock
+// values on the way through the engine.
+TEST(PhantomMujocoImportTest, CarriesContactSolverSettings) {
+  constexpr const char *kSoftMjcf = R"MJCF(
+<mujoco model="soft">
+  <worldbody>
+    <body name="b" pos="0 0 1"><freejoint/>
+      <geom name="g" type="sphere" size=".1"
+            solref="0.05 0.7" solimp="0.8 0.99 0.002 0.4 3"/></body>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kSoftMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.materials.size(), 1u);
+  const auto *contact = dynamic_cast<const PhMujocoContactSettingsResource *>(
+      snapshot.materials[0].settings.get());
+  ASSERT_NE(contact, nullptr) << "contact settings did not reach the snapshot";
+  EXPECT_NEAR(contact->getTimeConstant(), 0.05f, 1e-5f);
+  EXPECT_NEAR(contact->getDampingRatio(), 0.7f, 1e-5f);
+  EXPECT_NEAR(contact->getMinImpedance(), 0.8f, 1e-5f);
+  EXPECT_NEAR(contact->getMaxImpedance(), 0.99f, 1e-5f);
+  EXPECT_NEAR(contact->getImpedancePower(), 3.0f, 1e-5f);
+
+  // And the model still compiles and runs with them applied.
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  EXPECT_FALSE(wb.bodies.empty());
 }

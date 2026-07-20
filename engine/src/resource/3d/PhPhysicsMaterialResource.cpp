@@ -4,8 +4,11 @@
 
 struct PhPhysicsMaterialResource::Impl {
   float friction = 0.6f;
+  float torsionalFriction = 0.005f;
+  float rollingFriction = 0.0001f;
   float restitution = 0.0f;
   float density = 1.0f;
+  PhSharedRef<PhPhysicsSettingsResource> settings;
 };
 
 PhPhysicsMaterialResource::PhPhysicsMaterialResource()
@@ -45,6 +48,43 @@ void PhPhysicsMaterialResource::setDensity(float density) {
   notifyPropertyChanged("density");
 }
 
+float PhPhysicsMaterialResource::getTorsionalFriction() const {
+  return _impl->torsionalFriction;
+}
+
+void PhPhysicsMaterialResource::setTorsionalFriction(float friction) {
+  friction = std::max(0.0f, friction);
+  if (_impl->torsionalFriction == friction)
+    return;
+  _impl->torsionalFriction = friction;
+  notifyPropertyChanged("torsionalFriction");
+}
+
+float PhPhysicsMaterialResource::getRollingFriction() const {
+  return _impl->rollingFriction;
+}
+
+void PhPhysicsMaterialResource::setRollingFriction(float friction) {
+  friction = std::max(0.0f, friction);
+  if (_impl->rollingFriction == friction)
+    return;
+  _impl->rollingFriction = friction;
+  notifyPropertyChanged("rollingFriction");
+}
+
+PhSharedRef<PhPhysicsSettingsResource>
+PhPhysicsMaterialResource::getSettings() const {
+  return _impl->settings;
+}
+
+void PhPhysicsMaterialResource::setSettings(
+    PhSharedRef<PhPhysicsSettingsResource> settings) {
+  if (_impl->settings.get() == settings.get())
+    return;
+  _impl->settings = std::move(settings);
+  notifyPropertyChanged("settings");
+}
+
 PH_REGISTRATION {
   PhType<PhPhysicsMaterialResource>("PhPhysicsMaterialResource")
       .type_meta("category", "Physics")
@@ -52,8 +92,17 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .property("friction", &PhPhysicsMaterialResource::getFriction,
                 &PhPhysicsMaterialResource::setFriction)
+      .property("torsionalFriction",
+                &PhPhysicsMaterialResource::getTorsionalFriction,
+                &PhPhysicsMaterialResource::setTorsionalFriction)
+      .property("rollingFriction",
+                &PhPhysicsMaterialResource::getRollingFriction,
+                &PhPhysicsMaterialResource::setRollingFriction)
       .property("restitution", &PhPhysicsMaterialResource::getRestitution,
                 &PhPhysicsMaterialResource::setRestitution)
       .property("density", &PhPhysicsMaterialResource::getDensity,
-                &PhPhysicsMaterialResource::setDensity);
+                &PhPhysicsMaterialResource::setDensity)
+      .property("settings", &PhPhysicsMaterialResource::getSettings,
+                &PhPhysicsMaterialResource::setSettings)
+      .property_meta("owned", PhVariant(true));
 }

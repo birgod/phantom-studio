@@ -1048,9 +1048,9 @@ TEST(PhScene3dTest, TendonReferencesSurviveSerialization) {
   PhScene3d scene;
   auto *node = scene.createNode("Tendon");
   auto tendon = std::make_shared<PhTendonComponent3d>();
-  tendon->setBodyAId("bodyA");
-  tendon->setBodyBId("bodyB");
-  tendon->setLocalAnchorA({0.1f, 0.2f, 0.3f});
+  tendon->setAttachments({{"bodyA", {0.1f, 0.2f, 0.3f}},
+                          {"waypoint", {0.0f, 0.5f, 0.0f}},
+                          {"bodyB", {0.0f, 0.0f, 0.0f}}});
   tendon->setMinLength(0.0f);
   tendon->setMaxLength(0.6f);
   node->addComponent(std::move(tendon));
@@ -1059,16 +1059,20 @@ TEST(PhScene3dTest, TendonReferencesSurviveSerialization) {
   PhScene3d loaded;
   ASSERT_TRUE(PhScene3dArchive::loadScene(loaded, archive, nullptr, nullptr));
 
-  // The body references (plain string ids) and range survive the round trip.
+  // The whole routed path (body ids and anchors) and the range survive the
+  // round trip, waypoints included.
   PhTendonComponent3d *restored = nullptr;
   for (auto *child : loaded.getRootNode()->getChildren())
     if (auto *t = child->getComponent<PhTendonComponent3d>())
       restored = t;
   ASSERT_NE(restored, nullptr);
-  EXPECT_EQ(restored->getBodyAId(), "bodyA");
-  EXPECT_EQ(restored->getBodyBId(), "bodyB");
+  ASSERT_EQ(restored->getAttachments().size(), 3u);
+  EXPECT_EQ(restored->getAttachments()[0].bodyId, "bodyA");
+  EXPECT_EQ(restored->getAttachments()[1].bodyId, "waypoint");
+  EXPECT_EQ(restored->getAttachments()[2].bodyId, "bodyB");
   EXPECT_NEAR(restored->getMaxLength(), 0.6f, 1e-5f);
-  EXPECT_NEAR(restored->getLocalAnchorA().x(), 0.1f, 1e-5f);
+  EXPECT_NEAR(restored->getAttachments()[0].localAnchor.x(), 0.1f, 1e-5f);
+  EXPECT_NEAR(restored->getAttachments()[1].localAnchor.y(), 0.5f, 1e-5f);
 }
 
 TEST(PhScene3dTest, PhysicsWriteBackPreservesParentLink) {

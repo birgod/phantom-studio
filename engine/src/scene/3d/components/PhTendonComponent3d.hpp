@@ -2,15 +2,17 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhPhysicsTypes.hpp"
 #include "PhVector.hpp"
 #include <memory>
 #include <string>
+#include <vector>
 
-// A 2-point spatial tendon (string/cable) tying an anchor on body A to an anchor
-// on body B, constraining their distance to [minLength, maxLength]. Used e.g.
-// for the strings tethering balloons to a weight. The bodies are referenced by
-// their rigid-body ids (serialized as plain strings, so they survive save/load
-// without needing intra-scene reference resolution).
+// A 2-point spatial tendon (string/cable) tying an anchor on body A to an
+// anchor on body B, constraining their distance to [minLength, maxLength]. Used
+// e.g. for the strings tethering balloons to a weight. The bodies are
+// referenced by their rigid-body ids (serialized as plain strings, so they
+// survive save/load without needing intra-scene reference resolution).
 class PH_API PhTendonComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -23,22 +25,17 @@ public:
   PhTendonComponent3d(const PhTendonComponent3d &) = delete;
   PhTendonComponent3d &operator=(const PhTendonComponent3d &) = delete;
 
-  const std::string &getBodyAId() const;
-  void setBodyAId(const std::string &id);
-  PhVector3f getLocalAnchorA() const;
-  void setLocalAnchorA(const PhVector3f &anchor);
-
-  const std::string &getBodyBId() const;
-  void setBodyBId(const std::string &id);
-  PhVector3f getLocalAnchorB() const;
-  void setLocalAnchorB(const PhVector3f &anchor);
+  // Ordered path of the cable. Two entries is a straight cord between them;
+  // more route it through waypoints.
+  const std::vector<PhPhysicsTendonAttachment> &getAttachments() const;
+  void setAttachments(std::vector<PhPhysicsTendonAttachment> attachments);
 
   float getMinLength() const;
   void setMinLength(float length);
   float getMaxLength() const;
   void setMaxLength(float length);
 
-  // Draw the cable as a line between the two world anchors, with a marker at
-  // each end (the attachment points).
+  // Draw the cable as a polyline through its world anchors, with a marker at
+  // each attachment point.
   void renderGizmo(const PhEditorDrawContext &context) override;
 };

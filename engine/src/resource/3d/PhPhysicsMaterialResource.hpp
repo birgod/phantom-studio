@@ -1,6 +1,8 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhPhysicsSettingsResource.hpp"
+#include "PhRef.hpp"
 #include "PhResource.hpp"
 
 class PH_API PhPhysicsMaterialResource : public PhResource {
@@ -19,9 +21,21 @@ public:
   float getFriction() const;
   void setFriction(float friction);
 
+  // Resistance to spinning in place and to rolling, respectively. Zero on both
+  // is a frictionless-rotation contact: a ball never stops rolling.
+  float getTorsionalFriction() const;
+  void setTorsionalFriction(float friction);
+  float getRollingFriction() const;
+  void setRollingFriction(float friction);
+
   float getRestitution() const;
   void setRestitution(float restitution);
 
   float getDensity() const;
   void setDensity(float density);
+
+  // Contact tuning for whichever backend runs this material. Serialized inline,
+  // so a material keeps it without anyone authoring a separate asset.
+  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
 };

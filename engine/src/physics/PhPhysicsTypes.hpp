@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class PhMesh3d;
 class PhPhysicsSettingsResource;
 
 enum class PhPhysicsBodyMotion {
@@ -87,7 +88,16 @@ struct PH_API PhPhysicsWorldDesc {
 
 struct PH_API PhPhysicsMaterialDesc {
   std::string materialId;
+  // Sliding friction, plus the two rotational components a contact resists.
+  // Defaults match MuJoCo's, which are conservative enough that a backend
+  // ignoring them behaves as before.
   float friction = 0.6f;
+  float torsionalFriction = 0.005f;
+  float rollingFriction = 0.0001f;
+  // Backend-specific contact tuning (solver reference/impedance and the like),
+  // opaque to the engine exactly as PhPhysicsWorldDesc::settings is. Contact
+  // response models differ too much between engines to have a shared form.
+  std::shared_ptr<PhPhysicsSettingsResource> settings;
   float restitution = 0.0f;
   float density = 1.0f;
 };
@@ -99,6 +109,10 @@ struct PH_API PhCollisionShapeDesc {
   float radius = 0.5f;
   float height = 1.0f;
   std::string meshId;
+  // Geometry for ConvexHull / TriangleMesh, carried by value because a backend
+  // has no way to resolve meshId on its own. Without it those shapes can only
+  // be approximated by a box.
+  std::shared_ptr<const PhMesh3d> mesh;
 };
 
 struct PH_API PhPhysicsColliderDesc {
@@ -165,12 +179,19 @@ struct PH_API PhPhysicsActuatorDesc {
 
 // A 2-point spatial tendon (a string/cable) constraining the distance between
 // two attachment points on two bodies to [minLength, maxLength].
+// One end or waypoint of a tendon: a point fixed to a body.
+struct PH_API PhPhysicsTendonAttachment {
+  std::string bodyId;
+  PhVector3f localAnchor{0.0f, 0.0f, 0.0f};
+};
+
+// A spatial tendon (string/cable) constraining the total path length through
+// its attachments to [minLength, maxLength]. Two attachments is a straight
+// cord; more route it through waypoints, which is how a cable-driven mechanism
+// is described.
 struct PH_API PhPhysicsTendonDesc {
   std::string tendonId;
-  std::string bodyA;
-  PhVector3f localAnchorA{0.0f, 0.0f, 0.0f};
-  std::string bodyB;
-  PhVector3f localAnchorB{0.0f, 0.0f, 0.0f};
+  std::vector<PhPhysicsTendonAttachment> attachments;
   float minLength = 0.0f;
   float maxLength = 0.0f; // minLength == maxLength => unconstrained
 };
