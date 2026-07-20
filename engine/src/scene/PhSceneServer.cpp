@@ -269,7 +269,7 @@ bool PhSceneServer::stepScene(const std::string &sceneId) {
   auto runtime = getRuntimeForSceneId(sceneId);
   if (!runtime)
     return false;
-  runtime->runTaskSync([](PhScene &scene) { scene.step(); });
+  runtime->stepOnce();
   return true;
 }
 

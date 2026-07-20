@@ -21,21 +21,53 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <map>
 #include <unordered_set>
 
 namespace {
 
 // Bridge object references <-> stable ids using the resource/asset servers.
-PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as) {
+// `capture` records every reference written (in-process round trips reconnect
+// through it); `lookup` is consulted before the servers when restoring.
+PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
+                                  PhArchiveRefTable *capture = nullptr,
+                                  const PhArchiveRefTable *lookup = nullptr) {
   PhArchiveRefResolver r;
-  r.idOf = [](const PhVariant &v) -> std::string {
-    if (auto sp = v.getObjectRef())
-      return std::static_pointer_cast<PhObject>(sp)->getId();
-    return {};
+  r.idOf = [capture, next = std::make_shared<uint64_t>(0)](
+               const PhVariant &v) -> std::string {
+    auto sp = v.getObjectRef();
+    if (!sp)
+      return {};
+    std::string id = std::static_pointer_cast<PhObject>(sp)->getId();
+    if (!capture)
+      return id;
+    // An unidentified object (an importer's generated material, say) has no key
+    // to write. For an in-process round trip a synthetic one is enough, since
+    // the table -- not a server lookup -- is what reconnects it. Such keys are
+    // meaningless on disk, which is why they are minted only while capturing.
+    if (id.empty())
+      id = "__live_" + std::to_string((*next)++);
+    capture->insert_or_assign(id, v);
+    return id;
   };
-  r.resolve = [rs, as](const std::string &id, PhTypeInfo *type) -> PhVariant {
+  r.resolve = [rs, as, lookup](const std::string &id,
+                               PhTypeInfo *type) -> PhVariant {
     if (id.empty())
       return {};
+
+    const std::type_info *want = type ? &type->getTypeInfo() : &typeid(void);
+
+    // A remembered instance wins: it is the object the archive was made from,
+    // and it may never have been published to the servers at all. Re-tag it to
+    // the requested type -- the table holds the concrete type, while the
+    // property may be declared in terms of a base.
+    if (lookup)
+      if (auto it = lookup->find(id); it != lookup->end()) {
+        if (auto sp = it->second.getObjectRef())
+          return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(sp),
+                                          want);
+        return it->second;
+      }
     PhResourceServer *res =
         rs ? rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
     PhAssetServer *assets =
@@ -109,6 +141,107 @@ PhNode3d *createNodeImpl(const PhArchive &node,
         n->addChild(child);
 
   return n;
+}
+
+std::string archivedId(const PhArchive &node) {
+  const PhArchive *id = node.find("id");
+  return id ? id->asString() : std::string();
+}
+
+// PhScene3d::runtimeCamera is a raw pointer with no destruction hook, so a
+// subtree about to be deleted has to give it up first.
+void releaseRuntimeCamera(PhNode3d &doomed) {
+  auto *scene = dynamic_cast<PhScene3d *>(doomed.getScene());
+  if (!scene)
+    return;
+  const PhCameraComponent3d *camera = scene->getRuntimeCamera();
+  if (!camera)
+    return;
+
+  auto contains = [](auto &self, const PhNode3d &node,
+                     const PhCameraComponent3d *target) -> bool {
+    for (auto *c : node.getComponents<PhCameraComponent3d>())
+      if (c == target)
+        return true;
+    for (auto *child : node.getChildren())
+      if (child && self(self, *child, target))
+        return true;
+    return false;
+  };
+
+  if (contains(contains, doomed, camera))
+    scene->setRuntimeCamera(nullptr);
+}
+
+void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
+                     const PhArchiveRefResolver &refs);
+
+// Diffs the serializable children of `parent` against the archive array by
+// object id. Sibling order is intentionally not restored: only the editor
+// reorders siblings, and it does so outside of a play session.
+void restoreChildrenImpl(PhNode3d &parent, const PhArchive *children,
+                         const PhArchiveRefResolver &refs) {
+  std::map<std::string, PhNode3d *> existing;
+  for (auto *child : parent.getChildren())
+    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
+      existing[child->getId()] = child;
+
+  if (children && children->isArray())
+    for (const auto &elem : children->elements()) {
+      auto it = existing.find(archivedId(elem));
+      if (it != existing.end()) {
+        restoreNodeImpl(*it->second, elem, refs);
+        existing.erase(it);
+      } else if (auto *created = createNodeImpl(elem, refs)) {
+        parent.addChild(created);
+      }
+    }
+
+  for (auto &[id, stale] : existing) {
+    releaseRuntimeCamera(*stale);
+    parent.removeChild(stale);
+    delete stale;
+  }
+}
+
+void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
+                     const PhArchiveRefResolver &refs) {
+  PhTypeInfo *nodeType = PhTypeRegistry::getType(&typeid(node));
+  if (!nodeType)
+    nodeType = PhTypeRegistry::getType<PhNode3d>();
+  PhReflectionArchive::load(&node, nodeType, archive, &refs);
+
+  std::map<std::string, PhComponent3d *> existing;
+  for (auto *c : node.getAllComponents())
+    if (c && !c->hasFlag(PhComponentFlag::EditorOnly))
+      existing[c->getId()] = c;
+
+  if (const PhArchive *comps = archive.find("components");
+      comps && comps->isArray())
+    for (const auto &elem : comps->elements()) {
+      PhComponent3d *reused = nullptr;
+      if (auto it = existing.find(archivedId(elem)); it != existing.end()) {
+        PhTypeInfo *ct = PhTypeRegistry::getType(&typeid(*it->second));
+        const PhArchive *type = elem.find("__type");
+        // An id can outlive its type when a component is swapped out; reuse the
+        // live instance only while the type still agrees.
+        if (ct && type && ct->getName() == type->asString()) {
+          reused = it->second;
+          PhReflectionArchive::load(reused, ct, elem, &refs);
+          existing.erase(it);
+        }
+      }
+      if (!reused) {
+        PhVariant cv = PhReflectionArchive::create(elem, &refs);
+        if (auto sp = cv.getObjectRef())
+          node.addComponent(std::static_pointer_cast<PhComponent3d>(sp));
+      }
+    }
+
+  for (auto &[id, stale] : existing)
+    node.removeComponent(stale);
+
+  restoreChildrenImpl(node, archive.find("children"), refs);
 }
 
 } // namespace
@@ -213,8 +346,9 @@ PhNode3d *PhScene3dArchive::instantiateNode(const PhArchive &node) {
   return createNodeImpl(fresh, makeResolver(nullptr, nullptr));
 }
 
-PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene) {
-  PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
+PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene,
+                                      PhArchiveRefTable *refsOut) {
+  PhArchiveRefResolver refs = makeResolver(nullptr, nullptr, refsOut);
   PhArchive root =
       PhReflectionArchive::save(const_cast<PhScene3d *>(&scene),
                                 PhTypeRegistry::getType<PhScene3d>(), &refs);
@@ -249,6 +383,25 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
 
   if (!scene.getRuntimeCamera())
     if (auto *cam = root->getComponentInChildren<PhCameraComponent3d>())
+      scene.setRuntimeCamera(cam);
+
+  return true;
+}
+
+bool PhScene3dArchive::restoreScene(PhScene3d &scene, const PhArchive &node,
+                                    const PhArchiveRefTable *refsIn,
+                                    PhResourceServer *rs, PhAssetServer *as) {
+  if (!node.isObject())
+    return false;
+  PhArchiveRefResolver refs = makeResolver(rs, as, nullptr, refsIn);
+  PhReflectionArchive::load(&scene, PhTypeRegistry::getType<PhScene3d>(), node,
+                            &refs);
+
+  restoreChildrenImpl(*scene.getRootNode(), node.find("nodes"), refs);
+
+  if (!scene.getRuntimeCamera())
+    if (auto *cam =
+            scene.getRootNode()->getComponentInChildren<PhCameraComponent3d>())
       scene.setRuntimeCamera(cam);
 
   return true;

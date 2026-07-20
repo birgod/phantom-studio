@@ -121,6 +121,11 @@ public:
   void pause();
   void resume();
 
+  // Advance the simulation one fixed tick, play state notwithstanding. This is
+  // the frame-by-frame transport: it runs the same body as a playing frame, so
+  // physics advances too.
+  void stepOnce();
+
   // Advance one frame for non-threaded use. No-op when threaded.
   void update();
 
@@ -136,7 +141,8 @@ public:
   // pass true; runtime/graph-driven edits (e.g. Set Property node) pass false,
   // since the lock only blocks editing from the editor.
   void postPropertyEdit(uint64_t sessionId, PropertyEditBuilder builder,
-                        PhCommandServer *commandServer, bool enforceLock = true);
+                        PhCommandServer *commandServer,
+                        bool enforceLock = true);
   void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
   void setRenderRequest(PhSceneRenderRequest request);
   void removeRenderRequest(uint64_t viewportId);
@@ -164,6 +170,9 @@ private:
 
   void loopThread(std::stop_token stopToken);
   void stepRuntime(double frameTime);
+  void tickSimulation(double fixedDt);
   void refreshLifecycleSnapshot();
+  void capturePlayBaseline();
+  void restorePlayBaseline();
   void publishObjectDirectory();
 };

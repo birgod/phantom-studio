@@ -4,6 +4,7 @@
 #include "PhArchive.hpp"
 #include <functional>
 #include <string>
+#include <unordered_map>
 
 class PhTypeInfo;
 class PhVariant;
@@ -18,6 +19,13 @@ struct PH_API PhArchiveRefResolver {
   std::function<PhVariant(const std::string &, PhTypeInfo *)> resolve;
   explicit operator bool() const { return idOf && resolve; }
 };
+
+// Live references seen while saving, keyed by the id written to the archive.
+// Id lookup through the resource/asset servers only reaches published objects;
+// a scene can also hold resources that exist solely in memory (an importer's
+// generated meshes and materials, for instance). Round-tripping those in
+// process requires remembering the instances, not just their ids.
+using PhArchiveRefTable = std::unordered_map<std::string, PhVariant>;
 
 // Bridge between reflected objects and the format-neutral PhArchive tree.
 // All type-specific data flows through reflection — there is no per-type code.

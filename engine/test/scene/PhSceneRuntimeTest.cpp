@@ -1,11 +1,15 @@
 #include <PhCommandServer.hpp>
+#include <PhEngine.hpp>
 #include <PhEventQueue.hpp>
 #include <PhEventServer.hpp>
+#include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhScene.hpp>
+#include <PhScene3d.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhTransform.hpp>
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <chrono>
@@ -1055,4 +1059,123 @@ TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
 
   SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
   SDL_QuitSubSystem(SDL_INIT_EVENTS);
+}
+
+// ============================================================================
+// Play session: stopping rewinds the scene to its pre-play state
+// ============================================================================
+
+TEST(PhSceneRuntimePlayTest, StopRestoresPrePlayState) {
+  auto scene = std::make_shared<PhScene3d>();
+  auto *node = scene->createNode("Body");
+  node->transform().setPosition({0.0f, 5.0f, 0.0f});
+
+  PhSceneRuntime runtime(scene);
+  runtime.start();
+
+  // Stand in for a physics write-back landing during play.
+  node->transform().setPosition({0.0f, -1.0f, 0.0f});
+
+  runtime.stop();
+
+  // Restored in place: the node the editor is pointing at is still the one
+  // here.
+  ASSERT_EQ(scene->getRootNode()->getChildCount(), 1u);
+  EXPECT_EQ(scene->getRootNode()->getChild(0), node);
+  EXPECT_NEAR(node->transform().position().y(), 5.0f, 1e-5f);
+}
+
+TEST(PhSceneRuntimePlayTest, PauseAndResumeKeepTheBaseline) {
+  auto scene = std::make_shared<PhScene3d>();
+  auto *node = scene->createNode("Body");
+  node->transform().setPosition({0.0f, 5.0f, 0.0f});
+
+  PhSceneRuntime runtime(scene);
+  runtime.start();
+  node->transform().setPosition({0.0f, 1.0f, 0.0f});
+
+  // Resuming must not re-capture mid-simulation state as the new baseline.
+  runtime.pause();
+  runtime.resume();
+  node->transform().setPosition({0.0f, -3.0f, 0.0f});
+  runtime.stop();
+
+  EXPECT_NEAR(node->transform().position().y(), 5.0f, 1e-5f);
+}
+
+TEST(PhSceneRuntimePlayTest, ReplayRestoresToTheSameBaseline) {
+  auto scene = std::make_shared<PhScene3d>();
+  auto *node = scene->createNode("Body");
+  node->transform().setPosition({0.0f, 5.0f, 0.0f});
+
+  PhSceneRuntime runtime(scene);
+  for (int i = 0; i < 3; ++i) {
+    runtime.start();
+    node->transform().setPosition({0.0f, static_cast<float>(-i), 0.0f});
+    runtime.stop();
+    EXPECT_NEAR(node->transform().position().y(), 5.0f, 1e-5f);
+  }
+}
+
+// ============================================================================
+// Play-state controls are synchronous
+// ============================================================================
+
+TEST(PhSceneRuntimePlayTest, ThreadedControlsApplyBeforeReturning) {
+  // The editor reads play state back the instant it asks for a change (to
+  // redraw its transport buttons, and to decide whether pause applies), so a
+  // threaded runtime must not merely queue the control.
+  auto scene = std::make_shared<PhScene3d>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+
+  runtime.start();
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Running);
+  EXPECT_EQ(runtime.lifecycleSnapshot().sceneState,
+            PhScene::SceneState::Running);
+
+  runtime.pause();
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Paused);
+
+  runtime.resume();
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Running);
+
+  runtime.stop();
+  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+
+  runtime.setThreaded(false);
+}
+
+namespace {
+
+class TickCountingScene : public PhScene {
+public:
+  TickCountingScene() : PhScene(SceneType::Custom) {}
+  std::atomic<int> ticks{0};
+  void onSceneUpdate(double) override { ++ticks; }
+};
+
+} // namespace
+
+TEST(PhSceneRuntimePlayTest, StepAdvancesOneTickWhilePaused) {
+  auto scene = std::make_shared<TickCountingScene>();
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+
+  runtime.start();
+  runtime.pause();
+  const int atPause = scene->ticks.load();
+
+  // A paused scene is frozen, so nothing advances on its own...
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  ASSERT_EQ(scene->ticks.load(), atPause);
+
+  // ...but the frame-by-frame transport still moves it exactly one tick.
+  runtime.stepOnce();
+  EXPECT_EQ(scene->ticks.load(), atPause + 1);
+  runtime.stepOnce();
+  EXPECT_EQ(scene->ticks.load(), atPause + 2);
+
+  runtime.stop();
+  runtime.setThreaded(false);
 }

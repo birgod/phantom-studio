@@ -15,6 +15,7 @@
 #include "PhScene2d.hpp"
 #include "PhScene2dRenderer.hpp"
 #include "PhScene3d.hpp"
+#include "PhScene3dArchive.hpp"
 #include "PhScene3dRenderer.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include <SDL3/SDL.h>
@@ -23,6 +24,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -84,16 +86,13 @@ T *findSceneObjectById(PhScene &scene, const std::string &id) {
 struct PhSceneRuntime::Impl {
   // The threaded loop is kept running by `threaded`/`loopRunning`, independent
   // of scene play state, so an opened-but-stopped scene still renders and
-  // processes editor work. Play-state changes ride PhSceneRuntime::Control
-  // through here.
+  // processes editor work.
   std::shared_ptr<PhScene> scene;
   PhEventQueue eventQueue;
   std::mutex taskMutex;
   std::vector<PhSceneRuntime::Task> pendingTasks;
   std::vector<PhSceneRuntime::Task> processingTasks;
   std::unordered_map<uint64_t, PhPropertyEditSession> propertyEditSessions;
-  std::mutex controlMutex;
-  std::vector<Control> pendingControls;
 
   std::jthread thread;
   mutable std::mutex threadIdentityMutex;
@@ -111,6 +110,12 @@ struct PhSceneRuntime::Impl {
   std::shared_ptr<const PhSceneObjectDirectory> latestObjectDirectory;
   std::unique_ptr<PhPhysicsWorld> physicsWorld;
   std::string physicsBackendName;
+  // Scene state as of the last Stopped -> Running transition. Play is a
+  // non-destructive overlay: stopping rewinds the scene to this. The ref table
+  // holds the resources the baseline points at, so restore reconnects the very
+  // same instances even when they were never published to a server.
+  std::optional<PhArchive> playBaseline;
+  PhArchiveRefTable playBaselineRefs;
 
   uint64_t tickLastTime = 0;
   double tickAccumulator = 0.0;
@@ -136,30 +141,119 @@ PhSceneRuntime::~PhSceneRuntime() {
       es->unregisterQueue(_impl->scene.get(), &_impl->eventQueue);
 }
 
-// Queue a play-state control for a threaded runtime, or apply it inline for a
-// non-threaded one. Returns true when the control was applied inline.
+// Apply a play-state control, waiting for the runtime thread when threaded.
+// Play state has to be observable the moment this returns: callers read it back
+// immediately (the outliner refreshes its transport buttons, and gates pause on
+// the scene being Running), so a queued control would leave them acting on the
+// previous state.
 bool PhSceneRuntime::postControl(Control control) {
   if (!_impl->scene)
     return false;
-  if (_impl->threaded.load(std::memory_order_acquire)) {
-    std::lock_guard lock(_impl->controlMutex);
-    _impl->pendingControls.push_back(control);
-    return false;
-  }
+  if (_impl->threaded.load(std::memory_order_acquire))
+    return runTaskSync([this, control](PhScene &) { applyControl(control); });
+
   applyControl(control);
   refreshLifecycleSnapshot();
   publishObjectDirectory();
   return true;
 }
 
+// Play-session baseline. Only 3D scenes simulate today; 2D and graph scenes
+// keep their state until they grow a comparable in-place restore.
+void PhSceneRuntime::capturePlayBaseline() {
+  _impl->playBaseline.reset();
+  _impl->playBaselineRefs.clear();
+  if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get()))
+    _impl->playBaseline =
+        PhScene3dArchive::saveScene(*scene3d, &_impl->playBaselineRefs);
+}
+
+void PhSceneRuntime::restorePlayBaseline() {
+  if (!_impl->playBaseline)
+    return;
+  if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get()))
+    PhScene3dArchive::restoreScene(*scene3d, *_impl->playBaseline,
+                                   &_impl->playBaselineRefs);
+  _impl->playBaseline.reset();
+  _impl->playBaselineRefs.clear();
+}
+
+// One simulation tick: scene update followed by the physics world it drives.
+// Both the running loop and a single manual step go through here, so stepping a
+// paused scene advances physics exactly as playing it would.
+void PhSceneRuntime::tickSimulation(double fixedDt) {
+  _impl->scene->step(fixedDt);
+
+  auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
+  if (!scene3d)
+    return;
+
+  if (!scene3d->isPhysicsEnabled()) {
+    _impl->physicsWorld.reset();
+    _impl->physicsBackendName.clear();
+    return;
+  }
+
+  auto *physicsServer = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
+  if (!physicsServer)
+    return;
+
+  const std::string requested = scene3d->getPhysicsBackendName();
+  PhPhysicsProvider *provider = requested.empty()
+                                    ? physicsServer->getDefaultProvider()
+                                    : physicsServer->getProvider(requested);
+  if (!provider)
+    return;
+
+  // Compare against the resolved name: an empty request follows the default
+  // provider, which can change under us.
+  const std::string backendName = provider->name();
+  PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot();
+  if (!_impl->physicsWorld || _impl->physicsBackendName != backendName) {
+    _impl->physicsWorld = provider->createWorld(snapshot.world);
+    _impl->physicsBackendName = backendName;
+    if (_impl->physicsWorld)
+      _impl->physicsWorld->rebuild(snapshot);
+  } else {
+    _impl->physicsWorld->syncFromScene(snapshot);
+  }
+  if (!_impl->physicsWorld)
+    return;
+
+  const int substeps = std::max(1, snapshot.world.substeps);
+  const double subDt = fixedDt / static_cast<double>(substeps);
+  for (int i = 0; i < substeps; ++i)
+    _impl->physicsWorld->step(subDt);
+
+  PhPhysicsWriteBack writeBack;
+  _impl->physicsWorld->writeBack(writeBack);
+  scene3d->applyPhysicsWriteBack(writeBack);
+}
+
+void PhSceneRuntime::stepOnce() {
+  if (!_impl->scene)
+    return;
+  const float fps = _impl->scene->resolvedFps();
+  const double fixedDt = fps > 0.0f ? 1.0 / fps : 1.0 / 60.0;
+  runTaskSync([this, fixedDt](PhScene &) { tickSimulation(fixedDt); });
+}
+
 void PhSceneRuntime::applyControl(Control control) {
   switch (control) {
   case Control::Start:
+    // Only a cold start defines the baseline; resuming from pause keeps it.
+    if (_impl->scene->getSceneState() == PhScene::SceneState::Stopped)
+      capturePlayBaseline();
     _impl->scene->start();
     break;
   case Control::Stop:
     if (_impl->scene->getSceneState() != PhScene::SceneState::Stopped)
       _impl->scene->stop();
+    restorePlayBaseline();
+    // Solver state was built from the played scene; the next start rebuilds it
+    // from the restored one.
+    _impl->physicsWorld.reset();
+    _impl->physicsBackendName.clear();
     break;
   case Control::Pause:
     _impl->scene->pause();
@@ -278,14 +372,6 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
 }
 
 void PhSceneRuntime::stepRuntime(double frameTime) {
-  std::vector<Control> controls;
-  {
-    std::lock_guard lock(_impl->controlMutex);
-    controls.swap(_impl->pendingControls);
-  }
-  for (const auto control : controls)
-    applyControl(control);
-
   {
     std::lock_guard lock(_impl->taskMutex);
     _impl->pendingTasks.swap(_impl->processingTasks);
@@ -307,9 +393,9 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
 
   // A static, idle scene need not re-render: only redraw when it is animating
   // (running), holds live streaming content (video/webcam), or something may
-  // have changed it this step (controls/tasks/events).
-  const bool sceneMaybeDirty = running || !controls.empty() || tasksRan ||
-                               eventsRan || _impl->scene->hasLiveContent();
+  // have changed it this step (tasks/events).
+  const bool sceneMaybeDirty =
+      running || tasksRan || eventsRan || _impl->scene->hasLiveContent();
   if (!running) {
     _impl->tickAccumulator = 0.0;
   } else {
@@ -319,42 +405,7 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     const double fixedDt = fps > 0.0f ? 1.0 / fps : 1.0 / 60.0;
     _impl->tickAccumulator += frameTime;
     while (_impl->tickAccumulator >= fixedDt) {
-      _impl->scene->update(fixedDt);
-      if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get())) {
-        if (!scene3d->isPhysicsEnabled()) {
-          _impl->physicsWorld.reset();
-          _impl->physicsBackendName.clear();
-        } else if (auto *physicsServer = PhEngine::getInstance()
-                                             .getSubsystem<PhPhysicsServer>()) {
-          std::string backendName = scene3d->getPhysicsBackendName();
-          PhPhysicsProvider *provider =
-              backendName.empty() ? physicsServer->getDefaultProvider()
-                                  : physicsServer->getProvider(backendName);
-          if (provider) {
-            backendName = provider->name();
-            PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot();
-            if (!_impl->physicsWorld ||
-                _impl->physicsBackendName != backendName) {
-              _impl->physicsWorld = provider->createWorld(snapshot.world);
-              _impl->physicsBackendName = backendName;
-              if (_impl->physicsWorld)
-                _impl->physicsWorld->rebuild(snapshot);
-            } else {
-              _impl->physicsWorld->syncFromScene(snapshot);
-            }
-
-            if (_impl->physicsWorld) {
-              const int substeps = std::max(1, snapshot.world.substeps);
-              const double subDt = fixedDt / static_cast<double>(substeps);
-              for (int i = 0; i < substeps; ++i)
-                _impl->physicsWorld->step(subDt);
-              PhPhysicsWriteBack writeBack;
-              _impl->physicsWorld->writeBack(writeBack);
-              scene3d->applyPhysicsWriteBack(writeBack);
-            }
-          }
-        }
-      }
+      tickSimulation(fixedDt);
       _impl->tickAccumulator -= fixedDt;
     }
   }

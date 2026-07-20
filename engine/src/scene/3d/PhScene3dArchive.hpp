@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhArchive.hpp"
+#include "PhReflectionArchive.hpp"
 #include <string>
 
 class PhScene3d;
@@ -37,10 +38,25 @@ public:
   static PhNode3d *
   instantiateContainer(const PhSceneContainer3dResource &container);
 
-  static PhArchive saveScene(const PhScene3d &scene);
+  // refsOut, when given, collects the live objects behind every reference
+  // written. Pass it back to restoreScene to reconnect in-memory-only
+  // resources, which id lookup through the servers cannot find.
+  static PhArchive saveScene(const PhScene3d &scene,
+                             PhArchiveRefTable *refsOut = nullptr);
   static bool loadScene(PhScene3d &scene, const PhArchive &node,
                         PhResourceServer *rs = nullptr,
                         PhAssetServer *as = nullptr);
+
+  // Applies the archive onto the live scene in place: nodes and components
+  // whose ids match are updated, missing ones are created, extras are removed.
+  // Object identity survives, so editor selection, PhRef and attached editor
+  // state stay valid. Non-serializable nodes and editor-only components are
+  // left untouched (they are absent from the archive by construction). This is
+  // how a play session returns the scene to its pre-play baseline.
+  static bool restoreScene(PhScene3d &scene, const PhArchive &node,
+                           const PhArchiveRefTable *refsIn = nullptr,
+                           PhResourceServer *rs = nullptr,
+                           PhAssetServer *as = nullptr);
 
   static bool saveToFile(const PhScene3d &scene, const std::string &path);
   static bool loadFromFile(PhScene3d &scene, const std::string &path,

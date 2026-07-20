@@ -1112,3 +1112,142 @@ TEST(PhNode3dTest, CreateComponentPullsInCompanions) {
   node->createComponent("PhMeshComponent3d");
   EXPECT_EQ(node->getComponents<PhMeshRendererComponent3d>().size(), 1u);
 }
+
+// ============================================================================
+// Play-session restore (PhScene3dArchive::restoreScene)
+// ============================================================================
+
+TEST(PhScene3dRestoreTest, RevertsStateWithoutReplacingObjects) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Body");
+  node->transform().setPosition({0.0f, 5.0f, 0.0f});
+
+  const auto baseline = PhScene3dArchive::saveScene(scene);
+
+  // Stand in for a physics write-back during play.
+  node->transform().setPosition({0.0f, 0.0f, 0.0f});
+  node->setName("Renamed");
+
+  ASSERT_TRUE(
+      PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
+
+  // Same instance, same id: editor selection and PhRef stay valid.
+  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  EXPECT_EQ(scene.getRootNode()->getChild(0), node);
+  EXPECT_EQ(node->getName(), "Body");
+  EXPECT_NEAR(node->transform().position().y(), 5.0f, 1e-5f);
+}
+
+TEST(PhScene3dRestoreTest, RemovesNodesSpawnedDuringPlay) {
+  PhScene3d scene;
+  auto *kept = scene.createNode("Kept");
+
+  const auto baseline = PhScene3dArchive::saveScene(scene);
+  scene.createNode("SpawnedDuringPlay");
+
+  ASSERT_TRUE(
+      PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
+
+  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  EXPECT_EQ(scene.getRootNode()->getChild(0), kept);
+}
+
+TEST(PhScene3dRestoreTest, RecreatesNodesDestroyedDuringPlay) {
+  PhScene3d scene;
+  auto *doomed = scene.createNode("Doomed");
+  const std::string doomedId = doomed->getId();
+
+  const auto baseline = PhScene3dArchive::saveScene(scene);
+
+  scene.getRootNode()->removeChild(doomed);
+  delete doomed;
+  ASSERT_EQ(scene.getRootNode()->getChildCount(), 0u);
+
+  ASSERT_TRUE(
+      PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
+
+  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  // The id is restored too, so references recorded elsewhere reconnect.
+  EXPECT_EQ(scene.getRootNode()->getChild(0)->getId(), doomedId);
+}
+
+TEST(PhScene3dRestoreTest, LeavesNonSerializableNodesAlone) {
+  PhScene3d scene;
+  // The editor camera / grid pattern: present in the scene, absent from saves.
+  auto *editorOnly = scene.createNode("EditorCamera");
+  editorOnly->setFlag(PhNodeFlag::NotSerializable);
+  editorOnly->transform().setPosition({1.0f, 2.0f, 3.0f});
+
+  const auto baseline = PhScene3dArchive::saveScene(scene);
+  editorOnly->transform().setPosition({9.0f, 9.0f, 9.0f});
+
+  ASSERT_TRUE(
+      PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
+
+  // Neither deleted as an extra, nor rewound: the editor owns this node.
+  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  EXPECT_EQ(scene.getRootNode()->getChild(0), editorOnly);
+  EXPECT_NEAR(editorOnly->transform().position().x(), 9.0f, 1e-5f);
+}
+
+TEST(PhScene3dRestoreTest, RestoresComponentsInPlace) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Tendon");
+  auto tendon = std::make_shared<PhTendonComponent3d>();
+  tendon->setMaxLength(0.6f);
+  node->addComponent(tendon);
+
+  const auto baseline = PhScene3dArchive::saveScene(scene);
+  tendon->setMaxLength(99.0f);
+
+  ASSERT_TRUE(
+      PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
+
+  ASSERT_EQ(node->getComponents<PhTendonComponent3d>().size(), 1u);
+  EXPECT_EQ(node->getComponent<PhTendonComponent3d>(), tendon.get());
+  EXPECT_NEAR(tendon->getMaxLength(), 0.6f, 1e-5f);
+}
+
+TEST(PhScene3dRestoreTest, ReleasesRuntimeCameraWithItsNode) {
+  PhScene3d scene;
+  const auto baseline = PhScene3dArchive::saveScene(scene);
+
+  auto *node = scene.createNode("PlayCamera");
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  node->addComponent(camera);
+  scene.setRuntimeCamera(camera.get());
+
+  // The node only exists in the play session, so restore deletes it. The
+  // runtime camera must not be left dangling.
+  ASSERT_TRUE(
+      PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
+
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+  EXPECT_EQ(scene.getRuntimeCamera(), nullptr);
+}
+
+TEST(PhScene3dRestoreTest, ReconnectsUnpublishedResourceReferences) {
+  // What an importer builds: mesh and material live only in memory, never
+  // published to the ResourceServer, so id lookup cannot find them. The
+  // materials list is the sharp case -- it is rebuilt wholesale on load, so an
+  // unresolvable element silently disappears and the node stops drawing.
+  PhScene3d scene;
+  auto *node = scene.createNode("Visual");
+  auto meshComp = std::make_shared<PhMeshComponent3d>();
+  auto mesh = std::make_shared<PhMesh3dResource>();
+  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  node->addComponent(meshComp);
+
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  renderer->setMaterials({material});
+  node->addComponent(renderer);
+
+  PhArchiveRefTable refs;
+  const auto baseline = PhScene3dArchive::saveScene(scene, &refs);
+  ASSERT_TRUE(PhScene3dArchive::restoreScene(scene, baseline, &refs));
+
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  EXPECT_EQ(renderer->getMaterials()[0].get(), material.get());
+  EXPECT_EQ(meshComp->getMesh().get(), mesh.get());
+}
