@@ -102,7 +102,8 @@ PhPhysicsFluidForces phPhysicsFluidForces(const PhPhysicsBodyDesc &body,
                             std::max(semiaxesValue.z(), 1.0e-9f)};
   const float volume = 4.0f / 3.0f * std::numbers::pi_v<float> * semiaxes.x() *
                        semiaxes.y() * semiaxes.z();
-  result.force = -world.gravity * density * volume;
+  result.force =
+      -world.gravity * density * volume * std::max(0.0f, body.buoyancyScale);
 
   const PhQuaternionf inverseRotation = worldRotation.conjugate();
   const PhVector3f localVelocity = inverseRotation * linearVelocity;

@@ -227,9 +227,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
            << body.lockFlags << ':' << body.continuousCollision << ':'
            << body.sleepEnabled << ':' << static_cast<int>(body.fluidModel)
-           << ':' << body.bluntDrag << ':' << body.slenderDrag << ':'
-           << body.angularDrag << ':' << body.kuttaLift << ':'
-           << body.magnusLift << ';';
+           << ':' << body.buoyancyScale << ':' << body.bluntDrag << ':'
+           << body.slenderDrag << ':' << body.angularDrag << ':'
+           << body.kuttaLift << ':' << body.magnusLift << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -1065,6 +1065,8 @@ struct PhJoltWorld::Impl {
         continue;
       }
       if (tendon.attachments.size() < 2)
+        continue;
+      if (tendon.minLength == tendon.maxLength)
         continue;
 
       // World points, and the rest length of each leg to divide the budget by.

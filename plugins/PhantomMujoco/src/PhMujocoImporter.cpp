@@ -537,6 +537,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     }
     if (fluid) {
       body->setFluidModel(PhPhysicsFluidModel::Aerodynamic);
+      body->setBuoyancyScale(0.0f);
       body->setBluntDrag(static_cast<float>(fluid[1]));
       body->setSlenderDrag(static_cast<float>(fluid[2]));
       body->setFluidAngularDrag(static_cast<float>(fluid[3]));

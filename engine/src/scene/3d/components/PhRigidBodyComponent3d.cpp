@@ -14,6 +14,7 @@ struct PhRigidBodyComponent3d::Impl {
   bool continuousCollision = false;
   bool sleepEnabled = true;
   PhPhysicsFluidModel fluidModel = PhPhysicsFluidModel::Disabled;
+  float buoyancyScale = 1.0f;
   float bluntDrag = 0.5f;
   float slenderDrag = 0.25f;
   float fluidAngularDrag = 1.5f;
@@ -159,6 +160,18 @@ void PhRigidBodyComponent3d::setFluidModel(PhPhysicsFluidModel model) {
     return;
   _impl->fluidModel = model;
   notifyPropertyChanged("fluidModel");
+}
+
+float PhRigidBodyComponent3d::getBuoyancyScale() const {
+  return _impl->buoyancyScale;
+}
+
+void PhRigidBodyComponent3d::setBuoyancyScale(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->buoyancyScale == value)
+    return;
+  _impl->buoyancyScale = value;
+  notifyPropertyChanged("buoyancyScale");
 }
 
 float PhRigidBodyComponent3d::getBluntDrag() const { return _impl->bluntDrag; }
@@ -329,6 +342,8 @@ PH_REGISTRATION {
       .property_meta("requiresFeature", "Sleeping")
       .property("fluidModel", &PhRigidBodyComponent3d::getFluidModel,
                 &PhRigidBodyComponent3d::setFluidModel)
+      .property("buoyancyScale", &PhRigidBodyComponent3d::getBuoyancyScale,
+                &PhRigidBodyComponent3d::setBuoyancyScale)
       .property("bluntDrag", &PhRigidBodyComponent3d::getBluntDrag,
                 &PhRigidBodyComponent3d::setBluntDrag)
       .property("slenderDrag", &PhRigidBodyComponent3d::getSlenderDrag,

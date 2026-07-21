@@ -601,6 +601,7 @@ TEST(PhantomMujocoImportTest, ImportsFluidAndEllipsoidPlaneShapes) {
   auto *body = balloon->getComponent<PhRigidBodyComponent3d>();
   ASSERT_NE(body, nullptr);
   EXPECT_EQ(body->getFluidModel(), PhPhysicsFluidModel::Aerodynamic);
+  EXPECT_FLOAT_EQ(body->getBuoyancyScale(), 0.0f);
   EXPECT_FLOAT_EQ(body->getBluntDrag(), 0.4f);
   EXPECT_FLOAT_EQ(body->getSlenderDrag(), 0.2f);
   EXPECT_FLOAT_EQ(body->getFluidAngularDrag(), 0.3f);
@@ -696,6 +697,26 @@ TEST(PhantomMujocoWorldTest, SimulatesDynamicRigidBody) {
   EXPECT_TRUE(writeBack.bodies[0].transformIsWorld);
   EXPECT_LT(writeBack.bodies[0].worldTransform.position().y(), 2.0f);
   EXPECT_LT(writeBack.bodies[0].linearVelocity.y(), 0.0f);
+}
+
+TEST(PhantomMujocoWorldTest, CommonBuoyancyCanBalanceGravity) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.fluidDensity = 1.0f;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
+  snapshot.bodies[0].buoyancyScale = 1.0f;
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_NEAR(body->worldTransform.position().y(), 2.0f, 0.01f);
+  EXPECT_NEAR(body->linearVelocity.y(), 0.0f, 0.01f);
 }
 
 TEST(PhantomMujocoWorldTest, UsesCommonExponentialDampingRate) {

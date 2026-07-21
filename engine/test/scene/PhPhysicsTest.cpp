@@ -123,6 +123,26 @@ TEST(PhPhysicsTypesTest, AerodynamicFluidDependsOnOrientationAndGeneratesLift) {
   EXPECT_NEAR(magnus.force.dot(PhVector3f::UnitX()), 0.0f, 1.0e-8f);
 }
 
+TEST(PhPhysicsTypesTest, BuoyancyCanBeDisabledIndependentlyOfFluidDrag) {
+  PhPhysicsWorldDesc world;
+  world.gravity = {0.0f, -9.80665f, 0.0f};
+  world.fluidDensity = 1.204f;
+  PhPhysicsBodyDesc body;
+  body.fluidModel = PhPhysicsFluidModel::Aerodynamic;
+  const PhVector3f semiaxes{0.1f, 0.15f, 0.1f};
+
+  const auto buoyant =
+      phPhysicsFluidForces(body, world, semiaxes, PhQuaternionf::Identity(),
+                           PhVector3f::Zero(), PhVector3f::Zero());
+  EXPECT_GT(buoyant.force.y(), 0.0f);
+
+  body.buoyancyScale = 0.0f;
+  const auto dragOnly =
+      phPhysicsFluidForces(body, world, semiaxes, PhQuaternionf::Identity(),
+                           PhVector3f::Zero(), PhVector3f::Zero());
+  EXPECT_NEAR(dragOnly.force.norm(), 0.0f, 1.0e-8f);
+}
+
 TEST(PhPhysicsServerTest, RegistersProvidersAndDefaultFallback) {
   PhPhysicsServer server;
   ASSERT_TRUE(server.initialize());
@@ -174,6 +194,7 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   body->setContinuousCollision(true);
   body->setSleepEnabled(false);
   body->setFluidModel(PhPhysicsFluidModel::Aerodynamic);
+  body->setBuoyancyScale(0.25f);
   body->setKuttaLift(2.0f);
 
   auto collider = std::make_shared<PhColliderComponent3d>();
@@ -206,6 +227,7 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   EXPECT_TRUE(snapshot.bodies[0].continuousCollision);
   EXPECT_FALSE(snapshot.bodies[0].sleepEnabled);
   EXPECT_EQ(snapshot.bodies[0].fluidModel, PhPhysicsFluidModel::Aerodynamic);
+  EXPECT_FLOAT_EQ(snapshot.bodies[0].buoyancyScale, 0.25f);
   EXPECT_FLOAT_EQ(snapshot.bodies[0].kuttaLift, 2.0f);
   EXPECT_EQ(snapshot.colliders[0].bodyId, body->getId());
   EXPECT_EQ(snapshot.colliders[0].shapeId, shape->getId());

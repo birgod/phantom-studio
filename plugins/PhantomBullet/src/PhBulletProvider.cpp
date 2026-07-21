@@ -5,8 +5,11 @@ std::string PhBulletProvider::name() const { return "bullet"; }
 
 PhPhysicsCapabilities PhBulletProvider::capabilities() const {
   PhPhysicsCapabilities caps;
+  // Spatial tendons are approximated as distance-limited legs. Fixed tendon
+  // joint couplings remain unsupported.
   caps.add(PhPhysicsFeature::RigidBodies)
       .add(PhPhysicsFeature::Joints)
+      .add(PhPhysicsFeature::Tendons)
       .add(PhPhysicsFeature::Triggers)
       .add(PhPhysicsFeature::Raycasts)
       .add(PhPhysicsFeature::ContinuousCollision)

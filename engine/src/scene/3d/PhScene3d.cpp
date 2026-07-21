@@ -807,6 +807,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.continuousCollision = body->getContinuousCollision();
           desc.sleepEnabled = body->getSleepEnabled();
           desc.fluidModel = body->getFluidModel();
+          desc.buoyancyScale = body->getBuoyancyScale();
           desc.bluntDrag = body->getBluntDrag();
           desc.slenderDrag = body->getSlenderDrag();
           desc.angularDrag = body->getFluidAngularDrag();

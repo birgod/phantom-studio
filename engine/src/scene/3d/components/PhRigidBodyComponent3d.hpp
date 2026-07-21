@@ -61,6 +61,9 @@ public:
   PhPhysicsFluidModel getFluidModel() const;
   void setFluidModel(PhPhysicsFluidModel model);
 
+  float getBuoyancyScale() const;
+  void setBuoyancyScale(float value);
+
   float getBluntDrag() const;
   void setBluntDrag(float value);
   float getSlenderDrag() const;

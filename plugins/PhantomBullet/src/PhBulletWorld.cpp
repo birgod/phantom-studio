@@ -88,14 +88,24 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
            << body.lockFlags << ':' << body.continuousCollision << ':'
            << body.sleepEnabled << ':' << static_cast<int>(body.fluidModel)
-           << ':' << body.bluntDrag << ':' << body.slenderDrag << ':'
-           << body.angularDrag << ':' << body.kuttaLift << ':'
-           << body.magnusLift << ';';
+           << ':' << body.buoyancyScale << ':' << body.bluntDrag << ':'
+           << body.slenderDrag << ':' << body.angularDrag << ':'
+           << body.kuttaLift << ':' << body.magnusLift << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
            << ':' << joint.anchor.transpose() << ':' << joint.axis.transpose()
            << ':' << joint.lowerLimit << ':' << joint.upperLimit << ';';
+  for (const auto &tendon : snapshot.tendons) {
+    stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
+           << tendon.maxLength;
+    for (const auto &attachment : tendon.attachments)
+      stream << ':' << attachment.bodyId << ':'
+             << attachment.localAnchor.transpose();
+    for (const auto &term : tendon.jointTerms)
+      stream << ":j:" << term.jointId << ':' << term.coefficient;
+    stream << ';';
+  }
   for (const auto &material : snapshot.materials)
     stream << 'm' << material.materialId << ':' << material.friction << ':'
            << material.rollingFriction << ':' << material.torsionalFriction
@@ -116,6 +126,15 @@ struct PhBulletWorld::Impl {
     btTransform bodyToPhysics = btTransform::getIdentity();
     std::unique_ptr<btDefaultMotionState> motionState;
     std::unique_ptr<btRigidBody> body;
+  };
+
+  struct TendonLeg {
+    BodyRecord *a = nullptr;
+    BodyRecord *b = nullptr;
+    btVector3 localAnchorA{0, 0, 0};
+    btVector3 localAnchorB{0, 0, 0};
+    btScalar minLength = 0;
+    btScalar maxLength = 0;
   };
 
   explicit Impl(const PhPhysicsWorldDesc &worldDesc)
@@ -146,6 +165,7 @@ struct PhBulletWorld::Impl {
       world->removeRigidBody(record.body.get());
     bodiesByObject.clear();
     bodiesById.clear();
+    tendonLegs.clear();
     shapes.clear();
     triangleMeshes.clear();
     contactEvents.clear();
@@ -462,6 +482,7 @@ struct PhBulletWorld::Impl {
       bodiesById[bodyDesc.bodyId] = std::move(record);
     }
     createConstraints(snapshot);
+    createTendons(snapshot);
   }
 
   void applyFluidForces() {
@@ -498,6 +519,142 @@ struct PhBulletWorld::Impl {
           toPh(body.getAngularVelocity()));
       body.applyCentralForce(toBullet(fluid.force));
       body.applyTorque(toBullet(fluid.torque));
+    }
+  }
+
+  static btVector3 tendonWorldPoint(const BodyRecord &record,
+                                    const btVector3 &localAnchor) {
+    const btTransform bodyWorld =
+        record.body->getWorldTransform() * record.bodyToPhysics.inverse();
+    return bodyWorld * localAnchor;
+  }
+
+  void createTendons(const PhPhysicsSceneSnapshot &snapshot) {
+    for (const auto &tendon : snapshot.tendons) {
+      if (!tendon.jointTerms.empty() || tendon.attachments.size() < 2)
+        continue;
+      if (tendon.minLength == tendon.maxLength)
+        continue;
+
+      struct Endpoint {
+        BodyRecord *body;
+        btVector3 localAnchor;
+        btVector3 worldPoint;
+      };
+      std::vector<Endpoint> endpoints;
+      endpoints.reserve(tendon.attachments.size());
+      for (const auto &attachment : tendon.attachments) {
+        auto body = bodiesById.find(attachment.bodyId);
+        if (body == bodiesById.end()) {
+          endpoints.clear();
+          break;
+        }
+        auto *record = &body->second;
+        const btVector3 localAnchor = toBullet(attachment.localAnchor);
+        endpoints.push_back(
+            {record, localAnchor, tendonWorldPoint(*record, localAnchor)});
+      }
+      if (endpoints.size() < 2)
+        continue;
+
+      std::vector<btScalar> lengths(endpoints.size() - 1);
+      btScalar totalLength = 0;
+      for (size_t i = 0; i + 1 < endpoints.size(); ++i) {
+        lengths[i] =
+            (endpoints[i + 1].worldPoint - endpoints[i].worldPoint).length();
+        totalLength += lengths[i];
+      }
+      if (totalLength <= SIMD_EPSILON)
+        continue;
+
+      for (size_t i = 0; i + 1 < endpoints.size(); ++i) {
+        const btScalar share = lengths[i] / totalLength;
+        tendonLegs.push_back(
+            {endpoints[i].body, endpoints[i + 1].body, endpoints[i].localAnchor,
+             endpoints[i + 1].localAnchor, btScalar(tendon.minLength) * share,
+             btScalar(tendon.maxLength) * share});
+      }
+    }
+  }
+
+  void solveTendons(btScalar timestep) {
+    constexpr btScalar correctionFraction = btScalar(0.2);
+    constexpr btScalar maximumAngularAcceleration = btScalar(50.0);
+    auto applyTendonImpulse = [&](btRigidBody &body,
+                                  const btVector3 &worldPoint,
+                                  const btVector3 &impulse) {
+      body.applyCentralImpulse(impulse);
+      if (body.getInvMass() <= btScalar(0))
+        return;
+
+      // Preserve the turning moment of an off-center attachment, but cap its
+      // per-step angular response. Balloon knots are far from the center of a
+      // very light body, so an uncapped point impulse can feed large angular
+      // errors back into the rope constraint and make the system explode.
+      const btVector3 relativePoint =
+          worldPoint - body.getCenterOfMassPosition();
+      btVector3 torqueImpulse =
+          relativePoint.cross(impulse * body.getLinearFactor());
+      const btVector3 angularDelta = body.getInvInertiaTensorWorld() *
+                                     torqueImpulse * body.getAngularFactor();
+      const btScalar maximumDelta = maximumAngularAcceleration * timestep;
+      const btScalar deltaLength = angularDelta.length();
+      if (deltaLength > maximumDelta)
+        torqueImpulse *= maximumDelta / deltaLength;
+      body.applyTorqueImpulse(torqueImpulse);
+    };
+
+    for (const auto &leg : tendonLegs) {
+      if (!leg.a || !leg.b || leg.a == leg.b)
+        continue;
+      auto &a = *leg.a->body;
+      auto &b = *leg.b->body;
+      const btVector3 pointA = tendonWorldPoint(*leg.a, leg.localAnchorA);
+      const btVector3 pointB = tendonWorldPoint(*leg.b, leg.localAnchorB);
+      const btVector3 delta = pointB - pointA;
+      const btScalar length = delta.length();
+      if (length <= SIMD_EPSILON)
+        continue;
+      const btVector3 direction = delta / length;
+      const btScalar relativeSpeed =
+          (b.getLinearVelocity() - a.getLinearVelocity()).dot(direction);
+      const btScalar denominator = a.getInvMass() + b.getInvMass();
+      if (denominator <= SIMD_EPSILON)
+        continue;
+
+      btScalar impulse = 0;
+      if (length > leg.maxLength) {
+        const btScalar targetSpeed =
+            -correctionFraction * (length - leg.maxLength) / timestep;
+        if (relativeSpeed > targetSpeed)
+          impulse = (relativeSpeed - targetSpeed) / denominator;
+      } else {
+        const btScalar maximumSeparatingSpeed =
+            (leg.maxLength - length) / timestep;
+        if (relativeSpeed > maximumSeparatingSpeed)
+          impulse = (relativeSpeed - maximumSeparatingSpeed) / denominator;
+      }
+      if (impulse > 0) {
+        applyTendonImpulse(a, pointA, impulse * direction);
+        applyTendonImpulse(b, pointB, -impulse * direction);
+      }
+
+      if (length < leg.minLength) {
+        const btScalar targetSpeed =
+            correctionFraction * (leg.minLength - length) / timestep;
+        const btScalar updatedRelativeSpeed =
+            (b.getLinearVelocity() - a.getLinearVelocity()).dot(direction);
+        if (updatedRelativeSpeed < targetSpeed) {
+          const btScalar compressionImpulse =
+              (targetSpeed - updatedRelativeSpeed) / denominator;
+          applyTendonImpulse(a, pointA, -compressionImpulse * direction);
+          applyTendonImpulse(b, pointB, compressionImpulse * direction);
+        }
+      }
+      if (impulse > 0 || length < leg.minLength) {
+        a.activate(true);
+        b.activate(true);
+      }
     }
   }
 
@@ -626,6 +783,7 @@ struct PhBulletWorld::Impl {
   std::unordered_map<std::string, BodyRecord> bodiesById;
   std::unordered_map<const btCollisionObject *, std::string> bodiesByObject;
   std::vector<std::unique_ptr<btTypedConstraint>> constraints;
+  std::vector<TendonLeg> tendonLegs;
   std::vector<std::unique_ptr<btCollisionShape>> shapes;
   std::vector<std::unique_ptr<btTriangleMesh>> triangleMeshes;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
@@ -682,6 +840,7 @@ void PhBulletWorld::step(double fixedDt) {
   const btScalar timestep = static_cast<btScalar>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
+    _impl->solveTendons(timestep);
     _impl->world->stepSimulation(timestep, 0, timestep);
   }
   _impl->collectContacts();

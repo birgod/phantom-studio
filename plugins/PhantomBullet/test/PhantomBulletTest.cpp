@@ -77,6 +77,7 @@ TEST(PhantomBulletProviderTest, CreatesBulletPhysicsWorld) {
   const auto capabilities = provider.capabilities();
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::RigidBodies));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Joints));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Tendons));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Triggers));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Raycasts));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::ContinuousCollision));
@@ -86,7 +87,6 @@ TEST(PhantomBulletProviderTest, CreatesBulletPhysicsWorld) {
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::MaterialCombine));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::AerodynamicLift));
   EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Actuators));
-  EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Tendons));
   EXPECT_NE(provider.createWorld({}), nullptr);
 }
 
@@ -227,6 +227,86 @@ TEST(PhantomBulletWorldTest, HingeHoldsBodyToParent) {
   const auto *body = findBody(writeBack, "box-body");
   ASSERT_NE(body, nullptr);
   EXPECT_GT(body->worldTransform.position().y(), 0.0f);
+}
+
+TEST(PhantomBulletWorldTest, TendonTethersABodyWithinItsLength) {
+  auto snapshot = makeFallingBoxSnapshot();
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor-body";
+  anchor.nodeId = "anchor-node";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 4.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsColliderDesc anchorCollider;
+  anchorCollider.colliderId = "anchor-collider";
+  anchorCollider.nodeId = "anchor-node";
+  anchorCollider.bodyId = "anchor-body";
+  anchorCollider.shapeId = "box";
+  anchorCollider.materialId = "material";
+  snapshot.colliders.push_back(anchorCollider);
+
+  PhPhysicsTendonDesc tendon;
+  tendon.tendonId = "cord";
+  tendon.attachments = {{"anchor-body", {}}, {"box-body", {}}};
+  tendon.maxLength = 3.0f;
+  snapshot.tendons.push_back(tendon);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 300; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_GT(body->worldTransform.position().y(), 0.5f);
+}
+
+TEST(PhantomBulletWorldTest, OffCenterTendonTurnsTheTetheredBody) {
+  auto snapshot = makeFallingBoxSnapshot();
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor-body";
+  anchor.nodeId = "anchor-node";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 4.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsColliderDesc anchorCollider;
+  anchorCollider.colliderId = "anchor-collider";
+  anchorCollider.nodeId = "anchor-node";
+  anchorCollider.bodyId = "anchor-body";
+  anchorCollider.shapeId = "box";
+  anchorCollider.materialId = "material";
+  snapshot.colliders.push_back(anchorCollider);
+
+  PhPhysicsTendonDesc tendon;
+  tendon.tendonId = "off-center-cord";
+  tendon.attachments = {{"anchor-body", {}}, {"box-body", {0.5f, 0.0f, 0.0f}}};
+  tendon.maxLength = 3.0f;
+  snapshot.tendons.push_back(tendon);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 300; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_GT(body->worldTransform.rotation().angularDistance(
+                PhQuaternionf::Identity()),
+            0.2f);
+  EXPECT_TRUE(std::isfinite(body->angularVelocity.x()));
+  EXPECT_TRUE(std::isfinite(body->angularVelocity.y()));
+  EXPECT_TRUE(std::isfinite(body->angularVelocity.z()));
+  EXPECT_LT(body->angularVelocity.norm(), 50.0f);
 }
 
 TEST(PhantomBulletWorldTest, SyncsKinematicTransform) {

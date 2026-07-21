@@ -59,9 +59,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
            << body.lockFlags << ':' << body.continuousCollision << ':'
            << body.sleepEnabled << ':' << static_cast<int>(body.fluidModel)
-           << ':' << body.bluntDrag << ':' << body.slenderDrag << ':'
-           << body.angularDrag << ':' << body.kuttaLift << ':'
-           << body.magnusLift << ';';
+           << ':' << body.buoyancyScale << ':' << body.bluntDrag << ':'
+           << body.slenderDrag << ':' << body.angularDrag << ':'
+           << body.kuttaLift << ':' << body.magnusLift << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -397,6 +397,19 @@ struct PhMujocoWorld::Impl {
     return t == PhPhysicsJointType::Fixed;
   }
 
+  float displacedVolume(const std::string &bodyId) const {
+    auto colliderIt = collidersByBodyId.find(bodyId);
+    if (colliderIt == collidersByBodyId.end())
+      return 0.0f;
+    float volume = 0.0f;
+    for (const auto &collider : colliderIt->second) {
+      auto shapeIt = shapesById.find(collider.shapeId);
+      if (shapeIt != shapesById.end())
+        volume += shapeVolume(shapeIt->second);
+    }
+    return volume;
+  }
+
   // Emit one body's geoms; returns whether any geom was written.
   bool emitGeoms(std::ostringstream &xml, const PhPhysicsBodyDesc &body,
                  const std::string &indent, int &geomIndex) {
@@ -638,9 +651,19 @@ struct PhMujocoWorld::Impl {
               << quat(local.rotation()) << "\"";
           if (body.motion == PhPhysicsBodyMotion::Kinematic)
             xml << " mocap=\"true\"";
-          if (body.gravityScale != 1.0f)
-            xml << " gravcomp=\"" << std::setprecision(9)
-                << (1.0f - body.gravityScale) << "\"";
+          float gravcomp = 1.0f - body.gravityScale;
+          if (body.motion == PhPhysicsBodyMotion::Dynamic &&
+              body.fluidModel != PhPhysicsFluidModel::Disabled &&
+              body.buoyancyScale > 0.0f && body.mass > 0.0f) {
+            const float density = snapshot.world.fluidDensity > 0.0f
+                                      ? snapshot.world.fluidDensity
+                                      : body.fluidDensity;
+            if (density > 0.0f)
+              gravcomp += density * displacedVolume(body.bodyId) / body.mass *
+                          body.buoyancyScale;
+          }
+          if (gravcomp != 0.0f)
+            xml << " gravcomp=\"" << std::setprecision(9) << gravcomp << "\"";
           xml << ">\n";
 
           // Articulation joints if any, else a freejoint for a free-floating

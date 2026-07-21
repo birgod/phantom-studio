@@ -208,6 +208,10 @@ struct PH_API PhPhysicsBodyDesc {
   // lift and torque. Their meanings match MJCF fluidcoef, but the contract is
   // backend-independent.
   PhPhysicsFluidModel fluidModel = PhPhysicsFluidModel::Disabled;
+  // Static Archimedes buoyancy is separate from drag/lift. MuJoCo fluidshape
+  // does not provide it; imported MJCF therefore sets this to zero and carries
+  // authored buoyancy through gravityScale/gravcomp instead.
+  float buoyancyScale = 1.0f;
   float bluntDrag = 0.5f;
   float slenderDrag = 0.25f;
   float angularDrag = 1.5f;
