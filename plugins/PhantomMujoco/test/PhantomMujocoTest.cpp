@@ -571,7 +571,8 @@ constexpr const char *kFluidMjcf = R"MJCF(
     <body name="balloon" gravcomp="7" pos="0 0 0.5">
       <freejoint/>
       <geom name="b" type="ellipsoid" size=".1 .1 .15" density="0.2"
-            fluidshape="ellipsoid" friction="0.2"/>
+            fluidshape="ellipsoid" fluidcoef="0.4 0.2 0.3 1.2 0.8"
+            friction="0.2"/>
       <site name="bs" pos="0 0 -0.15" size="0.005"/>
     </body>
   </worldbody>
@@ -599,7 +600,12 @@ TEST(PhantomMujocoImportTest, ImportsFluidAndEllipsoidPlaneShapes) {
   ASSERT_NE(balloon, nullptr);
   auto *body = balloon->getComponent<PhRigidBodyComponent3d>();
   ASSERT_NE(body, nullptr);
-  EXPECT_TRUE(body->getFluidInteraction());
+  EXPECT_EQ(body->getFluidModel(), PhPhysicsFluidModel::Aerodynamic);
+  EXPECT_FLOAT_EQ(body->getBluntDrag(), 0.4f);
+  EXPECT_FLOAT_EQ(body->getSlenderDrag(), 0.2f);
+  EXPECT_FLOAT_EQ(body->getFluidAngularDrag(), 0.3f);
+  EXPECT_FLOAT_EQ(body->getKuttaLift(), 1.2f);
+  EXPECT_FLOAT_EQ(body->getMagnusLift(), 0.8f);
   EXPECT_NEAR(body->getFluidDensity(), 1.204f, 1e-3f);
 
   // Ellipsoid stays an ellipsoid; the ground plane stays a plane.
@@ -666,6 +672,7 @@ TEST(PhantomMujocoProviderTest, CreatesMujocoPhysicsWorld) {
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::AxisLocks));
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::Sleeping));
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::MaterialCombine));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::AerodynamicLift));
 
   auto world = provider.createWorld({});
   ASSERT_NE(world, nullptr);

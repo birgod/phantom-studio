@@ -13,7 +13,8 @@ PhPhysicsCapabilities PhMujocoProvider::capabilities() const {
       .add(PhPhysicsFeature::Deterministic)
       .add(PhPhysicsFeature::Actuators)
       .add(PhPhysicsFeature::Tendons)
-      .add(PhPhysicsFeature::FluidDrag);
+      .add(PhPhysicsFeature::FluidDrag)
+      .add(PhPhysicsFeature::AerodynamicLift);
   return caps;
 }
 

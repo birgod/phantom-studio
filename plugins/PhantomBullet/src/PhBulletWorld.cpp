@@ -87,7 +87,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
            << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
            << body.lockFlags << ':' << body.continuousCollision << ':'
-           << body.sleepEnabled << ';';
+           << body.sleepEnabled << ':' << static_cast<int>(body.fluidModel)
+           << ':' << body.bluntDrag << ':' << body.slenderDrag << ':'
+           << body.angularDrag << ':' << body.kuttaLift << ':'
+           << body.magnusLift << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -107,12 +110,9 @@ struct PhBulletWorld::Impl {
     std::string nodeId;
     std::string colliderId;
     PhPhysicsBodyMotion motion = PhPhysicsBodyMotion::Static;
-    bool fluidInteraction = false;
-    float fluidDensity = 0.0f;
-    float fluidViscosity = 0.0f;
-    btVector3 projectedAreas{0, 0, 0};
+    PhPhysicsBodyDesc fluidDesc;
+    PhVector3f fluidSemiaxes{0.0f, 0.0f, 0.0f};
     btScalar displacedVolume = 0;
-    btScalar characteristicRadius = 0;
     btTransform bodyToPhysics = btTransform::getIdentity();
     std::unique_ptr<btDefaultMotionState> motionState;
     std::unique_ptr<btRigidBody> body;
@@ -368,9 +368,7 @@ struct PhBulletWorld::Impl {
       record.nodeId = bodyDesc.nodeId;
       record.colliderId = colliderId;
       record.motion = bodyDesc.motion;
-      record.fluidInteraction = bodyDesc.fluidInteraction;
-      record.fluidDensity = bodyDesc.fluidDensity;
-      record.fluidViscosity = bodyDesc.fluidViscosity;
+      record.fluidDesc = bodyDesc;
       record.bodyToPhysics = bodyToPhysics;
       record.motionState = std::make_unique<btDefaultMotionState>(
           toBullet(bodyDesc.worldTransform) * bodyToPhysics);
@@ -444,13 +442,10 @@ struct PhBulletWorld::Impl {
         const btVector3 halfExtents = dimensions * btScalar(0.5);
         const btScalar smallestHalfExtent =
             std::min({halfExtents.x(), halfExtents.y(), halfExtents.z()});
-        record.projectedAreas = {dimensions.y() * dimensions.z(),
-                                 dimensions.x() * dimensions.z(),
-                                 dimensions.x() * dimensions.y()};
-        record.displacedVolume =
-            dimensions.x() * dimensions.y() * dimensions.z();
-        record.characteristicRadius =
-            std::max({halfExtents.x(), halfExtents.y(), halfExtents.z()});
+        record.fluidSemiaxes = toPh(halfExtents);
+        record.displacedVolume = btScalar(4.0 / 3.0) * SIMD_PI *
+                                 halfExtents.x() * halfExtents.y() *
+                                 halfExtents.z();
         if (bodyDesc.continuousCollision && shape->isConvex() &&
             smallestHalfExtent > btScalar(0)) {
           record.body->setCcdMotionThreshold(smallestHalfExtent);
@@ -470,20 +465,17 @@ struct PhBulletWorld::Impl {
   }
 
   void applyFluidForces() {
-    constexpr btScalar dragCoefficient = btScalar(1);
-    constexpr btScalar angularDragCoefficient = btScalar(1);
     for (auto &[_, record] : bodiesById) {
       if (record.motion != PhPhysicsBodyMotion::Dynamic ||
-          !record.fluidInteraction || record.displacedVolume <= btScalar(0))
+          record.fluidDesc.fluidModel == PhPhysicsFluidModel::Disabled ||
+          record.displacedVolume <= btScalar(0))
         continue;
 
       const btScalar density = desc.fluidDensity > 0.0f
                                    ? btScalar(desc.fluidDensity)
-                                   : btScalar(record.fluidDensity);
-      const btScalar viscosity = desc.fluidViscosity > 0.0f
-                                     ? btScalar(desc.fluidViscosity)
-                                     : btScalar(record.fluidViscosity);
-      if (density <= btScalar(0) && viscosity <= btScalar(0))
+                                   : btScalar(record.fluidDesc.fluidDensity);
+      if (density <= btScalar(0) && desc.fluidViscosity <= 0.0f &&
+          record.fluidDesc.fluidViscosity <= 0.0f)
         continue;
 
       auto &body = *record.body;
@@ -498,38 +490,14 @@ struct PhBulletWorld::Impl {
           continue;
         body.activate(true);
       }
-      const btVector3 velocity = body.getLinearVelocity();
-      const btScalar speed = velocity.length();
-      btVector3 force =
-          -toBullet(desc.gravity) * density * record.displacedVolume;
-      if (speed > SIMD_EPSILON && density > btScalar(0)) {
-        const btVector3 localDirection =
-            body.getWorldTransform().getBasis().transpose() *
-            (velocity / speed);
-        const btScalar projectedArea =
-            btFabs(localDirection.x()) * record.projectedAreas.x() +
-            btFabs(localDirection.y()) * record.projectedAreas.y() +
-            btFabs(localDirection.z()) * record.projectedAreas.z();
-        force -= btScalar(0.5) * density * dragCoefficient * projectedArea *
-                 speed * velocity;
-      }
-      if (speed > SIMD_EPSILON && viscosity > btScalar(0))
-        force -= btScalar(6) * SIMD_PI * viscosity *
-                 record.characteristicRadius * velocity;
-      body.applyCentralForce(force);
-
-      const btVector3 angularVelocity = body.getAngularVelocity();
-      const btScalar angularSpeed = angularVelocity.length();
-      if (angularSpeed > SIMD_EPSILON && density > btScalar(0)) {
-        const btScalar area =
-            std::max({record.projectedAreas.x(), record.projectedAreas.y(),
-                      record.projectedAreas.z()});
-        const btScalar radius3 = record.characteristicRadius *
-                                 record.characteristicRadius *
-                                 record.characteristicRadius;
-        body.applyTorque(-btScalar(0.5) * density * angularDragCoefficient *
-                         area * radius3 * angularSpeed * angularVelocity);
-      }
+      const PhTransformf bodyTransform =
+          toPh(body.getWorldTransform() * record.bodyToPhysics.inverse());
+      const auto fluid = phPhysicsFluidForces(
+          record.fluidDesc, desc, record.fluidSemiaxes,
+          bodyTransform.rotation(), toPh(body.getLinearVelocity()),
+          toPh(body.getAngularVelocity()));
+      body.applyCentralForce(toBullet(fluid.force));
+      body.applyTorque(toBullet(fluid.torque));
     }
   }
 
@@ -689,9 +657,7 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     if (recordIt == _impl->bodiesById.end())
       continue;
     auto &body = *recordIt->second.body;
-    recordIt->second.fluidInteraction = bodyDesc.fluidInteraction;
-    recordIt->second.fluidDensity = bodyDesc.fluidDensity;
-    recordIt->second.fluidViscosity = bodyDesc.fluidViscosity;
+    recordIt->second.fluidDesc = bodyDesc;
     if (bodyDesc.motion != PhPhysicsBodyMotion::Dynamic) {
       const btTransform transform =
           toBullet(bodyDesc.worldTransform) * recordIt->second.bodyToPhysics;

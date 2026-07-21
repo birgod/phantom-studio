@@ -91,6 +91,7 @@ TEST(PhantomJoltProviderTest, CreatesJoltPhysicsWorld) {
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::AxisLocks));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Sleeping));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::MaterialCombine));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::AerodynamicLift));
   // Not claimed: nothing here drives a transmission.
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::Actuators));
 
@@ -482,7 +483,7 @@ TEST(PhantomJoltWorldTest, AirDragSlowsAThinCard) {
 
   snapshot.world.fluidDensity = 1.225f;
   snapshot.world.fluidViscosity = 1.8e-5f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   auto airWorld = provider.createWorld(snapshot.world);
   airWorld->rebuild(snapshot);
   for (int i = 0; i < 60; ++i)
@@ -500,6 +501,35 @@ TEST(PhantomJoltWorldTest, AirDragSlowsAThinCard) {
             std::abs(vacuum->linearVelocity.y()));
 }
 
+TEST(PhantomJoltWorldTest, AerodynamicMagnusLiftDeflectsAThinCard) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.032f, 0.00035f};
+  auto &body = snapshot.bodies[0];
+  body.mass = 0.000184f;
+  body.linearVelocity = {1.0f, 0.0f, 0.0f};
+  body.angularVelocity = {0.0f, 50.0f, 0.0f};
+  body.fluidModel = PhPhysicsFluidModel::Aerodynamic;
+  body.bluntDrag = 0.0f;
+  body.slenderDrag = 0.0f;
+  body.angularDrag = 0.0f;
+  body.kuttaLift = 0.0f;
+  body.magnusLift = 1.0f;
+  body.sleepEnabled = false;
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(0.2);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *result = findBody(writeBack, "body");
+  ASSERT_NE(result, nullptr);
+  EXPECT_LT(result->worldTransform.position().z(), -0.002f);
+}
+
 TEST(PhantomJoltWorldTest, TiltedThinCardFallsFlatInsteadOfSleepingOnEdge) {
   auto snapshot = makeFallingBoxSnapshot();
   snapshot.world.fluidDensity = 1.225f;
@@ -507,7 +537,7 @@ TEST(PhantomJoltWorldTest, TiltedThinCardFallsFlatInsteadOfSleepingOnEdge) {
   snapshot.materials[0].friction = 0.1f;
   snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
   snapshot.bodies[0].mass = 0.000184f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.055f, 0.0f});
   snapshot.bodies[0].worldTransform.setRotation(
       PhQuaternionf(PhVector3f::UnitZ(), 1.553343f));
@@ -665,7 +695,7 @@ TEST(PhantomJoltWorldTest, OverlappingThinCardsSettleHorizontally) {
   snapshot.materials[0].friction = 0.1f;
   snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
   snapshot.bodies[0].mass = 0.000184f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   snapshot.bodies[0].worldTransform.setPosition({-0.015f, 0.045f, 0.0f});
   snapshot.bodies[0].worldTransform.setRotation(
       PhQuaternionf(PhVector3f::UnitZ(), 0.44f));
@@ -711,7 +741,7 @@ TEST(PhantomJoltWorldTest, AngledThinCardTurnsInsteadOfBouncingOffTheGround) {
   snapshot.materials[0].friction = 0.1f;
   snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
   snapshot.bodies[0].mass = 0.000184f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.04f, 0.0f});
   snapshot.bodies[0].worldTransform.setRotation(
       PhQuaternionf(PhVector3f::UnitZ(), 0.35f));
@@ -750,7 +780,7 @@ TEST(PhantomJoltWorldTest, CollidingCardsDoNotSleepBelowAnAirborneObstacle) {
   snapshot.materials[0].friction = 0.1f;
   snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
   snapshot.bodies[0].mass = 0.000184f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   snapshot.bodies[0].worldTransform.setPosition({-0.025f, 1.2f, 0.012f});
   snapshot.bodies[0].worldTransform.setRotation(
       PhQuaternionf(PhVector3f::UnitZ(), 0.22f));
@@ -843,7 +873,7 @@ TEST(PhantomJoltWorldTest, CardCornerDoesNotStickToASupportedCardFace) {
   snapshot.materials[0].friction = 0.1f;
   snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
   snapshot.bodies[0].mass = 0.000184f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   snapshot.bodies[0].worldTransform.setPosition({0.04f, 0.135f, 0.0f});
   snapshot.bodies[0].worldTransform.setRotation(
       PhQuaternionf(PhVector3f::UnitZ(), 0.8f));
@@ -972,7 +1002,7 @@ TEST(PhantomJoltWorldTest, AirborneCornerImpactKeepsFallingMomentum) {
   snapshot.materials[0].friction = 0.1f;
   snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
   snapshot.bodies[0].mass = 0.000184f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   snapshot.bodies[0].worldTransform.setPosition({0.025f, 1.0f, 0.0f});
   snapshot.bodies[0].worldTransform.setRotation(
       PhQuaternionf(PhVector3f::UnitZ(), 0.78f));
@@ -1041,18 +1071,23 @@ TEST(PhantomJoltWorldTest, CardFanClearsObstacleAndSettlesQuietlyOnPlane) {
 
   constexpr float degrees = std::numbers::pi_v<float> / 180.0f;
   const PhQuaternionf basis(PhVector3f::UnitX(), -90.0f * degrees);
+  PhVector3f initialCentroid = PhVector3f::Zero();
   for (int index = 0; index < 20; ++index) {
     PhPhysicsBodyDesc body;
     body.bodyId = "card-" + std::to_string(index);
     body.nodeId = body.bodyId;
     body.motion = PhPhysicsBodyMotion::Dynamic;
     body.mass = 0.000184f;
-    body.fluidInteraction = true;
+    body.fluidModel = PhPhysicsFluidModel::Aerodynamic;
+    body.angularDrag = 0.5f;
+    body.kuttaLift = 2.0f;
+    body.magnusLift = 1.0f;
     body.worldTransform.setPosition(
         {0.005f * index, 1.0f - 0.005f * index, 0.04f - 0.003f * index});
     const PhQuaternionf mujocoRotation = PhQuaternionf::fromEuler(
         (-100.0f - 3.0f * index) * degrees, 180.0f * degrees, 0.0f);
     body.worldTransform.setRotation(basis * mujocoRotation * basis.inverse());
+    initialCentroid += body.worldTransform.position();
     snapshot.bodies.push_back(body);
 
     PhPhysicsColliderDesc collider;
@@ -1063,6 +1098,13 @@ TEST(PhantomJoltWorldTest, CardFanClearsObstacleAndSettlesQuietlyOnPlane) {
     collider.materialId = material.materialId;
     snapshot.colliders.push_back(collider);
   }
+  initialCentroid /= 20.0f;
+  float initialHorizontalRadius = 0.0f;
+  for (const auto &body : snapshot.bodies) {
+    const PhVector3f delta = body.worldTransform.position() - initialCentroid;
+    initialHorizontalRadius += std::hypot(delta.x(), delta.z());
+  }
+  initialHorizontalRadius /= 20.0f;
 
   PhCollisionShapeDesc obstacleShape;
   obstacleShape.shapeId = "obstacle-shape";
@@ -1093,6 +1135,7 @@ TEST(PhantomJoltWorldTest, CardFanClearsObstacleAndSettlesQuietlyOnPlane) {
   std::unordered_map<std::string, bool> armed;
   std::unordered_map<std::string, int> stillFrames;
   int maximumAirborneStillFrames = 0;
+  float earlyHorizontalRadius = 0.0f;
   float lateFloorPointSpeed = 0.0f;
   int lateFloorSamples = 0;
   PhPhysicsWriteBack writeBack;
@@ -1100,6 +1143,14 @@ TEST(PhantomJoltWorldTest, CardFanClearsObstacleAndSettlesQuietlyOnPlane) {
     world->step(1.0 / 60.0);
     writeBack.bodies.clear();
     world->writeBack(writeBack);
+    if (frame == 9) {
+      for (const auto &body : writeBack.bodies) {
+        const PhVector3f delta =
+            body.worldTransform.position() - initialCentroid;
+        earlyHorizontalRadius += std::hypot(delta.x(), delta.z());
+      }
+      earlyHorizontalRadius /= static_cast<float>(writeBack.bodies.size());
+    }
     for (const auto &body : writeBack.bodies) {
       const float pointSpeed =
           body.linearVelocity.norm() + 0.05f * body.angularVelocity.norm();
@@ -1139,6 +1190,7 @@ TEST(PhantomJoltWorldTest, CardFanClearsObstacleAndSettlesQuietlyOnPlane) {
   ASSERT_GT(lateFloorSamples, 0);
   const float meanLateFloorPointSpeed =
       lateFloorPointSpeed / static_cast<float>(lateFloorSamples);
+  EXPECT_LE(earlyHorizontalRadius, initialHorizontalRadius + 0.01f);
   EXPECT_LE(maximumAirborneStillFrames, 2);
   EXPECT_EQ(airborneCards, 0);
   EXPECT_LE(meanLateFloorPointSpeed, 0.02f);

@@ -13,7 +13,12 @@ struct PhRigidBodyComponent3d::Impl {
   uint32_t lockFlags = 0;
   bool continuousCollision = false;
   bool sleepEnabled = true;
-  bool fluidInteraction = false;
+  PhPhysicsFluidModel fluidModel = PhPhysicsFluidModel::Disabled;
+  float bluntDrag = 0.5f;
+  float slenderDrag = 0.25f;
+  float fluidAngularDrag = 1.5f;
+  float kuttaLift = 1.0f;
+  float magnusLift = 1.0f;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
   PhVector3f centerOfMass{0.0f, 0.0f, 0.0f};
@@ -145,15 +150,71 @@ void PhRigidBodyComponent3d::setSleepEnabled(bool enabled) {
   notifyPropertyChanged("sleepEnabled");
 }
 
-bool PhRigidBodyComponent3d::getFluidInteraction() const {
-  return _impl->fluidInteraction;
+PhPhysicsFluidModel PhRigidBodyComponent3d::getFluidModel() const {
+  return _impl->fluidModel;
 }
 
-void PhRigidBodyComponent3d::setFluidInteraction(bool enabled) {
-  if (_impl->fluidInteraction == enabled)
+void PhRigidBodyComponent3d::setFluidModel(PhPhysicsFluidModel model) {
+  if (_impl->fluidModel == model)
     return;
-  _impl->fluidInteraction = enabled;
-  notifyPropertyChanged("fluidInteraction");
+  _impl->fluidModel = model;
+  notifyPropertyChanged("fluidModel");
+}
+
+float PhRigidBodyComponent3d::getBluntDrag() const { return _impl->bluntDrag; }
+
+void PhRigidBodyComponent3d::setBluntDrag(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->bluntDrag == value)
+    return;
+  _impl->bluntDrag = value;
+  notifyPropertyChanged("bluntDrag");
+}
+
+float PhRigidBodyComponent3d::getSlenderDrag() const {
+  return _impl->slenderDrag;
+}
+
+void PhRigidBodyComponent3d::setSlenderDrag(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->slenderDrag == value)
+    return;
+  _impl->slenderDrag = value;
+  notifyPropertyChanged("slenderDrag");
+}
+
+float PhRigidBodyComponent3d::getFluidAngularDrag() const {
+  return _impl->fluidAngularDrag;
+}
+
+void PhRigidBodyComponent3d::setFluidAngularDrag(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->fluidAngularDrag == value)
+    return;
+  _impl->fluidAngularDrag = value;
+  notifyPropertyChanged("fluidAngularDrag");
+}
+
+float PhRigidBodyComponent3d::getKuttaLift() const { return _impl->kuttaLift; }
+
+void PhRigidBodyComponent3d::setKuttaLift(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->kuttaLift == value)
+    return;
+  _impl->kuttaLift = value;
+  notifyPropertyChanged("kuttaLift");
+}
+
+float PhRigidBodyComponent3d::getMagnusLift() const {
+  return _impl->magnusLift;
+}
+
+void PhRigidBodyComponent3d::setMagnusLift(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->magnusLift == value)
+    return;
+  _impl->magnusLift = value;
+  notifyPropertyChanged("magnusLift");
 }
 
 float PhRigidBodyComponent3d::getFluidDensity() const {
@@ -217,6 +278,11 @@ PH_REGISTRATION {
       .value("Kinematic", PhPhysicsBodyMotion::Kinematic)
       .value("Dynamic", PhPhysicsBodyMotion::Dynamic);
 
+  PhEnum<PhPhysicsFluidModel>("PhPhysicsFluidModel")
+      .value("Disabled", PhPhysicsFluidModel::Disabled)
+      .value("Drag", PhPhysicsFluidModel::Drag)
+      .value("Aerodynamic", PhPhysicsFluidModel::Aerodynamic);
+
   PhEnum<PhPhysicsLockFlag>("PhPhysicsLockFlag")
       .value("None", PhPhysicsLockFlag::None)
       .value("PositionX", PhPhysicsLockFlag::PositionX)
@@ -261,9 +327,19 @@ PH_REGISTRATION {
       .property("sleepEnabled", &PhRigidBodyComponent3d::getSleepEnabled,
                 &PhRigidBodyComponent3d::setSleepEnabled)
       .property_meta("requiresFeature", "Sleeping")
-      .property("fluidInteraction",
-                &PhRigidBodyComponent3d::getFluidInteraction,
-                &PhRigidBodyComponent3d::setFluidInteraction)
+      .property("fluidModel", &PhRigidBodyComponent3d::getFluidModel,
+                &PhRigidBodyComponent3d::setFluidModel)
+      .property("bluntDrag", &PhRigidBodyComponent3d::getBluntDrag,
+                &PhRigidBodyComponent3d::setBluntDrag)
+      .property("slenderDrag", &PhRigidBodyComponent3d::getSlenderDrag,
+                &PhRigidBodyComponent3d::setSlenderDrag)
+      .property("fluidAngularDrag",
+                &PhRigidBodyComponent3d::getFluidAngularDrag,
+                &PhRigidBodyComponent3d::setFluidAngularDrag)
+      .property("kuttaLift", &PhRigidBodyComponent3d::getKuttaLift,
+                &PhRigidBodyComponent3d::setKuttaLift)
+      .property("magnusLift", &PhRigidBodyComponent3d::getMagnusLift,
+                &PhRigidBodyComponent3d::setMagnusLift)
       .property("fluidDensity", &PhRigidBodyComponent3d::getFluidDensity,
                 &PhRigidBodyComponent3d::setFluidDensity)
       .property("fluidViscosity", &PhRigidBodyComponent3d::getFluidViscosity,

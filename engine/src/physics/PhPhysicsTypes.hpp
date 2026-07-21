@@ -18,6 +18,12 @@ enum class PhPhysicsBodyMotion {
   Dynamic,
 };
 
+enum class PhPhysicsFluidModel {
+  Disabled,
+  Drag,
+  Aerodynamic,
+};
+
 // World-axis degrees of freedom that a dynamic body must not use. The stored
 // value remains a bit mask so several axes can be frozen together.
 enum class PhPhysicsLockFlag : uint32_t {
@@ -75,6 +81,7 @@ enum class PhPhysicsFeature : uint32_t {
   AxisLocks = 1u << 10,
   Sleeping = 1u << 11,
   MaterialCombine = 1u << 12,
+  AerodynamicLift = 1u << 13,
 };
 
 struct PH_API PhPhysicsCapabilities {
@@ -102,7 +109,7 @@ struct PH_API PhPhysicsWorldDesc {
   int substeps = 1;
   bool deterministic = true;
   // Ambient fluid (0 density = none). Drives buoyancy + drag on bodies that opt
-  // in via PhPhysicsBodyDesc::fluidInteraction (e.g. balloons in air).
+  // in through PhPhysicsBodyDesc::fluidModel (e.g. cards or balloons in air).
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
   // Backend-specific tuning, opaque to the engine. A provider downcasts this to
@@ -196,13 +203,32 @@ struct PH_API PhPhysicsBodyDesc {
   uint32_t lockFlags = 0;
   bool continuousCollision = false;
   bool sleepEnabled = true;
-  // Opt in to ambient-fluid buoyancy + drag using the body's geoms as the
-  // displaced volume. The medium is described by the world fluid fields, which
-  // buildPhysicsSnapshot aggregates from these per-body values.
-  bool fluidInteraction = false;
+  // Drag uses the portable isotropic approximation. Aerodynamic additionally
+  // uses the five ellipsoid coefficients below for orientation-dependent drag,
+  // lift and torque. Their meanings match MJCF fluidcoef, but the contract is
+  // backend-independent.
+  PhPhysicsFluidModel fluidModel = PhPhysicsFluidModel::Disabled;
+  float bluntDrag = 0.5f;
+  float slenderDrag = 0.25f;
+  float angularDrag = 1.5f;
+  float kuttaLift = 1.0f;
+  float magnusLift = 1.0f;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
 };
+
+struct PH_API PhPhysicsFluidForces {
+  PhVector3f force{0.0f, 0.0f, 0.0f};
+  PhVector3f torque{0.0f, 0.0f, 0.0f};
+};
+
+// Portable fluid force model shared by non-native providers. `semiaxes` is the
+// body's collision approximation in its local frame. Forces are returned in
+// world space and act at the center of mass.
+PH_API PhPhysicsFluidForces phPhysicsFluidForces(
+    const PhPhysicsBodyDesc &body, const PhPhysicsWorldDesc &world,
+    const PhVector3f &semiaxes, const PhQuaternionf &worldRotation,
+    const PhVector3f &linearVelocity, const PhVector3f &angularVelocity);
 
 struct PH_API PhPhysicsJointDesc {
   std::string jointId;

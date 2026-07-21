@@ -84,6 +84,7 @@ TEST(PhantomBulletProviderTest, CreatesBulletPhysicsWorld) {
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::AxisLocks));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Sleeping));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::MaterialCombine));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::AerodynamicLift));
   EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Actuators));
   EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Tendons));
   EXPECT_NE(provider.createWorld({}), nullptr);
@@ -295,7 +296,7 @@ TEST(PhantomBulletWorldTest, AirDragSlowsAThinCard) {
 
   snapshot.world.fluidDensity = 1.225f;
   snapshot.world.fluidViscosity = 1.8e-5f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   auto airWorld = provider.createWorld(snapshot.world);
   airWorld->rebuild(snapshot);
   for (int i = 0; i < 60; ++i)
@@ -313,13 +314,42 @@ TEST(PhantomBulletWorldTest, AirDragSlowsAThinCard) {
             std::abs(vacuum->linearVelocity.y()));
 }
 
+TEST(PhantomBulletWorldTest, AerodynamicMagnusLiftDeflectsAThinCard) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.032f, 0.00035f};
+  auto &body = snapshot.bodies[0];
+  body.mass = 0.000184f;
+  body.linearVelocity = {1.0f, 0.0f, 0.0f};
+  body.angularVelocity = {0.0f, 50.0f, 0.0f};
+  body.fluidModel = PhPhysicsFluidModel::Aerodynamic;
+  body.bluntDrag = 0.0f;
+  body.slenderDrag = 0.0f;
+  body.angularDrag = 0.0f;
+  body.kuttaLift = 0.0f;
+  body.magnusLift = 1.0f;
+  body.sleepEnabled = false;
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(0.2);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *result = findBody(writeBack, "box-body");
+  ASSERT_NE(result, nullptr);
+  EXPECT_LT(result->worldTransform.position().z(), -0.002f);
+}
+
 TEST(PhantomBulletWorldTest, FluidCardSettlesOnGround) {
   auto snapshot = makeFallingBoxSnapshot();
   snapshot.world.fluidDensity = 1.225f;
   snapshot.world.fluidViscosity = 1.8e-5f;
   snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
   snapshot.bodies[0].mass = 0.000184f;
-  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].fluidModel = PhPhysicsFluidModel::Drag;
   snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.1f, 0.0f});
   addGround(snapshot);
 

@@ -95,6 +95,34 @@ TEST(PhPhysicsTypesTest, CombinesPortableMaterialValuesByMultiplication) {
   EXPECT_FLOAT_EQ(phPhysicsCombineMaterialValue(2.0f, 2.0f, 1.0f), 1.0f);
 }
 
+TEST(PhPhysicsTypesTest, AerodynamicFluidDependsOnOrientationAndGeneratesLift) {
+  PhPhysicsWorldDesc world;
+  world.gravity.setZero();
+  world.fluidDensity = 1.225f;
+  PhPhysicsBodyDesc body;
+  body.fluidModel = PhPhysicsFluidModel::Aerodynamic;
+  body.kuttaLift = 0.0f;
+  body.magnusLift = 0.0f;
+  const PhVector3f cardSemiaxes{0.047f, 0.032f, 0.00035f};
+  const auto edgewise =
+      phPhysicsFluidForces(body, world, cardSemiaxes, PhQuaternionf::Identity(),
+                           {1.0f, 0.0f, 0.0f}, PhVector3f::Zero());
+  const auto broadside =
+      phPhysicsFluidForces(body, world, cardSemiaxes, PhQuaternionf::Identity(),
+                           {0.0f, 0.0f, 1.0f}, PhVector3f::Zero());
+  EXPECT_GT(std::abs(broadside.force.z()), 1.5f * std::abs(edgewise.force.x()));
+
+  body.bluntDrag = 0.0f;
+  body.slenderDrag = 0.0f;
+  body.angularDrag = 0.0f;
+  body.magnusLift = 1.0f;
+  const auto magnus =
+      phPhysicsFluidForces(body, world, cardSemiaxes, PhQuaternionf::Identity(),
+                           {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
+  EXPECT_LT(magnus.force.z(), -1.0e-7f);
+  EXPECT_NEAR(magnus.force.dot(PhVector3f::UnitX()), 0.0f, 1.0e-8f);
+}
+
 TEST(PhPhysicsServerTest, RegistersProvidersAndDefaultFallback) {
   PhPhysicsServer server;
   ASSERT_TRUE(server.initialize());
@@ -145,6 +173,8 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   body->setLockFlags(phPhysicsLockBit(PhPhysicsLockFlag::RotationZ));
   body->setContinuousCollision(true);
   body->setSleepEnabled(false);
+  body->setFluidModel(PhPhysicsFluidModel::Aerodynamic);
+  body->setKuttaLift(2.0f);
 
   auto collider = std::make_shared<PhColliderComponent3d>();
   collider->setShape(shape);
@@ -175,6 +205,8 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
             phPhysicsLockBit(PhPhysicsLockFlag::RotationZ));
   EXPECT_TRUE(snapshot.bodies[0].continuousCollision);
   EXPECT_FALSE(snapshot.bodies[0].sleepEnabled);
+  EXPECT_EQ(snapshot.bodies[0].fluidModel, PhPhysicsFluidModel::Aerodynamic);
+  EXPECT_FLOAT_EQ(snapshot.bodies[0].kuttaLift, 2.0f);
   EXPECT_EQ(snapshot.colliders[0].bodyId, body->getId());
   EXPECT_EQ(snapshot.colliders[0].shapeId, shape->getId());
   EXPECT_EQ(snapshot.colliders[0].materialId, material->getId());

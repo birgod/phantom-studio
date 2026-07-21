@@ -451,6 +451,7 @@ void PhToolCatalog::installSceneTools() {
              PhPhysicsFeature::AxisLocks,
              PhPhysicsFeature::Sleeping,
              PhPhysicsFeature::MaterialCombine,
+             PhPhysicsFeature::AerodynamicLift,
          };
          auto *fallback = server->getDefaultProvider();
          Json backends = Json::array();

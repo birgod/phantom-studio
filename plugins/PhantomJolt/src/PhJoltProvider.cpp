@@ -19,7 +19,8 @@ PhPhysicsCapabilities PhJoltProvider::capabilities() const {
       .add(PhPhysicsFeature::FluidDrag)
       .add(PhPhysicsFeature::AxisLocks)
       .add(PhPhysicsFeature::Sleeping)
-      .add(PhPhysicsFeature::MaterialCombine);
+      .add(PhPhysicsFeature::MaterialCombine)
+      .add(PhPhysicsFeature::AerodynamicLift);
   return caps;
 }
 

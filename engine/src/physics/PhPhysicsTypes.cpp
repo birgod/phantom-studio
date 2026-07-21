@@ -2,6 +2,7 @@
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
@@ -32,6 +33,8 @@ const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
     return "sleeping";
   case PhPhysicsFeature::MaterialCombine:
     return "material combination";
+  case PhPhysicsFeature::AerodynamicLift:
+    return "aerodynamic lift";
   }
   return "unknown";
 }
@@ -51,6 +54,7 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       {"AxisLocks", PhPhysicsFeature::AxisLocks},
       {"Sleeping", PhPhysicsFeature::Sleeping},
       {"MaterialCombine", PhPhysicsFeature::MaterialCombine},
+      {"AerodynamicLift", PhPhysicsFeature::AerodynamicLift},
   };
   for (const auto &[key, feature] : kFeatures)
     if (name == key) {
@@ -73,6 +77,150 @@ int phPhysicsSubstepCount(const PhPhysicsWorldDesc &world, double fixedDt,
   const int needed = std::max(
       1, static_cast<int>(std::ceil(fixedDt / maximumTimestep - 1e-9)));
   return std::max(requested, needed);
+}
+
+PhPhysicsFluidForces phPhysicsFluidForces(const PhPhysicsBodyDesc &body,
+                                          const PhPhysicsWorldDesc &world,
+                                          const PhVector3f &semiaxesValue,
+                                          const PhQuaternionf &worldRotation,
+                                          const PhVector3f &linearVelocity,
+                                          const PhVector3f &angularVelocity) {
+  PhPhysicsFluidForces result;
+  if (body.fluidModel == PhPhysicsFluidModel::Disabled)
+    return result;
+  const float density =
+      world.fluidDensity > 0.0f ? world.fluidDensity : body.fluidDensity;
+  const float viscosity =
+      world.fluidViscosity > 0.0f ? world.fluidViscosity : body.fluidViscosity;
+  if (density <= 0.0f && viscosity <= 0.0f)
+    return result;
+
+  constexpr float velocityEpsilon = 1.0e-6f;
+  constexpr float denominatorEpsilon = 1.0e-30f;
+  const PhVector3f semiaxes{std::max(semiaxesValue.x(), 1.0e-9f),
+                            std::max(semiaxesValue.y(), 1.0e-9f),
+                            std::max(semiaxesValue.z(), 1.0e-9f)};
+  const float volume = 4.0f / 3.0f * std::numbers::pi_v<float> * semiaxes.x() *
+                       semiaxes.y() * semiaxes.z();
+  result.force = -world.gravity * density * volume;
+
+  const PhQuaternionf inverseRotation = worldRotation.conjugate();
+  const PhVector3f localVelocity = inverseRotation * linearVelocity;
+  const PhVector3f localAngularVelocity = inverseRotation * angularVelocity;
+  const float speed = localVelocity.norm();
+  const float angularSpeed = localAngularVelocity.norm();
+
+  if (body.fluidModel == PhPhysicsFluidModel::Drag) {
+    const PhVector3f areas{4.0f * semiaxes.y() * semiaxes.z(),
+                           4.0f * semiaxes.x() * semiaxes.z(),
+                           4.0f * semiaxes.x() * semiaxes.y()};
+    if (speed > velocityEpsilon) {
+      const PhVector3f direction = localVelocity / speed;
+      const float projectedArea = std::abs(direction.x()) * areas.x() +
+                                  std::abs(direction.y()) * areas.y() +
+                                  std::abs(direction.z()) * areas.z();
+      PhVector3f localForce = -0.5f * density * std::max(0.0f, body.bluntDrag) *
+                              projectedArea * speed * localVelocity;
+      const float radius = semiaxes.maxCoeff();
+      localForce -=
+          6.0f * std::numbers::pi_v<float> * viscosity * radius * localVelocity;
+      result.force += worldRotation * localForce;
+    }
+    if (angularSpeed > velocityEpsilon) {
+      const float area = areas.maxCoeff();
+      const float radius = semiaxes.maxCoeff();
+      const PhVector3f localTorque =
+          -0.5f * density * std::max(0.0f, body.angularDrag) * area * radius *
+          radius * radius * angularSpeed * localAngularVelocity;
+      result.torque = worldRotation * localTorque;
+    }
+    return result;
+  }
+
+  const float maximumAxis = semiaxes.maxCoeff();
+  const float minimumAxis = semiaxes.minCoeff();
+  const float middleAxis = semiaxes.sum() - maximumAxis - minimumAxis;
+  const float maximumArea =
+      std::numbers::pi_v<float> * maximumAxis * middleAxis;
+  const PhVector3f crossSections{semiaxes.y() * semiaxes.z(),
+                                 semiaxes.z() * semiaxes.x(),
+                                 semiaxes.x() * semiaxes.y()};
+  const PhVector3f crossSectionSquared{crossSections.x() * crossSections.x(),
+                                       crossSections.y() * crossSections.y(),
+                                       crossSections.z() * crossSections.z()};
+  const PhVector3f velocitySquared{localVelocity.x() * localVelocity.x(),
+                                   localVelocity.y() * localVelocity.y(),
+                                   localVelocity.z() * localVelocity.z()};
+  const float projectionDenominator =
+      crossSectionSquared.x() * crossSectionSquared.x() * velocitySquared.x() +
+      crossSectionSquared.y() * crossSectionSquared.y() * velocitySquared.y() +
+      crossSectionSquared.z() * crossSectionSquared.z() * velocitySquared.z();
+  const float projectionNumerator =
+      crossSectionSquared.x() * velocitySquared.x() +
+      crossSectionSquared.y() * velocitySquared.y() +
+      crossSectionSquared.z() * velocitySquared.z();
+  const float projectedArea =
+      std::numbers::pi_v<float> *
+      std::sqrt(projectionDenominator /
+                std::max(denominatorEpsilon, projectionNumerator));
+
+  PhVector3f localForce = PhVector3f::Zero();
+  if (speed > velocityEpsilon) {
+    const PhVector3f normal{crossSectionSquared.x() * localVelocity.x(),
+                            crossSectionSquared.y() * localVelocity.y(),
+                            crossSectionSquared.z() * localVelocity.z()};
+    const float cosine =
+        projectionNumerator /
+        std::max(denominatorEpsilon, speed * projectionDenominator);
+    const PhVector3f kuttaCirculation = std::max(0.0f, body.kuttaLift) *
+                                        density * cosine * projectedArea *
+                                        normal.cross(localVelocity);
+    const PhVector3f kuttaForce = kuttaCirculation.cross(localVelocity);
+    const PhVector3f magnusForce = std::max(0.0f, body.magnusLift) * density *
+                                   volume *
+                                   localAngularVelocity.cross(localVelocity);
+    const float equivalentSphereDiameter = 2.0f / 3.0f * semiaxes.sum();
+    const float viscousCoefficient =
+        3.0f * std::numbers::pi_v<float> * equivalentSphereDiameter;
+    const float dragCoefficient =
+        viscosity * viscousCoefficient +
+        density * speed *
+            (projectedArea * std::max(0.0f, body.bluntDrag) +
+             std::max(0.0f, body.slenderDrag) * (maximumArea - projectedArea));
+    localForce = magnusForce + kuttaForce - dragCoefficient * localVelocity;
+  }
+
+  PhVector3f localTorque = PhVector3f::Zero();
+  if (angularSpeed > velocityEpsilon) {
+    const auto fourthPower = [](float value) {
+      const float squared = value * value;
+      return squared * squared;
+    };
+    const float maximumMoment = 8.0f / 15.0f * std::numbers::pi_v<float> *
+                                middleAxis * fourthPower(maximumAxis);
+    PhVector3f moments;
+    for (int axis = 0; axis < 3; ++axis) {
+      const float a = semiaxes[axis];
+      const float b = semiaxes[(axis + 1) % 3];
+      const float c = semiaxes[(axis + 2) % 3];
+      const float ownMoment = 8.0f / 15.0f * std::numbers::pi_v<float> * a *
+                              fourthPower(std::max(b, c));
+      moments[axis] =
+          localAngularVelocity[axis] *
+          (std::max(0.0f, body.angularDrag) * ownMoment +
+           std::max(0.0f, body.slenderDrag) * (maximumMoment - ownMoment));
+    }
+    const float equivalentSphereDiameter = 2.0f / 3.0f * semiaxes.sum();
+    const float viscousCoefficient =
+        std::numbers::pi_v<float> * equivalentSphereDiameter *
+        equivalentSphereDiameter * equivalentSphereDiameter;
+    const float dragCoefficient =
+        viscosity * viscousCoefficient + density * moments.norm();
+    localTorque = -dragCoefficient * localAngularVelocity;
+  }
+  result.force += worldRotation * localForce;
+  result.torque = worldRotation * localTorque;
+  return result;
 }
 
 PH_REGISTRATION {

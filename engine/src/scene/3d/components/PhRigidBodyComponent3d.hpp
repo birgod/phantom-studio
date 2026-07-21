@@ -58,12 +58,22 @@ public:
   bool getSleepEnabled() const;
   void setSleepEnabled(bool enabled);
 
-  // Ambient-fluid buoyancy + drag (e.g. a balloon in air). density/viscosity
-  // describe the surrounding medium; the world aggregates them at snapshot
-  // time.
-  bool getFluidInteraction() const;
-  void setFluidInteraction(bool enabled);
+  PhPhysicsFluidModel getFluidModel() const;
+  void setFluidModel(PhPhysicsFluidModel model);
 
+  float getBluntDrag() const;
+  void setBluntDrag(float value);
+  float getSlenderDrag() const;
+  void setSlenderDrag(float value);
+  float getFluidAngularDrag() const;
+  void setFluidAngularDrag(float value);
+  float getKuttaLift() const;
+  void setKuttaLift(float value);
+  float getMagnusLift() const;
+  void setMagnusLift(float value);
+
+  // Density/viscosity describe the surrounding medium; the world aggregates
+  // them at snapshot time.
   float getFluidDensity() const;
   void setFluidDensity(float density);
 

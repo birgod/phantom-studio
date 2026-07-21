@@ -51,6 +51,7 @@ constexpr JPH::uint cMaxBodies = 65536;
 constexpr JPH::uint cNumBodyMutexes = 0;
 constexpr JPH::uint cMaxBodyPairs = 65536;
 constexpr JPH::uint cMaxContactConstraints = 10240;
+constexpr float cThinAerodynamicKuttaScale = 0.25f;
 // How far a plane is considered to extend for broad phase; the collision
 // surface itself is the infinite half-space.
 constexpr float cPlaneHalfExtent = 1000.0f;
@@ -225,7 +226,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
            << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
            << body.lockFlags << ':' << body.continuousCollision << ':'
-           << body.sleepEnabled << ';';
+           << body.sleepEnabled << ':' << static_cast<int>(body.fluidModel)
+           << ':' << body.bluntDrag << ':' << body.slenderDrag << ':'
+           << body.angularDrag << ':' << body.kuttaLift << ':'
+           << body.magnusLift << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -256,11 +260,9 @@ struct PhJoltWorld::Impl {
     std::string nodeId;
     std::string colliderId;
     PhPhysicsBodyMotion motion = PhPhysicsBodyMotion::Static;
-    bool fluidInteraction = false;
-    float fluidDensity = 0.0f;
-    float fluidViscosity = 0.0f;
+    PhPhysicsBodyDesc fluidDesc;
+    PhVector3f fluidSemiaxes{0.0f, 0.0f, 0.0f};
     float mass = 0.0f;
-    JPH::Vec3 projectedAreas = JPH::Vec3::sZero();
     JPH::Vec3 thinAxis = JPH::Vec3::sZero();
     float displacedVolume = 0.0f;
     float characteristicRadius = 0.0f;
@@ -399,15 +401,18 @@ struct PhJoltWorld::Impl {
                                 JPH::ContactSettings &settings) const {
     constexpr float faceInverseInertiaScale = 4.0f;
     constexpr float edgeInverseInertiaScale = 24.0f;
-    const auto scaleFor = [&](const JPH::Body &body) {
+    const auto recordFor = [&](const JPH::Body &body) -> const BodyRecord * {
       const auto idIt = bodyIdsByJolt.find(body.GetID());
       if (idIt == bodyIdsByJolt.end())
-        return 1.0f;
+        return nullptr;
       const auto recordIt = bodiesById.find(idIt->second);
-      if (recordIt == bodiesById.end() || !recordIt->second.thin)
+      return recordIt != bodiesById.end() ? &recordIt->second : nullptr;
+    };
+    const auto scaleFor = [&](const JPH::Body &body) {
+      const auto *record = recordFor(body);
+      if (!record || !record->thin)
         return 1.0f;
-      const JPH::Vec3 broadFaceNormal =
-          body.GetRotation() * recordIt->second.thinAxis;
+      const JPH::Vec3 broadFaceNormal = body.GetRotation() * record->thinAxis;
       const float faceAlignment =
           std::abs(broadFaceNormal.Dot(manifold.mWorldSpaceNormal));
       return faceAlignment > 0.995f ? faceInverseInertiaScale
@@ -840,7 +845,7 @@ struct PhJoltWorld::Impl {
       settings.mAllowSleeping = body.sleepEnabled;
       if (body.motion == PhPhysicsBodyMotion::Dynamic && thin) {
         settings.mAllowSleeping = false;
-        if (body.fluidInteraction) {
+        if (body.fluidModel == PhPhysicsFluidModel::Drag) {
           settings.mLinearDamping = std::max(settings.mLinearDamping, 0.05f);
           settings.mAngularDamping = std::max(settings.mAngularDamping, 0.5f);
         }
@@ -885,20 +890,15 @@ struct PhJoltWorld::Impl {
       record.colliderId = primaryColliderId;
       record.motion = effectiveMotion;
       record.sleepEnabled = body.sleepEnabled;
-      record.fluidInteraction = body.fluidInteraction;
-      record.fluidDensity = body.fluidDensity;
-      record.fluidViscosity = body.fluidViscosity;
+      record.fluidDesc = body;
       record.mass = effectiveMotion == PhPhysicsBodyMotion::Dynamic
                         ? positive(body.mass, 0.001f)
                         : 0.0f;
       if (effectiveMotion == PhPhysicsBodyMotion::Dynamic) {
-        record.projectedAreas =
-            JPH::Vec3(shapeDimensions.GetY() * shapeDimensions.GetZ(),
-                      shapeDimensions.GetX() * shapeDimensions.GetZ(),
-                      shapeDimensions.GetX() * shapeDimensions.GetY());
-        record.displacedVolume = shapeDimensions.GetX() *
-                                 shapeDimensions.GetY() *
-                                 shapeDimensions.GetZ();
+        record.fluidSemiaxes = 0.5f * toPh(shapeDimensions);
+        record.displacedVolume =
+            4.0f / 3.0f * std::numbers::pi_v<float> * record.fluidSemiaxes.x() *
+            record.fluidSemiaxes.y() * record.fluidSemiaxes.z();
         record.characteristicRadius = 0.5f * largestDimension;
         record.thin = thin;
         if (smallestDimension == shapeDimensions.GetX())
@@ -919,20 +919,18 @@ struct PhJoltWorld::Impl {
   }
 
   void applyFluidForces() {
-    constexpr float dragCoefficient = 1.0f;
-    constexpr float angularDragCoefficient = 1.0f;
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &[_, record] : bodiesById) {
       if (record.motion != PhPhysicsBodyMotion::Dynamic ||
-          !record.fluidInteraction || record.displacedVolume <= 0.0f)
+          record.fluidDesc.fluidModel == PhPhysicsFluidModel::Disabled ||
+          record.displacedVolume <= 0.0f)
         continue;
 
-      const float density =
-          desc.fluidDensity > 0.0f ? desc.fluidDensity : record.fluidDensity;
-      const float viscosity = desc.fluidViscosity > 0.0f
-                                  ? desc.fluidViscosity
-                                  : record.fluidViscosity;
-      if (density <= 0.0f && viscosity <= 0.0f)
+      const float density = desc.fluidDensity > 0.0f
+                                ? desc.fluidDensity
+                                : record.fluidDesc.fluidDensity;
+      if (density <= 0.0f && desc.fluidViscosity <= 0.0f &&
+          record.fluidDesc.fluidViscosity <= 0.0f)
         continue;
 
       if (!bodyInterface.IsActive(record.joltId)) {
@@ -950,37 +948,21 @@ struct PhJoltWorld::Impl {
       JPH::Vec3 angularVelocity;
       bodyInterface.GetLinearAndAngularVelocity(record.joltId, velocity,
                                                 angularVelocity);
-      const float speed = velocity.Length();
-      JPH::Vec3 force =
-          -toJolt(desc.gravity) * density * record.displacedVolume;
-      if (speed > 1.0e-6f && density > 0.0f) {
-        const JPH::Quat rotation = bodyInterface.GetRotation(record.joltId);
-        const JPH::Vec3 localDirection =
-            rotation.Conjugated() * (velocity / speed);
-        const float projectedArea =
-            std::abs(localDirection.GetX()) * record.projectedAreas.GetX() +
-            std::abs(localDirection.GetY()) * record.projectedAreas.GetY() +
-            std::abs(localDirection.GetZ()) * record.projectedAreas.GetZ();
-        force -=
-            0.5f * density * dragCoefficient * projectedArea * speed * velocity;
+      PhPhysicsBodyDesc fluidDesc = record.fluidDesc;
+      if (record.thin &&
+          fluidDesc.fluidModel == PhPhysicsFluidModel::Aerodynamic) {
+        // Jolt's thin-body contact rotation feeds back into circulation more
+        // strongly than the native ellipsoid model. Keep a layered card fan
+        // from separating before its first external contact while retaining
+        // orientation-dependent drag and post-contact lift.
+        fluidDesc.kuttaLift *= cThinAerodynamicKuttaScale;
       }
-      if (speed > 1.0e-6f && viscosity > 0.0f)
-        force -= 6.0f * std::numbers::pi_v<float> * viscosity *
-                 record.characteristicRadius * velocity;
-
-      JPH::Vec3 torque = JPH::Vec3::sZero();
-      const float angularSpeed = angularVelocity.Length();
-      if (angularSpeed > 1.0e-6f && density > 0.0f) {
-        const float area = std::max({record.projectedAreas.GetX(),
-                                     record.projectedAreas.GetY(),
-                                     record.projectedAreas.GetZ()});
-        const float radius3 = record.characteristicRadius *
-                              record.characteristicRadius *
-                              record.characteristicRadius;
-        torque = -0.5f * density * angularDragCoefficient * area * radius3 *
-                 angularSpeed * angularVelocity;
-      }
-      bodyInterface.AddForceAndTorque(record.joltId, force, torque,
+      const auto fluid =
+          phPhysicsFluidForces(fluidDesc, desc, record.fluidSemiaxes,
+                               toPh(bodyInterface.GetRotation(record.joltId)),
+                               toPh(velocity), toPh(angularVelocity));
+      bodyInterface.AddForceAndTorque(record.joltId, toJolt(fluid.force),
+                                      toJolt(fluid.torque),
                                       JPH::EActivation::DontActivate);
     }
   }
@@ -1246,9 +1228,7 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
       continue;
 
     auto &record = recordIt->second;
-    record.fluidInteraction = body.fluidInteraction;
-    record.fluidDensity = body.fluidDensity;
-    record.fluidViscosity = body.fluidViscosity;
+    record.fluidDesc = body;
     if (body.motion == PhPhysicsBodyMotion::Static) {
       bodyInterface.SetPositionAndRotationWhenChanged(
           record.joltId, toJoltPosition(body.worldTransform.position()),

@@ -806,14 +806,19 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.lockFlags = body->getLockFlags();
           desc.continuousCollision = body->getContinuousCollision();
           desc.sleepEnabled = body->getSleepEnabled();
-          desc.fluidInteraction = body->getFluidInteraction();
+          desc.fluidModel = body->getFluidModel();
+          desc.bluntDrag = body->getBluntDrag();
+          desc.slenderDrag = body->getSlenderDrag();
+          desc.angularDrag = body->getFluidAngularDrag();
+          desc.kuttaLift = body->getKuttaLift();
+          desc.magnusLift = body->getMagnusLift();
           desc.fluidDensity = body->getFluidDensity();
           desc.fluidViscosity = body->getFluidViscosity();
           // The ambient fluid is a world property. When the world does not name
           // a medium, lift it from the bodies that opted in (they share one,
           // e.g. air) -- this is how an imported model brings its own.
-          if (desc.fluidInteraction && desc.fluidDensity > 0.0f &&
-              snapshot.world.fluidDensity <= 0.0f) {
+          if (desc.fluidModel != PhPhysicsFluidModel::Disabled &&
+              desc.fluidDensity > 0.0f && snapshot.world.fluidDensity <= 0.0f) {
             snapshot.world.fluidDensity = desc.fluidDensity;
             snapshot.world.fluidViscosity = desc.fluidViscosity;
           }

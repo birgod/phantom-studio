@@ -526,19 +526,22 @@ PhNode3d *importMujocoScene(const std::string &path,
     // gravcomp>1 (e.g. a helium balloon at 7.2) makes the body rise.
     if (model->body_gravcomp)
       body->setGravityScale(1.0f - static_cast<float>(model->body_gravcomp[i]));
-    // Ambient-fluid interaction: if any of the body's geoms opts into MuJoCo's
-    // fluid model, carry the flag + the medium's density/viscosity so the
-    // common snapshot reproduces the buoyancy/drag (e.g. balloons in air).
-    bool fluid = false;
+    // Preserve the first authored geom's fluid coefficients on the owning body
+    // together with the model's ambient medium.
+    const mjtNum *fluid = nullptr;
     for (int g = model->body_geomadr[i];
-         !fluid && g < model->body_geomadr[i] + model->body_geomnum[i]; ++g)
-      for (int k = 0; k < mjNFLUID; ++k)
-        if (model->geom_fluid[g * mjNFLUID + k] != 0.0) {
-          fluid = true;
-          break;
-        }
+         !fluid && g < model->body_geomadr[i] + model->body_geomnum[i]; ++g) {
+      const auto *candidate = model->geom_fluid + g * mjNFLUID;
+      if (candidate[0] != 0.0)
+        fluid = candidate;
+    }
     if (fluid) {
-      body->setFluidInteraction(true);
+      body->setFluidModel(PhPhysicsFluidModel::Aerodynamic);
+      body->setBluntDrag(static_cast<float>(fluid[1]));
+      body->setSlenderDrag(static_cast<float>(fluid[2]));
+      body->setFluidAngularDrag(static_cast<float>(fluid[3]));
+      body->setKuttaLift(static_cast<float>(fluid[4]));
+      body->setMagnusLift(static_cast<float>(fluid[5]));
       body->setFluidDensity(static_cast<float>(model->opt.density));
       body->setFluidViscosity(static_cast<float>(model->opt.viscosity));
     }

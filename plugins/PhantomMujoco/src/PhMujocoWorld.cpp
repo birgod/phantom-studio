@@ -58,7 +58,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
            << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
            << body.lockFlags << ':' << body.continuousCollision << ':'
-           << body.sleepEnabled << ':' << body.fluidInteraction << ';';
+           << body.sleepEnabled << ':' << static_cast<int>(body.fluidModel)
+           << ':' << body.bluntDrag << ':' << body.slenderDrag << ':'
+           << body.angularDrag << ':' << body.kuttaLift << ':'
+           << body.magnusLift << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -465,10 +468,19 @@ struct PhMujocoWorld::Impl {
       if (collider.contactMargin > 0.0f)
         xml << " margin=\"" << std::setprecision(9) << collider.contactMargin
             << "\"";
-      // Ambient-fluid drag + buoyancy (e.g. a balloon in air) using this geom's
-      // shape as the displaced ellipsoid.
-      if (body.fluidInteraction)
-        xml << " fluidshape=\"ellipsoid\"";
+      if (body.fluidModel != PhPhysicsFluidModel::Disabled) {
+        const float kutta = body.fluidModel == PhPhysicsFluidModel::Aerodynamic
+                                ? body.kuttaLift
+                                : 0.0f;
+        const float magnus = body.fluidModel == PhPhysicsFluidModel::Aerodynamic
+                                 ? body.magnusLift
+                                 : 0.0f;
+        xml << " fluidshape=\"ellipsoid\" fluidcoef=\""
+            << std::max(0.0f, body.bluntDrag) << ' '
+            << std::max(0.0f, body.slenderDrag) << ' '
+            << std::max(0.0f, body.angularDrag) << ' ' << std::max(0.0f, kutta)
+            << ' ' << std::max(0.0f, magnus) << "\"";
+      }
       if (collider.trigger)
         xml << " contype=\"0\" conaffinity=\"0\"";
       else
