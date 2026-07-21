@@ -755,10 +755,25 @@ bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
     return false;
   }
   const QString src = normalizeUrl(sourceUrl);
-  if (!QFileInfo::exists(src)) {
+  const QFileInfo info(src);
+  if (!info.exists()) {
     emit importFailed(QString("File not found: %1").arg(src));
     return false;
   }
+
+  // A folder (e.g. a MuJoCo model with a sibling assets/ dir) is copied whole so
+  // the scene's referenced meshes/textures come along and resolve.
+  if (info.isDir()) {
+    if (!_as->importFolderAsCopy(src.toStdString(),
+                                 _currentNode->absolutePath.toStdString())) {
+      emit importFailed("Failed to import folder as copy.");
+      return false;
+    }
+    refresh();
+    selectAsset(rowForChildName(info.fileName()));
+    return true;
+  }
+
   if (!_as->importAsCopy(src.toStdString(),
                          _currentNode->absolutePath.toStdString())) {
     emit importFailed("Failed to import as copy.");
@@ -777,6 +792,13 @@ void PhAssetBrowserModel::importWithDialog(const QStringList &sourceUrls) {
   for (const QString &url : sourceUrls) {
     const QString src = normalizeUrl(url);
     const QString filename = QFileInfo(src).fileName();
+
+    // A folder is always copied whole (referencing a folder is ill-defined --
+    // there is no single file to link), so skip the Reference/Copy prompt.
+    if (QFileInfo(src).isDir()) {
+      importAsCopy(url);
+      continue;
+    }
 
     QMessageBox msgBox;
     msgBox.setWindowTitle("Import Asset");

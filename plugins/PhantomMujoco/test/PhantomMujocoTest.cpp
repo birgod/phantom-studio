@@ -15,7 +15,9 @@
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPbrMaterial3dResource.hpp>
 #include <PhPhysicsMaterialResource.hpp>
+#include <PhTextureResource.hpp>
 #include <PhPhysicsWorld.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
 #include <PhResourceServer.hpp>
@@ -961,6 +963,69 @@ TEST(PhantomMujocoImportTest, MeshGeomCollidesAsItsConvexHull) {
   ASSERT_NE(meshShape, nullptr);
   ASSERT_NE(meshShape->mesh, nullptr);
   EXPECT_GT(meshShape->mesh->getVertexCount(), 0u);
+}
+
+// A textured material must carry its texture into the container so it renders
+// (and registers the texture as a reusable subresource) rather than showing a
+// flat color.
+TEST(PhantomMujocoImportTest, PublishesTexturesAndWiresThemToMaterials) {
+  constexpr const char *kTexMjcf = R"MJCF(
+<mujoco model="tex">
+  <asset>
+    <texture name="checker" type="2d" builtin="checker" width="8" height="8"
+             rgb1="1 0 0" rgb2="0 1 0"/>
+    <material name="mat" texture="checker"/>
+  </asset>
+  <worldbody>
+    <geom name="g" type="box" size="1 1 1" material="mat"/>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kTexMjcf);
+  auto container = std::make_shared<PhMujocoContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(path));
+  std::remove(path.c_str());
+
+  // The texture is published as a subresource, so it is registered and reusable.
+  EXPECT_GE(container->getTextureCount(), 1u);
+  // And the geom's material references it as its albedo map.
+  bool anyAlbedo = false;
+  for (const auto &m : container->getMaterials())
+    if (m.material && m.material->getAlbedoMap().get())
+      anyAlbedo = true;
+  EXPECT_TRUE(anyAlbedo);
+}
+
+// A collision geom (group 3+) that overlaps a visual one must not be rendered --
+// otherwise it z-fights with and hides the surface it wraps. It keeps colliding.
+TEST(PhantomMujocoImportTest, CollisionGroupGeomsGetNoVisual) {
+  constexpr const char *kOverlapMjcf = R"MJCF(
+<mujoco model="overlap">
+  <worldbody>
+    <body name="thing">
+      <freejoint/>
+      <geom name="vis" type="box" size=".1 .1 .1" rgba="1 0 0 1"/>
+      <geom name="col" type="box" size=".1 .1 .1" group="3"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kOverlapMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  // The visual geom renders and collides.
+  auto *vis = findDescendant(scene.getRootNode(), "vis");
+  ASSERT_NE(vis, nullptr);
+  EXPECT_NE(vis->getComponent<PhMeshRendererComponent3d>(), nullptr);
+
+  // The collision geom collides but has no visual to z-fight with.
+  auto *col = findDescendant(scene.getRootNode(), "col");
+  ASSERT_NE(col, nullptr);
+  EXPECT_NE(col->getComponent<PhColliderComponent3d>(), nullptr);
+  EXPECT_EQ(col->getComponent<PhMeshRendererComponent3d>(), nullptr);
+  EXPECT_EQ(col->getComponent<PhMeshComponent3d>(), nullptr);
 }
 
 // Rotational friction was hard-coded to MuJoCo's defaults, so a model that

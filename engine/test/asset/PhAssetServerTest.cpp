@@ -82,6 +82,37 @@ TEST(PhAssetServerTest, DeleteAssetTrashesSourceEvenWhenNotRegistered) {
   EXPECT_FALSE(fs::exists(copied));
 }
 
+// A folder import copies the whole tree (so a multi-file model's sibling data
+// travels with it) and registers every importable file -- nested data included
+// -- as its own ordinary asset, so the folder browses as normal resources.
+TEST(PhAssetServerTest, ImportFolderCopiesTreeAndRegistersNestedResources) {
+  TempProject p;
+  // A model folder: a root-level file plus nested data (png maps to a built-in
+  // resource type here); both must be copied and each get its own .asset.
+  const fs::path modelDir = p.root / "external" / "model";
+  fs::create_directories(modelDir / "data");
+  auto touch = [](const fs::path &f) {
+    std::FILE *h = std::fopen(f.string().c_str(), "w");
+    std::fputs("x", h);
+    std::fclose(h);
+  };
+  touch(modelDir / "model.png");
+  touch(modelDir / "data" / "nested.png");
+  touch(modelDir / "data" / "notes.bin"); // not a resource type
+
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(as.importFolderAsCopy(modelDir.string(), p.assets.string()));
+
+  const fs::path dest = p.assets / "model";
+  EXPECT_TRUE(fs::exists(dest / "model.png"));           // tree copied
+  EXPECT_TRUE(fs::exists(dest / "data" / "nested.png")); // nested copied
+  EXPECT_TRUE(fs::exists(dest / "model.asset"));         // root got an asset
+  EXPECT_TRUE(fs::exists(dest / "data" / "nested.asset")); // nested too
+  EXPECT_FALSE(fs::exists(dest / "data" / "notes.asset")); // non-resource: none
+  EXPECT_NE(as.getByPath((dest / "data" / "nested.asset").string()), nullptr);
+}
+
 // A referenced asset owns only its project-local .ref; the external file it
 // points to belongs to the user and must survive the delete.
 TEST(PhAssetServerTest, DeleteAssetKeepsExternalReferenceSource) {

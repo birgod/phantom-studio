@@ -43,6 +43,13 @@ public:
   // assetDir.
   bool importAsCopy(const std::string &sourcePath, const std::string &assetDir);
 
+  // Copy a whole folder into assetDir (preserving its tree) and create a .asset
+  // for each importable model at the folder root. Used for multi-file models
+  // whose scene references sibling data (meshes/textures via a relative
+  // assetdir), e.g. a MuJoCo MJCF with an assets/ subfolder.
+  bool importFolderAsCopy(const std::string &sourceDir,
+                          const std::string &assetDir);
+
   // Create a blank .asset of the given type at assetPath.
   bool createAsset(const std::string &typeName, const std::string &assetPath);
 

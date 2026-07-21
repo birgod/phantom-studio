@@ -348,6 +348,55 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
   return loadAsset(pathString(assetPath));
 }
 
+bool PhAssetServer::importFolderAsCopy(const std::string &sourceDir,
+                                       const std::string &assetDir) {
+  const fs::path src = PhFilePath::resolve(sourceDir);
+  if (!PhFile::exists(sourceDir) || !PhFile::isDirectory(sourceDir))
+    return false;
+
+  const fs::path destRoot = PhFilePath::resolve(assetDir) / src.filename();
+
+  std::error_code ec;
+  // Bring the whole tree so a model's sibling data (meshes/textures referenced
+  // through a relative assetdir) resolves from the copy -- a single-file copy
+  // would leave the scene unable to load them.
+  fs::copy(src, destRoot,
+           fs::copy_options::recursive | fs::copy_options::overwrite_existing,
+           ec);
+  if (ec)
+    return false;
+
+  // Give every importable file in the tree a .asset so the folder browses as
+  // ordinary folders of ordinary resources (each texture/mesh its own asset),
+  // not as one opaque bundle. Non-resource files stay as plain data.
+  for (const auto &entry : fs::recursive_directory_iterator(destRoot, ec)) {
+    if (!entry.is_regular_file())
+      continue;
+    const std::string ext = pathString(entry.path().extension()); // incl. '.'
+    if (ext.size() < 2)
+      continue;
+    if (!isSourceBackedResource(
+            PhTypeRegistry::getTypeByName(typeForExtension(ext.substr(1)))))
+      continue;
+
+    const fs::path assetPath =
+        entry.path().parent_path() /
+        PhFilePath::fromUtf8(pathString(entry.path().stem()) + ".asset");
+    if (fs::exists(assetPath))
+      continue;
+
+    PhAsset asset;
+    asset.id = PhAsset::generateId();
+    asset.typeName = typeForExtension(ext.substr(1));
+    asset.mode = "copy";
+    asset.source = makeAssetSourcePath(pathString(entry.path()));
+    asset.originalName = pathString(entry.path().stem());
+    if (asset.save(pathString(assetPath)))
+      loadAsset(pathString(assetPath));
+  }
+  return true;
+}
+
 bool PhAssetServer::createAsset(const std::string &typeName,
                                 const std::string &assetPath) {
   const std::string canonicalType = canonicalAssetTypeName(typeName);

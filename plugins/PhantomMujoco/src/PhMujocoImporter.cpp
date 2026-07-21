@@ -7,6 +7,8 @@
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
 #include <PhColor.hpp>
+#include <PhImage.hpp>
+#include <PhImageTextureResource.hpp>
 #include <PhJointComponent3d.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
@@ -24,10 +26,12 @@
 #include <PhTransform.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <mujoco/mujoco.h>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -168,6 +172,7 @@ std::shared_ptr<PhMesh3dResource> buildMeshFromModel(const mjModel *m,
   if (vnum <= 0 || fnum <= 0)
     return nullptr;
 
+  // Positions and smooth per-vertex normals on the shared vertex set.
   std::vector<PhMesh3d::Vertex> verts(static_cast<size_t>(vnum));
   for (int i = 0; i < vnum; ++i) {
     // Vertices are points in the geom's frame, so they take the basis change
@@ -178,30 +183,61 @@ std::shared_ptr<PhMesh3dResource> buildMeshFromModel(const mjModel *m,
     verts[static_cast<size_t>(i)].color = {1.0f, 1.0f, 1.0f, 1.0f};
     verts[static_cast<size_t>(i)].texCoord = {0.0f, 0.0f};
   }
-  std::vector<uint32_t> indices(static_cast<size_t>(fnum) * 3);
   for (int f = 0; f < fnum; ++f) {
     const int *face = m->mesh_face + 3 * (fadr + f);
-    const auto i0 = static_cast<uint32_t>(face[0]);
-    const auto i1 = static_cast<uint32_t>(face[1]);
-    const auto i2 = static_cast<uint32_t>(face[2]);
-    indices[static_cast<size_t>(3 * f) + 0] = i0;
-    indices[static_cast<size_t>(3 * f) + 1] = i1;
-    indices[static_cast<size_t>(3 * f) + 2] = i2;
-    const PhVector3f &a = verts[i0].position;
-    const PhVector3f n = (verts[i1].position - a).cross(verts[i2].position - a);
-    verts[i0].normal = verts[i0].normal + n;
-    verts[i1].normal = verts[i1].normal + n;
-    verts[i2].normal = verts[i2].normal + n;
+    const PhVector3f &a = verts[static_cast<uint32_t>(face[0])].position;
+    const PhVector3f n =
+        (verts[static_cast<uint32_t>(face[1])].position - a)
+            .cross(verts[static_cast<uint32_t>(face[2])].position - a);
+    for (int k = 0; k < 3; ++k)
+      verts[static_cast<uint32_t>(face[k])].normal =
+          verts[static_cast<uint32_t>(face[k])].normal + n;
   }
   for (auto &v : verts)
     v.normal = v.normal.squaredNorm() > 1e-12f ? v.normal.normalized()
                                                : PhVector3f{0.0f, 1.0f, 0.0f};
 
+  // MuJoCo indexes texcoords per face-corner, independently of vertices, so a
+  // vertex can carry different UVs on different faces. Expand to per-corner
+  // vertices when the mesh is textured; otherwise keep the shared index buffer.
+  const int tcadr = m->mesh_texcoordadr[meshId];
+  const bool hasUv = tcadr >= 0;
+
   auto mesh = std::make_shared<PhMesh3d>();
-  mesh->setVertexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(verts.data()),
-                  verts.size() * sizeof(PhMesh3d::Vertex)),
-      static_cast<uint32_t>(vnum));
+  std::vector<uint32_t> indices(static_cast<size_t>(fnum) * 3);
+  if (hasUv) {
+    std::vector<PhMesh3d::Vertex> expanded(static_cast<size_t>(fnum) * 3);
+    for (int f = 0; f < fnum; ++f) {
+      const int *face = m->mesh_face + 3 * (fadr + f);
+      const int *ftc = m->mesh_facetexcoord + 3 * (fadr + f);
+      for (int k = 0; k < 3; ++k) {
+        const size_t out = static_cast<size_t>(3 * f + k);
+        PhMesh3d::Vertex v = verts[static_cast<uint32_t>(face[k])];
+        const float *t = m->mesh_texcoord + 2 * (tcadr + ftc[k]);
+        // MuJoCo already flips V into top-left origin at mesh load (and stores
+        // texture rows top-to-bottom), which is the convention the renderer
+        // samples with -- so the texcoords are used as-is, no second flip.
+        v.texCoord = {t[0], t[1]};
+        expanded[out] = v;
+        indices[out] = static_cast<uint32_t>(out);
+      }
+    }
+    mesh->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(expanded.data()),
+                    expanded.size() * sizeof(PhMesh3d::Vertex)),
+        static_cast<uint32_t>(expanded.size()));
+  } else {
+    for (int f = 0; f < fnum; ++f) {
+      const int *face = m->mesh_face + 3 * (fadr + f);
+      for (int k = 0; k < 3; ++k)
+        indices[static_cast<size_t>(3 * f + k)] =
+            static_cast<uint32_t>(face[k]);
+    }
+    mesh->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(verts.data()),
+                    verts.size() * sizeof(PhMesh3d::Vertex)),
+        static_cast<uint32_t>(vnum));
+  }
   mesh->setIndexData(
       PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
                   indices.size() * sizeof(uint32_t)),
@@ -268,6 +304,42 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
   return material;
 }
 
+// The 2D albedo texture a geom's material samples, or -1. Cube/skybox textures
+// are not surface albedo, so they are left out.
+int geomAlbedoTexId(const mjModel *m, int geomIndex) {
+  const int matId = m->geom_matid[geomIndex];
+  if (matId < 0)
+    return -1;
+  int texId = m->mat_texid[matId * mjNTEXROLE + mjTEXROLE_RGB];
+  if (texId < 0)
+    texId = m->mat_texid[matId * mjNTEXROLE + mjTEXROLE_RGBA];
+  if (texId < 0 || texId >= m->ntex || m->tex_type[texId] != mjTEXTURE_2D)
+    return -1;
+  return texId;
+}
+
+// MuJoCo hides geoms in groups 3+ by convention (they carry collision geometry
+// that overlaps the visual geoms). Rendering them z-fights with, and hides, the
+// real surfaces, so they get a collider but no visual mesh.
+bool isRenderableGeom(const mjModel *m, int geomIndex) {
+  return m->geom_group[geomIndex] < 3;
+}
+
+// Lift a MuJoCo 2D texture (decoded into the model) into an engine image.
+std::shared_ptr<PhImage> buildTextureImage(const mjModel *m, int texId) {
+  const int w = m->tex_width[texId];
+  const int h = m->tex_height[texId];
+  const int nch = m->tex_nchannel[texId];
+  if (w <= 0 || h <= 0 || (nch != 3 && nch != 4))
+    return nullptr;
+  auto image = std::make_shared<PhImage>(
+      w, h, nch == 4 ? PhPixelFormat::RGBA8 : PhPixelFormat::RGB8);
+  std::memcpy(image->data(), m->tex_data + m->tex_adr[texId],
+              static_cast<size_t>(w) * static_cast<size_t>(h) *
+                  static_cast<size_t>(nch));
+  return image;
+}
+
 // Gear and control range, shared by every transmission an actuator can drive.
 void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
                            int actuatorIndex) {
@@ -300,7 +372,11 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     return false;
 
   clearSceneContents();
+  // Textures are shared across materials, so publish each once and reuse it.
+  std::unordered_map<int, std::shared_ptr<PhTextureResource>> texByMjId;
   for (int g = 0; g < model->ngeom; ++g) {
+    if (!isRenderableGeom(model, g))
+      continue; // collision-only geom: no visual resources
     const int geomType = model->geom_type[g];
     const bool isMesh = geomType == mjGEOM_MESH;
     auto mesh = isMesh ? buildMeshFromModel(model, model->geom_dataid[g])
@@ -312,11 +388,33 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     const std::string name =
         geomName ? geomName : ("geom_" + std::to_string(g));
     addMesh(meshId(g), name, std::move(mesh));
-    addMaterial(materialId(g), name, makeGeomMaterial(model, g));
+
+    auto material = makeGeomMaterial(model, g);
+    if (const int texId = geomAlbedoTexId(model, g); texId >= 0) {
+      auto it = texByMjId.find(texId);
+      if (it == texByMjId.end()) {
+        std::shared_ptr<PhTextureResource> tex;
+        if (auto image = buildTextureImage(model, texId)) {
+          auto imageTex = std::make_shared<PhImageTextureResource>();
+          imageTex->setImage(std::move(image));
+          const char *texName = mj_id2name(model, mjOBJ_TEXTURE, texId);
+          const std::string texResId = "tex_" + std::to_string(texId);
+          addTexture(texResId, texName ? texName : texResId, imageTex);
+          tex = std::move(imageTex);
+        }
+        it = texByMjId.emplace(texId, std::move(tex)).first;
+      }
+      if (it->second)
+        material->setAlbedoMap(it->second);
+    }
+    addMaterial(materialId(g), name, std::move(material));
   }
   mj_deleteModel(model);
 
   markSceneContentsLoaded();
+  // Upload meshes/textures like the built-in container loaders do, so a
+  // material's albedo map is GPU-ready instead of falling back to white.
+  prepareGpuResources();
   return true;
 }
 
@@ -708,6 +806,11 @@ PhNode3d *importMujocoScene(const std::string &path,
           PhSharedRef<PhPhysicsMaterialResource>(std::move(material)));
       geomNode->addComponent(std::move(collider));
     }
+
+    // Collision-only geoms (groups 3+) keep their collider but get no visual:
+    // rendering them z-fights with and hides the real surfaces they wrap.
+    if (!isRenderableGeom(model, g))
+      continue;
 
     // Visual on the same geom node. Primitives use the engine's canonical
     // frame; mesh geoms use the converted model triangles. Prefer the
