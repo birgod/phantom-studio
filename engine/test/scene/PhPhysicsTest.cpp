@@ -14,7 +14,9 @@
 #include <PhTendonComponent3d.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
+#include <chrono>
 #include <memory>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -378,6 +380,88 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   EXPECT_TRUE(provider->last->lastSnapshot.tendons.empty());
 
   runtime.stop();
+  PhEngine::getInstance().finalize();
+}
+
+namespace {
+// A world that reports the dynamic body sinking, so the running loop's async
+// solve visibly reaches the scene. syncFromScene/step/writeBack run off-thread.
+class SinkingWorld : public PhPhysicsWorld {
+public:
+  void rebuild(const PhPhysicsSceneSnapshot &s) override { capture(s); }
+  void syncFromScene(const PhPhysicsSceneSnapshot &s) override { capture(s); }
+  void step(double) override { _y -= 0.05f; }
+  void writeBack(PhPhysicsWriteBack &out) override {
+    if (_nodeId.empty())
+      return;
+    PhPhysicsBodyWriteBack b;
+    b.nodeId = _nodeId;
+    b.bodyId = _bodyId;
+    b.hasTransform = true;
+    b.transformIsWorld = true;
+    b.worldTransform.setPosition({0.0f, _y, 0.0f});
+    out.bodies.push_back(b);
+  }
+  PhPhysicsRaycastResult raycast(const PhPhysicsRaycastQuery &) override {
+    return {};
+  }
+  std::vector<PhPhysicsContactEvent> drainContactEvents() override { return {}; }
+
+private:
+  void capture(const PhPhysicsSceneSnapshot &s) {
+    if (!s.bodies.empty()) {
+      _nodeId = s.bodies[0].nodeId;
+      _bodyId = s.bodies[0].bodyId;
+    }
+  }
+  std::string _nodeId, _bodyId;
+  float _y = 5.0f;
+};
+
+class SinkingProvider : public PhPhysicsProvider {
+public:
+  std::string name() const override { return "sinking"; }
+  PhPhysicsCapabilities capabilities() const override {
+    return PhPhysicsCapabilities{}.add(PhPhysicsFeature::RigidBodies);
+  }
+  std::unique_ptr<PhPhysicsWorld>
+  createWorld(const PhPhysicsWorldDesc &) override {
+    return std::make_unique<SinkingWorld>();
+  }
+};
+} // namespace
+
+// The running loop solves physics off the runtime thread and applies the result
+// a frame later; driving it must advance the body and stop without hanging.
+TEST(PhPhysicsRuntimeTest, AsyncRunningLoopAdvancesAndStopsCleanly) {
+  auto server = std::make_unique<PhPhysicsServer>();
+  ASSERT_TRUE(server->initialize());
+  server->registerProvider(std::make_shared<SinkingProvider>());
+  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+
+  auto scene = std::make_shared<PhScene3d>();
+  auto *root = scene->createNode("World");
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  world->setProviderName("sinking");
+  root->addComponent(world);
+  auto *bodyNode = root->createChild("Body");
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  bodyNode->addComponent(body);
+  bodyNode->transform().setPosition({0.0f, 5.0f, 0.0f});
+
+  PhSceneRuntime runtime(scene);
+  runtime.start();
+  for (int i = 0; i < 40; ++i) {
+    runtime.update(); // running -> tickSimulation(async): launch / consume
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+
+  // The off-thread solve reached the scene (body sank below its start).
+  EXPECT_LT(bodyNode->transform().position().y(), 5.0f);
+
+  runtime.stop(); // clears the world; the in-flight future must be awaited, not
+                  // leaked or use-after-freed -- reaching here means it did.
   PhEngine::getInstance().finalize();
 }
 

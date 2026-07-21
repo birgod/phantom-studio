@@ -172,7 +172,10 @@ private:
 
   void loopThread(std::stop_token stopToken);
   void stepRuntime(double frameTime);
-  void tickSimulation(double fixedDt);
+  // async: run the physics solve off the runtime thread (the running loop, so a
+  // heavy solve doesn't block rendering). false runs it inline and applies the
+  // result immediately -- for a single manual step of a non-running scene.
+  void tickSimulation(double fixedDt, bool async = true);
   void dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
                        const PhPhysicsCapabilities &capabilities,
                        const std::string &worldId, const std::string &worldName,
