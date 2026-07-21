@@ -20,6 +20,8 @@
 !PhantomOpenAI/**
 !PhantomGemini/
 !PhantomGemini/**
+!PhantomBullet/
+!PhantomBullet/**
 !PhantomJolt/
 !PhantomJolt/**
 !PhantomMujoco/

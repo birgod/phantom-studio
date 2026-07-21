@@ -1,0 +1,19 @@
+#include "PhBulletProvider.hpp"
+#include "PhBulletWorld.hpp"
+
+std::string PhBulletProvider::name() const { return "bullet"; }
+
+PhPhysicsCapabilities PhBulletProvider::capabilities() const {
+  PhPhysicsCapabilities caps;
+  caps.add(PhPhysicsFeature::RigidBodies)
+      .add(PhPhysicsFeature::Joints)
+      .add(PhPhysicsFeature::Triggers)
+      .add(PhPhysicsFeature::Raycasts)
+      .add(PhPhysicsFeature::ContinuousCollision);
+  return caps;
+}
+
+std::unique_ptr<PhPhysicsWorld>
+PhBulletProvider::createWorld(const PhPhysicsWorldDesc &desc) {
+  return std::make_unique<PhBulletWorld>(desc);
+}

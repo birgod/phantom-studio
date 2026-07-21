@@ -1,0 +1,241 @@
+#include "PhBulletPlugin.hpp"
+#include "PhBulletProvider.hpp"
+#include <PhEngine.hpp>
+#include <PhPhysicsServer.hpp>
+#include <PhPhysicsWorld.hpp>
+#include <gtest/gtest.h>
+
+namespace {
+PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = "bullet-test";
+  snapshot.world.gravity = {0.0f, -9.80665f, 0.0f};
+
+  PhCollisionShapeDesc shape;
+  shape.shapeId = "box";
+  shape.type = PhCollisionShapeType::Box;
+  shape.halfExtents = {0.5f, 0.5f, 0.5f};
+  snapshot.shapes.push_back(shape);
+
+  PhPhysicsMaterialDesc material;
+  material.materialId = "material";
+  material.friction = 0.6f;
+  snapshot.materials.push_back(material);
+
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = "box-collider";
+  collider.nodeId = "box-node";
+  collider.bodyId = "box-body";
+  collider.shapeId = "box";
+  collider.materialId = "material";
+  snapshot.colliders.push_back(collider);
+
+  PhPhysicsBodyDesc body;
+  body.bodyId = "box-body";
+  body.nodeId = "box-node";
+  body.motion = PhPhysicsBodyMotion::Dynamic;
+  body.worldTransform.setPosition({0.0f, 2.0f, 0.0f});
+  snapshot.bodies.push_back(body);
+  return snapshot;
+}
+
+const PhPhysicsBodyWriteBack *findBody(const PhPhysicsWriteBack &writeBack,
+                                       const std::string &bodyId) {
+  for (const auto &body : writeBack.bodies)
+    if (body.bodyId == bodyId)
+      return &body;
+  return nullptr;
+}
+
+void addGround(PhPhysicsSceneSnapshot &snapshot) {
+  PhCollisionShapeDesc ground;
+  ground.shapeId = "ground";
+  ground.type = PhCollisionShapeType::Plane;
+  snapshot.shapes.push_back(ground);
+
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = "ground-collider";
+  collider.nodeId = "ground-node";
+  collider.bodyId = "ground-body";
+  collider.shapeId = "ground";
+  collider.materialId = "material";
+  snapshot.colliders.push_back(collider);
+
+  PhPhysicsBodyDesc body;
+  body.bodyId = "ground-body";
+  body.nodeId = "ground-node";
+  body.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(body);
+}
+} // namespace
+
+TEST(PhantomBulletProviderTest, CreatesBulletPhysicsWorld) {
+  PhBulletProvider provider;
+  EXPECT_EQ(provider.name(), "bullet");
+  const auto capabilities = provider.capabilities();
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::RigidBodies));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Joints));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Triggers));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Raycasts));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::ContinuousCollision));
+  EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Actuators));
+  EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Tendons));
+  EXPECT_NE(provider.createWorld({}), nullptr);
+}
+
+TEST(PhantomBulletPluginTest, RegistersAndUnregistersProvider) {
+  auto server = std::make_unique<PhPhysicsServer>();
+  ASSERT_TRUE(server->initialize());
+  auto *serverPtr = server.get();
+  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+
+  PhBulletPlugin plugin;
+  EXPECT_TRUE(plugin.initialize());
+  EXPECT_TRUE(serverPtr->hasProvider("bullet"));
+  plugin.finalize();
+  EXPECT_FALSE(serverPtr->hasProvider("bullet"));
+
+  PhEngine::getInstance().finalize();
+}
+
+TEST(PhantomBulletWorldTest, SimulatesDynamicRigidBody) {
+  PhBulletProvider provider;
+  auto snapshot = makeFallingBoxSnapshot();
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 10; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_TRUE(body->transformIsWorld);
+  EXPECT_LT(body->worldTransform.position().y(), 2.0f);
+  EXPECT_LT(body->linearVelocity.y(), 0.0f);
+}
+
+TEST(PhantomBulletWorldTest, RaycastsAgainstBody) {
+  PhBulletProvider provider;
+  auto snapshot = makeFallingBoxSnapshot();
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+
+  PhPhysicsRaycastQuery query;
+  query.origin = {0.0f, 4.0f, 0.0f};
+  query.direction = {0.0f, -1.0f, 0.0f};
+  query.distance = 10.0f;
+  const auto result = world->raycast(query);
+  ASSERT_TRUE(result.hit);
+  EXPECT_EQ(result.closest.bodyId, "box-body");
+  EXPECT_EQ(result.closest.nodeId, "box-node");
+  EXPECT_EQ(result.closest.colliderId, "box-collider");
+  EXPECT_NEAR(result.closest.distance, 1.5f, 0.01f);
+  EXPECT_NEAR(result.closest.normal.y(), 1.0f, 0.01f);
+
+  query.mask = 2;
+  EXPECT_FALSE(world->raycast(query).hit);
+}
+
+TEST(PhantomBulletWorldTest, RepresentsEllipsoidAxes) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.shapes[0].type = PhCollisionShapeType::Ellipsoid;
+  snapshot.shapes[0].halfExtents = {0.2f, 0.8f, 0.3f};
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+
+  PhPhysicsRaycastQuery vertical;
+  vertical.origin = {0.0f, 4.0f, 0.0f};
+  vertical.direction = {0.0f, -1.0f, 0.0f};
+  vertical.distance = 10.0f;
+  PhPhysicsRaycastQuery horizontal;
+  horizontal.origin = {2.0f, 2.0f, 0.0f};
+  horizontal.direction = {-1.0f, 0.0f, 0.0f};
+  horizontal.distance = 10.0f;
+
+  const auto verticalHit = world->raycast(vertical);
+  const auto horizontalHit = world->raycast(horizontal);
+  ASSERT_TRUE(verticalHit.hit);
+  ASSERT_TRUE(horizontalHit.hit);
+  EXPECT_LT(verticalHit.closest.distance, horizontalHit.closest.distance);
+  EXPECT_NEAR(verticalHit.closest.distance, 1.2f, 0.08f);
+  EXPECT_NEAR(horizontalHit.closest.distance, 1.8f, 0.08f);
+}
+
+TEST(PhantomBulletWorldTest, BodyLandsAndPublishesContact) {
+  PhBulletProvider provider;
+  auto snapshot = makeFallingBoxSnapshot();
+  addGround(snapshot);
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 240; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_NEAR(body->worldTransform.position().y(), 0.5f, 0.1f);
+
+  const auto contacts = world->drainContactEvents();
+  EXPECT_FALSE(contacts.empty());
+  EXPECT_TRUE(world->drainContactEvents().empty());
+}
+
+TEST(PhantomBulletWorldTest, HingeHoldsBodyToParent) {
+  auto snapshot = makeFallingBoxSnapshot();
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor-body";
+  anchor.nodeId = "anchor-node";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 2.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsColliderDesc anchorCollider;
+  anchorCollider.colliderId = "anchor-collider";
+  anchorCollider.nodeId = "anchor-node";
+  anchorCollider.bodyId = "anchor-body";
+  anchorCollider.shapeId = "box";
+  anchorCollider.materialId = "material";
+  snapshot.colliders.push_back(anchorCollider);
+
+  PhPhysicsJointDesc hinge;
+  hinge.jointId = "hinge";
+  hinge.bodyId = "box-body";
+  hinge.connectedBodyId = "anchor-body";
+  hinge.type = PhPhysicsJointType::Hinge;
+  hinge.axis = {0.0f, 0.0f, 1.0f};
+  snapshot.joints.push_back(hinge);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 180; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_GT(body->worldTransform.position().y(), 0.0f);
+}
+
+TEST(PhantomBulletWorldTest, SyncsKinematicTransform) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.bodies[0].motion = PhPhysicsBodyMotion::Kinematic;
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+
+  snapshot.bodies[0].worldTransform.setPosition({3.0f, 4.0f, 5.0f});
+  world->syncFromScene(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_TRUE(body->worldTransform.position().isApprox({3.0f, 4.0f, 5.0f}));
+}
