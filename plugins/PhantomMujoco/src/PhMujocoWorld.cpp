@@ -34,6 +34,73 @@ void applySettings(mjModel &model, const PhPhysicsWorldDesc &desc) {
 constexpr const char *cModelName = "phantom_mujoco";
 constexpr const char *cXmlName = "phantom_mujoco.xml";
 
+std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
+  std::ostringstream stream;
+  for (const auto &shape : snapshot.shapes)
+    stream << 's' << shape.shapeId << ':' << static_cast<int>(shape.type) << ':'
+           << shape.halfExtents.transpose() << ':' << shape.radius << ':'
+           << shape.height << ':' << shape.mesh.get() << ';';
+  for (const auto &collider : snapshot.colliders)
+    stream << 'c' << collider.colliderId << ':' << collider.bodyId << ':'
+           << collider.shapeId << ':' << collider.materialId << ':'
+           << collider.trigger << ':' << collider.layer << ':' << collider.mask
+           << ':' << collider.contactMargin << ':'
+           << collider.localTransform.position().transpose() << ':'
+           << collider.localTransform.rotation().w() << ':'
+           << collider.localTransform.rotation().x() << ':'
+           << collider.localTransform.rotation().y() << ':'
+           << collider.localTransform.rotation().z() << ';';
+  for (const auto &body : snapshot.bodies)
+    stream << 'b' << body.bodyId << ':' << body.nodeId << ':'
+           << static_cast<int>(body.motion) << ':' << body.mass << ':'
+           << body.centerOfMass.transpose() << ':'
+           << body.inertiaDiagonal.transpose() << ':'
+           << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
+           << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
+           << body.lockFlags << ':' << body.fluidInteraction << ';';
+  for (const auto &joint : snapshot.joints)
+    stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
+           << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
+           << ':' << joint.anchor.transpose() << ':' << joint.axis.transpose()
+           << ':' << joint.lowerLimit << ':' << joint.upperLimit << ':'
+           << joint.stiffness << ':' << joint.damping << ':' << joint.armature
+           << ':' << joint.frictionLoss << ':' << joint.springReference << ';';
+  for (const auto &material : snapshot.materials) {
+    stream << 'm' << material.materialId << ':' << material.friction << ':'
+           << material.rollingFriction << ':' << material.torsionalFriction
+           << ':' << material.restitution;
+    if (const auto *settings =
+            dynamic_cast<const PhMujocoContactSettingsResource *>(
+                material.settings.get()))
+      stream << ':' << settings->getTimeConstant() << ':'
+             << settings->getDampingRatio() << ':'
+             << settings->getMinImpedance() << ':'
+             << settings->getMaxImpedance() << ':'
+             << settings->getImpedanceWidth() << ':'
+             << settings->getImpedanceMidpoint() << ':'
+             << settings->getImpedancePower() << ':'
+             << settings->getContactDimensions() << ':'
+             << settings->getContactGap();
+    stream << ';';
+  }
+  for (const auto &tendon : snapshot.tendons) {
+    stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
+           << tendon.maxLength;
+    for (const auto &attachment : tendon.attachments)
+      stream << ':' << attachment.bodyId << ':'
+             << attachment.localAnchor.transpose();
+    for (const auto &term : tendon.jointTerms)
+      stream << ':' << term.jointId << ':' << term.coefficient;
+    stream << ';';
+  }
+  for (const auto &actuator : snapshot.actuators)
+    stream << 'a' << actuator.actuatorId << ':'
+           << static_cast<int>(actuator.target) << ':' << actuator.targetId
+           << ':' << static_cast<int>(actuator.type) << ':' << actuator.gear
+           << ':' << actuator.ctrlMin << ':' << actuator.ctrlMax << ';';
+  return stream.str();
+}
+
 struct GeomRecord {
   std::string bodyId;
   std::string nodeId;
@@ -220,10 +287,11 @@ PhQuaternionf toQuaternion(const mjtNum *q) {
 }
 
 void setFreeJointState(const mjModel *model, mjData *data, int qposAdr,
-                       int qvelAdr, const PhTransformf &transform,
+                       int qvelAdr, int bodyIndex,
+                       const PhTransformf &transform,
                        const PhVector3f &linearVelocity,
                        const PhVector3f &angularVelocity) {
-  if (!model || !data || qposAdr < 0 || qvelAdr < 0)
+  if (!model || !data || qposAdr < 0 || qvelAdr < 0 || bodyIndex < 0)
     return;
 
   data->qpos[qposAdr + 0] = transform.position().x();
@@ -233,12 +301,18 @@ void setFreeJointState(const mjModel *model, mjData *data, int qposAdr,
   data->qpos[qposAdr + 4] = transform.rotation().x();
   data->qpos[qposAdr + 5] = transform.rotation().y();
   data->qpos[qposAdr + 6] = transform.rotation().z();
-  data->qvel[qvelAdr + 0] = linearVelocity.x();
-  data->qvel[qvelAdr + 1] = linearVelocity.y();
-  data->qvel[qvelAdr + 2] = linearVelocity.z();
-  data->qvel[qvelAdr + 3] = angularVelocity.x();
-  data->qvel[qvelAdr + 4] = angularVelocity.y();
-  data->qvel[qvelAdr + 5] = angularVelocity.z();
+  const PhVector3f localCenter = toVector3(&model->body_ipos[3 * bodyIndex]);
+  const PhVector3f centerOffset = transform.rotation() * localCenter;
+  const PhVector3f originVelocity =
+      linearVelocity - angularVelocity.cross(centerOffset);
+  const PhVector3f localAngularVelocity =
+      transform.rotation().inverse() * angularVelocity;
+  data->qvel[qvelAdr + 0] = originVelocity.x();
+  data->qvel[qvelAdr + 1] = originVelocity.y();
+  data->qvel[qvelAdr + 2] = originVelocity.z();
+  data->qvel[qvelAdr + 3] = localAngularVelocity.x();
+  data->qvel[qvelAdr + 4] = localAngularVelocity.y();
+  data->qvel[qvelAdr + 5] = localAngularVelocity.z();
   mj_normalizeQuat(model, data->qpos);
 }
 
@@ -285,6 +359,7 @@ struct PhMujocoWorld::Impl {
     bodiesById.clear();
     geomRecordsById.clear();
     contactEvents.clear();
+    authoredDofDamping.clear();
   }
 
   void buildMaps(const PhPhysicsSceneSnapshot &snapshot) {
@@ -395,6 +470,9 @@ struct PhMujocoWorld::Impl {
         xml << " fluidshape=\"ellipsoid\"";
       if (collider.trigger)
         xml << " contype=\"0\" conaffinity=\"0\"";
+      else
+        xml << " contype=\"" << (collider.layer & 0x7fffu)
+            << "\" conaffinity=\"" << (collider.mask & 0x7fffu) << "\"";
       if (body.motion == PhPhysicsBodyMotion::Dynamic) {
         const float total = std::max(body.mass, 0.001f);
         const float frac =
@@ -755,9 +833,51 @@ struct PhMujocoWorld::Impl {
     }
   }
 
+  void applyBodyDamping(const PhPhysicsSceneSnapshot &snapshot) {
+    if (!model || authoredDofDamping.size() != static_cast<size_t>(model->nv))
+      return;
+    std::copy(authoredDofDamping.begin(), authoredDofDamping.end(),
+              model->dof_damping);
+    for (const auto &body : snapshot.bodies) {
+      auto recordIt = bodiesById.find(body.bodyId);
+      if (recordIt == bodiesById.end())
+        continue;
+      const int bodyIndex = recordIt->second.bodyIndex;
+      for (int joint = 0; joint < model->njnt; ++joint) {
+        if (model->jnt_bodyid[joint] != bodyIndex)
+          continue;
+        const int dof = model->jnt_dofadr[joint];
+        int count = 1;
+        float rate = body.angularDamping;
+        switch (model->jnt_type[joint]) {
+        case mjJNT_FREE:
+          for (int axis = 0; axis < 3; ++axis)
+            model->dof_damping[dof + axis] +=
+                std::max(0.0f, body.linearDamping) * model->dof_M0[dof + axis];
+          for (int axis = 3; axis < 6; ++axis)
+            model->dof_damping[dof + axis] +=
+                std::max(0.0f, body.angularDamping) * model->dof_M0[dof + axis];
+          continue;
+        case mjJNT_BALL:
+          count = 3;
+          break;
+        case mjJNT_SLIDE:
+          rate = body.linearDamping;
+          break;
+        case mjJNT_HINGE:
+          break;
+        }
+        rate = std::max(0.0f, rate);
+        for (int axis = 0; axis < count; ++axis)
+          model->dof_damping[dof + axis] += rate * model->dof_M0[dof + axis];
+      }
+    }
+  }
+
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
     clearModel();
     buildMaps(snapshot);
+    topology = topologyOf(snapshot);
     bodyNamesById.clear();
     jointNamesById.clear();
     tendonNamesById.clear();
@@ -780,6 +900,8 @@ struct PhMujocoWorld::Impl {
     model->opt.gravity[1] = desc.gravity.y();
     model->opt.gravity[2] = desc.gravity.z();
     applySettings(*model, desc);
+    authoredDofDamping.assign(model->dof_damping,
+                              model->dof_damping + model->nv);
     data = mj_makeData(model);
     if (!data) {
       mj_deleteModel(model);
@@ -788,6 +910,7 @@ struct PhMujocoWorld::Impl {
     }
 
     indexModel(snapshot);
+    applyBodyDamping(snapshot);
 
     // Start the joints where the scene says they start, then settle the derived
     // state so the first frame is the intended pose rather than zero.
@@ -816,8 +939,9 @@ struct PhMujocoWorld::Impl {
                       body.worldTransform);
       } else {
         setFreeJointState(model, data, recordIt->second.qposAdr,
-                          recordIt->second.qvelAdr, body.worldTransform,
-                          body.linearVelocity, body.angularVelocity);
+                          recordIt->second.qvelAdr, recordIt->second.bodyIndex,
+                          body.worldTransform, body.linearVelocity,
+                          body.angularVelocity);
       }
     }
     applyControls(snapshot);
@@ -825,15 +949,7 @@ struct PhMujocoWorld::Impl {
   }
 
   bool topologyMatches(const PhPhysicsSceneSnapshot &snapshot) const {
-    if (!model || !data || snapshot.bodies.size() != bodiesById.size())
-      return false;
-    for (const auto &body : snapshot.bodies) {
-      auto it = bodiesById.find(body.bodyId);
-      if (it == bodiesById.end() || it->second.nodeId != body.nodeId ||
-          it->second.motion != body.motion)
-        return false;
-    }
-    return true;
+    return model && data && topology == topologyOf(snapshot);
   }
 
   void collectContacts() {
@@ -876,6 +992,8 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<std::string, BodyRecord> bodiesById;
   std::unordered_map<int, GeomRecord> geomRecordsById;
   std::vector<PhPhysicsContactEvent> contactEvents;
+  std::vector<mjtNum> authoredDofDamping;
+  std::string topology;
 
   const char *actuatorTypeName(PhPhysicsActuatorType t) const {
     switch (t) {
@@ -926,6 +1044,8 @@ void PhMujocoWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->model->opt.gravity[0] = snapshot.world.gravity.x();
   _impl->model->opt.gravity[1] = snapshot.world.gravity.y();
   _impl->model->opt.gravity[2] = snapshot.world.gravity.z();
+  applySettings(*_impl->model, snapshot.world);
+  _impl->applyBodyDamping(snapshot);
 
   for (const auto &body : snapshot.bodies) {
     auto recordIt = _impl->bodiesById.find(body.bodyId);
@@ -950,10 +1070,7 @@ void PhMujocoWorld::step(double fixedDt) {
   // explodes at a coarse dt, so integrate at a bounded internal timestep near
   // MuJoCo's own default and take as many substeps as needed to cover the
   // frame. An explicit substep request only ever raises the count.
-  constexpr double kMaxTimestep = 0.002; // 500 Hz, MuJoCo's default
-  const int requested = std::max(1, _impl->desc.substeps);
-  const int needed = static_cast<int>(std::ceil(fixedDt / kMaxTimestep - 1e-9));
-  const int substeps = std::max(requested, std::max(1, needed));
+  const int substeps = phPhysicsSubstepCount(_impl->desc, fixedDt);
   _impl->model->opt.timestep = fixedDt / static_cast<double>(substeps);
   for (int i = 0; i < substeps; ++i)
     mj_step(_impl->model, _impl->data);
@@ -982,7 +1099,12 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
     mj_objectVelocity(_impl->model, _impl->data, mjOBJ_BODY, record.bodyIndex,
                       velocity, 0);
     body.angularVelocity = toVector3(velocity);
-    body.linearVelocity = toVector3(velocity + 3);
+    const PhVector3f originVelocity = toVector3(velocity + 3);
+    const PhVector3f centerOffset =
+        toVector3(&_impl->data->xipos[3 * record.bodyIndex]) -
+        body.worldTransform.position();
+    body.linearVelocity =
+        originVelocity + body.angularVelocity.cross(centerOffset);
     body.hasVelocity = true;
     out.bodies.push_back(std::move(body));
   }

@@ -32,6 +32,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
 
 namespace {
 
@@ -68,6 +69,14 @@ PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
   snapshot.bodies.push_back(body);
 
   return snapshot;
+}
+
+const PhPhysicsBodyWriteBack *findBody(const PhPhysicsWriteBack &writeBack,
+                                       const std::string &bodyId) {
+  for (const auto &body : writeBack.bodies)
+    if (body.bodyId == bodyId)
+      return &body;
+  return nullptr;
 }
 
 } // namespace
@@ -676,6 +685,94 @@ TEST(PhantomMujocoWorldTest, SimulatesDynamicRigidBody) {
   EXPECT_TRUE(writeBack.bodies[0].transformIsWorld);
   EXPECT_LT(writeBack.bodies[0].worldTransform.position().y(), 2.0f);
   EXPECT_LT(writeBack.bodies[0].linearVelocity.y(), 0.0f);
+}
+
+TEST(PhantomMujocoWorldTest, UsesCommonExponentialDampingRate) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.world.substeps = 12;
+  snapshot.bodies[0].linearVelocity = {10.0f, 0.0f, 0.0f};
+  snapshot.bodies[0].linearDamping = 0.7f;
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(1.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_NEAR(body->linearVelocity.x(), 10.0f * std::exp(-0.7f), 0.02f);
+}
+
+TEST(PhantomMujocoWorldTest, PreservesBodyOriginWithExplicitMassFrame) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  auto &body = snapshot.bodies[0];
+  body.centerOfMass = {0.2f, 0.0f, 0.0f};
+  body.inertiaDiagonal = {0.1f, 0.12f, 0.14f};
+  body.inertiaRotation =
+      PhQuaternionf(PhVector3f::UnitZ(), 0.25f * std::numbers::pi_v<float>);
+  body.angularVelocity = {0.0f, 2.0f, 0.0f};
+  const PhVector3f initialCenter =
+      body.worldTransform.position() +
+      body.worldTransform.rotation() * body.centerOfMass;
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *result = findBody(writeBack, "body");
+  ASSERT_NE(result, nullptr);
+  const PhVector3f center =
+      result->worldTransform.position() +
+      result->worldTransform.rotation() * body.centerOfMass;
+  EXPECT_NEAR((center - initialCenter).norm(), 0.0f, 1e-3f);
+  EXPECT_GT((result->worldTransform.position() - body.worldTransform.position())
+                .norm(),
+            0.01f);
+}
+
+TEST(PhantomMujocoWorldTest, HonorsMutualLayerMasks) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.colliders[0].layer = 2;
+  snapshot.colliders[0].mask = 2;
+
+  PhCollisionShapeDesc groundShape;
+  groundShape.shapeId = "ground-shape";
+  groundShape.type = PhCollisionShapeType::Plane;
+  snapshot.shapes.push_back(groundShape);
+  PhPhysicsColliderDesc groundCollider;
+  groundCollider.colliderId = "ground-collider";
+  groundCollider.nodeId = "ground-node";
+  groundCollider.bodyId = "ground-body";
+  groundCollider.shapeId = groundShape.shapeId;
+  groundCollider.materialId = "mat";
+  groundCollider.layer = 1;
+  groundCollider.mask = 1;
+  snapshot.colliders.push_back(groundCollider);
+  PhPhysicsBodyDesc groundBody;
+  groundBody.bodyId = "ground-body";
+  groundBody.nodeId = "ground-node";
+  groundBody.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(groundBody);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 90; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_LT(body->worldTransform.position().y(), -1.0f);
 }
 
 TEST(PhantomMujocoWorldTest, RaycastsAgainstBody) {

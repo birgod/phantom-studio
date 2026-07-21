@@ -44,6 +44,10 @@ btScalar positive(float value, float fallback = 0.001f) {
                       : static_cast<btScalar>(fallback);
 }
 
+btScalar toBulletDamping(float rate) {
+  return static_cast<btScalar>(1.0 - std::exp(-std::max(0.0f, rate)));
+}
+
 short filterBits(uint32_t value) { return static_cast<short>(value & 0x7fffu); }
 
 btTransform jointFrame(const btVector3 &origin, const btVector3 &axis) {
@@ -77,7 +81,12 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   }
   for (const auto &body : snapshot.bodies)
     stream << 'b' << body.bodyId << ':' << body.nodeId << ':'
-           << static_cast<int>(body.motion) << ':' << body.mass << ';';
+           << static_cast<int>(body.motion) << ':' << body.mass << ':'
+           << body.centerOfMass.transpose() << ':'
+           << body.inertiaDiagonal.transpose() << ':'
+           << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
+           << body.inertiaRotation.y() << ':' << body.inertiaRotation.z()
+           << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -103,6 +112,7 @@ struct PhBulletWorld::Impl {
     btVector3 projectedAreas{0, 0, 0};
     btScalar displacedVolume = 0;
     btScalar characteristicRadius = 0;
+    btTransform bodyToPhysics = btTransform::getIdentity();
     std::unique_ptr<btDefaultMotionState> motionState;
     std::unique_ptr<btRigidBody> body;
   };
@@ -332,9 +342,21 @@ struct PhBulletWorld::Impl {
 
       const bool dynamic = bodyDesc.motion == PhPhysicsBodyMotion::Dynamic;
       const btScalar mass = dynamic ? positive(bodyDesc.mass) : btScalar(0);
+      const bool hasExplicitInertia = dynamic &&
+                                      bodyDesc.inertiaDiagonal.x() > 0.0f &&
+                                      bodyDesc.inertiaDiagonal.y() > 0.0f &&
+                                      bodyDesc.inertiaDiagonal.z() > 0.0f;
+      btTransform bodyToPhysics = btTransform::getIdentity();
+      if (hasExplicitInertia) {
+        bodyToPhysics = btTransform(toBullet(bodyDesc.inertiaRotation),
+                                    toBullet(bodyDesc.centerOfMass));
+        auto *centeredShape = makeShape<btCompoundShape>();
+        centeredShape->addChildShape(bodyToPhysics.inverse(), shape);
+        shape = centeredShape;
+      }
       btVector3 inertia(0, 0, 0);
       if (dynamic) {
-        if (bodyDesc.inertiaDiagonal.squaredNorm() > 0.0f)
+        if (hasExplicitInertia)
           inertia = toBullet(bodyDesc.inertiaDiagonal);
         else
           shape->calculateLocalInertia(mass, inertia);
@@ -348,12 +370,13 @@ struct PhBulletWorld::Impl {
       record.fluidInteraction = bodyDesc.fluidInteraction;
       record.fluidDensity = bodyDesc.fluidDensity;
       record.fluidViscosity = bodyDesc.fluidViscosity;
+      record.bodyToPhysics = bodyToPhysics;
       record.motionState = std::make_unique<btDefaultMotionState>(
-          toBullet(bodyDesc.worldTransform));
+          toBullet(bodyDesc.worldTransform) * bodyToPhysics);
       btRigidBody::btRigidBodyConstructionInfo info(
           mass, record.motionState.get(), shape, inertia);
-      info.m_linearDamping = std::clamp(bodyDesc.linearDamping, 0.0f, 1.0f);
-      info.m_angularDamping = std::clamp(bodyDesc.angularDamping, 0.0f, 1.0f);
+      info.m_linearDamping = toBulletDamping(bodyDesc.linearDamping);
+      info.m_angularDamping = toBulletDamping(bodyDesc.angularDamping);
       if (!collidersIt->second.empty()) {
         auto materialIt =
             materialsById.find(collidersIt->second.front().materialId);
@@ -480,17 +503,21 @@ struct PhBulletWorld::Impl {
         continue;
       auto &child = *childIt->second.body;
       auto &parent = *parentIt->second.body;
-      const btVector3 childAnchor = toBullet(joint.anchor);
-      const btTransform childWorld = child.getWorldTransform();
-      const btVector3 worldAnchor = childWorld * childAnchor;
-      const btVector3 parentAnchor =
-          parent.getWorldTransform().inverse() * worldAnchor;
-      const btVector3 childAxis = toBullet(joint.axis).length2() > SIMD_EPSILON
-                                      ? toBullet(joint.axis).normalized()
-                                      : btVector3(0, 1, 0);
-      const btVector3 worldAxis = childWorld.getBasis() * childAxis;
+      const btTransform childPhysicsWorld = child.getWorldTransform();
+      const btTransform parentPhysicsWorld = parent.getWorldTransform();
+      const btTransform childBodyWorld =
+          childPhysicsWorld * childIt->second.bodyToPhysics.inverse();
+      const btVector3 worldAnchor = childBodyWorld * toBullet(joint.anchor);
+      const btVector3 childAnchor = childPhysicsWorld.inverse() * worldAnchor;
+      const btVector3 parentAnchor = parentPhysicsWorld.inverse() * worldAnchor;
+      const btVector3 bodyAxis = toBullet(joint.axis).length2() > SIMD_EPSILON
+                                     ? toBullet(joint.axis).normalized()
+                                     : btVector3(0, 1, 0);
+      const btVector3 worldAxis = childBodyWorld.getBasis() * bodyAxis;
+      const btVector3 childAxis =
+          childPhysicsWorld.getBasis().inverse() * worldAxis;
       const btVector3 parentAxis =
-          parent.getWorldTransform().getBasis().inverse() * worldAxis;
+          parentPhysicsWorld.getBasis().inverse() * worldAxis;
       const bool limited = joint.lowerLimit != joint.upperLimit;
 
       std::unique_ptr<btTypedConstraint> constraint;
@@ -508,10 +535,12 @@ struct PhBulletWorld::Impl {
         break;
       }
       case PhPhysicsJointType::Slider: {
-        const btTransform childFrame = jointFrame(childAnchor, childAxis);
-        const btTransform worldFrame = childWorld * childFrame;
+        const btTransform bodyFrame =
+            jointFrame(toBullet(joint.anchor), bodyAxis);
+        const btTransform worldFrame = childBodyWorld * bodyFrame;
+        const btTransform childFrame = childPhysicsWorld.inverse() * worldFrame;
         const btTransform parentFrame =
-            parent.getWorldTransform().inverse() * worldFrame;
+            parentPhysicsWorld.inverse() * worldFrame;
         auto slider = std::make_unique<btSliderConstraint>(
             parent, child, parentFrame, childFrame, true);
         if (limited) {
@@ -532,12 +561,13 @@ struct PhBulletWorld::Impl {
         break;
       case PhPhysicsJointType::Fixed:
       case PhPhysicsJointType::Generic6Dof: {
-        btTransform childFrame;
-        childFrame.setIdentity();
-        childFrame.setOrigin(childAnchor);
-        const btTransform worldFrame = childWorld * childFrame;
+        btTransform bodyFrame;
+        bodyFrame.setIdentity();
+        bodyFrame.setOrigin(toBullet(joint.anchor));
+        const btTransform worldFrame = childBodyWorld * bodyFrame;
+        const btTransform childFrame = childPhysicsWorld.inverse() * worldFrame;
         const btTransform parentFrame =
-            parent.getWorldTransform().inverse() * worldFrame;
+            parentPhysicsWorld.inverse() * worldFrame;
         constraint = std::make_unique<btFixedConstraint>(
             parent, child, parentFrame, childFrame);
         break;
@@ -625,7 +655,8 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     recordIt->second.fluidDensity = bodyDesc.fluidDensity;
     recordIt->second.fluidViscosity = bodyDesc.fluidViscosity;
     if (bodyDesc.motion != PhPhysicsBodyMotion::Dynamic) {
-      const btTransform transform = toBullet(bodyDesc.worldTransform);
+      const btTransform transform =
+          toBullet(bodyDesc.worldTransform) * recordIt->second.bodyToPhysics;
       body.setWorldTransform(transform);
       if (body.getMotionState())
         body.getMotionState()->setWorldTransform(transform);
@@ -634,8 +665,8 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
       body.activate(true);
     } else {
       body.setGravity(toBullet(snapshot.world.gravity * bodyDesc.gravityScale));
-      body.setDamping(std::clamp(bodyDesc.linearDamping, 0.0f, 1.0f),
-                      std::clamp(bodyDesc.angularDamping, 0.0f, 1.0f));
+      body.setDamping(toBulletDamping(bodyDesc.linearDamping),
+                      toBulletDamping(bodyDesc.angularDamping));
     }
   }
 }
@@ -643,9 +674,7 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
 void PhBulletWorld::step(double fixedDt) {
   if (fixedDt <= 0.0)
     return;
-  constexpr double maximumTimestep = 0.002;
-  const int steps =
-      std::max(1, static_cast<int>(std::ceil(fixedDt / maximumTimestep)));
+  const int steps = phPhysicsSubstepCount(_impl->desc, fixedDt);
   const btScalar timestep = static_cast<btScalar>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
@@ -661,7 +690,8 @@ void PhBulletWorld::writeBack(PhPhysicsWriteBack &out) {
     PhPhysicsBodyWriteBack body;
     body.bodyId = record.bodyId;
     body.nodeId = record.nodeId;
-    body.worldTransform = toPh(record.body->getWorldTransform());
+    body.worldTransform =
+        toPh(record.body->getWorldTransform() * record.bodyToPhysics.inverse());
     body.transformIsWorld = true;
     body.hasTransform = true;
     body.linearVelocity = toPh(record.body->getLinearVelocity());

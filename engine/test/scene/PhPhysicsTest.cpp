@@ -78,6 +78,16 @@ public:
 
 } // namespace
 
+TEST(PhPhysicsTypesTest, ResolvesAuthoredAndStabilitySubstepsUniformly) {
+  PhPhysicsWorldDesc world;
+  world.substeps = 3;
+  EXPECT_EQ(phPhysicsSubstepCount(world, 1.0 / 60.0), 9);
+  world.substeps = 12;
+  EXPECT_EQ(phPhysicsSubstepCount(world, 1.0 / 60.0), 12);
+  world.substeps = 0;
+  EXPECT_EQ(phPhysicsSubstepCount(world, 0.001), 1);
+}
+
 TEST(PhPhysicsServerTest, RegistersProvidersAndDefaultFallback) {
   PhPhysicsServer server;
   ASSERT_TRUE(server.initialize());

@@ -87,6 +87,13 @@ struct PH_API PhPhysicsWorldDesc {
   std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
+// Resolve an authored minimum substep count together with a backend's maximum
+// stable timestep. Keeping this policy in the engine prevents providers from
+// silently interpreting PhPhysicsWorldDesc::substeps differently.
+PH_API int phPhysicsSubstepCount(const PhPhysicsWorldDesc &world,
+                                 double fixedDt,
+                                 double maximumTimestep = 0.002);
+
 struct PH_API PhPhysicsMaterialDesc {
   std::string materialId;
   // Sliding friction, plus the two rotational components a contact resists.
@@ -141,6 +148,9 @@ struct PH_API PhPhysicsBodyDesc {
   PhPhysicsBodyMotion motion = PhPhysicsBodyMotion::Static;
   PhTransformf localTransform;
   PhTransformf worldTransform;
+  // World-space velocity of the center of mass and world-space angular
+  // velocity. Backends whose generalized coordinates use the body origin or a
+  // local angular frame convert at their boundary.
   PhVector3f linearVelocity{0.0f, 0.0f, 0.0f};
   PhVector3f angularVelocity{0.0f, 0.0f, 0.0f};
   float mass = 1.0f;
@@ -151,6 +161,8 @@ struct PH_API PhPhysicsBodyDesc {
   PhVector3f inertiaDiagonal{0.0f, 0.0f, 0.0f};
   PhQuaternionf inertiaRotation{1.0f, 0.0f, 0.0f, 0.0f};
   float gravityScale = 1.0f;
+  // Exponential velocity-decay rates in 1/s: dv/dt = -rate * v. Providers
+  // translate this common meaning into their native damping representation.
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
   uint32_t lockFlags = 0;

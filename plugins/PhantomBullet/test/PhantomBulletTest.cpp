@@ -5,6 +5,7 @@
 #include <PhPhysicsWorld.hpp>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 
 namespace {
 PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
@@ -361,4 +362,76 @@ TEST(PhantomBulletWorldTest, ThinCardCcdStopsAtGround) {
   const auto *card = findBody(writeBack, "box-body");
   ASSERT_NE(card, nullptr);
   EXPECT_GT(card->worldTransform.position().y(), -0.01f);
+}
+
+TEST(PhantomBulletWorldTest, UsesCommonExponentialDampingRate) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.world.substeps = 12;
+  snapshot.bodies[0].linearVelocity = {10.0f, 0.0f, 0.0f};
+  snapshot.bodies[0].linearDamping = 0.7f;
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(1.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_NEAR(body->linearVelocity.x(), 10.0f * std::exp(-0.7f), 0.02f);
+}
+
+TEST(PhantomBulletWorldTest, PreservesBodyOriginWithExplicitMassFrame) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  auto &body = snapshot.bodies[0];
+  body.centerOfMass = {0.2f, 0.0f, 0.0f};
+  body.inertiaDiagonal = {0.1f, 0.12f, 0.14f};
+  body.inertiaRotation =
+      PhQuaternionf(PhVector3f::UnitZ(), 0.25f * std::numbers::pi_v<float>);
+  body.angularVelocity = {0.0f, 2.0f, 0.0f};
+  const PhVector3f initialCenter =
+      body.worldTransform.position() +
+      body.worldTransform.rotation() * body.centerOfMass;
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *result = findBody(writeBack, "box-body");
+  ASSERT_NE(result, nullptr);
+  const PhVector3f center =
+      result->worldTransform.position() +
+      result->worldTransform.rotation() * body.centerOfMass;
+  EXPECT_NEAR((center - initialCenter).norm(), 0.0f, 1e-3f);
+  EXPECT_GT((result->worldTransform.position() - body.worldTransform.position())
+                .norm(),
+            0.01f);
+}
+
+TEST(PhantomBulletWorldTest, HonorsMutualLayerMasks) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.colliders[0].layer = 2;
+  snapshot.colliders[0].mask = 2;
+  addGround(snapshot);
+  snapshot.colliders[1].layer = 1;
+  snapshot.colliders[1].mask = 1;
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 90; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_LT(body->worldTransform.position().y(), -1.0f);
 }

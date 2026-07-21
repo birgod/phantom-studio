@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
+#include <tuple>
 #include <unordered_map>
 
 namespace {
@@ -1098,4 +1099,157 @@ TEST(PhantomJoltWorldTest, CardFanClearsObstacleAndSettlesQuietlyOnPlane) {
   EXPECT_LE(meanLateFloorPointSpeed, 0.02f);
   EXPECT_LE(movingFloorCards, 2);
   EXPECT_LE(tiltedFloorCards, 1);
+}
+
+TEST(PhantomJoltWorldTest, UsesCommonExponentialDampingRate) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.world.substeps = 12;
+  snapshot.bodies[0].linearVelocity = {10.0f, 0.0f, 0.0f};
+  snapshot.bodies[0].linearDamping = 0.7f;
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(1.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_NEAR(body->linearVelocity.x(), 10.0f * std::exp(-0.7f), 0.02f);
+}
+
+TEST(PhantomJoltWorldTest, PreservesBodyOriginWithExplicitMassFrame) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  auto &body = snapshot.bodies[0];
+  body.centerOfMass = {0.2f, 0.0f, 0.0f};
+  body.inertiaDiagonal = {0.1f, 0.12f, 0.14f};
+  body.inertiaRotation =
+      PhQuaternionf(PhVector3f::UnitZ(), 0.25f * std::numbers::pi_v<float>);
+  body.angularVelocity = {0.0f, 2.0f, 0.0f};
+  const PhVector3f initialCenter =
+      body.worldTransform.position() +
+      body.worldTransform.rotation() * body.centerOfMass;
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *result = findBody(writeBack, "body");
+  ASSERT_NE(result, nullptr);
+  const PhVector3f center =
+      result->worldTransform.position() +
+      result->worldTransform.rotation() * body.centerOfMass;
+  EXPECT_NEAR((center - initialCenter).norm(), 0.0f, 1e-3f);
+  EXPECT_GT((result->worldTransform.position() - body.worldTransform.position())
+                .norm(),
+            0.01f);
+}
+
+TEST(PhantomJoltWorldTest, HonorsMutualLayerMasks) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.colliders[0].layer = 2;
+  snapshot.colliders[0].mask = 2;
+  addGround(snapshot);
+  snapshot.colliders[1].layer = 1;
+  snapshot.colliders[1].mask = 1;
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 90; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_LT(body->worldTransform.position().y(), -1.0f);
+}
+
+TEST(PhantomJoltWorldTest, UsesEachCompoundCollidersMaterial) {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = "compound-materials";
+  snapshot.world.gravity = {0.0f, -9.80665f, 0.0f};
+
+  PhCollisionShapeDesc ballShape;
+  ballShape.shapeId = "ball-shape";
+  ballShape.type = PhCollisionShapeType::Sphere;
+  ballShape.radius = 0.1f;
+  snapshot.shapes.push_back(ballShape);
+  PhCollisionShapeDesc padShape;
+  padShape.shapeId = "pad-shape";
+  padShape.type = PhCollisionShapeType::Box;
+  padShape.halfExtents = {0.4f, 0.05f, 0.4f};
+  snapshot.shapes.push_back(padShape);
+
+  for (const auto &[id, restitution] :
+       std::array<std::pair<const char *, float>, 3>{
+           {{"ball-material", 1.0f},
+            {"dull-material", 0.0f},
+            {"bounce-material", 1.0f}}}) {
+    PhPhysicsMaterialDesc material;
+    material.materialId = id;
+    material.friction = 0.0f;
+    material.restitution = restitution;
+    snapshot.materials.push_back(material);
+  }
+
+  PhPhysicsBodyDesc ground;
+  ground.bodyId = "ground";
+  ground.nodeId = "ground";
+  ground.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(ground);
+  for (const auto &[id, x, material] :
+       std::array<std::tuple<const char *, float, const char *>, 2>{
+           {{"dull-pad", -0.6f, "dull-material"},
+            {"bounce-pad", 0.6f, "bounce-material"}}}) {
+    PhPhysicsColliderDesc collider;
+    collider.colliderId = id;
+    collider.nodeId = id;
+    collider.bodyId = ground.bodyId;
+    collider.shapeId = padShape.shapeId;
+    collider.materialId = material;
+    collider.localTransform.setPosition({x, 0.0f, 0.0f});
+    snapshot.colliders.push_back(collider);
+  }
+
+  for (const auto &[id, x] : std::array<std::pair<const char *, float>, 2>{
+           {{"dull-ball", -0.6f}, {"bounce-ball", 0.6f}}}) {
+    PhPhysicsBodyDesc body;
+    body.bodyId = id;
+    body.nodeId = id;
+    body.motion = PhPhysicsBodyMotion::Dynamic;
+    body.worldTransform.setPosition({x, 1.0f, 0.0f});
+    snapshot.bodies.push_back(body);
+    PhPhysicsColliderDesc collider;
+    collider.colliderId = std::string(id) + "-collider";
+    collider.nodeId = id;
+    collider.bodyId = id;
+    collider.shapeId = ballShape.shapeId;
+    collider.materialId = "ball-material";
+    snapshot.colliders.push_back(collider);
+  }
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 38; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *dull = findBody(writeBack, "dull-ball");
+  const auto *bounce = findBody(writeBack, "bounce-ball");
+  ASSERT_NE(dull, nullptr);
+  ASSERT_NE(bounce, nullptr);
+  EXPECT_GT(bounce->worldTransform.position().y(),
+            dull->worldTransform.position().y() + 0.15f);
+  EXPECT_GT(bounce->linearVelocity.y(), 0.5f);
 }

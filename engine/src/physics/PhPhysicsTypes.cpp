@@ -1,5 +1,7 @@
 #include "PhPhysicsTypes.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
@@ -47,6 +49,16 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       return true;
     }
   return false;
+}
+
+int phPhysicsSubstepCount(const PhPhysicsWorldDesc &world, double fixedDt,
+                          double maximumTimestep) {
+  const int requested = std::max(1, world.substeps);
+  if (fixedDt <= 0.0 || maximumTimestep <= 0.0)
+    return requested;
+  const int needed = std::max(
+      1, static_cast<int>(std::ceil(fixedDt / maximumTimestep - 1e-9)));
+  return std::max(requested, needed);
 }
 
 PH_REGISTRATION {

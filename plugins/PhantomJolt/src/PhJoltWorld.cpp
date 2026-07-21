@@ -13,6 +13,7 @@
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/PhysicsMaterialSimple.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Body/BodyLock.h>
@@ -27,6 +28,7 @@
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/PlaneShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -38,6 +40,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <sstream>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -114,10 +117,37 @@ public:
 
 class ObjectPairFilter final : public JPH::ObjectLayerPairFilter {
 public:
+  void reset() {
+    _policies.clear();
+    _policies.push_back({});
+  }
+
+  JPH::ObjectLayer registerPolicy(uint32_t layer, uint32_t mask) {
+    for (size_t i = 1; i < _policies.size(); ++i)
+      if (_policies[i].layer == layer && _policies[i].mask == mask)
+        return static_cast<JPH::ObjectLayer>(i);
+    if (_policies.size() >= 0xffffu)
+      return 0;
+    _policies.push_back({layer, mask});
+    return static_cast<JPH::ObjectLayer>(_policies.size() - 1);
+  }
+
   bool ShouldCollide(JPH::ObjectLayer layerA,
                      JPH::ObjectLayer layerB) const override {
-    return layerA != 0 && layerB != 0;
+    if (layerA == 0 || layerB == 0 || layerA >= _policies.size() ||
+        layerB >= _policies.size())
+      return false;
+    const auto &a = _policies[layerA];
+    const auto &b = _policies[layerB];
+    return (a.layer & b.mask) != 0 && (b.layer & a.mask) != 0;
   }
+
+private:
+  struct Policy {
+    uint32_t layer = 0;
+    uint32_t mask = 0;
+  };
+  std::vector<Policy> _policies{{}};
 };
 
 JPH::Vec3 toJolt(const PhVector3f &v) { return JPH::Vec3(v.x(), v.y(), v.z()); }
@@ -155,10 +185,6 @@ JPH::EMotionType toJolt(PhPhysicsBodyMotion motion) {
   return JPH::EMotionType::Static;
 }
 
-JPH::ObjectLayer toObjectLayer(uint32_t layer) {
-  return static_cast<JPH::ObjectLayer>(std::clamp<uint32_t>(layer, 1, 0xffff));
-}
-
 float positive(float value, float fallback) {
   return value > 0.0f ? value : fallback;
 }
@@ -172,6 +198,53 @@ bool isIdentityLike(const PhTransformf &transform) {
          std::abs(rotation.y()) < eps && std::abs(rotation.z()) < eps &&
          std::abs(rotation.w() - 1.0f) < eps &&
          (scale - PhVector3f::Ones()).norm() < eps;
+}
+
+std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
+  std::ostringstream stream;
+  for (const auto &shape : snapshot.shapes)
+    stream << 's' << shape.shapeId << ':' << static_cast<int>(shape.type) << ':'
+           << shape.halfExtents.transpose() << ':' << shape.radius << ':'
+           << shape.height << ':' << shape.mesh.get() << ';';
+  for (const auto &collider : snapshot.colliders)
+    stream << 'c' << collider.colliderId << ':' << collider.bodyId << ':'
+           << collider.shapeId << ':' << collider.materialId << ':'
+           << collider.trigger << ':' << collider.layer << ':' << collider.mask
+           << ':' << collider.contactMargin << ':'
+           << collider.localTransform.position().transpose() << ':'
+           << collider.localTransform.rotation().w() << ':'
+           << collider.localTransform.rotation().x() << ':'
+           << collider.localTransform.rotation().y() << ':'
+           << collider.localTransform.rotation().z() << ';';
+  for (const auto &body : snapshot.bodies)
+    stream << 'b' << body.bodyId << ':' << body.nodeId << ':'
+           << static_cast<int>(body.motion) << ':' << body.mass << ':'
+           << body.centerOfMass.transpose() << ':'
+           << body.inertiaDiagonal.transpose() << ':'
+           << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
+           << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
+           << body.lockFlags << ';';
+  for (const auto &joint : snapshot.joints)
+    stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
+           << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
+           << ':' << joint.anchor.transpose() << ':' << joint.axis.transpose()
+           << ':' << joint.lowerLimit << ':' << joint.upperLimit << ':'
+           << joint.stiffness << ':' << joint.damping << ';';
+  for (const auto &tendon : snapshot.tendons) {
+    stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
+           << tendon.maxLength;
+    for (const auto &attachment : tendon.attachments)
+      stream << ':' << attachment.bodyId << ':'
+             << attachment.localAnchor.transpose();
+    for (const auto &term : tendon.jointTerms)
+      stream << ':' << term.jointId << ':' << term.coefficient;
+    stream << ';';
+  }
+  for (const auto &material : snapshot.materials)
+    stream << 'm' << material.materialId << ':' << material.friction << ':'
+           << material.rollingFriction << ':' << material.torsionalFriction
+           << ':' << material.restitution << ';';
+  return stream.str();
 }
 } // namespace
 
@@ -339,6 +412,28 @@ struct PhJoltWorld::Impl {
     };
     settings.mInvInertiaScale1 = scaleFor(bodyA);
     settings.mInvInertiaScale2 = scaleFor(bodyB);
+
+    const auto materialFor = [&](const JPH::Body &body,
+                                 const JPH::SubShapeID &subShape) {
+      const JPH::PhysicsMaterial *material =
+          body.GetShape()->GetMaterial(subShape);
+      auto materialIt = materialDescsByJolt.find(material);
+      return materialIt != materialDescsByJolt.end()
+                 ? &materialIt->second
+                 : static_cast<const PhPhysicsMaterialDesc *>(nullptr);
+    };
+    const auto *materialA = materialFor(bodyA, manifold.mSubShapeID1);
+    const auto *materialB = materialFor(bodyB, manifold.mSubShapeID2);
+    const float frictionA =
+        materialA ? materialA->friction : bodyA.GetFriction();
+    const float frictionB =
+        materialB ? materialB->friction : bodyB.GetFriction();
+    const float restitutionA =
+        materialA ? materialA->restitution : bodyA.GetRestitution();
+    const float restitutionB =
+        materialB ? materialB->restitution : bodyB.GetRestitution();
+    settings.mCombinedFriction = std::clamp(frictionA * frictionB, 0.0f, 10.0f);
+    settings.mCombinedRestitution = restitutionA * restitutionB;
   }
 
   void resetContactSupport() {
@@ -458,7 +553,8 @@ struct PhJoltWorld::Impl {
   }
 
   JPH::RefConst<JPH::Shape>
-  createPrimitiveShape(const PhCollisionShapeDesc &desc) {
+  createPrimitiveShape(const PhCollisionShapeDesc &desc,
+                       const JPH::PhysicsMaterial *material) {
     JPH::Shape::ShapeResult result;
     switch (desc.type) {
     case PhCollisionShapeType::Box: {
@@ -467,19 +563,21 @@ struct PhJoltWorld::Impl {
                                    positive(desc.halfExtents.z(), 0.001f)};
       const float convexRadius =
           std::min({halfExtents.x(), halfExtents.y(), halfExtents.z()}) * 0.1f;
-      JPH::BoxShapeSettings settings(toJolt(halfExtents), convexRadius);
+      JPH::BoxShapeSettings settings(toJolt(halfExtents), convexRadius,
+                                     material);
       result = settings.Create();
       break;
     }
     case PhCollisionShapeType::Sphere: {
-      JPH::SphereShapeSettings settings(positive(desc.radius, 0.001f));
+      JPH::SphereShapeSettings settings(positive(desc.radius, 0.001f),
+                                        material);
       result = settings.Create();
       break;
     }
     case PhCollisionShapeType::Capsule: {
       const float radius = positive(desc.radius, 0.001f);
       const float halfCylinder = std::max(0.0f, desc.height * 0.5f - radius);
-      JPH::CapsuleShapeSettings settings(halfCylinder, radius);
+      JPH::CapsuleShapeSettings settings(halfCylinder, radius, material);
       result = settings.Create();
       break;
     }
@@ -487,16 +585,17 @@ struct PhJoltWorld::Impl {
       const float halfHeight = positive(desc.height, 0.001f) * 0.5f;
       const float radius = positive(desc.radius, 0.001f);
       const float convexRadius = std::min(halfHeight, radius) * 0.1f;
-      JPH::CylinderShapeSettings settings(halfHeight, radius, convexRadius);
+      JPH::CylinderShapeSettings settings(halfHeight, radius, convexRadius,
+                                          material);
       result = settings.Create();
       break;
     }
     case PhCollisionShapeType::Ellipsoid: {
       // Jolt has no ellipsoid, and a sphere cannot be scaled unevenly. A convex
       // hull sampled over the surface is close enough for contact purposes.
-      result =
-          JPH::ConvexHullShapeSettings(ellipsoidHull(desc.halfExtents), 0.0f)
-              .Create();
+      result = JPH::ConvexHullShapeSettings(ellipsoidHull(desc.halfExtents),
+                                            0.0f, material)
+                   .Create();
       break;
     }
     case PhCollisionShapeType::Plane: {
@@ -504,7 +603,7 @@ struct PhJoltWorld::Impl {
       // half-extent only bounds how far Jolt considers it for broad phase.
       result =
           JPH::PlaneShapeSettings(JPH::Plane(JPH::Vec3(0.0f, 1.0f, 0.0f), 0.0f),
-                                  nullptr, cPlaneHalfExtent)
+                                  material, cPlaneHalfExtent)
               .Create();
       break;
     }
@@ -512,7 +611,7 @@ struct PhJoltWorld::Impl {
       auto points = meshPoints(desc.mesh);
       if (points.empty())
         return {};
-      result = JPH::ConvexHullShapeSettings(points, 0.0f).Create();
+      result = JPH::ConvexHullShapeSettings(points, 0.0f, material).Create();
       break;
     }
     case PhCollisionShapeType::TriangleMesh: {
@@ -522,7 +621,11 @@ struct PhJoltWorld::Impl {
       JPH::IndexedTriangleList triangles;
       if (!meshTriangles(desc.mesh, vertices, triangles))
         return {};
-      result = JPH::MeshShapeSettings(vertices, triangles).Create();
+      JPH::PhysicsMaterialList materials;
+      if (material)
+        materials.push_back(material);
+      result = JPH::MeshShapeSettings(vertices, triangles, std::move(materials))
+                   .Create();
       break;
     }
     case PhCollisionShapeType::HeightField:
@@ -533,22 +636,24 @@ struct PhJoltWorld::Impl {
 
   JPH::RefConst<JPH::Shape>
   createBodyShape(const std::vector<PhPhysicsColliderDesc> &colliders,
-                  std::string &primaryColliderId, bool &sensor,
-                  JPH::ObjectLayer &objectLayer) {
+                  std::string &primaryColliderId, bool &sensor) {
     std::vector<std::pair<PhPhysicsColliderDesc, JPH::RefConst<JPH::Shape>>>
         shapes;
     for (const auto &collider : colliders) {
       auto shapeIt = shapesById.find(collider.shapeId);
       if (shapeIt == shapesById.end())
         continue;
-      auto shape = createPrimitiveShape(shapeIt->second);
+      const auto materialIt = joltMaterialsById.find(collider.materialId);
+      const JPH::PhysicsMaterial *material =
+          materialIt != joltMaterialsById.end() ? materialIt->second.GetPtr()
+                                                : nullptr;
+      auto shape = createPrimitiveShape(shapeIt->second, material);
       if (!shape)
         continue;
       shapes.emplace_back(collider, shape);
       sensor = sensor || collider.trigger;
       if (primaryColliderId.empty()) {
         primaryColliderId = collider.colliderId;
-        objectLayer = toObjectLayer(collider.layer);
       }
     }
 
@@ -582,13 +687,27 @@ struct PhJoltWorld::Impl {
     desc = snapshot.world;
     shapesById.clear();
     materialsById.clear();
+    materialDescsByJolt.clear();
     collidersByBodyId.clear();
     planeSurfaces.clear();
 
     for (const auto &shape : snapshot.shapes)
       shapesById[shape.shapeId] = shape;
-    for (const auto &material : snapshot.materials)
+    std::unordered_map<std::string, JPH::RefConst<JPH::PhysicsMaterial>>
+        nextJoltMaterials;
+    for (const auto &material : snapshot.materials) {
       materialsById[material.materialId] = material;
+      JPH::RefConst<JPH::PhysicsMaterial> joltMaterial;
+      auto existing = joltMaterialsById.find(material.materialId);
+      if (existing != joltMaterialsById.end())
+        joltMaterial = existing->second;
+      else
+        joltMaterial = new JPH::PhysicsMaterialSimple(material.materialId,
+                                                      JPH::Color::sGrey);
+      materialDescsByJolt[joltMaterial.GetPtr()] = material;
+      nextJoltMaterials[material.materialId] = std::move(joltMaterial);
+    }
+    joltMaterialsById = std::move(nextJoltMaterials);
     for (const auto &collider : snapshot.colliders)
       collidersByBodyId[collider.bodyId].push_back(collider);
     for (const auto &body : snapshot.bodies) {
@@ -615,7 +734,9 @@ struct PhJoltWorld::Impl {
     clearConstraints();
     clearBodies();
     buildMaps(snapshot);
+    topology = topologyOf(snapshot);
     physics.SetGravity(toJolt(desc.gravity));
+    objectPairFilter.reset();
 
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &body : snapshot.bodies) {
@@ -625,11 +746,32 @@ struct PhJoltWorld::Impl {
 
       std::string primaryColliderId;
       bool sensor = false;
-      JPH::ObjectLayer objectLayer = 1;
-      auto shape = createBodyShape(colliderIt->second, primaryColliderId,
-                                   sensor, objectLayer);
+      auto shape =
+          createBodyShape(colliderIt->second, primaryColliderId, sensor);
       if (!shape)
         continue;
+      uint32_t layer = 0;
+      uint32_t mask = 0;
+      for (const auto &collider : colliderIt->second) {
+        layer |= collider.layer & 0x7fffu;
+        mask |= collider.mask & 0x7fffu;
+      }
+      const JPH::ObjectLayer objectLayer =
+          objectPairFilter.registerPolicy(layer, mask);
+      const bool hasExplicitInertia = body.inertiaDiagonal.x() > 0.0f &&
+                                      body.inertiaDiagonal.y() > 0.0f &&
+                                      body.inertiaDiagonal.z() > 0.0f;
+      if (body.motion == PhPhysicsBodyMotion::Dynamic && hasExplicitInertia) {
+        const JPH::Vec3 centerOffset =
+            toJolt(body.centerOfMass) - shape->GetCenterOfMass();
+        if (centerOffset.LengthSq() > 1.0e-12f) {
+          auto offsetResult =
+              JPH::OffsetCenterOfMassShapeSettings(centerOffset, shape.GetPtr())
+                  .Create();
+          if (offsetResult.IsValid())
+            shape = offsetResult.Get();
+        }
+      }
       const JPH::Vec3 shapeDimensions = shape->GetLocalBounds().GetSize();
       const float smallestDimension =
           std::min({shapeDimensions.GetX(), shapeDimensions.GetY(),
@@ -649,8 +791,8 @@ struct PhJoltWorld::Impl {
       settings.mMotionQuality = thin ? JPH::EMotionQuality::Discrete
                                      : JPH::EMotionQuality::LinearCast;
       settings.mGravityFactor = body.gravityScale;
-      settings.mLinearDamping = std::clamp(body.linearDamping, 0.0f, 1.0f);
-      settings.mAngularDamping = std::clamp(body.angularDamping, 0.0f, 1.0f);
+      settings.mLinearDamping = std::max(0.0f, body.linearDamping);
+      settings.mAngularDamping = std::max(0.0f, body.angularDamping);
       if (body.motion == PhPhysicsBodyMotion::Dynamic && thin) {
         settings.mAllowSleeping = false;
         if (body.fluidInteraction) {
@@ -669,9 +811,19 @@ struct PhJoltWorld::Impl {
       }
 
       if (body.motion != PhPhysicsBodyMotion::Static) {
-        settings.mOverrideMassProperties =
-            JPH::EOverrideMassProperties::CalculateInertia;
         settings.mMassPropertiesOverride.mMass = positive(body.mass, 0.001f);
+        if (body.motion == PhPhysicsBodyMotion::Dynamic && hasExplicitInertia) {
+          settings.mOverrideMassProperties =
+              JPH::EOverrideMassProperties::MassAndInertiaProvided;
+          const JPH::Mat44 rotation =
+              JPH::Mat44::sRotation(toJolt(body.inertiaRotation));
+          settings.mMassPropertiesOverride.mInertia =
+              rotation * JPH::Mat44::sScale(toJolt(body.inertiaDiagonal)) *
+              rotation.Inversed3x3();
+        } else {
+          settings.mOverrideMassProperties =
+              JPH::EOverrideMassProperties::CalculateInertia;
+        }
       }
 
       const auto activation = body.motion == PhPhysicsBodyMotion::Static
@@ -987,24 +1139,7 @@ struct PhJoltWorld::Impl {
   }
 
   bool topologyMatches(const PhPhysicsSceneSnapshot &snapshot) const {
-    if (snapshot.bodies.size() != bodiesById.size())
-      return false;
-    for (const auto &body : snapshot.bodies) {
-      auto bodyIt = bodiesById.find(body.bodyId);
-      if (bodyIt == bodiesById.end() || bodyIt->second.nodeId != body.nodeId ||
-          bodyIt->second.motion != body.motion)
-        return false;
-      auto colliderIt = collidersByBodyId.find(body.bodyId);
-      auto snapshotColliderIt =
-          std::find_if(snapshot.colliders.begin(), snapshot.colliders.end(),
-                       [&](const PhPhysicsColliderDesc &collider) {
-                         return collider.bodyId == body.bodyId;
-                       });
-      if ((colliderIt == collidersByBodyId.end()) !=
-          (snapshotColliderIt == snapshot.colliders.end()))
-        return false;
-    }
-    return true;
+    return topology == topologyOf(snapshot);
   }
 
   JoltRuntimeGuard runtime;
@@ -1027,11 +1162,16 @@ struct PhJoltWorld::Impl {
   std::unordered_map<std::string, HingeRecord> hingesByJointId;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
+  std::unordered_map<std::string, JPH::RefConst<JPH::PhysicsMaterial>>
+      joltMaterialsById;
+  std::unordered_map<const JPH::PhysicsMaterial *, PhPhysicsMaterialDesc>
+      materialDescsByJolt;
   std::unordered_map<std::string, std::vector<PhPhysicsColliderDesc>>
       collidersByBodyId;
   std::mutex contactMutex;
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<PlaneSurface> planeSurfaces;
+  std::string topology;
 };
 
 PhJoltWorld::PhJoltWorld(const PhPhysicsWorldDesc &desc)
@@ -1076,15 +1216,20 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
                                                 toJolt(body.angularVelocity));
     }
     bodyInterface.SetGravityFactor(record.joltId, body.gravityScale);
+    JPH::BodyLockWrite lock(_impl->physics.GetBodyLockInterface(),
+                            record.joltId);
+    if (lock.Succeeded() && lock.GetBody().GetMotionProperties()) {
+      auto *motion = lock.GetBody().GetMotionProperties();
+      motion->SetLinearDamping(std::max(0.0f, body.linearDamping));
+      motion->SetAngularDamping(std::max(0.0f, body.angularDamping));
+    }
   }
 }
 
 void PhJoltWorld::step(double fixedDt) {
   if (fixedDt <= 0.0)
     return;
-  constexpr double maximumTimestep = 0.002;
-  const int steps =
-      std::max(1, static_cast<int>(std::ceil(fixedDt / maximumTimestep)));
+  const int steps = phPhysicsSubstepCount(_impl->desc, fixedDt);
   const float timestep = static_cast<float>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
