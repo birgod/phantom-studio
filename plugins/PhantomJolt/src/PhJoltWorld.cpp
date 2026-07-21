@@ -32,6 +32,7 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/RegisterTypes.h>
 // clang-format on
 #include <algorithm>
@@ -180,7 +181,22 @@ struct PhJoltWorld::Impl {
     std::string nodeId;
     std::string colliderId;
     PhPhysicsBodyMotion motion = PhPhysicsBodyMotion::Static;
+    bool fluidInteraction = false;
+    float fluidDensity = 0.0f;
+    float fluidViscosity = 0.0f;
+    float mass = 0.0f;
+    JPH::Vec3 projectedAreas = JPH::Vec3::sZero();
+    JPH::Vec3 thinAxis = JPH::Vec3::sZero();
+    float displacedVolume = 0.0f;
+    float characteristicRadius = 0.0f;
+    float directStaticUpSupportAlignment = 0.0f;
+    bool thin = false;
     JPH::BodyID joltId;
+  };
+
+  struct PlaneSurface {
+    JPH::RVec3 point;
+    JPH::Vec3 normal;
   };
 
   class ContactSink final : public JPH::ContactListener {
@@ -189,8 +205,16 @@ struct PhJoltWorld::Impl {
 
     void OnContactAdded(const JPH::Body &bodyA, const JPH::Body &bodyB,
                         const JPH::ContactManifold &manifold,
-                        JPH::ContactSettings &) override {
-      _owner.addContact(bodyA.GetID(), bodyB.GetID(), manifold);
+                        JPH::ContactSettings &settings) override {
+      _owner.configureContactResponse(bodyA, bodyB, manifold, settings);
+      _owner.recordContact(bodyA.GetID(), bodyB.GetID(), manifold, true);
+    }
+
+    void OnContactPersisted(const JPH::Body &bodyA, const JPH::Body &bodyB,
+                            const JPH::ContactManifold &manifold,
+                            JPH::ContactSettings &settings) override {
+      _owner.configureContactResponse(bodyA, bodyB, manifold, settings);
+      _owner.recordContact(bodyA.GetID(), bodyB.GetID(), manifold, false);
     }
 
   private:
@@ -207,6 +231,24 @@ struct PhJoltWorld::Impl {
     physics.Init(cMaxBodies, cNumBodyMutexes, cMaxBodyPairs,
                  cMaxContactConstraints, broadPhaseLayer,
                  objectVsBroadPhaseFilter, objectPairFilter);
+    physics.SetCombineFriction([](const JPH::Body &bodyA,
+                                  const JPH::SubShapeID &,
+                                  const JPH::Body &bodyB,
+                                  const JPH::SubShapeID &) {
+      return std::clamp(bodyA.GetFriction() * bodyB.GetFriction(), 0.0f, 10.0f);
+    });
+    auto settings = physics.GetPhysicsSettings();
+    settings.mBaumgarte = 0.1f;
+    settings.mSpeculativeContactDistance = 0.0005f;
+    settings.mPenetrationSlop = 0.00005f;
+    settings.mManifoldToleranceSq = 1.0e-8f;
+    settings.mMaxPenetrationDistance = 0.002f;
+    settings.mContactPointPreserveLambdaMaxDistSq = 2.5e-7f;
+    settings.mNumVelocitySteps = 20;
+    settings.mNumPositionSteps = 4;
+    settings.mTimeBeforeSleep = 0.1f;
+    settings.mPointVelocitySleepThreshold = 0.05f;
+    physics.SetPhysicsSettings(settings);
     physics.SetGravity(toJolt(desc.gravity));
     physics.SetContactListener(&contactSink);
   }
@@ -236,8 +278,8 @@ struct PhJoltWorld::Impl {
     contactEvents.clear();
   }
 
-  void addContact(JPH::BodyID bodyA, JPH::BodyID bodyB,
-                  const JPH::ContactManifold &manifold) {
+  void recordContact(JPH::BodyID bodyA, JPH::BodyID bodyB,
+                     const JPH::ContactManifold &manifold, bool publishEvent) {
     auto itA = bodyIdsByJolt.find(bodyA);
     auto itB = bodyIdsByJolt.find(bodyB);
     if (itA == bodyIdsByJolt.end() || itB == bodyIdsByJolt.end())
@@ -248,17 +290,110 @@ struct PhJoltWorld::Impl {
     if (recordA == bodiesById.end() || recordB == bodiesById.end())
       return;
 
-    PhPhysicsContactEvent event;
-    event.bodyA = recordA->second.bodyId;
-    event.bodyB = recordB->second.bodyId;
-    event.colliderA = recordA->second.colliderId;
-    event.colliderB = recordB->second.colliderId;
-    event.normal = toPh(manifold.mWorldSpaceNormal);
-    if (manifold.mRelativeContactPointsOn1.size() > 0) {
-      event.point = toPh(manifold.GetWorldSpaceContactPointOn1(0));
-    }
     std::lock_guard lock(contactMutex);
-    contactEvents.push_back(std::move(event));
+    const JPH::Vec3 gravity = toJolt(desc.gravity);
+    if (gravity.LengthSq() > 1.0e-8f) {
+      const JPH::Vec3 up = -gravity.Normalized();
+      const float supportA = (-manifold.mWorldSpaceNormal).Dot(up);
+      const float supportB = manifold.mWorldSpaceNormal.Dot(up);
+      if (supportA > 0.995f &&
+          recordB->second.motion != PhPhysicsBodyMotion::Dynamic)
+        recordA->second.directStaticUpSupportAlignment =
+            std::max(recordA->second.directStaticUpSupportAlignment, supportA);
+      if (supportB > 0.995f &&
+          recordA->second.motion != PhPhysicsBodyMotion::Dynamic)
+        recordB->second.directStaticUpSupportAlignment =
+            std::max(recordB->second.directStaticUpSupportAlignment, supportB);
+    }
+    if (publishEvent) {
+      PhPhysicsContactEvent event;
+      event.bodyA = recordA->second.bodyId;
+      event.bodyB = recordB->second.bodyId;
+      event.colliderA = recordA->second.colliderId;
+      event.colliderB = recordB->second.colliderId;
+      event.normal = toPh(manifold.mWorldSpaceNormal);
+      if (manifold.mRelativeContactPointsOn1.size() > 0)
+        event.point = toPh(manifold.GetWorldSpaceContactPointOn1(0));
+      contactEvents.push_back(std::move(event));
+    }
+  }
+
+  void configureContactResponse(const JPH::Body &bodyA, const JPH::Body &bodyB,
+                                const JPH::ContactManifold &manifold,
+                                JPH::ContactSettings &settings) const {
+    constexpr float faceInverseInertiaScale = 4.0f;
+    constexpr float edgeInverseInertiaScale = 24.0f;
+    const auto scaleFor = [&](const JPH::Body &body) {
+      const auto idIt = bodyIdsByJolt.find(body.GetID());
+      if (idIt == bodyIdsByJolt.end())
+        return 1.0f;
+      const auto recordIt = bodiesById.find(idIt->second);
+      if (recordIt == bodiesById.end() || !recordIt->second.thin)
+        return 1.0f;
+      const JPH::Vec3 broadFaceNormal =
+          body.GetRotation() * recordIt->second.thinAxis;
+      const float faceAlignment =
+          std::abs(broadFaceNormal.Dot(manifold.mWorldSpaceNormal));
+      return faceAlignment > 0.995f ? faceInverseInertiaScale
+                                    : edgeInverseInertiaScale;
+    };
+    settings.mInvInertiaScale1 = scaleFor(bodyA);
+    settings.mInvInertiaScale2 = scaleFor(bodyB);
+  }
+
+  void resetContactSupport() {
+    for (auto &[_, record] : bodiesById)
+      record.directStaticUpSupportAlignment = 0.0f;
+  }
+
+  void allowSleepingNearPlane() {
+    auto &bodyLock = physics.GetBodyLockInterface();
+    for (const auto &[_, record] : bodiesById) {
+      if (!record.thin)
+        continue;
+      JPH::BodyLockWrite lock(bodyLock, record.joltId);
+      if (!lock.Succeeded())
+        continue;
+      JPH::Body &body = lock.GetBody();
+      const JPH::Vec3 broadFaceNormal = body.GetRotation() * record.thinAxis;
+      bool allowSleeping = false;
+      for (const auto &plane : planeSurfaces) {
+        const float distance =
+            JPH::Vec3(body.GetPosition() - plane.point).Dot(plane.normal);
+        const float alignment = std::abs(broadFaceNormal.Dot(plane.normal));
+        if (distance >= -0.002f &&
+            distance <= record.characteristicRadius + 0.002f &&
+            alignment > 0.98f) {
+          allowSleeping = true;
+          break;
+        }
+      }
+      if (body.GetAllowSleeping() != allowSleeping)
+        body.SetAllowSleeping(allowSleeping);
+    }
+  }
+
+  void removeSmallSeparatingVelocity() {
+    const JPH::Vec3 gravity = toJolt(desc.gravity);
+    if (gravity.LengthSq() <= 1.0e-8f)
+      return;
+    const JPH::Vec3 up = -gravity.Normalized();
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &[_, record] : bodiesById) {
+      if (!record.thin || record.directStaticUpSupportAlignment <= 0.995f ||
+          !bodyInterface.IsActive(record.joltId))
+        continue;
+      JPH::Vec3 velocity;
+      JPH::Vec3 angularVelocity;
+      bodyInterface.GetLinearAndAngularVelocity(record.joltId, velocity,
+                                                angularVelocity);
+      const float upwardSpeed = velocity.Dot(up);
+      if (upwardSpeed <= 0.02f || upwardSpeed >= 0.2f)
+        continue;
+      velocity -= (upwardSpeed - 0.02f) * up;
+      bodyInterface.SetLinearAndAngularVelocity(record.joltId, velocity,
+                                                angularVelocity);
+    }
   }
 
   // Points on an ellipsoid's surface, dense enough that the hull of them reads
@@ -327,11 +462,12 @@ struct PhJoltWorld::Impl {
     JPH::Shape::ShapeResult result;
     switch (desc.type) {
     case PhCollisionShapeType::Box: {
-      JPH::BoxShapeSettings settings(
-          toJolt({positive(desc.halfExtents.x(), 0.001f),
-                  positive(desc.halfExtents.y(), 0.001f),
-                  positive(desc.halfExtents.z(), 0.001f)}),
-          0.0f);
+      const PhVector3f halfExtents{positive(desc.halfExtents.x(), 0.001f),
+                                   positive(desc.halfExtents.y(), 0.001f),
+                                   positive(desc.halfExtents.z(), 0.001f)};
+      const float convexRadius =
+          std::min({halfExtents.x(), halfExtents.y(), halfExtents.z()}) * 0.1f;
+      JPH::BoxShapeSettings settings(toJolt(halfExtents), convexRadius);
       result = settings.Create();
       break;
     }
@@ -348,8 +484,10 @@ struct PhJoltWorld::Impl {
       break;
     }
     case PhCollisionShapeType::Cylinder: {
-      JPH::CylinderShapeSettings settings(positive(desc.height, 0.001f) * 0.5f,
-                                          positive(desc.radius, 0.001f), 0.0f);
+      const float halfHeight = positive(desc.height, 0.001f) * 0.5f;
+      const float radius = positive(desc.radius, 0.001f);
+      const float convexRadius = std::min(halfHeight, radius) * 0.1f;
+      JPH::CylinderShapeSettings settings(halfHeight, radius, convexRadius);
       result = settings.Create();
       break;
     }
@@ -445,6 +583,7 @@ struct PhJoltWorld::Impl {
     shapesById.clear();
     materialsById.clear();
     collidersByBodyId.clear();
+    planeSurfaces.clear();
 
     for (const auto &shape : snapshot.shapes)
       shapesById[shape.shapeId] = shape;
@@ -452,6 +591,24 @@ struct PhJoltWorld::Impl {
       materialsById[material.materialId] = material;
     for (const auto &collider : snapshot.colliders)
       collidersByBodyId[collider.bodyId].push_back(collider);
+    for (const auto &body : snapshot.bodies) {
+      if (body.motion != PhPhysicsBodyMotion::Static)
+        continue;
+      const auto colliders = collidersByBodyId.find(body.bodyId);
+      if (colliders == collidersByBodyId.end())
+        continue;
+      for (const auto &collider : colliders->second) {
+        const auto shape = shapesById.find(collider.shapeId);
+        if (shape == shapesById.end() ||
+            shape->second.type != PhCollisionShapeType::Plane)
+          continue;
+        const PhTransformf world =
+            body.worldTransform * collider.localTransform;
+        planeSurfaces.push_back(
+            {toJoltPosition(world.position()),
+             toJolt(world.rotation() * PhVector3f::UnitY())});
+      }
+    }
   }
 
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
@@ -473,6 +630,14 @@ struct PhJoltWorld::Impl {
                                    sensor, objectLayer);
       if (!shape)
         continue;
+      const JPH::Vec3 shapeDimensions = shape->GetLocalBounds().GetSize();
+      const float smallestDimension =
+          std::min({shapeDimensions.GetX(), shapeDimensions.GetY(),
+                    shapeDimensions.GetZ()});
+      const float largestDimension =
+          std::max({shapeDimensions.GetX(), shapeDimensions.GetY(),
+                    shapeDimensions.GetZ()});
+      const bool thin = smallestDimension < largestDimension * 0.02f;
 
       JPH::BodyCreationSettings settings(
           shape.GetPtr(), toJoltPosition(body.worldTransform.position()),
@@ -481,10 +646,18 @@ struct PhJoltWorld::Impl {
       settings.mLinearVelocity = toJolt(body.linearVelocity);
       settings.mAngularVelocity = toJolt(body.angularVelocity);
       settings.mIsSensor = sensor;
-      settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+      settings.mMotionQuality = thin ? JPH::EMotionQuality::Discrete
+                                     : JPH::EMotionQuality::LinearCast;
       settings.mGravityFactor = body.gravityScale;
       settings.mLinearDamping = std::clamp(body.linearDamping, 0.0f, 1.0f);
       settings.mAngularDamping = std::clamp(body.angularDamping, 0.0f, 1.0f);
+      if (body.motion == PhPhysicsBodyMotion::Dynamic && thin) {
+        settings.mAllowSleeping = false;
+        if (body.fluidInteraction) {
+          settings.mLinearDamping = std::max(settings.mLinearDamping, 0.05f);
+          settings.mAngularDamping = std::max(settings.mAngularDamping, 0.5f);
+        }
+      }
 
       if (!primaryColliderId.empty()) {
         auto materialIt =
@@ -513,6 +686,29 @@ struct PhJoltWorld::Impl {
       record.nodeId = body.nodeId;
       record.colliderId = primaryColliderId;
       record.motion = body.motion;
+      record.fluidInteraction = body.fluidInteraction;
+      record.fluidDensity = body.fluidDensity;
+      record.fluidViscosity = body.fluidViscosity;
+      record.mass = body.motion == PhPhysicsBodyMotion::Dynamic
+                        ? positive(body.mass, 0.001f)
+                        : 0.0f;
+      if (body.motion == PhPhysicsBodyMotion::Dynamic) {
+        record.projectedAreas =
+            JPH::Vec3(shapeDimensions.GetY() * shapeDimensions.GetZ(),
+                      shapeDimensions.GetX() * shapeDimensions.GetZ(),
+                      shapeDimensions.GetX() * shapeDimensions.GetY());
+        record.displacedVolume = shapeDimensions.GetX() *
+                                 shapeDimensions.GetY() *
+                                 shapeDimensions.GetZ();
+        record.characteristicRadius = 0.5f * largestDimension;
+        record.thin = thin;
+        if (smallestDimension == shapeDimensions.GetX())
+          record.thinAxis = JPH::Vec3::sAxisX();
+        else if (smallestDimension == shapeDimensions.GetY())
+          record.thinAxis = JPH::Vec3::sAxisY();
+        else
+          record.thinAxis = JPH::Vec3::sAxisZ();
+      }
       record.joltId = joltId;
       bodyIdsByJolt[joltId] = body.bodyId;
       bodiesById[body.bodyId] = std::move(record);
@@ -521,6 +717,73 @@ struct PhJoltWorld::Impl {
     createConstraints(snapshot);
     createTendons(snapshot);
     physics.OptimizeBroadPhase();
+  }
+
+  void applyFluidForces() {
+    constexpr float dragCoefficient = 1.0f;
+    constexpr float angularDragCoefficient = 1.0f;
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &[_, record] : bodiesById) {
+      if (record.motion != PhPhysicsBodyMotion::Dynamic ||
+          !record.fluidInteraction || record.displacedVolume <= 0.0f)
+        continue;
+
+      const float density =
+          desc.fluidDensity > 0.0f ? desc.fluidDensity : record.fluidDensity;
+      const float viscosity = desc.fluidViscosity > 0.0f
+                                  ? desc.fluidViscosity
+                                  : record.fluidViscosity;
+      if (density <= 0.0f && viscosity <= 0.0f)
+        continue;
+
+      if (!bodyInterface.IsActive(record.joltId)) {
+        const float buoyancy =
+            toJolt(desc.gravity).Length() * density * record.displacedVolume;
+        const float weight = toJolt(desc.gravity).Length() *
+                             bodyInterface.GetGravityFactor(record.joltId) *
+                             record.mass;
+        if (buoyancy <= weight * 1.01f)
+          continue;
+        bodyInterface.ActivateBody(record.joltId);
+      }
+
+      JPH::Vec3 velocity;
+      JPH::Vec3 angularVelocity;
+      bodyInterface.GetLinearAndAngularVelocity(record.joltId, velocity,
+                                                angularVelocity);
+      const float speed = velocity.Length();
+      JPH::Vec3 force =
+          -toJolt(desc.gravity) * density * record.displacedVolume;
+      if (speed > 1.0e-6f && density > 0.0f) {
+        const JPH::Quat rotation = bodyInterface.GetRotation(record.joltId);
+        const JPH::Vec3 localDirection =
+            rotation.Conjugated() * (velocity / speed);
+        const float projectedArea =
+            std::abs(localDirection.GetX()) * record.projectedAreas.GetX() +
+            std::abs(localDirection.GetY()) * record.projectedAreas.GetY() +
+            std::abs(localDirection.GetZ()) * record.projectedAreas.GetZ();
+        force -=
+            0.5f * density * dragCoefficient * projectedArea * speed * velocity;
+      }
+      if (speed > 1.0e-6f && viscosity > 0.0f)
+        force -= 6.0f * std::numbers::pi_v<float> * viscosity *
+                 record.characteristicRadius * velocity;
+
+      JPH::Vec3 torque = JPH::Vec3::sZero();
+      const float angularSpeed = angularVelocity.Length();
+      if (angularSpeed > 1.0e-6f && density > 0.0f) {
+        const float area = std::max({record.projectedAreas.GetX(),
+                                     record.projectedAreas.GetY(),
+                                     record.projectedAreas.GetZ()});
+        const float radius3 = record.characteristicRadius *
+                              record.characteristicRadius *
+                              record.characteristicRadius;
+        torque = -0.5f * density * angularDragCoefficient * area * radius3 *
+                 angularSpeed * angularVelocity;
+      }
+      bodyInterface.AddForceAndTorque(record.joltId, force, torque,
+                                      JPH::EActivation::DontActivate);
+    }
   }
 
   // Joints map onto Jolt's constraints one for one, except that Jolt states
@@ -768,6 +1031,7 @@ struct PhJoltWorld::Impl {
       collidersByBodyId;
   std::mutex contactMutex;
   std::vector<PhPhysicsContactEvent> contactEvents;
+  std::vector<PlaneSurface> planeSurfaces;
 };
 
 PhJoltWorld::PhJoltWorld(const PhPhysicsWorldDesc &desc)
@@ -794,7 +1058,10 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
     if (recordIt == _impl->bodiesById.end())
       continue;
 
-    const auto &record = recordIt->second;
+    auto &record = recordIt->second;
+    record.fluidInteraction = body.fluidInteraction;
+    record.fluidDensity = body.fluidDensity;
+    record.fluidViscosity = body.fluidViscosity;
     if (body.motion == PhPhysicsBodyMotion::Static) {
       bodyInterface.SetPositionAndRotationWhenChanged(
           record.joltId, toJoltPosition(body.worldTransform.position()),
@@ -815,9 +1082,18 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
 void PhJoltWorld::step(double fixedDt) {
   if (fixedDt <= 0.0)
     return;
-  _impl->physics.Update(static_cast<float>(fixedDt),
-                        std::max(1, _impl->desc.substeps),
-                        &_impl->tempAllocator, &_impl->jobSystem);
+  constexpr double maximumTimestep = 0.002;
+  const int steps =
+      std::max(1, static_cast<int>(std::ceil(fixedDt / maximumTimestep)));
+  const float timestep = static_cast<float>(fixedDt / steps);
+  for (int step = 0; step < steps; ++step) {
+    _impl->applyFluidForces();
+    _impl->resetContactSupport();
+    _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
+                          &_impl->jobSystem);
+    _impl->allowSleepingNearPlane();
+    _impl->removeSmallSeparatingVelocity();
+  }
 }
 
 void PhJoltWorld::writeBack(PhPhysicsWriteBack &out) {

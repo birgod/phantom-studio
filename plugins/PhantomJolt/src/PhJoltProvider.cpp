@@ -15,7 +15,8 @@ PhPhysicsCapabilities PhJoltProvider::capabilities() const {
       .add(PhPhysicsFeature::Tendons)
       .add(PhPhysicsFeature::Triggers)
       .add(PhPhysicsFeature::Raycasts)
-      .add(PhPhysicsFeature::ContinuousCollision);
+      .add(PhPhysicsFeature::ContinuousCollision)
+      .add(PhPhysicsFeature::FluidDrag);
   return caps;
 }
 

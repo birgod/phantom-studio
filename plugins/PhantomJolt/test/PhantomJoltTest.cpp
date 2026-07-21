@@ -1,8 +1,12 @@
 #include "PhJoltProvider.hpp"
 #include <PhMesh3d.hpp>
 #include <PhPhysicsWorld.hpp>
+#include <array>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
+#include <unordered_map>
 
 namespace {
 
@@ -41,6 +45,35 @@ PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
   return snapshot;
 }
 
+const PhPhysicsBodyWriteBack *findBody(const PhPhysicsWriteBack &writeBack,
+                                       const std::string &bodyId) {
+  for (const auto &body : writeBack.bodies)
+    if (body.bodyId == bodyId)
+      return &body;
+  return nullptr;
+}
+
+void addGround(PhPhysicsSceneSnapshot &snapshot) {
+  PhCollisionShapeDesc ground;
+  ground.shapeId = "ground";
+  ground.type = PhCollisionShapeType::Plane;
+  snapshot.shapes.push_back(ground);
+
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = "ground-collider";
+  collider.nodeId = "ground-node";
+  collider.bodyId = "ground-body";
+  collider.shapeId = "ground";
+  collider.materialId = "mat";
+  snapshot.colliders.push_back(collider);
+
+  PhPhysicsBodyDesc body;
+  body.bodyId = "ground-body";
+  body.nodeId = "ground-node";
+  body.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(body);
+}
+
 } // namespace
 
 TEST(PhantomJoltProviderTest, CreatesJoltPhysicsWorld) {
@@ -53,6 +86,7 @@ TEST(PhantomJoltProviderTest, CreatesJoltPhysicsWorld) {
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Triggers));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Joints));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Tendons));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::FluidDrag));
   // Not claimed: nothing here drives a transmission.
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::Actuators));
 
@@ -350,4 +384,718 @@ TEST(PhantomJoltWorldTest, RoutedTendonStillHoldsTheFarEnd) {
 
   // Still on the cord: five seconds of free fall would be far below this.
   EXPECT_GT(box->worldTransform.position().y(), -2.0f);
+}
+
+TEST(PhantomJoltWorldTest, OverlappingThinCardsDoNotGainKineticEnergy) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.0f, 0.0f});
+
+  auto secondBody = snapshot.bodies[0];
+  secondBody.bodyId = "second-body";
+  secondBody.nodeId = "second-node";
+  secondBody.worldTransform.setPosition({0.0f, 0.0004f, 0.0f});
+  snapshot.bodies.push_back(secondBody);
+  auto secondCollider = snapshot.colliders[0];
+  secondCollider.bodyId = secondBody.bodyId;
+  secondCollider.nodeId = secondBody.nodeId;
+  secondCollider.colliderId = "second-collider";
+  snapshot.colliders.push_back(secondCollider);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *first = findBody(writeBack, "body");
+  const auto *second = findBody(writeBack, "second-body");
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  EXPECT_LT(first->linearVelocity.norm(), 0.01f);
+  EXPECT_LT(second->linearVelocity.norm(), 0.01f);
+}
+
+TEST(PhantomJoltWorldTest, AirDragSlowsAThinCard) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 10.0f, 0.0f});
+
+  PhJoltProvider provider;
+  auto vacuumWorld = provider.createWorld(snapshot.world);
+  vacuumWorld->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    vacuumWorld->step(1.0 / 60.0);
+  PhPhysicsWriteBack vacuumWriteBack;
+  vacuumWorld->writeBack(vacuumWriteBack);
+
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.bodies[0].fluidInteraction = true;
+  auto airWorld = provider.createWorld(snapshot.world);
+  airWorld->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    airWorld->step(1.0 / 60.0);
+  PhPhysicsWriteBack airWriteBack;
+  airWorld->writeBack(airWriteBack);
+
+  const auto *vacuum = findBody(vacuumWriteBack, "body");
+  const auto *air = findBody(airWriteBack, "body");
+  ASSERT_NE(vacuum, nullptr);
+  ASSERT_NE(air, nullptr);
+  EXPECT_GT(air->worldTransform.position().y(),
+            vacuum->worldTransform.position().y() + 1.0f);
+  EXPECT_LT(std::abs(air->linearVelocity.y()),
+            std::abs(vacuum->linearVelocity.y()));
+}
+
+TEST(PhantomJoltWorldTest, TiltedThinCardFallsFlatInsteadOfSleepingOnEdge) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.055f, 0.0f});
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 1.553343f));
+  addGround(snapshot);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 600; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *card = findBody(writeBack, "body");
+  ASSERT_NE(card, nullptr);
+  const PhVector3f broadFaceNormal =
+      card->worldTransform.rotation() * PhVector3f::UnitY();
+  EXPECT_GT(std::abs(broadFaceNormal.y()), 0.995f);
+  EXPECT_LT(card->linearVelocity.norm(), 0.01f);
+  EXPECT_LT(card->angularVelocity.norm(), 0.05f);
+}
+
+TEST(PhantomJoltWorldTest, ThinCardSlidesOffALowFrictionObstacle) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+
+  PhPhysicsMaterialDesc obstacleMaterial;
+  obstacleMaterial.materialId = "obstacle-material";
+  obstacleMaterial.friction = 0.6f;
+  snapshot.materials.push_back(obstacleMaterial);
+
+  PhCollisionShapeDesc obstacleShape;
+  obstacleShape.shapeId = "obstacle-shape";
+  obstacleShape.type = PhCollisionShapeType::Box;
+  obstacleShape.halfExtents = {1.0f, 0.05f, 0.5f};
+  snapshot.shapes.push_back(obstacleShape);
+
+  PhPhysicsColliderDesc obstacleCollider;
+  obstacleCollider.colliderId = "obstacle-collider";
+  obstacleCollider.nodeId = "obstacle-node";
+  obstacleCollider.bodyId = "obstacle-body";
+  obstacleCollider.shapeId = obstacleShape.shapeId;
+  obstacleCollider.materialId = obstacleMaterial.materialId;
+  snapshot.colliders.push_back(obstacleCollider);
+
+  constexpr float slope = 0.174532925f;
+  const PhQuaternionf rotation(PhVector3f::UnitZ(), slope);
+  PhPhysicsBodyDesc obstacleBody;
+  obstacleBody.bodyId = "obstacle-body";
+  obstacleBody.nodeId = "obstacle-node";
+  obstacleBody.motion = PhPhysicsBodyMotion::Static;
+  obstacleBody.worldTransform.setRotation(rotation);
+  snapshot.bodies.push_back(obstacleBody);
+
+  const PhVector3f initialPosition = rotation * PhVector3f{0.4f, 0.052f, 0.0f};
+  snapshot.bodies[0].worldTransform.setPosition(initialPosition);
+  snapshot.bodies[0].worldTransform.setRotation(rotation);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 180; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *card = findBody(writeBack, "body");
+  ASSERT_NE(card, nullptr);
+  const PhVector3f downhill = rotation * -PhVector3f::UnitX();
+  const float travel =
+      (card->worldTransform.position() - initialPosition).dot(downhill);
+  EXPECT_GT(travel, 0.2f);
+}
+
+TEST(PhantomJoltWorldTest, ThinCardsDoNotCollectOnARoundedObstacle) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+
+  PhPhysicsMaterialDesc obstacleMaterial;
+  obstacleMaterial.materialId = "obstacle-material";
+  obstacleMaterial.friction = 0.6f;
+  snapshot.materials.push_back(obstacleMaterial);
+
+  PhCollisionShapeDesc obstacleShape;
+  obstacleShape.shapeId = "obstacle-shape";
+  obstacleShape.type = PhCollisionShapeType::Capsule;
+  obstacleShape.radius = 0.03f;
+  obstacleShape.height = 0.2f;
+  snapshot.shapes.push_back(obstacleShape);
+
+  PhPhysicsColliderDesc obstacleCollider;
+  obstacleCollider.colliderId = "obstacle-collider";
+  obstacleCollider.nodeId = "obstacle-node";
+  obstacleCollider.bodyId = "obstacle-body";
+  obstacleCollider.shapeId = obstacleShape.shapeId;
+  obstacleCollider.materialId = obstacleMaterial.materialId;
+  snapshot.colliders.push_back(obstacleCollider);
+
+  PhPhysicsBodyDesc obstacleBody;
+  obstacleBody.bodyId = "obstacle-body";
+  obstacleBody.nodeId = "obstacle-node";
+  obstacleBody.motion = PhPhysicsBodyMotion::Static;
+  obstacleBody.worldTransform.setPosition({0.0f, 0.03f, 0.0f});
+  obstacleBody.worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 0.5f * std::numbers::pi_v<float>));
+  snapshot.bodies.push_back(obstacleBody);
+  addGround(snapshot);
+
+  constexpr std::array<float, 3> offsets{-0.022f, 0.016f, 0.026f};
+  constexpr std::array<float, 3> tilts{0.12f, -0.18f, 0.22f};
+  snapshot.bodies[0].worldTransform.setPosition({-0.05f, 0.14f, offsets[0]});
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitX(), tilts[0]));
+  for (int i = 1; i < 3; ++i) {
+    auto body = snapshot.bodies[0];
+    body.bodyId = "card-" + std::to_string(i);
+    body.nodeId = body.bodyId + "-node";
+    body.worldTransform.setPosition(
+        {-0.05f + 0.05f * i, 0.14f + 0.015f * i, offsets[i]});
+    body.worldTransform.setRotation(
+        PhQuaternionf(PhVector3f::UnitX(), tilts[i]));
+    snapshot.bodies.push_back(body);
+
+    auto collider = snapshot.colliders[0];
+    collider.colliderId = body.bodyId + "-collider";
+    collider.nodeId = body.nodeId;
+    collider.bodyId = body.bodyId;
+    snapshot.colliders.push_back(collider);
+  }
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 360; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  int cardsAboveObstacle = 0;
+  for (const auto &body : writeBack.bodies)
+    if (body.bodyId != obstacleBody.bodyId &&
+        body.worldTransform.position().y() > 0.04f)
+      ++cardsAboveObstacle;
+  EXPECT_EQ(cardsAboveObstacle, 0);
+}
+
+TEST(PhantomJoltWorldTest, OverlappingThinCardsSettleHorizontally) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].worldTransform.setPosition({-0.015f, 0.045f, 0.0f});
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 0.44f));
+
+  auto secondBody = snapshot.bodies[0];
+  secondBody.bodyId = "second-body";
+  secondBody.nodeId = "second-node";
+  secondBody.worldTransform.setPosition({0.02f, 0.065f, 0.008f});
+  secondBody.worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), -0.38f));
+  snapshot.bodies.push_back(secondBody);
+  auto secondCollider = snapshot.colliders[0];
+  secondCollider.bodyId = secondBody.bodyId;
+  secondCollider.nodeId = secondBody.nodeId;
+  secondCollider.colliderId = "second-collider";
+  snapshot.colliders.push_back(secondCollider);
+  addGround(snapshot);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 600; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *first = findBody(writeBack, "body");
+  const auto *second = findBody(writeBack, secondBody.bodyId);
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  const PhVector3f firstNormal =
+      first->worldTransform.rotation() * PhVector3f::UnitY();
+  const PhVector3f secondNormal =
+      second->worldTransform.rotation() * PhVector3f::UnitY();
+  EXPECT_GT(std::abs(firstNormal.y()), 0.995f);
+  EXPECT_GT(std::abs(secondNormal.y()), 0.995f);
+}
+
+TEST(PhantomJoltWorldTest, AngledThinCardTurnsInsteadOfBouncingOffTheGround) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.04f, 0.0f});
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 0.35f));
+  addGround(snapshot);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  bool impacted = false;
+  float maximumAngularSpeed = 0.0f;
+  float maximumUpwardSpeed = 0.0f;
+  for (int i = 0; i < 120; ++i) {
+    world->step(1.0 / 240.0);
+    if (!world->drainContactEvents().empty())
+      impacted = true;
+    if (!impacted)
+      continue;
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    const auto *card = findBody(writeBack, "body");
+    ASSERT_NE(card, nullptr);
+    maximumAngularSpeed =
+        std::max(maximumAngularSpeed, card->angularVelocity.norm());
+    maximumUpwardSpeed = std::max(maximumUpwardSpeed, card->linearVelocity.y());
+  }
+
+  EXPECT_TRUE(impacted);
+  EXPECT_GT(maximumAngularSpeed, 1.5f);
+  EXPECT_LT(maximumUpwardSpeed, 0.05f);
+}
+
+TEST(PhantomJoltWorldTest, CollidingCardsDoNotSleepBelowAnAirborneObstacle) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].worldTransform.setPosition({-0.025f, 1.2f, 0.012f});
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 0.22f));
+
+  auto secondBody = snapshot.bodies[0];
+  secondBody.bodyId = "second-body";
+  secondBody.nodeId = "second-node";
+  secondBody.worldTransform.setPosition({0.015f, 1.34f, -0.01f});
+  secondBody.worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), -0.18f));
+  snapshot.bodies.push_back(secondBody);
+  auto secondCollider = snapshot.colliders[0];
+  secondCollider.bodyId = secondBody.bodyId;
+  secondCollider.nodeId = secondBody.nodeId;
+  secondCollider.colliderId = "second-collider";
+  snapshot.colliders.push_back(secondCollider);
+
+  PhCollisionShapeDesc obstacleShape;
+  obstacleShape.shapeId = "obstacle-shape";
+  obstacleShape.type = PhCollisionShapeType::Capsule;
+  obstacleShape.radius = 0.03f;
+  obstacleShape.height = 0.2f;
+  snapshot.shapes.push_back(obstacleShape);
+  PhPhysicsColliderDesc obstacleCollider;
+  obstacleCollider.colliderId = "obstacle-collider";
+  obstacleCollider.nodeId = "obstacle-node";
+  obstacleCollider.bodyId = "obstacle-body";
+  obstacleCollider.shapeId = obstacleShape.shapeId;
+  obstacleCollider.materialId = "mat";
+  snapshot.colliders.push_back(obstacleCollider);
+  PhPhysicsBodyDesc obstacleBody;
+  obstacleBody.bodyId = "obstacle-body";
+  obstacleBody.nodeId = "obstacle-node";
+  obstacleBody.motion = PhPhysicsBodyMotion::Static;
+  obstacleBody.worldTransform.setPosition({0.0f, 1.0f, 0.0f});
+  obstacleBody.worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 0.5f * std::numbers::pi_v<float>));
+  snapshot.bodies.push_back(obstacleBody);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  bool hitObstacle = false;
+  bool cardsCollided = false;
+  int stalledSteps = 0;
+  int maximumStalledSteps = 0;
+  for (int i = 0; i < 360; ++i) {
+    world->step(1.0 / 60.0);
+    for (const auto &contact : world->drainContactEvents()) {
+      hitObstacle = hitObstacle || contact.bodyA == obstacleBody.bodyId ||
+                    contact.bodyB == obstacleBody.bodyId;
+      cardsCollided =
+          cardsCollided ||
+          ((contact.bodyA == "body" && contact.bodyB == secondBody.bodyId) ||
+           (contact.bodyB == "body" && contact.bodyA == secondBody.bodyId));
+    }
+    if (hitObstacle && cardsCollided) {
+      PhPhysicsWriteBack current;
+      world->writeBack(current);
+      const auto *first = findBody(current, "body");
+      const auto *second = findBody(current, secondBody.bodyId);
+      ASSERT_NE(first, nullptr);
+      ASSERT_NE(second, nullptr);
+      const bool aboveObstacle = first->worldTransform.position().y() > 0.85f ||
+                                 second->worldTransform.position().y() > 0.85f;
+      const bool stopped = first->linearVelocity.norm() < 0.05f &&
+                           second->linearVelocity.norm() < 0.05f;
+      stalledSteps = aboveObstacle && stopped ? stalledSteps + 1 : 0;
+      maximumStalledSteps = std::max(maximumStalledSteps, stalledSteps);
+    }
+  }
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *first = findBody(writeBack, "body");
+  const auto *second = findBody(writeBack, secondBody.bodyId);
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  EXPECT_TRUE(hitObstacle);
+  EXPECT_TRUE(cardsCollided);
+  EXPECT_LT(first->worldTransform.position().y(), 0.5f);
+  EXPECT_LT(second->worldTransform.position().y(), 0.5f);
+  EXPECT_LE(maximumStalledSteps, 2);
+}
+
+TEST(PhantomJoltWorldTest, CardCornerDoesNotStickToASupportedCardFace) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].worldTransform.setPosition({0.04f, 0.135f, 0.0f});
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 0.8f));
+  snapshot.bodies[0].linearVelocity = {0.0f, -0.5f, 0.0f};
+
+  auto supportedCard = snapshot.bodies[0];
+  supportedCard.bodyId = "supported-card";
+  supportedCard.nodeId = "supported-card-node";
+  supportedCard.worldTransform.setPosition({-0.03f, 0.06035f, 0.0f});
+  supportedCard.worldTransform.setRotation(PhQuaternionf::Identity());
+  supportedCard.linearVelocity.setZero();
+  snapshot.bodies.push_back(supportedCard);
+  auto supportedCollider = snapshot.colliders[0];
+  supportedCollider.colliderId = "supported-card-collider";
+  supportedCollider.nodeId = supportedCard.nodeId;
+  supportedCollider.bodyId = supportedCard.bodyId;
+  snapshot.colliders.push_back(supportedCollider);
+
+  PhCollisionShapeDesc obstacleShape;
+  obstacleShape.shapeId = "obstacle-shape";
+  obstacleShape.type = PhCollisionShapeType::Capsule;
+  obstacleShape.radius = 0.03f;
+  obstacleShape.height = 0.2f;
+  snapshot.shapes.push_back(obstacleShape);
+  PhPhysicsColliderDesc obstacleCollider;
+  obstacleCollider.colliderId = "obstacle-collider";
+  obstacleCollider.nodeId = "obstacle-node";
+  obstacleCollider.bodyId = "obstacle-body";
+  obstacleCollider.shapeId = obstacleShape.shapeId;
+  obstacleCollider.materialId = "mat";
+  snapshot.colliders.push_back(obstacleCollider);
+  PhPhysicsBodyDesc obstacleBody;
+  obstacleBody.bodyId = "obstacle-body";
+  obstacleBody.nodeId = "obstacle-node";
+  obstacleBody.motion = PhPhysicsBodyMotion::Static;
+  obstacleBody.worldTransform.setPosition({-0.03f, 0.03f, 0.0f});
+  obstacleBody.worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitX(), 0.5f * std::numbers::pi_v<float>));
+  snapshot.bodies.push_back(obstacleBody);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  bool cardsCollided = false;
+  int slowSteps = 0;
+  int maximumSlowSteps = 0;
+  float maximumAngularSpeed = 0.0f;
+  float maximumSupportedAngularSpeed = 0.0f;
+  for (int i = 0; i < 120; ++i) {
+    world->step(1.0 / 240.0);
+    for (const auto &contact : world->drainContactEvents()) {
+      cardsCollided =
+          cardsCollided ||
+          ((contact.bodyA == "body" && contact.bodyB == supportedCard.bodyId) ||
+           (contact.bodyB == "body" && contact.bodyA == supportedCard.bodyId));
+    }
+    if (!cardsCollided)
+      continue;
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    const auto *falling = findBody(writeBack, "body");
+    const auto *supported = findBody(writeBack, supportedCard.bodyId);
+    ASSERT_NE(falling, nullptr);
+    ASSERT_NE(supported, nullptr);
+    maximumAngularSpeed =
+        std::max(maximumAngularSpeed, falling->angularVelocity.norm());
+    maximumSupportedAngularSpeed = std::max(maximumSupportedAngularSpeed,
+                                            supported->angularVelocity.norm());
+    const bool aboveObstacle = falling->worldTransform.position().y() > 0.04f;
+    slowSteps = aboveObstacle && falling->linearVelocity.norm() < 0.05f
+                    ? slowSteps + 1
+                    : 0;
+    maximumSlowSteps = std::max(maximumSlowSteps, slowSteps);
+  }
+
+  EXPECT_TRUE(cardsCollided);
+  EXPECT_GT(maximumAngularSpeed, 2.0f);
+  EXPECT_LT(maximumSupportedAngularSpeed, 2.0f);
+  EXPECT_LE(maximumSlowSteps, 2);
+}
+
+TEST(PhantomJoltWorldTest, AirborneCardStackDoesNotTreatItselfAsGround) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity = {0.0f, -0.1f, 0.0f};
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 1.0f, 0.0f});
+
+  auto secondBody = snapshot.bodies[0];
+  secondBody.bodyId = "second-body";
+  secondBody.nodeId = "second-node";
+  secondBody.worldTransform.setPosition({0.0f, 1.001f, 0.0f});
+  secondBody.linearVelocity = {0.0f, -0.01f, 0.0f};
+  snapshot.bodies.push_back(secondBody);
+  auto secondCollider = snapshot.colliders[0];
+  secondCollider.bodyId = secondBody.bodyId;
+  secondCollider.nodeId = secondBody.nodeId;
+  secondCollider.colliderId = "second-collider";
+  snapshot.colliders.push_back(secondCollider);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  bool collided = false;
+  for (int i = 0; i < 300; ++i) {
+    world->step(1.0 / 60.0);
+    collided = collided || !world->drainContactEvents().empty();
+  }
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *first = findBody(writeBack, "body");
+  const auto *second = findBody(writeBack, secondBody.bodyId);
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  EXPECT_TRUE(collided);
+  EXPECT_LT(first->worldTransform.position().y(), 0.5f);
+  EXPECT_LT(second->worldTransform.position().y(), 0.5f);
+}
+
+TEST(PhantomJoltWorldTest, AirborneCornerImpactKeepsFallingMomentum) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.materials[0].friction = 0.1f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].worldTransform.setPosition({0.025f, 1.0f, 0.0f});
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 0.78f));
+  snapshot.bodies[0].linearVelocity = {0.0f, -1.0f, 0.0f};
+
+  auto secondBody = snapshot.bodies[0];
+  secondBody.bodyId = "second-body";
+  secondBody.nodeId = "second-node";
+  secondBody.worldTransform.setPosition({-0.02f, 0.92f, 0.0f});
+  secondBody.worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), -0.62f));
+  secondBody.linearVelocity.setZero();
+  snapshot.bodies.push_back(secondBody);
+  auto secondCollider = snapshot.colliders[0];
+  secondCollider.bodyId = secondBody.bodyId;
+  secondCollider.nodeId = secondBody.nodeId;
+  secondCollider.colliderId = "second-collider";
+  snapshot.colliders.push_back(secondCollider);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  bool collided = false;
+  float meanVerticalSpeedAfterImpact = 0.0f;
+  float fasterCardSpeedAfterImpact = 0.0f;
+  for (int i = 0; i < 30; ++i) {
+    world->step(1.0 / 60.0);
+    if (world->drainContactEvents().empty())
+      continue;
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    const auto *first = findBody(writeBack, "body");
+    const auto *second = findBody(writeBack, secondBody.bodyId);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    collided = true;
+    meanVerticalSpeedAfterImpact =
+        0.5f * (first->linearVelocity.y() + second->linearVelocity.y());
+    fasterCardSpeedAfterImpact = std::max(std::abs(first->linearVelocity.y()),
+                                          std::abs(second->linearVelocity.y()));
+    break;
+  }
+
+  EXPECT_TRUE(collided);
+  EXPECT_LT(meanVerticalSpeedAfterImpact, -0.3f);
+  EXPECT_GT(fasterCardSpeedAfterImpact, 0.3f);
+}
+
+TEST(PhantomJoltWorldTest, CardFanClearsObstacleAndSettlesQuietlyOnPlane) {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = "card-fan";
+  snapshot.world.gravity = {0.0f, -9.80665f, 0.0f};
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+
+  PhPhysicsMaterialDesc material;
+  material.materialId = "card-material";
+  material.friction = 0.1f;
+  snapshot.materials.push_back(material);
+
+  PhCollisionShapeDesc cardShape;
+  cardShape.shapeId = "card-shape";
+  cardShape.type = PhCollisionShapeType::Box;
+  cardShape.halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.shapes.push_back(cardShape);
+
+  constexpr float degrees = std::numbers::pi_v<float> / 180.0f;
+  const PhQuaternionf basis(PhVector3f::UnitX(), -90.0f * degrees);
+  for (int index = 0; index < 20; ++index) {
+    PhPhysicsBodyDesc body;
+    body.bodyId = "card-" + std::to_string(index);
+    body.nodeId = body.bodyId;
+    body.motion = PhPhysicsBodyMotion::Dynamic;
+    body.mass = 0.000184f;
+    body.fluidInteraction = true;
+    body.worldTransform.setPosition(
+        {0.005f * index, 1.0f - 0.005f * index, 0.04f - 0.003f * index});
+    const PhQuaternionf mujocoRotation = PhQuaternionf::fromEuler(
+        (-100.0f - 3.0f * index) * degrees, 180.0f * degrees, 0.0f);
+    body.worldTransform.setRotation(basis * mujocoRotation * basis.inverse());
+    snapshot.bodies.push_back(body);
+
+    PhPhysicsColliderDesc collider;
+    collider.colliderId = body.bodyId + "-collider";
+    collider.nodeId = body.nodeId;
+    collider.bodyId = body.bodyId;
+    collider.shapeId = cardShape.shapeId;
+    collider.materialId = material.materialId;
+    snapshot.colliders.push_back(collider);
+  }
+
+  PhCollisionShapeDesc obstacleShape;
+  obstacleShape.shapeId = "obstacle-shape";
+  obstacleShape.type = PhCollisionShapeType::Capsule;
+  obstacleShape.radius = 0.03f;
+  obstacleShape.height = 0.26f;
+  snapshot.shapes.push_back(obstacleShape);
+  PhPhysicsBodyDesc obstacle;
+  obstacle.bodyId = "obstacle";
+  obstacle.nodeId = "obstacle";
+  obstacle.motion = PhPhysicsBodyMotion::Static;
+  obstacle.worldTransform.setPosition({0.1f, 0.7f, 0.0f});
+  obstacle.worldTransform.setRotation(
+      PhQuaternionf(PhVector3f::UnitX(), 0.5f * std::numbers::pi_v<float>));
+  snapshot.bodies.push_back(obstacle);
+  PhPhysicsColliderDesc obstacleCollider;
+  obstacleCollider.colliderId = "obstacle-collider";
+  obstacleCollider.nodeId = obstacle.nodeId;
+  obstacleCollider.bodyId = obstacle.bodyId;
+  obstacleCollider.shapeId = obstacleShape.shapeId;
+  obstacleCollider.materialId = material.materialId;
+  snapshot.colliders.push_back(obstacleCollider);
+  addGround(snapshot);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  std::unordered_map<std::string, bool> armed;
+  std::unordered_map<std::string, int> stillFrames;
+  int maximumAirborneStillFrames = 0;
+  float lateFloorPointSpeed = 0.0f;
+  int lateFloorSamples = 0;
+  PhPhysicsWriteBack writeBack;
+  for (int frame = 0; frame < 240; ++frame) {
+    world->step(1.0 / 60.0);
+    writeBack.bodies.clear();
+    world->writeBack(writeBack);
+    for (const auto &body : writeBack.bodies) {
+      const float pointSpeed =
+          body.linearVelocity.norm() + 0.05f * body.angularVelocity.norm();
+      armed[body.bodyId] = armed[body.bodyId] || pointSpeed > 0.1f;
+      stillFrames[body.bodyId] =
+          armed[body.bodyId] && body.worldTransform.position().y() > 0.1f &&
+                  pointSpeed < 0.05f
+              ? stillFrames[body.bodyId] + 1
+              : 0;
+      maximumAirborneStillFrames =
+          std::max(maximumAirborneStillFrames, stillFrames[body.bodyId]);
+      if (frame >= 180 && body.worldTransform.position().y() < 0.1f) {
+        lateFloorPointSpeed += pointSpeed;
+        ++lateFloorSamples;
+      }
+    }
+  }
+
+  int airborneCards = 0;
+  int tiltedFloorCards = 0;
+  int movingFloorCards = 0;
+  for (const auto &body : writeBack.bodies) {
+    const float y = body.worldTransform.position().y();
+    if (y > 0.15f)
+      ++airborneCards;
+    if (y >= 0.1f)
+      continue;
+    const float pointSpeed =
+        body.linearVelocity.norm() + 0.05f * body.angularVelocity.norm();
+    if (pointSpeed > 0.05f)
+      ++movingFloorCards;
+    const PhVector3f normal =
+        body.worldTransform.rotation() * PhVector3f::UnitY();
+    if (std::abs(normal.y()) < 0.95f)
+      ++tiltedFloorCards;
+  }
+  ASSERT_GT(lateFloorSamples, 0);
+  const float meanLateFloorPointSpeed =
+      lateFloorPointSpeed / static_cast<float>(lateFloorSamples);
+  EXPECT_LE(maximumAirborneStillFrames, 2);
+  EXPECT_EQ(airborneCards, 0);
+  EXPECT_LE(meanLateFloorPointSpeed, 0.02f);
+  EXPECT_LE(movingFloorCards, 2);
+  EXPECT_LE(tiltedFloorCards, 1);
 }
