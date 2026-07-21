@@ -1,4 +1,5 @@
 #include "PhGpuServer.hpp"
+#include <cstdlib>
 #include "PhGpuDevice.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
@@ -14,6 +15,11 @@ struct PhGpuServer::Impl {
 namespace {
 PhGpuSampleCount queryMsaaSampleCount(PhGpuDevice &device) {
   auto *native = static_cast<SDL_GPUDevice *>(device.nativeDevice());
+  // Debug/measurement override: PH_MSAA=1 disables MSAA, =2/=4 requests it.
+  if (const char *env = std::getenv("PH_MSAA")) {
+    if (env[0] == '1')
+      return PhGpuSampleCount::Count1;
+  }
   for (auto count : {SDL_GPU_SAMPLECOUNT_4, SDL_GPU_SAMPLECOUNT_2}) {
     if (SDL_GPUTextureSupportsSampleCount(
             native, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, count) &&

@@ -465,6 +465,39 @@ TEST(PhPhysicsRuntimeTest, AsyncRunningLoopAdvancesAndStopsCleanly) {
   PhEngine::getInstance().finalize();
 }
 
+// Repeated play/stop must not leak or hang: each stop clears the world while an
+// off-thread solve may be in flight, and each start rebuilds it. Looping it
+// stresses that teardown/rebuild path.
+TEST(PhPhysicsRuntimeTest, RepeatedPlayStopStaysClean) {
+  auto server = std::make_unique<PhPhysicsServer>();
+  ASSERT_TRUE(server->initialize());
+  server->registerProvider(std::make_shared<SinkingProvider>());
+  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+
+  auto scene = std::make_shared<PhScene3d>();
+  auto *root = scene->createNode("World");
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  world->setProviderName("sinking");
+  root->addComponent(world);
+  auto *bodyNode = root->createChild("Body");
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  bodyNode->addComponent(body);
+
+  PhSceneRuntime runtime(scene);
+  for (int cycle = 0; cycle < 20; ++cycle) {
+    runtime.start();
+    for (int i = 0; i < 5; ++i) {
+      runtime.update();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    runtime.stop(); // clears the world; a pending solve must be awaited, not leaked
+  }
+  // Reaching here without hanging or crashing is the assertion.
+  SUCCEED();
+  PhEngine::getInstance().finalize();
+}
+
 TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   // The panel greys these out, so the judgement has to be made here, where the
   // object's world -- and therefore its backend -- is known.

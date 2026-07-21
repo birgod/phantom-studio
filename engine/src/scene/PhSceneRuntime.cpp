@@ -152,10 +152,8 @@ struct PhSceneRuntime::Impl {
 
   // Rolling per-phase timing for the running loop, logged periodically so a slow
   // frame's cost can be attributed (physics vs render vs directory publish).
-  double profPhysicsMs = 0.0;
-  double profRenderMs = 0.0;
-  double profPublishMs = 0.0;
-  int profFrames = 0;
+  // Last object-directory publish, to throttle it to ~15 Hz while running.
+  uint64_t lastDirectoryPublishTick = 0;
 
   // Fixed-timestep interpolation: the last two world poses per dynamic body, so
   // a rendered frame shows a smooth blend between physics steps instead of the
@@ -614,8 +612,6 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   // have changed it this step (tasks/events).
   const bool sceneMaybeDirty =
       running || tasksRan || eventsRan || _impl->scene->hasLiveContent();
-  const uint64_t profFreq = SDL_GetPerformanceFrequency();
-  const uint64_t profT0 = SDL_GetPerformanceCounter();
   if (!running) {
     _impl->tickAccumulator = 0.0;
     _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
@@ -650,8 +646,6 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
                                        static_cast<float>(alpha)));
     }
   }
-
-  const uint64_t profT1 = SDL_GetPerformanceCounter(); // physics + interp done
 
   std::vector<PhSceneRenderRequest> requests;
   {
@@ -788,8 +782,6 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     }
   }
 
-  const uint64_t profT2 = SDL_GetPerformanceCounter(); // render done
-
   _impl->scene->flushPendingDeletions();
 
   // Republish the lifecycle snapshot and object directory only when the scene
@@ -797,26 +789,20 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   // full reflected directory DTO every frame for no reason.
   if (sceneMaybeDirty) {
     refreshLifecycleSnapshot();
-    publishObjectDirectory();
-  }
-
-  // Attribute the frame's cost across phases and log a rolling average, so a
-  // heavy scene's real bottleneck (physics / render / directory publish) is
-  // visible instead of guessed. Only while running.
-  if (running) {
-    const uint64_t profT3 = SDL_GetPerformanceCounter();
-    const double toMs = 1000.0 / static_cast<double>(profFreq);
-    _impl->profPhysicsMs += static_cast<double>(profT1 - profT0) * toMs;
-    _impl->profRenderMs += static_cast<double>(profT2 - profT1) * toMs;
-    _impl->profPublishMs += static_cast<double>(profT3 - profT2) * toMs;
-    if (++_impl->profFrames >= 60) {
-      const double n = _impl->profFrames;
-      PH_LOG_INFO("[frame-prof] physics={:.1f}ms render={:.1f}ms "
-                  "publish={:.1f}ms (avg over {} frames)",
-                  _impl->profPhysicsMs / n, _impl->profRenderMs / n,
-                  _impl->profPublishMs / n, _impl->profFrames);
-      _impl->profPhysicsMs = _impl->profRenderMs = _impl->profPublishMs = 0.0;
-      _impl->profFrames = 0;
+    // Rebuilding the reflected object-directory DTO for every node each frame is
+    // a real per-frame cost. Panels (outliner/property) don't need 60 Hz, so
+    // during play throttle the pure-motion refresh to ~15 Hz -- but publish
+    // immediately for edits (tasks/events) and whenever not running, so user
+    // changes reflect without lag.
+    const uint64_t now = SDL_GetPerformanceCounter();
+    const double sincePublishMs =
+        _impl->lastDirectoryPublishTick == 0
+            ? 1e9
+            : static_cast<double>(now - _impl->lastDirectoryPublishTick) /
+                  static_cast<double>(SDL_GetPerformanceFrequency()) * 1000.0;
+    if (!running || tasksRan || eventsRan || sincePublishMs >= 66.0) {
+      publishObjectDirectory();
+      _impl->lastDirectoryPublishTick = now;
     }
   }
 }
