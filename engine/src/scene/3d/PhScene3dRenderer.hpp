@@ -28,6 +28,11 @@ public:
   // Clear color used at the start of each render pass
   void setClearColor(const PhColor &color);
 
+  // Pipeline the GPU->CPU readback: image() returns the previous render (one
+  // frame of latency) but the render thread never stalls on the GPU. For a
+  // steady per-frame viewport; leave off for one-shot renders (previews).
+  void setPipelinedReadback(bool on);
+
   // Render scene and download pixels to CPU image
   // Returns true on success
   bool render(PhScene3d &scene);

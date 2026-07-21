@@ -105,6 +105,14 @@ struct PhGpuTexture::Impl {
   // recreated when the required size changes.
   SDL_GPUTransferBuffer *downloadBuffer = nullptr;
   uint32_t downloadBufferSize = 0;
+
+  // Pipelined (async) readback: a submitted-but-not-yet-waited download from the
+  // previous frame. It is fetched at the start of the next download so the CPU
+  // never stalls on the GPU within a frame -- the readback overlaps the next
+  // frame's work, at the cost of one frame of latency.
+  SDL_GPUFence *pendingFence = nullptr;
+  void *pendingDest = nullptr;
+  uint32_t pendingSize = 0;
 };
 
 PhGpuTexture::PhGpuTexture() : _impl(std::make_unique<Impl>()) {}
@@ -115,6 +123,11 @@ PhGpuTexture::PhGpuTexture(PhGpuTexture &&) noexcept = default;
 PhGpuTexture &PhGpuTexture::operator=(PhGpuTexture &&) noexcept = default;
 
 void PhGpuTexture::destroy() {
+  if (_impl->pendingFence && _impl->device) {
+    SDL_WaitForGPUFences(_impl->device, true, &_impl->pendingFence, 1);
+    SDL_ReleaseGPUFence(_impl->device, _impl->pendingFence);
+    _impl->pendingFence = nullptr;
+  }
   if (_impl->downloadBuffer && _impl->device) {
     SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
     _impl->downloadBuffer = nullptr;
@@ -317,8 +330,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   return true;
 }
 
-bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
-                            void *destination) {
+bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer, void *destination,
+                            bool pipelined) {
   if (!_impl->device || !_impl->texture)
     return false;
 
@@ -329,6 +342,24 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
 
   const uint32_t size = _impl->desc.width * _impl->desc.height * 4;
+
+  // Pipelined path: first drain the previous frame's readback (it has had a full
+  // frame to finish, so this rarely blocks) into its destination, then reuse the
+  // transfer buffer for this frame's copy below.
+  if (_impl->pendingFence) {
+    SDL_WaitForGPUFences(_impl->device, true, &_impl->pendingFence, 1);
+    SDL_ReleaseGPUFence(_impl->device, _impl->pendingFence);
+    _impl->pendingFence = nullptr;
+    if (_impl->pendingDest && _impl->downloadBuffer) {
+      void *mapped =
+          SDL_MapGPUTransferBuffer(_impl->device, _impl->downloadBuffer, false);
+      if (mapped) {
+        std::memcpy(_impl->pendingDest, mapped, _impl->pendingSize);
+        SDL_UnmapGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
+      }
+    }
+    _impl->pendingDest = nullptr;
+  }
 
   // Reuse the cached download buffer; recreate it only when the size changes.
   if (_impl->downloadBuffer && _impl->downloadBufferSize != size) {
@@ -369,16 +400,24 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   SDL_DownloadFromGPUTexture(copyPass, &textureRegion, &transferDst);
   SDL_EndGPUCopyPass(copyPass);
 
-  // Wait on a fence for just this submission (instead of stalling the whole
-  // device) and release it the same call, so SDL can recycle the command
-  // buffer immediately. Holding the fence across frames races SDL's command
-  // buffer pool and trips vkResetFences "fence in use" validation.
   SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
   if (!fence)
     return false;
+  commandBuffer.invalidate();
+
+  if (pipelined) {
+    // Don't wait: hand the fence forward. The next call drains it (above). The
+    // caller's `destination` receives the previous frame's pixels this call.
+    _impl->pendingFence = fence;
+    _impl->pendingDest = destination;
+    _impl->pendingSize = size;
+    return true;
+  }
+
+  // Synchronous: wait for just this submission (instead of stalling the whole
+  // device) and release it the same call, so SDL can recycle the command buffer.
   SDL_WaitForGPUFences(_impl->device, true, &fence, 1);
   SDL_ReleaseGPUFence(_impl->device, fence);
-  commandBuffer.invalidate();
 
   void *mapped = SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
   if (!mapped)

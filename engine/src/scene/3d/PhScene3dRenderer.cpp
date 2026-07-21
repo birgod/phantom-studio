@@ -17,11 +17,16 @@ struct PhScene3dRenderer::Impl {
   int height = 0;
   PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
   PhOutlineRenderer outline;
+  bool pipelinedReadback = false;
 };
 
 PhScene3dRenderer::PhScene3dRenderer() : _impl(std::make_unique<Impl>()) {}
 
 PhScene3dRenderer::~PhScene3dRenderer() = default;
+
+void PhScene3dRenderer::setPipelinedReadback(bool on) {
+  _impl->pipelinedReadback = on;
+}
 
 void PhScene3dRenderer::setSize(int width, int height) {
   if (_impl->width == width && _impl->height == height && _impl->renderTarget) {
@@ -194,7 +199,8 @@ bool PhScene3dRenderer::renderImpl(
   if (outline)
     _impl->outline.composite(*commandBuffer, *_impl->renderTarget);
 
-  if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data())) {
+  if (!_impl->renderTarget->download(*commandBuffer, _impl->cpuImage.data(),
+                                     _impl->pipelinedReadback)) {
     return false;
   }
 

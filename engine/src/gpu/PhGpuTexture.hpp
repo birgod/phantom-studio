@@ -134,9 +134,14 @@ public:
   bool uploadFromImage(PhGpuCommandBuffer &commandBuffer, const PhImage &image,
                        bool cycle = false);
 
-  // Download texture data to CPU memory
-  // Note: This submits the command buffer internally and waits for completion
-  bool download(PhGpuCommandBuffer &commandBuffer, void *destination);
+  // Download texture data to CPU memory. Submits the command buffer internally.
+  // pipelined=false waits for completion, so `destination` holds this frame's
+  // pixels on return (one-shot renders: thumbnails, previews). pipelined=true
+  // instead fetches the previous call's result into `destination` and issues
+  // this one without waiting -- the readback overlaps the next frame, so a
+  // steady per-frame viewport never stalls on the GPU (at one frame of latency).
+  bool download(PhGpuCommandBuffer &commandBuffer, void *destination,
+                bool pipelined = false);
 
   // Native handle access (for debugging/interop)
   void *nativeTexture() const;

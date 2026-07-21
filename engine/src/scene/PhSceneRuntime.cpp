@@ -748,6 +748,10 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
 
           state.renderer3d.setSize(request.width, request.height);
           state.renderer3d.setClearColor(request.clearColor);
+          // A viewport renders every frame, so pipeline the readback: the render
+          // thread stops stalling on the GPU (one frame of latency), which is the
+          // biggest per-frame cost with the CPU read-back path.
+          state.renderer3d.setPipelinedReadback(true);
           const bool ok = request.editorView
                               ? state.renderer3d.renderEditor(*scene3d, *camera,
                                                               selectedNodes)
