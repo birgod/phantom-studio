@@ -88,6 +88,9 @@ TEST(PhantomJoltProviderTest, CreatesJoltPhysicsWorld) {
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Joints));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Tendons));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::FluidDrag));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::AxisLocks));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::Sleeping));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::MaterialCombine));
   // Not claimed: nothing here drives a transmission.
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::Actuators));
 
@@ -113,6 +116,48 @@ TEST(PhantomJoltWorldTest, SimulatesDynamicRigidBody) {
   EXPECT_TRUE(writeBack.bodies[0].transformIsWorld);
   EXPECT_LT(writeBack.bodies[0].worldTransform.position().y(), 2.0f);
   EXPECT_LT(writeBack.bodies[0].linearVelocity.y(), 0.0f);
+}
+
+TEST(PhantomJoltWorldTest, HonorsWorldAxisLocks) {
+  PhJoltProvider provider;
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.bodies[0].linearVelocity = {2.0f, 2.0f, 0.0f};
+  snapshot.bodies[0].angularVelocity = {0.0f, 0.0f, 2.0f};
+  snapshot.bodies[0].lockFlags =
+      phPhysicsLockBit(PhPhysicsLockFlag::PositionX) |
+      phPhysicsLockBit(PhPhysicsLockFlag::RotationZ);
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(0.25);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_NEAR(body->worldTransform.position().x(), 0.0f, 1e-5f);
+  EXPECT_GT(body->worldTransform.position().y(), 2.1f);
+  EXPECT_NEAR(body->angularVelocity.z(), 0.0f, 1e-5f);
+}
+
+TEST(PhantomJoltWorldTest, ContinuousCollisionStopsAFastThinBody) {
+  PhJoltProvider provider;
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.shapes[0].halfExtents = {0.05f, 0.002f, 0.03f};
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.1f, 0.0f});
+  snapshot.bodies[0].linearVelocity = {0.0f, -25.0f, 0.0f};
+  snapshot.bodies[0].continuousCollision = true;
+  addGround(snapshot);
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_GT(body->worldTransform.position().y(), -0.01f);
 }
 
 TEST(PhantomJoltWorldTest, RaycastsAgainstBody) {

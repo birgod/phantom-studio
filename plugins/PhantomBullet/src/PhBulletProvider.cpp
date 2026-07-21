@@ -10,7 +10,10 @@ PhPhysicsCapabilities PhBulletProvider::capabilities() const {
       .add(PhPhysicsFeature::Triggers)
       .add(PhPhysicsFeature::Raycasts)
       .add(PhPhysicsFeature::ContinuousCollision)
-      .add(PhPhysicsFeature::FluidDrag);
+      .add(PhPhysicsFeature::FluidDrag)
+      .add(PhPhysicsFeature::AxisLocks)
+      .add(PhPhysicsFeature::Sleeping)
+      .add(PhPhysicsFeature::MaterialCombine);
   return caps;
 }
 

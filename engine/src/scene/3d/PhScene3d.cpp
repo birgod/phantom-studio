@@ -771,203 +771,209 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
   std::function<void(PhNode3d *, PhRigidBodyComponent3d *, PhNode3d *)> walk =
       [&](PhNode3d *node, PhRigidBodyComponent3d *inheritedBody,
           PhNode3d *inheritedBodyNode) {
-    if (!node || !node->isActiveInHierarchy())
-      return;
-    if (node->hasFlag(PhNodeFlag::EditorOnly))
-      return;
-    // Another world owns this node; its own snapshot picks it up. Descendants
-    // may still belong here, so the walk continues with the same inherited body.
-    if (worldForNode(node, sceneDefault) != world) {
-      for (auto *child : node->getChildren())
-        walk(child, inheritedBody, inheritedBodyNode);
-      return;
-    }
+        if (!node || !node->isActiveInHierarchy())
+          return;
+        if (node->hasFlag(PhNodeFlag::EditorOnly))
+          return;
+        // Another world owns this node; its own snapshot picks it up.
+        // Descendants may still belong here, so the walk continues with the
+        // same inherited body.
+        if (worldForNode(node, sceneDefault) != world) {
+          for (auto *child : node->getChildren())
+            walk(child, inheritedBody, inheritedBodyNode);
+          return;
+        }
 
-    auto *body = node->getComponent<PhRigidBodyComponent3d>();
-    const bool hasBody = body && body->isEnabled() &&
-                         !body->hasFlag(PhComponentFlag::EditorOnly);
-    if (hasBody) {
-      PhPhysicsBodyDesc desc;
-      desc.bodyId = body->getId();
-      desc.nodeId = node->getId();
-      desc.motion = body->getMotionType();
-      desc.localTransform = node->transform();
-      desc.worldTransform = PhTransformf(node->getWorldMatrix());
-      desc.linearVelocity = body->getLinearVelocity();
-      desc.angularVelocity = body->getAngularVelocity();
-      desc.mass = body->getMass();
-      desc.centerOfMass = body->getCenterOfMass();
-      desc.inertiaDiagonal = body->getInertiaDiagonal();
-      desc.inertiaRotation = body->getInertiaRotation();
-      desc.gravityScale = body->getGravityScale();
-      desc.linearDamping = body->getLinearDamping();
-      desc.angularDamping = body->getAngularDamping();
-      desc.lockFlags = body->getLockFlags();
-      desc.fluidInteraction = body->getFluidInteraction();
-      desc.fluidDensity = body->getFluidDensity();
-      desc.fluidViscosity = body->getFluidViscosity();
-      // The ambient fluid is a world property. When the world does not name a
-      // medium, lift it from the bodies that opted in (they share one, e.g.
-      // air) -- this is how an imported model brings its own.
-      if (desc.fluidInteraction && desc.fluidDensity > 0.0f &&
-          snapshot.world.fluidDensity <= 0.0f) {
-        snapshot.world.fluidDensity = desc.fluidDensity;
-        snapshot.world.fluidViscosity = desc.fluidViscosity;
-      }
-      snapshot.bodies.push_back(std::move(desc));
-    }
-
-    auto *owningBody = hasBody ? body : inheritedBody;
-    auto *owningBodyNode = hasBody ? node : inheritedBodyNode;
-
-    for (auto *collider : node->getComponents<PhColliderComponent3d>()) {
-      if (!collider || !collider->isEnabled() ||
-          collider->hasFlag(PhComponentFlag::EditorOnly))
-        continue;
-
-      PhPhysicsColliderDesc desc;
-      desc.colliderId = collider->getId();
-      desc.nodeId = node->getId();
-      // State the collider in its owning body's frame. When it sits on the body
-      // node this is just its own local transform; on a descendant it composes
-      // the intervening node transforms, so moving that node moves the shape.
-      if (owningBody)
-        desc.bodyId = owningBody->getId();
-      if (owningBodyNode)
-        desc.localTransform = PhTransformf(
-            owningBodyNode->getWorldMatrix().inverse() *
-            node->getWorldMatrix() * collider->getLocalTransform().toMatrix());
-      else
-        desc.localTransform = collider->getLocalTransform();
-      desc.trigger = collider->isTrigger();
-      desc.contactMargin = collider->getContactMargin();
-      desc.layer = collider->getLayer();
-      desc.mask = collider->getMask();
-
-      if (auto shapeRef = collider->getShape(); auto *shape = shapeRef.get()) {
-        desc.shapeId = shape->getId();
-        if (shapeIds.insert(desc.shapeId).second) {
-          PhCollisionShapeDesc shapeDesc;
-          shapeDesc.shapeId = shape->getId();
-          shapeDesc.type = shape->getShapeType();
-          shapeDesc.halfExtents = shape->getHalfExtents();
-          shapeDesc.radius = shape->getRadius();
-          shapeDesc.height = shape->getHeight();
-          if (auto mesh = shape->getMesh(); mesh.get()) {
-            shapeDesc.meshId = mesh->getId();
-            shapeDesc.mesh = mesh->getMesh();
+        auto *body = node->getComponent<PhRigidBodyComponent3d>();
+        const bool hasBody = body && body->isEnabled() &&
+                             !body->hasFlag(PhComponentFlag::EditorOnly);
+        if (hasBody) {
+          PhPhysicsBodyDesc desc;
+          desc.bodyId = body->getId();
+          desc.nodeId = node->getId();
+          desc.motion = body->getMotionType();
+          desc.localTransform = node->transform();
+          desc.worldTransform = PhTransformf(node->getWorldMatrix());
+          desc.linearVelocity = body->getLinearVelocity();
+          desc.angularVelocity = body->getAngularVelocity();
+          desc.mass = body->getMass();
+          desc.centerOfMass = body->getCenterOfMass();
+          desc.inertiaDiagonal = body->getInertiaDiagonal();
+          desc.inertiaRotation = body->getInertiaRotation();
+          desc.gravityScale = body->getGravityScale();
+          desc.linearDamping = body->getLinearDamping();
+          desc.angularDamping = body->getAngularDamping();
+          desc.lockFlags = body->getLockFlags();
+          desc.continuousCollision = body->getContinuousCollision();
+          desc.sleepEnabled = body->getSleepEnabled();
+          desc.fluidInteraction = body->getFluidInteraction();
+          desc.fluidDensity = body->getFluidDensity();
+          desc.fluidViscosity = body->getFluidViscosity();
+          // The ambient fluid is a world property. When the world does not name
+          // a medium, lift it from the bodies that opted in (they share one,
+          // e.g. air) -- this is how an imported model brings its own.
+          if (desc.fluidInteraction && desc.fluidDensity > 0.0f &&
+              snapshot.world.fluidDensity <= 0.0f) {
+            snapshot.world.fluidDensity = desc.fluidDensity;
+            snapshot.world.fluidViscosity = desc.fluidViscosity;
           }
-          snapshot.shapes.push_back(std::move(shapeDesc));
+          snapshot.bodies.push_back(std::move(desc));
         }
-      }
 
-      if (auto materialRef = collider->getMaterial();
-          auto *material = materialRef.get()) {
-        desc.materialId = material->getId();
-        if (materialIds.insert(desc.materialId).second) {
-          PhPhysicsMaterialDesc materialDesc;
-          materialDesc.materialId = material->getId();
-          materialDesc.friction = material->getFriction();
-          materialDesc.torsionalFriction = material->getTorsionalFriction();
-          materialDesc.rollingFriction = material->getRollingFriction();
-          materialDesc.restitution = material->getRestitution();
-          materialDesc.density = material->getDensity();
-          materialDesc.settings = material->getSettings().shared();
-          snapshot.materials.push_back(std::move(materialDesc));
+        auto *owningBody = hasBody ? body : inheritedBody;
+        auto *owningBodyNode = hasBody ? node : inheritedBodyNode;
+
+        for (auto *collider : node->getComponents<PhColliderComponent3d>()) {
+          if (!collider || !collider->isEnabled() ||
+              collider->hasFlag(PhComponentFlag::EditorOnly))
+            continue;
+
+          PhPhysicsColliderDesc desc;
+          desc.colliderId = collider->getId();
+          desc.nodeId = node->getId();
+          // State the collider in its owning body's frame. When it sits on the
+          // body node this is just its own local transform; on a descendant it
+          // composes the intervening node transforms, so moving that node moves
+          // the shape.
+          if (owningBody)
+            desc.bodyId = owningBody->getId();
+          if (owningBodyNode)
+            desc.localTransform =
+                PhTransformf(owningBodyNode->getWorldMatrix().inverse() *
+                             node->getWorldMatrix() *
+                             collider->getLocalTransform().toMatrix());
+          else
+            desc.localTransform = collider->getLocalTransform();
+          desc.trigger = collider->isTrigger();
+          desc.contactMargin = collider->getContactMargin();
+          desc.layer = collider->getLayer();
+          desc.mask = collider->getMask();
+
+          if (auto shapeRef = collider->getShape();
+              auto *shape = shapeRef.get()) {
+            desc.shapeId = shape->getId();
+            if (shapeIds.insert(desc.shapeId).second) {
+              PhCollisionShapeDesc shapeDesc;
+              shapeDesc.shapeId = shape->getId();
+              shapeDesc.type = shape->getShapeType();
+              shapeDesc.halfExtents = shape->getHalfExtents();
+              shapeDesc.radius = shape->getRadius();
+              shapeDesc.height = shape->getHeight();
+              if (auto mesh = shape->getMesh(); mesh.get()) {
+                shapeDesc.meshId = mesh->getId();
+                shapeDesc.mesh = mesh->getMesh();
+              }
+              snapshot.shapes.push_back(std::move(shapeDesc));
+            }
+          }
+
+          if (auto materialRef = collider->getMaterial();
+              auto *material = materialRef.get()) {
+            desc.materialId = material->getId();
+            if (materialIds.insert(desc.materialId).second) {
+              PhPhysicsMaterialDesc materialDesc;
+              materialDesc.materialId = material->getId();
+              materialDesc.friction = material->getFriction();
+              materialDesc.torsionalFriction = material->getTorsionalFriction();
+              materialDesc.rollingFriction = material->getRollingFriction();
+              materialDesc.restitution = material->getRestitution();
+              materialDesc.density = material->getDensity();
+              materialDesc.settings = material->getSettings().shared();
+              snapshot.materials.push_back(std::move(materialDesc));
+            }
+          }
+
+          snapshot.colliders.push_back(std::move(desc));
         }
-      }
 
-      snapshot.colliders.push_back(std::move(desc));
-    }
+        for (auto *joint : node->getComponents<PhJointComponent3d>()) {
+          if (!joint || !joint->isEnabled() ||
+              joint->hasFlag(PhComponentFlag::EditorOnly) || !body)
+            continue;
 
-    for (auto *joint : node->getComponents<PhJointComponent3d>()) {
-      if (!joint || !joint->isEnabled() ||
-          joint->hasFlag(PhComponentFlag::EditorOnly) || !body)
-        continue;
+          PhPhysicsJointDesc desc;
+          desc.jointId = joint->getId();
+          desc.bodyId = body->getId();
+          if (auto connected = joint->getConnectedBody().get())
+            desc.connectedBodyId = connected->getId();
+          desc.type = joint->getJointType();
+          desc.anchor = joint->getAnchor();
+          desc.axis = joint->getAxis();
+          desc.lowerLimit = joint->getLowerLimit();
+          desc.upperLimit = joint->getUpperLimit();
+          desc.motorEnabled = joint->isMotorEnabled();
+          desc.motorTarget = joint->getMotorTarget();
+          desc.motorStrength = joint->getMotorStrength();
+          desc.damping = joint->getDamping();
+          desc.stiffness = joint->getStiffness();
+          desc.springReference = joint->getSpringReference();
+          desc.armature = joint->getArmature();
+          desc.frictionLoss = joint->getFrictionLoss();
+          desc.initialPosition = joint->getInitialPosition();
+          snapshot.joints.push_back(std::move(desc));
+        }
 
-      PhPhysicsJointDesc desc;
-      desc.jointId = joint->getId();
-      desc.bodyId = body->getId();
-      if (auto connected = joint->getConnectedBody().get())
-        desc.connectedBodyId = connected->getId();
-      desc.type = joint->getJointType();
-      desc.anchor = joint->getAnchor();
-      desc.axis = joint->getAxis();
-      desc.lowerLimit = joint->getLowerLimit();
-      desc.upperLimit = joint->getUpperLimit();
-      desc.motorEnabled = joint->isMotorEnabled();
-      desc.motorTarget = joint->getMotorTarget();
-      desc.motorStrength = joint->getMotorStrength();
-      desc.damping = joint->getDamping();
-      desc.stiffness = joint->getStiffness();
-      desc.springReference = joint->getSpringReference();
-      desc.armature = joint->getArmature();
-      desc.frictionLoss = joint->getFrictionLoss();
-      desc.initialPosition = joint->getInitialPosition();
-      snapshot.joints.push_back(std::move(desc));
-    }
+        for (auto *actuator : node->getComponents<PhActuatorComponent3d>()) {
+          if (!actuator || !actuator->isEnabled() ||
+              actuator->hasFlag(PhComponentFlag::EditorOnly))
+            continue;
+          // Whichever transmission the actuator is wired to; without one it
+          // drives nothing and is not a constraint on the simulation.
+          PhPhysicsActuatorDesc desc;
+          if (auto *tendon = actuator->getTargetTendon().get()) {
+            desc.target = PhPhysicsActuatorTarget::Tendon;
+            desc.targetId = tendon->getId();
+          } else if (auto *joint = actuator->getTargetJoint().get()) {
+            desc.target = PhPhysicsActuatorTarget::Joint;
+            desc.targetId = joint->getId();
+          } else {
+            continue;
+          }
+          desc.actuatorId = actuator->getId();
+          desc.type = actuator->getActuatorType();
+          desc.gear = actuator->getGear();
+          desc.ctrlMin = actuator->getControlMin();
+          desc.ctrlMax = actuator->getControlMax();
+          desc.control = actuator->getControl();
+          snapshot.actuators.push_back(std::move(desc));
+        }
 
-    for (auto *actuator : node->getComponents<PhActuatorComponent3d>()) {
-      if (!actuator || !actuator->isEnabled() ||
-          actuator->hasFlag(PhComponentFlag::EditorOnly))
-        continue;
-      // Whichever transmission the actuator is wired to; without one it drives
-      // nothing and is not a constraint on the simulation.
-      PhPhysicsActuatorDesc desc;
-      if (auto *tendon = actuator->getTargetTendon().get()) {
-        desc.target = PhPhysicsActuatorTarget::Tendon;
-        desc.targetId = tendon->getId();
-      } else if (auto *joint = actuator->getTargetJoint().get()) {
-        desc.target = PhPhysicsActuatorTarget::Joint;
-        desc.targetId = joint->getId();
-      } else {
-        continue;
-      }
-      desc.actuatorId = actuator->getId();
-      desc.type = actuator->getActuatorType();
-      desc.gear = actuator->getGear();
-      desc.ctrlMin = actuator->getControlMin();
-      desc.ctrlMax = actuator->getControlMax();
-      desc.control = actuator->getControl();
-      snapshot.actuators.push_back(std::move(desc));
-    }
+        for (auto *tendon : node->getComponents<PhTendonComponent3d>()) {
+          if (!tendon || !tendon->isEnabled() ||
+              tendon->hasFlag(PhComponentFlag::EditorOnly))
+            continue;
+          // A fixed tendon couples joints instead of measuring a path.
+          if (!tendon->getJointTerms().empty()) {
+            PhPhysicsTendonDesc fixed;
+            fixed.tendonId = tendon->getId();
+            fixed.jointTerms = tendon->getJointTerms();
+            fixed.minLength = tendon->getMinLength();
+            fixed.maxLength = tendon->getMaxLength();
+            snapshot.tendons.push_back(std::move(fixed));
+            continue;
+          }
 
-    for (auto *tendon : node->getComponents<PhTendonComponent3d>()) {
-      if (!tendon || !tendon->isEnabled() ||
-          tendon->hasFlag(PhComponentFlag::EditorOnly))
-        continue;
-      // A fixed tendon couples joints instead of measuring a path.
-      if (!tendon->getJointTerms().empty()) {
-        PhPhysicsTendonDesc fixed;
-        fixed.tendonId = tendon->getId();
-        fixed.jointTerms = tendon->getJointTerms();
-        fixed.minLength = tendon->getMinLength();
-        fixed.maxLength = tendon->getMaxLength();
-        snapshot.tendons.push_back(std::move(fixed));
-        continue;
-      }
+          // A cord needs both ends; a partly-authored one is not a constraint.
+          const auto &attachments = tendon->getAttachments();
+          if (attachments.size() < 2)
+            continue;
+          bool complete = true;
+          for (const auto &attachment : attachments)
+            complete = complete && !attachment.bodyId.empty();
+          if (!complete)
+            continue;
 
-      // A cord needs both ends; a partly-authored one is not a constraint.
-      const auto &attachments = tendon->getAttachments();
-      if (attachments.size() < 2)
-        continue;
-      bool complete = true;
-      for (const auto &attachment : attachments)
-        complete = complete && !attachment.bodyId.empty();
-      if (!complete)
-        continue;
+          PhPhysicsTendonDesc desc;
+          desc.tendonId = tendon->getId();
+          desc.attachments = attachments;
+          desc.minLength = tendon->getMinLength();
+          desc.maxLength = tendon->getMaxLength();
+          snapshot.tendons.push_back(std::move(desc));
+        }
 
-      PhPhysicsTendonDesc desc;
-      desc.tendonId = tendon->getId();
-      desc.attachments = attachments;
-      desc.minLength = tendon->getMinLength();
-      desc.maxLength = tendon->getMaxLength();
-      snapshot.tendons.push_back(std::move(desc));
-    }
-
-    for (auto *child : node->getChildren())
-      walk(child, owningBody, owningBodyNode);
-  };
+        for (auto *child : node->getChildren())
+          walk(child, owningBody, owningBodyNode);
+      };
 
   for (auto *child : getRootNode()->getChildren())
     walk(child, nullptr, nullptr);
@@ -975,7 +981,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
 }
 
 void PhScene3d::setBodyWorldPose(const std::string &nodeId,
-                                const PhTransformf &worldPose) {
+                                 const PhTransformf &worldPose) {
   auto *node = dynamic_cast<PhNode3d *>(findObjectById(nodeId));
   if (!node)
     return;

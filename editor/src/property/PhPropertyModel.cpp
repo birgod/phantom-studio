@@ -3151,12 +3151,21 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
     pm["name"] = QString::fromStdString(prop->getName());
     // An object the backend cannot simulate is shown but not editable: the
     // values would look configured while having no effect.
-    pm["readonly"] = prop->isReadOnly() || !entry.unsupportedFeature.empty();
+    const auto unsupportedProperty =
+        entry.unsupportedProperties.find(prop->getName());
+    const bool propertyUnsupported =
+        unsupportedProperty != entry.unsupportedProperties.end();
+    pm["readonly"] = prop->isReadOnly() || !entry.unsupportedFeature.empty() ||
+                     propertyUnsupported;
     pm["meta"] = phPropertyMetadata(prop);
     if (!entry.unsupportedFeature.empty())
       pm["unsupportedReason"] =
           QObject::tr("Not supported by this physics backend (%1)")
               .arg(QString::fromStdString(entry.unsupportedFeature));
+    else if (propertyUnsupported)
+      pm["unsupportedReason"] =
+          QObject::tr("Not supported by this physics backend (%1)")
+              .arg(QString::fromStdString(unsupportedProperty->second));
 
     if (prop->hasMetadata("refType")) {
       pm["typeName"] = QString("ref");

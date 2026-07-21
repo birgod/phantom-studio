@@ -35,6 +35,9 @@ struct PH_API PhSceneObjectDirectoryEntry {
   // does not have (e.g. a tendon under a backend with no constraint solver).
   // Names the feature, so the panel can say why the object is inert.
   std::string unsupportedFeature;
+  // Unsupported capability per property. Unlike unsupportedFeature this only
+  // disables the affected row, leaving the rest of the component editable.
+  std::unordered_map<std::string, std::string> unsupportedProperties;
   std::vector<PhSceneResourceReference> resourceReferences;
   int siblingIndex = -1;
   bool active = true;

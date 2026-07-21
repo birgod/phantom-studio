@@ -250,6 +250,34 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
   drop(PhPhysicsFeature::Actuators, snapshot.actuators);
   drop(PhPhysicsFeature::Tendons, snapshot.tendons);
 
+  const auto warnBodyOption = [&](PhPhysicsFeature feature, auto requested,
+                                  auto clear) {
+    if (capabilities.supports(feature))
+      return;
+    size_t count = 0;
+    for (auto &body : snapshot.bodies)
+      if (requested(body)) {
+        clear(body);
+        ++count;
+      }
+    if (count == 0)
+      return;
+    const std::string key = worldId + "/" + phPhysicsFeatureName(feature);
+    if (_impl->warnedPhysics.insert(key).second)
+      PH_LOG_WARN(
+          "PhSceneRuntime: backend '{}' does not support {}; {} bodies in "
+          "physics world '{}' had that option ignored",
+          backendName, phPhysicsFeatureName(feature), count, worldName);
+  };
+  warnBodyOption(
+      PhPhysicsFeature::AxisLocks,
+      [](const auto &body) { return body.lockFlags != 0; },
+      [](auto &body) { body.lockFlags = 0; });
+  warnBodyOption(
+      PhPhysicsFeature::ContinuousCollision,
+      [](const auto &body) { return body.continuousCollision; },
+      [](auto &body) { body.continuousCollision = false; });
+
   if (!capabilities.supports(PhPhysicsFeature::Triggers)) {
     std::vector<PhPhysicsColliderDesc> triggers;
     for (auto &collider : snapshot.colliders)

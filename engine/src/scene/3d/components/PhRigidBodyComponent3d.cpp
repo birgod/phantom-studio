@@ -11,6 +11,8 @@ struct PhRigidBodyComponent3d::Impl {
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
   uint32_t lockFlags = 0;
+  bool continuousCollision = false;
+  bool sleepEnabled = true;
   bool fluidInteraction = false;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
@@ -107,10 +109,40 @@ uint32_t PhRigidBodyComponent3d::getLockFlags() const {
 }
 
 void PhRigidBodyComponent3d::setLockFlags(uint32_t flags) {
+  constexpr uint32_t validFlags =
+      phPhysicsLockBit(PhPhysicsLockFlag::PositionX) |
+      phPhysicsLockBit(PhPhysicsLockFlag::PositionY) |
+      phPhysicsLockBit(PhPhysicsLockFlag::PositionZ) |
+      phPhysicsLockBit(PhPhysicsLockFlag::RotationX) |
+      phPhysicsLockBit(PhPhysicsLockFlag::RotationY) |
+      phPhysicsLockBit(PhPhysicsLockFlag::RotationZ);
+  flags &= validFlags;
   if (_impl->lockFlags == flags)
     return;
   _impl->lockFlags = flags;
   notifyPropertyChanged("lockFlags");
+}
+
+bool PhRigidBodyComponent3d::getContinuousCollision() const {
+  return _impl->continuousCollision;
+}
+
+void PhRigidBodyComponent3d::setContinuousCollision(bool enabled) {
+  if (_impl->continuousCollision == enabled)
+    return;
+  _impl->continuousCollision = enabled;
+  notifyPropertyChanged("continuousCollision");
+}
+
+bool PhRigidBodyComponent3d::getSleepEnabled() const {
+  return _impl->sleepEnabled;
+}
+
+void PhRigidBodyComponent3d::setSleepEnabled(bool enabled) {
+  if (_impl->sleepEnabled == enabled)
+    return;
+  _impl->sleepEnabled = enabled;
+  notifyPropertyChanged("sleepEnabled");
 }
 
 bool PhRigidBodyComponent3d::getFluidInteraction() const {
@@ -185,6 +217,15 @@ PH_REGISTRATION {
       .value("Kinematic", PhPhysicsBodyMotion::Kinematic)
       .value("Dynamic", PhPhysicsBodyMotion::Dynamic);
 
+  PhEnum<PhPhysicsLockFlag>("PhPhysicsLockFlag")
+      .value("None", PhPhysicsLockFlag::None)
+      .value("PositionX", PhPhysicsLockFlag::PositionX)
+      .value("PositionY", PhPhysicsLockFlag::PositionY)
+      .value("PositionZ", PhPhysicsLockFlag::PositionZ)
+      .value("RotationX", PhPhysicsLockFlag::RotationX)
+      .value("RotationY", PhPhysicsLockFlag::RotationY)
+      .value("RotationZ", PhPhysicsLockFlag::RotationZ);
+
   PhType<PhRigidBodyComponent3d>("PhRigidBodyComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
@@ -212,6 +253,14 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setAngularDamping)
       .property("lockFlags", &PhRigidBodyComponent3d::getLockFlags,
                 &PhRigidBodyComponent3d::setLockFlags)
+      .property_meta("requiresFeature", "AxisLocks")
+      .property("continuousCollision",
+                &PhRigidBodyComponent3d::getContinuousCollision,
+                &PhRigidBodyComponent3d::setContinuousCollision)
+      .property_meta("requiresFeature", "ContinuousCollision")
+      .property("sleepEnabled", &PhRigidBodyComponent3d::getSleepEnabled,
+                &PhRigidBodyComponent3d::setSleepEnabled)
+      .property_meta("requiresFeature", "Sleeping")
       .property("fluidInteraction",
                 &PhRigidBodyComponent3d::getFluidInteraction,
                 &PhRigidBodyComponent3d::setFluidInteraction)

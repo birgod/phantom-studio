@@ -81,6 +81,9 @@ TEST(PhantomBulletProviderTest, CreatesBulletPhysicsWorld) {
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Raycasts));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::ContinuousCollision));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::FluidDrag));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::AxisLocks));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Sleeping));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::MaterialCombine));
   EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Actuators));
   EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Tendons));
   EXPECT_NE(provider.createWorld({}), nullptr);
@@ -350,6 +353,7 @@ TEST(PhantomBulletWorldTest, ThinCardCcdStopsAtGround) {
   snapshot.bodies[0].mass = 0.000184f;
   snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.1f, 0.0f});
   snapshot.bodies[0].linearVelocity = {0.0f, -25.0f, 0.0f};
+  snapshot.bodies[0].continuousCollision = true;
   addGround(snapshot);
 
   PhBulletProvider provider;
@@ -381,6 +385,29 @@ TEST(PhantomBulletWorldTest, UsesCommonExponentialDampingRate) {
   const auto *body = findBody(writeBack, "box-body");
   ASSERT_NE(body, nullptr);
   EXPECT_NEAR(body->linearVelocity.x(), 10.0f * std::exp(-0.7f), 0.02f);
+}
+
+TEST(PhantomBulletWorldTest, HonorsWorldAxisLocks) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.bodies[0].linearVelocity = {2.0f, 2.0f, 0.0f};
+  snapshot.bodies[0].angularVelocity = {0.0f, 0.0f, 2.0f};
+  snapshot.bodies[0].lockFlags =
+      phPhysicsLockBit(PhPhysicsLockFlag::PositionX) |
+      phPhysicsLockBit(PhPhysicsLockFlag::RotationZ);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(0.25);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_NEAR(body->worldTransform.position().x(), 0.0f, 1e-5f);
+  EXPECT_GT(body->worldTransform.position().y(), 2.1f);
+  EXPECT_NEAR(body->angularVelocity.z(), 0.0f, 1e-5f);
 }
 
 TEST(PhantomBulletWorldTest, PreservesBodyOriginWithExplicitMassFrame) {

@@ -88,6 +88,13 @@ TEST(PhPhysicsTypesTest, ResolvesAuthoredAndStabilitySubstepsUniformly) {
   EXPECT_EQ(phPhysicsSubstepCount(world, 0.001), 1);
 }
 
+TEST(PhPhysicsTypesTest, CombinesPortableMaterialValuesByMultiplication) {
+  EXPECT_FLOAT_EQ(phPhysicsCombineMaterialValue(0.5f, 0.4f, 10.0f), 0.2f);
+  EXPECT_FLOAT_EQ(phPhysicsCombineMaterialValue(0.8f, 0.5f, 1.0f), 0.4f);
+  EXPECT_FLOAT_EQ(phPhysicsCombineMaterialValue(-1.0f, 0.5f, 1.0f), 0.0f);
+  EXPECT_FLOAT_EQ(phPhysicsCombineMaterialValue(2.0f, 2.0f, 1.0f), 1.0f);
+}
+
 TEST(PhPhysicsServerTest, RegistersProvidersAndDefaultFallback) {
   PhPhysicsServer server;
   ASSERT_TRUE(server.initialize());
@@ -135,6 +142,9 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   body->setMotionType(PhPhysicsBodyMotion::Dynamic);
   body->setMass(5.0f);
   body->setLinearVelocity({1.0f, 0.0f, 0.0f});
+  body->setLockFlags(phPhysicsLockBit(PhPhysicsLockFlag::RotationZ));
+  body->setContinuousCollision(true);
+  body->setSleepEnabled(false);
 
   auto collider = std::make_shared<PhColliderComponent3d>();
   collider->setShape(shape);
@@ -161,6 +171,10 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   EXPECT_EQ(snapshot.bodies[0].nodeId, node->getId());
   EXPECT_EQ(snapshot.bodies[0].motion, PhPhysicsBodyMotion::Dynamic);
   EXPECT_FLOAT_EQ(snapshot.bodies[0].mass, 5.0f);
+  EXPECT_EQ(snapshot.bodies[0].lockFlags,
+            phPhysicsLockBit(PhPhysicsLockFlag::RotationZ));
+  EXPECT_TRUE(snapshot.bodies[0].continuousCollision);
+  EXPECT_FALSE(snapshot.bodies[0].sleepEnabled);
   EXPECT_EQ(snapshot.colliders[0].bodyId, body->getId());
   EXPECT_EQ(snapshot.colliders[0].shapeId, shape->getId());
   EXPECT_EQ(snapshot.colliders[0].materialId, material->getId());
@@ -360,7 +374,10 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   root->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
 
   auto *bodyNode = root->createChild("Body");
-  bodyNode->addComponent(std::make_shared<PhRigidBodyComponent3d>());
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setLockFlags(phPhysicsLockBit(PhPhysicsLockFlag::PositionX));
+  body->setContinuousCollision(true);
+  bodyNode->addComponent(body);
   auto *otherNode = root->createChild("Other");
   auto otherBody = std::make_shared<PhRigidBodyComponent3d>();
   otherNode->addComponent(otherBody);
@@ -388,6 +405,9 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   EXPECT_FALSE(provider->last->lastSnapshot.bodies.empty());
   EXPECT_TRUE(provider->last->lastSnapshot.joints.empty());
   EXPECT_TRUE(provider->last->lastSnapshot.tendons.empty());
+  const auto &submittedBody = provider->last->lastSnapshot.bodies.front();
+  EXPECT_EQ(submittedBody.lockFlags, 0u);
+  EXPECT_FALSE(submittedBody.continuousCollision);
 
   runtime.stop();
   PhEngine::getInstance().finalize();
@@ -630,6 +650,11 @@ TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   EXPECT_EQ(tendonEntry->unsupportedFeature, "tendons");
   // Rigid bodies are supported, so nothing is flagged.
   EXPECT_TRUE(bodyEntry->unsupportedFeature.empty());
+  ASSERT_EQ(bodyEntry->unsupportedProperties.size(), 3u);
+  EXPECT_EQ(bodyEntry->unsupportedProperties.at("lockFlags"), "axis locks");
+  EXPECT_EQ(bodyEntry->unsupportedProperties.at("continuousCollision"),
+            "continuous collision");
+  EXPECT_EQ(bodyEntry->unsupportedProperties.at("sleepEnabled"), "sleeping");
 
   PhEngine::getInstance().finalize();
 }

@@ -57,7 +57,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.inertiaDiagonal.transpose() << ':'
            << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
            << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
-           << body.lockFlags << ':' << body.fluidInteraction << ';';
+           << body.lockFlags << ':' << body.continuousCollision << ':'
+           << body.sleepEnabled << ':' << body.fluidInteraction << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)

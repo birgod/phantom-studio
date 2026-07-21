@@ -387,6 +387,8 @@ PhToolCatalog::Json entryToJson(const PhSceneObjectDirectoryEntry &e) {
               {"active", e.active},
               {"locked", e.locked},
               {"editableProperties", e.editableProperties},
+              {"unsupportedFeature", e.unsupportedFeature},
+              {"unsupportedProperties", e.unsupportedProperties},
               {"properties", props}};
 }
 
@@ -446,6 +448,9 @@ void PhToolCatalog::installSceneTools() {
              PhPhysicsFeature::Actuators,
              PhPhysicsFeature::Tendons,
              PhPhysicsFeature::FluidDrag,
+             PhPhysicsFeature::AxisLocks,
+             PhPhysicsFeature::Sleeping,
+             PhPhysicsFeature::MaterialCombine,
          };
          auto *fallback = server->getDefaultProvider();
          Json backends = Json::array();

@@ -85,8 +85,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.centerOfMass.transpose() << ':'
            << body.inertiaDiagonal.transpose() << ':'
            << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
-           << body.inertiaRotation.y() << ':' << body.inertiaRotation.z()
-           << ';';
+           << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
+           << body.lockFlags << ':' << body.continuousCollision << ':'
+           << body.sleepEnabled << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -388,8 +389,42 @@ struct PhBulletWorld::Impl {
         }
       }
       record.body = std::make_unique<btRigidBody>(info);
-      record.body->setLinearVelocity(toBullet(bodyDesc.linearVelocity));
-      record.body->setAngularVelocity(toBullet(bodyDesc.angularVelocity));
+      btVector3 linearVelocity = toBullet(bodyDesc.linearVelocity);
+      btVector3 angularVelocity = toBullet(bodyDesc.angularVelocity);
+      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionX))
+        linearVelocity.setX(0);
+      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionY))
+        linearVelocity.setY(0);
+      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionZ))
+        linearVelocity.setZ(0);
+      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationX))
+        angularVelocity.setX(0);
+      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationY))
+        angularVelocity.setY(0);
+      if (phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationZ))
+        angularVelocity.setZ(0);
+      record.body->setLinearVelocity(linearVelocity);
+      record.body->setAngularVelocity(angularVelocity);
+      record.body->setLinearFactor(
+          {phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionX)
+               ? btScalar(0)
+               : btScalar(1),
+           phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionY)
+               ? btScalar(0)
+               : btScalar(1),
+           phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::PositionZ)
+               ? btScalar(0)
+               : btScalar(1)});
+      record.body->setAngularFactor(
+          {phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationX)
+               ? btScalar(0)
+               : btScalar(1),
+           phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationY)
+               ? btScalar(0)
+               : btScalar(1),
+           phPhysicsHasLock(bodyDesc.lockFlags, PhPhysicsLockFlag::RotationZ)
+               ? btScalar(0)
+               : btScalar(1)});
       if (bodyDesc.motion == PhPhysicsBodyMotion::Kinematic) {
         record.body->setCollisionFlags(record.body->getCollisionFlags() |
                                        btCollisionObject::CF_KINEMATIC_OBJECT);
@@ -401,6 +436,8 @@ struct PhBulletWorld::Impl {
             btCollisionObject::CF_NO_CONTACT_RESPONSE);
       if (dynamic) {
         record.body->setSleepingThresholds(btScalar(0.03), btScalar(0.15));
+        if (!bodyDesc.sleepEnabled)
+          record.body->setActivationState(DISABLE_DEACTIVATION);
         btVector3 minimum, maximum;
         shape->getAabb(btTransform::getIdentity(), minimum, maximum);
         const btVector3 dimensions = maximum - minimum;
@@ -414,7 +451,8 @@ struct PhBulletWorld::Impl {
             dimensions.x() * dimensions.y() * dimensions.z();
         record.characteristicRadius =
             std::max({halfExtents.x(), halfExtents.y(), halfExtents.z()});
-        if (shape->isConvex() && smallestHalfExtent > btScalar(0)) {
+        if (bodyDesc.continuousCollision && shape->isConvex() &&
+            smallestHalfExtent > btScalar(0)) {
           record.body->setCcdMotionThreshold(smallestHalfExtent);
           record.body->setCcdSweptSphereRadius(smallestHalfExtent *
                                                btScalar(0.8));

@@ -662,6 +662,10 @@ TEST(PhantomMujocoProviderTest, CreatesMujocoPhysicsWorld) {
   // The constraint kinds an imported MJCF actually relies on.
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Tendons));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Actuators));
+  EXPECT_FALSE(caps.supports(PhPhysicsFeature::ContinuousCollision));
+  EXPECT_FALSE(caps.supports(PhPhysicsFeature::AxisLocks));
+  EXPECT_FALSE(caps.supports(PhPhysicsFeature::Sleeping));
+  EXPECT_FALSE(caps.supports(PhPhysicsFeature::MaterialCombine));
 
   auto world = provider.createWorld({});
   ASSERT_NE(world, nullptr);

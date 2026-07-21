@@ -8,6 +8,7 @@
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/Body.h>
+#include <Jolt/Physics/Body/AllowedDOFs.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
@@ -223,7 +224,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << body.inertiaDiagonal.transpose() << ':'
            << body.inertiaRotation.w() << ':' << body.inertiaRotation.x() << ':'
            << body.inertiaRotation.y() << ':' << body.inertiaRotation.z() << ':'
-           << body.lockFlags << ';';
+           << body.lockFlags << ':' << body.continuousCollision << ':'
+           << body.sleepEnabled << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -264,6 +266,7 @@ struct PhJoltWorld::Impl {
     float characteristicRadius = 0.0f;
     float directStaticUpSupportAlignment = 0.0f;
     bool thin = false;
+    bool sleepEnabled = true;
     JPH::BodyID joltId;
   };
 
@@ -432,8 +435,10 @@ struct PhJoltWorld::Impl {
         materialA ? materialA->restitution : bodyA.GetRestitution();
     const float restitutionB =
         materialB ? materialB->restitution : bodyB.GetRestitution();
-    settings.mCombinedFriction = std::clamp(frictionA * frictionB, 0.0f, 10.0f);
-    settings.mCombinedRestitution = restitutionA * restitutionB;
+    settings.mCombinedFriction =
+        phPhysicsCombineMaterialValue(frictionA, frictionB, 10.0f);
+    settings.mCombinedRestitution =
+        phPhysicsCombineMaterialValue(restitutionA, restitutionB, 1.0f);
   }
 
   void resetContactSupport() {
@@ -452,6 +457,11 @@ struct PhJoltWorld::Impl {
       JPH::Body &body = lock.GetBody();
       const JPH::Vec3 broadFaceNormal = body.GetRotation() * record.thinAxis;
       bool allowSleeping = false;
+      if (!record.sleepEnabled) {
+        if (body.GetAllowSleeping())
+          body.SetAllowSleeping(false);
+        continue;
+      }
       for (const auto &plane : planeSurfaces) {
         const float distance =
             JPH::Vec3(body.GetPosition() - plane.point).Dot(plane.normal);
@@ -781,18 +791,53 @@ struct PhJoltWorld::Impl {
                     shapeDimensions.GetZ()});
       const bool thin = smallestDimension < largestDimension * 0.02f;
 
+      uint8_t allowedBits = static_cast<uint8_t>(JPH::EAllowedDOFs::All);
+      const auto lockDof = [&](PhPhysicsLockFlag flag, JPH::EAllowedDOFs dof) {
+        if (phPhysicsHasLock(body.lockFlags, flag))
+          allowedBits &= ~static_cast<uint8_t>(dof);
+      };
+      lockDof(PhPhysicsLockFlag::PositionX, JPH::EAllowedDOFs::TranslationX);
+      lockDof(PhPhysicsLockFlag::PositionY, JPH::EAllowedDOFs::TranslationY);
+      lockDof(PhPhysicsLockFlag::PositionZ, JPH::EAllowedDOFs::TranslationZ);
+      lockDof(PhPhysicsLockFlag::RotationX, JPH::EAllowedDOFs::RotationX);
+      lockDof(PhPhysicsLockFlag::RotationY, JPH::EAllowedDOFs::RotationY);
+      lockDof(PhPhysicsLockFlag::RotationZ, JPH::EAllowedDOFs::RotationZ);
+      const auto allowedDofs = static_cast<JPH::EAllowedDOFs>(allowedBits);
+      const PhPhysicsBodyMotion effectiveMotion =
+          body.motion == PhPhysicsBodyMotion::Dynamic && allowedBits == 0
+              ? PhPhysicsBodyMotion::Static
+              : body.motion;
+
       JPH::BodyCreationSettings settings(
           shape.GetPtr(), toJoltPosition(body.worldTransform.position()),
-          toJolt(body.worldTransform.rotation()), toJolt(body.motion),
+          toJolt(body.worldTransform.rotation()), toJolt(effectiveMotion),
           objectLayer);
-      settings.mLinearVelocity = toJolt(body.linearVelocity);
-      settings.mAngularVelocity = toJolt(body.angularVelocity);
+      PhVector3f linearVelocity = body.linearVelocity;
+      PhVector3f angularVelocity = body.angularVelocity;
+      if (phPhysicsHasLock(body.lockFlags, PhPhysicsLockFlag::PositionX))
+        linearVelocity.x() = 0.0f;
+      if (phPhysicsHasLock(body.lockFlags, PhPhysicsLockFlag::PositionY))
+        linearVelocity.y() = 0.0f;
+      if (phPhysicsHasLock(body.lockFlags, PhPhysicsLockFlag::PositionZ))
+        linearVelocity.z() = 0.0f;
+      if (phPhysicsHasLock(body.lockFlags, PhPhysicsLockFlag::RotationX))
+        angularVelocity.x() = 0.0f;
+      if (phPhysicsHasLock(body.lockFlags, PhPhysicsLockFlag::RotationY))
+        angularVelocity.y() = 0.0f;
+      if (phPhysicsHasLock(body.lockFlags, PhPhysicsLockFlag::RotationZ))
+        angularVelocity.z() = 0.0f;
+      settings.mLinearVelocity = toJolt(linearVelocity);
+      settings.mAngularVelocity = toJolt(angularVelocity);
       settings.mIsSensor = sensor;
-      settings.mMotionQuality = thin ? JPH::EMotionQuality::Discrete
-                                     : JPH::EMotionQuality::LinearCast;
+      settings.mMotionQuality = body.continuousCollision
+                                    ? JPH::EMotionQuality::LinearCast
+                                    : JPH::EMotionQuality::Discrete;
+      if (effectiveMotion == PhPhysicsBodyMotion::Dynamic)
+        settings.mAllowedDOFs = allowedDofs;
       settings.mGravityFactor = body.gravityScale;
       settings.mLinearDamping = std::max(0.0f, body.linearDamping);
       settings.mAngularDamping = std::max(0.0f, body.angularDamping);
+      settings.mAllowSleeping = body.sleepEnabled;
       if (body.motion == PhPhysicsBodyMotion::Dynamic && thin) {
         settings.mAllowSleeping = false;
         if (body.fluidInteraction) {
@@ -810,9 +855,10 @@ struct PhJoltWorld::Impl {
         }
       }
 
-      if (body.motion != PhPhysicsBodyMotion::Static) {
+      if (effectiveMotion != PhPhysicsBodyMotion::Static) {
         settings.mMassPropertiesOverride.mMass = positive(body.mass, 0.001f);
-        if (body.motion == PhPhysicsBodyMotion::Dynamic && hasExplicitInertia) {
+        if (effectiveMotion == PhPhysicsBodyMotion::Dynamic &&
+            hasExplicitInertia) {
           settings.mOverrideMassProperties =
               JPH::EOverrideMassProperties::MassAndInertiaProvided;
           const JPH::Mat44 rotation =
@@ -826,7 +872,7 @@ struct PhJoltWorld::Impl {
         }
       }
 
-      const auto activation = body.motion == PhPhysicsBodyMotion::Static
+      const auto activation = effectiveMotion == PhPhysicsBodyMotion::Static
                                   ? JPH::EActivation::DontActivate
                                   : JPH::EActivation::Activate;
       const auto joltId = bodyInterface.CreateAndAddBody(settings, activation);
@@ -837,14 +883,15 @@ struct PhJoltWorld::Impl {
       record.bodyId = body.bodyId;
       record.nodeId = body.nodeId;
       record.colliderId = primaryColliderId;
-      record.motion = body.motion;
+      record.motion = effectiveMotion;
+      record.sleepEnabled = body.sleepEnabled;
       record.fluidInteraction = body.fluidInteraction;
       record.fluidDensity = body.fluidDensity;
       record.fluidViscosity = body.fluidViscosity;
-      record.mass = body.motion == PhPhysicsBodyMotion::Dynamic
+      record.mass = effectiveMotion == PhPhysicsBodyMotion::Dynamic
                         ? positive(body.mass, 0.001f)
                         : 0.0f;
-      if (body.motion == PhPhysicsBodyMotion::Dynamic) {
+      if (effectiveMotion == PhPhysicsBodyMotion::Dynamic) {
         record.projectedAreas =
             JPH::Vec3(shapeDimensions.GetY() * shapeDimensions.GetZ(),
                       shapeDimensions.GetX() * shapeDimensions.GetZ(),

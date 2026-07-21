@@ -26,6 +26,12 @@ const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
     return "tendons";
   case PhPhysicsFeature::FluidDrag:
     return "fluid drag";
+  case PhPhysicsFeature::AxisLocks:
+    return "axis locks";
+  case PhPhysicsFeature::Sleeping:
+    return "sleeping";
+  case PhPhysicsFeature::MaterialCombine:
+    return "material combination";
   }
   return "unknown";
 }
@@ -42,6 +48,9 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       {"Actuators", PhPhysicsFeature::Actuators},
       {"Tendons", PhPhysicsFeature::Tendons},
       {"FluidDrag", PhPhysicsFeature::FluidDrag},
+      {"AxisLocks", PhPhysicsFeature::AxisLocks},
+      {"Sleeping", PhPhysicsFeature::Sleeping},
+      {"MaterialCombine", PhPhysicsFeature::MaterialCombine},
   };
   for (const auto &[key, feature] : kFeatures)
     if (name == key) {
@@ -49,6 +58,11 @@ bool phPhysicsFeatureFromName(const std::string &name, PhPhysicsFeature &out) {
       return true;
     }
   return false;
+}
+
+float phPhysicsCombineMaterialValue(float a, float b, float maximum) {
+  return std::clamp(std::max(0.0f, a) * std::max(0.0f, b), 0.0f,
+                    std::max(0.0f, maximum));
 }
 
 int phPhysicsSubstepCount(const PhPhysicsWorldDesc &world, double fixedDt,

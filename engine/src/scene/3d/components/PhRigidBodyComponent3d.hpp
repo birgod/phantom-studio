@@ -52,6 +52,12 @@ public:
   uint32_t getLockFlags() const;
   void setLockFlags(uint32_t flags);
 
+  bool getContinuousCollision() const;
+  void setContinuousCollision(bool enabled);
+
+  bool getSleepEnabled() const;
+  void setSleepEnabled(bool enabled);
+
   // Ambient-fluid buoyancy + drag (e.g. a balloon in air). density/viscosity
   // describe the surrounding medium; the world aggregates them at snapshot
   // time.

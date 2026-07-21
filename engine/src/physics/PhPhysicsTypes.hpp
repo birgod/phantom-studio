@@ -18,6 +18,26 @@ enum class PhPhysicsBodyMotion {
   Dynamic,
 };
 
+// World-axis degrees of freedom that a dynamic body must not use. The stored
+// value remains a bit mask so several axes can be frozen together.
+enum class PhPhysicsLockFlag : uint32_t {
+  None = 0,
+  PositionX = 1u << 0,
+  PositionY = 1u << 1,
+  PositionZ = 1u << 2,
+  RotationX = 1u << 3,
+  RotationY = 1u << 4,
+  RotationZ = 1u << 5,
+};
+
+constexpr uint32_t phPhysicsLockBit(PhPhysicsLockFlag flag) {
+  return static_cast<uint32_t>(flag);
+}
+
+constexpr bool phPhysicsHasLock(uint32_t flags, PhPhysicsLockFlag flag) {
+  return (flags & phPhysicsLockBit(flag)) != 0;
+}
+
 enum class PhCollisionShapeType {
   Box,
   Sphere,
@@ -52,6 +72,9 @@ enum class PhPhysicsFeature : uint32_t {
   Actuators = 1u << 7,
   Tendons = 1u << 8,
   FluidDrag = 1u << 9,
+  AxisLocks = 1u << 10,
+  Sleeping = 1u << 11,
+  MaterialCombine = 1u << 12,
 };
 
 struct PH_API PhPhysicsCapabilities {
@@ -110,6 +133,11 @@ struct PH_API PhPhysicsMaterialDesc {
   float density = 1.0f;
 };
 
+// Phantom's portable contact rule. Sliding friction and restitution are both
+// combined by multiplication; a backend advertising MaterialCombine must use
+// this rule instead of its native default.
+PH_API float phPhysicsCombineMaterialValue(float a, float b, float maximum);
+
 struct PH_API PhCollisionShapeDesc {
   std::string shapeId;
   PhCollisionShapeType type = PhCollisionShapeType::Box;
@@ -166,6 +194,8 @@ struct PH_API PhPhysicsBodyDesc {
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
   uint32_t lockFlags = 0;
+  bool continuousCollision = false;
+  bool sleepEnabled = true;
   // Opt in to ambient-fluid buoyancy + drag using the body's geoms as the
   // displaced volume. The medium is described by the world fluid fields, which
   // buildPhysicsSnapshot aggregates from these per-body values.
