@@ -15,7 +15,9 @@
 #include "PhResourceRef.hpp"
 #include "PhTextureResource.hpp"
 #include <cstring>
+#include <map>
 #include <string>
+#include <utility>
 
 // GPU fragment uniform block — must match pbr.frag MaterialBlock (std140, 128
 // bytes)
@@ -41,9 +43,11 @@ static_assert(sizeof(PbrTransformBlock) == 128,
               "PbrTransformBlock must be 128 bytes");
 
 struct PhPbrMaterial3dResource::Impl {
-  std::unique_ptr<PhGpuShader> gpuShader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
-  std::shared_ptr<PhTextureResource> fallbackTex;
+  // Non-owning views into the process-wide PBR cache (which owns them and drops
+  // them at device teardown). Materials must not extend their lifetime past the
+  // GPU device, so these are raw, refreshed by ensurePipeline().
+  PhGpuPipeline *pipeline = nullptr;
+  const PhTextureResource *fallbackTex = nullptr;
 
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float metallic = 0.0f;
@@ -124,8 +128,9 @@ void PhPbrMaterial3dResource::setDoubleSided(bool v) {
   if (_impl->doubleSided == v)
     return;
   _impl->doubleSided = v;
-  // Cull state is baked into the pipeline; drop it so the next bind rebuilds it.
-  _impl->pipeline.reset();
+  // Cull state selects a different cached pipeline variant; drop the view so the
+  // next bind re-resolves it.
+  _impl->pipeline = nullptr;
   notifyPropertyChanged("doubleSided");
 }
 
@@ -186,8 +191,49 @@ PhSharedRef<PhTextureResource> PhPbrMaterial3dResource::getEmissiveMap() const {
   return _impl->emissiveMap.shared();
 }
 
+namespace {
+
+// The PBR pipeline is identical for every material of the same variant (only
+// its uniforms/textures differ), so one pipeline is shared by all of them
+// instead of built per material -- a scene of 52 textured cards then binds one
+// pipeline object, not 52. Keyed by the only things that change the pipeline:
+// back-face culling and MSAA. The white fallback texture is shared the same way.
+struct PbrPipelineEntry {
+  std::unique_ptr<PhGpuShader> shader;
+  std::shared_ptr<PhGpuPipeline> pipeline;
+};
+
+struct PbrPipelineCache {
+  std::map<std::pair<bool, PhGpuSampleCount>, PbrPipelineEntry> pipelines;
+  std::shared_ptr<PhTextureResource> fallbackTex;
+  // The server whose teardown this cache is hooked into; null once torn down.
+  PhGpuServer *teardownServer = nullptr;
+};
+
+PbrPipelineCache &pbrPipelineCache() {
+  static PbrPipelineCache cache;
+  return cache;
+}
+
+// The cache outlives the GPU server, so its GPU objects must be dropped before
+// the device they belong to is destroyed.
+void ensurePbrTeardownRegistered(PhGpuServer &server) {
+  auto &cache = pbrPipelineCache();
+  if (cache.teardownServer == &server)
+    return;
+  cache.teardownServer = &server;
+  server.addDeviceTeardownHandler([] {
+    auto &cache = pbrPipelineCache();
+    cache.pipelines.clear();
+    cache.fallbackTex.reset();
+    cache.teardownServer = nullptr;
+  });
+}
+
+} // namespace
+
 bool PhPbrMaterial3dResource::ensurePipeline() {
-  if (_impl->pipeline)
+  if (_impl->pipeline && _impl->pipeline->isValid())
     return true;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -195,71 +241,81 @@ bool PhPbrMaterial3dResource::ensurePipeline() {
     return false;
   auto *device = gs->getDevice();
 
-  const std::string vertPath = "exe://shader/pbr.vert.spv";
-  const std::string fragPath = "exe://shader/pbr.frag.spv";
+  auto &cache = pbrPipelineCache();
+  ensurePbrTeardownRegistered(*gs);
 
-  auto gpuShader = device->newShader();
-  if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
-      !gpuShader->loadFragmentBytecodeFromFile(fragPath)) {
-    return false;
+  // Shared white fallback, bound wherever a map is absent.
+  if (!cache.fallbackTex) {
+    auto fallbackImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
+    uint8_t white[4] = {255, 255, 255, 255};
+    std::memcpy(fallbackImg->data(), white, 4);
+    auto fallbackTex = std::make_shared<PhImageTextureResource>();
+    fallbackTex->setImage(fallbackImg);
+    fallbackTex->prepareGpuResources();
+    cache.fallbackTex = std::move(fallbackTex);
   }
-  gpuShader->setVertexUniformBufferCount(1);
-  gpuShader->setFragmentSamplerCount(5);
-  gpuShader->setFragmentUniformBufferCount(1);
-  if (!gpuShader->create() || !gpuShader->isValid()) {
-    return false;
+  _impl->fallbackTex = cache.fallbackTex.get();
+
+  const std::pair<bool, PhGpuSampleCount> key{_impl->doubleSided,
+                                               gs->getMsaaSampleCount()};
+  auto &entry = cache.pipelines[key];
+  if (!entry.pipeline || !entry.pipeline->isValid()) {
+    const std::string vertPath = "exe://shader/pbr.vert.spv";
+    const std::string fragPath = "exe://shader/pbr.frag.spv";
+
+    auto gpuShader = device->newShader();
+    if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
+        !gpuShader->loadFragmentBytecodeFromFile(fragPath))
+      return false;
+    gpuShader->setVertexUniformBufferCount(1);
+    gpuShader->setFragmentSamplerCount(5);
+    gpuShader->setFragmentUniformBufferCount(1);
+    if (!gpuShader->create() || !gpuShader->isValid())
+      return false;
+
+    auto pipeline = device->newPipeline();
+    PhGpuGraphicsPipelineDesc desc;
+    desc.shader = gpuShader.get();
+    desc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+    PhGpuVertexBinding vb;
+    vb.binding = 0;
+    vb.stride = sizeof(PhMesh3dResource::Vertex);
+    vb.inputRate = PhGpuVertexInputRate::Vertex;
+    desc.vertexBindings.push_back(vb);
+
+    auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
+      PhGpuVertexAttribute a;
+      a.location = loc;
+      a.binding = 0;
+      a.format = fmt;
+      a.offset = off;
+      desc.vertexAttributes.push_back(a);
+    };
+    addAttr(0, PhGpuVertexFormat::Float3,
+            offsetof(PhMesh3dResource::Vertex, position));
+    addAttr(1, PhGpuVertexFormat::Float3,
+            offsetof(PhMesh3dResource::Vertex, normal));
+    addAttr(2, PhGpuVertexFormat::Float4,
+            offsetof(PhMesh3dResource::Vertex, color));
+    addAttr(3, PhGpuVertexFormat::Float2,
+            offsetof(PhMesh3dResource::Vertex, texCoord));
+    desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+    desc.sampleCount = key.second;
+    desc.cullMode = !key.first; // cull back faces when single-sided
+    desc.depthTestEnable = true;
+    desc.depthWriteEnable = true;
+    desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+
+    pipeline->setDescriptor(desc);
+    if (!pipeline->create())
+      return false;
+
+    entry.shader = std::move(gpuShader);
+    entry.pipeline = std::move(pipeline);
   }
 
-  auto pipeline = device->newPipeline();
-  PhGpuGraphicsPipelineDesc desc;
-  desc.shader = gpuShader.get();
-  desc.topology = PhGpuPrimitiveTopology::TriangleList;
-
-  PhGpuVertexBinding vb;
-  vb.binding = 0;
-  vb.stride = sizeof(PhMesh3dResource::Vertex);
-  vb.inputRate = PhGpuVertexInputRate::Vertex;
-  desc.vertexBindings.push_back(vb);
-
-  auto addAttr = [&](uint32_t loc, PhGpuVertexFormat fmt, uint32_t off) {
-    PhGpuVertexAttribute a;
-    a.location = loc;
-    a.binding = 0;
-    a.format = fmt;
-    a.offset = off;
-    desc.vertexAttributes.push_back(a);
-  };
-  addAttr(0, PhGpuVertexFormat::Float3,
-          offsetof(PhMesh3dResource::Vertex, position));
-  addAttr(1, PhGpuVertexFormat::Float3,
-          offsetof(PhMesh3dResource::Vertex, normal));
-  addAttr(2, PhGpuVertexFormat::Float4,
-          offsetof(PhMesh3dResource::Vertex, color));
-  addAttr(3, PhGpuVertexFormat::Float2,
-          offsetof(PhMesh3dResource::Vertex, texCoord));
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-  desc.sampleCount = gs->getMsaaSampleCount();
-  desc.cullMode = !_impl->doubleSided; // cull back faces when single-sided
-  desc.depthTestEnable = true;
-  desc.depthWriteEnable = true;
-  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
-
-  pipeline->setDescriptor(desc);
-  if (!pipeline->create()) {
-    return false;
-  }
-
-  _impl->gpuShader = std::move(gpuShader);
-  _impl->pipeline = std::move(pipeline);
-
-  auto fallbackImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
-  uint8_t white[4] = {255, 255, 255, 255};
-  std::memcpy(fallbackImg->data(), white, 4);
-  auto fallbackTex = std::make_shared<PhImageTextureResource>();
-  fallbackTex->setImage(fallbackImg);
-  fallbackTex->prepareGpuResources();
-  _impl->fallbackTex = std::move(fallbackTex);
-
+  _impl->pipeline = entry.pipeline.get();
   return true;
 }
 
@@ -267,9 +323,9 @@ namespace {
 
 void bindTex(PhGpuCommandBuffer &cb, uint32_t slot,
              const std::shared_ptr<PhTextureResource> &tex,
-             const std::shared_ptr<PhTextureResource> &fallback) {
+             const PhTextureResource *fallback) {
   const PhTextureResource *t =
-      (tex && tex->isGpuReady()) ? tex.get() : fallback.get();
+      (tex && tex->isGpuReady()) ? tex.get() : fallback;
   if (!t || !t->isGpuReady())
     return;
   auto *gt = t->getGpuTexture();
