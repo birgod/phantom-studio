@@ -556,9 +556,23 @@ bool PhAssetServer::loadInstanceData(void *obj, PhTypeInfo *typeInfo,
 }
 
 bool PhAssetServer::deleteAsset(const std::string &assetPath) {
-  if (const PhAsset *asset = getByPath(assetPath);
-      asset && !asset->source.empty()) {
-    const std::string src = PhFile::resolvePath(asset->source);
+  // Resolve the backing source from the in-memory asset, falling back to the
+  // .asset on disk. The registry can be out of sync with what the browser shows
+  // (a scan/path mismatch leaves getByPath empty); without the fallback the
+  // .asset would be trashed and its data file (e.g. a copied .xml) orphaned.
+  std::string source;
+  if (const PhAsset *asset = getByPath(assetPath))
+    source = asset->source;
+  else if (PhFile::exists(assetPath)) {
+    const PhAsset onDisk = PhAsset::load(assetPath);
+    if (onDisk.isValid())
+      source = onDisk.source;
+  }
+  // A copied source and a reference's own .ref both live in the project and go
+  // with the asset; the external file a .ref points to is left untouched (it is
+  // read out of the .ref, never named here).
+  if (!source.empty()) {
+    const std::string src = PhFile::resolvePath(source);
     if (PhFile::exists(src))
       PhFile::moveToTrash(src);
   }

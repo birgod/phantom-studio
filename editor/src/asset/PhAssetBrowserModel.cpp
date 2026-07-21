@@ -1020,7 +1020,12 @@ bool PhAssetBrowserModel::deleteItem(int row) {
     return false;
   }
 
-  const bool ok = n.isDirectory
+  // A container asset (e.g. a MuJoCo/scene container) is marked isDirectory so
+  // it expands in the tree, but it is backed by a single .asset file -- not a
+  // real folder. Route by the real filesystem type so deleteAsset trashes its
+  // source file too, instead of deleteFolder orphaning it.
+  const bool realFolder = n.isDirectory && n.assetType == "directory";
+  const bool ok = realFolder
                       ? _as->deleteFolder(n.absolutePath.toStdString())
                       : _as->deleteAsset(n.absolutePath.toStdString());
   if (!ok) {
@@ -1054,7 +1059,9 @@ bool PhAssetBrowserModel::renameItem(int row, const QString &newName) {
     return false;
   }
 
-  const bool isDirectory = n.isDirectory;
+  // Container assets expand like folders but are .asset-backed; only a real
+  // filesystem folder takes the folder-rename path.
+  const bool isDirectory = n.isDirectory && n.assetType == "directory";
   const QString oldPath = n.absolutePath;
   // Auto-number on collision for both folders and assets, so an inline rename
   // never fails on a duplicate (the folder keeps its own name when unchanged).
