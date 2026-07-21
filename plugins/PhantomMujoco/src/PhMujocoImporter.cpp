@@ -301,8 +301,8 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
       matId >= 0 ? m->mat_rgba + 4 * matId : m->geom_rgba + 4 * geomIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
-  // Mesh geoms are solid, closed surfaces (e.g. a thin card whose far side would
-  // otherwise show through); render them single-sided. Primitives stay
+  // Mesh geoms are solid, closed surfaces (e.g. a thin card whose far side
+  // would otherwise show through); render them single-sided. Primitives stay
   // double-sided so an open plane is visible from both sides.
   if (m->geom_type[geomIndex] == mjGEOM_MESH)
     material->setDoubleSided(false);
@@ -769,13 +769,17 @@ PhNode3d *importMujocoScene(const std::string &path,
     } else {
       shape = makeCollisionShape(geomType, size);
     }
-    if (shape) {
+    const bool participatesInContacts =
+        model->geom_contype[g] != 0 || model->geom_conaffinity[g] != 0;
+    if (shape && participatesInContacts) {
       shape->setId("mjshape_" + std::to_string(g));
       auto collider = std::make_shared<PhColliderComponent3d>();
       collider->setId("mjcol_" + std::to_string(g));
       collider->setShape(
           PhSharedRef<PhCollisionShapeResource>(std::move(shape)));
       collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
+      collider->setLayer(static_cast<uint32_t>(model->geom_contype[g]));
+      collider->setMask(static_cast<uint32_t>(model->geom_conaffinity[g]));
       // Carry the geom's sliding friction so contacts damp like the source
       // model (MuJoCo's default is 1.0; a scene may set much less, e.g. .2
       // balloons).

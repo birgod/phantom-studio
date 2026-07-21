@@ -3,6 +3,7 @@
 #include <PhEngine.hpp>
 #include <PhPhysicsServer.hpp>
 #include <PhPhysicsWorld.hpp>
+#include <cmath>
 #include <gtest/gtest.h>
 
 namespace {
@@ -78,6 +79,7 @@ TEST(PhantomBulletProviderTest, CreatesBulletPhysicsWorld) {
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Triggers));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Raycasts));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::ContinuousCollision));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::FluidDrag));
   EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Actuators));
   EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Tendons));
   EXPECT_NE(provider.createWorld({}), nullptr);
@@ -238,4 +240,92 @@ TEST(PhantomBulletWorldTest, SyncsKinematicTransform) {
   const auto *body = findBody(writeBack, "box-body");
   ASSERT_NE(body, nullptr);
   EXPECT_TRUE(body->worldTransform.position().isApprox({3.0f, 4.0f, 5.0f}));
+}
+
+TEST(PhantomBulletWorldTest, OverlappingThinCardsDoNotGainKineticEnergy) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.0f, 0.0f});
+
+  auto secondBody = snapshot.bodies[0];
+  secondBody.bodyId = "second-body";
+  secondBody.nodeId = "second-node";
+  secondBody.worldTransform.setPosition({0.0f, 0.0004f, 0.0f});
+  snapshot.bodies.push_back(secondBody);
+  auto secondCollider = snapshot.colliders[0];
+  secondCollider.bodyId = secondBody.bodyId;
+  secondCollider.nodeId = secondBody.nodeId;
+  secondCollider.colliderId = "second-collider";
+  snapshot.colliders.push_back(secondCollider);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *first = findBody(writeBack, "box-body");
+  const auto *second = findBody(writeBack, "second-body");
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  EXPECT_LT(first->linearVelocity.norm(), 0.005f);
+  EXPECT_LT(second->linearVelocity.norm(), 0.005f);
+}
+
+TEST(PhantomBulletWorldTest, AirDragSlowsAThinCard) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 10.0f, 0.0f});
+
+  PhBulletProvider provider;
+  auto vacuumWorld = provider.createWorld(snapshot.world);
+  vacuumWorld->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    vacuumWorld->step(1.0 / 60.0);
+  PhPhysicsWriteBack vacuumWriteBack;
+  vacuumWorld->writeBack(vacuumWriteBack);
+
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.bodies[0].fluidInteraction = true;
+  auto airWorld = provider.createWorld(snapshot.world);
+  airWorld->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    airWorld->step(1.0 / 60.0);
+  PhPhysicsWriteBack airWriteBack;
+  airWorld->writeBack(airWriteBack);
+
+  const auto *vacuum = findBody(vacuumWriteBack, "box-body");
+  const auto *air = findBody(airWriteBack, "box-body");
+  ASSERT_NE(vacuum, nullptr);
+  ASSERT_NE(air, nullptr);
+  EXPECT_GT(air->worldTransform.position().y(),
+            vacuum->worldTransform.position().y() + 1.0f);
+  EXPECT_LT(std::abs(air->linearVelocity.y()),
+            std::abs(vacuum->linearVelocity.y()));
+}
+
+TEST(PhantomBulletWorldTest, ThinCardCcdStopsAtGround) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.1f, 0.0f});
+  snapshot.bodies[0].linearVelocity = {0.0f, -25.0f, 0.0f};
+  addGround(snapshot);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *card = findBody(writeBack, "box-body");
+  ASSERT_NE(card, nullptr);
+  EXPECT_GT(card->worldTransform.position().y(), -0.01f);
 }

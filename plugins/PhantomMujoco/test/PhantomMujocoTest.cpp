@@ -17,7 +17,6 @@
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPhysicsMaterialResource.hpp>
-#include <PhTextureResource.hpp>
 #include <PhPhysicsWorld.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
 #include <PhResourceServer.hpp>
@@ -25,6 +24,7 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhTendonComponent3d.hpp>
+#include <PhTextureResource.hpp>
 #include <PhTransform.hpp>
 #include <cmath>
 #include <cstdio>
@@ -986,7 +986,8 @@ TEST(PhantomMujocoImportTest, PublishesTexturesAndWiresThemToMaterials) {
   ASSERT_TRUE(container->loadSource(path));
   std::remove(path.c_str());
 
-  // The texture is published as a subresource, so it is registered and reusable.
+  // The texture is published as a subresource, so it is registered and
+  // reusable.
   EXPECT_GE(container->getTextureCount(), 1u);
   // And the geom's material references it as its albedo map.
   bool anyAlbedo = false;
@@ -996,8 +997,9 @@ TEST(PhantomMujocoImportTest, PublishesTexturesAndWiresThemToMaterials) {
   EXPECT_TRUE(anyAlbedo);
 }
 
-// A collision geom (group 3+) that overlaps a visual one must not be rendered --
-// otherwise it z-fights with and hides the surface it wraps. It keeps colliding.
+// A collision geom (group 3+) that overlaps a visual one must not be rendered
+// -- otherwise it z-fights with and hides the surface it wraps. It keeps
+// colliding.
 TEST(PhantomMujocoImportTest, CollisionGroupGeomsGetNoVisual) {
   constexpr const char *kOverlapMjcf = R"MJCF(
 <mujoco model="overlap">
@@ -1083,6 +1085,37 @@ TEST(PhantomMujocoImportTest, CarriesRotationalFrictionFromTheModel) {
   EXPECT_NEAR(snapshot.materials[0].friction, 0.3f, 1e-5f);
   EXPECT_NEAR(snapshot.materials[0].torsionalFriction, 0.02f, 1e-5f);
   EXPECT_NEAR(snapshot.materials[0].rollingFriction, 0.004f, 1e-5f);
+}
+
+TEST(PhantomMujocoImportTest, KeepsVisualOnlyGeomsOutOfPhysics) {
+  constexpr const char *kVisualOnlyMjcf = R"MJCF(
+<mujoco model="visual_only">
+  <worldbody>
+    <body name="card"><freejoint/>
+      <geom name="card_visual" type="box" size=".047 .032 .00035"
+            contype="0" conaffinity="0"/>
+      <geom name="card_collision" type="box" size=".047 .032 .00035"
+            group="3" contype="2" conaffinity="4" friction=".1"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kVisualOnlyMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  auto *visual = findDescendant(scene.getRootNode(), "card_visual");
+  ASSERT_NE(visual, nullptr);
+  EXPECT_NE(visual->getComponent<PhMeshComponent3d>(), nullptr);
+  EXPECT_EQ(visual->getComponent<PhColliderComponent3d>(), nullptr);
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.colliders.size(), 1u);
+  EXPECT_EQ(snapshot.colliders[0].layer, 2u);
+  EXPECT_EQ(snapshot.colliders[0].mask, 4u);
+  ASSERT_EQ(snapshot.materials.size(), 1u);
+  EXPECT_NEAR(snapshot.materials[0].friction, 0.1f, 1e-5f);
 }
 
 // A cable routed through a waypoint is one tendon with three attachments, not

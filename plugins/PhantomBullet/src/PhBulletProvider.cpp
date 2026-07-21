@@ -9,7 +9,8 @@ PhPhysicsCapabilities PhBulletProvider::capabilities() const {
       .add(PhPhysicsFeature::Joints)
       .add(PhPhysicsFeature::Triggers)
       .add(PhPhysicsFeature::Raycasts)
-      .add(PhPhysicsFeature::ContinuousCollision);
+      .add(PhPhysicsFeature::ContinuousCollision)
+      .add(PhPhysicsFeature::FluidDrag);
   return caps;
 }
 
