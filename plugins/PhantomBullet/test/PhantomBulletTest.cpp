@@ -309,6 +309,39 @@ TEST(PhantomBulletWorldTest, AirDragSlowsAThinCard) {
             std::abs(vacuum->linearVelocity.y()));
 }
 
+TEST(PhantomBulletWorldTest, FluidCardSettlesOnGround) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.fluidDensity = 1.225f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+  snapshot.shapes[0].halfExtents = {0.047f, 0.00035f, 0.032f};
+  snapshot.bodies[0].mass = 0.000184f;
+  snapshot.bodies[0].fluidInteraction = true;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.1f, 0.0f});
+  addGround(snapshot);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 360; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack settledWriteBack;
+  world->writeBack(settledWriteBack);
+  const auto *settled = findBody(settledWriteBack, "box-body");
+  ASSERT_NE(settled, nullptr);
+  const float settledY = settled->worldTransform.position().y();
+  EXPECT_LT(settled->linearVelocity.norm(), 0.01f);
+  EXPECT_LT(settled->angularVelocity.norm(), 0.05f);
+
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack laterWriteBack;
+  world->writeBack(laterWriteBack);
+  const auto *later = findBody(laterWriteBack, "box-body");
+  ASSERT_NE(later, nullptr);
+  EXPECT_NEAR(later->worldTransform.position().y(), settledY, 1e-4f);
+}
+
 TEST(PhantomBulletWorldTest, ThinCardCcdStopsAtGround) {
   auto snapshot = makeFallingBoxSnapshot();
   snapshot.world.gravity.setZero();

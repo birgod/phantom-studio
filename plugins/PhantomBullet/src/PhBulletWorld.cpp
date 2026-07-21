@@ -377,6 +377,7 @@ struct PhBulletWorld::Impl {
             record.body->getCollisionFlags() |
             btCollisionObject::CF_NO_CONTACT_RESPONSE);
       if (dynamic) {
+        record.body->setSleepingThresholds(btScalar(0.03), btScalar(0.15));
         btVector3 minimum, maximum;
         shape->getAabb(btTransform::getIdentity(), minimum, maximum);
         const btVector3 dimensions = maximum - minimum;
@@ -425,6 +426,17 @@ struct PhBulletWorld::Impl {
         continue;
 
       auto &body = *record.body;
+      if (!body.isActive()) {
+        const btScalar mass = body.getInvMass() > btScalar(0)
+                                  ? btScalar(1) / body.getInvMass()
+                                  : btScalar(0);
+        const btScalar buoyancy =
+            toBullet(desc.gravity).length() * density * record.displacedVolume;
+        const btScalar weight = body.getGravity().length() * mass;
+        if (buoyancy <= weight * btScalar(1.01))
+          continue;
+        body.activate(true);
+      }
       const btVector3 velocity = body.getLinearVelocity();
       const btScalar speed = velocity.length();
       btVector3 force =
@@ -457,7 +469,6 @@ struct PhBulletWorld::Impl {
         body.applyTorque(-btScalar(0.5) * density * angularDragCoefficient *
                          area * radius3 * angularSpeed * angularVelocity);
       }
-      body.activate(true);
     }
   }
 

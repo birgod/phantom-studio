@@ -89,8 +89,7 @@ T *findSceneObjectById(PhScene &scene, const std::string &id) {
   return dynamic_cast<T *>(scene.findObjectById(id));
 }
 
-// Result of one off-thread solve: the poses to apply plus how much sim time it
-// actually advanced (a real-time catch-up burst may run several sub-ticks).
+// Result of one off-thread simulation tick.
 struct StepResult {
   PhPhysicsWriteBack writeBack;
   double simDt = 0.0;
@@ -130,13 +129,7 @@ struct PhSceneRuntime::Impl {
     // Kept off the runtime thread so a heavy solve doesn't block rendering; at
     // most one is outstanding, and it is always awaited before the world dies.
     std::future<StepResult> future;
-    // Real-time sync (MuJoCo simulate style): step the sim toward wall time; if
-    // it falls too far behind (a solve heavier than real time), re-sync so it
-    // runs in slow motion instead of spiralling.
-    double simTime = 0.0;       // sim seconds advanced by completed steps
-    double syncSimTime = 0.0;   // simTime at the last (re)sync
-    uint64_t syncWallTick = 0;  // wall clock at the last (re)sync (0 = resync)
-    double pendingSimDt = 0.0;  // sim seconds the in-flight solve targets
+    double simTime = 0.0;
   };
   std::unordered_map<std::string, PhysicsWorldState> physicsWorlds;
   std::unordered_set<std::string> warnedPhysics;
@@ -150,9 +143,10 @@ struct PhSceneRuntime::Impl {
   uint64_t tickLastTime = 0;
   double tickAccumulator = 0.0;
 
-  // Rolling per-phase timing for the running loop, logged periodically so a slow
-  // frame's cost can be attributed (physics vs render vs directory publish).
-  // Last object-directory publish, to throttle it to ~15 Hz while running.
+  // Rolling per-phase timing for the running loop, logged periodically so a
+  // slow frame's cost can be attributed (physics vs render vs directory
+  // publish). Last object-directory publish, to throttle it to ~15 Hz while
+  // running.
   uint64_t lastDirectoryPublishTick = 0;
 
   // Fixed-timestep interpolation: the last two world poses per dynamic body, so
@@ -163,15 +157,15 @@ struct PhSceneRuntime::Impl {
   struct BodyPoseInterp {
     PhTransformf prev;
     PhTransformf curr;
+    double prevSimTime = 0.0;
+    double currSimTime = 0.0;
+    double presentationSimTime = 0.0;
+    double playbackRate = 0.0;
+    uint64_t lastSampleTick = 0;
+    uint64_t lastRenderTick = 0;
     bool hasPrev = false;
   };
   std::unordered_map<std::string, BodyPoseInterp> bodyInterp;
-  // Interpolation clock: physics results arrive asynchronously (a heavy solve
-  // spans several render frames), so the blend factor is driven by wall time
-  // since the last result over the smoothed interval between results -- not by
-  // the fixed timestep, which would oscillate 0..1 each frame and jitter.
-  uint64_t interpLastConsumeTick = 0;
-  double interpIntervalSec = 1.0 / 60.0;
 };
 
 PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
@@ -272,22 +266,25 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
 // Both the running loop and a single manual step go through here, so stepping a
 // paused scene advances physics exactly as playing it would.
 void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
-  _impl->scene->step(fixedDt);
-
   auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
-  if (!scene3d)
+  if (!scene3d) {
+    _impl->scene->step(fixedDt);
     return;
+  }
 
   const auto worlds = scene3d->getPhysicsWorlds();
   if (worlds.empty()) {
+    _impl->scene->step(fixedDt);
     _impl->physicsWorlds.clear();
     _impl->warnedPhysics.clear();
     return;
   }
 
   auto *physicsServer = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
-  if (!physicsServer)
+  if (!physicsServer) {
+    _impl->scene->step(fixedDt);
     return;
+  }
 
   // Drop solvers whose world component is gone. (Each state's std::async future
   // blocks in its destructor, and is declared after its world, so an in-flight
@@ -301,28 +298,72 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
 
   // Apply a solved step to the scene (runtime thread) and to the interpolation
   // targets: the pose just applied is "current", the prior "current" is "prev".
-  auto applyResult = [&](const PhPhysicsWriteBack &writeBack) {
+  auto applyResult = [&](const PhPhysicsWriteBack &writeBack,
+                         double resultSimTime) {
     scene3d->applyPhysicsWriteBack(writeBack);
+    const uint64_t now = SDL_GetPerformanceCounter();
+    const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
     for (const auto &body : writeBack.bodies) {
       if (!body.hasTransform || !body.transformIsWorld)
         continue;
       auto &interp = _impl->bodyInterp[body.nodeId];
-      interp.prev = interp.hasPrev ? interp.curr : body.worldTransform;
+      if (interp.hasPrev && resultSimTime <= interp.currSimTime)
+        continue;
+      if (!interp.hasPrev) {
+        interp.prev = body.worldTransform;
+        interp.curr = body.worldTransform;
+        interp.prevSimTime = resultSimTime;
+        interp.currSimTime = resultSimTime;
+        interp.presentationSimTime = resultSimTime;
+        interp.lastSampleTick = now;
+        interp.lastRenderTick = now;
+        interp.hasPrev = true;
+        continue;
+      }
+
+      const double wallDt =
+          static_cast<double>(now - interp.lastSampleTick) / frequency;
+      const double simDt = resultSimTime - interp.currSimTime;
+      if (wallDt > 0.0 && simDt > 0.0) {
+        const double measuredRate = std::clamp(simDt / wallDt, 0.05, 1.0);
+        interp.playbackRate =
+            interp.playbackRate > 0.0
+                ? 0.75 * interp.playbackRate + 0.25 * measuredRate
+                : measuredRate;
+      }
+      interp.prev = interp.curr;
+      interp.prevSimTime = interp.currSimTime;
       interp.curr = body.worldTransform;
-      interp.hasPrev = true;
+      interp.currSimTime = resultSimTime;
+      interp.presentationSimTime =
+          std::max(interp.presentationSimTime, interp.prevSimTime);
+      interp.lastSampleTick = now;
+      interp.lastRenderTick = now;
     }
-    // Reset the interpolation clock and track how long between results, so the
-    // blend advances smoothly across the (possibly multi-frame) solve interval.
-    const uint64_t now = SDL_GetPerformanceCounter();
-    if (_impl->interpLastConsumeTick != 0) {
-      const double dt = static_cast<double>(now - _impl->interpLastConsumeTick) /
-                        static_cast<double>(SDL_GetPerformanceFrequency());
-      if (dt > 0.0)
-        _impl->interpIntervalSec =
-            0.85 * _impl->interpIntervalSec + 0.15 * dt; // smoothed
-    }
-    _impl->interpLastConsumeTick = now;
   };
+
+  // Scene and all physics worlds share one simulation clock. Finish the
+  // previous tick everywhere before advancing scene state and launching the
+  // next one. Under load this deliberately becomes smooth slow motion; letting
+  // scene->step run while a solver is pending applies an old physics pose to a
+  // newer scene time and looks like temporal rollback.
+  bool pending = false;
+  for (auto &[_, state] : _impl->physicsWorlds) {
+    if (!state.future.valid())
+      continue;
+    if (async && state.future.wait_for(std::chrono::seconds(0)) !=
+                     std::future_status::ready) {
+      pending = true;
+      continue;
+    }
+    StepResult result = state.future.get();
+    state.simTime += result.simDt;
+    applyResult(result.writeBack, state.simTime);
+  }
+  if (pending)
+    return;
+
+  _impl->scene->step(fixedDt);
 
   for (const auto *world : worlds) {
     const std::string requested = world->getProviderName();
@@ -348,21 +389,9 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
 
     auto &state = _impl->physicsWorlds[world->getId()];
 
-    // Consume the previous off-thread step if it has finished.
-    if (state.future.valid() &&
-        state.future.wait_for(std::chrono::seconds(0)) ==
-            std::future_status::ready) {
-      StepResult result = state.future.get();
-      state.simTime += result.simDt;
-      state.pendingSimDt = 0.0;
-      applyResult(result.writeBack);
-    }
-
-    // Create the world (or swap backends). A pending solve belongs to the old
-    // world, so finish it before replacing the world out from under it.
+    // Every pending solve was collected above, so replacing a backend cannot
+    // race its old world.
     if (!state.world || state.backendName != backendName) {
-      if (state.future.valid())
-        state.future.wait();
       state.world = provider->createWorld(snapshot.world);
       state.backendName = backendName;
     }
@@ -372,75 +401,28 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     // Launch the next step off the runtime thread while the world is idle, so a
     // heavy solve overlaps rendering instead of blocking it. syncFromScene
     // rebuilds the model when the topology changed, so it subsumes rebuild().
-    // The task touches only the world -- never the scene -- so no data races the
-    // runtime thread's snapshot build / writeback apply.
-    if (!state.future.valid()) {
-      const int substeps = std::max(1, snapshot.world.substeps);
-      const double subDt = fixedDt / static_cast<double>(substeps);
+    // The task touches only the world -- never the scene -- so no data races
+    // the runtime thread's snapshot build / writeback apply.
+    const int substeps = std::max(1, snapshot.world.substeps);
+    const double subDt = fixedDt / static_cast<double>(substeps);
+    auto *w = state.world.get();
+    auto payload = [w, snap = std::move(snapshot), substeps, subDt, fixedDt]() {
+      PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
+      w->syncFromScene(snap);
+      for (int i = 0; i < substeps; ++i)
+        w->step(subDt);
+      StepResult result;
+      result.simDt = fixedDt;
+      w->writeBack(result.writeBack);
+      return result;
+    };
 
-      // Real-time sync: how many fixed ticks to run so the sim tracks wall time.
-      // Re-sync (dropping accrued lag) when it has fallen a bounded amount
-      // behind, so a solve heavier than real time degrades to smooth slow motion
-      // rather than an ever-growing backlog. A manual step always runs exactly
-      // one tick.
-      int ticks = 1;
-      if (async) {
-        const double freq =
-            static_cast<double>(SDL_GetPerformanceFrequency());
-        const uint64_t nowTick = SDL_GetPerformanceCounter();
-        const double elapsedCpu =
-            state.syncWallTick == 0
-                ? 0.0
-                : static_cast<double>(nowTick - state.syncWallTick) / freq;
-        const double elapsedSim = state.simTime - state.syncSimTime;
-        constexpr double kMisalign = 0.1; // seconds of drift before re-sync
-        if (state.syncWallTick == 0 ||
-            std::abs(elapsedCpu - elapsedSim) > kMisalign) {
-          state.syncWallTick = nowTick;
-          state.syncSimTime = state.simTime;
-          ticks = 1;
-        } else {
-          const double behind = elapsedCpu - elapsedSim;
-          ticks = std::clamp(
-              static_cast<int>(std::lround(behind / fixedDt)), 1, 8);
-        }
-      }
-      state.pendingSimDt = ticks * fixedDt;
-
-      // Cap a catch-up burst by wall time too, so cheap ticks catch up but a run
-      // of heavy ones yields instead of overrunning the frame (MuJoCo bounds the
-      // burst by refreshTime the same way). Report the sim time actually run.
-      const double budget = fixedDt * 2.0;
-      auto *w = state.world.get();
-      auto payload = [w, snap = std::move(snapshot), substeps, subDt, ticks,
-                      budget]() {
-        PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
-        w->syncFromScene(snap);
-        const uint64_t t0 = SDL_GetPerformanceCounter();
-        const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
-        int done = 0;
-        for (int k = 0; k < ticks; ++k) {
-          for (int i = 0; i < substeps; ++i)
-            w->step(subDt);
-          ++done;
-          if (static_cast<double>(SDL_GetPerformanceCounter() - t0) / freq >
-              budget)
-            break;
-        }
-        StepResult result;
-        result.simDt = done * (subDt * substeps);
-        w->writeBack(result.writeBack);
-        return result;
-      };
-
-      if (async) {
-        state.future = std::async(std::launch::async, std::move(payload));
-      } else {
-        // A manual single step (non-running scene) must take effect now.
-        StepResult result = payload();
-        state.simTime += result.simDt;
-        applyResult(result.writeBack);
-      }
+    if (async) {
+      state.future = std::async(std::launch::async, std::move(payload));
+    } else {
+      StepResult result = payload();
+      state.simTime += result.simDt;
+      applyResult(result.writeBack, state.simTime);
     }
   }
 }
@@ -615,13 +597,12 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   if (!running) {
     _impl->tickAccumulator = 0.0;
     _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
-    _impl->interpLastConsumeTick = 0;
   } else {
     // Drive the physics once per rendered frame. The solve runs off-thread with
     // real-time sync (see tickSimulation): it consumes the last finished step,
-    // then launches the next sized to track wall time -- catching up when it can
-    // and degrading to slow motion when it cannot -- so rendering never blocks on
-    // it and the frame rate stays the render's own.
+    // then launches the next sized to track wall time -- catching up when it
+    // can and degrading to slow motion when it cannot -- so rendering never
+    // blocks on it and the frame rate stays the render's own.
     const float fps = _impl->scene->resolvedFps();
     const double fixedDt = fps > 0.0f ? 1.0 / fps : 1.0 / 60.0;
     tickSimulation(fixedDt);
@@ -631,19 +612,32 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     // solve interval (not the fixed timestep), so an async solve that spans
     // several frames animates smoothly instead of holding then jumping.
     if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
-        scene3d && !_impl->bodyInterp.empty() &&
-        _impl->interpLastConsumeTick != 0) {
+        scene3d && !_impl->bodyInterp.empty()) {
       const uint64_t now = SDL_GetPerformanceCounter();
-      const double since =
-          static_cast<double>(now - _impl->interpLastConsumeTick) /
+      const double frequency =
           static_cast<double>(SDL_GetPerformanceFrequency());
-      const double alpha =
-          std::clamp(since / std::max(_impl->interpIntervalSec, 1e-4), 0.0, 1.0);
-      for (const auto &[nodeId, interp] : _impl->bodyInterp)
-        if (interp.hasPrev)
-          scene3d->setBodyWorldPose(
-              nodeId, interp.prev.lerp(interp.curr,
-                                       static_cast<float>(alpha)));
+      for (auto &[nodeId, interp] : _impl->bodyInterp) {
+        if (!interp.hasPrev)
+          continue;
+        if (interp.lastRenderTick != 0 && interp.playbackRate > 0.0) {
+          const double wallDt =
+              static_cast<double>(now - interp.lastRenderTick) / frequency;
+          interp.presentationSimTime =
+              std::min(interp.currSimTime,
+                       interp.presentationSimTime +
+                           std::max(0.0, wallDt) * interp.playbackRate);
+        }
+        interp.lastRenderTick = now;
+        const double interval = interp.currSimTime - interp.prevSimTime;
+        const double alpha =
+            interval > 0.0
+                ? std::clamp((interp.presentationSimTime - interp.prevSimTime) /
+                                 interval,
+                             0.0, 1.0)
+                : 1.0;
+        scene3d->setBodyWorldPose(
+            nodeId, interp.prev.lerp(interp.curr, static_cast<float>(alpha)));
+      }
     }
   }
 
@@ -742,9 +736,9 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
 
           state.renderer3d.setSize(request.width, request.height);
           state.renderer3d.setClearColor(request.clearColor);
-          // A viewport renders every frame, so pipeline the readback: the render
-          // thread stops stalling on the GPU (one frame of latency), which is the
-          // biggest per-frame cost with the CPU read-back path.
+          // A viewport renders every frame, so pipeline the readback: the
+          // render thread stops stalling on the GPU (one frame of latency),
+          // which is the biggest per-frame cost with the CPU read-back path.
           state.renderer3d.setPipelinedReadback(true);
           const bool ok = request.editorView
                               ? state.renderer3d.renderEditor(*scene3d, *camera,
@@ -789,8 +783,8 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   // full reflected directory DTO every frame for no reason.
   if (sceneMaybeDirty) {
     refreshLifecycleSnapshot();
-    // Rebuilding the reflected object-directory DTO for every node each frame is
-    // a real per-frame cost. Panels (outliner/property) don't need 60 Hz, so
+    // Rebuilding the reflected object-directory DTO for every node each frame
+    // is a real per-frame cost. Panels (outliner/property) don't need 60 Hz, so
     // during play throttle the pure-motion refresh to ~15 Hz -- but publish
     // immediately for edits (tasks/events) and whenever not running, so user
     // changes reflect without lag.

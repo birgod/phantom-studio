@@ -13,11 +13,11 @@
 #include <PhSceneRuntime.hpp>
 #include <PhTendonComponent3d.hpp>
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <chrono>
+#include <gtest/gtest.h>
 #include <memory>
-#include <thread>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -384,13 +384,34 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
 }
 
 namespace {
+class CountingScene3d : public PhScene3d {
+public:
+  int updateCount() const { return _updateCount; }
+
+protected:
+  void onSceneUpdate(double deltaTime) override {
+    ++_updateCount;
+    PhScene3d::onSceneUpdate(deltaTime);
+  }
+
+private:
+  int _updateCount = 0;
+};
+
 // A world that reports the dynamic body sinking, so the running loop's async
 // solve visibly reaches the scene. syncFromScene/step/writeBack run off-thread.
 class SinkingWorld : public PhPhysicsWorld {
 public:
+  explicit SinkingWorld(bool uneven = false) : _uneven(uneven) {}
+
   void rebuild(const PhPhysicsSceneSnapshot &s) override { capture(s); }
   void syncFromScene(const PhPhysicsSceneSnapshot &s) override { capture(s); }
-  void step(double) override { _y -= 0.05f; }
+  void step(double) override {
+    if (_uneven)
+      std::this_thread::sleep_for(
+          std::chrono::milliseconds((_stepCount++ % 3) == 0 ? 18 : 1));
+    _y -= 0.05f;
+  }
   void writeBack(PhPhysicsWriteBack &out) override {
     if (_nodeId.empty())
       return;
@@ -405,7 +426,9 @@ public:
   PhPhysicsRaycastResult raycast(const PhPhysicsRaycastQuery &) override {
     return {};
   }
-  std::vector<PhPhysicsContactEvent> drainContactEvents() override { return {}; }
+  std::vector<PhPhysicsContactEvent> drainContactEvents() override {
+    return {};
+  }
 
 private:
   void capture(const PhPhysicsSceneSnapshot &s) {
@@ -416,18 +439,25 @@ private:
   }
   std::string _nodeId, _bodyId;
   float _y = 5.0f;
+  bool _uneven = false;
+  int _stepCount = 0;
 };
 
 class SinkingProvider : public PhPhysicsProvider {
 public:
+  explicit SinkingProvider(bool uneven = false) : _uneven(uneven) {}
+
   std::string name() const override { return "sinking"; }
   PhPhysicsCapabilities capabilities() const override {
     return PhPhysicsCapabilities{}.add(PhPhysicsFeature::RigidBodies);
   }
   std::unique_ptr<PhPhysicsWorld>
   createWorld(const PhPhysicsWorldDesc &) override {
-    return std::make_unique<SinkingWorld>();
+    return std::make_unique<SinkingWorld>(_uneven);
   }
+
+private:
+  bool _uneven = false;
 };
 } // namespace
 
@@ -465,6 +495,71 @@ TEST(PhPhysicsRuntimeTest, AsyncRunningLoopAdvancesAndStopsCleanly) {
   PhEngine::getInstance().finalize();
 }
 
+TEST(PhPhysicsRuntimeTest, UnevenAsyncResultsNeverMovePresentationBackward) {
+  auto server = std::make_unique<PhPhysicsServer>();
+  ASSERT_TRUE(server->initialize());
+  server->registerProvider(std::make_shared<SinkingProvider>(true));
+  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+
+  auto scene = std::make_shared<PhScene3d>();
+  auto *root = scene->createNode("World");
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  world->setProviderName("sinking");
+  root->addComponent(world);
+  auto *bodyNode = root->createChild("Body");
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  bodyNode->addComponent(body);
+  bodyNode->transform().setPosition({0.0f, 5.0f, 0.0f});
+
+  PhSceneRuntime runtime(scene);
+  runtime.start();
+  float previousY = bodyNode->transform().position().y();
+  for (int i = 0; i < 120; ++i) {
+    runtime.update();
+    const float y = bodyNode->transform().position().y();
+    EXPECT_LE(y, previousY + 1e-5f);
+    previousY = y;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_LT(previousY, 4.9f);
+
+  runtime.stop();
+  PhEngine::getInstance().finalize();
+}
+
+TEST(PhPhysicsRuntimeTest, SceneTimeWaitsForAnInFlightPhysicsTick) {
+  auto server = std::make_unique<PhPhysicsServer>();
+  ASSERT_TRUE(server->initialize());
+  server->registerProvider(std::make_shared<SinkingProvider>(true));
+  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+
+  auto scene = std::make_shared<CountingScene3d>();
+  auto *root = scene->createNode("World");
+  auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+  world->setProviderName("sinking");
+  root->addComponent(world);
+  auto *bodyNode = root->createChild("Body");
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  bodyNode->addComponent(body);
+
+  PhSceneRuntime runtime(scene);
+  runtime.start();
+  runtime.update();
+  ASSERT_EQ(scene->updateCount(), 1);
+  for (int i = 0; i < 5; ++i)
+    runtime.update();
+  EXPECT_EQ(scene->updateCount(), 1);
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(25));
+  runtime.update();
+  EXPECT_EQ(scene->updateCount(), 2);
+
+  runtime.stop();
+  PhEngine::getInstance().finalize();
+}
+
 // Repeated play/stop must not leak or hang: each stop clears the world while an
 // off-thread solve may be in flight, and each start rebuilds it. Looping it
 // stresses that teardown/rebuild path.
@@ -491,7 +586,8 @@ TEST(PhPhysicsRuntimeTest, RepeatedPlayStopStaysClean) {
       runtime.update();
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    runtime.stop(); // clears the world; a pending solve must be awaited, not leaked
+    runtime.stop(); // clears the world; a pending solve must be awaited, not
+                    // leaked
   }
   // Reaching here without hanging or crashing is the assertion.
   SUCCEED();
