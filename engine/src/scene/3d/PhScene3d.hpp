@@ -115,6 +115,10 @@ public:
   // The scene default world's snapshot, for callers with a single world.
   PhPhysicsSceneSnapshot buildPhysicsSnapshot() const;
   void applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack);
+  // Place a body's node at a world pose (converting through its parent). Used
+  // by writeback and by the runtime's fixed-timestep interpolation.
+  void setBodyWorldPose(const std::string &nodeId,
+                        const PhTransformf &worldPose);
 
 protected:
   void onSceneLoad() override;

@@ -974,22 +974,30 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
   return snapshot;
 }
 
+void PhScene3d::setBodyWorldPose(const std::string &nodeId,
+                                const PhTransformf &worldPose) {
+  auto *node = dynamic_cast<PhNode3d *>(findObjectById(nodeId));
+  if (!node)
+    return;
+  // Set position/rotation in place; never assign a whole PhTransform (that
+  // copies a null parent and severs the node's parent link, which breaks
+  // nested bodies e.g. an imported model under a converted root).
+  PhMatrix4f localMatrix = worldPose.toMatrix();
+  if (auto *parent = node->getParent())
+    localMatrix = parent->getWorldMatrix().inverse() * localMatrix;
+  const PhTransformf local(localMatrix);
+  node->transform().setPosition(local.position());
+  node->transform().setRotation(local.rotation());
+}
+
 void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
   for (const auto &body : writeBack.bodies) {
     auto *node = dynamic_cast<PhNode3d *>(findObjectById(body.nodeId));
     if (!node)
       continue;
     if (body.hasTransform) {
-      // Set position/rotation in place; never assign a whole PhTransform (that
-      // copies a null parent and severs the node's parent link, which breaks
-      // nested bodies e.g. an imported model under a converted root).
       if (body.transformIsWorld) {
-        PhMatrix4f localMatrix = body.worldTransform.toMatrix();
-        if (auto *parent = node->getParent())
-          localMatrix = parent->getWorldMatrix().inverse() * localMatrix;
-        const PhTransformf local(localMatrix);
-        node->transform().setPosition(local.position());
-        node->transform().setRotation(local.rotation());
+        setBodyWorldPose(body.nodeId, body.worldTransform);
       } else {
         node->transform().setPosition(body.localTransform.position());
         node->transform().setRotation(body.localTransform.rotation());

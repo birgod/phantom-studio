@@ -21,7 +21,9 @@
 #include "PhScene3dRenderer.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <future>
 #include <memory>
@@ -127,6 +129,18 @@ struct PhSceneRuntime::Impl {
 
   uint64_t tickLastTime = 0;
   double tickAccumulator = 0.0;
+
+  // Fixed-timestep interpolation: the last two world poses per dynamic body, so
+  // a rendered frame shows a smooth blend between physics steps instead of the
+  // raw stepped (and, under load, sub-rate) state. Keyed by node id; only
+  // bodies the physics writes back (dynamic ones) appear here, so writing the
+  // interpolated pose back to the node never feeds into the solver.
+  struct BodyPoseInterp {
+    PhTransformf prev;
+    PhTransformf curr;
+    bool hasPrev = false;
+  };
+  std::unordered_map<std::string, BodyPoseInterp> bodyInterp;
 };
 
 PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
@@ -294,6 +308,17 @@ void PhSceneRuntime::tickSimulation(double fixedDt) {
     PhPhysicsWriteBack writeBack;
     state.world->writeBack(writeBack);
     scene3d->applyPhysicsWriteBack(writeBack);
+
+    // Record this step's world poses as the interpolation targets: the pose
+    // just applied becomes "current", the previous "current" becomes "prev".
+    for (const auto &body : writeBack.bodies) {
+      if (!body.hasTransform || !body.transformIsWorld)
+        continue;
+      auto &interp = _impl->bodyInterp[body.nodeId];
+      interp.prev = interp.hasPrev ? interp.curr : body.worldTransform;
+      interp.curr = body.worldTransform;
+      interp.hasPrev = true;
+    }
   }
 }
 
@@ -321,6 +346,7 @@ void PhSceneRuntime::applyControl(Control control) {
     // from the restored one.
     _impl->physicsWorlds.clear();
     _impl->warnedPhysics.clear();
+    _impl->bodyInterp.clear();
     break;
   case Control::Pause:
     _impl->scene->pause();
@@ -465,15 +491,38 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
       running || tasksRan || eventsRan || _impl->scene->hasLiveContent();
   if (!running) {
     _impl->tickAccumulator = 0.0;
+    _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
   } else {
     // One simulation step per scene frame; derived after draining tasks so a
     // frame-rate edit applied this step takes effect immediately.
     const float fps = _impl->scene->resolvedFps();
     const double fixedDt = fps > 0.0f ? 1.0 / fps : 1.0 / 60.0;
     _impl->tickAccumulator += frameTime;
-    while (_impl->tickAccumulator >= fixedDt) {
+    // Advance at most one physics step per rendered frame, then render an
+    // interpolated blend of the last two steps. Draining a whole backlog in one
+    // frame does N slow steps before a single render, so heavy physics collapses
+    // the frame rate; stepping once and interpolating instead keeps rendering at
+    // the loop rate and lets the sim run in slow motion under load. This is the
+    // same decoupling Unity/Unreal do (fixed physics tick + render interpolation).
+    if (_impl->tickAccumulator >= fixedDt) {
       tickSimulation(fixedDt);
       _impl->tickAccumulator -= fixedDt;
+      // Drop any remaining backlog: don't try to catch up (which would spiral),
+      // just keep the sub-step remainder as the interpolation phase.
+      if (_impl->tickAccumulator >= fixedDt)
+        _impl->tickAccumulator = std::fmod(_impl->tickAccumulator, fixedDt);
+    }
+
+    // Render the dynamic bodies at the interpolated pose between their last two
+    // physics steps (alpha = how far into the current step we are).
+    if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
+        scene3d && !_impl->bodyInterp.empty()) {
+      const double alpha = std::clamp(_impl->tickAccumulator / fixedDt, 0.0, 1.0);
+      for (const auto &[nodeId, interp] : _impl->bodyInterp)
+        if (interp.hasPrev)
+          scene3d->setBodyWorldPose(
+              nodeId, interp.prev.lerp(interp.curr,
+                                       static_cast<float>(alpha)));
     }
   }
 
