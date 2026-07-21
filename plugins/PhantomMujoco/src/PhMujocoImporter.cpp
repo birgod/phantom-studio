@@ -301,6 +301,11 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
       matId >= 0 ? m->mat_rgba + 4 * matId : m->geom_rgba + 4 * geomIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+  // Mesh geoms are solid, closed surfaces (e.g. a thin card whose far side would
+  // otherwise show through); render them single-sided. Primitives stay
+  // double-sided so an open plane is visible from both sides.
+  if (m->geom_type[geomIndex] == mjGEOM_MESH)
+    material->setDoubleSided(false);
   return material;
 }
 

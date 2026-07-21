@@ -1028,6 +1028,39 @@ TEST(PhantomMujocoImportTest, CollisionGroupGeomsGetNoVisual) {
   EXPECT_EQ(col->getComponent<PhMeshComponent3d>(), nullptr);
 }
 
+// A solid mesh geom (e.g. a thin card) renders single-sided so its far face
+// cannot show through; open primitives stay double-sided.
+TEST(PhantomMujocoImportTest, MeshGeomsAreSingleSidedPrimitivesDoubleSided) {
+  constexpr const char *kMjcf = R"MJCF(
+<mujoco model="sided">
+  <asset><mesh name="tet" vertex="0 0 0  1 0 0  0 1 0  0 0 1"/></asset>
+  <worldbody>
+    <geom name="m" type="mesh" mesh="tet"/>
+    <geom name="b" type="box" size=".1 .1 .1"/>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kMjcf);
+  auto container = std::make_shared<PhMujocoContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(path));
+  std::remove(path.c_str());
+
+  bool sawMesh = false, sawBox = false;
+  for (const auto &m : container->getMaterials()) {
+    if (!m.material)
+      continue;
+    if (m.name == "m") {
+      sawMesh = true;
+      EXPECT_FALSE(m.material->getDoubleSided()); // mesh: single-sided
+    } else if (m.name == "b") {
+      sawBox = true;
+      EXPECT_TRUE(m.material->getDoubleSided()); // primitive: double-sided
+    }
+  }
+  EXPECT_TRUE(sawMesh);
+  EXPECT_TRUE(sawBox);
+}
+
 // Rotational friction was hard-coded to MuJoCo's defaults, so a model that
 // tuned it (a ball meant to keep rolling, a joint meant to hold) silently got
 // the stock values.

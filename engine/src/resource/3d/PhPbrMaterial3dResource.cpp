@@ -51,6 +51,10 @@ struct PhPbrMaterial3dResource::Impl {
   float ao = 1.0f;
   PhColor emissiveColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissiveStrength = 0.0f;
+  // Render both faces by default so existing content (and open meshes with no
+  // fixed winding) is unaffected; a closed/thin mesh can opt into back-face
+  // culling to avoid its far side showing through.
+  bool doubleSided = true;
 
   PhResourceRef<PhTextureResource> albedoMap;
   PhResourceRef<PhTextureResource> normalMap;
@@ -111,6 +115,18 @@ void PhPbrMaterial3dResource::setEmissiveStrength(float v) {
     return;
   _impl->emissiveStrength = v;
   notifyPropertyChanged("emissiveStrength");
+}
+
+bool PhPbrMaterial3dResource::getDoubleSided() const {
+  return _impl->doubleSided;
+}
+void PhPbrMaterial3dResource::setDoubleSided(bool v) {
+  if (_impl->doubleSided == v)
+    return;
+  _impl->doubleSided = v;
+  // Cull state is baked into the pipeline; drop it so the next bind rebuilds it.
+  _impl->pipeline.reset();
+  notifyPropertyChanged("doubleSided");
 }
 
 // Swap a texture slot. The slot holds the enable claim only while the material
@@ -223,6 +239,7 @@ bool PhPbrMaterial3dResource::ensurePipeline() {
           offsetof(PhMesh3dResource::Vertex, texCoord));
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
   desc.sampleCount = gs->getMsaaSampleCount();
+  desc.cullMode = !_impl->doubleSided; // cull back faces when single-sided
   desc.depthTestEnable = true;
   desc.depthWriteEnable = true;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
@@ -366,6 +383,8 @@ PH_REGISTRATION {
       .property("emissiveStrength",
                 &PhPbrMaterial3dResource::getEmissiveStrength,
                 &PhPbrMaterial3dResource::setEmissiveStrength)
+      .property("doubleSided", &PhPbrMaterial3dResource::getDoubleSided,
+                &PhPbrMaterial3dResource::setDoubleSided)
       .property("albedoMap", &PhPbrMaterial3dResource::getAlbedoMap,
                 &PhPbrMaterial3dResource::setAlbedoMap)
       .property("normalMap", &PhPbrMaterial3dResource::getNormalMap,

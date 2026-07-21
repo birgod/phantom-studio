@@ -465,6 +465,7 @@ void PhCameraControllerComponent3d::applyZoom(float delta) {
       dist > 1e-5f ? fromTarget.normalized() : -t.forward().normalized();
   t.setPosition(_impl->target + dir * newDist);
   syncOrthographicExtents();
+  updateNearPlane();
 }
 
 void PhCameraControllerComponent3d::initTarget() {
@@ -482,6 +483,19 @@ void PhCameraControllerComponent3d::updateAspectRatio() {
   if (cam && _impl->viewH > 0)
     cam->setAspectRatio(float(_impl->viewW) / float(_impl->viewH));
   syncOrthographicExtents();
+}
+
+void PhCameraControllerComponent3d::updateNearPlane() {
+  auto *node = getNode();
+  auto *cam = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+  if (!cam || cam->getProjectionType() !=
+                  PhCameraComponent3d::ProjectionType::Perspective)
+    return;
+  // Near ~ 1% of the orbit distance keeps small subjects from being clipped up
+  // close while leaving depth precision ample; clamp so it never gets extreme.
+  const float near = std::clamp(orbitDistance() * 0.01f, 0.001f, 0.1f);
+  _impl->perspectiveNear = near;
+  cam->setNearPlane(near);
 }
 
 float PhCameraControllerComponent3d::orbitDistance() {

@@ -37,6 +37,10 @@ public:
   void setEmissiveColor(const PhColor &color);
   float getEmissiveStrength() const;
   void setEmissiveStrength(float v);
+  // When false, back faces are culled (single-sided). Default true keeps the
+  // engine's double-sided rendering so existing content is unchanged.
+  bool getDoubleSided() const;
+  void setDoubleSided(bool v);
 
   // PBR texture maps (all optional). Held as resource references (refType) so
   // they serialize by id and edit as object references in the inspector.

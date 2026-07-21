@@ -98,5 +98,8 @@ private:
   // Re-derive the orthographic extents from the orbit distance, the field of
   // view and the aspect ratio. No-op while the camera is perspective.
   void syncOrthographicExtents();
+  // Scale the perspective near plane with viewing distance so getting close to
+  // small objects doesn't near-clip them (and expose their far side).
+  void updateNearPlane();
   float orbitDistance();
 };
