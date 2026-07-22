@@ -1753,6 +1753,10 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   restoreOpenScenes();
   applyLayoutState(QByteArray::fromBase64(
       QByteArray::fromStdString(_editorConfig.layout.current)));
+  // Persist only after both the scene docks and their saved ADS layout have
+  // been restored. Saving from restoreOpenScenes() would capture the temporary
+  // default arrangement and overwrite layout.current before it is applied.
+  persistOpenScenes();
   refreshEditorState();
 
   setWindowTitle(QString("Phantom Studio — %1")
@@ -1950,9 +1954,6 @@ void PhMainWindow::restoreOpenScenes() {
   _outputModel->restoreOutputs(_editorConfig.outputs);
 
   _suspendScenePersist = false;
-
-  // Re-persist once: prunes scenes whose assets no longer exist.
-  persistOpenScenes();
 }
 
 void PhMainWindow::setupLayoutButton() {
