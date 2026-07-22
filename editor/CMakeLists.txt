@@ -19,7 +19,16 @@ if(USE_CONAN)
 endif()
 
 # Find packages
-find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets Svg QuickPrivate REQUIRED)
+find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets Svg REQUIRED)
+
+# Debian packages Qt's private targets with their public module instead of
+# providing a separate Qt6QuickPrivateConfig.cmake. Loading Quick above still
+# defines Qt6::QuickPrivate when qt6-declarative-private-dev is installed.
+if(NOT TARGET Qt6::QuickPrivate)
+    message(FATAL_ERROR
+        "Qt Quick private headers are required (install "
+        "qt6-declarative-private-dev when using system Qt).")
+endif()
 
 file(GLOB_RECURSE INCLUDES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
