@@ -908,6 +908,38 @@ TEST(PhGraphCommandTest, AddRemoveNodeUndo) {
   EXPECT_EQ(scene.getNodeCount(), 1u);
 }
 
+TEST(PhGraphCommandTest, RemoveNestedNodeUndo) {
+  PhCommandServer commands;
+  PhGraphScene scene;
+
+  auto *group = static_cast<PhGroupNode *>(
+      scene.addNode(std::make_shared<PhGroupNode>("Group")));
+  auto nested = std::make_shared<PhGraphNode>("Nested");
+  auto sibling = std::make_shared<PhGraphNode>("Sibling");
+  auto *nestedRaw = group->addNode(nested);
+  auto *siblingRaw = group->addNode(sibling);
+  auto *nestedOut = nestedRaw->addOutput("out");
+  auto *siblingIn = siblingRaw->addInput("in");
+  ASSERT_NE(group->container().connect(nestedOut, siblingIn), nullptr);
+
+  const std::string groupId = group->getId();
+  const std::string nestedId = nestedRaw->getId();
+  commands.execute(
+      std::make_unique<PhRemoveGraphNodeCommand>(&scene, nestedRaw, groupId));
+
+  EXPECT_EQ(scene.findNodeRecursive(nestedId), nullptr);
+  EXPECT_TRUE(group->container().connectionsForNode(siblingRaw).empty());
+
+  commands.undo();
+  EXPECT_EQ(scene.findNodeRecursive(nestedId), nestedRaw);
+  EXPECT_EQ(nestedRaw->getParent(), group);
+  EXPECT_EQ(group->container().connectionsForNode(siblingRaw).size(), 1u);
+
+  commands.redo();
+  EXPECT_EQ(scene.findNodeRecursive(nestedId), nullptr);
+  EXPECT_TRUE(group->container().connectionsForNode(siblingRaw).empty());
+}
+
 TEST(PhGraphCommandTest, ConnectDisconnectUndo) {
   PhCommandServer commands;
   PhGraphScene scene;

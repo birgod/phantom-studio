@@ -933,76 +933,81 @@ void PhOutlinerModel::removeNode(const QModelIndex &index) {
 
   const std::string sceneId = sceneIdForItem(item);
   const std::string objectId = item->objectId.toStdString();
-  if (item->kind == ItemKind::Node2d) {
-    auto task = [cs = _cs, objectId](PhScene &taskScene) {
+  const ItemKind kind = item->kind;
+
+  // A model reset after the runtime edit is intentional. TreeView keeps
+  // QModelIndexes for every expanded descendant; granular removal can leave
+  // those indexes pointing at Item objects from the deleted subtree.
+  QSet<QString> removedKeys;
+  auto collectKeys = [&removedKeys](const auto &self,
+                                    const Item *node) -> void {
+    removedKeys.insert(node->key);
+    for (const Item *child : node->children)
+      self(self, child);
+  };
+  collectKeys(collectKeys, item);
+
+  bool removed = false;
+  if (kind == ItemKind::Node2d) {
+    auto task = [cs = _cs, objectId, &removed](PhScene &taskScene) {
       auto *node = findSceneNodeById<PhNode2d>(taskScene, objectId);
       if (!node)
         return;
       if (cs) {
         cs->execute(std::make_unique<PhDeleteNodeCommand<PhNode2d>>(node));
+        removed = node->getParent() == nullptr;
       } else if (auto *parent = node->getParent()) {
         parent->removeChild(node);
         delete node;
+        removed = true;
       }
     };
-    if (auto runtime = runtimeForSceneId(sceneId);
-        runtime && runtime->isThreaded()) {
-      runSceneTask(sceneId, std::move(task));
+    if (!runSceneTaskSync(sceneId, std::move(task)))
       return;
-    }
-    beginResetModel();
-    runSceneTask(sceneId, std::move(task));
-    build();
-    endResetModel();
-    _lastSignature = buildSignature();
-    return;
-  }
-  if (item->kind == ItemKind::Node3d) {
-    auto task = [cs = _cs, objectId](PhScene &taskScene) {
+  } else if (kind == ItemKind::Node3d) {
+    auto task = [cs = _cs, objectId, &removed](PhScene &taskScene) {
       auto *node = findSceneNodeById<PhNode3d>(taskScene, objectId);
       if (!node)
         return;
       if (cs) {
         cs->execute(std::make_unique<PhDeleteNodeCommand<PhNode3d>>(node));
+        removed = node->getParent() == nullptr;
       } else if (auto *parent = node->getParent()) {
         parent->removeChild(node);
         delete node;
+        removed = true;
       }
     };
-    if (auto runtime = runtimeForSceneId(sceneId);
-        runtime && runtime->isThreaded()) {
-      runSceneTask(sceneId, std::move(task));
+    if (!runSceneTaskSync(sceneId, std::move(task)))
       return;
-    }
-    beginResetModel();
-    runSceneTask(sceneId, std::move(task));
-    build();
-    endResetModel();
-    _lastSignature = buildSignature();
-    return;
-  }
-  if (item->kind == ItemKind::GraphNode) {
-    auto task = [cs = _cs, objectId](PhScene &taskScene) {
+  } else if (kind == ItemKind::GraphNode) {
+    auto task = [cs = _cs, objectId, &removed](PhScene &taskScene) {
       auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
-      auto *node = graph ? graph->findNode(objectId) : nullptr;
+      auto *node = graph ? graph->findNodeRecursive(objectId) : nullptr;
       if (!graph || !node)
         return;
+      const std::string groupId =
+          node->getParent() ? node->getParent()->getId() : std::string{};
       if (cs)
-        cs->execute(std::make_unique<PhRemoveGraphNodeCommand>(graph, node));
+        cs->execute(
+            std::make_unique<PhRemoveGraphNodeCommand>(graph, node, groupId));
       else
-        graph->removeNode(node);
+        graph->removeNodeFromGroup(groupId, node);
+      removed = graph->findNodeRecursive(objectId) == nullptr;
     };
-    if (auto runtime = runtimeForSceneId(sceneId);
-        runtime && runtime->isThreaded()) {
-      runSceneTask(sceneId, std::move(task));
+    if (!runSceneTaskSync(sceneId, std::move(task)))
       return;
-    }
-    beginResetModel();
-    runSceneTask(sceneId, std::move(task));
-    build();
-    endResetModel();
-    _lastSignature = buildSignature();
   }
+
+  if (!removed)
+    return;
+
+  bool expansionChanged = false;
+  for (const QString &key : removedKeys)
+    expansionChanged = _expandedKeys.remove(key) > 0 || expansionChanged;
+  resetTree();
+  if (expansionChanged)
+    emit expandedKeysChanged();
 }
 
 namespace {
