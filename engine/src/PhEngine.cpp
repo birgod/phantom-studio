@@ -55,6 +55,10 @@ struct PhEngine::Impl {
         initializationOrder.push_back(idx);
     };
 
+    // Plugins register types and implementations used by every subsystem.
+    // Keep their shared libraries loaded until all plugin-owned objects have
+    // been finalized and destroyed by the dependent subsystems.
+    addIfExists(std::type_index(typeid(PhPluginServer)));
     addIfExists(std::type_index(typeid(PhEventServer)));
     addIfExists(std::type_index(typeid(PhCommandServer)));
     addIfExists(std::type_index(typeid(PhNetworkServer)));
@@ -71,7 +75,6 @@ struct PhEngine::Impl {
     addIfExists(std::type_index(typeid(PhConsoleServer)));
     addIfExists(std::type_index(typeid(PhAiServer)));
     addIfExists(std::type_index(typeid(PhMcpServer)));
-    addIfExists(std::type_index(typeid(PhPluginServer)));
 
     for (const auto &[typeIdx, server] : servers) {
       if (std::find(initializationOrder.begin(), initializationOrder.end(),
