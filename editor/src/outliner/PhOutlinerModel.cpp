@@ -759,8 +759,8 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     const std::string name = node->getName();
     auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(
         std::unique_ptr<PhNode2d>(node));
-    const bool synchronized =
-        runSceneTask(sceneId, [cs = _cs, nodeBox, name](PhScene &taskScene) {
+    const bool synchronized = runSceneTaskSync(
+        sceneId, [cs = _cs, nodeBox, name](PhScene &taskScene) {
           if (taskScene.getSceneType() != PhScene::SceneType::Scene2D)
             return;
           auto &scene2d = static_cast<PhScene2d &>(taskScene);
@@ -798,17 +798,20 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
   const std::string name = node->getName();
   auto nodeBox = std::make_shared<std::unique_ptr<PhNode3d>>(
       std::unique_ptr<PhNode3d>(node));
-  const bool synchronized = runSceneTask(sceneId, [cs = _cs, nodeBox,
-                                                   name](PhScene &taskScene) {
+  // dropItem returns the inserted model index immediately. Wait for the
+  // runtime task so its object directory is published before refresh() reads
+  // it; an async refresh can otherwise race the runtime snapshot publication.
+  const bool synchronized = runSceneTaskSync(sceneId, [cs = _cs, nodeBox, name](
+                                                          PhScene &taskScene) {
     if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
       return;
     auto &scene3d = static_cast<PhScene3d &>(taskScene);
     auto *root = scene3d.getRootNode();
     if (!root || !*nodeBox)
       return;
-    // A dropped subtree that carries physics but no world of its own (a prefab
-    // of loose bodies, say) needs one to simulate; an imported model brings its
-    // own. Checked before the node is moved into the scene.
+    // A dropped subtree that carries physics but no world of its own (a
+    // prefab of loose bodies, say) needs one to simulate; an imported model
+    // brings its own. Checked before the node is moved into the scene.
     const bool hasPhysics =
         (*nodeBox)->getComponentInChildren<PhRigidBodyComponent3d>() != nullptr;
     const bool bringsWorld =
