@@ -21,13 +21,18 @@ endif()
 # Find packages
 find_package(Qt6 6.8 COMPONENTS Widgets Quick QuickWidgets Svg REQUIRED)
 
-# Debian packages Qt's private targets with their public module instead of
-# providing a separate Qt6QuickPrivateConfig.cmake. Loading Quick above still
-# defines Qt6::QuickPrivate when qt6-declarative-private-dev is installed.
+# Qt Quick private headers. Two packaging layouts must both work:
+#   - upstream / Arch ship a separate Qt6QuickPrivate component config, which
+#     defines Qt6::QuickPrivate only when that component is requested;
+#   - Debian folds the private target into the public Quick module, so it is
+#     already defined above and has no component config to find.
+# Requesting it as an OPTIONAL_COMPONENT loads the config where it exists and is
+# a no-op where it does not, so the target-existence check below covers both.
+find_package(Qt6 6.8 QUIET OPTIONAL_COMPONENTS QuickPrivate)
 if(NOT TARGET Qt6::QuickPrivate)
     message(FATAL_ERROR
-        "Qt Quick private headers are required (install "
-        "qt6-declarative-private-dev when using system Qt).")
+        "Qt Quick private headers are required (install qt6-declarative-private-dev "
+        "on Debian/Ubuntu; on Arch they ship with qt6-declarative).")
 endif()
 
 file(GLOB_RECURSE INCLUDES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
