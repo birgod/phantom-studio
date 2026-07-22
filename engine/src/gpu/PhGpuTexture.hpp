@@ -139,7 +139,9 @@ public:
   // pixels on return (one-shot renders: thumbnails, previews). pipelined=true
   // instead fetches the previous call's result into `destination` and issues
   // this one without waiting -- the readback overlaps the next frame, so a
-  // steady per-frame viewport never stalls on the GPU (at one frame of latency).
+  // steady per-frame viewport never stalls on the GPU (at one frame of
+  // latency). It returns false while the pipeline is priming and no previous
+  // image is available yet.
   bool download(PhGpuCommandBuffer &commandBuffer, void *destination,
                 bool pipelined = false);
 

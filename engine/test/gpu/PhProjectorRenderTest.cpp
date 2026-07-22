@@ -295,6 +295,52 @@ TEST_F(PhProjectorRender,
       << "re-requested viewport must survive the pending retire";
 }
 
+TEST_F(PhProjectorRender,
+       StoppedViewportResizePublishesTheNewFrameImmediately) {
+  auto scene = std::make_shared<PhScene3d>();
+  ProjectorSceneFixture::build(*scene);
+
+  PhSceneRuntime runtime(scene);
+  auto request = makeViewportRequest(*scene, 1);
+  request.clearColor = PhColor(0.0f, 0.0f, 1.0f, 1.0f);
+  runtime.setRenderRequest(request);
+  runtime.update();
+  if (!runtime.latestFrame(1))
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  request.width = 80;
+  request.height = 48;
+  request.clearColor = PhColor(1.0f, 0.0f, 0.0f, 1.0f);
+  runtime.setRenderRequest(request);
+  runtime.update();
+
+  const auto frame = runtime.latestFrame(1);
+  ASSERT_NE(frame, nullptr);
+  ASSERT_TRUE(frame->isValid());
+  EXPECT_EQ(frame->width, 80);
+  EXPECT_EQ(frame->height, 48);
+  ASSERT_GE(frame->rgba.size(), 4u);
+  EXPECT_GT(frame->rgba[0], 240);
+  EXPECT_LT(frame->rgba[1], 15);
+  EXPECT_LT(frame->rgba[2], 15);
+}
+
+TEST_F(PhProjectorRender, PipelinedReadbackWaitsForItsFirstCompletedFrame) {
+  ProjectorSceneFixture fixture;
+  PhScene3dRenderer renderer;
+  renderer.setSize(64, 64);
+  renderer.setClearColor(kClearColor);
+  renderer.setPipelinedReadback(true);
+
+  EXPECT_FALSE(renderer.render(fixture.scene));
+  ASSERT_TRUE(renderer.render(fixture.scene));
+  ASSERT_NE(renderer.image(), nullptr);
+  const PhColor pixel = renderer.image()->getPixel(0, 0);
+  EXPECT_NEAR(pixel.r, kClearColor.r, 0.05f);
+  EXPECT_NEAR(pixel.g, kClearColor.g, 0.05f);
+  EXPECT_NEAR(pixel.b, kClearColor.b, 0.05f);
+}
+
 // The projector pipeline cache is shared by every mesh renderer and outlives
 // the GPU server, so it must drop its pipelines when the device goes away
 // rather than bind them against the next one.

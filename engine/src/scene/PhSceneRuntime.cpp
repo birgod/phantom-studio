@@ -620,8 +620,8 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
   // A static, idle scene need not re-render: only redraw when it is animating
   // (running), holds live streaming content (video/webcam), or something may
   // have changed it this step (tasks/events).
-  const bool sceneMaybeDirty =
-      running || tasksRan || eventsRan || _impl->scene->hasLiveContent();
+  const bool continuousRendering = running || _impl->scene->hasLiveContent();
+  const bool sceneMaybeDirty = continuousRendering || tasksRan || eventsRan;
   if (!running) {
     _impl->tickAccumulator = 0.0;
     _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
@@ -764,10 +764,10 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
 
           state.renderer3d.setSize(request.width, request.height);
           state.renderer3d.setClearColor(request.clearColor);
-          // A viewport renders every frame, so pipeline the readback: the
-          // render thread stops stalling on the GPU (one frame of latency),
-          // which is the biggest per-frame cost with the CPU read-back path.
-          state.renderer3d.setPipelinedReadback(true);
+          // Pipeline only continuous rendering. A stopped, static scene uses
+          // render-on-demand, so it must complete this one readback now rather
+          // than waiting for a next frame that may never be requested.
+          state.renderer3d.setPipelinedReadback(continuousRendering);
           const bool ok = request.editorView
                               ? state.renderer3d.renderEditor(*scene3d, *camera,
                                                               selectedNodes)
