@@ -1,5 +1,6 @@
 #include "PhPluginServer.hpp"
 #include "PhFilePath.hpp"
+#include "PhLog.hpp"
 #include "PhPlugin.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
@@ -39,11 +40,31 @@ void PhPluginServer::loadPluginsFromDirectory(
   if (pluginExtension.empty())
     return;
 
-  for (const auto &entry : std::filesystem::directory_iterator(
-           PhFilePath::resolve(directoryPath))) {
-    if (entry.is_regular_file() &&
+  const auto resolvedPath = PhFilePath::resolve(directoryPath);
+  std::error_code error;
+  std::filesystem::directory_iterator iterator(resolvedPath, error);
+  if (error) {
+    if (error != std::errc::no_such_file_or_directory) {
+      PH_LOG_WARN("PhPluginServer: cannot scan plugin directory '{}': {}",
+                  PhFilePath::toUtf8(resolvedPath), error.message());
+    }
+    return;
+  }
+
+  const std::filesystem::directory_iterator end;
+  while (iterator != end) {
+    const auto &entry = *iterator;
+    std::error_code entryError;
+    if (entry.is_regular_file(entryError) && !entryError &&
         entry.path().extension() == pluginExtension) {
       loadPlugin(PhFilePath::toUtf8(entry.path()));
+    }
+
+    iterator.increment(error);
+    if (error) {
+      PH_LOG_WARN("PhPluginServer: stopped scanning plugin directory '{}': {}",
+                  PhFilePath::toUtf8(resolvedPath), error.message());
+      return;
     }
   }
 }
