@@ -22,7 +22,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("freetype/2.14.3")
         self.requires("fontconfig/2.17.1")
         self.requires("spdlog/1.17.0")
-        self.requires("mbedtls/3.6.6")
+        self.requires("mbedtls/3.6.7")
         self.requires("cpp-httplib/0.47.0")
         if not self.options.use_system_sdl:
             self.requires("sdl/3.4.8")
