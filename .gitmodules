@@ -13,3 +13,6 @@
 [submodule "3rdparty/libavbridge"]
 	path = 3rdparty/libavbridge
 	url = https://github.com/buresu/libavbridge.git
+[submodule "3rdparty/c-periphery"]
+	path = 3rdparty/c-periphery
+	url = https://github.com/vsergeev/c-periphery.git
