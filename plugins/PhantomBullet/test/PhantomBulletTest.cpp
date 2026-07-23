@@ -309,6 +309,53 @@ TEST(PhantomBulletWorldTest, OffCenterTendonTurnsTheTetheredBody) {
   EXPECT_LT(body->angularVelocity.norm(), 50.0f);
 }
 
+// Tendon velocity is measured at its attachment, not at the center of mass.
+// Otherwise an off-center point rotating away from the anchor looks stationary
+// to the solver, and the delayed correction injects energy on the next step.
+TEST(PhantomBulletWorldTest, TendonCancelsSeparatingAttachmentVelocity) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.bodies[0].worldTransform.setPosition({1.0f, 0.0f, 0.0f});
+  snapshot.bodies[0].angularVelocity = {0.0f, 0.0f, -2.0f};
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor";
+  anchor.nodeId = "anchor";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(anchor);
+
+  const PhVector3f localAttachment{0.0f, 0.5f, 0.0f};
+  PhPhysicsTendonDesc tendon;
+  tendon.tendonId = "off-center";
+  tendon.maxLength = std::sqrt(1.25f);
+  tendon.attachments = {
+      {"anchor", {}},
+      {"box-body", localAttachment},
+  };
+  snapshot.tendons.push_back(tendon);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  const PhVector3f relativePoint =
+      body->worldTransform.rotation() * localAttachment;
+  const PhVector3f attachmentPoint =
+      body->worldTransform.position() + relativePoint;
+  const PhVector3f attachmentVelocity =
+      body->linearVelocity + body->angularVelocity.cross(relativePoint);
+  const float separatingSpeed =
+      attachmentVelocity.dot(attachmentPoint.normalized());
+  EXPECT_LT(separatingSpeed, 0.05f)
+      << "the attachment is still moving outward and will stretch the tendon";
+}
+
 TEST(PhantomBulletWorldTest, SyncsKinematicTransform) {
   auto snapshot = makeFallingBoxSnapshot();
   snapshot.bodies[0].motion = PhPhysicsBodyMotion::Kinematic;
@@ -605,7 +652,8 @@ PhPhysicsSceneSnapshot makeCoupledChain(float ratio) {
   anchorCollider.materialId = "material";
   snapshot.colliders.push_back(anchorCollider);
 
-  auto addLink = [&](const char *id, const PhVector3f &pos, const char *parent) {
+  auto addLink = [&](const char *id, const PhVector3f &pos,
+                     const char *parent) {
     PhPhysicsBodyDesc body;
     body.bodyId = id;
     body.nodeId = id;
@@ -648,8 +696,9 @@ float rotationAngle(const PhQuaternionf &q) {
 }
 } // namespace
 
-// A joint-coupling equality gears two hinges in a chain together: gravity swings
-// the driver joint and the dependent joint tracks it by the coupling ratio.
+// A joint-coupling equality gears two hinges in a chain together: gravity
+// swings the driver joint and the dependent joint tracks it by the coupling
+// ratio.
 TEST(PhantomBulletWorldTest, JointCouplingGearsTwoHinges) {
   PhPhysicsSceneSnapshot snapshot = makeCoupledChain(0.5f);
   PhBulletProvider provider;
@@ -671,6 +720,38 @@ TEST(PhantomBulletWorldTest, JointCouplingGearsTwoHinges) {
   ASSERT_GT(jointA, 0.05f) << "the driver joint did not swing";
   ASSERT_LT(jointA, 1.4f) << "swing too large to measure faithfully";
   EXPECT_NEAR(jointB, 0.5f * jointA, 0.3f * jointA + 0.03f);
+}
+
+// A position servo on one side of a joint equality also holds the coupled side
+// at its authored coordinate. Velocity-only coupling allows a small error on
+// the first step to accumulate into a permanently folded arm.
+TEST(PhantomBulletWorldTest, JointCouplingCorrectsPositionDrift) {
+  PhPhysicsSceneSnapshot snapshot = makeCoupledChain(-0.5f);
+  PhPhysicsActuatorDesc actuator;
+  actuator.actuatorId = "servo";
+  actuator.target = PhPhysicsActuatorTarget::Joint;
+  actuator.targetId = "j_b";
+  actuator.type = PhPhysicsActuatorType::Position;
+  actuator.gain = 10.0f;
+  snapshot.actuators.push_back(actuator);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 300; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *a = findBody(writeBack, "a");
+  const auto *b = findBody(writeBack, "b");
+  ASSERT_NE(a, nullptr);
+  ASSERT_NE(b, nullptr);
+  EXPECT_LT(rotationAngle(a->worldTransform.rotation()), 0.1f);
+  EXPECT_LT(rotationAngle(a->worldTransform.rotation().conjugate() *
+                          b->worldTransform.rotation()),
+            0.1f);
 }
 
 // Adhesion pulls a body toward what it touches: a box driven with adhesion to
@@ -780,7 +861,7 @@ TEST(PhantomBulletWorldTest, JointActuatorHoldsHingeAtPositionTarget) {
   act.target = PhPhysicsActuatorTarget::Joint;
   act.targetId = "j_arm";
   act.type = PhPhysicsActuatorType::Position;
-  act.gain = 200.0f; // stiff enough to resist gravity on a light arm
+  act.gain = 200.0f;  // stiff enough to resist gravity on a light arm
   act.control = 0.0f; // hold level
   snapshot.actuators.push_back(act);
 
@@ -797,6 +878,56 @@ TEST(PhantomBulletWorldTest, JointActuatorHoldsHingeAtPositionTarget) {
   ASSERT_NE(armWb, nullptr);
   const float angle = rotationAngle(armWb->worldTransform.rotation());
   EXPECT_LT(angle, 0.15f) << "the servo should hold the arm near level";
+}
+
+// A hinge's reference directions must come from one shared world frame. When
+// the child has a rotated explicit mass frame, deriving the parent and child
+// reference directions independently makes target angle zero look non-zero and
+// the servo immediately folds an otherwise stationary arm.
+TEST(PhantomBulletWorldTest, PositionActuatorRespectsRotatedMassFrame) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  auto &arm = snapshot.bodies[0];
+  arm.worldTransform.setPosition({0.0f, 0.0f, 0.0f});
+  arm.centerOfMass = {0.05f, 0.0f, 0.0f};
+  arm.inertiaDiagonal = {0.1f, 0.12f, 0.14f};
+  arm.inertiaRotation =
+      PhQuaternionf(PhVector3f::UnitX(), 0.25f * std::numbers::pi_v<float>);
+
+  PhPhysicsBodyDesc mount;
+  mount.bodyId = "mount";
+  mount.nodeId = "mount";
+  mount.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(mount);
+
+  PhPhysicsJointDesc joint;
+  joint.jointId = "hinge";
+  joint.bodyId = "box-body";
+  joint.connectedBodyId = "mount";
+  joint.type = PhPhysicsJointType::Hinge;
+  joint.axis = {0.0f, 0.0f, 1.0f};
+  snapshot.joints.push_back(joint);
+
+  PhPhysicsActuatorDesc actuator;
+  actuator.actuatorId = "servo";
+  actuator.target = PhPhysicsActuatorTarget::Joint;
+  actuator.targetId = "hinge";
+  actuator.type = PhPhysicsActuatorType::Position;
+  actuator.gain = 10.0f;
+  snapshot.actuators.push_back(actuator);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *result = findBody(writeBack, "box-body");
+  ASSERT_NE(result, nullptr);
+  EXPECT_LT(rotationAngle(result->worldTransform.rotation()), 0.03f);
 }
 
 // A Velocity-target joint actuator spins a hinge toward a target angular
@@ -858,7 +989,7 @@ TEST(PhantomBulletWorldTest, JointActuatorDrivesHingeAtVelocityTarget) {
   act.target = PhPhysicsActuatorTarget::Joint;
   act.targetId = "j_arm";
   act.type = PhPhysicsActuatorType::Velocity;
-  act.gain = 200.0f; // torque limit, high enough to reach the target speed
+  act.gain = 200.0f;  // torque limit, high enough to reach the target speed
   act.control = 1.0f; // target angular velocity, rad/s
   snapshot.actuators.push_back(act);
 
@@ -940,6 +1071,46 @@ TEST(PhantomBulletWorldTest, ColliderlessMountBodyStillAnchorsAJoint) {
   // stays put -- it must not free-fall away as it did when the mount vanished.
   EXPECT_GT(armWb->worldTransform.position().y(), -1.0f)
       << "the arm free-fell -- its mount body was dropped";
+}
+
+// Pulley branches contribute geometric length / divisor to the common tendon
+// length. The raw path is longer than maxLength here, but its weighted length
+// is shorter, so a correct solver must not yank the endpoint toward the pulley.
+TEST(PhantomBulletWorldTest, PulleyDivisorDoesNotShortenTheRoutedTendon) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity.setZero();
+  snapshot.bodies[0].mass = 1.0f;
+  snapshot.bodies[0].worldTransform.setPosition({0.4f, -0.9f, 0.0f});
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor";
+  anchor.nodeId = "anchor";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsTendonDesc tendon;
+  tendon.tendonId = "pulley";
+  tendon.maxLength = 0.8f;
+  tendon.attachments = {
+      {"anchor", {0.0f, 0.0f, 0.0f}, 0.0f},
+      {"anchor", {0.4f, 0.0f, 0.0f}, 0.0f},
+      {"anchor", {0.4f, 0.0f, 0.0f}, 3.0f},
+      {"box-body", {0.0f, 0.0f, 0.0f}, 0.0f},
+  };
+  snapshot.tendons.push_back(tendon);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_LT(body->linearVelocity.norm(), 0.01f);
+  EXPECT_NEAR(body->worldTransform.position().y(), -0.9f, 0.001f);
 }
 
 // A pulley tendon must import and simulate on Bullet without diverging.

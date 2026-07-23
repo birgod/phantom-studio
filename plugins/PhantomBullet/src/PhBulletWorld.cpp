@@ -8,6 +8,7 @@
 #include <memory>
 #include <numbers>
 #include <sstream>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -57,6 +58,16 @@ btTransform jointFrame(const btVector3 &origin, const btVector3 &axis) {
   const btVector3 normalized =
       axis.length2() > SIMD_EPSILON ? axis.normalized() : btVector3(1, 0, 0);
   frame.setRotation(shortestArcQuat(btVector3(1, 0, 0), normalized));
+  return frame;
+}
+
+btTransform hingeFrame(const btVector3 &origin, const btVector3 &axis) {
+  btTransform frame;
+  frame.setIdentity();
+  frame.setOrigin(origin);
+  const btVector3 normalized =
+      axis.length2() > SIMD_EPSILON ? axis.normalized() : btVector3(0, 1, 0);
+  frame.setRotation(shortestArcQuat(btVector3(0, 0, 1), normalized));
   return frame;
 }
 
@@ -137,6 +148,29 @@ struct PhBulletWorld::Impl {
     btScalar maxLength = 0;
   };
 
+  struct JointConstraintRecord {
+    btTypedConstraint *constraint = nullptr;
+    PhPhysicsJointType type = PhPhysicsJointType::Hinge;
+    btVector3 axis{0, 1, 0};
+    BodyRecord *parent = nullptr;
+    BodyRecord *child = nullptr;
+    btScalar initialPosition = 0;
+  };
+
+  struct JointActuatorRecord {
+    JointConstraintRecord *joint = nullptr;
+    PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
+    btScalar target = 0;
+    btScalar gain = 0;
+  };
+
+  struct JointCouplingRecord {
+    JointConstraintRecord *dependent = nullptr;
+    JointConstraintRecord *driver = nullptr;
+    btScalar offset = 0;
+    btScalar ratio = 1;
+  };
+
   explicit Impl(const PhPhysicsWorldDesc &worldDesc)
       : desc(worldDesc),
         collisionConfiguration(
@@ -166,6 +200,10 @@ struct PhBulletWorld::Impl {
     bodiesByObject.clear();
     bodiesById.clear();
     tendonLegs.clear();
+    jointConstraintsById.clear();
+    jointActuators.clear();
+    jointCouplings.clear();
+    adhesionForceByBody.clear();
     shapes.clear();
     triangleMeshes.clear();
     contactEvents.clear();
@@ -349,17 +387,24 @@ struct PhBulletWorld::Impl {
 
     for (const auto &bodyDesc : snapshot.bodies) {
       auto collidersIt = collidersByBodyId.find(bodyDesc.bodyId);
-      if (collidersIt == collidersByBodyId.end())
-        continue;
 
       std::string colliderId;
       bool trigger = false;
       short group = 0;
       short mask = 0;
-      auto *shape = createBodyShape(collidersIt->second, bodyDesc.motion,
-                                    colliderId, trigger, group, mask);
-      if (!shape)
-        continue;
+      auto *shape = collidersIt != collidersByBodyId.end()
+                        ? createBodyShape(collidersIt->second, bodyDesc.motion,
+                                          colliderId, trigger, group, mask)
+                        : nullptr;
+      // MuJoCo's implicit world body and pure joint/tendon mounts have no
+      // collider. They still need a Bullet body or every constraint connected
+      // to them is silently dropped and the mechanism free-falls.
+      const bool hasColliderShape = shape != nullptr;
+      if (!shape) {
+        shape = makeShape<btEmptyShape>();
+        group = 1;
+        mask = 0;
+      }
 
       const bool dynamic = bodyDesc.motion == PhPhysicsBodyMotion::Dynamic;
       const btScalar mass = dynamic ? positive(bodyDesc.mass) : btScalar(0);
@@ -396,7 +441,8 @@ struct PhBulletWorld::Impl {
           mass, record.motionState.get(), shape, inertia);
       info.m_linearDamping = toBulletDamping(bodyDesc.linearDamping);
       info.m_angularDamping = toBulletDamping(bodyDesc.angularDamping);
-      if (!collidersIt->second.empty()) {
+      if (collidersIt != collidersByBodyId.end() &&
+          !collidersIt->second.empty()) {
         auto materialIt =
             materialsById.find(collidersIt->second.front().materialId);
         if (materialIt != materialsById.end()) {
@@ -456,6 +502,8 @@ struct PhBulletWorld::Impl {
         record.body->setSleepingThresholds(btScalar(0.03), btScalar(0.15));
         if (!bodyDesc.sleepEnabled)
           record.body->setActivationState(DISABLE_DEACTIVATION);
+      }
+      if (dynamic && hasColliderShape) {
         btVector3 minimum, maximum;
         shape->getAabb(btTransform::getIdentity(), minimum, maximum);
         const btVector3 dimensions = maximum - minimum;
@@ -483,6 +531,9 @@ struct PhBulletWorld::Impl {
     }
     createConstraints(snapshot);
     createTendons(snapshot);
+    createJointCouplings(snapshot);
+    configureJointActuators(snapshot);
+    captureAdhesion(snapshot);
   }
 
   void applyFluidForces() {
@@ -557,11 +608,24 @@ struct PhBulletWorld::Impl {
       if (endpoints.size() < 2)
         continue;
 
+      std::vector<btScalar> divisors(endpoints.size(), btScalar(1));
+      btScalar currentDivisor = btScalar(1);
+      for (size_t i = 0; i < tendon.attachments.size(); ++i) {
+        if (tendon.attachments[i].pulleyDivisor > 0.0f)
+          currentDivisor = btScalar(tendon.attachments[i].pulleyDivisor);
+        divisors[i] = currentDivisor;
+      }
+
+      // A pulley branch contributes its geometric length divided by its
+      // divisor to the authored tendon length. Allocate the common length
+      // budget in that weighted space, then convert each leg back to its
+      // geometric limit.
       std::vector<btScalar> lengths(endpoints.size() - 1);
       btScalar totalLength = 0;
       for (size_t i = 0; i + 1 < endpoints.size(); ++i) {
         lengths[i] =
-            (endpoints[i + 1].worldPoint - endpoints[i].worldPoint).length();
+            (endpoints[i + 1].worldPoint - endpoints[i].worldPoint).length() /
+            divisors[i];
         totalLength += lengths[i];
       }
       if (totalLength <= SIMD_EPSILON)
@@ -571,8 +635,9 @@ struct PhBulletWorld::Impl {
         const btScalar share = lengths[i] / totalLength;
         tendonLegs.push_back(
             {endpoints[i].body, endpoints[i + 1].body, endpoints[i].localAnchor,
-             endpoints[i + 1].localAnchor, btScalar(tendon.minLength) * share,
-             btScalar(tendon.maxLength) * share});
+             endpoints[i + 1].localAnchor,
+             btScalar(tendon.minLength) * share * divisors[i],
+             btScalar(tendon.maxLength) * share * divisors[i]});
       }
     }
   }
@@ -616,9 +681,15 @@ struct PhBulletWorld::Impl {
       if (length <= SIMD_EPSILON)
         continue;
       const btVector3 direction = delta / length;
+      const btVector3 relativePointA = pointA - a.getCenterOfMassPosition();
+      const btVector3 relativePointB = pointB - b.getCenterOfMassPosition();
       const btScalar relativeSpeed =
-          (b.getLinearVelocity() - a.getLinearVelocity()).dot(direction);
-      const btScalar denominator = a.getInvMass() + b.getInvMass();
+          (b.getVelocityInLocalPoint(relativePointB) -
+           a.getVelocityInLocalPoint(relativePointA))
+              .dot(direction);
+      const btScalar denominator =
+          a.computeImpulseDenominator(pointA, direction) +
+          b.computeImpulseDenominator(pointB, direction);
       if (denominator <= SIMD_EPSILON)
         continue;
 
@@ -643,7 +714,9 @@ struct PhBulletWorld::Impl {
         const btScalar targetSpeed =
             correctionFraction * (leg.minLength - length) / timestep;
         const btScalar updatedRelativeSpeed =
-            (b.getLinearVelocity() - a.getLinearVelocity()).dot(direction);
+            (b.getVelocityInLocalPoint(relativePointB) -
+             a.getVelocityInLocalPoint(relativePointA))
+                .dot(direction);
         if (updatedRelativeSpeed < targetSpeed) {
           const btScalar compressionImpulse =
               (targetSpeed - updatedRelativeSpeed) / denominator;
@@ -655,6 +728,214 @@ struct PhBulletWorld::Impl {
         a.activate(true);
         b.activate(true);
       }
+    }
+  }
+
+  void createJointCouplings(const PhPhysicsSceneSnapshot &snapshot) {
+    jointCouplings.clear();
+    for (const auto &coupling : snapshot.jointCouplings) {
+      if (coupling.jointId2.empty())
+        continue;
+      auto dependent = jointConstraintsById.find(coupling.jointId1);
+      auto driver = jointConstraintsById.find(coupling.jointId2);
+      if (dependent == jointConstraintsById.end() ||
+          driver == jointConstraintsById.end() ||
+          dependent->second.type != PhPhysicsJointType::Hinge ||
+          driver->second.type != PhPhysicsJointType::Hinge)
+        continue;
+      const btScalar ratio = coupling.polycoef[1];
+      if (ratio == btScalar(0))
+        continue;
+      jointCouplings.push_back({&dependent->second, &driver->second,
+                                btScalar(coupling.polycoef[0]), ratio});
+    }
+  }
+
+  void applyJointCouplings(btScalar timestep) {
+    constexpr btScalar correctionFraction = btScalar(0.2);
+    const auto hingeState = [](JointConstraintRecord &joint) {
+      auto *hinge = static_cast<btHingeConstraint *>(joint.constraint);
+      const btVector3 axis =
+          joint.parent->body->getWorldTransform().getBasis() *
+          hinge->getAFrame().getBasis().getColumn(2);
+      const btScalar velocity = (joint.child->body->getAngularVelocity() -
+                                 joint.parent->body->getAngularVelocity())
+                                    .dot(axis);
+      return std::tuple(axis, joint.initialPosition + hinge->getHingeAngle(),
+                        velocity);
+    };
+
+    for (const auto &coupling : jointCouplings) {
+      if (!coupling.dependent || !coupling.driver)
+        continue;
+      auto [dependentAxis, dependentPosition, dependentVelocity] =
+          hingeState(*coupling.dependent);
+      auto [driverAxis, driverPosition, driverVelocity] =
+          hingeState(*coupling.driver);
+      (void)driverAxis;
+      const btScalar targetPosition =
+          coupling.offset + coupling.ratio * driverPosition;
+      const btScalar positionError = dependentPosition - targetPosition;
+      const btScalar targetVelocity =
+          coupling.ratio * driverVelocity -
+          correctionFraction * positionError / timestep;
+      auto &dependentBody = *coupling.dependent->child->body;
+      btVector3 velocity = dependentBody.getAngularVelocity();
+      velocity += dependentAxis * (targetVelocity - dependentVelocity);
+      dependentBody.setAngularVelocity(velocity);
+      dependentBody.activate(true);
+    }
+  }
+
+  void configureJointActuators(const PhPhysicsSceneSnapshot &snapshot) {
+    jointActuators.clear();
+    for (const auto &actuator : snapshot.actuators) {
+      if (actuator.target != PhPhysicsActuatorTarget::Joint)
+        continue;
+      auto joint = jointConstraintsById.find(actuator.targetId);
+      if (joint == jointConstraintsById.end())
+        continue;
+      float control = actuator.control;
+      if (actuator.ctrlMin != actuator.ctrlMax)
+        control = std::clamp(control, actuator.ctrlMin, actuator.ctrlMax);
+      jointActuators.push_back({&joint->second, actuator.type,
+                                btScalar(actuator.gear * control),
+                                btScalar(actuator.gain)});
+    }
+  }
+
+  void applyJointActuators(btScalar timestep) {
+    constexpr btScalar maximumServoSpeed = btScalar(50);
+    for (const auto &actuator : jointActuators) {
+      if (!actuator.joint || !actuator.joint->constraint ||
+          !actuator.joint->child)
+        continue;
+      auto &body = *actuator.joint->child->body;
+      if (actuator.type == PhPhysicsActuatorType::Motor) {
+        if (actuator.joint->type == PhPhysicsJointType::Slider)
+          body.applyCentralForce(actuator.joint->axis * actuator.target);
+        else
+          body.applyTorque(actuator.joint->axis * actuator.target);
+        body.activate(true);
+        continue;
+      }
+
+      const btScalar gain =
+          actuator.gain > btScalar(0) ? actuator.gain : btScalar(10);
+      if (actuator.joint->type == PhPhysicsJointType::Hinge) {
+        auto *hinge =
+            static_cast<btHingeConstraint *>(actuator.joint->constraint);
+        if (actuator.type == PhPhysicsActuatorType::Position) {
+          // Bullet's hinge angle and solver motor velocity use opposite
+          // reference signs when reference frame A is selected. Let Bullet
+          // convert the target angle to its solver velocity so the servo
+          // always reduces the angular error.
+          hinge->enableMotor(true);
+          hinge->setMaxMotorImpulse(gain * timestep);
+          hinge->setMotorTarget(
+              actuator.target - actuator.joint->initialPosition, timestep);
+        } else {
+          hinge->enableAngularMotor(true, actuator.target, gain * timestep);
+        }
+      } else if (actuator.joint->type == PhPhysicsJointType::Slider) {
+        auto *slider =
+            static_cast<btSliderConstraint *>(actuator.joint->constraint);
+        btScalar targetVelocity = actuator.target;
+        if (actuator.type == PhPhysicsActuatorType::Position) {
+          const btScalar error = actuator.target -
+                                 actuator.joint->initialPosition -
+                                 slider->getLinearPos();
+          targetVelocity = std::clamp(error * btSqrt(gain), -maximumServoSpeed,
+                                      maximumServoSpeed);
+        }
+        slider->setPoweredLinMotor(true);
+        slider->setTargetLinMotorVelocity(targetVelocity);
+        slider->setMaxLinMotorForce(gain);
+      }
+      body.activate(true);
+    }
+  }
+
+  void captureAdhesion(const PhPhysicsSceneSnapshot &snapshot) {
+    adhesionForceByBody.clear();
+    for (const auto &actuator : snapshot.actuators) {
+      if (actuator.target != PhPhysicsActuatorTarget::Body ||
+          actuator.gain == 0.0f)
+        continue;
+      float control = actuator.control;
+      if (actuator.ctrlMin != actuator.ctrlMax)
+        control = std::clamp(control, actuator.ctrlMin, actuator.ctrlMax);
+      const btScalar force = btScalar(actuator.gain * control);
+      if (force != btScalar(0) && bodiesById.count(actuator.targetId))
+        adhesionForceByBody[actuator.targetId] = force;
+    }
+  }
+
+  void applyAdhesion(btScalar timestep) {
+    struct Contact {
+      BodyRecord *other = nullptr;
+      btVector3 direction{0, 0, 0};
+      btVector3 point{0, 0, 0};
+    };
+    std::unordered_map<std::string, std::vector<Contact>> contactsByBody;
+    if (adhesionForceByBody.empty())
+      return;
+
+    const int manifoldCount = dispatcher->getNumManifolds();
+    for (int i = 0; i < manifoldCount; ++i) {
+      auto *manifold = dispatcher->getManifoldByIndexInternal(i);
+      auto aId = bodiesByObject.find(manifold->getBody0());
+      auto bId = bodiesByObject.find(manifold->getBody1());
+      if (aId == bodiesByObject.end() || bId == bodiesByObject.end())
+        continue;
+      auto a = bodiesById.find(aId->second);
+      auto b = bodiesById.find(bId->second);
+      if (a == bodiesById.end() || b == bodiesById.end())
+        continue;
+      for (int pointIndex = 0; pointIndex < manifold->getNumContacts();
+           ++pointIndex) {
+        const auto &point = manifold->getContactPoint(pointIndex);
+        if (point.getDistance() > manifold->getContactBreakingThreshold())
+          continue;
+        // Bullet's normal points from body B toward body A. Adhesion pulls a
+        // target in the opposite direction, toward the contacted body.
+        if (adhesionForceByBody.count(aId->second))
+          contactsByBody[aId->second].push_back({&b->second,
+                                                 -point.m_normalWorldOnB,
+                                                 point.getPositionWorldOnA()});
+        if (adhesionForceByBody.count(bId->second))
+          contactsByBody[bId->second].push_back({&a->second,
+                                                 point.m_normalWorldOnB,
+                                                 point.getPositionWorldOnB()});
+      }
+    }
+
+    for (auto &[bodyId, contacts] : contactsByBody) {
+      if (contacts.empty())
+        continue;
+      auto force = adhesionForceByBody.find(bodyId);
+      auto target = bodiesById.find(bodyId);
+      if (force == adhesionForceByBody.end() || target == bodiesById.end())
+        continue;
+      const btScalar impulseMagnitude =
+          force->second * timestep / btScalar(contacts.size());
+      auto &targetBody = *target->second.body;
+      for (const auto &contact : contacts) {
+        if (contact.direction.length2() <= SIMD_EPSILON)
+          continue;
+        const btVector3 impulse =
+            contact.direction.normalized() * impulseMagnitude;
+        targetBody.applyImpulse(
+            impulse, contact.point - targetBody.getCenterOfMassPosition());
+        if (contact.other &&
+            contact.other->motion == PhPhysicsBodyMotion::Dynamic) {
+          auto &otherBody = *contact.other->body;
+          otherBody.applyImpulse(
+              -impulse, contact.point - otherBody.getCenterOfMassPosition());
+          otherBody.activate(true);
+        }
+      }
+      targetBody.activate(true);
     }
   }
 
@@ -677,18 +958,17 @@ struct PhBulletWorld::Impl {
                                      ? toBullet(joint.axis).normalized()
                                      : btVector3(0, 1, 0);
       const btVector3 worldAxis = childBodyWorld.getBasis() * bodyAxis;
-      const btVector3 childAxis =
-          childPhysicsWorld.getBasis().inverse() * worldAxis;
-      const btVector3 parentAxis =
-          parentPhysicsWorld.getBasis().inverse() * worldAxis;
       const bool limited = joint.lowerLimit != joint.upperLimit;
 
       std::unique_ptr<btTypedConstraint> constraint;
       switch (joint.type) {
       case PhPhysicsJointType::Hinge: {
+        const btTransform worldFrame = hingeFrame(worldAnchor, worldAxis);
+        const btTransform parentFrame =
+            parentPhysicsWorld.inverse() * worldFrame;
+        const btTransform childFrame = childPhysicsWorld.inverse() * worldFrame;
         auto hinge = std::make_unique<btHingeConstraint>(
-            parent, child, parentAnchor, childAnchor, parentAxis, childAxis,
-            true);
+            parent, child, parentFrame, childFrame, true);
         if (limited)
           hinge->setLimit(joint.lowerLimit, joint.upperLimit);
         if (joint.motorEnabled && joint.motorStrength > 0.0f)
@@ -737,8 +1017,14 @@ struct PhBulletWorld::Impl {
       }
       }
       if (constraint) {
+        auto *constraintPointer = constraint.get();
         world->addConstraint(constraint.get(), true);
         constraints.push_back(std::move(constraint));
+        if (joint.type == PhPhysicsJointType::Hinge ||
+            joint.type == PhPhysicsJointType::Slider)
+          jointConstraintsById[joint.jointId] = {
+              constraintPointer, joint.type,       worldAxis,
+              &parentIt->second, &childIt->second, joint.initialPosition};
       }
     }
   }
@@ -784,6 +1070,10 @@ struct PhBulletWorld::Impl {
   std::unordered_map<const btCollisionObject *, std::string> bodiesByObject;
   std::vector<std::unique_ptr<btTypedConstraint>> constraints;
   std::vector<TendonLeg> tendonLegs;
+  std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
+  std::vector<JointActuatorRecord> jointActuators;
+  std::vector<JointCouplingRecord> jointCouplings;
+  std::unordered_map<std::string, btScalar> adhesionForceByBody;
   std::vector<std::unique_ptr<btCollisionShape>> shapes;
   std::vector<std::unique_ptr<btTriangleMesh>> triangleMeshes;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
@@ -810,6 +1100,9 @@ void PhBulletWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   }
   _impl->desc = snapshot.world;
   _impl->world->setGravity(toBullet(snapshot.world.gravity));
+  _impl->createJointCouplings(snapshot);
+  _impl->configureJointActuators(snapshot);
+  _impl->captureAdhesion(snapshot);
   for (const auto &bodyDesc : snapshot.bodies) {
     auto recordIt = _impl->bodiesById.find(bodyDesc.bodyId);
     if (recordIt == _impl->bodiesById.end())
@@ -840,8 +1133,11 @@ void PhBulletWorld::step(double fixedDt) {
   const btScalar timestep = static_cast<btScalar>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
+    _impl->applyJointActuators(timestep);
     _impl->solveTendons(timestep);
     _impl->world->stepSimulation(timestep, 0, timestep);
+    _impl->applyJointCouplings(timestep);
+    _impl->applyAdhesion(timestep);
   }
   _impl->collectContacts();
 }
