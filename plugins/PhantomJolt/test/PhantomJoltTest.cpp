@@ -432,6 +432,199 @@ TEST(PhantomJoltWorldTest, RoutedTendonStillHoldsTheFarEnd) {
   EXPECT_GT(box->worldTransform.position().y(), -2.0f);
 }
 
+namespace {
+PhPhysicsSceneSnapshot makeDragOnlyBalloonsSnapshot(bool includeRamp) {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = "drag-only-balloons";
+  snapshot.world.gravity = {0.0f, -9.81f, 0.0f};
+  snapshot.world.fluidDensity = 1.204f;
+  snapshot.world.fluidViscosity = 1.8e-5f;
+
+  PhPhysicsMaterialDesc material;
+  material.materialId = "material";
+  material.friction = 0.2f;
+  snapshot.materials.push_back(material);
+
+  PhCollisionShapeDesc groundShape;
+  groundShape.shapeId = "ground";
+  groundShape.type = PhCollisionShapeType::Plane;
+  snapshot.shapes.push_back(groundShape);
+
+  PhPhysicsBodyDesc ground;
+  ground.bodyId = "ground";
+  ground.nodeId = "ground";
+  ground.motion = PhPhysicsBodyMotion::Static;
+  ground.worldTransform.setPosition({0.0f, -0.5f, 0.0f});
+  snapshot.bodies.push_back(ground);
+
+  PhPhysicsColliderDesc groundCollider;
+  groundCollider.colliderId = "ground-collider";
+  groundCollider.nodeId = ground.nodeId;
+  groundCollider.bodyId = ground.bodyId;
+  groundCollider.shapeId = groundShape.shapeId;
+  groundCollider.materialId = material.materialId;
+  snapshot.colliders.push_back(groundCollider);
+
+  if (includeRamp) {
+    PhCollisionShapeDesc rampShape;
+    rampShape.shapeId = "ramp";
+    rampShape.type = PhCollisionShapeType::Box;
+    rampShape.halfExtents = {0.4f, 0.03f, 0.2f};
+    snapshot.shapes.push_back(rampShape);
+
+    PhPhysicsBodyDesc ramp;
+    ramp.bodyId = "ramp";
+    ramp.nodeId = "ramp";
+    ramp.motion = PhPhysicsBodyMotion::Static;
+    ramp.worldTransform.setPosition({0.0f, -0.4f, 0.0f});
+    ramp.worldTransform.setRotation(PhQuaternionf(
+        PhVector3f::UnitZ(), -20.0f * std::numbers::pi_v<float> / 180.0f));
+    snapshot.bodies.push_back(ramp);
+
+    PhPhysicsColliderDesc rampCollider;
+    rampCollider.colliderId = "ramp-collider";
+    rampCollider.nodeId = ramp.nodeId;
+    rampCollider.bodyId = ramp.bodyId;
+    rampCollider.shapeId = rampShape.shapeId;
+    rampCollider.materialId = material.materialId;
+    snapshot.colliders.push_back(rampCollider);
+  }
+
+  PhCollisionShapeDesc weightShape;
+  weightShape.shapeId = "weight-shape";
+  weightShape.type = PhCollisionShapeType::Box;
+  weightShape.halfExtents = {0.015f, 0.015f, 0.015f};
+  snapshot.shapes.push_back(weightShape);
+
+  PhPhysicsBodyDesc weight;
+  weight.bodyId = "weight";
+  weight.nodeId = "weight";
+  weight.motion = PhPhysicsBodyMotion::Dynamic;
+  weight.mass = 0.0347f;
+  weight.worldTransform.setPosition({0.3f, 0.2f, 0.0f});
+  snapshot.bodies.push_back(weight);
+
+  PhPhysicsColliderDesc weightCollider;
+  weightCollider.colliderId = "weight-collider";
+  weightCollider.nodeId = weight.nodeId;
+  weightCollider.bodyId = weight.bodyId;
+  weightCollider.shapeId = weightShape.shapeId;
+  weightCollider.materialId = material.materialId;
+  snapshot.colliders.push_back(weightCollider);
+
+  PhCollisionShapeDesc balloonShape;
+  balloonShape.shapeId = "balloon-shape";
+  balloonShape.type = PhCollisionShapeType::Ellipsoid;
+  balloonShape.halfExtents = {0.12f, 0.15f, 0.12f};
+  snapshot.shapes.push_back(balloonShape);
+
+  struct Balloon {
+    const char *id;
+    PhVector3f position;
+    PhVector3f weightAnchor;
+    float maxLength;
+  };
+  constexpr float balloonMass = 0.005522773f / 4.0f;
+  const std::array balloons{
+      Balloon{"pink", {-0.2f, 0.2f, -0.1f}, {0.013f, 0.013f, -0.013f}, 0.6f},
+      Balloon{"blue", {0.1f, 0.2f, -0.1f}, {0.013f, 0.013f, -0.013f}, 0.4f},
+      Balloon{"green", {0.1f, 0.2f, 0.1f}, {-0.013f, 0.013f, 0.013f}, 0.3f},
+      Balloon{"orange", {-0.12f, 0.2f, 0.12f}, {-0.013f, 0.013f, 0.013f}, 0.5f},
+  };
+  for (const auto &balloon : balloons) {
+    PhPhysicsBodyDesc body;
+    body.bodyId = balloon.id;
+    body.nodeId = balloon.id;
+    body.motion = PhPhysicsBodyMotion::Dynamic;
+    body.mass = balloonMass;
+    body.gravityScale = -6.2f;
+    body.fluidModel = PhPhysicsFluidModel::Aerodynamic;
+    body.buoyancyScale = 0.0f;
+    body.worldTransform.setPosition(balloon.position);
+    snapshot.bodies.push_back(body);
+
+    PhPhysicsColliderDesc collider;
+    collider.colliderId = std::string(balloon.id) + "-collider";
+    collider.nodeId = balloon.id;
+    collider.bodyId = balloon.id;
+    collider.shapeId = balloonShape.shapeId;
+    collider.materialId = material.materialId;
+    snapshot.colliders.push_back(collider);
+
+    PhPhysicsTendonDesc tendon;
+    tendon.tendonId = std::string(balloon.id) + "-tendon";
+    tendon.maxLength = balloon.maxLength;
+    tendon.attachments = {
+        {balloon.id, {0.0f, -0.17f, 0.0f}},
+        {"weight", balloon.weightAnchor},
+    };
+    snapshot.tendons.push_back(tendon);
+  }
+  return snapshot;
+}
+} // namespace
+
+// Imported MJCF balloons carry their authored buoyancy through a negative
+// gravity scale, while fluidshape contributes drag only. A zero buoyancyScale
+// must therefore not keep waking the tendon island: doing so accumulates tiny
+// distance-constraint corrections until a slightly heavier weight rises.
+TEST(PhantomJoltWorldTest, DragOnlyBalloonsLetAHeavierWeightStayDown) {
+  const auto snapshot = makeDragOnlyBalloonsSnapshot(false);
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 1200; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack settled;
+  world->writeBack(settled);
+  const auto *settledWeight = findBody(settled, "weight");
+  ASSERT_NE(settledWeight, nullptr);
+
+  for (int i = 0; i < 2400; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack final;
+  world->writeBack(final);
+  const auto *finalWeight = findBody(final, "weight");
+  ASSERT_NE(finalWeight, nullptr);
+  EXPECT_LT(finalWeight->worldTransform.position().y(),
+            settledWeight->worldTransform.position().y() + 0.02f)
+      << "settled=" << settledWeight->worldTransform.position().y()
+      << " final=" << finalWeight->worldTransform.position().y();
+  EXPECT_LT(finalWeight->linearVelocity.norm(), 0.02f);
+}
+
+// The same near-balanced system must keep moving after the weight strikes the
+// ramp. An aggressive island sleep turns that brief slowdown into an abrupt,
+// adhesion-like stop even though the combined sliding friction is only 0.04.
+TEST(PhantomJoltWorldTest, DragOnlyBalloonsKeepWeightSlidingAfterRampImpact) {
+  const auto snapshot = makeDragOnlyBalloonsSnapshot(true);
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack afterImpact;
+  world->writeBack(afterImpact);
+  const auto *impactWeight = findBody(afterImpact, "weight");
+  ASSERT_NE(impactWeight, nullptr);
+
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack later;
+  world->writeBack(later);
+  const auto *movingWeight = findBody(later, "weight");
+  ASSERT_NE(movingWeight, nullptr);
+  EXPECT_LT(movingWeight->worldTransform.position().x(),
+            impactWeight->worldTransform.position().x() - 0.06f);
+  EXPECT_GT(movingWeight->linearVelocity.norm(), 0.03f);
+}
+
 TEST(PhantomJoltWorldTest, OverlappingThinCardsDoNotGainKineticEnergy) {
   auto snapshot = makeFallingBoxSnapshot();
   snapshot.world.gravity.setZero();

@@ -326,8 +326,9 @@ struct PhJoltWorld::Impl {
     settings.mContactPointPreserveLambdaMaxDistSq = 2.5e-7f;
     settings.mNumVelocitySteps = 20;
     settings.mNumPositionSteps = 4;
-    settings.mTimeBeforeSleep = 0.1f;
-    settings.mPointVelocitySleepThreshold = 0.05f;
+    // Keep Jolt's 0.5 s sleep delay so an impact cannot freeze a still-moving
+    // island. A modestly higher velocity threshold still lets thin cards rest.
+    settings.mPointVelocitySleepThreshold = 0.04f;
     physics.SetPhysicsSettings(settings);
     physics.SetGravity(toJolt(desc.gravity));
     physics.SetContactListener(&contactSink);
@@ -960,11 +961,13 @@ struct PhJoltWorld::Impl {
         continue;
 
       if (!bodyInterface.IsActive(record.joltId)) {
-        const float buoyancy =
-            toJolt(desc.gravity).Length() * density * record.displacedVolume;
-        const float weight = toJolt(desc.gravity).Length() *
-                             bodyInterface.GetGravityFactor(record.joltId) *
-                             record.mass;
+        const float buoyancy = toJolt(desc.gravity).Length() * density *
+                               record.displacedVolume *
+                               std::max(0.0f, record.fluidDesc.buoyancyScale);
+        const float weight =
+            toJolt(desc.gravity).Length() *
+            std::max(0.0f, bodyInterface.GetGravityFactor(record.joltId)) *
+            record.mass;
         if (buoyancy <= weight * 1.01f)
           continue;
         bodyInterface.ActivateBody(record.joltId);
