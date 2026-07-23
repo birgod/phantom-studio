@@ -64,4 +64,15 @@ public:
   // Drive / sample an acquired output/input line. False if `pin` is not held.
   bool writeGpio(int pin, bool level);
   bool readGpio(int pin, bool &level);
+
+  // ── PWM (exclusive per pin) ────────────────────────────────────────────
+  // Open a PWM channel on `pin` via the active provider. Returns false if the
+  // provider has no PWM for that pin or the channel is already acquired.
+  bool acquirePwm(int pin, const PhPwmConfig &config);
+  void releasePwm(int pin);
+  bool isPwmAcquired(int pin) const;
+
+  // Update an acquired channel. `duty` is 0..1. False if `pin` is not held.
+  bool setPwmDuty(int pin, float duty);
+  bool setPwmFrequency(int pin, int frequencyHz);
 };

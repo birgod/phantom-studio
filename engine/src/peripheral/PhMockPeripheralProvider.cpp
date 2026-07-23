@@ -1,4 +1,15 @@
 #include "PhMockPeripheralProvider.hpp"
+#include <map>
+#include <mutex>
+
+// Pin state shared by every handle a provider instance hands out. GPIO is
+// loopback (a write is seen by a later read) and setPinLevel() injects input
+// transitions for testing; PWM records the last duty so tests can assert it.
+struct PhMockPeripheralProvider::State {
+  mutable std::mutex mutex;
+  std::map<int, bool> gpio;
+  std::map<int, float> pwm;
+};
 
 namespace {
 
@@ -21,28 +32,36 @@ PhBoardInfo makeMockBoard() {
 
 class MockGpioLine : public PhGpioLine {
 public:
-  explicit MockGpioLine(bool initialLevel) : _level(initialLevel) {}
+  MockGpioLine(std::shared_ptr<PhMockPeripheralProvider::State> state, int pin)
+      : _state(std::move(state)), _pin(pin) {}
 
   bool write(bool level) override {
-    _level = level;
+    std::lock_guard<std::mutex> lock(_state->mutex);
+    _state->gpio[_pin] = level;
     return true;
   }
   bool read(bool &level) override {
-    level = _level;
+    std::lock_guard<std::mutex> lock(_state->mutex);
+    level = _state->gpio[_pin];
     return true;
   }
 
 private:
-  bool _level = false;
+  std::shared_ptr<PhMockPeripheralProvider::State> _state;
+  int _pin;
 };
 
 class MockPwmChannel : public PhPwmChannel {
 public:
-  explicit MockPwmChannel(const PhPwmConfig &config)
-      : _duty(config.duty), _frequencyHz(config.frequencyHz) {}
+  MockPwmChannel(std::shared_ptr<PhMockPeripheralProvider::State> state, int pin,
+                 const PhPwmConfig &config)
+      : _state(std::move(state)), _pin(pin), _frequencyHz(config.frequencyHz) {
+    setDuty(config.duty);
+  }
 
   bool setDuty(float duty) override {
-    _duty = duty;
+    std::lock_guard<std::mutex> lock(_state->mutex);
+    _state->pwm[_pin] = duty;
     return true;
   }
   bool setFrequency(int frequencyHz) override {
@@ -55,12 +74,17 @@ public:
   }
 
 private:
-  float _duty = 0.0f;
+  std::shared_ptr<PhMockPeripheralProvider::State> _state;
+  int _pin;
   int _frequencyHz = 1000;
   bool _enabled = false;
 };
 
 } // namespace
+
+PhMockPeripheralProvider::PhMockPeripheralProvider()
+    : _state(std::make_shared<State>()) {}
+PhMockPeripheralProvider::~PhMockPeripheralProvider() = default;
 
 std::string PhMockPeripheralProvider::name() const { return kName; }
 
@@ -68,12 +92,32 @@ PhBoardInfo PhMockPeripheralProvider::board() const { return makeMockBoard(); }
 
 std::unique_ptr<PhGpioLine>
 PhMockPeripheralProvider::openGpio(int pin, const PhGpioConfig &config) {
-  (void)pin;
-  return std::make_unique<MockGpioLine>(config.initialLevel);
+  // Only an output seeds the line; an input keeps whatever level was injected.
+  if (config.direction == PhPinDirection::Output) {
+    std::lock_guard<std::mutex> lock(_state->mutex);
+    _state->gpio[pin] = config.initialLevel;
+  }
+  return std::make_unique<MockGpioLine>(_state, pin);
 }
 
 std::unique_ptr<PhPwmChannel>
 PhMockPeripheralProvider::openPwm(int pin, const PhPwmConfig &config) {
-  (void)pin;
-  return std::make_unique<MockPwmChannel>(config);
+  return std::make_unique<MockPwmChannel>(_state, pin, config);
+}
+
+void PhMockPeripheralProvider::setPinLevel(int pin, bool level) {
+  std::lock_guard<std::mutex> lock(_state->mutex);
+  _state->gpio[pin] = level;
+}
+
+bool PhMockPeripheralProvider::pinLevel(int pin) const {
+  std::lock_guard<std::mutex> lock(_state->mutex);
+  auto it = _state->gpio.find(pin);
+  return it != _state->gpio.end() && it->second;
+}
+
+float PhMockPeripheralProvider::pwmDuty(int pin) const {
+  std::lock_guard<std::mutex> lock(_state->mutex);
+  auto it = _state->pwm.find(pin);
+  return it != _state->pwm.end() ? it->second : 0.0f;
 }

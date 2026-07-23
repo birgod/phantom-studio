@@ -11,9 +11,10 @@ struct PhPeripheralServer::Impl {
   std::unordered_map<std::string, std::shared_ptr<PhPeripheralProvider>>
       providers;
   std::string active;
-  // Open GPIO lines keyed by logical pin. Ordered map so ownership is easy to
-  // reason about; access is guarded by `mutex`.
+  // Open GPIO lines / PWM channels keyed by logical pin. Ordered maps so
+  // ownership is easy to reason about; access is guarded by `mutex`.
   std::map<int, std::unique_ptr<PhGpioLine>> lines;
+  std::map<int, std::unique_ptr<PhPwmChannel>> pwm;
 
   PhPeripheralProvider *activeProvider() const {
     auto it = providers.find(active);
@@ -33,7 +34,8 @@ bool PhPeripheralServer::initialize() {
 
 void PhPeripheralServer::finalize() {
   std::lock_guard<std::mutex> lock(_impl->mutex);
-  _impl->lines.clear(); // release every held line first
+  _impl->pwm.clear();   // release every held channel/line before their provider
+  _impl->lines.clear();
   _impl->providers.clear();
   _impl->active.clear();
 }
@@ -57,7 +59,8 @@ void PhPeripheralServer::unregisterProvider(const std::string &name) {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   _impl->providers.erase(name);
   if (_impl->active == name) {
-    _impl->lines.clear(); // lines belong to the departing provider
+    _impl->pwm.clear(); // handles belong to the departing provider
+    _impl->lines.clear();
     _impl->active = _impl->providers.empty()
                         ? std::string{}
                         : _impl->providers.begin()->first;
@@ -82,7 +85,8 @@ void PhPeripheralServer::setActiveProvider(const std::string &name) {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   if (!_impl->providers.contains(name) || _impl->active == name)
     return;
-  _impl->lines.clear(); // lines belong to the previously active provider
+  _impl->pwm.clear(); // handles belong to the previously active provider
+  _impl->lines.clear();
   _impl->active = name;
 }
 
@@ -135,6 +139,47 @@ bool PhPeripheralServer::readGpio(int pin, bool &level) {
   if (it == _impl->lines.end())
     return false;
   return it->second->read(level);
+}
+
+bool PhPeripheralServer::acquirePwm(int pin, const PhPwmConfig &config) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  if (_impl->pwm.contains(pin))
+    return false; // exclusive: already held
+  PhPeripheralProvider *provider = _impl->activeProvider();
+  if (!provider)
+    return false;
+  auto channel = provider->openPwm(pin, config);
+  if (!channel)
+    return false; // provider has no PWM for this pin
+  channel->enable(true);
+  _impl->pwm.emplace(pin, std::move(channel));
+  return true;
+}
+
+void PhPeripheralServer::releasePwm(int pin) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  _impl->pwm.erase(pin);
+}
+
+bool PhPeripheralServer::isPwmAcquired(int pin) const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->pwm.contains(pin);
+}
+
+bool PhPeripheralServer::setPwmDuty(int pin, float duty) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  auto it = _impl->pwm.find(pin);
+  if (it == _impl->pwm.end())
+    return false;
+  return it->second->setDuty(duty);
+}
+
+bool PhPeripheralServer::setPwmFrequency(int pin, int frequencyHz) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  auto it = _impl->pwm.find(pin);
+  if (it == _impl->pwm.end())
+    return false;
+  return it->second->setFrequency(frequencyHz);
 }
 
 // Shared pin-header enums, reflected once for every peripheral node's editor.
