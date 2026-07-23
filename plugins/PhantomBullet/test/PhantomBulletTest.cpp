@@ -1,8 +1,10 @@
 #include "PhBulletPlugin.hpp"
 #include "PhBulletProvider.hpp"
 #include <PhEngine.hpp>
+#include <PhMesh3d.hpp>
 #include <PhPhysicsServer.hpp>
 #include <PhPhysicsWorld.hpp>
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <numbers>
@@ -68,6 +70,21 @@ void addGround(PhPhysicsSceneSnapshot &snapshot) {
   body.nodeId = "ground-node";
   body.motion = PhPhysicsBodyMotion::Static;
   snapshot.bodies.push_back(body);
+}
+
+std::shared_ptr<PhMesh3d> makeBoxHullMesh(const PhVector3f &halfExtents) {
+  std::array<PhMesh3d::Vertex, 8> vertices{};
+  size_t index = 0;
+  for (float x : {-halfExtents.x(), halfExtents.x()})
+    for (float y : {-halfExtents.y(), halfExtents.y()})
+      for (float z : {-halfExtents.z(), halfExtents.z()})
+        vertices[index++].position = {x, y, z};
+  auto mesh = std::make_shared<PhMesh3d>();
+  mesh->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  sizeof(vertices)),
+      static_cast<uint32_t>(vertices.size()));
+  return mesh;
 }
 } // namespace
 
@@ -188,6 +205,100 @@ TEST(PhantomBulletWorldTest, BodyLandsAndPublishesContact) {
   const auto contacts = world->drainContactEvents();
   EXPECT_FALSE(contacts.empty());
   EXPECT_TRUE(world->drainContactEvents().empty());
+}
+
+TEST(PhantomBulletWorldTest, ZeroMarginDoesNotInflateSmallConvexHulls) {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.gravity.setZero();
+
+  constexpr float halfExtent = 0.0095f;
+  constexpr float clearance = 0.0002f;
+  PhCollisionShapeDesc shape;
+  shape.shapeId = "cubelet";
+  shape.type = PhCollisionShapeType::ConvexHull;
+  shape.mesh = makeBoxHullMesh(PhVector3f(halfExtent, halfExtent, halfExtent));
+  snapshot.shapes.push_back(shape);
+
+  PhPhysicsMaterialDesc material;
+  material.materialId = "material";
+  material.restitution = 0.0f;
+  snapshot.materials.push_back(material);
+
+  for (int i = 0; i < 2; ++i) {
+    const std::string suffix = std::to_string(i);
+    PhPhysicsBodyDesc body;
+    body.bodyId = "body-" + suffix;
+    body.nodeId = "node-" + suffix;
+    body.motion = PhPhysicsBodyMotion::Dynamic;
+    body.mass = 0.00253704f;
+    body.worldTransform.setPosition(
+        {i * (2.0f * halfExtent + clearance), 0.0f, 0.0f});
+    snapshot.bodies.push_back(body);
+
+    PhPhysicsColliderDesc collider;
+    collider.colliderId = "collider-" + suffix;
+    collider.nodeId = body.nodeId;
+    collider.bodyId = body.bodyId;
+    collider.shapeId = shape.shapeId;
+    collider.materialId = material.materialId;
+    collider.contactMargin = 0.0f;
+    snapshot.colliders.push_back(collider);
+  }
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  ASSERT_EQ(writeBack.bodies.size(), 2u);
+  for (const auto &body : writeBack.bodies) {
+    EXPECT_NEAR(body.linearVelocity.norm(), 0.0f, 1e-6f);
+    EXPECT_NEAR(body.angularVelocity.norm(), 0.0f, 1e-6f);
+  }
+  EXPECT_TRUE(world->drainContactEvents().empty());
+}
+
+TEST(PhantomBulletWorldTest, BallJointDampingSettlesRelativeRotation) {
+  auto makeSnapshot = [](float damping) {
+    auto snapshot = makeFallingBoxSnapshot();
+    snapshot.world.gravity.setZero();
+    snapshot.bodies[0].worldTransform.setPosition({});
+    snapshot.bodies[0].angularVelocity = {1.0f, 2.0f, 3.0f};
+
+    PhPhysicsBodyDesc mount;
+    mount.bodyId = "mount";
+    mount.nodeId = "mount";
+    mount.motion = PhPhysicsBodyMotion::Static;
+    snapshot.bodies.push_back(mount);
+
+    PhPhysicsJointDesc joint;
+    joint.jointId = "ball";
+    joint.bodyId = "box-body";
+    joint.connectedBodyId = "mount";
+    joint.type = PhPhysicsJointType::Ball;
+    joint.damping = damping;
+    snapshot.joints.push_back(joint);
+    return snapshot;
+  };
+
+  PhBulletProvider provider;
+  auto finalSpeed = [&](float damping) {
+    auto snapshot = makeSnapshot(damping);
+    auto world = provider.createWorld(snapshot.world);
+    world->rebuild(snapshot);
+    for (int i = 0; i < 60; ++i)
+      world->step(1.0 / 60.0);
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    const auto *body = findBody(writeBack, "box-body");
+    EXPECT_NE(body, nullptr);
+    return body ? body->angularVelocity.norm() : 0.0f;
+  };
+
+  EXPECT_GT(finalSpeed(0.0f), 3.0f);
+  EXPECT_LT(finalSpeed(1.0f), 0.05f);
 }
 
 TEST(PhantomBulletWorldTest, HingeHoldsBodyToParent) {

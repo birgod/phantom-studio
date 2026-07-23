@@ -106,7 +106,11 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
            << ':' << joint.anchor.transpose() << ':' << joint.axis.transpose()
-           << ':' << joint.lowerLimit << ':' << joint.upperLimit << ';';
+           << ':' << joint.lowerLimit << ':' << joint.upperLimit << ':'
+           << joint.motorEnabled << ':' << joint.motorTarget << ':'
+           << joint.motorStrength << ':' << joint.damping << ':'
+           << joint.stiffness << ':' << joint.springReference << ':'
+           << joint.armature << ':' << joint.frictionLoss << ';';
   for (const auto &tendon : snapshot.tendons) {
     stream << 't' << tendon.tendonId << ':' << tendon.minLength << ':'
            << tendon.maxLength;
@@ -164,6 +168,15 @@ struct PhBulletWorld::Impl {
     btScalar gain = 0;
   };
 
+  struct JointDampingRecord {
+    PhPhysicsJointType type = PhPhysicsJointType::Hinge;
+    BodyRecord *parent = nullptr;
+    BodyRecord *child = nullptr;
+    btVector3 childLocalAxis{0, 1, 0};
+    btScalar damping = 0;
+    btScalar frictionLoss = 0;
+  };
+
   struct JointCouplingRecord {
     JointConstraintRecord *dependent = nullptr;
     JointConstraintRecord *driver = nullptr;
@@ -187,6 +200,8 @@ struct PhBulletWorld::Impl {
     solverInfo.m_numIterations = 20;
     solverInfo.m_splitImpulse = true;
     solverInfo.m_splitImpulsePenetrationThreshold = btScalar(0);
+    // Ignore sub-0.05 mm penetration noise in tightly packed mechanisms.
+    solverInfo.m_linearSlop = btScalar(5e-5);
   }
 
   ~Impl() { clear(); }
@@ -201,6 +216,7 @@ struct PhBulletWorld::Impl {
     bodiesById.clear();
     tendonLegs.clear();
     jointConstraintsById.clear();
+    jointDamping.clear();
     jointActuators.clear();
     jointCouplings.clear();
     adhesionForceByBody.clear();
@@ -328,11 +344,25 @@ struct PhBulletWorld::Impl {
       auto *shape = createShape(shapeIt->second, motion);
       if (!shape)
         continue;
-      if (collider.contactMargin > 0.0f)
+      const bool rawConvexHull =
+          shapeIt->second.type == PhCollisionShapeType::ConvexHull ||
+          shapeIt->second.type == PhCollisionShapeType::Ellipsoid ||
+          (shapeIt->second.type == PhCollisionShapeType::TriangleMesh &&
+           motion != PhPhysicsBodyMotion::Static);
+      if (rawConvexHull) {
+        // Unlike Bullet's box/cylinder primitives, btConvexHullShape does not
+        // subtract its collision margin from the authored vertices. Leaving
+        // even a "safe" default margin therefore inflates the actual surface.
+        // Small, tightly packed mechanisms such as MuJoCo's 19 mm cubelets
+        // start overlapped and fight their joints. The portable contract says
+        // zero means no ahead-of-touching contact, so keep the hull exact.
+        shape->setMargin(
+            std::max(btScalar(0), btScalar(collider.contactMargin)));
+      } else if (collider.contactMargin > 0.0f) {
         shape->setMargin(collider.contactMargin);
-      else if (shape->isConvex() &&
-               shapeIt->second.type != PhCollisionShapeType::Sphere &&
-               shapeIt->second.type != PhCollisionShapeType::Capsule) {
+      } else if (shape->isConvex() &&
+                 shapeIt->second.type != PhCollisionShapeType::Sphere &&
+                 shapeIt->second.type != PhCollisionShapeType::Capsule) {
         btVector3 minimum, maximum;
         shape->getAabb(btTransform::getIdentity(), minimum, maximum);
         const btVector3 halfExtents = (maximum - minimum) * btScalar(0.5);
@@ -1020,12 +1050,53 @@ struct PhBulletWorld::Impl {
         auto *constraintPointer = constraint.get();
         world->addConstraint(constraint.get(), true);
         constraints.push_back(std::move(constraint));
+        if ((joint.type == PhPhysicsJointType::Hinge ||
+             joint.type == PhPhysicsJointType::Ball) &&
+            (joint.damping > 0.0f || joint.frictionLoss > 0.0f)) {
+          jointDamping.push_back(
+              {joint.type, &parentIt->second, &childIt->second,
+               childPhysicsWorld.getBasis().transpose() * worldAxis,
+               btScalar(joint.damping), btScalar(joint.frictionLoss)});
+        }
         if (joint.type == PhPhysicsJointType::Hinge ||
             joint.type == PhPhysicsJointType::Slider)
           jointConstraintsById[joint.jointId] = {
               constraintPointer, joint.type,       worldAxis,
               &parentIt->second, &childIt->second, joint.initialPosition};
       }
+    }
+  }
+
+  void applyJointDamping(btScalar timestep) {
+    for (const auto &joint : jointDamping) {
+      auto &parent = *joint.parent->body;
+      auto &child = *joint.child->body;
+      btVector3 relativeVelocity =
+          child.getAngularVelocity() - parent.getAngularVelocity();
+      if (joint.type == PhPhysicsJointType::Hinge) {
+        const btVector3 axis =
+            child.getWorldTransform().getBasis() * joint.childLocalAxis;
+        relativeVelocity = axis * relativeVelocity.dot(axis);
+      }
+      const btScalar speed = relativeVelocity.length();
+      if (speed <= SIMD_EPSILON)
+        continue;
+
+      const btVector3 direction = relativeVelocity / speed;
+      const btScalar inverseEffectiveInertia =
+          parent.computeAngularImpulseDenominator(direction) +
+          child.computeAngularImpulseDenominator(direction);
+      if (inverseEffectiveInertia <= SIMD_EPSILON)
+        continue;
+      const btScalar requestedImpulse =
+          (joint.damping * speed + joint.frictionLoss) * timestep;
+      const btScalar impulseMagnitude =
+          std::min(requestedImpulse, speed / inverseEffectiveInertia);
+      const btVector3 impulse = direction * impulseMagnitude;
+      child.applyTorqueImpulse(-impulse);
+      parent.applyTorqueImpulse(impulse);
+      child.activate(true);
+      parent.activate(true);
     }
   }
 
@@ -1071,6 +1142,7 @@ struct PhBulletWorld::Impl {
   std::vector<std::unique_ptr<btTypedConstraint>> constraints;
   std::vector<TendonLeg> tendonLegs;
   std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
+  std::vector<JointDampingRecord> jointDamping;
   std::vector<JointActuatorRecord> jointActuators;
   std::vector<JointCouplingRecord> jointCouplings;
   std::unordered_map<std::string, btScalar> adhesionForceByBody;
@@ -1136,6 +1208,7 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->applyJointActuators(timestep);
     _impl->solveTendons(timestep);
     _impl->world->stepSimulation(timestep, 0, timestep);
+    _impl->applyJointDamping(timestep);
     _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);
   }
