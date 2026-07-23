@@ -8,6 +8,8 @@
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
 #include <PhEngine.hpp>
+#include <PhImage.hpp>
+#include <PhImageTextureResource.hpp>
 #include <PhJointComponent3d.hpp>
 #include <PhJointCouplingComponent3d.hpp>
 #include <PhMaterial3dResource.hpp>
@@ -18,17 +20,18 @@
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPhysicsMaterialResource.hpp>
+#include <PhPhysicsServer.hpp>
 #include <PhPhysicsWorld.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
-#include <PhPhysicsServer.hpp>
 #include <PhResourceServer.hpp>
-#include <PhSceneRuntime.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
+#include <PhSceneRuntime.hpp>
 #include <PhTendonComponent3d.hpp>
 #include <PhTextureResource.hpp>
 #include <PhTransform.hpp>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -37,6 +40,7 @@
 #include <memory>
 #include <mujoco/mujoco.h>
 #include <numbers>
+#include <set>
 
 namespace {
 
@@ -1130,6 +1134,116 @@ TEST(PhantomMujocoImportTest, PublishesTexturesAndWiresThemToMaterials) {
   EXPECT_TRUE(anyAlbedo);
 }
 
+// MuJoCo's default texture type is a cube map. The official 3x3x3 cube model
+// relies on this: each cubelet image is a 3x4 grid whose populated cells are
+// assigned to selected cube faces. Phantom currently renders Texture2D, so the
+// importer must flatten those faces and generate matching UVs for a mesh that
+// did not author any.
+TEST(PhantomMujocoImportTest, FlattensCubeTexturesAndGeneratesMeshUvs) {
+  const auto directory =
+      std::filesystem::temp_directory_path() /
+      ("phantom_mujoco_cube_texture_" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  const auto assets = directory / "assets";
+  ASSERT_TRUE(std::filesystem::create_directories(assets));
+
+  constexpr int faceSize = 4;
+  PhImage source(faceSize * 4, faceSize * 3, PhPixelFormat::RGB8);
+  source.fill(0, 0, 0);
+  const std::array<PhColor, 6> colors = {
+      PhColor(1.0f, 0.0f, 0.0f), PhColor(0.0f, 1.0f, 0.0f),
+      PhColor(0.0f, 0.0f, 1.0f), PhColor(1.0f, 1.0f, 0.0f),
+      PhColor(1.0f, 0.0f, 1.0f), PhColor(0.0f, 1.0f, 1.0f)};
+  // .U..LFRB.D..: face order in the compiled model is R,L,U,D,F,B.
+  const std::array<int, 6> gridCells = {6, 4, 1, 9, 5, 7};
+  for (int face = 0; face < 6; ++face) {
+    const int cell = gridCells[static_cast<size_t>(face)];
+    const int ox = (cell % 4) * faceSize;
+    const int oy = (cell / 4) * faceSize;
+    for (int y = 0; y < faceSize; ++y)
+      for (int x = 0; x < faceSize; ++x)
+        source.setPixel(ox + x, oy + y, colors[static_cast<size_t>(face)]);
+  }
+  const auto texturePath = assets / "faces.png";
+  ASSERT_TRUE(source.save(texturePath.string().c_str()));
+
+  const auto modelPath = directory / "cube.xml";
+  std::ofstream(modelPath) << R"MJCF(
+<mujoco model="cube_texture">
+  <compiler texturedir="assets"/>
+  <asset>
+    <texture file="faces.png" gridsize="3 4" gridlayout=".U..LFRB.D.."/>
+    <material name="faces" texture="faces"/>
+    <mesh name="cube"
+          vertex="-1 -1 -1  1 -1 -1  -1 1 -1  1 1 -1
+                  -1 -1  1  1 -1  1  -1 1  1  1 1  1"/>
+  </asset>
+  <worldbody>
+    <geom name="cubelet" type="mesh" mesh="cube" material="faces"/>
+  </worldbody>
+</mujoco>
+)MJCF";
+
+  auto container = std::make_shared<PhMujocoContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(modelPath.string()));
+  ASSERT_EQ(container->getTextureCount(), 1u);
+  auto material =
+      container->getMaterial(PhMujocoContainer3dResource::materialId(0));
+  ASSERT_NE(material, nullptr);
+  auto *texture =
+      dynamic_cast<PhImageTextureResource *>(material->getAlbedoMap().get());
+  ASSERT_NE(texture, nullptr);
+  const auto atlas = texture->getImage();
+  ASSERT_NE(atlas, nullptr);
+  EXPECT_EQ(atlas->width(), 3 * (faceSize + 2));
+  EXPECT_EQ(atlas->height(), 2 * (faceSize + 2));
+  for (int face = 0; face < 6; ++face) {
+    const int tileSize = faceSize + 2;
+    const int x = (face % 3) * tileSize + 1 + faceSize / 2;
+    const int y = (face / 3) * tileSize + 1 + faceSize / 2;
+    const PhColor actual = atlas->getPixel(x, y);
+    const PhColor expected = colors[static_cast<size_t>(face)];
+    EXPECT_NEAR(actual.r, expected.r, 0.01f);
+    EXPECT_NEAR(actual.g, expected.g, 0.01f);
+    EXPECT_NEAR(actual.b, expected.b, 0.01f);
+  }
+
+  const auto mesh = container->getMesh(PhMujocoContainer3dResource::meshId(0));
+  ASSERT_NE(mesh, nullptr);
+  ASSERT_EQ(mesh->getVertexData().size(),
+            mesh->getVertexCount() * sizeof(PhMesh3d::Vertex));
+  const auto *vertices =
+      reinterpret_cast<const PhMesh3d::Vertex *>(mesh->getVertexData().data());
+  std::set<std::pair<int, int>> usedTiles;
+  for (uint32_t i = 0; i < mesh->getVertexCount(); ++i) {
+    const auto uv = vertices[i].texCoord;
+    EXPECT_GT(uv.x(), 0.0f);
+    EXPECT_LT(uv.x(), 1.0f);
+    EXPECT_GT(uv.y(), 0.0f);
+    EXPECT_LT(uv.y(), 1.0f);
+    usedTiles.emplace(std::min(static_cast<int>(uv.x() * 3.0f), 2),
+                      std::min(static_cast<int>(uv.y() * 2.0f), 1));
+  }
+  EXPECT_EQ(usedTiles.size(), 6u);
+
+  // A direct file import (without AssetServer registration) must retain the
+  // same textured material too.
+  std::unique_ptr<PhNode3d> root(importMujocoScene(modelPath.string()));
+  ASSERT_NE(root, nullptr);
+  auto *cubelet = findDescendant(root.get(), "cubelet");
+  ASSERT_NE(cubelet, nullptr);
+  auto *renderer = cubelet->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto *directMaterial = dynamic_cast<PhPbrMaterial3dResource *>(
+      renderer->getMaterials()[0].get());
+  ASSERT_NE(directMaterial, nullptr);
+  EXPECT_NE(directMaterial->getAlbedoMap().get(), nullptr);
+
+  std::filesystem::remove_all(directory);
+}
+
 // A collision geom (group 3+) that overlaps a visual one must not be rendered
 // -- otherwise it z-fights with and hides the surface it wraps. It keeps
 // colliding.
@@ -1643,7 +1757,8 @@ TEST(PhantomMujocoImportTest, ImportsAdhesionActuatorAsBodyTarget) {
   ASSERT_NE(adhesion, nullptr);
   EXPECT_NEAR(adhesion->gain, 5.0f, 1e-4f);
 
-  // And the MuJoCo backend rebuilds and simulates it without failing to compile.
+  // And the MuJoCo backend rebuilds and simulates it without failing to
+  // compile.
   PhMujocoProvider provider;
   auto world = provider.createWorld(snapshot.world);
   ASSERT_NE(world, nullptr);
@@ -2115,9 +2230,8 @@ TEST(PhantomMujocoImportTest, ImportsPositionServoWithGain) {
 // drops too far and creeps sideways. Reproducing the servos makes the Phantom
 // pipeline match the original model loaded straight into MuJoCo.
 TEST(PhantomMujocoImportTest, ServoHeldSphereMatchesReference) {
-  const char *path =
-      "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
-      "active_adhesion.xml";
+  const char *path = "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
+                     "active_adhesion.xml";
   if (!std::filesystem::exists(path))
     GTEST_SKIP() << "active_adhesion.xml not present";
 
@@ -2313,9 +2427,8 @@ TEST(PhantomMujocoImportTest, MultiJointBodyIsNotDuplicated) {
 // spread-out settled positions -- which reads as contacts "happening in empty
 // space" relative to where the first play showed them landing.
 TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
-  const char *path =
-      "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
-      "active_adhesion.xml";
+  const char *path = "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
+                     "active_adhesion.xml";
   if (!std::filesystem::exists(path))
     GTEST_SKIP() << "active_adhesion.xml not present";
 
@@ -2398,8 +2511,9 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
       maxDist = std::max(maxDist, d);
     }
     rms = std::sqrt(rms / balls.size());
-    fprintf(stderr, "%s: centroid=(%.4f,%.4f,%.4f) spread(rms)=%.4f "
-                    "farthestFromCentroid=%.4f\n",
+    fprintf(stderr,
+            "%s: centroid=(%.4f,%.4f,%.4f) spread(rms)=%.4f "
+            "farthestFromCentroid=%.4f\n",
             label, centroid.x(), centroid.y(), centroid.z(), rms, maxDist);
     return std::pair{rms, maxDist};
   };
@@ -2435,12 +2549,14 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
   const std::vector<PhVector3f> session1 = runSession("session 1");
   const auto [rms1, farthest1] = pileStats("session 1 end (all balls)");
   runtime.stop();
-  const PhVector3f afterStop = ballLocalPos("after stop (should == import pos)");
+  const PhVector3f afterStop =
+      ballLocalPos("after stop (should == import pos)");
   assertSettingsSurvive("after stop");
 
   EXPECT_NEAR((afterStop - importPos).norm(), 0.0f, 1e-4f)
       << "Stop did not restore the ball to its import-time position -- "
-         "session 1 ended at " << session1.back().transpose();
+         "session 1 ended at "
+      << session1.back().transpose();
 
   // Session 2: Start again from the (supposedly) restored baseline. If the
   // rebuilt model, the restored transform, or the restored velocity differ
@@ -2482,11 +2598,10 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
       firstDivergentStep = static_cast<int>(i);
   }
   fprintf(stderr, "trajectory max divergence = %.4f%s\n", maxDivergence,
-          firstDivergentStep >= 0
-              ? (" (first exceeds 1cm at step " +
-                 std::to_string(firstDivergentStep) + ")")
-                    .c_str()
-              : "");
+          firstDivergentStep >= 0 ? (" (first exceeds 1cm at step " +
+                                     std::to_string(firstDivergentStep) + ")")
+                                        .c_str()
+                                  : "");
   // Same scene, same starting state, same regenerated model -> the two
   // sessions' trajectories should be bit-for-bit identical, not merely close.
   // A wide tolerance here would let the settings-loss regression back in

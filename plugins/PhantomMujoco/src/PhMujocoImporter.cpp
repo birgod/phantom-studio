@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -161,10 +162,96 @@ makeCollisionShape(int geomType, const mjtNum *size) {
   return shape;
 }
 
+struct CubeAtlasUv {
+  int face = 0;
+  float u = 0.5f;
+  float v = 0.5f;
+};
+
+int cubeFace(const float *p) {
+  const float x = p[0], y = p[1], z = p[2];
+  const float ax = std::abs(x), ay = std::abs(y), az = std::abs(z);
+  if (ax >= ay && ax >= az)
+    return x >= 0.0f ? 0 : 1;
+  if (ay >= az)
+    return y >= 0.0f ? 2 : 3;
+  return z >= 0.0f ? 4 : 5;
+}
+
+// Match OpenGL cube-map coordinates in MuJoCo's classic renderer. The model's
+// face data is stored in +X,-X,+Y,-Y,+Z,-Z order. `v` is converted from
+// OpenGL's bottom-left convention to the top-left convention used by Phantom's
+// 2D textures.
+CubeAtlasUv cubeAtlasUv(const float *p, int face) {
+  const float x = p[0], y = p[1], z = p[2];
+  CubeAtlasUv out;
+  float sc = 0.0f, tc = 0.0f, major = 1.0f;
+  out.face = face;
+  switch (face) {
+  case 0:
+    major = std::max(std::abs(x), 1e-12f);
+    sc = -z;
+    tc = -y;
+    break;
+  case 1:
+    major = std::max(std::abs(x), 1e-12f);
+    sc = z;
+    tc = -y;
+    break;
+  case 2:
+    major = std::max(std::abs(y), 1e-12f);
+    sc = x;
+    tc = z;
+    break;
+  case 3:
+    major = std::max(std::abs(y), 1e-12f);
+    sc = x;
+    tc = -z;
+    break;
+  case 4:
+    major = std::max(std::abs(z), 1e-12f);
+    sc = x;
+    tc = -y;
+    break;
+  default:
+    major = std::max(std::abs(z), 1e-12f);
+    sc = -x;
+    tc = -y;
+    break;
+  }
+  out.u = std::clamp(0.5f * (sc / major + 1.0f), 0.0f, 1.0f);
+  out.v = std::clamp(0.5f * (1.0f - tc / major), 0.0f, 1.0f);
+  return out;
+}
+
+PhVector2f atlasUv(const CubeAtlasUv &uv, int faceSize) {
+  constexpr int columns = 3;
+  constexpr int rows = 2;
+  const int tileSize = faceSize + 2;
+  const int atlasWidth = columns * tileSize;
+  const int atlasHeight = rows * tileSize;
+  const int tileX = (uv.face % columns) * tileSize;
+  const int tileY = (uv.face / columns) * tileSize;
+  const float x = static_cast<float>(tileX + 1) +
+                  uv.u * static_cast<float>(std::max(faceSize - 1, 0));
+  const float y = static_cast<float>(tileY + 1) +
+                  uv.v * static_cast<float>(std::max(faceSize - 1, 0));
+  return {(x + 0.5f) / static_cast<float>(atlasWidth),
+          (y + 0.5f) / static_cast<float>(atlasHeight)};
+}
+
+bool isCubeTexture(const mjModel *m, int texId) {
+  return texId >= 0 && texId < m->ntex &&
+         (m->tex_type[texId] == mjTEXTURE_CUBE ||
+          m->tex_type[texId] == mjTEXTURE_SKYBOX);
+}
+
 // Convert a MuJoCo mesh (compiled vertices/faces) into a Phantom mesh, with
-// smooth per-vertex normals accumulated from the faces.
-std::shared_ptr<PhMesh3dResource> buildMeshFromModel(const mjModel *m,
-                                                     int meshId) {
+// smooth per-vertex normals accumulated from the faces. Cube textures are
+// flattened to a guarded 3x2 atlas, so their direction coordinates are emitted
+// here as ordinary 2D UVs.
+std::shared_ptr<PhMesh3dResource>
+buildMeshFromModel(const mjModel *m, int meshId, int textureId = -1) {
   if (meshId < 0 || meshId >= m->nmesh)
     return nullptr;
   const int vadr = m->mesh_vertadr[meshId];
@@ -203,7 +290,10 @@ std::shared_ptr<PhMesh3dResource> buildMeshFromModel(const mjModel *m,
   // vertex can carry different UVs on different faces. Expand to per-corner
   // vertices when the mesh is textured; otherwise keep the shared index buffer.
   const int tcadr = m->mesh_texcoordadr[meshId];
-  const bool hasUv = tcadr >= 0;
+  const bool cubeMapped = isCubeTexture(m, textureId);
+  const bool hasUv = tcadr >= 0 || cubeMapped;
+  const int cubeFaceSize =
+      cubeMapped ? std::max(m->tex_width[textureId], 1) : 0;
 
   auto mesh = std::make_shared<PhMesh3d>();
   std::vector<uint32_t> indices(static_cast<size_t>(fnum) * 3);
@@ -211,15 +301,32 @@ std::shared_ptr<PhMesh3dResource> buildMeshFromModel(const mjModel *m,
     std::vector<PhMesh3d::Vertex> expanded(static_cast<size_t>(fnum) * 3);
     for (int f = 0; f < fnum; ++f) {
       const int *face = m->mesh_face + 3 * (fadr + f);
-      const int *ftc = m->mesh_facetexcoord + 3 * (fadr + f);
+      const int *ftc =
+          cubeMapped ? nullptr : m->mesh_facetexcoord + 3 * (fadr + f);
+      int cubeFaceIndex = -1;
+      if (cubeMapped) {
+        float centroid[3] = {};
+        for (int k = 0; k < 3; ++k) {
+          const float *p = m->mesh_vert + 3 * (vadr + face[k]);
+          centroid[0] += p[0];
+          centroid[1] += p[1];
+          centroid[2] += p[2];
+        }
+        cubeFaceIndex = cubeFace(centroid);
+      }
       for (int k = 0; k < 3; ++k) {
         const size_t out = static_cast<size_t>(3 * f + k);
         PhMesh3d::Vertex v = verts[static_cast<uint32_t>(face[k])];
-        const float *t = m->mesh_texcoord + 2 * (tcadr + ftc[k]);
-        // MuJoCo already flips V into top-left origin at mesh load (and stores
-        // texture rows top-to-bottom), which is the convention the renderer
-        // samples with -- so the texcoords are used as-is, no second flip.
-        v.texCoord = {t[0], t[1]};
+        if (cubeMapped) {
+          const float *p = m->mesh_vert + 3 * (vadr + face[k]);
+          v.texCoord = atlasUv(cubeAtlasUv(p, cubeFaceIndex), cubeFaceSize);
+        } else {
+          const float *t = m->mesh_texcoord + 2 * (tcadr + ftc[k]);
+          // MuJoCo already flips V into top-left origin at mesh load (and
+          // stores texture rows top-to-bottom), which is the convention the
+          // renderer samples with -- so the texcoords are used as-is.
+          v.texCoord = {t[0], t[1]};
+        }
         expanded[out] = v;
         indices[out] = static_cast<uint32_t>(out);
       }
@@ -303,8 +410,9 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
       matId >= 0 ? m->mat_rgba + 4 * matId : m->geom_rgba + 4 * geomIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
-  // A geom rgba with alpha below one (MJCF's translucent walls) blends: mark the
-  // material transparent so it renders in the alpha pass rather than opaque.
+  // A geom rgba with alpha below one (MJCF's translucent walls) blends: mark
+  // the material transparent so it renders in the alpha pass rather than
+  // opaque.
   if (rgba[3] < 1.0f)
     material->setTransparent(true);
   // Mesh geoms are solid, closed surfaces (e.g. a thin card whose far side
@@ -315,8 +423,8 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
   return material;
 }
 
-// The 2D albedo texture a geom's material samples, or -1. Cube/skybox textures
-// are not surface albedo, so they are left out.
+// The albedo texture a geom's material samples, or -1. MuJoCo uses cube maps
+// as ordinary surface textures too; those are flattened into a 2D atlas below.
 int geomAlbedoTexId(const mjModel *m, int geomIndex) {
   const int matId = m->geom_matid[geomIndex];
   if (matId < 0)
@@ -324,7 +432,11 @@ int geomAlbedoTexId(const mjModel *m, int geomIndex) {
   int texId = m->mat_texid[matId * mjNTEXROLE + mjTEXROLE_RGB];
   if (texId < 0)
     texId = m->mat_texid[matId * mjNTEXROLE + mjTEXROLE_RGBA];
-  if (texId < 0 || texId >= m->ntex || m->tex_type[texId] != mjTEXTURE_2D)
+  if (texId < 0 || texId >= m->ntex)
+    return -1;
+  const int type = m->tex_type[texId];
+  if (type != mjTEXTURE_2D && type != mjTEXTURE_CUBE &&
+      type != mjTEXTURE_SKYBOX)
     return -1;
   return texId;
 }
@@ -336,15 +448,56 @@ bool isRenderableGeom(const mjModel *m, int geomIndex) {
   return m->geom_group[geomIndex] < 3;
 }
 
-// Lift a MuJoCo 2D texture (decoded into the model) into an engine image.
+// Lift a MuJoCo texture (decoded into the model) into an engine image. Cube
+// faces are stored consecutively by MuJoCo; flatten them into a guarded 3x2
+// atlas because Phantom's PBR material currently samples Texture2D.
 std::shared_ptr<PhImage> buildTextureImage(const mjModel *m, int texId) {
   const int w = m->tex_width[texId];
   const int h = m->tex_height[texId];
   const int nch = m->tex_nchannel[texId];
   if (w <= 0 || h <= 0 || (nch != 3 && nch != 4))
     return nullptr;
-  auto image = std::make_shared<PhImage>(
-      w, h, nch == 4 ? PhPixelFormat::RGBA8 : PhPixelFormat::RGB8);
+  const auto format = nch == 4 ? PhPixelFormat::RGBA8 : PhPixelFormat::RGB8;
+  if (isCubeTexture(m, texId)) {
+    const bool repeatedFace = h == w;
+    if (!repeatedFace && h < 6 * w)
+      return nullptr;
+    constexpr int columns = 3;
+    constexpr int rows = 2;
+    const int tileSize = w + 2;
+    auto image =
+        std::make_shared<PhImage>(columns * tileSize, rows * tileSize, format);
+    const uint8_t *source = m->tex_data + m->tex_adr[texId];
+    uint8_t *destination = image->data();
+    const int destinationWidth = image->width();
+    const size_t faceBytes =
+        static_cast<size_t>(w) * static_cast<size_t>(w) * nch;
+    for (int face = 0; face < 6; ++face) {
+      const uint8_t *faceSource =
+          source + (repeatedFace ? 0 : static_cast<size_t>(face) * faceBytes);
+      const int tileX = (face % columns) * tileSize;
+      const int tileY = (face / columns) * tileSize;
+      // Duplicate the edge texels into a one-pixel guard. Linear sampling at a
+      // cube edge then stays on that face instead of bleeding from its atlas
+      // neighbour.
+      for (int y = -1; y <= w; ++y) {
+        const int sourceY = std::clamp(y, 0, w - 1);
+        for (int x = -1; x <= w; ++x) {
+          const int sourceX = std::clamp(x, 0, w - 1);
+          const size_t sourceOffset =
+              (static_cast<size_t>(sourceY) * w + sourceX) * nch;
+          const size_t destinationOffset =
+              (static_cast<size_t>(tileY + y + 1) * destinationWidth + tileX +
+               x + 1) *
+              nch;
+          std::memcpy(destination + destinationOffset,
+                      faceSource + sourceOffset, static_cast<size_t>(nch));
+        }
+      }
+    }
+    return image;
+  }
+  auto image = std::make_shared<PhImage>(w, h, format);
   std::memcpy(image->data(), m->tex_data + m->tex_adr[texId],
               static_cast<size_t>(w) * static_cast<size_t>(h) *
                   static_cast<size_t>(nch));
@@ -353,10 +506,10 @@ std::shared_ptr<PhImage> buildTextureImage(const mjModel *m, int texId) {
 
 // Gear, control range, and the control law, shared by every transmission an
 // actuator can drive. MuJoCo's <position>/<velocity> are fixed-gain servos with
-// an affine bias (biasprm[1] = -kp for position, biasprm[2] = -kv for velocity);
-// a plain <motor> has no bias. Detecting this is what makes a position servo
-// hold its target instead of applying zero force at control 0 -- without it a
-// servo-held joint (an arm, a winch) swings free under gravity.
+// an affine bias (biasprm[1] = -kp for position, biasprm[2] = -kv for
+// velocity); a plain <motor> has no bias. Detecting this is what makes a
+// position servo hold its target instead of applying zero force at control 0 --
+// without it a servo-held joint (an arm, a winch) swings free under gravity.
 void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
                            int actuatorIndex) {
   actuator.setGear(static_cast<float>(m->actuator_gear[6 * actuatorIndex]));
@@ -406,8 +559,10 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
       continue; // collision-only geom: no visual resources
     const int geomType = model->geom_type[g];
     const bool isMesh = geomType == mjGEOM_MESH;
-    auto mesh = isMesh ? buildMeshFromModel(model, model->geom_dataid[g])
-                       : makeVisualMesh(geomType, model->geom_size + 3 * g);
+    const int textureId = geomAlbedoTexId(model, g);
+    auto mesh =
+        isMesh ? buildMeshFromModel(model, model->geom_dataid[g], textureId)
+               : makeVisualMesh(geomType, model->geom_size + 3 * g);
     if (!mesh)
       continue;
 
@@ -424,6 +579,10 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
         if (auto image = buildTextureImage(model, texId)) {
           auto imageTex = std::make_shared<PhImageTextureResource>();
           imageTex->setImage(std::move(image));
+          if (isCubeTexture(model, texId)) {
+            imageTex->setWrapU(PhTextureResource::WrapMode::ClampToEdge);
+            imageTex->setWrapV(PhTextureResource::WrapMode::ClampToEdge);
+          }
           const char *texName = mj_id2name(model, mjOBJ_TEXTURE, texId);
           const std::string texResId = "tex_" + std::to_string(texId);
           addTexture(texResId, texName ? texName : texResId, imageTex);
@@ -457,6 +616,16 @@ PhNode3d *importMujocoScene(const std::string &path,
                             PhMujocoContainer3dResource *visuals) {
   if (!looksLikeMjcf(path))
     return nullptr;
+
+  // Plain file imports do not have an AssetServer container to resolve. Build
+  // the same visual resources privately so textures are not lost merely
+  // because the caller did not first register the MJCF as an asset.
+  std::shared_ptr<PhMujocoContainer3dResource> inlineVisuals;
+  if (!visuals) {
+    inlineVisuals = std::make_shared<PhMujocoContainer3dResource>();
+    if (inlineVisuals->loadSource(path))
+      visuals = inlineVisuals.get();
+  }
 
   char error[1024] = {};
   mjModel *model = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
@@ -654,8 +823,8 @@ PhNode3d *importMujocoScene(const std::string &path,
       const int j2 = model->eq_obj2id[e];
       if (j2 >= 0 && j2 < model->njnt &&
           jointComponents[static_cast<size_t>(j2)])
-        coupling->setJointB(
-            PhRef<PhJointComponent3d>(jointComponents[static_cast<size_t>(j2)]));
+        coupling->setJointB(PhRef<PhJointComponent3d>(
+            jointComponents[static_cast<size_t>(j2)]));
       std::array<float, 5> poly{};
       for (int k = 0; k < 5; ++k)
         poly[static_cast<size_t>(k)] =
@@ -795,8 +964,8 @@ PhNode3d *importMujocoScene(const std::string &path,
       continue;
     }
     // Adhesion: the actuator sticks a whole body's geoms to what they touch,
-    // rather than driving a coordinate. It becomes a Body-target actuator on the
-    // body's node, carrying the adhesion gain (max force per unit control).
+    // rather than driving a coordinate. It becomes a Body-target actuator on
+    // the body's node, carrying the adhesion gain (max force per unit control).
     if (model->actuator_trntype[a] == mjTRN_BODY) {
       const int bodyId = model->actuator_trnid[2 * a];
       if (bodyId < 0 || bodyId >= model->nbody)
@@ -854,8 +1023,9 @@ PhNode3d *importMujocoScene(const std::string &path,
     std::shared_ptr<PhCollisionShapeResource> shape;
     if (isMesh) {
       auto collisionMesh =
-          visuals ? visuals->getMesh(PhMujocoContainer3dResource::meshId(g))
-                  : buildMeshFromModel(model, meshId);
+          visuals
+              ? visuals->getMesh(PhMujocoContainer3dResource::meshId(g))
+              : buildMeshFromModel(model, meshId, geomAlbedoTexId(model, g));
       shape = makeMeshShape(model, meshId, std::move(collisionMesh));
       if (!shape)
         shape = makeMeshAabbBox(model, meshId);
@@ -922,8 +1092,9 @@ PhNode3d *importMujocoScene(const std::string &path,
     if (visuals)
       mesh = visuals->getMesh(PhMujocoContainer3dResource::meshId(g));
     if (!mesh)
-      mesh = isMesh ? buildMeshFromModel(model, meshId)
-                    : makeVisualMesh(geomType, size);
+      mesh = isMesh
+                 ? buildMeshFromModel(model, meshId, geomAlbedoTexId(model, g))
+                 : makeVisualMesh(geomType, size);
     if (!mesh)
       continue;
 
