@@ -52,4 +52,8 @@ public:
   // Called per-primitive: rebind only per-primitive resources (e.g. base color
   // texture)
   virtual void bindSubmesh(PhGpuCommandBuffer &cb) { (void)cb; }
+
+  // Whether this material blends with what is behind it, so the scene draws it
+  // in the transparent pass. Opaque by default.
+  virtual bool isTransparent() const { return false; }
 };

@@ -2939,6 +2939,19 @@ void fillGraphRefProperty(QVariantMap &pm, const PhPropertyInfo *prop,
   }
 }
 
+// The live object a refType property value points at. A PhRef getter yields a
+// raw-pointer variant (the resolved object), which getObjectRef() -- built for
+// shared/weak holders -- does not read; fall back to the raw pointer so an
+// object reference (a joint on a coupling, say) shows its target rather than
+// "None".
+PhObject *objectFromRefVariant(const PhVariant &v) {
+  if (auto sp = v.getObjectRef())
+    return static_cast<PhObject *>(sp.get());
+  if (v.isRawRef())
+    return static_cast<PhObject *>(v.getRawPtr());
+  return nullptr;
+}
+
 // The id stored in this type's ("ref","object") property, if any — the target
 // whose properties a sibling ("ref","property") picker should list.
 std::string objectRefTargetId(PhObject *object, PhTypeInfo *typeInfo) {
@@ -3007,9 +3020,7 @@ QVariantList phReflectedPropertiesFor(PhObject *object, PhTypeInfo *typeInfo) {
       pm["typeName"] = QString("ref");
       pm["refTypeName"] =
           QString::fromStdString(prop->getMetadata("refType").toString());
-      auto sharedPtr = val.getObjectRef();
-      if (sharedPtr) {
-        auto *obj = static_cast<PhObject *>(sharedPtr.get());
+      if (auto *obj = objectFromRefVariant(val)) {
         const std::string &id = obj->getId();
         const std::string &name = obj->getName();
         pm["value"] = QString::fromStdString(id);
@@ -3174,8 +3185,7 @@ QVariantList phReflectedProperties(const PhSceneObjectDirectoryEntry &entry) {
       if (const auto *ref = resourceReferenceFor(entry, prop->getName())) {
         pm["value"] = QString::fromStdString(ref->resourceId);
         pm["valueName"] = QString::fromStdString(ref->resourceName);
-      } else if (auto sharedPtr = val.getObjectRef()) {
-        auto *obj = static_cast<PhObject *>(sharedPtr.get());
+      } else if (auto *obj = objectFromRefVariant(val)) {
         const std::string &id = obj->getId();
         const std::string &name = obj->getName();
         pm["value"] = QString::fromStdString(id);

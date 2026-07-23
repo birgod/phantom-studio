@@ -10,6 +10,7 @@
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhJointComponent3d.hpp>
+#include <PhJointCouplingComponent3d.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -26,6 +27,7 @@
 #include <PhTransform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -301,6 +303,10 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
       matId >= 0 ? m->mat_rgba + 4 * matId : m->geom_rgba + 4 * geomIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+  // A geom rgba with alpha below one (MJCF's translucent walls) blends: mark the
+  // material transparent so it renders in the alpha pass rather than opaque.
+  if (rgba[3] < 1.0f)
+    material->setTransparent(true);
   // Mesh geoms are solid, closed surfaces (e.g. a thin card whose far side
   // would otherwise show through); render them single-sided. Primitives stay
   // double-sided so an open plane is visible from both sides.
@@ -345,7 +351,12 @@ std::shared_ptr<PhImage> buildTextureImage(const mjModel *m, int texId) {
   return image;
 }
 
-// Gear and control range, shared by every transmission an actuator can drive.
+// Gear, control range, and the control law, shared by every transmission an
+// actuator can drive. MuJoCo's <position>/<velocity> are fixed-gain servos with
+// an affine bias (biasprm[1] = -kp for position, biasprm[2] = -kv for velocity);
+// a plain <motor> has no bias. Detecting this is what makes a position servo
+// hold its target instead of applying zero force at control 0 -- without it a
+// servo-held joint (an arm, a winch) swings free under gravity.
 void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
                            int actuatorIndex) {
   actuator.setGear(static_cast<float>(m->actuator_gear[6 * actuatorIndex]));
@@ -354,6 +365,17 @@ void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
         static_cast<float>(m->actuator_ctrlrange[2 * actuatorIndex]));
     actuator.setControlMax(
         static_cast<float>(m->actuator_ctrlrange[2 * actuatorIndex + 1]));
+  }
+  if (m->actuator_biastype[actuatorIndex] == mjBIAS_AFFINE) {
+    const double kp = -m->actuator_biasprm[actuatorIndex * mjNBIAS + 1];
+    const double kv = -m->actuator_biasprm[actuatorIndex * mjNBIAS + 2];
+    if (kp != 0.0) {
+      actuator.setActuatorType(PhPhysicsActuatorType::Position);
+      actuator.setGain(static_cast<float>(kp));
+    } else if (kv != 0.0) {
+      actuator.setActuatorType(PhPhysicsActuatorType::Velocity);
+      actuator.setGain(static_cast<float>(kv));
+    }
   }
 }
 
@@ -575,6 +597,10 @@ PhNode3d *importMujocoScene(const std::string &path,
     const int childBody = model->jnt_bodyid[j];
     const int parentBody = model->body_parentid[childBody];
     auto joint = std::make_shared<PhJointComponent3d>();
+    // Name the joint from the model so a coupling / actuator referencing it
+    // reads its authored name (arm1, ...) instead of a bare id.
+    if (const char *jointName = mj_id2name(model, mjOBJ_JOINT, j))
+      joint->setName(jointName);
     joint->setJointType(type);
     joint->setConnectedBody(PhRef<PhRigidBodyComponent3d>(
         bodyRigid[static_cast<size_t>(parentBody)]));
@@ -612,6 +638,33 @@ PhNode3d *importMujocoScene(const std::string &path,
   for (int e = 0; e < model->neq; ++e) {
     if (!model->eq_active0[e])
       continue;
+
+    // A joint equality couples two joint coordinates by a polynomial (a
+    // parallel linkage / gearing). It is not a spatial joint, so it becomes a
+    // PhJointCouplingComponent3d on the root rather than a joint on a body.
+    if (model->eq_type[e] == mjEQ_JOINT) {
+      const int j1 = model->eq_obj1id[e];
+      if (j1 < 0 || j1 >= model->njnt)
+        continue;
+      auto *couplingA = jointComponents[static_cast<size_t>(j1)];
+      if (!couplingA)
+        continue; // e.g. a free joint, which has no component
+      auto coupling = std::make_shared<PhJointCouplingComponent3d>();
+      coupling->setJointA(PhRef<PhJointComponent3d>(couplingA));
+      const int j2 = model->eq_obj2id[e];
+      if (j2 >= 0 && j2 < model->njnt &&
+          jointComponents[static_cast<size_t>(j2)])
+        coupling->setJointB(
+            PhRef<PhJointComponent3d>(jointComponents[static_cast<size_t>(j2)]));
+      std::array<float, 5> poly{};
+      for (int k = 0; k < 5; ++k)
+        poly[static_cast<size_t>(k)] =
+            static_cast<float>(model->eq_data[mjNEQDATA * e + k]);
+      coupling->setPolycoef(poly);
+      root->addComponent(std::move(coupling));
+      continue;
+    }
+
     PhPhysicsJointType type;
     switch (model->eq_type[e]) {
     case mjEQ_CONNECT:
@@ -678,23 +731,41 @@ PhNode3d *importMujocoScene(const std::string &path,
       continue;
     }
 
+    // Route through the tendon's sites, honouring pulleys: a pulley wrap begins
+    // a new branch whose path length is divided by its `prm`. The divisor is
+    // carried inline on the first site of the new branch (pulleyDivisor); the
+    // first branch is implicit (divisor 1). Non-site/non-pulley wraps (geom
+    // wrapping) have no equivalent, so such a tendon is skipped rather than
+    // routed through a path that is not its own.
     std::vector<PhPhysicsTendonAttachment> attachments;
-    bool sitesOnly = true;
-    for (int w = 0; w < model->tendon_num[t] && sitesOnly; ++w) {
-      if (model->wrap_type[wrapBase + w] != mjWRAP_SITE) {
-        sitesOnly = false;
+    bool importable = true;
+    float pendingDivisor = 0.0f; // >0: the next site starts a new branch
+    for (int w = 0; w < model->tendon_num[t]; ++w) {
+      const int wrapType = model->wrap_type[wrapBase + w];
+      if (wrapType == mjWRAP_PULLEY) {
+        pendingDivisor = static_cast<float>(model->wrap_prm[wrapBase + w]);
+        if (pendingDivisor <= 0.0f)
+          pendingDivisor = 1.0f;
+        continue;
+      }
+      if (wrapType != mjWRAP_SITE) {
+        importable = false;
         break;
       }
       const int site = model->wrap_objid[wrapBase + w];
       auto *body = bodyRigid[static_cast<size_t>(model->site_bodyid[site])];
       if (!body) {
-        sitesOnly = false;
+        importable = false;
         break;
       }
-      attachments.push_back(
-          {body->getId(), toPhantom(model->site_pos + 3 * site)});
+      PhPhysicsTendonAttachment attachment;
+      attachment.bodyId = body->getId();
+      attachment.localAnchor = toPhantom(model->site_pos + 3 * site);
+      attachment.pulleyDivisor = pendingDivisor;
+      pendingDivisor = 0.0f;
+      attachments.push_back(std::move(attachment));
     }
-    if (!sitesOnly || attachments.size() < 2)
+    if (!importable || attachments.size() < 2)
       continue;
 
     auto tendon = std::make_shared<PhTendonComponent3d>();
@@ -721,6 +792,24 @@ PhNode3d *importMujocoScene(const std::string &path,
       actuator->setTargetTendon(PhRef<PhTendonComponent3d>(
           tendonComponents[static_cast<size_t>(tendonId)]));
       root->addComponent(std::move(actuator));
+      continue;
+    }
+    // Adhesion: the actuator sticks a whole body's geoms to what they touch,
+    // rather than driving a coordinate. It becomes a Body-target actuator on the
+    // body's node, carrying the adhesion gain (max force per unit control).
+    if (model->actuator_trntype[a] == mjTRN_BODY) {
+      const int bodyId = model->actuator_trnid[2 * a];
+      if (bodyId < 0 || bodyId >= model->nbody)
+        continue;
+      auto *body = bodyRigid[static_cast<size_t>(bodyId)];
+      if (!body)
+        continue;
+      auto actuator = std::make_shared<PhActuatorComponent3d>();
+      applyActuatorSettings(*actuator, model, a);
+      actuator->setGain(
+          static_cast<float>(model->actuator_gainprm[a * mjNGAIN]));
+      actuator->setTargetBody(PhRef<PhRigidBodyComponent3d>(body));
+      bodyNodes[static_cast<size_t>(bodyId)]->addComponent(std::move(actuator));
       continue;
     }
     if (model->actuator_trntype[a] != mjTRN_JOINT)

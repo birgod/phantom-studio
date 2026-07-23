@@ -8,6 +8,7 @@
 
 class PhJointComponent3d;
 class PhTendonComponent3d;
+class PhRigidBodyComponent3d;
 
 // Drives a target joint through the physics backend. The `control` value is the
 // command (torque for Motor, target position/velocity for Position/Velocity);
@@ -29,15 +30,24 @@ public:
   void setTargetJoint(PhRef<PhJointComponent3d> joint);
 
   // Drive a tendon instead of a joint (a cable-driven mechanism). Whichever of
-  // the two is set last is the one that acts.
+  // the three transmissions is set last is the one that acts.
   PhRef<PhTendonComponent3d> getTargetTendon() const;
   void setTargetTendon(PhRef<PhTendonComponent3d> tendon);
+
+  // Drive a body's adhesion instead of a coordinate: the actuator makes the
+  // body's geoms stick to whatever they are near, scaled by `gain` and control.
+  PhRef<PhRigidBodyComponent3d> getTargetBody() const;
+  void setTargetBody(PhRef<PhRigidBodyComponent3d> body);
 
   PhPhysicsActuatorType getActuatorType() const;
   void setActuatorType(PhPhysicsActuatorType type);
 
   float getGear() const;
   void setGear(float gear);
+
+  // Adhesion strength (Body target): maximum attractive force at control = max.
+  float getGain() const;
+  void setGain(float gain);
 
   float getControlMin() const;
   void setControlMin(float value);

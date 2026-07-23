@@ -1,5 +1,6 @@
 #include "PhJoltWorld.hpp"
 #include <PhMesh3d.hpp>
+#include <cfloat>
 #include <numbers>
 
 // clang-format off
@@ -28,6 +29,7 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/EmptyShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/PlaneShape.h>
@@ -341,6 +343,7 @@ struct PhJoltWorld::Impl {
       physics.RemoveConstraint(constraint);
     constraints.clear();
     hingesByJointId.clear();
+    jointConstraintsById.clear();
   }
 
   void clearBodies() {
@@ -393,6 +396,20 @@ struct PhJoltWorld::Impl {
       if (manifold.mRelativeContactPointsOn1.size() > 0)
         event.point = toPh(manifold.GetWorldSpaceContactPointOn1(0));
       contactEvents.push_back(std::move(event));
+    }
+
+    // Record contacts of adhesion-driven bodies so the step can pull them
+    // together. The manifold normal points from shape A toward shape B.
+    if (!adhesionForceByBody.empty()) {
+      const JPH::RVec3 point = manifold.mRelativeContactPointsOn1.size() > 0
+                                   ? manifold.GetWorldSpaceContactPointOn1(0)
+                                   : JPH::RVec3::sZero();
+      if (adhesionForceByBody.count(recordA->second.bodyId))
+        adhesionContactsByBody[recordA->second.bodyId].push_back(
+            {recordB->second.bodyId, manifold.mWorldSpaceNormal, point});
+      if (adhesionForceByBody.count(recordB->second.bodyId))
+        adhesionContactsByBody[recordB->second.bodyId].push_back(
+            {recordA->second.bodyId, -manifold.mWorldSpaceNormal, point});
     }
   }
 
@@ -756,21 +773,27 @@ struct PhJoltWorld::Impl {
     auto &bodyInterface = physics.GetBodyInterface();
     for (const auto &body : snapshot.bodies) {
       auto colliderIt = collidersByBodyId.find(body.bodyId);
-      if (colliderIt == collidersByBodyId.end())
-        continue;
 
       std::string primaryColliderId;
       bool sensor = false;
-      auto shape =
-          createBodyShape(colliderIt->second, primaryColliderId, sensor);
+      JPH::RefConst<JPH::Shape> shape =
+          colliderIt != collidersByBodyId.end()
+              ? createBodyShape(colliderIt->second, primaryColliderId, sensor)
+              : JPH::RefConst<JPH::Shape>();
+      // A body with no collider geometry -- MJCF's implicit worldbody, or any
+      // body kept purely as a joint/tendon mount -- still has to exist, or
+      // every joint attached to it is silently dropped and whatever hangs off
+      // it free-falls. Give it a non-colliding placeholder shape instead of
+      // skipping the body outright.
       if (!shape)
-        continue;
+        shape = new JPH::EmptyShape();
       uint32_t layer = 0;
       uint32_t mask = 0;
-      for (const auto &collider : colliderIt->second) {
-        layer |= collider.layer & 0x7fffu;
-        mask |= collider.mask & 0x7fffu;
-      }
+      if (colliderIt != collidersByBodyId.end())
+        for (const auto &collider : colliderIt->second) {
+          layer |= collider.layer & 0x7fffu;
+          mask |= collider.mask & 0x7fffu;
+        }
       const JPH::ObjectLayer objectLayer =
           objectPairFilter.registerPolicy(layer, mask);
       const bool hasExplicitInertia = body.inertiaDiagonal.x() > 0.0f &&
@@ -915,6 +938,9 @@ struct PhJoltWorld::Impl {
 
     createConstraints(snapshot);
     createTendons(snapshot);
+    createJointCouplings(snapshot);
+    captureAdhesion(snapshot);
+    applyJointActuators(snapshot);
     physics.OptimizeBroadPhase();
   }
 
@@ -972,7 +998,12 @@ struct PhJoltWorld::Impl {
   // in the child body's local frame, so it is placed through that body's
   // transform to give both sides the same world point.
   void createConstraints(const PhPhysicsSceneSnapshot &snapshot) {
-    auto &bodyLock = physics.GetBodyLockInterface();
+    // NoLock: this runs synchronously during rebuild/sync, never alongside a
+    // physics.Update() on another thread, and two single-body locks held at
+    // once (child + parent) can deadlock against each other through Jolt's
+    // bucket-hashed body mutex pool if they happen to share a bucket -- the
+    // locking interface only pays for a guarantee this call site doesn't need.
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &joint : snapshot.joints) {
       auto childIt = bodiesById.find(joint.bodyId);
       auto parentIt = bodiesById.find(joint.connectedBodyId);
@@ -1048,6 +1079,10 @@ struct PhJoltWorld::Impl {
         if (joint.type == PhPhysicsJointType::Hinge)
           hingesByJointId[joint.jointId] = {constraint, axis,
                                             childIt->second.joltId};
+        if (joint.type == PhPhysicsJointType::Hinge ||
+            joint.type == PhPhysicsJointType::Slider)
+          jointConstraintsById[joint.jointId] = {
+              constraint, joint.type, axis, childIt->second.joltId};
       }
     }
   }
@@ -1058,7 +1093,9 @@ struct PhJoltWorld::Impl {
   // holds the path's overall length but lets each leg act independently, so a
   // cord cannot slide around its waypoints the way a real one does.
   void createTendons(const PhPhysicsSceneSnapshot &snapshot) {
-    auto &bodyLock = physics.GetBodyLockInterface();
+    // NoLock: see createConstraints -- two single-body locks (a leg's two
+    // endpoints) held at once, synchronously during rebuild/sync.
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &tendon : snapshot.tendons) {
       if (!tendon.jointTerms.empty()) {
         createJointCoupling(tendon);
@@ -1090,10 +1127,27 @@ struct PhJoltWorld::Impl {
       if (points.size() < 2)
         continue;
 
+      // Pulley branch divisor per attachment: a branch's path length counts
+      // divided by its divisor, so a leg's contribution to the tendon length is
+      // its geometric length / divisor. Weighting the budget by that, and
+      // scaling each leg's allowed distance back up by the divisor, reproduces
+      // the pulley ratio in the split-constraint approximation.
+      std::vector<float> divisors(tendon.attachments.size(), 1.0f);
+      {
+        float current = 1.0f;
+        for (size_t i = 0; i < tendon.attachments.size(); ++i) {
+          if (tendon.attachments[i].pulleyDivisor > 0.0f)
+            current = tendon.attachments[i].pulleyDivisor;
+          divisors[i] = current;
+        }
+      }
+
       std::vector<float> legs(points.size() - 1);
       float total = 0.0f;
       for (size_t i = 0; i + 1 < points.size(); ++i) {
-        legs[i] = static_cast<float>((points[i + 1] - points[i]).Length());
+        const float restLen =
+            static_cast<float>((points[i + 1] - points[i]).Length());
+        legs[i] = restLen / divisors[i]; // tendon-length contribution
         total += legs[i];
       }
       if (total <= 0.0f)
@@ -1108,8 +1162,8 @@ struct PhJoltWorld::Impl {
         JPH::DistanceConstraintSettings settings;
         settings.mPoint1 = points[i];
         settings.mPoint2 = points[i + 1];
-        settings.mMinDistance = tendon.minLength * share;
-        settings.mMaxDistance = tendon.maxLength * share;
+        settings.mMinDistance = tendon.minLength * share * divisors[i];
+        settings.mMaxDistance = tendon.maxLength * share * divisors[i];
         if (JPH::Ref<JPH::Constraint> constraint =
                 settings.Create(a.GetBody(), b.GetBody())) {
           physics.AddConstraint(constraint);
@@ -1138,7 +1192,9 @@ struct PhJoltWorld::Impl {
     settings.mHingeAxis2 = second->second.axis;
     settings.mRatio = -tendon.jointTerms[1].coefficient / lead;
 
-    auto &bodyLock = physics.GetBodyLockInterface();
+    // NoLock: see createConstraints -- two single-body locks held at once,
+    // synchronously during rebuild/sync.
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     JPH::BodyLockWrite a(bodyLock, first->second.child);
     JPH::BodyLockWrite b(bodyLock, second->second.child);
     if (!a.Succeeded() || !b.Succeeded())
@@ -1151,6 +1207,182 @@ struct PhJoltWorld::Impl {
         ->SetConstraints(first->second.constraint, second->second.constraint);
     physics.AddConstraint(constraint);
     constraints.push_back(constraint);
+  }
+
+  // Joint equalities (jointA = polycoef(jointB)). Only the linear term is
+  // portable: the dependent joint's rate about its hinge axis is slaved to the
+  // driver's each step (Jolt's GearConstraint drives the pair to a standstill
+  // in a closed chain rather than to the ratio, so a direct velocity coupler is
+  // both more reliable and a closer reading of the equality). A single-joint
+  // equality or a non-hinge coordinate has no rate form and is left out.
+  void createJointCouplings(const PhPhysicsSceneSnapshot &snapshot) {
+    jointCouplings.clear();
+    for (const auto &coupling : snapshot.jointCouplings) {
+      if (coupling.jointId2.empty())
+        continue;
+      auto a = hingesByJointId.find(coupling.jointId1); // dependent
+      auto b = hingesByJointId.find(coupling.jointId2); // driver
+      if (a == hingesByJointId.end() || b == hingesByJointId.end())
+        continue;
+      const float ratio = coupling.polycoef[1]; // qA = c1 * qB
+      if (ratio == 0.0f)
+        continue;
+      jointCouplings.push_back({a->second.child, a->second.axis,
+                                b->second.child, b->second.axis, ratio});
+    }
+  }
+
+  // Slave each dependent joint's angular rate about its hinge axis to the
+  // driver's, scaled by the ratio, preserving the off-axis spin.
+  void applyJointCouplings() {
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &coupling : jointCouplings) {
+      JPH::Vec3 dependent =
+          bodyInterface.GetAngularVelocity(coupling.dependent);
+      const JPH::Vec3 driver =
+          bodyInterface.GetAngularVelocity(coupling.driver);
+      const float target =
+          coupling.ratio * coupling.driverAxis.Dot(driver);
+      dependent += coupling.dependentAxis *
+                   (target - coupling.dependentAxis.Dot(dependent));
+      bodyInterface.SetAngularVelocity(coupling.dependent, dependent);
+    }
+  }
+
+  // Actuators that drive a joint (MuJoCo's <position>/<velocity>/<motor>),
+  // reproduced with Jolt's own constraint motor: Position and Velocity as a
+  // native servo (matching kp/kv carried in the actuator's gain), Motor as a
+  // raw torque/force applied directly along the joint axis every step. Called
+  // once per syncFromScene, cheaply re-applying every targeted joint's motor
+  // configuration -- simpler than tracking which actuators actually changed.
+  void applyJointActuators(const PhPhysicsSceneSnapshot &snapshot) {
+    motorForceByJoint.clear();
+    for (const auto &act : snapshot.actuators) {
+      if (act.target != PhPhysicsActuatorTarget::Joint)
+        continue;
+      auto it = jointConstraintsById.find(act.targetId);
+      if (it == jointConstraintsById.end())
+        continue;
+      const auto &rec = it->second;
+      float ctrl = act.control;
+      if (act.ctrlMin != act.ctrlMax)
+        ctrl = std::clamp(ctrl, act.ctrlMin, act.ctrlMax);
+      const float target = act.gear * ctrl;
+
+      if (act.type == PhPhysicsActuatorType::Motor) {
+        // No constraint-level "constant force" motor mode in Jolt: apply the
+        // torque/force directly to the driven body every step instead.
+        if (target != 0.0f)
+          motorForceByJoint.push_back({rec.child, rec.axis, target,
+                                       rec.type == PhPhysicsJointType::Slider});
+        continue;
+      }
+
+      const bool isHinge = rec.type == PhPhysicsJointType::Hinge;
+      auto *hinge = isHinge
+                        ? static_cast<JPH::HingeConstraint *>(rec.constraint.GetPtr())
+                        : nullptr;
+      auto *slider = !isHinge
+                         ? static_cast<JPH::SliderConstraint *>(rec.constraint.GetPtr())
+                         : nullptr;
+      JPH::MotorSettings &motor =
+          isHinge ? hinge->GetMotorSettings() : slider->GetMotorSettings();
+      if (act.type == PhPhysicsActuatorType::Position) {
+        // gain carries the servo's kp (see PhMujocoImporter); a reasonable
+        // damping ratio keeps it from oscillating when the source model
+        // doesn't otherwise damp the joint.
+        const float stiffness = act.gain > 0.0f ? act.gain : 10.0f;
+        motor.mSpringSettings.mMode = JPH::ESpringMode::StiffnessAndDamping;
+        motor.mSpringSettings.mStiffness = stiffness;
+        motor.mSpringSettings.mDamping = 1.0f;
+        motor.mMinTorqueLimit = motor.mMinForceLimit = -FLT_MAX;
+        motor.mMaxTorqueLimit = motor.mMaxForceLimit = FLT_MAX;
+        if (isHinge) {
+          hinge->SetMotorState(JPH::EMotorState::Position);
+          hinge->SetTargetAngle(target);
+        } else {
+          slider->SetMotorState(JPH::EMotorState::Position);
+          slider->SetTargetPosition(target);
+        }
+      } else { // Velocity
+        const float limit = act.gain > 0.0f ? act.gain : FLT_MAX;
+        motor.mMinTorqueLimit = motor.mMinForceLimit = -limit;
+        motor.mMaxTorqueLimit = motor.mMaxForceLimit = limit;
+        if (isHinge) {
+          hinge->SetMotorState(JPH::EMotorState::Velocity);
+          hinge->SetTargetAngularVelocity(target);
+        } else {
+          slider->SetMotorState(JPH::EMotorState::Velocity);
+          slider->SetTargetVelocity(target);
+        }
+      }
+    }
+  }
+
+  // Direct torque/force for Motor-type joint actuators, applied every physics
+  // substep (a constant drive, unlike the constraint-level servos above which
+  // Jolt itself re-applies every substep on its own).
+  void applyJointMotorForces() {
+    if (motorForceByJoint.empty())
+      return;
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &m : motorForceByJoint) {
+      if (m.linear)
+        bodyInterface.AddForce(m.body, m.axis * m.magnitude);
+      else
+        bodyInterface.AddTorque(m.body, m.axis * m.magnitude);
+    }
+  }
+
+  // Snapshot the adhesion actuators' effective force (gain * clamped control)
+  // so step() can apply it without the snapshot in hand.
+  void captureAdhesion(const PhPhysicsSceneSnapshot &snapshot) {
+    std::lock_guard lock(contactMutex);
+    adhesionForceByBody.clear();
+    for (const auto &act : snapshot.actuators) {
+      if (act.target != PhPhysicsActuatorTarget::Body || act.gain == 0.0f)
+        continue;
+      float ctrl = act.control;
+      if (act.ctrlMin != act.ctrlMax)
+        ctrl = std::clamp(ctrl, act.ctrlMin, act.ctrlMax);
+      const float force = act.gain * ctrl;
+      if (force != 0.0f && bodiesById.count(act.targetId))
+        adhesionForceByBody[act.targetId] = force;
+    }
+  }
+
+  void clearAdhesionContacts() {
+    std::lock_guard lock(contactMutex);
+    adhesionContactsByBody.clear();
+  }
+
+  // Pull each adhesion body toward its contacts, sharing the force across them,
+  // with an equal-and-opposite pull on any dynamic partner so it is carried.
+  void applyAdhesion(float timestep) {
+    std::lock_guard lock(contactMutex);
+    if (adhesionForceByBody.empty() || adhesionContactsByBody.empty())
+      return;
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (auto &[bodyId, contacts] : adhesionContactsByBody) {
+      auto force = adhesionForceByBody.find(bodyId);
+      if (force == adhesionForceByBody.end() || contacts.empty())
+        continue;
+      auto record = bodiesById.find(bodyId);
+      if (record == bodiesById.end())
+        continue;
+      const float per =
+          force->second * timestep / static_cast<float>(contacts.size());
+      for (const auto &contact : contacts) {
+        const JPH::Vec3 impulse =
+            contact.dir.NormalizedOr(JPH::Vec3::sZero()) * per;
+        bodyInterface.AddImpulse(record->second.joltId, impulse, contact.point);
+        auto other = bodiesById.find(contact.otherBodyId);
+        if (other != bodiesById.end() &&
+            other->second.motion == PhPhysicsBodyMotion::Dynamic)
+          bodyInterface.AddImpulse(other->second.joltId, -impulse,
+                                   contact.point);
+      }
+    }
   }
 
   // Damping and stiffness describe the degree of freedom itself; Jolt carries
@@ -1191,6 +1423,37 @@ struct PhJoltWorld::Impl {
     JPH::BodyID child;
   };
   std::unordered_map<std::string, HingeRecord> hingesByJointId;
+  // Hinge and slider constraints, keyed by joint id, for actuators that drive
+  // a joint (MuJoCo's <position>/<velocity>/<motor>) rather than a body
+  // (adhesion) or a pair of joints (coupling). axis/child are world-space at
+  // creation and the driven body, used to apply a raw Motor-type (torque or
+  // force) actuator directly when a constraint-level motor is not the right
+  // fit for it.
+  struct JointConstraintRecord {
+    JPH::Ref<JPH::Constraint> constraint;
+    PhPhysicsJointType type; // Hinge or Slider
+    JPH::Vec3 axis;
+    JPH::BodyID child;
+  };
+  std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
+  // Raw torque/force for Motor-type joint actuators (rebuilt each
+  // syncFromScene by applyJointActuators, consumed each substep by
+  // applyJointMotorForces).
+  struct JointMotorForce {
+    JPH::BodyID body;
+    JPH::Vec3 axis;
+    float magnitude;
+    bool linear; // true: force along axis (slider); false: torque (hinge)
+  };
+  std::vector<JointMotorForce> motorForceByJoint;
+  struct CouplingRecord {
+    JPH::BodyID dependent;
+    JPH::Vec3 dependentAxis;
+    JPH::BodyID driver;
+    JPH::Vec3 driverAxis;
+    float ratio = 1.0f;
+  };
+  std::vector<CouplingRecord> jointCouplings;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, PhPhysicsMaterialDesc> materialsById;
   std::unordered_map<std::string, JPH::RefConst<JPH::PhysicsMaterial>>
@@ -1203,6 +1466,19 @@ struct PhJoltWorld::Impl {
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<PlaneSurface> planeSurfaces;
   std::string topology;
+
+  // Adhesion actuators: target body -> maximum force (gain * clamped control).
+  // Each step the body's live contacts pull it toward what it touches, so a
+  // driven body sticks to and can carry the surfaces it is in contact with --
+  // Jolt has no native adhesion, so this reproduces the effect via impulses.
+  std::unordered_map<std::string, float> adhesionForceByBody;
+  struct AdhesionContact {
+    std::string otherBodyId;
+    JPH::Vec3 dir; // world direction from the target toward the other body
+    JPH::RVec3 point;
+  };
+  std::unordered_map<std::string, std::vector<AdhesionContact>>
+      adhesionContactsByBody;
 };
 
 PhJoltWorld::PhJoltWorld(const PhPhysicsWorldDesc &desc)
@@ -1221,6 +1497,8 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   }
 
   _impl->buildMaps(snapshot);
+  _impl->captureAdhesion(snapshot);
+  _impl->applyJointActuators(snapshot);
   _impl->physics.SetGravity(toJolt(snapshot.world.gravity));
 
   auto &bodyInterface = _impl->physics.GetBodyInterface();
@@ -1262,9 +1540,13 @@ void PhJoltWorld::step(double fixedDt) {
   const float timestep = static_cast<float>(fixedDt / steps);
   for (int step = 0; step < steps; ++step) {
     _impl->applyFluidForces();
+    _impl->applyJointMotorForces();
     _impl->resetContactSupport();
+    _impl->clearAdhesionContacts();
     _impl->physics.Update(timestep, 1, &_impl->tempAllocator,
                           &_impl->jobSystem);
+    _impl->applyJointCouplings();
+    _impl->applyAdhesion(timestep);
     _impl->allowSleepingNearPlane();
     _impl->removeSmallSeparatingVelocity();
   }

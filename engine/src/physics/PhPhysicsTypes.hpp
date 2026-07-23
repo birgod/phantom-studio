@@ -4,6 +4,7 @@
 #include "PhQuaternion.hpp"
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -268,27 +269,37 @@ enum class PhPhysicsActuatorType {
 
 // What an actuator pulls on. A joint is the usual case; a tendon is how a
 // cable-driven mechanism is actuated, where one motor moves a routed cord
-// rather than a single degree of freedom.
+// rather than a single degree of freedom. A body is the adhesion case: the
+// actuator pulls whatever the body's geoms are near, rather than a coordinate.
 enum class PhPhysicsActuatorTarget {
   Joint,
   Tendon,
+  Body,
 };
 
 struct PH_API PhPhysicsActuatorDesc {
   std::string actuatorId;
   PhPhysicsActuatorTarget target = PhPhysicsActuatorTarget::Joint;
-  std::string targetId; // joint or tendon, per `target`
+  std::string targetId; // joint, tendon or body, per `target`
   PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
   float gear = 1.0f;
   float ctrlMin = 0.0f;
   float ctrlMax = 0.0f; // ctrlMin == ctrlMax => unlimited
   float control = 0.0f; // current command value
+  // Adhesion gain (Body target): the maximum attractive force applied at the
+  // body's near-contacts, reached at control = ctrlMax. Zero on other targets.
+  float gain = 0.0f;
 };
 
-// One end or waypoint of a tendon: a point fixed to a body.
+// One end or waypoint of a tendon: a point fixed to a body. `pulleyDivisor`
+// encodes MuJoCo's pulley routing inline: > 0 marks this point as the start of
+// a new pulley branch whose path length is divided by that divisor. The very
+// first attachment always starts branch 0 (divisor 1) implicitly, so only the
+// attachments repeated after a pulley carry a non-zero value.
 struct PH_API PhPhysicsTendonAttachment {
   std::string bodyId;
   PhVector3f localAnchor{0.0f, 0.0f, 0.0f};
+  float pulleyDivisor = 0.0f;
 };
 
 // A term of a fixed tendon: a joint's coordinate scaled by a coefficient.
@@ -310,6 +321,19 @@ struct PH_API PhPhysicsTendonDesc {
   float maxLength = 0.0f; // minLength == maxLength => unconstrained
 };
 
+// A bilateral equality tying one joint's coordinate to a polynomial of
+// another's: qpos[jointId2] = polycoef(qpos[jointId1] - refDelta). It is how a
+// parallel linkage or a mechanical coupling constrains two degrees of freedom.
+// An empty jointId2 constrains jointId1 alone to a constant (polycoef[0]).
+// Only the linear term is portable to non-native backends; higher terms are
+// honoured exactly by MuJoCo and approximated (dropped) elsewhere.
+struct PH_API PhPhysicsJointCouplingDesc {
+  std::string couplingId;
+  std::string jointId1;
+  std::string jointId2;
+  std::array<float, 5> polycoef{{0.0f, 1.0f, 0.0f, 0.0f, 0.0f}};
+};
+
 struct PH_API PhPhysicsSceneSnapshot {
   PhPhysicsWorldDesc world;
   std::vector<PhPhysicsMaterialDesc> materials;
@@ -319,6 +343,7 @@ struct PH_API PhPhysicsSceneSnapshot {
   std::vector<PhPhysicsJointDesc> joints;
   std::vector<PhPhysicsActuatorDesc> actuators;
   std::vector<PhPhysicsTendonDesc> tendons;
+  std::vector<PhPhysicsJointCouplingDesc> jointCouplings;
 };
 
 struct PH_API PhPhysicsBodyWriteBack {

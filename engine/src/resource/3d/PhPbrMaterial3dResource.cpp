@@ -16,6 +16,7 @@
 #include "PhTextureResource.hpp"
 #include <cstring>
 #include <map>
+#include <tuple>
 #include <string>
 #include <utility>
 
@@ -59,6 +60,7 @@ struct PhPbrMaterial3dResource::Impl {
   // fixed winding) is unaffected; a closed/thin mesh can opt into back-face
   // culling to avoid its far side showing through.
   bool doubleSided = true;
+  bool transparent = false;
 
   PhResourceRef<PhTextureResource> albedoMap;
   PhResourceRef<PhTextureResource> normalMap;
@@ -134,6 +136,18 @@ void PhPbrMaterial3dResource::setDoubleSided(bool v) {
   notifyPropertyChanged("doubleSided");
 }
 
+bool PhPbrMaterial3dResource::getTransparent() const {
+  return _impl->transparent;
+}
+void PhPbrMaterial3dResource::setTransparent(bool v) {
+  if (_impl->transparent == v)
+    return;
+  _impl->transparent = v;
+  // Blend/depth state selects a different cached pipeline variant.
+  _impl->pipeline = nullptr;
+  notifyPropertyChanged("transparent");
+}
+
 // Swap a texture slot. The slot holds the enable claim only while the material
 // itself is active (onEnable/onDisable), so a freshly assigned texture goes
 // online iff the material is currently online.
@@ -204,7 +218,8 @@ struct PbrPipelineEntry {
 };
 
 struct PbrPipelineCache {
-  std::map<std::pair<bool, PhGpuSampleCount>, PbrPipelineEntry> pipelines;
+  // Key: (doubleSided, transparent, sampleCount).
+  std::map<std::tuple<bool, bool, PhGpuSampleCount>, PbrPipelineEntry> pipelines;
   std::shared_ptr<PhTextureResource> fallbackTex;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
@@ -256,8 +271,8 @@ bool PhPbrMaterial3dResource::ensurePipeline() {
   }
   _impl->fallbackTex = cache.fallbackTex.get();
 
-  const std::pair<bool, PhGpuSampleCount> key{_impl->doubleSided,
-                                               gs->getMsaaSampleCount()};
+  const std::tuple<bool, bool, PhGpuSampleCount> key{
+      _impl->doubleSided, _impl->transparent, gs->getMsaaSampleCount()};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     const std::string vertPath = "exe://shader/pbr.vert.spv";
@@ -301,10 +316,23 @@ bool PhPbrMaterial3dResource::ensurePipeline() {
     addAttr(3, PhGpuVertexFormat::Float2,
             offsetof(PhMesh3dResource::Vertex, texCoord));
     desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-    desc.sampleCount = key.second;
-    desc.cullMode = !key.first; // cull back faces when single-sided
+    desc.sampleCount = std::get<2>(key);
+    desc.cullMode = !std::get<0>(key); // cull back faces when single-sided
     desc.depthTestEnable = true;
-    desc.depthWriteEnable = true;
+    // Transparent surfaces test depth (hidden behind opaque geometry) but do not
+    // write it, so overlapping alpha layers all composite instead of one
+    // occluding the rest, and blend over what is already in the target.
+    const bool transparent = std::get<1>(key);
+    desc.depthWriteEnable = !transparent;
+    if (transparent) {
+      desc.blendEnable = true;
+      desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
+      desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+      desc.colorBlendOp = PhGpuBlendOp::Add;
+      desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+      desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+      desc.alphaBlendOp = PhGpuBlendOp::Add;
+    }
     desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
 
     pipeline->setDescriptor(desc);
@@ -441,6 +469,8 @@ PH_REGISTRATION {
                 &PhPbrMaterial3dResource::setEmissiveStrength)
       .property("doubleSided", &PhPbrMaterial3dResource::getDoubleSided,
                 &PhPbrMaterial3dResource::setDoubleSided)
+      .property("transparent", &PhPbrMaterial3dResource::getTransparent,
+                &PhPbrMaterial3dResource::setTransparent)
       .property("albedoMap", &PhPbrMaterial3dResource::getAlbedoMap,
                 &PhPbrMaterial3dResource::setAlbedoMap)
       .property("normalMap", &PhPbrMaterial3dResource::getNormalMap,

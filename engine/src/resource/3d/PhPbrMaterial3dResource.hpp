@@ -42,6 +42,13 @@ public:
   bool getDoubleSided() const;
   void setDoubleSided(bool v);
 
+  // When true the material blends with what is behind it (alpha compositing) and
+  // is drawn in the transparent pass with depth writes off. Importers set it for
+  // a base color whose alpha is below one (e.g. MJCF's translucent walls).
+  bool getTransparent() const;
+  void setTransparent(bool v);
+  bool isTransparent() const override { return getTransparent(); }
+
   // PBR texture maps (all optional). Held as resource references (refType) so
   // they serialize by id and edit as object references in the inspector.
   void setAlbedoMap(PhSharedRef<PhTextureResource> tex);

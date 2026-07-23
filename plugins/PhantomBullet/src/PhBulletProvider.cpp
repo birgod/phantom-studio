@@ -5,10 +5,15 @@ std::string PhBulletProvider::name() const { return "bullet"; }
 
 PhPhysicsCapabilities PhBulletProvider::capabilities() const {
   PhPhysicsCapabilities caps;
-  // Spatial tendons are approximated as distance-limited legs. Fixed tendon
-  // joint couplings remain unsupported.
+  // Spatial tendons are approximated as distance-limited legs, and joint
+  // couplings as a per-step velocity slave (see PhBulletWorld::
+  // applyJointCouplings). Actuators are approximated too: a joint target
+  // drives Bullet's own constraint motor (Position/Velocity) or a direct
+  // torque/force (Motor); a body target (adhesion) pulls toward live contacts
+  // each step (see PhBulletWorld::applyJointActuators / applyAdhesion).
   caps.add(PhPhysicsFeature::RigidBodies)
       .add(PhPhysicsFeature::Joints)
+      .add(PhPhysicsFeature::Actuators)
       .add(PhPhysicsFeature::Tendons)
       .add(PhPhysicsFeature::Triggers)
       .add(PhPhysicsFeature::Raycasts)

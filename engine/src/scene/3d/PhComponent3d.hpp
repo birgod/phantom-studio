@@ -44,6 +44,11 @@ struct PhDepthRender3dContext {
 // frame/view data so the signature stays stable as more is added. (The gizmo's
 // PhEditorDrawContext carries a batch instead of the raw command buffer, since
 // gizmos are batched and flushed once.)
+// Draw order split: opaque geometry first (writes depth), then transparent
+// geometry over it (blended, depth-tested but not depth-writing). The scene
+// traverses once per pass so alpha surfaces composite over what is behind them.
+enum class PhRender3dPass { Opaque, Transparent };
+
 struct PhRender3dContext {
   PhGpuCommandBuffer &commandBuffer;
   PhMatrix4f viewProjection;
@@ -52,6 +57,7 @@ struct PhRender3dContext {
   float viewportWidth = 0.0f;
   float viewportHeight = 0.0f;
   const std::vector<PhProjectorRenderData> *projectors = nullptr;
+  PhRender3dPass pass = PhRender3dPass::Opaque;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append
@@ -106,6 +112,14 @@ public:
   // Drawable components (mesh, grid, text, ...) override this. The scene drives
   // every component through this interface, so it needs no per-type knowledge.
   virtual void render3d(const PhRender3dContext &context) {}
+
+  // Which pass a component draws in. Most draw only in the opaque pass; a mesh
+  // renderer with a transparent material also draws in the transparent one, so
+  // the scene can defer its blended geometry until after the opaque depth is
+  // laid down. Kept out of render3d so the traversal skips the whole component.
+  virtual bool drawsInPass(PhRender3dPass pass) const {
+    return pass == PhRender3dPass::Opaque;
+  }
 
   virtual void renderDepth3d(const PhDepthRender3dContext &context) {}
 

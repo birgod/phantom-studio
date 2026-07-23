@@ -86,7 +86,7 @@ TEST(PhantomBulletProviderTest, CreatesBulletPhysicsWorld) {
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Sleeping));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::MaterialCombine));
   EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::AerodynamicLift));
-  EXPECT_FALSE(capabilities.supports(PhPhysicsFeature::Actuators));
+  EXPECT_TRUE(capabilities.supports(PhPhysicsFeature::Actuators));
   EXPECT_NE(provider.createWorld({}), nullptr);
 }
 
@@ -571,4 +571,412 @@ TEST(PhantomBulletWorldTest, HonorsMutualLayerMasks) {
   const auto *body = findBody(writeBack, "box-body");
   ASSERT_NE(body, nullptr);
   EXPECT_LT(body->worldTransform.position().y(), -1.0f);
+}
+
+namespace {
+// A serial two-link arm: link "a" hinges to a distant static anchor, link "b"
+// hinges to "a" (offset in z so the boxes never touch). A joint coupling gears
+// the second joint to the first: j_b = ratio * j_a.
+PhPhysicsSceneSnapshot makeCoupledChain(float ratio) {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.gravity = {0.0f, -9.80665f, 0.0f};
+
+  PhCollisionShapeDesc box;
+  box.shapeId = "box";
+  box.type = PhCollisionShapeType::Box;
+  box.halfExtents = {0.2f, 0.05f, 0.05f};
+  snapshot.shapes.push_back(box);
+  PhPhysicsMaterialDesc material;
+  material.materialId = "material";
+  snapshot.materials.push_back(material);
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor";
+  anchor.nodeId = "anchor";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 5.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsColliderDesc anchorCollider;
+  anchorCollider.colliderId = "c_anchor";
+  anchorCollider.nodeId = "anchor";
+  anchorCollider.bodyId = "anchor";
+  anchorCollider.shapeId = "box";
+  anchorCollider.materialId = "material";
+  snapshot.colliders.push_back(anchorCollider);
+
+  auto addLink = [&](const char *id, const PhVector3f &pos, const char *parent) {
+    PhPhysicsBodyDesc body;
+    body.bodyId = id;
+    body.nodeId = id;
+    body.motion = PhPhysicsBodyMotion::Dynamic;
+    body.worldTransform.setPosition(pos);
+    body.mass = 1.0f;
+    snapshot.bodies.push_back(body);
+
+    PhPhysicsColliderDesc collider;
+    collider.colliderId = std::string("c_") + id;
+    collider.nodeId = id;
+    collider.bodyId = id;
+    collider.shapeId = "box";
+    collider.materialId = "material";
+    snapshot.colliders.push_back(collider);
+
+    PhPhysicsJointDesc joint;
+    joint.jointId = std::string("j_") + id;
+    joint.bodyId = id;
+    joint.connectedBodyId = parent;
+    joint.type = PhPhysicsJointType::Hinge;
+    joint.anchor = {-0.2f, 0.0f, 0.0f};
+    joint.axis = {0.0f, 0.0f, 1.0f};
+    snapshot.joints.push_back(joint);
+  };
+  addLink("a", {0.2f, 2.0f, 0.0f}, "anchor");
+  addLink("b", {0.6f, 2.0f, 0.5f}, "a");
+
+  PhPhysicsJointCouplingDesc coupling;
+  coupling.couplingId = "couple";
+  coupling.jointId1 = "j_b"; // dependent
+  coupling.jointId2 = "j_a"; // driver
+  coupling.polycoef = {{0.0f, ratio, 0.0f, 0.0f, 0.0f}};
+  snapshot.jointCouplings.push_back(coupling);
+  return snapshot;
+}
+
+float rotationAngle(const PhQuaternionf &q) {
+  return 2.0f * std::acos(std::min(std::abs(q.w()), 1.0f));
+}
+} // namespace
+
+// A joint-coupling equality gears two hinges in a chain together: gravity swings
+// the driver joint and the dependent joint tracks it by the coupling ratio.
+TEST(PhantomBulletWorldTest, JointCouplingGearsTwoHinges) {
+  PhPhysicsSceneSnapshot snapshot = makeCoupledChain(0.5f);
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 55; ++i)
+    world->step(1.0 / 240.0);
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const auto *a = findBody(wb, "a");
+  const auto *b = findBody(wb, "b");
+  ASSERT_NE(a, nullptr);
+  ASSERT_NE(b, nullptr);
+  const float jointA = rotationAngle(a->worldTransform.rotation());
+  const float jointB = rotationAngle(a->worldTransform.rotation().conjugate() *
+                                     b->worldTransform.rotation());
+  ASSERT_GT(jointA, 0.05f) << "the driver joint did not swing";
+  ASSERT_LT(jointA, 1.4f) << "swing too large to measure faithfully";
+  EXPECT_NEAR(jointB, 0.5f * jointA, 0.3f * jointA + 0.03f);
+}
+
+// Adhesion pulls a body toward what it touches: a box driven with adhesion to
+// the floor resists an upward kick that would otherwise launch it.
+TEST(PhantomBulletWorldTest, AdhesionHoldsABodyToTheFloor) {
+  auto build = [](bool adhere) {
+    PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+    addGround(snapshot);
+    snapshot.bodies[0].mass = 1.0f;
+    snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.5f, 0.0f});
+    snapshot.bodies[0].linearVelocity = {0.0f, 3.0f, 0.0f};
+    if (adhere) {
+      PhPhysicsActuatorDesc act;
+      act.actuatorId = "stick";
+      act.target = PhPhysicsActuatorTarget::Body;
+      act.targetId = "box-body";
+      act.gain = 500.0f;
+      act.ctrlMin = 0.0f;
+      act.ctrlMax = 1.0f;
+      act.control = 1.0f;
+      snapshot.actuators.push_back(act);
+    }
+    return snapshot;
+  };
+
+  PhBulletProvider provider;
+  auto runPeak = [&](bool adhere) {
+    auto snapshot = build(adhere);
+    auto world = provider.createWorld(snapshot.world);
+    world->rebuild(snapshot);
+    float peak = 0.5f;
+    for (int i = 0; i < 60; ++i) {
+      world->step(1.0 / 120.0);
+      PhPhysicsWriteBack wb;
+      world->writeBack(wb);
+      const auto *b = findBody(wb, "box-body");
+      if (b)
+        peak = std::max(peak, b->worldTransform.position().y());
+    }
+    return peak;
+  };
+
+  const float freePeak = runPeak(false);
+  const float heldPeak = runPeak(true);
+  EXPECT_GT(freePeak, 0.7f) << "the free box should launch";
+  EXPECT_LT(heldPeak, freePeak - 0.1f) << "adhesion should hold it down";
+}
+
+// A Position-target joint actuator servos a hinge to hold a target angle
+// against gravity, instead of letting the joint go slack and fall free.
+TEST(PhantomBulletWorldTest, JointActuatorHoldsHingeAtPositionTarget) {
+  PhPhysicsSceneSnapshot snapshot;
+
+  PhCollisionShapeDesc box;
+  box.shapeId = "box";
+  box.type = PhCollisionShapeType::Box;
+  box.halfExtents = {0.2f, 0.05f, 0.05f};
+  snapshot.shapes.push_back(box);
+  PhPhysicsMaterialDesc material;
+  material.materialId = "material";
+  snapshot.materials.push_back(material);
+
+  // Kept far from the arm so the static anchor box cannot collide with it
+  // (the hinge pivot is derived from the arm's frame, not the anchor's).
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor";
+  anchor.nodeId = "anchor";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 5.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsColliderDesc anchorCollider;
+  anchorCollider.colliderId = "c_anchor";
+  anchorCollider.nodeId = "anchor";
+  anchorCollider.bodyId = "anchor";
+  anchorCollider.shapeId = "box";
+  anchorCollider.materialId = "material";
+  snapshot.colliders.push_back(anchorCollider);
+
+  PhPhysicsBodyDesc arm;
+  arm.bodyId = "arm";
+  arm.nodeId = "arm";
+  arm.motion = PhPhysicsBodyMotion::Dynamic;
+  arm.worldTransform.setPosition({0.5f, 0.0f, 0.0f});
+  arm.mass = 1.0f;
+  snapshot.bodies.push_back(arm);
+
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = "c_arm";
+  collider.nodeId = "arm";
+  collider.bodyId = "arm";
+  collider.shapeId = "box";
+  collider.materialId = "material";
+  snapshot.colliders.push_back(collider);
+
+  PhPhysicsJointDesc joint;
+  joint.jointId = "j_arm";
+  joint.bodyId = "arm";
+  joint.connectedBodyId = "anchor";
+  joint.type = PhPhysicsJointType::Hinge;
+  joint.anchor = {-0.5f, 0.0f, 0.0f}; // pivot at the arm's near end
+  joint.axis = {0.0f, 0.0f, 1.0f};
+  snapshot.joints.push_back(joint);
+
+  PhPhysicsActuatorDesc act;
+  act.actuatorId = "servo";
+  act.target = PhPhysicsActuatorTarget::Joint;
+  act.targetId = "j_arm";
+  act.type = PhPhysicsActuatorType::Position;
+  act.gain = 200.0f; // stiff enough to resist gravity on a light arm
+  act.control = 0.0f; // hold level
+  snapshot.actuators.push_back(act);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const auto *armWb = findBody(wb, "arm");
+  ASSERT_NE(armWb, nullptr);
+  const float angle = rotationAngle(armWb->worldTransform.rotation());
+  EXPECT_LT(angle, 0.15f) << "the servo should hold the arm near level";
+}
+
+// A Velocity-target joint actuator spins a hinge toward a target angular
+// speed rather than leaving it undriven.
+TEST(PhantomBulletWorldTest, JointActuatorDrivesHingeAtVelocityTarget) {
+  PhPhysicsSceneSnapshot snapshot;
+
+  PhCollisionShapeDesc box;
+  box.shapeId = "box";
+  box.type = PhCollisionShapeType::Box;
+  box.halfExtents = {0.2f, 0.05f, 0.05f};
+  snapshot.shapes.push_back(box);
+  PhPhysicsMaterialDesc material;
+  material.materialId = "material";
+  snapshot.materials.push_back(material);
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor";
+  anchor.nodeId = "anchor";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 5.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsColliderDesc anchorCollider;
+  anchorCollider.colliderId = "c_anchor";
+  anchorCollider.nodeId = "anchor";
+  anchorCollider.bodyId = "anchor";
+  anchorCollider.shapeId = "box";
+  anchorCollider.materialId = "material";
+  snapshot.colliders.push_back(anchorCollider);
+
+  PhPhysicsBodyDesc arm;
+  arm.bodyId = "arm";
+  arm.nodeId = "arm";
+  arm.motion = PhPhysicsBodyMotion::Dynamic;
+  arm.worldTransform.setPosition({0.5f, 0.0f, 0.0f});
+  arm.mass = 1.0f;
+  snapshot.bodies.push_back(arm);
+
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = "c_arm";
+  collider.nodeId = "arm";
+  collider.bodyId = "arm";
+  collider.shapeId = "box";
+  collider.materialId = "material";
+  snapshot.colliders.push_back(collider);
+
+  PhPhysicsJointDesc joint;
+  joint.jointId = "j_arm";
+  joint.bodyId = "arm";
+  joint.connectedBodyId = "anchor";
+  joint.type = PhPhysicsJointType::Hinge;
+  joint.anchor = {-0.5f, 0.0f, 0.0f};
+  joint.axis = {0.0f, 0.0f, 1.0f};
+  snapshot.joints.push_back(joint);
+
+  PhPhysicsActuatorDesc act;
+  act.actuatorId = "spin";
+  act.target = PhPhysicsActuatorTarget::Joint;
+  act.targetId = "j_arm";
+  act.type = PhPhysicsActuatorType::Velocity;
+  act.gain = 200.0f; // torque limit, high enough to reach the target speed
+  act.control = 1.0f; // target angular velocity, rad/s
+  snapshot.actuators.push_back(act);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const auto *armWb = findBody(wb, "arm");
+  ASSERT_NE(armWb, nullptr);
+  EXPECT_NEAR(armWb->angularVelocity.z(), 1.0f, 0.3f)
+      << "the joint should spin up toward the target angular velocity";
+}
+
+// A static body with no collider geometry (MJCF's implicit worldbody, or any
+// body kept purely as a mount) must still exist so a joint can anchor to it.
+// Regression: it was being skipped, which silently dropped every joint hanging
+// off it and let the whole mechanism free-fall.
+TEST(PhantomBulletWorldTest, ColliderlessMountBodyStillAnchorsAJoint) {
+  PhPhysicsSceneSnapshot snapshot;
+
+  PhCollisionShapeDesc box;
+  box.shapeId = "box";
+  box.type = PhCollisionShapeType::Box;
+  box.halfExtents = {0.2f, 0.05f, 0.05f};
+  snapshot.shapes.push_back(box);
+  PhPhysicsMaterialDesc material;
+  material.materialId = "material";
+  snapshot.materials.push_back(material);
+
+  // Static mount with NO collider -- the case that used to be skipped.
+  PhPhysicsBodyDesc mount;
+  mount.bodyId = "mount";
+  mount.nodeId = "mount";
+  mount.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(mount);
+
+  PhPhysicsBodyDesc arm;
+  arm.bodyId = "arm";
+  arm.nodeId = "arm";
+  arm.motion = PhPhysicsBodyMotion::Dynamic;
+  arm.worldTransform.setPosition({0.5f, 0.0f, 0.0f});
+  arm.mass = 1.0f;
+  snapshot.bodies.push_back(arm);
+
+  PhPhysicsColliderDesc collider;
+  collider.colliderId = "c_arm";
+  collider.nodeId = "arm";
+  collider.bodyId = "arm";
+  collider.shapeId = "box";
+  collider.materialId = "material";
+  snapshot.colliders.push_back(collider);
+
+  PhPhysicsJointDesc joint;
+  joint.jointId = "j_arm";
+  joint.bodyId = "arm";
+  joint.connectedBodyId = "mount"; // hinge anchored to the colliderless body
+  joint.type = PhPhysicsJointType::Hinge;
+  joint.anchor = {-0.5f, 0.0f, 0.0f};
+  joint.axis = {0.0f, 0.0f, 1.0f};
+  snapshot.joints.push_back(joint);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 240; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const auto *armWb = findBody(wb, "arm");
+  ASSERT_NE(armWb, nullptr);
+  // Held by the hinge, the arm swings down about the pivot but its pivot end
+  // stays put -- it must not free-fall away as it did when the mount vanished.
+  EXPECT_GT(armWb->worldTransform.position().y(), -1.0f)
+      << "the arm free-fell -- its mount body was dropped";
+}
+
+// A pulley tendon must import and simulate on Bullet without diverging.
+TEST(PhantomBulletWorldTest, PulleyTendonStaysBounded) {
+  PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+  snapshot.bodies[0].mass = 1.0f;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 2.0f, 0.0f});
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor";
+  anchor.nodeId = "anchor";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 3.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsTendonDesc tendon;
+  tendon.tendonId = "pulley";
+  tendon.minLength = 0.0f;
+  tendon.maxLength = 1.0f;
+  tendon.attachments = {
+      {"anchor", {0.0f, 0.0f, 0.0f}, 0.0f},
+      {"anchor", {0.2f, 0.0f, 0.0f}, 0.0f},
+      {"anchor", {0.2f, 0.0f, 0.0f}, 2.0f}, // pulley: new branch, divisor 2
+      {"box-body", {0.0f, 0.5f, 0.0f}, 0.0f},
+  };
+  snapshot.tendons.push_back(tendon);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 240; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const auto *body = findBody(wb, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_FALSE(std::isnan(body->worldTransform.position().y()));
+  EXPECT_LT(body->worldTransform.position().norm(), 20.0f);
 }

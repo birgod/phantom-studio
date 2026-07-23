@@ -5,13 +5,15 @@ std::string PhJoltProvider::name() const { return "jolt"; }
 
 PhPhysicsCapabilities PhJoltProvider::capabilities() const {
   PhPhysicsCapabilities caps;
-  // No actuators: Jolt has no transmission of its own, and claiming it would
-  // let a model load and then behave as if its actuation simply did not exist.
-  // Articulations are likewise left out -- constraints are solved individually
-  // rather than as a chain. Tendons are claimed but approximated (see
-  // PhJoltWorld::createTendons).
+  // Actuators are approximated, not native: a joint target drives Jolt's own
+  // constraint motor (Position/Velocity) or a direct torque/force (Motor); a
+  // body target (adhesion) pulls toward live contacts each step (see
+  // PhJoltWorld::applyJointActuators / applyAdhesion). Articulations are left
+  // out -- constraints are solved individually rather than as a chain.
+  // Tendons are claimed but approximated too (see PhJoltWorld::createTendons).
   caps.add(PhPhysicsFeature::RigidBodies)
       .add(PhPhysicsFeature::Joints)
+      .add(PhPhysicsFeature::Actuators)
       .add(PhPhysicsFeature::Tendons)
       .add(PhPhysicsFeature::Triggers)
       .add(PhPhysicsFeature::Raycasts)

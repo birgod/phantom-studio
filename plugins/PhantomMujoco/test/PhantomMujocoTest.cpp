@@ -9,6 +9,7 @@
 #include <PhCollisionShapeResource.hpp>
 #include <PhEngine.hpp>
 #include <PhJointComponent3d.hpp>
+#include <PhJointCouplingComponent3d.hpp>
 #include <PhMaterial3dResource.hpp>
 #include <PhMesh3d.hpp>
 #include <PhMesh3dResource.hpp>
@@ -19,7 +20,9 @@
 #include <PhPhysicsMaterialResource.hpp>
 #include <PhPhysicsWorld.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
+#include <PhPhysicsServer.hpp>
 #include <PhResourceServer.hpp>
+#include <PhSceneRuntime.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
@@ -32,6 +35,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
+#include <mujoco/mujoco.h>
 #include <numbers>
 
 namespace {
@@ -1546,4 +1550,954 @@ TEST(PhantomMujocoImportTest, ImportsIntoPhantomsFrameWithoutARotatedRoot) {
   ASSERT_TRUE(result.hit);
   EXPECT_EQ(result.closest.nodeId, body->getId());
   EXPECT_NEAR(result.closest.distance, 1.5f, 1e-3f);
+}
+
+namespace {
+// Count components of type T anywhere in the subtree.
+template <typename T> int countComponents(PhNode3d *node) {
+  if (!node)
+    return 0;
+  int n = static_cast<int>(node->getComponents<T>().size());
+  for (auto *child : node->getChildren())
+    n += countComponents<T>(child);
+  return n;
+}
+
+// Adhesion actuators on a body: an actuator wired to a target body.
+int countAdhesionActuators(PhNode3d *node) {
+  if (!node)
+    return 0;
+  int n = 0;
+  for (auto *a : node->getComponents<PhActuatorComponent3d>())
+    if (a->getTargetBody().get())
+      ++n;
+  for (auto *child : node->getChildren())
+    n += countAdhesionActuators(child);
+  return n;
+}
+
+// True if any spatial tendon in the subtree carries a pulley branch.
+bool hasPulleyTendon(PhNode3d *node) {
+  if (!node)
+    return false;
+  for (auto *t : node->getComponents<PhTendonComponent3d>())
+    for (const auto &att : t->getAttachments())
+      if (att.pulleyDivisor > 0.0f)
+        return true;
+  for (auto *child : node->getChildren())
+    if (hasPulleyTendon(child))
+      return true;
+  return false;
+}
+
+float bodyAngle(const PhPhysicsWriteBack &wb, const std::string &nodeId) {
+  for (const auto &b : wb.bodies)
+    if (b.nodeId == nodeId) {
+      const float w = std::abs(b.worldTransform.rotation().w());
+      return 2.0f * std::acos(std::min(w, 1.0f));
+    }
+  return -1.0f;
+}
+} // namespace
+
+// An adhesion actuator drives a whole body (mjTRN_BODY), not a coordinate, so
+// an importer that only maps joint/tendon transmissions drops it entirely --
+// and with it the very mechanism an "active adhesion" model is about.
+TEST(PhantomMujocoImportTest, ImportsAdhesionActuatorAsBodyTarget) {
+  constexpr const char *kAdhesionMjcf = R"MJCF(
+<mujoco model="adhesion">
+  <worldbody>
+    <geom name="floor" type="plane" size="2 2 .1"/>
+    <body name="gripper" pos="0 0 0.2">
+      <freejoint/>
+      <geom name="pad" type="box" size=".05 .05 .01" gap=".02"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <adhesion name="stick" body="gripper" ctrlrange="0 1" gain="5"/>
+  </actuator>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kAdhesionMjcf);
+  std::unique_ptr<PhNode3d> root(importMujocoScene(path));
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  auto *gripper = findDescendant(root.get(), "gripper");
+  ASSERT_NE(gripper, nullptr);
+  auto *actuator = gripper->getComponent<PhActuatorComponent3d>();
+  ASSERT_NE(actuator, nullptr) << "adhesion actuator was dropped";
+  ASSERT_NE(actuator->getTargetBody().get(), nullptr);
+  EXPECT_EQ(actuator->getTargetBody().get()->getId(),
+            gripper->getComponent<PhRigidBodyComponent3d>()->getId());
+  EXPECT_NEAR(actuator->getGain(), 5.0f, 1e-4f);
+
+  // It reaches the backend as a Body-target actuator carrying the gain.
+  PhScene3d scene;
+  scene.getRootNode()->addChild(root.release());
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  const PhPhysicsActuatorDesc *adhesion = nullptr;
+  for (const auto &a : snapshot.actuators)
+    if (a.target == PhPhysicsActuatorTarget::Body)
+      adhesion = &a;
+  ASSERT_NE(adhesion, nullptr);
+  EXPECT_NEAR(adhesion->gain, 5.0f, 1e-4f);
+
+  // And the MuJoCo backend rebuilds and simulates it without failing to compile.
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  ASSERT_FALSE(wb.bodies.empty());
+  EXPECT_FALSE(std::isnan(wb.bodies[0].worldTransform.position().y()));
+}
+
+// A joint equality couples two coordinates (a parallel linkage). It is not a
+// spatial joint, so it becomes a PhJointCouplingComponent3d, and driving the
+// independent joint moves the dependent one by the polynomial ratio.
+TEST(PhantomMujocoImportTest, ImportsJointCouplingEqualityAndCouplesMotion) {
+  // Damping keeps the driven joint at a bounded, small angle so the quaternion
+  // angle read back stays faithful (it folds past pi).
+  constexpr const char *kCoupleMjcf = R"MJCF(
+<mujoco model="couple">
+  <option gravity="0 0 0"/>
+  <worldbody>
+    <body name="a" pos="0 0 1">
+      <joint name="ja" type="hinge" axis="0 1 0" damping="1"/>
+      <geom name="ga" type="capsule" fromto="0 0 0 0.4 0 0" size=".03"/>
+    </body>
+    <body name="b" pos="0 0.5 1">
+      <joint name="jb" type="hinge" axis="0 1 0" damping="1"/>
+      <geom name="gb" type="capsule" fromto="0 0 0 0.4 0 0" size=".03"/>
+    </body>
+  </worldbody>
+  <equality>
+    <joint joint1="jb" joint2="ja" polycoef="0 0.5 0 0 0"/>
+  </equality>
+  <actuator>
+    <motor name="m" joint="ja" gear="1"/>
+  </actuator>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kCoupleMjcf);
+  PhNode3d *root = importMujocoScene(path);
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  // The equality became a coupling component on the model root (jb = 0.5 * ja).
+  auto *coupling = root->getComponent<PhJointCouplingComponent3d>();
+  ASSERT_NE(coupling, nullptr) << "joint equality was dropped";
+  ASSERT_NE(coupling->getJointA().get(), nullptr);
+  ASSERT_NE(coupling->getJointB().get(), nullptr);
+  EXPECT_NEAR(coupling->getPolycoef()[1], 0.5f, 1e-5f);
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(root);
+  const std::string aId = findDescendant(scene.getRootNode(), "a")->getId();
+  const std::string bId = findDescendant(scene.getRootNode(), "b")->getId();
+
+  // Command the independent joint (ja); the coupling must drag jb along.
+  if (auto *node = findDescendant(scene.getRootNode(), "a"))
+    if (auto *act = node->getComponent<PhActuatorComponent3d>())
+      act->setControl(0.2f);
+
+  auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.jointCouplings.size(), 1u);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 200; ++i)
+    world->step(1.0 / 120.0);
+
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const float angleA = bodyAngle(wb, aId);
+  const float angleB = bodyAngle(wb, bId);
+  ASSERT_GT(angleA, 0.05f) << "the driven joint did not move";
+  ASSERT_LT(angleA, 1.5f) << "rotation too large to measure faithfully";
+  // b tracks half of a (the polynomial ratio), well away from zero.
+  EXPECT_NEAR(angleB, 0.5f * angleA, 0.2f * angleA + 0.02f);
+}
+
+// A spatial tendon routed through pulleys was rejected wholesale by the
+// sites-only check. It must import, carrying the branch divisors, and simulate.
+TEST(PhantomMujocoImportTest, ImportsPulleyTendon) {
+  constexpr const char *kPulleyMjcf = R"MJCF(
+<mujoco model="pulley">
+  <worldbody>
+    <site name="top" pos="0 0 1"/>
+    <site name="mid" pos="0 0 0.6"/>
+    <body name="w" pos="0.1 0 0.2">
+      <freejoint/>
+      <geom name="g" type="box" size=".05 .05 .05"/>
+      <site name="hook" pos="0 0 0.05"/>
+    </body>
+  </worldbody>
+  <tendon>
+    <spatial range="0 0.6" limited="true">
+      <site site="top"/>
+      <site site="mid"/>
+      <pulley divisor="2"/>
+      <site site="mid"/>
+      <site site="hook"/>
+    </spatial>
+  </tendon>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kPulleyMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  EXPECT_TRUE(hasPulleyTendon(scene.getRootNode()))
+      << "pulley tendon was dropped or lost its branch divisor";
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.tendons.size(), 1u);
+  bool sawDivisor = false;
+  for (const auto &att : snapshot.tendons[0].attachments)
+    if (att.pulleyDivisor > 0.0f)
+      sawDivisor = true;
+  EXPECT_TRUE(sawDivisor);
+
+  // The MuJoCo backend re-emits the pulley and simulates without diverging.
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 120.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  ASSERT_FALSE(wb.bodies.empty());
+  for (const auto &b : wb.bodies)
+    EXPECT_LT(std::abs(b.worldTransform.position().norm()), 100.0f);
+}
+
+namespace {
+// The real MuJoCo sample: two adhesion actuators, two joint-coupling
+// equalities, and one pulley tendon, plus <replicate> and <size>.
+constexpr const char *kActiveAdhesionMjcf = R"MJCF(
+<mujoco model="Active adhesion example">
+  <option viscosity="1"/>
+  <size memory="10M"/>
+  <default>
+    <joint damping=".3" axis="0 1 0"/>
+    <geom type="box" friction=".5"/>
+    <default class="active_adhesion">
+      <geom rgba=".8 .5 .5 1" gap=".01"/>
+    </default>
+    <default class="object">
+      <geom rgba=".5 .8 .5 1" density="100"/>
+    </default>
+  </default>
+  <worldbody>
+    <body name="two crates">
+      <joint name="conveyor" type="slide" damping="100" axis="1 0 0"/>
+      <geom size=".2 .1 .01" pos="0 0 -.01"/>
+    </body>
+    <body name="arm1" pos="-.1 0 .3">
+      <joint name="arm1"/>
+      <geom type="cylinder" size=".015 .01" zaxis="0 1 0"/>
+      <geom type="capsule" size=".01" fromto="0 0 0 -.12 0 -.07"/>
+      <body name="arm2" pos="-.12 0 -.07">
+        <joint name="arm2"/>
+        <geom type="cylinder" size=".015 .01" zaxis="0 1 0"/>
+        <geom type="capsule" size=".01" fromto="0 0 0 .12 0 -.07"/>
+        <body name="4boxes" pos=".12 0 -.08" childclass="active_adhesion">
+          <joint name="arm3" damping=".01" pos="0 -.03 0"/>
+          <geom size=".015 .015 .01" pos="0.015 0.015 0"/>
+        </body>
+      </body>
+    </body>
+    <body name="winch" pos="-.01 0 .35">
+      <joint name="winch" damping="1"/>
+      <geom type="cylinder" size=".015 .01" zaxis="0 1 0"/>
+      <geom type="capsule" size=".01" fromto="0 0 0 .1 0 .05"/>
+      <site name="anchor" pos=".1 0 .04"/>
+    </body>
+    <site name="pulley" pos=".1 0 .32"/>
+    <site name="hook_left" pos=".08 0 .3"/>
+    <site name="hook_right" pos=".12 0 .3"/>
+    <body name="sphere" pos=".1 0 .2" childclass="active_adhesion">
+      <freejoint/>
+      <geom type="sphere" size=".03" priority="2" gap=".03"/>
+      <site name="pin_left" pos="-.025 0 .025"/>
+      <site name="pin_right" pos=".025 0 .025"/>
+    </body>
+    <replicate count="2" offset=".025 0 0">
+      <body pos=".06 -.04 .05">
+        <joint type="slide" axis="1 0 0"/>
+        <geom type="sphere" size=".012" rgba=".5 .8 .5 1" condim="1"/>
+      </body>
+    </replicate>
+  </worldbody>
+  <equality>
+    <joint joint1="arm1" joint2="arm2" polycoef="0 -.5 0 0 0"/>
+    <joint joint1="arm3" joint2="arm1"/>
+  </equality>
+  <tendon>
+    <spatial range="0 .19" limited="true" solreflimit=".01 2">
+      <site site="anchor"/>
+      <site site="pulley"/>
+      <pulley divisor="3"/>
+      <site site="pulley"/>
+      <site site="hook_left"/>
+      <site site="pin_left"/>
+      <pulley divisor="3"/>
+      <site site="pulley"/>
+      <site site="hook_right"/>
+      <site site="pin_right"/>
+    </spatial>
+  </tendon>
+  <actuator>
+    <position name="conveyor" joint="conveyor" ctrlrange="-.2 .2" ctrllimited="true" kp="400"/>
+    <position name="arm" joint="arm2" ctrlrange="-.8 1" ctrllimited="true" kp="10"/>
+    <adhesion name="adhere_arm" body="4boxes" ctrlrange="0 1" gain="5"/>
+    <position name="winch" joint="winch" ctrlrange="-.7 .5" ctrllimited="true" kp="10"/>
+    <adhesion name="adhere_winch" body="sphere" ctrlrange="0 1" gain="5"/>
+  </actuator>
+</mujoco>
+)MJCF";
+} // namespace
+
+// End to end: the model that motivated this work must import its two adhesion
+// actuators, two joint couplings and pulley tendon, and simulate on the MuJoCo
+// backend without diverging.
+TEST(PhantomMujocoImportTest, LoadsActiveAdhesionModel) {
+  const std::string path = writeTempMjcf(kActiveAdhesionMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  PhNode3d *root = scene.getRootNode();
+  EXPECT_EQ(countAdhesionActuators(root), 2);
+  EXPECT_EQ(countComponents<PhJointCouplingComponent3d>(root), 2);
+  EXPECT_TRUE(hasPulleyTendon(root));
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  EXPECT_EQ(snapshot.jointCouplings.size(), 2u);
+  int adhesion = 0, pulleyTendons = 0;
+  for (const auto &a : snapshot.actuators)
+    if (a.target == PhPhysicsActuatorTarget::Body)
+      ++adhesion;
+  for (const auto &t : snapshot.tendons)
+    for (const auto &att : t.attachments)
+      if (att.pulleyDivisor > 0.0f) {
+        ++pulleyTendons;
+        break;
+      }
+  EXPECT_EQ(adhesion, 2);
+  EXPECT_EQ(pulleyTendons, 1);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 100; ++i)
+    world->step(1.0 / 120.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  ASSERT_FALSE(wb.bodies.empty());
+  for (const auto &b : wb.bodies) {
+    EXPECT_FALSE(std::isnan(b.worldTransform.position().x()));
+    EXPECT_LT(std::abs(b.worldTransform.position().norm()), 100.0f);
+  }
+}
+
+// Loads the real MuJoCo sample file straight from disk when it is present,
+// confirming the full model (replicate-expanded 64 spheres, adhesion, joint
+// couplings, pulley tendon) imports and simulates end to end.
+TEST(PhantomMujocoImportTest, LoadsActiveAdhesionFileFromDisk) {
+  const char *candidates[] = {
+      "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
+      "active_adhesion.xml",
+  };
+  std::string path;
+  for (const char *c : candidates)
+    if (std::filesystem::exists(c)) {
+      path = c;
+      break;
+    }
+  if (path.empty())
+    GTEST_SKIP() << "active_adhesion.xml not present on this machine";
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  PhNode3d *root = scene.getRootNode();
+  EXPECT_EQ(countAdhesionActuators(root), 2);
+  EXPECT_EQ(countComponents<PhJointCouplingComponent3d>(root), 2);
+  EXPECT_TRUE(hasPulleyTendon(root));
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  EXPECT_GT(snapshot.bodies.size(), 60u); // replicate-expanded spheres
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 60; ++i)
+    world->step(1.0 / 120.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  ASSERT_FALSE(wb.bodies.empty());
+  for (const auto &b : wb.bodies)
+    EXPECT_FALSE(std::isnan(b.worldTransform.position().x()));
+}
+
+// Regression: a joint coupling (and every intra-scene PhRef, e.g. a joint's
+// connectedBody) must survive the save/reopen the editor performs. The refs
+// serialize by object id and resolve back to the reloaded scene's objects.
+TEST(PhantomMujocoImportTest, CouplingJointRefsSurviveReload) {
+  constexpr const char *kMjcf = R"MJCF(
+<mujoco model="couple">
+  <worldbody>
+    <body name="a" pos="0 0 1"><joint name="ja" type="hinge" axis="0 1 0"/>
+      <geom name="ga" type="capsule" fromto="0 0 0 0.4 0 0" size=".03"/>
+      <body name="b" pos="0.4 0 0"><joint name="jb" type="hinge" axis="0 1 0"/>
+        <geom name="gb" type="capsule" fromto="0 0 0 0.4 0 0" size=".03"/>
+      </body>
+    </body>
+  </worldbody>
+  <equality><joint joint1="jb" joint2="ja" polycoef="0 0.5 0 0 0"/></equality>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kMjcf);
+
+  // Save the imported scene to an archive, then let the original scene (and its
+  // registered objects) be destroyed before loading -- a true save/reopen, so
+  // the reloaded references must resolve to the reloaded scene's own joints.
+  PhArchive archive;
+  {
+    PhScene3d scene;
+    scene.getRootNode()->addChild(importMujocoScene(path));
+    std::remove(path.c_str());
+    PhJointCouplingComponent3d *c = nullptr;
+    std::function<void(PhNode3d *)> walk = [&](PhNode3d *n) {
+      if (auto *comp = n->getComponent<PhJointCouplingComponent3d>())
+        c = comp;
+      for (auto *ch : n->getChildren())
+        walk(ch);
+    };
+    walk(scene.getRootNode());
+    ASSERT_NE(c, nullptr);
+    EXPECT_NE(c->getJointA().get(), nullptr) << "ref lost at import";
+    EXPECT_NE(c->getJointB().get(), nullptr) << "ref lost at import";
+    archive = PhScene3dArchive::saveScene(scene);
+  }
+
+  PhScene3d loaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(loaded, archive, nullptr, nullptr));
+  PhJointCouplingComponent3d *c2 = nullptr;
+  std::function<void(PhNode3d *)> walk2 = [&](PhNode3d *n) {
+    if (auto *comp = n->getComponent<PhJointCouplingComponent3d>())
+      c2 = comp;
+    for (auto *ch : n->getChildren())
+      walk2(ch);
+  };
+  walk2(loaded.getRootNode());
+  ASSERT_NE(c2, nullptr);
+
+  // The reloaded coupling's joints resolve, and they are the reloaded scene's
+  // own joint components (found within its tree), not stragglers.
+  auto *ja = c2->getJointA().get();
+  auto *jb = c2->getJointB().get();
+  ASSERT_NE(ja, nullptr) << "coupling jointA lost on reload";
+  ASSERT_NE(jb, nullptr) << "coupling jointB lost on reload";
+  auto inLoadedTree = [&](PhJointComponent3d *j) {
+    bool found = false;
+    std::function<void(PhNode3d *)> w = [&](PhNode3d *n) {
+      for (auto *comp : n->getComponents<PhJointComponent3d>())
+        if (comp == j)
+          found = true;
+      for (auto *ch : n->getChildren())
+        w(ch);
+    };
+    w(loaded.getRootNode());
+    return found;
+  };
+  EXPECT_TRUE(inLoadedTree(ja));
+  EXPECT_TRUE(inLoadedTree(jb));
+
+  // The joint's own connectedBody PhRef (the same reference mechanism) also
+  // survives the round trip.
+  auto *bNode = findDescendant(loaded.getRootNode(), "b");
+  ASSERT_NE(bNode, nullptr);
+  auto *jc = bNode->getComponent<PhJointComponent3d>();
+  ASSERT_NE(jc, nullptr);
+  EXPECT_NE(jc->getConnectedBody().get(), nullptr)
+      << "joint connectedBody lost on reload";
+}
+
+// A geom whose rgba alpha is below one (MJCF's translucent walls) imports as a
+// transparent material so it renders blended, and the flag survives a reload.
+TEST(PhantomMujocoImportTest, TranslucentGeomImportsAsTransparentMaterial) {
+  constexpr const char *kMjcf = R"MJCF(
+<mujoco model="glass">
+  <worldbody>
+    <geom name="wall" type="box" size=".1 .1 .1" rgba=".5 .5 .5 .4"/>
+    <geom name="solid" type="box" size=".1 .1 .1" pos="1 0 0" rgba=".5 .5 .5 1"/>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kMjcf);
+  auto container = std::make_shared<PhMujocoContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(path));
+  std::remove(path.c_str());
+
+  bool wallTransparent = false, solidOpaque = true, sawWall = false,
+       sawSolid = false;
+  for (const auto &m : container->getMaterials()) {
+    auto *pbr = dynamic_cast<PhPbrMaterial3dResource *>(m.material.get());
+    if (!pbr)
+      continue;
+    if (m.name == "wall") {
+      sawWall = true;
+      wallTransparent = pbr->getTransparent();
+    } else if (m.name == "solid") {
+      sawSolid = true;
+      solidOpaque = !pbr->getTransparent();
+    }
+  }
+  EXPECT_TRUE(sawWall);
+  EXPECT_TRUE(sawSolid);
+  EXPECT_TRUE(wallTransparent) << "alpha<1 geom should be transparent";
+  EXPECT_TRUE(solidOpaque) << "alpha==1 geom should stay opaque";
+}
+
+// A MuJoCo <position> is a fixed-gain servo: it must import as a Position
+// actuator carrying its feedback gain (kp), not a plain motor. A motor applies
+// zero force at control 0, so a servo-held joint (an arm, a winch) would sag or
+// swing free under gravity instead of holding its target.
+TEST(PhantomMujocoImportTest, ImportsPositionServoWithGain) {
+  constexpr const char *kMjcf = R"MJCF(
+<mujoco model="servo">
+  <worldbody>
+    <body name="arm" pos="0 0 1">
+      <joint name="j" type="hinge" axis="0 1 0"/>
+      <geom type="capsule" fromto="0 0 0 0.5 0 0" size=".03"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="p" joint="j" kp="10" ctrlrange="-1 1" ctrllimited="true"/>
+    <motor name="m" joint="j" gear="2"/>
+  </actuator>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kMjcf);
+  std::unique_ptr<PhNode3d> root(importMujocoScene(path));
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+
+  auto *arm = findDescendant(root.get(), "arm");
+  ASSERT_NE(arm, nullptr);
+  const auto actuators = arm->getComponents<PhActuatorComponent3d>();
+  const PhActuatorComponent3d *servo = nullptr, *motor = nullptr;
+  for (auto *a : actuators) {
+    if (a->getActuatorType() == PhPhysicsActuatorType::Position)
+      servo = a;
+    else if (a->getActuatorType() == PhPhysicsActuatorType::Motor)
+      motor = a;
+  }
+  ASSERT_NE(servo, nullptr) << "position actuator imported as a motor";
+  EXPECT_NEAR(servo->getGain(), 10.0f, 1e-4f) << "servo lost its kp";
+  ASSERT_NE(motor, nullptr);
+  EXPECT_NEAR(motor->getGear(), 2.0f, 1e-4f);
+}
+
+// End to end: a mechanism held by servos and a tendon (the winch that suspends
+// the adhesion sphere) must hold its pose. With the servos imported as motors
+// the winch swings free, its tendon anchor moves, and the hanging sphere both
+// drops too far and creeps sideways. Reproducing the servos makes the Phantom
+// pipeline match the original model loaded straight into MuJoCo.
+TEST(PhantomMujocoImportTest, ServoHeldSphereMatchesReference) {
+  const char *path =
+      "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
+      "active_adhesion.xml";
+  if (!std::filesystem::exists(path))
+    GTEST_SKIP() << "active_adhesion.xml not present";
+
+  // Reference: original file straight into MuJoCo (Z-up; model X == Phantom X,
+  // model Z == Phantom Y).
+  double refX = 0.0, refZ = 0.0;
+  {
+    char err[512] = {};
+    mjModel *m = mj_loadXML(path, nullptr, err, sizeof(err));
+    ASSERT_NE(m, nullptr) << err;
+    mjData *d = mj_makeData(m);
+    const int sphere = mj_name2id(m, mjOBJ_BODY, "sphere");
+    ASSERT_GE(sphere, 0);
+    for (int i = 0; i < 1000; ++i)
+      mj_step(m, d);
+    refX = d->xpos[3 * sphere + 0];
+    refZ = d->xpos[3 * sphere + 2];
+    mj_deleteData(d);
+    mj_deleteModel(m);
+  }
+
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  auto *sphereNode = findDescendant(scene.getRootNode(), "sphere");
+  ASSERT_NE(sphereNode, nullptr);
+  const std::string sphereId = sphereNode->getId();
+  const float startX =
+      PhTransformf(sphereNode->getWorldMatrix()).position().x();
+
+  auto snapshot = scene.buildPhysicsSnapshot();
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 1000; ++i)
+    world->step(1.0 / 500.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const PhPhysicsBodyWriteBack *b = nullptr;
+  for (const auto &body : wb.bodies)
+    if (body.nodeId == sphereId)
+      b = &body;
+  ASSERT_NE(b, nullptr);
+
+  // No sideways creep, and the sphere hangs at the reference height (Phantom Y
+  // == model Z), rather than dropping through as it did when the winch swung.
+  EXPECT_LT(std::abs(b->worldTransform.position().x() - startX), 0.02f)
+      << "sphere drifted in X (servo-held winch swung free?)";
+  EXPECT_NEAR(b->worldTransform.position().x(), refX, 0.02f);
+  EXPECT_NEAR(b->worldTransform.position().y(), refZ, 0.03f);
+}
+
+// The imported world pins the MuJoCo backend; that choice must survive the
+// editor's save/reload, or the scene falls back to another backend.
+TEST(PhantomMujocoImportTest, ImportedWorldProviderSurvivesReload) {
+  const std::string path = writeTempMjcf(kActiveAdhesionMjcf);
+  PhArchive archive;
+  {
+    PhScene3d scene;
+    scene.getRootNode()->addChild(importMujocoScene(path));
+    std::remove(path.c_str());
+    auto worlds = scene.getPhysicsWorlds();
+    ASSERT_EQ(worlds.size(), 1u);
+    EXPECT_EQ(worlds[0]->getProviderName(), "mujoco");
+    archive = PhScene3dArchive::saveScene(scene);
+  }
+  PhScene3d loaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(loaded, archive, nullptr, nullptr));
+  auto worlds = loaded.getPhysicsWorlds();
+  ASSERT_EQ(worlds.size(), 1u);
+  EXPECT_EQ(worlds[0]->getProviderName(), "mujoco")
+      << "provider pin lost on reload -> falls back to another backend";
+}
+
+// A collider's frame in the physics snapshot must not depend on its body's
+// world pose: the editor re-snapshots every render-interpolated frame, and any
+// jitter here flips the MuJoCo backend's topology fingerprint and recompiles
+// the model (resetting the sim), which threw the tendon-held sphere around.
+TEST(PhantomMujocoImportTest, ColliderFrameIsPoseIndependent) {
+  const std::string path = writeTempMjcf(kActiveAdhesionMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  const auto a = scene.buildPhysicsSnapshot();
+
+  // Nudge every dynamic body's world pose, as render interpolation would.
+  std::function<void(PhNode3d *)> nudge = [&](PhNode3d *n) {
+    if (n->getComponent<PhRigidBodyComponent3d>()) {
+      auto p = n->transform().position();
+      n->transform().setPosition({p.x() + 0.1234f, p.y() - 0.0567f, p.z()});
+    }
+    for (auto *c : n->getChildren())
+      nudge(c);
+  };
+  nudge(scene.getRootNode());
+
+  const auto b = scene.buildPhysicsSnapshot();
+
+  ASSERT_EQ(a.colliders.size(), b.colliders.size());
+  for (size_t i = 0; i < a.colliders.size(); ++i) {
+    const auto &pa = a.colliders[i].localTransform;
+    const auto &pb = b.colliders[i].localTransform;
+    // Identical to the bit, not merely close: the fingerprint compares text.
+    EXPECT_EQ(pa.position().x(), pb.position().x());
+    EXPECT_EQ(pa.position().y(), pb.position().y());
+    EXPECT_EQ(pa.position().z(), pb.position().z());
+    EXPECT_EQ(pa.rotation().w(), pb.rotation().w());
+    EXPECT_EQ(pa.rotation().x(), pb.rotation().x());
+    EXPECT_EQ(pa.rotation().y(), pb.rotation().y());
+    EXPECT_EQ(pa.rotation().z(), pb.rotation().z());
+  }
+}
+
+namespace {
+// A body with more than one joint (three stacked slide joints, as MuJoCo's
+// <replicate> generates for a translation-only particle) is the shape that
+// exposed the bug below: nothing else in this file has a multi-joint body.
+constexpr const char *kMultiJointBodyMjcf = R"MJCF(
+<mujoco model="multijoint">
+  <worldbody>
+    <geom name="floor" type="plane" size="1 1 0.1"/>
+    <body name="particle" pos="0 0 0.5">
+      <joint type="slide" axis="1 0 0"/>
+      <joint type="slide" axis="0 1 0"/>
+      <joint type="slide" axis="0 0 1"/>
+      <geom name="ball" type="sphere" size=".05" condim="1"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF";
+} // namespace
+
+// Regression: the MuJoCo backend regenerates MJCF from the snapshot by walking
+// childrenByParent, built by pushing a joint's body onto its parent's child
+// list once per *joint*. A body driven by several joints (three stacked slides,
+// not a single free/hinge/slide) was pushed several times, so the backend
+// re-emitted the body once per joint -- several exactly-coincident, fully
+// independent duplicates of the same body, all with hard, frictionless
+// contact. They started overlapping and exploded apart on the first contact
+// solve, which is what threw the model's replicate-generated ball pile
+// sideways instead of letting it settle.
+TEST(PhantomMujocoImportTest, MultiJointBodyIsNotDuplicated) {
+  const std::string path = writeTempMjcf(kMultiJointBodyMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+
+  auto *particle = findDescendant(scene.getRootNode(), "particle");
+  ASSERT_NE(particle, nullptr);
+  ASSERT_EQ(particle->getComponents<PhJointComponent3d>().size(), 3u);
+  const std::string id = particle->getId();
+  const float startX = PhTransformf(particle->getWorldMatrix()).position().x();
+  const float startZ = PhTransformf(particle->getWorldMatrix()).position().z();
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  // Exactly one body descriptor for the particle, however many joints drive it.
+  int count = 0;
+  for (const auto &b : snapshot.bodies)
+    if (b.nodeId == id)
+      ++count;
+  ASSERT_EQ(count, 1) << "the multi-joint body appears more than once in the "
+                         "snapshot -- it will be duplicated on rebuild";
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 120; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack wb;
+  world->writeBack(wb);
+  const PhPhysicsBodyWriteBack *body = nullptr;
+  for (const auto &b : wb.bodies)
+    if (b.nodeId == id)
+      body = &b;
+  ASSERT_NE(body, nullptr);
+  // A single, cleanly-seated particle falls straight down and rests on the
+  // floor -- it does not get kicked sideways by a coincident duplicate.
+  EXPECT_NEAR(body->worldTransform.position().x(), startX, 0.01f);
+  EXPECT_NEAR(body->worldTransform.position().z(), startZ, 0.01f);
+  EXPECT_GT(body->worldTransform.position().y(), 0.0f);
+  EXPECT_LT(body->worldTransform.position().y(), 0.5f);
+}
+
+// Regression: replaying a scene (Start -> Stop -> Start again) must reproduce
+// the same physics every time. Stop restores the scene to its pre-play
+// baseline and destroys the physics world (PhSceneRuntime::physicsWorlds is
+// cleared), so the next Start compiles a brand-new MuJoCo model from whatever
+// the restored scene's node transforms are. If restore leaves any dynamic
+// body's transform at its end-of-first-play pose instead of its import-time
+// one, the second play's freshly-compiled model starts from the wrong
+// configuration -- e.g. the packed replicate-ball grid rebuilt at its
+// spread-out settled positions -- which reads as contacts "happening in empty
+// space" relative to where the first play showed them landing.
+TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
+  const char *path =
+      "/home/buresu/新しいフォルダ/mujoco-3.10.0/model/adhesion/"
+      "active_adhesion.xml";
+  if (!std::filesystem::exists(path))
+    GTEST_SKIP() << "active_adhesion.xml not present";
+
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhPhysicsServer>()) {
+    auto ps = std::make_unique<PhPhysicsServer>();
+    ps->initialize();
+    engine.registerSubsystem<PhPhysicsServer>(std::move(ps));
+  }
+  auto *physicsServer = engine.getSubsystem<PhPhysicsServer>();
+  const bool registeredHere = physicsServer->getProvider("mujoco") == nullptr;
+  if (registeredHere)
+    physicsServer->registerProvider(std::make_shared<PhMujocoProvider>());
+
+  auto scene = std::make_shared<PhScene3d>();
+  scene->getRootNode()->addChild(importMujocoScene(path));
+
+  // The first ball's node id and its import-time (pre-play) local position,
+  // captured before any Start -- this is what a correct restore must return
+  // to after Stop.
+  std::vector<PhNode3d *> balls;
+  std::function<void(PhNode3d *)> collect = [&](PhNode3d *n) {
+    if (n->getComponents<PhJointComponent3d>().size() == 3)
+      balls.push_back(n);
+    for (auto *c : n->getChildren())
+      collect(c);
+  };
+  collect(scene->getRootNode());
+  ASSERT_FALSE(balls.empty()) << "no replicate balls found in the model";
+  const std::string firstBallId = balls[0]->getId();
+  const PhVector3f importPos = balls[0]->transform().position();
+
+  PhSceneRuntime runtime(scene);
+
+  auto ballLocalPos = [&](const char *label) {
+    auto *node = dynamic_cast<PhNode3d *>(scene->findObjectById(firstBallId));
+    fprintf(stderr, "%s: ball local pos = (%.4f, %.4f, %.4f)\n", label,
+            node->transform().position().x(), node->transform().position().y(),
+            node->transform().position().z());
+    return node->transform().position();
+  };
+
+  // Regression guard for the actual root cause: restoring a scene must not
+  // lose an "owned" polymorphic sub-object's nested "owned" reference (here,
+  // a collider material's settings -- a PhMujocoContactSettingsResource
+  // carrying condim/gap/solref/solimp, declared as the abstract base
+  // PhPhysicsSettingsResource). Loading such a value back into the existing
+  // live object, then re-assigning it through the declared-type-checked
+  // setter, used to silently null it out (the setter's type check compared
+  // exact typeid, which a subclass never satisfies against its base) --
+  // wiping every geom's contact tuning on the second and every later replay.
+  auto assertSettingsSurvive = [&](const char *label) {
+    auto *node = dynamic_cast<PhNode3d *>(scene->findObjectById(firstBallId));
+    auto *collider = findCollider(node);
+    ASSERT_NE(collider, nullptr) << label;
+    auto material = collider->getMaterial();
+    ASSERT_NE(material.get(), nullptr) << label;
+    EXPECT_NE(material->getSettings().get(), nullptr)
+        << label << ": collider material lost its settings resource";
+  };
+
+  auto *firstBallBody = [&] {
+    auto *node = dynamic_cast<PhNode3d *>(scene->findObjectById(firstBallId));
+    return node->getComponent<PhRigidBodyComponent3d>();
+  }();
+  ASSERT_NE(firstBallBody, nullptr);
+
+  // All-ball spread + farthest-outlier distance from the pile's own centroid:
+  // "colliding in empty space" should show up as a ball ending up much farther
+  // from the group than any ball does in a normal settle.
+  auto pileStats = [&](const char *label) {
+    PhVector3f centroid(0, 0, 0);
+    for (auto *b : balls)
+      centroid += b->transform().position();
+    centroid /= static_cast<float>(balls.size());
+    float rms = 0.0f, maxDist = 0.0f;
+    for (auto *b : balls) {
+      const float d = (b->transform().position() - centroid).norm();
+      rms += d * d;
+      maxDist = std::max(maxDist, d);
+    }
+    rms = std::sqrt(rms / balls.size());
+    fprintf(stderr, "%s: centroid=(%.4f,%.4f,%.4f) spread(rms)=%.4f "
+                    "farthestFromCentroid=%.4f\n",
+            label, centroid.x(), centroid.y(), centroid.z(), rms, maxDist);
+    return std::pair{rms, maxDist};
+  };
+
+  // Every position + velocity the ball passes through, one sample per
+  // stepOnce, so two sessions can be compared step-for-step rather than only
+  // at the start and end.
+  auto runSession = [&](const char *label) {
+    std::vector<PhVector3f> trace;
+    for (int i = 0; i < 300; ++i) {
+      runtime.stepOnce();
+      trace.push_back(balls[0]->transform().position());
+    }
+    fprintf(stderr,
+            "%s: step0 pos=(%.4f,%.4f,%.4f) vel=(%.4f,%.4f,%.4f)  "
+            "step299 pos=(%.4f,%.4f,%.4f)\n",
+            label, trace.front().x(), trace.front().y(), trace.front().z(),
+            firstBallBody->getLinearVelocity().x(),
+            firstBallBody->getLinearVelocity().y(),
+            firstBallBody->getLinearVelocity().z(), trace.back().x(),
+            trace.back().y(), trace.back().z());
+    return trace;
+  };
+
+  assertSettingsSurvive("before any play");
+
+  // Session 1: run long enough for the balls to fall and settle.
+  runtime.start();
+  EXPECT_NEAR(firstBallBody->getLinearVelocity().norm(), 0.0f, 1e-5f)
+      << "ball should start at rest";
+  assertSettingsSurvive("session 1 start");
+  pileStats("session 1 start (all balls)");
+  const std::vector<PhVector3f> session1 = runSession("session 1");
+  const auto [rms1, farthest1] = pileStats("session 1 end (all balls)");
+  runtime.stop();
+  const PhVector3f afterStop = ballLocalPos("after stop (should == import pos)");
+  assertSettingsSurvive("after stop");
+
+  EXPECT_NEAR((afterStop - importPos).norm(), 0.0f, 1e-4f)
+      << "Stop did not restore the ball to its import-time position -- "
+         "session 1 ended at " << session1.back().transpose();
+
+  // Session 2: Start again from the (supposedly) restored baseline. If the
+  // rebuilt model, the restored transform, or the restored velocity differ
+  // even slightly from session 1's true starting state, the trajectories
+  // diverge -- most visibly for a tightly-packed frictionless ball pile, whose
+  // contact pattern is highly sensitive to the exact starting configuration.
+  runtime.start();
+  assertSettingsSurvive("session 2 start");
+  const PhVector3f atSession2Start = ballLocalPos("at session 2 start");
+  EXPECT_NEAR((atSession2Start - importPos).norm(), 0.0f, 1e-4f)
+      << "second Start began from a different position than the import -- "
+         "the freshly-compiled model's collision geometry starts offset from "
+         "where it was originally authored";
+  EXPECT_NEAR(firstBallBody->getLinearVelocity().norm(), 0.0f, 1e-5f)
+      << "ball should start session 2 at rest too, not carrying session 1's "
+         "final (settled) velocity forward";
+  pileStats("session 2 start (all balls)");
+  const std::vector<PhVector3f> session2 = runSession("session 2");
+  const auto [rms2, farthest2] = pileStats("session 2 end (all balls)");
+  runtime.stop();
+
+  // A ball "colliding in empty space" should read as a much larger spread or
+  // outlier distance in session 2 than session 1 -- not just a few cm of
+  // chaotic scatter, but the pile visibly failing to stay together.
+  EXPECT_LT(rms2, rms1 * 2.0f + 0.02f)
+      << "session 2's ball pile spread is far larger than session 1's";
+  EXPECT_LT(farthest2, farthest1 * 2.0f + 0.05f)
+      << "a ball in session 2 ended up far outside where any ball landed in "
+         "session 1";
+
+  ASSERT_EQ(session1.size(), session2.size());
+  float maxDivergence = 0.0f;
+  int firstDivergentStep = -1;
+  for (size_t i = 0; i < session1.size(); ++i) {
+    const float d = (session1[i] - session2[i]).norm();
+    if (d > maxDivergence)
+      maxDivergence = d;
+    if (d > 0.01f && firstDivergentStep < 0)
+      firstDivergentStep = static_cast<int>(i);
+  }
+  fprintf(stderr, "trajectory max divergence = %.4f%s\n", maxDivergence,
+          firstDivergentStep >= 0
+              ? (" (first exceeds 1cm at step " +
+                 std::to_string(firstDivergentStep) + ")")
+                    .c_str()
+              : "");
+  // Same scene, same starting state, same regenerated model -> the two
+  // sessions' trajectories should be bit-for-bit identical, not merely close.
+  // A wide tolerance here would let the settings-loss regression back in
+  // (silently reverting every geom's contact tuning to MuJoCo's defaults
+  // still produces *a* trajectory, just the wrong one).
+  EXPECT_LT(maxDivergence, 1e-4f)
+      << "session 2's trajectory diverges from session 1's despite matching "
+         "starting position and velocity -- something about the rebuilt "
+         "model itself differs between play sessions";
+
+  if (registeredHere)
+    physicsServer->unregisterProvider("mujoco");
+  PhEngine::getInstance().finalize();
 }

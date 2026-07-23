@@ -12,6 +12,7 @@
 #include "PhGridRendererComponent3d.hpp"
 #include "PhHash.hpp"
 #include "PhJointComponent3d.hpp"
+#include "PhJointCouplingComponent3d.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
@@ -456,7 +457,11 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   collectProjectors(getRootNode(), mode, projectors);
 
   renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode,
-             viewportWidth, viewportHeight, &projectors);
+             viewportWidth, viewportHeight, &projectors,
+             PhRender3dPass::Opaque);
+  renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos, mode,
+             viewportWidth, viewportHeight, &projectors,
+             PhRender3dPass::Transparent);
 
   if (mode == PhScene3dRenderMode::Editor)
     renderEditorItems(commandBuffer, camera, viewProjection, cameraPos,
@@ -546,7 +551,10 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
     collectProjectors(getRootNode(), PhScene3dRenderMode::Runtime, projectors);
     renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
                PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight(),
-               &projectors);
+               &projectors, PhRender3dPass::Opaque);
+    renderNode(getRootNode(), commandBuffer, viewProjection, cameraPos,
+               PhScene3dRenderMode::Runtime, rt->getWidth(), rt->getHeight(),
+               &projectors, PhRender3dPass::Transparent);
     commandBuffer.endRenderPass();
   }
 }
@@ -555,7 +563,8 @@ void PhScene3d::renderNode(
     PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
     const PhMatrix4f &viewProjection, const PhVector3f &cameraPosition,
     PhScene3dRenderMode mode, uint32_t viewportWidth, uint32_t viewportHeight,
-    const std::vector<PhProjectorRenderData> *projectors) {
+    const std::vector<PhProjectorRenderData> *projectors,
+    PhRender3dPass pass) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
@@ -570,17 +579,19 @@ void PhScene3d::renderNode(
                             : PhRender3dMode::Runtime,
                         static_cast<float>(viewportWidth),
                         static_cast<float>(viewportHeight),
-                        projectors};
+                        projectors,
+                        pass};
 
   for (auto *c : node->getAllComponents())
     if (c && c->isEnabled() &&
         (mode == PhScene3dRenderMode::Editor ||
-         !c->hasFlag(PhComponentFlag::EditorOnly)))
+         !c->hasFlag(PhComponentFlag::EditorOnly)) &&
+        c->drawsInPass(pass))
       c->render3d(ctx);
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
     renderNode(node->getChild(i), commandBuffer, viewProjection, cameraPosition,
-               mode, viewportWidth, viewportHeight, projectors);
+               mode, viewportWidth, viewportHeight, projectors, pass);
 }
 
 namespace {
@@ -840,16 +851,23 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           // State the collider in its owning body's frame. When it sits on the
           // body node this is just its own local transform; on a descendant it
           // composes the intervening node transforms, so moving that node moves
-          // the shape.
+          // the shape. Compose those from *local* transforms rather than
+          // bodyWorld^-1 * colliderWorld: the latter is mathematically the same
+          // but carries float noise from the body's world pose, which makes this
+          // frame jitter every render-interpolated frame and spuriously
+          // rebuilds a backend's compiled model (resetting the simulation).
           if (owningBody)
             desc.bodyId = owningBody->getId();
-          if (owningBodyNode)
-            desc.localTransform =
-                PhTransformf(owningBodyNode->getWorldMatrix().inverse() *
-                             node->getWorldMatrix() *
-                             collider->getLocalTransform().toMatrix());
-          else
+          if (owningBodyNode) {
+            PhMatrix4f relative = PhMatrix4f::Identity();
+            for (PhNode3d *n = node; n && n != owningBodyNode;
+                 n = n->getParent())
+              relative = n->transform().toMatrix() * relative;
+            desc.localTransform = PhTransformf(
+                relative * collider->getLocalTransform().toMatrix());
+          } else {
             desc.localTransform = collider->getLocalTransform();
+          }
           desc.trigger = collider->isTrigger();
           desc.contactMargin = collider->getContactMargin();
           desc.layer = collider->getLayer();
@@ -929,6 +947,9 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           if (auto *tendon = actuator->getTargetTendon().get()) {
             desc.target = PhPhysicsActuatorTarget::Tendon;
             desc.targetId = tendon->getId();
+          } else if (auto *targetBody = actuator->getTargetBody().get()) {
+            desc.target = PhPhysicsActuatorTarget::Body;
+            desc.targetId = targetBody->getId();
           } else if (auto *joint = actuator->getTargetJoint().get()) {
             desc.target = PhPhysicsActuatorTarget::Joint;
             desc.targetId = joint->getId();
@@ -938,6 +959,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.actuatorId = actuator->getId();
           desc.type = actuator->getActuatorType();
           desc.gear = actuator->getGear();
+          desc.gain = actuator->getGain();
           desc.ctrlMin = actuator->getControlMin();
           desc.ctrlMax = actuator->getControlMax();
           desc.control = actuator->getControl();
@@ -975,6 +997,23 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.minLength = tendon->getMinLength();
           desc.maxLength = tendon->getMaxLength();
           snapshot.tendons.push_back(std::move(desc));
+        }
+
+        for (auto *coupling :
+             node->getComponents<PhJointCouplingComponent3d>()) {
+          if (!coupling || !coupling->isEnabled() ||
+              coupling->hasFlag(PhComponentFlag::EditorOnly))
+            continue;
+          auto *jointA = coupling->getJointA().get();
+          if (!jointA)
+            continue; // a coupling needs at least the first joint
+          PhPhysicsJointCouplingDesc desc;
+          desc.couplingId = coupling->getId();
+          desc.jointId1 = jointA->getId();
+          if (auto *jointB = coupling->getJointB().get())
+            desc.jointId2 = jointB->getId();
+          desc.polycoef = coupling->getPolycoef();
+          snapshot.jointCouplings.push_back(std::move(desc));
         }
 
         for (auto *child : node->getChildren())

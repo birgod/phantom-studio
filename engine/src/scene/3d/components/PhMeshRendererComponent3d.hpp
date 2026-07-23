@@ -32,6 +32,7 @@ public:
   std::shared_ptr<PhMaterial3dResource> getMaterialAt(uint32_t slotIndex) const;
 
   void render3d(const PhRender3dContext &context) override;
+  bool drawsInPass(PhRender3dPass pass) const override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
   uint64_t depthSignature() const override;
 

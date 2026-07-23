@@ -13,6 +13,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -92,7 +93,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << tendon.maxLength;
     for (const auto &attachment : tendon.attachments)
       stream << ':' << attachment.bodyId << ':'
-             << attachment.localAnchor.transpose();
+             << attachment.localAnchor.transpose() << ':'
+             << attachment.pulleyDivisor;
     for (const auto &term : tendon.jointTerms)
       stream << ':' << term.jointId << ':' << term.coefficient;
     stream << ';';
@@ -101,7 +103,15 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     stream << 'a' << actuator.actuatorId << ':'
            << static_cast<int>(actuator.target) << ':' << actuator.targetId
            << ':' << static_cast<int>(actuator.type) << ':' << actuator.gear
-           << ':' << actuator.ctrlMin << ':' << actuator.ctrlMax << ';';
+           << ':' << actuator.gain << ':' << actuator.ctrlMin << ':'
+           << actuator.ctrlMax << ';';
+  for (const auto &coupling : snapshot.jointCouplings) {
+    stream << 'c' << coupling.couplingId << ':' << coupling.jointId1 << ':'
+           << coupling.jointId2;
+    for (float c : coupling.polycoef)
+      stream << ':' << c;
+    stream << ';';
+  }
   return stream.str();
 }
 
@@ -523,13 +533,20 @@ struct PhMujocoWorld::Impl {
         jointsByChild;
     std::unordered_map<std::string, std::vector<std::string>> childrenByParent;
     std::unordered_map<std::string, std::string> parentOf;
+    // A body can carry more than one joint (e.g. three slide joints stacked
+    // into a translation-only particle), and every one of them names the same
+    // connectedBodyId. childrenByParent must list that child once regardless,
+    // or emitBody below walks it once per joint and mints that many exactly
+    // coincident duplicate bodies -- which then explode apart on contact.
+    std::unordered_set<std::string> childListed;
     for (const auto &j : snapshot.joints) {
       if (!bodyById.count(j.bodyId))
         continue;
       jointsByChild[j.bodyId].push_back(&j);
       if (bodyById.count(j.connectedBodyId)) {
         parentOf[j.bodyId] = j.connectedBodyId;
-        childrenByParent[j.connectedBodyId].push_back(j.bodyId);
+        if (childListed.insert(j.bodyId).second)
+          childrenByParent[j.connectedBodyId].push_back(j.bodyId);
       }
     }
 
@@ -540,6 +557,8 @@ struct PhMujocoWorld::Impl {
         sitesByBody;
     struct TendonEntry {
       std::vector<std::string> sites;
+      // pulleyDivisor per site (aligned with `sites`): > 0 starts a new branch.
+      std::vector<float> divisors;
       const PhPhysicsTendonDesc *desc;
     };
     std::vector<TendonEntry> tendonEntries;
@@ -576,10 +595,14 @@ struct PhMujocoWorld::Impl {
       if (!routable)
         continue;
       std::vector<std::string> sites;
+      std::vector<float> divisors;
       sites.reserve(tn.attachments.size());
-      for (const auto &attachment : tn.attachments)
+      divisors.reserve(tn.attachments.size());
+      for (const auto &attachment : tn.attachments) {
         sites.push_back(siteFor(attachment.bodyId, attachment.localAnchor));
-      tendonEntries.push_back({std::move(sites), &tn});
+        divisors.push_back(attachment.pulleyDivisor);
+      }
+      tendonEntries.push_back({std::move(sites), std::move(divisors), &tn});
     }
 
     std::ostringstream xml;
@@ -589,11 +612,19 @@ struct PhMujocoWorld::Impl {
     // implicit integrator to stay stable at interactive rates.
     xml << "  <option timestep=\"0.002\" gravity=\""
         << vec3(snapshot.world.gravity) << "\"";
-    if (snapshot.world.fluidDensity > 0.0f) {
-      xml << " density=\"" << std::setprecision(9)
-          << snapshot.world.fluidDensity << "\" viscosity=\""
-          << snapshot.world.fluidViscosity << "\" integrator=\"implicit\"";
-    }
+    // Density and viscosity are independent: a model may set viscosity alone
+    // (active_adhesion damps the hanging sphere with viscosity="1" and no
+    // density). Emit each when present, and use the implicit integrator when
+    // either is, since ambient fluid is stiff at interactive rates.
+    if (snapshot.world.fluidDensity > 0.0f)
+      xml << " density=\"" << std::setprecision(9) << snapshot.world.fluidDensity
+          << "\"";
+    if (snapshot.world.fluidViscosity > 0.0f)
+      xml << " viscosity=\"" << std::setprecision(9)
+          << snapshot.world.fluidViscosity << "\"";
+    if (snapshot.world.fluidDensity > 0.0f ||
+        snapshot.world.fluidViscosity > 0.0f)
+      xml << " integrator=\"implicit\"";
     xml << "/>\n";
 
     // Mesh-backed shapes become <asset> meshes; MuJoCo builds the convex hull
@@ -742,13 +773,42 @@ struct PhMujocoWorld::Impl {
         continue; // emitted as another body's child
       const bool hasCollider = collidersByBodyId.count(body.bodyId) > 0;
       const bool hasChildren = childrenByParent.count(body.bodyId) > 0;
-      if (!hasCollider && !hasChildren &&
+      // A body carrying a tendon site must be emitted even when it has no
+      // geometry of its own -- a world-anchored pulley/hook site lives on the
+      // static world body, and dropping it leaves the tendon referencing a site
+      // that was never declared.
+      const bool hasSites = sitesByBody.count(body.bodyId) > 0;
+      if (!hasCollider && !hasChildren && !hasSites &&
           body.motion == PhPhysicsBodyMotion::Static)
         continue; // nothing to contribute
       emitBody(body, nullptr, "    ");
     }
 
     xml << "  </worldbody>\n";
+
+    // Joint couplings become <equality><joint> (after worldbody so the joints
+    // are already named; before <tendon> per MJCF section order). A coupling
+    // whose first joint was not emitted (a free joint) is dropped.
+    bool wroteEqualityHeader = false;
+    for (const auto &coupling : snapshot.jointCouplings) {
+      auto j1 = jointNamesById.find(coupling.jointId1);
+      if (j1 == jointNamesById.end())
+        continue;
+      if (!wroteEqualityHeader) {
+        xml << "  <equality>\n";
+        wroteEqualityHeader = true;
+      }
+      xml << "    <joint joint1=\"" << xmlEscape(j1->second) << "\"";
+      auto j2 = jointNamesById.find(coupling.jointId2);
+      if (!coupling.jointId2.empty() && j2 != jointNamesById.end())
+        xml << " joint2=\"" << xmlEscape(j2->second) << "\"";
+      xml << " polycoef=\"";
+      for (int k = 0; k < 5; ++k)
+        xml << (k ? " " : "") << std::setprecision(9) << coupling.polycoef[k];
+      xml << "\"/>\n";
+    }
+    if (wroteEqualityHeader)
+      xml << "  </equality>\n";
 
     // Spatial tendons (must appear after worldbody, before actuators).
     if (!tendonEntries.empty() || !fixedTendons.empty()) {
@@ -787,8 +847,14 @@ struct PhMujocoWorld::Impl {
           xml << " range=\"" << std::setprecision(9) << te.desc->minLength
               << ' ' << te.desc->maxLength << "\" limited=\"true\"";
         xml << ">\n";
-        for (const auto &site : te.sites)
-          xml << "      <site site=\"" << xmlEscape(site) << "\"/>\n";
+        // A pulley divisor on a site (past the first) begins a new branch; emit
+        // the <pulley> element ahead of that site to reproduce the routing.
+        for (size_t i = 0; i < te.sites.size(); ++i) {
+          if (i > 0 && i < te.divisors.size() && te.divisors[i] > 0.0f)
+            xml << "      <pulley divisor=\"" << std::setprecision(9)
+                << te.divisors[i] << "\"/>\n";
+          xml << "      <site site=\"" << xmlEscape(te.sites[i]) << "\"/>\n";
+        }
         xml << "    </spatial>\n";
       }
       xml << "  </tendon>\n";
@@ -798,6 +864,26 @@ struct PhMujocoWorld::Impl {
     int actIndex = 0;
     bool wroteActuatorHeader = false;
     for (const auto &act : snapshot.actuators) {
+      // Adhesion drives a body, not a coordinate: a distinct <adhesion> element
+      // that sticks the body's geoms to what they touch, scaled by gain*ctrl.
+      if (act.target == PhPhysicsActuatorTarget::Body) {
+        auto bn = bodyNamesById.find(act.targetId);
+        if (bn == bodyNamesById.end())
+          continue;
+        if (!wroteActuatorHeader) {
+          xml << "  <actuator>\n";
+          wroteActuatorHeader = true;
+        }
+        const auto actName = safeName("act", actIndex++);
+        actuatorNamesById[act.actuatorId] = actName;
+        xml << "    <adhesion name=\"" << xmlEscape(actName) << "\" body=\""
+            << xmlEscape(bn->second) << "\" gain=\"" << std::setprecision(9)
+            << act.gain << "\"";
+        if (act.ctrlMin != act.ctrlMax)
+          xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax << "\"";
+        xml << "/>\n";
+        continue;
+      }
       const bool viaTendon = act.target == PhPhysicsActuatorTarget::Tendon;
       const auto &names = viaTendon ? tendonNamesById : jointNamesById;
       auto target = names.find(act.targetId);
@@ -813,6 +899,13 @@ struct PhMujocoWorld::Impl {
           << xmlEscape(actName) << (viaTendon ? "\" tendon=\"" : "\" joint=\"")
           << xmlEscape(target->second) << "\" gear=\"" << std::setprecision(9)
           << act.gear << "\"";
+      // A servo needs its feedback gain: <position> holds a target with kp,
+      // <velocity> with kv (carried on the actuator's gain field). Without it
+      // MuJoCo's default kp=1 barely holds, and a heavy arm/winch sags.
+      if (act.type == PhPhysicsActuatorType::Position && act.gain != 0.0f)
+        xml << " kp=\"" << std::setprecision(9) << act.gain << "\"";
+      else if (act.type == PhPhysicsActuatorType::Velocity && act.gain != 0.0f)
+        xml << " kv=\"" << std::setprecision(9) << act.gain << "\"";
       if (act.ctrlMin != act.ctrlMax)
         xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
             << "\" ctrllimited=\"true\"";
@@ -911,6 +1004,19 @@ struct PhMujocoWorld::Impl {
   }
 
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
+    // Every rebuild recompiles the MuJoCo model and resets the simulation (warm
+    // start, contacts, everything). That is expected once at startup or on a
+    // real topology edit; happening every frame silently turns a running sim
+    // into a stutter of resets. PH_DEBUG_BODYPOS (shared with
+    // PhSceneRuntime's per-body position log) also prints a counter here, so a
+    // suspiciously fast-climbing count is the first thing to check when a body
+    // that should be settling instead thrashes.
+    if (std::getenv("PH_DEBUG_BODYPOS")) {
+      static int rebuilds = 0;
+      std::fprintf(stderr, "[MJREBUILD] #%d (topology changed -> model "
+                           "recompiled, sim reset)\n",
+                   ++rebuilds);
+    }
     clearModel();
     buildMaps(snapshot);
     topology = topologyOf(snapshot);
@@ -921,6 +1027,22 @@ struct PhMujocoWorld::Impl {
     geomRecordsByName.clear();
 
     const std::string xml = buildXml(snapshot);
+    // PH_MUJOCO_DUMP_XML=1 prints the exact regenerated model MuJoCo compiles.
+    // Reach for this whenever the imported scene behaves differently from the
+    // source MJCF loaded directly: diff this against the original to catch
+    // what the snapshot round-trip lost or duplicated (this is how a
+    // multi-joint body being emitted three times, once per joint, was found).
+    if (std::getenv("PH_MUJOCO_DUMP_XML"))
+      std::fprintf(stderr, "%s\n", xml.c_str());
+    // PH_MUJOCO_DUMP_XML_TO=<path> writes the same text to a file instead, so
+    // two rebuilds (e.g. two play sessions of the same scene) can be diffed
+    // directly against each other rather than eyeballed from a log.
+    if (const char *dumpPath = std::getenv("PH_MUJOCO_DUMP_XML_TO")) {
+      if (std::FILE *f = std::fopen(dumpPath, "w")) {
+        std::fwrite(xml.data(), 1, xml.size(), f);
+        std::fclose(f);
+      }
+    }
     char error[2048] = {};
     mjSpec *spec =
         mj_parseXMLString(xml.c_str(), nullptr, error, sizeof(error));

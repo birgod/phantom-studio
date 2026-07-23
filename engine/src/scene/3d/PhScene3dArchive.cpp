@@ -11,6 +11,7 @@
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
+#include "PhObjectRegistry.hpp"
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhRef.hpp"
 #include "PhReflectionArchive.hpp"
@@ -36,10 +37,16 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
   PhArchiveRefResolver r;
   r.idOf = [capture, next = std::make_shared<uint64_t>(0)](
                const PhVariant &v) -> std::string {
+    // A PhRef getter yields a raw-pointer variant (getObjectRef() reads only
+    // shared/weak holders), so fall back to the raw pointer -- otherwise an
+    // object reference serializes as an empty id and is silently lost on load.
     auto sp = v.getObjectRef();
-    if (!sp)
+    PhObject *obj = sp ? static_cast<PhObject *>(sp.get())
+                       : (v.isRawRef() ? static_cast<PhObject *>(v.getRawPtr())
+                                       : nullptr);
+    if (!obj)
       return {};
-    std::string id = std::static_pointer_cast<PhObject>(sp)->getId();
+    std::string id = obj->getId();
     if (!capture) {
       // Persisting a reference to an object with no id writes a key nothing can
       // resolve, so the reference is silently gone on load. Importers that
@@ -80,6 +87,12 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
         rs ? rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
     PhAssetServer *assets =
         as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    // An intra-scene reference (a coupling -> joint, a joint -> body) targets a
+    // live scene object, not a resource. Those are registered by id, so resolve
+    // them there before falling through to the resource/asset servers.
+    if (PhObject *live = PhObjectRegistry::resolve(id))
+      return PhVariant::fromSharedPtr(
+          std::shared_ptr<void>(std::shared_ptr<void>{}, live), want);
     if (!res)
       return {};
 
@@ -98,6 +111,21 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
     if (!obj)
       return {};
     return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj), want);
+  };
+  // Deferral: a reference to an object that is not built yet (a root joint
+  // coupling naming joints on deep descendant bodies) resolves to nothing on
+  // the first pass. Record it and retry once the whole scene exists, when the
+  // target is registered.
+  r.deferredFixups = std::make_shared<std::vector<std::function<void()>>>();
+  r.deferReference = [resolve = r.resolve,
+                      fixups = r.deferredFixups](void *obj, PhPropertyInfo *prop,
+                                                 const std::string &id,
+                                                 PhTypeInfo *type) {
+    fixups->push_back([resolve, obj, prop, id, type] {
+      PhVariant resolved = resolve(id, type);
+      if (resolved.isValid())
+        prop->setValue(obj, resolved);
+    });
   };
   return r;
 }
@@ -355,13 +383,19 @@ PhArchive PhScene3dArchive::saveNode(const PhNode3d &node) {
 }
 
 PhNode3d *PhScene3dArchive::createNode(const PhArchive &node) {
-  return createNodeImpl(node, makeResolver(nullptr, nullptr));
+  PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
+  PhNode3d *root = createNodeImpl(node, refs);
+  refs.runDeferred(); // reconnect references within the just-built subtree
+  return root;
 }
 
 PhNode3d *PhScene3dArchive::instantiateNode(const PhArchive &node) {
   PhArchive fresh = node;
   PhSceneIdRemap::freshen(fresh);
-  return createNodeImpl(fresh, makeResolver(nullptr, nullptr));
+  PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
+  PhNode3d *root = createNodeImpl(fresh, refs);
+  refs.runDeferred();
+  return root;
 }
 
 PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene,
@@ -399,6 +433,10 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
       if (auto *child = createNodeImpl(elem, refs))
         root->addChild(child);
 
+  // Now every object exists and is registered, so references that pointed at
+  // objects not yet built on the first pass can be reconnected.
+  refs.runDeferred();
+
   if (!scene.getRuntimeCamera())
     if (auto *cam = root->getComponentInChildren<PhCameraComponent3d>())
       scene.setRuntimeCamera(cam);
@@ -426,6 +464,7 @@ bool PhScene3dArchive::restoreScene(PhScene3d &scene, const PhArchive &node,
                             &refs);
 
   restoreChildrenImpl(*scene.getRootNode(), node.find("nodes"), refs);
+  refs.runDeferred();
 
   if (!scene.getRuntimeCamera())
     if (auto *cam =

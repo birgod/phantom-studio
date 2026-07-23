@@ -34,6 +34,36 @@ public:
   const PhVariant &getVariant() const { return _variant; }
 };
 
+namespace PhReflectionDetail {
+
+// Inheritance-aware alternative to PhVariant::getAs<E>(), which strict-compares
+// the variant's runtime typeid against E and yields null whenever the live
+// object's actual type is a *subclass* of E -- always true for any owned
+// polymorphic sub-object declared as its abstract base (e.g. a physics
+// backend's own settings resource, declared as PhPhysicsSettingsResource).
+// PhVariant itself cannot make this check: it sits below PhTypeRegistry in the
+// include graph, so it has no way to ask whether one typeid derives from
+// another. This lives here instead, one layer up, where that answer is
+// available. The shared_ptr's aliasing constructor keeps E pointing at the
+// (possibly base-offset-adjusted) subobject while sharing the original's
+// ownership/control block, so the object's lifetime is unaffected either way.
+template <typename E>
+std::shared_ptr<E> castObjectRef(const PhVariant &v) {
+  auto obj = v.getObjectRef();
+  if (!obj)
+    return nullptr;
+  PhTypeInfo *actualType = PhTypeRegistry::getType(&v.getTypeInfo());
+  PhTypeInfo *declaredType = PhTypeRegistry::getType<E>();
+  if (!actualType || !declaredType || !actualType->isDerivedFrom(declaredType))
+    return nullptr;
+  void *adjusted = actualType->castTo(obj.get(), declaredType);
+  if (!adjusted)
+    return nullptr;
+  return std::shared_ptr<E>(obj, static_cast<E *>(adjusted));
+}
+
+} // namespace PhReflectionDetail
+
 template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
@@ -146,7 +176,7 @@ private:
       using E = PhTypeTraits::pointer_element_type_t<D>;
       if constexpr (PhTypeTraits::PhSharedRefPointer<D>) {
         return [rawSet](void *obj, const PhVariant &v) {
-          rawSet(obj, D(v.getAs<E>()));
+          rawSet(obj, D(PhReflectionDetail::castObjectRef<E>(v)));
         };
       } else if constexpr (PhTypeTraits::PhRefPointer<D> ||
                            PhTypeTraits::PhWeakRefPointer<D>) {
@@ -155,7 +185,7 @@ private:
         };
       } else if constexpr (PhTypeTraits::SharedPointer<D>) {
         return [rawSet](void *obj, const PhVariant &v) {
-          rawSet(obj, v.getAs<E>());
+          rawSet(obj, PhReflectionDetail::castObjectRef<E>(v));
         };
       } else if constexpr (PhTypeTraits::WeakPointer<D>) {
         return [rawSet](void *obj, const PhVariant &v) {

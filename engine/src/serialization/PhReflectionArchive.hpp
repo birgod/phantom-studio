@@ -3,11 +3,14 @@
 #include "PhApi.hpp"
 #include "PhArchive.hpp"
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 class PhTypeInfo;
 class PhVariant;
+class PhPropertyInfo;
 
 // Resolves object references (resource handles, prefab links) to/from stable
 // id strings. Properties tagged with "refType" metadata are never inlined;
@@ -17,6 +20,21 @@ class PhVariant;
 struct PH_API PhArchiveRefResolver {
   std::function<std::string(const PhVariant &)> idOf;
   std::function<PhVariant(const std::string &, PhTypeInfo *)> resolve;
+  // Called when resolve() finds nothing during load: the target object may not
+  // exist yet (a root component referencing a deep descendant loaded later). The
+  // reference is recorded and retried by runDeferred() once the whole graph is
+  // built. When unset, an unresolved reference is simply left empty as before.
+  std::function<void(void *obj, PhPropertyInfo *prop, const std::string &id,
+                     PhTypeInfo *type)>
+      deferReference;
+  std::shared_ptr<std::vector<std::function<void()>>> deferredFixups;
+  void runDeferred() const {
+    if (!deferredFixups)
+      return;
+    for (auto &fixup : *deferredFixups)
+      fixup();
+    deferredFixups->clear();
+  }
   explicit operator bool() const { return idOf && resolve; }
 };
 

@@ -1,6 +1,7 @@
 #include "PhActuatorComponent3d.hpp"
 #include "PhJointComponent3d.hpp"
 #include "PhReflection.hpp"
+#include "PhRigidBodyComponent3d.hpp"
 #include "PhTendonComponent3d.hpp"
 
 struct PhActuatorComponent3d::Impl {
@@ -10,7 +11,9 @@ struct PhActuatorComponent3d::Impl {
   float controlMin = 0.0f;
   float controlMax = 0.0f;
   float control = 0.0f;
+  float gain = 0.0f;
   PhRef<PhTendonComponent3d> targetTendon;
+  PhRef<PhRigidBodyComponent3d> targetBody;
 };
 
 PhActuatorComponent3d::PhActuatorComponent3d()
@@ -24,6 +27,11 @@ PhRef<PhJointComponent3d> PhActuatorComponent3d::getTargetJoint() const {
 
 void PhActuatorComponent3d::setTargetJoint(PhRef<PhJointComponent3d> joint) {
   _impl->targetJoint = std::move(joint);
+  // One transmission at a time.
+  if (_impl->targetJoint.get()) {
+    _impl->targetTendon = {};
+    _impl->targetBody = {};
+  }
   notifyPropertyChanged("targetJoint");
 }
 
@@ -45,6 +53,31 @@ void PhActuatorComponent3d::setGear(float gear) {
     return;
   _impl->gear = gear;
   notifyPropertyChanged("gear");
+}
+
+float PhActuatorComponent3d::getGain() const { return _impl->gain; }
+
+void PhActuatorComponent3d::setGain(float gain) {
+  if (_impl->gain == gain)
+    return;
+  _impl->gain = gain;
+  notifyPropertyChanged("gain");
+}
+
+PhRef<PhRigidBodyComponent3d> PhActuatorComponent3d::getTargetBody() const {
+  return _impl->targetBody;
+}
+
+void PhActuatorComponent3d::setTargetBody(PhRef<PhRigidBodyComponent3d> body) {
+  if (_impl->targetBody.get() == body.get())
+    return;
+  _impl->targetBody = std::move(body);
+  // One transmission at a time.
+  if (_impl->targetBody.get()) {
+    _impl->targetJoint = {};
+    _impl->targetTendon = {};
+  }
+  notifyPropertyChanged("targetBody");
 }
 
 float PhActuatorComponent3d::getControlMin() const { return _impl->controlMin; }
@@ -82,9 +115,11 @@ void PhActuatorComponent3d::setTargetTendon(PhRef<PhTendonComponent3d> tendon) {
   if (_impl->targetTendon.get() == tendon.get())
     return;
   _impl->targetTendon = std::move(tendon);
-  // One transmission at a time: driving both would be two actuators.
-  if (_impl->targetTendon.get())
+  // One transmission at a time: driving several would be several actuators.
+  if (_impl->targetTendon.get()) {
     _impl->targetJoint = {};
+    _impl->targetBody = {};
+  }
   notifyPropertyChanged("targetTendon");
 }
 
@@ -106,10 +141,14 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setTargetJoint)
       .property("targetTendon", &PhActuatorComponent3d::getTargetTendon,
                 &PhActuatorComponent3d::setTargetTendon)
+      .property("targetBody", &PhActuatorComponent3d::getTargetBody,
+                &PhActuatorComponent3d::setTargetBody)
       .property("actuatorType", &PhActuatorComponent3d::getActuatorType,
                 &PhActuatorComponent3d::setActuatorType)
       .property("gear", &PhActuatorComponent3d::getGear,
                 &PhActuatorComponent3d::setGear)
+      .property("gain", &PhActuatorComponent3d::getGain,
+                &PhActuatorComponent3d::setGain)
       .property("controlMin", &PhActuatorComponent3d::getControlMin,
                 &PhActuatorComponent3d::setControlMin)
       .property("controlMax", &PhActuatorComponent3d::getControlMax,

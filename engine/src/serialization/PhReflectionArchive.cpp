@@ -178,6 +178,9 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       PhVariant resolved = refs->resolve(id, prop->getType());
       if (resolved.isValid())
         prop->setValue(obj, resolved);
+      else if (refs->deferReference)
+        // The target may not be built yet; retry after the whole graph loads.
+        refs->deferReference(obj, prop, id, prop->getType());
     }
     return true;
   }

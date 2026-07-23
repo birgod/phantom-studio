@@ -9,6 +9,7 @@
 #include "PhLog.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
+#include <cstdlib>
 #include "PhPhysicsServer.hpp"
 #include "PhPhysicsWorld.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
@@ -329,6 +330,34 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
   auto applyResult = [&](const PhPhysicsWriteBack &writeBack,
                          double resultSimTime) {
     scene3d->applyPhysicsWriteBack(writeBack);
+    // Debug aid: PH_DEBUG_BODYPOS=<name substring> (empty = every body) logs
+    // that body's physics-world position/velocity each sim-second (plus every
+    // step for the first 1.5s, to catch a startup transient). Reach for this
+    // when something looks wrong only in the running editor: it tells a real
+    // physics drift/kick apart from a display-only artifact (the interpolation
+    // or a stale scene snapshot), which a headless repro of the same scene can
+    // otherwise fail to show.
+    if (const char *want = std::getenv("PH_DEBUG_BODYPOS")) {
+      static double lastLog = -1e9;
+      // Log every step for the first 1.5 s (to catch a startup transient), then
+      // throttle to ~1 Hz.
+      if (resultSimTime < 1.5 || resultSimTime - lastLog >= 1.0) {
+        lastLog = resultSimTime;
+        for (const auto &body : writeBack.bodies) {
+          auto *node =
+              dynamic_cast<PhNode3d *>(scene3d->findObjectById(body.nodeId));
+          const std::string name = node ? node->getName() : body.nodeId;
+          if (*want == '\0' || name.find(want) != std::string::npos) {
+            const auto &p = body.worldTransform.position();
+            const auto &v = body.linearVelocity;
+            PH_LOG_INFO("[BODYPOS] t={:.2f} {} pos=({:.4f}, {:.4f}, {:.4f}) "
+                        "vel=({:.3f}, {:.3f}, {:.3f})",
+                        resultSimTime, name, p.x(), p.y(), p.z(), v.x(), v.y(),
+                        v.z());
+          }
+        }
+      }
+    }
     const uint64_t now = SDL_GetPerformanceCounter();
     const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
     for (const auto &body : writeBack.bodies) {
@@ -411,9 +440,17 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     // Compare against the resolved name: an empty request follows the default
     // provider, which can change under us.
     const std::string backendName = provider->name();
+    const bool profile = std::getenv("PH_DEBUG_PHYSPERF") != nullptr;
+    const uint64_t snapshotStart = profile ? SDL_GetPerformanceCounter() : 0;
     PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot(world);
     dropUnsupported(snapshot, provider->capabilities(), world->getId(),
                     world->getName(), backendName);
+    const double snapshotMs =
+        profile ? 1000.0 *
+                      static_cast<double>(SDL_GetPerformanceCounter() -
+                                         snapshotStart) /
+                      static_cast<double>(SDL_GetPerformanceFrequency())
+                : 0.0;
 
     auto &state = _impl->physicsWorlds[world->getId()];
 
@@ -434,14 +471,48 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     const int substeps = std::max(1, snapshot.world.substeps);
     const double subDt = fixedDt / static_cast<double>(substeps);
     auto *w = state.world.get();
-    auto payload = [w, snap = std::move(snapshot), substeps, subDt, fixedDt]() {
+    const std::string worldName = world->getName();
+    auto payload = [w, snap = std::move(snapshot), substeps, subDt, fixedDt,
+                    profile, snapshotMs, worldName]() {
       PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
+      // Debug aid: PH_DEBUG_PHYSPERF=1 logs, once per sim-second, how the
+      // frame budget splits across buildPhysicsSnapshot (scene tree walk, main
+      // thread, timed by the caller above), syncFromScene (rebuild-if-needed +
+      // control/kinematic push) and the accumulated step() calls -- the two
+      // phases actually run on this off-thread task. Reach for this before
+      // mj_step-level profiling: a snapshot/sync cost dominating over step()
+      // means the bottleneck is the scene-side pipeline, not the physics solve
+      // itself (this is how the MuJoCo per-frame model-recompile regression was
+      // first suspected, before the fingerprint-jitter root cause was found).
+      uint64_t t0 = 0, t1 = 0, t2 = 0;
+      if (profile)
+        t0 = SDL_GetPerformanceCounter();
       w->syncFromScene(snap);
+      if (profile)
+        t1 = SDL_GetPerformanceCounter();
       for (int i = 0; i < substeps; ++i)
         w->step(subDt);
+      if (profile)
+        t2 = SDL_GetPerformanceCounter();
       StepResult result;
       result.simDt = fixedDt;
       w->writeBack(result.writeBack);
+      if (profile) {
+        const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
+        static std::unordered_map<std::string, double> lastLogSimTime;
+        static double simClock = 0.0;
+        simClock += fixedDt;
+        double &last = lastLogSimTime[worldName];
+        if (simClock - last >= 1.0) {
+          last = simClock;
+          const double syncMs = 1000.0 * (t1 - t0) / freq;
+          const double stepMs = 1000.0 * (t2 - t1) / freq;
+          PH_LOG_INFO("[PHYSPERF] {} snapshot={:.2f}ms sync={:.2f}ms "
+                      "step={:.2f}ms ({} substeps) total={:.2f}ms",
+                      worldName, snapshotMs, syncMs, stepMs, substeps,
+                      snapshotMs + syncMs + stepMs);
+        }
+      }
       return result;
     };
 
@@ -626,13 +697,17 @@ void PhSceneRuntime::stepRuntime(double frameTime) {
     _impl->tickAccumulator = 0.0;
     _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
   } else {
-    // Drive the physics once per rendered frame. The solve runs off-thread with
-    // real-time sync (see tickSimulation): it consumes the last finished step,
-    // then launches the next sized to track wall time -- catching up when it
-    // can and degrading to slow motion when it cannot -- so rendering never
-    // blocks on it and the frame rate stays the render's own.
-    const float fps = _impl->scene->resolvedFps();
-    const double fixedDt = fps > 0.0f ? 1.0 / fps : 1.0 / 60.0;
+    // Drive the physics once per rendered frame, sized to the frame's actual
+    // elapsed wall time (not the target rate): a scene that renders at its
+    // resolvedFps advances by ~1/fps either way, but a scene too heavy to hit
+    // that rate must still cover the wall time that really passed, or physics
+    // runs in slow motion relative to everything else (a heavy scene that only
+    // renders at 15fps was advancing by a fixed 1/60 per tick -- a quarter of
+    // real speed -- regardless of how much time had actually elapsed). The
+    // solve itself still runs off-thread (see tickSimulation): it consumes the
+    // last finished step, then launches the next, so rendering never blocks on
+    // it even as fixedDt grows to keep pace.
+    const double fixedDt = frameTime > 0.0 ? frameTime : 1.0 / 60.0;
     tickSimulation(fixedDt);
 
     // Render the dynamic bodies at the interpolated pose between their last two

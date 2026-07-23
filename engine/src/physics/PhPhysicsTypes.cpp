@@ -237,7 +237,11 @@ PH_REGISTRATION {
           [](const PhPhysicsTendonAttachment &a) { return a.localAnchor; },
           [](PhPhysicsTendonAttachment &a, const PhVector3f &v) {
             a.localAnchor = v;
-          });
+          })
+      .property(
+          "pulleyDivisor",
+          [](const PhPhysicsTendonAttachment &a) { return a.pulleyDivisor; },
+          [](PhPhysicsTendonAttachment &a, float v) { a.pulleyDivisor = v; });
 }
 
 PH_REGISTRATION {

@@ -366,6 +366,14 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   commandBuffer.bindVertexBuffer(0, *vb, 0);
   commandBuffer.bindIndexBuffer(*ib, 0, false);
 
+  // A material draws only in its own pass: opaque materials in the opaque pass,
+  // transparent ones in the transparent pass, so alpha surfaces composite over
+  // the opaque depth laid down first.
+  const bool wantTransparent = context.pass == PhRender3dPass::Transparent;
+  auto matchesPass = [&](PhMaterial3dResource *mat) {
+    return mat && mat->isTransparent() == wantTransparent;
+  };
+
   const auto &subMeshes = mesh->getSubMeshes();
   if (subMeshes.empty()) {
     // One submesh-less mesh: each material slot is a render layer drawn over
@@ -373,9 +381,11 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     // extra slots add overlay passes (e.g. base + outline) in slot order.
     for (auto &slot : _impl->materials) {
       auto *mat = slot.get();
+      if (!matchesPass(mat))
+        continue;
       // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on
       // an indexed draw with no pipeline bound.
-      if (!mat || !mat->bind(commandBuffer, ctx)) {
+      if (!mat->bind(commandBuffer, ctx)) {
         continue;
       }
       commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
@@ -386,7 +396,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       auto *mat = (slotIdx < _impl->materials.size())
                       ? _impl->materials[slotIdx].get()
                       : nullptr;
-      if (!mat) {
+      if (!matchesPass(mat)) {
         continue;
       }
       if (!mat->bind(commandBuffer, ctx)) {
@@ -397,6 +407,10 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     }
   }
 
+  // Projector overlays composite onto the opaque surfaces only; a translucent
+  // material's blended pass does not receive them.
+  if (wantTransparent)
+    return;
   if (!_impl->receiveProjectors || !context.projectors ||
       context.projectors->empty() || !ensureProjectorPipeline())
     return;
@@ -422,6 +436,23 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
                                   sub.vertexOffset, 0);
     }
   }
+}
+
+bool PhMeshRendererComponent3d::drawsInPass(PhRender3dPass pass) const {
+  bool anyOpaque = false;
+  bool anyTransparent = false;
+  for (const auto &slot : _impl->materials)
+    if (auto *mat = slot.get()) {
+      if (mat->isTransparent())
+        anyTransparent = true;
+      else
+        anyOpaque = true;
+    }
+  if (pass == PhRender3dPass::Transparent)
+    return anyTransparent;
+  // Opaque pass draws every opaque material; a renderer with no material at all
+  // keeps its default (harmless) opaque traversal.
+  return anyOpaque || !anyTransparent;
 }
 
 uint64_t PhMeshRendererComponent3d::depthSignature() const {
