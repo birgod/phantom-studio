@@ -92,7 +92,11 @@ RowLayout {
         switch (pType) {
         case "bool": return boolEditor
         case "enum": return enumEditor
-        case "float": case "double": case "int": return numberEditor
+        case "int":
+            if (pMeta.widget === "gpioPin")
+                return gpioPinEditor
+            return numberEditor
+        case "float": case "double": return numberEditor
         case "string":
             if (pMeta.widget === "path")
                 return pathEditor
@@ -204,6 +208,14 @@ RowLayout {
         PhSerialPortField {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: prop.value ?? ""
+            onCommit: p => field.doCommit(p)
+        } }
+
+    // GPIO pin opt-in via widget meta (dropdown of the active board's pins).
+    Component { id: gpioPinEditor
+        PhGpioPinField {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: Number(prop.value ?? -1)
             onCommit: p => field.doCommit(p)
         } }
 

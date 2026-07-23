@@ -6,6 +6,7 @@
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
+#include <PhPeripheralServer.hpp>
 #include <PhSerialServer.hpp>
 #include <PhThumbnailServer.hpp>
 #include <QUrl>
@@ -277,6 +278,20 @@ QStringList PhEditor::listSerialPorts() const {
   for (const std::string &path : PhSerialServer::listPorts())
     ports << QString::fromStdString(path);
   return ports;
+}
+
+QVariantList PhEditor::listGpioPins() const {
+  QVariantList pins;
+  auto *ps = PhEngine::getInstance().getSubsystem<PhPeripheralServer>();
+  if (!ps)
+    return pins;
+  for (const PhPinInfo &pin : ps->board().pins) {
+    QVariantMap entry;
+    entry["label"] = QString::fromStdString(pin.label);
+    entry["number"] = pin.number;
+    pins << entry;
+  }
+  return pins;
 }
 
 void PhEditor::showEditMenu(QObject *field) {

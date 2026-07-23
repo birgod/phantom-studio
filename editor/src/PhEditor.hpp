@@ -110,6 +110,11 @@ public:
   // best-effort snapshot; the port may still be unplugged when set.
   Q_INVOKABLE QStringList listSerialPorts() const;
 
+  // Pins of the active peripheral board (for the gpioPin property widget). Each
+  // entry is { "label": "GPIO17", "number": 17 } — the label is shown, the
+  // number is committed. Empty when no board/provider is active.
+  Q_INVOKABLE QVariantList listGpioPins() const;
+
   // ── Drag & drop ────────────────────────────────────────────────────────
   // A single MIME type carries a JSON descriptor of whatever is being dragged;
   // drop targets parse it and decide what to do (see PhDragItem / the engine's
