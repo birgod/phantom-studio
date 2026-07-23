@@ -75,4 +75,19 @@ public:
   // Update an acquired channel. `duty` is 0..1. False if `pin` is not held.
   bool setPwmDuty(int pin, float duty);
   bool setPwmFrequency(int pin, int frequencyHz);
+
+  // ── I2C (exclusive per bus) ────────────────────────────────────────────
+  bool acquireI2c(const PhI2cConfig &config);
+  void releaseI2c(int bus);
+  bool isI2cAcquired(int bus) const;
+  // Write `tx` then read `readLength` bytes from `address` on `bus`.
+  bool i2cTransfer(int bus, int address, const std::string &tx,
+                   std::string &rx, size_t readLength);
+
+  // ── SPI (exclusive per bus+chip-select) ────────────────────────────────
+  bool acquireSpi(const PhSpiConfig &config);
+  void releaseSpi(int bus, int cs);
+  bool isSpiAcquired(int bus, int cs) const;
+  // Full-duplex transfer on (bus, cs); `rx` sized to tx.size().
+  bool spiTransfer(int bus, int cs, const std::string &tx, std::string &rx);
 };

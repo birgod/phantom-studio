@@ -80,6 +80,38 @@ private:
   bool _enabled = false;
 };
 
+// Register loopback: a write to an address is remembered and returned by a
+// later read, so a test can verify a round trip without a real device.
+class MockI2cBus : public PhI2cBus {
+public:
+  bool transfer(int address, const std::string &tx, std::string &rx,
+                size_t readLength) override {
+    if (!tx.empty())
+      _store[address] = tx;
+    if (readLength == 0) {
+      rx.clear();
+      return true;
+    }
+    const std::string &stored = _store[address];
+    rx.assign(readLength, '\0');
+    for (size_t i = 0; i < readLength && i < stored.size(); ++i)
+      rx[i] = stored[i];
+    return true;
+  }
+
+private:
+  std::map<int, std::string> _store;
+};
+
+// Full-duplex echo: MISO returns the MOSI bytes (common loopback stand-in).
+class MockSpiBus : public PhSpiBus {
+public:
+  bool transfer(const std::string &tx, std::string &rx) override {
+    rx = tx;
+    return true;
+  }
+};
+
 } // namespace
 
 PhMockPeripheralProvider::PhMockPeripheralProvider()
@@ -120,4 +152,16 @@ float PhMockPeripheralProvider::pwmDuty(int pin) const {
   std::lock_guard<std::mutex> lock(_state->mutex);
   auto it = _state->pwm.find(pin);
   return it != _state->pwm.end() ? it->second : 0.0f;
+}
+
+std::unique_ptr<PhI2cBus>
+PhMockPeripheralProvider::openI2c(const PhI2cConfig &config) {
+  (void)config;
+  return std::make_unique<MockI2cBus>();
+}
+
+std::unique_ptr<PhSpiBus>
+PhMockPeripheralProvider::openSpi(const PhSpiConfig &config) {
+  (void)config;
+  return std::make_unique<MockSpiBus>();
 }

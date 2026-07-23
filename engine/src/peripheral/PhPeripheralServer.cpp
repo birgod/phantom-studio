@@ -5,6 +5,7 @@
 #include <map>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 
 struct PhPeripheralServer::Impl {
   mutable std::mutex mutex;
@@ -15,6 +16,15 @@ struct PhPeripheralServer::Impl {
   // ownership is easy to reason about; access is guarded by `mutex`.
   std::map<int, std::unique_ptr<PhGpioLine>> lines;
   std::map<int, std::unique_ptr<PhPwmChannel>> pwm;
+  std::map<int, std::unique_ptr<PhI2cBus>> i2c;              // keyed by bus
+  std::map<std::pair<int, int>, std::unique_ptr<PhSpiBus>> spi; // (bus, cs)
+
+  void clearHandles() {
+    spi.clear();
+    i2c.clear();
+    pwm.clear();
+    lines.clear();
+  }
 
   PhPeripheralProvider *activeProvider() const {
     auto it = providers.find(active);
@@ -34,8 +44,7 @@ bool PhPeripheralServer::initialize() {
 
 void PhPeripheralServer::finalize() {
   std::lock_guard<std::mutex> lock(_impl->mutex);
-  _impl->pwm.clear();   // release every held channel/line before their provider
-  _impl->lines.clear();
+  _impl->clearHandles(); // release every held device before their provider
   _impl->providers.clear();
   _impl->active.clear();
 }
@@ -59,8 +68,7 @@ void PhPeripheralServer::unregisterProvider(const std::string &name) {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   _impl->providers.erase(name);
   if (_impl->active == name) {
-    _impl->pwm.clear(); // handles belong to the departing provider
-    _impl->lines.clear();
+    _impl->clearHandles(); // handles belong to the departing provider
     _impl->active = _impl->providers.empty()
                         ? std::string{}
                         : _impl->providers.begin()->first;
@@ -85,8 +93,7 @@ void PhPeripheralServer::setActiveProvider(const std::string &name) {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   if (!_impl->providers.contains(name) || _impl->active == name)
     return;
-  _impl->pwm.clear(); // handles belong to the previously active provider
-  _impl->lines.clear();
+  _impl->clearHandles(); // handles belong to the previously active provider
   _impl->active = name;
 }
 
@@ -180,6 +187,74 @@ bool PhPeripheralServer::setPwmFrequency(int pin, int frequencyHz) {
   if (it == _impl->pwm.end())
     return false;
   return it->second->setFrequency(frequencyHz);
+}
+
+bool PhPeripheralServer::acquireI2c(const PhI2cConfig &config) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  if (_impl->i2c.contains(config.bus))
+    return false;
+  PhPeripheralProvider *provider = _impl->activeProvider();
+  if (!provider)
+    return false;
+  auto bus = provider->openI2c(config);
+  if (!bus)
+    return false;
+  _impl->i2c.emplace(config.bus, std::move(bus));
+  return true;
+}
+
+void PhPeripheralServer::releaseI2c(int bus) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  _impl->i2c.erase(bus);
+}
+
+bool PhPeripheralServer::isI2cAcquired(int bus) const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->i2c.contains(bus);
+}
+
+bool PhPeripheralServer::i2cTransfer(int bus, int address,
+                                     const std::string &tx, std::string &rx,
+                                     size_t readLength) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  auto it = _impl->i2c.find(bus);
+  if (it == _impl->i2c.end())
+    return false;
+  return it->second->transfer(address, tx, rx, readLength);
+}
+
+bool PhPeripheralServer::acquireSpi(const PhSpiConfig &config) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  const auto key = std::make_pair(config.bus, config.cs);
+  if (_impl->spi.contains(key))
+    return false;
+  PhPeripheralProvider *provider = _impl->activeProvider();
+  if (!provider)
+    return false;
+  auto bus = provider->openSpi(config);
+  if (!bus)
+    return false;
+  _impl->spi.emplace(key, std::move(bus));
+  return true;
+}
+
+void PhPeripheralServer::releaseSpi(int bus, int cs) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  _impl->spi.erase(std::make_pair(bus, cs));
+}
+
+bool PhPeripheralServer::isSpiAcquired(int bus, int cs) const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->spi.contains(std::make_pair(bus, cs));
+}
+
+bool PhPeripheralServer::spiTransfer(int bus, int cs, const std::string &tx,
+                                     std::string &rx) {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  auto it = _impl->spi.find(std::make_pair(bus, cs));
+  if (it == _impl->spi.end())
+    return false;
+  return it->second->transfer(tx, rx);
 }
 
 // Shared pin-header enums, reflected once for every peripheral node's editor.

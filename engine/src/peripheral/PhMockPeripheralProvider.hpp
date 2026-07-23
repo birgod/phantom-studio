@@ -24,6 +24,8 @@ public:
                                        const PhGpioConfig &config) override;
   std::unique_ptr<PhPwmChannel> openPwm(int pin,
                                         const PhPwmConfig &config) override;
+  std::unique_ptr<PhI2cBus> openI2c(const PhI2cConfig &config) override;
+  std::unique_ptr<PhSpiBus> openSpi(const PhSpiConfig &config) override;
 
   // Test/simulation hooks (electrical levels, before any active-low inversion).
   void setPinLevel(int pin, bool level); // simulate an input transition

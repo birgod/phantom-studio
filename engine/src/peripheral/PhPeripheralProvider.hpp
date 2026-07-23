@@ -33,16 +33,19 @@ class PH_API PhI2cBus {
 public:
   virtual ~PhI2cBus() = default;
 
-  // Combined write-then-read against `address`; either half may be empty.
-  virtual bool transfer(int address, const std::string &tx,
-                        std::string &rx) = 0;
+  // Combined transfer against `address`: write `tx` (if non-empty), then read
+  // `readLength` bytes into `rx` (if non-zero). `rx` is resized to the number
+  // of bytes actually read. Returns false on bus error / NAK.
+  virtual bool transfer(int address, const std::string &tx, std::string &rx,
+                        size_t readLength) = 0;
 };
 
 class PH_API PhSpiBus {
 public:
   virtual ~PhSpiBus() = default;
 
-  // Full-duplex transfer; `rx` is resized to tx.size().
+  // Full-duplex transfer; `rx` is resized to tx.size() (each MOSI byte clocks
+  // one MISO byte back).
   virtual bool transfer(const std::string &tx, std::string &rx) = 0;
 };
 

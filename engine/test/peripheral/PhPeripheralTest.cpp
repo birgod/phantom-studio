@@ -1,10 +1,12 @@
 #include "PhGpioReadNode.hpp"
 #include "PhGpioWriteNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhI2cNode.hpp"
 #include "PhMockPeripheralProvider.hpp"
 #include "PhPeripheralServer.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhPwmWriteNode.hpp"
+#include "PhSpiNode.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -179,6 +181,80 @@ TEST(PhPwmWriteNode, DrivesDutyFromInput) {
 
   node.stop();
   EXPECT_FALSE(server.isPwmAcquired(18));
+  server.finalize();
+}
+
+TEST(PhI2cNode, WriteThenReadRoundTrips) {
+  PhPeripheralServer server;
+  ASSERT_TRUE(server.initialize());
+
+  PhI2cNode node;
+  node.setPeripheralServer(&server);
+  node.setBus(1);
+  node.setAddress(0x50);
+  node.setReadLength(2);
+  node.start();
+  ASSERT_TRUE(server.isI2cAcquired(1));
+
+  // Write two bytes; the mock remembers them per address.
+  node.getInputs()[1]->setValue(PhVariant(std::string("AB")));
+  node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+  node.process();
+
+  auto outs = node.getOutputs();
+  EXPECT_TRUE(outs[1]->value().toBool());     // success
+  EXPECT_EQ(outs[0]->value().toString(), "AB"); // rx echoes the stored bytes
+
+  node.stop();
+  EXPECT_FALSE(server.isI2cAcquired(1));
+  server.finalize();
+}
+
+TEST(PhSpiNode, FullDuplexEchoesTx) {
+  PhPeripheralServer server;
+  ASSERT_TRUE(server.initialize());
+
+  PhSpiNode node;
+  node.setPeripheralServer(&server);
+  node.setBus(0);
+  node.setChipSelect(0);
+  node.start();
+  ASSERT_TRUE(server.isSpiAcquired(0, 0));
+
+  node.getInputs()[1]->setValue(PhVariant(std::string("\x01\x02\x03")));
+  node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+  node.process();
+
+  auto outs = node.getOutputs();
+  EXPECT_TRUE(outs[1]->value().toBool());
+  EXPECT_EQ(outs[0]->value().toString(), "\x01\x02\x03"); // mock echoes MOSI
+
+  node.stop();
+  EXPECT_FALSE(server.isSpiAcquired(0, 0));
+  server.finalize();
+}
+
+TEST(PhPeripheralServer, I2cAndSpiAcquireAreExclusive) {
+  PhPeripheralServer server;
+  ASSERT_TRUE(server.initialize());
+
+  PhI2cConfig i2c;
+  i2c.bus = 1;
+  EXPECT_TRUE(server.acquireI2c(i2c));
+  EXPECT_FALSE(server.acquireI2c(i2c)); // second acquire of the same bus rejected
+  server.releaseI2c(1);
+  EXPECT_TRUE(server.acquireI2c(i2c));
+
+  PhSpiConfig spi;
+  spi.bus = 0;
+  spi.cs = 0;
+  EXPECT_TRUE(server.acquireSpi(spi));
+  EXPECT_FALSE(server.acquireSpi(spi));
+  // A different chip-select on the same bus is a distinct device.
+  PhSpiConfig spi1 = spi;
+  spi1.cs = 1;
+  EXPECT_TRUE(server.acquireSpi(spi1));
+
   server.finalize();
 }
 

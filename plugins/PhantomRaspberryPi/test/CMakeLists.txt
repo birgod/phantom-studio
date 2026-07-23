@@ -2,12 +2,13 @@ add_executable(PhantomRaspberryPiTest ${CMAKE_CURRENT_SOURCE_DIR}/PhantomRaspber
 
 target_include_directories(PhantomRaspberryPiTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${CMAKE_SOURCE_DIR}/plugins/PhantomCPeriphery/src
 )
 
 target_link_libraries(PhantomRaspberryPiTest PRIVATE
     PhantomRaspberryPi
+    PhantomCPeriphery
     PhEngine
-    cperiphery
     GTest::gtest
     GTest::gtest_main
 )
