@@ -4,7 +4,6 @@
 #include "PhObjectRegistry.hpp"
 #include "PhReflection.hpp"
 #include "PhRigidBodyComponent3d.hpp"
-#include <algorithm>
 #include <vector>
 
 struct PhTendonComponent3d::Impl {
@@ -56,6 +55,8 @@ void PhTendonComponent3d::setMaxLength(float length) {
 }
 
 namespace {
+constexpr float tendonAttachmentRadius = 0.01f;
+
 PhNode3d *nodeForBodyId(const std::string &id) {
   if (id.empty())
     return nullptr;
@@ -81,18 +82,13 @@ void PhTendonComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   if (points.size() < 2)
     return;
 
-  // A taut cord along the path, with small solid spheres at the attachment
-  // points (MuJoCo's spatial-tendon look). Sphere radius scales with the total
-  // length so it reads at any model scale.
+  // A taut cord along the path, with fixed-size solid spheres at the attachment
+  // points (MuJoCo's spatial-tendon look).
   const PhColor color(0.92f, 0.92f, 0.96f, 1.0f);
-  float span = 0.0f;
-  for (size_t i = 1; i < points.size(); ++i)
-    span += (points[i] - points[i - 1]).norm();
-  const float siteRadius = std::clamp(span * 0.02f, 0.004f, 0.05f);
   for (size_t i = 1; i < points.size(); ++i)
     context.batch.addLine(points[i - 1], points[i], 3.5f, color);
   for (const auto &point : points)
-    context.batch.addSphere(point, siteRadius, color);
+    context.batch.addSphere(point, tendonAttachmentRadius, color);
 }
 
 PH_REGISTRATION {
