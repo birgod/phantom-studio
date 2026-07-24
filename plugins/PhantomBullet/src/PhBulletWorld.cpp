@@ -133,9 +133,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << ':' << material.restitution << ';';
   for (const auto &deformable : snapshot.deformables) {
     stream << 'd' << deformable.deformableId << ':' << deformable.nodeId << ':'
-           << deformable.dimension << ':' << deformable.mass << ':'
-           << deformable.radius << ':' << deformable.layer << ':'
-           << deformable.mask << ':' << deformable.contactDimensions << ':'
+           << deformable.dimension << ':' << static_cast<int>(deformable.dof)
+           << ':' << deformable.mass << ':' << deformable.radius << ':'
+           << deformable.layer << ':' << deformable.mask << ':'
+           << deformable.contactDimensions << ':'
            << deformable.friction.transpose() << ':' << deformable.contactMargin
            << ':' << deformable.contactGap << ':'
            << deformable.internalCollision << ':'
@@ -168,6 +169,20 @@ struct PhBulletWorld::Impl {
     btVector3 previousWorldCenter{0, 0, 0};
   };
 
+  struct BoxColliderRecord {
+    btTransform localTransform = btTransform::getIdentity();
+    btTransform previousWorldTransform = btTransform::getIdentity();
+    btVector3 halfExtents{0, 0, 0};
+    btScalar margin = 0;
+    int sweepAxis = -1;
+    btScalar sweepSign = 0;
+  };
+
+  struct PlaneColliderRecord {
+    btTransform localTransform = btTransform::getIdentity();
+    btScalar margin = 0;
+  };
+
   struct BodyRecord {
     std::string bodyId;
     std::string nodeId;
@@ -180,6 +195,8 @@ struct PhBulletWorld::Impl {
     short collisionMask = -1;
     btTransform bodyToPhysics = btTransform::getIdentity();
     std::vector<SphereColliderRecord> sphereColliders;
+    std::vector<BoxColliderRecord> boxColliders;
+    std::vector<PlaneColliderRecord> planeColliders;
     std::unique_ptr<btDefaultMotionState> motionState;
     std::unique_ptr<btRigidBody> body;
   };
@@ -199,6 +216,7 @@ struct PhBulletWorld::Impl {
     std::unique_ptr<btSoftBody> body;
     btScalar internalDampingRate = 0;
     btScalar collisionRadius = 0;
+    btScalar shapeMatching = 0;
     short collisionGroup = 1;
     short collisionMask = -1;
     std::vector<btVector3> previousPositions;
@@ -509,6 +527,10 @@ struct PhBulletWorld::Impl {
 
       body->transform(toBullet(deformable.worldTransform));
       body->setTotalMass(positive(deformable.mass, 0.000001f), true);
+      const btScalar effectiveThickness =
+          deformable.dof == PhPhysicsDeformableDof::Vertex
+              ? btScalar(deformable.thickness)
+              : btScalar(1);
       const btScalar stretch =
           deformable.edgeEquality
               ? (deformable.edgeStiffness > 0.0f
@@ -518,8 +540,8 @@ struct PhBulletWorld::Impl {
                                   btScalar(0), btScalar(1))
                      : btScalar(1))
               : std::clamp(
-                    btScalar(deformable.young * deformable.thickness) /
-                        (btScalar(deformable.young * deformable.thickness) +
+                    btScalar(deformable.young) * effectiveThickness /
+                        (btScalar(deformable.young) * effectiveThickness +
                          btScalar(1000)),
                     btScalar(0), btScalar(1));
       body->m_materials[0]->m_kLST = stretch;
@@ -546,6 +568,12 @@ struct PhBulletWorld::Impl {
       body->m_cfg.kSHR = btScalar(1);
       body->m_cfg.piterations = 20;
       body->m_cfg.viterations = 20;
+      if (deformable.dof != PhPhysicsDeformableDof::Vertex) {
+        body->m_cfg.kMT =
+            std::clamp(stretch * btScalar(0.1), btScalar(0.01), btScalar(0.2));
+        body->m_cfg.kVC = btScalar(20);
+        body->setPose(true, true);
+      }
       body->m_cfg.collisions = btSoftBody::fCollision::SDF_RS;
       const bool selfCollision =
           deformable.internalCollision ||
@@ -561,7 +589,9 @@ struct PhBulletWorld::Impl {
       auto *softBody = body.get();
       const short collisionGroup = filterBits(deformable.layer);
       const short collisionMask = filterBits(deformable.mask);
-      world->addSoftBody(softBody, collisionGroup, collisionMask);
+      const short nativeCollisionMask =
+          deformable.dof == PhPhysicsDeformableDof::Vertex ? collisionMask : 0;
+      world->addSoftBody(softBody, collisionGroup, nativeCollisionMask);
 
       DeformableRecord record;
       record.deformableId = deformable.deformableId;
@@ -571,6 +601,9 @@ struct PhBulletWorld::Impl {
           std::max(btScalar(0), btScalar(deformable.edgeDamping +
                                          deformable.elasticDamping));
       record.collisionRadius = collisionRadius;
+      if (deformable.dof != PhPhysicsDeformableDof::Vertex)
+        record.shapeMatching =
+            std::clamp(stretch * btScalar(0.4), btScalar(0.04), btScalar(0.5));
       record.collisionGroup = collisionGroup;
       record.collisionMask = collisionMask;
       record.previousPositions.reserve(
@@ -606,6 +639,68 @@ struct PhBulletWorld::Impl {
     }
   }
 
+  void applyInterpolatedShapeMatching() {
+    for (auto &[_, record] : deformablesById) {
+      if (record.shapeMatching <= btScalar(0))
+        continue;
+      auto &body = *record.body;
+      const auto &pose = body.m_pose;
+      if (pose.m_pos.size() != body.m_nodes.size())
+        continue;
+      for (int i = 0; i < body.m_nodes.size(); ++i) {
+        auto &node = body.m_nodes[i];
+        if (node.m_im <= btScalar(0))
+          continue;
+        const btVector3 target = pose.m_rot * pose.m_pos[i] + pose.m_com;
+        node.m_x = node.m_x.lerp(target, record.shapeMatching);
+      }
+      body.updateNormals();
+      body.updateBounds();
+      world->updateSingleAabb(&body);
+    }
+  }
+
+  void resolvePlaneDeformableContacts() {
+    for (auto &[_, rigid] : bodiesById) {
+      if (rigid.planeColliders.empty())
+        continue;
+      for (auto &[__, deformable] : deformablesById) {
+        if ((rigid.collisionGroup & deformable.collisionMask) == 0 ||
+            (deformable.collisionGroup & rigid.collisionMask) == 0)
+          continue;
+
+        auto &softBody = *deformable.body;
+        bool positionChanged = false;
+        for (const auto &plane : rigid.planeColliders) {
+          const btTransform planeWorld =
+              bodyOriginTransform(rigid) * plane.localTransform;
+          const btVector3 normal =
+              (planeWorld.getBasis() * btVector3(0, 1, 0)).normalized();
+          const btScalar minimumDistance =
+              deformable.collisionRadius + plane.margin;
+          for (int i = 0; i < softBody.m_nodes.size(); ++i) {
+            auto &node = softBody.m_nodes[i];
+            const btScalar distance =
+                (node.m_x - planeWorld.getOrigin()).dot(normal);
+            if (distance >= minimumDistance)
+              continue;
+            node.m_x += normal * (minimumDistance - distance);
+            const btScalar normalVelocity = node.m_v.dot(normal);
+            if (normalVelocity < btScalar(0))
+              node.m_v -= normal * normalVelocity;
+            positionChanged = true;
+            softBody.activate(true);
+          }
+        }
+        if (positionChanged) {
+          softBody.updateNormals();
+          softBody.updateBounds();
+          world->updateSingleAabb(&softBody);
+        }
+      }
+    }
+  }
+
   static btTransform bodyOriginTransform(const BodyRecord &record) {
     return record.body->getWorldTransform() * record.bodyToPhysics.inverse();
   }
@@ -615,6 +710,8 @@ struct PhBulletWorld::Impl {
       const btTransform transform = bodyOriginTransform(record);
       for (auto &sphere : record.sphereColliders)
         sphere.previousWorldCenter = transform * sphere.localCenter;
+      for (auto &box : record.boxColliders)
+        box.previousWorldTransform = transform * box.localTransform;
     }
     for (auto &[_, record] : deformablesById) {
       record.previousPositions.resize(
@@ -862,6 +959,170 @@ struct PhBulletWorld::Impl {
     }
   }
 
+  // Bullet's native soft-rigid path can miss a thin moving box against a dense
+  // surface mesh. Correct penetrated source vertices without changing topology.
+  void resolveBoxDeformableContacts() {
+    constexpr btScalar correctionFraction = btScalar(0.8);
+    for (auto &[_, rigid] : bodiesById) {
+      if (rigid.boxColliders.empty())
+        continue;
+      for (auto &[__, deformable] : deformablesById) {
+        if ((rigid.collisionGroup & deformable.collisionMask) == 0 ||
+            (deformable.collisionGroup & rigid.collisionMask) == 0 ||
+            deformable.previousPositions.size() !=
+                static_cast<size_t>(deformable.body->m_nodes.size()))
+          continue;
+
+        auto &softBody = *deformable.body;
+        bool softPositionChanged = false;
+        for (auto &box : rigid.boxColliders) {
+          const btTransform boxWorld =
+              bodyOriginTransform(rigid) * box.localTransform;
+          const btTransform inverseBox = boxWorld.inverse();
+          const btTransform inversePreviousBox =
+              box.previousWorldTransform.inverse();
+          const btVector3 expanded =
+              box.halfExtents +
+              btVector3(deformable.collisionRadius + box.margin,
+                        deformable.collisionRadius + box.margin,
+                        deformable.collisionRadius + box.margin);
+          btVector3 softMinimum, softMaximum;
+          softBody.getAabb(softMinimum, softMaximum);
+          const btVector3 worldHalfExtents =
+              boxWorld.getBasis().absolute() * expanded;
+          const btVector3 boxMinimum = boxWorld.getOrigin() - worldHalfExtents;
+          const btVector3 boxMaximum = boxWorld.getOrigin() + worldHalfExtents;
+          if (boxMaximum.x() < softMinimum.x() ||
+              boxMinimum.x() > softMaximum.x() ||
+              boxMaximum.y() < softMinimum.y() ||
+              boxMinimum.y() > softMaximum.y() ||
+              boxMaximum.z() < softMinimum.z() ||
+              boxMinimum.z() > softMaximum.z())
+            continue;
+          for (int nodeIndex = 0; nodeIndex < softBody.m_nodes.size();
+               ++nodeIndex) {
+            auto &node = softBody.m_nodes[nodeIndex];
+            const btVector3 local = inverseBox * node.m_x;
+            if (btFabs(local.x()) >= expanded.x() ||
+                btFabs(local.y()) >= expanded.y() ||
+                btFabs(local.z()) >= expanded.z())
+              continue;
+
+            const btVector3 previousLocal =
+                inversePreviousBox *
+                deformable.previousPositions[static_cast<size_t>(nodeIndex)];
+            const btVector3 relativeMotion = local - previousLocal;
+            int axis = -1;
+            btScalar sign = 0;
+            btScalar entryTime = btScalar(-1);
+            const btVector3 boxMotion =
+                boxWorld.getBasis().transpose() *
+                (boxWorld.getOrigin() - box.previousWorldTransform.getOrigin());
+            if (boxMotion.length2() > btScalar(1e-16)) {
+              box.sweepAxis = 0;
+              for (int candidate = 1; candidate < 3; ++candidate)
+                if (btFabs(boxMotion[candidate]) >
+                    btFabs(boxMotion[box.sweepAxis]))
+                  box.sweepAxis = candidate;
+              box.sweepSign = boxMotion[box.sweepAxis] < btScalar(0)
+                                  ? btScalar(-1)
+                                  : btScalar(1);
+            }
+            if (box.sweepAxis >= 0) {
+              axis = box.sweepAxis;
+              sign = box.sweepSign;
+            } else {
+              for (int candidate = 0; candidate < 3; ++candidate) {
+                btScalar candidateTime = btScalar(-1);
+                btScalar candidateSign = 0;
+                if (previousLocal[candidate] < -expanded[candidate] &&
+                    relativeMotion[candidate] > SIMD_EPSILON) {
+                  candidateTime =
+                      (-expanded[candidate] - previousLocal[candidate]) /
+                      relativeMotion[candidate];
+                  candidateSign = btScalar(-1);
+                } else if (previousLocal[candidate] > expanded[candidate] &&
+                           relativeMotion[candidate] < -SIMD_EPSILON) {
+                  candidateTime =
+                      (expanded[candidate] - previousLocal[candidate]) /
+                      relativeMotion[candidate];
+                  candidateSign = btScalar(1);
+                }
+                if (candidateTime >= btScalar(0) &&
+                    candidateTime <= btScalar(1) && candidateTime > entryTime) {
+                  axis = candidate;
+                  sign = candidateSign;
+                  entryTime = candidateTime;
+                }
+              }
+            }
+            if (axis < 0 && relativeMotion.length2() > SIMD_EPSILON) {
+              btScalar largestMotion = 0;
+              for (int candidate = 0; candidate < 3; ++candidate) {
+                const btScalar motion = btFabs(relativeMotion[candidate]);
+                if (motion > largestMotion) {
+                  largestMotion = motion;
+                  axis = candidate;
+                }
+              }
+              sign = relativeMotion[axis] > btScalar(0) ? btScalar(-1)
+                                                        : btScalar(1);
+            }
+            if (axis < 0) {
+              axis = 0;
+              btScalar penetration = expanded.x() - btFabs(local.x());
+              for (int candidate = 1; candidate < 3; ++candidate) {
+                const btScalar candidatePenetration =
+                    expanded[candidate] - btFabs(local[candidate]);
+                if (candidatePenetration < penetration) {
+                  axis = candidate;
+                  penetration = candidatePenetration;
+                }
+              }
+              sign = local[axis] < btScalar(0) ? btScalar(-1) : btScalar(1);
+            }
+            btVector3 localNormal(0, 0, 0);
+            localNormal[axis] = sign;
+            const btVector3 normal =
+                (boxWorld.getBasis() * localNormal).normalized();
+            const btScalar penetration = expanded[axis] - sign * local[axis];
+            if (node.m_im <= btScalar(0) || penetration <= btScalar(0))
+              continue;
+
+            node.m_x += normal * (correctionFraction * penetration);
+            softPositionChanged = true;
+
+            const btVector3 rigidVelocity = rigid.body->getVelocityInLocalPoint(
+                node.m_x - rigid.body->getWorldTransform().getOrigin());
+            const btScalar relativeNormalVelocity =
+                (node.m_v - rigidVelocity).dot(normal);
+            if (relativeNormalVelocity < btScalar(0)) {
+              const btScalar rigidImpulseDenominator =
+                  rigid.body->computeImpulseDenominator(node.m_x, normal);
+              const btScalar impulseDenominator =
+                  rigidImpulseDenominator + node.m_im;
+              if (impulseDenominator > SIMD_EPSILON) {
+                const btVector3 impulse =
+                    normal * (-relativeNormalVelocity / impulseDenominator);
+                node.m_v += impulse * node.m_im;
+                rigid.body->applyImpulse(
+                    -impulse,
+                    node.m_x - rigid.body->getWorldTransform().getOrigin());
+              }
+            }
+            rigid.body->activate(true);
+            softBody.activate(true);
+          }
+        }
+        if (softPositionChanged) {
+          softBody.updateNormals();
+          softBody.updateBounds();
+          world->updateSingleAabb(&softBody);
+        }
+      }
+    }
+  }
+
   void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
     clear();
     buildMaps(snapshot);
@@ -924,12 +1185,25 @@ struct PhBulletWorld::Impl {
         for (const auto &collider : collidersIt->second) {
           const auto shapeIt = shapesById.find(collider.shapeId);
           if (collider.trigger || shapeIt == shapesById.end() ||
-              shapeIt->second.type != PhCollisionShapeType::Sphere)
+              (shapeIt->second.type != PhCollisionShapeType::Sphere &&
+               shapeIt->second.type != PhCollisionShapeType::Box &&
+               shapeIt->second.type != PhCollisionShapeType::Plane))
             continue;
-          record.sphereColliders.push_back(
-              {toBullet(collider.localTransform.position()),
-               positive(shapeIt->second.radius),
-               {}});
+          if (shapeIt->second.type == PhCollisionShapeType::Sphere) {
+            record.sphereColliders.push_back(
+                {toBullet(collider.localTransform.position()),
+                 positive(shapeIt->second.radius),
+                 {}});
+          } else if (shapeIt->second.type == PhCollisionShapeType::Box) {
+            record.boxColliders.push_back(
+                {toBullet(collider.localTransform), btTransform::getIdentity(),
+                 toBullet(shapeIt->second.halfExtents),
+                 std::max(btScalar(0), btScalar(collider.contactMargin))});
+          } else {
+            record.planeColliders.push_back(
+                {toBullet(collider.localTransform),
+                 std::max(btScalar(0), btScalar(collider.contactMargin))});
+          }
         }
       }
       record.bodyToPhysics = bodyToPhysics;
@@ -1304,7 +1578,6 @@ struct PhBulletWorld::Impl {
   }
 
   void applyJointActuators(btScalar timestep) {
-    constexpr btScalar maximumServoSpeed = btScalar(50);
     for (const auto &actuator : jointActuators) {
       if (!actuator.joint || !actuator.joint->constraint ||
           !actuator.joint->child)
@@ -1339,17 +1612,22 @@ struct PhBulletWorld::Impl {
       } else if (actuator.joint->type == PhPhysicsJointType::Slider) {
         auto *slider =
             static_cast<btSliderConstraint *>(actuator.joint->constraint);
-        btScalar targetVelocity = actuator.target;
         if (actuator.type == PhPhysicsActuatorType::Position) {
           const btScalar error = actuator.target -
                                  actuator.joint->initialPosition -
                                  slider->getLinearPos();
-          targetVelocity = std::clamp(error * btSqrt(gain), -maximumServoSpeed,
-                                      maximumServoSpeed);
+          const btVector3 force = actuator.joint->axis * (gain * error);
+          slider->setPoweredLinMotor(false);
+          body.applyCentralForce(force);
+          if (actuator.joint->parent) {
+            actuator.joint->parent->body->applyCentralForce(-force);
+            actuator.joint->parent->body->activate(true);
+          }
+        } else {
+          slider->setPoweredLinMotor(true);
+          slider->setTargetLinMotorVelocity(actuator.target);
+          slider->setMaxLinMotorForce(gain);
         }
-        slider->setPoweredLinMotor(true);
-        slider->setTargetLinMotorVelocity(targetVelocity);
-        slider->setMaxLinMotorForce(gain);
       }
       body.activate(true);
     }
@@ -1520,6 +1798,7 @@ struct PhBulletWorld::Impl {
         world->addConstraint(constraint.get(), true);
         constraints.push_back(std::move(constraint));
         if ((joint.type == PhPhysicsJointType::Hinge ||
+             joint.type == PhPhysicsJointType::Slider ||
              joint.type == PhPhysicsJointType::Ball) &&
             (joint.damping > 0.0f || joint.frictionLoss > 0.0f)) {
           jointDamping.push_back(
@@ -1540,6 +1819,30 @@ struct PhBulletWorld::Impl {
     for (const auto &joint : jointDamping) {
       auto &parent = *joint.parent->body;
       auto &child = *joint.child->body;
+      if (joint.type == PhPhysicsJointType::Slider) {
+        const btVector3 axis =
+            child.getWorldTransform().getBasis() * joint.childLocalAxis;
+        const btScalar relativeSpeed =
+            (child.getLinearVelocity() - parent.getLinearVelocity()).dot(axis);
+        if (btFabs(relativeSpeed) <= SIMD_EPSILON)
+          continue;
+        const btScalar inverseMass = parent.getInvMass() + child.getInvMass();
+        if (inverseMass <= SIMD_EPSILON)
+          continue;
+        const btScalar requestedImpulse =
+            (joint.damping * btFabs(relativeSpeed) + joint.frictionLoss) *
+            timestep;
+        const btScalar impulseMagnitude =
+            std::min(requestedImpulse, btFabs(relativeSpeed) / inverseMass);
+        const btVector3 impulse =
+            axis * (relativeSpeed < btScalar(0) ? -impulseMagnitude
+                                                : impulseMagnitude);
+        child.applyCentralImpulse(-impulse);
+        parent.applyCentralImpulse(impulse);
+        child.activate(true);
+        parent.activate(true);
+        continue;
+      }
       btVector3 relativeVelocity =
           child.getAngularVelocity() - parent.getAngularVelocity();
       if (joint.type == PhPhysicsJointType::Hinge) {
@@ -1684,6 +1987,9 @@ void PhBulletWorld::step(double fixedDt) {
     _impl->captureDeformableContactState();
     _impl->world->stepSimulation(timestep, 0, timestep);
     _impl->resolveSphereDeformableContacts();
+    _impl->resolveBoxDeformableContacts();
+    _impl->applyInterpolatedShapeMatching();
+    _impl->resolvePlaneDeformableContacts();
     _impl->applyJointDamping(timestep);
     _impl->applyJointCouplings(timestep);
     _impl->applyAdhesion(timestep);

@@ -22,6 +22,14 @@ if(TARGET PhantomBullet)
     target_compile_definitions(PhantomMujocoTest PRIVATE PH_TEST_BULLET=1)
 endif()
 
+if(TARGET PhantomJolt)
+    target_include_directories(PhantomMujocoTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../PhantomJolt/src
+    )
+    target_link_libraries(PhantomMujocoTest PRIVATE PhantomJolt)
+    target_compile_definitions(PhantomMujocoTest PRIVATE PH_TEST_JOLT=1)
+endif()
+
 set_target_properties(PhantomMujocoTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

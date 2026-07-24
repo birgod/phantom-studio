@@ -257,9 +257,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << ':' << material.restitution << ';';
   for (const auto &deformable : snapshot.deformables) {
     stream << 'd' << deformable.deformableId << ':' << deformable.nodeId << ':'
-           << deformable.dimension << ':' << deformable.mass << ':'
-           << deformable.radius << ':' << deformable.layer << ':'
-           << deformable.mask << ':' << deformable.contactDimensions << ':'
+           << deformable.dimension << ':' << static_cast<int>(deformable.dof)
+           << ':' << deformable.mass << ':' << deformable.radius << ':'
+           << deformable.layer << ':' << deformable.mask << ':'
+           << deformable.contactDimensions << ':'
            << deformable.friction.transpose() << ':' << deformable.contactMargin
            << ':' << deformable.contactGap << ':'
            << deformable.internalCollision << ':'
@@ -449,7 +450,9 @@ struct PhJoltWorld::Impl {
       if (!valid)
         continue;
 
-      const float thickness = std::max(0.000001f, deformable.thickness);
+      const float thickness = deformable.dof == PhPhysicsDeformableDof::Vertex
+                                  ? std::max(0.000001f, deformable.thickness)
+                                  : 1.0f;
       const float young = std::max(0.0f, deformable.young);
       const float poisson = std::clamp(deformable.poisson, -0.99f, 0.49f);
       float edgeCompliance = FLT_MAX;
@@ -474,6 +477,12 @@ struct PhJoltWorld::Impl {
             (12.0f * std::max(0.0001f, 1.0f - poisson * poisson));
         bendCompliance = 1.0f / std::max(0.000001f, rigidity);
         bendType = JPH::SoftBodySharedSettings::EBendType::Dihedral;
+      } else if (deformable.dof != PhPhysicsDeformableDof::Vertex &&
+                 young > 0.0f) {
+        const float complianceScale =
+            deformable.vertices.size() >= 1024 ? 0.025f : 0.1f;
+        bendCompliance = complianceScale / (young * thickness);
+        bendType = JPH::SoftBodySharedSettings::EBendType::Dihedral;
       }
 
       const JPH::SoftBodySharedSettings::VertexAttributes attributes(
@@ -489,7 +498,11 @@ struct PhJoltWorld::Impl {
       JPH::SoftBodyCreationSettings settings(
           shared, toJoltPosition(deformable.worldTransform.position()),
           toJolt(deformable.worldTransform.rotation()), objectLayer);
-      settings.mNumIterations = 10;
+      settings.mNumIterations =
+          deformable.dof != PhPhysicsDeformableDof::Vertex &&
+                  deformable.vertices.size() >= 1024
+              ? 5
+              : (deformable.dof == PhPhysicsDeformableDof::Vertex ? 10 : 20);
       settings.mLinearDamping =
           1.0f - std::exp(-std::max(0.0f, deformable.edgeDamping +
                                               deformable.elasticDamping));
@@ -1231,8 +1244,9 @@ struct PhJoltWorld::Impl {
                                             childIt->second.joltId};
         if (joint.type == PhPhysicsJointType::Hinge ||
             joint.type == PhPhysicsJointType::Slider)
-          jointConstraintsById[joint.jointId] = {
-              constraint, joint.type, axis, childIt->second.joltId};
+          jointConstraintsById[joint.jointId] = {constraint, joint.type, axis,
+                                                 childIt->second.joltId,
+                                                 joint.damping};
       }
     }
   }
@@ -1391,8 +1405,7 @@ struct PhJoltWorld::Impl {
           bodyInterface.GetAngularVelocity(coupling.dependent);
       const JPH::Vec3 driver =
           bodyInterface.GetAngularVelocity(coupling.driver);
-      const float target =
-          coupling.ratio * coupling.driverAxis.Dot(driver);
+      const float target = coupling.ratio * coupling.driverAxis.Dot(driver);
       dependent += coupling.dependentAxis *
                    (target - coupling.dependentAxis.Dot(dependent));
       bodyInterface.SetAngularVelocity(coupling.dependent, dependent);
@@ -1429,22 +1442,23 @@ struct PhJoltWorld::Impl {
       }
 
       const bool isHinge = rec.type == PhPhysicsJointType::Hinge;
-      auto *hinge = isHinge
-                        ? static_cast<JPH::HingeConstraint *>(rec.constraint.GetPtr())
-                        : nullptr;
-      auto *slider = !isHinge
-                         ? static_cast<JPH::SliderConstraint *>(rec.constraint.GetPtr())
-                         : nullptr;
+      auto *hinge =
+          isHinge ? static_cast<JPH::HingeConstraint *>(rec.constraint.GetPtr())
+                  : nullptr;
+      auto *slider =
+          !isHinge
+              ? static_cast<JPH::SliderConstraint *>(rec.constraint.GetPtr())
+              : nullptr;
       JPH::MotorSettings &motor =
           isHinge ? hinge->GetMotorSettings() : slider->GetMotorSettings();
       if (act.type == PhPhysicsActuatorType::Position) {
-        // gain carries the servo's kp (see PhMujocoImporter); a reasonable
-        // damping ratio keeps it from oscillating when the source model
-        // doesn't otherwise damp the joint.
+        // gain carries kp; preserve authored joint damping and only use a small
+        // fallback when the source leaves damping unspecified.
         const float stiffness = act.gain > 0.0f ? act.gain : 10.0f;
         motor.mSpringSettings.mMode = JPH::ESpringMode::StiffnessAndDamping;
         motor.mSpringSettings.mStiffness = stiffness;
-        motor.mSpringSettings.mDamping = 1.0f;
+        motor.mSpringSettings.mDamping =
+            rec.damping > 0.0f ? rec.damping : 1.0f;
         motor.mMinTorqueLimit = motor.mMinForceLimit = -FLT_MAX;
         motor.mMaxTorqueLimit = motor.mMaxForceLimit = FLT_MAX;
         if (isHinge) {
@@ -1585,6 +1599,7 @@ struct PhJoltWorld::Impl {
     PhPhysicsJointType type; // Hinge or Slider
     JPH::Vec3 axis;
     JPH::BodyID child;
+    float damping;
   };
   std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
   // Raw torque/force for Motor-type joint actuators (rebuilt each

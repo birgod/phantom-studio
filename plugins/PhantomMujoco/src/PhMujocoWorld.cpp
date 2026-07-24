@@ -114,9 +114,10 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
   }
   for (const auto &deformable : snapshot.deformables) {
     stream << 'd' << deformable.deformableId << ':' << deformable.nodeId << ':'
-           << deformable.dimension << ':' << deformable.mass << ':'
-           << deformable.radius << ':' << deformable.layer << ':'
-           << deformable.mask << ':' << deformable.contactDimensions << ':'
+           << deformable.dimension << ':' << static_cast<int>(deformable.dof)
+           << ':' << deformable.mass << ':' << deformable.radius << ':'
+           << deformable.layer << ':' << deformable.mask << ':'
+           << deformable.contactDimensions << ':'
            << deformable.friction.transpose() << ':' << deformable.contactMargin
            << ':' << deformable.contactGap << ':'
            << deformable.internalCollision << ':'
@@ -221,6 +222,17 @@ const char *elastic2dName(PhPhysicsDeformableElastic2d mode) {
     return "both";
   default:
     return "none";
+  }
+}
+
+const char *deformableDofName(PhPhysicsDeformableDof dof) {
+  switch (dof) {
+  case PhPhysicsDeformableDof::Trilinear:
+    return "trilinear";
+  case PhPhysicsDeformableDof::Quadratic:
+    return "quadratic";
+  default:
+    return "full";
   }
 }
 
@@ -736,10 +748,11 @@ struct PhMujocoWorld::Impl {
       const std::string name = safeName("flex", deformableIndex++);
       deformableNamesById[deformable.deformableId] = name;
       xml << "    <flexcomp name=\"" << xmlEscape(name)
-          << "\" type=\"direct\" dim=\"" << deformable.dimension
-          << "\" radius=\"" << std::setprecision(9)
-          << std::max(0.0f, deformable.radius) << "\" mass=\""
-          << std::max(0.000001f, deformable.mass) << "\" point=\"";
+          << "\" type=\"direct\" dim=\"" << deformable.dimension << "\" dof=\""
+          << deformableDofName(deformable.dof) << "\" radius=\""
+          << std::setprecision(9) << std::max(0.0f, deformable.radius)
+          << "\" mass=\"" << std::max(0.000001f, deformable.mass)
+          << "\" point=\"";
       for (size_t i = 0; i < deformable.vertices.size(); ++i) {
         const auto &v = deformable.vertices[i];
         const PhVector4f world(deformable.worldTransform.toMatrix() *

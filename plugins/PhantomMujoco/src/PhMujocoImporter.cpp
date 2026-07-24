@@ -62,6 +62,14 @@ PhPhysicsDeformableElastic2d elastic2dFromName(const std::string &name) {
   return PhPhysicsDeformableElastic2d::None;
 }
 
+PhPhysicsDeformableDof deformableDofFromMujoco(int interpolation) {
+  if (interpolation == 1)
+    return PhPhysicsDeformableDof::Trilinear;
+  if (interpolation == 2)
+    return PhPhysicsDeformableDof::Quadratic;
+  return PhPhysicsDeformableDof::Vertex;
+}
+
 PhPhysicsDeformableSelfCollision selfCollisionFromMujoco(int mode) {
   switch (mode) {
   case mjFLEXSELF_NONE:
@@ -840,10 +848,14 @@ PhNode3d *importMujocoScene(const std::string &path,
   // but suppress the recognizable generated point bodies.
   std::vector<bool> generatedFlexBody(static_cast<size_t>(model->nbody), false);
   for (int f = 0; f < model->nflex; ++f) {
-    const int address = model->flex_vertadr[f];
-    const int count = model->flex_vertnum[f];
+    const bool interpolated = model->flex_interp[f] != 0;
+    const int address =
+        interpolated ? model->flex_nodeadr[f] : model->flex_vertadr[f];
+    const int count =
+        interpolated ? model->flex_nodenum[f] : model->flex_vertnum[f];
     for (int i = 0; i < count; ++i) {
-      const int bodyId = model->flex_vertbodyid[address + i];
+      const int bodyId = interpolated ? model->flex_nodebodyid[address + i]
+                                      : model->flex_vertbodyid[address + i];
       if (bodyId <= 0 || bodyId >= model->nbody ||
           model->body_geomnum[bodyId] != 0 || model->body_jntnum[bodyId] != 3)
         continue;
@@ -1366,6 +1378,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     auto deformable = std::make_shared<PhDeformableComponent3d>();
     deformable->setId("mjdef_" + std::to_string(f));
     deformable->setDimension(model->flex_dim[f]);
+    deformable->setDof(deformableDofFromMujoco(model->flex_interp[f]));
     const int vertexAddress = model->flex_vertadr[f];
     const int vertexCount = model->flex_vertnum[f];
     std::vector<PhVector3f> vertices;
@@ -1387,8 +1400,13 @@ PhNode3d *importMujocoScene(const std::string &path,
 
     float mass = 0.0f;
     std::unordered_set<int> massBodies;
-    for (int i = 0; i < vertexCount; ++i) {
-      const int bodyId = model->flex_vertbodyid[vertexAddress + i];
+    const bool interpolated = model->flex_interp[f] != 0;
+    const int massAddress =
+        interpolated ? model->flex_nodeadr[f] : vertexAddress;
+    const int massCount = interpolated ? model->flex_nodenum[f] : vertexCount;
+    for (int i = 0; i < massCount; ++i) {
+      const int bodyId = interpolated ? model->flex_nodebodyid[massAddress + i]
+                                      : model->flex_vertbodyid[massAddress + i];
       if (bodyId > 0 && massBodies.insert(bodyId).second)
         mass += static_cast<float>(model->body_mass[bodyId]);
     }

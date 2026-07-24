@@ -350,6 +350,12 @@ enum class PhPhysicsDeformableElastic2d {
   Both,
 };
 
+enum class PhPhysicsDeformableDof {
+  Vertex,
+  Trilinear,
+  Quadratic,
+};
+
 // Backend-independent surface/volume deformable data. Vertices and elements
 // are local to the component node; providers transform them through
 // worldTransform when their native representation is world-based.
@@ -358,6 +364,7 @@ struct PH_API PhPhysicsDeformableDesc {
   std::string nodeId;
   PhTransformf worldTransform;
   int dimension = 2;
+  PhPhysicsDeformableDof dof = PhPhysicsDeformableDof::Vertex;
   std::vector<PhVector3f> vertices;
   std::vector<uint32_t> elements;
   float mass = 1.0f;

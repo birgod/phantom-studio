@@ -23,6 +23,8 @@ public:
 
   int getDimension() const;
   void setDimension(int dimension);
+  PhPhysicsDeformableDof getDof() const;
+  void setDof(PhPhysicsDeformableDof dof);
   const std::vector<PhVector3f> &getVertices() const;
   void setVertices(std::vector<PhVector3f> vertices);
   const std::vector<uint32_t> &getElements() const;

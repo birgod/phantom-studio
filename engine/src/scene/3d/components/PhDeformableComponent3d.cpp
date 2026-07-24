@@ -47,6 +47,7 @@ PH_DEFORMABLE_VALUE_ACCESSORS(float, Thickness, thickness)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, ElasticDamping, elasticDamping)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableElastic2d, Elastic2d,
                               elastic2d)
+PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableDof, Dof, dof)
 
 #undef PH_DEFORMABLE_VALUE_ACCESSORS
 
@@ -267,6 +268,10 @@ PH_REGISTRATION {
       .value("Bend", PhPhysicsDeformableElastic2d::Bend)
       .value("Stretch", PhPhysicsDeformableElastic2d::Stretch)
       .value("Both", PhPhysicsDeformableElastic2d::Both);
+  PhEnum<PhPhysicsDeformableDof>("PhPhysicsDeformableDof")
+      .value("Vertex", PhPhysicsDeformableDof::Vertex)
+      .value("Trilinear", PhPhysicsDeformableDof::Trilinear)
+      .value("Quadratic", PhPhysicsDeformableDof::Quadratic);
   PhType<PhDeformableComponent3d>("PhDeformableComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
@@ -275,6 +280,8 @@ PH_REGISTRATION {
       .type_meta("requiresFeature", "Deformables")
       .property("dimension", &PhDeformableComponent3d::getDimension,
                 &PhDeformableComponent3d::setDimension)
+      .property("dof", &PhDeformableComponent3d::getDof,
+                &PhDeformableComponent3d::setDof)
       .property("vertices", &PhDeformableComponent3d::getVertices,
                 &PhDeformableComponent3d::setVertices)
       .property("elements", &PhDeformableComponent3d::getElements,

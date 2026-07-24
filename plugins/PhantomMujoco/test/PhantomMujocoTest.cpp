@@ -5,6 +5,9 @@
 #if defined(PH_TEST_BULLET)
 #include <PhBulletProvider.hpp>
 #endif
+#if defined(PH_TEST_JOLT)
+#include <PhJoltProvider.hpp>
+#endif
 #include <PhActuatorComponent3d.hpp>
 #include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
@@ -46,6 +49,7 @@
 #include <mujoco/mujoco.h>
 #include <numbers>
 #include <set>
+#include <sstream>
 
 namespace {
 
@@ -92,6 +96,15 @@ const PhPhysicsBodyWriteBack *findBody(const PhPhysicsWriteBack &writeBack,
   return nullptr;
 }
 
+const PhPhysicsDeformableWriteBack *
+findDeformable(const PhPhysicsWriteBack &writeBack,
+               const std::string &deformableId) {
+  for (const auto &deformable : writeBack.deformables)
+    if (deformable.deformableId == deformableId)
+      return &deformable;
+  return nullptr;
+}
+
 } // namespace
 
 namespace {
@@ -123,6 +136,220 @@ std::string writeTempMjcf(const char *xml) {
   std::string path = std::string(std::tmpnam(nullptr)) + ".xml";
   std::ofstream(path) << xml;
   return path;
+}
+
+class TempMjcfDirectory {
+public:
+  TempMjcfDirectory() : _path(std::string(std::tmpnam(nullptr)) + "_mjcf") {
+    std::filesystem::create_directories(_path);
+  }
+
+  ~TempMjcfDirectory() {
+    std::error_code error;
+    std::filesystem::remove_all(_path, error);
+  }
+
+  std::string write(const std::string &name, const char *contents) const {
+    const auto path = _path / name;
+    std::ofstream(path) << contents;
+    return path.string();
+  }
+
+  std::string write(const std::string &name,
+                    const std::string &contents) const {
+    return write(name, contents.c_str());
+  }
+
+private:
+  std::filesystem::path _path;
+};
+
+std::string makeTrilinearTestMesh() {
+  constexpr int longitudeCount = 8;
+  constexpr int latitudeSegments = 5;
+  std::ostringstream obj;
+  obj << "v 0 0 .1\n";
+  for (int latitude = 1; latitude < latitudeSegments; ++latitude) {
+    const double polar =
+        std::numbers::pi * static_cast<double>(latitude) / latitudeSegments;
+    for (int longitude = 0; longitude < longitudeCount; ++longitude) {
+      const double azimuth =
+          2.0 * std::numbers::pi * longitude / longitudeCount;
+      obj << "v " << 0.1 * std::sin(polar) * std::cos(azimuth) << ' '
+          << 0.1 * std::sin(polar) * std::sin(azimuth) << ' '
+          << 0.1 * std::cos(polar) << '\n';
+    }
+  }
+  const int bottom = 2 + (latitudeSegments - 1) * longitudeCount;
+  obj << "v 0 0 -.1\n";
+  for (int longitude = 0; longitude < longitudeCount; ++longitude) {
+    const int next = (longitude + 1) % longitudeCount;
+    obj << "f 1 " << 2 + longitude << ' ' << 2 + next << '\n';
+  }
+  for (int ring = 0; ring < latitudeSegments - 2; ++ring) {
+    const int first = 2 + ring * longitudeCount;
+    const int nextFirst = first + longitudeCount;
+    for (int longitude = 0; longitude < longitudeCount; ++longitude) {
+      const int next = (longitude + 1) % longitudeCount;
+      obj << "f " << first + longitude << ' ' << nextFirst + longitude << ' '
+          << nextFirst + next << '\n';
+      obj << "f " << first + longitude << ' ' << nextFirst + next << ' '
+          << first + next << '\n';
+    }
+  }
+  const int lastRing = bottom - longitudeCount;
+  for (int longitude = 0; longitude < longitudeCount; ++longitude) {
+    const int next = (longitude + 1) % longitudeCount;
+    obj << "f " << lastRing + longitude << ' ' << bottom << ' '
+        << lastRing + next << '\n';
+  }
+  return obj.str();
+}
+
+std::string writeTrilinearTestScene(const TempMjcfDirectory &source) {
+  source.write("scene.xml", R"MJCF(
+<mujoco>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" condim="1"/>
+  </worldbody>
+</mujoco>
+)MJCF");
+  source.write("bunny.obj", makeTrilinearTestMesh());
+  return source.write("trilinear.xml", R"MJCF(
+<mujoco model="Trilinear">
+  <include file="scene.xml"/>
+  <compiler autolimits="true"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"
+          integrator="implicitfast"/>
+  <worldbody>
+    <body>
+      <joint name="press" type="slide" axis="0 0 1" damping="500"/>
+      <geom type="box" size=".02 .2 .2" pos="0 0 .5"/>
+    </body>
+    <flexcomp type="mesh" file="bunny.obj" pos="0 0 .1" dim="2"
+              euler="90 0 0" radius=".001" rgba="0 .7 .7 1" mass=".05"
+              name="softbody" dof="trilinear">
+      <elasticity young="1e3" poisson=".1" damping=".001"
+                  elastic2d="stretch"/>
+      <contact selfcollide="none" internal="false"/>
+    </flexcomp>
+  </worldbody>
+  <actuator>
+    <position name="press" joint="press" gear="-1 0 0 0 0 0"
+              ctrlrange="-1 1" kp="1000"/>
+  </actuator>
+</mujoco>
+)MJCF");
+}
+
+PhPhysicsSceneSnapshot makeImportedTrilinearPressSnapshot() {
+  TempMjcfDirectory source;
+  PhScene3d scene;
+  scene.getRootNode()->addChild(
+      importMujocoScene(writeTrilinearTestScene(source)));
+  return scene.buildPhysicsSnapshot();
+}
+
+template <typename Provider>
+PhPhysicsWriteBack runTrilinearPress(Provider &provider,
+                                     PhPhysicsSceneSnapshot snapshot,
+                                     float control) {
+  snapshot.actuators.front().control = control;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 2000; ++i)
+    world->step(0.001);
+  PhPhysicsWriteBack result;
+  world->writeBack(result);
+  return result;
+}
+
+template <typename Provider>
+void expectTrilinearPressWorks(Provider &provider,
+                               bool checkHorizontalStability) {
+  const auto snapshot = makeImportedTrilinearPressSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.joints.size(), 1u);
+  ASSERT_EQ(snapshot.actuators.size(), 1u);
+  const auto baseline = runTrilinearPress(provider, snapshot, 0.0f);
+  const auto pressed = runTrilinearPress(provider, snapshot, 0.25f);
+
+  const auto *baselineBody = findBody(baseline, snapshot.joints[0].bodyId);
+  const auto *pressedBody = findBody(pressed, snapshot.joints[0].bodyId);
+  ASSERT_NE(baselineBody, nullptr);
+  ASSERT_NE(pressedBody, nullptr);
+  EXPECT_LT(baselineBody->worldTransform.position().y(), -0.005f)
+      << "the position actuator held the press kinematically instead of "
+         "acting as a spring";
+  EXPECT_LT(pressedBody->worldTransform.position().y(),
+            baselineBody->worldTransform.position().y() - 0.1f);
+
+  const auto *baselineSoftbody =
+      findDeformable(baseline, snapshot.deformables[0].deformableId);
+  const auto *pressedSoftbody =
+      findDeformable(pressed, snapshot.deformables[0].deformableId);
+  ASSERT_NE(baselineSoftbody, nullptr);
+  ASSERT_NE(pressedSoftbody, nullptr);
+  ASSERT_EQ(pressedSoftbody->worldVertices.size(),
+            snapshot.deformables[0].vertices.size());
+  ASSERT_EQ(pressedSoftbody->worldVertices.size(),
+            baselineSoftbody->worldVertices.size());
+
+  PhVector3f initialCenter = PhVector3f::Zero();
+  PhVector3f baselineCenter = PhVector3f::Zero();
+  for (size_t i = 0; i < baselineSoftbody->worldVertices.size(); ++i) {
+    initialCenter += snapshot.deformables[0].vertices[i].cwiseProduct(
+        snapshot.deformables[0].worldTransform.scale());
+    baselineCenter += baselineSoftbody->worldVertices[i];
+  }
+  initialCenter /= static_cast<float>(baselineSoftbody->worldVertices.size());
+  baselineCenter /= static_cast<float>(baselineSoftbody->worldVertices.size());
+  const PhVector3f initialWorldCenter =
+      snapshot.deformables[0].worldTransform.position() +
+      snapshot.deformables[0].worldTransform.rotation() * initialCenter;
+  const PhVector3f horizontalDrift = baselineCenter - initialWorldCenter;
+  if (checkHorizontalStability)
+    EXPECT_LT(horizontalDrift.x() * horizontalDrift.x() +
+                  horizontalDrift.z() * horizontalDrift.z(),
+              0.0025f)
+        << "the deformable mesh was launched sideways";
+  float initialSquaredRadius = 0.0f;
+  float baselineSquaredRadius = 0.0f;
+  for (size_t i = 0; i < baselineSoftbody->worldVertices.size(); ++i) {
+    const PhVector3f initial = snapshot.deformables[0].vertices[i].cwiseProduct(
+        snapshot.deformables[0].worldTransform.scale());
+    initialSquaredRadius += (initial - initialCenter).squaredNorm();
+    baselineSquaredRadius +=
+        (baselineSoftbody->worldVertices[i] - baselineCenter).squaredNorm();
+  }
+  EXPECT_GT(baselineSquaredRadius, initialSquaredRadius * 0.64f)
+      << "the trilinear approximation collapsed below 80% of its original "
+         "RMS radius";
+
+  float baselineTop = -std::numeric_limits<float>::infinity();
+  float pressedTop = -std::numeric_limits<float>::infinity();
+  float baselineBottom = std::numeric_limits<float>::infinity();
+  float maximumDifference = 0.0f;
+  for (size_t i = 0; i < pressedSoftbody->worldVertices.size(); ++i) {
+    const auto &baselineVertex = baselineSoftbody->worldVertices[i];
+    const auto &pressedVertex = pressedSoftbody->worldVertices[i];
+    EXPECT_TRUE(std::isfinite(pressedVertex.x()) &&
+                std::isfinite(pressedVertex.y()) &&
+                std::isfinite(pressedVertex.z()));
+    baselineTop = std::max(baselineTop, baselineVertex.y());
+    baselineBottom = std::min(baselineBottom, baselineVertex.y());
+    pressedTop = std::max(pressedTop, pressedVertex.y());
+    maximumDifference =
+        std::max(maximumDifference, (pressedVertex - baselineVertex).norm());
+  }
+  EXPECT_GT(baselineBottom, -0.002f)
+      << "the deformable mesh penetrated the ground plane";
+  EXPECT_GT(maximumDifference, 0.03f)
+      << "the moving press did not affect the deformable mesh; baseline press "
+         "y="
+      << baselineBody->worldTransform.position().y()
+      << ", actuated press y=" << pressedBody->worldTransform.position().y()
+      << ", baseline top=" << baselineTop << ", pressed top=" << pressedTop;
 }
 
 constexpr const char *kImportMjcf = R"MJCF(
@@ -1445,6 +1672,101 @@ TEST(PhantomMujocoImportTest, ImportsFlexSkinAsRenderableMesh) {
             2 * snapshot.deformables[0].vertices.size());
   EXPECT_EQ(published->getVertexCount(), publishedVertexCount);
 }
+
+TEST(PhantomMujocoImportTest,
+     ImportsTrilinearMeshFlexWithoutGeneratedNodeBodies) {
+  TempMjcfDirectory source;
+  const std::string path = writeTrilinearTestScene(source);
+
+  char error[1024]{};
+  std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error)), &mj_deleteModel);
+  ASSERT_NE(native, nullptr) << error;
+  ASSERT_EQ(native->nflex, 1);
+  EXPECT_EQ(native->flex_interp[0], 1);
+  EXPECT_EQ(native->flex_nodenum[0], 8);
+  EXPECT_EQ(native->flex_vertnum[0], 34);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+
+  auto *softbodyNode = findDescendant(root, "softbody");
+  ASSERT_NE(softbodyNode, nullptr);
+  auto *deformable = softbodyNode->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  EXPECT_EQ(deformable->getDimension(), 2);
+  EXPECT_EQ(deformable->getDof(), PhPhysicsDeformableDof::Trilinear);
+  EXPECT_EQ(deformable->getVertices().size(), 34u);
+  EXPECT_EQ(deformable->getElements().size(), 192u);
+  EXPECT_NEAR(deformable->getMass(), 0.05f, 1e-6f);
+  EXPECT_NEAR(deformable->getYoung(), 1000.0f, 1e-3f);
+  EXPECT_NEAR(deformable->getPoisson(), 0.1f, 1e-6f);
+  EXPECT_NEAR(deformable->getElasticDamping(), 0.001f, 1e-7f);
+  EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::Stretch);
+  EXPECT_EQ(deformable->getSelfCollision(),
+            PhPhysicsDeformableSelfCollision::None);
+  EXPECT_FALSE(deformable->getInternalCollision());
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_EQ(snapshot.bodies.size(), 2u)
+      << "the eight trilinear interpolation nodes are native implementation "
+         "details";
+  ASSERT_EQ(snapshot.joints.size(), 1u);
+  EXPECT_EQ(snapshot.joints[0].type, PhPhysicsJointType::Slider);
+  EXPECT_NEAR(snapshot.joints[0].damping, 500.0f, 1e-4f);
+  ASSERT_EQ(snapshot.actuators.size(), 1u);
+  EXPECT_EQ(snapshot.actuators[0].type, PhPhysicsActuatorType::Position);
+  EXPECT_NEAR(snapshot.actuators[0].gear, -1.0f, 1e-6f);
+  EXPECT_NEAR(snapshot.actuators[0].ctrlMin, -1.0f, 1e-6f);
+  EXPECT_NEAR(snapshot.actuators[0].ctrlMax, 1.0f, 1e-6f);
+  EXPECT_NEAR(snapshot.actuators[0].gain, 1000.0f, 1e-4f);
+  EXPECT_EQ(snapshot.deformables[0].dof, PhPhysicsDeformableDof::Trilinear);
+  EXPECT_NEAR(snapshot.deformables[0].mass, 0.05f, 1e-6f);
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  const auto reloadedSnapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(reloadedSnapshot.deformables.size(), 1u);
+  EXPECT_EQ(reloadedSnapshot.deformables[0].dof,
+            PhPhysicsDeformableDof::Trilinear);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  world->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u)
+      << "the portable scene must rebuild as a native trilinear Flex";
+  ASSERT_EQ(initial.deformables[0].worldVertices.size(), 34u);
+  for (int i = 0; i < 20; ++i)
+    world->step(0.001);
+  PhPhysicsWriteBack moved;
+  world->writeBack(moved);
+  ASSERT_EQ(moved.deformables.size(), 1u);
+  ASSERT_EQ(moved.deformables[0].worldVertices.size(), 34u);
+  for (const auto &vertex : moved.deformables[0].worldVertices)
+    EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
+                std::isfinite(vertex.z()));
+}
+
+#if defined(PH_TEST_JOLT)
+TEST(PhantomMujocoImportTest, JoltPressesImportedTrilinearMesh) {
+  PhJoltProvider provider;
+  expectTrilinearPressWorks(provider, false);
+}
+#endif
+
+#if defined(PH_TEST_BULLET)
+TEST(PhantomMujocoImportTest, BulletPressesImportedTrilinearMesh) {
+  PhBulletProvider provider;
+  expectTrilinearPressWorks(provider, true);
+}
+#endif
 
 TEST(PhantomMujocoImportTest, RebuiltBasketMatchesNativeFlexDynamics) {
   constexpr const char *kBasketMjcf = R"MJCF(
