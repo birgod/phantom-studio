@@ -14,6 +14,14 @@ target_link_libraries(PhantomMujocoTest PRIVATE
     GTest::gtest_main
 )
 
+if(TARGET PhantomBullet)
+    target_include_directories(PhantomMujocoTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../PhantomBullet/src
+    )
+    target_link_libraries(PhantomMujocoTest PRIVATE PhantomBullet)
+    target_compile_definitions(PhantomMujocoTest PRIVATE PH_TEST_BULLET=1)
+endif()
+
 set_target_properties(PhantomMujocoTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

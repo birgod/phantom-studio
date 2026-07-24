@@ -22,7 +22,8 @@ PhPhysicsCapabilities PhBulletProvider::capabilities() const {
       .add(PhPhysicsFeature::AxisLocks)
       .add(PhPhysicsFeature::Sleeping)
       .add(PhPhysicsFeature::MaterialCombine)
-      .add(PhPhysicsFeature::AerodynamicLift);
+      .add(PhPhysicsFeature::AerodynamicLift)
+      .add(PhPhysicsFeature::Deformables);
   return caps;
 }
 

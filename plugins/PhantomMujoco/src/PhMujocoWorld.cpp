@@ -112,6 +112,36 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << ':' << c;
     stream << ';';
   }
+  for (const auto &deformable : snapshot.deformables) {
+    stream << 'd' << deformable.deformableId << ':' << deformable.nodeId << ':'
+           << deformable.dimension << ':' << deformable.mass << ':'
+           << deformable.radius << ':' << deformable.layer << ':'
+           << deformable.mask << ':' << deformable.contactDimensions << ':'
+           << deformable.friction.transpose() << ':' << deformable.contactMargin
+           << ':' << deformable.contactGap << ':'
+           << deformable.internalCollision << ':'
+           << static_cast<int>(deformable.selfCollision) << ':'
+           << deformable.edgeEquality << ':' << deformable.edgeStiffness << ':'
+           << deformable.edgeDamping << ':' << deformable.young << ':'
+           << deformable.poisson << ':' << deformable.thickness << ':'
+           << deformable.elasticDamping << ':'
+           << static_cast<int>(deformable.elastic2d) << ':'
+           << deformable.worldTransform.position().transpose() << ':'
+           << deformable.worldTransform.rotation().w() << ':'
+           << deformable.worldTransform.rotation().x() << ':'
+           << deformable.worldTransform.rotation().y() << ':'
+           << deformable.worldTransform.rotation().z() << ':'
+           << deformable.worldTransform.scale().transpose() << ':';
+    for (float value : deformable.contactSolref)
+      stream << value << ',';
+    for (float value : deformable.contactSolimp)
+      stream << value << ',';
+    for (const auto &vertex : deformable.vertices)
+      stream << vertex.transpose() << ',';
+    for (uint32_t element : deformable.elements)
+      stream << element << ',';
+    stream << ';';
+  }
   return stream.str();
 }
 
@@ -164,6 +194,34 @@ std::string quat(const PhQuaternionf &q) {
   out << std::setprecision(9) << q.w() << ' ' << q.x() << ' ' << q.y() << ' '
       << q.z();
   return out.str();
+}
+
+const char *selfCollisionName(PhPhysicsDeformableSelfCollision mode) {
+  switch (mode) {
+  case PhPhysicsDeformableSelfCollision::None:
+    return "none";
+  case PhPhysicsDeformableSelfCollision::Narrow:
+    return "narrow";
+  case PhPhysicsDeformableSelfCollision::Bvh:
+    return "bvh";
+  case PhPhysicsDeformableSelfCollision::Sap:
+    return "sap";
+  default:
+    return "auto";
+  }
+}
+
+const char *elastic2dName(PhPhysicsDeformableElastic2d mode) {
+  switch (mode) {
+  case PhPhysicsDeformableElastic2d::Bend:
+    return "bend";
+  case PhPhysicsDeformableElastic2d::Stretch:
+    return "stretch";
+  case PhPhysicsDeformableElastic2d::Both:
+    return "both";
+  default:
+    return "none";
+  }
 }
 
 std::string sizeForShape(const PhCollisionShapeDesc &shape) {
@@ -357,6 +415,12 @@ struct PhMujocoWorld::Impl {
     int mocapId = -1;
   };
 
+  struct DeformableRecord {
+    std::string deformableId;
+    std::string nodeId;
+    int flexIndex = -1;
+  };
+
   explicit Impl(const PhPhysicsWorldDesc &worldDesc) : desc(worldDesc) {}
 
   ~Impl() { clearModel(); }
@@ -371,6 +435,7 @@ struct PhMujocoWorld::Impl {
       model = nullptr;
     }
     bodiesById.clear();
+    deformablesById.clear();
     geomRecordsById.clear();
     contactEvents.clear();
     authoredDofDamping.clear();
@@ -617,8 +682,8 @@ struct PhMujocoWorld::Impl {
     // density). Emit each when present, and use the implicit integrator when
     // either is, since ambient fluid is stiff at interactive rates.
     if (snapshot.world.fluidDensity > 0.0f)
-      xml << " density=\"" << std::setprecision(9) << snapshot.world.fluidDensity
-          << "\"";
+      xml << " density=\"" << std::setprecision(9)
+          << snapshot.world.fluidDensity << "\"";
     if (snapshot.world.fluidViscosity > 0.0f)
       xml << " viscosity=\"" << std::setprecision(9)
           << snapshot.world.fluidViscosity << "\"";
@@ -660,6 +725,59 @@ struct PhMujocoWorld::Impl {
     int bodyIndex = 0;
     int geomIndex = 0;
     int jointIndex = 0;
+    int deformableIndex = 0;
+
+    deformableNamesById.clear();
+    for (const auto &deformable : snapshot.deformables) {
+      const int elementSize = std::clamp(deformable.dimension, 1, 3) + 1;
+      if (deformable.vertices.empty() ||
+          deformable.elements.size() % static_cast<size_t>(elementSize) != 0)
+        continue;
+      const std::string name = safeName("flex", deformableIndex++);
+      deformableNamesById[deformable.deformableId] = name;
+      xml << "    <flexcomp name=\"" << xmlEscape(name)
+          << "\" type=\"direct\" dim=\"" << deformable.dimension
+          << "\" radius=\"" << std::setprecision(9)
+          << std::max(0.0f, deformable.radius) << "\" mass=\""
+          << std::max(0.000001f, deformable.mass) << "\" point=\"";
+      for (size_t i = 0; i < deformable.vertices.size(); ++i) {
+        const auto &v = deformable.vertices[i];
+        const PhVector4f world(deformable.worldTransform.toMatrix() *
+                               PhVector4f(v.x(), v.y(), v.z(), 1.0f));
+        if (i)
+          xml << ' ';
+        xml << world.x() << ' ' << world.y() << ' ' << world.z();
+      }
+      xml << "\" element=\"";
+      for (size_t i = 0; i < deformable.elements.size(); ++i)
+        xml << (i ? " " : "") << deformable.elements[i];
+      xml << "\">\n"
+          << "      <contact contype=\"" << (deformable.layer & 0x7fffu)
+          << "\" conaffinity=\"" << (deformable.mask & 0x7fffu)
+          << "\" condim=\"" << deformable.contactDimensions << "\" friction=\""
+          << vec3(deformable.friction) << "\" solref=\""
+          << deformable.contactSolref[0] << ' ' << deformable.contactSolref[1]
+          << "\" solimp=\"";
+      for (size_t i = 0; i < deformable.contactSolimp.size(); ++i)
+        xml << (i ? " " : "") << deformable.contactSolimp[i];
+      xml << "\" margin=\"" << deformable.contactMargin << "\" gap=\""
+          << deformable.contactGap << "\" internal=\""
+          << (deformable.internalCollision ? "true" : "false")
+          << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
+          << "\"/>\n"
+          << "      <edge equality=\""
+          << (deformable.edgeEquality ? "true" : "false") << "\" stiffness=\""
+          << deformable.edgeStiffness << "\" damping=\""
+          << deformable.edgeDamping << "\"/>\n";
+      if (deformable.young > 0.0f || deformable.elasticDamping > 0.0f) {
+        xml << "      <elasticity young=\"" << deformable.young
+            << "\" poisson=\"" << deformable.poisson << "\" thickness=\""
+            << deformable.thickness << "\" damping=\""
+            << deformable.elasticDamping << "\" elastic2d=\""
+            << elastic2dName(deformable.elastic2d) << "\"/>\n";
+      }
+      xml << "    </flexcomp>\n";
+    }
 
     std::function<void(const PhPhysicsBodyDesc &, const PhPhysicsBodyDesc *,
                        const std::string &)>
@@ -920,6 +1038,7 @@ struct PhMujocoWorld::Impl {
 
   void indexModel(const PhPhysicsSceneSnapshot &snapshot) {
     bodiesById.clear();
+    deformablesById.clear();
     geomRecordsById.clear();
 
     for (const auto &[geomName, record] : geomRecordsByName) {
@@ -959,6 +1078,15 @@ struct PhMujocoWorld::Impl {
         }
       }
       bodiesById[record.bodyId] = std::move(record);
+    }
+    for (const auto &deformable : snapshot.deformables) {
+      auto name = deformableNamesById.find(deformable.deformableId);
+      if (name == deformableNamesById.end())
+        continue;
+      const int flexIndex = mj_name2id(model, mjOBJ_FLEX, name->second.c_str());
+      if (flexIndex >= 0)
+        deformablesById[deformable.deformableId] = {
+            deformable.deformableId, deformable.nodeId, flexIndex};
     }
   }
 
@@ -1013,8 +1141,9 @@ struct PhMujocoWorld::Impl {
     // that should be settling instead thrashes.
     if (std::getenv("PH_DEBUG_BODYPOS")) {
       static int rebuilds = 0;
-      std::fprintf(stderr, "[MJREBUILD] #%d (topology changed -> model "
-                           "recompiled, sim reset)\n",
+      std::fprintf(stderr,
+                   "[MJREBUILD] #%d (topology changed -> model "
+                   "recompiled, sim reset)\n",
                    ++rebuilds);
     }
     clearModel();
@@ -1148,6 +1277,8 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<std::string, int> actuatorCtrlById;
   std::unordered_map<std::string, GeomRecord> geomRecordsByName;
   std::unordered_map<std::string, BodyRecord> bodiesById;
+  std::unordered_map<std::string, std::string> deformableNamesById;
+  std::unordered_map<std::string, DeformableRecord> deformablesById;
   std::unordered_map<int, GeomRecord> geomRecordsById;
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<mjtNum> authoredDofDamping;
@@ -1265,6 +1396,20 @@ void PhMujocoWorld::writeBack(PhPhysicsWriteBack &out) {
         originVelocity + body.angularVelocity.cross(centerOffset);
     body.hasVelocity = true;
     out.bodies.push_back(std::move(body));
+  }
+  for (const auto &[_, record] : _impl->deformablesById) {
+    if (record.flexIndex < 0 || record.flexIndex >= _impl->model->nflex)
+      continue;
+    PhPhysicsDeformableWriteBack deformable;
+    deformable.deformableId = record.deformableId;
+    deformable.nodeId = record.nodeId;
+    const int address = _impl->model->flex_vertadr[record.flexIndex];
+    const int count = _impl->model->flex_vertnum[record.flexIndex];
+    deformable.worldVertices.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i)
+      deformable.worldVertices.push_back(
+          toVector3(_impl->data->flexvert_xpos + 3 * (address + i)));
+    out.deformables.push_back(std::move(deformable));
   }
 }
 

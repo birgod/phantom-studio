@@ -13,6 +13,7 @@ if(USE_CONAN)
 endif()
 
 find_package(mujoco CONFIG REQUIRED)
+find_package(pugixml CONFIG REQUIRED)
 
 file(GLOB INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
@@ -22,7 +23,8 @@ add_library(PhantomMujoco SHARED ${SOURCES} ${INCLUDES})
 
 target_include_directories(PhantomMujoco PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(PhantomMujoco PRIVATE PhEngine mujoco::mujoco)
+target_link_libraries(PhantomMujoco PRIVATE PhEngine mujoco::mujoco
+    pugixml::pugixml)
 
 set_target_properties(PhantomMujoco PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_PLUGIN_DIR}"

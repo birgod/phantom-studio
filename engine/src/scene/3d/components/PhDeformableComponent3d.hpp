@@ -1,0 +1,79 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhComponent3d.hpp"
+#include "PhPhysicsTypes.hpp"
+#include <memory>
+#include <vector>
+
+// Editable deformable topology and material parameters. The component owns the
+// logical vertices while the Mesh component on the same node owns the generated
+// render skin.
+class PH_API PhDeformableComponent3d : public PhComponent3d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhDeformableComponent3d();
+  ~PhDeformableComponent3d() override;
+
+  PhDeformableComponent3d(const PhDeformableComponent3d &) = delete;
+  PhDeformableComponent3d &operator=(const PhDeformableComponent3d &) = delete;
+
+  int getDimension() const;
+  void setDimension(int dimension);
+  const std::vector<PhVector3f> &getVertices() const;
+  void setVertices(std::vector<PhVector3f> vertices);
+  const std::vector<uint32_t> &getElements() const;
+  void setElements(std::vector<uint32_t> elements);
+  float getMass() const;
+  void setMass(float mass);
+  float getRadius() const;
+  void setRadius(float radius);
+
+  uint32_t getLayer() const;
+  void setLayer(uint32_t layer);
+  uint32_t getMask() const;
+  void setMask(uint32_t mask);
+  int getContactDimensions() const;
+  void setContactDimensions(int dimensions);
+  PhVector3f getFriction() const;
+  void setFriction(const PhVector3f &friction);
+  std::array<float, 2> getContactSolref() const;
+  void setContactSolref(const std::array<float, 2> &value);
+  std::array<float, 5> getContactSolimp() const;
+  void setContactSolimp(const std::array<float, 5> &value);
+  float getContactMargin() const;
+  void setContactMargin(float margin);
+  float getContactGap() const;
+  void setContactGap(float gap);
+  bool getInternalCollision() const;
+  void setInternalCollision(bool enabled);
+  PhPhysicsDeformableSelfCollision getSelfCollision() const;
+  void setSelfCollision(PhPhysicsDeformableSelfCollision mode);
+
+  bool getEdgeEquality() const;
+  void setEdgeEquality(bool enabled);
+  float getEdgeStiffness() const;
+  void setEdgeStiffness(float stiffness);
+  float getEdgeDamping() const;
+  void setEdgeDamping(float damping);
+  float getYoung() const;
+  void setYoung(float young);
+  float getPoisson() const;
+  void setPoisson(float poisson);
+  float getThickness() const;
+  void setThickness(float thickness);
+  float getElasticDamping() const;
+  void setElasticDamping(float damping);
+  PhPhysicsDeformableElastic2d getElastic2d() const;
+  void setElastic2d(PhPhysicsDeformableElastic2d mode);
+
+  PhPhysicsDeformableDesc buildPhysicsDesc() const;
+  void applyWorldVertices(const std::vector<PhVector3f> &vertices);
+  void refreshRenderMesh();
+
+protected:
+  void onLoad() override;
+};

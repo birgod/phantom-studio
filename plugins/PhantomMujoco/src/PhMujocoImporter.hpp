@@ -8,10 +8,11 @@ class PhNode3d;
 struct PhDropPayload;
 
 // The visual resources of an MJCF model, published like any other imported
-// model: one mesh + material per geom, under stable ids. Going through a
-// container is what lets a saved scene reference this geometry by id and get it
-// back on load -- the MJCF file stays the source of truth and is re-read when
-// the asset is opened, so nothing is duplicated into the scene file.
+// model: one mesh + material per renderable geom or flex, under stable ids.
+// Going through a container is what lets a saved scene reference this geometry
+// by id and get it back on load -- the MJCF file stays the source of truth and
+// is re-read when the asset is opened, so nothing is duplicated into the scene
+// file.
 class PhMujocoContainer3dResource : public PhSceneContainer3dResource {
 public:
   bool loadSource(const std::string &path) override;
@@ -19,6 +20,8 @@ public:
   // Container-local ids for the visuals of geom `geomIndex`.
   static std::string meshId(int geomIndex);
   static std::string materialId(int geomIndex);
+  static std::string flexMeshId(int flexIndex);
+  static std::string flexMaterialId(int flexIndex);
 };
 
 // Import a MuJoCo MJCF model as a native Phantom scene subtree built on the

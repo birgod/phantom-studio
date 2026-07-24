@@ -75,6 +75,78 @@ void addGround(PhPhysicsSceneSnapshot &snapshot) {
   snapshot.bodies.push_back(body);
 }
 
+PhPhysicsSceneSnapshot makeDeformableBasketSnapshot() {
+  PhPhysicsSceneSnapshot snapshot;
+  snapshot.world.sceneId = "deformable-basket";
+  snapshot.world.gravity = {0.0f, -9.80665f, 0.0f};
+  snapshot.world.substeps = 1;
+
+  PhPhysicsMaterialDesc material;
+  material.materialId = "mat";
+  material.friction = 0.8f;
+  snapshot.materials.push_back(material);
+  addGround(snapshot);
+
+  PhCollisionShapeDesc sphere;
+  sphere.shapeId = "ball-shape";
+  sphere.type = PhCollisionShapeType::Sphere;
+  sphere.radius = 0.1f;
+  snapshot.shapes.push_back(sphere);
+
+  PhPhysicsColliderDesc ballCollider;
+  ballCollider.colliderId = "ball-collider";
+  ballCollider.nodeId = "ball-node";
+  ballCollider.bodyId = "ball";
+  ballCollider.shapeId = sphere.shapeId;
+  ballCollider.materialId = material.materialId;
+  snapshot.colliders.push_back(ballCollider);
+
+  PhPhysicsBodyDesc ball;
+  ball.bodyId = "ball";
+  ball.nodeId = "ball-node";
+  ball.motion = PhPhysicsBodyMotion::Dynamic;
+  ball.worldTransform.setPosition({0.0f, 0.9f, 0.0f});
+  ball.mass = 0.03f;
+  ball.continuousCollision = true;
+  snapshot.bodies.push_back(ball);
+
+  constexpr int grid = 7;
+  constexpr float spacing = 0.1f;
+  PhPhysicsDeformableDesc basket;
+  basket.deformableId = "basket";
+  basket.nodeId = "basket-node";
+  basket.dimension = 2;
+  basket.mass = 0.25f;
+  basket.radius = 0.02f;
+  basket.friction = {0.8f, 0.0f, 0.0f};
+  basket.edgeEquality = true;
+  basket.edgeDamping = 0.2f;
+  basket.young = 2.0e5f;
+  basket.poisson = 0.2f;
+  basket.thickness = 0.01f;
+  basket.elastic2d = PhPhysicsDeformableElastic2d::Bend;
+  for (int z = 0; z < grid; ++z) {
+    for (int x = 0; x < grid; ++x) {
+      const float px = (x - 0.5f * (grid - 1)) * spacing;
+      const float pz = (z - 0.5f * (grid - 1)) * spacing;
+      const float wall =
+          std::max(0.0f, std::max(std::abs(px), std::abs(pz)) - 1.5f * spacing);
+      basket.vertices.emplace_back(px, 0.12f + 2.0f * wall, pz);
+    }
+  }
+  for (int z = 0; z + 1 < grid; ++z) {
+    for (int x = 0; x + 1 < grid; ++x) {
+      const uint32_t a = static_cast<uint32_t>(z * grid + x);
+      const uint32_t b = a + 1;
+      const uint32_t c = a + grid;
+      const uint32_t d = c + 1;
+      basket.elements.insert(basket.elements.end(), {a, c, b, b, c, d});
+    }
+  }
+  snapshot.deformables.push_back(std::move(basket));
+  return snapshot;
+}
+
 } // namespace
 
 TEST(PhantomJoltProviderTest, CreatesJoltPhysicsWorld) {
@@ -93,9 +165,51 @@ TEST(PhantomJoltProviderTest, CreatesJoltPhysicsWorld) {
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::MaterialCombine));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::AerodynamicLift));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::Actuators));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::Deformables));
 
   auto world = provider.createWorld({});
   ASSERT_NE(world, nullptr);
+}
+
+TEST(PhantomJoltWorldTest, DeformableBasketCatchesARigidBallAndWritesBack) {
+  PhJoltProvider provider;
+  const auto snapshot = makeDeformableBasketSnapshot();
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 750; ++i)
+    world->step(0.002);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  ASSERT_EQ(writeBack.deformables.size(), 1u);
+  const auto &basket = writeBack.deformables.front();
+  EXPECT_EQ(basket.deformableId, "basket");
+  ASSERT_EQ(basket.worldVertices.size(),
+            snapshot.deformables.front().vertices.size());
+  for (const auto &vertex : basket.worldVertices)
+    EXPECT_TRUE(std::isfinite(vertex.x()) && std::isfinite(vertex.y()) &&
+                std::isfinite(vertex.z()));
+
+  const auto *ball = findBody(writeBack, "ball");
+  ASSERT_NE(ball, nullptr);
+  const auto &ballPosition = ball->worldTransform.position();
+  EXPECT_TRUE(std::isfinite(ballPosition.x()) &&
+              std::isfinite(ballPosition.y()) &&
+              std::isfinite(ballPosition.z()));
+  EXPECT_GT(ball->worldTransform.position().y(), 0.12f)
+      << "the rigid ball fell through the deformable pocket";
+  EXPECT_LT(ball->worldTransform.position().y(), 0.6f)
+      << "the rigid ball did not settle into the pocket";
+  EXPECT_LT(std::hypot(ballPosition.x(), ballPosition.z()), 0.35f);
+
+  float maximumDisplacement = 0.0f;
+  for (size_t i = 0; i < basket.worldVertices.size(); ++i)
+    maximumDisplacement =
+        std::max(maximumDisplacement, (basket.worldVertices[i] -
+                                       snapshot.deformables.front().vertices[i])
+                                          .norm());
+  EXPECT_GT(maximumDisplacement, 0.01f);
 }
 
 TEST(PhantomJoltWorldTest, SimulatesDynamicRigidBody) {

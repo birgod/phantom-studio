@@ -9,7 +9,6 @@
 #include "PhLog.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
-#include <cstdlib>
 #include "PhPhysicsServer.hpp"
 #include "PhPhysicsWorld.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
@@ -27,6 +26,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <future>
 #include <memory>
@@ -250,6 +250,7 @@ void PhSceneRuntime::dropUnsupported(PhPhysicsSceneSnapshot &snapshot,
   drop(PhPhysicsFeature::Joints, snapshot.joints);
   drop(PhPhysicsFeature::Actuators, snapshot.actuators);
   drop(PhPhysicsFeature::Tendons, snapshot.tendons);
+  drop(PhPhysicsFeature::Deformables, snapshot.deformables);
 
   const auto warnBodyOption = [&](PhPhysicsFeature feature, auto requested,
                                   auto clear) {
@@ -448,7 +449,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     const double snapshotMs =
         profile ? 1000.0 *
                       static_cast<double>(SDL_GetPerformanceCounter() -
-                                         snapshotStart) /
+                                          snapshotStart) /
                       static_cast<double>(SDL_GetPerformanceFrequency())
                 : 0.0;
 

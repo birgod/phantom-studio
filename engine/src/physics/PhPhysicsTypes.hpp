@@ -83,6 +83,7 @@ enum class PhPhysicsFeature : uint32_t {
   Sleeping = 1u << 11,
   MaterialCombine = 1u << 12,
   AerodynamicLift = 1u << 13,
+  Deformables = 1u << 14,
 };
 
 struct PH_API PhPhysicsCapabilities {
@@ -334,6 +335,56 @@ struct PH_API PhPhysicsJointCouplingDesc {
   std::array<float, 5> polycoef{{0.0f, 1.0f, 0.0f, 0.0f, 0.0f}};
 };
 
+enum class PhPhysicsDeformableSelfCollision {
+  None,
+  Narrow,
+  Bvh,
+  Sap,
+  Automatic,
+};
+
+enum class PhPhysicsDeformableElastic2d {
+  None,
+  Bend,
+  Stretch,
+  Both,
+};
+
+// Backend-independent surface/volume deformable data. Vertices and elements
+// are local to the component node; providers transform them through
+// worldTransform when their native representation is world-based.
+struct PH_API PhPhysicsDeformableDesc {
+  std::string deformableId;
+  std::string nodeId;
+  PhTransformf worldTransform;
+  int dimension = 2;
+  std::vector<PhVector3f> vertices;
+  std::vector<uint32_t> elements;
+  float mass = 1.0f;
+  float radius = 0.0f;
+
+  uint32_t layer = 1;
+  uint32_t mask = 0xffffffffu;
+  int contactDimensions = 3;
+  PhVector3f friction{1.0f, 0.005f, 0.0001f};
+  std::array<float, 2> contactSolref{{0.02f, 1.0f}};
+  std::array<float, 5> contactSolimp{{0.9f, 0.95f, 0.001f, 0.5f, 2.0f}};
+  float contactMargin = 0.0f;
+  float contactGap = 0.0f;
+  bool internalCollision = false;
+  PhPhysicsDeformableSelfCollision selfCollision =
+      PhPhysicsDeformableSelfCollision::Automatic;
+
+  bool edgeEquality = false;
+  float edgeStiffness = 0.0f;
+  float edgeDamping = 0.0f;
+  float young = 0.0f;
+  float poisson = 0.0f;
+  float thickness = 0.0f;
+  float elasticDamping = 0.0f;
+  PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
+};
+
 struct PH_API PhPhysicsSceneSnapshot {
   PhPhysicsWorldDesc world;
   std::vector<PhPhysicsMaterialDesc> materials;
@@ -344,6 +395,7 @@ struct PH_API PhPhysicsSceneSnapshot {
   std::vector<PhPhysicsActuatorDesc> actuators;
   std::vector<PhPhysicsTendonDesc> tendons;
   std::vector<PhPhysicsJointCouplingDesc> jointCouplings;
+  std::vector<PhPhysicsDeformableDesc> deformables;
 };
 
 struct PH_API PhPhysicsBodyWriteBack {
@@ -358,8 +410,15 @@ struct PH_API PhPhysicsBodyWriteBack {
   bool hasVelocity = false;
 };
 
+struct PH_API PhPhysicsDeformableWriteBack {
+  std::string deformableId;
+  std::string nodeId;
+  std::vector<PhVector3f> worldVertices;
+};
+
 struct PH_API PhPhysicsWriteBack {
   std::vector<PhPhysicsBodyWriteBack> bodies;
+  std::vector<PhPhysicsDeformableWriteBack> deformables;
 };
 
 struct PH_API PhPhysicsRaycastQuery {

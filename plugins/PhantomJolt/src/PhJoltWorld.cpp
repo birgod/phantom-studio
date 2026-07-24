@@ -38,6 +38,9 @@
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/PhysicsSettings.h>
+#include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
+#include <Jolt/Physics/SoftBody/SoftBodyMotionProperties.h>
+#include <Jolt/Physics/SoftBody/SoftBodySharedSettings.h>
 #include <Jolt/RegisterTypes.h>
 // clang-format on
 #include <algorithm>
@@ -252,6 +255,32 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     stream << 'm' << material.materialId << ':' << material.friction << ':'
            << material.rollingFriction << ':' << material.torsionalFriction
            << ':' << material.restitution << ';';
+  for (const auto &deformable : snapshot.deformables) {
+    stream << 'd' << deformable.deformableId << ':' << deformable.nodeId << ':'
+           << deformable.dimension << ':' << deformable.mass << ':'
+           << deformable.radius << ':' << deformable.layer << ':'
+           << deformable.mask << ':' << deformable.contactDimensions << ':'
+           << deformable.friction.transpose() << ':' << deformable.contactMargin
+           << ':' << deformable.contactGap << ':'
+           << deformable.internalCollision << ':'
+           << static_cast<int>(deformable.selfCollision) << ':'
+           << deformable.edgeEquality << ':' << deformable.edgeStiffness << ':'
+           << deformable.edgeDamping << ':' << deformable.young << ':'
+           << deformable.poisson << ':' << deformable.thickness << ':'
+           << deformable.elasticDamping << ':'
+           << static_cast<int>(deformable.elastic2d) << ':'
+           << deformable.worldTransform.position().transpose() << ':'
+           << deformable.worldTransform.rotation().w() << ':'
+           << deformable.worldTransform.rotation().x() << ':'
+           << deformable.worldTransform.rotation().y() << ':'
+           << deformable.worldTransform.rotation().z() << ':'
+           << deformable.worldTransform.scale().transpose() << ':';
+    for (const auto &vertex : deformable.vertices)
+      stream << vertex.transpose() << ',';
+    for (uint32_t element : deformable.elements)
+      stream << element << ',';
+    stream << ';';
+  }
   return stream.str();
 }
 } // namespace
@@ -277,6 +306,12 @@ struct PhJoltWorld::Impl {
   struct PlaneSurface {
     JPH::RVec3 point;
     JPH::Vec3 normal;
+  };
+
+  struct DeformableRecord {
+    std::string deformableId;
+    std::string nodeId;
+    JPH::BodyID joltId;
   };
 
   class ContactSink final : public JPH::ContactListener {
@@ -349,6 +384,13 @@ struct PhJoltWorld::Impl {
 
   void clearBodies() {
     auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &[_, record] : deformablesById) {
+      if (!record.joltId.IsInvalid()) {
+        bodyInterface.RemoveBody(record.joltId);
+        bodyInterface.DestroyBody(record.joltId);
+      }
+    }
+    deformablesById.clear();
     for (const auto &[_, record] : bodiesById) {
       if (!record.joltId.IsInvalid()) {
         bodyInterface.RemoveBody(record.joltId);
@@ -358,6 +400,110 @@ struct PhJoltWorld::Impl {
     bodiesById.clear();
     bodyIdsByJolt.clear();
     contactEvents.clear();
+  }
+
+  static bool hasStretchElasticity(PhPhysicsDeformableElastic2d elasticity) {
+    return elasticity == PhPhysicsDeformableElastic2d::Stretch ||
+           elasticity == PhPhysicsDeformableElastic2d::Both;
+  }
+
+  static bool hasBendElasticity(PhPhysicsDeformableElastic2d elasticity) {
+    return elasticity == PhPhysicsDeformableElastic2d::Bend ||
+           elasticity == PhPhysicsDeformableElastic2d::Both;
+  }
+
+  void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
+    auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &deformable : snapshot.deformables) {
+      if (deformable.dimension != 2 || deformable.vertices.size() < 3 ||
+          deformable.elements.size() < 3 || deformable.elements.size() % 3 != 0)
+        continue;
+
+      JPH::Ref<JPH::SoftBodySharedSettings> shared =
+          new JPH::SoftBodySharedSettings();
+      shared->mVertices.reserve(deformable.vertices.size());
+      const float totalMass = positive(deformable.mass, 0.000001f);
+      const float inverseVertexMass =
+          static_cast<float>(deformable.vertices.size()) / totalMass;
+      const PhVector3f scale = deformable.worldTransform.scale();
+      for (const auto &vertex : deformable.vertices) {
+        const PhVector3f scaled = vertex.cwiseProduct(scale);
+        shared->mVertices.emplace_back(
+            JPH::Float3(scaled.x(), scaled.y(), scaled.z()), JPH::Float3(),
+            inverseVertexMass);
+      }
+
+      bool valid = true;
+      for (size_t i = 0; i < deformable.elements.size(); i += 3) {
+        const uint32_t a = deformable.elements[i];
+        const uint32_t b = deformable.elements[i + 1];
+        const uint32_t c = deformable.elements[i + 2];
+        if (a >= deformable.vertices.size() ||
+            b >= deformable.vertices.size() ||
+            c >= deformable.vertices.size() || a == b || a == c || b == c) {
+          valid = false;
+          break;
+        }
+        shared->AddFace({a, b, c});
+      }
+      if (!valid)
+        continue;
+
+      const float thickness = std::max(0.000001f, deformable.thickness);
+      const float young = std::max(0.0f, deformable.young);
+      const float poisson = std::clamp(deformable.poisson, -0.99f, 0.49f);
+      float edgeCompliance = FLT_MAX;
+      if (deformable.edgeEquality) {
+        edgeCompliance = deformable.edgeStiffness > 0.0f
+                             ? 1.0f / deformable.edgeStiffness
+                             : 0.0f;
+      } else if (hasStretchElasticity(deformable.elastic2d) && young > 0.0f) {
+        edgeCompliance = 1.0f / (young * thickness);
+      }
+      float shearCompliance = edgeCompliance;
+      if (!deformable.edgeEquality &&
+          hasStretchElasticity(deformable.elastic2d) && young > 0.0f)
+        shearCompliance = 2.0f * (1.0f + poisson) / (young * thickness);
+
+      float bendCompliance = FLT_MAX;
+      JPH::SoftBodySharedSettings::EBendType bendType =
+          JPH::SoftBodySharedSettings::EBendType::None;
+      if (hasBendElasticity(deformable.elastic2d) && young > 0.0f) {
+        const float rigidity =
+            young * thickness * thickness * thickness /
+            (12.0f * std::max(0.0001f, 1.0f - poisson * poisson));
+        bendCompliance = 1.0f / std::max(0.000001f, rigidity);
+        bendType = JPH::SoftBodySharedSettings::EBendType::Dihedral;
+      }
+
+      const JPH::SoftBodySharedSettings::VertexAttributes attributes(
+          edgeCompliance, shearCompliance, bendCompliance);
+      shared->CreateConstraints(&attributes, 1, bendType);
+      shared->mVertexRadius =
+          std::max(0.0f, deformable.radius + deformable.contactMargin -
+                             deformable.contactGap);
+      shared->Optimize();
+
+      const JPH::ObjectLayer objectLayer = objectPairFilter.registerPolicy(
+          deformable.layer & 0x7fffu, deformable.mask & 0x7fffu);
+      JPH::SoftBodyCreationSettings settings(
+          shared, toJoltPosition(deformable.worldTransform.position()),
+          toJolt(deformable.worldTransform.rotation()), objectLayer);
+      settings.mNumIterations = 10;
+      settings.mLinearDamping =
+          1.0f - std::exp(-std::max(0.0f, deformable.edgeDamping +
+                                              deformable.elasticDamping));
+      settings.mFriction = std::max(0.0f, deformable.friction.x());
+      settings.mRestitution = 0.0f;
+      settings.mAllowSleeping = true;
+
+      const JPH::BodyID bodyId = bodyInterface.CreateAndAddSoftBody(
+          settings, JPH::EActivation::Activate);
+      if (bodyId.IsInvalid())
+        continue;
+      deformablesById[deformable.deformableId] = {deformable.deformableId,
+                                                  deformable.nodeId, bodyId};
+    }
   }
 
   void recordContact(JPH::BodyID bodyA, JPH::BodyID bodyB,
@@ -937,6 +1083,7 @@ struct PhJoltWorld::Impl {
       bodiesById[body.bodyId] = std::move(record);
     }
 
+    createDeformables(snapshot);
     createConstraints(snapshot);
     createTendons(snapshot);
     createJointCouplings(snapshot);
@@ -1418,6 +1565,7 @@ struct PhJoltWorld::Impl {
   JPH::PhysicsSystem physics;
   ContactSink contactSink;
   std::unordered_map<std::string, BodyRecord> bodiesById;
+  std::unordered_map<std::string, DeformableRecord> deformablesById;
   std::unordered_map<JPH::BodyID, std::string> bodyIdsByJolt;
   std::vector<JPH::Ref<JPH::Constraint>> constraints;
   struct HingeRecord {
@@ -1579,6 +1727,24 @@ void PhJoltWorld::writeBack(PhPhysicsWriteBack &out) {
     body.angularVelocity = toPh(angularVelocity);
     body.hasVelocity = true;
     out.bodies.push_back(std::move(body));
+  }
+  for (const auto &[_, record] : _impl->deformablesById) {
+    JPH::BodyLockRead lock(_impl->physics.GetBodyLockInterface(),
+                           record.joltId);
+    if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
+      continue;
+    const auto *motion = static_cast<const JPH::SoftBodyMotionProperties *>(
+        lock.GetBody().GetMotionProperties());
+    if (!motion)
+      continue;
+    const JPH::RMat44 transform = lock.GetBody().GetCenterOfMassTransform();
+    PhPhysicsDeformableWriteBack deformable;
+    deformable.deformableId = record.deformableId;
+    deformable.nodeId = record.nodeId;
+    deformable.worldVertices.reserve(motion->GetVertices().size());
+    for (const auto &vertex : motion->GetVertices())
+      deformable.worldVertices.push_back(toPh(transform * vertex.mPosition));
+    out.deformables.push_back(std::move(deformable));
   }
 }
 

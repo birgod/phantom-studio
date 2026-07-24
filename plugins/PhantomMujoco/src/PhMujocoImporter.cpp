@@ -1,5 +1,6 @@
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoContactSettingsResource.hpp"
+#include "PhMujocoSettingsResource.hpp"
 
 #include <PhActuatorComponent3d.hpp>
 #include <PhAssetInstancer.hpp>
@@ -7,6 +8,7 @@
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
 #include <PhColor.hpp>
+#include <PhDeformableComponent3d.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhJointComponent3d.hpp>
@@ -30,14 +32,93 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <mujoco/mujoco.h>
+#include <pugixml.hpp>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
+
+struct AuthoredFlexSettings {
+  float young = 0.0f;
+  float poisson = 0.0f;
+  float thickness = 0.0f;
+  float damping = 0.0f;
+  PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
+};
+
+PhPhysicsDeformableElastic2d elastic2dFromName(const std::string &name) {
+  if (name == "bend")
+    return PhPhysicsDeformableElastic2d::Bend;
+  if (name == "stretch")
+    return PhPhysicsDeformableElastic2d::Stretch;
+  if (name == "both")
+    return PhPhysicsDeformableElastic2d::Both;
+  return PhPhysicsDeformableElastic2d::None;
+}
+
+PhPhysicsDeformableSelfCollision selfCollisionFromMujoco(int mode) {
+  switch (mode) {
+  case mjFLEXSELF_NONE:
+    return PhPhysicsDeformableSelfCollision::None;
+  case mjFLEXSELF_NARROW:
+    return PhPhysicsDeformableSelfCollision::Narrow;
+  case mjFLEXSELF_BVH:
+    return PhPhysicsDeformableSelfCollision::Bvh;
+  case mjFLEXSELF_SAP:
+    return PhPhysicsDeformableSelfCollision::Sap;
+  default:
+    return PhPhysicsDeformableSelfCollision::Automatic;
+  }
+}
+
+void collectAuthoredFlexSettings(
+    const std::filesystem::path &path,
+    std::unordered_map<std::string, AuthoredFlexSettings> &result,
+    std::unordered_set<std::string> &visited) {
+  std::error_code ec;
+  const auto canonical = std::filesystem::weakly_canonical(path, ec);
+  const std::string key = (ec ? path : canonical).string();
+  if (!visited.insert(key).second)
+    return;
+  pugi::xml_document document;
+  if (!document.load_file(path.string().c_str()))
+    return;
+  for (const auto &entry : document.select_nodes("//flexcomp")) {
+    const pugi::xml_node node = entry.node();
+    const std::string name = node.attribute("name").as_string();
+    if (name.empty())
+      continue;
+    const pugi::xml_node elasticity = node.child("elasticity");
+    if (!elasticity)
+      continue;
+    auto &settings = result[name];
+    settings.young = elasticity.attribute("young").as_float();
+    settings.poisson = elasticity.attribute("poisson").as_float();
+    settings.thickness = elasticity.attribute("thickness").as_float();
+    settings.damping = elasticity.attribute("damping").as_float();
+    settings.elastic2d =
+        elastic2dFromName(elasticity.attribute("elastic2d").as_string());
+  }
+  for (const auto &entry : document.select_nodes("//include")) {
+    const std::string file = entry.node().attribute("file").as_string();
+    if (!file.empty())
+      collectAuthoredFlexSettings(path.parent_path() / file, result, visited);
+  }
+}
+
+std::unordered_map<std::string, AuthoredFlexSettings>
+authoredFlexSettings(const std::string &path) {
+  std::unordered_map<std::string, AuthoredFlexSettings> result;
+  std::unordered_set<std::string> visited;
+  collectAuthoredFlexSettings(path, result, visited);
+  return result;
+}
 
 // MuJoCo is Z-up, Phantom Y-up. The change of basis is applied to every value
 // as it is read, rather than rotating the tree at its root: a root rotation
@@ -423,6 +504,89 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
   return material;
 }
 
+std::shared_ptr<PhPbrMaterial3dResource> makeFlexMaterial(const mjModel *m,
+                                                          int flexIndex) {
+  const int matId = m->flex_matid[flexIndex];
+  const float *rgba =
+      matId >= 0 ? m->mat_rgba + 4 * matId : m->flex_rgba + 4 * flexIndex;
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColor(PhColor(rgba[0], rgba[1], rgba[2], rgba[3]));
+  material->setDoubleSided(false);
+  if (rgba[3] < 1.0f)
+    material->setTransparent(true);
+  return material;
+}
+
+std::vector<std::shared_ptr<PhMesh3dResource>>
+buildFlexMeshes(const mjModel *model, mjData *data) {
+  std::vector<std::shared_ptr<PhMesh3dResource>> result(
+      static_cast<size_t>(model->nflex));
+  if (model->nflex == 0)
+    return result;
+
+  mjvScene scene;
+  mjvOption option;
+  mjvPerturb perturb;
+  mjvCamera camera;
+  mjv_defaultScene(&scene);
+  mjv_defaultOption(&option);
+  mjv_defaultPerturb(&perturb);
+  mjv_defaultCamera(&camera);
+  option.flags[mjVIS_FLEXFACE] = 0;
+  option.flags[mjVIS_FLEXSKIN] = 1;
+  mjv_makeScene(model, &scene,
+                std::max(1000, static_cast<int>(model->ngeom + model->nflex)));
+  mjv_updateScene(model, data, &option, &perturb, &camera, mjCAT_ALL, &scene);
+
+  for (int f = 0; f < model->nflex; ++f) {
+    const int faceCount = scene.flexfaceused[f];
+    if (faceCount <= 0)
+      continue;
+    const int faceAddress = scene.flexfaceadr[f];
+    std::vector<PhMesh3d::Vertex> vertices(static_cast<size_t>(faceCount) * 3);
+    std::vector<uint32_t> indices(vertices.size());
+    for (int face = 0; face < faceCount; ++face) {
+      for (int corner = 0; corner < 3; ++corner) {
+        const size_t destination = static_cast<size_t>(face) * 3 + corner;
+        const size_t source =
+            static_cast<size_t>(faceAddress + face) * 9 + corner * 3;
+        const float *position = scene.flexface + source;
+        const float *normal = scene.flexnormal + source;
+        auto &vertex = vertices[destination];
+        vertex.position = {position[0], position[2], -position[1]};
+        vertex.normal = {normal[0], normal[2], -normal[1]};
+        if (scene.flextexcoord && model->flex_texcoordadr[f] >= 0) {
+          const size_t textureSource =
+              static_cast<size_t>(faceAddress + face) * 6 + corner * 2;
+          vertex.texCoord = {scene.flextexcoord[textureSource],
+                             scene.flextexcoord[textureSource + 1]};
+        }
+        indices[destination] = static_cast<uint32_t>(destination);
+      }
+    }
+
+    auto mesh = std::make_shared<PhMesh3d>();
+    mesh->setVertexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                    vertices.size() * sizeof(PhMesh3d::Vertex)),
+        static_cast<uint32_t>(vertices.size()));
+    mesh->setIndexData(
+        PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                    indices.size() * sizeof(uint32_t)),
+        static_cast<uint32_t>(indices.size()));
+    PhMesh3d::PhSubMesh3d subMesh;
+    subMesh.indexCount = static_cast<uint32_t>(indices.size());
+    mesh->addSubMesh(subMesh);
+
+    auto resource = std::make_shared<PhMesh3dResource>();
+    resource->setMesh(std::move(mesh));
+    result[static_cast<size_t>(f)] = std::move(resource);
+  }
+
+  mjv_freeScene(&scene);
+  return result;
+}
+
 // The albedo texture a geom's material samples, or -1. MuJoCo uses cube maps
 // as ordinary surface textures too; those are flattened into a 2D atlas below.
 int geomAlbedoTexId(const mjModel *m, int geomIndex) {
@@ -542,6 +706,14 @@ std::string PhMujocoContainer3dResource::materialId(int geomIndex) {
   return "mat_" + std::to_string(geomIndex);
 }
 
+std::string PhMujocoContainer3dResource::flexMeshId(int flexIndex) {
+  return "flex_mesh_" + std::to_string(flexIndex);
+}
+
+std::string PhMujocoContainer3dResource::flexMaterialId(int flexIndex) {
+  return "flex_mat_" + std::to_string(flexIndex);
+}
+
 bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
   if (!looksLikeMjcf(path))
     return false;
@@ -552,6 +724,13 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     return false;
 
   clearSceneContents();
+  mjData *data = mj_makeData(model);
+  if (!data) {
+    mj_deleteModel(model);
+    return false;
+  }
+  mj_forward(model, data);
+  auto flexMeshes = buildFlexMeshes(model, data);
   // Textures are shared across materials, so publish each once and reuse it.
   std::unordered_map<int, std::shared_ptr<PhTextureResource>> texByMjId;
   for (int g = 0; g < model->ngeom; ++g) {
@@ -595,6 +774,17 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
     }
     addMaterial(materialId(g), name, std::move(material));
   }
+  for (int f = 0; f < model->nflex; ++f) {
+    auto mesh = flexMeshes[static_cast<size_t>(f)];
+    if (!mesh)
+      continue;
+    const char *flexName = mj_id2name(model, mjOBJ_FLEX, f);
+    const std::string name =
+        flexName ? flexName : ("flex_" + std::to_string(f));
+    addMesh(flexMeshId(f), name, std::move(mesh));
+    addMaterial(flexMaterialId(f), name, makeFlexMaterial(model, f));
+  }
+  mj_deleteData(data);
   mj_deleteModel(model);
 
   markSceneContentsLoaded();
@@ -642,6 +832,28 @@ PhNode3d *importMujocoScene(const std::string &path,
   if (model->nkey > 0)
     mj_resetDataKeyframe(model, data, 0);
   mj_forward(model, data);
+  const auto sourceFlexSettings = authoredFlexSettings(path);
+
+  // flexcomp expands each free vertex into an implementation-detail body with
+  // three slide joints. Importing those as ordinary rigid bodies and then also
+  // recreating the Flex would duplicate every particle. Keep authored bodies,
+  // but suppress the recognizable generated point bodies.
+  std::vector<bool> generatedFlexBody(static_cast<size_t>(model->nbody), false);
+  for (int f = 0; f < model->nflex; ++f) {
+    const int address = model->flex_vertadr[f];
+    const int count = model->flex_vertnum[f];
+    for (int i = 0; i < count; ++i) {
+      const int bodyId = model->flex_vertbodyid[address + i];
+      if (bodyId <= 0 || bodyId >= model->nbody ||
+          model->body_geomnum[bodyId] != 0 || model->body_jntnum[bodyId] != 3)
+        continue;
+      bool sliders = true;
+      const int jointAddress = model->body_jntadr[bodyId];
+      for (int j = 0; j < 3; ++j)
+        sliders = sliders && model->jnt_type[jointAddress + j] == mjJNT_SLIDE;
+      generatedFlexBody[static_cast<size_t>(bodyId)] = sliders;
+    }
+  }
 
   // Note: body 0 is MuJoCo's "world" body; it names the world child below, not
   // the root container.
@@ -660,6 +872,13 @@ PhNode3d *importMujocoScene(const std::string &path,
   world->setGravity(toPhantom(model->opt.gravity));
   world->setFluidDensity(static_cast<float>(model->opt.density));
   world->setFluidViscosity(static_cast<float>(model->opt.viscosity));
+  auto worldSettings = std::make_shared<PhMujocoSettingsResource>();
+  worldSettings->setIntegrator(model->opt.integrator);
+  worldSettings->setSolver(model->opt.solver);
+  worldSettings->setIterations(model->opt.iterations);
+  worldSettings->setTolerance(model->opt.tolerance);
+  world->setSettings(
+      PhSharedRef<PhPhysicsSettingsResource>(std::move(worldSettings)));
   root->addComponent(std::move(world));
 
   std::vector<PhNode3d *> bodyNodes(static_cast<size_t>(model->nbody), nullptr);
@@ -667,6 +886,11 @@ PhNode3d *importMujocoScene(const std::string &path,
       static_cast<size_t>(model->nbody), nullptr);
 
   for (int i = 0; i < model->nbody; ++i) {
+    if (generatedFlexBody[static_cast<size_t>(i)]) {
+      bodyNodes[static_cast<size_t>(i)] =
+          bodyNodes[static_cast<size_t>(model->body_parentid[i])];
+      continue;
+    }
     PhNode3d *node = nullptr;
     if (i == 0) {
       node = root->createChild("world");
@@ -764,6 +988,8 @@ PhNode3d *importMujocoScene(const std::string &path,
       continue;
     }
     const int childBody = model->jnt_bodyid[j];
+    if (!bodyRigid[static_cast<size_t>(childBody)])
+      continue;
     const int parentBody = model->body_parentid[childBody];
     auto joint = std::make_shared<PhJointComponent3d>();
     // Name the joint from the model so a coupling / actuator referencing it
@@ -850,7 +1076,8 @@ PhNode3d *importMujocoScene(const std::string &path,
     const int bodyA = model->eq_obj1id[e];
     const int bodyB = model->eq_obj2id[e];
     if (bodyA < 0 || bodyB < 0 || bodyA >= model->nbody ||
-        bodyB >= model->nbody)
+        bodyB >= model->nbody || !bodyNodes[static_cast<size_t>(bodyA)] ||
+        !bodyRigid[static_cast<size_t>(bodyB)])
       continue;
 
     auto constraint = std::make_shared<PhJointComponent3d>();
@@ -1002,6 +1229,8 @@ PhNode3d *importMujocoScene(const std::string &path,
   for (int g = 0; g < model->ngeom; ++g) {
     const int bodyId = model->geom_bodyid[g];
     PhNode3d *bodyNode = bodyNodes[static_cast<size_t>(bodyId)];
+    if (!bodyNode)
+      continue;
     const int geomType = model->geom_type[g];
     const mjtNum *size = model->geom_size + 3 * g;
     const mjtNum *pos = model->geom_pos + 3 * g;
@@ -1111,6 +1340,108 @@ PhNode3d *importMujocoScene(const std::string &path,
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterials({std::move(material)});
     geomNode->addComponent(std::move(renderer));
+  }
+
+  std::vector<std::shared_ptr<PhMesh3dResource>> inlineFlexMeshes;
+  for (int f = 0; f < model->nflex; ++f) {
+    std::shared_ptr<PhMesh3dResource> mesh;
+    if (visuals)
+      mesh = visuals->getMesh(PhMujocoContainer3dResource::flexMeshId(f));
+    if (!mesh) {
+      if (inlineFlexMeshes.empty())
+        inlineFlexMeshes = buildFlexMeshes(model, data);
+      mesh = inlineFlexMeshes[static_cast<size_t>(f)];
+    }
+    if (!mesh)
+      continue;
+
+    const char *flexName = mj_id2name(model, mjOBJ_FLEX, f);
+    auto *flexNode = bodyNodes[0]->createChild(
+        flexName ? flexName : ("flex_" + std::to_string(f)));
+    flexNode->setId("mjflex_" + std::to_string(f));
+    auto meshComponent = std::make_shared<PhMeshComponent3d>();
+    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+    flexNode->addComponent(std::move(meshComponent));
+
+    auto deformable = std::make_shared<PhDeformableComponent3d>();
+    deformable->setId("mjdef_" + std::to_string(f));
+    deformable->setDimension(model->flex_dim[f]);
+    const int vertexAddress = model->flex_vertadr[f];
+    const int vertexCount = model->flex_vertnum[f];
+    std::vector<PhVector3f> vertices;
+    vertices.reserve(static_cast<size_t>(vertexCount));
+    for (int i = 0; i < vertexCount; ++i)
+      vertices.push_back(
+          toPhantom(data->flexvert_xpos + 3 * (vertexAddress + i)));
+    deformable->setVertices(std::move(vertices));
+
+    const int elementSize = model->flex_dim[f] + 1;
+    const int elementCount = model->flex_elemnum[f] * elementSize;
+    const int elementAddress = model->flex_elemdataadr[f];
+    std::vector<uint32_t> elements;
+    elements.reserve(static_cast<size_t>(elementCount));
+    for (int i = 0; i < elementCount; ++i)
+      elements.push_back(
+          static_cast<uint32_t>(model->flex_elem[elementAddress + i]));
+    deformable->setElements(std::move(elements));
+
+    float mass = 0.0f;
+    std::unordered_set<int> massBodies;
+    for (int i = 0; i < vertexCount; ++i) {
+      const int bodyId = model->flex_vertbodyid[vertexAddress + i];
+      if (bodyId > 0 && massBodies.insert(bodyId).second)
+        mass += static_cast<float>(model->body_mass[bodyId]);
+    }
+    deformable->setMass(std::max(mass, 0.000001f));
+    deformable->setRadius(static_cast<float>(model->flex_radius[f]));
+    deformable->setLayer(static_cast<uint32_t>(model->flex_contype[f]));
+    deformable->setMask(static_cast<uint32_t>(model->flex_conaffinity[f]));
+    deformable->setContactDimensions(model->flex_condim[f]);
+    deformable->setFriction(
+        {static_cast<float>(model->flex_friction[3 * f]),
+         static_cast<float>(model->flex_friction[3 * f + 1]),
+         static_cast<float>(model->flex_friction[3 * f + 2])});
+    deformable->setContactSolref(
+        {static_cast<float>(model->flex_solref[mjNREF * f]),
+         static_cast<float>(model->flex_solref[mjNREF * f + 1])});
+    std::array<float, 5> solimp{};
+    for (int i = 0; i < mjNIMP; ++i)
+      solimp[static_cast<size_t>(i)] =
+          static_cast<float>(model->flex_solimp[mjNIMP * f + i]);
+    deformable->setContactSolimp(solimp);
+    deformable->setContactMargin(static_cast<float>(model->flex_margin[f]));
+    deformable->setContactGap(static_cast<float>(model->flex_gap[f]));
+    deformable->setInternalCollision(model->flex_internal[f] != 0);
+    deformable->setSelfCollision(
+        selfCollisionFromMujoco(model->flex_selfcollide[f]));
+    deformable->setEdgeEquality(model->flex_edgeequality[f] != 0);
+    deformable->setEdgeStiffness(
+        static_cast<float>(model->flex_edgestiffness[f]));
+    deformable->setEdgeDamping(static_cast<float>(model->flex_edgedamping[f]));
+    deformable->setElasticDamping(static_cast<float>(model->flex_damping[f]));
+    if (flexName) {
+      const auto authored = sourceFlexSettings.find(flexName);
+      if (authored != sourceFlexSettings.end()) {
+        deformable->setYoung(authored->second.young);
+        deformable->setPoisson(authored->second.poisson);
+        deformable->setThickness(authored->second.thickness);
+        deformable->setElasticDamping(authored->second.damping);
+        deformable->setElastic2d(authored->second.elastic2d);
+      }
+    }
+    auto *deformableComponent = deformable.get();
+    flexNode->addComponent(std::move(deformable));
+
+    std::shared_ptr<PhPbrMaterial3dResource> material;
+    if (visuals)
+      material =
+          visuals->getMaterial(PhMujocoContainer3dResource::flexMaterialId(f));
+    if (!material)
+      material = makeFlexMaterial(model, f);
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterials({std::move(material)});
+    flexNode->addComponent(std::move(renderer));
+    deformableComponent->refreshRenderMesh();
   }
 
   mj_deleteData(data);

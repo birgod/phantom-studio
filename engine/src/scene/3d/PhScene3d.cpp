@@ -4,6 +4,7 @@
 #include "PhColliderComponent3d.hpp"
 #include "PhCollisionShapeResource.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDeformableComponent3d.hpp"
 #include "PhEditorOverlayRenderer.hpp"
 #include "PhEvent.hpp"
 #include "PhGizmoComponent3d.hpp"
@@ -559,12 +560,13 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
   }
 }
 
-void PhScene3d::renderNode(
-    PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
-    const PhMatrix4f &viewProjection, const PhVector3f &cameraPosition,
-    PhScene3dRenderMode mode, uint32_t viewportWidth, uint32_t viewportHeight,
-    const std::vector<PhProjectorRenderData> *projectors,
-    PhRender3dPass pass) {
+void PhScene3d::renderNode(PhNode3d *node, PhGpuCommandBuffer &commandBuffer,
+                           const PhMatrix4f &viewProjection,
+                           const PhVector3f &cameraPosition,
+                           PhScene3dRenderMode mode, uint32_t viewportWidth,
+                           uint32_t viewportHeight,
+                           const std::vector<PhProjectorRenderData> *projectors,
+                           PhRender3dPass pass) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
@@ -853,8 +855,8 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           // composes the intervening node transforms, so moving that node moves
           // the shape. Compose those from *local* transforms rather than
           // bodyWorld^-1 * colliderWorld: the latter is mathematically the same
-          // but carries float noise from the body's world pose, which makes this
-          // frame jitter every render-interpolated frame and spuriously
+          // but carries float noise from the body's world pose, which makes
+          // this frame jitter every render-interpolated frame and spuriously
           // rebuilds a backend's compiled model (resetting the simulation).
           if (owningBody)
             desc.bodyId = owningBody->getId();
@@ -1016,6 +1018,19 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           snapshot.jointCouplings.push_back(std::move(desc));
         }
 
+        for (auto *deformable :
+             node->getComponents<PhDeformableComponent3d>()) {
+          if (!deformable || !deformable->isEnabled() ||
+              deformable->hasFlag(PhComponentFlag::EditorOnly))
+            continue;
+          auto desc = deformable->buildPhysicsDesc();
+          const size_t elementSize =
+              static_cast<size_t>(std::clamp(desc.dimension, 1, 3) + 1);
+          if (!desc.vertices.empty() && desc.elements.size() >= elementSize &&
+              desc.elements.size() % elementSize == 0)
+            snapshot.deformables.push_back(std::move(desc));
+        }
+
         for (auto *child : node->getChildren())
           walk(child, owningBody, owningBodyNode);
       };
@@ -1062,6 +1077,16 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
         }
       }
     }
+  }
+  for (const auto &deformable : writeBack.deformables) {
+    auto *node = dynamic_cast<PhNode3d *>(findObjectById(deformable.nodeId));
+    if (!node)
+      continue;
+    auto *component = node->getComponent<PhDeformableComponent3d>();
+    if (!component || (!deformable.deformableId.empty() &&
+                       component->getId() != deformable.deformableId))
+      continue;
+    component->applyWorldVertices(deformable.worldVertices);
   }
 }
 

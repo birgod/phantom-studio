@@ -2,11 +2,15 @@
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
 #include "PhMujocoSettingsResource.hpp"
+#if defined(PH_TEST_BULLET)
+#include <PhBulletProvider.hpp>
+#endif
 #include <PhActuatorComponent3d.hpp>
 #include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
+#include <PhDeformableComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
@@ -37,6 +41,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 #include <mujoco/mujoco.h>
 #include <numbers>
@@ -682,6 +687,7 @@ TEST(PhantomMujocoProviderTest, CreatesMujocoPhysicsWorld) {
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::Sleeping));
   EXPECT_FALSE(caps.supports(PhPhysicsFeature::MaterialCombine));
   EXPECT_TRUE(caps.supports(PhPhysicsFeature::AerodynamicLift));
+  EXPECT_TRUE(caps.supports(PhPhysicsFeature::Deformables));
 
   auto world = provider.createWorld({});
   ASSERT_NE(world, nullptr);
@@ -1333,6 +1339,426 @@ TEST(PhantomMujocoImportTest, CarriesRotationalFrictionFromTheModel) {
   EXPECT_NEAR(snapshot.materials[0].torsionalFriction, 0.02f, 1e-5f);
   EXPECT_NEAR(snapshot.materials[0].rollingFriction, 0.004f, 1e-5f);
 }
+
+TEST(PhantomMujocoImportTest, ImportsFlexSkinAsRenderableMesh) {
+  constexpr const char *kFlexMjcf = R"MJCF(
+<mujoco model="flex">
+  <option solver="CG"/>
+  <worldbody>
+    <flexcomp type="box" count="4 4 4" spacing=".1 .1 .1" pos="0 0 1"
+              radius=".01" rgba=".68 .53 .38 1" name="box" dim="2" mass=".25">
+      <contact condim="3" selfcollide="none"/>
+      <edge equality="true" damping="1"/>
+      <elasticity young="6e6" poisson=".2" thickness=".008"
+                  elastic2d="bend" damping="1e-5"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kFlexMjcf);
+
+  auto container = std::make_shared<PhMujocoContainer3dResource>();
+  ASSERT_TRUE(container->loadSource(path));
+  auto published =
+      container->getMesh(PhMujocoContainer3dResource::flexMeshId(0));
+  ASSERT_NE(published, nullptr);
+  EXPECT_GT(published->getVertexCount(), 100u);
+  const uint32_t publishedVertexCount = published->getVertexCount();
+  ASSERT_TRUE(published->getLocalBounds().isValid());
+  EXPECT_GT(published->getLocalBounds().max.x() -
+                published->getLocalBounds().min.x(),
+            0.25f);
+  EXPECT_GT(published->getLocalBounds().min.y(), 0.5f);
+  EXPECT_LT(published->getLocalBounds().max.y(), 1.5f);
+  EXPECT_NE(
+      container->getMaterial(PhMujocoContainer3dResource::flexMaterialId(0)),
+      nullptr);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path, container.get());
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+  std::remove(path.c_str());
+  auto *flexNode = findDescendant(root, "box");
+  ASSERT_NE(flexNode, nullptr);
+  auto *mesh = flexNode->getComponent<PhMeshComponent3d>();
+  auto *renderer = flexNode->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(mesh, nullptr);
+  ASSERT_NE(renderer, nullptr);
+  auto *deformable = flexNode->getComponent<PhDeformableComponent3d>();
+  ASSERT_NE(deformable, nullptr);
+  EXPECT_EQ(deformable->getDimension(), 2);
+  EXPECT_EQ(deformable->getSelfCollision(),
+            PhPhysicsDeformableSelfCollision::None);
+  EXPECT_TRUE(deformable->getEdgeEquality());
+  EXPECT_NEAR(deformable->getYoung(), 6e6f, 1.0f);
+  EXPECT_NEAR(deformable->getPoisson(), 0.2f, 1e-5f);
+  EXPECT_NEAR(deformable->getThickness(), 0.008f, 1e-6f);
+  EXPECT_EQ(deformable->getElastic2d(), PhPhysicsDeformableElastic2d::Bend);
+  EXPECT_NE(mesh->getMesh().get(), published.get())
+      << "dynamic Flex state must be instance-local, not mutate the asset";
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  auto flexMaterial = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      renderer->getMaterials()[0]);
+  ASSERT_NE(flexMaterial, nullptr);
+  EXPECT_NEAR(flexMaterial->getBaseColor().r, 0.68f, 1e-5f);
+  EXPECT_NEAR(flexMaterial->getBaseColor().g, 0.53f, 1e-5f);
+  EXPECT_NEAR(flexMaterial->getBaseColor().b, 0.38f, 1e-5f);
+
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_EQ(snapshot.bodies.size(), 1u)
+      << "flexcomp implementation-detail point bodies must not be imported";
+  EXPECT_GT(snapshot.deformables[0].vertices.size(), 50u);
+  EXPECT_GT(snapshot.deformables[0].elements.size(), 100u);
+
+  PhScene3d reloaded;
+  PhScene3dArchive::loadScene(reloaded, PhScene3dArchive::saveScene(scene),
+                              nullptr, nullptr);
+  const auto reloadedSnapshot = reloaded.buildPhysicsSnapshot();
+  ASSERT_EQ(reloadedSnapshot.deformables.size(), 1u);
+  EXPECT_EQ(reloadedSnapshot.deformables[0].vertices.size(),
+            snapshot.deformables[0].vertices.size());
+  EXPECT_EQ(reloadedSnapshot.deformables[0].elements,
+            snapshot.deformables[0].elements);
+  EXPECT_NEAR(reloadedSnapshot.deformables[0].young, 6e6f, 1.0f);
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  PhPhysicsWriteBack initial;
+  world->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u)
+      << "the portable snapshot must compile back into a native MuJoCo Flex";
+  ASSERT_EQ(initial.deformables[0].worldVertices.size(),
+            snapshot.deformables[0].vertices.size());
+  const float initialY = initial.deformables[0].worldVertices.front().y();
+  for (int i = 0; i < 100; ++i)
+    world->step(0.001);
+  PhPhysicsWriteBack moved;
+  world->writeBack(moved);
+  ASSERT_EQ(moved.deformables.size(), 1u);
+  EXPECT_LT(moved.deformables[0].worldVertices.front().y(), initialY - 0.001f);
+  scene.applyPhysicsWriteBack(moved);
+  EXPECT_EQ(mesh->getMesh()->getVertexCount(),
+            2 * snapshot.deformables[0].vertices.size());
+  EXPECT_EQ(published->getVertexCount(), publishedVertexCount);
+}
+
+TEST(PhantomMujocoImportTest, RebuiltBasketMatchesNativeFlexDynamics) {
+  constexpr const char *kBasketMjcf = R"MJCF(
+<mujoco model="basket">
+  <compiler autolimits="true"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"/>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" condim="1"/>
+    <flexcomp type="box" count="8 8 8" spacing=".1 .1 .1" pos="0 0 1"
+              radius=".01" name="box" dim="2" mass=".25">
+      <contact condim="3" solref=".01 1" solimp=".95 .99 .0001"
+               selfcollide="none"/>
+      <edge equality="true" damping="1"/>
+      <elasticity young="6e6" poisson=".2" thickness=".008"
+                  elastic2d="bend" damping="1e-5"/>
+    </flexcomp>
+    <body name="ball" pos="0 0 1.8">
+      <freejoint/>
+      <geom type="sphere" size=".1" mass=".03"/>
+    </body>
+  </worldbody>
+</mujoco>
+)MJCF";
+  const std::string path = writeTempMjcf(kBasketMjcf);
+  char error[1024] = {};
+  mjModel *nativeModel =
+      mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  ASSERT_NE(nativeModel, nullptr) << error;
+  mjData *nativeData = mj_makeData(nativeModel);
+  ASSERT_NE(nativeData, nullptr);
+  for (int i = 0; i < 2000; ++i)
+    mj_step(nativeModel, nativeData);
+  const int nativeBallId = mj_name2id(nativeModel, mjOBJ_BODY, "ball");
+  ASSERT_GE(nativeBallId, 0);
+  const float nativeBallY =
+      static_cast<float>(nativeData->xpos[3 * nativeBallId + 2]);
+  std::vector<PhVector3f> nativeFlexVertices;
+  const int nativeFlexAddress = nativeModel->flex_vertadr[0];
+  const int nativeFlexCount = nativeModel->flex_vertnum[0];
+  nativeFlexVertices.reserve(static_cast<size_t>(nativeFlexCount));
+  for (int i = 0; i < nativeFlexCount; ++i) {
+    const mjtNum *p = nativeData->flexvert_xpos + 3 * (nativeFlexAddress + i);
+    nativeFlexVertices.emplace_back(static_cast<float>(p[0]),
+                                    static_cast<float>(p[2]),
+                                    static_cast<float>(-p[1]));
+  }
+  mj_deleteData(nativeData);
+  mj_deleteModel(nativeModel);
+
+  PhScene3d scene;
+  auto *root = importMujocoScene(path);
+  std::remove(path.c_str());
+  ASSERT_NE(root, nullptr);
+  scene.getRootNode()->addChild(root);
+
+  auto *ballNode = findDescendant(root, "ball");
+  ASSERT_NE(ballNode, nullptr);
+  const auto snapshot = scene.buildPhysicsSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  EXPECT_EQ(snapshot.bodies.size(), 2u); // authored world + ball only
+
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 2000; ++i)
+    world->step(0.001);
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  ASSERT_EQ(writeBack.deformables.size(), 1u);
+  ASSERT_EQ(writeBack.deformables[0].worldVertices.size(),
+            snapshot.deformables[0].vertices.size());
+
+  auto *ballComponent = ballNode->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_NE(ballComponent, nullptr);
+  const auto *ball = findBody(writeBack, ballComponent->getId());
+  ASSERT_NE(ball, nullptr);
+  EXPECT_NEAR(ball->worldTransform.position().y(), nativeBallY, 0.05f)
+      << "the reconstructed Flex basket diverged from the source model";
+  ASSERT_EQ(writeBack.deformables[0].worldVertices.size(),
+            nativeFlexVertices.size());
+  float maximumVertexError = 0.0f;
+  for (size_t i = 0; i < nativeFlexVertices.size(); ++i)
+    maximumVertexError = std::max(
+        maximumVertexError,
+        (writeBack.deformables[0].worldVertices[i] - nativeFlexVertices[i])
+            .norm());
+  EXPECT_LT(maximumVertexError, 0.05f)
+      << "Flex topology or elasticity changed across the scene round trip";
+}
+
+#if defined(PH_TEST_BULLET)
+namespace {
+constexpr const char *kBulletBasketMjcf = R"MJCF(
+<mujoco model="basket">
+  <compiler autolimits="true"/>
+  <option solver="CG" tolerance="1e-6" timestep=".001"/>
+  <worldbody>
+    <geom name="ground" type="plane" size="0 0 1" condim="1"/>
+    <flexcomp type="box" count="8 8 8" spacing=".1 .1 .1" pos="0 0 1"
+              radius=".01" name="box" dim="2" mass=".25">
+      <contact condim="3" solref=".01 1" solimp=".95 .99 .0001"
+               selfcollide="none"/>
+      <edge equality="true" damping="1"/>
+      <elasticity young="6e6" poisson=".2" thickness=".008"
+                  elastic2d="bend" damping="1e-5"/>
+    </flexcomp>
+    <replicate count="3" offset=".2 0 0">
+      <replicate count="3" offset="0 .2 0">
+        <replicate count="5" offset="0 0 .2">
+          <body name="ball" pos="-.2 -.2 1.8">
+            <freejoint/>
+            <geom type="sphere" size=".1" mass=".03"/>
+          </body>
+        </replicate>
+      </replicate>
+    </replicate>
+  </worldbody>
+</mujoco>
+)MJCF";
+
+PhPhysicsSceneSnapshot makeBulletBasketSnapshot() {
+  const std::string path = writeTempMjcf(kBulletBasketMjcf);
+  PhScene3d scene;
+  scene.getRootNode()->addChild(importMujocoScene(path));
+  std::remove(path.c_str());
+  return scene.buildPhysicsSnapshot();
+}
+
+PhVector3f deformableCenter(const PhPhysicsDeformableWriteBack &deformable) {
+  PhVector3f center = PhVector3f::Zero();
+  for (const auto &vertex : deformable.worldVertices)
+    center += vertex;
+  return center / static_cast<float>(deformable.worldVertices.size());
+}
+
+float pointTriangleDistance(const PhVector3f &point, const PhVector3f &a,
+                            const PhVector3f &b, const PhVector3f &c) {
+  const PhVector3f ab = b - a;
+  const PhVector3f ac = c - a;
+  const PhVector3f ap = point - a;
+  const float d1 = ab.dot(ap);
+  const float d2 = ac.dot(ap);
+  if (d1 <= 0.0f && d2 <= 0.0f)
+    return ap.norm();
+
+  const PhVector3f bp = point - b;
+  const float d3 = ab.dot(bp);
+  const float d4 = ac.dot(bp);
+  if (d3 >= 0.0f && d4 <= d3)
+    return bp.norm();
+
+  const float vc = d1 * d4 - d3 * d2;
+  if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+    return (point - (a + ab * (d1 / (d1 - d3)))).norm();
+
+  const PhVector3f cp = point - c;
+  const float d5 = ab.dot(cp);
+  const float d6 = ac.dot(cp);
+  if (d6 >= 0.0f && d5 <= d6)
+    return cp.norm();
+
+  const float vb = d5 * d2 - d1 * d6;
+  if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+    return (point - (a + ac * (d2 / (d2 - d6)))).norm();
+
+  const float va = d3 * d6 - d5 * d4;
+  if (va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f) {
+    const PhVector3f edge = c - b;
+    const float weight = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+    return (point - (b + edge * weight)).norm();
+  }
+
+  const float denominator = 1.0f / (va + vb + vc);
+  const PhVector3f closest =
+      a + ab * (vb * denominator) + ac * (vc * denominator);
+  return (point - closest).norm();
+}
+} // namespace
+
+TEST(PhantomMujocoImportTest, BulletBasketFallsBallisticallyBeforeContact) {
+  auto snapshot = makeBulletBasketSnapshot();
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  snapshot.bodies.clear();
+  snapshot.colliders.clear();
+  snapshot.shapes.clear();
+  snapshot.materials.clear();
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+
+  PhPhysicsWriteBack initial;
+  world->writeBack(initial);
+  ASSERT_EQ(initial.deformables.size(), 1u);
+  ASSERT_FALSE(initial.deformables[0].worldVertices.empty());
+  const PhVector3f initialCenter = deformableCenter(initial.deformables[0]);
+
+  constexpr int frameCount = 12;
+  constexpr double frameTime = 1.0 / 60.0;
+  for (int i = 0; i < frameCount; ++i)
+    world->step(frameTime);
+
+  PhPhysicsWriteBack moved;
+  world->writeBack(moved);
+  ASSERT_EQ(moved.deformables.size(), 1u);
+  const PhVector3f movedCenter = deformableCenter(moved.deformables[0]);
+  constexpr double elapsed = frameCount * frameTime;
+  const float expectedY =
+      initialCenter.y() +
+      0.5f * snapshot.world.gravity.y() * static_cast<float>(elapsed * elapsed);
+  EXPECT_NEAR(movedCenter.x(), initialCenter.x(), 1e-4f);
+  EXPECT_NEAR(movedCenter.y(), expectedY, 0.01f);
+  EXPECT_NEAR(movedCenter.z(), initialCenter.z(), 1e-4f);
+}
+
+TEST(PhantomMujocoImportTest,
+     BulletKeepsReplicatedBallsInsideTheOriginalBasketMesh) {
+  const auto snapshot = makeBulletBasketSnapshot();
+
+  ASSERT_EQ(snapshot.deformables.size(), 1u);
+  ASSERT_EQ(snapshot.bodies.size(), 46u);
+  const size_t sourceVertexCount = snapshot.deformables[0].vertices.size();
+  ASSERT_GT(sourceVertexCount, 0u);
+  float ballRadius = 0.0f;
+  for (const auto &shape : snapshot.shapes)
+    if (shape.type == PhCollisionShapeType::Sphere)
+      ballRadius = std::max(ballRadius, shape.radius);
+  ASSERT_GT(ballRadius, 0.0f);
+  std::set<std::string> dynamicBodyIds;
+  for (const auto &body : snapshot.bodies)
+    if (body.motion == PhPhysicsBodyMotion::Dynamic)
+      dynamicBodyIds.insert(body.bodyId);
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  float maximumHorizontalDistance = 0.0f;
+  float maximumOutsideDistance = 0.0f;
+  float maximumSurfacePenetration = 0.0f;
+  std::set<std::string> escapedBodyIds;
+  std::set<std::string> penetratedBodyIds;
+  for (int i = 0; i < 180; ++i) {
+    world->step(1.0 / 60.0);
+    PhPhysicsWriteBack sample;
+    world->writeBack(sample);
+    ASSERT_EQ(sample.deformables.size(), 1u);
+    ASSERT_FALSE(sample.deformables[0].worldVertices.empty());
+    PhVector3f basketCenter = PhVector3f::Zero();
+    float minimumX = sample.deformables[0].worldVertices[0].x();
+    float maximumX = minimumX;
+    float minimumZ = sample.deformables[0].worldVertices[0].z();
+    float maximumZ = minimumZ;
+    for (const auto &vertex : sample.deformables[0].worldVertices) {
+      basketCenter += vertex;
+      minimumX = std::min(minimumX, vertex.x());
+      maximumX = std::max(maximumX, vertex.x());
+      minimumZ = std::min(minimumZ, vertex.z());
+      maximumZ = std::max(maximumZ, vertex.z());
+    }
+    basketCenter /= static_cast<float>(sourceVertexCount);
+    for (const auto &body : sample.bodies) {
+      if (!dynamicBodyIds.contains(body.bodyId))
+        continue;
+      const PhVector3f position = body.worldTransform.position();
+      const PhVector3f offset = position - basketCenter;
+      maximumHorizontalDistance = std::max(maximumHorizontalDistance,
+                                           std::hypot(offset.x(), offset.z()));
+      const float outsideDistance =
+          std::max({minimumX - position.x(), position.x() - maximumX,
+                    minimumZ - position.z(), position.z() - maximumZ, 0.0f});
+      maximumOutsideDistance =
+          std::max(maximumOutsideDistance, outsideDistance);
+      if (outsideDistance > 0.02f)
+        escapedBodyIds.insert(body.bodyId);
+      float minimumSurfaceDistance = std::numeric_limits<float>::max();
+      const auto &elements = snapshot.deformables[0].elements;
+      for (size_t element = 0; element + 2 < elements.size(); element += 3) {
+        minimumSurfaceDistance = std::min(
+            minimumSurfaceDistance,
+            pointTriangleDistance(
+                position,
+                sample.deformables[0].worldVertices[elements[element]],
+                sample.deformables[0].worldVertices[elements[element + 1]],
+                sample.deformables[0].worldVertices[elements[element + 2]]));
+      }
+      const float surfacePenetration = ballRadius - minimumSurfaceDistance;
+      maximumSurfacePenetration =
+          std::max(maximumSurfacePenetration, surfacePenetration);
+      if (surfacePenetration > 0.01f)
+        penetratedBodyIds.insert(body.bodyId);
+    }
+  }
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  ASSERT_EQ(writeBack.deformables.size(), 1u);
+  ASSERT_EQ(writeBack.deformables[0].worldVertices.size(), sourceVertexCount)
+      << "Bullet must use the imported MuJoCo collision mesh without "
+         "subdivision";
+  EXPECT_TRUE(escapedBodyIds.empty())
+      << escapedBodyIds.size()
+      << " balls crossed the basket's horizontal bounds";
+  EXPECT_LT(maximumOutsideDistance, 0.02f);
+  EXPECT_LT(maximumHorizontalDistance, 0.6f)
+      << "a ball crossed the basket wall during the coupled impact";
+  EXPECT_TRUE(penetratedBodyIds.empty())
+      << penetratedBodyIds.size()
+      << " balls were penetrated by the original deformable triangle surface";
+  EXPECT_LT(maximumSurfacePenetration, 0.01f);
+}
+#endif
 
 TEST(PhantomMujocoImportTest, KeepsVisualOnlyGeomsOutOfPhysics) {
   constexpr const char *kVisualOnlyMjcf = R"MJCF(
