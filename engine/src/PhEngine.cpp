@@ -368,11 +368,11 @@ PH_REGISTRATION {
       .method("getSubsystemCount", &PhEngine::getSubsystemCount)
       .method("getSubsystemTypeNames", &PhEngine::getSubsystemTypeNames)
       .method("hasSubsystem", &PhEngine::hasSubsystem)
-      .parameter_names({"typeName"})
+      .params({"typeName"})
       .method("getSubsystem",
               static_cast<PhVariant (PhEngine::*)(const std::string &) const>(
                   &PhEngine::getSubsystem))
-      .parameter_names({"typeName"})
+      .params({"typeName"})
       .type_meta("version", 1.0)
       .type_meta(PhMeta::Description, "Core engine singleton");
 }

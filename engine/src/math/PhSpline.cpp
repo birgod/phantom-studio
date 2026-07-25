@@ -52,7 +52,7 @@ PH_REGISTRATION {
           [](PhSpline2f &s, int v) {
             s.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
-      .property_meta(PhMeta::Enum, "PhSplineInterpolation")
+      .meta(PhMeta::Enum, "PhSplineInterpolation")
       .property(
           "closed", [](const PhSpline2f &s) { return s.closed(); },
           [](PhSpline2f &s, bool v) { s.setClosed(v); })
@@ -71,7 +71,7 @@ PH_REGISTRATION {
           [](PhSpline3f &s, int v) {
             s.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
-      .property_meta(PhMeta::Enum, "PhSplineInterpolation")
+      .meta(PhMeta::Enum, "PhSplineInterpolation")
       .property(
           "closed", [](const PhSpline3f &s) { return s.closed(); },
           [](PhSpline3f &s, bool v) { s.setClosed(v); })

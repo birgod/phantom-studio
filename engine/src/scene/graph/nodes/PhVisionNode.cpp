@@ -210,7 +210,7 @@ PH_REGISTRATION {
           [](PhVisionNode &n, int v) {
             n.setFormat(static_cast<PhVisionNode::Format>(v));
           })
-      .property_meta(PhMeta::Enum, "VisionFormat")
+      .meta(PhMeta::Enum, "VisionFormat")
       .property(
           "maxTokens", [](const PhVisionNode &n) { return n.maxTokens(); },
           [](PhVisionNode &n, int v) { n.setMaxTokens(v); });

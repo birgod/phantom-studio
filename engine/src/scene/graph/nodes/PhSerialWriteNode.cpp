@@ -120,7 +120,7 @@ PH_REGISTRATION {
       .property(
           "path", [](const PhSerialWriteNode &n) { return n.path(); },
           [](PhSerialWriteNode &n, const std::string &v) { n.setPath(v); })
-      .property_meta(PhMeta::Widget, "serialPort")
+      .meta(PhMeta::Widget, "serialPort")
       .property(
           "baud", [](const PhSerialWriteNode &n) { return n.baud(); },
           [](PhSerialWriteNode &n, int v) { n.setBaud(v); })

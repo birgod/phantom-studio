@@ -112,7 +112,7 @@ PH_REGISTRATION {
           [](PhAsyncGraphNode &n, int v) {
             n.setTriggerPolicy(static_cast<PhAsyncTriggerPolicy>(v));
           })
-      .property_meta(PhMeta::Enum, "AsyncTriggerPolicy")
+      .meta(PhMeta::Enum, "AsyncTriggerPolicy")
       .readonly_property("running", &PhAsyncGraphNode::running)
       .readonly_property("deferredTriggerPending",
                          &PhAsyncGraphNode::deferredTriggerPending);

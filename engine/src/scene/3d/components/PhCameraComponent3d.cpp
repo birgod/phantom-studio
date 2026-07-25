@@ -413,29 +413,29 @@ PH_REGISTRATION {
           "fieldOfView",
           [](const PhCameraComponent3d &c) { return c.getFieldOfView(); },
           [](PhCameraComponent3d &c, float v) { c.setFieldOfView(v); })
-      .property_meta(PhMeta::Step, 1.0f)
-      .property_meta(PhMeta::Min, 1.0f)
-      .property_meta(PhMeta::Max, 179.0f)
-      .property_meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Step, 1.0f)
+      .meta(PhMeta::Min, 1.0f)
+      .meta(PhMeta::Max, 179.0f)
+      .meta(PhMeta::Widget, "slider")
       .property(
           "nearPlane",
           [](const PhCameraComponent3d &c) { return c.getNearPlane(); },
           [](PhCameraComponent3d &c, float v) { c.setNearPlane(v); })
-      .property_meta(PhMeta::Step, 0.1f)
-      .property_meta(PhMeta::Min, 0.001f)
+      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.001f)
       .property(
           "farPlane",
           [](const PhCameraComponent3d &c) { return c.getFarPlane(); },
           [](PhCameraComponent3d &c, float v) { c.setFarPlane(v); })
-      .property_meta(PhMeta::Step, 0.1f)
-      .property_meta(PhMeta::Min, 0.1f)
+      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.1f)
       .property(
           "lensShift",
           [](const PhCameraComponent3d &c) { return c.getLensShift(); },
           [](PhCameraComponent3d &c, const PhVector2f &v) {
             c.setLensShift(v);
           })
-      .property_meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Step, 0.01f)
       .readonly_property(
           "aspectRatio",
           [](const PhCameraComponent3d &c) { return c.getAspectRatio(); })

@@ -100,7 +100,7 @@ PH_REGISTRATION {
           [](PhCompareNode &n, int v) {
             n.setOperation(static_cast<PhCompareNode::Operation>(v));
           })
-      .property_meta(PhMeta::Enum, "CompareOperation")
+      .meta(PhMeta::Enum, "CompareOperation")
       .property(
           "epsilon", [](const PhCompareNode &n) { return n.epsilon(); },
           [](PhCompareNode &n, double v) { n.setEpsilon(v); });

@@ -117,10 +117,10 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Physics")
       .property("shape", &PhColliderComponent3d::getShape,
                 &PhColliderComponent3d::setShape)
-      .property_meta(PhMeta::Owned, PhVariant(true))
+      .meta(PhMeta::Owned, PhVariant(true))
       .property("material", &PhColliderComponent3d::getMaterial,
                 &PhColliderComponent3d::setMaterial)
-      .property_meta(PhMeta::Owned, PhVariant(true))
+      .meta(PhMeta::Owned, PhVariant(true))
       .property("contactMargin", &PhColliderComponent3d::getContactMargin,
                 &PhColliderComponent3d::setContactMargin)
       .property("localTransform", &PhColliderComponent3d::getLocalTransform,

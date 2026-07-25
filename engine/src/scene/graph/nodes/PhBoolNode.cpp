@@ -79,5 +79,5 @@ PH_REGISTRATION {
           [](PhBoolNode &n, int v) {
             n.setOperation(static_cast<PhBoolNode::Operation>(v));
           })
-      .property_meta(PhMeta::Enum, "BoolOperation");
+      .meta(PhMeta::Enum, "BoolOperation");
 }

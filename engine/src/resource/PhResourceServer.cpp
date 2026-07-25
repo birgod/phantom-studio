@@ -385,19 +385,19 @@ PH_REGISTRATION {
               static_cast<std::shared_ptr<PhResource> (PhResourceServer::*)(
                   const std::string &, const std::string &)>(
                   &PhResourceServer::create))
-      .parameter_names({"typeName", "id"})
+      .params({"typeName", "id"})
       .method("createAsync",
               static_cast<std::shared_ptr<PhResource> (PhResourceServer::*)(
                   const std::string &, const std::string &)>(
                   &PhResourceServer::createAsync))
-      .parameter_names({"typeName", "id"})
+      .params({"typeName", "id"})
       .method("initialize", &PhResourceServer::initialize)
       .method("finalize", &PhResourceServer::finalize)
       .method("isCreated", &PhResourceServer::isCreated)
       .method("destroy", &PhResourceServer::destroy)
       .method("destroyAll", &PhResourceServer::destroyAll)
       .method("getById", &PhResourceServer::getById)
-      .parameter_names({"id"})
+      .params({"id"})
       .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
       .method("processPendingLoads", &PhResourceServer::processPendingLoads)

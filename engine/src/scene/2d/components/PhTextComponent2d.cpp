@@ -280,6 +280,6 @@ PH_REGISTRATION {
       .property("lineSpacing", &PhTextComponent2d::getLineSpacing,
                 &PhTextComponent2d::setLineSpacing)
       .readonly_property("contentSize", &PhTextComponent2d::getContentSize)
-      .property_meta(PhMeta::EditorVisible, false)
-      .property_meta(PhMeta::Transient, true);
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient, true);
 }

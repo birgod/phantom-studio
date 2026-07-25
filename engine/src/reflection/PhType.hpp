@@ -217,17 +217,6 @@ private:
     }
   }
 
-  // The method or constructor most recently declared on this builder -- what
-  // the trailing parameter_names() / parameter_meta() / defaults() modifiers
-  // apply to. One lookup for both kinds, now that they share PhCallableInfo.
-  PhCallableInfo *lastCallable() const {
-    if (size_t count = _typeInfo->getMethodCount(); count > 0)
-      return _typeInfo->getMethodAt(count - 1);
-    if (size_t count = _typeInfo->getConstructorCount(); count > 0)
-      return _typeInfo->getConstructorAt(count - 1);
-    return nullptr;
-  }
-
   template <typename E> class EnumBuilder {
     PhType &_parent;
     PhEnumInfo *_enumInfo;
@@ -260,6 +249,146 @@ private:
   };
 
 public:
+  // A declaration in progress. Trailing modifiers live here rather than on
+  // PhType, so `.params(...)` / `.meta(...)` can only bind to the member they
+  // follow -- reordering declarations can no longer silently move an annotation
+  // onto a different member. Everything else forwards straight back to the
+  // type, so a chain reads exactly as before.
+  class Scope {
+  protected:
+    PhType &_type;
+
+  public:
+    explicit Scope(PhType &type) : _type(type) {}
+
+    operator PhType &() { return _type; }
+    PhTypeInfo *getTypeInfo() const { return _type.getTypeInfo(); }
+
+#define PH_SCOPE_FORWARD(name)                                                 \
+  template <typename... Args> decltype(auto) name(Args &&...args) {            \
+    return _type.name(std::forward<Args>(args)...);                            \
+  }
+    PH_SCOPE_FORWARD(method)
+    PH_SCOPE_FORWARD(static_method)
+    PH_SCOPE_FORWARD(property)
+    PH_SCOPE_FORWARD(readonly_property)
+    PH_SCOPE_FORWARD(constant)
+    PH_SCOPE_FORWARD(module)
+    PH_SCOPE_FORWARD(type_meta)
+    PH_SCOPE_FORWARD(singleton_instance)
+#undef PH_SCOPE_FORWARD
+
+    // Explicit template arguments cannot be forwarded variadically.
+    template <typename... Args> decltype(auto) constructor() {
+      return _type.template constructor<Args...>();
+    }
+    template <typename Base> PhType &base_class() {
+      return _type.template base_class<Base>();
+    }
+    template <typename E>
+      requires std::is_enum_v<E>
+    decltype(auto) begin_enum(std::string_view name) {
+      return _type.template begin_enum<E>(name);
+    }
+    template <typename EventType, typename... Args>
+    decltype(auto) signal(Args &&...args) {
+      return _type.template signal<EventType>(std::forward<Args>(args)...);
+    }
+  };
+
+  // Scope of a method or constructor: parameter names, defaults, annotations.
+  class CallableScope : public Scope {
+    PhCallableInfo *_callable;
+
+  public:
+    CallableScope(PhType &type, PhCallableInfo *callable)
+        : Scope(type), _callable(callable) {}
+
+    CallableScope &params(std::initializer_list<std::string_view> names) {
+      auto parameters = _callable->getParameters();
+      size_t index = 0;
+      for (std::string_view name : names) {
+        if (index >= parameters.size())
+          break;
+        parameters[index].setName(std::string(name));
+        ++index;
+      }
+      _callable->setParameters(std::move(parameters));
+      return *this;
+    }
+
+    // Defaults bind to the trailing parameters, as they do in C++ itself.
+    CallableScope &defaults(std::initializer_list<PhVariant> values) {
+      _callable->setDefaultArguments(values);
+      return *this;
+    }
+
+    CallableScope &meta(std::string_view key, PhVariant value) {
+      _callable->addMetadata(key, std::move(value));
+      return *this;
+    }
+
+    CallableScope &param_meta(size_t index, std::string_view key,
+                              PhVariant value) {
+      auto parameters = _callable->getParameters();
+      if (index < parameters.size()) {
+        parameters[index].addMetadata(key, std::move(value));
+        _callable->setParameters(std::move(parameters));
+      }
+      return *this;
+    }
+
+    CallableScope &param_meta(std::string_view name, std::string_view key,
+                              PhVariant value) {
+      auto parameters = _callable->getParameters();
+      for (auto &parameter : parameters) {
+        if (parameter.getName() == name) {
+          parameter.addMetadata(key, std::move(value));
+          _callable->setParameters(std::move(parameters));
+          break;
+        }
+      }
+      return *this;
+    }
+  };
+
+  class PropertyScope : public Scope {
+    PhPropertyInfo *_property;
+
+  public:
+    PropertyScope(PhType &type, PhPropertyInfo *property)
+        : Scope(type), _property(property) {}
+
+    PropertyScope &meta(std::string_view key, PhVariant value) {
+      _property->addMetadata(key, std::move(value));
+      return *this;
+    }
+  };
+
+  class ConstantScope : public Scope {
+    PhConstantInfo *_constant;
+
+  public:
+    ConstantScope(PhType &type, PhConstantInfo *constant)
+        : Scope(type), _constant(constant) {}
+
+    ConstantScope &meta(std::string_view key, PhVariant value) {
+      _constant->addMetadata(key, std::move(value));
+      return *this;
+    }
+  };
+
+private:
+  CallableScope lastCallableScope() {
+    return CallableScope(
+        *this, _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
+  }
+  PropertyScope lastPropertyScope() {
+    return PropertyScope(
+        *this, _typeInfo->getPropertyAt(_typeInfo->getPropertyCount() - 1));
+  }
+
+public:
   explicit PhType(std::string_view name) {
     _typeInfo = PhTypeRegistry::registerType<T>(name);
     _typeInfo->setSize(sizeof(T));
@@ -276,7 +405,7 @@ public:
     }
   }
 
-  template <typename... Args> PhType &constructor() {
+  template <typename... Args> CallableScope constructor() {
     PhConstructorInfo ctorInfo;
 
     ctorInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
@@ -291,7 +420,8 @@ public:
     });
 
     _typeInfo->addConstructor(std::move(ctorInfo));
-    return *this;
+    return CallableScope(*this, _typeInfo->getConstructorAt(
+                                    _typeInfo->getConstructorCount() - 1));
   }
 
   template <typename E>
@@ -303,8 +433,8 @@ public:
   // property(getter, setter) — const member function getter + member function
   // setter
   template <typename GetterType, typename SetterType>
-  PhType &property(std::string_view name, GetterType (T::*getter)() const,
-                   void (T::*setter)(SetterType)) {
+  PropertyScope property(std::string_view name, GetterType (T::*getter)() const,
+                         void (T::*setter)(SetterType)) {
     using D = std::decay_t<GetterType>;
     static_assert(std::is_same_v<D, std::decay_t<SetterType>>,
                   "Getter return type and setter parameter type must match "
@@ -334,12 +464,12 @@ public:
     }
 
     _typeInfo->addProperty(std::move(propInfo));
-    return *this;
+    return lastPropertyScope();
   }
 
   // property(memberPtr) — direct member variable binding
   template <typename PropType>
-  PhType &property(std::string_view name, PropType T::*memberPtr) {
+  PropertyScope property(std::string_view name, PropType T::*memberPtr) {
     using D = std::decay_t<PropType>;
 
     PhPropertyInfo propInfo;
@@ -371,13 +501,13 @@ public:
     }));
 
     _typeInfo->addProperty(std::move(propInfo));
-    return *this;
+    return lastPropertyScope();
   }
 
   // readonly_property(getter) — const member function, no setter
   template <typename PropType>
-  PhType &readonly_property(std::string_view name,
-                            PropType (T::*getter)() const) {
+  PropertyScope readonly_property(std::string_view name,
+                                  PropType (T::*getter)() const) {
     using D = std::decay_t<PropType>;
 
     PhPropertyInfo propInfo;
@@ -398,15 +528,15 @@ public:
     }));
 
     _typeInfo->addProperty(std::move(propInfo));
-    return *this;
+    return lastPropertyScope();
   }
 
   // property(getter_fn, setter_fn) — lambda-based getter + setter
   template <typename GetFn, typename SetFn>
     requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
              !std::is_member_pointer_v<std::decay_t<GetFn>>)
-  PhType &property(std::string_view name, GetFn &&getter_fn,
-                   SetFn &&setter_fn) {
+  PropertyScope property(std::string_view name, GetFn &&getter_fn,
+                         SetFn &&setter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
 
     PhPropertyInfo propInfo;
@@ -445,14 +575,14 @@ public:
     });
 
     _typeInfo->addProperty(std::move(propInfo));
-    return *this;
+    return lastPropertyScope();
   }
 
   // readonly_property(getter_fn) — lambda-based getter only
   template <typename GetFn>
     requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
              !std::is_member_pointer_v<std::decay_t<GetFn>>)
-  PhType &readonly_property(std::string_view name, GetFn &&getter_fn) {
+  PropertyScope readonly_property(std::string_view name, GetFn &&getter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
 
     PhPropertyInfo propInfo;
@@ -473,12 +603,13 @@ public:
         });
 
     _typeInfo->addProperty(std::move(propInfo));
-    return *this;
+    return lastPropertyScope();
   }
 
   // method() — non-const member function
   template <typename RetType, typename... Args>
-  PhType &method(std::string_view name, RetType (T::*methodPtr)(Args...)) {
+  CallableScope method(std::string_view name,
+                       RetType (T::*methodPtr)(Args...)) {
     using D = std::decay_t<RetType>;
     if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
       PhReflectionDetail::ensureContainerRegistered<D>();
@@ -501,13 +632,13 @@ public:
         });
 
     _typeInfo->addMethod(std::move(methodInfo));
-    return *this;
+    return lastCallableScope();
   }
 
   // method() — const member function
   template <typename RetType, typename... Args>
-  PhType &method(std::string_view name,
-                 RetType (T::*methodPtr)(Args...) const) {
+  CallableScope method(std::string_view name,
+                       RetType (T::*methodPtr)(Args...) const) {
     using D = std::decay_t<RetType>;
     if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
       PhReflectionDetail::ensureContainerRegistered<D>();
@@ -530,12 +661,13 @@ public:
         });
 
     _typeInfo->addMethod(std::move(methodInfo));
-    return *this;
+    return lastCallableScope();
   }
 
   // static_method() — free function
   template <typename RetType, typename... Args>
-  PhType &static_method(std::string_view name, RetType (*funcPtr)(Args...)) {
+  CallableScope static_method(std::string_view name,
+                              RetType (*funcPtr)(Args...)) {
     using D = std::decay_t<RetType>;
     if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
       PhReflectionDetail::ensureContainerRegistered<D>();
@@ -575,7 +707,7 @@ public:
     });
 
     _typeInfo->addMethod(std::move(methodInfo));
-    return *this;
+    return lastCallableScope();
   }
 
   template <typename Base> PhType &base_class() {
@@ -626,24 +758,15 @@ public:
 
   // constant() -- a value that belongs to the type rather than an instance.
   template <typename ValueType>
-  PhType &constant(std::string_view name, ValueType value) {
+  ConstantScope constant(std::string_view name, ValueType value) {
     using D = std::decay_t<ValueType>;
     _typeInfo->addConstant(
         PhConstantInfo(name, PhVariant(value), resolvePropType<D>()));
-    return *this;
+    return ConstantScope(*this, _typeInfo->getConstant(name));
   }
 
   PhType &type_meta(std::string_view key, PhVariant value) {
     _typeInfo->addMetadata(key, std::move(value));
-    return *this;
-  }
-
-  PhType &property_meta(std::string_view key, PhVariant value) {
-    if (_typeInfo->getPropertyCount() > 0) {
-      auto *last = _typeInfo->getPropertyAt(_typeInfo->getPropertyCount() - 1);
-      if (last)
-        last->addMetadata(key, value);
-    }
     return *this;
   }
 
@@ -674,62 +797,7 @@ public:
     return *this;
   }
 
-  PhType &method_meta(std::string_view key, PhVariant value) {
-    if (_typeInfo->getMethodCount() > 0) {
-      auto *last = _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1);
-      if (last)
-        last->addMetadata(key, value);
-    }
-    return *this;
-  }
-
-  PhType &parameter_names(std::initializer_list<std::string_view> names) {
-    if (auto *callable = lastCallable()) {
-      auto parameters = callable->getParameters();
-      size_t index = 0;
-      for (std::string_view name : names) {
-        if (index >= parameters.size())
-          break;
-        parameters[index].setName(std::string(name));
-        ++index;
-      }
-      callable->setParameters(std::move(parameters));
-    }
-    return *this;
-  }
-
-  PhType &parameter_meta(size_t index, std::string_view key, PhVariant value) {
-    if (auto *callable = lastCallable()) {
-      auto parameters = callable->getParameters();
-      if (index < parameters.size()) {
-        parameters[index].addMetadata(key, std::move(value));
-        callable->setParameters(std::move(parameters));
-      }
-    }
-    return *this;
-  }
-
-  PhType &parameter_meta(std::string_view name, std::string_view key,
-                         PhVariant value) {
-    if (auto *callable = lastCallable()) {
-      auto parameters = callable->getParameters();
-      for (auto &parameter : parameters) {
-        if (parameter.getName() == name) {
-          parameter.addMetadata(key, std::move(value));
-          callable->setParameters(std::move(parameters));
-          break;
-        }
-      }
-    }
-    return *this;
-  }
-
   // Set default arguments on the last registered method or constructor.
-  PhType &defaults(std::initializer_list<PhVariant> defaults) {
-    if (auto *callable = lastCallable())
-      callable->setDefaultArguments(defaults);
-    return *this;
-  }
 
   template <typename... Args> static PhInstance<T> create(Args &&...args) {
     std::initializer_list<PhVariant> variant_args = {

@@ -366,11 +366,11 @@ PH_REGISTRATION {
       .readonly_property("lastDiagnostic", &PhScriptNode::lastDiagnostic)
       .method("run", &PhScriptNode::run)
       .method("runWithContext", &PhScriptNode::runWithContext)
-      .parameter_names({"context"})
+      .params({"context"})
       .method("runString", &PhScriptNode::runString)
-      .parameter_names({"script", "language"})
+      .params({"script", "language"})
       .defaults({std::string()})
       .method("runStringWithContext", &PhScriptNode::runStringWithContext)
-      .parameter_names({"script", "language", "context"})
+      .params({"script", "language", "context"})
       .method("execute", &PhScriptNode::execute);
 }

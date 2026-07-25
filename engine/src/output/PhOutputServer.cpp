@@ -375,7 +375,7 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .method("outputCount", &PhOutputServer::outputCount)
       .method("removeOutput", &PhOutputServer::removeOutput)
-      .parameter_names({"outputId"})
+      .params({"outputId"})
       .method("clear", &PhOutputServer::clear)
       .method("present", &PhOutputServer::present);
 }

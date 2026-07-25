@@ -132,15 +132,15 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Creatable, true)
       .property("sourcePath", &PhTextResource::sourcePath,
                 &PhTextResource::setSourcePath)
-      .property_meta(PhMeta::Widget, "path")
-      .property_meta(PhMeta::PathFilter,
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter,
                      "Text (*.txt *.text *.md *.markdown *.log *.ini *.cfg "
                      "*.csv)")
       .property("text", &PhTextResource::text, &PhTextResource::setText)
-      .property_meta(PhMeta::Widget, "code")
+      .meta(PhMeta::Widget, "code")
       .readonly_property("empty", &PhTextResource::empty)
       .readonly_property("lineCount", &PhTextResource::lineCount)
       .method("saveSource", &PhTextResource::saveSource)
-      .parameter_names({"path"})
+      .params({"path"})
       .defaults({std::string()});
 }

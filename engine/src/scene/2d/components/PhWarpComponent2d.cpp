@@ -102,16 +102,16 @@ PH_REGISTRATION {
       // data lives in the `warp` object below, so these are not serialized.
       .property("warpMode", &PhWarpComponent2d::getWarpMode,
                 &PhWarpComponent2d::setWarpMode)
-      .property_meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient, true)
       .property("interpolation", &PhWarpComponent2d::getWarpInterpolation,
                 &PhWarpComponent2d::setWarpInterpolation)
-      .property_meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient, true)
       .property("grid", &PhWarpComponent2d::getGrid,
                 &PhWarpComponent2d::setGrid)
-      .property_meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient, true)
       .property("tessellation", &PhWarpComponent2d::getTessellation,
                 &PhWarpComponent2d::setTessellation)
-      .property_meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient, true)
       .property("warp", &PhWarpComponent2d::getWarp,
                 &PhWarpComponent2d::setWarp);
 }

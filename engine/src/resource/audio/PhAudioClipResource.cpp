@@ -90,8 +90,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "audio")
       .property("sourcePath", &PhAudioClipResource::getSourcePath,
                 &PhAudioClipResource::setSourcePath)
-      .property_meta(PhMeta::Widget, "path")
-      .property_meta(PhMeta::PathFilter,
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter,
                      "Audio (*.wav *.mp3 *.ogg *.flac *.aac *.m4a)")
       .readonly_property("duration", &PhAudioClipResource::duration);
 }

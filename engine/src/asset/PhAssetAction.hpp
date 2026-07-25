@@ -12,8 +12,8 @@ class PhResource;
 //
 //   PhType<PhMyResource>("PhMyResource")
 //       .method("reimport", &PhMyResource::reimport)
-//           .method_meta(PhMeta::AssetAction, "Reimport")
-//           .method_meta(PhMeta::AssetActionWhen, "sourceBacked");
+//           .meta(PhMeta::AssetAction, "Reimport")
+//           .meta(PhMeta::AssetActionWhen, "sourceBacked");
 //
 // Methods declared on a base type appear for every subclass, so writing
 // PhResource::reimport once gives every resource the action. The same reflected

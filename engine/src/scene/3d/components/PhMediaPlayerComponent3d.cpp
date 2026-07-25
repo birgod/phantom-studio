@@ -216,7 +216,7 @@ PH_REGISTRATION {
                 &PhMediaPlayerComponent3d::setMute)
       .property("playing", &PhMediaPlayerComponent3d::isPlaying,
                 &PhMediaPlayerComponent3d::setPlaying)
-      .property_meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient, true)
       .property("playOnStart", &PhMediaPlayerComponent3d::getPlayOnStart,
                 &PhMediaPlayerComponent3d::setPlayOnStart)
       .readonly_property("duration", &PhMediaPlayerComponent3d::duration)

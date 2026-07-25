@@ -56,5 +56,5 @@ PH_REGISTRATION {
           [](PhImageConvertNode &n, int v) {
             n.setTargetFormat(static_cast<PhPixelFormat>(v));
           })
-      .property_meta(PhMeta::Enum, "ConvertFormat");
+      .meta(PhMeta::Enum, "ConvertFormat");
 }

@@ -119,14 +119,14 @@ PH_REGISTRATION {
       .property(
           "pin", [](const PhGpioReadNode &n) { return n.pin(); },
           [](PhGpioReadNode &n, int v) { n.setPin(v); })
-      .property_meta(PhMeta::Widget, "gpioPin")
+      .meta(PhMeta::Widget, "gpioPin")
       .property(
           "pull",
           [](const PhGpioReadNode &n) { return static_cast<int>(n.pull()); },
           [](PhGpioReadNode &n, int v) {
             n.setPull(static_cast<PhPinPull>(v));
           })
-      .property_meta(PhMeta::Enum, "PinPull")
+      .meta(PhMeta::Enum, "PinPull")
       .property(
           "activeLow", [](const PhGpioReadNode &n) { return n.activeLow(); },
           [](PhGpioReadNode &n, bool v) { n.setActiveLow(v); });

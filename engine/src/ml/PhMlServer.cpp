@@ -198,10 +198,10 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("hasBackend", &PhMlServer::hasBackend)
-      .parameter_names({"name"})
+      .params({"name"})
       .method("getBackendNames", &PhMlServer::getBackendNames)
       .method("unregisterBackend", &PhMlServer::unregisterBackend)
-      .parameter_names({"name"})
+      .params({"name"})
       .method("setDefaultBackend", &PhMlServer::setDefaultBackend)
-      .parameter_names({"name"});
+      .params({"name"});
 }

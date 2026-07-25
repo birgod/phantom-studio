@@ -28,6 +28,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Preload, false)
       .property("sourcePath", &PhFileFontResource::getSourcePath,
                 &PhFileFontResource::setSourcePath)
-      .property_meta(PhMeta::Widget, "path")
-      .property_meta(PhMeta::PathFilter, "Fonts (*.ttf *.otf)");
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter, "Fonts (*.ttf *.otf)");
 }

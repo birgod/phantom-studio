@@ -207,5 +207,5 @@ PH_REGISTRATION {
       .property(
           "savePath", [](const PhTrainNode &n) { return n.savePath(); },
           [](PhTrainNode &n, const std::string &v) { n.setSavePath(v); })
-      .property_meta(PhMeta::Widget, "path");
+      .meta(PhMeta::Widget, "path");
 }

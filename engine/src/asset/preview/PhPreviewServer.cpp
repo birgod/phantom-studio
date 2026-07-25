@@ -373,5 +373,5 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .method("update", &PhPreviewServer::update)
       .method("invalidate", &PhPreviewServer::invalidate)
-      .parameter_names({"assetId"});
+      .params({"assetId"});
 }

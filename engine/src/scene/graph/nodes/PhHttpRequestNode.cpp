@@ -163,7 +163,7 @@ PH_REGISTRATION {
           [](PhHttpRequestNode &n, int v) {
             n.setMethod(static_cast<PhHttpRequestNode::Method>(v));
           })
-      .property_meta(PhMeta::Enum, "HttpMethod")
+      .meta(PhMeta::Enum, "HttpMethod")
       .property(
           "contentType",
           [](const PhHttpRequestNode &n) { return n.contentType(); },

@@ -96,7 +96,7 @@ PH_REGISTRATION {
       .property(
           "pin", [](const PhPwmWriteNode &n) { return n.pin(); },
           [](PhPwmWriteNode &n, int v) { n.setPin(v); })
-      .property_meta(PhMeta::Widget, "gpioPin")
+      .meta(PhMeta::Widget, "gpioPin")
       .property(
           "frequency", [](const PhPwmWriteNode &n) { return n.frequency(); },
           [](PhPwmWriteNode &n, int v) { n.setFrequency(v); });

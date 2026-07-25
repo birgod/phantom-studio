@@ -48,10 +48,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .method("bake", &ActionTestResource::bake)
-      .method_meta("assetAction", "Bake")
+      .meta("assetAction", "Bake")
       .method("tweak", &ActionTestResource::tweak)
-      .parameter_names({"amount"})
-      .method_meta("assetAction", "Tweak...");
+      .params({"amount"})
+      .meta("assetAction", "Tweak...");
 }
 
 // ── Presets ────────────────────────────────────────────────────────────────

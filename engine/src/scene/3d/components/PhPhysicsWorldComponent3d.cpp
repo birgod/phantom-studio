@@ -128,8 +128,8 @@ PH_REGISTRATION {
               &PhPhysicsWorldComponent3d::getProviderOptions)
       .property("providerName", &PhPhysicsWorldComponent3d::getProviderName,
                 &PhPhysicsWorldComponent3d::setProviderName)
-      .property_meta("options_method", "getProviderOptions")
+      .meta("options_method", "getProviderOptions")
       .property("settings", &PhPhysicsWorldComponent3d::getSettings,
                 &PhPhysicsWorldComponent3d::setSettings)
-      .property_meta(PhMeta::Owned, PhVariant(true));
+      .meta(PhMeta::Owned, PhVariant(true));
 }

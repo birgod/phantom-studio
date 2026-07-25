@@ -194,11 +194,11 @@ PH_REGISTRATION {
       .readonly_property(
           "sceneType",
           [](const PhScene &s) { return static_cast<int>(s.getSceneType()); })
-      .property_meta(PhMeta::Enum, "SceneType")
+      .meta(PhMeta::Enum, "SceneType")
       .readonly_property(
           "sceneState",
           [](const PhScene &s) { return static_cast<int>(s.getSceneState()); })
-      .property_meta(PhMeta::Enum, "SceneState")
+      .meta(PhMeta::Enum, "SceneState")
       .readonly_property("renderTargetWidth",
                          [](const PhScene &s) {
                            return static_cast<int64_t>(
@@ -211,7 +211,7 @@ PH_REGISTRATION {
                          })
       .readonly_property("resolvedFps", &PhScene::resolvedFps)
       .property("autoStart", &PhScene::autoStart, &PhScene::setAutoStart)
-      .property_meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::EditorVisible, false)
       .property("frameRate", &PhScene::frameRate, &PhScene::setFrameRate)
       .property("customFrameRate", &PhScene::customFrameRate,
                 &PhScene::setCustomFrameRate)
@@ -221,9 +221,9 @@ PH_REGISTRATION {
       .method("start", &PhScene::start)
       .method("stop", &PhScene::stop)
       .method("update", &PhScene::update)
-      .parameter_names({"deltaTime"})
+      .params({"deltaTime"})
       .method("step", &PhScene::step)
-      .parameter_names({"deltaTime"})
+      .params({"deltaTime"})
       .defaults({1.0 / 60.0})
       .method("pause", &PhScene::pause)
       .method("resume", &PhScene::resume)
@@ -231,11 +231,11 @@ PH_REGISTRATION {
       .method("getSceneType", &PhScene::getSceneType)
       .method("getSceneState", &PhScene::getSceneState)
       .method("setRenderTargetSize", &PhScene::setRenderTargetSize)
-      .parameter_names({"width", "height"})
+      .params({"width", "height"})
       .method("getRenderTargetWidth", &PhScene::getRenderTargetWidth)
       .method("getRenderTargetHeight", &PhScene::getRenderTargetHeight)
       .method("collectObjects", &PhScene::collectObjects)
       .method("findObjectById", &PhScene::findObjectByIdString)
-      .parameter_names({"id"})
+      .params({"id"})
       .method("flushPendingDeletions", &PhScene::flushPendingDeletions);
 }

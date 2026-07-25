@@ -340,8 +340,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene")
       .base_class<PhSubsystem>()
       .method("hasFileImporter3d", &PhDropServer::hasFileImporter3d)
-      .parameter_names({"extension"})
+      .params({"extension"})
       .method("unregisterFileImporter3d",
               &PhDropServer::unregisterFileImporter3d)
-      .parameter_names({"extension"});
+      .params({"extension"});
 }

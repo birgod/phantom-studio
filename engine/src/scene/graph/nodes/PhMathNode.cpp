@@ -84,5 +84,5 @@ PH_REGISTRATION {
           [](PhMathNode &n, int v) {
             n.setOperation(static_cast<PhMathNode::Operation>(v));
           })
-      .property_meta(PhMeta::Enum, "MathOperation");
+      .meta(PhMeta::Enum, "MathOperation");
 }

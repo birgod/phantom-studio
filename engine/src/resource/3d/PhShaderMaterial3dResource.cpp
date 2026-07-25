@@ -207,7 +207,7 @@ PH_REGISTRATION {
       .base_class<PhMaterial3dResource>()
       .property("textures", &PhShaderMaterial3dResource::getTextures,
                 &PhShaderMaterial3dResource::setTextures)
-      .property_meta(PhMeta::RefElement, "PhTextureResource")
+      .meta(PhMeta::RefElement, "PhTextureResource")
       .property("textureOrder", &PhShaderMaterial3dResource::getTextureOrder,
                 &PhShaderMaterial3dResource::setTextureOrder);
 }

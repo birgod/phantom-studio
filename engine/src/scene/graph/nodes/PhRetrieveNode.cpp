@@ -224,5 +224,5 @@ PH_REGISTRATION {
       .property(
           "documents", [](const PhRetrieveNode &n) { return n.documents(); },
           [](PhRetrieveNode &n, const std::string &v) { n.setDocuments(v); })
-      .property_meta(PhMeta::Widget, "multiline");
+      .meta(PhMeta::Widget, "multiline");
 }

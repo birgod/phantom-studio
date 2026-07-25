@@ -213,7 +213,7 @@ PH_REGISTRATION {
           [](PhVectorShape2d &m, int v) {
             m.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
-      .property_meta(PhMeta::Enum, "PhSplineInterpolation")
+      .meta(PhMeta::Enum, "PhSplineInterpolation")
       .property(
           "fadeWidth", [](const PhVectorShape2d &m) { return m.fadeWidth(); },
           [](PhVectorShape2d &m, float v) { m.setFadeWidth(v); })
@@ -222,5 +222,5 @@ PH_REGISTRATION {
           [](const PhVectorShape2d &m) { return m.tessellation(); },
           [](PhVectorShape2d &m, int v) { m.setTessellation(v); })
       .property("knots", &PhVectorShape2d::getKnots, &PhVectorShape2d::setKnots)
-      .property_meta(PhMeta::EditorVisible, false);
+      .meta(PhMeta::EditorVisible, false);
 }

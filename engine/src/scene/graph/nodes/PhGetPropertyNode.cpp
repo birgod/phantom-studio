@@ -117,9 +117,9 @@ PH_REGISTRATION {
       .property(
           "targetId", [](const PhGetPropertyNode &n) { return n.targetId(); },
           [](PhGetPropertyNode &n, const std::string &v) { n.setTargetId(v); })
-      .property_meta(PhMeta::Ref, "object")
+      .meta(PhMeta::Ref, "object")
       .property(
           "property", [](const PhGetPropertyNode &n) { return n.property(); },
           [](PhGetPropertyNode &n, const std::string &v) { n.setProperty(v); })
-      .property_meta(PhMeta::Ref, "property");
+      .meta(PhMeta::Ref, "property");
 }

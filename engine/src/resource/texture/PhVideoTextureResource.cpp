@@ -141,7 +141,7 @@ PH_REGISTRATION {
                 &PhVideoTextureResource::setMute)
       .property("playing", &PhVideoTextureResource::isPlaying,
                 &PhVideoTextureResource::setPlaying)
-      .property_meta(PhMeta::Transient, true) // runtime state, not persisted
+      .meta(PhMeta::Transient, true) // runtime state, not persisted
       .readonly_property("duration", &PhVideoTextureResource::duration)
       .method("play", &PhVideoTextureResource::play)
       .method("pause", &PhVideoTextureResource::pause)

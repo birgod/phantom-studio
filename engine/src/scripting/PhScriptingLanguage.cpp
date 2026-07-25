@@ -50,19 +50,19 @@ PH_REGISTRATION {
       .method("getName", &PhScriptingLanguage::getName)
       .method("getExtension", &PhScriptingLanguage::getExtension)
       .method("executeString", &PhScriptingLanguage::executeString)
-      .parameter_names({"code"})
+      .params({"code"})
       .method("executeFile", &PhScriptingLanguage::executeFile)
-      .parameter_names({"path"})
+      .params({"path"})
       .method("runString", &PhScriptingLanguage::runString)
-      .parameter_names({"code"})
+      .params({"code"})
       .method("runStringWithContext",
               &PhScriptingLanguage::runStringWithContext)
-      .parameter_names({"code", "context"})
+      .params({"code", "context"})
       .method("runFile", &PhScriptingLanguage::runFile)
-      .parameter_names({"path"})
+      .params({"path"})
       .method("complete", &PhScriptingLanguage::complete)
-      .parameter_names({"code", "cursor"})
+      .params({"code", "cursor"})
       .defaults({-1})
       .method("completeWithContext", &PhScriptingLanguage::completeWithContext)
-      .parameter_names({"code", "cursor", "context"});
+      .params({"code", "cursor", "context"});
 }

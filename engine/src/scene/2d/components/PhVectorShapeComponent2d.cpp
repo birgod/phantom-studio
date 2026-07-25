@@ -101,14 +101,14 @@ PH_REGISTRATION {
                 &PhVectorShapeComponent2d::setFillColor)
       .property("interpolation", &PhVectorShapeComponent2d::getInterpolation,
                 &PhVectorShapeComponent2d::setInterpolation)
-      .property_meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient, true)
       .property("fadeWidth", &PhVectorShapeComponent2d::getFadeWidth,
                 &PhVectorShapeComponent2d::setFadeWidth)
-      .property_meta(PhMeta::Transient, true)
-      .property_meta(PhMeta::Min, 0)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Min, 0)
       // The mask value carries the outline + fade + persistence; edited via the
       // viewport handles, not a raw inspector row.
       .property("vectorShape", &PhVectorShapeComponent2d::getVectorShape,
                 &PhVectorShapeComponent2d::setVectorShape)
-      .property_meta(PhMeta::EditorVisible, false);
+      .meta(PhMeta::EditorVisible, false);
 }

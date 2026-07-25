@@ -243,8 +243,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Extensions, "pcd ply")
       .property("sourcePath", &PhPointCloudResource::getSourcePath,
                 &PhPointCloudResource::setSourcePath)
-      .property_meta(PhMeta::Widget, "path")
-      .property_meta(PhMeta::PathFilter, "Point Clouds (*.pcd *.ply)")
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter, "Point Clouds (*.pcd *.ply)")
       .property("dynamic", &PhPointCloudResource::isDynamic,
                 &PhPointCloudResource::setDynamic)
       .readonly_property("pointCount", &PhPointCloudResource::getPointCount)

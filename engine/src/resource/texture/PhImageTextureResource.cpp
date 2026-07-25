@@ -115,8 +115,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "image")
       .property("sourcePath", &PhImageTextureResource::getSourcePath,
                 &PhImageTextureResource::setSourcePath)
-      .property_meta(PhMeta::Widget, "path")
-      .property_meta(PhMeta::PathFilter,
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter,
                      "Images (*.png *.jpg *.jpeg *.bmp *.tga)")
       .method("setImage", &PhImageTextureResource::setImage)
       .method("getImage", &PhImageTextureResource::getImage)

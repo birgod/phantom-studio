@@ -289,7 +289,7 @@ PH_REGISTRATION {
       .property("enabled", &TestClass::isEnabled, &TestClass::setEnabled)
       .readonly_property("readOnlySpeed", &TestClass::getSpeed)
       .method("calculate", &TestClass::calculate)
-      .parameter_names({"x", "y"})
+      .params({"x", "y"})
       .method("voidMethod", &TestClass::voidMethod)
       .method("throwingMethod", &TestClass::throwingMethod)
       .method("constMethod", &TestClass::constMethod)
@@ -306,10 +306,10 @@ PH_REGISTRATION {
 
   PhType<DefaultArgClass>("DefaultArgClass")
       .constructor<int32_t, int32_t, const std::string &>()
-      .parameter_names({"v1", "v2", "v3"})
+      .params({"v1", "v2", "v3"})
       .defaults({100, std::string("default")})
       .method("sum", &DefaultArgClass::sum)
-      .parameter_names({"a", "b", "c"})
+      .params({"a", "b", "c"})
       .defaults({10, 20});
 
   PhType<MySingleton>("MySingleton")

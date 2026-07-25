@@ -80,5 +80,5 @@ PH_REGISTRATION {
           [](PhImageResizeNode &n, int v) {
             n.setFilter(static_cast<PhImageOps::ResizeFilter>(v));
           })
-      .property_meta(PhMeta::Enum, "ResizeFilter");
+      .meta(PhMeta::Enum, "ResizeFilter");
 }

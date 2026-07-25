@@ -105,5 +105,5 @@ PH_REGISTRATION {
                 &PhPhysicsMaterialResource::setDensity)
       .property("settings", &PhPhysicsMaterialResource::getSettings,
                 &PhPhysicsMaterialResource::setSettings)
-      .property_meta(PhMeta::Owned, PhVariant(true));
+      .meta(PhMeta::Owned, PhVariant(true));
 }

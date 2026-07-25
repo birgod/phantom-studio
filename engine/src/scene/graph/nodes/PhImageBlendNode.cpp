@@ -70,7 +70,7 @@ PH_REGISTRATION {
           [](PhImageBlendNode &n, int v) {
             n.setMode(static_cast<PhImageOps::BlendMode>(v));
           })
-      .property_meta(PhMeta::Enum, "BlendMode")
+      .meta(PhMeta::Enum, "BlendMode")
       .property(
           "opacity", [](const PhImageBlendNode &n) { return n.opacity(); },
           [](PhImageBlendNode &n, float v) { n.setOpacity(v); });

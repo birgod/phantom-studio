@@ -141,7 +141,7 @@ PH_REGISTRATION {
       .property(
           "path", [](const PhSerialReadNode &n) { return n.path(); },
           [](PhSerialReadNode &n, const std::string &v) { n.setPath(v); })
-      .property_meta(PhMeta::Widget, "serialPort")
+      .meta(PhMeta::Widget, "serialPort")
       .property(
           "baud", [](const PhSerialReadNode &n) { return n.baud(); },
           [](PhSerialReadNode &n, int v) { n.setBaud(v); })
@@ -156,7 +156,7 @@ PH_REGISTRATION {
           [](PhSerialReadNode &n, int v) {
             n.setParity(static_cast<PhSerialParity>(v));
           })
-      .property_meta(PhMeta::Enum, "SerialParity")
+      .meta(PhMeta::Enum, "SerialParity")
       .property(
           "stopBits",
           [](const PhSerialReadNode &n) {
@@ -165,7 +165,7 @@ PH_REGISTRATION {
           [](PhSerialReadNode &n, int v) {
             n.setStopBits(static_cast<PhSerialStopBits>(v));
           })
-      .property_meta(PhMeta::Enum, "SerialStopBits")
+      .meta(PhMeta::Enum, "SerialStopBits")
       .property(
           "flowControl",
           [](const PhSerialReadNode &n) {
@@ -174,5 +174,5 @@ PH_REGISTRATION {
           [](PhSerialReadNode &n, int v) {
             n.setFlowControl(static_cast<PhSerialFlowControl>(v));
           })
-      .property_meta(PhMeta::Enum, "SerialFlowControl");
+      .meta(PhMeta::Enum, "SerialFlowControl");
 }

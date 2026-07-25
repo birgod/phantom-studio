@@ -49,14 +49,14 @@ void registerPythonBindingProbe() {
     PhType<PhPythonBindingProbe>("PhPythonBindingProbe")
         .constructor<>()
         .constructor<int>()
-        .parameter_names({"mode"})
-        .parameter_meta("mode", "enum", "PhPythonBindingProbeMode")
+        .params({"mode"})
+        .param_meta("mode", "enum", "PhPythonBindingProbeMode")
         .base_class<PhObject>()
         .property("mode", &PhPythonBindingProbe::mode)
-        .property_meta("enum", "PhPythonBindingProbeMode")
+        .meta("enum", "PhPythonBindingProbeMode")
         .method("setMode", &PhPythonBindingProbe::setMode)
-        .parameter_names({"mode"})
-        .parameter_meta("mode", "enum", "PhPythonBindingProbeMode");
+        .params({"mode"})
+        .param_meta("mode", "enum", "PhPythonBindingProbeMode");
   });
 }
 

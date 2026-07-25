@@ -66,10 +66,10 @@ PH_REGISTRATION {
       .method("getFormatListStr", &PhWebCamResource::getFormatListStr)
       .property("deviceName", &PhWebCamResource::getDeviceName,
                 &PhWebCamResource::setDeviceName)
-      .property_meta("options_method", "getDeviceListStr")
+      .meta("options_method", "getDeviceListStr")
       .property("formatKey", &PhWebCamResource::getFormatKey,
                 &PhWebCamResource::setFormatKey)
-      .property_meta("options_method", "getFormatListStr")
+      .meta("options_method", "getFormatListStr")
       .readonly_property("isCapturing", &PhWebCamResource::isCapturing)
       .readonly_property("hasPermission", &PhWebCamResource::hasPermission);
 }

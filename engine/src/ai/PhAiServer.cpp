@@ -95,12 +95,12 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("hasProvider", &PhAiServer::hasProvider)
-      .parameter_names({"name"})
+      .params({"name"})
       .method("getProviderNames",
               static_cast<std::vector<std::string> (PhAiServer::*)() const>(
                   &PhAiServer::getProviderNames))
       .method("unregisterProvider", &PhAiServer::unregisterProvider)
-      .parameter_names({"name"})
+      .params({"name"})
       .method("setDefaultProvider", &PhAiServer::setDefaultProvider)
-      .parameter_names({"name"});
+      .params({"name"});
 }

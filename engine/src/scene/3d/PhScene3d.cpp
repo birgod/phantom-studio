@@ -1117,21 +1117,21 @@ PH_REGISTRATION {
       .method("getRootNode",
               static_cast<PhNode3d *(PhScene3d::*)()>(&PhScene3d::getRootNode))
       .method("createNode", &PhScene3d::createNode)
-      .parameter_names({"name"})
+      .params({"name"})
       .defaults({"Node"})
       .method("createNodeWithComponent", &PhScene3d::createNodeWithComponent)
-      .parameter_names({"componentTypeName", "name"})
+      .params({"componentTypeName", "name"})
       .defaults({std::string()})
       .method("createNodeWithComponentProperties",
               &PhScene3d::createNodeWithComponentProperties)
-      .parameter_names({"componentTypeName", "properties", "name"})
+      .params({"componentTypeName", "properties", "name"})
       .defaults({std::string()})
       .method("getComponentTypeNames", &PhScene3d::getComponentTypeNames)
       .method("getComponentTypeCatalog", &PhScene3d::getComponentTypeCatalog)
       .method("describeComponentType", &PhScene3d::describeComponentType)
-      .parameter_names({"typeName"})
+      .params({"typeName"})
       .method("setRuntimeCamera", &PhScene3d::setRuntimeCamera)
-      .parameter_names({"camera"})
+      .params({"camera"})
       .method("getRuntimeCamera",
               static_cast<PhCameraComponent3d *(PhScene3d::*)()>(
                   &PhScene3d::getRuntimeCamera))

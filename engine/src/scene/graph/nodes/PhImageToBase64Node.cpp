@@ -93,5 +93,5 @@ PH_REGISTRATION {
           [](PhImageToBase64Node &n, int v) {
             n.setFormat(static_cast<PhImageToBase64Node::Format>(v));
           })
-      .property_meta(PhMeta::Enum, "Base64Format");
+      .meta(PhMeta::Enum, "Base64Format");
 }

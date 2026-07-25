@@ -90,10 +90,10 @@ PH_REGISTRATION {
   PhType<RefTarget>("RefTarget").constructor<>().property("id", &RefTarget::id);
   PhType<RefHolder>("RefHolder")
       .property("many", &RefHolder::many)
-      .property_meta("refElement", "RefTarget");
+      .meta("refElement", "RefTarget");
   PhType<RefMapHolder>("RefMapHolder")
       .property("byName", &RefMapHolder::byName)
-      .property_meta("refElement", "RefTarget");
+      .meta("refElement", "RefTarget");
 }
 
 enum class Color : int32_t { Red = 0, Green = 1, Blue = 2 };

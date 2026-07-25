@@ -78,7 +78,7 @@ PH_REGISTRATION {
           [](PhTensorToImageNode &n, int v) {
             n.setLayout(static_cast<PhTensorLayout>(v));
           })
-      .property_meta(PhMeta::Enum, "TensorLayout")
+      .meta(PhMeta::Enum, "TensorLayout")
       .property(
           "mean", [](const PhTensorToImageNode &n) { return n.mean(); },
           [](PhTensorToImageNode &n, float v) { n.setMean(v); })

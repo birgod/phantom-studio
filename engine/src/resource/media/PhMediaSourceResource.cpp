@@ -71,8 +71,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
       .property("sourcePath", &PhMediaSourceResource::getSourcePath,
                 &PhMediaSourceResource::setSourcePath)
-      .property_meta(PhMeta::Widget, "path")
-      .property_meta(PhMeta::PathFilter,
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter,
                      "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v)")
       .readonly_property("duration", &PhMediaSourceResource::duration)
       .readonly_property("hasVideo", &PhMediaSourceResource::hasVideo)

@@ -108,7 +108,7 @@ PH_REGISTRATION {
                 &PhAudioPlayerComponent2d::setMute)
       .property("playing", &PhAudioPlayerComponent2d::isPlaying,
                 &PhAudioPlayerComponent2d::setPlaying)
-      .property_meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient, true)
       .property("playOnStart", &PhAudioPlayerComponent2d::getPlayOnStart,
                 &PhAudioPlayerComponent2d::setPlayOnStart)
       .readonly_property("duration", &PhAudioPlayerComponent2d::duration)

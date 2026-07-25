@@ -144,7 +144,7 @@ PH_REGISTRATION {
           [](PhTweenNode &n, int v) {
             n.setEasing(static_cast<PhTweenEasing>(v));
           })
-      .property_meta(PhMeta::Enum, "PhTweenEasing")
+      .meta(PhMeta::Enum, "PhTweenEasing")
       .readonly_property("running", &PhTweenNode::running)
       .readonly_property("progress", &PhTweenNode::progress)
       .readonly_property("lastValue", &PhTweenNode::lastValue)

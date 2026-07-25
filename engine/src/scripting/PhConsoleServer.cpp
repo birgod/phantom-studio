@@ -107,11 +107,11 @@ PH_REGISTRATION {
       .method("initialize", &PhConsoleServer::initialize)
       .method("finalize", &PhConsoleServer::finalize)
       .method("createSession", &PhConsoleServer::createSession)
-      .parameter_names({"id"})
+      .params({"id"})
       .method("getSession", &PhConsoleServer::getSession)
-      .parameter_names({"id"})
+      .params({"id"})
       .method("closeSession", &PhConsoleServer::closeSession)
-      .parameter_names({"id"})
+      .params({"id"})
       .method("closeAllSessions", &PhConsoleServer::closeAllSessions)
       .method("sessionIds", &PhConsoleServer::sessionIds);
 }

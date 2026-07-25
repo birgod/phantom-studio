@@ -144,5 +144,5 @@ PH_REGISTRATION {
       .module("Phantom.Serial")
       .base_class<PhSubsystem>()
       .method("send", &PhSerialServer::send)
-      .parameter_names({"path", "data"});
+      .params({"path", "data"});
 }

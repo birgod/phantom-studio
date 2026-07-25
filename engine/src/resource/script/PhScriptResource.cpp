@@ -199,23 +199,23 @@ PH_REGISTRATION {
                 &PhScriptResource::setLanguage)
       .property("sourcePath", &PhScriptResource::sourcePath,
                 &PhScriptResource::setSourcePath)
-      .property_meta(PhMeta::Widget, "path")
-      .property_meta(PhMeta::PathFilter,
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter,
                      "Scripts (*.py *.pyw *.js *.mjs *.lua *.rb *.pl *.sh "
                      "*.ps1 *.r *.jl)")
       .property("code", &PhScriptResource::code, &PhScriptResource::setCode)
-      .property_meta(PhMeta::Widget, "code")
+      .meta(PhMeta::Widget, "code")
       .readonly_property("empty", &PhScriptResource::empty)
       .method("saveSource", &PhScriptResource::saveSource)
-      .parameter_names({"path"})
+      .params({"path"})
       .defaults({std::string()})
       .method("run", &PhScriptResource::run)
       .method("runWithContext", &PhScriptResource::runWithContext)
-      .parameter_names({"context"})
+      .params({"context"})
       .method("complete", &PhScriptResource::complete)
-      .parameter_names({"cursor"})
+      .params({"cursor"})
       .defaults({-1})
       .static_method("inferLanguageForPath",
                      &PhScriptResource::inferLanguageForPath)
-      .parameter_names({"path"});
+      .params({"path"});
 }

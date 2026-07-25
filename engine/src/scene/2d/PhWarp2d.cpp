@@ -198,22 +198,22 @@ PH_REGISTRATION {
       .property(
           "mode", [](const PhWarp2d &w) { return static_cast<int>(w.mode()); },
           [](PhWarp2d &w, int v) { w.setMode(static_cast<PhWarpMode>(v)); })
-      .property_meta(PhMeta::Enum, "PhWarpMode")
+      .meta(PhMeta::Enum, "PhWarpMode")
       .property(
           "interpolation",
           [](const PhWarp2d &w) { return static_cast<int>(w.interpolation()); },
           [](PhWarp2d &w, int v) {
             w.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
-      .property_meta(PhMeta::Enum, "PhSplineInterpolation")
+      .meta(PhMeta::Enum, "PhSplineInterpolation")
       .property(
           "tessellation", [](const PhWarp2d &w) { return w.tessellation(); },
           [](PhWarp2d &w, int v) { w.setTessellation(v); })
       .property(
           "grid", [](const PhWarp2d &w) { return w.grid(); },
           [](PhWarp2d &w, const PhVector2i &v) { w.setGridRaw(v); })
-      .property_meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::EditorVisible, false)
       .property("controlPoints", &PhWarp2d::getControlPoints,
                 &PhWarp2d::setControlPoints)
-      .property_meta(PhMeta::EditorVisible, false);
+      .meta(PhMeta::EditorVisible, false);
 }

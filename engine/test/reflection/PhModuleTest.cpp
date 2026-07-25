@@ -21,6 +21,15 @@ struct ModuleWidget {
   int size = 0;
 };
 
+// Interleaved declarations: every trailing modifier must bind to the member it
+// follows, not to whatever was registered last.
+struct ScopedTarget {
+  int alpha = 0;
+  int beta = 0;
+  int firstMethod(int a, int b) { return a + b; }
+  int secondMethod(int a) { return a; }
+};
+
 } // namespace
 
 PH_REGISTRATION {
@@ -34,6 +43,20 @@ PH_REGISTRATION {
       .value("Red", ModuleColor::Red)
       .value("Green", ModuleColor::Green)
       .value_meta("label", "Leaf green");
+
+  PhType<ScopedTarget>("ScopedTarget")
+      .constructor<>()
+      .property("alpha", &ScopedTarget::alpha)
+      .meta("tag", "on-alpha")
+      .method("firstMethod", &ScopedTarget::firstMethod)
+      .params({"a", "b"})
+      .meta("tag", "on-first")
+      .property("beta", &ScopedTarget::beta)
+      .meta("tag", "on-beta")
+      .method("secondMethod", &ScopedTarget::secondMethod)
+      .params({"only"})
+      .meta("tag", "on-second")
+      .defaults({7});
 
   PhModule("Test.Sub")
       .module_meta("doc", "module fixture")
@@ -194,4 +217,42 @@ TEST(PhModuleTest, EngineMathModule) {
   PhInvokeResult result = deg2radFn->tryCall(nullptr, args);
   ASSERT_TRUE(result.success) << result.diagnostic;
   EXPECT_DOUBLE_EQ(result.value.toReal(), PH_PI_D);
+}
+
+// The scoped builder exists to make this impossible to get wrong: with the old
+// "applies to the last registered member" modifiers, interleaving properties
+// and methods silently moved annotations onto the wrong member.
+TEST(PhModuleTest, ScopedModifiersBindToTheirOwnMember) {
+  PhTypeInfo *type = PhTypeRegistry::getType<ScopedTarget>();
+  ASSERT_NE(type, nullptr);
+
+  ASSERT_NE(type->getProperty("alpha"), nullptr);
+  EXPECT_EQ(type->getProperty("alpha")->getMetadata("tag").toString(),
+            "on-alpha");
+  ASSERT_NE(type->getProperty("beta"), nullptr);
+  EXPECT_EQ(type->getProperty("beta")->getMetadata("tag").toString(),
+            "on-beta");
+
+  PhMethodInfo *first = type->getMethod("firstMethod");
+  ASSERT_NE(first, nullptr);
+  EXPECT_EQ(first->getMetadata("tag").toString(), "on-first");
+  ASSERT_EQ(first->getParameterCount(), 2u);
+  EXPECT_EQ(first->getParameters()[0].getName(), "a");
+  EXPECT_EQ(first->getParameters()[1].getName(), "b");
+  EXPECT_EQ(first->getRequiredParameterCount(), 2u);
+
+  PhMethodInfo *second = type->getMethod("secondMethod");
+  ASSERT_NE(second, nullptr);
+  EXPECT_EQ(second->getMetadata("tag").toString(), "on-second");
+  ASSERT_EQ(second->getParameterCount(), 1u);
+  EXPECT_EQ(second->getParameters()[0].getName(), "only");
+  // The default landed on secondMethod, not on the method declared before it.
+  EXPECT_EQ(second->getRequiredParameterCount(), 0u);
+
+  PhInvokeResult defaulted = second->tryCall(nullptr, std::vector<PhVariant>{});
+  ASSERT_FALSE(defaulted.success); // needs an object; defaults still applied
+  ScopedTarget target;
+  PhInvokeResult called = second->tryCall(&target, std::vector<PhVariant>{});
+  ASSERT_TRUE(called.success) << called.diagnostic;
+  EXPECT_EQ(called.value.toInteger(), 7);
 }

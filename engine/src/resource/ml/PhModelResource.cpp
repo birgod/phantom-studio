@@ -131,7 +131,7 @@ PH_REGISTRATION {
           [](PhModelResource &r, int v) {
             r.setDevice(static_cast<PhMlDevice>(v));
           })
-      .property_meta(PhMeta::Enum, "PhMlDevice")
+      .meta(PhMeta::Enum, "PhMlDevice")
       .readonly_property("inputs",
                          [](const PhModelResource &r) { return r.inputInfo(); })
       .readonly_property(

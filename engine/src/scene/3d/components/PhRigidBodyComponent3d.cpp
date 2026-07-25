@@ -336,14 +336,14 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setAngularDamping)
       .property("lockFlags", &PhRigidBodyComponent3d::getLockFlags,
                 &PhRigidBodyComponent3d::setLockFlags)
-      .property_meta(PhMeta::RequiresFeature, "AxisLocks")
+      .meta(PhMeta::RequiresFeature, "AxisLocks")
       .property("continuousCollision",
                 &PhRigidBodyComponent3d::getContinuousCollision,
                 &PhRigidBodyComponent3d::setContinuousCollision)
-      .property_meta(PhMeta::RequiresFeature, "ContinuousCollision")
+      .meta(PhMeta::RequiresFeature, "ContinuousCollision")
       .property("sleepEnabled", &PhRigidBodyComponent3d::getSleepEnabled,
                 &PhRigidBodyComponent3d::setSleepEnabled)
-      .property_meta(PhMeta::RequiresFeature, "Sleeping")
+      .meta(PhMeta::RequiresFeature, "Sleeping")
       .property("fluidModel", &PhRigidBodyComponent3d::getFluidModel,
                 &PhRigidBodyComponent3d::setFluidModel)
       .property("buoyancyScale", &PhRigidBodyComponent3d::getBuoyancyScale,

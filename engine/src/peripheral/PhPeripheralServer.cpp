@@ -286,10 +286,10 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("hasProvider", &PhPeripheralServer::hasProvider)
-      .parameter_names({"name"})
+      .params({"name"})
       .method("getProviderNames", &PhPeripheralServer::getProviderNames)
       .method("setActiveProvider", &PhPeripheralServer::setActiveProvider)
-      .parameter_names({"name"})
+      .params({"name"})
       .method("getActiveProviderName",
               &PhPeripheralServer::getActiveProviderName);
 }
