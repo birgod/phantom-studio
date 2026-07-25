@@ -1,9 +1,9 @@
 #include "PhGpuServer.hpp"
-#include <cstdlib>
 #include "PhGpuDevice.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
+#include <cstdlib>
 
 struct PhGpuServer::Impl {
   std::unique_ptr<PhGpuDevice> device;
@@ -94,6 +94,7 @@ std::mutex &PhGpuServer::renderMutex() {
 
 PH_REGISTRATION {
   PhType<PhGpuServer>("PhGpuServer")
+      .module("Phantom.Gpu")
       .constructor<>()
       .base_class<PhObject>()
       .base_class<PhSubsystem>()

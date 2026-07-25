@@ -221,5 +221,7 @@ void PhNetworkServer::drainUdp(uint16_t port) {
 }
 
 PH_REGISTRATION {
-  PhType<PhNetworkServer>("PhNetworkServer").base_class<PhSubsystem>();
+  PhType<PhNetworkServer>("PhNetworkServer")
+      .module("Phantom.Network")
+      .base_class<PhSubsystem>();
 }

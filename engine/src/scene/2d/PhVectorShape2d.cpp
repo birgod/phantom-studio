@@ -78,9 +78,9 @@ void PhVectorShape2d::removePoint(int i) {
 std::vector<PhVector2f> PhVectorShape2d::contour() const {
   if (_outline.knotCount() < 3)
     return {};
-  const int sub =
-      _outline.interpolation() == PhSplineInterpolation::Linear ? 1
-                                                                : _tessellation;
+  const int sub = _outline.interpolation() == PhSplineInterpolation::Linear
+                      ? 1
+                      : _tessellation;
   std::vector<PhVector2f> pts = _outline.sample(sub);
   // A closed spline repeats the start as the final sampled endpoint; drop it.
   if (pts.size() > 1) {
@@ -94,7 +94,8 @@ std::vector<PhVector2f> PhVectorShape2d::contour() const {
 
 namespace {
 // Triangulate a closed contour (non-zero winding); all vertices get alpha 1.
-void triangulateInterior(const std::vector<PhVector2f> &ring, PhVectorShapeMesh &mesh) {
+void triangulateInterior(const std::vector<PhVector2f> &ring,
+                         PhVectorShapeMesh &mesh) {
   TESStesselator *tess = tessNewTess(nullptr);
   if (!tess)
     return;
@@ -185,10 +186,11 @@ PhVectorShapeMesh PhVectorShape2d::buildMesh() const {
     mesh.alphas.push_back(0.0f);
   }
   for (size_t i = 0; i < n; ++i) {
-    const uint32_t i0 = base + static_cast<uint32_t>(i) * 2;     // inner i
-    const uint32_t o0 = i0 + 1;                                  // outer i
-    const uint32_t i1 = base + static_cast<uint32_t>((i + 1) % n) * 2; // inner i+1
-    const uint32_t o1 = i1 + 1;                                  // outer i+1
+    const uint32_t i0 = base + static_cast<uint32_t>(i) * 2; // inner i
+    const uint32_t o0 = i0 + 1;                              // outer i
+    const uint32_t i1 =
+        base + static_cast<uint32_t>((i + 1) % n) * 2; // inner i+1
+    const uint32_t o1 = i1 + 1;                        // outer i+1
     mesh.indices.push_back(i0);
     mesh.indices.push_back(i1);
     mesh.indices.push_back(o1);
@@ -201,10 +203,13 @@ PhVectorShapeMesh PhVectorShape2d::buildMesh() const {
 
 PH_REGISTRATION {
   PhType<PhVectorShape2d>("PhVectorShape2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .property(
           "interpolation",
-          [](const PhVectorShape2d &m) { return static_cast<int>(m.interpolation()); },
+          [](const PhVectorShape2d &m) {
+            return static_cast<int>(m.interpolation());
+          },
           [](PhVectorShape2d &m, int v) {
             m.setInterpolation(static_cast<PhSplineInterpolation>(v));
           })
@@ -213,7 +218,8 @@ PH_REGISTRATION {
           "fadeWidth", [](const PhVectorShape2d &m) { return m.fadeWidth(); },
           [](PhVectorShape2d &m, float v) { m.setFadeWidth(v); })
       .property(
-          "tessellation", [](const PhVectorShape2d &m) { return m.tessellation(); },
+          "tessellation",
+          [](const PhVectorShape2d &m) { return m.tessellation(); },
           [](PhVectorShape2d &m, int v) { m.setTessellation(v); })
       .property("knots", &PhVectorShape2d::getKnots, &PhVectorShape2d::setKnots)
       .property_meta("editorVisible", false);

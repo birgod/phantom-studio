@@ -74,6 +74,7 @@ void PhVideoFrameNode::process() {
 
 PH_REGISTRATION {
   PhType<PhVideoFrameNode>("PhVideoFrameNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Image")

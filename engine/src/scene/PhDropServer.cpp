@@ -337,6 +337,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
 
 PH_REGISTRATION {
   PhType<PhDropServer>("PhDropServer")
+      .module("Phantom.Scene")
       .base_class<PhSubsystem>()
       .method("hasFileImporter3d", &PhDropServer::hasFileImporter3d)
       .parameter_names({"extension"})

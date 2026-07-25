@@ -46,7 +46,8 @@ void buildDirectionalGizmo(const PhMatrix4f &world, float scale,
   float cs = scale * 0.125f;
   batch.addLine(tip - right * cs, tip + right * cs, LIGHT_GIZMO_WIDTH_PX,
                 LIGHT_COLOR);
-  batch.addLine(tip - up * cs, tip + up * cs, LIGHT_GIZMO_WIDTH_PX, LIGHT_COLOR);
+  batch.addLine(tip - up * cs, tip + up * cs, LIGHT_GIZMO_WIDTH_PX,
+                LIGHT_COLOR);
 }
 
 void buildPointGizmo(const PhMatrix4f &world, float range,
@@ -187,9 +188,9 @@ void PhLightComponent3d::renderGizmo(const PhEditorDrawContext &context) {
     buildSpotGizmo(world, _impl->range, _impl->spotAngle, context.batch);
     break;
   case LightType::Directional: {
-    float scale = std::max(
-        (context.cameraPosition - worldPos(world)).norm() * LIGHT_SCALE_FACTOR,
-        0.1f);
+    float scale = std::max((context.cameraPosition - worldPos(world)).norm() *
+                               LIGHT_SCALE_FACTOR,
+                           0.1f);
     buildDirectionalGizmo(world, scale, context.batch);
     break;
   }
@@ -205,6 +206,7 @@ void PhLightComponent3d::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhLightComponent3d>("PhLightComponent3d")
+      .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta("nodePreset", "Light")

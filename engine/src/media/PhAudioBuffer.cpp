@@ -15,4 +15,6 @@ double PhAudioBuffer::duration() const {
                          : 0.0;
 }
 
-PH_REGISTRATION { PhType<PhAudioBuffer>("PhAudioBuffer"); }
+PH_REGISTRATION {
+  PhType<PhAudioBuffer>("PhAudioBuffer").module("Phantom.Media");
+}

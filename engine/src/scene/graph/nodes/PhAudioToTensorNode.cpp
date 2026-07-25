@@ -53,6 +53,7 @@ void PhAudioToTensorNode::process() {
 
 PH_REGISTRATION {
   PhType<PhAudioToTensorNode>("PhAudioToTensorNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "ML")

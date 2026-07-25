@@ -64,6 +64,7 @@ void PhMathNode::process() {
 
 PH_REGISTRATION {
   PhType<PhMathNode>("PhMathNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Math")

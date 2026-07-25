@@ -27,6 +27,7 @@ void PhTickNode::onStart() { _impl->tickCount = 0; }
 
 PH_REGISTRATION {
   PhType<PhTickNode>("PhTickNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Time")

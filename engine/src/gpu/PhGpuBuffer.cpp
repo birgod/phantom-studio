@@ -159,6 +159,7 @@ void *PhGpuBuffer::nativeBuffer() const { return _impl->buffer; }
 
 PH_REGISTRATION {
   PhType<PhGpuBuffer>("PhGpuBuffer")
+      .module("Phantom.Gpu")
       .constructor<>()
       .method("destroy", &PhGpuBuffer::destroy)
       .method("isValid", &PhGpuBuffer::isValid)

@@ -164,6 +164,7 @@ void PhHttpServerNode::process() {
 
 PH_REGISTRATION {
   PhType<PhHttpServerNode>("PhHttpServerNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Network")

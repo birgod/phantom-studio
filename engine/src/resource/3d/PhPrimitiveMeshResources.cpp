@@ -269,6 +269,7 @@ std::shared_ptr<PhMesh3d> PhEllipsoidMesh3dResource::buildGeometry() const {
 
 PH_REGISTRATION {
   PhType<PhBoxMesh3dResource>("PhBoxMesh3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("size", &PhBoxMesh3dResource::getSize,
@@ -277,6 +278,7 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "Geometry");
 
   PhType<PhPlaneMesh3dResource>("PhPlaneMesh3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("size", &PhPlaneMesh3dResource::getSize,
@@ -285,6 +287,7 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "Geometry");
 
   PhType<PhSphereMesh3dResource>("PhSphereMesh3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("radius", &PhSphereMesh3dResource::getRadius,
@@ -297,6 +300,7 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "Geometry");
 
   PhType<PhCylinderMesh3dResource>("PhCylinderMesh3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("radius", &PhCylinderMesh3dResource::getRadius,
@@ -309,6 +313,7 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "Geometry");
 
   PhType<PhConeMesh3dResource>("PhConeMesh3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("radius", &PhConeMesh3dResource::getRadius,
@@ -321,6 +326,7 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "Geometry");
 
   PhType<PhTorusMesh3dResource>("PhTorusMesh3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("radius", &PhTorusMesh3dResource::getRadius,
@@ -335,6 +341,7 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "Geometry");
 
   PhType<PhCapsuleMesh3dResource>("PhCapsuleMesh3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("radius", &PhCapsuleMesh3dResource::getRadius,
@@ -349,6 +356,7 @@ PH_REGISTRATION {
       .type_meta("presetCategory", "Geometry");
 
   PhType<PhEllipsoidMesh3dResource>("PhEllipsoidMesh3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("size", &PhEllipsoidMesh3dResource::getSize,

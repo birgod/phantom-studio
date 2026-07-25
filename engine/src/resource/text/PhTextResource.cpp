@@ -124,6 +124,7 @@ void PhTextResource::onReload() {
 
 PH_REGISTRATION {
   PhType<PhTextResource>("PhTextResource")
+      .module("Phantom.Resource")
       .type_meta("category", "Text")
       .constructor<>()
       .base_class<PhResource>()

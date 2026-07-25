@@ -163,7 +163,8 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
     return;
 
   auto *node = getNode();
-  const PhMatrix4f model = node ? node->getWorldMatrix() : PhMatrix4f::Identity();
+  const PhMatrix4f model =
+      node ? node->getWorldMatrix() : PhMatrix4f::Identity();
 
   PhMaterialRenderContext ctx;
   ctx.mvp = context.viewProjection * model;
@@ -200,6 +201,7 @@ void PhMediaPlayerComponent3d::onStop() {
 
 PH_REGISTRATION {
   PhType<PhMediaPlayerComponent3d>("PhMediaPlayerComponent3d")
+      .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta("nodePreset", "Media Player")

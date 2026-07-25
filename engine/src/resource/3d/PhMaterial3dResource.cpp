@@ -30,6 +30,7 @@ void PhMaterial3dResource::setDepthTest(bool v) { _impl->depthTest = v; }
 
 PH_REGISTRATION {
   PhType<PhMaterial3dResource>("PhMaterial3dResource")
+      .module("Phantom.Resource")
       .base_class<PhResource>()
       .begin_enum<PhMaterial3dResource::BlendMode>("BlendMode")
       .value("Opaque", PhMaterial3dResource::BlendMode::Opaque)

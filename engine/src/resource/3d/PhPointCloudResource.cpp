@@ -236,6 +236,7 @@ void PhPointCloudResource::onUnload() {
 
 PH_REGISTRATION {
   PhType<PhPointCloudResource>("PhPointCloudResource")
+      .module("Phantom.Resource")
       .type_meta("category", "Geometry")
       .constructor<>()
       .base_class<PhResource>()

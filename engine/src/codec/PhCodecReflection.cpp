@@ -8,9 +8,12 @@
 // discovery skips the bases themselves.
 PH_REGISTRATION {
   PhType<PhImageCodecInterface>("PhImageCodecInterface")
+      .module("Phantom.Codec")
       .type_meta("description", "Image decode/encode codec");
   PhType<Ph3dCodecInterface>("Ph3dCodecInterface")
+      .module("Phantom.Codec")
       .type_meta("description", "3D model decode codec");
   PhType<PhPointCloudCodecInterface>("PhPointCloudCodecInterface")
+      .module("Phantom.Codec")
       .type_meta("description", "Point cloud decode/encode codec");
 }

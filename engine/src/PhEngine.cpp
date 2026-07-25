@@ -1,10 +1,10 @@
 #include "PhEngine.hpp"
 #include "PhAiServer.hpp"
-#include "PhDropServer.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCommandServer.hpp"
 #include "PhConfigBackend.hpp"
 #include "PhConsoleServer.hpp"
+#include "PhDropServer.hpp"
 #include "PhEventServer.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
@@ -356,6 +356,7 @@ std::string PhEngine::getProjectRoot() const {
 
 PH_REGISTRATION {
   PhType<PhEngine>("PhEngine")
+      .module("Phantom.Core")
       .singleton_instance(&PhEngine::getInstance)
       .method("initialize", &PhEngine::initialize)
       .method("finalize", &PhEngine::finalize)

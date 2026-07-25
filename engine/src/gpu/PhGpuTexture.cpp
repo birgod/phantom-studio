@@ -437,6 +437,7 @@ void *PhGpuTexture::nativeTexture() const { return _impl->texture; }
 
 PH_REGISTRATION {
   PhEnum<PhGpuTextureType>("PhGpuTextureType")
+      .module("Phantom.Gpu")
       .value("Texture2D", PhGpuTextureType::Texture2D)
       .value("Texture2DArray", PhGpuTextureType::Texture2DArray)
       .value("Texture3D", PhGpuTextureType::Texture3D)
@@ -444,6 +445,7 @@ PH_REGISTRATION {
       .value("CubeArray", PhGpuTextureType::CubeArray);
 
   PhEnum<PhGpuTextureFormat>("PhGpuTextureFormat")
+      .module("Phantom.Gpu")
       .value("Unknown", PhGpuTextureFormat::Unknown)
       .value("R8", PhGpuTextureFormat::R8)
       .value("RG8", PhGpuTextureFormat::RG8)
@@ -461,6 +463,7 @@ PH_REGISTRATION {
       .value("D32FS8", PhGpuTextureFormat::D32FS8);
 
   PhEnum<PhGpuTextureUsage>("PhGpuTextureUsage")
+      .module("Phantom.Gpu")
       .value("None", PhGpuTextureUsage::None)
       .value("Sampler", PhGpuTextureUsage::Sampler)
       .value("ColorTarget", PhGpuTextureUsage::ColorTarget)
@@ -470,6 +473,7 @@ PH_REGISTRATION {
       .value("ComputeStorageWrite", PhGpuTextureUsage::ComputeStorageWrite);
 
   PhType<PhGpuTexture>("PhGpuTexture")
+      .module("Phantom.Gpu")
       .constructor<>()
       .method("destroy", &PhGpuTexture::destroy)
       .method("isValid", &PhGpuTexture::isValid)

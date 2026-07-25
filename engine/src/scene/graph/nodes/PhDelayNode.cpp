@@ -71,6 +71,7 @@ void PhDelayNode::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhDelayNode>("PhDelayNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Time")

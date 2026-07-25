@@ -259,17 +259,21 @@ bool PhPeripheralServer::spiTransfer(int bus, int cs, const std::string &tx,
 // Shared pin-header enums, reflected once for every peripheral node's editor.
 PH_REGISTRATION {
   PhEnum<PhPinDirection>("PinDirection")
+      .module("Phantom.Peripheral")
       .value("Input", PhPinDirection::Input)
       .value("Output", PhPinDirection::Output);
   PhEnum<PhPinPull>("PinPull")
+      .module("Phantom.Peripheral")
       .value("None", PhPinPull::None)
       .value("Up", PhPinPull::Up)
       .value("Down", PhPinPull::Down);
   PhEnum<PhPinDrive>("PinDrive")
+      .module("Phantom.Peripheral")
       .value("PushPull", PhPinDrive::PushPull)
       .value("OpenDrain", PhPinDrive::OpenDrain)
       .value("OpenSource", PhPinDrive::OpenSource);
   PhEnum<PhPinEdge>("PinEdge")
+      .module("Phantom.Peripheral")
       .value("None", PhPinEdge::None)
       .value("Rising", PhPinEdge::Rising)
       .value("Falling", PhPinEdge::Falling)
@@ -278,6 +282,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhPeripheralServer>("PhPeripheralServer")
+      .module("Phantom.Peripheral")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("hasProvider", &PhPeripheralServer::hasProvider)

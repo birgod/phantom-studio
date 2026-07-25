@@ -61,11 +61,14 @@ std::vector<PhSequence::Sample> PhSequence::sampleAll(double time) const {
 
 PH_REGISTRATION {
   PhType<PhSequenceItem>("PhSequenceItem")
+      .module("Phantom.Animation")
       .constructor<>()
-      .property("clip", [](const PhSequenceItem &i) { return i.clip; },
-                [](PhSequenceItem &i, const PhAnimationClip &c) { i.clip = c; })
-      .property("start", [](const PhSequenceItem &i) { return i.start; },
-                [](PhSequenceItem &i, double v) { i.start = v; })
+      .property(
+          "clip", [](const PhSequenceItem &i) { return i.clip; },
+          [](PhSequenceItem &i, const PhAnimationClip &c) { i.clip = c; })
+      .property(
+          "start", [](const PhSequenceItem &i) { return i.start; },
+          [](PhSequenceItem &i, double v) { i.start = v; })
       .property(
           "timeScale", [](const PhSequenceItem &i) { return i.timeScale; },
           [](PhSequenceItem &i, double v) { i.timeScale = v; });
@@ -73,6 +76,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhSequence>("PhSequence")
+      .module("Phantom.Animation")
       .constructor<>()
       .property("items", &PhSequence::getItems, &PhSequence::setItems)
       .property("duration", &PhSequence::duration, &PhSequence::setDuration);

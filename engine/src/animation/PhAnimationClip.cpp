@@ -23,10 +23,9 @@ PhAnimationTrack *PhAnimationClip::findTrack(const std::string &path) {
 }
 
 bool PhAnimationClip::removeTrack(const std::string &path) {
-  auto it = std::find_if(_tracks.begin(), _tracks.end(),
-                         [&](const PhAnimationTrack &t) {
-                           return t.path() == path;
-                         });
+  auto it =
+      std::find_if(_tracks.begin(), _tracks.end(),
+                   [&](const PhAnimationTrack &t) { return t.path() == path; });
   if (it == _tracks.end())
     return false;
   _tracks.erase(it);
@@ -60,8 +59,7 @@ void PhAnimationClip::recordValue(const std::string &path,
                                   const PhVariant &currentValue,
                                   PhKeyInterp interp) {
   PhAnimationTrack &tr = track(path, typeName);
-  PhAnimationValueAdapter *adapter =
-      PhAnimationAdapterRegistry::find(typeName);
+  PhAnimationValueAdapter *adapter = PhAnimationAdapterRegistry::find(typeName);
   if (!adapter)
     adapter = PhAnimationAdapterRegistry::scalarFallback();
   const int n = adapter->channelCount();
@@ -111,6 +109,7 @@ PhAnimationClip::sampleAll(double time) const {
 
 PH_REGISTRATION {
   PhType<PhAnimationClip>("PhAnimationClip")
+      .module("Phantom.Animation")
       .constructor<>()
       .property("tracks", &PhAnimationClip::getTracks,
                 &PhAnimationClip::setTracks)

@@ -81,11 +81,13 @@ PhScriptCompletionResult::fail(std::string diagnostic) {
 
 PH_REGISTRATION {
   PhType<PhScriptContextValue>("PhScriptContextValue")
+      .module("Phantom.Scripting")
       .constructor<>()
       .property("name", &PhScriptContextValue::name)
       .property("value", &PhScriptContextValue::value);
 
   PhType<PhScriptContext>("PhScriptContext")
+      .module("Phantom.Scripting")
       .constructor<>()
       .property("values", &PhScriptContext::values)
       .method("setValue", &PhScriptContext::setValue)
@@ -102,6 +104,7 @@ PH_REGISTRATION {
       .method("names", &PhScriptContext::names);
 
   PhType<PhScriptResult>("PhScriptResult")
+      .module("Phantom.Scripting")
       .constructor<>()
       .property("success", &PhScriptResult::success)
       .property("value", &PhScriptResult::value)
@@ -110,6 +113,7 @@ PH_REGISTRATION {
       .property("diagnostic", &PhScriptResult::diagnostic);
 
   PhType<PhScriptCompletion>("PhScriptCompletion")
+      .module("Phantom.Scripting")
       .constructor<>()
       .property("text", &PhScriptCompletion::text)
       .property("display", &PhScriptCompletion::display)
@@ -119,12 +123,14 @@ PH_REGISTRATION {
       .property("replacementEnd", &PhScriptCompletion::replacementEnd);
 
   PhType<PhScriptCompletionResult>("PhScriptCompletionResult")
+      .module("Phantom.Scripting")
       .constructor<>()
       .property("success", &PhScriptCompletionResult::success)
       .property("items", &PhScriptCompletionResult::items)
       .property("diagnostic", &PhScriptCompletionResult::diagnostic);
 
   PhType<PhScriptLanguageInfo>("PhScriptLanguageInfo")
+      .module("Phantom.Scripting")
       .constructor<>()
       .property("name", &PhScriptLanguageInfo::name)
       .property("extension", &PhScriptLanguageInfo::extension);

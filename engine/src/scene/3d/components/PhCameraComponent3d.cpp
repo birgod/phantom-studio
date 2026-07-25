@@ -398,6 +398,7 @@ void PhCameraComponent3d::onUpdate(double deltaTime) { (void)deltaTime; }
 
 PH_REGISTRATION {
   PhType<PhCameraComponent3d>("PhCameraComponent3d")
+      .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta("nodePreset", "Camera")

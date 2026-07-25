@@ -13,8 +13,7 @@ PhAudioPlayerComponent2d::PhAudioPlayerComponent2d()
 
 PhAudioPlayerComponent2d::~PhAudioPlayerComponent2d() = default;
 
-void PhAudioPlayerComponent2d::setClip(
-    PhSharedRef<PhAudioClipResource> clip) {
+void PhAudioPlayerComponent2d::setClip(PhSharedRef<PhAudioClipResource> clip) {
   if (_impl->player.getClip().shared() == clip.shared())
     return;
   _impl->player.setClip(clip);
@@ -94,6 +93,7 @@ void PhAudioPlayerComponent2d::onStop() { _impl->player.stop(); }
 
 PH_REGISTRATION {
   PhType<PhAudioPlayerComponent2d>("PhAudioPlayerComponent2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Audio Player")

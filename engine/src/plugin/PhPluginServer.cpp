@@ -151,6 +151,7 @@ void PhPluginServer::Impl::unloadAllPlugins() {
 
 PH_REGISTRATION {
   PhType<PhPluginServer>("PhPluginServer")
+      .module("Phantom.Plugin")
       .constructor<>()
       .base_class<PhSubsystem>()
       .base_class<PhObject>()

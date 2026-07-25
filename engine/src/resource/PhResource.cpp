@@ -179,6 +179,7 @@ void PhResource::clearDirty() {
 
 PH_REGISTRATION {
   PhType<PhResource>("PhResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhObject>()
       .property("size", &PhResource::getSize, &PhResource::setSize)

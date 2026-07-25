@@ -1,7 +1,7 @@
 #include "PhDateTime.hpp"
 #include "PhReflection.hpp"
-#include <charconv>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <ctime>
 #include <format>
@@ -20,8 +20,8 @@ std::tm toLocalTm(std::time_t t) {
 } // namespace
 
 PhDateTime PhDateTime::now() {
-  const auto t = std::chrono::system_clock::to_time_t(
-      std::chrono::system_clock::now());
+  const auto t =
+      std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
   return fromUnixSeconds(static_cast<int64_t>(t));
 }
 
@@ -69,9 +69,9 @@ std::string PhDateTime::toIso8601() const {
 }
 
 bool PhDateTime::operator==(const PhDateTime &other) const {
-  return _year == other._year && _month == other._month &&
-         _day == other._day && _hour == other._hour &&
-         _minute == other._minute && _second == other._second;
+  return _year == other._year && _month == other._month && _day == other._day &&
+         _hour == other._hour && _minute == other._minute &&
+         _second == other._second;
 }
 
 bool PhDateTime::operator!=(const PhDateTime &other) const {
@@ -80,6 +80,7 @@ bool PhDateTime::operator!=(const PhDateTime &other) const {
 
 PH_REGISTRATION {
   PhType<PhDateTime>("PhDateTime")
+      .module("Phantom.Core")
       .constructor<>()
       .constructor<int, int, int, int, int, int>()
       .property(

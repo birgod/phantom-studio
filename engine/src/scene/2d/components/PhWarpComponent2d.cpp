@@ -92,6 +92,7 @@ void PhWarpComponent2d::onStart() { _impl->meshDirty = true; }
 
 PH_REGISTRATION {
   PhType<PhWarpComponent2d>("PhWarpComponent2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Warp")
@@ -111,5 +112,6 @@ PH_REGISTRATION {
       .property("tessellation", &PhWarpComponent2d::getTessellation,
                 &PhWarpComponent2d::setTessellation)
       .property_meta("transient", true)
-      .property("warp", &PhWarpComponent2d::getWarp, &PhWarpComponent2d::setWarp);
+      .property("warp", &PhWarpComponent2d::getWarp,
+                &PhWarpComponent2d::setWarp);
 }

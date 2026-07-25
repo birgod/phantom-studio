@@ -1,12 +1,12 @@
 #include "PhVectorShapeComponent2d.hpp"
-#include "PhVectorShapeMaterial2d.hpp"
 #include "PhReflection.hpp"
 #include "PhShape2d.hpp"
+#include "PhVectorShapeMaterial2d.hpp"
 
 struct PhVectorShapeComponent2d::Impl {
   PhVectorShape2d mask;
   PhVectorShapeMaterial2d material; // holds the fill colour
-  PhShape2d shape;           // cached feathered polygon (PosAlpha)
+  PhShape2d shape;                  // cached feathered polygon (PosAlpha)
   bool meshDirty = true;
   uint64_t revision = 0;
 
@@ -29,13 +29,18 @@ struct PhVectorShapeComponent2d::Impl {
   }
 };
 
-PhVectorShapeComponent2d::PhVectorShapeComponent2d() : _impl(std::make_unique<Impl>()) {
+PhVectorShapeComponent2d::PhVectorShapeComponent2d()
+    : _impl(std::make_unique<Impl>()) {
   _impl->material.fillColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
 }
 PhVectorShapeComponent2d::~PhVectorShapeComponent2d() = default;
 
-const PhVectorShape2d &PhVectorShapeComponent2d::vectorShape() const { return _impl->mask; }
-PhVectorShape2d PhVectorShapeComponent2d::getVectorShape() const { return _impl->mask; }
+const PhVectorShape2d &PhVectorShapeComponent2d::vectorShape() const {
+  return _impl->mask;
+}
+PhVectorShape2d PhVectorShapeComponent2d::getVectorShape() const {
+  return _impl->mask;
+}
 void PhVectorShapeComponent2d::setVectorShape(PhVectorShape2d m) {
   _impl->mask = std::move(m);
   _impl->meshDirty = true;
@@ -70,8 +75,12 @@ void PhVectorShapeComponent2d::setFadeWidth(float w) {
   notifyPropertyChanged("vectorShape");
 }
 
-const PhShape2d *PhVectorShapeComponent2d::shape() const { return &_impl->shape; }
-PhMaterial2d *PhVectorShapeComponent2d::material() const { return &_impl->material; }
+const PhShape2d *PhVectorShapeComponent2d::shape() const {
+  return &_impl->shape;
+}
+PhMaterial2d *PhVectorShapeComponent2d::material() const {
+  return &_impl->material;
+}
 
 void PhVectorShapeComponent2d::updateTextures() {
   if (_impl->meshDirty)
@@ -82,6 +91,7 @@ void PhVectorShapeComponent2d::onStart() { _impl->meshDirty = true; }
 
 PH_REGISTRATION {
   PhType<PhVectorShapeComponent2d>("PhVectorShapeComponent2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Vector Shape")
@@ -98,6 +108,7 @@ PH_REGISTRATION {
       .property_meta("min", 0)
       // The mask value carries the outline + fade + persistence; edited via the
       // viewport handles, not a raw inspector row.
-      .property("vectorShape", &PhVectorShapeComponent2d::getVectorShape, &PhVectorShapeComponent2d::setVectorShape)
+      .property("vectorShape", &PhVectorShapeComponent2d::getVectorShape,
+                &PhVectorShapeComponent2d::setVectorShape)
       .property_meta("editorVisible", false);
 }

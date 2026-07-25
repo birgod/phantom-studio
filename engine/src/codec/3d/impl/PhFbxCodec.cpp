@@ -233,6 +233,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
 PH_REGISTRATION {
   PhType<PhFbxCodec>("PhFbxCodec")
+      .module("Phantom.Codec")
       .constructor<>()
       .base_class<Ph3dCodecInterface>();
 }

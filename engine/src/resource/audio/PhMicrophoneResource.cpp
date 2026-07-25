@@ -1,8 +1,8 @@
 #include "PhMicrophoneResource.hpp"
 #include "PhAudioBuffer.hpp"
-#include "PhSoundServer.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
+#include "PhSoundServer.hpp"
 #include <SDL3/SDL.h>
 #include <mutex>
 #include <vector>
@@ -14,7 +14,8 @@ struct PhMicrophoneResource::Impl {
   std::vector<float> tap; // interleaved, drained by the graph thread
 };
 
-PhMicrophoneResource::PhMicrophoneResource() : _impl(std::make_unique<Impl>()) {}
+PhMicrophoneResource::PhMicrophoneResource()
+    : _impl(std::make_unique<Impl>()) {}
 
 PhMicrophoneResource::~PhMicrophoneResource() { onDisable(); }
 
@@ -37,11 +38,12 @@ void PhMicrophoneResource::captureCallback(void *userdata,
   const size_t samples = static_cast<size_t>(got) / sizeof(float);
 
   std::lock_guard lock(impl->tapMutex);
-  const size_t cap =
-      static_cast<size_t>(PhSoundServer::kSampleRate / 2) * PhSoundServer::kChannels;
+  const size_t cap = static_cast<size_t>(PhSoundServer::kSampleRate / 2) *
+                     PhSoundServer::kChannels;
   impl->tap.insert(impl->tap.end(), chunk.begin(), chunk.begin() + samples);
   if (impl->tap.size() > cap)
-    impl->tap.erase(impl->tap.begin(), impl->tap.begin() + (impl->tap.size() - cap));
+    impl->tap.erase(impl->tap.begin(),
+                    impl->tap.begin() + (impl->tap.size() - cap));
 }
 
 void PhMicrophoneResource::onEnable() {
@@ -57,7 +59,8 @@ void PhMicrophoneResource::onEnable() {
       SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &spec,
       &PhMicrophoneResource::captureCallback, _impl.get());
   if (!_impl->stream) {
-    PH_LOG_WARN("PhMicrophoneResource: no recording device: {}", SDL_GetError());
+    PH_LOG_WARN("PhMicrophoneResource: no recording device: {}",
+                SDL_GetError());
     return;
   }
   SDL_ResumeAudioStreamDevice(_impl->stream);
@@ -87,13 +90,13 @@ std::shared_ptr<PhAudioBuffer> PhMicrophoneResource::acquireAudioBuffer() {
     samples = std::move(_impl->tap);
     _impl->tap.clear();
   }
-  return std::make_shared<PhAudioBuffer>(std::move(samples),
-                                         PhSoundServer::kChannels,
-                                         PhSoundServer::kSampleRate);
+  return std::make_shared<PhAudioBuffer>(
+      std::move(samples), PhSoundServer::kChannels, PhSoundServer::kSampleRate);
 }
 
 PH_REGISTRATION {
   PhType<PhMicrophoneResource>("PhMicrophoneResource")
+      .module("Phantom.Resource")
       .type_meta("category", "Media")
       .constructor<>()
       .base_class<PhResource>()

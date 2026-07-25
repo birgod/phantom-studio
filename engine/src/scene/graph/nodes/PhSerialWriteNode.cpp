@@ -67,8 +67,8 @@ void PhSerialWriteNode::onStart() {
   _impl->server = server;
   // Hold the port open with a no-op reader so send() has a target even when no
   // PhSerialReadNode shares this path.
-  _impl->hold = server->subscribe(_impl->path, _impl->config,
-                                  [](const std::string &) {});
+  _impl->hold =
+      server->subscribe(_impl->path, _impl->config, [](const std::string &) {});
 }
 
 void PhSerialWriteNode::onStop() {
@@ -113,6 +113,7 @@ void PhSerialWriteNode::publishResult() {
 
 PH_REGISTRATION {
   PhType<PhSerialWriteNode>("PhSerialWriteNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Serial")

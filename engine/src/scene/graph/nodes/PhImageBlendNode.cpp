@@ -54,6 +54,7 @@ void PhImageBlendNode::process() {
 
 PH_REGISTRATION {
   PhType<PhImageBlendNode>("PhImageBlendNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Image")

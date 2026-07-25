@@ -719,6 +719,7 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
 
 PH_REGISTRATION {
   PhType<PhAssetServer>("PhAssetServer")
+      .module("Phantom.Asset")
       .method("loadAsset", &PhAssetServer::loadAsset)
       .parameter_names({"assetPath"})
       .method("scanDirectory", &PhAssetServer::scanDirectory)

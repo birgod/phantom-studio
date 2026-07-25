@@ -13,8 +13,8 @@ struct PhGpioReadNode::Impl {
 
   PhPeripheralServer *server = nullptr;
   bool acquired = false;
-  bool lastLevel = false;    // last logical level, for edge detection
-  bool hasLast = false;      // false until the first sample after start
+  bool lastLevel = false; // last logical level, for edge detection
+  bool hasLast = false;   // false until the first sample after start
   uint64_t risingPulse = 0;
   uint64_t fallingPulse = 0;
 };
@@ -112,6 +112,7 @@ void PhGpioReadNode::process() {
 
 PH_REGISTRATION {
   PhType<PhGpioReadNode>("PhGpioReadNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Peripheral")

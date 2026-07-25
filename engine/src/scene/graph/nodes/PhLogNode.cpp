@@ -85,6 +85,7 @@ void PhLogNode::process() {
 
 PH_REGISTRATION {
   PhType<PhLogNode>("PhLogNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Debug")

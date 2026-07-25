@@ -252,6 +252,7 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
 
 PH_REGISTRATION {
   PhType<PhCanvasComponent2d>("PhCanvasComponent2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Canvas")

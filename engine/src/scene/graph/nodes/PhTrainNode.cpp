@@ -131,7 +131,8 @@ void PhTrainNode::runJob() {
     return;
   }
   if (!backend->supportsTraining()) {
-    _impl->resultError = "backend does not support training: " + backend->name();
+    _impl->resultError =
+        "backend does not support training: " + backend->name();
     return;
   }
   std::unique_ptr<PhMlTrainer> trainer = backend->createTrainer();
@@ -190,6 +191,7 @@ void PhTrainNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhTrainNode>("PhTrainNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta("category", "ML")

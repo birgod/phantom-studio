@@ -1,8 +1,8 @@
 #include "PhNode2d.hpp"
 #include "PhComponent2d.hpp"
 #include "PhMath.hpp"
-#include "PhObjectPreset.hpp"
 #include "PhObject.hpp"
+#include "PhObjectPreset.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include <Eigen/Geometry>
@@ -526,6 +526,7 @@ bool PhNode2d::onEvent(const PhEvent &event) {
 
 PH_REGISTRATION {
   PhType<PhNode2d>("PhNode2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .constructor<const std::string &>()
       .base_class<PhSceneObject>()

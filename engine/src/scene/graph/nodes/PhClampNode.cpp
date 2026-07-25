@@ -40,6 +40,7 @@ void PhClampNode::process() {
 
 PH_REGISTRATION {
   PhType<PhClampNode>("PhClampNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Math")

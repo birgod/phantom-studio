@@ -59,8 +59,8 @@ std::string formatSpecs(const std::vector<PhTensorSpec> &specs) {
     for (size_t i = 0; i < spec.shape.size(); ++i) {
       if (i)
         out += ",";
-      out += spec.shape[i] < 0 ? std::string("?")
-                               : std::to_string(spec.shape[i]);
+      out +=
+          spec.shape[i] < 0 ? std::string("?") : std::to_string(spec.shape[i]);
     }
     out += "] ";
     out += phDTypeName(spec.dtype);
@@ -110,6 +110,7 @@ void PhModelResource::onUnload() {
 
 PH_REGISTRATION {
   PhType<PhModelResource>("PhModelResource")
+      .module("Phantom.Resource")
       .type_meta("category", "AI")
       .constructor<>()
       .base_class<PhResource>()
@@ -131,8 +132,8 @@ PH_REGISTRATION {
             r.setDevice(static_cast<PhMlDevice>(v));
           })
       .property_meta("enum", "PhMlDevice")
-      .readonly_property(
-          "inputs", [](const PhModelResource &r) { return r.inputInfo(); })
+      .readonly_property("inputs",
+                         [](const PhModelResource &r) { return r.inputInfo(); })
       .readonly_property(
           "outputs", [](const PhModelResource &r) { return r.outputInfo(); });
 }

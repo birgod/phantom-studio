@@ -44,6 +44,7 @@ void PhImageToTextureNode::process() {
 
 PH_REGISTRATION {
   PhType<PhImageToTextureNode>("PhImageToTextureNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Image")

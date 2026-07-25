@@ -235,6 +235,7 @@ PhConsoleSnapshot PhConsoleSession::snapshot() const {
 
 PH_REGISTRATION {
   PhType<PhConsoleSession>("PhConsoleSession")
+      .module("Phantom.Scripting")
       .constructor<>()
       .base_class<PhObject>()
       .property("language", &PhConsoleSession::language,

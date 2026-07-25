@@ -60,6 +60,7 @@ const PhTransformf &PhComponent3d::transform() const {
 
 PH_REGISTRATION {
   PhType<PhComponent3d>("PhComponent3d")
+      .module("Phantom.Scene3d")
       .base_class<PhSceneObject>()
       .readonly_property("node", &PhComponent3d::getNode)
       .method("getNode", &PhComponent3d::getNode);

@@ -12,6 +12,7 @@
 
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
+#include <PhModuleInfo.hpp>
 #include <PhReflection.hpp>
 #include <PhTypeTraits.hpp>
 #include <algorithm>
@@ -81,6 +82,21 @@ void expectMatchesKnownGaps(const std::set<std::string> &found,
       << "). Delete these from the known list so the ratchet keeps holding:\n  "
       << join(closed);
 }
+
+// The engine's module taxonomy, mirroring engine/src directory groups. Every
+// one of these must exist and hold types, so a whole group silently losing its
+// membership declarations is caught.
+constexpr std::string_view kEngineModules[] = {
+    "Phantom.Core",       "Phantom.Reflection", "Phantom.Math",
+    "Phantom.AI",         "Phantom.ML",         "Phantom.Animation",
+    "Phantom.Asset",      "Phantom.Codec",      "Phantom.Command",
+    "Phantom.Event",      "Phantom.Gpu",        "Phantom.Media",
+    "Phantom.Network",    "Phantom.Os",         "Phantom.Output",
+    "Phantom.Peripheral", "Phantom.Physics",    "Phantom.Plugin",
+    "Phantom.Resource",   "Phantom.Scene",      "Phantom.Scene2d",
+    "Phantom.Scene3d",    "Phantom.Graph",      "Phantom.Scripting",
+    "Phantom.Serial",     "Phantom.Sound",
+};
 
 // Metadata keys whose value names another reflected type.
 constexpr std::string_view kReferenceMetadataKeys[] = {"refType", "refElement"};
@@ -192,6 +208,40 @@ TEST(ReflectionCoverage, NoDuplicateMemberNames) {
 
   std::set<std::string> found(duplicates.begin(), duplicates.end());
   expectMatchesKnownGaps(found, kShadowedMembers, "shadowed members");
+}
+
+// Modules are how bindings organise the namespace, so a group that lost its
+// declarations would quietly flatten everything back to the root.
+TEST(ReflectionCoverage, EngineModulesArePopulated) {
+  std::vector<std::string> missing;
+  std::vector<std::string> empty;
+  for (std::string_view name : kEngineModules) {
+    PhModuleInfo *module = PhTypeRegistry::getModule(name);
+    if (!module)
+      missing.emplace_back(name);
+    else if (module->getTypes().empty())
+      empty.emplace_back(name);
+  }
+  EXPECT_TRUE(missing.empty())
+      << "Modules that no longer exist:\n  " << join(missing);
+  EXPECT_TRUE(empty.empty())
+      << "Modules with no member types:\n  " << join(empty);
+}
+
+// Membership is stored on both sides; PhModuleInfo::addType is the only writer,
+// so the two must never disagree.
+TEST(ReflectionCoverage, ModuleMembershipIsBidirectional) {
+  std::vector<std::string> broken;
+  for (PhModuleInfo *module : PhTypeRegistry::getAllModules()) {
+    for (PhTypeInfo *type : module->getTypes()) {
+      if (type->getModule() != module)
+        broken.push_back(
+            std::format("{} in {}", type->getName(), module->getName()));
+    }
+  }
+  EXPECT_TRUE(broken.empty())
+      << "Types whose owning module disagrees with the module's list:\n  "
+      << join(broken);
 }
 
 // Every registered type should carry a usable name; bindings and serialization

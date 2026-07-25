@@ -165,6 +165,7 @@ void PhScriptComponent2d::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhScriptComponent2d>("PhScriptComponent2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Script")

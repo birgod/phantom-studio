@@ -14,7 +14,8 @@ PhScene *PhTimelineComponent2d::scene() const {
   return node ? node->getScene() : nullptr;
 }
 
-PhSharedRef<PhTimelineResource> PhTimelineComponent2d::timelineResource() const {
+PhSharedRef<PhTimelineResource>
+PhTimelineComponent2d::timelineResource() const {
   return _timelineRef.shared();
 }
 
@@ -98,6 +99,7 @@ void PhTimelineComponent2d::onUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhTimelineComponent2d>("PhTimelineComponent2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Timeline")

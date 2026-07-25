@@ -51,6 +51,7 @@ void PhIfNode::onStart() {
 
 PH_REGISTRATION {
   PhType<PhIfNode>("PhIfNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Flow")

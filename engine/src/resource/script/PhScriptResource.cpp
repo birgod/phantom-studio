@@ -186,6 +186,7 @@ void PhScriptResource::onReload() {
 
 PH_REGISTRATION {
   PhType<PhScriptResource>("PhScriptResource")
+      .module("Phantom.Resource")
       .type_meta("category", "Script")
       .constructor<>()
       .base_class<PhResource>()

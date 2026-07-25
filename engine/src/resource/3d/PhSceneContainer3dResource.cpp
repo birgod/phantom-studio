@@ -389,6 +389,7 @@ void PhSceneContainer3dResource::markSceneContentsLoaded() {
 
 PH_REGISTRATION {
   PhType<PhSceneContainer3dResource>("PhSceneContainer3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhResourceContainer>()
       .type_meta("extensions", "glb gltf fbx obj")

@@ -66,6 +66,7 @@ void PhMediaAudioNode::process() {
 
 PH_REGISTRATION {
   PhType<PhMediaAudioNode>("PhMediaAudioNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Audio")

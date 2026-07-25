@@ -49,6 +49,7 @@ void PhRandomNode::onStart() {
 
 PH_REGISTRATION {
   PhType<PhRandomNode>("PhRandomNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Math")

@@ -167,6 +167,7 @@ void PhGridRendererComponent3d::onStop() {
 
 PH_REGISTRATION {
   PhType<PhGridRendererComponent3d>("PhGridRendererComponent3d")
+      .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .property(
@@ -178,7 +179,8 @@ PH_REGISTRATION {
           [](const PhGridRendererComponent3d &g) { return g.getFarFade(); },
           [](PhGridRendererComponent3d &g, float v) { g.setFarFade(v); })
       .property(
-          "plane", [](const PhGridRendererComponent3d &g) { return g.getPlane(); },
+          "plane",
+          [](const PhGridRendererComponent3d &g) { return g.getPlane(); },
           [](PhGridRendererComponent3d &g, int v) { g.setPlane(v); })
       .property(
           "axisAligned",

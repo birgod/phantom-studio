@@ -3,6 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhPlugin>("PhPlugin")
+      .module("Phantom.Plugin")
       .method("initialize", &PhPlugin::initialize)
       .method("finalize", &PhPlugin::finalize);
 }

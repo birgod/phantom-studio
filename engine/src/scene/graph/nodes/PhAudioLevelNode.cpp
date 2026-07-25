@@ -56,6 +56,7 @@ void PhAudioLevelNode::process() {
 
 PH_REGISTRATION {
   PhType<PhAudioLevelNode>("PhAudioLevelNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Audio")

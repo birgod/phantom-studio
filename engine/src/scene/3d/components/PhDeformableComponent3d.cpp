@@ -258,21 +258,25 @@ void PhDeformableComponent3d::onLoad() {
 
 PH_REGISTRATION {
   PhEnum<PhPhysicsDeformableSelfCollision>("PhPhysicsDeformableSelfCollision")
+      .module("Phantom.Scene3d")
       .value("None", PhPhysicsDeformableSelfCollision::None)
       .value("Narrow", PhPhysicsDeformableSelfCollision::Narrow)
       .value("Bvh", PhPhysicsDeformableSelfCollision::Bvh)
       .value("Sap", PhPhysicsDeformableSelfCollision::Sap)
       .value("Automatic", PhPhysicsDeformableSelfCollision::Automatic);
   PhEnum<PhPhysicsDeformableElastic2d>("PhPhysicsDeformableElastic2d")
+      .module("Phantom.Scene3d")
       .value("None", PhPhysicsDeformableElastic2d::None)
       .value("Bend", PhPhysicsDeformableElastic2d::Bend)
       .value("Stretch", PhPhysicsDeformableElastic2d::Stretch)
       .value("Both", PhPhysicsDeformableElastic2d::Both);
   PhEnum<PhPhysicsDeformableDof>("PhPhysicsDeformableDof")
+      .module("Phantom.Scene3d")
       .value("Vertex", PhPhysicsDeformableDof::Vertex)
       .value("Trilinear", PhPhysicsDeformableDof::Trilinear)
       .value("Quadratic", PhPhysicsDeformableDof::Quadratic);
   PhType<PhDeformableComponent3d>("PhDeformableComponent3d")
+      .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta("nodePreset", "Deformable")

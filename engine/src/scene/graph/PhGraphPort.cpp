@@ -109,6 +109,7 @@ uint64_t PhGraphPort::revision() const { return _impl->revision; }
 
 PH_REGISTRATION {
   PhType<PhGraphPort>("PhGraphPort")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhObject>()
       .property(

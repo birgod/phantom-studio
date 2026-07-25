@@ -227,6 +227,7 @@ uint16_t PhMcpServer::httpPort() const {
 
 PH_REGISTRATION {
   PhType<PhMcpServer>("PhMcpServer")
+      .module("Phantom.AI")
       .base_class<PhSubsystem>()
       .method("setServerInfo", &PhMcpServer::setServerInfo)
       .parameter_names({"name", "version"})

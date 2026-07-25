@@ -1,6 +1,8 @@
 #pragma once
 
 #include "PhEnumInfo.hpp"
+#include "PhModuleInfo.hpp"
+#include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <type_traits>
 
@@ -24,6 +26,13 @@ public:
   PhEnum &value_meta(std::string_view key, PhVariant meta) {
     if (_lastValue)
       _lastValue->addMetadata(key, std::move(meta));
+    return *this;
+  }
+
+  // Declares which namespace this enum belongs to, mirroring PhType::module().
+  PhEnum &module(std::string_view name) {
+    if (PhTypeInfo *type = PhTypeRegistry::getType<E>())
+      PhTypeRegistry::registerModule(name)->addType(type);
     return *this;
   }
 

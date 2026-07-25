@@ -134,7 +134,8 @@ void PhVisionNode::runJob() {
     return;
   }
   if (!provider->supportsVision()) {
-    _impl->resultError = "provider does not support vision: " + provider->name();
+    _impl->resultError =
+        "provider does not support vision: " + provider->name();
     return;
   }
 
@@ -189,6 +190,7 @@ void PhVisionNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhVisionNode>("PhVisionNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta("category", "AI")

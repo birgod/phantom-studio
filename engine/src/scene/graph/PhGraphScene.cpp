@@ -545,6 +545,7 @@ void PhGraphScene::onSceneUpdate(double deltaTime) {
 
 PH_REGISTRATION {
   PhType<PhGraphScene>("PhGraphScene")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhScene>()
       .type_meta("sceneKind", "Graph")

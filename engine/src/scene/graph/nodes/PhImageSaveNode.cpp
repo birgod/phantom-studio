@@ -58,6 +58,7 @@ void PhImageSaveNode::process() {
 
 PH_REGISTRATION {
   PhType<PhImageSaveNode>("PhImageSaveNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Image")

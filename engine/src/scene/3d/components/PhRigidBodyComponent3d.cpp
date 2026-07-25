@@ -287,16 +287,19 @@ void PhRigidBodyComponent3d::setInertiaRotation(const PhQuaternionf &rotation) {
 
 PH_REGISTRATION {
   PhEnum<PhPhysicsBodyMotion>("PhPhysicsBodyMotion")
+      .module("Phantom.Scene3d")
       .value("Static", PhPhysicsBodyMotion::Static)
       .value("Kinematic", PhPhysicsBodyMotion::Kinematic)
       .value("Dynamic", PhPhysicsBodyMotion::Dynamic);
 
   PhEnum<PhPhysicsFluidModel>("PhPhysicsFluidModel")
+      .module("Phantom.Scene3d")
       .value("Disabled", PhPhysicsFluidModel::Disabled)
       .value("Drag", PhPhysicsFluidModel::Drag)
       .value("Aerodynamic", PhPhysicsFluidModel::Aerodynamic);
 
   PhEnum<PhPhysicsLockFlag>("PhPhysicsLockFlag")
+      .module("Phantom.Scene3d")
       .value("None", PhPhysicsLockFlag::None)
       .value("PositionX", PhPhysicsLockFlag::PositionX)
       .value("PositionY", PhPhysicsLockFlag::PositionY)
@@ -306,6 +309,7 @@ PH_REGISTRATION {
       .value("RotationZ", PhPhysicsLockFlag::RotationZ);
 
   PhType<PhRigidBodyComponent3d>("PhRigidBodyComponent3d")
+      .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta("nodePreset", "Rigid Body")

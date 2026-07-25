@@ -134,6 +134,7 @@ bool PhSoundServer::isDeviceOpen() const { return _impl->stream != nullptr; }
 
 PH_REGISTRATION {
   PhType<PhSoundServer>("PhSoundServer")
+      .module("Phantom.Sound")
       .base_class<PhSubsystem>()
       .base_class<PhObject>()
       .method("isDeviceOpen", &PhSoundServer::isDeviceOpen);

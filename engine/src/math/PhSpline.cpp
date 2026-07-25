@@ -3,6 +3,7 @@
 
 PH_REGISTRATION {
   PhEnum<PhSplineInterpolation>("PhSplineInterpolation")
+      .module("Phantom.Math")
       .value("Linear", PhSplineInterpolation::Linear)
       .value("Bezier", PhSplineInterpolation::Bezier)
       .value("CatmullRom", PhSplineInterpolation::CatmullRom)
@@ -11,6 +12,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhSplineKnot2f>("PhSplineKnot2f")
+      .module("Phantom.Math")
       .constructor<>()
       .property(
           "position", [](const PhSplineKnot2f &k) { return k.position; },
@@ -25,6 +27,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhSplineKnot3f>("PhSplineKnot3f")
+      .module("Phantom.Math")
       .constructor<>()
       .property(
           "position", [](const PhSplineKnot3f &k) { return k.position; },
@@ -39,6 +42,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhSpline2f>("PhSpline2f")
+      .module("Phantom.Math")
       .constructor<>()
       .property(
           "interpolation",
@@ -57,6 +61,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhSpline3f>("PhSpline3f")
+      .module("Phantom.Math")
       .constructor<>()
       .property(
           "interpolation",

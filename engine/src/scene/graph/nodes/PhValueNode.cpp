@@ -31,6 +31,7 @@ void PhValueNode::process() {
 
 PH_REGISTRATION {
   PhType<PhValueNode>("PhValueNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Math")

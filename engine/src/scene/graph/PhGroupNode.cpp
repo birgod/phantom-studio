@@ -163,7 +163,7 @@ void PhGroupNode::renameSlot(const std::string &slotId,
 }
 
 void PhGroupNode::retypeSlot(const std::string &slotId,
-                            const std::string &dataType) {
+                             const std::string &dataType) {
   auto it = std::find_if(_impl->slots.begin(), _impl->slots.end(),
                          [&](const auto &s) { return s.id == slotId; });
   if (it == _impl->slots.end())
@@ -289,6 +289,7 @@ void PhGroupNode::process() {}
 
 PH_REGISTRATION {
   PhType<PhGroupNode>("PhGroupNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .constructor<const std::string &>()
       .base_class<PhGraphNode>();

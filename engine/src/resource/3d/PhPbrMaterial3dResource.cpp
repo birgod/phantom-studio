@@ -16,8 +16,8 @@
 #include "PhTextureResource.hpp"
 #include <cstring>
 #include <map>
-#include <tuple>
 #include <string>
+#include <tuple>
 #include <utility>
 
 // GPU fragment uniform block — must match pbr.frag MaterialBlock (std140, 128
@@ -130,8 +130,8 @@ void PhPbrMaterial3dResource::setDoubleSided(bool v) {
   if (_impl->doubleSided == v)
     return;
   _impl->doubleSided = v;
-  // Cull state selects a different cached pipeline variant; drop the view so the
-  // next bind re-resolves it.
+  // Cull state selects a different cached pipeline variant; drop the view so
+  // the next bind re-resolves it.
   _impl->pipeline = nullptr;
   notifyPropertyChanged("doubleSided");
 }
@@ -211,7 +211,8 @@ namespace {
 // its uniforms/textures differ), so one pipeline is shared by all of them
 // instead of built per material -- a scene of 52 textured cards then binds one
 // pipeline object, not 52. Keyed by the only things that change the pipeline:
-// back-face culling and MSAA. The white fallback texture is shared the same way.
+// back-face culling and MSAA. The white fallback texture is shared the same
+// way.
 struct PbrPipelineEntry {
   std::unique_ptr<PhGpuShader> shader;
   std::shared_ptr<PhGpuPipeline> pipeline;
@@ -219,7 +220,8 @@ struct PbrPipelineEntry {
 
 struct PbrPipelineCache {
   // Key: (doubleSided, transparent, sampleCount).
-  std::map<std::tuple<bool, bool, PhGpuSampleCount>, PbrPipelineEntry> pipelines;
+  std::map<std::tuple<bool, bool, PhGpuSampleCount>, PbrPipelineEntry>
+      pipelines;
   std::shared_ptr<PhTextureResource> fallbackTex;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
@@ -319,8 +321,8 @@ bool PhPbrMaterial3dResource::ensurePipeline() {
     desc.sampleCount = std::get<2>(key);
     desc.cullMode = !std::get<0>(key); // cull back faces when single-sided
     desc.depthTestEnable = true;
-    // Transparent surfaces test depth (hidden behind opaque geometry) but do not
-    // write it, so overlapping alpha layers all composite instead of one
+    // Transparent surfaces test depth (hidden behind opaque geometry) but do
+    // not write it, so overlapping alpha layers all composite instead of one
     // occluding the rest, and blend over what is already in the target.
     const bool transparent = std::get<1>(key);
     desc.depthWriteEnable = !transparent;
@@ -452,6 +454,7 @@ void PhPbrMaterial3dResource::onDisable() {
 
 PH_REGISTRATION {
   PhType<PhPbrMaterial3dResource>("PhPbrMaterial3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhMaterial3dResource>()
       .property("baseColor", &PhPbrMaterial3dResource::getBaseColor,

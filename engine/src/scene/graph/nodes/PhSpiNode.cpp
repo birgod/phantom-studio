@@ -122,6 +122,7 @@ void PhSpiNode::process() {
 
 PH_REGISTRATION {
   PhType<PhSpiNode>("PhSpiNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Peripheral")

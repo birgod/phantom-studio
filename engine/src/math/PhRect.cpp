@@ -3,6 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhRectf>("PhRectf")
+      .module("Phantom.Math")
       .constructor<>()
       .constructor<float, float, float, float>()
       .property(
@@ -18,6 +19,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhRecti>("PhRecti")
+      .module("Phantom.Math")
       .constructor<>()
       .constructor<int, int, int, int>()
       .property(

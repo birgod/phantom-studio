@@ -196,6 +196,7 @@ void *PhGpuDevice::nativeDevice() const { return _impl->device; }
 
 PH_REGISTRATION {
   PhType<PhGpuDevice>("PhGpuDevice")
+      .module("Phantom.Gpu")
       .constructor<>()
       .method("initialize", &PhGpuDevice::initialize)
       .method("finalize", &PhGpuDevice::finalize)

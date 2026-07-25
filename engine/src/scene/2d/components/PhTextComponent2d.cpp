@@ -19,7 +19,7 @@ struct PhTextComponent2d::Impl {
 
   PhResourceRef<PhFontResource> font;
   PhTextMaterial2d material; // holds the fill colour
-  PhShape2d shape;           // glyph triangles normalized to the node [0,1] frame
+  PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
 
   PhObject::PropertyChangeConnectionId nodeSizeConnection = 0;
@@ -174,7 +174,8 @@ void PhTextComponent2d::syncFontSizeToNode() {
   if (!std::isfinite(fitted))
     return;
 
-  const int fontSize = std::max(1, static_cast<int>(std::floor(fitted + 1e-4f)));
+  const int fontSize =
+      std::max(1, static_cast<int>(std::floor(fitted + 1e-4f)));
   if (_impl->fontSize != fontSize) {
     _impl->fontSize = fontSize;
     _impl->dirty = true;
@@ -253,6 +254,7 @@ void PhTextComponent2d::onUnload() { _impl->font.setActive(false); }
 
 PH_REGISTRATION {
   PhType<PhTextComponent2d>("PhTextComponent2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Text")
@@ -266,7 +268,8 @@ PH_REGISTRATION {
       .property("text", &PhTextComponent2d::getText,
                 &PhTextComponent2d::setText)
       // Stored as a resource reference (id), resolved on load.
-      .property("font", &PhTextComponent2d::getFont, &PhTextComponent2d::setFont)
+      .property("font", &PhTextComponent2d::getFont,
+                &PhTextComponent2d::setFont)
       .property("fontSize", &PhTextComponent2d::getFontSize,
                 &PhTextComponent2d::setFontSize)
       .property(

@@ -3,6 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhTransformf>("PhTransformf")
+      .module("Phantom.Math")
       .constructor<>()
       .constructor<const PhVector3f &, const PhQuaternionf &,
                    const PhVector3f &>()

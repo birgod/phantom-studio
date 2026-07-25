@@ -229,6 +229,7 @@ PhPhysicsFluidForces phPhysicsFluidForces(const PhPhysicsBodyDesc &body,
 
 PH_REGISTRATION {
   PhType<PhPhysicsTendonAttachment>("PhPhysicsTendonAttachment")
+      .module("Phantom.Physics")
       .constructor<>()
       .property(
           "bodyId", [](const PhPhysicsTendonAttachment &a) { return a.bodyId; },
@@ -249,6 +250,7 @@ PH_REGISTRATION {
 
 PH_REGISTRATION {
   PhType<PhPhysicsTendonJointTerm>("PhPhysicsTendonJointTerm")
+      .module("Phantom.Physics")
       .constructor<>()
       .property(
           "jointId",

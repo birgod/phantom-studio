@@ -97,7 +97,8 @@ bool PhModelInferNode::prepareJob() {
   ptrs.reserve(_impl->inputPorts.size());
   for (const auto &name : _impl->inputPorts) {
     PhGraphPort *port = findInput(name);
-    std::shared_ptr<PhTensor> t = port ? port->value().getAs<PhTensor>() : nullptr;
+    std::shared_ptr<PhTensor> t =
+        port ? port->value().getAs<PhTensor>() : nullptr;
     if (!t)
       return false;
     ptrs.push_back(t.get());
@@ -134,6 +135,7 @@ void PhModelInferNode::onProcessTick() {
 
 PH_REGISTRATION {
   PhType<PhModelInferNode>("PhModelInferNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta("category", "ML")

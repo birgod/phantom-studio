@@ -206,6 +206,7 @@ void PhUnlitMaterial3dResource::onDisable() {
 
 PH_REGISTRATION {
   PhType<PhUnlitMaterial3dResource>("PhUnlitMaterial3dResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhMaterial3dResource>()
       .property("baseColor", &PhUnlitMaterial3dResource::getBaseColor,

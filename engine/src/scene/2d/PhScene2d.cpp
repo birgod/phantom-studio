@@ -445,6 +445,7 @@ std::vector<PhObject *> PhScene2d::collectObjects() const {
 
 PH_REGISTRATION {
   PhType<PhScene2d>("PhScene2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhScene>()
       .type_meta("sceneKind", "2D")

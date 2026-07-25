@@ -50,6 +50,7 @@ void PhNextTickNode::onStart() {
 
 PH_REGISTRATION {
   PhType<PhNextTickNode>("PhNextTickNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Time")

@@ -106,6 +106,7 @@ bool PhImageTextureResource::loadSource(const std::string &path) {
 
 PH_REGISTRATION {
   PhType<PhImageTextureResource>("PhImageTextureResource")
+      .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhTextureResource>()
       .type_meta("extensions", "png jpg jpeg bmp tga")

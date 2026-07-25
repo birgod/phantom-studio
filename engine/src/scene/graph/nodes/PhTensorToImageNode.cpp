@@ -62,6 +62,7 @@ void PhTensorToImageNode::process() {
 
 PH_REGISTRATION {
   PhType<PhTensorToImageNode>("PhTensorToImageNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "ML")

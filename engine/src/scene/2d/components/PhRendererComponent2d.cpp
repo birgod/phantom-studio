@@ -30,7 +30,7 @@ struct VertUniform {
 } // namespace
 
 struct PhRendererComponent2d::Impl {
-  PhSpriteMaterial2d defaultMaterial; // used when no material provider
+  PhSpriteMaterial2d defaultMaterial;   // used when no material provider
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f}; // universal colour modulation
   PhShape2d defaultShape = PhShape2d::rect();
 
@@ -53,15 +53,17 @@ struct PhRendererComponent2d::Impl {
   std::unique_ptr<PhGpuTexture> whiteTexture;
   std::unique_ptr<PhGpuSampler> whiteSampler;
 
-  PhGpuPipeline *ensurePipeline(const PhMaterial2d &mat, PhVertexLayout2d layout);
+  PhGpuPipeline *ensurePipeline(const PhMaterial2d &mat,
+                                PhVertexLayout2d layout);
   // Upload `shape`, mirroring UVs of PosUV geometry per flipH/flipV so flip
   // applies to any shape (rect or warp), not just the default rect.
   bool uploadShape(const PhShape2d &shape, bool flipH, bool flipV);
   bool ensureWhite();
 };
 
-PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
-    const PhMaterial2d &mat, PhVertexLayout2d layout) {
+PhGpuPipeline *
+PhRendererComponent2d::Impl::ensurePipeline(const PhMaterial2d &mat,
+                                            PhVertexLayout2d layout) {
   const char *layoutTag = layout == PhVertexLayout2d::PosUV      ? "/uv"
                           : layout == PhVertexLayout2d::PosAlpha ? "/alpha"
                                                                  : "/pos";
@@ -99,8 +101,9 @@ PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
     PhGpuVertexAttribute second;
     second.location = 1;
     second.binding = 0;
-    second.format = layout == PhVertexLayout2d::PosUV ? PhGpuVertexFormat::Float2
-                                                      : PhGpuVertexFormat::Float;
+    second.format = layout == PhVertexLayout2d::PosUV
+                        ? PhGpuVertexFormat::Float2
+                        : PhGpuVertexFormat::Float;
     second.offset = sizeof(float) * 2;
     desc.vertexAttributes.push_back(second);
   }
@@ -287,8 +290,8 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
     shape = &_impl->defaultShape;
 
   auto *mp = node->getComponent<PhMaterialProvider2d>();
-  PhMaterial2d *material = (mp && mp->material()) ? mp->material()
-                                                  : &_impl->defaultMaterial;
+  PhMaterial2d *material =
+      (mp && mp->material()) ? mp->material() : &_impl->defaultMaterial;
 
   auto *pipeline = _impl->ensurePipeline(*material, shape->layout);
   if (!pipeline)
@@ -340,6 +343,7 @@ void PhRendererComponent2d::onStop() {
 
 PH_REGISTRATION {
   PhType<PhRendererComponent2d>("PhRendererComponent2d")
+      .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
       .type_meta("nodePreset", "Renderer")

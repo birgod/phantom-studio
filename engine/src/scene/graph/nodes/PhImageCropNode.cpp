@@ -67,6 +67,7 @@ void PhImageCropNode::process() {
 
 PH_REGISTRATION {
   PhType<PhImageCropNode>("PhImageCropNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Image")

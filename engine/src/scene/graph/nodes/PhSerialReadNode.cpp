@@ -91,8 +91,8 @@ void PhSerialReadNode::onStart() {
   if (!server || _impl->path.empty())
     return;
   _impl->server = server;
-  _impl->subscription =
-      server->subscribe(_impl->path, _impl->config, [this](const std::string &chunk) {
+  _impl->subscription = server->subscribe(
+      _impl->path, _impl->config, [this](const std::string &chunk) {
         std::lock_guard<std::mutex> lock(_impl->mutex);
         _impl->data = chunk;
         for (char c : chunk) {
@@ -134,6 +134,7 @@ void PhSerialReadNode::process() {
 
 PH_REGISTRATION {
   PhType<PhSerialReadNode>("PhSerialReadNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Serial")
@@ -149,7 +150,9 @@ PH_REGISTRATION {
           [](PhSerialReadNode &n, int v) { n.setDataBits(v); })
       .property(
           "parity",
-          [](const PhSerialReadNode &n) { return static_cast<int>(n.parity()); },
+          [](const PhSerialReadNode &n) {
+            return static_cast<int>(n.parity());
+          },
           [](PhSerialReadNode &n, int v) {
             n.setParity(static_cast<PhSerialParity>(v));
           })

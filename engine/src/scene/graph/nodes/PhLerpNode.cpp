@@ -23,6 +23,7 @@ void PhLerpNode::process() {
 
 PH_REGISTRATION {
   PhType<PhLerpNode>("PhLerpNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Math");

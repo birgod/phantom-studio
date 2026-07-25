@@ -3,6 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhConsoleEntry>("PhConsoleEntry")
+      .module("Phantom.Scripting")
       .constructor<>()
       .property("sequence", &PhConsoleEntry::sequence)
       .property("language", &PhConsoleEntry::language)
@@ -14,6 +15,7 @@ PH_REGISTRATION {
       .property("diagnostic", &PhConsoleEntry::diagnostic);
 
   PhType<PhConsoleSnapshot>("PhConsoleSnapshot")
+      .module("Phantom.Scripting")
       .constructor<>()
       .property("entries", &PhConsoleSnapshot::entries)
       .property("nextSequence", &PhConsoleSnapshot::nextSequence);

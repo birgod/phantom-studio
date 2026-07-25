@@ -182,6 +182,7 @@ void PhWebSocketServerNode::publishSendResult() {
 
 PH_REGISTRATION {
   PhType<PhWebSocketServerNode>("PhWebSocketServerNode")
+      .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta("category", "Network")
