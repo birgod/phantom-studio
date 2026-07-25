@@ -43,7 +43,7 @@
 #include <PhScene3dArchive.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhThumbnailServer.hpp>
+#include <PhPreviewServer.hpp>
 #include <PhVector.hpp>
 #include <QAction>
 #include <QCloseEvent>
@@ -445,7 +445,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
   _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _assetModel->setThumbnailServer(engine.getSubsystem<PhThumbnailServer>());
+  _assetModel->setPreviewServer(engine.getSubsystem<PhPreviewServer>());
   _outlinerModel->setSceneServer(engine.getSubsystem<PhSceneServer>());
   _outlinerModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
   _outlinerModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
@@ -1767,7 +1767,7 @@ void PhMainWindow::applyProjectToUi() {
   auto &engine = PhEngine::getInstance();
   _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
   _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _assetModel->setThumbnailServer(engine.getSubsystem<PhThumbnailServer>());
+  _assetModel->setPreviewServer(engine.getSubsystem<PhPreviewServer>());
   _outlinerModel->setSceneServer(engine.getSubsystem<PhSceneServer>());
   _outlinerModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
   _outlinerModel->setResourceServer(engine.getSubsystem<PhResourceServer>());

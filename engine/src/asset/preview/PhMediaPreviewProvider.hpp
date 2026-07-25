@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhThumbnailProvider.hpp"
+#include "PhPreviewProvider.hpp"
 
 // Thumbnails for video files (PhMediaSourceResource and derived): decode one
 // frame near the start as the poster.
-class PH_API PhMediaThumbnailProvider : public PhThumbnailProvider {
+class PH_API PhMediaPreviewProvider : public PhPreviewProvider {
 public:
+  std::string surface() const override { return "video"; }
   std::shared_ptr<PhImage> generate(const PhAsset &asset,
                                     const std::string &sourcePath,
                                     int size) override;

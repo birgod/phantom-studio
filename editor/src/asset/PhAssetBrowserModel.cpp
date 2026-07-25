@@ -9,7 +9,7 @@
 #include <PhFilePath.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
-#include <PhThumbnailServer.hpp>
+#include <PhPreviewServer.hpp>
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
@@ -161,7 +161,7 @@ void PhAssetBrowserModel::resort() {
 
 void PhAssetBrowserModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
 void PhAssetBrowserModel::setAssetServer(PhAssetServer *as) { _as = as; }
-void PhAssetBrowserModel::setThumbnailServer(PhThumbnailServer *ts) {
+void PhAssetBrowserModel::setPreviewServer(PhPreviewServer *ts) {
   _ts = ts;
 }
 

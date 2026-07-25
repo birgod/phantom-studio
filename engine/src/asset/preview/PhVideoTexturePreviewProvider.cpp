@@ -1,16 +1,16 @@
-#include "PhVideoTextureThumbnailProvider.hpp"
+#include "PhVideoTexturePreviewProvider.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
 #include "PhFilePath.hpp"
+#include "PhMediaPreviewProvider.hpp"
 #include "PhMediaSourceResource.hpp"
-#include "PhMediaThumbnailProvider.hpp"
 #include "PhResourceServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVideoTextureResource.hpp"
 
-std::shared_ptr<PhImage> PhVideoTextureThumbnailProvider::generate(
+std::shared_ptr<PhImage> PhVideoTexturePreviewProvider::generate(
     const PhAsset &asset, const std::string &sourcePath, int size) {
   auto &engine = PhEngine::getInstance();
   auto *rs = engine.getSubsystem<PhResourceServer>();
@@ -31,6 +31,6 @@ std::shared_ptr<PhImage> PhVideoTextureThumbnailProvider::generate(
   const std::string mediaPath = source->getSourcePath();
   if (mediaPath.empty())
     return nullptr;
-  return PhMediaThumbnailProvider::decodePosterFrame(
+  return PhMediaPreviewProvider::decodePosterFrame(
       PhFilePath::resolveString(mediaPath));
 }

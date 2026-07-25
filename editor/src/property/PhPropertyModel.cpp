@@ -25,6 +25,7 @@
 #include <PhNode3d.hpp>
 #include <PhNodePreset.hpp>
 #include <PhObject.hpp>
+#include <PhPreviewServer.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
 #include <PhRemoveComponentCommand.hpp>
@@ -38,7 +39,6 @@
 #include <PhScriptResource.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTextureResource.hpp>
-#include <PhThumbnailServer.hpp>
 #include <PhTransform.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -1228,15 +1228,6 @@ QString versionedFileUrl(const QString &filePath) {
              QFileInfo(filePath).lastModified().toMSecsSinceEpoch());
 }
 
-// The preview surface a type declares via type_meta("assetPreview"), resolved
-// through its base-class chain. Types that declare nothing fall back to the
-// static image viewer.
-QString previewKindFor(const std::string &typeName) {
-  const std::string &preview = PhAssetTypes::describe(typeName).preview;
-  return preview.empty() ? QStringLiteral("image")
-                         : QString::fromStdString(preview);
-}
-
 } // namespace
 
 void PhPropertyModel::updatePreview() {
@@ -1248,7 +1239,7 @@ void PhPropertyModel::updatePreview() {
   if (assetPath != _previewAssetPath)
     resetInteractivePreview();
   auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+  auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
   const PhAsset *asset = (!assetPath.isEmpty() && as)
                              ? as->getByPath(assetPath.toStdString())
                              : nullptr;
@@ -1268,7 +1259,10 @@ void PhPropertyModel::updatePreview() {
     }
   }
   if (asset) {
-    kind = previewKindFor(asset->typeName);
+    // The preview server owns surface resolution: the bound provider first,
+    // then the type's declared metadata. One answer for every consumer.
+    kind = ts ? QString::fromStdString(ts->previewSurfaceFor(*asset))
+              : QStringLiteral("image");
     const QFileInfo sourceInfo(
         QString::fromStdString(PhAssetServer::resolveSource(*asset)));
     if (sourceInfo.isFile())
@@ -1438,7 +1432,7 @@ void PhPropertyModel::stepTexturePreview() {
   if (!_lastTextureFrame) {
     auto *as =
         _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+    auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
     const PhAsset *asset =
         as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
     if (asset && ts)
@@ -1459,7 +1453,7 @@ void PhPropertyModel::stepWebCamPreview() {
   if (!_lastWebCamFrame) {
     auto *as =
         _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+    auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
     const PhAsset *asset =
         as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
     if (asset && ts)

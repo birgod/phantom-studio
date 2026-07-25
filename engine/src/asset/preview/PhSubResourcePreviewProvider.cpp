@@ -1,4 +1,4 @@
-#include "PhSubResourceThumbnailProvider.hpp"
+#include "PhSubResourcePreviewProvider.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
@@ -9,17 +9,17 @@
 #include "PhScene3dPreview.hpp"
 #include "PhTextureResource.hpp"
 
-struct PhSubResourceThumbnailProvider::Impl {
+struct PhSubResourcePreviewProvider::Impl {
   PhMaterial3dPreview materialPreview;
   PhScene3dPreview meshPreview;
 };
 
-PhSubResourceThumbnailProvider::PhSubResourceThumbnailProvider()
+PhSubResourcePreviewProvider::PhSubResourcePreviewProvider()
     : _impl(std::make_unique<Impl>()) {}
 
-PhSubResourceThumbnailProvider::~PhSubResourceThumbnailProvider() = default;
+PhSubResourcePreviewProvider::~PhSubResourcePreviewProvider() = default;
 
-std::shared_ptr<PhImage> PhSubResourceThumbnailProvider::generate(
+std::shared_ptr<PhImage> PhSubResourcePreviewProvider::generate(
     const PhAsset &asset, const std::string &sourcePath, int size) {
   auto &engine = PhEngine::getInstance();
   auto *rs = engine.getSubsystem<PhResourceServer>();

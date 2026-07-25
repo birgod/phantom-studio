@@ -1,4 +1,4 @@
-#include "PhAudioThumbnailProvider.hpp"
+#include "PhAudioPreviewProvider.hpp"
 #include "PhAudioClipResource.hpp"
 #include "PhImage.hpp"
 #include "PhMediaDecoder.hpp"
@@ -17,8 +17,8 @@ constexpr double kMaxDecodeSeconds = 600.0;
 } // namespace
 
 std::shared_ptr<PhImage>
-PhAudioThumbnailProvider::generate(const PhAsset &asset,
-                                   const std::string &sourcePath, int size) {
+PhAudioPreviewProvider::generate(const PhAsset &asset,
+                                 const std::string &sourcePath, int size) {
   PhMediaDecoder decoder;
   if (!decoder.open(sourcePath, false, true))
     return nullptr;

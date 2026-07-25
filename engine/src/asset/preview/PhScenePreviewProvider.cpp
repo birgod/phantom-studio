@@ -1,0 +1,26 @@
+#include "PhScenePreviewProvider.hpp"
+#include "PhScene3d.hpp"
+#include "PhScene3dPreview.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+
+// The preview session (and its GPU targets) is reused across jobs; the
+// provider only ever runs on the single main-thread drain.
+struct PhScenePreviewProvider::Impl {
+  PhScene3dPreview preview;
+};
+
+PhScenePreviewProvider::PhScenePreviewProvider()
+    : _impl(std::make_unique<Impl>()) {}
+
+PhScenePreviewProvider::~PhScenePreviewProvider() = default;
+
+std::shared_ptr<PhImage>
+PhScenePreviewProvider::generate(const PhAsset &asset,
+                                 const std::string &sourcePath, int size) {
+  if (!_impl->preview.openScene(sourcePath))
+    return nullptr;
+  auto frame = _impl->preview.render(size);
+  _impl->preview.close();
+  return frame;
+}

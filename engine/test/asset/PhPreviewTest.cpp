@@ -16,6 +16,8 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
+#include <PhPreviewProvider.hpp>
+#include <PhPreviewServer.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhRenderTextureResource.hpp>
 #include <PhResourceServer.hpp>
@@ -24,8 +26,6 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3dResource.hpp>
-#include <PhThumbnailProvider.hpp>
-#include <PhThumbnailServer.hpp>
 #include <PhToolCatalog.hpp>
 #include <chrono>
 #include <filesystem>
@@ -37,10 +37,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
-class PhThumbnailTest : public ::testing::Test {
+class PhPreviewTest : public ::testing::Test {
 protected:
   fs::path _dir;
-  PhThumbnailServer _server;
+  PhPreviewServer _server;
 
   void SetUp() override {
     _dir = fs::temp_directory_path() / "ph_thumbnail_test";
@@ -82,7 +82,7 @@ protected:
 
 } // namespace
 
-TEST_F(PhThumbnailTest, GeneratesAspectFitImageThumbnail) {
+TEST_F(PhPreviewTest, GeneratesAspectFitImageThumbnail) {
   const PhAsset asset = makeImageAsset(300, 200);
   EXPECT_TRUE(_server.supports(asset));
   EXPECT_TRUE(_server.cachedPath(asset, 128).empty());
@@ -98,7 +98,7 @@ TEST_F(PhThumbnailTest, GeneratesAspectFitImageThumbnail) {
   EXPECT_NEAR(thumbnail.getPixel(64, 40).g, 0.0f, 0.02f);
 }
 
-TEST_F(PhThumbnailTest, CachesUntilSourceChanges) {
+TEST_F(PhPreviewTest, CachesUntilSourceChanges) {
   const PhAsset asset = makeImageAsset(300, 200);
   const std::string written = generate(asset, 128);
   ASSERT_FALSE(written.empty());
@@ -116,7 +116,7 @@ TEST_F(PhThumbnailTest, CachesUntilSourceChanges) {
   EXPECT_FALSE(fs::exists(PhFilePath::fromUtf8(written)));
 }
 
-TEST_F(PhThumbnailTest, SweepCacheRemovesOrphans) {
+TEST_F(PhPreviewTest, SweepCacheRemovesOrphans) {
   const PhAsset asset = makeImageAsset(64, 64);
   const std::string keepPath = generate(asset, 128);
   ASSERT_FALSE(keepPath.empty());
@@ -145,7 +145,7 @@ TEST_F(PhThumbnailTest, SweepCacheRemovesOrphans) {
   EXPECT_FALSE(fs::exists(PhFilePath::fromUtf8(gonePath)));
 }
 
-TEST_F(PhThumbnailTest, RejectsUnsupportedTypes) {
+TEST_F(PhPreviewTest, RejectsUnsupportedTypes) {
   PhAsset asset = makeImageAsset(32, 32);
   asset.typeName = "PhCollisionShapeResource"; // no provider handles this
   EXPECT_FALSE(_server.supports(asset));
@@ -156,7 +156,7 @@ TEST_F(PhThumbnailTest, RejectsUnsupportedTypes) {
 namespace {
 
 // Main-thread routing probe: bound to a type name, generates a solid frame.
-class TestMainThreadProvider : public PhThumbnailProvider {
+class TestMainThreadProvider : public PhPreviewProvider {
 public:
   bool needsMainThread() const override { return true; }
   std::shared_ptr<PhImage> generate(const PhAsset &, const std::string &,
@@ -167,7 +167,7 @@ public:
 
 } // namespace
 
-TEST_F(PhThumbnailTest, MainThreadJobsDrainInUpdate) {
+TEST_F(PhPreviewTest, MainThreadJobsDrainInUpdate) {
   PhAsset asset = makeImageAsset(32, 32);
   asset.typeName = "TestMainThreadType";
   EXPECT_FALSE(_server.supports(asset));
@@ -217,7 +217,7 @@ TEST(PhThumbnailScene3d, RendersObjCube) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(objPath);
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+  auto *server = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
   ASSERT_NE(server, nullptr);
   ASSERT_TRUE(server->supports(asset));
 
@@ -276,7 +276,7 @@ TEST(PhThumbnailSubResource, RendersContainerMesh) {
   auto &engine = PhEngine::getInstance();
   auto *as = engine.getSubsystem<PhAssetServer>();
   auto *rs = engine.getSubsystem<PhResourceServer>();
-  auto *server = engine.getSubsystem<PhThumbnailServer>();
+  auto *server = engine.getSubsystem<PhPreviewServer>();
   ASSERT_TRUE(as && rs && server);
   ASSERT_TRUE(as->loadAsset(PhFilePath::toUtf8(assetPath)));
   ASSERT_TRUE(as->openAssetById(owner.id, rs));
@@ -343,7 +343,7 @@ TEST(PhThumbnailScene, RendersSavedScene) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+  auto *server = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
   ASSERT_TRUE(server && server->supports(asset));
 
   std::string written;
@@ -392,7 +392,7 @@ TEST(PhThumbnailScene2d, RendersSavedScene) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+  auto *server = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
   ASSERT_TRUE(server && server->supports(asset));
 
   std::string written;
@@ -534,4 +534,103 @@ TEST(PhThumbnailMaterial, RendersMaterialBall) {
   EXPECT_GT(center.r, center.b);
 
   PhEngine::getInstance().finalize();
+}
+
+// ── Provider unification ────────────────────────────────────────────────────
+
+namespace {
+
+// One provider answers both questions: which viewer, and what the static image
+// looks like. Registering it is the only step needed to make a type
+// previewable.
+class SurfaceProvider : public PhPreviewProvider {
+public:
+  uint32_t bumpedVersion = 1;
+
+  std::string surface() const override { return "gauge"; }
+  uint32_t version() const override { return bumpedVersion; }
+  std::shared_ptr<PhImage> generate(const PhAsset &, const std::string &,
+                                    int size) override {
+    return PhImage::createSolid(size, size, PhColor(1.0f, 0.0f, 1.0f));
+  }
+};
+
+// A live-only family: declares a viewer, renders nothing offline.
+class LiveOnlyProvider : public PhPreviewProvider {
+public:
+  std::string surface() const override { return "gauge-live"; }
+};
+
+} // namespace
+
+TEST_F(PhPreviewTest, ProviderAnswersSurfaceAndStaticRender) {
+  PhAsset asset = makeImageAsset(32, 32);
+  asset.typeName = "GaugeResource";
+  // With no provider bound the surface falls back to the static image viewer.
+  EXPECT_EQ(_server.previewSurfaceFor(asset), "image");
+
+  _server.registerProvider("GaugeResource",
+                           std::make_shared<SurfaceProvider>());
+  EXPECT_EQ(_server.previewSurfaceFor(asset), "gauge");
+  EXPECT_TRUE(_server.supports(asset));
+
+  const std::string written = generate(asset, 64);
+  ASSERT_FALSE(written.empty());
+  PhImage thumbnail(written.c_str());
+  EXPECT_TRUE(thumbnail.isValid());
+}
+
+// A family with no offline render still declares its viewer.
+TEST_F(PhPreviewTest, LiveOnlyProviderDeclaresSurfaceWithoutRendering) {
+  PhAsset asset = makeImageAsset(32, 32);
+  asset.typeName = "GaugeStreamResource";
+  _server.registerProvider("GaugeStreamResource",
+                           std::make_shared<LiveOnlyProvider>());
+
+  EXPECT_EQ(_server.previewSurfaceFor(asset), "gauge-live");
+  EXPECT_TRUE(_server.supports(asset));
+  // generate() returns null, so nothing is cached.
+  EXPECT_TRUE(generate(asset, 64).empty());
+  EXPECT_TRUE(_server.cachedPath(asset, 64).empty());
+}
+
+// The built-in providers declare the surfaces the property footer switches on.
+TEST_F(PhPreviewTest, BuiltInSurfaces) {
+  PhAsset asset = makeImageAsset(8, 8);
+  auto surfaceOf = [&](const char *typeName) {
+    PhAsset a = asset;
+    a.typeName = typeName;
+    return _server.previewSurfaceFor(a);
+  };
+  EXPECT_EQ(surfaceOf("PhImageTextureResource"), "image");
+  EXPECT_EQ(surfaceOf("PhMediaSourceResource"), "video");
+  EXPECT_EQ(surfaceOf("PhAudioClipResource"), "audio");
+  EXPECT_EQ(surfaceOf("PhFontResource"), "font");
+  EXPECT_EQ(surfaceOf("PhMaterial3dResource"), "material");
+  EXPECT_EQ(surfaceOf("PhSceneContainer3dResource"), "scene3d");
+  EXPECT_EQ(surfaceOf("PhVideoTextureResource"), "texture");
+  // Types with no provider still get their declared surface from metadata.
+  EXPECT_EQ(surfaceOf("PhWebCamResource"), "webcam");
+  EXPECT_EQ(surfaceOf("PhMesh3dResource"), "mesh");
+}
+
+// Bumping a provider's version makes previously cached images unreachable, so a
+// changed renderer never serves a stale picture.
+TEST_F(PhPreviewTest, VersionBumpInvalidatesCachedImages) {
+  auto provider = std::make_shared<SurfaceProvider>();
+  _server.registerProvider("GaugeResource", provider);
+
+  PhAsset asset = makeImageAsset(32, 32);
+  asset.typeName = "GaugeResource";
+  const std::string first = generate(asset, 64);
+  ASSERT_FALSE(first.empty());
+  EXPECT_EQ(_server.cachedPath(asset, 64), first);
+
+  provider->bumpedVersion = 2;
+  EXPECT_TRUE(_server.cachedPath(asset, 64).empty()); // v1 image unreachable
+
+  const std::string second = generate(asset, 64);
+  ASSERT_FALSE(second.empty());
+  EXPECT_NE(second, first);
+  EXPECT_EQ(_server.cachedPath(asset, 64), second);
 }

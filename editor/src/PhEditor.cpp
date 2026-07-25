@@ -8,7 +8,7 @@
 #include <PhFilePath.hpp>
 #include <PhPeripheralServer.hpp>
 #include <PhSerialServer.hpp>
-#include <PhThumbnailServer.hpp>
+#include <PhPreviewServer.hpp>
 #include <QUrl>
 
 #include <QAction>
@@ -119,7 +119,7 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
     return {};
   auto &engine = PhEngine::getInstance();
   auto *as = engine.getSubsystem<PhAssetServer>();
-  auto *ts = engine.getSubsystem<PhThumbnailServer>();
+  auto *ts = engine.getSubsystem<PhPreviewServer>();
   if (!as || !ts)
     return {};
 

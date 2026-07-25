@@ -1,22 +1,23 @@
-#include "PhThumbnailServer.hpp"
+#include "PhPreviewServer.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
-#include "PhAudioThumbnailProvider.hpp"
+#include "PhAssetTypeDesc.hpp"
+#include "PhAudioPreviewProvider.hpp"
 #include "PhFilePath.hpp"
-#include "PhFontThumbnailProvider.hpp"
+#include "PhFontPreviewProvider.hpp"
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
-#include "PhImageThumbnailProvider.hpp"
-#include "PhMaterialThumbnailProvider.hpp"
-#include "PhMediaThumbnailProvider.hpp"
-#include "PhScene2dThumbnailProvider.hpp"
-#include "PhScene3dThumbnailProvider.hpp"
-#include "PhSceneThumbnailProvider.hpp"
-#include "PhSubResourceThumbnailProvider.hpp"
+#include "PhImagePreviewProvider.hpp"
+#include "PhMaterialPreviewProvider.hpp"
+#include "PhMediaPreviewProvider.hpp"
+#include "PhPreviewProvider.hpp"
+#include "PhScene2dPreviewProvider.hpp"
+#include "PhScene3dPreviewProvider.hpp"
+#include "PhScenePreviewProvider.hpp"
+#include "PhSubResourcePreviewProvider.hpp"
 #include "PhThread.hpp"
-#include "PhThumbnailProvider.hpp"
 #include "PhTypeHandlerRegistry.hpp"
-#include "PhVideoTextureThumbnailProvider.hpp"
+#include "PhVideoTexturePreviewProvider.hpp"
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -30,9 +31,12 @@ namespace {
 
 constexpr const char *kCacheDir = "cache://thumbnails/v1";
 
-fs::path cacheFile(const std::string &assetId, int size) {
+// The provider version is part of the file name, so bumping a provider makes
+// its old images unreachable (and sweepable) instead of served stale.
+fs::path cacheFile(const std::string &assetId, int size, uint32_t version) {
   return PhFilePath::resolve(kCacheDir) /
-         PhFilePath::fromUtf8(assetId + "_" + std::to_string(size) + ".png");
+         PhFilePath::fromUtf8(assetId + "_" + std::to_string(size) + "_v" +
+                              std::to_string(version) + ".png");
 }
 
 bool isFresh(const fs::path &cachePath, const fs::path &sourcePath) {
@@ -69,12 +73,12 @@ fitForEncode(std::shared_ptr<const PhImage> image, int size) {
 
 // Fit + encode into the cache file; returns the written path (empty on
 // failure).
-std::string writeCache(const std::string &assetId, int size,
+std::string writeCache(const std::string &assetId, int size, uint32_t version,
                        std::shared_ptr<const PhImage> image) {
   auto fitted = fitForEncode(std::move(image), size);
   if (!fitted || !fitted->isValid())
     return {};
-  const fs::path path = cacheFile(assetId, size);
+  const fs::path path = cacheFile(assetId, size, version);
   std::error_code ec;
   fs::create_directories(path.parent_path(), ec);
   if (!fitted->save(PhFilePath::toUtf8(path).c_str()))
@@ -84,7 +88,7 @@ std::string writeCache(const std::string &assetId, int size,
 
 } // namespace
 
-struct PhThumbnailServer::Impl {
+struct PhPreviewServer::Impl {
   struct Job {
     PhAsset asset;
     std::string sourcePath;
@@ -92,8 +96,8 @@ struct PhThumbnailServer::Impl {
     std::vector<Callback> callbacks;
   };
 
-  PhTypeHandlerRegistry<std::shared_ptr<PhThumbnailProvider>> providers;
-  std::shared_ptr<PhThumbnailProvider> subResourceProvider;
+  PhTypeHandlerRegistry<std::shared_ptr<PhPreviewProvider>> providers;
+  std::shared_ptr<PhPreviewProvider> subResourceProvider;
   std::jthread worker;
   std::mutex mutex;
   std::condition_variable condition;
@@ -102,7 +106,7 @@ struct PhThumbnailServer::Impl {
   bool workerStarted = false;
   bool stopping = false;
 
-  PhThumbnailProvider *findProvider(const PhAsset &asset) const {
+  PhPreviewProvider *findProvider(const PhAsset &asset) const {
     // A container subresource is identified by its composite id, not by its
     // type, so it is resolved before the type-bound providers.
     if (subResourceProvider && PhSubAsset::isSubAsset(asset.id))
@@ -111,11 +115,16 @@ struct PhThumbnailServer::Impl {
     return provider ? provider->get() : nullptr;
   }
 
+  uint32_t versionFor(const PhAsset &asset) const {
+    PhPreviewProvider *provider = findProvider(asset);
+    return provider ? provider->version() : 1;
+  }
+
   std::string generateNow(const Job &job) {
-    PhThumbnailProvider *provider = findProvider(job.asset);
+    PhPreviewProvider *provider = findProvider(job.asset);
     if (!provider)
       return {};
-    return writeCache(job.asset.id, job.size,
+    return writeCache(job.asset.id, job.size, provider->version(),
                       provider->generate(job.asset, job.sourcePath, job.size));
   }
 
@@ -139,33 +148,31 @@ struct PhThumbnailServer::Impl {
   }
 };
 
-PhThumbnailServer::PhThumbnailServer() : _impl(std::make_unique<Impl>()) {}
+PhPreviewServer::PhPreviewServer() : _impl(std::make_unique<Impl>()) {}
 
-PhThumbnailServer::~PhThumbnailServer() { finalize(); }
+PhPreviewServer::~PhPreviewServer() { finalize(); }
 
-bool PhThumbnailServer::initialize() {
-  registerSubResourceProvider(
-      std::make_shared<PhSubResourceThumbnailProvider>());
+bool PhPreviewServer::initialize() {
+  registerSubResourceProvider(std::make_shared<PhSubResourcePreviewProvider>());
   registerProvider("PhImageTextureResource",
-                   std::make_shared<PhImageThumbnailProvider>());
+                   std::make_shared<PhImagePreviewProvider>());
   registerProvider("PhVideoTextureResource",
-                   std::make_shared<PhVideoTextureThumbnailProvider>());
+                   std::make_shared<PhVideoTexturePreviewProvider>());
   registerProvider("PhMediaSourceResource",
-                   std::make_shared<PhMediaThumbnailProvider>());
-  registerProvider("PhFontResource",
-                   std::make_shared<PhFontThumbnailProvider>());
+                   std::make_shared<PhMediaPreviewProvider>());
+  registerProvider("PhFontResource", std::make_shared<PhFontPreviewProvider>());
   registerProvider("PhAudioClipResource",
-                   std::make_shared<PhAudioThumbnailProvider>());
+                   std::make_shared<PhAudioPreviewProvider>());
   registerProvider("PhSceneContainer3dResource",
-                   std::make_shared<PhScene3dThumbnailProvider>());
+                   std::make_shared<PhScene3dPreviewProvider>());
   registerProvider("PhMaterial3dResource",
-                   std::make_shared<PhMaterialThumbnailProvider>());
-  registerProvider("PhScene3d", std::make_shared<PhSceneThumbnailProvider>());
-  registerProvider("PhScene2d", std::make_shared<PhScene2dThumbnailProvider>());
+                   std::make_shared<PhMaterialPreviewProvider>());
+  registerProvider("PhScene3d", std::make_shared<PhScenePreviewProvider>());
+  registerProvider("PhScene2d", std::make_shared<PhScene2dPreviewProvider>());
   return true;
 }
 
-void PhThumbnailServer::finalize() {
+void PhPreviewServer::finalize() {
   if (!_impl)
     return;
   {
@@ -183,41 +190,55 @@ void PhThumbnailServer::finalize() {
   _impl->subResourceProvider.reset();
 }
 
-void PhThumbnailServer::registerProvider(
-    const std::string &typeName,
-    std::shared_ptr<PhThumbnailProvider> provider) {
+void PhPreviewServer::registerProvider(
+    const std::string &typeName, std::shared_ptr<PhPreviewProvider> provider) {
   if (!provider || typeName.empty())
     return;
   std::lock_guard lock(_impl->mutex);
   _impl->providers.bind(typeName, std::move(provider));
 }
 
-void PhThumbnailServer::registerSubResourceProvider(
-    std::shared_ptr<PhThumbnailProvider> provider) {
+void PhPreviewServer::registerSubResourceProvider(
+    std::shared_ptr<PhPreviewProvider> provider) {
   std::lock_guard lock(_impl->mutex);
   _impl->subResourceProvider = std::move(provider);
 }
 
-bool PhThumbnailServer::supports(const PhAsset &asset) const {
+bool PhPreviewServer::supports(const PhAsset &asset) const {
   std::lock_guard lock(_impl->mutex);
   return _impl->findProvider(asset) != nullptr;
 }
 
-std::string PhThumbnailServer::cachedPath(const PhAsset &asset,
-                                          int size) const {
+std::string PhPreviewServer::previewSurfaceFor(const PhAsset &asset) const {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (PhPreviewProvider *provider = _impl->findProvider(asset))
+      if (std::string surface = provider->surface(); !surface.empty())
+        return surface;
+  }
+  const std::string &declared = PhAssetTypes::describe(asset.typeName).preview;
+  return declared.empty() ? std::string("image") : declared;
+}
+
+std::string PhPreviewServer::cachedPath(const PhAsset &asset, int size) const {
   if (asset.id.empty())
     return {};
   const std::string source = PhAssetServer::resolveSource(asset);
   if (source.empty())
     return {};
-  const fs::path path = cacheFile(asset.id, size);
+  uint32_t version = 1;
+  {
+    std::lock_guard lock(_impl->mutex);
+    version = _impl->versionFor(asset);
+  }
+  const fs::path path = cacheFile(asset.id, size, version);
   if (!isFresh(path, PhFilePath::fromUtf8(source)))
     return {};
   return PhFilePath::toUtf8(path);
 }
 
-std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
-                                                Callback onReady) {
+std::string PhPreviewServer::requestThumbnail(const PhAsset &asset, int size,
+                                              Callback onReady) {
   const std::string cached = cachedPath(asset, size);
   if (!cached.empty())
     return cached;
@@ -227,7 +248,7 @@ std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
     return {};
 
   std::lock_guard lock(_impl->mutex);
-  PhThumbnailProvider *provider = _impl->findProvider(asset);
+  PhPreviewProvider *provider = _impl->findProvider(asset);
   if (_impl->stopping || !provider)
     return {};
   for (auto *queue : {&_impl->jobs, &_impl->mainThreadJobs}) {
@@ -260,8 +281,7 @@ std::string PhThumbnailServer::requestThumbnail(const PhAsset &asset, int size,
   return {};
 }
 
-std::string PhThumbnailServer::generateThumbnail(const PhAsset &asset,
-                                                 int size) {
+std::string PhPreviewServer::generateThumbnail(const PhAsset &asset, int size) {
   const std::string cached = cachedPath(asset, size);
   if (!cached.empty())
     return cached;
@@ -272,7 +292,7 @@ std::string PhThumbnailServer::generateThumbnail(const PhAsset &asset,
   return _impl->generateNow(job);
 }
 
-void PhThumbnailServer::update() {
+void PhPreviewServer::update() {
   Impl::Job job;
   {
     std::lock_guard lock(_impl->mutex);
@@ -287,14 +307,19 @@ void PhThumbnailServer::update() {
       callback(path);
 }
 
-bool PhThumbnailServer::storeThumbnail(const PhAsset &asset, int size,
-                                       std::shared_ptr<const PhImage> image) {
+bool PhPreviewServer::storeThumbnail(const PhAsset &asset, int size,
+                                     std::shared_ptr<const PhImage> image) {
   if (asset.id.empty())
     return false;
-  return !writeCache(asset.id, size, std::move(image)).empty();
+  uint32_t version = 1;
+  {
+    std::lock_guard lock(_impl->mutex);
+    version = _impl->versionFor(asset);
+  }
+  return !writeCache(asset.id, size, version, std::move(image)).empty();
 }
 
-void PhThumbnailServer::invalidate(const std::string &assetId) {
+void PhPreviewServer::invalidate(const std::string &assetId) {
   if (assetId.empty())
     return;
   const std::string prefix = assetId + "_";
@@ -305,7 +330,7 @@ void PhThumbnailServer::invalidate(const std::string &assetId) {
       fs::remove(entry.path(), ec);
 }
 
-int PhThumbnailServer::sweepCache(
+int PhPreviewServer::sweepCache(
     const std::unordered_set<std::string> &validAssetIds) {
   std::error_code ec;
   int removed = 0;
@@ -314,10 +339,16 @@ int PhThumbnailServer::sweepCache(
     if (!entry.is_regular_file(ec))
       continue;
     const std::string name = PhFilePath::toUtf8(entry.path().filename());
-    // "<assetId>_<size>.png": strip ".png", then the trailing "_<digits>".
+    // "<assetId>_<size>_v<version>.png": strip ".png", then the trailing
+    // "_v<digits>" and "_<digits>".
     if (!name.ends_with(".png"))
       continue;
     std::string stem = name.substr(0, name.size() - 4);
+    const size_t vs = stem.rfind("_v");
+    if (vs == std::string::npos ||
+        stem.find_first_not_of("0123456789", vs + 2) != std::string::npos)
+      continue;
+    stem = stem.substr(0, vs);
     const size_t us = stem.rfind('_');
     if (us == std::string::npos)
       continue;

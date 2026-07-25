@@ -8,14 +8,14 @@
 #include <unordered_set>
 
 class PhImage;
-class PhThumbnailProvider;
+class PhPreviewProvider;
 struct PhAsset;
 
 // Lazily generates and caches small PNG previews of assets under
 // cache://thumbnails/v1/{assetId}_{size}.png. Generation runs on a worker
 // thread; a cached file is fresh while it is newer than the asset's source
 // file. Headless-safe: CPU only, no editor dependency.
-class PH_API PhThumbnailServer : public PhSubsystem {
+class PH_API PhPreviewServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -25,8 +25,8 @@ public:
   // Callbacks queued at finalize() are dropped.
   using Callback = std::function<void(const std::string &path)>;
 
-  PhThumbnailServer();
-  ~PhThumbnailServer() override;
+  PhPreviewServer();
+  ~PhPreviewServer() override;
 
   bool initialize() override;
   void finalize() override;
@@ -39,14 +39,19 @@ public:
   // base-class chain and takes the nearest binding, so binding a base type
   // covers its subclasses and a plugin binding its own type always wins.
   void registerProvider(const std::string &typeName,
-                        std::shared_ptr<PhThumbnailProvider> provider);
+                        std::shared_ptr<PhPreviewProvider> provider);
 
   // Provider for container subresources, dispatched on the composite asset id
   // ("<containerId>#<localId>") instead of a type.
-  void
-  registerSubResourceProvider(std::shared_ptr<PhThumbnailProvider> provider);
+  void registerSubResourceProvider(std::shared_ptr<PhPreviewProvider> provider);
 
   bool supports(const PhAsset &asset) const;
+
+  // Viewer the editor should show for this asset. Resolution is layered: the
+  // bound provider's surface(), else the type's type_meta("assetPreview") --
+  // so a type needing only a viewer declares one line and no C++ -- else the
+  // static image viewer.
+  std::string previewSurfaceFor(const PhAsset &asset) const;
 
   // Fresh cached PNG path for the asset, or empty. Any thread, never blocks.
   std::string cachedPath(const PhAsset &asset, int size) const;

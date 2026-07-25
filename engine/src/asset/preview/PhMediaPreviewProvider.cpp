@@ -1,4 +1,4 @@
-#include "PhMediaThumbnailProvider.hpp"
+#include "PhMediaPreviewProvider.hpp"
 #include "PhImage.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhMediaSourceResource.hpp"
@@ -7,13 +7,13 @@
 #include <algorithm>
 
 std::shared_ptr<PhImage>
-PhMediaThumbnailProvider::generate(const PhAsset &asset,
-                                   const std::string &sourcePath, int size) {
+PhMediaPreviewProvider::generate(const PhAsset &asset,
+                                 const std::string &sourcePath, int size) {
   return decodePosterFrame(sourcePath);
 }
 
 std::shared_ptr<PhImage>
-PhMediaThumbnailProvider::decodePosterFrame(const std::string &sourcePath) {
+PhMediaPreviewProvider::decodePosterFrame(const std::string &sourcePath) {
   PhMediaDecoder decoder;
   if (!decoder.open(sourcePath, true, false))
     return nullptr;

@@ -1,4 +1,4 @@
-#include "PhScene2dThumbnailProvider.hpp"
+#include "PhScene2dPreviewProvider.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
@@ -15,18 +15,18 @@
 
 // The renderer is reused across jobs; the provider only ever runs on the
 // single main-thread drain.
-struct PhScene2dThumbnailProvider::Impl {
+struct PhScene2dPreviewProvider::Impl {
   PhScene2dRenderer renderer;
 };
 
-PhScene2dThumbnailProvider::PhScene2dThumbnailProvider()
+PhScene2dPreviewProvider::PhScene2dPreviewProvider()
     : _impl(std::make_unique<Impl>()) {}
 
-PhScene2dThumbnailProvider::~PhScene2dThumbnailProvider() = default;
+PhScene2dPreviewProvider::~PhScene2dPreviewProvider() = default;
 
 std::shared_ptr<PhImage>
-PhScene2dThumbnailProvider::generate(const PhAsset &asset,
-                                     const std::string &sourcePath, int size) {
+PhScene2dPreviewProvider::generate(const PhAsset &asset,
+                                   const std::string &sourcePath, int size) {
   PhScene2d scene;
   // Fresh ids: a throwaway copy must not claim the live scene's (see
   // PhScene3dArchive::instantiateScene).

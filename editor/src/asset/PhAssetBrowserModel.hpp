@@ -8,7 +8,7 @@
 
 class PhResourceServer;
 class PhAssetServer;
-class PhThumbnailServer;
+class PhPreviewServer;
 
 class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
@@ -75,7 +75,7 @@ public:
 
   void setResourceServer(PhResourceServer *rs);
   void setAssetServer(PhAssetServer *as);
-  void setThumbnailServer(PhThumbnailServer *ts);
+  void setPreviewServer(PhPreviewServer *ts);
 
   QString rootPath() const;
   void setRootPath(const QString &path);
@@ -250,7 +250,7 @@ private:
 
   PhResourceServer *_rs = nullptr;
   PhAssetServer *_as = nullptr;
-  PhThumbnailServer *_ts = nullptr;
+  PhPreviewServer *_ts = nullptr;
   QString _rootPath;
   std::unique_ptr<AssetNode> _rootNode;
   AssetNode *_currentNode = nullptr;

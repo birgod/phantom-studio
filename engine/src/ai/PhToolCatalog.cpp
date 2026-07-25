@@ -13,6 +13,7 @@
 #include "PhJsonRpcPeer.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhPhysicsServer.hpp"
+#include "PhPreviewServer.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhReflectionRpc.hpp"
 #include "PhRemoveGraphNodeCommand.hpp"
@@ -21,7 +22,6 @@
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
-#include "PhThumbnailServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -768,7 +768,7 @@ void PhToolCatalog::installAssetTools() {
          return schema;
        }(),
        [](const Json &args) -> Json {
-         auto *ts = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
+         auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
          if (!ts)
            throw std::runtime_error("thumbnail server unavailable");
          const std::string ref = args.at("asset").get<std::string>();

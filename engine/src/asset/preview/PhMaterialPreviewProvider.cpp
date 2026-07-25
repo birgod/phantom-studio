@@ -1,4 +1,4 @@
-#include "PhMaterialThumbnailProvider.hpp"
+#include "PhMaterialPreviewProvider.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
@@ -8,18 +8,18 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 
-struct PhMaterialThumbnailProvider::Impl {
+struct PhMaterialPreviewProvider::Impl {
   PhMaterial3dPreview preview;
 };
 
-PhMaterialThumbnailProvider::PhMaterialThumbnailProvider()
+PhMaterialPreviewProvider::PhMaterialPreviewProvider()
     : _impl(std::make_unique<Impl>()) {}
 
-PhMaterialThumbnailProvider::~PhMaterialThumbnailProvider() = default;
+PhMaterialPreviewProvider::~PhMaterialPreviewProvider() = default;
 
 std::shared_ptr<PhImage>
-PhMaterialThumbnailProvider::generate(const PhAsset &asset,
-                                      const std::string &sourcePath, int size) {
+PhMaterialPreviewProvider::generate(const PhAsset &asset,
+                                    const std::string &sourcePath, int size) {
   auto &engine = PhEngine::getInstance();
   auto *rs = engine.getSubsystem<PhResourceServer>();
   auto *as = engine.getSubsystem<PhAssetServer>();

@@ -1,4 +1,4 @@
-#include "PhFontThumbnailProvider.hpp"
+#include "PhFontPreviewProvider.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
@@ -74,8 +74,8 @@ std::shared_ptr<PhImage> rasterizeSpecimen(PhFontResource &font, int size) {
 } // namespace
 
 std::shared_ptr<PhImage>
-PhFontThumbnailProvider::generate(const PhAsset &asset,
-                                  const std::string &sourcePath, int size) {
+PhFontPreviewProvider::generate(const PhAsset &asset,
+                                const std::string &sourcePath, int size) {
   // Resolve the shared, already-configured resource: system fonts store their
   // family/style as instance data (a .res TOML), so the raw source path is not
   // a font face — only the loaded resource knows which face to rasterize.
