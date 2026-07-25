@@ -12,8 +12,6 @@ struct PhTypeRegistry::Impl {
   std::unordered_map<std::string, PhTypeInfo *> typesByName;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> derivedTypes;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> baseTypes;
-  std::unordered_map<std::type_index, std::unique_ptr<PhEnumInfo>> enumsByIndex;
-  std::unordered_map<std::string, PhEnumInfo *> enumsByName;
   mutable std::shared_mutex mutex;
 };
 
@@ -26,7 +24,8 @@ PhTypeRegistry &PhTypeRegistry::getInstance() {
 }
 
 PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
-                                             std::string_view name) {
+                                             std::string_view name,
+                                             PhTypeKind kind) {
   auto &registry = getInstance();
   std::type_index typeIndex(typeInfo);
   std::unique_lock lock(registry._impl->mutex);
@@ -37,6 +36,7 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   }
 
   auto typeInfoObj = std::make_unique<PhTypeInfo>(name, typeInfo);
+  typeInfoObj->setKind(kind);
   auto *ptr = typeInfoObj.get();
 
   registry._impl->typesByIndex[typeIndex] = std::move(typeInfoObj);
@@ -187,67 +187,46 @@ bool PhTypeRegistry::isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base) {
 PhEnumInfo *PhTypeRegistry::registerEnum(const std::type_info *typeInfo,
                                          std::string_view name,
                                          const std::type_info *underlyingType) {
+  // The enum's PhTypeInfo may already exist -- property/parameter resolution
+  // registers types on demand and can reach an enum before its values are
+  // declared -- so install the detail on whatever entry the type table holds.
+  PhTypeInfo *type = registerTypeImpl(*typeInfo, name, PhTypeKind::Enum);
+
   auto &registry = getInstance();
-  std::type_index typeIndex(*typeInfo);
   std::unique_lock lock(registry._impl->mutex);
-
-  if (auto it = registry._impl->enumsByIndex.find(typeIndex);
-      it != registry._impl->enumsByIndex.end()) {
-    return it->second.get();
+  if (!type->getEnumInfo()) {
+    type->setEnumInfo(PhEnumInfo(name, typeInfo, underlyingType));
   }
-
-  auto enumInfo = std::make_unique<PhEnumInfo>(name, typeInfo, underlyingType);
-  auto *ptr = enumInfo.get();
-
-  registry._impl->enumsByIndex[typeIndex] = std::move(enumInfo);
-  registry._impl->enumsByName.emplace(std::string(name), ptr);
-
-  return ptr;
+  return type->getEnumInfo();
 }
 
 PhEnumInfo *PhTypeRegistry::getEnumInfo(const std::type_info *typeInfo) {
-  auto &registry = getInstance();
-  std::type_index typeIndex(*typeInfo);
-  std::shared_lock lock(registry._impl->mutex);
-  if (auto it = registry._impl->enumsByIndex.find(typeIndex);
-      it != registry._impl->enumsByIndex.end()) {
-    return it->second.get();
-  }
-  return nullptr;
+  PhTypeInfo *type = getType(typeInfo);
+  return type ? type->getEnumInfo() : nullptr;
 }
 
 PhEnumInfo *PhTypeRegistry::getEnumInfoByName(std::string_view name) {
-  auto &registry = getInstance();
-  std::shared_lock lock(registry._impl->mutex);
-  if (auto it = registry._impl->enumsByName.find(std::string(name));
-      it != registry._impl->enumsByName.end()) {
-    return it->second;
-  }
-  return nullptr;
+  PhTypeInfo *type = getTypeByName(name);
+  return type ? type->getEnumInfo() : nullptr;
 }
 
 std::vector<PhEnumInfo *> PhTypeRegistry::getAllEnums() {
   auto &registry = getInstance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhEnumInfo *> result;
-  result.reserve(registry._impl->enumsByIndex.size());
-  for (const auto &[index, info] : registry._impl->enumsByIndex) {
-    result.push_back(info.get());
+  for (const auto &[index, type] : registry._impl->typesByIndex) {
+    if (PhEnumInfo *enumInfo = type->getEnumInfo())
+      result.push_back(enumInfo);
   }
   return result;
 }
 
 bool PhTypeRegistry::isEnumRegistered(const std::type_info *typeInfo) {
-  auto &registry = getInstance();
-  std::type_index typeIndex(*typeInfo);
-  std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->enumsByIndex.contains(typeIndex);
+  return getEnumInfo(typeInfo) != nullptr;
 }
 
 bool PhTypeRegistry::isEnumRegistered(std::string_view name) {
-  auto &registry = getInstance();
-  std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->enumsByName.contains(std::string(name));
+  return getEnumInfoByName(name) != nullptr;
 }
 
 void PhTypeRegistry::clear() {
@@ -256,7 +235,5 @@ void PhTypeRegistry::clear() {
   registry._impl->typesByIndex.clear();
   registry._impl->derivedTypes.clear();
   registry._impl->baseTypes.clear();
-  registry._impl->enumsByName.clear();
   registry._impl->typesByName.clear();
-  registry._impl->enumsByIndex.clear();
 }

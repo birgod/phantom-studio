@@ -35,6 +35,9 @@ PhEnumInfo::PhEnumInfo(std::string_view name, const std::type_info *typeInfo,
 
 PhEnumInfo::~PhEnumInfo() = default;
 
+PhEnumInfo::PhEnumInfo(PhEnumInfo &&) noexcept = default;
+PhEnumInfo &PhEnumInfo::operator=(PhEnumInfo &&) noexcept = default;
+
 void PhEnumInfo::addValue(std::string_view name, int64_t value) {
   _impl->values.push_back({std::string(name), value});
   _impl->valueToIndex[value] = _impl->values.size() - 1;

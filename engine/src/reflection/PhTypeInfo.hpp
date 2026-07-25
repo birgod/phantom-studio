@@ -1,9 +1,11 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhEnumInfo.hpp"
 #include "PhMethodInfo.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhSignalInfo.hpp"
+#include "PhTypeKind.hpp"
 #include "PhVariant.hpp"
 #include <concepts>
 #include <format>
@@ -17,7 +19,6 @@
 
 class PhConstructorInfo;
 class PhBaseClassInfo;
-class PhEnumInfo;
 class PhContainerInfo;
 
 struct PH_API PhCreateResult {
@@ -55,6 +56,8 @@ public:
   const std::string &getName() const;
   const std::type_info &getTypeInfo() const;
   std::type_index getTypeIndex() const;
+  PhTypeKind getKind() const;
+  void setKind(PhTypeKind kind);
   size_t getSize() const;
   size_t getAlignment() const;
   void setSize(size_t size);
@@ -85,7 +88,8 @@ public:
   PhVariant getInstance() const;
   bool isSingleton() const;
 
-  void setEnumInfo(PhEnumInfo *enumInfo);
+  // Enum detail owned by this type, exactly as containers own PhContainerInfo.
+  void setEnumInfo(PhEnumInfo &&enumInfo);
   PhEnumInfo *getEnumInfo() const;
   bool isEnum() const;
   void addInnerEnum(std::string_view name, PhEnumInfo *enumInfo);

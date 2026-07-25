@@ -47,8 +47,7 @@ namespace PhReflectionDetail {
 // available. The shared_ptr's aliasing constructor keeps E pointing at the
 // (possibly base-offset-adjusted) subobject while sharing the original's
 // ownership/control block, so the object's lifetime is unaffected either way.
-template <typename E>
-std::shared_ptr<E> castObjectRef(const PhVariant &v) {
+template <typename E> std::shared_ptr<E> castObjectRef(const PhVariant &v) {
   auto obj = v.getObjectRef();
   if (!obj)
     return nullptr;
@@ -345,10 +344,6 @@ private:
   public:
     EnumBuilder(PhType &parent, std::string_view name) : _parent(parent) {
       _enumInfo = PhTypeRegistry::registerEnum<E>(name);
-      auto *enumTypeInfo = PhTypeRegistry::getType<E>();
-      if (!enumTypeInfo)
-        enumTypeInfo = PhTypeRegistry::registerType<E>(name);
-      enumTypeInfo->setEnumInfo(_enumInfo);
       parent._typeInfo->addInnerEnum(name, _enumInfo);
     }
 

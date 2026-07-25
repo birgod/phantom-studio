@@ -62,9 +62,11 @@ struct PhTypeInfo::Impl {
 
   std::function<PhVariant()> singletonInstanceGetter;
   std::unordered_map<std::string, PhEnumInfo *> innerEnums;
-  PhEnumInfo *enumInfo = nullptr;
+  std::unique_ptr<PhEnumInfo> enumInfo;
 
   std::unique_ptr<PhContainerInfo> containerInfo;
+
+  PhTypeKind kind = PhTypeKind::Class;
 
   bool isCopyConstructible = false;
   bool isMoveConstructible = false;
@@ -102,6 +104,10 @@ const std::type_info &PhTypeInfo::getTypeInfo() const {
 std::type_index PhTypeInfo::getTypeIndex() const {
   return std::type_index(*_impl->typeInfo);
 }
+
+PhTypeKind PhTypeInfo::getKind() const { return _impl->kind; }
+
+void PhTypeInfo::setKind(PhTypeKind kind) { _impl->kind = kind; }
 size_t PhTypeInfo::getSize() const { return _impl->size; }
 
 size_t PhTypeInfo::getAlignment() const { return _impl->alignment; }
@@ -129,13 +135,16 @@ void PhTypeInfo::setAbstract(bool value) { _impl->isAbstract = value; }
 
 void PhTypeInfo::setContainerInfo(PhContainerInfo &&info) {
   _impl->containerInfo = std::make_unique<PhContainerInfo>(std::move(info));
+  _impl->kind = PhTypeKind::Container;
 }
 
 PhContainerInfo *PhTypeInfo::getContainerInfo() const {
   return _impl->containerInfo.get();
 }
 
-bool PhTypeInfo::isContainer() const { return _impl->containerInfo != nullptr; }
+bool PhTypeInfo::isContainer() const {
+  return _impl->kind == PhTypeKind::Container;
+}
 
 void PhTypeInfo::addConstructor(PhConstructorInfo &&ctor) {
   _impl->constructors.push_back(std::move(ctor));
@@ -202,11 +211,12 @@ bool PhTypeInfo::isSingleton() const {
   return _impl->singletonInstanceGetter != nullptr;
 }
 
-void PhTypeInfo::setEnumInfo(PhEnumInfo *enumInfo) {
-  _impl->enumInfo = enumInfo;
+void PhTypeInfo::setEnumInfo(PhEnumInfo &&enumInfo) {
+  _impl->enumInfo = std::make_unique<PhEnumInfo>(std::move(enumInfo));
+  _impl->kind = PhTypeKind::Enum;
 }
-PhEnumInfo *PhTypeInfo::getEnumInfo() const { return _impl->enumInfo; }
-bool PhTypeInfo::isEnum() const { return _impl->enumInfo != nullptr; }
+PhEnumInfo *PhTypeInfo::getEnumInfo() const { return _impl->enumInfo.get(); }
+bool PhTypeInfo::isEnum() const { return _impl->kind == PhTypeKind::Enum; }
 
 void PhTypeInfo::addInnerEnum(std::string_view name, PhEnumInfo *enumInfo) {
   _impl->innerEnums[std::string(name)] = enumInfo;

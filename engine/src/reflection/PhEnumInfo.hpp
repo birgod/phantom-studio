@@ -23,8 +23,8 @@ public:
 
   PhEnumInfo(const PhEnumInfo &) = delete;
   PhEnumInfo &operator=(const PhEnumInfo &) = delete;
-  PhEnumInfo(PhEnumInfo &&) = delete;
-  PhEnumInfo &operator=(PhEnumInfo &&) = delete;
+  PhEnumInfo(PhEnumInfo &&) noexcept;
+  PhEnumInfo &operator=(PhEnumInfo &&) noexcept;
 
   void addValue(std::string_view name, int64_t value);
 

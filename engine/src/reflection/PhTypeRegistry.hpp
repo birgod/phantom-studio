@@ -1,8 +1,11 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhTypeKind.hpp"
 #include <memory>
+#include <string>
 #include <string_view>
+#include <type_traits>
 #include <typeinfo>
 #include <vector>
 
@@ -19,7 +22,17 @@ private:
 
   // Internal implementation
   static PhTypeInfo *registerTypeImpl(const std::type_info &typeInfo,
-                                      std::string_view name);
+                                      std::string_view name, PhTypeKind kind);
+
+  template <typename T> static constexpr PhTypeKind kindOf() {
+    if constexpr (std::is_enum_v<T>)
+      return PhTypeKind::Enum;
+    else if constexpr (std::is_arithmetic_v<T> ||
+                       std::is_same_v<T, std::string>)
+      return PhTypeKind::Primitive;
+    else
+      return PhTypeKind::Class;
+  }
 
 public:
   PhTypeRegistry(const PhTypeRegistry &) = delete;
@@ -42,6 +55,9 @@ public:
   static std::vector<PhTypeInfo *> getAllDerivedTypes(PhTypeInfo *baseType);
   static bool isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base);
 
+  // Enums are ordinary registry entries whose PhTypeInfo carries a PhEnumInfo,
+  // so there is one table, one owner and one name space for every reflected
+  // type. These accessors are conveniences over that single table.
   static PhEnumInfo *registerEnum(const std::type_info *typeInfo,
                                   std::string_view name,
                                   const std::type_info *underlyingType);
@@ -54,7 +70,7 @@ public:
   static void clear();
 
   template <typename T> static PhTypeInfo *registerType(std::string_view name) {
-    return registerTypeImpl(typeid(T), name);
+    return registerTypeImpl(typeid(T), name, kindOf<T>());
   }
 
   template <typename T> static PhTypeInfo *getType() {
