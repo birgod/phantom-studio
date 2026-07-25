@@ -1,4 +1,5 @@
 #include "PhPythonBindings.hpp"
+#include "PhModuleInfo.hpp"
 #include <PhContainerInfo.hpp>
 #include <PhEnumInfo.hpp>
 #include <PhObject.hpp>
@@ -1563,7 +1564,9 @@ py::dict describeEnumInfo(const PhEnumInfo *enumInfo) {
 
   py::dict values;
   py::list valueList;
-  for (const auto &[name, value] : enumInfo->getValues()) {
+  for (const auto &enumValue : enumInfo->getValues()) {
+    const std::string &name = enumValue.getName();
+    const int64_t value = enumValue.getValue();
     values[name.c_str()] = value;
     py::dict item;
     item["name"] = name;
@@ -1882,7 +1885,12 @@ PhPythonBindings::completeWithContext(const std::string &code, int64_t cursor,
         py::module_::import("rlcompleter").attr("Completer")(globals);
 
     std::set<std::string> unique;
-    for (int state = 0; state < 256; ++state) {
+    // rlcompleter is asked for one candidate per state until it returns None.
+    // The bound only guards against a pathological completer; it must stay well
+    // above the number of names in the module, which is one per reflected type
+    // plus the module-level functions and submodules.
+    constexpr int kMaxCompletionStates = 8192;
+    for (int state = 0; state < kMaxCompletionStates; ++state) {
       py::object item = completer.attr("complete")(prefix, state);
       if (item.is_none())
         break;
@@ -2181,8 +2189,8 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
 
   py::dict enum_dict;
 
-  for (const auto &[name, value] : enumInfo->getValues()) {
-    enum_dict[name.c_str()] = py::int_(value);
+  for (const auto &enumValue : enumInfo->getValues()) {
+    enum_dict[enumValue.getName().c_str()] = py::int_(enumValue.getValue());
   }
 
   py::object enum_type = py::module_::import("enum").attr("IntEnum");
@@ -2549,6 +2557,59 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
   }
 }
 
+// Projects reflected modules onto Python submodules, so a constant declared as
+// Phantom.Math.PI is reachable as PhEngine.Math.PI and a free function as
+// PhEngine.Math.deg2rad(x). Free functions are static PhMethodInfo, so the
+// existing method-call path handles them unchanged.
+void PhPythonBindings::bindAllModules(py::module_ &m) {
+  std::vector<PhModuleInfo *> modules = PhTypeRegistry::getAllModules();
+  // Parents before children, so a submodule always has somewhere to attach.
+  std::ranges::sort(modules, {},
+                    [](PhModuleInfo *module) { return module->getName(); });
+
+  std::unordered_map<std::string, py::module_> bound;
+  for (PhModuleInfo *module : modules) {
+    if (!module || module->getName().empty())
+      continue;
+
+    // The engine's own "Phantom" prefix is redundant inside a module already
+    // called PhEngine, so it is dropped when projecting.
+    std::string path = module->getName();
+    if (path.starts_with("Phantom."))
+      path = path.substr(std::string("Phantom.").size());
+    else if (path == "Phantom")
+      continue;
+
+    py::module_ parent = m;
+    if (const size_t dot = path.rfind('.'); dot != std::string::npos) {
+      auto it = bound.find(path.substr(0, dot));
+      if (it == bound.end())
+        continue;
+      parent = it->second;
+    }
+
+    const std::string shortName = path.substr(path.rfind('.') + 1);
+    py::module_ target = parent.def_submodule(shortName.c_str());
+    bound.emplace(path, target);
+
+    for (const PhConstantInfo &constant : module->getConstants()) {
+      target.attr(constant.getName().c_str()) =
+          PhPythonBindings::toPyObject(constant.getValue());
+    }
+
+    for (const PhMethodInfo &function : module->getFunctions()) {
+      const PhMethodInfo *info = module->getFunction(function.getName());
+      target.def(
+          function.getName().c_str(),
+          [info](py::args args, py::kwargs kwargs) -> py::object {
+            return callReflectedMethod(
+                info, nullptr, buildMethodArguments(info, args, kwargs));
+          },
+          methodDoc(info, false).c_str());
+    }
+  }
+}
+
 PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
   m.doc() = "PhantomStudio Engine Python bindings";
 
@@ -2556,6 +2617,20 @@ PYBIND11_EMBEDDED_MODULE(PhEngine, m) {
     PhPythonBindings::bindAllTypes(m);
   } catch (const std::exception &) {
   }
+
+  try {
+    PhPythonBindings::bindAllModules(m);
+  } catch (const std::exception &) {
+  }
+
+  m.def("list_modules", []() {
+    std::vector<std::string> names;
+    for (PhModuleInfo *module : PhTypeRegistry::getAllModules())
+      if (module && !module->getName().empty())
+        names.push_back(module->getName());
+    std::ranges::sort(names);
+    return names;
+  });
 
   m.def("list_types", &filteredTypeNames, py::arg("base") = py::none(),
         py::arg("constructible_only") = false,

@@ -45,6 +45,10 @@ public:
   static Json listTypes(const Json &params = {});
   static Json listEnums(const Json &params = {});
   static Json describeEnum(const Json &params); // { enum }
+  static Json listModules(const Json &params = {});
+  static Json describeModule(const Json &params); // { module }
+  static Json getConstant(const Json &params);    // { module, name }
+  static Json callFunction(const Json &params);   // { module, function, args }
 
   static Json toJson(const PhVariant &value);
   static PhVariant fromJson(const Json &value);

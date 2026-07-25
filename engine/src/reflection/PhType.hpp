@@ -5,6 +5,7 @@
 #include "PhConstructorInfo.hpp"
 #include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
+#include "PhModuleInfo.hpp"
 #include "PhSignalInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -637,6 +638,14 @@ public:
         return PhVariant(funcPtr());
       }
     });
+    return *this;
+  }
+
+  // module() -- declares which namespace this type belongs to. Equivalent to
+  // PhModule(name).type<T>(), but stated where the type itself is declared,
+  // which is where it is hardest to forget.
+  PhType &module(std::string_view name) {
+    PhTypeRegistry::registerModule(name)->addType(_typeInfo);
     return *this;
   }
 

@@ -244,6 +244,49 @@ TEST_F(RpcFixture, ObjectNotFound) {
   EXPECT_EQ(res.errorCode, PhJsonRpcPeer::kInvalidParams);
 }
 
+// Constants and free functions belong to no type, so they are only reachable
+// over RPC through the module surface.
+TEST_F(RpcFixture, ListsAndDescribesModules) {
+  auto listed = client->call("reflect.listModules", {});
+  ASSERT_TRUE(listed.ok) << listed.errorMessage;
+  ASSERT_TRUE(listed.result.is_array());
+  bool hasMath = false;
+  for (const auto &name : listed.result)
+    hasMath = hasMath || name == "Phantom.Math";
+  EXPECT_TRUE(hasMath);
+
+  auto described =
+      client->call("reflect.describeModule", {{"module", "Phantom.Math"}});
+  ASSERT_TRUE(described.ok) << described.errorMessage;
+  EXPECT_EQ(described.result["name"], "Phantom.Math");
+  EXPECT_TRUE(described.result["constants"].is_array());
+  EXPECT_FALSE(described.result["constants"].empty());
+  EXPECT_TRUE(described.result["functions"].is_array());
+  EXPECT_FALSE(described.result["functions"].empty());
+}
+
+TEST_F(RpcFixture, GetsModuleConstant) {
+  auto res = client->call("reflect.getConstant",
+                          {{"module", "Phantom.Math"}, {"name", "PI"}});
+  ASSERT_TRUE(res.ok) << res.errorMessage;
+  EXPECT_EQ(res.result["name"], "PI");
+  EXPECT_NEAR(res.result["value"].get<double>(), 3.14159265358979, 1e-12);
+}
+
+TEST_F(RpcFixture, CallsModuleFunction) {
+  auto res =
+      client->call("reflect.callFunction", {{"module", "Phantom.Math"},
+                                            {"function", "rad2deg"},
+                                            {"args", {3.14159265358979}}});
+  ASSERT_TRUE(res.ok) << res.errorMessage;
+  EXPECT_NEAR(res.result.get<double>(), 180.0, 1e-9);
+}
+
+TEST_F(RpcFixture, UnknownModuleFails) {
+  auto res = client->call("reflect.describeModule", {{"module", "Nope"}});
+  EXPECT_FALSE(res.ok);
+}
+
 TEST_F(RpcFixture, Describe) {
   auto res = client->call("reflect.describe", {{"type", "RpcCalc"}});
   ASSERT_TRUE(res.ok) << res.errorMessage;

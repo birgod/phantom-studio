@@ -22,6 +22,7 @@
 class PhConstructorInfo;
 class PhBaseClassInfo;
 class PhContainerInfo;
+class PhModuleInfo;
 
 struct PH_API PhCreateResult {
   bool success = false;
@@ -40,8 +41,13 @@ concept PhVariantContainer = requires(T t) {
 
 class PH_API PhTypeInfo : public PhMetadataHolder {
 private:
+  friend class PhModuleInfo;
   struct Impl;
   std::unique_ptr<Impl> _impl;
+
+  // Set through PhModuleInfo::addType only, which keeps both directions of the
+  // membership link in step.
+  void setModuleInternal(PhModuleInfo *module);
 
   PhVariant createImpl(std::span<const PhVariant> args);
   PhCreateResult tryCreateImpl(std::span<const PhVariant> args);
@@ -59,6 +65,13 @@ public:
   const std::type_info &getTypeInfo() const;
   std::type_index getTypeIndex() const;
   PhTypeKind getKind() const;
+  // The module this type belongs to, or the root module. Bindings need the
+  // type -> module direction to place a class, so the link is kept on both
+  // sides and PhModuleInfo::addType is the only writer.
+  PhModuleInfo *getModule() const;
+  // "Phantom.Math.PhVector3f". getName() stays the bare, stable name that
+  // serialization writes, so this is derived rather than stored.
+  std::string getQualifiedName() const;
   void setKind(PhTypeKind kind);
   size_t getSize() const;
   size_t getAlignment() const;

@@ -46,8 +46,9 @@ public:
   PhMethodInfo *getFunction(std::string_view name) const;
   const std::vector<PhMethodInfo> &getFunctions() const;
 
-  // Types declared to belong here. The module does not own them; the type
-  // registry does.
+  // Types declared to belong here. The module does not own them (the type
+  // registry does), but it does set their owning-module back-pointer, so this
+  // is the one place membership is established from either direction.
   void addType(PhTypeInfo *type);
   const std::vector<PhTypeInfo *> &getTypes() const;
 

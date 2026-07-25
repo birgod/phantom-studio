@@ -1,4 +1,5 @@
 #include "PhReflectionRpc.hpp"
+#include "PhModuleInfo.hpp"
 
 #include "PhBaseClassInfo.hpp"
 #include "PhConstructorInfo.hpp"
@@ -470,21 +471,42 @@ Json describeProperty(PhTypeInfo *type, PhObject *object,
   return result;
 }
 
+Json methodJson(const PhMethodInfo &method) {
+  Json result = {{"name", method.getName()},
+                 {"params", method.getParameterCount()},
+                 {"parameters", parametersJson(method.getParameters())},
+                 {"returnType", reflectedTypeName(method.getReturnType())},
+                 {"static", method.isStatic()},
+                 {"const", method.isConst()}};
+  Json metadata = methodMetadataJson(method);
+  if (!metadata.empty())
+    result["metadata"] = std::move(metadata);
+  return result;
+}
+
 Json describeMethod(PhTypeInfo *type, const std::string &name) {
   PhMethodInfo *method = findMethod(type, name);
   if (!method)
     return Json{{"name", name}};
+  return methodJson(*method);
+}
 
-  Json result = {{"name", method->getName()},
-                 {"params", method->getParameterCount()},
-                 {"parameters", parametersJson(method->getParameters())},
-                 {"returnType", reflectedTypeName(method->getReturnType())},
-                 {"static", method->isStatic()},
-                 {"const", method->isConst()}};
-  Json metadata = methodMetadataJson(*method);
-  if (!metadata.empty())
-    result["metadata"] = std::move(metadata);
-  return result;
+PhModuleInfo *requireModule(const Json &params) {
+  const std::string name = params.contains("module")
+                               ? params.at("module").get<std::string>()
+                               : std::string();
+  PhModuleInfo *module = PhTypeRegistry::getModule(name);
+  if (!module) {
+    throw Error{PhJsonRpcPeer::kInvalidParams, "unknown module: " + name, {}};
+  }
+  return module;
+}
+
+Json constantJson(const PhConstantInfo &constant) {
+  return Json{{"name", constant.getName()},
+              {"value", PhReflectionRpc::toJson(constant.getValue())},
+              {"type", constant.getType() ? constant.getType()->getName()
+                                          : std::string()}};
 }
 
 } // namespace
@@ -830,6 +852,72 @@ Json PhReflectionRpc::describeEnum(const Json &params) {
   return enumJson(*enumInfo);
 }
 
+Json PhReflectionRpc::listModules(const Json &) {
+  Json names = Json::array();
+  for (PhModuleInfo *module : PhTypeRegistry::getAllModules()) {
+    if (module && !module->getName().empty())
+      names.push_back(module->getName());
+  }
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
+Json PhReflectionRpc::describeModule(const Json &params) {
+  PhModuleInfo *module = requireModule(params);
+
+  Json constants = Json::array();
+  for (const PhConstantInfo &constant : module->getConstants())
+    constants.push_back(constantJson(constant));
+
+  Json functions = Json::array();
+  for (const PhMethodInfo &function : module->getFunctions())
+    functions.push_back(methodJson(function));
+
+  Json types = Json::array();
+  for (PhTypeInfo *type : module->getTypes())
+    types.push_back(type->getName());
+
+  Json submodules = Json::array();
+  for (PhModuleInfo *sub : module->getSubmodules())
+    submodules.push_back(sub->getName());
+
+  return Json{{"name", module->getName()},
+              {"constants", constants},
+              {"functions", functions},
+              {"types", types},
+              {"submodules", submodules}};
+}
+
+Json PhReflectionRpc::getConstant(const Json &params) {
+  PhModuleInfo *module = requireModule(params);
+  const std::string name = params.at("name").get<std::string>();
+  const PhConstantInfo *constant = module->getConstant(name);
+  if (!constant) {
+    throw Error{PhJsonRpcPeer::kInvalidParams, "unknown constant: " + name, {}};
+  }
+  return constantJson(*constant);
+}
+
+Json PhReflectionRpc::callFunction(const Json &params) {
+  PhModuleInfo *module = requireModule(params);
+  const std::string name = params.contains("function")
+                               ? params.at("function").get<std::string>()
+                               : params.at("name").get<std::string>();
+  PhMethodInfo *function = module->getFunction(name);
+  if (!function) {
+    throw Error{PhJsonRpcPeer::kInvalidParams, "unknown function: " + name, {}};
+  }
+
+  // Free functions are static methods, so the existing argument coercion path
+  // applies unchanged; only the object pointer is absent.
+  std::vector<PhVariant> args = argsFromJson(params, *function);
+  PhInvokeResult result = function->tryCall(nullptr, args);
+  if (!result.success) {
+    throw Error{PhJsonRpcPeer::kInvalidParams, result.diagnostic, {}};
+  }
+  return toJson(result.value);
+}
+
 void PhReflectionRpc::install(PhJsonRpcPeer &peer) {
   peer.setMethod("reflect.call", &PhReflectionRpc::callMethod);
   peer.setMethod("reflect.get", &PhReflectionRpc::getProperty);
@@ -841,4 +929,8 @@ void PhReflectionRpc::install(PhJsonRpcPeer &peer) {
   peer.setMethod("reflect.listTypes", &PhReflectionRpc::listTypes);
   peer.setMethod("reflect.listEnums", &PhReflectionRpc::listEnums);
   peer.setMethod("reflect.describeEnum", &PhReflectionRpc::describeEnum);
+  peer.setMethod("reflect.listModules", &PhReflectionRpc::listModules);
+  peer.setMethod("reflect.describeModule", &PhReflectionRpc::describeModule);
+  peer.setMethod("reflect.getConstant", &PhReflectionRpc::getConstant);
+  peer.setMethod("reflect.callFunction", &PhReflectionRpc::callFunction);
 }

@@ -4,6 +4,7 @@
 #include "PhContainerInfo.hpp"
 #include "PhEnumInfo.hpp"
 #include "PhMethodInfo.hpp"
+#include "PhModuleInfo.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhSignalInfo.hpp"
@@ -63,6 +64,7 @@ struct PhTypeInfo::Impl {
   std::unique_ptr<PhContainerInfo> containerInfo;
 
   PhTypeKind kind = PhTypeKind::Class;
+  PhModuleInfo *module = nullptr;
 
   bool isCopyConstructible = false;
   bool isMoveConstructible = false;
@@ -97,6 +99,18 @@ std::type_index PhTypeInfo::getTypeIndex() const {
 PhTypeKind PhTypeInfo::getKind() const { return _impl->kind; }
 
 void PhTypeInfo::setKind(PhTypeKind kind) { _impl->kind = kind; }
+
+PhModuleInfo *PhTypeInfo::getModule() const { return _impl->module; }
+
+void PhTypeInfo::setModuleInternal(PhModuleInfo *module) {
+  _impl->module = module;
+}
+
+std::string PhTypeInfo::getQualifiedName() const {
+  if (!_impl->module || _impl->module->getName().empty())
+    return _impl->name;
+  return _impl->module->getName() + "." + _impl->name;
+}
 size_t PhTypeInfo::getSize() const { return _impl->size; }
 
 size_t PhTypeInfo::getAlignment() const { return _impl->alignment; }

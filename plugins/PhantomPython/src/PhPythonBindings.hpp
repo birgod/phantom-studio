@@ -30,6 +30,7 @@ public:
   static PhVariant toPhVariant(const pybind11::object &obj);
 
   static void bindAllTypes(pybind11::module_ &m);
+  static void bindAllModules(pybind11::module_ &m);
 
 private:
   static void initializeModule();

@@ -80,8 +80,11 @@ const std::vector<PhMethodInfo> &PhModuleInfo::getFunctions() const {
 }
 
 void PhModuleInfo::addType(PhTypeInfo *type) {
-  if (type && std::ranges::find(_impl->types, type) == _impl->types.end())
+  if (!type)
+    return;
+  if (std::ranges::find(_impl->types, type) == _impl->types.end())
     _impl->types.push_back(type);
+  type->setModuleInternal(this);
 }
 
 const std::vector<PhTypeInfo *> &PhModuleInfo::getTypes() const {

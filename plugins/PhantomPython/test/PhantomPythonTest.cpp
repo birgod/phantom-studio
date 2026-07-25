@@ -120,6 +120,29 @@ TEST_F(PhantomPythonTest, RunStringAutoImportsPhEngineModule) {
                           }));
 }
 
+// Constants and free functions have no owning class, so before reflection
+// modules they could not be exposed to Python at all.
+TEST_F(PhantomPythonTest, ModuleConstantsAreExposed) {
+  PhScriptResult result =
+      scriptingServer->runString("PhEngine.Math.PI", "python");
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_NEAR(result.value.toReal(), 3.14159265358979, 1e-12);
+}
+
+TEST_F(PhantomPythonTest, ModuleFreeFunctionsAreCallable) {
+  PhScriptResult result = scriptingServer->runString(
+      "PhEngine.Math.rad2deg(PhEngine.Math.PI)", "python");
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_NEAR(result.value.toReal(), 180.0, 1e-9);
+}
+
+TEST_F(PhantomPythonTest, ListsModules) {
+  PhScriptResult result = scriptingServer->runString(
+      "'Phantom.Math' in PhEngine.list_modules()", "python");
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  EXPECT_TRUE(result.value.toBool());
+}
+
 TEST_F(PhantomPythonTest, ListRegisteredTypes) {
   scriptingServer->executeString(R"(
 import PhEngine
