@@ -192,7 +192,7 @@ TEST_F(PhPreviewTest, MainThreadJobsDrainInUpdate) {
 
 // GPU smoke test: renders a unit cube .obj offscreen through the scene3d
 // provider. Skips when no GPU/display (engine init or the render fails).
-TEST(PhThumbnailScene3d, RendersObjCube) {
+TEST(PhPreviewScene3d, RendersObjCube) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
@@ -246,7 +246,7 @@ TEST(PhThumbnailScene3d, RendersObjCube) {
 // asset and requests a thumbnail for its first mesh subresource
 // ("<id>#mesh:<localId>"), which routes through the main-thread sub-resource
 // provider. Skips when no GPU/display.
-TEST(PhThumbnailSubResource, RendersContainerMesh) {
+TEST(PhPreviewSubResource, RendersContainerMesh) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
@@ -311,7 +311,7 @@ TEST(PhThumbnailSubResource, RendersContainerMesh) {
 
 // GPU smoke test: saves a 3D scene with a cube mesh node and renders its
 // thumbnail through the framing camera. Skips when no GPU/display.
-TEST(PhThumbnailScene, RendersSavedScene) {
+TEST(PhPreviewScene, RendersSavedScene) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
@@ -366,7 +366,7 @@ TEST(PhThumbnailScene, RendersSavedScene) {
 
 // GPU smoke test: saves a 2D scene with a colored canvas and renders its
 // thumbnail. Skips when no GPU/display.
-TEST(PhThumbnailScene2d, RendersSavedScene) {
+TEST(PhPreviewScene2d, RendersSavedScene) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
@@ -513,7 +513,7 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
 
 // GPU smoke test: renders a red PBR material on the preview sphere. Skips
 // when no GPU/display.
-TEST(PhThumbnailMaterial, RendersMaterialBall) {
+TEST(PhPreviewMaterial, RendersMaterialBall) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 

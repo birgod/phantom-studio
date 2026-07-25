@@ -1,5 +1,6 @@
 #include "impl/PhJpegCodec.hpp"
 #include <PhByteArray.hpp>
+#include <PhReflection.hpp>
 #include <cctype>
 #include <cstdlib>
 #include <jpeglib.h>
@@ -123,4 +124,10 @@ bool PhJpegCodec::encode(const PhImageEncodeInput &in, PhByteArray &out,
   }
   jpeg_destroy_compress(&cinfo);
   return true;
+}
+
+PH_REGISTRATION {
+  PhType<PhJpegCodec>("PhJpegCodec")
+      .constructor<>()
+      .base_class<PhImageCodecInterface>();
 }

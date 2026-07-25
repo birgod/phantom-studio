@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhBaseClassInfo.hpp"
+#include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <memory>
@@ -16,7 +17,7 @@
 struct PhNodePreset {
   std::string componentTypeName; // reflected type, e.g. "PhCameraComponent3d"
   std::string displayName;       // type_meta("nodePreset"), e.g. "Camera"
-  std::string category;          // type_meta("presetCategory"), e.g. "Rendering"
+  std::string category; // type_meta("presetCategory"), e.g. "Rendering"
 };
 
 class PH_API PhNodePresetRegistry {
@@ -26,26 +27,10 @@ public:
   static std::vector<PhNodePreset> presets(PhTypeInfo *componentBase);
 };
 
-// Adjust a pointer of type `type` up to `target`, composing the per-level
-// base-class casts. Handles multi-level inheritance (e.g. a component derived
-// from another component). Returns null if `target` is not an ancestor.
-inline void *phUpcastTo(PhTypeInfo *type, PhTypeInfo *target, void *ptr) {
-  if (!type || !ptr)
-    return nullptr;
-  if (type == target)
-    return ptr;
-  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
-    auto *bc = type->getBaseClassAt(i);
-    if (void *r = phUpcastTo(bc->getType(), target, bc->cast(ptr)))
-      return r;
-  }
-  return nullptr;
-}
-
 // Instantiate a reflected component by type name and return it as the requested
-// component base pointer (adjusting for the base-class offset, across any number
-// of inheritance levels). Returns null if the type is unknown, non-constructible,
-// or not derived from Base.
+// component base pointer (adjusting for the base-class offset, across any
+// number of inheritance levels). Returns null if the type is unknown,
+// non-constructible, or not derived from Base.
 template <typename Base>
 std::shared_ptr<Base> phCreateComponentInstance(const std::string &typeName) {
   auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
@@ -61,7 +46,7 @@ std::shared_ptr<Base> phCreateComponentInstance(const std::string &typeName) {
   if (!sharedVoid)
     return nullptr;
 
-  void *basePtrRaw = phUpcastTo(typeInfo, baseType, sharedVoid.get());
+  void *basePtrRaw = PhTypeChain::upcast(typeInfo, baseType, sharedVoid.get());
   if (!basePtrRaw)
     return nullptr;
   return std::shared_ptr<Base>(sharedVoid, static_cast<Base *>(basePtrRaw));

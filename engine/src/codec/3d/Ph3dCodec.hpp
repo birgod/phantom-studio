@@ -1,5 +1,7 @@
 #pragma once
 
+#include <PhApi.hpp>
+
 #include <PhByteArray.hpp>
 #include <PhColor.hpp>
 #include <PhVariant.hpp>
@@ -44,7 +46,7 @@ struct Ph3dDecodeResult {
   std::vector<Ph3dDecodePrimitive> primitives;
 };
 
-class Ph3dCodecInterface {
+class PH_API Ph3dCodecInterface {
 public:
   virtual ~Ph3dCodecInterface() = default;
 

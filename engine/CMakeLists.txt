@@ -207,6 +207,7 @@ target_include_directories(PhEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/core>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/reflection>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/math>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/3d>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/pointcloud>

@@ -1,6 +1,7 @@
 #include "impl/PhFbxCodec.hpp"
+#include "PhCodecs.hpp"
 #include "PhFilePath.hpp"
-#include "PhImageCodecRegistry.hpp"
+#include <PhReflection.hpp>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -199,12 +200,14 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       primitiveData.materialName = toString(mat->name);
       ufbx_texture *tex = mat->pbr.base_color.texture;
       if (tex && tex->content.size > 0) {
-        auto &codecServer = PhImageCodecRegistry::getInstance();
         constexpr size_t headerBytes = 16;
-        auto headerSize = std::min(tex->content.size, headerBytes);
-        auto *codec = codecServer.findCodec(
-            reinterpret_cast<const uint8_t *>(tex->content.data), headerSize,
-            nullptr);
+        const auto headerSize = std::min(tex->content.size, headerBytes);
+        auto *codec =
+            PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
+              return c.canDecode(
+                  reinterpret_cast<const uint8_t *>(tex->content.data),
+                  headerSize, nullptr);
+            });
         if (codec) {
           PhImageDecodeResult imgResult;
           if (codec->decode(
@@ -226,4 +229,10 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
   ufbx_free_scene(scene);
   return true;
+}
+
+PH_REGISTRATION {
+  PhType<PhFbxCodec>("PhFbxCodec")
+      .constructor<>()
+      .base_class<Ph3dCodecInterface>();
 }

@@ -129,7 +129,7 @@ struct PhPreviewServer::Impl {
   }
 
   void run() {
-    PhThread::setCurrentThreadName("PhThumbnail");
+    PhThread::setCurrentThreadName("PhPreview");
     for (;;) {
       Job job;
       {

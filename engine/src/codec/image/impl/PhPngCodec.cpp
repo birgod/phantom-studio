@@ -1,5 +1,6 @@
 #include "impl/PhPngCodec.hpp"
 #include <PhByteArray.hpp>
+#include <PhReflection.hpp>
 #include <cctype>
 #include <cstring>
 #include <png.h>
@@ -191,4 +192,10 @@ bool PhPngCodec::encode(const PhImageEncodeInput &in, PhByteArray &out,
   png_write_end(png, nullptr);
   png_destroy_write_struct(&png, &info);
   return true;
+}
+
+PH_REGISTRATION {
+  PhType<PhPngCodec>("PhPngCodec")
+      .constructor<>()
+      .base_class<PhImageCodecInterface>();
 }

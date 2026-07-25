@@ -1,5 +1,5 @@
+#include <PhCodecs.hpp>
 #include <PhPointCloud.hpp>
-#include <PhPointCloudCodecRegistry.hpp>
 #include <PhPointCloudRendererComponent3d.hpp>
 #include <PhPointCloudResource.hpp>
 #include <gtest/gtest.h>
@@ -97,8 +97,10 @@ TEST(PhPointCloudResourceTest, SetPointCloudUpdatesCountAndDirtyState) {
 }
 
 TEST(PhPointCloudResourceTest, LoadsAndSavesThroughCodecRegistry) {
-  auto &registry = PhPointCloudCodecRegistry::getInstance();
-  registry.registerCodec(std::make_shared<FakePointCloudCodec>());
+  // A test double is a runtime-configured codec: added by hand, and it wins
+  // over the reflected ones.
+  auto &registry = PhPointCloudCodecs();
+  registry.add(std::make_shared<FakePointCloudCodec>());
 
   PhPointCloudResource resource;
   ASSERT_TRUE(resource.loadSource("sensor.fakepc"));
@@ -109,7 +111,7 @@ TEST(PhPointCloudResourceTest, LoadsAndSavesThroughCodecRegistry) {
   EXPECT_FLOAT_EQ(resource.getLocalBounds().max.y(), 3.0f);
   EXPECT_TRUE(resource.saveSource("out.fakepc"));
 
-  registry.unregisterCodec(FakePointCloudCodec::CodecName);
+  registry.remove(FakePointCloudCodec::CodecName);
 }
 
 TEST(PhPointCloudRendererComponent3dTest,

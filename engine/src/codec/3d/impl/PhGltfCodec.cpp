@@ -1,6 +1,7 @@
 #include "impl/PhGltfCodec.hpp"
+#include "PhCodecs.hpp"
 #include "PhFilePath.hpp"
-#include "PhImageCodecRegistry.hpp"
+#include <PhReflection.hpp>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -19,12 +20,12 @@ bool loadImageData(tinygltf::Image *image, const int /*image_idx*/,
                    std::string *err, std::string * /*warn*/, int /*req_width*/,
                    int /*req_height*/, const unsigned char *bytes, int size,
                    void * /*user_data*/) {
-  auto &codecRegistry = PhImageCodecRegistry::getInstance();
-
   constexpr size_t headerBytes = 16;
-  auto headerSize = std::min(static_cast<size_t>(size), headerBytes);
-  auto *codec = codecRegistry.findCodec(
-      reinterpret_cast<const uint8_t *>(bytes), headerSize, nullptr);
+  const auto headerSize = std::min(static_cast<size_t>(size), headerBytes);
+  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
+    return c.canDecode(reinterpret_cast<const uint8_t *>(bytes), headerSize,
+                       nullptr);
+  });
   if (!codec) {
     if (err) {
       *err = "No image codec found for embedded texture";
@@ -301,4 +302,10 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   }
 
   return true;
+}
+
+PH_REGISTRATION {
+  PhType<PhGltfCodec>("PhGltfCodec")
+      .constructor<>()
+      .base_class<Ph3dCodecInterface>();
 }

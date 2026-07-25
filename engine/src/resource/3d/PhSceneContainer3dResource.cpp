@@ -1,5 +1,5 @@
 #include "PhSceneContainer3dResource.hpp"
-#include "Ph3dCodecRegistry.hpp"
+#include "PhCodecs.hpp"
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
 #include "PhMaterial3dResource.hpp"
@@ -105,8 +105,6 @@ bool PhSceneContainer3dResource::addNode(Node node) {
 }
 
 bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
-  auto &codecRegistry = Ph3dCodecRegistry::getInstance();
-
   std::string ext;
   auto dot = filepath.rfind('.');
   if (dot != std::string::npos) {
@@ -116,7 +114,9 @@ bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
     }
   }
 
-  auto *codec = codecRegistry.findCodec(ext.empty() ? nullptr : ext.c_str());
+  const char *extArg = ext.empty() ? nullptr : ext.c_str();
+  auto *codec = Ph3dCodecs().findIf(
+      [&](const Ph3dCodecInterface &c) { return c.canDecode(extArg); });
   if (!codec)
     return false;
 

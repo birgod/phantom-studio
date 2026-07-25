@@ -70,6 +70,21 @@ bool metadataBool(const std::string &typeName, std::string_view key,
   return metadataBool(PhTypeRegistry::getTypeByName(typeName), key, fallback);
 }
 
+void *upcast(PhTypeInfo *type, PhTypeInfo *target, void *ptr) {
+  if (!type || !ptr)
+    return nullptr;
+  if (type == target)
+    return ptr;
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+    const PhBaseClassInfo *base = type->getBaseClassAt(i);
+    if (!base)
+      continue;
+    if (void *adjusted = upcast(base->getType(), target, base->cast(ptr)))
+      return adjusted;
+  }
+  return nullptr;
+}
+
 bool derivesFrom(const std::string &typeName, std::string_view baseName) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);

@@ -1,10 +1,10 @@
 #include "PhPointCloudResource.hpp"
+#include "PhCodecs.hpp"
 #include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
-#include "PhPointCloudCodecRegistry.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <cctype>
@@ -98,8 +98,9 @@ bool PhPointCloudResource::loadSource(const std::string &path) {
 
 bool PhPointCloudResource::saveSource(const std::string &path) const {
   const std::string ext = extensionOf(path);
-  auto *codec = PhPointCloudCodecRegistry::getInstance().findEncoder(
-      ext.empty() ? nullptr : ext.c_str());
+  const char *extArg = ext.empty() ? nullptr : ext.c_str();
+  auto *codec = PhPointCloudCodecs().findIf(
+      [&](const PhPointCloudCodecInterface &c) { return c.canEncode(extArg); });
   if (!codec) {
     return false;
   }
@@ -195,8 +196,9 @@ void PhPointCloudResource::onLoad() {
     return;
   }
   const std::string ext = extensionOf(_impl->sourcePath);
-  auto *codec = PhPointCloudCodecRegistry::getInstance().findDecoder(
-      ext.empty() ? nullptr : ext.c_str());
+  const char *extArg = ext.empty() ? nullptr : ext.c_str();
+  auto *codec = PhPointCloudCodecs().findIf(
+      [&](const PhPointCloudCodecInterface &c) { return c.canDecode(extArg); });
   if (!codec) {
     return;
   }

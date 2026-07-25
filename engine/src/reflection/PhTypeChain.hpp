@@ -45,4 +45,10 @@ PH_API bool metadataBool(const std::string &typeName, std::string_view key,
 // names on either side.
 PH_API bool derivesFrom(const std::string &typeName, std::string_view baseName);
 
+// Adjust a pointer of type `type` up to `target`, composing the per-level
+// base-class casts so multi-level (and multiple) inheritance works. Returns
+// null when `target` is not an ancestor. Needed whenever reflection creates an
+// object and the caller wants it as a base interface.
+PH_API void *upcast(PhTypeInfo *type, PhTypeInfo *target, void *ptr);
+
 } // namespace PhTypeChain

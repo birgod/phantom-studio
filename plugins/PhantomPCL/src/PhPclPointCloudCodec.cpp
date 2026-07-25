@@ -1,6 +1,7 @@
 #include "PhPclPointCloudCodec.hpp"
 #include <PhColor.hpp>
 #include <PhPointCloud.hpp>
+#include <PhReflection.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -346,4 +347,10 @@ bool PhPclPointCloudCodec::encode(const std::string &filepath,
     return writer.writeBinary(filepath, pclCloud) == 0;
   }
   return false;
+}
+
+PH_REGISTRATION {
+  PhType<PhPclPointCloudCodec>("PhPclPointCloudCodec")
+      .constructor<>()
+      .base_class<PhPointCloudCodecInterface>();
 }

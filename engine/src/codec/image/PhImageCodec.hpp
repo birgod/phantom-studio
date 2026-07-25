@@ -1,5 +1,7 @@
 #pragma once
 
+#include <PhApi.hpp>
+
 #include <PhByteArray.hpp>
 #include <PhVariant.hpp>
 #include <cstdint>
@@ -24,7 +26,7 @@ struct PhImageEncodeInput {
   int channels = 0; // 1, 3 or 4
 };
 
-class PhImageCodecInterface {
+class PH_API PhImageCodecInterface {
 public:
   virtual ~PhImageCodecInterface() = default;
 

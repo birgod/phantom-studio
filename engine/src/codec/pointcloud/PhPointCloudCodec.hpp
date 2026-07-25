@@ -1,5 +1,7 @@
 #pragma once
 
+#include <PhApi.hpp>
+
 #include "PhPointCloud.hpp"
 #include "PhVariant.hpp"
 #include <string>
@@ -7,7 +9,7 @@
 
 using PhPointCloudCodecParams = std::unordered_map<std::string, PhVariant>;
 
-class PhPointCloudCodecInterface {
+class PH_API PhPointCloudCodecInterface {
 public:
   virtual ~PhPointCloudCodecInterface() = default;
 

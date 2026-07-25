@@ -1,7 +1,7 @@
 #include "PhImage.hpp"
 #include "PhByteArray.hpp"
+#include "PhCodecs.hpp"
 #include "PhFile.hpp"
-#include "PhImageCodecRegistry.hpp"
 #include "PhReflection.hpp"
 #include <cstring>
 
@@ -150,13 +150,13 @@ bool PhImage::load(const char *filepath, const PhImageDecodeParams &params) {
   PhByteArray fileData(bytes.data(), bytes.size());
   const size_t fileSize = fileData.size();
 
-  auto &codecRegistry = PhImageCodecRegistry::getInstance();
-
-  std::string ext = extractExtension(filepath);
+  const std::string ext = extractExtension(filepath);
   constexpr size_t headerBytes = 16;
-  auto *codec =
-      codecRegistry.findCodec(fileData.data(), std::min(fileSize, headerBytes),
-                              ext.empty() ? nullptr : ext.c_str());
+  const char *extArg = ext.empty() ? nullptr : ext.c_str();
+  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
+    return c.canDecode(fileData.data(), std::min(fileSize, headerBytes),
+                       extArg);
+  });
   if (!codec)
     return false;
 
@@ -174,11 +174,10 @@ bool PhImage::load(const uint8_t *data, size_t size,
     return false;
   }
 
-  auto &codecRegistry = PhImageCodecRegistry::getInstance();
-
   constexpr size_t headerBytes = 16;
-  auto *codec =
-      codecRegistry.findCodec(data, std::min(size, headerBytes), nullptr);
+  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
+    return c.canDecode(data, std::min(size, headerBytes), nullptr);
+  });
   if (!codec)
     return false;
 
@@ -230,7 +229,9 @@ bool PhImage::encode(const char *ext, PhByteArray &out,
     c = static_cast<char>(tolower(c));
   }
 
-  auto *codec = PhImageCodecRegistry::getInstance().findEncoder(lower.c_str());
+  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
+    return c.canEncode(lower.c_str());
+  });
   if (!codec) {
     return false;
   }
