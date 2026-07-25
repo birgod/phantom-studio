@@ -39,6 +39,13 @@ public:
     AssetTypeRole,
     TypeNameRole,
     ThumbnailUrlRole,
+    // Presentation resolved from the reflected type (see PhAssetTypeDesc), so
+    // the delegates never branch on type names.
+    IconRole,
+    IconColorRole,
+    BadgeRole,
+    IsSceneRole,
+    IsContainerRole,
   };
 
   enum SortKey { SortName = 0, SortType, SortDate };
@@ -52,6 +59,12 @@ public:
     QString assetType;
     QString typeName; // raw reflected type name (empty for non-assets)
     QString thumbnailUrl;
+    // Filled by styleNode() from the type's declared metadata.
+    QString icon;
+    QString iconColor;
+    QString badge;
+    bool isScene = false;
+    bool isContainer = false;
     bool isLoaded = false;
     qint64 modifiedMs = 0; // file mtime, for date sorting (0 for virtual nodes)
     AssetNode *parent = nullptr;
@@ -121,16 +134,7 @@ public:
 
   Q_INVOKABLE bool openAsset(const QString &assetPath);
   Q_INVOKABLE void activateScene(int row);
-  Q_INVOKABLE bool isSceneType(const QString &typeName) const;
-  // Coarse scene kind for browser icons: "3D" | "2D" | "Graph" | "".
-  Q_INVOKABLE QString sceneKind(const QString &typeName) const;
-  Q_INVOKABLE bool isTextureType(const QString &typeName) const;
-  Q_INVOKABLE bool isSceneContainerType(const QString &typeName) const;
-  Q_INVOKABLE bool isFontType(const QString &typeName) const;
-  Q_INVOKABLE bool isMaterialType(const QString &typeName) const;
-  Q_INVOKABLE bool isScriptType(const QString &typeName) const;
   Q_INVOKABLE QString displayTypeName(const QString &typeName) const;
-  QString displayCategory(const QString &typeName) const;
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
   Q_INVOKABLE bool createAsset(const QString &typeName,
@@ -213,6 +217,15 @@ private:
   // (reflection "category" metadata). Shared by both create-asset menus.
   void addCreateAssetActions(class QMenu *parent, const QString &dir);
   void buildTree(AssetNode *node);
+  // Fill a node's icon/colour/badge/flags from its type's declared metadata.
+  // Called once per node after assetType/typeName/isDirectory are set.
+  static void styleNode(AssetNode &node);
+  // True when the type (or one of its bases) is a PhScene.
+  static bool isSceneType(const QString &typeName);
+  // Coarse scene kind for browser labels: "3D" | "2D" | "Graph" | "".
+  static QString sceneKind(const QString &typeName);
+  // Coarse UI kind from the reflected type, e.g. "texture", "material".
+  static QString displayCategory(const QString &typeName);
   // Prune the built tree to nodes matching _searchText (keeping ancestors of
   // matches). Returns whether `node` survives. No-op when the search is empty.
   bool pruneForSearch(AssetNode *node);

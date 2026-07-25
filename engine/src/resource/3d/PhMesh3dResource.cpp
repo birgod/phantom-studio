@@ -141,6 +141,10 @@ void PhMesh3dResource::onDisable() {}
 PH_REGISTRATION {
   PhType<PhMesh3dResource>("PhMesh3dResource")
       .type_meta("category", "Geometry")
+      .type_meta("assetKind", "mesh3d")
+      .type_meta("assetPreview", "mesh")
+      .type_meta("assetIcon", "vector-triangle")
+      .type_meta("assetColor", "#7aa2f7")
       .constructor<>()
       .base_class<PhResource>()
       .method("prepareGpuResources", &PhMesh3dResource::prepareGpuResources)

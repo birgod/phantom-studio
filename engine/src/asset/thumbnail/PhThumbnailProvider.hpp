@@ -11,13 +11,13 @@ class PhImage;
 // the thumbnail worker thread and must be self-contained (no shared engine
 // state). The returned image may be any size/format; the server fits it into
 // the requested square and encodes the cache PNG.
+//
+// A provider is bound to a reflected type (PhThumbnailServer::registerProvider)
+// and resolved through PhTypeChain, so binding a base type covers its
+// subclasses and a plugin's binding for a derived type wins.
 class PH_API PhThumbnailProvider {
 public:
   virtual ~PhThumbnailProvider() = default;
-
-  // Most providers match on asset.typeName; the sub-resource provider matches
-  // container fragments by asset.id instead.
-  virtual bool canHandle(const PhAsset &asset) const = 0;
 
   // Main-thread providers touch shared engine state (e.g. resources owned by
   // the editor thread); their jobs drain in PhThumbnailServer::update() on

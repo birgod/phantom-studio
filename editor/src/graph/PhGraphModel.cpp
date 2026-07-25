@@ -29,15 +29,16 @@
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhRemoveGroupSlotCommand.hpp>
 #include <PhResource.hpp>
-#include <PhTensor.hpp>
-#include <PhUngroupNodesCommand.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhTensor.hpp>
+#include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhUngroupNodesCommand.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 
@@ -639,7 +640,8 @@ void PhGraphModel::showNodeMenu(const QString &id) {
     menu.addAction(output ? tr("Add Exec Output") : tr("Add Exec Input"), this,
                    [this, output, next] {
                      addGroupSlot(output, true,
-                                  QStringLiteral("exec") + QString::number(next));
+                                  QStringLiteral("exec") +
+                                      QString::number(next));
                    });
     if (!pins.isEmpty()) {
       menu.addSeparator();
@@ -652,22 +654,22 @@ void PhGraphModel::showNodeMenu(const QString &id) {
         const QString dtype = pm.value("dataType").toString();
         const bool isExec = pm.value("kind").toString() == "exec";
         QMenu *pinMenu = menu.addMenu(name);
-        pinMenu->addAction(tr("Rename…"), this,
-                           [this, parent, portId, name, dtype, isExec] {
-                             bool ok = false;
-                             const QString nn = QInputDialog::getText(
-                                 parent, tr("Rename Pin"), tr("Name:"),
-                                 QLineEdit::Normal, name, &ok);
-                             if (ok && !nn.isEmpty())
-                               editGroupSlot(portId, nn, isExec ? "exec" : dtype,
-                                             isExec);
-                           });
+        pinMenu->addAction(
+            tr("Rename…"), this, [this, parent, portId, name, dtype, isExec] {
+              bool ok = false;
+              const QString nn =
+                  QInputDialog::getText(parent, tr("Rename Pin"), tr("Name:"),
+                                        QLineEdit::Normal, name, &ok);
+              if (ok && !nn.isEmpty())
+                editGroupSlot(portId, nn, isExec ? "exec" : dtype, isExec);
+            });
         // Type/kind menu: "exec" flips the pin to a trigger; a data type flips
         // it back to a data pin. A checkmark shows the current choice.
         QMenu *typeMenu = pinMenu->addMenu(tr("Type"));
         QAction *execAction = typeMenu->addAction(
-            tr("exec (trigger)"), this,
-            [this, portId, name] { editGroupSlot(portId, name, "exec", true); });
+            tr("exec (trigger)"), this, [this, portId, name] {
+              editGroupSlot(portId, name, "exec", true);
+            });
         execAction->setCheckable(true);
         execAction->setChecked(isExec);
         typeMenu->addSeparator();
@@ -679,19 +681,18 @@ void PhGraphModel::showNodeMenu(const QString &id) {
           a->setChecked(!isExec && dtype == t);
         }
         typeMenu->addSeparator();
-        typeMenu->addAction(tr("Custom…"), this,
-                            [this, parent, portId, name, dtype] {
-                              bool ok = false;
-                              const QString ct = QInputDialog::getText(
-                                  parent, tr("Pin Type"), tr("Type:"),
-                                  QLineEdit::Normal, dtype, &ok);
-                              if (ok && !ct.isEmpty())
-                                editGroupSlot(portId, name, ct, false);
-                            });
+        typeMenu->addAction(
+            tr("Custom…"), this, [this, parent, portId, name, dtype] {
+              bool ok = false;
+              const QString ct =
+                  QInputDialog::getText(parent, tr("Pin Type"), tr("Type:"),
+                                        QLineEdit::Normal, dtype, &ok);
+              if (ok && !ct.isEmpty())
+                editGroupSlot(portId, name, ct, false);
+            });
         pinMenu->addSeparator();
-        pinMenu->addAction(tr("Remove"), this, [this, portId] {
-          removeGroupSlotForPort(portId);
-        });
+        pinMenu->addAction(tr("Remove"), this,
+                           [this, portId] { removeGroupSlotForPort(portId); });
       }
     }
     menu.exec(QCursor::pos());
@@ -753,16 +754,14 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   }
 
   // Group node types into submenus by their reflected "category" metadata
-  // (nodes/plugins self-declare via type_meta("category", ...)). Uncategorized
-  // types fall into "Other".
+  // (nodes/plugins self-declare via type_meta("category", ...), inheriting a
+  // base's grouping when they declare none). Uncategorized types fall into
+  // "Other".
   std::map<QString, QStringList> byCategory;
   for (const QString &type : nodeCatalog()) {
-    QString category = QStringLiteral("Other");
-    if (auto *ti = PhTypeRegistry::getTypeByName(type.toStdString()))
-      if (ti->hasMetadata("category"))
-        category =
-            QString::fromStdString(ti->getMetadata("category").toString());
-    byCategory[category].append(type);
+    byCategory[QString::fromStdString(PhTypeChain::metadataString(
+                   type.toStdString(), "category", "Other"))]
+        .append(type);
   }
 
   // Render alphabetically, but keep the catch-all "Other" submenu last.
@@ -786,14 +785,14 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
     appendCategory(it->first, it->second);
 
   menu.addSeparator();
-  menu.addAction(tr("Add Prefab Instance…"), this, [this, parent, worldX,
-                                                    worldY] {
-    const QString path = QFileDialog::getOpenFileName(
-        parent, tr("Add Graph Prefab"), QString(),
-        tr("Graph Prefab (*.prefab *.graph)"));
-    if (!path.isEmpty())
-      addPrefabInstance(path, worldX, worldY);
-  });
+  menu.addAction(tr("Add Prefab Instance…"), this,
+                 [this, parent, worldX, worldY] {
+                   const QString path = QFileDialog::getOpenFileName(
+                       parent, tr("Add Graph Prefab"), QString(),
+                       tr("Graph Prefab (*.prefab *.graph)"));
+                   if (!path.isEmpty())
+                     addPrefabInstance(path, worldX, worldY);
+                 });
 
   menu.exec(QCursor::pos());
 }
@@ -1249,9 +1248,8 @@ void PhGraphModel::enterGroup(const QString &id) {
   runSceneTask(
       [guard, groupId, currentId](PhGraphScene &scene) {
         auto *container = scene.containerForGroup(currentId);
-        const bool isGroup =
-            container &&
-            dynamic_cast<PhGroupNode *>(container->findNode(groupId));
+        const bool isGroup = container && dynamic_cast<PhGroupNode *>(
+                                              container->findNode(groupId));
         if (!isGroup || !guard)
           return;
         QMetaObject::invokeMethod(
@@ -1290,8 +1288,8 @@ void PhGraphModel::groupNodes(const QStringList &ids) {
   const std::string groupId = currentGroupId().toStdString();
   const bool synchronized =
       runSceneTask([cs = _cs, groupId, nodeIds](PhGraphScene &scene) {
-        cs->execute(std::make_unique<PhGroupNodesCommand>(&scene, groupId,
-                                                          nodeIds));
+        cs->execute(
+            std::make_unique<PhGroupNodesCommand>(&scene, groupId, nodeIds));
       });
   if (synchronized)
     refresh();
@@ -1338,7 +1336,7 @@ void PhGraphModel::addGroupSlot(bool output, bool exec, const QString &name) {
 }
 
 void PhGraphModel::editGroupSlot(const QString &portId, const QString &name,
-                                const QString &dataType, bool exec) {
+                                 const QString &dataType, bool exec) {
   if (!hasCurrentGraphScene() || !_cs)
     return;
   const std::string groupId = currentGroupId().toStdString();
@@ -1653,26 +1651,26 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
   const std::string fromId = fromPortId.toStdString();
   const std::string toId = toPortId.toStdString();
   const std::string groupId = currentGroupId().toStdString();
-  const bool synchronized = runSceneTask([cs = _cs, fromId, toId,
-                                          groupId](PhGraphScene &scene) {
-    auto *from = scene.findPort(fromId);
-    auto *to = scene.findPort(toId);
-    if (!from || !to)
-      return;
-    // Cannot rewire a locked node.
-    for (auto *p : {from, to})
-      if (auto *n = p->getNode(); n && n->isLockedInHierarchy())
-        return;
-    if (from->isInput() && to->isOutput())
-      std::swap(from, to);
-    if (!scene.canConnect(from, to))
-      return;
-    if (cs)
-      cs->execute(
-          std::make_unique<PhConnectGraphCommand>(&scene, from, to, groupId));
-    else if (auto *container = scene.containerForGroup(groupId))
-      container->connect(from, to);
-  });
+  const bool synchronized =
+      runSceneTask([cs = _cs, fromId, toId, groupId](PhGraphScene &scene) {
+        auto *from = scene.findPort(fromId);
+        auto *to = scene.findPort(toId);
+        if (!from || !to)
+          return;
+        // Cannot rewire a locked node.
+        for (auto *p : {from, to})
+          if (auto *n = p->getNode(); n && n->isLockedInHierarchy())
+            return;
+        if (from->isInput() && to->isOutput())
+          std::swap(from, to);
+        if (!scene.canConnect(from, to))
+          return;
+        if (cs)
+          cs->execute(std::make_unique<PhConnectGraphCommand>(&scene, from, to,
+                                                              groupId));
+        else if (auto *container = scene.containerForGroup(groupId))
+          container->connect(from, to);
+      });
   if (synchronized)
     refresh();
   return true;

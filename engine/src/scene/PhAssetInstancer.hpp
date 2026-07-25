@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhSubsystem.hpp"
+#include "PhTypeHandlerRegistry.hpp"
 #include "PhVector.hpp"
 #include <functional>
 #include <memory>
@@ -80,11 +81,12 @@ public:
   PhResourceServer *resourceServer() const;
 
 private:
-  // Walk `typeName` and its bases for a registered factory.
+  // Nearest factory in the payload type's base-class chain.
   Node3dFactory lookup3d(const std::string &typeName) const;
   Node2dFactory lookup2d(const std::string &typeName) const;
 
-  std::unordered_map<std::string, Node3dFactory> _factories3d;
-  std::unordered_map<std::string, Node2dFactory> _factories2d;
+  PhTypeHandlerRegistry<Node3dFactory> _factories3d;
+  PhTypeHandlerRegistry<Node2dFactory> _factories2d;
+  // Keyed by file extension, not by type: resolved directly, no chain walk.
   std::unordered_map<std::string, Node3dFactory> _fileImporters3d;
 };

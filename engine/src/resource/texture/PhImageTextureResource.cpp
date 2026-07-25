@@ -109,6 +109,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhTextureResource>()
       .type_meta("extensions", "png jpg jpeg bmp tga")
+      // Image files keep the cached static thumbnail; other textures (video /
+      // webcam / render target) preview live.
+      .type_meta("assetPreview", "image")
       .property("sourcePath", &PhImageTextureResource::getSourcePath,
                 &PhImageTextureResource::setSourcePath)
       .property_meta("widget", "path")

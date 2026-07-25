@@ -191,6 +191,9 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta("extensions", "py pyw js mjs lua rb pl sh ps1 r jl")
       .type_meta("creatable", true)
+      .type_meta("assetKind", "script")
+      .type_meta("assetIcon", "terminal-2")
+      .type_meta("assetColor", "#9cdcfe")
       .property("language", &PhScriptResource::language,
                 &PhScriptResource::setLanguage)
       .property("sourcePath", &PhScriptResource::sourcePath,

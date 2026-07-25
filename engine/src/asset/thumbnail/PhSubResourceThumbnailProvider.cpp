@@ -19,10 +19,6 @@ PhSubResourceThumbnailProvider::PhSubResourceThumbnailProvider()
 
 PhSubResourceThumbnailProvider::~PhSubResourceThumbnailProvider() = default;
 
-bool PhSubResourceThumbnailProvider::canHandle(const PhAsset &asset) const {
-  return asset.id.find('#') != std::string::npos;
-}
-
 std::shared_ptr<PhImage> PhSubResourceThumbnailProvider::generate(
     const PhAsset &asset, const std::string &sourcePath, int size) {
   auto &engine = PhEngine::getInstance();

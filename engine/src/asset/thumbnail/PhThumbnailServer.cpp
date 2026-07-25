@@ -15,6 +15,7 @@
 #include "PhSubResourceThumbnailProvider.hpp"
 #include "PhThread.hpp"
 #include "PhThumbnailProvider.hpp"
+#include "PhTypeHandlerRegistry.hpp"
 #include "PhVideoTextureThumbnailProvider.hpp"
 #include <condition_variable>
 #include <deque>
@@ -91,7 +92,8 @@ struct PhThumbnailServer::Impl {
     std::vector<Callback> callbacks;
   };
 
-  std::vector<std::unique_ptr<PhThumbnailProvider>> providers;
+  PhTypeHandlerRegistry<std::shared_ptr<PhThumbnailProvider>> providers;
+  std::shared_ptr<PhThumbnailProvider> subResourceProvider;
   std::jthread worker;
   std::mutex mutex;
   std::condition_variable condition;
@@ -101,10 +103,12 @@ struct PhThumbnailServer::Impl {
   bool stopping = false;
 
   PhThumbnailProvider *findProvider(const PhAsset &asset) const {
-    for (const auto &provider : providers)
-      if (provider->canHandle(asset))
-        return provider.get();
-    return nullptr;
+    // A container subresource is identified by its composite id, not by its
+    // type, so it is resolved before the type-bound providers.
+    if (subResourceProvider && asset.id.find('#') != std::string::npos)
+      return subResourceProvider.get();
+    const auto *provider = providers.find(asset.typeName);
+    return provider ? provider->get() : nullptr;
   }
 
   std::string generateNow(const Job &job) {
@@ -140,18 +144,24 @@ PhThumbnailServer::PhThumbnailServer() : _impl(std::make_unique<Impl>()) {}
 PhThumbnailServer::~PhThumbnailServer() { finalize(); }
 
 bool PhThumbnailServer::initialize() {
-  // First: matches container subresources by id, which type-matching
-  // providers below would otherwise claim.
-  registerProvider(std::make_unique<PhSubResourceThumbnailProvider>());
-  registerProvider(std::make_unique<PhImageThumbnailProvider>());
-  registerProvider(std::make_unique<PhMediaThumbnailProvider>());
-  registerProvider(std::make_unique<PhFontThumbnailProvider>());
-  registerProvider(std::make_unique<PhAudioThumbnailProvider>());
-  registerProvider(std::make_unique<PhScene3dThumbnailProvider>());
-  registerProvider(std::make_unique<PhMaterialThumbnailProvider>());
-  registerProvider(std::make_unique<PhVideoTextureThumbnailProvider>());
-  registerProvider(std::make_unique<PhSceneThumbnailProvider>());
-  registerProvider(std::make_unique<PhScene2dThumbnailProvider>());
+  registerSubResourceProvider(
+      std::make_shared<PhSubResourceThumbnailProvider>());
+  registerProvider("PhImageTextureResource",
+                   std::make_shared<PhImageThumbnailProvider>());
+  registerProvider("PhVideoTextureResource",
+                   std::make_shared<PhVideoTextureThumbnailProvider>());
+  registerProvider("PhMediaSourceResource",
+                   std::make_shared<PhMediaThumbnailProvider>());
+  registerProvider("PhFontResource",
+                   std::make_shared<PhFontThumbnailProvider>());
+  registerProvider("PhAudioClipResource",
+                   std::make_shared<PhAudioThumbnailProvider>());
+  registerProvider("PhSceneContainer3dResource",
+                   std::make_shared<PhScene3dThumbnailProvider>());
+  registerProvider("PhMaterial3dResource",
+                   std::make_shared<PhMaterialThumbnailProvider>());
+  registerProvider("PhScene3d", std::make_shared<PhSceneThumbnailProvider>());
+  registerProvider("PhScene2d", std::make_shared<PhScene2dThumbnailProvider>());
   return true;
 }
 
@@ -170,14 +180,22 @@ void PhThumbnailServer::finalize() {
   _impl->workerStarted = false;
   _impl->stopping = false;
   _impl->providers.clear();
+  _impl->subResourceProvider.reset();
 }
 
 void PhThumbnailServer::registerProvider(
-    std::unique_ptr<PhThumbnailProvider> provider) {
-  if (!provider)
+    const std::string &typeName,
+    std::shared_ptr<PhThumbnailProvider> provider) {
+  if (!provider || typeName.empty())
     return;
   std::lock_guard lock(_impl->mutex);
-  _impl->providers.push_back(std::move(provider));
+  _impl->providers.bind(typeName, std::move(provider));
+}
+
+void PhThumbnailServer::registerSubResourceProvider(
+    std::shared_ptr<PhThumbnailProvider> provider) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->subResourceProvider = std::move(provider);
 }
 
 bool PhThumbnailServer::supports(const PhAsset &asset) const {

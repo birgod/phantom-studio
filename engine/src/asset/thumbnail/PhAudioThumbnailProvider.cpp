@@ -16,12 +16,6 @@ constexpr double kMaxDecodeSeconds = 600.0;
 
 } // namespace
 
-bool PhAudioThumbnailProvider::canHandle(const PhAsset &asset) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
-  PhTypeInfo *base = PhTypeRegistry::getType<PhAudioClipResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
 std::shared_ptr<PhImage>
 PhAudioThumbnailProvider::generate(const PhAsset &asset,
                                    const std::string &sourcePath, int size) {

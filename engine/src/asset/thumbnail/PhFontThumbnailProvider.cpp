@@ -73,12 +73,6 @@ std::shared_ptr<PhImage> rasterizeSpecimen(PhFontResource &font, int size) {
 
 } // namespace
 
-bool PhFontThumbnailProvider::canHandle(const PhAsset &asset) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
-  PhTypeInfo *base = PhTypeRegistry::getType<PhFontResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
 std::shared_ptr<PhImage>
 PhFontThumbnailProvider::generate(const PhAsset &asset,
                                   const std::string &sourcePath, int size) {

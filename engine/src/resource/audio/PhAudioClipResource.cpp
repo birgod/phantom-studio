@@ -1,9 +1,9 @@
 #include "PhAudioClipResource.hpp"
 #include "PhAudioClip.hpp"
-#include "PhSoundServer.hpp"
 #include "PhFilePath.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhReflection.hpp"
+#include "PhSoundServer.hpp"
 #include <vector>
 
 struct PhAudioClipResource::Impl {
@@ -31,8 +31,9 @@ bool PhAudioClipResource::loadSource(const std::string &path) {
 
 void PhAudioClipResource::setClip(std::shared_ptr<PhAudioClip> clip) {
   _impl->clip = clip ? std::move(clip) : std::make_shared<PhAudioClip>();
-  setSize(_impl->clip->samples() ? _impl->clip->samples()->size() * sizeof(float)
-                                 : 0);
+  setSize(_impl->clip->samples()
+              ? _impl->clip->samples()->size() * sizeof(float)
+              : 0);
   notifyPropertyChanged("duration");
 }
 
@@ -77,9 +78,7 @@ int PhAudioClipResource::sampleRate() const {
   return _impl->clip->sampleRate();
 }
 
-double PhAudioClipResource::duration() const {
-  return _impl->clip->duration();
-}
+double PhAudioClipResource::duration() const { return _impl->clip->duration(); }
 
 PH_REGISTRATION {
   PhType<PhAudioClipResource>("PhAudioClipResource")
@@ -87,6 +86,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("extensions", "wav mp3 ogg flac aac m4a")
+      .type_meta("assetPreview", "audio")
       .property("sourcePath", &PhAudioClipResource::getSourcePath,
                 &PhAudioClipResource::setSourcePath)
       .property_meta("widget", "path")

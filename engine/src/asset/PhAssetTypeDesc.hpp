@@ -1,0 +1,58 @@
+#pragma once
+
+#include "PhAsset.hpp"
+#include <PhApi.hpp>
+#include <string>
+#include <vector>
+
+// Everything the UI needs to know about an asset type, resolved once from the
+// reflected type's metadata through PhTypeChain (nearest declaration in the
+// base-class chain wins).
+//
+// This replaces the if-else ladders that used to live in the asset browser and
+// the property model. Adding an asset type -- including from a plugin -- is a
+// matter of declaring metadata on its reflected type; no editor code changes.
+//
+//   PhType<PhMyResource>("PhMyResource")
+//       .base_class<PhResource>()
+//       .type_meta("extensions", "mypx")
+//       .type_meta("assetKind", "myKind")     // browser category / icon key
+//       .type_meta("assetPreview", "image")   // preview + thumbnail surface
+//       .type_meta("assetIcon", "photo")      // tabler icon name
+//       .type_meta("assetColor", "#ce9178");  // swatch colour
+struct PH_API PhAssetTypeDesc {
+  std::string typeName;
+  // Coarse UI kind ("texture", "font", "material", ...). Defaults to the type
+  // name so an undeclared type still round-trips through the browser.
+  std::string kind;
+  // Grouping label for the "New Asset" menu, from type_meta("category").
+  std::string group;
+  // Preview/thumbnail surface ("image", "video", "audio", "scene3d", ...).
+  std::string preview;
+  // Editor surface that opens this asset, from type_meta("editor").
+  std::string editorSurface;
+  // "3D" | "2D" | "Graph" for scene types, empty otherwise.
+  std::string sceneKind;
+  std::string icon;  // tabler icon name
+  std::string color; // swatch colour
+  std::vector<std::string> extensions;
+
+  bool reflected = false;   // the type name resolves to a reflected type
+  bool isScene = false;     // derives from PhScene
+  bool isContainer = false; // publishes browsable subresources
+  bool isResource = false;  // derives from PhResource
+  bool creatable = false;   // offered by the "New Asset" menu
+  bool preload = true;      // eligible for PhAssetServer::preloadAll
+};
+
+class PH_API PhAssetTypes {
+public:
+  // Cached; the returned reference stays valid until invalidate(). Unknown or
+  // non-reflected names yield a desc with reflected == false and kind set to
+  // the queried name.
+  static const PhAssetTypeDesc &describe(const std::string &typeName);
+  static const PhAssetTypeDesc &describe(const PhAsset &asset);
+
+  // Drop the cache after types appear or disappear (plugin load/unload).
+  static void invalidate();
+};

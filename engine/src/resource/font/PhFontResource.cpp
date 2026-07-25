@@ -332,5 +332,9 @@ PhGlyphBitmap PhFontResource::glyphBitmap(char32_t codepoint,
 PH_REGISTRATION {
   PhType<PhFontResource>("PhFontResource")
       .base_class<PhResource>()
-      .type_meta("category", "Text");
+      .type_meta("category", "Text")
+      .type_meta("assetKind", "font")
+      .type_meta("assetPreview", "font")
+      .type_meta("assetIcon", "typography")
+      .type_meta("assetColor", "#d7ba7d");
 }

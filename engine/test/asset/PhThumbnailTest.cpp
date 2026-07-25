@@ -155,12 +155,9 @@ TEST_F(PhThumbnailTest, RejectsUnsupportedTypes) {
 
 namespace {
 
-// Main-thread routing probe: canHandle by name, generate a solid frame.
+// Main-thread routing probe: bound to a type name, generates a solid frame.
 class TestMainThreadProvider : public PhThumbnailProvider {
 public:
-  bool canHandle(const PhAsset &asset) const override {
-    return asset.typeName == "TestMainThreadType";
-  }
   bool needsMainThread() const override { return true; }
   std::shared_ptr<PhImage> generate(const PhAsset &, const std::string &,
                                     int size) override {
@@ -174,7 +171,8 @@ TEST_F(PhThumbnailTest, MainThreadJobsDrainInUpdate) {
   PhAsset asset = makeImageAsset(32, 32);
   asset.typeName = "TestMainThreadType";
   EXPECT_FALSE(_server.supports(asset));
-  _server.registerProvider(std::make_unique<TestMainThreadProvider>());
+  _server.registerProvider("TestMainThreadType",
+                           std::make_shared<TestMainThreadProvider>());
   EXPECT_TRUE(_server.supports(asset));
 
   std::string written;

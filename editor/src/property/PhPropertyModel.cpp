@@ -2,6 +2,7 @@
 #include "PhLiveImageProvider.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAssetServer.hpp>
+#include <PhAssetTypeDesc.hpp>
 #include <PhAudioClipResource.hpp>
 #include <PhAudioPlayer.hpp>
 #include <PhColor.hpp>
@@ -1226,33 +1227,13 @@ QString versionedFileUrl(const QString &filePath) {
              QFileInfo(filePath).lastModified().toMSecsSinceEpoch());
 }
 
+// The preview surface a type declares via type_meta("assetPreview"), resolved
+// through its base-class chain. Types that declare nothing fall back to the
+// static image viewer.
 QString previewKindFor(const std::string &typeName) {
-  const auto derivedFrom = [&typeName](const char *baseName) {
-    PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
-    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
-    return ti && base && (ti == base || ti->isDerivedFrom(base));
-  };
-  if (derivedFrom("PhMediaSourceResource"))
-    return QStringLiteral("video");
-  if (derivedFrom("PhFontResource"))
-    return QStringLiteral("font");
-  if (derivedFrom("PhAudioClipResource"))
-    return QStringLiteral("audio");
-  if (derivedFrom("PhWebCamResource"))
-    return QStringLiteral("webcam");
-  if (derivedFrom("PhSceneContainer3dResource"))
-    return QStringLiteral("scene3d");
-  if (derivedFrom("PhMaterial3dResource"))
-    return QStringLiteral("material");
-  if (derivedFrom("PhMesh3dResource"))
-    return QStringLiteral("mesh");
-  // Image-file textures keep the cached static thumbnail; other textures
-  // (video / webcam / render target) are live.
-  if (derivedFrom("PhImageTextureResource"))
-    return QStringLiteral("image");
-  if (derivedFrom("PhTextureResource"))
-    return QStringLiteral("texture");
-  return QStringLiteral("image");
+  const std::string &preview = PhAssetTypes::describe(typeName).preview;
+  return preview.empty() ? QStringLiteral("image")
+                         : QString::fromStdString(preview);
 }
 
 } // namespace

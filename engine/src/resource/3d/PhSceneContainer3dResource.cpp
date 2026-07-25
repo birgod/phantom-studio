@@ -393,6 +393,10 @@ PH_REGISTRATION {
       .base_class<PhResourceContainer>()
       .type_meta("extensions", "glb gltf fbx obj")
       .type_meta("preload", false)
+      .type_meta("assetKind", "scene3d")
+      .type_meta("assetPreview", "scene3d")
+      .type_meta("assetIcon", "package")
+      .type_meta("assetColor", "#4ec9b0")
       .method("loadFromFile", &PhSceneContainer3dResource::loadFromFile)
       .method("prepareGpuResources",
               &PhSceneContainer3dResource::prepareGpuResources)

@@ -162,61 +162,20 @@ Rectangle {
     }
 
     // ── Shared icon/color helpers (used by both the grid and tree delegates) ──
-    function swatchColor(m) {
-        var t = m.assetType
-        var kind = assetModel.sceneKind(m.typeName ?? "")
-        if (t === "parent")                   return "#3a3a3a"
-        if (t === "scene3d")                  return "#4ec9b0"
-        if (m.isDirectory)                    return "#569cd6"
-        if (t === "mesh3d")                   return "#7aa2f7"
-        if (t === "prefab")                   return "#b5cea8"
-        if (assetModel.isTextureType(t))      return "#ce9178"
-        if (t === "media")                    return "#4fc1ff"
-        if (t === "font")                     return "#d7ba7d"
-        if (t === "script")                   return "#9cdcfe"
-        if (kind === "3D")                    return "#569cd6"
-        if (kind === "2D")                    return "#4ec9b0"
-        if (kind === "Graph")                 return "#c586c0"
-        if (assetModel.isSceneType(t))        return "#dcdcaa"
-        if (t === "material")                 return "#f0a070"
-        if (t === "shader")                   return "#c586c0"
-        return "#666666"
-    }
-
-    function iconName(m) {
-        var t = m.assetType
-        var kind = assetModel.sceneKind(m.typeName ?? "")
-        if (t === "parent")                          return "folder-up"
-        if (t === "font")                            return "typography"
-        if (assetModel.isTextureType(t))             return "photo"
-        if (t === "media")                           return "player-play"
-        if (t === "scene3d")                         return "package"
-        if (t === "mesh3d")                          return "vector-triangle"
-        if (t === "material")                        return "sphere"
-        if (t === "script")                          return "terminal-2"
-        if (m.isDirectory)                           return "folder"
-        if (kind === "3D")                           return "cube"
-        if (kind === "2D")                           return "square"
-        if (kind === "Graph")                        return "binary-tree"
-        return ""
-    }
+    // Icon, colour and badge come from the model, which resolves them from the
+    // asset type's declared metadata (PhAssetTypeDesc). No type branching here.
+    function swatchColor(m) { return m.iconColor ?? "#666666" }
+    function iconName(m)    { return m.icon ?? "" }
+    function badgeText(m)   { return m.badge ?? "FILE" }
 
     function iconColorArg(m) {
         return m.assetType === "parent" ? "%23888888" : "%23ffffff"
     }
 
-    function badgeText(m) {
-        if (m.assetType === "prefab")            return "PRE"
-        if (assetModel.isSceneType(m.assetType)) return "SCN"
-        if (m.assetType === "shader")            return "SHD"
-        if (m.assetType === "script")            return "SCR"
-        return "FILE"
-    }
-
     // Plain folders and the ".." parent entry are not draggable; assets and
-    // scene3d containers are.
+    // resource containers are.
     function isDraggable(m) {
-        return m.assetType !== "parent" && (!m.isDirectory || m.assetType === "scene3d")
+        return m.assetType !== "parent" && (!m.isDirectory || m.isContainer)
     }
 
     // Opaque cover while no project is open.
@@ -545,9 +504,9 @@ Rectangle {
                                 treeView.toggleExpanded(row)
                             if (model.isDirectory)
                                 return
-                            if (assetModel.isSceneType(model.assetType))
+                            if (model.isScene)
                                 assetModel.activateByPath(model.filePath ?? "")
-                            else if (model.assetType !== "scene3d")
+                            else if (!model.isContainer)
                                 assetModel.openByPath(model.filePath ?? "")
                         }
                     }
@@ -746,16 +705,16 @@ Rectangle {
                                 const isParent = model.assetType === "parent"
                                 assetModel.showContextMenu(isParent ? -1 : index)
                             } else {
-                                if (!model.isDirectory || model.assetType === "scene3d")
+                                if (!model.isDirectory || model.isContainer)
                                     assetModel.selectAsset(index)
                             }
                         }
                         onDoubleClicked: (mouse) => {
                             if (model.isDirectory)
                                 assetModel.navigateInto(index)
-                            else if (assetModel.isSceneType(model.assetType))
+                            else if (model.isScene)
                                 assetModel.activateScene(index)
-                            else if (model.assetType !== "scene3d")
+                            else if (!model.isContainer)
                                 assetModel.openAsset(model.filePath)
                         }
                     }

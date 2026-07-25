@@ -8,6 +8,7 @@
 #include "PhGraphPort.hpp"
 #include "PhGroupNode.hpp"
 #include "PhReflection.hpp"
+#include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
@@ -75,10 +76,10 @@ bool isConstructibleGraphNodeType(PhTypeInfo *type) {
          type->getConstructorCount() > 0;
 }
 
+// Resolved through the base-class chain, so a node subclass inherits its
+// base's grouping unless it declares its own.
 std::string nodeTypeCategory(PhTypeInfo *type) {
-  if (type && type->hasMetadata("category"))
-    return type->getMetadata("category").toString();
-  return "Other";
+  return PhTypeChain::metadataString(type, "category", "Other");
 }
 
 PhVariant portDescriptor(const PhGraphPort *port) {
@@ -546,6 +547,9 @@ PH_REGISTRATION {
   PhType<PhGraphScene>("PhGraphScene")
       .constructor<>()
       .base_class<PhScene>()
+      .type_meta("sceneKind", "Graph")
+      .type_meta("assetIcon", "binary-tree")
+      .type_meta("assetColor", "#c586c0")
       .readonly_property("nodes", &PhGraphScene::getNodes)
       .readonly_property("nodeCount",
                          [](const PhGraphScene &s) {

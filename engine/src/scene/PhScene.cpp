@@ -176,6 +176,8 @@ PH_REGISTRATION {
   // carried by "autoStart" (set to isRunning() on save, honored on open).
   PhType<PhScene>("PhScene")
       .base_class<PhObject>()
+      .type_meta("assetKind", "scene")
+      .type_meta("assetColor", "#dcdcaa")
       .begin_enum<PhScene::SceneType>("SceneType")
       .value("Scene3D", PhScene::SceneType::Scene3D)
       .value("Scene2D", PhScene::SceneType::Scene2D)

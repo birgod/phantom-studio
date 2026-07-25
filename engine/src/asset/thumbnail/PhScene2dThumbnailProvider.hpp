@@ -14,8 +14,6 @@ private:
 public:
   PhScene2dThumbnailProvider();
   ~PhScene2dThumbnailProvider() override;
-
-  bool canHandle(const PhAsset &asset) const override;
   bool needsMainThread() const override { return true; }
   std::shared_ptr<PhImage> generate(const PhAsset &asset,
                                     const std::string &sourcePath,

@@ -4,12 +4,6 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 
-bool PhImageThumbnailProvider::canHandle(const PhAsset &asset) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
-  PhTypeInfo *base = PhTypeRegistry::getType<PhImageTextureResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
 std::shared_ptr<PhImage>
 PhImageThumbnailProvider::generate(const PhAsset &asset,
                                    const std::string &sourcePath, int size) {

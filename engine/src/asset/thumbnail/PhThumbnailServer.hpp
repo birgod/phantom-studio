@@ -35,7 +35,17 @@ public:
   // whose needsMainThread() is true, e.g. GPU renders of shared resources).
   void update();
 
-  void registerProvider(std::unique_ptr<PhThumbnailProvider> provider);
+  // Bind a provider to a reflected type. Resolution walks the asset type's
+  // base-class chain and takes the nearest binding, so binding a base type
+  // covers its subclasses and a plugin binding its own type always wins.
+  void registerProvider(const std::string &typeName,
+                        std::shared_ptr<PhThumbnailProvider> provider);
+
+  // Provider for container subresources, dispatched on the composite asset id
+  // ("<containerId>#<localId>") instead of a type.
+  void
+  registerSubResourceProvider(std::shared_ptr<PhThumbnailProvider> provider);
+
   bool supports(const PhAsset &asset) const;
 
   // Fresh cached PNG path for the asset, or empty. Any thread, never blocks.

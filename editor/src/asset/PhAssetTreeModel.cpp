@@ -86,6 +86,16 @@ QVariant PhAssetTreeModel::data(const QModelIndex &index, int role) const {
     return node->typeName;
   case PhAssetBrowserModel::ThumbnailUrlRole:
     return node->thumbnailUrl;
+  case PhAssetBrowserModel::IconRole:
+    return node->icon;
+  case PhAssetBrowserModel::IconColorRole:
+    return node->iconColor;
+  case PhAssetBrowserModel::BadgeRole:
+    return node->badge;
+  case PhAssetBrowserModel::IsSceneRole:
+    return node->isScene;
+  case PhAssetBrowserModel::IsContainerRole:
+    return node->isContainer;
   default:
     return {};
   }
@@ -124,8 +134,7 @@ QModelIndex PhAssetTreeModel::indexForPath(const QString &path) const {
   const AssetNode *p = node->parent;
   for (size_t i = 0; i < p->children.size(); ++i)
     if (p->children[i].get() == node)
-      return createIndex(static_cast<int>(i), 0,
-                         const_cast<AssetNode *>(node));
+      return createIndex(static_cast<int>(i), 0, const_cast<AssetNode *>(node));
   return {};
 }
 
@@ -140,6 +149,11 @@ QHash<int, QByteArray> PhAssetTreeModel::roleNames() const {
       {PhAssetBrowserModel::AssetTypeRole, "assetType"},
       {PhAssetBrowserModel::TypeNameRole, "typeName"},
       {PhAssetBrowserModel::ThumbnailUrlRole, "thumbnailUrl"},
+      {PhAssetBrowserModel::IconRole, "icon"},
+      {PhAssetBrowserModel::IconColorRole, "iconColor"},
+      {PhAssetBrowserModel::BadgeRole, "badge"},
+      {PhAssetBrowserModel::IsSceneRole, "isScene"},
+      {PhAssetBrowserModel::IsContainerRole, "isContainer"},
   };
 }
 

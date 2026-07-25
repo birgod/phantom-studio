@@ -64,6 +64,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta("extensions", "mp4 mov mkv webm avi m4v")
+      .type_meta("assetKind", "media")
+      .type_meta("assetPreview", "video")
+      .type_meta("assetIcon", "player-play")
+      .type_meta("assetColor", "#4fc1ff")
       .property("sourcePath", &PhMediaSourceResource::getSourcePath,
                 &PhMediaSourceResource::setSourcePath)
       .property_meta("widget", "path")

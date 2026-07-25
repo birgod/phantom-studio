@@ -269,6 +269,10 @@ void PhTextureResource::destroyGpuResources() {
 PH_REGISTRATION {
   PhType<PhTextureResource>("PhTextureResource")
       .type_meta("category", "Texture")
+      .type_meta("assetKind", "texture")
+      .type_meta("assetPreview", "texture")
+      .type_meta("assetIcon", "photo")
+      .type_meta("assetColor", "#ce9178")
       .base_class<PhResource>()
       .method("prepareGpuResources", &PhTextureResource::prepareGpuResources)
       .readonly_property("isGpuReady", &PhTextureResource::isGpuReady);

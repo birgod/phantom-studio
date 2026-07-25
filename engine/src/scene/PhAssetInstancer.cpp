@@ -47,29 +47,6 @@ std::string extensionOf(const std::string &path) {
   return ext;
 }
 
-// Walk `typeName` and its base classes, returning the first match in `map`.
-template <typename Map>
-auto lookupByType(const Map &map, const std::string &typeName) ->
-    typename Map::mapped_type {
-  using Factory = typename Map::mapped_type;
-  if (typeName.empty())
-    return Factory{};
-  auto *type = PhTypeRegistry::getTypeByName(typeName);
-  std::function<Factory(PhTypeInfo *)> walk = [&](PhTypeInfo *t) -> Factory {
-    if (!t)
-      return Factory{};
-    if (auto it = map.find(t->getName()); it != map.end())
-      return it->second;
-    for (size_t i = 0; i < t->getBaseClassCount(); ++i)
-      if (auto f = walk(t->getBaseClassAt(i)->getType()))
-        return f;
-    return Factory{};
-  };
-  if (auto it = map.find(typeName); it != map.end())
-    return it->second;
-  return walk(type);
-}
-
 } // namespace
 
 bool PhAssetInstancer::initialize() { return true; }
@@ -90,12 +67,12 @@ PhResourceServer *PhAssetInstancer::resourceServer() const {
 
 void PhAssetInstancer::register3d(const std::string &typeName,
                                   Node3dFactory factory) {
-  _factories3d[typeName] = std::move(factory);
+  _factories3d.bind(typeName, std::move(factory));
 }
 
 void PhAssetInstancer::register2d(const std::string &typeName,
                                   Node2dFactory factory) {
-  _factories2d[typeName] = std::move(factory);
+  _factories2d.bind(typeName, std::move(factory));
 }
 
 void PhAssetInstancer::registerFileImporter3d(const std::string &extension,
@@ -122,12 +99,14 @@ bool PhAssetInstancer::hasFileImporter3d(const std::string &extension) const {
 
 PhAssetInstancer::Node3dFactory
 PhAssetInstancer::lookup3d(const std::string &typeName) const {
-  return lookupByType(_factories3d, typeName);
+  const auto *factory = _factories3d.find(typeName);
+  return factory ? *factory : Node3dFactory{};
 }
 
 PhAssetInstancer::Node2dFactory
 PhAssetInstancer::lookup2d(const std::string &typeName) const {
-  return lookupByType(_factories2d, typeName);
+  const auto *factory = _factories2d.find(typeName);
+  return factory ? *factory : Node2dFactory{};
 }
 
 std::shared_ptr<PhResource>

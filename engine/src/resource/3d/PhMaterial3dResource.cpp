@@ -31,5 +31,9 @@ void PhMaterial3dResource::setDepthTest(bool v) { _impl->depthTest = v; }
 PH_REGISTRATION {
   PhType<PhMaterial3dResource>("PhMaterial3dResource")
       .base_class<PhResource>()
-      .type_meta("category", "Material");
+      .type_meta("category", "Material")
+      .type_meta("assetKind", "material")
+      .type_meta("assetPreview", "material")
+      .type_meta("assetIcon", "sphere")
+      .type_meta("assetColor", "#f0a070");
 }

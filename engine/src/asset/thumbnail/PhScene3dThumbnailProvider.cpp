@@ -15,12 +15,6 @@ PhScene3dThumbnailProvider::PhScene3dThumbnailProvider()
 
 PhScene3dThumbnailProvider::~PhScene3dThumbnailProvider() = default;
 
-bool PhScene3dThumbnailProvider::canHandle(const PhAsset &asset) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
-  PhTypeInfo *base = PhTypeRegistry::getType<PhSceneContainer3dResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
 std::shared_ptr<PhImage>
 PhScene3dThumbnailProvider::generate(const PhAsset &asset,
                                      const std::string &sourcePath, int size) {

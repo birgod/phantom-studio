@@ -57,7 +57,10 @@ PH_REGISTRATION {
       .type_meta("category", "Media")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("category", "Media")
+      .type_meta("assetKind", "media")
+      .type_meta("assetPreview", "webcam")
+      .type_meta("assetIcon", "player-play")
+      .type_meta("assetColor", "#4fc1ff")
       .method("getDeviceListStr", &PhWebCamResource::getDeviceListStr)
       .method("getFormatListStr", &PhWebCamResource::getFormatListStr)
       .property("deviceName", &PhWebCamResource::getDeviceName,

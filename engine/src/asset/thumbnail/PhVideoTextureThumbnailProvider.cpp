@@ -10,12 +10,6 @@
 #include "PhTypeRegistry.hpp"
 #include "PhVideoTextureResource.hpp"
 
-bool PhVideoTextureThumbnailProvider::canHandle(const PhAsset &asset) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
-  PhTypeInfo *base = PhTypeRegistry::getType<PhVideoTextureResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
 std::shared_ptr<PhImage> PhVideoTextureThumbnailProvider::generate(
     const PhAsset &asset, const std::string &sourcePath, int size) {
   auto &engine = PhEngine::getInstance();

@@ -2,18 +2,13 @@
 #include "PhEditor.hpp"
 #include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
+#include <PhAssetTypeDesc.hpp>
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
-#include <PhFontResource.hpp>
 #include <PhResourceServer.hpp>
-#include <PhBaseClassInfo.hpp>
 #include <PhSceneContainer3dResource.hpp>
-#include <PhScriptResource.hpp>
-#include <PhTextureResource.hpp>
 #include <PhThumbnailServer.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
@@ -65,27 +60,14 @@ QString displayTypeName(QString typeName) {
   return out.isEmpty() ? typeName : out;
 }
 
-// Resolve a type's asset category from reflection "category" metadata, walking
-// up the base-class chain so a family's leaf types inherit the base's category
-// (e.g. every PhTextureResource subtype is "Texture"). Uncategorized -> "Other".
-QString categoryOfType(PhTypeInfo *ti) {
-  if (!ti)
-    return {};
-  const PhVariant c = ti->getMetadata("category");
-  if (c.isValid()) {
-    const std::string s = c.toString();
-    if (!s.empty())
-      return QString::fromStdString(s);
-  }
-  for (size_t i = 0; i < ti->getBaseClassCount(); ++i)
-    if (QString r = categoryOfType(ti->getBaseClassAt(i)->getType()); !r.isEmpty())
-      return r;
-  return {};
-}
-
+// "New Asset" submenu label. The group itself is resolved through the type's
+// base-class chain (PhAssetTypeDesc), so a family's leaf types inherit the
+// base's group; uncategorized types fall into the catch-all.
 QString assetCategory(const QString &typeName) {
-  QString c = categoryOfType(PhTypeRegistry::getTypeByName(typeName.toStdString()));
-  return c.isEmpty() ? QStringLiteral("Other") : c;
+  const std::string &group =
+      PhAssetTypes::describe(typeName.toStdString()).group;
+  return group.empty() ? QStringLiteral("Other")
+                       : QString::fromStdString(group);
 }
 
 } // namespace
@@ -214,6 +196,15 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
       return QString{};
     case ThumbnailUrlRole:
       return QString{};
+    case IconRole:
+      return QString("folder-up");
+    case IconColorRole:
+      return QString("#3a3a3a");
+    case BadgeRole:
+      return QString("FILE");
+    case IsSceneRole:
+    case IsContainerRole:
+      return false;
     default:
       return {};
     }
@@ -239,6 +230,16 @@ QVariant PhAssetBrowserModel::data(const QModelIndex &index, int role) const {
     return n.typeName;
   case ThumbnailUrlRole:
     return n.thumbnailUrl;
+  case IconRole:
+    return n.icon;
+  case IconColorRole:
+    return n.iconColor;
+  case BadgeRole:
+    return n.badge;
+  case IsSceneRole:
+    return n.isScene;
+  case IsContainerRole:
+    return n.isContainer;
   default:
     return {};
   }
@@ -253,6 +254,11 @@ QHash<int, QByteArray> PhAssetBrowserModel::roleNames() const {
       {AssetTypeRole, "assetType"},
       {TypeNameRole, "typeName"},
       {ThumbnailUrlRole, "thumbnailUrl"},
+      {IconRole, "icon"},
+      {IconColorRole, "iconColor"},
+      {BadgeRole, "badge"},
+      {IsSceneRole, "isScene"},
+      {IsContainerRole, "isContainer"},
   };
 }
 
@@ -483,6 +489,7 @@ void PhAssetBrowserModel::refresh() {
   _rootNode->absolutePath = QDir(_rootPath).absolutePath();
   _rootNode->isDirectory = true;
   _rootNode->assetType = "directory";
+  styleNode(*_rootNode);
   buildTree(_rootNode.get());
   if (!_searchText.isEmpty())
     pruneForSearch(_rootNode.get());
@@ -522,8 +529,8 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
   auto *instancer = PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
   for (const QFileInfo &fi : entries) {
     const QString suffix = fi.suffix().toLower();
-    // Show engine asset/prefab files, plus any file a plugin can import into the
-    // scene (e.g. a MuJoCo MJCF), so those can be dragged in.
+    // Show engine asset/prefab files, plus any file a plugin can import into
+    // the scene (e.g. a MuJoCo MJCF), so those can be dragged in.
     const bool importable =
         instancer && instancer->hasFileImporter3d(suffix.toStdString());
     // importAsCopy copies the source next to a <name>.asset; hide the raw copy
@@ -559,7 +566,8 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         child->assetType = displayCategory(child->typeName);
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
         child->thumbnailUrl = ensureThumbnail(*asset, child->absolutePath);
-        if (child->assetType == "scene3d") {
+        // A container browses as a folder of its published subresources.
+        if (PhAssetTypes::describe(asset->typeName).isContainer) {
           child->isDirectory = true;
           if (_as && _rs) {
             _as->openAsset(fi.absoluteFilePath().toStdString(), _rs);
@@ -573,6 +581,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
       }
     }
 
+    styleNode(*child);
     node->children.push_back(std::move(child));
   }
 
@@ -612,13 +621,14 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
   // ("<containerId>#<localId>"), backed by the owner's source file.
   const PhAsset *owner = _as ? _as->getById(assetId) : nullptr;
   auto addItem = [&](const QString &name, const QString &fragment,
-                     const QString &type, const char *typeName) {
+                     const char *typeName) {
     auto item = std::make_unique<AssetNode>();
     item->name = name;
     item->absolutePath = assetNode->absolutePath + "#" + fragment;
     item->isDirectory = false;
     item->isVirtual = true;
-    item->assetType = type;
+    item->typeName = QString::fromLatin1(typeName);
+    item->assetType = displayCategory(item->typeName);
     item->isLoaded = true;
     item->parent = assetNode;
     if (owner) {
@@ -629,23 +639,22 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
       subAsset.source = owner->source;
       item->thumbnailUrl = ensureThumbnail(subAsset, item->absolutePath);
     }
+    styleNode(*item);
     assetNode->children.push_back(std::move(item));
   };
 
   for (const auto &mesh : sceneContainer->getMeshes())
     addItem(QString::fromStdString(mesh.name.empty() ? mesh.id : mesh.name),
-            "mesh:" + QString::fromStdString(mesh.id), "mesh3d",
-            "PhMesh3dResource");
+            "mesh:" + QString::fromStdString(mesh.id), "PhMesh3dResource");
   for (const auto &material : sceneContainer->getMaterials())
     addItem(QString::fromStdString(material.name.empty() ? material.id
                                                          : material.name),
-            "mat:" + QString::fromStdString(material.id), "material",
+            "mat:" + QString::fromStdString(material.id),
             "PhPbrMaterial3dResource");
   for (const auto &texture : sceneContainer->getTextures())
     addItem(QString::fromStdString(texture.name.empty() ? texture.id
                                                         : texture.name),
-            "tex:" + QString::fromStdString(texture.id), "texture",
-            "PhTextureResource");
+            "tex:" + QString::fromStdString(texture.id), "PhTextureResource");
 }
 
 namespace {
@@ -761,8 +770,8 @@ bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
     return false;
   }
 
-  // A folder (e.g. a MuJoCo model with a sibling assets/ dir) is copied whole so
-  // the scene's referenced meshes/textures come along and resolve.
+  // A folder (e.g. a MuJoCo model with a sibling assets/ dir) is copied whole
+  // so the scene's referenced meshes/textures come along and resolve.
   if (info.isDir()) {
     if (!_as->importFolderAsCopy(src.toStdString(),
                                  _currentNode->absolutePath.toStdString())) {
@@ -828,103 +837,45 @@ bool PhAssetBrowserModel::openAsset(const QString &assetPath) {
   return _as->openAsset(assetPath.toStdString(), _rs);
 }
 
-bool PhAssetBrowserModel::isSceneType(const QString &typeName) const {
-  if (typeName == "scene")
-    return true;
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhScene");
-  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+bool PhAssetBrowserModel::isSceneType(const QString &typeName) {
+  return PhAssetTypes::describe(typeName.toStdString()).isScene;
 }
 
-QString PhAssetBrowserModel::sceneKind(const QString &typeName) const {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  if (!ti)
-    return {};
-  auto derives = [ti](const char *baseName) {
-    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
-    return base && (ti == base || PhTypeRegistry::isDerivedFrom(ti, base));
-  };
-  if (derives("PhScene3d"))
-    return "3D";
-  if (derives("PhScene2d"))
-    return "2D";
-  if (derives("PhGraphScene"))
-    return "Graph";
-  return {};
-}
-
-bool PhAssetBrowserModel::isTextureType(const QString &typeName) const {
-  if (typeName == "texture")
-    return true;
-  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getType<PhTextureResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
-bool PhAssetBrowserModel::isSceneContainerType(const QString &typeName) const {
-  if (typeName == "scene3d")
-    return true;
-  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getType<PhSceneContainer3dResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
-bool PhAssetBrowserModel::isFontType(const QString &typeName) const {
-  if (typeName == "font")
-    return true;
-  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getType<PhFontResource>();
-  return ti && base && ti->isDerivedFrom(base);
-}
-
-bool PhAssetBrowserModel::isMaterialType(const QString &typeName) const {
-  if (typeName == "material")
-    return true;
-  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getTypeByName("PhMaterial3dResource");
-  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
-}
-
-bool PhAssetBrowserModel::isScriptType(const QString &typeName) const {
-  if (typeName == "script")
-    return true;
-  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *base = PhTypeRegistry::getType<PhScriptResource>();
-  return ti && base && (ti == base || ti->isDerivedFrom(base));
-}
-
-static bool isMediaTypeName(const QString &typeName) {
-  if (typeName == "media")
-    return true;
-  auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  auto *mediaSource = PhTypeRegistry::getTypeByName("PhMediaSourceResource");
-  if (ti && mediaSource &&
-      (ti == mediaSource || ti->isDerivedFrom(mediaSource)))
-    return true;
-  return ti && ti->getName() == "PhWebCamResource";
+QString PhAssetBrowserModel::sceneKind(const QString &typeName) {
+  return QString::fromStdString(
+      PhAssetTypes::describe(typeName.toStdString()).sceneKind);
 }
 
 QString PhAssetBrowserModel::displayTypeName(const QString &typeName) const {
   return ::displayTypeName(typeName);
 }
 
-// Coarse UI category from a reflected (or legacy friendly) asset type name.
-QString PhAssetBrowserModel::displayCategory(const QString &typeName) const {
-  if (isSceneContainerType(typeName))
-    return "scene3d";
-  if (isTextureType(typeName))
-    return "texture";
-  if (isFontType(typeName))
-    return "font";
-  if (isMaterialType(typeName))
-    return "material";
-  if (isMediaTypeName(typeName))
-    return "media";
-  if (isScriptType(typeName))
-    return "script";
-  if (isSceneType(typeName))
-    return "scene";
-  return typeName;
+QString PhAssetBrowserModel::displayCategory(const QString &typeName) {
+  return QString::fromStdString(
+      PhAssetTypes::describe(typeName.toStdString()).kind);
+}
+
+void PhAssetBrowserModel::styleNode(AssetNode &node) {
+  const PhAssetTypeDesc &desc =
+      PhAssetTypes::describe(node.typeName.toStdString());
+  node.isScene = desc.isScene;
+  node.isContainer = desc.isContainer;
+
+  // A type declares its own icon/colour; the kinds below are the ones the
+  // browser invents for things that are not asset types.
+  node.icon = QString::fromStdString(desc.icon);
+  node.iconColor = QString::fromStdString(desc.color);
+  if (node.icon.isEmpty() && node.isDirectory)
+    node.icon = "folder";
+  if (node.iconColor.isEmpty())
+    node.iconColor = node.isDirectory             ? "#569cd6"
+                     : node.assetType == "prefab" ? "#b5cea8"
+                                                  : "#666666";
+
+  node.badge = node.assetType == "prefab" ? "PRE"
+               : desc.isScene             ? "SCN"
+               : desc.kind == "script"    ? "SCR"
+                                          : "FILE";
 }
 
 void PhAssetBrowserModel::activateScene(int row) {
@@ -1047,9 +998,8 @@ bool PhAssetBrowserModel::deleteItem(int row) {
   // real folder. Route by the real filesystem type so deleteAsset trashes its
   // source file too, instead of deleteFolder orphaning it.
   const bool realFolder = n.isDirectory && n.assetType == "directory";
-  const bool ok = realFolder
-                      ? _as->deleteFolder(n.absolutePath.toStdString())
-                      : _as->deleteAsset(n.absolutePath.toStdString());
+  const bool ok = realFolder ? _as->deleteFolder(n.absolutePath.toStdString())
+                             : _as->deleteAsset(n.absolutePath.toStdString());
   if (!ok) {
     emit importFailed(QString("Failed to delete: %1").arg(n.name));
     return false;
@@ -1195,10 +1145,10 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
   // Preferred category order first; unknown categories alphabetically, then the
   // "Other" catch-all last.
   static const QStringList kOrder = {
-      QStringLiteral("Geometry"), QStringLiteral("Material"),
-      QStringLiteral("Texture"),  QStringLiteral("Text"),
+      QStringLiteral("Geometry"),  QStringLiteral("Material"),
+      QStringLiteral("Texture"),   QStringLiteral("Text"),
       QStringLiteral("Animation"), QStringLiteral("Physics"),
-      QStringLiteral("Media"),    QStringLiteral("AI"),
+      QStringLiteral("Media"),     QStringLiteral("AI"),
       QStringLiteral("Script")};
   QStringList categories = kOrder;
   QStringList extras;
