@@ -1,8 +1,10 @@
 #pragma once
 
 #include "PhAsset.hpp"
+#include "PhAssetImporter.hpp"
 #include <PhApi.hpp>
 #include <PhSubsystem.hpp>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -35,20 +37,28 @@ public:
 
   void unloadAsset(const std::string &assetPath);
 
-  // Create a .asset in assetDir that references sourcePath (no file copy).
-  bool importAsReference(const std::string &sourcePath,
-                         const std::string &assetDir);
+  // Register an importer. Plugins call this to teach the project a format; the
+  // engine registers catch-all file/folder importers at initialize(). Highest
+  // priority accepting the source wins.
+  void registerImporter(std::shared_ptr<PhAssetImporter> importer);
+  void unregisterImporter(const std::string &name);
+  // The importer that would handle this path, or null.
+  PhAssetImporter *importerFor(const std::string &sourcePath) const;
+  // True when some importer accepts the path -- what the browser uses to decide
+  // whether a raw file is worth showing.
+  bool canImport(const std::string &sourcePath) const;
 
-  // Copy sourcePath to assetDir keeping original filename, create .asset in
-  // assetDir.
-  bool importAsCopy(const std::string &sourcePath, const std::string &assetDir);
+  // Single import entry point: resolves the importer, runs it, writes every
+  // .asset it produced and registers them. Files and folders, copies and
+  // references all take this one path. Returns the result (check `succeeded`).
+  PhImportResult importAsset(const std::string &sourcePath,
+                             const std::string &assetDir,
+                             PhAssetMode mode = PhAssetMode::Copy,
+                             const std::string &options = {});
 
-  // Copy a whole folder into assetDir (preserving its tree) and create a .asset
-  // for each importable model at the folder root. Used for multi-file models
-  // whose scene references sibling data (meshes/textures via a relative
-  // assetdir), e.g. a MuJoCo MJCF with an assets/ subfolder.
-  bool importFolderAsCopy(const std::string &sourceDir,
-                          const std::string &assetDir);
+  // Re-run the importer that produced this asset, with the options it was
+  // imported with. Keeps the asset's id so existing references survive.
+  bool reimport(const std::string &assetPath);
 
   // Create a blank .asset of the given type at assetPath.
   bool createAsset(const std::string &typeName, const std::string &assetPath);
@@ -118,4 +128,5 @@ private:
 
   std::unordered_map<std::string, PhAsset> _byPath; // canonical path → asset
   std::unordered_map<std::string, std::string> _idToPath; // id → canonical path
+  std::vector<std::shared_ptr<PhAssetImporter>> _importers;
 };

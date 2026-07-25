@@ -1149,7 +1149,7 @@ TEST(PhantomMujocoImportTest, DroppedAssetReferencesPublishedVisuals) {
   std::ofstream(mjcfPath) << kBalloonMjcf;
   std::ofstream(assetPath) << "__type = 'PhAsset'\n"
                               "id = 'mjcf-under-test'\n"
-                              "mode = 'copy'\n"
+                              "mode = 'Copy'\n"
                               "originalName = 'model'\n"
                               "source = '"
                            << mjcfPath

@@ -736,31 +736,10 @@ QString normalizeUrl(const QString &url) {
 }
 } // namespace
 
-bool PhAssetBrowserModel::importAsReference(const QString &sourceUrl) {
-  if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
-    emit importFailed("No project open.");
-    return false;
-  }
-  const QString src = normalizeUrl(sourceUrl);
-  if (!QFileInfo::exists(src)) {
-    emit importFailed(QString("File not found: %1").arg(src));
-    return false;
-  }
-  if (!_as->importAsReference(src.toStdString(),
-                              _currentNode->absolutePath.toStdString())) {
-    emit importFailed("Failed to import as reference.");
-    return false;
-  }
-  _as->openAsset((_currentNode->absolutePath + "/" +
-                  QFileInfo(src).completeBaseName() + ".asset")
-                     .toStdString(),
-                 _rs);
-  refresh();
-  selectAsset(rowForChildName(QFileInfo(src).completeBaseName()));
-  return true;
-}
-
-bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
+// One import path for files, folders, copies and references: the engine picks
+// the importer, we only choose the mode and reveal what came back.
+bool PhAssetBrowserModel::importAsset(const QString &sourceUrl,
+                                      PhAssetMode mode) {
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
@@ -772,31 +751,28 @@ bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
     return false;
   }
 
-  // A folder (e.g. a MuJoCo model with a sibling assets/ dir) is copied whole
-  // so the scene's referenced meshes/textures come along and resolve.
-  if (info.isDir()) {
-    if (!_as->importFolderAsCopy(src.toStdString(),
-                                 _currentNode->absolutePath.toStdString())) {
-      emit importFailed("Failed to import folder as copy.");
-      return false;
-    }
-    refresh();
-    selectAsset(rowForChildName(info.fileName()));
-    return true;
-  }
-
-  if (!_as->importAsCopy(src.toStdString(),
-                         _currentNode->absolutePath.toStdString())) {
-    emit importFailed("Failed to import as copy.");
+  const PhImportResult result = _as->importAsset(
+      src.toStdString(), _currentNode->absolutePath.toStdString(), mode);
+  if (!result.succeeded) {
+    emit importFailed(QString("Failed to import: %1").arg(info.fileName()));
     return false;
   }
-  _as->openAsset((_currentNode->absolutePath + "/" +
-                  QFileInfo(src).completeBaseName() + ".asset")
-                     .toStdString(),
-                 _rs);
+
+  // Open the produced assets so their resources (and any subresources) are
+  // live; a folder import reveals the folder itself.
+  for (const auto &imported : result.assets)
+    _as->openAsset(imported.assetPath, _rs);
   refresh();
-  selectAsset(rowForChildName(QFileInfo(src).completeBaseName()));
+  selectAsset(rowForChildName(info.completeBaseName()));
   return true;
+}
+
+bool PhAssetBrowserModel::importAsReference(const QString &sourceUrl) {
+  return importAsset(sourceUrl, PhAssetMode::Reference);
+}
+
+bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
+  return importAsset(sourceUrl, PhAssetMode::Copy);
 }
 
 void PhAssetBrowserModel::importWithDialog(const QStringList &sourceUrls) {
@@ -831,6 +807,14 @@ void PhAssetBrowserModel::importWithDialog(const QStringList &sourceUrls) {
     else if (msgBox.clickedButton() == copyBtn)
       importAsCopy(url);
   }
+}
+
+bool PhAssetBrowserModel::reimport(const QString &assetPath) {
+  if (!_as || !_as->reimport(assetPath.toStdString()))
+    return false;
+  _as->openAsset(assetPath.toStdString(), _rs);
+  refresh();
+  return true;
 }
 
 bool PhAssetBrowserModel::openAsset(const QString &assetPath) {

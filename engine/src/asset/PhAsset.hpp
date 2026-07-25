@@ -20,6 +20,10 @@ struct PH_API PhAsset {
   PhAssetMode mode = PhAssetMode::Copy;
   std::string source; // path or virtual URI to the actual data file
   std::string originalName;
+  // Which PhAssetImporter produced this asset, and the settings it ran with
+  // (TOML). Empty for internally authored assets. Reimport replays both.
+  std::string importer;
+  std::string importOptions;
 
   bool isValid() const { return !id.empty() && !source.empty(); }
   // True when the data file lives in the project and dies with the asset.

@@ -484,7 +484,10 @@ TEST(PhAssetTest, ExtensionTypeFromReflectionMeta) {
             "PhSceneContainer3dResource");
   EXPECT_EQ(PhAssetServer::typeForExtension("obj"),
             "PhSceneContainer3dResource");
-  EXPECT_EQ(PhAssetServer::typeForExtension("xyz"), "file");
+  // An unknown extension has no reflected type; the file still imports.
+  EXPECT_TRUE(PhAssetServer::typeForExtension("xyz").empty());
+  // A leading dot is tolerated so callers can pass path.extension() directly.
+  EXPECT_EQ(PhAssetServer::typeForExtension(".PNG"), "PhImageTextureResource");
 }
 
 // A container publishes its subresources into the ResourceServer under stable

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <PhAsset.hpp>
 #include <QAbstractListModel>
 #include <QString>
 #include <memory>
@@ -8,7 +9,6 @@
 class PhResourceServer;
 class PhAssetServer;
 class PhThumbnailServer;
-struct PhAsset;
 
 class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
@@ -128,8 +128,13 @@ public:
   Q_INVOKABLE void renameByPath(const QString &assetPath, const QString &name);
   Q_INVOKABLE void showContextMenuForPath(const QString &path);
 
+  // Import through the engine's importer registry. The mode-specific wrappers
+  // exist for QML; everything funnels into importAsset().
+  bool importAsset(const QString &sourceUrl, PhAssetMode mode);
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
+  // Re-run the importer that produced this asset.
+  Q_INVOKABLE bool reimport(const QString &assetPath);
   Q_INVOKABLE void importWithDialog(const QStringList &sourceUrls);
 
   Q_INVOKABLE bool openAsset(const QString &assetPath);

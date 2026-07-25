@@ -1,4 +1,5 @@
 #include "PhAssetServer.hpp"
+#include "PhFileAssetImporter.hpp"
 #include <PhArchive.hpp>
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
@@ -16,6 +17,7 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <ranges>
 #include <sstream>
@@ -164,11 +166,17 @@ std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
 
 } // namespace
 
-bool PhAssetServer::initialize() { return true; }
+bool PhAssetServer::initialize() {
+  // Catch-alls at the lowest priority; any format-specific importer wins.
+  registerImporter(std::make_shared<PhFileAssetImporter>());
+  registerImporter(std::make_shared<PhFolderAssetImporter>());
+  return true;
+}
 
 void PhAssetServer::finalize() {
   _idToPath.clear();
   _byPath.clear();
+  _importers.clear();
 }
 
 bool PhAssetServer::registerAsset(PhAsset asset,
@@ -284,107 +292,105 @@ PhAssetServer::assetPathsOfType(const std::string &typeName) const {
   return result;
 }
 
-bool PhAssetServer::importAsReference(const std::string &sourcePath,
-                                      const std::string &assetDir) {
-  fs::path src = PhFilePath::resolve(sourcePath);
-  if (!PhFile::exists(sourcePath) || PhFile::isDirectory(sourcePath))
-    return false;
-
-  const std::string ext = pathString(src.extension()).substr(1); // strip '.'
-  const std::string stem = pathString(src.stem());
-  const fs::path assetPath =
-      PhFilePath::resolve(assetDir) / PhFilePath::fromUtf8(stem + ".asset");
-
-  PhAsset asset;
-  asset.id = PhAsset::generateId();
-  asset.typeName = typeForExtension(ext);
-  // The external file is named directly; the project never owns it.
-  asset.mode = PhAssetMode::Reference;
-  asset.source = pathString(fs::absolute(src));
-  asset.originalName =
-      pathString(src.stem()); // base name; extension is in source
-
-  if (!asset.save(pathString(assetPath)))
-    return false;
-  return loadAsset(pathString(assetPath));
+void PhAssetServer::registerImporter(
+    std::shared_ptr<PhAssetImporter> importer) {
+  if (!importer)
+    return;
+  unregisterImporter(importer->name());
+  _importers.push_back(std::move(importer));
 }
 
-bool PhAssetServer::importAsCopy(const std::string &sourcePath,
-                                 const std::string &assetDir) {
-  fs::path src = PhFilePath::resolve(sourcePath);
-  if (!PhFile::exists(sourcePath) || PhFile::isDirectory(sourcePath))
-    return false;
-
-  const std::string ext = pathString(src.extension()); // includes '.'
-  const fs::path dataFilePath = PhFilePath::resolve(assetDir) / src.filename();
-
-  std::error_code ec;
-  if (!fs::equivalent(src, dataFilePath, ec) || ec)
-    if (!PhFile::copy(pathString(src), pathString(dataFilePath)))
-      return false;
-
-  const std::string stem = pathString(src.stem());
-  const fs::path assetPath =
-      PhFilePath::resolve(assetDir) / PhFilePath::fromUtf8(stem + ".asset");
-
-  PhAsset asset;
-  asset.id = PhAsset::generateId();
-  asset.typeName = typeForExtension(ext.empty() ? ext : ext.substr(1));
-  asset.mode = PhAssetMode::Copy;
-  asset.source = makeAssetSourcePath(pathString(dataFilePath));
-  asset.originalName =
-      pathString(src.stem()); // base name; extension is in source
-
-  if (!asset.save(pathString(assetPath)))
-    return false;
-  return loadAsset(pathString(assetPath));
+void PhAssetServer::unregisterImporter(const std::string &name) {
+  std::erase_if(_importers,
+                [&name](const auto &i) { return i && i->name() == name; });
 }
 
-bool PhAssetServer::importFolderAsCopy(const std::string &sourceDir,
-                                       const std::string &assetDir) {
-  const fs::path src = PhFilePath::resolve(sourceDir);
-  if (!PhFile::exists(sourceDir) || !PhFile::isDirectory(sourceDir))
+PhAssetImporter *
+PhAssetServer::importerFor(const std::string &sourcePath) const {
+  const PhImportProbe probe = PhImportProbe::forPath(sourcePath);
+  PhAssetImporter *best = nullptr;
+  for (const auto &importer : _importers) {
+    if (!importer || !importer->canImport(probe))
+      continue;
+    // Highest priority wins; a later registration breaks ties, so a plugin can
+    // replace a built-in at the same priority.
+    if (!best || importer->priority() >= best->priority())
+      best = importer.get();
+  }
+  return best;
+}
+
+bool PhAssetServer::canImport(const std::string &sourcePath) const {
+  return importerFor(sourcePath) != nullptr;
+}
+
+PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
+                                          const std::string &assetDir,
+                                          PhAssetMode mode,
+                                          const std::string &options) {
+  PhAssetImporter *importer = importerFor(sourcePath);
+  if (!importer || !PhFile::exists(sourcePath))
+    return PhImportResult::failure();
+
+  PhImportContext context;
+  context.sourcePath = sourcePath;
+  context.targetDir = assetDir;
+  context.mode = mode;
+  context.options = options;
+
+  PhImportResult result = importer->import(context);
+  if (!result.succeeded)
+    return PhImportResult::failure();
+
+  // Record what produced each asset so reimport can find the importer again,
+  // then write and register them.
+  for (auto &imported : result.assets) {
+    imported.asset.importer = importer->name();
+    imported.asset.importOptions = options;
+    if (imported.asset.save(imported.assetPath))
+      loadAsset(imported.assetPath);
+  }
+  return result;
+}
+
+bool PhAssetServer::reimport(const std::string &assetPath) {
+  const PhAsset *existing = getByPath(assetPath);
+  if (!existing)
+    return false;
+  const PhAsset previous = *existing;
+  if (previous.importer.empty())
+    return false; // internally authored: nothing to re-run
+
+  PhAssetImporter *importer = nullptr;
+  for (const auto &candidate : _importers)
+    if (candidate && candidate->name() == previous.importer)
+      importer = candidate.get();
+  if (!importer)
     return false;
 
-  const fs::path destRoot = PhFilePath::resolve(assetDir) / src.filename();
-
-  std::error_code ec;
-  // Bring the whole tree so a model's sibling data (meshes/textures referenced
-  // through a relative assetdir) resolves from the copy -- a single-file copy
-  // would leave the scene unable to load them.
-  fs::copy(src, destRoot,
-           fs::copy_options::recursive | fs::copy_options::overwrite_existing,
-           ec);
-  if (ec)
+  // Re-run against the file the asset already points at, in place.
+  PhImportContext context;
+  context.sourcePath = resolveSource(previous);
+  context.targetDir =
+      pathString(pathFromString(canonicalPath(assetPath)).parent_path());
+  context.mode = previous.mode;
+  context.options = previous.importOptions;
+  if (!PhFile::exists(context.sourcePath))
     return false;
 
-  // Give every importable file in the tree a .asset so the folder browses as
-  // ordinary folders of ordinary resources (each texture/mesh its own asset),
-  // not as one opaque bundle. Non-resource files stay as plain data.
-  for (const auto &entry : fs::recursive_directory_iterator(destRoot, ec)) {
-    if (!entry.is_regular_file())
-      continue;
-    const std::string ext = pathString(entry.path().extension()); // incl. '.'
-    if (ext.size() < 2)
-      continue;
-    if (!isSourceBackedResource(
-            PhTypeRegistry::getTypeByName(typeForExtension(ext.substr(1)))))
-      continue;
+  PhImportResult result = importer->import(context);
+  if (!result.succeeded || result.assets.empty())
+    return false;
 
-    const fs::path assetPath =
-        entry.path().parent_path() /
-        PhFilePath::fromUtf8(pathString(entry.path().stem()) + ".asset");
-    if (fs::exists(assetPath))
-      continue;
-
-    PhAsset asset;
-    asset.id = PhAsset::generateId();
-    asset.typeName = typeForExtension(ext.substr(1));
-    asset.mode = PhAssetMode::Copy;
-    asset.source = makeAssetSourcePath(pathString(entry.path()));
-    asset.originalName = pathString(entry.path().stem());
-    if (asset.save(pathString(assetPath)))
-      loadAsset(pathString(assetPath));
+  // Keep the original id so every existing reference stays valid.
+  for (auto &imported : result.assets) {
+    if (imported.assetPath == previous.source ||
+        canonicalPath(imported.assetPath) == canonicalPath(assetPath))
+      imported.asset.id = previous.id;
+    imported.asset.importer = importer->name();
+    imported.asset.importOptions = previous.importOptions;
+    if (imported.asset.save(imported.assetPath))
+      loadAsset(imported.assetPath);
   }
   return true;
 }
@@ -486,9 +492,15 @@ bool PhAssetServer::openAssetById(const std::string &id, PhResourceServer *rs) {
 }
 
 std::string PhAssetServer::typeForExtension(const std::string &ext) {
+  // Tolerate a leading dot so callers can pass path.extension() directly.
+  std::string key = ext.starts_with(".") ? ext.substr(1) : ext;
+  std::ranges::transform(key, key.begin(),
+                         [](unsigned char c) { return std::tolower(c); });
   const auto &map = extensionTypeMap();
-  auto it = map.find(ext);
-  return it != map.end() ? it->second : "file";
+  auto it = map.find(key);
+  // Empty means "no reflected type for this extension" -- the file still
+  // imports, it just has no resource behind it.
+  return it != map.end() ? it->second : std::string{};
 }
 
 std::string PhAssetServer::makeAssetSourcePath(const std::string &path) {
@@ -709,8 +721,10 @@ PH_REGISTRATION {
       .method("assetPaths", &PhAssetServer::assetPaths)
       .method("assetPathsOfType", &PhAssetServer::assetPathsOfType)
       .parameter_names({"typeName"})
-      .method("importAsReference", &PhAssetServer::importAsReference)
-      .method("importAsCopy", &PhAssetServer::importAsCopy)
+      .method("canImport", &PhAssetServer::canImport)
+      .parameter_names({"sourcePath"})
+      .method("reimport", &PhAssetServer::reimport)
+      .parameter_names({"assetPath"})
       .method("createAsset", &PhAssetServer::createAsset)
       .method("deleteAsset", &PhAssetServer::deleteAsset)
       .method("renameAsset", &PhAssetServer::renameAsset)

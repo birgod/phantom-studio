@@ -58,6 +58,8 @@ PH_REGISTRATION {
       .property("mode", &PhAsset::mode)
       .property("source", &PhAsset::source)
       .property("originalName", &PhAsset::originalName)
+      .property("importer", &PhAsset::importer)
+      .property("importOptions", &PhAsset::importOptions)
       .method("isValid", &PhAsset::isValid)
       .method("ownsSource", &PhAsset::ownsSource);
 }
