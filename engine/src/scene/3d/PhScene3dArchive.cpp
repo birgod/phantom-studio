@@ -1,4 +1,5 @@
 #include "PhScene3dArchive.hpp"
+#include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
@@ -41,9 +42,9 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
     // shared/weak holders), so fall back to the raw pointer -- otherwise an
     // object reference serializes as an empty id and is silently lost on load.
     auto sp = v.getObjectRef();
-    PhObject *obj = sp ? static_cast<PhObject *>(sp.get())
-                       : (v.isRawRef() ? static_cast<PhObject *>(v.getRawPtr())
-                                       : nullptr);
+    PhObject *obj =
+        sp ? static_cast<PhObject *>(sp.get())
+           : (v.isRawRef() ? static_cast<PhObject *>(v.getRawPtr()) : nullptr);
     if (!obj)
       return {};
     std::string id = obj->getId();
@@ -102,10 +103,7 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
     // miss — the owner is the id up to '#'.
     auto obj = res->getById(id);
     if (!obj && assets) {
-      const auto hash = id.find('#');
-      const std::string owner =
-          hash == std::string::npos ? id : id.substr(0, hash);
-      assets->openAssetById(owner, res);
+      assets->openAssetById(PhSubAsset::ownerOf(id), res);
       obj = res->getById(id);
     }
     if (!obj)
@@ -117,10 +115,9 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
   // the first pass. Record it and retry once the whole scene exists, when the
   // target is registered.
   r.deferredFixups = std::make_shared<std::vector<std::function<void()>>>();
-  r.deferReference = [resolve = r.resolve,
-                      fixups = r.deferredFixups](void *obj, PhPropertyInfo *prop,
-                                                 const std::string &id,
-                                                 PhTypeInfo *type) {
+  r.deferReference = [resolve = r.resolve, fixups = r.deferredFixups](
+                         void *obj, PhPropertyInfo *prop, const std::string &id,
+                         PhTypeInfo *type) {
     fixups->push_back([resolve, obj, prop, id, type] {
       PhVariant resolved = resolve(id, type);
       if (resolved.isValid())

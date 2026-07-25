@@ -1,5 +1,6 @@
 #include "PhAssetInstancer.hpp"
 
+#include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhBaseClassInfo.hpp"
 #include "PhEngine.hpp"
@@ -129,7 +130,7 @@ PhAssetInstancer::resolveResource(const PhDropPayload &payload) {
   // A plain "#<localId>" fragment targets a container subresource; a "mesh:"
   // fragment is a 3D instancing hint, not a resource id.
   if (!payload.fragment.empty() && payload.fragment.rfind("mesh:", 0) != 0)
-    return rs->getById(asset->id + "#" + payload.fragment);
+    return rs->getById(PhSubAsset::makeId(asset->id, payload.fragment));
   return rs->getById(asset->id);
 }
 

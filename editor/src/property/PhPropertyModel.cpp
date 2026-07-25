@@ -1,6 +1,7 @@
 #include "PhPropertyModel.hpp"
 #include "PhLiveImageProvider.hpp"
 #include <PhAddComponentCommand.hpp>
+#include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
 #include <PhAudioClipResource.hpp>
@@ -1193,7 +1194,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
   if (!asset || !asset->isValid()) {
     // "<path>#<localId>": a container subresource (mesh / material / texture
     // inside a 3D model). Resolve through the published global id.
-    if (assetPath.contains('#')) {
+    if (PhSubAsset::isSubAsset(assetPath.toStdString())) {
       if (auto sub = resolveAssetResource(assetPath)) {
         setResource(std::move(sub));
         _resourceAssetPath = assetPath;
@@ -1254,11 +1255,11 @@ void PhPropertyModel::updatePreview() {
   // Container subresource: synthesize an asset keyed by the published global
   // id, backed by the owner's source file (drives cache freshness).
   PhAsset subAsset;
-  const int hash = assetPath.indexOf('#');
-  if (!asset && hash >= 0 && as && _resource) {
-    if (const PhAsset *owner =
-            as->getByPath(assetPath.left(hash).toStdString())) {
-      subAsset.id = owner->id + "#" + assetPath.mid(hash + 1).toStdString();
+  const std::string assetRef = assetPath.toStdString();
+  if (!asset && PhSubAsset::isSubAsset(assetRef) && as && _resource) {
+    if (const PhAsset *owner = as->getByPath(PhSubAsset::ownerOf(assetRef))) {
+      subAsset.id =
+          PhSubAsset::makeId(owner->id, PhSubAsset::localOf(assetRef));
       auto *typeInfo = PhTypeRegistry::getType(&typeid(*_resource));
       subAsset.typeName = typeInfo ? typeInfo->getName() : std::string{};
       subAsset.mode = owner->mode;
@@ -2120,11 +2121,9 @@ void PhPropertyModel::revealAssetPath() {
   auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (!as)
     return;
-  QString path = _resourceAssetPath;
-  const int hash = path.indexOf('#'); // strip subresource fragment
-  if (hash >= 0)
-    path = path.left(hash);
-  const PhAsset *asset = as->getByPath(path.toStdString());
+  // Strip any subresource fragment: the owner asset backs the data file.
+  const PhAsset *asset =
+      as->getByPath(PhSubAsset::ownerOf(_resourceAssetPath.toStdString()));
   if (!asset)
     return;
   const QString src =
@@ -3957,14 +3956,14 @@ PhPropertyModel::resolveAssetResource(const QString &assetPath) {
     return nullptr;
 
   // "<path>#<localId>" → a container subresource (open owner to publish it).
-  const int hash = assetPath.indexOf('#');
-  if (hash >= 0) {
-    const QString ownerPath = assetPath.left(hash);
-    const PhAsset *owner = as->getByPath(ownerPath.toStdString());
+  const std::string ref = assetPath.toStdString();
+  if (PhSubAsset::isSubAsset(ref)) {
+    const std::string ownerPath = PhSubAsset::ownerOf(ref);
+    const PhAsset *owner = as->getByPath(ownerPath);
     if (!owner)
       return nullptr;
-    as->openAsset(ownerPath.toStdString(), rs);
-    return rs->getById(owner->id + "#" + assetPath.mid(hash + 1).toStdString());
+    as->openAsset(ownerPath, rs);
+    return rs->getById(PhSubAsset::makeId(owner->id, PhSubAsset::localOf(ref)));
   }
 
   const PhAsset *asset = as->getByPath(assetPath.toStdString());

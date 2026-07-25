@@ -66,7 +66,8 @@ TEST(PhAssetServerTest, DeleteAssetTrashesSourceEvenWhenNotRegistered) {
   { // import with one server, then forget it
     PhAssetServer importer;
     importer.initialize();
-    ASSERT_TRUE(importer.importAsCopy(p.externalXml.string(), p.assets.string()));
+    ASSERT_TRUE(
+        importer.importAsCopy(p.externalXml.string(), p.assets.string()));
   }
 
   const fs::path copied = p.assets / "balloons.xml";
@@ -105,28 +106,92 @@ TEST(PhAssetServerTest, ImportFolderCopiesTreeAndRegistersNestedResources) {
   ASSERT_TRUE(as.importFolderAsCopy(modelDir.string(), p.assets.string()));
 
   const fs::path dest = p.assets / "model";
-  EXPECT_TRUE(fs::exists(dest / "model.png"));           // tree copied
-  EXPECT_TRUE(fs::exists(dest / "data" / "nested.png")); // nested copied
-  EXPECT_TRUE(fs::exists(dest / "model.asset"));         // root got an asset
+  EXPECT_TRUE(fs::exists(dest / "model.png"));             // tree copied
+  EXPECT_TRUE(fs::exists(dest / "data" / "nested.png"));   // nested copied
+  EXPECT_TRUE(fs::exists(dest / "model.asset"));           // root got an asset
   EXPECT_TRUE(fs::exists(dest / "data" / "nested.asset")); // nested too
   EXPECT_FALSE(fs::exists(dest / "data" / "notes.asset")); // non-resource: none
   EXPECT_NE(as.getByPath((dest / "data" / "nested.asset").string()), nullptr);
 }
 
-// A referenced asset owns only its project-local .ref; the external file it
-// points to belongs to the user and must survive the delete.
+// A reference asset names the external file directly (no .ref indirection), so
+// deleting it must remove only the .asset; the external file belongs to the
+// user and must survive.
 TEST(PhAssetServerTest, DeleteAssetKeepsExternalReferenceSource) {
   TempProject p;
   PhAssetServer as;
   as.initialize();
   ASSERT_TRUE(as.importAsReference(p.externalXml.string(), p.assets.string()));
 
-  const fs::path refFile = p.assets / "balloons.ref";
   const fs::path assetFile = p.assets / "balloons.asset";
-  ASSERT_TRUE(fs::exists(refFile));
+  ASSERT_TRUE(fs::exists(assetFile));
+
+  const PhAsset *asset = as.getByPath(assetFile.string());
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->mode, PhAssetMode::Reference);
+  EXPECT_FALSE(asset->ownsSource());
+  EXPECT_EQ(PhAssetServer::resolveSource(*asset),
+            fs::absolute(p.externalXml).string());
 
   EXPECT_TRUE(as.deleteAsset(assetFile.string()));
   EXPECT_FALSE(fs::exists(assetFile));
-  EXPECT_FALSE(fs::exists(refFile));       // project-local, goes with the asset
-  EXPECT_TRUE(fs::exists(p.externalXml));  // external source is left alone
+  EXPECT_TRUE(fs::exists(p.externalXml)); // external source is left alone
+}
+
+// Renaming a reference asset renames the display name only; the external file
+// it points at keeps its own name and location.
+TEST(PhAssetServerTest, RenameReferenceAssetLeavesExternalFileAlone) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(as.importAsReference(p.externalXml.string(), p.assets.string()));
+
+  const fs::path assetFile = p.assets / "balloons.asset";
+  ASSERT_TRUE(as.renameAsset(assetFile.string(), "renamed"));
+
+  const fs::path renamed = p.assets / "renamed.asset";
+  EXPECT_TRUE(fs::exists(renamed));
+  EXPECT_TRUE(fs::exists(p.externalXml));
+
+  const PhAsset *asset = as.getByPath(renamed.string());
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->originalName, "renamed");
+  EXPECT_EQ(PhAssetServer::resolveSource(*asset),
+            fs::absolute(p.externalXml).string());
+}
+
+// The "<ownerId>#<localId>" sub-asset convention lives only in PhSubAsset;
+// these pin its round-trip so callers never rebuild the string themselves.
+TEST(PhSubAssetTest, RoundTripsOwnerAndLocalId) {
+  const std::string id = PhSubAsset::makeId("owner-1", "mesh:m0");
+  EXPECT_EQ(id, "owner-1#mesh:m0");
+  EXPECT_TRUE(PhSubAsset::isSubAsset(id));
+  EXPECT_EQ(PhSubAsset::ownerOf(id), "owner-1");
+  EXPECT_EQ(PhSubAsset::localOf(id), "mesh:m0");
+}
+
+TEST(PhSubAssetTest, PlainIdIsItsOwnOwner) {
+  EXPECT_FALSE(PhSubAsset::isSubAsset("owner-1"));
+  EXPECT_EQ(PhSubAsset::ownerOf("owner-1"), "owner-1");
+  EXPECT_TRUE(PhSubAsset::localOf("owner-1").empty());
+}
+
+TEST(PhSubAssetTest, EmptyLocalIdYieldsPlainId) {
+  EXPECT_EQ(PhSubAsset::makeId("owner-1", ""), "owner-1");
+  EXPECT_FALSE(PhSubAsset::isSubAsset(PhSubAsset::makeId("owner-1", "")));
+}
+
+// Asset paths carry the same fragment convention as ids.
+TEST(PhSubAssetTest, WorksOnAssetPaths) {
+  const std::string path =
+      PhSubAsset::makeId("/p/assets/model.asset", "tex:t0");
+  EXPECT_EQ(PhSubAsset::ownerOf(path), "/p/assets/model.asset");
+  EXPECT_EQ(PhSubAsset::localOf(path), "tex:t0");
+}
+
+// A local id containing the separator keeps everything after the first one, so
+// splitting stays stable.
+TEST(PhSubAssetTest, SplitsOnTheFirstSeparatorOnly) {
+  EXPECT_EQ(PhSubAsset::ownerOf("a#b#c"), "a");
+  EXPECT_EQ(PhSubAsset::localOf("a#b#c"), "b#c");
 }

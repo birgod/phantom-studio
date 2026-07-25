@@ -2,18 +2,51 @@
 
 #include <PhApi.hpp>
 #include <string>
+#include <string_view>
+
+// How an asset's data file relates to the project.
+//
+//   Copy      - the data file was copied under /assets and belongs to the
+//               project; deleting the asset deletes it.
+//   Reference - `source` is an absolute path to a file outside the project.
+//               The project never owns or deletes it.
+//   Internal  - the asset is authored in-project; its data is a sibling .res
+//               (resource instance) or .scene written by the engine.
+enum class PhAssetMode { Copy, Reference, Internal };
 
 struct PH_API PhAsset {
   std::string id;
   std::string typeName;
-  std::string mode;   // "reference" | "copy" | "internal"
+  PhAssetMode mode = PhAssetMode::Copy;
   std::string source; // path or virtual URI to the actual data file
   std::string originalName;
 
   bool isValid() const { return !id.empty() && !source.empty(); }
+  // True when the data file lives in the project and dies with the asset.
+  bool ownsSource() const { return mode != PhAssetMode::Reference; }
 
   static PhAsset load(const std::string &assetPath);
   bool save(const std::string &assetPath) const;
 
   static std::string generateId();
 };
+
+// Identity of a sub-asset published by a container asset (a mesh, material or
+// texture inside an imported 3D model).
+//
+// The wire form is "<ownerId>#<localId>". Nothing outside this header should
+// build or split that string: use these helpers so the convention lives in one
+// place and can change without hunting through the codebase.
+namespace PhSubAsset {
+
+constexpr char Separator = '#';
+
+PH_API bool isSubAsset(std::string_view id);
+// "<ownerId>#<localId>". Returns ownerId unchanged when localId is empty.
+PH_API std::string makeId(std::string_view ownerId, std::string_view localId);
+// The part before the separator; the whole id when there is none.
+PH_API std::string ownerOf(std::string_view id);
+// The part after the separator; empty when there is none.
+PH_API std::string localOf(std::string_view id);
+
+} // namespace PhSubAsset

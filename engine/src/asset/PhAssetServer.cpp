@@ -292,23 +292,15 @@ bool PhAssetServer::importAsReference(const std::string &sourcePath,
 
   const std::string ext = pathString(src.extension()).substr(1); // strip '.'
   const std::string stem = pathString(src.stem());
-  const fs::path refPath =
-      PhFilePath::resolve(assetDir) / PhFilePath::fromUtf8(stem + ".ref");
   const fs::path assetPath =
       PhFilePath::resolve(assetDir) / PhFilePath::fromUtf8(stem + ".asset");
-
-  // Write .ref YAML: records where the external source lives
-  PhFile refFile(pathString(refPath));
-  if (!refFile.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  if (!refFile.write("source: " + pathString(fs::absolute(src)) + "\n"))
-    return false;
 
   PhAsset asset;
   asset.id = PhAsset::generateId();
   asset.typeName = typeForExtension(ext);
-  asset.mode = "reference";
-  asset.source = makeAssetSourcePath(pathString(refPath));
+  // The external file is named directly; the project never owns it.
+  asset.mode = PhAssetMode::Reference;
+  asset.source = pathString(fs::absolute(src));
   asset.originalName =
       pathString(src.stem()); // base name; extension is in source
 
@@ -338,7 +330,7 @@ bool PhAssetServer::importAsCopy(const std::string &sourcePath,
   PhAsset asset;
   asset.id = PhAsset::generateId();
   asset.typeName = typeForExtension(ext.empty() ? ext : ext.substr(1));
-  asset.mode = "copy";
+  asset.mode = PhAssetMode::Copy;
   asset.source = makeAssetSourcePath(pathString(dataFilePath));
   asset.originalName =
       pathString(src.stem()); // base name; extension is in source
@@ -388,7 +380,7 @@ bool PhAssetServer::importFolderAsCopy(const std::string &sourceDir,
     PhAsset asset;
     asset.id = PhAsset::generateId();
     asset.typeName = typeForExtension(ext.substr(1));
-    asset.mode = "copy";
+    asset.mode = PhAssetMode::Copy;
     asset.source = makeAssetSourcePath(pathString(entry.path()));
     asset.originalName = pathString(entry.path().stem());
     if (asset.save(pathString(assetPath)))
@@ -403,7 +395,7 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   PhAsset asset;
   asset.id = PhAsset::generateId();
   asset.typeName = canonicalType;
-  asset.mode = "internal";
+  asset.mode = PhAssetMode::Internal;
   const fs::path resolvedAssetPath = PhFilePath::resolve(assetPath);
   asset.originalName =
       pathString(resolvedAssetPath.stem()); // base name, no ext
@@ -435,33 +427,9 @@ bool PhAssetServer::createAsset(const std::string &typeName,
 }
 
 std::string PhAssetServer::resolveSource(const PhAsset &asset) {
-  if (asset.mode != "reference")
-    return PhFile::resolvePath(asset.source);
-  if (asset.source.size() < 4)
-    return PhFile::resolvePath(asset.source);
-  const std::string refPath = PhFile::resolvePath(asset.source);
-  if (refPath.substr(refPath.size() - 4) != ".ref")
-    return refPath;
-  PhFile file(refPath);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text))
-    return refPath;
-  const std::string contents = file.readAll();
-  std::string_view sv(contents);
-  constexpr std::string_view key = "source:";
-  while (!sv.empty()) {
-    auto nl = sv.find('\n');
-    std::string_view line = sv.substr(0, nl);
-    if (line.starts_with(key)) {
-      std::string_view val = line.substr(key.size());
-      auto first = val.find_first_not_of(" \t");
-      if (first != std::string_view::npos)
-        return PhFile::resolvePath(std::string(val.substr(first)));
-    }
-    if (nl == std::string_view::npos)
-      break;
-    sv = sv.substr(nl + 1);
-  }
-  return refPath;
+  // Every mode names its data file directly: copies and internal assets through
+  // an assets:// URI, references through an absolute external path.
+  return PhFile::resolvePath(asset.source);
 }
 
 void PhAssetServer::preloadAll(PhResourceServer *rs) {
@@ -567,7 +535,7 @@ void PhAssetServer::saveInstanceAssets(PhResourceServer *rs) const {
   if (!rs)
     return;
   for (const auto &[path, asset] : _byPath) {
-    if (asset.mode != "internal")
+    if (asset.mode != PhAssetMode::Internal)
       continue;
     const std::string src = resolveSource(asset);
     if (!src.ends_with(".res"))
@@ -610,16 +578,16 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
   // (a scan/path mismatch leaves getByPath empty); without the fallback the
   // .asset would be trashed and its data file (e.g. a copied .xml) orphaned.
   std::string source;
-  if (const PhAsset *asset = getByPath(assetPath))
-    source = asset->source;
-  else if (PhFile::exists(assetPath)) {
+  if (const PhAsset *asset = getByPath(assetPath)) {
+    if (asset->ownsSource())
+      source = asset->source;
+  } else if (PhFile::exists(assetPath)) {
     const PhAsset onDisk = PhAsset::load(assetPath);
-    if (onDisk.isValid())
+    if (onDisk.isValid() && onDisk.ownsSource())
       source = onDisk.source;
   }
-  // A copied source and a reference's own .ref both live in the project and go
-  // with the asset; the external file a .ref points to is left untouched (it is
-  // read out of the .ref, never named here).
+  // Only a project-owned data file goes with the asset; an external file a
+  // reference asset points at is never touched.
   if (!source.empty()) {
     const std::string src = PhFile::resolvePath(source);
     if (PhFile::exists(src))
@@ -636,19 +604,21 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
 
   if (const PhAsset *asset = getByPath(assetPath);
       asset && !asset->source.empty()) {
+    PhAsset updated = *asset;
+    updated.originalName = newBaseName; // base name; extension is in source
+
+    // Only a project-owned data file follows the rename; a reference asset just
+    // takes the new display name and keeps pointing at the external file.
     const std::string srcResolved = PhFile::resolvePath(asset->source);
-    if (PhFile::exists(srcResolved)) {
+    if (asset->ownsSource() && PhFile::exists(srcResolved)) {
       const fs::path srcPath(srcResolved);
       const std::string newName = newBaseName + pathString(srcPath.extension());
       const fs::path newSrc =
           srcPath.parent_path() / PhFilePath::fromUtf8(newName);
-      if (PhFile::rename(srcResolved, pathString(newSrc))) {
-        PhAsset updated = *asset;
+      if (PhFile::rename(srcResolved, pathString(newSrc)))
         updated.source = makeAssetSourcePath(pathString(newSrc));
-        updated.originalName = newBaseName; // base name; extension is in source
-        updated.save(assetPath);
-      }
     }
+    updated.save(assetPath);
   }
 
   unloadAsset(assetPath);

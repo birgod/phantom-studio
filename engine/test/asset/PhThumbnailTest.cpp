@@ -62,7 +62,7 @@ protected:
     PhAsset asset;
     asset.id = "thumbnail-test-asset";
     asset.typeName = "PhImageTextureResource";
-    asset.mode = "copy";
+    asset.mode = PhAssetMode::Copy;
     asset.source = PhFilePath::toUtf8(source);
     return asset;
   }
@@ -214,7 +214,7 @@ TEST(PhThumbnailScene3d, RendersObjCube) {
   PhAsset asset;
   asset.id = "thumbnail-3d-test-asset";
   asset.typeName = "PhSceneContainer3dResource";
-  asset.mode = "copy";
+  asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(objPath);
 
   auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
@@ -268,7 +268,7 @@ TEST(PhThumbnailSubResource, RendersContainerMesh) {
   PhAsset owner;
   owner.id = "thumbnail-sub-test-asset";
   owner.typeName = "PhSceneContainer3dResource";
-  owner.mode = "copy";
+  owner.mode = PhAssetMode::Copy;
   owner.source = PhFilePath::toUtf8(objPath);
   const fs::path assetPath = dir / "cube.asset";
   ASSERT_TRUE(owner.save(PhFilePath::toUtf8(assetPath)));
@@ -340,7 +340,7 @@ TEST(PhThumbnailScene, RendersSavedScene) {
   PhAsset asset;
   asset.id = "thumbnail-scene-test-asset";
   asset.typeName = "PhScene3d";
-  asset.mode = "copy";
+  asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
   auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
@@ -389,7 +389,7 @@ TEST(PhThumbnailScene2d, RendersSavedScene) {
   PhAsset asset;
   asset.id = "thumbnail-scene2d-test-asset";
   asset.typeName = "PhScene2d";
-  asset.mode = "copy";
+  asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
   auto *server = PhEngine::getInstance().getSubsystem<PhThumbnailServer>();
@@ -476,7 +476,7 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
   PhAsset asset;
   asset.id = "asset-tool-test";
   asset.typeName = "PhImageTextureResource";
-  asset.mode = "copy";
+  asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(pngPath);
   asset.originalName = "tex";
   const fs::path assetPath = dir / "tex.asset";

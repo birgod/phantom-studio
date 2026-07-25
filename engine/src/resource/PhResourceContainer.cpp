@@ -1,4 +1,5 @@
 #include "PhResourceContainer.hpp"
+#include "PhAsset.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
 #include <unordered_map>
@@ -70,7 +71,7 @@ void PhResourceContainer::publishInto(PhResourceServer &rs) const {
   for (const auto &entry : _impl->entries) {
     if (!entry.resource)
       continue;
-    const std::string gid = owner + "#" + entry.id;
+    const std::string gid = PhSubAsset::makeId(owner, entry.id);
     if (rs.isCreated(gid))
       continue;
     rs.createInternal(gid, [r = entry.resource]() { return r; });

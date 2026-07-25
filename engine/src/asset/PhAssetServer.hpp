@@ -96,8 +96,9 @@ public:
   // Map a file extension (lower-case, no dot) to an asset type name.
   static std::string typeForExtension(const std::string &ext);
 
-  // Resolve the actual data path for an asset (reads .ref file if
-  // mode=="reference").
+  // Absolute path of an asset's data file. Every mode names its file directly:
+  // project-owned data through an assets:// URI, a reference through an
+  // absolute external path.
   static std::string resolveSource(const PhAsset &asset);
 
   // Store project-local files under assets:// when possible.

@@ -28,7 +28,7 @@ std::shared_ptr<PhImage> PhSubResourceThumbnailProvider::generate(
     return nullptr;
 
   // Publish the owning container's subresources if not yet open.
-  const std::string ownerId = asset.id.substr(0, asset.id.find('#'));
+  const std::string ownerId = PhSubAsset::ownerOf(asset.id);
   if (!rs->isCreated(asset.id))
     as->openAssetById(ownerId, rs);
   auto resource = rs->getById(asset.id);

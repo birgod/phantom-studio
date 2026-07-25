@@ -1,5 +1,6 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
+#include <PhAsset.hpp>
 #include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
@@ -624,7 +625,8 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
                      const char *typeName) {
     auto item = std::make_unique<AssetNode>();
     item->name = name;
-    item->absolutePath = assetNode->absolutePath + "#" + fragment;
+    item->absolutePath = QString::fromStdString(PhSubAsset::makeId(
+        assetNode->absolutePath.toStdString(), fragment.toStdString()));
     item->isDirectory = false;
     item->isVirtual = true;
     item->typeName = QString::fromLatin1(typeName);
@@ -633,7 +635,7 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     item->parent = assetNode;
     if (owner) {
       PhAsset subAsset;
-      subAsset.id = assetId + "#" + fragment.toStdString();
+      subAsset.id = PhSubAsset::makeId(assetId, fragment.toStdString());
       subAsset.typeName = typeName;
       subAsset.mode = owner->mode;
       subAsset.source = owner->source;

@@ -8,7 +8,6 @@
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
-#include <PhVideoTextureResource.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
@@ -20,6 +19,7 @@
 #include <PhSetPropertyCommand.hpp>
 #include <PhTextResource.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
+#include <PhVideoTextureResource.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -1065,34 +1065,36 @@ TEST(PhAssetServerTest, MakeAssetSourcePathUsesAssetsUriForProjectFiles) {
             std::filesystem::absolute(external).lexically_normal().string());
 }
 
+// Every mode names its data file directly: project-owned data through an
+// assets:// URI, an external reference through an absolute path.
 TEST(PhAssetServerTest, ResolveSourceSupportsAssetsUri) {
   const auto root =
       std::filesystem::temp_directory_path() / "PhAssetServerTest_resolve";
   const auto assets = root / "assets";
   const auto model = assets / "Models" / "sample.glb";
-  const auto ref = assets / "Refs" / "sample.ref";
+  const auto external = root / "external" / "sample.glb";
 
   std::filesystem::create_directories(model.parent_path());
-  std::filesystem::create_directories(ref.parent_path());
+  std::filesystem::create_directories(external.parent_path());
   PhFilePath::setAssetsRoot(assets);
 
-  PhFile refFile(ref.string());
-  ASSERT_TRUE(
-      refFile.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text));
-  ASSERT_TRUE(refFile.write("source: assets://Models/sample.glb\n"));
-  refFile.close();
-
   PhAsset copied;
-  copied.mode = "copy";
+  copied.mode = PhAssetMode::Copy;
   copied.source = "assets://Models/sample.glb";
   EXPECT_EQ(PhAssetServer::resolveSource(copied),
             std::filesystem::absolute(model).lexically_normal().string());
 
-  PhAsset referenced;
-  referenced.mode = "reference";
-  referenced.source = "assets://Refs/sample.ref";
-  EXPECT_EQ(PhAssetServer::resolveSource(referenced),
+  PhAsset internal;
+  internal.mode = PhAssetMode::Internal;
+  internal.source = "assets://Models/sample.glb";
+  EXPECT_EQ(PhAssetServer::resolveSource(internal),
             std::filesystem::absolute(model).lexically_normal().string());
+
+  // A reference points outside the project and resolves to itself.
+  PhAsset referenced;
+  referenced.mode = PhAssetMode::Reference;
+  referenced.source = external.string();
+  EXPECT_EQ(PhAssetServer::resolveSource(referenced), external.string());
 }
 
 TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {

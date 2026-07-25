@@ -429,7 +429,7 @@ TEST(PhAssetTest, ReflectionRoundtrip) {
   PhAsset src;
   src.id = "abc123";
   src.typeName = "PhImageTextureResource";
-  src.mode = "reference";
+  src.mode = PhAssetMode::Reference;
   src.source = "assets://tex.png";
   src.originalName = "tex.png";
 
@@ -443,7 +443,7 @@ TEST(PhAssetTest, ReflectionRoundtrip) {
                                                   PhSerializer::Format::TOML));
   EXPECT_EQ(dst.id, "abc123");
   EXPECT_EQ(dst.typeName, "PhImageTextureResource");
-  EXPECT_EQ(dst.mode, "reference");
+  EXPECT_EQ(dst.mode, PhAssetMode::Reference);
   EXPECT_EQ(dst.source, "assets://tex.png");
   EXPECT_EQ(dst.originalName, "tex.png");
 }
@@ -461,7 +461,7 @@ TEST(PhAssetTest, LegacyResourceTypeLoadsAsResourceSuffixedType) {
   PhAsset asset;
   asset.id = "legacy-id";
   asset.typeName = "PhImageTexture";
-  asset.mode = "reference";
+  asset.mode = PhAssetMode::Reference;
   asset.source = "assets://legacy.png";
   asset.originalName = "legacy.png";
   ASSERT_TRUE(asset.save(assetPath.string()));

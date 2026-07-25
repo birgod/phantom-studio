@@ -90,13 +90,13 @@ QString PhEditor::dragKey() const {
 
 QString PhEditor::makeAssetDrag(const QString &filePath,
                                 const QString &typeName) const {
-  const int hash = filePath.indexOf('#');
+  const std::string ref = filePath.toStdString();
   QJsonObject o;
   o["kind"] = "asset";
   o["typeName"] = typeName;
-  o["path"] = hash >= 0 ? filePath.left(hash) : filePath;
-  if (hash >= 0)
-    o["fragment"] = filePath.mid(hash + 1);
+  o["path"] = QString::fromStdString(PhSubAsset::ownerOf(ref));
+  if (PhSubAsset::isSubAsset(ref))
+    o["fragment"] = QString::fromStdString(PhSubAsset::localOf(ref));
   return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
@@ -125,16 +125,15 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
 
   // A "<owner>#<sub>" id is a container subresource; the owner asset backs the
   // source file and drives cache freshness. A plain id is an asset itself.
-  const int hash = resourceId.indexOf('#');
-  const QString ownerId = hash >= 0 ? resourceId.left(hash) : resourceId;
-  const PhAsset *owner = as->getById(ownerId.toStdString());
+  const std::string id = resourceId.toStdString();
+  const PhAsset *owner = as->getById(PhSubAsset::ownerOf(id));
   if (!owner)
     return {};
 
   PhAsset asset = *owner;
-  if (hash >= 0) {
-    asset.id = resourceId.toStdString(); // synthetic sub-asset id
-    asset.typeName.clear();              // sub-resource provider matches on '#'
+  if (PhSubAsset::isSubAsset(id)) {
+    asset.id = id;          // synthetic sub-asset id
+    asset.typeName.clear(); // dispatched on sub-asset identity, not type
   }
   if (!ts->supports(asset))
     return {};

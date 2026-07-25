@@ -105,7 +105,7 @@ struct PhThumbnailServer::Impl {
   PhThumbnailProvider *findProvider(const PhAsset &asset) const {
     // A container subresource is identified by its composite id, not by its
     // type, so it is resolved before the type-bound providers.
-    if (subResourceProvider && asset.id.find('#') != std::string::npos)
+    if (subResourceProvider && PhSubAsset::isSubAsset(asset.id))
       return subResourceProvider.get();
     const auto *provider = providers.find(asset.typeName);
     return provider ? provider->get() : nullptr;
@@ -326,8 +326,7 @@ int PhThumbnailServer::sweepCache(
         sizePart.find_first_not_of("0123456789") != std::string::npos)
       continue;
     // A subresource id ("<owner>#...") follows its owner asset.
-    const std::string id = stem.substr(0, us);
-    const std::string base = id.substr(0, id.find('#'));
+    const std::string base = PhSubAsset::ownerOf(stem.substr(0, us));
     if (validAssetIds.count(base) == 0) {
       fs::remove(entry.path(), ec);
       ++removed;

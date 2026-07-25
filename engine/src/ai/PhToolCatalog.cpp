@@ -720,19 +720,18 @@ const PhAsset *resolveAssetArg(const std::string &ref, PhAsset &synthetic) {
   auto *as = assetServer();
   if (!as || ref.empty())
     return nullptr;
-  const auto hash = ref.find('#');
-  const std::string base = ref.substr(0, hash);
+  const std::string base = PhSubAsset::ownerOf(ref);
   const PhAsset *owner = as->getById(base);
   if (!owner)
     owner = as->getByPath(base);
   if (!owner)
     return nullptr;
-  if (hash == std::string::npos)
+  if (!PhSubAsset::isSubAsset(ref))
     return owner;
   // Container subresource: synthesize an asset keyed by the global id, backed
-  // by the owner's source (the sub-resource provider matches on '#').
+  // by the owner's source.
   synthetic = *owner;
-  synthetic.id = owner->id + "#" + ref.substr(hash + 1);
+  synthetic.id = PhSubAsset::makeId(owner->id, PhSubAsset::localOf(ref));
   synthetic.typeName.clear();
   return &synthetic;
 }
