@@ -741,35 +741,57 @@ Rectangle {
                             color: "#4ec9b0"
                         }
                     }
-                }
 
-            }
+                    // Asset drags land on a specific row: a scene parents at its
+                    // root, a node parents under itself. The engine answers
+                    // whether the drop would produce anything, so an
+                    // incompatible asset never highlights.
+                    DropArea {
+                        anchors.fill: parent
+                        z: 11
+                        keys: [editor.dragKey]
+                        property bool acceptable: false
 
-            // Any asset dropped onto the scene area is instantiated by the
-            // engine instancer, routed by the active scene kind (see dropItem).
-            DropArea {
-                anchors.fill: parent
-                keys: [editor.dragKey]
-                onDropped: (drop) => {
-                    var desc = drop.getDataAsString(editor.dragKey)
-                    if (desc) {
-                        var parentIdx = outlinerModel.index(-1, -1)
-                        outlinerPanel.prepareCreation(parentIdx)
-                        var newIdx = outlinerModel.dropItem(desc)
-                        outlinerPanel.rebuildAfterCreation(newIdx, parentIdx)
+                        onEntered: (drag) => {
+                            var desc = drag.getDataAsString(editor.dragKey)
+                            // An unreadable descriptor is "cannot tell yet", not
+                            // "incompatible": let the drop decide rather than
+                            // falling through to the whole-panel target.
+                            acceptable = !desc
+                                || outlinerModel.canDropItem(desc, nodeIndex)
+                            if (!acceptable)
+                                drag.accepted = false
+                        }
+                        onExited: acceptable = false
+                        onDropped: (drop) => {
+                            acceptable = false
+                            var desc = drop.getDataAsString(editor.dragKey)
+                            if (!desc || !outlinerModel.canDropItem(desc, nodeIndex))
+                                return
+                            outlinerPanel.prepareCreation(nodeIndex)
+                            var newIdx = outlinerModel.dropItem(desc, nodeIndex)
+                            outlinerPanel.rebuildAfterCreation(newIdx, nodeIndex)
+                            if (newIdx.valid) {
+                                treeView.expand(row)
+                                selModel.setCurrentIndex(newIdx, ItemSelectionModel.ClearAndSelect)
+                                outlinerModel.selectItem(newIdx)
+                            }
+                            drop.accept()
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: parent.containsDrag && parent.acceptable
+                            color: "#4ec9b0"
+                            opacity: 0.10
+                            border.color: "#4ec9b0"
+                            border.width: 1
+                        }
                     }
-                    drop.accept()
                 }
-                Rectangle {
-                    anchors.fill: parent
-                    visible: parent.containsDrag
-                    color: "#4ec9b0"
-                    opacity: 0.08
-                    radius: 4
-                    border.color: "#4ec9b0"
-                    border.width: 2
-                }
+
             }
+
         }
     }
 }

@@ -113,8 +113,14 @@ public:
   Q_INVOKABLE QModelIndex addGraphNode(const QModelIndex &parentIndex,
                                        const QString &typeName);
   // Drop a unified drag descriptor (see PhDragItem / PhEditor::makeAssetDrag)
-  // onto the active scene's root; the engine instancer decides what it becomes.
-  Q_INVOKABLE QModelIndex dropItem(const QString &descriptor);
+  // onto `parentIndex`; PhDropServer decides what it becomes. A node row
+  // parents the result under that node, a scene row under that scene's root.
+  // The target is required: dropping "onto the outliner" is not a thing.
+  Q_INVOKABLE QModelIndex dropItem(const QString &descriptor,
+                                   const QModelIndex &parentIndex);
+  // Whether such a drop would produce anything, for drop-target feedback.
+  Q_INVOKABLE bool canDropItem(const QString &descriptor,
+                               const QModelIndex &parentIndex) const;
   Q_INVOKABLE QString saveNodeAsPrefab(const QModelIndex &index,
                                        const QString &destFolder);
   Q_INVOKABLE void removeNode(const QModelIndex &index);

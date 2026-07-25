@@ -732,13 +732,24 @@ QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
 // Drop an asset (or object) onto the active scene's root. PhDropServer decides
 // what the payload becomes (container/mesh/prefab → 3D node, texture → 2D
 // sprite, …); this just picks the target by scene kind and commits the node.
-QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
+QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
+                                      const QModelIndex &parentIndex) {
   const PhDragItem item = PhDragItem::parse(descriptor);
   if (!item.isValid())
     return {};
-  const std::string sceneId = !_activeSceneId.empty()
-                                  ? _activeSceneId
-                                  : sceneIdForName(_activeSceneName);
+
+  // A drop always names its target row: a scene row parents at that scene's
+  // root, a node row parents under that node. There is no "somewhere in the
+  // outliner" target -- the scene row is how you ask for the root.
+  auto *targetItem = itemFromIndex(parentIndex);
+  if (!targetItem)
+    return {};
+  const std::string sceneId = sceneIdForItem(targetItem);
+  const std::string parentId = targetItem->kind == ItemKind::Node3d ||
+                                       targetItem->kind == ItemKind::Node2d
+                                   ? targetItem->objectId.toStdString()
+                                   : std::string{};
+
   auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
   if (!sceneType)
     return {};
@@ -764,7 +775,7 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(
         std::unique_ptr<PhNode2d>(node));
     const bool synchronized = runSceneTaskSync(
-        sceneId, [cs = _cs, nodeBox, name](PhScene &taskScene) {
+        sceneId, [cs = _cs, nodeBox, name, parentId](PhScene &taskScene) {
           if (taskScene.getSceneType() != PhScene::SceneType::Scene2D)
             return;
           auto &scene2d = static_cast<PhScene2d &>(taskScene);
@@ -772,13 +783,18 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
           if (!root || !*nodeBox)
             return;
           auto *inserted = nodeBox->get();
-          // Canvases live at the scene root; other content goes into the first
-          // canvas so it is rendered.
-          PhNode2d *parent = root;
-          if (!inserted->getComponent<PhCanvasComponent2d>()) {
-            const auto canvases = scene2d.getCanvases();
-            if (!canvases.empty())
-              parent = canvases.front();
+          PhNode2d *parent = nullptr;
+          if (!parentId.empty())
+            parent = findSceneNodeById<PhNode2d>(taskScene, parentId);
+          if (!parent) {
+            // No explicit target: canvases live at the scene root, other
+            // content goes into the first canvas so it is rendered.
+            parent = root;
+            if (!inserted->getComponent<PhCanvasComponent2d>()) {
+              const auto canvases = scene2d.getCanvases();
+              if (!canvases.empty())
+                parent = canvases.front();
+            }
           }
           if (cs) {
             cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
@@ -806,7 +822,8 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
   // dropItem returns the inserted model index immediately. Wait for the
   // runtime task so its object directory is published before refresh() reads
   // it; an async refresh can otherwise race the runtime snapshot publication.
-  const bool synchronized = runSceneTaskSync(sceneId, [cs = _cs, nodeBox, name](
+  const bool synchronized = runSceneTaskSync(sceneId, [cs = _cs, nodeBox, name,
+                                                       parentId](
                                                           PhScene &taskScene) {
     if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
       return;
@@ -814,6 +831,11 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     auto *root = scene3d.getRootNode();
     if (!root || !*nodeBox)
       return;
+    PhNode3d *parent = parentId.empty()
+                           ? nullptr
+                           : findSceneNodeById<PhNode3d>(taskScene, parentId);
+    if (!parent)
+      parent = root;
     // A dropped subtree that carries physics but no world of its own (a
     // prefab of loose bodies, say) needs one to simulate; an imported model
     // brings its own. Checked before the node is moved into the scene.
@@ -824,9 +846,9 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
         nullptr;
     if (cs) {
       cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-          root, std::move(*nodeBox), "Add " + name, 0));
+          parent, std::move(*nodeBox), "Add " + name, 0));
     } else {
-      root->insertChild(nodeBox->release(), 0);
+      parent->insertChild(nodeBox->release(), 0);
     }
     if (hasPhysics && !bringsWorld && scene3d.getPhysicsWorlds().empty())
       if (auto *worldNode = scene3d.createNode("Physics World"))
@@ -836,6 +858,32 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     return {};
   refresh();
   return indexFromObjectId(insertedId);
+}
+
+// Whether an asset drag would produce anything under this target. Drives the
+// per-row highlight so an incompatible drop reads as rejected before release.
+bool PhOutlinerModel::canDropItem(const QString &descriptor,
+                                  const QModelIndex &parentIndex) const {
+  const PhDragItem item = PhDragItem::parse(descriptor);
+  if (!item.isValid() || !itemFromIndex(parentIndex) ||
+      !canCreateChild(parentIndex))
+    return false;
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto sceneType =
+      _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
+  if (!drops || !sceneType)
+    return false;
+
+  switch (*sceneType) {
+  case PhScene::SceneType::Scene2D:
+    return drops->canAccept(PhDropTarget::Scene2d, item.toPayload());
+  case PhScene::SceneType::Scene3D:
+    return drops->canAccept(PhDropTarget::Scene3d, item.toPayload());
+  case PhScene::SceneType::SceneGraph:
+    return drops->canAccept(PhDropTarget::SceneGraph, item.toPayload());
+  default:
+    return false;
+  }
 }
 
 QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
