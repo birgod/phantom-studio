@@ -153,3 +153,15 @@ set_target_properties(PhDropServerTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhDropServerTest)
+
+add_executable(PhObjectPresetTest ${CMAKE_CURRENT_SOURCE_DIR}/PhObjectPresetTest.cpp)
+
+target_link_libraries(PhObjectPresetTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhObjectPresetTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhObjectPresetTest)

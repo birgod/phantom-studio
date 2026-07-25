@@ -7,7 +7,7 @@
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
-#include <PhNodePreset.hpp>
+#include <PhObjectPreset.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhProjection3d.hpp>
 #include <PhProjectorComponent3d.hpp>
@@ -1003,19 +1003,18 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
 }
 
 // ============================================================================
-// PhNodePresetRegistry: reflection-driven node presets
+// PhObjectPresetRegistry: reflection-driven node presets
 // ============================================================================
 
-TEST(PhNodePresetRegistryTest, EnumeratesTaggedComponentTypes) {
-  auto *base = PhTypeRegistry::getType<PhComponent3d>();
-  auto presets = PhNodePresetRegistry::presets(base);
+TEST(PhObjectPresetRegistryTest, EnumeratesTaggedComponentTypes) {
+  const auto presets = PhObjectPresetRegistry::presets(PhSceneKind::Scene3d);
 
-  const PhNodePreset *camera = nullptr;
-  const PhNodePreset *projector = nullptr;
+  const PhObjectPreset *camera = nullptr;
+  const PhObjectPreset *projector = nullptr;
   for (const auto &preset : presets) {
-    if (preset.componentTypeName == "PhCameraComponent3d")
+    if (preset.id == "PhCameraComponent3d")
       camera = &preset;
-    else if (preset.componentTypeName == "PhProjectorComponent3d")
+    else if (preset.id == "PhProjectorComponent3d")
       projector = &preset;
   }
 
@@ -1027,20 +1026,20 @@ TEST(PhNodePresetRegistryTest, EnumeratesTaggedComponentTypes) {
   EXPECT_EQ(projector->category, "Rendering");
 }
 
-TEST(PhNodePresetRegistryTest, UntaggedComponentsAreExcluded) {
-  auto *base = PhTypeRegistry::getType<PhComponent3d>();
-  for (const auto &preset : PhNodePresetRegistry::presets(base))
+TEST(PhObjectPresetRegistryTest, UntaggedComponentsAreExcluded) {
+  for (const auto &preset :
+       PhObjectPresetRegistry::presets(PhSceneKind::Scene3d))
     EXPECT_FALSE(preset.displayName.empty());
 }
 
-TEST(PhNodePresetRegistryTest, CreatesComponentInstanceByTypeName) {
+TEST(PhObjectPresetRegistryTest, CreatesComponentInstanceByTypeName) {
   auto component =
       phCreateComponentInstance<PhComponent3d>("PhCameraComponent3d");
   ASSERT_NE(component, nullptr);
   EXPECT_NE(dynamic_cast<PhCameraComponent3d *>(component.get()), nullptr);
 }
 
-TEST(PhNodePresetRegistryTest, CreateRejectsUnknownType) {
+TEST(PhObjectPresetRegistryTest, CreateRejectsUnknownType) {
   EXPECT_EQ(phCreateComponentInstance<PhComponent3d>("NotARealType"), nullptr);
 }
 

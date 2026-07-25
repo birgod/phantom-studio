@@ -1,15 +1,16 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
 #include <PhAsset.hpp>
-#include <PhDropServer.hpp>
+#include <PhAssetAction.hpp>
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
+#include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhPreviewServer.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
-#include <PhPreviewServer.hpp>
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
@@ -161,9 +162,7 @@ void PhAssetBrowserModel::resort() {
 
 void PhAssetBrowserModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
 void PhAssetBrowserModel::setAssetServer(PhAssetServer *as) { _as = as; }
-void PhAssetBrowserModel::setPreviewServer(PhPreviewServer *ts) {
-  _ts = ts;
-}
+void PhAssetBrowserModel::setPreviewServer(PhPreviewServer *ts) { _ts = ts; }
 
 int PhAssetBrowserModel::parentOffset() const {
   return (_currentNode && _currentNode->parent) ? 1 : 0;
@@ -1200,7 +1199,56 @@ void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
     });
     menu.addAction(tr("Delete"), this,
                    [this, row] { deleteItemInteractive(row); });
+    addAssetActions(menu, treePath.isEmpty() ? pathForRow(row) : treePath);
   }
+}
+
+QString PhAssetBrowserModel::pathForRow(int row) const {
+  const int childRow = row - parentOffset();
+  if (!_currentNode || childRow < 0 ||
+      childRow >= static_cast<int>(_currentNode->children.size()))
+    return {};
+  return _currentNode->children[childRow]->absolutePath;
+}
+
+// Verbs the asset's type declares through method_meta("assetAction"). Nothing
+// is registered here: a type that wants an action says so on its reflected
+// method, and every subclass inherits it.
+void PhAssetBrowserModel::addAssetActions(QMenu &menu, const QString &path) {
+  if (!_as || path.isEmpty())
+    return;
+  const PhAsset *asset = _as->getByPath(path.toStdString());
+  if (!asset)
+    return;
+
+  const std::vector<PhAssetAction> actions = PhAssetActions::forAsset(*asset);
+  if (actions.empty())
+    return;
+
+  menu.addSeparator();
+  for (const PhAssetAction &action : actions) {
+    // Parameterised verbs need an argument form; not offered until one exists.
+    if (action.parameterCount != 0)
+      continue;
+    menu.addAction(QString::fromStdString(action.label), this,
+                   [this, action, path] { runAssetAction(path, action); });
+  }
+}
+
+void PhAssetBrowserModel::runAssetAction(const QString &path,
+                                         const PhAssetAction &action) {
+  if (!_as || !_rs)
+    return;
+  const PhAsset *asset = _as->getByPath(path.toStdString());
+  if (!asset)
+    return;
+  // The verb runs on the opened resource, so open it first.
+  _as->openAsset(path.toStdString(), _rs);
+  auto resource = _rs->getById(asset->id);
+  if (!resource)
+    return;
+  if (PhAssetActions::invoke(action, *resource))
+    refresh();
 }
 
 void PhAssetBrowserModel::showContextMenu(int row) {

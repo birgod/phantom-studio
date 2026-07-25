@@ -1,6 +1,6 @@
 #include "PhNode3d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhNodePreset.hpp"
+#include "PhObjectPreset.hpp"
 #include "PhObject.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"

@@ -105,12 +105,13 @@ public:
   Q_INVOKABLE QModelIndex addNode(const QModelIndex &parentIndex,
                                   const QString &name = "Node");
   Q_INVOKABLE QVariantList presetCatalog(const QModelIndex &parentIndex) const;
-  Q_INVOKABLE QModelIndex instantiatePreset(const QString &componentTypeName,
+  // Create the catalog entry `presetId` under `parentIndex`. Handles every
+  // scene kind: a tagged component becomes a node carrying it, a graph node
+  // type becomes that node.
+  Q_INVOKABLE QModelIndex instantiatePreset(const QString &presetId,
                                             const QModelIndex &parentIndex);
   Q_INVOKABLE QModelIndex addGraphNode(const QModelIndex &parentIndex,
                                        const QString &typeName);
-  Q_INVOKABLE QStringList
-  graphNodeCatalog(const QModelIndex &parentIndex) const;
   // Drop a unified drag descriptor (see PhDragItem / PhEditor::makeAssetDrag)
   // onto the active scene's root; the engine instancer decides what it becomes.
   Q_INVOKABLE QModelIndex dropItem(const QString &descriptor);
@@ -203,8 +204,6 @@ signals:
 
   void requestCreateEmpty(const QModelIndex &parent);
   void requestCreatePreset(const QString &presetId, const QModelIndex &parent);
-  void requestCreateGraphNode(const QString &typeName,
-                              const QModelIndex &parent);
   void requestDelete(const QModelIndex &index);
   void requestDuplicate(const QModelIndex &index);
   void requestCopy(const QModelIndex &index);

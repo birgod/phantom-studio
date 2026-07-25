@@ -218,6 +218,11 @@ private:
   // action through renameRequestedPath (tree view); empty uses renameRequested
   // with `row` (grid view).
   void populateContextMenu(class QMenu &menu, int row, const QString &treePath);
+  // Append the verbs the asset's reflected type declares through
+  // method_meta("assetAction"). No per-type editor code.
+  void addAssetActions(class QMenu &menu, const QString &path);
+  void runAssetAction(const QString &path, const struct PhAssetAction &action);
+  QString pathForRow(int row) const;
   // Add "New <type>" actions to `parent`, grouped into category submenus
   // (reflection "category" metadata). Shared by both create-asset menus.
   void addCreateAssetActions(class QMenu *parent, const QString &dir);

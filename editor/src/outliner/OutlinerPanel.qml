@@ -85,11 +85,6 @@ Rectangle {
             var newIdx = outlinerModel.instantiatePreset(presetId, parent)
             outlinerPanel.rebuildAfterCreation(newIdx, parent)
         }
-        function onRequestCreateGraphNode(typeName, parent) {
-            outlinerPanel.prepareCreation(parent)
-            var newIdx = outlinerModel.addGraphNode(parent, typeName)
-            outlinerPanel.rebuildAfterCreation(newIdx, parent)
-        }
         function onRequestDelete(index) {
             outlinerModel.removeNode(index)
             selModel.clearCurrentIndex()

@@ -202,7 +202,11 @@ PH_REGISTRATION {
       .method("loadSource", &PhResource::loadSource)
       .parameter_names({"path"})
       .method("unload", &PhResource::unload)
+      // Declared once here, so every resource type offers it: the asset context
+      // menu and PhToolCatalog both read the same reflected verb.
       .method("reload", &PhResource::reload)
+      .method_meta("assetAction", "Reload")
+      .method_meta("assetActionWhen", "sourceBacked")
       .method("enable", &PhResource::enable)
       .method("disable", &PhResource::disable)
       .method("finalizeOnMainThread", &PhResource::finalizeOnMainThread)

@@ -21,7 +21,7 @@
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
-#include <PhNodePreset.hpp>
+#include <PhObjectPreset.hpp>
 #include <PhOutputServer.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
 #include <PhRef.hpp>
@@ -528,22 +528,34 @@ QModelIndex PhOutlinerModel::addNode(const QModelIndex &parentIndex,
   return {};
 }
 
+// Everything creatable in the target scene, in one list: tagged components for
+// 3D/2D and node types for a graph. The menu no longer cares which is which.
 QVariantList
 PhOutlinerModel::presetCatalog(const QModelIndex &parentIndex) const {
-  PhTypeInfo *base = nullptr;
-  if (_ss) {
-    auto sceneType = _ss->getSceneTypeForId(targetSceneId(parentIndex));
-    if (sceneType && *sceneType == PhScene::SceneType::Scene2D)
-      base = PhTypeRegistry::getType<PhComponent2d>();
-    else if (sceneType && *sceneType == PhScene::SceneType::Scene3D)
-      base = PhTypeRegistry::getType<PhComponent3d>();
-  }
   QVariantList list;
-  if (!base)
+  auto sceneType =
+      _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
+  if (!sceneType)
     return list;
-  for (const auto &preset : PhNodePresetRegistry::presets(base)) {
+
+  PhSceneKind kind;
+  switch (*sceneType) {
+  case PhScene::SceneType::Scene2D:
+    kind = PhSceneKind::Scene2d;
+    break;
+  case PhScene::SceneType::Scene3D:
+    kind = PhSceneKind::Scene3d;
+    break;
+  case PhScene::SceneType::SceneGraph:
+    kind = PhSceneKind::Graph;
+    break;
+  default:
+    return list;
+  }
+
+  for (const auto &preset : PhObjectPresetRegistry::presets(kind)) {
     QVariantMap m;
-    m["id"] = QString::fromStdString(preset.componentTypeName);
+    m["id"] = QString::fromStdString(preset.id);
     m["name"] = QString::fromStdString(preset.displayName);
     m["category"] = QString::fromStdString(preset.category);
     list.append(m);
@@ -551,6 +563,8 @@ PhOutlinerModel::presetCatalog(const QModelIndex &parentIndex) const {
   return list;
 }
 
+// One entry point for every catalog entry; the scene kind decides whether the
+// id names a component to wrap in a node or a graph node type.
 QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
                                                const QModelIndex &parentIndex) {
   const std::string sceneId = targetSceneId(parentIndex);
@@ -559,6 +573,8 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
   auto sceneType = _ss->getSceneTypeForId(sceneId);
   if (!sceneType)
     return {};
+  if (*sceneType == PhScene::SceneType::SceneGraph)
+    return addGraphNode(parentIndex, componentTypeName);
   auto *typeInfo =
       PhTypeRegistry::getTypeByName(componentTypeName.toStdString());
   if (!typeInfo)
@@ -711,25 +727,6 @@ QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
     return {};
   refresh();
   return indexFromObjectId(insertedId);
-}
-
-QStringList
-PhOutlinerModel::graphNodeCatalog(const QModelIndex &parentIndex) const {
-  QStringList out;
-  auto sceneType =
-      _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
-  if (!sceneType || *sceneType != PhScene::SceneType::SceneGraph)
-    return out;
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PhGraphNode");
-  if (!base)
-    return out;
-  if (!base->isAbstract() && base->getConstructorCount() > 0)
-    out << "PhGraphNode";
-  for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base))
-    if (!ti->isAbstract() && ti->getConstructorCount() > 0)
-      out << QString::fromStdString(ti->getName());
-  out.removeDuplicates();
-  return out;
 }
 
 // Drop an asset (or object) onto the active scene's root. PhDropServer decides
@@ -1785,15 +1782,6 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
           emit requestCreatePreset(id, index);
         });
       }
-    }
-
-    const QStringList graphNodes = graphNodeCatalog(index);
-    if (!graphNodes.isEmpty()) {
-      add->addSeparator();
-      for (const QString &type : graphNodes)
-        add->addAction(type, this, [this, type, index] {
-          emit requestCreateGraphNode(type, index);
-        });
     }
   }
 

@@ -24,7 +24,7 @@
 #include <PhMath.hpp>
 #include <PhMediaDecoder.hpp>
 #include <PhNode3d.hpp>
-#include <PhNodePreset.hpp>
+#include <PhObjectPreset.hpp>
 #include <PhObject.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhPropertyInfo.hpp>
