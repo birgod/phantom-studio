@@ -96,8 +96,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta("nodePreset", "Audio Player")
-      .type_meta("presetCategory", "2D")
+      .type_meta(PhMeta::NodePreset, "Audio Player")
+      .type_meta(PhMeta::PresetCategory, "2D")
       .property("clip", &PhAudioPlayerComponent2d::getClip,
                 &PhAudioPlayerComponent2d::setClip)
       .property("loop", &PhAudioPlayerComponent2d::getLoop,
@@ -108,7 +108,7 @@ PH_REGISTRATION {
                 &PhAudioPlayerComponent2d::setMute)
       .property("playing", &PhAudioPlayerComponent2d::isPlaying,
                 &PhAudioPlayerComponent2d::setPlaying)
-      .property_meta("transient", true)
+      .property_meta(PhMeta::Transient, true)
       .property("playOnStart", &PhAudioPlayerComponent2d::getPlayOnStart,
                 &PhAudioPlayerComponent2d::setPlayOnStart)
       .readonly_property("duration", &PhAudioPlayerComponent2d::duration)

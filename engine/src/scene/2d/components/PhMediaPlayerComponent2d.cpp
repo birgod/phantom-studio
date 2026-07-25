@@ -137,9 +137,9 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta("nodePreset", "Media Player")
-      .type_meta("presetCategory", "2D")
-      .type_meta("presetCompanions", "PhRendererComponent2d")
+      .type_meta(PhMeta::NodePreset, "Media Player")
+      .type_meta(PhMeta::PresetCategory, "2D")
+      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
       .property("source", &PhMediaPlayerComponent2d::getSource,
                 &PhMediaPlayerComponent2d::setSource)
       .property("loop", &PhMediaPlayerComponent2d::getLoop,
@@ -150,7 +150,7 @@ PH_REGISTRATION {
                 &PhMediaPlayerComponent2d::setMute)
       .property("playing", &PhMediaPlayerComponent2d::isPlaying,
                 &PhMediaPlayerComponent2d::setPlaying)
-      .property_meta("transient", true)
+      .property_meta(PhMeta::Transient, true)
       .property("playOnStart", &PhMediaPlayerComponent2d::getPlayOnStart,
                 &PhMediaPlayerComponent2d::setPlayOnStart)
       .property(

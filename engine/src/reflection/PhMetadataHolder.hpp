@@ -1,8 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMeta.hpp"
 #include "PhStringMap.hpp"
 #include "PhVariant.hpp"
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -27,6 +29,13 @@ public:
   bool hasMetadata(std::string_view key) const;
   std::vector<std::string> getMetadataKeys() const;
   const PhStringMap<PhVariant> &getAllMetadata() const;
+
+  // Typed readers, so callers stop repeating
+  // `getMetadata(k).isValid() ? getMetadata(k).toX() : fallback`.
+  std::string metaString(std::string_view key, std::string fallback = {}) const;
+  bool metaBool(std::string_view key, bool fallback = false) const;
+  double metaReal(std::string_view key, double fallback = 0.0) const;
+  int64_t metaInt(std::string_view key, int64_t fallback = 0) const;
 
 private:
   struct Impl;

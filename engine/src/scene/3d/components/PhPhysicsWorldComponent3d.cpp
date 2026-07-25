@@ -112,8 +112,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Physics World")
-      .type_meta("presetCategory", "Physics")
+      .type_meta(PhMeta::NodePreset, "Physics World")
+      .type_meta(PhMeta::PresetCategory, "Physics")
       .property("gravity", &PhPhysicsWorldComponent3d::getGravity,
                 &PhPhysicsWorldComponent3d::setGravity)
       .property("substeps", &PhPhysicsWorldComponent3d::getSubsteps,
@@ -131,5 +131,5 @@ PH_REGISTRATION {
       .property_meta("options_method", "getProviderOptions")
       .property("settings", &PhPhysicsWorldComponent3d::getSettings,
                 &PhPhysicsWorldComponent3d::setSettings)
-      .property_meta("owned", PhVariant(true));
+      .property_meta(PhMeta::Owned, PhVariant(true));
 }

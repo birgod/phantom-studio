@@ -121,7 +121,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Network")
+      .type_meta(PhMeta::Category, "Network")
       .property(
           "address", [](const PhUdpSendNode &n) { return n.address(); },
           [](PhUdpSendNode &n, const std::string &v) { n.setAddress(v); })

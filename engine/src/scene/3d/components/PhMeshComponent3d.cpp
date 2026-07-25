@@ -143,9 +143,9 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Mesh")
-      .type_meta("presetCategory", "Geometry")
-      .type_meta("companionComponents", "PhMeshRendererComponent3d")
+      .type_meta(PhMeta::NodePreset, "Mesh")
+      .type_meta(PhMeta::PresetCategory, "Geometry")
+      .type_meta(PhMeta::CompanionComponents, "PhMeshRendererComponent3d")
       // Mesh is stored as a resource reference (id), resolved on load. Imported
       // model parts are published into the ResourceServer with stable ids, so
       // it edits as an ordinary object reference in the inspector.

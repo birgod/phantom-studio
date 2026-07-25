@@ -134,11 +134,11 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Actuator")
-      .type_meta("presetCategory", "Physics")
+      .type_meta(PhMeta::NodePreset, "Actuator")
+      .type_meta(PhMeta::PresetCategory, "Physics")
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
-      .type_meta("requiresFeature", "Actuators")
+      .type_meta(PhMeta::RequiresFeature, "Actuators")
       .property("targetJoint", &PhActuatorComponent3d::getTargetJoint,
                 &PhActuatorComponent3d::setTargetJoint)
       .property("targetTendon", &PhActuatorComponent3d::getTargetTendon,

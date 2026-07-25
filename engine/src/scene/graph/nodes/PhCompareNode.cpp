@@ -80,7 +80,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Math")
+      .type_meta(PhMeta::Category, "Math")
       .begin_enum<PhCompareNode::Operation>("CompareOperation")
       .value("Greater", PhCompareNode::Operation::Greater)
       .value("Less", PhCompareNode::Operation::Less)
@@ -100,7 +100,7 @@ PH_REGISTRATION {
           [](PhCompareNode &n, int v) {
             n.setOperation(static_cast<PhCompareNode::Operation>(v));
           })
-      .property_meta("enum", "CompareOperation")
+      .property_meta(PhMeta::Enum, "CompareOperation")
       .property(
           "epsilon", [](const PhCompareNode &n) { return n.epsilon(); },
           [](PhCompareNode &n, double v) { n.setEpsilon(v); });

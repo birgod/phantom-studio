@@ -57,7 +57,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Image")
+      .type_meta(PhMeta::Category, "Image")
       .begin_enum<PhImageOps::BlendMode>("BlendMode")
       .value("Normal", PhImageOps::BlendMode::Normal)
       .value("Add", PhImageOps::BlendMode::Add)
@@ -70,7 +70,7 @@ PH_REGISTRATION {
           [](PhImageBlendNode &n, int v) {
             n.setMode(static_cast<PhImageOps::BlendMode>(v));
           })
-      .property_meta("enum", "BlendMode")
+      .property_meta(PhMeta::Enum, "BlendMode")
       .property(
           "opacity", [](const PhImageBlendNode &n) { return n.opacity(); },
           [](PhImageBlendNode &n, float v) { n.setOpacity(v); });

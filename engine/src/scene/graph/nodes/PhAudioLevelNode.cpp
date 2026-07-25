@@ -59,7 +59,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Audio")
+      .type_meta(PhMeta::Category, "Audio")
       .property(
           "decay", [](const PhAudioLevelNode &n) { return n.decay(); },
           [](PhAudioLevelNode &n, float v) { n.setDecay(v); });

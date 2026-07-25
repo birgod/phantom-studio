@@ -752,5 +752,6 @@ PH_REGISTRATION {
       .method("createFolder", &PhAssetServer::createFolder)
       .method("deleteFolder", &PhAssetServer::deleteFolder)
       .method("renameFolder", &PhAssetServer::renameFolder)
-      .type_meta("description", "Asset import and file management operations");
+      .type_meta(PhMeta::Description,
+                 "Asset import and file management operations");
 }

@@ -90,7 +90,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "ML")
+      .type_meta(PhMeta::Category, "ML")
       .property(
           "shape", [](const PhTensorReshapeNode &n) { return n.shapeText(); },
           [](PhTensorReshapeNode &n, const std::string &v) {

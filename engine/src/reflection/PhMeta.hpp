@@ -1,0 +1,67 @@
+#pragma once
+
+#include <string_view>
+
+// The metadata keys reflection declarations agree on.
+//
+// Keys are plain strings, so a typo does not fail to compile -- it silently
+// produces a declaration nobody reads. Engine, editor and bindings all key off
+// the same names, so they are named once here instead of being spelled out at
+// each of the several hundred use sites.
+namespace PhMeta {
+
+// --- Presentation -----------------------------------------------------------
+// Grouping label for browsers, menus and the property panel.
+inline constexpr std::string_view Category = "category";
+// Human-readable explanation, surfaced as documentation by bindings.
+inline constexpr std::string_view Description = "description";
+// Overrides the editor widget chosen for a property ("path", "combo", ...).
+inline constexpr std::string_view Widget = "widget";
+// Hides a member from the property panel while keeping it reflected.
+inline constexpr std::string_view EditorVisible = "editorVisible";
+
+// --- Numeric ranges ---------------------------------------------------------
+inline constexpr std::string_view Min = "min";
+inline constexpr std::string_view Max = "max";
+inline constexpr std::string_view Step = "step";
+inline constexpr std::string_view Decimals = "decimals";
+
+// --- References and containers ---------------------------------------------
+// Marks a property as a reference and names the referenced type.
+inline constexpr std::string_view RefType = "refType";
+// Names the referenced type for the elements of a container property.
+inline constexpr std::string_view RefElement = "refElement";
+// Marks a reference the declaring object owns, so it serializes inline.
+inline constexpr std::string_view Owned = "owned";
+inline constexpr std::string_view Ref = "ref";
+
+// --- Types ------------------------------------------------------------------
+// Names the enum for a property stored as its underlying integer.
+inline constexpr std::string_view Enum = "enum";
+// Excluded from serialization; runtime state only.
+inline constexpr std::string_view Transient = "transient";
+
+// --- Assets -----------------------------------------------------------------
+inline constexpr std::string_view AssetKind = "assetKind";
+inline constexpr std::string_view AssetPreview = "assetPreview";
+inline constexpr std::string_view AssetIcon = "assetIcon";
+inline constexpr std::string_view AssetColor = "assetColor";
+inline constexpr std::string_view AssetAction = "assetAction";
+inline constexpr std::string_view AssetActionWhen = "assetActionWhen";
+inline constexpr std::string_view Extensions = "extensions";
+inline constexpr std::string_view PathFilter = "pathFilter";
+inline constexpr std::string_view PathMode = "pathMode";
+inline constexpr std::string_view Creatable = "creatable";
+inline constexpr std::string_view Preload = "preload";
+
+// --- Scene and presets ------------------------------------------------------
+inline constexpr std::string_view SceneKind = "sceneKind";
+inline constexpr std::string_view NodePreset = "nodePreset";
+inline constexpr std::string_view MeshPreset = "meshPreset";
+inline constexpr std::string_view PresetCategory = "presetCategory";
+inline constexpr std::string_view PresetCompanions = "presetCompanions";
+inline constexpr std::string_view CompanionComponents = "companionComponents";
+inline constexpr std::string_view RequiresFeature = "requiresFeature";
+inline constexpr std::string_view Priority = "priority";
+
+} // namespace PhMeta

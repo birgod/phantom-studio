@@ -79,7 +79,7 @@ bool isConstructibleGraphNodeType(PhTypeInfo *type) {
 // Resolved through the base-class chain, so a node subclass inherits its
 // base's grouping unless it declares its own.
 std::string nodeTypeCategory(PhTypeInfo *type) {
-  return PhTypeChain::metadataString(type, "category", "Other");
+  return PhTypeChain::metadataString(type, PhMeta::Category, "Other");
 }
 
 PhVariant portDescriptor(const PhGraphPort *port) {
@@ -548,9 +548,9 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhScene>()
-      .type_meta("sceneKind", "Graph")
-      .type_meta("assetIcon", "binary-tree")
-      .type_meta("assetColor", "#c586c0")
+      .type_meta(PhMeta::SceneKind, "Graph")
+      .type_meta(PhMeta::AssetIcon, "binary-tree")
+      .type_meta(PhMeta::AssetColor, "#c586c0")
       .readonly_property("nodes", &PhGraphScene::getNodes)
       .readonly_property("nodeCount",
                          [](const PhGraphScene &s) {

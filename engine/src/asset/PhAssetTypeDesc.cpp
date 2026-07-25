@@ -34,21 +34,22 @@ PhAssetTypeDesc build(const std::string &typeName) {
   desc.isScene = PhTypeChain::derivesFrom(typeName, "PhScene");
   desc.isContainer = PhTypeChain::derivesFrom(typeName, "PhResourceContainer");
 
-  desc.kind = PhTypeChain::metadataString(type, "assetKind", typeName);
-  desc.group = PhTypeChain::metadataString(type, "category");
-  desc.preview = PhTypeChain::metadataString(type, "assetPreview");
+  desc.kind = PhTypeChain::metadataString(type, PhMeta::AssetKind, typeName);
+  desc.group = PhTypeChain::metadataString(type, PhMeta::Category);
+  desc.preview = PhTypeChain::metadataString(type, PhMeta::AssetPreview);
   desc.editorSurface = PhTypeChain::metadataString(type, "editor");
-  desc.sceneKind = PhTypeChain::metadataString(type, "sceneKind");
-  desc.icon = PhTypeChain::metadataString(type, "assetIcon");
-  desc.color = PhTypeChain::metadataString(type, "assetColor");
-  desc.extensions = splitWords(PhTypeChain::metadataString(type, "extensions"));
-  desc.preload = PhTypeChain::metadataBool(type, "preload", true);
+  desc.sceneKind = PhTypeChain::metadataString(type, PhMeta::SceneKind);
+  desc.icon = PhTypeChain::metadataString(type, PhMeta::AssetIcon);
+  desc.color = PhTypeChain::metadataString(type, PhMeta::AssetColor);
+  desc.extensions =
+      splitWords(PhTypeChain::metadataString(type, PhMeta::Extensions));
+  desc.preload = PhTypeChain::metadataBool(type, PhMeta::Preload, true);
 
   // A file-backed type comes in through import, not through the New menu,
   // unless it explicitly opts into internal authoring. Mirrors
   // PhAssetServer::availableAssetTypes().
   const bool internalCreatable =
-      PhTypeChain::metadataBool(type, "creatable", false);
+      PhTypeChain::metadataBool(type, PhMeta::Creatable, false);
   desc.creatable = !type->isAbstract() && type->getConstructorCount() > 0 &&
                    (desc.extensions.empty() || internalCreatable);
 

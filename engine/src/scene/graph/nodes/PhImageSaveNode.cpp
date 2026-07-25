@@ -61,11 +61,11 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Image")
+      .type_meta(PhMeta::Category, "Image")
       .property(
           "path", [](const PhImageSaveNode &n) { return n.path(); },
           [](PhImageSaveNode &n, const std::string &v) { n.setPath(v); })
-      .property_meta("widget", "path")
-      .property_meta("pathMode", "save")
-      .property_meta("pathFilter", "Images (*.png *.jpg *.jpeg)");
+      .property_meta(PhMeta::Widget, "path")
+      .property_meta(PhMeta::PathMode, "save")
+      .property_meta(PhMeta::PathFilter, "Images (*.png *.jpg *.jpeg)");
 }

@@ -1095,9 +1095,9 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhScene>()
-      .type_meta("sceneKind", "3D")
-      .type_meta("assetIcon", "cube")
-      .type_meta("assetColor", "#569cd6")
+      .type_meta(PhMeta::SceneKind, "3D")
+      .type_meta(PhMeta::AssetIcon, "cube")
+      .type_meta(PhMeta::AssetColor, "#569cd6")
       .readonly_property("rootNode",
                          [](const PhScene3d &s) {
                            return const_cast<PhNode3d *>(s.getRootNode());

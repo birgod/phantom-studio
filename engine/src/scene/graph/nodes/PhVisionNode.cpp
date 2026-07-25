@@ -193,7 +193,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
-      .type_meta("category", "AI")
+      .type_meta(PhMeta::Category, "AI")
       .begin_enum<PhVisionNode::Format>("VisionFormat")
       .value("PNG", PhVisionNode::Format::Png)
       .value("JPEG", PhVisionNode::Format::Jpeg)
@@ -210,7 +210,7 @@ PH_REGISTRATION {
           [](PhVisionNode &n, int v) {
             n.setFormat(static_cast<PhVisionNode::Format>(v));
           })
-      .property_meta("enum", "VisionFormat")
+      .property_meta(PhMeta::Enum, "VisionFormat")
       .property(
           "maxTokens", [](const PhVisionNode &n) { return n.maxTokens(); },
           [](PhVisionNode &n, int v) { n.setMaxTokens(v); });

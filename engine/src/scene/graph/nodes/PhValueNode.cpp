@@ -34,7 +34,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Math")
+      .type_meta(PhMeta::Category, "Math")
       .property(
           "value", [](const PhValueNode &n) { return n.value(); },
           [](PhValueNode &n, double v) { n.setValue(v); });

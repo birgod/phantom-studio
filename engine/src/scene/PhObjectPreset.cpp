@@ -27,7 +27,7 @@ void appendComponentPresets(PhSceneKind kind,
     preset.id = type->getName();
     preset.displayName = type->getMetadata("nodePreset").toString();
     preset.category =
-        PhTypeChain::metadataString(type, "presetCategory", "General");
+        PhTypeChain::metadataString(type, PhMeta::PresetCategory, "General");
     preset.sceneKind = kind;
     preset.source = PhObjectPreset::Source::Component;
     out.push_back(std::move(preset));
@@ -46,7 +46,8 @@ void appendGraphPresets(std::vector<PhObjectPreset> &out) {
     PhObjectPreset preset;
     preset.id = type->getName();
     preset.displayName = type->getName();
-    preset.category = PhTypeChain::metadataString(type, "category", "Other");
+    preset.category =
+        PhTypeChain::metadataString(type, PhMeta::Category, "Other");
     preset.sceneKind = PhSceneKind::Graph;
     preset.source = PhObjectPreset::Source::GraphNode;
     out.push_back(std::move(preset));

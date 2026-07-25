@@ -279,9 +279,9 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Deformable")
-      .type_meta("presetCategory", "Physics")
-      .type_meta("requiresFeature", "Deformables")
+      .type_meta(PhMeta::NodePreset, "Deformable")
+      .type_meta(PhMeta::PresetCategory, "Physics")
+      .type_meta(PhMeta::RequiresFeature, "Deformables")
       .property("dimension", &PhDeformableComponent3d::getDimension,
                 &PhDeformableComponent3d::setDimension)
       .property("dof", &PhDeformableComponent3d::getDof,

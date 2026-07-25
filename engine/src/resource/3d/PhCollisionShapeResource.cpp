@@ -90,7 +90,7 @@ PH_REGISTRATION {
 
   PhType<PhCollisionShapeResource>("PhCollisionShapeResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Physics")
+      .type_meta(PhMeta::Category, "Physics")
       .constructor<>()
       .base_class<PhResource>()
       .property("shapeType", &PhCollisionShapeResource::getShapeType,

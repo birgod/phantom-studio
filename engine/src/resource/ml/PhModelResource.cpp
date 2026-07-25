@@ -111,10 +111,10 @@ void PhModelResource::onUnload() {
 PH_REGISTRATION {
   PhType<PhModelResource>("PhModelResource")
       .module("Phantom.Resource")
-      .type_meta("category", "AI")
+      .type_meta(PhMeta::Category, "AI")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("extensions", "onnx ort pt torchscript lgb lgbm")
+      .type_meta(PhMeta::Extensions, "onnx ort pt torchscript lgb lgbm")
       .begin_enum<PhMlDevice>("PhMlDevice")
       .value("Auto", PhMlDevice::Auto)
       .value("Cpu", PhMlDevice::Cpu)
@@ -131,7 +131,7 @@ PH_REGISTRATION {
           [](PhModelResource &r, int v) {
             r.setDevice(static_cast<PhMlDevice>(v));
           })
-      .property_meta("enum", "PhMlDevice")
+      .property_meta(PhMeta::Enum, "PhMlDevice")
       .readonly_property("inputs",
                          [](const PhModelResource &r) { return r.inputInfo(); })
       .readonly_property(

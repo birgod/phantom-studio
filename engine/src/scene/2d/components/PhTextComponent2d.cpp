@@ -257,9 +257,9 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta("nodePreset", "Text")
-      .type_meta("presetCategory", "2D")
-      .type_meta("presetCompanions", "PhRendererComponent2d")
+      .type_meta(PhMeta::NodePreset, "Text")
+      .type_meta(PhMeta::PresetCategory, "2D")
+      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
       .begin_enum<PhTextAlign>("TextAlign")
       .value("Left", PhTextAlign::Left)
       .value("Center", PhTextAlign::Center)
@@ -280,6 +280,6 @@ PH_REGISTRATION {
       .property("lineSpacing", &PhTextComponent2d::getLineSpacing,
                 &PhTextComponent2d::setLineSpacing)
       .readonly_property("contentSize", &PhTextComponent2d::getContentSize)
-      .property_meta("editorVisible", false)
-      .property_meta("transient", true);
+      .property_meta(PhMeta::EditorVisible, false)
+      .property_meta(PhMeta::Transient, true);
 }

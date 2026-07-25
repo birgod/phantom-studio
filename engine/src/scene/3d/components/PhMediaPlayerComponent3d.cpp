@@ -204,8 +204,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Media Player")
-      .type_meta("presetCategory", "3D")
+      .type_meta(PhMeta::NodePreset, "Media Player")
+      .type_meta(PhMeta::PresetCategory, "3D")
       .property("source", &PhMediaPlayerComponent3d::getSource,
                 &PhMediaPlayerComponent3d::setSource)
       .property("loop", &PhMediaPlayerComponent3d::getLoop,
@@ -216,7 +216,7 @@ PH_REGISTRATION {
                 &PhMediaPlayerComponent3d::setMute)
       .property("playing", &PhMediaPlayerComponent3d::isPlaying,
                 &PhMediaPlayerComponent3d::setPlaying)
-      .property_meta("transient", true)
+      .property_meta(PhMeta::Transient, true)
       .property("playOnStart", &PhMediaPlayerComponent3d::getPlayOnStart,
                 &PhMediaPlayerComponent3d::setPlayOnStart)
       .readonly_property("duration", &PhMediaPlayerComponent3d::duration)

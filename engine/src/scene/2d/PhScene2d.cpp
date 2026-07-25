@@ -448,9 +448,9 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhScene>()
-      .type_meta("sceneKind", "2D")
-      .type_meta("assetIcon", "square")
-      .type_meta("assetColor", "#4ec9b0")
+      .type_meta(PhMeta::SceneKind, "2D")
+      .type_meta(PhMeta::AssetIcon, "square")
+      .type_meta(PhMeta::AssetColor, "#4ec9b0")
       .readonly_property("rootNode",
                          [](const PhScene2d &s) {
                            return const_cast<PhNode2d *>(s.getRootNode());

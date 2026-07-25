@@ -167,7 +167,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Network")
+      .type_meta(PhMeta::Category, "Network")
       .property(
           "port", [](const PhHttpServerNode &n) { return n.port(); },
           [](PhHttpServerNode &n, int v) { n.setPort(v); })

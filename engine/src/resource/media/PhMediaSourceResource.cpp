@@ -64,15 +64,15 @@ PH_REGISTRATION {
       .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("extensions", "mp4 mov mkv webm avi m4v")
-      .type_meta("assetKind", "media")
-      .type_meta("assetPreview", "video")
-      .type_meta("assetIcon", "player-play")
-      .type_meta("assetColor", "#4fc1ff")
+      .type_meta(PhMeta::Extensions, "mp4 mov mkv webm avi m4v")
+      .type_meta(PhMeta::AssetKind, "media")
+      .type_meta(PhMeta::AssetPreview, "video")
+      .type_meta(PhMeta::AssetIcon, "player-play")
+      .type_meta(PhMeta::AssetColor, "#4fc1ff")
       .property("sourcePath", &PhMediaSourceResource::getSourcePath,
                 &PhMediaSourceResource::setSourcePath)
-      .property_meta("widget", "path")
-      .property_meta("pathFilter",
+      .property_meta(PhMeta::Widget, "path")
+      .property_meta(PhMeta::PathFilter,
                      "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v)")
       .readonly_property("duration", &PhMediaSourceResource::duration)
       .readonly_property("hasVideo", &PhMediaSourceResource::hasVideo)

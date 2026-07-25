@@ -209,8 +209,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Light")
-      .type_meta("presetCategory", "Rendering")
+      .type_meta(PhMeta::NodePreset, "Light")
+      .type_meta(PhMeta::PresetCategory, "Rendering")
       .property(
           "lightType",
           [](const PhLightComponent3d &l) {

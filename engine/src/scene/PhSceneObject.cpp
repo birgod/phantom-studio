@@ -130,11 +130,11 @@ PH_REGISTRATION {
       .property("enabled", &PhSceneObject::isEnabled,
                 &PhSceneObject::setEnabled)
       .property("locked", &PhSceneObject::isLocked, &PhSceneObject::setLocked)
-      .property_meta("editorVisible", false)
+      .property_meta(PhMeta::EditorVisible, false)
       .readonly_property("loaded", &PhSceneObject::isLoaded)
-      .property_meta("editorVisible", false)
+      .property_meta(PhMeta::EditorVisible, false)
       .readonly_property("started", &PhSceneObject::isStarted)
-      .property_meta("editorVisible", false)
+      .property_meta(PhMeta::EditorVisible, false)
       .method("load", &PhSceneObject::load)
       .method("unload", &PhSceneObject::unload);
 }

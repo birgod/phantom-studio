@@ -168,8 +168,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Script")
-      .type_meta("presetCategory", "3D")
+      .type_meta(PhMeta::NodePreset, "Script")
+      .type_meta(PhMeta::PresetCategory, "3D")
       .property(
           "language", [](const PhScriptComponent3d &c) { return c.language(); },
           [](PhScriptComponent3d &c, const std::string &v) {

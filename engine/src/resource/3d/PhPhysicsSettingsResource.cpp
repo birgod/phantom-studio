@@ -6,6 +6,6 @@ PH_REGISTRATION {
   // it takes no constructor and cannot be created as an asset on its own.
   PhType<PhPhysicsSettingsResource>("PhPhysicsSettingsResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Physics")
+      .type_meta(PhMeta::Category, "Physics")
       .base_class<PhResource>();
 }

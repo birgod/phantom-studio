@@ -331,7 +331,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
-      .type_meta("category", "OS")
+      .type_meta(PhMeta::Category, "OS")
       .property(
           "program", [](const PhProcessNode &n) { return n.program(); },
           [](PhProcessNode &n, const std::string &v) { n.setProgram(v); })

@@ -312,8 +312,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Rigid Body")
-      .type_meta("presetCategory", "Physics")
+      .type_meta(PhMeta::NodePreset, "Rigid Body")
+      .type_meta(PhMeta::PresetCategory, "Physics")
       .property("motionType", &PhRigidBodyComponent3d::getMotionType,
                 &PhRigidBodyComponent3d::setMotionType)
       .property("mass", &PhRigidBodyComponent3d::getMass,
@@ -336,14 +336,14 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setAngularDamping)
       .property("lockFlags", &PhRigidBodyComponent3d::getLockFlags,
                 &PhRigidBodyComponent3d::setLockFlags)
-      .property_meta("requiresFeature", "AxisLocks")
+      .property_meta(PhMeta::RequiresFeature, "AxisLocks")
       .property("continuousCollision",
                 &PhRigidBodyComponent3d::getContinuousCollision,
                 &PhRigidBodyComponent3d::setContinuousCollision)
-      .property_meta("requiresFeature", "ContinuousCollision")
+      .property_meta(PhMeta::RequiresFeature, "ContinuousCollision")
       .property("sleepEnabled", &PhRigidBodyComponent3d::getSleepEnabled,
                 &PhRigidBodyComponent3d::setSleepEnabled)
-      .property_meta("requiresFeature", "Sleeping")
+      .property_meta(PhMeta::RequiresFeature, "Sleeping")
       .property("fluidModel", &PhRigidBodyComponent3d::getFluidModel,
                 &PhRigidBodyComponent3d::setFluidModel)
       .property("buoyancyScale", &PhRigidBodyComponent3d::getBuoyancyScale,

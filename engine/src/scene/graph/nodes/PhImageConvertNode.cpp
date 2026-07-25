@@ -40,7 +40,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Image")
+      .type_meta(PhMeta::Category, "Image")
       .begin_enum<PhPixelFormat>("ConvertFormat")
       .value("R8", PhPixelFormat::R8)
       .value("RGB8", PhPixelFormat::RGB8)
@@ -56,5 +56,5 @@ PH_REGISTRATION {
           [](PhImageConvertNode &n, int v) {
             n.setTargetFormat(static_cast<PhPixelFormat>(v));
           })
-      .property_meta("enum", "ConvertFormat");
+      .property_meta(PhMeta::Enum, "ConvertFormat");
 }

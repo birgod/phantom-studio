@@ -67,7 +67,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Math")
+      .type_meta(PhMeta::Category, "Math")
       .begin_enum<PhMathNode::Operation>("MathOperation")
       .value("Add", PhMathNode::Operation::Add)
       .value("Subtract", PhMathNode::Operation::Subtract)
@@ -84,5 +84,5 @@ PH_REGISTRATION {
           [](PhMathNode &n, int v) {
             n.setOperation(static_cast<PhMathNode::Operation>(v));
           })
-      .property_meta("enum", "MathOperation");
+      .property_meta(PhMeta::Enum, "MathOperation");
 }

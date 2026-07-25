@@ -159,7 +159,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
-      .type_meta("category", "AI")
+      .type_meta(PhMeta::Category, "AI")
       .property(
           "provider", [](const PhLlmNode &n) { return n.provider(); },
           [](PhLlmNode &n, const std::string &v) { n.setProvider(v); })

@@ -27,7 +27,7 @@
 //     PhType<PhPngCodec>("PhPngCodec")
 //         .constructor<>()
 //         .base_class<PhImageCodecInterface>()
-//         .type_meta("priority", 0);
+//         .type_meta(PhMeta::Priority, 0);
 //   }
 //
 // Codecs configured at runtime (a decoder bound to a device, a test double) can
@@ -134,7 +134,8 @@ private:
       if (!raw)
         continue;
 
-      const PhVariant priority = PhTypeChain::findMetadata(type, "priority");
+      const PhVariant priority =
+          PhTypeChain::findMetadata(type, PhMeta::Priority);
       entries.push_back(
           {std::shared_ptr<Codec>(object, static_cast<Codec *>(raw)),
            priority.isValid() ? priority.toInteger() : 0, type->getName()});

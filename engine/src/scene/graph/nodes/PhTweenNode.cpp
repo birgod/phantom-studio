@@ -133,7 +133,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Time")
+      .type_meta(PhMeta::Category, "Time")
       .property(
           "durationSeconds",
           [](const PhTweenNode &n) { return n.durationSeconds(); },
@@ -144,7 +144,7 @@ PH_REGISTRATION {
           [](PhTweenNode &n, int v) {
             n.setEasing(static_cast<PhTweenEasing>(v));
           })
-      .property_meta("enum", "PhTweenEasing")
+      .property_meta(PhMeta::Enum, "PhTweenEasing")
       .readonly_property("running", &PhTweenNode::running)
       .readonly_property("progress", &PhTweenNode::progress)
       .readonly_property("lastValue", &PhTweenNode::lastValue)

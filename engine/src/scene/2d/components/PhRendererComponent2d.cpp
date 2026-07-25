@@ -346,8 +346,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta("nodePreset", "Renderer")
-      .type_meta("presetCategory", "2D")
+      .type_meta(PhMeta::NodePreset, "Renderer")
+      .type_meta(PhMeta::PresetCategory, "2D")
       .property(
           "tint", [](const PhRendererComponent2d &r) { return r.getTint(); },
           [](PhRendererComponent2d &r, const PhColor &v) { r.setTint(v); });

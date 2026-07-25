@@ -15,11 +15,11 @@
 //
 //   PhType<PhMyResource>("PhMyResource")
 //       .base_class<PhResource>()
-//       .type_meta("extensions", "mypx")
-//       .type_meta("assetKind", "myKind")     // browser category / icon key
-//       .type_meta("assetPreview", "image")   // preview + thumbnail surface
-//       .type_meta("assetIcon", "photo")      // tabler icon name
-//       .type_meta("assetColor", "#ce9178");  // swatch colour
+//       .type_meta(PhMeta::Extensions, "mypx")
+//       .type_meta(PhMeta::AssetKind, "myKind")     // browser category / icon
+//       key .type_meta(PhMeta::AssetPreview, "image")   // preview + thumbnail
+//       surface .type_meta(PhMeta::AssetIcon, "photo")      // tabler icon name
+//       .type_meta(PhMeta::AssetColor, "#ce9178");  // swatch colour
 struct PH_API PhAssetTypeDesc {
   std::string typeName;
   // Coarse UI kind ("texture", "font", "material", ...). Defaults to the type

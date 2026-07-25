@@ -20,11 +20,11 @@ bool PhAnimationClipResource::loadSource(const std::string &path) {
 PH_REGISTRATION {
   PhType<PhAnimationClipResource>("PhAnimationClipResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Animation")
+      .type_meta(PhMeta::Category, "Animation")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("creatable", true)
-      .type_meta("extensions", "anim")
+      .type_meta(PhMeta::Creatable, true)
+      .type_meta(PhMeta::Extensions, "anim")
       .property("clip", &PhAnimationClipResource::getClip,
                 &PhAnimationClipResource::setClip)
       .readonly_property("duration", &PhAnimationClipResource::duration);

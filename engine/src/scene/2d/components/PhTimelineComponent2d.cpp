@@ -102,8 +102,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta("nodePreset", "Timeline")
-      .type_meta("presetCategory", "2D")
+      .type_meta(PhMeta::NodePreset, "Timeline")
+      .type_meta(PhMeta::PresetCategory, "2D")
       .property("timelineResource", &PhTimelineComponent2d::timelineResource,
                 &PhTimelineComponent2d::setTimelineResource)
       .property("timeline", &PhTimelineComponent2d::getTimeline,

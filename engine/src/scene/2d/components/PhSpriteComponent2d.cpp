@@ -55,9 +55,9 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta("nodePreset", "Sprite")
-      .type_meta("presetCategory", "2D")
-      .type_meta("presetCompanions", "PhRendererComponent2d")
+      .type_meta(PhMeta::NodePreset, "Sprite")
+      .type_meta(PhMeta::PresetCategory, "2D")
+      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
       .property("texture", &PhSpriteComponent2d::getTexture,
                 &PhSpriteComponent2d::setTexture)
       .property(

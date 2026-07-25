@@ -30,6 +30,6 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Time")
+      .type_meta(PhMeta::Category, "Time")
       .readonly_property("tickCount", &PhTickNode::tickCount);
 }

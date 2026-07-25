@@ -75,7 +75,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Flow")
+      .type_meta(PhMeta::Category, "Flow")
       .property(
           "delaySeconds",
           [](const PhDebounceNode &n) { return n.delaySeconds(); },

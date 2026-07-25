@@ -125,7 +125,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Peripheral")
+      .type_meta(PhMeta::Category, "Peripheral")
       .property(
           "bus", [](const PhSpiNode &n) { return n.bus(); },
           [](PhSpiNode &n, int v) { n.setBus(v); })

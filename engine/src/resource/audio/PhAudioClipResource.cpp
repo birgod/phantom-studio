@@ -83,15 +83,15 @@ double PhAudioClipResource::duration() const { return _impl->clip->duration(); }
 PH_REGISTRATION {
   PhType<PhAudioClipResource>("PhAudioClipResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Media")
+      .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("extensions", "wav mp3 ogg flac aac m4a")
-      .type_meta("assetPreview", "audio")
+      .type_meta(PhMeta::Extensions, "wav mp3 ogg flac aac m4a")
+      .type_meta(PhMeta::AssetPreview, "audio")
       .property("sourcePath", &PhAudioClipResource::getSourcePath,
                 &PhAudioClipResource::setSourcePath)
-      .property_meta("widget", "path")
-      .property_meta("pathFilter",
+      .property_meta(PhMeta::Widget, "path")
+      .property_meta(PhMeta::PathFilter,
                      "Audio (*.wav *.mp3 *.ogg *.flac *.aac *.m4a)")
       .readonly_property("duration", &PhAudioClipResource::duration);
 }

@@ -559,8 +559,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Projector")
-      .type_meta("presetCategory", "Rendering")
+      .type_meta(PhMeta::NodePreset, "Projector")
+      .type_meta(PhMeta::PresetCategory, "Rendering")
       .begin_enum<PhProjectorComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhProjectorComponent3d::ProjectionType::Perspective)
       .value("Orthographic",
@@ -570,58 +570,58 @@ PH_REGISTRATION {
                 &PhProjectorComponent3d::setProjectionType)
       .property("fieldOfView", &PhProjectorComponent3d::getFieldOfView,
                 &PhProjectorComponent3d::setFieldOfView)
-      .property_meta("step", 1.0f)
-      .property_meta("min", 1.0f)
-      .property_meta("max", 179.0f)
-      .property_meta("widget", "slider")
+      .property_meta(PhMeta::Step, 1.0f)
+      .property_meta(PhMeta::Min, 1.0f)
+      .property_meta(PhMeta::Max, 179.0f)
+      .property_meta(PhMeta::Widget, "slider")
       .property("resolution", &PhProjectorComponent3d::getResolution,
                 &PhProjectorComponent3d::setResolution)
-      .property_meta("min", 1)
+      .property_meta(PhMeta::Min, 1)
       .readonly_property(
           "aspectRatio",
           [](const PhProjectorComponent3d &p) { return p.getAspectRatio(); })
       .property("nearPlane", &PhProjectorComponent3d::getNearPlane,
                 &PhProjectorComponent3d::setNearPlane)
-      .property_meta("step", 0.1f)
-      .property_meta("min", 0.001f)
+      .property_meta(PhMeta::Step, 0.1f)
+      .property_meta(PhMeta::Min, 0.001f)
       .property("farPlane", &PhProjectorComponent3d::getFarPlane,
                 &PhProjectorComponent3d::setFarPlane)
-      .property_meta("step", 0.1f)
-      .property_meta("min", 0.1f)
+      .property_meta(PhMeta::Step, 0.1f)
+      .property_meta(PhMeta::Min, 0.1f)
       .property("lensShift", &PhProjectorComponent3d::getLensShift,
                 &PhProjectorComponent3d::setLensShift)
-      .property_meta("step", 0.01f)
+      .property_meta(PhMeta::Step, 0.01f)
       .property("texture", &PhProjectorComponent3d::getTexture,
                 &PhProjectorComponent3d::setTexture)
       .property("color", &PhProjectorComponent3d::getColor,
                 &PhProjectorComponent3d::setColor)
       .property("intensity", &PhProjectorComponent3d::getIntensity,
                 &PhProjectorComponent3d::setIntensity)
-      .property_meta("step", 0.1f)
-      .property_meta("min", 0.0f)
+      .property_meta(PhMeta::Step, 0.1f)
+      .property_meta(PhMeta::Min, 0.0f)
       .property("opacity", &PhProjectorComponent3d::getOpacity,
                 &PhProjectorComponent3d::setOpacity)
-      .property_meta("step", 0.01f)
-      .property_meta("min", 0.0f)
-      .property_meta("max", 1.0f)
+      .property_meta(PhMeta::Step, 0.01f)
+      .property_meta(PhMeta::Min, 0.0f)
+      .property_meta(PhMeta::Max, 1.0f)
       .property("angleFadeStart", &PhProjectorComponent3d::getAngleFadeStart,
                 &PhProjectorComponent3d::setAngleFadeStart)
-      .property_meta("step", 0.01f)
-      .property_meta("min", -1.0f)
-      .property_meta("max", 1.0f)
+      .property_meta(PhMeta::Step, 0.01f)
+      .property_meta(PhMeta::Min, -1.0f)
+      .property_meta(PhMeta::Max, 1.0f)
       .property("angleFadeEnd", &PhProjectorComponent3d::getAngleFadeEnd,
                 &PhProjectorComponent3d::setAngleFadeEnd)
-      .property_meta("step", 0.01f)
-      .property_meta("min", -1.0f)
-      .property_meta("max", 1.0f)
+      .property_meta(PhMeta::Step, 0.01f)
+      .property_meta(PhMeta::Min, -1.0f)
+      .property_meta(PhMeta::Max, 1.0f)
       .property("occlusionBias", &PhProjectorComponent3d::getOcclusionBias,
                 &PhProjectorComponent3d::setOcclusionBias)
-      .property_meta("step", 0.0001f)
-      .property_meta("min", 0.0f)
+      .property_meta(PhMeta::Step, 0.0001f)
+      .property_meta(PhMeta::Min, 0.0f)
       .property("occlusionMapSize",
                 &PhProjectorComponent3d::getOcclusionMapSize,
                 &PhProjectorComponent3d::setOcclusionMapSize)
-      .property_meta("step", 128)
-      .property_meta("min", 64)
-      .property_meta("max", 4096);
+      .property_meta(PhMeta::Step, 128)
+      .property_meta(PhMeta::Min, 64)
+      .property_meta(PhMeta::Max, 4096);
 }

@@ -47,11 +47,11 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Joint Coupling")
-      .type_meta("presetCategory", "Physics")
+      .type_meta(PhMeta::NodePreset, "Joint Coupling")
+      .type_meta(PhMeta::PresetCategory, "Physics")
       // A coupling is an equality between joint coordinates; the same feature
       // that carries joint constraints carries it.
-      .type_meta("requiresFeature", "Joints")
+      .type_meta(PhMeta::RequiresFeature, "Joints")
       .property("jointA", &PhJointCouplingComponent3d::getJointA,
                 &PhJointCouplingComponent3d::setJointA)
       .property("jointB", &PhJointCouplingComponent3d::getJointB,

@@ -187,24 +187,24 @@ void PhScriptResource::onReload() {
 PH_REGISTRATION {
   PhType<PhScriptResource>("PhScriptResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Script")
+      .type_meta(PhMeta::Category, "Script")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("extensions", "py pyw js mjs lua rb pl sh ps1 r jl")
-      .type_meta("creatable", true)
-      .type_meta("assetKind", "script")
-      .type_meta("assetIcon", "terminal-2")
-      .type_meta("assetColor", "#9cdcfe")
+      .type_meta(PhMeta::Extensions, "py pyw js mjs lua rb pl sh ps1 r jl")
+      .type_meta(PhMeta::Creatable, true)
+      .type_meta(PhMeta::AssetKind, "script")
+      .type_meta(PhMeta::AssetIcon, "terminal-2")
+      .type_meta(PhMeta::AssetColor, "#9cdcfe")
       .property("language", &PhScriptResource::language,
                 &PhScriptResource::setLanguage)
       .property("sourcePath", &PhScriptResource::sourcePath,
                 &PhScriptResource::setSourcePath)
-      .property_meta("widget", "path")
-      .property_meta("pathFilter",
+      .property_meta(PhMeta::Widget, "path")
+      .property_meta(PhMeta::PathFilter,
                      "Scripts (*.py *.pyw *.js *.mjs *.lua *.rb *.pl *.sh "
                      "*.ps1 *.r *.jl)")
       .property("code", &PhScriptResource::code, &PhScriptResource::setCode)
-      .property_meta("widget", "code")
+      .property_meta(PhMeta::Widget, "code")
       .readonly_property("empty", &PhScriptResource::empty)
       .method("saveSource", &PhScriptResource::saveSource)
       .parameter_names({"path"})

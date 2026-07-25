@@ -74,7 +74,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Time")
+      .type_meta(PhMeta::Category, "Time")
       .property(
           "delaySeconds", [](const PhDelayNode &n) { return n.delaySeconds(); },
           [](PhDelayNode &n, double v) { n.setDelaySeconds(v); })

@@ -177,8 +177,8 @@ PH_REGISTRATION {
   PhType<PhScene>("PhScene")
       .module("Phantom.Scene")
       .base_class<PhObject>()
-      .type_meta("assetKind", "scene")
-      .type_meta("assetColor", "#dcdcaa")
+      .type_meta(PhMeta::AssetKind, "scene")
+      .type_meta(PhMeta::AssetColor, "#dcdcaa")
       .begin_enum<PhScene::SceneType>("SceneType")
       .value("Scene3D", PhScene::SceneType::Scene3D)
       .value("Scene2D", PhScene::SceneType::Scene2D)
@@ -194,11 +194,11 @@ PH_REGISTRATION {
       .readonly_property(
           "sceneType",
           [](const PhScene &s) { return static_cast<int>(s.getSceneType()); })
-      .property_meta("enum", "SceneType")
+      .property_meta(PhMeta::Enum, "SceneType")
       .readonly_property(
           "sceneState",
           [](const PhScene &s) { return static_cast<int>(s.getSceneState()); })
-      .property_meta("enum", "SceneState")
+      .property_meta(PhMeta::Enum, "SceneState")
       .readonly_property("renderTargetWidth",
                          [](const PhScene &s) {
                            return static_cast<int64_t>(
@@ -211,7 +211,7 @@ PH_REGISTRATION {
                          })
       .readonly_property("resolvedFps", &PhScene::resolvedFps)
       .property("autoStart", &PhScene::autoStart, &PhScene::setAutoStart)
-      .property_meta("editorVisible", false)
+      .property_meta(PhMeta::EditorVisible, false)
       .property("frameRate", &PhScene::frameRate, &PhScene::setFrameRate)
       .property("customFrameRate", &PhScene::customFrameRate,
                 &PhScene::setCustomFrameRate)

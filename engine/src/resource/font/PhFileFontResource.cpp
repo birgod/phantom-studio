@@ -24,10 +24,10 @@ PH_REGISTRATION {
       .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhFontResource>()
-      .type_meta("extensions", "ttf otf")
-      .type_meta("preload", false)
+      .type_meta(PhMeta::Extensions, "ttf otf")
+      .type_meta(PhMeta::Preload, false)
       .property("sourcePath", &PhFileFontResource::getSourcePath,
                 &PhFileFontResource::setSourcePath)
-      .property_meta("widget", "path")
-      .property_meta("pathFilter", "Fonts (*.ttf *.otf)");
+      .property_meta(PhMeta::Widget, "path")
+      .property_meta(PhMeta::PathFilter, "Fonts (*.ttf *.otf)");
 }

@@ -82,7 +82,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Time")
+      .type_meta(PhMeta::Category, "Time")
       .property(
           "intervalSeconds",
           [](const PhTimerNode &n) { return n.intervalSeconds(); },

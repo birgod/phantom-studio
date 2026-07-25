@@ -55,13 +55,13 @@ void PhWebCamResource::onDisable() { _impl->webcam.close(); }
 PH_REGISTRATION {
   PhType<PhWebCamResource>("PhWebCamResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Media")
+      .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("assetKind", "media")
-      .type_meta("assetPreview", "webcam")
-      .type_meta("assetIcon", "player-play")
-      .type_meta("assetColor", "#4fc1ff")
+      .type_meta(PhMeta::AssetKind, "media")
+      .type_meta(PhMeta::AssetPreview, "webcam")
+      .type_meta(PhMeta::AssetIcon, "player-play")
+      .type_meta(PhMeta::AssetColor, "#4fc1ff")
       .method("getDeviceListStr", &PhWebCamResource::getDeviceListStr)
       .method("getFormatListStr", &PhWebCamResource::getFormatListStr)
       .property("deviceName", &PhWebCamResource::getDeviceName,

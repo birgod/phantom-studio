@@ -55,7 +55,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Math")
+      .type_meta(PhMeta::Category, "Math")
       .property(
           "inMin", [](const PhMapNode &n) { return n.inMin(); },
           [](PhMapNode &n, double v) { n.setInMin(v); })

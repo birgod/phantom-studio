@@ -88,7 +88,7 @@ void PhPhysicsMaterialResource::setSettings(
 PH_REGISTRATION {
   PhType<PhPhysicsMaterialResource>("PhPhysicsMaterialResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Physics")
+      .type_meta(PhMeta::Category, "Physics")
       .constructor<>()
       .base_class<PhResource>()
       .property("friction", &PhPhysicsMaterialResource::getFriction,
@@ -105,5 +105,5 @@ PH_REGISTRATION {
                 &PhPhysicsMaterialResource::setDensity)
       .property("settings", &PhPhysicsMaterialResource::getSettings,
                 &PhPhysicsMaterialResource::setSettings)
-      .property_meta("owned", PhVariant(true));
+      .property_meta(PhMeta::Owned, PhVariant(true));
 }

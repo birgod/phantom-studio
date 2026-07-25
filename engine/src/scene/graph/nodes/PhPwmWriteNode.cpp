@@ -92,11 +92,11 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Peripheral")
+      .type_meta(PhMeta::Category, "Peripheral")
       .property(
           "pin", [](const PhPwmWriteNode &n) { return n.pin(); },
           [](PhPwmWriteNode &n, int v) { n.setPin(v); })
-      .property_meta("widget", "gpioPin")
+      .property_meta(PhMeta::Widget, "gpioPin")
       .property(
           "frequency", [](const PhPwmWriteNode &n) { return n.frequency(); },
           [](PhPwmWriteNode &n, int v) { n.setFrequency(v); });

@@ -113,14 +113,14 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Collider")
-      .type_meta("presetCategory", "Physics")
+      .type_meta(PhMeta::NodePreset, "Collider")
+      .type_meta(PhMeta::PresetCategory, "Physics")
       .property("shape", &PhColliderComponent3d::getShape,
                 &PhColliderComponent3d::setShape)
-      .property_meta("owned", PhVariant(true))
+      .property_meta(PhMeta::Owned, PhVariant(true))
       .property("material", &PhColliderComponent3d::getMaterial,
                 &PhColliderComponent3d::setMaterial)
-      .property_meta("owned", PhVariant(true))
+      .property_meta(PhMeta::Owned, PhVariant(true))
       .property("contactMargin", &PhColliderComponent3d::getContactMargin,
                 &PhColliderComponent3d::setContactMargin)
       .property("localTransform", &PhColliderComponent3d::getLocalTransform,

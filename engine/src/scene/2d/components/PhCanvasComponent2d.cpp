@@ -255,8 +255,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta("nodePreset", "Canvas")
-      .type_meta("presetCategory", "2D")
+      .type_meta(PhMeta::NodePreset, "Canvas")
+      .type_meta(PhMeta::PresetCategory, "2D")
       .property(
           "backgroundColor",
           [](const PhCanvasComponent2d &c) { return c.getBackgroundColor(); },

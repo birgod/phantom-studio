@@ -19,11 +19,11 @@ bool PhTimelineResource::loadSource(const std::string &path) {
 PH_REGISTRATION {
   PhType<PhTimelineResource>("PhTimelineResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Animation")
+      .type_meta(PhMeta::Category, "Animation")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("creatable", true)
-      .type_meta("extensions", "timeline")
+      .type_meta(PhMeta::Creatable, true)
+      .type_meta(PhMeta::Extensions, "timeline")
       .property("timeline", &PhTimelineResource::getTimeline,
                 &PhTimelineResource::setTimeline)
       .readonly_property("duration", &PhTimelineResource::duration);

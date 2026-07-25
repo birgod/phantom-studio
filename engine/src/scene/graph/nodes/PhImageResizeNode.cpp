@@ -61,7 +61,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Image")
+      .type_meta(PhMeta::Category, "Image")
       .begin_enum<PhImageOps::ResizeFilter>("ResizeFilter")
       .value("Nearest", PhImageOps::ResizeFilter::Nearest)
       .value("Bilinear", PhImageOps::ResizeFilter::Bilinear)
@@ -80,5 +80,5 @@ PH_REGISTRATION {
           [](PhImageResizeNode &n, int v) {
             n.setFilter(static_cast<PhImageOps::ResizeFilter>(v));
           })
-      .property_meta("enum", "ResizeFilter");
+      .property_meta(PhMeta::Enum, "ResizeFilter");
 }

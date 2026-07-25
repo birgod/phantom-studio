@@ -575,7 +575,7 @@ PH_REGISTRATION {
       // inspector. The mesh lives on the sibling PhMeshComponent3d.
       .property("materials", &PhMeshRendererComponent3d::getMaterials,
                 &PhMeshRendererComponent3d::setMaterials)
-      .property_meta("refElement", "PhMaterial3dResource");
+      .property_meta(PhMeta::RefElement, "PhMaterial3dResource");
 }
 
 void PhMeshRendererComponent3d::onLoad() {

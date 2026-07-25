@@ -65,7 +65,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "ML")
+      .type_meta(PhMeta::Category, "ML")
       .begin_enum<PhTensorLayout>("TensorLayout")
       .value("NCHW", PhTensorLayout::NCHW)
       .value("NHWC", PhTensorLayout::NHWC)
@@ -78,7 +78,7 @@ PH_REGISTRATION {
           [](PhTensorToImageNode &n, int v) {
             n.setLayout(static_cast<PhTensorLayout>(v));
           })
-      .property_meta("enum", "TensorLayout")
+      .property_meta(PhMeta::Enum, "TensorLayout")
       .property(
           "mean", [](const PhTensorToImageNode &n) { return n.mean(); },
           [](PhTensorToImageNode &n, float v) { n.setMean(v); })

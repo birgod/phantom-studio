@@ -90,10 +90,10 @@ void PhKnowledgeBaseResource::onUnload() { _impl->knowledge.clear(); }
 PH_REGISTRATION {
   PhType<PhKnowledgeBaseResource>("PhKnowledgeBaseResource")
       .module("Phantom.Resource")
-      .type_meta("category", "AI")
+      .type_meta(PhMeta::Category, "AI")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("extensions", "phkb")
+      .type_meta(PhMeta::Extensions, "phkb")
       .property(
           "provider",
           [](const PhKnowledgeBaseResource &r) { return r.provider(); },

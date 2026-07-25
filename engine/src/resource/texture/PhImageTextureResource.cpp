@@ -109,14 +109,15 @@ PH_REGISTRATION {
       .module("Phantom.Resource")
       .constructor<>()
       .base_class<PhTextureResource>()
-      .type_meta("extensions", "png jpg jpeg bmp tga")
+      .type_meta(PhMeta::Extensions, "png jpg jpeg bmp tga")
       // Image files keep the cached static thumbnail; other textures (video /
       // webcam / render target) preview live.
-      .type_meta("assetPreview", "image")
+      .type_meta(PhMeta::AssetPreview, "image")
       .property("sourcePath", &PhImageTextureResource::getSourcePath,
                 &PhImageTextureResource::setSourcePath)
-      .property_meta("widget", "path")
-      .property_meta("pathFilter", "Images (*.png *.jpg *.jpeg *.bmp *.tga)")
+      .property_meta(PhMeta::Widget, "path")
+      .property_meta(PhMeta::PathFilter,
+                     "Images (*.png *.jpg *.jpeg *.bmp *.tga)")
       .method("setImage", &PhImageTextureResource::setImage)
       .method("getImage", &PhImageTextureResource::getImage)
       .method("prepareGpuResources",

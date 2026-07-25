@@ -56,7 +56,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "ML")
+      .type_meta(PhMeta::Category, "ML")
       .property(
           "planar", [](const PhAudioToTensorNode &n) { return n.planar(); },
           [](PhAudioToTensorNode &n, bool v) { n.setPlanar(v); });

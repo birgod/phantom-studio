@@ -46,3 +46,25 @@ std::vector<std::string> PhMetadataHolder::getMetadataKeys() const {
 const PhStringMap<PhVariant> &PhMetadataHolder::getAllMetadata() const {
   return _impl->metadata;
 }
+
+std::string PhMetadataHolder::metaString(std::string_view key,
+                                         std::string fallback) const {
+  const PhVariant value = getMetadata(key);
+  return value.isValid() ? value.toString() : std::move(fallback);
+}
+
+bool PhMetadataHolder::metaBool(std::string_view key, bool fallback) const {
+  const PhVariant value = getMetadata(key);
+  return value.isValid() ? value.toBool() : fallback;
+}
+
+double PhMetadataHolder::metaReal(std::string_view key, double fallback) const {
+  const PhVariant value = getMetadata(key);
+  return value.isValid() ? value.toReal() : fallback;
+}
+
+int64_t PhMetadataHolder::metaInt(std::string_view key,
+                                  int64_t fallback) const {
+  const PhVariant value = getMetadata(key);
+  return value.isValid() ? value.toInteger() : fallback;
+}

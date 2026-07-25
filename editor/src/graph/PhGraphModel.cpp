@@ -760,7 +760,7 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   std::map<QString, QStringList> byCategory;
   for (const QString &type : nodeCatalog()) {
     byCategory[QString::fromStdString(PhTypeChain::metadataString(
-                   type.toStdString(), "category", "Other"))]
+                   type.toStdString(), PhMeta::Category, "Other"))]
         .append(type);
   }
 

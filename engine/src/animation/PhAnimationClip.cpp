@@ -123,6 +123,6 @@ PH_REGISTRATION {
           [](PhAnimationClip &c, int v) {
             c.setFrameRate(static_cast<PhFrameRate>(v));
           })
-      .property_meta("enum", "PhFrameRate")
+      .property_meta(PhMeta::Enum, "PhFrameRate")
       .property("loop", &PhAnimationClip::loop, &PhAnimationClip::setLoop);
 }

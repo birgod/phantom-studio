@@ -349,7 +349,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
-      .type_meta("category", "Scripting")
+      .type_meta(PhMeta::Category, "Scripting")
       .property(
           "language", [](const PhScriptNode &n) { return n.language(); },
           [](PhScriptNode &n, const std::string &v) { n.setLanguage(v); })

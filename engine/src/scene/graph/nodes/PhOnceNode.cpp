@@ -67,7 +67,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Flow")
+      .type_meta(PhMeta::Category, "Flow")
       .readonly_property("armed", &PhOnceNode::armed)
       .readonly_property("pulseCount", &PhOnceNode::pulseCount)
       .readonly_property("blockedCount", &PhOnceNode::blockedCount)

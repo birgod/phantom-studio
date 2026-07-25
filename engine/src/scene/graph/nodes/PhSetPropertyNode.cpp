@@ -137,13 +137,13 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Scene")
+      .type_meta(PhMeta::Category, "Scene")
       .property(
           "targetId", [](const PhSetPropertyNode &n) { return n.targetId(); },
           [](PhSetPropertyNode &n, const std::string &v) { n.setTargetId(v); })
-      .property_meta("ref", "object")
+      .property_meta(PhMeta::Ref, "object")
       .property(
           "property", [](const PhSetPropertyNode &n) { return n.property(); },
           [](PhSetPropertyNode &n, const std::string &v) { n.setProperty(v); })
-      .property_meta("ref", "property");
+      .property_meta(PhMeta::Ref, "property");
 }

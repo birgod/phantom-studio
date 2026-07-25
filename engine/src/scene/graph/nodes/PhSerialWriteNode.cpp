@@ -116,11 +116,11 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Serial")
+      .type_meta(PhMeta::Category, "Serial")
       .property(
           "path", [](const PhSerialWriteNode &n) { return n.path(); },
           [](PhSerialWriteNode &n, const std::string &v) { n.setPath(v); })
-      .property_meta("widget", "serialPort")
+      .property_meta(PhMeta::Widget, "serialPort")
       .property(
           "baud", [](const PhSerialWriteNode &n) { return n.baud(); },
           [](PhSerialWriteNode &n, int v) { n.setBaud(v); })

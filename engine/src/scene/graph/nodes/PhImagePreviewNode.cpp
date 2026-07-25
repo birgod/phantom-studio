@@ -43,7 +43,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Image")
+      .type_meta(PhMeta::Category, "Image")
       .readonly_property("imageWidth", &PhImagePreviewNode::imageWidth)
       .readonly_property("imageHeight", &PhImagePreviewNode::imageHeight)
       .readonly_property("hasImage", &PhImagePreviewNode::hasImage);

@@ -55,7 +55,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Image")
+      .type_meta(PhMeta::Category, "Image")
       .property("webcam", &PhWebCamImageNode::webcam,
                 &PhWebCamImageNode::setWebcam);
 }

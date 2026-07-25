@@ -401,8 +401,8 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Camera")
-      .type_meta("presetCategory", "Rendering")
+      .type_meta(PhMeta::NodePreset, "Camera")
+      .type_meta(PhMeta::PresetCategory, "Rendering")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
@@ -413,29 +413,29 @@ PH_REGISTRATION {
           "fieldOfView",
           [](const PhCameraComponent3d &c) { return c.getFieldOfView(); },
           [](PhCameraComponent3d &c, float v) { c.setFieldOfView(v); })
-      .property_meta("step", 1.0f)
-      .property_meta("min", 1.0f)
-      .property_meta("max", 179.0f)
-      .property_meta("widget", "slider")
+      .property_meta(PhMeta::Step, 1.0f)
+      .property_meta(PhMeta::Min, 1.0f)
+      .property_meta(PhMeta::Max, 179.0f)
+      .property_meta(PhMeta::Widget, "slider")
       .property(
           "nearPlane",
           [](const PhCameraComponent3d &c) { return c.getNearPlane(); },
           [](PhCameraComponent3d &c, float v) { c.setNearPlane(v); })
-      .property_meta("step", 0.1f)
-      .property_meta("min", 0.001f)
+      .property_meta(PhMeta::Step, 0.1f)
+      .property_meta(PhMeta::Min, 0.001f)
       .property(
           "farPlane",
           [](const PhCameraComponent3d &c) { return c.getFarPlane(); },
           [](PhCameraComponent3d &c, float v) { c.setFarPlane(v); })
-      .property_meta("step", 0.1f)
-      .property_meta("min", 0.1f)
+      .property_meta(PhMeta::Step, 0.1f)
+      .property_meta(PhMeta::Min, 0.1f)
       .property(
           "lensShift",
           [](const PhCameraComponent3d &c) { return c.getLensShift(); },
           [](PhCameraComponent3d &c, const PhVector2f &v) {
             c.setLensShift(v);
           })
-      .property_meta("step", 0.01f)
+      .property_meta(PhMeta::Step, 0.01f)
       .readonly_property(
           "aspectRatio",
           [](const PhCameraComponent3d &c) { return c.getAspectRatio(); })

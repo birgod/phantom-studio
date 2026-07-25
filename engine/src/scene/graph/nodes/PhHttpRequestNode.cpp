@@ -147,7 +147,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
-      .type_meta("category", "Network")
+      .type_meta(PhMeta::Category, "Network")
       .begin_enum<PhHttpRequestNode::Method>("HttpMethod")
       .value("GET", PhHttpRequestNode::Method::Get)
       .value("POST", PhHttpRequestNode::Method::Post)
@@ -163,7 +163,7 @@ PH_REGISTRATION {
           [](PhHttpRequestNode &n, int v) {
             n.setMethod(static_cast<PhHttpRequestNode::Method>(v));
           })
-      .property_meta("enum", "HttpMethod")
+      .property_meta(PhMeta::Enum, "HttpMethod")
       .property(
           "contentType",
           [](const PhHttpRequestNode &n) { return n.contentType(); },

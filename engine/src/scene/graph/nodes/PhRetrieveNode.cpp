@@ -212,7 +212,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
-      .type_meta("category", "AI")
+      .type_meta(PhMeta::Category, "AI")
       .property("knowledgeBase", &PhRetrieveNode::knowledgeBase,
                 &PhRetrieveNode::setKnowledgeBase)
       .property(
@@ -224,5 +224,5 @@ PH_REGISTRATION {
       .property(
           "documents", [](const PhRetrieveNode &n) { return n.documents(); },
           [](PhRetrieveNode &n, const std::string &v) { n.setDocuments(v); })
-      .property_meta("widget", "multiline");
+      .property_meta(PhMeta::Widget, "multiline");
 }

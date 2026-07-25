@@ -93,7 +93,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Network")
+      .type_meta(PhMeta::Category, "Network")
       .property(
           "port", [](const PhUdpReceiveNode &n) { return n.port(); },
           [](PhUdpReceiveNode &n, int v) { n.setPort(v); });

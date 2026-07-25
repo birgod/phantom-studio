@@ -47,7 +47,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Audio")
+      .type_meta(PhMeta::Category, "Audio")
       .property(
           "gain", [](const PhAudioGainNode &n) { return n.gain(); },
           [](PhAudioGainNode &n, float v) { n.setGain(v); });

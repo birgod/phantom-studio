@@ -125,19 +125,19 @@ void PhTextResource::onReload() {
 PH_REGISTRATION {
   PhType<PhTextResource>("PhTextResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Text")
+      .type_meta(PhMeta::Category, "Text")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("extensions", "txt text md markdown log ini cfg csv")
-      .type_meta("creatable", true)
+      .type_meta(PhMeta::Extensions, "txt text md markdown log ini cfg csv")
+      .type_meta(PhMeta::Creatable, true)
       .property("sourcePath", &PhTextResource::sourcePath,
                 &PhTextResource::setSourcePath)
-      .property_meta("widget", "path")
-      .property_meta("pathFilter",
+      .property_meta(PhMeta::Widget, "path")
+      .property_meta(PhMeta::PathFilter,
                      "Text (*.txt *.text *.md *.markdown *.log *.ini *.cfg "
                      "*.csv)")
       .property("text", &PhTextResource::text, &PhTextResource::setText)
-      .property_meta("widget", "code")
+      .property_meta(PhMeta::Widget, "code")
       .readonly_property("empty", &PhTextResource::empty)
       .readonly_property("lineCount", &PhTextResource::lineCount)
       .method("saveSource", &PhTextResource::saveSource)

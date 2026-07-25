@@ -80,7 +80,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Image")
+      .type_meta(PhMeta::Category, "Image")
       .begin_enum<PhImageToBase64Node::Format>("Base64Format")
       .value("PNG", PhImageToBase64Node::Format::Png)
       .value("JPEG", PhImageToBase64Node::Format::Jpeg)
@@ -93,5 +93,5 @@ PH_REGISTRATION {
           [](PhImageToBase64Node &n, int v) {
             n.setFormat(static_cast<PhImageToBase64Node::Format>(v));
           })
-      .property_meta("enum", "Base64Format");
+      .property_meta(PhMeta::Enum, "Base64Format");
 }

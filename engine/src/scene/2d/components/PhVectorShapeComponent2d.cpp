@@ -94,21 +94,21 @@ PH_REGISTRATION {
       .module("Phantom.Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta("nodePreset", "Vector Shape")
-      .type_meta("presetCategory", "2D")
-      .type_meta("presetCompanions", "PhRendererComponent2d")
+      .type_meta(PhMeta::NodePreset, "Vector Shape")
+      .type_meta(PhMeta::PresetCategory, "2D")
+      .type_meta(PhMeta::PresetCompanions, "PhRendererComponent2d")
       .property("fillColor", &PhVectorShapeComponent2d::getFillColor,
                 &PhVectorShapeComponent2d::setFillColor)
       .property("interpolation", &PhVectorShapeComponent2d::getInterpolation,
                 &PhVectorShapeComponent2d::setInterpolation)
-      .property_meta("transient", true)
+      .property_meta(PhMeta::Transient, true)
       .property("fadeWidth", &PhVectorShapeComponent2d::getFadeWidth,
                 &PhVectorShapeComponent2d::setFadeWidth)
-      .property_meta("transient", true)
-      .property_meta("min", 0)
+      .property_meta(PhMeta::Transient, true)
+      .property_meta(PhMeta::Min, 0)
       // The mask value carries the outline + fade + persistence; edited via the
       // viewport handles, not a raw inspector row.
       .property("vectorShape", &PhVectorShapeComponent2d::getVectorShape,
                 &PhVectorShapeComponent2d::setVectorShape)
-      .property_meta("editorVisible", false);
+      .property_meta(PhMeta::EditorVisible, false);
 }

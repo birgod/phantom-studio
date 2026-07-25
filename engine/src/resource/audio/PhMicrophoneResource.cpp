@@ -97,7 +97,7 @@ std::shared_ptr<PhAudioBuffer> PhMicrophoneResource::acquireAudioBuffer() {
 PH_REGISTRATION {
   PhType<PhMicrophoneResource>("PhMicrophoneResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Media")
+      .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhResource>()
       .readonly_property("isCapturing", &PhMicrophoneResource::isCapturing);

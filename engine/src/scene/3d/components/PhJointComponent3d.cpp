@@ -188,11 +188,11 @@ PH_REGISTRATION {
       .module("Phantom.Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Joint")
-      .type_meta("presetCategory", "Physics")
+      .type_meta(PhMeta::NodePreset, "Joint")
+      .type_meta(PhMeta::PresetCategory, "Physics")
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
-      .type_meta("requiresFeature", "Joints")
+      .type_meta(PhMeta::RequiresFeature, "Joints")
       .property("damping", &PhJointComponent3d::getDamping,
                 &PhJointComponent3d::setDamping)
       .property("stiffness", &PhJointComponent3d::getStiffness,

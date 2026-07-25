@@ -237,14 +237,14 @@ void PhPointCloudResource::onUnload() {
 PH_REGISTRATION {
   PhType<PhPointCloudResource>("PhPointCloudResource")
       .module("Phantom.Resource")
-      .type_meta("category", "Geometry")
+      .type_meta(PhMeta::Category, "Geometry")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta("extensions", "pcd ply")
+      .type_meta(PhMeta::Extensions, "pcd ply")
       .property("sourcePath", &PhPointCloudResource::getSourcePath,
                 &PhPointCloudResource::setSourcePath)
-      .property_meta("widget", "path")
-      .property_meta("pathFilter", "Point Clouds (*.pcd *.ply)")
+      .property_meta(PhMeta::Widget, "path")
+      .property_meta(PhMeta::PathFilter, "Point Clouds (*.pcd *.ply)")
       .property("dynamic", &PhPointCloudResource::isDynamic,
                 &PhPointCloudResource::setDynamic)
       .readonly_property("pointCount", &PhPointCloudResource::getPointCount)

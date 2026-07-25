@@ -138,6 +138,6 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
-      .type_meta("category", "ML")
+      .type_meta(PhMeta::Category, "ML")
       .property("model", &PhModelInferNode::model, &PhModelInferNode::setModel);
 }

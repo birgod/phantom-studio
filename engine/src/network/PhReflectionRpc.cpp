@@ -334,13 +334,13 @@ const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property) {
     if (auto *enumInfo = type->getEnumInfo())
       return enumInfo;
   }
-  return enumInfoFromMetadata(property.getMetadata("enum"));
+  return enumInfoFromMetadata(property.getMetadata(PhMeta::Enum));
 }
 
 const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter) {
   if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameter.getType()))
     return enumInfo;
-  return enumInfoFromMetadata(parameter.getMetadata("enum"));
+  return enumInfoFromMetadata(parameter.getMetadata(PhMeta::Enum));
 }
 
 PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo) {

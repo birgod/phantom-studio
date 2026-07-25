@@ -194,7 +194,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
-      .type_meta("category", "ML")
+      .type_meta(PhMeta::Category, "ML")
       .property(
           "backend", [](const PhTrainNode &n) { return n.backend(); },
           [](PhTrainNode &n, const std::string &v) { n.setBackend(v); })
@@ -207,5 +207,5 @@ PH_REGISTRATION {
       .property(
           "savePath", [](const PhTrainNode &n) { return n.savePath(); },
           [](PhTrainNode &n, const std::string &v) { n.setSavePath(v); })
-      .property_meta("widget", "path");
+      .property_meta(PhMeta::Widget, "path");
 }

@@ -161,7 +161,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Animation")
+      .type_meta(PhMeta::Category, "Animation")
       .property("clip", &PhAnimationNode::getClip, &PhAnimationNode::setClip)
       .property("autoPlay", &PhAnimationNode::autoPlay,
                 &PhAnimationNode::setAutoPlay)

@@ -374,5 +374,5 @@ PH_REGISTRATION {
                   &PhEngine::getSubsystem))
       .parameter_names({"typeName"})
       .type_meta("version", 1.0)
-      .type_meta("description", "Core engine singleton");
+      .type_meta(PhMeta::Description, "Core engine singleton");
 }

@@ -103,7 +103,7 @@ PH_REGISTRATION {
           [](PhTimelineTrack &t, int v) {
             t.kind = static_cast<PhTimelineTrackKind>(v);
           })
-      .property_meta("enum", "PhTimelineTrackKind")
+      .property_meta(PhMeta::Enum, "PhTimelineTrackKind")
       .property(
           "name", [](const PhTimelineTrack &t) { return t.name; },
           [](PhTimelineTrack &t, const std::string &s) { t.name = s; })
@@ -126,5 +126,5 @@ PH_REGISTRATION {
           [](PhTimeline &t, int v) {
             t.setFrameRate(static_cast<PhFrameRate>(v));
           })
-      .property_meta("enum", "PhFrameRate");
+      .property_meta(PhMeta::Enum, "PhFrameRate");
 }

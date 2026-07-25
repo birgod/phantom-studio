@@ -51,9 +51,9 @@ PH_REGISTRATION {
       .property("depthTest", &PhMaterial3dResource::getDepthTest,
                 &PhMaterial3dResource::setDepthTest)
       .readonly_property("transparent", &PhMaterial3dResource::isTransparent)
-      .type_meta("category", "Material")
-      .type_meta("assetKind", "material")
-      .type_meta("assetPreview", "material")
-      .type_meta("assetIcon", "sphere")
-      .type_meta("assetColor", "#f0a070");
+      .type_meta(PhMeta::Category, "Material")
+      .type_meta(PhMeta::AssetKind, "material")
+      .type_meta(PhMeta::AssetPreview, "material")
+      .type_meta(PhMeta::AssetIcon, "sphere")
+      .type_meta(PhMeta::AssetColor, "#f0a070");
 }

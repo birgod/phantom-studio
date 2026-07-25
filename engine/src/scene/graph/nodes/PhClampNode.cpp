@@ -43,7 +43,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Math")
+      .type_meta(PhMeta::Category, "Math")
       .property(
           "min", [](const PhClampNode &n) { return n.minValue(); },
           [](PhClampNode &n, double v) { n.setMinValue(v); })

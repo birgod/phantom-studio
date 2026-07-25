@@ -129,7 +129,7 @@ PH_REGISTRATION {
           "interp",
           [](const PhKeyframe &k) { return static_cast<int>(k.interp); },
           [](PhKeyframe &k, int v) { k.interp = static_cast<PhKeyInterp>(v); })
-      .property_meta("enum", "PhKeyInterp");
+      .property_meta(PhMeta::Enum, "PhKeyInterp");
 }
 
 PH_REGISTRATION {

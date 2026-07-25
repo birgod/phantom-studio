@@ -41,7 +41,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Math")
+      .type_meta(PhMeta::Category, "Math")
       .property(
           "amplitude", [](const PhSineNode &n) { return n.amplitude(); },
           [](PhSineNode &n, double v) { n.setAmplitude(v); })

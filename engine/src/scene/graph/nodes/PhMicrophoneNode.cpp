@@ -54,7 +54,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Audio")
+      .type_meta(PhMeta::Category, "Audio")
       .property("microphone", &PhMicrophoneNode::microphone,
                 &PhMicrophoneNode::setMicrophone);
 }

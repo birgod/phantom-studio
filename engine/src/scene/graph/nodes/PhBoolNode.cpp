@@ -66,7 +66,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Math")
+      .type_meta(PhMeta::Category, "Math")
       .begin_enum<PhBoolNode::Operation>("BoolOperation")
       .value("And", PhBoolNode::Operation::And)
       .value("Or", PhBoolNode::Operation::Or)
@@ -79,5 +79,5 @@ PH_REGISTRATION {
           [](PhBoolNode &n, int v) {
             n.setOperation(static_cast<PhBoolNode::Operation>(v));
           })
-      .property_meta("enum", "BoolOperation");
+      .property_meta(PhMeta::Enum, "BoolOperation");
 }

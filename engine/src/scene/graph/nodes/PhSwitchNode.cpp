@@ -46,7 +46,7 @@ PH_REGISTRATION {
       .module("Phantom.Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta("category", "Flow")
+      .type_meta(PhMeta::Category, "Flow")
       .readonly_property("pulseCount", &PhSwitchNode::pulseCount)
       .readonly_property("lastIndex", &PhSwitchNode::lastIndex);
 }
