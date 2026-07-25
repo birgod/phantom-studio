@@ -1,7 +1,7 @@
 #include "PhAssetBrowserModel.hpp"
 #include "PhEditor.hpp"
 #include <PhAsset.hpp>
-#include <PhAssetInstancer.hpp>
+#include <PhDropServer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
 #include <PhEngine.hpp>
@@ -527,7 +527,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
       dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
                         QDir::DirsFirst | QDir::Name);
 
-  auto *instancer = PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
+  auto *instancer = PhEngine::getInstance().getSubsystem<PhDropServer>();
   for (const QFileInfo &fi : entries) {
     const QString suffix = fi.suffix().toLower();
     // Show engine asset/prefab files, plus any file a plugin can import into

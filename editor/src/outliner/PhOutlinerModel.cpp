@@ -3,7 +3,6 @@
 #include "PhDragItem.hpp"
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhArchive.hpp>
-#include <PhAssetInstancer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
@@ -11,6 +10,7 @@
 #include <PhComponent3d.hpp>
 #include <PhDeleteNodeCommand.hpp>
 #include <PhDisplay.hpp>
+#include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphArchive.hpp>
 #include <PhGraphNode.hpp>
@@ -732,10 +732,9 @@ PhOutlinerModel::graphNodeCatalog(const QModelIndex &parentIndex) const {
   return out;
 }
 
-// Drop an asset (or object) onto the active scene's root. The engine's
-// PhAssetInstancer decides what the payload becomes (container/mesh/prefab → 3D
-// node, texture → 2D sprite, …); this just routes by the active scene kind and
-// commits the new node.
+// Drop an asset (or object) onto the active scene's root. PhDropServer decides
+// what the payload becomes (container/mesh/prefab → 3D node, texture → 2D
+// sprite, …); this just picks the target by scene kind and commits the node.
 QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
   const PhDragItem item = PhDragItem::parse(descriptor);
   if (!item.isValid())
@@ -746,13 +745,21 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
   auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
   if (!sceneType)
     return {};
-  auto *instancer = PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
-  if (!instancer)
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
     return {};
   const PhDropPayload payload = item.toPayload();
 
+  if (*sceneType == PhScene::SceneType::SceneGraph) {
+    // Nothing generic becomes a graph node yet; a plugin registers a factory
+    // through PhDropServer::registerGraph. Rejected explicitly instead of
+    // silently falling through to the 3D path.
+    return {};
+  }
+
   if (*sceneType == PhScene::SceneType::Scene2D) {
-    PhNode2d *node = instancer->instantiate2d(payload);
+    auto outcome = drops->resolve(PhDropTarget::Scene2d, payload);
+    PhNode2d *node = outcome.node2d.release();
     if (!node)
       return {};
     const QString insertedId = QString::fromStdString(node->getId());
@@ -791,7 +798,8 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor) {
     return indexFromObjectId(insertedId);
   }
 
-  PhNode3d *node = instancer->instantiate3d(payload);
+  auto outcome = drops->resolve(PhDropTarget::Scene3d, payload);
+  PhNode3d *node = outcome.node3d.release();
   if (!node)
     return {};
   const QString insertedId = QString::fromStdString(node->getId());

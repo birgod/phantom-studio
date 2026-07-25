@@ -1,9 +1,9 @@
 #include "PhScene2dView.hpp"
 #include "PhDragItem.hpp"
 #include "PhInputTranslator.hpp"
-#include <PhAssetInstancer.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
+#include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhInsertNodeCommand.hpp>
@@ -518,12 +518,13 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   const PhDragItem item = PhDragItem::parse(descriptor);
   if (!item.isValid())
     return;
-  auto *instancer = PhEngine::getInstance().getSubsystem<PhAssetInstancer>();
-  if (!instancer)
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
     return;
 
   const QPointF worldPos = viewportToWorld(QPointF(vpX, vpY));
-  PhNode2d *node = instancer->instantiate2d(item.toPayload(), nullptr);
+  auto outcome = drops->resolve(PhDropTarget::Scene2d, item.toPayload());
+  PhNode2d *node = outcome.node2d.release();
   if (!node)
     return;
 

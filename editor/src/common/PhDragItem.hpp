@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhAssetInstancer.hpp"
+#include "PhDropServer.hpp"
 #include <QString>
 
 // Editor-side decode of the single drag MIME payload (built by PhEditor's

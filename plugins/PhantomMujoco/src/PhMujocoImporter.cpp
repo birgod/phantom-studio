@@ -3,7 +3,7 @@
 #include "PhMujocoSettingsResource.hpp"
 
 #include <PhActuatorComponent3d.hpp>
-#include <PhAssetInstancer.hpp>
+#include <PhDropServer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
@@ -1468,7 +1468,7 @@ PhNode3d *importMujocoScene(const std::string &path,
 }
 
 PhNode3d *importMujocoDrop(const PhDropPayload &payload,
-                           PhAssetInstancer &instancer) {
+                           PhDropServer &instancer) {
   // Resolve the asset first: opening it publishes the visual subresources under
   // stable ids, which the subtree then references so a saved scene can find
   // them again. `path` stays on the asset; `sourcePath` carries the MJCF file.

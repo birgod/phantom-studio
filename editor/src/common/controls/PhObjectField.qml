@@ -36,8 +36,8 @@ RowLayout {
     Rectangle {
         id: fieldRect
         Layout.fillWidth: true; implicitHeight: 24; radius: 2
-        color: drop.containsDrag ? "#1a3a4a" : "#3c3c3c"
-        border.color: (drop.containsDrag || activeFocus) ? "#4ec9b0" : "transparent"
+        color: (drop.containsDrag && drop.acceptable) ? "#1a3a4a" : "#3c3c3c"
+        border.color: (drop.containsDrag && drop.acceptable) || activeFocus ? "#4ec9b0" : "transparent"
         border.width: 1
         activeFocusOnTab: true
 
@@ -97,9 +97,21 @@ RowLayout {
             anchors.fill: parent
             enabled: root.acceptDrops
             keys: [editor.dragKey]
+            // The engine answers whether this slot takes the dragged payload,
+            // so an incompatible drag reads as rejected instead of silently
+            // doing nothing on release.
+            property bool acceptable: false
+            onEntered: event => {
+                acceptable = editor.canDropOnSlot(
+                    event.getDataAsString(editor.dragKey), root.refTypeName)
+                if (!acceptable)
+                    event.accepted = false
+            }
+            onExited: acceptable = false
             onDropped: event => {
+                acceptable = false
                 var raw = event.getDataAsString(editor.dragKey)
-                if (!raw)
+                if (!raw || !editor.canDropOnSlot(raw, root.refTypeName))
                     return
                 var item = JSON.parse(raw)
                 if (item.kind === "object" && item.objectId)

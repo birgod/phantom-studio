@@ -1,14 +1,15 @@
 #include "PhEditor.hpp"
 #include "PhMainWindow.hpp"
 #include "PhUserDialog.hpp"
+#include "common/PhDragItem.hpp"
 
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhPeripheralServer.hpp>
-#include <PhSerialServer.hpp>
 #include <PhPreviewServer.hpp>
+#include <PhSerialServer.hpp>
 #include <QUrl>
 
 #include <QAction>
@@ -111,6 +112,19 @@ QString PhEditor::makeObjectDrag(const QString &objectId,
   o["sceneId"] = sceneId;
   o["label"] = label;
   return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+bool PhEditor::canDropOnSlot(const QString &descriptor,
+                             const QString &refTypeName) const {
+  const PhDragItem item = PhDragItem::parse(descriptor);
+  if (!item.isValid())
+    return false;
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
+    return false;
+  PhDropSlot slot;
+  slot.acceptedTypeName = refTypeName.toStdString();
+  return drops->canAccept(PhDropTarget::PropertySlot, item.toPayload(), slot);
 }
 
 QString PhEditor::thumbnailForResource(const QString &resourceId,

@@ -12,6 +12,7 @@
 #include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhDateTime.hpp>
+#include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
 #include <PhGraphNode.hpp>
@@ -3919,6 +3920,8 @@ bool PhPropertyModel::assignRefProperty(PhObject *comp, const QString &propName,
   return true;
 }
 
+// Both a drag-and-drop and a picker choice land here, so an id resolves the
+// same way whichever way the user assigned it.
 std::shared_ptr<PhResource>
 PhPropertyModel::resolveResourceById(const QString &objectId) {
   if (objectId.isEmpty())
@@ -3929,42 +3932,30 @@ PhPropertyModel::resolveResourceById(const QString &objectId) {
   if (!rs)
     return nullptr;
 
-  auto resource = rs->getById(objectId.toStdString());
-  if (!resource) {
-    // Candidate may be a project asset not yet opened — load it on demand.
-    auto *as =
-        _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    if (as)
-      as->openAssetById(objectId.toStdString(), rs);
-    resource = rs->getById(objectId.toStdString());
-  }
-  return resource;
+  if (auto resource = rs->getById(objectId.toStdString()))
+    return resource;
+
+  // Candidate may be a project asset not yet opened — load it on demand.
+  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (as)
+    as->openAssetById(objectId.toStdString(), rs);
+  return rs->getById(objectId.toStdString());
 }
 
+// Asset-path assignment goes through the same PhDropServer resolution a scene
+// drop uses, so "<path>#<localId>" sub-asset handling lives in one place.
 std::shared_ptr<PhResource>
 PhPropertyModel::resolveAssetResource(const QString &assetPath) {
-  auto *rs =
-      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  if (!rs || !as)
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
     return nullptr;
 
-  // "<path>#<localId>" → a container subresource (open owner to publish it).
   const std::string ref = assetPath.toStdString();
-  if (PhSubAsset::isSubAsset(ref)) {
-    const std::string ownerPath = PhSubAsset::ownerOf(ref);
-    const PhAsset *owner = as->getByPath(ownerPath);
-    if (!owner)
-      return nullptr;
-    as->openAsset(ownerPath, rs);
-    return rs->getById(PhSubAsset::makeId(owner->id, PhSubAsset::localOf(ref)));
-  }
-
-  const PhAsset *asset = as->getByPath(assetPath.toStdString());
-  if (!asset)
-    return nullptr;
-  as->openAsset(assetPath.toStdString(), rs);
-  return rs->getById(asset->id);
+  PhDropPayload payload;
+  payload.kind = PhDropPayload::Kind::Asset;
+  payload.path = PhSubAsset::ownerOf(ref);
+  payload.fragment = PhSubAsset::localOf(ref);
+  return drops->resolveResource(payload);
 }
 
 // True when `resource`'s type matches the reference type named in `meta`

@@ -3,7 +3,7 @@
 #include <PhSceneContainer3dResource.hpp>
 #include <string>
 
-class PhAssetInstancer;
+class PhDropServer;
 class PhNode3d;
 struct PhDropPayload;
 
@@ -44,4 +44,4 @@ PhNode3d *importMujocoScene(const std::string &path,
 // asset first so the subtree references published visuals (see above), then
 // builds the subtree. Exposed so the drop path itself is testable.
 PhNode3d *importMujocoDrop(const PhDropPayload &payload,
-                           PhAssetInstancer &instancer);
+                           PhDropServer &instancer);

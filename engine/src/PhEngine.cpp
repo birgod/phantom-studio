@@ -1,6 +1,6 @@
 #include "PhEngine.hpp"
 #include "PhAiServer.hpp"
-#include "PhAssetInstancer.hpp"
+#include "PhDropServer.hpp"
 #include "PhAssetServer.hpp"
 #include "PhCommandServer.hpp"
 #include "PhConfigBackend.hpp"
@@ -68,7 +68,7 @@ struct PhEngine::Impl {
     addIfExists(std::type_index(typeid(PhGpuServer)));
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhAssetServer)));
-    addIfExists(std::type_index(typeid(PhAssetInstancer)));
+    addIfExists(std::type_index(typeid(PhDropServer)));
     addIfExists(std::type_index(typeid(PhPreviewServer)));
     addIfExists(std::type_index(typeid(PhPhysicsServer)));
     addIfExists(std::type_index(typeid(PhSceneServer)));
@@ -130,7 +130,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhSoundServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
-  registerSubsystem(std::make_unique<PhAssetInstancer>());
+  registerSubsystem(std::make_unique<PhDropServer>());
   registerSubsystem(std::make_unique<PhPreviewServer>());
   registerSubsystem(std::make_unique<PhPhysicsServer>());
   registerSubsystem(std::make_unique<PhSceneServer>());

@@ -1,0 +1,335 @@
+#include "PhDropServer.hpp"
+
+#include "PhAsset.hpp"
+#include "PhAssetServer.hpp"
+#include "PhAssetTypeDesc.hpp"
+#include "PhEngine.hpp"
+#include "PhFilePath.hpp"
+#include "PhGraphNode.hpp"
+#include "PhImage.hpp"
+#include "PhMaterial3dResource.hpp"
+#include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
+#include "PhMeshRendererComponent3d.hpp"
+#include "PhNode2d.hpp"
+#include "PhNode3d.hpp"
+#include "PhPbrMaterial3dResource.hpp"
+#include "PhRef.hpp"
+#include "PhRendererComponent2d.hpp"
+#include "PhResourceServer.hpp"
+#include "PhScene2dArchive.hpp"
+#include "PhScene3dArchive.hpp"
+#include "PhSceneContainer3dResource.hpp"
+#include "PhSpriteComponent2d.hpp"
+#include "PhTextureResource.hpp"
+#include "PhTypeChain.hpp"
+#include "PhTypeHandlerRegistry.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include <algorithm>
+#include <cctype>
+
+namespace {
+
+bool endsWith(const std::string &s, const std::string &suffix) {
+  return s.size() >= suffix.size() &&
+         s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+std::string stemOf(const std::string &path) {
+  return PhFilePath::toUtf8(PhFilePath::fromUtf8(path).stem());
+}
+
+// Lowercase file extension without the dot (empty if none).
+std::string extensionOf(const std::string &path) {
+  std::string ext = PhFilePath::toUtf8(PhFilePath::fromUtf8(path).extension());
+  if (!ext.empty() && ext.front() == '.')
+    ext.erase(ext.begin());
+  std::ranges::transform(ext, ext.begin(),
+                         [](unsigned char c) { return std::tolower(c); });
+  return ext;
+}
+
+std::string lowered(const std::string &text) {
+  std::string out = text;
+  std::ranges::transform(out, out.begin(),
+                         [](unsigned char c) { return std::tolower(c); });
+  return out;
+}
+
+} // namespace
+
+struct PhDropServer::Impl {
+  PhTypeHandlerRegistry<Node3dFactory> factories3d;
+  PhTypeHandlerRegistry<Node2dFactory> factories2d;
+  PhTypeHandlerRegistry<GraphNodeFactory> factoriesGraph;
+  // Keyed by file extension, not by type: resolved directly, no chain walk.
+  std::unordered_map<std::string, Node3dFactory> fileImporters3d;
+};
+
+PhDropOutcome::PhDropOutcome(PhDropOutcome &&) noexcept = default;
+PhDropOutcome &PhDropOutcome::operator=(PhDropOutcome &&) noexcept = default;
+PhDropOutcome::~PhDropOutcome() = default;
+
+PhDropServer::PhDropServer() : _impl(std::make_unique<Impl>()) {}
+PhDropServer::~PhDropServer() = default;
+
+bool PhDropServer::initialize() { return true; }
+
+void PhDropServer::finalize() {
+  _impl->factories3d.clear();
+  _impl->factories2d.clear();
+  _impl->factoriesGraph.clear();
+  _impl->fileImporters3d.clear();
+}
+
+PhAssetServer *PhDropServer::assetServer() const {
+  return PhEngine::getInstance().getSubsystem<PhAssetServer>();
+}
+
+PhResourceServer *PhDropServer::resourceServer() const {
+  return PhEngine::getInstance().getSubsystem<PhResourceServer>();
+}
+
+void PhDropServer::register3d(const std::string &typeName,
+                              Node3dFactory factory) {
+  _impl->factories3d.bind(typeName, std::move(factory));
+}
+
+void PhDropServer::register2d(const std::string &typeName,
+                              Node2dFactory factory) {
+  _impl->factories2d.bind(typeName, std::move(factory));
+}
+
+void PhDropServer::registerGraph(const std::string &typeName,
+                                 GraphNodeFactory factory) {
+  _impl->factoriesGraph.bind(typeName, std::move(factory));
+}
+
+void PhDropServer::registerFileImporter3d(const std::string &extension,
+                                          Node3dFactory importer) {
+  _impl->fileImporters3d[lowered(extension)] = std::move(importer);
+}
+
+void PhDropServer::unregisterFileImporter3d(const std::string &extension) {
+  _impl->fileImporters3d.erase(lowered(extension));
+}
+
+bool PhDropServer::hasFileImporter3d(const std::string &extension) const {
+  return _impl->fileImporters3d.contains(lowered(extension));
+}
+
+std::shared_ptr<PhResource>
+PhDropServer::resolveResource(const PhDropPayload &payload) {
+  auto *rs = resourceServer();
+  if (!rs)
+    return nullptr;
+
+  if (payload.kind == PhDropPayload::Kind::Object)
+    return rs->getById(payload.objectId);
+
+  auto *as = assetServer();
+  if (!as)
+    return nullptr;
+  const PhAsset *asset = as->getByPath(payload.path);
+  if (!asset)
+    return nullptr;
+  as->openAsset(payload.path, rs);
+
+  // A plain "#<localId>" fragment targets a container subresource; a "mesh:"
+  // fragment is a 3D instancing hint, not a resource id.
+  if (!payload.fragment.empty() && payload.fragment.rfind("mesh:", 0) != 0)
+    return rs->getById(PhSubAsset::makeId(asset->id, payload.fragment));
+  return rs->getById(asset->id);
+}
+
+// ---------------------------------------------------------------------------
+// 3D
+// ---------------------------------------------------------------------------
+namespace {
+
+std::shared_ptr<PhSceneContainer3dResource>
+loadContainer(PhDropServer &self, const std::string &assetPath) {
+  auto *rs = self.resourceServer();
+  if (!rs)
+    return nullptr;
+  if (auto *as = self.assetServer()) {
+    if (const PhAsset *asset = as->getByPath(assetPath)) {
+      as->openAsset(assetPath, rs);
+      return std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+          rs->getById(asset->id));
+    }
+  }
+  // Headless fallback: load the file directly into the resource server.
+  auto container = rs->create<PhSceneContainer3dResource>(assetPath);
+  if (container && !container->isLoaded())
+    container->loadFromFile(assetPath);
+  if (container)
+    container->publishInto(*rs);
+  return container;
+}
+
+} // namespace
+
+PhDropOutcome PhDropServer::resolve(PhDropTarget target,
+                                    const PhDropPayload &payload,
+                                    const PhDropSlot &slot) {
+  PhDropOutcome outcome;
+  switch (target) {
+  case PhDropTarget::PropertySlot: {
+    auto resource = resolveResource(payload);
+    if (!resource)
+      return outcome;
+    // The slot's declared type is enforced here so a drop and a picker choice
+    // can never disagree about what fits.
+    if (!slot.acceptedTypeName.empty()) {
+      PhTypeInfo *type = PhTypeRegistry::getType(&typeid(*resource));
+      if (!type ||
+          !PhTypeChain::derivesFrom(type->getName(), slot.acceptedTypeName))
+        return outcome;
+    }
+    outcome.resource = std::move(resource);
+    return outcome;
+  }
+
+  case PhDropTarget::SceneGraph: {
+    if (const auto *factory = _impl->factoriesGraph.find(payload.typeName))
+      outcome.graphNode = (*factory)(payload, *this);
+    return outcome;
+  }
+
+  case PhDropTarget::Scene2d: {
+    PhNode2d *node = nullptr;
+    if (endsWith(payload.path, ".prefab")) {
+      node = PhScene2dArchive::instantiatePrefab(payload.path);
+    } else if (const auto *factory =
+                   _impl->factories2d.find(payload.typeName)) {
+      node = (*factory)(payload, *this);
+    } else if (auto *as = assetServer()) {
+      // Built-in: a texture becomes a sprite node sized to its native image.
+      if (const PhAsset *asset = as->getByPath(payload.path)) {
+        PhImage image;
+        if (image.load(PhAssetServer::resolveSource(*asset).c_str()) &&
+            image.isValid()) {
+          if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(
+                  resolveResource(payload))) {
+            node = new PhNode2d(stemOf(payload.path));
+            node->setSize(PhVector2f(static_cast<float>(image.width()),
+                                     static_cast<float>(image.height())));
+            // Source/renderer split: a sprite source supplies the texture, the
+            // renderer draws it.
+            auto sprite = std::make_shared<PhSpriteComponent2d>();
+            sprite->setTexture(texture);
+            node->addComponent(sprite);
+            node->addComponent(std::make_shared<PhRendererComponent2d>());
+          }
+        }
+      }
+    }
+    if (node && slot.hasPosition)
+      node->setPosition(slot.position);
+    outcome.node2d.reset(node);
+    return outcome;
+  }
+
+  case PhDropTarget::Scene3d:
+    break;
+  }
+
+  // --- Scene3d ---
+  if (endsWith(payload.path, ".prefab")) {
+    outcome.node3d.reset(PhScene3dArchive::instantiatePrefab(payload.path));
+    return outcome;
+  }
+
+  // Plugin-registered whole-file importers (e.g. MuJoCo MJCF) take precedence
+  // over built-in container handling. This handles both a raw file drop and an
+  // imported .asset whose backing source file has a registered importer.
+  {
+    std::string importPath = payload.path;
+    if (auto *as = assetServer()) {
+      if (const PhAsset *asset = as->getByPath(payload.path);
+          asset && !_impl->fileImporters3d.contains(extensionOf(importPath)))
+        importPath = PhAssetServer::resolveSource(*asset);
+    }
+    if (auto it = _impl->fileImporters3d.find(extensionOf(importPath));
+        it != _impl->fileImporters3d.end()) {
+      // Keep `path` on the asset so the importer can reach its published
+      // subresources; the file it reads travels separately.
+      PhDropPayload p = payload;
+      p.sourcePath = importPath;
+      outcome.node3d.reset(it->second(p, *this));
+      return outcome;
+    }
+  }
+
+  if (const auto *factory = _impl->factories3d.find(payload.typeName)) {
+    outcome.node3d.reset((*factory)(payload, *this));
+    return outcome;
+  }
+
+  // Built-in: a 3D scene container becomes either a single mesh node (when a
+  // "mesh:<id>" fragment selects one primitive) or its full node hierarchy.
+  auto container = loadContainer(*this, payload.path);
+  if (!container || !container->isLoaded())
+    return outcome;
+
+  const std::string baseName = stemOf(payload.path);
+  if (payload.fragment.rfind("mesh:", 0) == 0) {
+    const std::string meshId = payload.fragment.substr(5);
+    for (const auto &prim : container->getPrimitives()) {
+      if (prim.meshId != meshId)
+        continue;
+      auto node = std::make_unique<PhNode3d>(baseName);
+      auto meshComp = std::make_shared<PhMeshComponent3d>();
+      meshComp->setMesh(
+          PhSharedRef<PhMesh3dResource>(container->getMesh(prim.meshId)));
+      node->addComponent(std::move(meshComp));
+      auto mr = std::make_shared<PhMeshRendererComponent3d>();
+      std::vector<std::shared_ptr<PhMaterial3dResource>> mats;
+      if (auto m = container->getMaterial(prim.materialId))
+        mats.push_back(std::move(m));
+      mr->setMaterials(std::move(mats));
+      node->addComponent(std::move(mr));
+      outcome.node3d = std::move(node);
+      return outcome;
+    }
+    return outcome;
+  }
+  outcome.node3d.reset(PhScene3dArchive::instantiateContainer(*container));
+  return outcome;
+}
+
+bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
+                             const PhDropSlot &slot) const {
+  const bool hasSource = payload.kind == PhDropPayload::Kind::Object
+                             ? !payload.objectId.empty()
+                             : !payload.path.empty();
+  if (!hasSource)
+    return false;
+
+  switch (target) {
+  case PhDropTarget::PropertySlot:
+    if (slot.acceptedTypeName.empty())
+      return true;
+    // The payload's declared type is enough to answer before loading anything;
+    // resolve() re-checks the resolved resource.
+    return payload.typeName.empty() ||
+           PhTypeChain::derivesFrom(payload.typeName, slot.acceptedTypeName);
+
+  case PhDropTarget::SceneGraph:
+    return _impl->factoriesGraph.find(payload.typeName) != nullptr;
+
+  case PhDropTarget::Scene2d:
+    return endsWith(payload.path, ".prefab") ||
+           _impl->factories2d.find(payload.typeName) != nullptr ||
+           PhTypeChain::derivesFrom(payload.typeName, "PhTextureResource");
+
+  case PhDropTarget::Scene3d:
+    return endsWith(payload.path, ".prefab") ||
+           hasFileImporter3d(extensionOf(payload.path)) ||
+           _impl->factories3d.find(payload.typeName) != nullptr ||
+           PhAssetTypes::describe(payload.typeName).isContainer;
+  }
+  return false;
+}

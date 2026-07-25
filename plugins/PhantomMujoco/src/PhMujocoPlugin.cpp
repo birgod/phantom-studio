@@ -1,7 +1,7 @@
 #include "PhMujocoPlugin.hpp"
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoProvider.hpp"
-#include <PhAssetInstancer.hpp>
+#include <PhDropServer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
 #include <PhPhysicsServer.hpp>
@@ -23,7 +23,7 @@ bool PhMujocoPlugin::initialize() {
   if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
     server->registerProvider(std::make_shared<PhMujocoProvider>());
   if (auto *instancer =
-          PhEngine::getInstance().getSubsystem<PhAssetInstancer>()) {
+          PhEngine::getInstance().getSubsystem<PhDropServer>()) {
     // Resolve the MJCF as an asset first: opening it publishes the visual
     // sub-resources under stable ids, which the subtree then references. Falls
     // back to a plain file import when the path is not a registered asset.
@@ -41,7 +41,7 @@ void PhMujocoPlugin::finalize() {
   if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
     server->unregisterProvider("mujoco");
   if (auto *instancer =
-          PhEngine::getInstance().getSubsystem<PhAssetInstancer>()) {
+          PhEngine::getInstance().getSubsystem<PhDropServer>()) {
     instancer->unregisterFileImporter3d("xml");
     instancer->unregisterFileImporter3d("mjcf");
   }

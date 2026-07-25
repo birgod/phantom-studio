@@ -118,7 +118,7 @@ public:
   // ── Drag & drop ────────────────────────────────────────────────────────
   // A single MIME type carries a JSON descriptor of whatever is being dragged;
   // drop targets parse it and decide what to do (see PhDragItem / the engine's
-  // PhAssetInstancer). Sources build the descriptor through these helpers so
+  // PhDropServer). Sources build the descriptor through these helpers so
   // the shape and key live in one place. `dragKey` is the only MIME key any
   // Drag/DropArea needs.
   Q_PROPERTY(QString dragKey READ dragKey CONSTANT)
@@ -130,6 +130,13 @@ public:
                                      const QString &typeName,
                                      const QString &sceneId,
                                      const QString &label) const;
+
+  // True when a reference slot accepting `refTypeName` would take this dragged
+  // descriptor. Drop targets call it on enter so an incompatible drag is
+  // visibly rejected instead of silently doing nothing. Empty refTypeName
+  // accepts anything.
+  Q_INVOKABLE bool canDropOnSlot(const QString &descriptor,
+                                 const QString &refTypeName) const;
 
   // Cache-busted thumbnail URL for a referenced resource id (an asset id, or a
   // "<owner>#<sub>" container subresource id). Returns the cached file URL

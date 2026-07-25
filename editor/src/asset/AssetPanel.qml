@@ -598,7 +598,7 @@ Rectangle {
                     Drag.dragType: Drag.Automatic
                     // Every asset drags as the same unified descriptor; the drop
                     // target decides what it becomes (see PhEditor.dragKey /
-                    // PhAssetInstancer).
+                    // PhDropServer).
                     Drag.mimeData: ({ "application/x-phantom-dragitem":
                         editor.makeAssetDrag(model.filePath ?? "", model.typeName ?? "") })
                     Drag.hotSpot.x: width / 2

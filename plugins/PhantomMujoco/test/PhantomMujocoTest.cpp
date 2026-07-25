@@ -9,7 +9,7 @@
 #include <PhJoltProvider.hpp>
 #endif
 #include <PhActuatorComponent3d.hpp>
-#include <PhAssetInstancer.hpp>
+#include <PhDropServer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
@@ -1169,7 +1169,7 @@ TEST(PhantomMujocoImportTest, DroppedAssetReferencesPublishedVisuals) {
   }
   ASSERT_TRUE(engine.getSubsystem<PhAssetServer>()->loadAsset(assetPath));
 
-  PhAssetInstancer instancer;
+  PhDropServer instancer;
   PhDropPayload payload;
   payload.path = assetPath;
   payload.sourcePath = mjcfPath;

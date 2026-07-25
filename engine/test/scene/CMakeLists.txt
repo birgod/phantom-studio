@@ -141,3 +141,15 @@ ph_gtest_discover_tests(PhWarp2dTest)
 ph_gtest_discover_tests(PhVectorShape2dTest)
 ph_gtest_discover_tests(PhSceneRuntimeTest)
 ph_gtest_discover_tests(PhPhysicsTest)
+
+add_executable(PhDropServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDropServerTest.cpp)
+
+target_link_libraries(PhDropServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhDropServerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhDropServerTest)
