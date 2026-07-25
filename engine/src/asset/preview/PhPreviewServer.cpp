@@ -11,6 +11,7 @@
 #include "PhMaterialPreviewProvider.hpp"
 #include "PhMediaPreviewProvider.hpp"
 #include "PhPreviewProvider.hpp"
+#include "PhReflection.hpp"
 #include "PhScene2dPreviewProvider.hpp"
 #include "PhScene3dPreviewProvider.hpp"
 #include "PhScenePreviewProvider.hpp"
@@ -364,4 +365,12 @@ int PhPreviewServer::sweepCache(
     }
   }
   return removed;
+}
+
+PH_REGISTRATION {
+  PhType<PhPreviewServer>("PhPreviewServer")
+      .base_class<PhSubsystem>()
+      .method("update", &PhPreviewServer::update)
+      .method("invalidate", &PhPreviewServer::invalidate)
+      .parameter_names({"assetId"});
 }

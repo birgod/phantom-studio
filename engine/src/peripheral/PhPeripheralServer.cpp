@@ -16,7 +16,7 @@ struct PhPeripheralServer::Impl {
   // ownership is easy to reason about; access is guarded by `mutex`.
   std::map<int, std::unique_ptr<PhGpioLine>> lines;
   std::map<int, std::unique_ptr<PhPwmChannel>> pwm;
-  std::map<int, std::unique_ptr<PhI2cBus>> i2c;              // keyed by bus
+  std::map<int, std::unique_ptr<PhI2cBus>> i2c;                 // keyed by bus
   std::map<std::pair<int, int>, std::unique_ptr<PhSpiBus>> spi; // (bus, cs)
 
   void clearHandles() {
@@ -69,9 +69,8 @@ void PhPeripheralServer::unregisterProvider(const std::string &name) {
   _impl->providers.erase(name);
   if (_impl->active == name) {
     _impl->clearHandles(); // handles belong to the departing provider
-    _impl->active = _impl->providers.empty()
-                        ? std::string{}
-                        : _impl->providers.begin()->first;
+    _impl->active = _impl->providers.empty() ? std::string{}
+                                             : _impl->providers.begin()->first;
   }
 }
 
@@ -275,4 +274,17 @@ PH_REGISTRATION {
       .value("Rising", PhPinEdge::Rising)
       .value("Falling", PhPinEdge::Falling)
       .value("Both", PhPinEdge::Both);
+}
+
+PH_REGISTRATION {
+  PhType<PhPeripheralServer>("PhPeripheralServer")
+      .base_class<PhSubsystem>()
+      .base_class<PhObject>()
+      .method("hasProvider", &PhPeripheralServer::hasProvider)
+      .parameter_names({"name"})
+      .method("getProviderNames", &PhPeripheralServer::getProviderNames)
+      .method("setActiveProvider", &PhPeripheralServer::setActiveProvider)
+      .parameter_names({"name"})
+      .method("getActiveProviderName",
+              &PhPeripheralServer::getActiveProviderName);
 }

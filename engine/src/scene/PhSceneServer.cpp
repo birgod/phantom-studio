@@ -1,4 +1,5 @@
 #include "PhSceneServer.hpp"
+#include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
@@ -388,4 +389,31 @@ void PhSceneServer::updateRuntimes() {
   }
   for (auto &runtime : runtimes)
     runtime->update();
+}
+
+PH_REGISTRATION {
+  PhType<PhSceneServer>("PhSceneServer")
+      .base_class<PhSubsystem>()
+      .base_class<PhObject>()
+      .method("getSceneId", &PhSceneServer::getSceneId)
+      .parameter_names({"name"})
+      .method("hasSceneId", &PhSceneServer::hasSceneId)
+      .parameter_names({"sceneId"})
+      .method("getSceneCount", &PhSceneServer::getSceneCount)
+      .method("unregisterScene", &PhSceneServer::unregisterScene)
+      .parameter_names({"name"})
+      .method("renameScene", &PhSceneServer::renameScene)
+      .parameter_names({"oldName", "newName"})
+      .method("loadScene", &PhSceneServer::loadScene)
+      .parameter_names({"sceneId"})
+      .method("unloadScene", &PhSceneServer::unloadScene)
+      .parameter_names({"sceneId"})
+      .method("startScene", &PhSceneServer::startScene)
+      .parameter_names({"sceneId"})
+      .method("stopScene", &PhSceneServer::stopScene)
+      .parameter_names({"sceneId"})
+      .method("pauseScene", &PhSceneServer::pauseScene)
+      .parameter_names({"sceneId"})
+      .method("resumeScene", &PhSceneServer::resumeScene)
+      .parameter_names({"sceneId"});
 }

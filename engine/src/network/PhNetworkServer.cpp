@@ -1,6 +1,7 @@
 #include "PhNetworkServer.hpp"
 #include "PhIpAddress.hpp"
 #include "PhLog.hpp"
+#include "PhReflection.hpp"
 #include "PhSocketPlatform.hpp"
 #include "PhSocketPoller.hpp"
 #include "PhUdpSocket.hpp"
@@ -159,7 +160,8 @@ PhNetworkServer::subscribeUdp(uint16_t port, DatagramCallback callback) {
     socket->setBlocking(false);
     const PhSocket::Handle handle = socket->handle();
     binding.socket = std::move(socket);
-    watch(handle, PhSocketPoller::Read, [this, port](uint32_t) { drainUdp(port); });
+    watch(handle, PhSocketPoller::Read,
+          [this, port](uint32_t) { drainUdp(port); });
   }
   const UdpSubscription id = _impl->nextSubscription++;
   binding.subscribers[id] = std::move(callback);
@@ -197,8 +199,8 @@ void PhNetworkServer::unsubscribeUdp(UdpSubscription subscription) {
 
 void PhNetworkServer::drainUdp(uint16_t port) {
   // Runs on the network thread. Holds udpMutex across dispatch so a subscriber
-  // cannot be torn down mid-callback; callbacks must therefore be short and must
-  // not call (un)subscribe.
+  // cannot be torn down mid-callback; callbacks must therefore be short and
+  // must not call (un)subscribe.
   std::lock_guard<std::mutex> lock(_impl->udpMutex);
   auto it = _impl->udpBindings.find(port);
   if (it == _impl->udpBindings.end() || !it->second.socket) {
@@ -216,4 +218,8 @@ void PhNetworkServer::drainUdp(uint16_t port) {
       }
     }
   }
+}
+
+PH_REGISTRATION {
+  PhType<PhNetworkServer>("PhNetworkServer").base_class<PhSubsystem>();
 }

@@ -1,4 +1,5 @@
 #include "PhDropServer.hpp"
+#include "PhReflection.hpp"
 
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
@@ -332,4 +333,14 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
            PhAssetTypes::describe(payload.typeName).isContainer;
   }
   return false;
+}
+
+PH_REGISTRATION {
+  PhType<PhDropServer>("PhDropServer")
+      .base_class<PhSubsystem>()
+      .method("hasFileImporter3d", &PhDropServer::hasFileImporter3d)
+      .parameter_names({"extension"})
+      .method("unregisterFileImporter3d",
+              &PhDropServer::unregisterFileImporter3d)
+      .parameter_names({"extension"});
 }

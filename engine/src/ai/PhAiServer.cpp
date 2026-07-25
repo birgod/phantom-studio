@@ -1,5 +1,6 @@
 #include "PhAiServer.hpp"
 #include "PhAiProvider.hpp"
+#include "PhReflection.hpp"
 #include <unordered_map>
 
 struct PhAiServer::Impl {
@@ -86,4 +87,19 @@ void PhAiServer::setDefaultProvider(const std::string &name) {
 
 PhAiProvider *PhAiServer::getDefaultProvider() const {
   return getProvider(_impl->defaultProvider);
+}
+
+PH_REGISTRATION {
+  PhType<PhAiServer>("PhAiServer")
+      .base_class<PhSubsystem>()
+      .base_class<PhObject>()
+      .method("hasProvider", &PhAiServer::hasProvider)
+      .parameter_names({"name"})
+      .method("getProviderNames",
+              static_cast<std::vector<std::string> (PhAiServer::*)() const>(
+                  &PhAiServer::getProviderNames))
+      .method("unregisterProvider", &PhAiServer::unregisterProvider)
+      .parameter_names({"name"})
+      .method("setDefaultProvider", &PhAiServer::setDefaultProvider)
+      .parameter_names({"name"});
 }

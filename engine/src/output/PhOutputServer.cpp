@@ -2,6 +2,7 @@
 #include "PhCompositeWindow.hpp"
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
+#include "PhReflection.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
 #include "PhVideoSink.hpp"
@@ -366,4 +367,14 @@ void PhOutputServer::present() {
 
   for (uint64_t id : toRemove)
     removeOutput(id);
+}
+
+PH_REGISTRATION {
+  PhType<PhOutputServer>("PhOutputServer")
+      .base_class<PhSubsystem>()
+      .method("outputCount", &PhOutputServer::outputCount)
+      .method("removeOutput", &PhOutputServer::removeOutput)
+      .parameter_names({"outputId"})
+      .method("clear", &PhOutputServer::clear)
+      .method("present", &PhOutputServer::present);
 }

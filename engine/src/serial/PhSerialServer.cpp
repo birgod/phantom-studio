@@ -109,7 +109,8 @@ void PhSerialServer::unsubscribe(Subscription subscription) {
       break;
     }
   }
-  // dying's jthread joins here, outside the lock (the reader may take subMutex).
+  // dying's jthread joins here, outside the lock (the reader may take
+  // subMutex).
 }
 
 bool PhSerialServer::send(const std::string &path, const std::string &data) {
@@ -133,4 +134,11 @@ PH_REGISTRATION {
       .value("None", PhSerialFlowControl::None)
       .value("RtsCts", PhSerialFlowControl::RtsCts)
       .value("XonXoff", PhSerialFlowControl::XonXoff);
+}
+
+PH_REGISTRATION {
+  PhType<PhSerialServer>("PhSerialServer")
+      .base_class<PhSubsystem>()
+      .method("send", &PhSerialServer::send)
+      .parameter_names({"path", "data"});
 }

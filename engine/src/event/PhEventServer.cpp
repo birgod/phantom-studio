@@ -1,4 +1,5 @@
 #include "PhEventServer.hpp"
+#include "PhReflection.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <atomic>
@@ -333,4 +334,8 @@ void PhEventServer::pollEvents(PhEventPollMode mode) {
       break;
     }
   }
+}
+
+PH_REGISTRATION {
+  PhType<PhEventServer>("PhEventServer").base_class<PhSubsystem>();
 }

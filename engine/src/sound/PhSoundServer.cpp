@@ -1,6 +1,7 @@
 #include "PhSoundServer.hpp"
-#include "PhSoundSource.hpp"
 #include "PhLog.hpp"
+#include "PhReflection.hpp"
+#include "PhSoundSource.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <memory>
@@ -11,8 +12,8 @@ struct PhSoundServer::Impl {
   SDL_AudioStream *stream = nullptr;
 
   std::mutex sourcesMutex;
-  std::vector<PhSoundSource *> sources;                  // caller-owned
-  std::vector<std::shared_ptr<PhSoundSource>> oneShots;  // server-owned
+  std::vector<PhSoundSource *> sources;                 // caller-owned
+  std::vector<std::shared_ptr<PhSoundSource>> oneShots; // server-owned
 
   // Scratch buffers reused by the callback (audio thread only).
   std::vector<float> mix;
@@ -67,8 +68,7 @@ void PhSoundServer::audioCallback(void *userdata, SDL_AudioStream *stream,
     return;
 
   impl->mixInto(frames);
-  SDL_PutAudioStreamData(stream, impl->mix.data(),
-                         frames * bytesPerFrame);
+  SDL_PutAudioStreamData(stream, impl->mix.data(), frames * bytesPerFrame);
 }
 
 PhSoundServer::PhSoundServer() : _impl(std::make_unique<Impl>()) {}
@@ -81,9 +81,9 @@ bool PhSoundServer::initialize() {
   spec.channels = kChannels;
   spec.freq = kSampleRate;
 
-  _impl->stream = SDL_OpenAudioDeviceStream(
-      SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &PhSoundServer::audioCallback,
-      _impl.get());
+  _impl->stream =
+      SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                &PhSoundServer::audioCallback, _impl.get());
 
   if (!_impl->stream) {
     // Headless / no audio device: run in null mode (not a fatal error).
@@ -131,3 +131,10 @@ void PhSoundServer::playOneShot(std::shared_ptr<PhSoundSource> voice) {
 }
 
 bool PhSoundServer::isDeviceOpen() const { return _impl->stream != nullptr; }
+
+PH_REGISTRATION {
+  PhType<PhSoundServer>("PhSoundServer")
+      .base_class<PhSubsystem>()
+      .base_class<PhObject>()
+      .method("isDeviceOpen", &PhSoundServer::isDeviceOpen);
+}

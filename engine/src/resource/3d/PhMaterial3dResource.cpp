@@ -31,6 +31,25 @@ void PhMaterial3dResource::setDepthTest(bool v) { _impl->depthTest = v; }
 PH_REGISTRATION {
   PhType<PhMaterial3dResource>("PhMaterial3dResource")
       .base_class<PhResource>()
+      .begin_enum<PhMaterial3dResource::BlendMode>("BlendMode")
+      .value("Opaque", PhMaterial3dResource::BlendMode::Opaque)
+      .value("Transparent", PhMaterial3dResource::BlendMode::Transparent)
+      .value("Additive", PhMaterial3dResource::BlendMode::Additive)
+      .end_enum()
+      .begin_enum<PhMaterial3dResource::CullMode>("CullMode")
+      .value("Back", PhMaterial3dResource::CullMode::Back)
+      .value("Front", PhMaterial3dResource::CullMode::Front)
+      .value("None", PhMaterial3dResource::CullMode::None)
+      .end_enum()
+      .property("blendMode", &PhMaterial3dResource::getBlendMode,
+                &PhMaterial3dResource::setBlendMode)
+      .property("cullMode", &PhMaterial3dResource::getCullMode,
+                &PhMaterial3dResource::setCullMode)
+      .property("depthWrite", &PhMaterial3dResource::getDepthWrite,
+                &PhMaterial3dResource::setDepthWrite)
+      .property("depthTest", &PhMaterial3dResource::getDepthTest,
+                &PhMaterial3dResource::setDepthTest)
+      .readonly_property("transparent", &PhMaterial3dResource::isTransparent)
       .type_meta("category", "Material")
       .type_meta("assetKind", "material")
       .type_meta("assetPreview", "material")

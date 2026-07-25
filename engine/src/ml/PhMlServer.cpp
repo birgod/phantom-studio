@@ -1,4 +1,5 @@
 #include "PhMlServer.hpp"
+#include "PhReflection.hpp"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -61,8 +62,9 @@ public:
 
 std::string lowerExtension(const std::string &path) {
   std::string ext = std::filesystem::path(path).extension().string();
-  std::transform(ext.begin(), ext.end(), ext.begin(),
-                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
   return ext;
 }
 
@@ -188,4 +190,17 @@ PhMlServer::createSession(const PhModelDesc &desc) const {
     backend = getDefaultBackend();
   }
   return backend ? backend->createSession(desc) : nullptr;
+}
+
+PH_REGISTRATION {
+  PhType<PhMlServer>("PhMlServer")
+      .base_class<PhSubsystem>()
+      .base_class<PhObject>()
+      .method("hasBackend", &PhMlServer::hasBackend)
+      .parameter_names({"name"})
+      .method("getBackendNames", &PhMlServer::getBackendNames)
+      .method("unregisterBackend", &PhMlServer::unregisterBackend)
+      .parameter_names({"name"})
+      .method("setDefaultBackend", &PhMlServer::setDefaultBackend)
+      .parameter_names({"name"});
 }

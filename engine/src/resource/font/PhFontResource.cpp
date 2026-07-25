@@ -336,5 +336,6 @@ PH_REGISTRATION {
       .type_meta("assetKind", "font")
       .type_meta("assetPreview", "font")
       .type_meta("assetIcon", "typography")
-      .type_meta("assetColor", "#d7ba7d");
+      .type_meta("assetColor", "#d7ba7d")
+      .readonly_property("faceReady", &PhFontResource::isFaceReady);
 }

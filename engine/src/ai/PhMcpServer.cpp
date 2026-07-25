@@ -2,6 +2,7 @@
 #include "PhHttpServer.hpp"
 #include "PhIpAddress.hpp"
 #include "PhJsonRpcPeer.hpp"
+#include "PhReflection.hpp"
 #include "PhStdioTransport.hpp"
 #include "PhToolCatalog.hpp"
 #include <algorithm>
@@ -222,4 +223,20 @@ void PhMcpServer::wait() {
 
 uint16_t PhMcpServer::httpPort() const {
   return _impl->httpServer ? _impl->httpServer->port() : 0;
+}
+
+PH_REGISTRATION {
+  PhType<PhMcpServer>("PhMcpServer")
+      .base_class<PhSubsystem>()
+      .method("setServerInfo", &PhMcpServer::setServerInfo)
+      .parameter_names({"name", "version"})
+      .method("setAuthToken", &PhMcpServer::setAuthToken)
+      .parameter_names({"token"})
+      .method("setToolAllowlist", &PhMcpServer::setToolAllowlist)
+      .parameter_names({"tools"})
+      .method("serveHttp", &PhMcpServer::serveHttp)
+      .parameter_names({"port", "host"})
+      .method("stop", &PhMcpServer::stop)
+      .method("isServing", &PhMcpServer::isServing)
+      .method("httpPort", &PhMcpServer::httpPort);
 }

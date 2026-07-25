@@ -2,6 +2,7 @@
 #include "PhCommand.hpp"
 #include "PhCommandGroup.hpp"
 #include "PhLog.hpp"
+#include "PhReflection.hpp"
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -209,4 +210,17 @@ size_t PhCommandServer::addHistoryChangedCallback(std::function<void()> cb) {
 void PhCommandServer::removeHistoryChangedCallback(size_t id) {
   std::lock_guard lock(_impl->mutex);
   _impl->historyCallbacks.erase(id);
+}
+
+PH_REGISTRATION {
+  PhType<PhCommandServer>("PhCommandServer")
+      .base_class<PhSubsystem>()
+      .method("undo", &PhCommandServer::undo)
+      .method("redo", &PhCommandServer::redo)
+      .method("canUndo", &PhCommandServer::canUndo)
+      .method("canRedo", &PhCommandServer::canRedo)
+      .method("clear", &PhCommandServer::clear)
+      .method("endGroup", &PhCommandServer::endGroup)
+      .method("getCursorPosition", &PhCommandServer::getCursorPosition)
+      .method("getHistoryNames", &PhCommandServer::getHistoryNames);
 }

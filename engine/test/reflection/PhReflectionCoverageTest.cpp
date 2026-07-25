@@ -23,9 +23,10 @@
 
 namespace {
 
-// Subsystems the engine creates but does not reflect, so they cannot be reached
-// from Python / MCP / the console (PhEngine::getSubsystem resolves by name).
-constexpr size_t kUnreflectedSubsystems = 13;
+// Every subsystem is reflected. Keep it that way: an unreflected one cannot be
+// reached from Python / MCP / the console at all, since PhEngine::getSubsystem
+// resolves by reflected name.
+constexpr size_t kUnreflectedSubsystems = 0;
 
 // "Type::property" whose declared type could not be resolved to a PhTypeInfo.
 const std::set<std::string> kUnresolvedPropertyTypes = {};
