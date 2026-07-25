@@ -24,6 +24,9 @@ private:
   static PhTypeInfo *registerTypeImpl(const std::type_info &typeInfo,
                                       std::string_view name, PhTypeKind kind);
 
+public:
+  // What kind a C++ type registers as. Containers are recognised only once
+  // PhContainerInfo is installed, so this answers Class for them.
   template <typename T> static constexpr PhTypeKind kindOf() {
     if constexpr (std::is_enum_v<T>)
       return PhTypeKind::Enum;
@@ -34,7 +37,6 @@ private:
       return PhTypeKind::Class;
   }
 
-public:
   PhTypeRegistry(const PhTypeRegistry &) = delete;
   PhTypeRegistry &operator=(const PhTypeRegistry &) = delete;
 

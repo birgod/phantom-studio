@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <typeinfo>
 #include <vector>
 
 class PhTypeInfo;
@@ -44,6 +45,11 @@ public:
 
   PhTypeInfo *getType() const;
   void setType(PhTypeInfo *type);
+  // The declared type's typeid, kept so that a type registered after this
+  // property was declared still resolves. Static initialisation order across
+  // translation units is unspecified, so a property can be declared before the
+  // type it refers to exists.
+  void setTypeId(const std::type_info *typeId);
 
   const std::function<PhVariant(void *)> &getGetter() const;
   void setGetter(std::function<PhVariant(void *)> func);

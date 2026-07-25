@@ -1,0 +1,207 @@
+// Coverage invariants over everything the engine registers with reflection.
+//
+// These do not test reflection itself (PhTypeTest does); they test that the
+// engine actually *declares* what the bindings need. Scripting, MCP, the
+// property panel and serialization can only see reflected members, so a type
+// that forgets one is invisible rather than broken -- silent, and impossible to
+// notice from the failing side.
+//
+// Known gaps are listed explicitly below and act as a ratchet: a new gap fails
+// immediately, and closing a listed one fails too until its entry is deleted.
+// The lists only shrink.
+
+#include <PhEngine.hpp>
+#include <PhEnumInfo.hpp>
+#include <PhReflection.hpp>
+#include <PhTypeTraits.hpp>
+#include <algorithm>
+#include <format>
+#include <gtest/gtest.h>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace {
+
+// Subsystems the engine creates but does not reflect, so they cannot be reached
+// from Python / MCP / the console (PhEngine::getSubsystem resolves by name).
+constexpr size_t kUnreflectedSubsystems = 13;
+
+// "Type::property" whose declared type could not be resolved to a PhTypeInfo.
+const std::set<std::string> kUnresolvedPropertyTypes = {};
+
+// Enum-typed properties whose enum has no declared values, so bindings can only
+// show the raw integer.
+const std::set<std::string> kEnumsWithoutValues = {};
+
+// refType / refElement metadata naming a type that is not registered.
+const std::set<std::string> kDanglingReferenceMetadata = {};
+
+// Overloads registered under one name; only the last one is reachable.
+const std::set<std::string> kShadowedMembers = {
+    "method PhByteArray::append",
+    "method PhImage::fill",
+};
+
+// std::format has no range support here, so entries are joined by hand.
+std::string join(const std::vector<std::string> &items) {
+  std::string text;
+  for (const std::string &item : items) {
+    if (!text.empty())
+      text += "\n  ";
+    text += item;
+  }
+  return text;
+}
+
+std::vector<PhTypeInfo *> sortedTypes() {
+  std::vector<PhTypeInfo *> types = PhTypeRegistry::getAllTypes();
+  std::erase(types, nullptr);
+  std::ranges::sort(types, {}, [](PhTypeInfo *t) { return t->getName(); });
+  return types;
+}
+
+// Reports `found` against `known`, so that both a new gap and a closed one are
+// failures. `label` names what the entries are.
+void expectMatchesKnownGaps(const std::set<std::string> &found,
+                            const std::set<std::string> &known,
+                            std::string_view label) {
+  std::vector<std::string> appeared;
+  std::ranges::set_difference(found, known, std::back_inserter(appeared));
+  std::vector<std::string> closed;
+  std::ranges::set_difference(known, found, std::back_inserter(closed));
+
+  EXPECT_TRUE(appeared.empty())
+      << "New " << label << " (" << appeared.size()
+      << "). Declare the missing reflection, or add to the known list:\n  "
+      << join(appeared);
+  EXPECT_TRUE(closed.empty())
+      << "Fixed " << label << " (" << closed.size()
+      << "). Delete these from the known list so the ratchet keeps holding:\n  "
+      << join(closed);
+}
+
+// Metadata keys whose value names another reflected type.
+constexpr std::string_view kReferenceMetadataKeys[] = {"refType", "refElement"};
+
+} // namespace
+
+// Every subsystem the engine owns should be reflected, otherwise it is
+// unreachable by name from any binding. The engine can only name the reflected
+// ones, so the gap shows up as a count mismatch.
+TEST(ReflectionCoverage, SubsystemsAreReflected) {
+  PhEngine &engine = PhEngine::getInstance();
+  ASSERT_TRUE(engine.initialize());
+
+  const size_t total = engine.getSubsystemCount();
+  const std::vector<std::string> reflected = engine.getSubsystemTypeNames();
+  ASSERT_GE(total, reflected.size());
+
+  const size_t missing = total - reflected.size();
+  EXPECT_EQ(missing, kUnreflectedSubsystems)
+      << total << " subsystems exist, " << reflected.size()
+      << " are reflected. Reflected: " << join(reflected)
+      << "\nCompare against the subsystems created in PhEngine::initialize().";
+
+  engine.finalize();
+}
+
+// A property whose type did not resolve cannot be serialized, shown or bound:
+// PhPropertyInfo::getType() is how every consumer decides what it is.
+TEST(ReflectionCoverage, PropertyTypesResolve) {
+  std::set<std::string> found;
+  for (PhTypeInfo *type : sortedTypes()) {
+    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+      const PhPropertyInfo *prop = type->getPropertyAt(i);
+      if (prop && !prop->getType())
+        found.insert(std::format("{}::{}", type->getName(), prop->getName()));
+    }
+  }
+  expectMatchesKnownGaps(found, kUnresolvedPropertyTypes,
+                         "properties with an unresolved type");
+}
+
+// An enum type reaches the registry as soon as a property mentions it, but its
+// values only exist once someone declares them with PhEnum / begin_enum. Until
+// then the editor shows a bare integer instead of a combo box.
+TEST(ReflectionCoverage, EnumPropertiesHaveValues) {
+  std::set<std::string> found;
+  for (PhTypeInfo *type : sortedTypes()) {
+    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+      const PhPropertyInfo *prop = type->getPropertyAt(i);
+      if (!prop || !prop->getType() || !prop->getType()->isEnum())
+        continue;
+      const PhEnumInfo *enumInfo = prop->getType()->getEnumInfo();
+      if (!enumInfo || enumInfo->getValues().empty())
+        found.insert(std::format("{}::{} ({})", type->getName(),
+                                 prop->getName(), prop->getType()->getName()));
+    }
+  }
+  expectMatchesKnownGaps(found, kEnumsWithoutValues,
+                         "enum properties without declared values");
+}
+
+// refType / refElement drive reference serialization and the object picker. A
+// name that resolves to nothing silently disables both.
+TEST(ReflectionCoverage, ReferenceMetadataResolves) {
+  std::set<std::string> found;
+  for (PhTypeInfo *type : sortedTypes()) {
+    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+      const PhPropertyInfo *prop = type->getPropertyAt(i);
+      if (!prop)
+        continue;
+      for (std::string_view key : kReferenceMetadataKeys) {
+        const PhVariant meta = prop->getMetadata(key);
+        if (!meta.isValid())
+          continue;
+        const std::string name = meta.toString();
+        if (name.empty() || !PhTypeRegistry::getTypeByName(name))
+          found.insert(std::format("{}::{} {}=\"{}\"", type->getName(),
+                                   prop->getName(), key, name));
+      }
+    }
+  }
+  expectMatchesKnownGaps(found, kDanglingReferenceMetadata,
+                         "properties with unresolvable reference metadata");
+}
+
+// Members are looked up by name, so a duplicate is not an error anywhere -- the
+// later registration simply wins and the earlier one becomes unreachable.
+// Reflection has no overload support: these are genuine C++ overloads whose
+// earlier variant is currently unreachable through reflection.
+TEST(ReflectionCoverage, NoDuplicateMemberNames) {
+  std::vector<std::string> duplicates;
+  for (PhTypeInfo *type : sortedTypes()) {
+    std::set<std::string> propertyNames;
+    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+      const PhPropertyInfo *prop = type->getPropertyAt(i);
+      if (prop && !propertyNames.insert(prop->getName()).second)
+        duplicates.push_back(
+            std::format("property {}::{}", type->getName(), prop->getName()));
+    }
+
+    std::set<std::string> methodNames;
+    for (size_t i = 0; i < type->getMethodCount(); ++i) {
+      const PhMethodInfo *method = type->getMethodAt(i);
+      if (method && !methodNames.insert(method->getName()).second)
+        duplicates.push_back(
+            std::format("method {}::{}", type->getName(), method->getName()));
+    }
+  }
+
+  std::set<std::string> found(duplicates.begin(), duplicates.end());
+  expectMatchesKnownGaps(found, kShadowedMembers, "shadowed members");
+}
+
+// Every registered type should carry a usable name; bindings and serialization
+// key on it, and a mangled one means the explicit name was never supplied.
+TEST(ReflectionCoverage, TypeNamesAreDemangled) {
+  std::vector<std::string> mangled;
+  for (PhTypeInfo *type : sortedTypes()) {
+    const std::string &name = type->getName();
+    if (name.empty() || name.starts_with("_Z") || name.starts_with("N"))
+      mangled.push_back(name.empty() ? "<empty>" : name);
+  }
+  EXPECT_TRUE(mangled.empty())
+      << "Types registered under a mangled or empty name:\n  " << join(mangled);
+}

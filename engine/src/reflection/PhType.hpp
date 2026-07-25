@@ -114,8 +114,23 @@ private:
         info = PhTypeRegistry::registerType<D>(PhTypeTraits::typeNameOf<D>());
       return info;
     } else {
-      return PhTypeRegistry::getType<D>();
+      auto *info = PhTypeRegistry::getType<D>();
+      // Primitives are registered on demand rather than relying on the
+      // primitive registration block having run first -- static init order
+      // across translation units is unspecified.
+      if (!info && PhTypeRegistry::kindOf<D>() == PhTypeKind::Primitive)
+        info = PhTypeRegistry::registerType<D>(PhTypeTraits::typeNameOf<D>());
+      return info;
     }
+  }
+
+  // Assign a property's type. The resolved pointer is set eagerly when the type
+  // is already registered, and the typeid always, so a type registered later
+  // still resolves on first access.
+  template <typename PropType> static void applyPropType(PhPropertyInfo &info) {
+    using D = std::decay_t<PropType>;
+    info.setType(resolvePropType<D>());
+    info.setTypeId(&typeid(PhTypeTraits::get_reflected_type_t<D>));
   }
 
   // Build a getter function from a raw accessor callable (void* -> PropType).
@@ -432,7 +447,7 @@ public:
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
-    propInfo.setType(resolvePropType<D>());
+    applyPropType<D>(propInfo);
 
     if constexpr (PhTypeTraits::AnyPointer<D> &&
                   (PhTypeTraits::PhSharedRefPointer<D> ||
@@ -463,7 +478,7 @@ public:
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
-    propInfo.setType(resolvePropType<D>());
+    applyPropType<D>(propInfo);
 
     if constexpr (PhTypeTraits::AnyPointer<D> &&
                   (PhTypeTraits::PhSharedRefPointer<D> ||
@@ -500,7 +515,7 @@ public:
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
-    propInfo.setType(resolvePropType<D>());
+    applyPropType<D>(propInfo);
 
     if constexpr (PhTypeTraits::AnyPointer<D> &&
                   (PhTypeTraits::PhSharedRefPointer<D> ||
@@ -528,7 +543,7 @@ public:
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
-    propInfo.setType(PhTypeRegistry::getType<PropType>());
+    applyPropType<PropType>(propInfo);
 
     propInfo.setGetter(
         [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
@@ -574,7 +589,7 @@ public:
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
-    propInfo.setType(PhTypeRegistry::getType<PropType>());
+    applyPropType<PropType>(propInfo);
 
     propInfo.setGetter(
         [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {

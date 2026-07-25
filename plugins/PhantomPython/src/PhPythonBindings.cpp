@@ -1586,7 +1586,8 @@ py::list filteredTypeNames(py::object base, bool constructibleOnly,
 
   std::vector<std::string> names;
   for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
-    if (!typeInfo || typeInfo->isContainer())
+    if (!typeInfo || typeInfo->isContainer() ||
+        typeInfo->getKind() == PhTypeKind::Primitive)
       continue;
     if (baseType && typeInfo != baseType && !typeInfo->isDerivedFrom(baseType))
       continue;
@@ -2537,6 +2538,10 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
   }
 
   for (auto *typeInfo : PhTypeRegistry::getAllTypes()) {
+    // Primitives map to Python builtins; binding them would shadow int / float
+    // / str inside the module.
+    if (typeInfo && typeInfo->getKind() == PhTypeKind::Primitive)
+      continue;
     try {
       bindType(typeInfo, m, processed);
     } catch (const std::exception &) {

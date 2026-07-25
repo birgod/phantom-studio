@@ -1,6 +1,7 @@
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
 #include <exception>
 #include <format>
@@ -19,6 +20,7 @@ std::string propertyTypeName(const PhTypeInfo *type) {
 struct PhPropertyInfo::Impl {
   std::string name;
   PhTypeInfo *type = nullptr;
+  const std::type_info *typeId = nullptr;
   std::function<PhVariant(void *)> getter;
   std::function<void(void *, const PhVariant &)> setter;
 };
@@ -123,8 +125,15 @@ PhPropertyResult PhPropertyInfo::trySetValue(void *object,
 const std::string &PhPropertyInfo::getName() const { return _impl->name; }
 void PhPropertyInfo::setName(const std::string &name) { _impl->name = name; }
 
-PhTypeInfo *PhPropertyInfo::getType() const { return _impl->type; }
+PhTypeInfo *PhPropertyInfo::getType() const {
+  if (!_impl->type && _impl->typeId)
+    _impl->type = PhTypeRegistry::getType(_impl->typeId);
+  return _impl->type;
+}
 void PhPropertyInfo::setType(PhTypeInfo *type) { _impl->type = type; }
+void PhPropertyInfo::setTypeId(const std::type_info *typeId) {
+  _impl->typeId = typeId;
+}
 
 const std::function<PhVariant(void *)> &PhPropertyInfo::getGetter() const {
   return _impl->getter;

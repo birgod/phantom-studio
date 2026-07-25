@@ -788,6 +788,10 @@ Json PhReflectionRpc::listTypes(const Json &params) {
   for (auto *type : PhTypeRegistry::getAllTypes()) {
     if (!type)
       continue;
+    // int / float / string entries exist so property types resolve; they are
+    // not types a caller can list, describe or construct.
+    if (type->getKind() == PhTypeKind::Primitive)
+      continue;
     if (baseType && type != baseType && !type->isDerivedFrom(baseType))
       continue;
     if (!includeEnums && type->isEnum())
