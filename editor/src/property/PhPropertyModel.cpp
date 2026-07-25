@@ -1208,7 +1208,7 @@ void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
   }
 
   if (!rs->isCreated(asset->id))
-    as->openAsset(assetPath.toStdString(), rs);
+    as->openAsset(assetPath.toStdString());
 
   setResource(rs->getById(asset->id));
   _resourceAssetPath =
@@ -3938,7 +3938,7 @@ PhPropertyModel::resolveResourceById(const QString &objectId) {
   // Candidate may be a project asset not yet opened — load it on demand.
   auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
   if (as)
-    as->openAssetById(objectId.toStdString(), rs);
+    as->openAssetById(objectId.toStdString());
   return rs->getById(objectId.toStdString());
 }
 

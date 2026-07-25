@@ -1109,6 +1109,7 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
 
   PhAssetServer assetServer;
   PhResourceServer resourceServer;
+  assetServer.setResourceServer(&resourceServer);
   ASSERT_TRUE(assetServer.initialize());
   ASSERT_TRUE(resourceServer.initialize());
 
@@ -1122,8 +1123,7 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->typeName, "PhScriptResource");
 
-  ASSERT_TRUE(
-      assetServer.openAsset(PhFilePath::toUtf8(assetPath), &resourceServer));
+  ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
   auto resource = std::dynamic_pointer_cast<PhScriptResource>(
       resourceServer.getById(asset->id));
   ASSERT_TRUE(resource);
@@ -1131,12 +1131,11 @@ TEST(PhAssetServerTest, ScriptResourceCanBeCreatedAsInternalAsset) {
   EXPECT_TRUE(resource->sourcePath().empty());
 
   resource->setCode("print('persisted')\n");
-  assetServer.saveInstanceAssets(&resourceServer);
+  assetServer.saveInstanceAssets();
 
   const std::string assetId = asset->id;
   resourceServer.destroy(assetId);
-  ASSERT_TRUE(
-      assetServer.openAsset(PhFilePath::toUtf8(assetPath), &resourceServer));
+  ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
 
   auto reloaded = std::dynamic_pointer_cast<PhScriptResource>(
       resourceServer.getById(assetId));
@@ -1161,6 +1160,7 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAsInternalAsset) {
 
   PhAssetServer assetServer;
   PhResourceServer resourceServer;
+  assetServer.setResourceServer(&resourceServer);
   ASSERT_TRUE(assetServer.initialize());
   ASSERT_TRUE(resourceServer.initialize());
 
@@ -1174,8 +1174,7 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAsInternalAsset) {
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->typeName, "PhTextResource");
 
-  ASSERT_TRUE(
-      assetServer.openAsset(PhFilePath::toUtf8(assetPath), &resourceServer));
+  ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
   auto resource = std::dynamic_pointer_cast<PhTextResource>(
       resourceServer.getById(asset->id));
   ASSERT_TRUE(resource);
@@ -1183,12 +1182,11 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAsInternalAsset) {
   EXPECT_TRUE(resource->sourcePath().empty());
 
   resource->setText("persisted note\n");
-  assetServer.saveInstanceAssets(&resourceServer);
+  assetServer.saveInstanceAssets();
 
   const std::string assetId = asset->id;
   resourceServer.destroy(assetId);
-  ASSERT_TRUE(
-      assetServer.openAsset(PhFilePath::toUtf8(assetPath), &resourceServer));
+  ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
 
   auto reloaded = std::dynamic_pointer_cast<PhTextResource>(
       resourceServer.getById(assetId));

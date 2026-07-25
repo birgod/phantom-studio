@@ -321,7 +321,7 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
   if (auto *as = getSubsystem<PhAssetServer>()) {
     as->scanDirectory(assetsRoot);
     if (auto *rs = getSubsystem<PhResourceServer>())
-      as->preloadAll(rs);
+      as->preloadAll();
   }
 
   _impl->projectRoot = PhFilePath::toUtf8(projectDir);

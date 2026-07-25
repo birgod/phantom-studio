@@ -101,14 +101,14 @@ PhArchiveRefResolver engineRefResolver() {
     if (id.empty())
       return {};
     auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
-    auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
     if (!rs)
       return {};
+    // Cached, or opened on demand -- opening hands the resource straight back,
+    // so the id is resolved once either way.
     auto obj = rs->getById(id);
-    if (!obj && as) {
-      as->openAssetById(id, rs);
-      obj = rs->getById(id);
-    }
+    if (!obj)
+      if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>())
+        obj = as->openAssetById(id);
     if (!obj)
       return {};
     return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
@@ -438,7 +438,8 @@ std::string PhAssetServer::resolveSource(const PhAsset &asset) {
   return PhFile::resolvePath(asset.source);
 }
 
-void PhAssetServer::preloadAll(PhResourceServer *rs) {
+void PhAssetServer::preloadAll() {
+  PhResourceServer *rs = resourceServer();
   if (!rs)
     return;
   for (const auto *asset : allAssets()) {
@@ -460,18 +461,26 @@ void PhAssetServer::preloadAll(PhResourceServer *rs) {
   }
 }
 
-bool PhAssetServer::openAsset(const std::string &assetPath,
-                              PhResourceServer *rs) {
-  if (!rs)
-    return false;
+void PhAssetServer::setResourceServer(PhResourceServer *rs) {
+  _resourceServer = rs;
+}
+
+PhResourceServer *PhAssetServer::resourceServer() const {
+  return _resourceServer
+             ? _resourceServer
+             : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+}
+
+std::shared_ptr<PhResource>
+PhAssetServer::openAsset(const std::string &assetPath) {
+  PhResourceServer *rs = resourceServer();
   const PhAsset *asset = getByPath(assetPath);
-  if (!asset || !asset->isValid())
-    return false;
+  if (!rs || !asset || !asset->isValid())
+    return nullptr;
 
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
   if (!isSourceBackedResource(ti))
-    return true; // not a source-backed resource (e.g. a scene) — nothing to
-                 // open
+    return nullptr; // not source-backed (e.g. a scene) -- nothing to open
 
   const std::string source = resolveSource(*asset);
   auto resource = rs->createInternal(
@@ -481,14 +490,15 @@ bool PhAssetServer::openAsset(const std::string &assetPath,
   // so they resolve/serialize like any other (e.g. imported model meshes).
   if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
     container->publishInto(*rs);
-  return true;
+  return resource;
 }
 
-bool PhAssetServer::openAssetById(const std::string &id, PhResourceServer *rs) {
+std::shared_ptr<PhResource>
+PhAssetServer::openAssetById(const std::string &id) {
   auto it = _idToPath.find(id);
   if (it == _idToPath.end())
-    return false;
-  return openAsset(it->second, rs);
+    return nullptr;
+  return openAsset(it->second);
 }
 
 std::string PhAssetServer::typeForExtension(const std::string &ext) {
@@ -543,7 +553,8 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
   return result;
 }
 
-void PhAssetServer::saveInstanceAssets(PhResourceServer *rs) const {
+void PhAssetServer::saveInstanceAssets() const {
+  PhResourceServer *rs = resourceServer();
   if (!rs)
     return;
   for (const auto &[path, asset] : _byPath) {

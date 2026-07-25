@@ -570,7 +570,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         if (PhAssetTypes::describe(asset->typeName).isContainer) {
           child->isDirectory = true;
           if (_as && _rs) {
-            _as->openAsset(fi.absoluteFilePath().toStdString(), _rs);
+            _as->openAsset(fi.absoluteFilePath().toStdString());
             child->isLoaded = _rs->isCreated(asset->id);
             buildSceneContainerChildren(child.get(), asset->id);
           }
@@ -760,7 +760,7 @@ bool PhAssetBrowserModel::importAsset(const QString &sourceUrl,
   // Open the produced assets so their resources (and any subresources) are
   // live; a folder import reveals the folder itself.
   for (const auto &imported : result.assets)
-    _as->openAsset(imported.assetPath, _rs);
+    _as->openAsset(imported.assetPath);
   refresh();
   selectAsset(rowForChildName(info.completeBaseName()));
   return true;
@@ -811,15 +811,18 @@ void PhAssetBrowserModel::importWithDialog(const QStringList &sourceUrls) {
 bool PhAssetBrowserModel::reimport(const QString &assetPath) {
   if (!_as || !_as->reimport(assetPath.toStdString()))
     return false;
-  _as->openAsset(assetPath.toStdString(), _rs);
+  _as->openAsset(assetPath.toStdString());
   refresh();
   return true;
 }
 
 bool PhAssetBrowserModel::openAsset(const QString &assetPath) {
+  // A scene asset has no resource to open; reaching the server is the success
+  // condition here, not what came back.
   if (!_as)
     return false;
-  return _as->openAsset(assetPath.toStdString(), _rs);
+  _as->openAsset(assetPath.toStdString());
+  return true;
 }
 
 bool PhAssetBrowserModel::isSceneType(const QString &typeName) {
@@ -1237,14 +1240,10 @@ void PhAssetBrowserModel::addAssetActions(QMenu &menu, const QString &path) {
 
 void PhAssetBrowserModel::runAssetAction(const QString &path,
                                          const PhAssetAction &action) {
-  if (!_as || !_rs)
+  if (!_as)
     return;
-  const PhAsset *asset = _as->getByPath(path.toStdString());
-  if (!asset)
-    return;
-  // The verb runs on the opened resource, so open it first.
-  _as->openAsset(path.toStdString(), _rs);
-  auto resource = _rs->getById(asset->id);
+  // Opening hands back the resource, so the verb runs without a second lookup.
+  auto resource = _as->openAsset(path.toStdString());
   if (!resource)
     return;
   if (PhAssetActions::invoke(action, *resource))

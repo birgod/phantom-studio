@@ -279,7 +279,7 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   auto *server = engine.getSubsystem<PhPreviewServer>();
   ASSERT_TRUE(as && rs && server);
   ASSERT_TRUE(as->loadAsset(PhFilePath::toUtf8(assetPath)));
-  ASSERT_TRUE(as->openAssetById(owner.id, rs));
+  ASSERT_NE(as->openAssetById(owner.id), nullptr);
   auto container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
       rs->getById(owner.id));
   ASSERT_TRUE(container && container->getMeshCount() > 0);

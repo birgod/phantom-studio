@@ -85,7 +85,7 @@ PhFontPreviewProvider::generate(const PhAsset &asset,
   if (!rs || !as)
     return nullptr;
   if (!rs->isCreated(asset.id))
-    as->openAssetById(asset.id, rs);
+    as->openAssetById(asset.id);
   auto font = std::dynamic_pointer_cast<PhFontResource>(rs->getById(asset.id));
   if (!font)
     return nullptr;

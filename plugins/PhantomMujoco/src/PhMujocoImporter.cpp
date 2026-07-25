@@ -1476,7 +1476,7 @@ PhNode3d *importMujocoDrop(const PhDropPayload &payload,
   if (auto *rs = instancer.resourceServer())
     if (auto *as = instancer.assetServer())
       if (const PhAsset *asset = as->getByPath(payload.path)) {
-        as->openAsset(payload.path, rs);
+        as->openAsset(payload.path);
         visuals = std::dynamic_pointer_cast<PhMujocoContainer3dResource>(
             rs->getById(asset->id));
       }

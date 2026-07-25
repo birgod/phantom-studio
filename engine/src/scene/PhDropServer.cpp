@@ -134,7 +134,7 @@ PhDropServer::resolveResource(const PhDropPayload &payload) {
   const PhAsset *asset = as->getByPath(payload.path);
   if (!asset)
     return nullptr;
-  as->openAsset(payload.path, rs);
+  as->openAsset(payload.path);
 
   // A plain "#<localId>" fragment targets a container subresource; a "mesh:"
   // fragment is a 3D instancing hint, not a resource id.
@@ -155,7 +155,7 @@ loadContainer(PhDropServer &self, const std::string &assetPath) {
     return nullptr;
   if (auto *as = self.assetServer()) {
     if (const PhAsset *asset = as->getByPath(assetPath)) {
-      as->openAsset(assetPath, rs);
+      as->openAsset(assetPath);
       return std::dynamic_pointer_cast<PhSceneContainer3dResource>(
           rs->getById(asset->id));
     }

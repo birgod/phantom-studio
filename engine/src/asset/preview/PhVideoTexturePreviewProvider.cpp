@@ -18,7 +18,7 @@ std::shared_ptr<PhImage> PhVideoTexturePreviewProvider::generate(
   if (!rs || !as)
     return nullptr;
   if (!rs->isCreated(asset.id))
-    as->openAssetById(asset.id, rs);
+    as->openAssetById(asset.id);
   auto texture =
       std::dynamic_pointer_cast<PhVideoTextureResource>(rs->getById(asset.id));
   if (!texture)

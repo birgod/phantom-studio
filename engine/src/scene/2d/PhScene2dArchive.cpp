@@ -32,7 +32,7 @@ PhArchiveRefResolver makeResolver(PhAssetServer *as) {
       return {};
     auto obj = res->getById(id);
     if (!obj && assets) {
-      assets->openAssetById(id, res);
+      assets->openAssetById(id);
       obj = res->getById(id);
     }
     if (!obj)

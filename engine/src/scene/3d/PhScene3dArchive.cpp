@@ -103,7 +103,7 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
     // miss — the owner is the id up to '#'.
     auto obj = res->getById(id);
     if (!obj && assets) {
-      assets->openAssetById(PhSubAsset::ownerOf(id), res);
+      assets->openAssetById(PhSubAsset::ownerOf(id));
       obj = res->getById(id);
     }
     if (!obj)

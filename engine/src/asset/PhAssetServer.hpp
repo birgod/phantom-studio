@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
+class PhResource;
 class PhResourceServer;
 class PhTypeInfo;
 
@@ -88,20 +89,30 @@ public:
   // Rename a folder and rescan the assets under its new path.
   bool renameFolder(const std::string &dirPath, const std::string &newName);
 
-  // Load the asset's source file into the given ResourceServer.
-  bool openAsset(const std::string &assetPath, PhResourceServer *rs);
+  // The ResourceServer assets are opened into. Defaults to the engine's; set
+  // it explicitly when driving an AssetServer standalone (tests, tools).
+  void setResourceServer(PhResourceServer *rs);
+  PhResourceServer *resourceServer() const;
+
+  // Open the asset's source file and return the resource it produced. Null when
+  // the asset is unknown or is not source-backed (a scene, say) -- opening it
+  // is still a no-op success in that case.
+  //
+  // Callers no longer pass a ResourceServer: the one place that knows which
+  // server to use is this one, so nothing has to thread it through.
+  std::shared_ptr<PhResource> openAsset(const std::string &assetPath);
 
   // Write every opened instance-backed resource (internal assets whose source
   // is a .res TOML) back to its data file. Called on project save, mirroring
   // how scenes persist.
-  void saveInstanceAssets(PhResourceServer *rs) const;
+  void saveInstanceAssets() const;
 
   // Open an asset by its id (resolves the path internally).
-  bool openAssetById(const std::string &id, PhResourceServer *rs);
+  std::shared_ptr<PhResource> openAssetById(const std::string &id);
 
-  // Async-create all non-scene assets in the ResourceServer cache.
-  // Resources become available via rs->getById(id); load() runs in background.
-  void preloadAll(PhResourceServer *rs);
+  // Async-create all non-scene assets in the resource cache. Resources become
+  // available via the resource server; load() runs in background.
+  void preloadAll();
 
   // Map a file extension (lower-case, no dot) to an asset type name.
   static std::string typeForExtension(const std::string &ext);
@@ -129,4 +140,5 @@ private:
   std::unordered_map<std::string, PhAsset> _byPath; // canonical path → asset
   std::unordered_map<std::string, std::string> _idToPath; // id → canonical path
   std::vector<std::shared_ptr<PhAssetImporter>> _importers;
+  PhResourceServer *_resourceServer = nullptr;
 };

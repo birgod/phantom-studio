@@ -30,7 +30,7 @@ std::shared_ptr<PhImage> PhSubResourcePreviewProvider::generate(
   // Publish the owning container's subresources if not yet open.
   const std::string ownerId = PhSubAsset::ownerOf(asset.id);
   if (!rs->isCreated(asset.id))
-    as->openAssetById(ownerId, rs);
+    as->openAssetById(ownerId);
   auto resource = rs->getById(asset.id);
   if (!resource)
     return nullptr;
